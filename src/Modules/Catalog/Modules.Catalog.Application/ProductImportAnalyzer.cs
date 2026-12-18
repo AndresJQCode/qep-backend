@@ -578,12 +578,24 @@ public sealed class ProductImportAnalyzer(
             return null;
         }
 
-        var matches = rates[text].ToList();
-        switch (matches.Count)
+        // La columna es el IVA que se suma, igual que la lista de la plantilla: una tasa que retiene con el mismo nombre no cuenta. Entre las que
+        // suman, la activa gana (el índice del tenant permite el mismo nombre con otro porcentaje o base); una inactiva sólo vale si es la única,
+        // como en ProductTaxRateResolver: un producto que ya usa una inactiva tiene que poder ir y volver por la exportación.
+        var named = rates[text].ToList();
+        var adding = named.Where(rate => rate.Behavior == TaxBehavior.Adds).ToList();
+        var candidates = adding.Any(rate => rate.IsActive) ? adding.Where(rate => rate.IsActive).ToList() : adding;
+        switch (candidates.Count)
         {
-            case 0:
+            case 0 when named.Count == 0:
                 state.Error(
                     row.RowNumber, ProductImportErrorCodes.Row.TaxRateNotFound, $"No hay una tasa de impuesto llamada «{text}».", "TaxRate");
+                return null;
+            case 0:
+                state.Error(
+                    row.RowNumber,
+                    ProductImportErrorCodes.Row.TaxRateNotVat,
+                    $"«{text}» no es un impuesto que se sume al precio (IVA): un producto sólo lleva ese tipo de tasa.",
+                    "TaxRate");
                 return null;
             case > 1:
                 state.Error(
@@ -594,18 +606,7 @@ public sealed class ProductImportAnalyzer(
                 return null;
         }
 
-        // Un producto lleva el IVA que se le suma al precio (la misma regla de ProductTaxRateResolver); una que retiene no es de la línea.
-        if (matches[0].Behavior != TaxBehavior.Adds)
-        {
-            state.Error(
-                row.RowNumber,
-                ProductImportErrorCodes.Row.TaxRateNotVat,
-                $"«{text}» no es un impuesto que se sume al precio (IVA): un producto sólo lleva ese tipo de tasa.",
-                "TaxRate");
-            return null;
-        }
-
-        return matches[0].Id;
+        return candidates[0].Id;
     }
 
     private static bool? TracksOf(ExcelProductRow row) => ProductImportCells.TracksInventoryOf(row.TracksInventory);

@@ -315,6 +315,54 @@ public sealed class ProductImportAnalyzerTests
     }
 
     [Fact]
+    public async Task ASameNameWithAnotherPercentageResolvesTheActiveOneWithoutAmbiguity()
+    {
+        var active = TaxRate.Create(TaxRateId.New(), TenantId, "IVA", 19, "IVA", "CO", null, null, Now);
+        var inactive = TaxRate.Create(TaxRateId.New(), TenantId, "IVA", 16, "IVA", "CO", null, null, Now);
+        inactive.Deactivate(Now);
+
+        var analysis = await AnalyzeAsync(Sheet([Row(2, "A-1", taxRate: "IVA", cop: "1")]), inactive, active);
+
+        Assert.Empty(analysis.Errors);
+        Assert.Equal(active.Id, Assert.Single(analysis.Plan.Creates).Product.TaxRateId);
+    }
+
+    [Fact]
+    public async Task TwoActiveRatesWithTheSameNameAreAmbiguous()
+    {
+        var first = TaxRate.Create(TaxRateId.New(), TenantId, "IVA", 19, "IVA", "CO", null, null, Now);
+        var second = TaxRate.Create(TaxRateId.New(), TenantId, "IVA", 16, "IVA", "CO", null, null, Now);
+
+        var analysis = await AnalyzeAsync(Sheet([Row(2, "A-1", taxRate: "IVA", cop: "1")]), first, second);
+
+        Assert.Equal(["2:tax_rate_ambiguous:TaxRate"], Brief(analysis.Errors));
+    }
+
+    [Fact]
+    public async Task AnInactiveRateIsAcceptedWhenItIsTheOnlyOne()
+    {
+        var inactive = TaxRate.Create(TaxRateId.New(), TenantId, "IVA", 16, "IVA", "CO", null, null, Now);
+        inactive.Deactivate(Now);
+
+        var analysis = await AnalyzeAsync(Sheet([Row(2, "A-1", taxRate: "IVA", cop: "1")]), inactive);
+
+        Assert.Empty(analysis.Errors);
+        Assert.Equal(inactive.Id, Assert.Single(analysis.Plan.Creates).Product.TaxRateId);
+    }
+
+    [Fact]
+    public async Task AWithholdingRateWithTheSameNameDoesNotCount()
+    {
+        var vat = TaxRate.Create(TaxRateId.New(), TenantId, "Especial", 19, "IVA", "CO", null, null, Now);
+        var withholding = TaxRate.Create(TaxRateId.New(), TenantId, "Especial", 2.5m, "Retefuente", "CO", null, null, Now);
+
+        var analysis = await AnalyzeAsync(Sheet([Row(2, "A-1", taxRate: "Especial", cop: "1")]), withholding, vat);
+
+        Assert.Empty(analysis.Errors);
+        Assert.Equal(vat.Id, Assert.Single(analysis.Plan.Creates).Product.TaxRateId);
+    }
+
+    [Fact]
     public async Task ACreationNeedsAPriceAndNoVariantNorDiscount()
     {
         var analysis = await AnalyzeAsync(Sheet(
