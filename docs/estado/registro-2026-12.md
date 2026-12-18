@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-17 — Mergeado a `develop`, sin push: **las pruebas de la orden de compra generan el PDF: `PurchaseOrderTemplateTests` compila `purchase-order.typ` con `typst` (vinculada, externa, sin precios, confirmada y texto con sintaxis Typst); sin cambios en `src/`.**
+  Merge `cda7e4e26`, rama `test/purchase-order-pdf-render`, sin tarjeta de Trello.
 - 2026-12-17 — Mergeado a `develop`, sin push: **la orden de compra vinculada calcula como el pedido del mayorista (total = cantidad × precio con IVA, IVA extraído del total): 7 × $10.000 al 19 % da 70.000,00 y no 69.999,99; columna aditiva `confirmed_list_unit_price`; PDF y correo con «Vr. unitario / Vr. total».**
   Merge `30dcfa720`, rama `feature/calculos-orden-compra-igual-mayorista`, sin tarjeta de Trello.
 - 2026-12-17 — Mergeado a `develop`, sin push: **el IVA que se siembra al crear una empresa ya no lleva el porcentaje en el nombre («IVA general», «IVA reducido», «IVA superreducido», «Exento»; CO y ES); sin migración, las tasas ya sembradas conservan su nombre.**
