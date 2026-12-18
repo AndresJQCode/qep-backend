@@ -116,7 +116,8 @@ public sealed class PurchaseOrder
         IReadOnlyList<PurchaseOrderLineDraft> lines,
         Guid memberId,
         DateTimeOffset now,
-        bool withPrices = true)
+        bool withPrices = true,
+        ManualCharges? charges = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(number);
 
@@ -131,13 +132,15 @@ public sealed class PurchaseOrder
             UpdatedAt = now,
             Version = 1,
         };
-        order.Apply(supplierId, supplierTenantId, currency, notes, lines, withPrices);
+        order.Apply(supplierId, supplierTenantId, currency, notes, lines, withPrices, charges);
         order.AppendHistory(PurchaseOrderStatus.Draft, memberId, now);
         return order;
     }
 
     /// <summary>
     /// Reemplaza proveedor, modo (vinculado o externo), moneda, notas y líneas (con ids nuevos). Sólo en <c>Draft</c>.
+    /// <para>Spec 2026-12-18 (R1): el cuerpo es la orden entera, así que <paramref name="charges"/> nulo borra el envío y las
+    /// retenciones que hubiera.</para>
     /// </summary>
     public void Replace(
         Guid supplierId,
@@ -146,10 +149,11 @@ public sealed class PurchaseOrder
         string? notes,
         IReadOnlyList<PurchaseOrderLineDraft> lines,
         DateTimeOffset now,
-        bool withPrices = true)
+        bool withPrices = true,
+        ManualCharges? charges = null)
     {
         EnsureDraft();
-        Apply(supplierId, supplierTenantId, currency, notes, lines, withPrices);
+        Apply(supplierId, supplierTenantId, currency, notes, lines, withPrices, charges);
         Touch(now);
     }
 
@@ -436,8 +440,16 @@ public sealed class PurchaseOrder
     /// </summary>
     public PurchaseOrderTotals? RequestedTotals() =>
         _lines.All(line => line.RequestedSubtotal is not null && line.RequestedTax is not null)
-            ? PurchaseOrderMath.Sum(_lines.Select(line => (line.RequestedSubtotal!.Value, line.RequestedTax!.Value)))
+            ? WithRequestedFreight(PurchaseOrderMath.Sum(_lines.Select(line => (line.RequestedSubtotal!.Value, line.RequestedTax!.Value))))
             : null;
+
+    // DECISIÓN (spec 2026-12-18): en una externa el envío escrito es parte de lo pedido (no lo cambia la confirmación), así que el
+    // total pedido lo incluye y un borrador sin confirmar sigue teniendo pedido = total. En una vinculada el envío llega con la
+    // aprobación y no estaba en lo pedido. Las retenciones restan del neto, no del total.
+    private PurchaseOrderTotals WithRequestedFreight(PurchaseOrderTotals lines) =>
+        IsLinked
+            ? lines
+            : lines with { Total = lines.Total + FreightSubtotal + FreightTaxAmount };
 
     // D-13: la confirmación la hace la aprobación del mayorista, y la cancelación después de confirmar también es suya.
     private IReadOnlyList<PurchaseOrderAction> LinkedAllowedActions() => Status switch
@@ -455,7 +467,8 @@ public sealed class PurchaseOrder
         string currency,
         string? notes,
         IReadOnlyList<PurchaseOrderLineDraft> lines,
-        bool withPrices)
+        bool withPrices,
+        ManualCharges? charges)
     {
         ArgumentNullException.ThrowIfNull(lines);
         if (lines.Count == 0)
@@ -480,6 +493,13 @@ public sealed class PurchaseOrder
                 nameof(lines));
         }
 
+        // Spec 2026-12-18 (R4): el envío y las retenciones de una vinculada vienen sólo de la aprobación del mayorista; Application
+        // los rechaza con 422 antes de llegar acá, así que esto es un error de programación.
+        if (linked && charges is not null)
+        {
+            throw new ArgumentException("Una orden vinculada recibe el envío y las retenciones del mayorista, no se escriben.", nameof(charges));
+        }
+
         var normalizedCurrency = (currency ?? string.Empty).Trim().ToUpperInvariant();
         if (normalizedCurrency.Length != CurrencyLength || !normalizedCurrency.All(char.IsAsciiLetterUpper))
         {
@@ -494,6 +514,21 @@ public sealed class PurchaseOrder
         Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim();
         _lines.Clear();
         _lines.AddRange(lines.Select(line => PurchaseOrderLine.From(line, withPrices)));
+        ApplyCharges(charges);
+    }
+
+    // Spec 2026-12-18 (R2): lo escrito se guarda tal cual y la retención total es la suma de los montos. Sin excedente de IVA.
+    private void ApplyCharges(ManualCharges? charges)
+    {
+        FreightSubtotal = charges?.FreightSubtotal ?? 0m;
+        FreightTaxAmount = charges?.FreightTax ?? 0m;
+        VatSurplus = false;
+        RetentionAmount = charges?.Withholdings.Sum(withholding => withholding.Amount) ?? 0m;
+        _withholdings.Clear();
+        for (var index = 0; index < (charges?.Withholdings.Count ?? 0); index++)
+        {
+            _withholdings.Add(new PurchaseOrderWithholding(charges!.Withholdings[index], index));
+        }
     }
 
     private void EnsureDraft()

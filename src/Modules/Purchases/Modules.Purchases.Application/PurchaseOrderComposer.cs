@@ -78,7 +78,15 @@ public sealed class PurchaseOrderComposer(
                 order.LastEmailTo,
                 order.LastEmailAt,
                 supplierMap.TryGetValue(order.SupplierId, out var emailSupplier) ? emailSupplier.Email : null),
-            order.HasPrices);
+            order.HasPrices,
+            // Spec 2026-12-18 R6: lo escrito a mano en una externa, para repintar el formulario. Nada si no se escribió nada.
+            order.IsLinked || (order.FreightSubtotal == 0m && order.FreightTaxAmount == 0m)
+                ? null
+                : new PurchaseOrderFreightDto(order.FreightSubtotal, order.FreightTaxAmount),
+            order.IsLinked || order.Withholdings.Count == 0
+                ? null
+                : [.. order.Withholdings.Select(withholding => new PurchaseOrderWithholdingDto(
+                    withholding.Name, withholding.TaxRatePercent, withholding.Base, withholding.Amount))]);
     }
 
     public async Task<IReadOnlyList<PurchaseOrderSummaryDto>> SummariesAsync(
@@ -118,7 +126,7 @@ public sealed class PurchaseOrderComposer(
     // Spec 2026-12-17 rama 1 (R6/R7): la foto del mayorista sólo viaja si la aprobación trajo algo. Una orden externa o aprobada
     // antes del cambio no la tiene, y el detalle sale como hasta ahora (los campos opcionales, ausentes).
     // DECISIÓN: «no trae nada» = sin envío, sin retenciones, sin desglose y sin excedente; así no hay un segundo marcador.
-    private static PurchaseOrderTotalsDto ToDetailTotals(PurchaseOrderTotals totals) =>
+    internal static PurchaseOrderTotalsDto ToDetailTotals(PurchaseOrderTotals totals) =>
         totals.FreightSubtotal == 0m && totals.FreightTax == 0m && totals.RetentionAmount == 0m
             && !totals.VatSurplus && totals.Withholdings.Count == 0
             ? ToTotals(totals)

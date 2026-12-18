@@ -14,7 +14,9 @@ public sealed record PreviewPurchaseOrderCommand(
     Guid SupplierId,
     string Currency,
     string? Notes,
-    IReadOnlyList<PurchaseOrderLineInput> Lines)
+    IReadOnlyList<PurchaseOrderLineInput> Lines,
+    PurchaseOrderFreightInput? Freight = null,
+    IReadOnlyList<PurchaseOrderWithholdingInput>? Withholdings = null)
     : ICommand<PurchaseOrderPreviewDto>, IPurchaseOrderWriteCommand;
 
 /// <summary>
@@ -51,8 +53,10 @@ public sealed class PreviewPurchaseOrderHandler(
                     ? new PurchaseOrderListPriceDto(listing.BasePrice, listing.DiscountPercent, listing.UnitPrice)
                     : null))
             .ToList();
-        var totals = PurchaseOrderMath.Sum(priced.Select(pair => (pair.Amounts.Subtotal, pair.Amounts.Tax)));
+        // Spec 2026-12-18 (R5): el envío y las retenciones del borrador (sólo una externa los trae: el armado de líneas rechaza la
+        // vinculada) se suman con la misma aritmética del dominio que usa el alta.
+        var totals = PurchaseOrderMath.Sum(priced.Select(pair => (pair.Amounts.Subtotal, pair.Amounts.Tax)), PurchaseOrderWriteRules.ChargesOf(command));
 
-        return new PurchaseOrderPreviewDto(lines, show ? PurchaseOrderComposer.ToTotals(totals) : null, build.Currency, show);
+        return new PurchaseOrderPreviewDto(lines, show ? PurchaseOrderComposer.ToDetailTotals(totals) : null, build.Currency, show);
     }
 }

@@ -12,12 +12,15 @@ public sealed record UpdatePurchaseOrderCommand(
     Guid SupplierId,
     string Currency,
     string? Notes,
-    IReadOnlyList<PurchaseOrderLineInput> Lines)
+    IReadOnlyList<PurchaseOrderLineInput> Lines,
+    PurchaseOrderFreightInput? Freight = null,
+    IReadOnlyList<PurchaseOrderWithholdingInput>? Withholdings = null)
     : ICommand<PurchaseOrderDetailDto>, IPurchaseOrderWriteCommand;
 
 /// <summary>
 /// Reemplaza proveedor, moneda, notas y líneas de un borrador (D-7): las líneas vuelven a tomar código, nombre y tasa actuales
-/// del catálogo y salen con ids nuevos. Orden: 403 → 404 → 412 → 409 → 422.
+/// del catálogo y salen con ids nuevos. Spec 2026-12-18 (R1): el cuerpo es la orden entera, así que sin <c>freight</c> ni
+/// <c>withholdings</c> se borra lo que había. Orden: 403 → 404 → 412 → 409 → 422.
 /// </summary>
 public sealed class UpdatePurchaseOrderHandler(
     IExecutionContext executionContext,
@@ -44,7 +47,7 @@ public sealed class UpdatePurchaseOrderHandler(
 
         // D-10: editar vuelve a fijar el modo con el proveedor de hoy; un borrador de fase 2 a un vinculado pasa a vinculado acá.
         var now = clock.UtcNow;
-        order.Replace(command.SupplierId, build.SupplierTenantId, build.Currency, command.Notes, build.Lines, now, build.ShowPrices);
+        order.Replace(command.SupplierId, build.SupplierTenantId, build.Currency, command.Notes, build.Lines, now, build.ShowPrices, PurchaseOrderWriteRules.ChargesOf(command));
         auditPublisher.Publish(
             command.TenantId,
             executionContext.SubjectId,

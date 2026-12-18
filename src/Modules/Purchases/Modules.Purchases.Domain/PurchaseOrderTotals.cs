@@ -94,6 +94,29 @@ public static class PurchaseOrderMath
     public static decimal NetOfVat(decimal grossUnitPrice, decimal taxRatePercent) =>
         Round(grossUnitPrice * 100m / (100m + taxRatePercent));
 
+    /// <summary>
+    /// Spec 2026-12-18 (R2): las líneas más el envío y las retenciones escritos a mano. Sólo suma: total = subtotal + IVA + envío +
+    /// IVA del envío; la retención es la suma de los montos y resta del neto. Sin excedente de IVA. Es lo que usa la vista previa; el
+    /// alta lo guarda y <see cref="PurchaseOrder.Totals"/> hace la misma suma.
+    /// </summary>
+    public static PurchaseOrderTotals Sum(IEnumerable<(decimal Subtotal, decimal Tax)> lines, ManualCharges? charges)
+    {
+        var totals = Sum(lines);
+        if (charges is null)
+        {
+            return totals;
+        }
+
+        return totals with
+        {
+            Total = totals.Total + charges.FreightSubtotal + charges.FreightTax,
+            FreightSubtotal = charges.FreightSubtotal,
+            FreightTax = charges.FreightTax,
+            RetentionAmount = charges.Withholdings.Sum(withholding => withholding.Amount),
+            Withholdings = charges.Withholdings,
+        };
+    }
+
     public static PurchaseOrderTotals Sum(IEnumerable<(decimal Subtotal, decimal Tax)> lines)
     {
         ArgumentNullException.ThrowIfNull(lines);

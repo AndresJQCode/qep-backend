@@ -459,6 +459,32 @@ public sealed class PurchaseOrderTemplateTests
         }
     }
 
+    // Spec 2026-12-18 R5: la orden externa (costo sin IVA) con envío y retenciones escritos a mano imprime lo mismo que la vinculada:
+    // 7 × 10.000 al 19 %, envío 10.000 + IVA 1.900, Retefuente 2,5 % → total facturado 95.200 y neto a pagar 93.450.
+    [Fact]
+    public async Task TheTemplatePrintsTheWrittenFreightAndWithholdingsOfAnExternalOrder()
+    {
+        var document = Map(Detail(
+            [Line(7m, 10000m, 70000m)],
+            new PurchaseOrderTotalsDto(
+                70000m, 13300m, 95200m, 10000m, 1900m, false, 1750m, 93450m,
+                [new PurchaseOrderWithholdingDto("Retefuente", 2.5m, 70000m, 1750m)])));
+
+        await AssertCompilesAsync(document);
+
+        var text = await RenderedTextAsync(document);
+        foreach (var expected in new[]
+        {
+            "Envío", "$ 10.000", "IVA del envío", "$ 1.900", "$ 95.200",
+            "Retefuente", "2,5 %", "$ 70.000", "$ 1.750", "Neto a pagar", "$ 93.450",
+        })
+        {
+            Assert.Contains(expected, text, StringComparison.OrdinalIgnoreCase);
+        }
+
+        Assert.DoesNotContain("Excedente de IVA", text, StringComparison.OrdinalIgnoreCase);
+    }
+
     // Un nombre de retención con sintaxis de Typst sale literal, como los de producto.
     [Fact]
     public async Task TheTemplatePrintsTypstSyntaxInAWithholdingNameLiterally()
