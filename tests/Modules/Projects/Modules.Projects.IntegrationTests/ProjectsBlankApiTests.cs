@@ -128,4 +128,97 @@ public sealed class ProjectsBlankApiTests
 
         Assert.Equal(0, await ProjectCountAsync(manager));
     }
+
+    [Fact]
+    public async Task WithoutCustomerItIsCustomerRequired()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var seeded = await Seeded.OpenAsync(factory);
+        using var manager = CreateManager(factory);
+        var worker = seeded.Members.Worker.MembershipId;
+
+        using var missing = await CreateBlankProjectAsync(
+            manager, new { name = BlankName, responsibleMemberId = worker }, "projects_create_blank_customer_required.json");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, missing.StatusCode);
+        var (code, errors) = await ProblemOfAsync(missing);
+        Assert.Equal("projects.project.customer_required", code);
+        Assert.Equal(["customerId"], errors.Keys);
+
+        using var empty = await CreateBlankProjectAsync(
+            manager, new { name = BlankName, customerId = Guid.Empty, responsibleMemberId = worker });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, empty.StatusCode);
+        var (emptyCode, emptyErrors) = await ProblemOfAsync(empty);
+        Assert.Equal("projects.project.customer_required", emptyCode);
+        Assert.Equal(["customerId"], emptyErrors.Keys);
+
+        Assert.Equal(0, await ProjectCountAsync(manager));
+    }
+
+    [Fact]
+    public async Task ACustomerOfAnotherTenantOrInactiveIsCustomerNotFound()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var seeded = await Seeded.OpenAsync(factory);
+        using var manager = CreateManager(factory);
+        var worker = seeded.Members.Worker.MembershipId;
+        await SeedTenantAsync(factory, OtherTenantId);
+        var otherTenantCustomer = await SeedCustomerAsync(factory, Guid.Parse(OtherTenantId), "Cliente de otra empresa");
+
+        using var otherTenant = await CreateBlankProjectAsync(
+            manager, new { name = BlankName, customerId = otherTenantCustomer, responsibleMemberId = worker },
+            "projects_create_blank_customer_other_tenant.json");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, otherTenant.StatusCode);
+        var (otherCode, otherErrors) = await ProblemOfAsync(otherTenant);
+        Assert.Equal("projects.project.customer_not_found", otherCode);
+        Assert.Equal(["customerId"], otherErrors.Keys);
+
+        using var deactivated = await SendAsync(
+            seeded.Lead, HttpMethod.Post, $"/api/v1/tenants/{TenantId}/customers/{seeded.CustomerId}/deactivate");
+        Assert.True(deactivated.IsSuccessStatusCode, await BodyAsync(deactivated));
+        using var inactive = await CreateBlankProjectAsync(
+            manager, new { name = BlankName, customerId = seeded.CustomerId, responsibleMemberId = worker },
+            "projects_create_blank_customer_inactive.json");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, inactive.StatusCode);
+        var (inactiveCode, inactiveErrors) = await ProblemOfAsync(inactive);
+        Assert.Equal("projects.project.customer_not_found", inactiveCode);
+        Assert.Equal(["customerId"], inactiveErrors.Keys);
+
+        using var invented = await CreateBlankProjectAsync(
+            manager, new { name = BlankName, customerId = Guid.CreateVersion7(), responsibleMemberId = worker });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, invented.StatusCode);
+        Assert.Equal("projects.project.customer_not_found", (await ProblemOfAsync(invented)).Code);
+
+        Assert.Equal(0, await ProjectCountAsync(manager));
+    }
+
+    [Fact]
+    public async Task AResponsibleWithoutWorkNorManageIsNotEligible()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var seeded = await Seeded.OpenAsync(factory);
+        using var manager = CreateManager(factory);
+
+        using var advisor = await CreateBlankProjectAsync(
+            manager,
+            new { name = BlankName, customerId = seeded.CustomerId, responsibleMemberId = seeded.Members.Advisor.MembershipId },
+            "projects_create_blank_responsible_not_eligible.json");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, advisor.StatusCode);
+        var (code, errors) = await ProblemOfAsync(advisor);
+        Assert.Equal("projects.project.responsible_not_eligible", code);
+        Assert.Equal(["responsibleMemberId"], errors.Keys);
+
+        using var suspended = await CreateBlankProjectAsync(
+            manager,
+            new { name = BlankName, customerId = seeded.CustomerId, responsibleMemberId = seeded.Members.Suspended.MembershipId });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, suspended.StatusCode);
+        Assert.Equal("projects.project.responsible_not_eligible", (await ProblemOfAsync(suspended)).Code);
+
+        Assert.Equal(0, await ProjectCountAsync(manager));
+    }
 }
