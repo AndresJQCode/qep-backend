@@ -16,6 +16,47 @@ public static class ProjectsEndpoints
             .MapGroup("/api/v1/tenants/{tenantId:guid}/projects")
             .WithTags("Projects");
 
+        group.MapGet("/", ListProjectsAsync)
+            .RequireAuthorization(ProjectsPermissions.Read)
+            .Produces<ProjectListDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        // Los literales «members» y «quotations» van antes de «{id:guid}»: las rutas con guid no los capturan, pero el orden documenta que no chocan.
+        group.MapGet("/members", ListMembersAsync)
+            .RequireAuthorization(ProjectsPermissions.Read)
+            .Produces<IReadOnlyList<ProjectMemberDto>>()
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
+        group.MapGet("/quotations/{quotationId:guid}/project-preview", GetProjectPreviewAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Produces<ProjectPreviewDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPost("/from-quotation", CreateFromQuotationAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Accepts<CreateProjectFromQuotationRequest>("application/json")
+            .Produces<ProjectBoardDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapGet("/{id:guid}", GetProjectAsync)
+            .RequireAuthorization(ProjectsPermissions.Read)
+            .Produces<ProjectBoardDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapGet("/{id:guid}/quoted-scope", GetQuotedScopeAsync)
+            .RequireAuthorization(ProjectsPermissions.Read)
+            .Produces<QuotedScopeDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         group.MapGet("/roles", ListRolesAsync)
             .RequireAuthorization(ProjectsPermissions.Read)
             .Produces<IReadOnlyList<ProjectRoleDto>>()
@@ -99,6 +140,33 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         return endpoints;
+    }
+
+    private static async Task<IResult> ListProjectsAsync(
+        Guid tenantId, string? status, string? q, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new ListProjectsQuery(tenantId, status, q), cancellationToken));
+
+    private static async Task<IResult> GetProjectAsync(
+        Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetProjectQuery(tenantId, id), cancellationToken));
+
+    private static async Task<IResult> GetQuotedScopeAsync(
+        Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetProjectQuotedScopeQuery(tenantId, id), cancellationToken));
+
+    private static async Task<IResult> ListMembersAsync(
+        Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new ListProjectMembersQuery(tenantId), cancellationToken));
+
+    private static async Task<IResult> GetProjectPreviewAsync(
+        Guid tenantId, Guid quotationId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetProjectQuotationPreviewQuery(tenantId, quotationId), cancellationToken));
+
+    private static async Task<IResult> CreateFromQuotationAsync(
+        Guid tenantId, CreateProjectFromQuotationRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var created = await dispatcher.SendAsync(new CreateProjectFromQuotationCommand(tenantId, request), cancellationToken);
+        return Results.Created($"/api/v1/tenants/{tenantId}/projects/{created.Id}", created);
     }
 
     private static async Task<IResult> ListScopeTemplatesAsync(

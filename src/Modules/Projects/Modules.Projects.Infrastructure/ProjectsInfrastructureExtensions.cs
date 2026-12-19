@@ -27,6 +27,7 @@ public static class ProjectsInfrastructureExtensions
         services.AddScoped<IProjectRoleRepository, ProjectRoleRepository>();
         services.AddScoped<IServiceTypeRepository, ServiceTypeRepository>();
         services.AddScoped<IScopeTemplateRepository, ScopeTemplateRepository>();
+        services.AddScoped<IProjectRepository, ProjectRepository>();
         services.AddScoped<IProjectsUnitOfWork, ProjectsUnitOfWork>();
         services.AddScoped<IProjectsAuditPublisher, ProjectsAuditPublisher>();
 

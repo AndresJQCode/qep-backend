@@ -44,6 +44,8 @@ public static class PermissionVocabulary
         ["dispatch"] = "Despachar",
         ["perform"] = "Registrar",
         ["resolve"] = "Resolver",
+        // Spec 2026-12-19 (proyectos): trabajar el tablero no es «Registrar» ni «Gestionar»; no es columna de la matriz.
+        ["work"] = "Trabajar",
     };
 
     /// <summary>

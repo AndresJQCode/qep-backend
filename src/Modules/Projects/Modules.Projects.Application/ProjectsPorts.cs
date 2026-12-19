@@ -22,6 +22,37 @@ public interface IProjectRoleQuotationCounts
     Task<IReadOnlyDictionary<Guid, int>> CountAsync(Guid tenantId, CancellationToken cancellationToken);
 }
 
+/// <summary>Una fila de la lista de proyectos: los conteos los calcula la base, la lista no carga las historias.</summary>
+public sealed record ProjectListRow(
+    Guid Id,
+    string Name,
+    string CustomerName,
+    Guid? QuotationId,
+    string? QuotationNumber,
+    Guid ResponsibleMemberId,
+    ProjectStatus Status,
+    int StoriesDone,
+    int StoriesTotal,
+    int EpicsTotal);
+
+/// <summary>Todo método recibe <c>tenantId</c>: un proyecto de otro tenant no se alcanza ni por error.</summary>
+public interface IProjectRepository
+{
+    /// <summary>Sin seguimiento, de la más nueva a la más vieja (<c>CreatedAt</c> descendente, después <c>Id</c>). <paramref name="search"/> busca
+    /// sin comodines, sin distinguir mayúsculas, por el nombre del proyecto o el del cliente.</summary>
+    Task<IReadOnlyList<ProjectListRow>> ListAsync(
+        Guid tenantId, ProjectStatus? status, string? search, CancellationToken cancellationToken);
+
+    /// <summary>Con épicas e historias. <c>null</c> si no existe en el tenant.</summary>
+    Task<Project?> FindAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
+
+    Task<bool> ExistsForQuotationAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken);
+
+    Task<IReadOnlySet<Guid>> ListQuotationIdsWithProjectAsync(Guid tenantId, CancellationToken cancellationToken);
+
+    void Add(Project project);
+}
+
 public interface IProjectsUnitOfWork
 {
     Task SaveChangesAsync(CancellationToken cancellationToken);
@@ -101,4 +132,65 @@ public interface IProjectsAuditPublisher
         string outcome,
         IReadOnlyCollection<string> changedFields,
         DateTimeOffset occurredAt);
+}
+
+public sealed record ProjectsMember(Guid MemberId, string Name, string? Email);
+
+/// <summary>Los miembros de la empresa vistos desde Proyectos. El adaptador vive en Bootstrapper: Projects.Application no ve Tenancy por
+/// dentro ni Authorization, y quién concede <c>projects.work</c> o <c>projects.manage</c> sale de los roles.</summary>
+public interface IProjectsMemberDirectory
+{
+    /// <summary>Las membresías activas del tenant cuyos roles conceden <c>projects.work</c> o <c>projects.manage</c>, por nombre.</summary>
+    Task<IReadOnlyList<ProjectsMember>> ListEligibleAsync(Guid tenantId, CancellationToken cancellationToken);
+
+    Task<bool> IsEligibleAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken);
+
+    /// <summary>El nombre visible (regla de consola: nombre o correo) en cualquier estado; las membresías sin ninguno de los dos no vienen.</summary>
+    Task<IReadOnlyDictionary<Guid, string>> FindNamesAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken);
+}
+
+/// <summary>Las horas de un rol en un ítem de la cotización, en el vocabulario de Proyectos. Son horas, no precio.</summary>
+public sealed record ProjectsQuotationEstimate(Guid RoleId, decimal Hours);
+
+public sealed record ProjectsQuotationItem(
+    Guid Id, string Text, string? Detail, Guid? ServiceTypeId, IReadOnlyList<ProjectsQuotationEstimate> Estimates);
+
+public sealed record ProjectsQuotationPhase(Guid Id, string Name, bool Optional, IReadOnlyList<ProjectsQuotationItem> Items);
+
+public sealed record ProjectsQuotationScope(
+    IReadOnlyList<ProjectsQuotationPhase> Phases,
+    IReadOnlyList<ProjectsQuotationItem> Items,
+    string Assumptions,
+    string Exclusions);
+
+/// <summary>
+/// Lo que Proyectos lee de una cotización, en su vocabulario y <b>sin ningún campo de precio</b>: ni el de la fase ni el valor del ítem
+/// tienen dónde caer. <c>LeadMemberId</c> es el líder (<c>Quotation.AdvisorId</c>). Una estándar o una de noviembre llega con
+/// <c>HasProjectPlan = false</c> y <c>Scope = null</c>. <c>AcceptedOptionalPhaseIds</c> son las fases opcionales que el cliente aceptó al
+/// aprobar; qué fases son épica lo decide Proyectos (<c>QuotedScope.IncludedPhases</c>), no el adaptador.
+/// </summary>
+public sealed record ProjectsQuotationFacts(
+    Guid Id,
+    string Number,
+    Guid ClientId,
+    string? CustomerName,
+    Guid LeadMemberId,
+    bool HasProjectPlan,
+    bool IsApproved,
+    string? Name,
+    ProjectsQuotationScope? Scope,
+    IReadOnlyList<Guid> AcceptedOptionalPhaseIds);
+
+public sealed record ProjectsApprovedQuotation(Guid Id, string Number, string Name, string? CustomerName);
+
+/// <summary>Las cotizaciones vistas desde Proyectos. Declarado acá y no como referencia a <c>Modules.Quotations.*</c>: ningún módulo de
+/// negocio referencia a otro (<c>ProjectsLayerTests</c>) y el adaptador vive en Bootstrapper. No decide nada.</summary>
+public interface IProjectsQuotationSource
+{
+    /// <summary><c>null</c> si no existe en el tenant.</summary>
+    Task<ProjectsQuotationFacts?> FindAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken);
+
+    /// <summary>Las cotizaciones con plan en <c>Approved</c> del tenant, de la más nueva a la más vieja.</summary>
+    Task<IReadOnlyList<ProjectsApprovedQuotation>> ListApprovedAsync(Guid tenantId, CancellationToken cancellationToken);
 }

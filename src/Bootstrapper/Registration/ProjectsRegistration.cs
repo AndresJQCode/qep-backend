@@ -60,6 +60,28 @@ internal static class ProjectsRegistration
             Modules.Projects.Application.DeleteScopeTemplateHandler>();
         // Lo comparte crear y editar plantillas: cada roleId de las estimaciones es un rol del tenant.
         services.AddScoped<Modules.Projects.Application.ScopeTemplateRoles>();
+        services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.ListProjectsQuery, Modules.Projects.Application.ProjectListDto>,
+            Modules.Projects.Application.ListProjectsHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.GetProjectQuery, Modules.Projects.Application.ProjectBoardDto>,
+            Modules.Projects.Application.GetProjectHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.GetProjectQuotedScopeQuery, Modules.Projects.Application.QuotedScopeDto>,
+            Modules.Projects.Application.GetProjectQuotedScopeHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.ListProjectMembersQuery, IReadOnlyList<Modules.Projects.Application.ProjectMemberDto>>,
+            Modules.Projects.Application.ListProjectMembersHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.GetProjectQuotationPreviewQuery, Modules.Projects.Application.ProjectPreviewDto>,
+            Modules.Projects.Application.GetProjectQuotationPreviewHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.CreateProjectFromQuotationCommand, Modules.Projects.Application.ProjectBoardDto>,
+            Modules.Projects.Application.CreateProjectFromQuotationHandler>();
+        // Lo comparten crear y leer el tablero: el DTO del proyecto con los nombres resueltos.
+        services.AddScoped<Modules.Projects.Application.ProjectBoardComposer>();
+        // Lo comparten la vista previa y la creación: la cotización existe, está aprobada y no tiene proyecto.
+        services.AddScoped<Modules.Projects.Application.ProjectQuotationGate>();
         services.AddValidatorsFromAssemblyContaining<Modules.Projects.Application.ReplaceProjectRolesValidator>();
         return services;
     }
@@ -71,6 +93,10 @@ internal static class ProjectsRegistration
         services.AddScoped<Modules.Projects.Application.IProjectsSiigoCodes, ProjectsSiigoCodes>();
         // Spec 2026-12-15 §2 (D-17): la columna «cotizaciones» de la tabla de roles la cuenta Quotations (Projects no lo referencia).
         services.AddScoped<Modules.Projects.Application.IProjectRoleQuotationCounts, ProjectRoleQuotationCounts>();
+        // Spec 2026-12-19: quién puede ser responsable de un proyecto o trabajar su tablero sale de los roles (Tenancy y Authorization).
+        services.AddScoped<Modules.Projects.Application.IProjectsMemberDirectory, ProjectsMemberDirectory>();
+        // Spec 2026-12-19: Projects lee la cotización aprobada por un puerto propio; el adaptador no decide nada ni copia precios.
+        services.AddScoped<Modules.Projects.Application.IProjectsQuotationSource, ProjectsQuotationSource>();
         return services;
     }
 
@@ -102,6 +128,19 @@ internal static class ProjectsRegistration
             Shape = new("projects.project", "Proyectos", "manage"),
             OfferedWith = [ModuleKeys.Projects],
         });
+        // Spec 2026-12-19 (entrega 2, rebanada 1): de núcleo como los otros dos. Conceder el permiso a otro rol pasa por el techo de
+        // privilegios genérico; ninguna plantilla de rol lo lleva.
+        services.AddSingleton(new PermissionDefinition(
+            ProjectsPermissions.Work,
+            "Trabajar el tablero",
+            "Permite trabajar las historias del tablero de los proyectos y ser responsable de uno.",
+            "Proyectos",
+            "low",
+            RequiredModules: [])
+        {
+            Shape = new("projects.project", "Proyectos", "work"),
+            OfferedWith = [ModuleKeys.Projects],
+        });
         return services;
     }
 
@@ -113,5 +152,8 @@ internal static class ProjectsRegistration
                 policy => AddPermissionRequirement(policy, ProjectsPermissions.Read))
             .AddPolicy(
                 ProjectsPermissions.Manage,
-                policy => AddPermissionRequirement(policy, ProjectsPermissions.Manage));
+                policy => AddPermissionRequirement(policy, ProjectsPermissions.Manage))
+            .AddPolicy(
+                ProjectsPermissions.Work,
+                policy => AddPermissionRequirement(policy, ProjectsPermissions.Work));
 }

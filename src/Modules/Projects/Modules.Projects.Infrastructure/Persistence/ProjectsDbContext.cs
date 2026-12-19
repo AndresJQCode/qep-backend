@@ -20,11 +20,20 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
 
     internal const string ServiceTypeDefaultIndex = "IX_service_types_tenant_default";
 
+    /// <summary>El índice único parcial de «una cotización, un proyecto»: la red de la carrera entre dos creaciones.</summary>
+    internal const string ProjectQuotationIndex = "IX_projects_tenant_quotation";
+
     public DbSet<ProjectRole> Roles => Set<ProjectRole>();
 
     public DbSet<ServiceType> ServiceTypes => Set<ServiceType>();
 
     public DbSet<ScopeTemplate> ScopeTemplates => Set<ScopeTemplate>();
+
+    public DbSet<Project> Projects => Set<Project>();
+
+    public DbSet<ProjectEpic> ProjectEpics => Set<ProjectEpic>();
+
+    public DbSet<ProjectStory> ProjectStories => Set<ProjectStory>();
 
     // Proyección de escritura de audit.entries (ExcludeFromMigrations): el módulo Audit es dueño de la tabla.
     internal DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
@@ -35,6 +44,9 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         ConfigureRole(modelBuilder);
         ConfigureServiceType(modelBuilder);
         ConfigureScopeTemplate(modelBuilder);
+        ConfigureProject(modelBuilder);
+        ConfigureEpic(modelBuilder);
+        ConfigureStory(modelBuilder);
     }
 
     // Sin índice único sobre el nombre: el PUT reemplaza la lista entera, y intercambiar dos nombres en un guardado chocaría a mitad
@@ -116,5 +128,99 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         template.Property(value => value.CreatedAt).HasColumnName("created_at");
         template.Property(value => value.UpdatedAt).HasColumnName("updated_at");
         template.HasIndex(value => value.TenantId).HasDatabaseName("IX_scope_templates_tenant");
+    }
+
+    // Sin CHECK sobre status ni column: agregar un valor después sería una migración de contrato. La cotización y el cliente son
+    // referencias blandas (otros esquemas) y el cliente además se guarda como foto de texto. El alcance cotizado es jsonb: una foto
+    // inmutable que nunca se consulta por campo (calco de ConfigureScopeTemplate). Las épicas y las historias son filas porque las
+    // rebanadas siguientes las mueven, asignan y cuentan una por una.
+    private static void ConfigureProject(ModelBuilder modelBuilder)
+    {
+        var json = QuotedScope.JsonOptions;
+        var project = modelBuilder.Entity<Project>();
+        project.ToTable("projects", Schema);
+        project.HasKey(value => value.Id);
+        project.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        project.Property(value => value.TenantId).HasColumnName("tenant_id");
+        project.Property(value => value.Name).HasColumnName("name").HasMaxLength(Project.NameMaxLength);
+        project.Property(value => value.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(16);
+        project.Property(value => value.CustomerId).HasColumnName("customer_id");
+        project.Property(value => value.CustomerName).HasColumnName("customer_name").HasMaxLength(Project.CustomerNameMaxLength);
+        project.Property(value => value.QuotationId).HasColumnName("quotation_id");
+        project.Property(value => value.QuotationNumber).HasColumnName("quotation_number").HasMaxLength(20);
+        project.Property(value => value.ResponsibleMemberId).HasColumnName("responsible_member_id");
+        project.Property(value => value.QuotedScope)
+            .HasColumnName("quoted_scope")
+            .HasColumnType("jsonb")
+            .HasConversion(
+                new ValueConverter<QuotedScope?, string?>(
+                    value => value == null ? null : JsonSerializer.Serialize(value, json),
+                    text => text == null ? null : JsonSerializer.Deserialize<QuotedScope>(text, json)),
+                new ValueComparer<QuotedScope?>(
+                    (left, right) => JsonSerializer.Serialize(left, json) == JsonSerializer.Serialize(right, json),
+                    value => JsonSerializer.Serialize(value, json).GetHashCode(StringComparison.Ordinal),
+                    value => value == null ? null : JsonSerializer.Deserialize<QuotedScope>(JsonSerializer.Serialize(value, json), json)));
+        project.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
+        project.Property(value => value.CreatedAt).HasColumnName("created_at");
+        project.Property(value => value.UpdatedAt).HasColumnName("updated_at");
+        project.Ignore(value => value.OutOfScopeCount);
+        project.HasIndex(value => new { value.TenantId, value.QuotationId })
+            .IsUnique()
+            .HasFilter("quotation_id IS NOT NULL")
+            .HasDatabaseName(ProjectQuotationIndex);
+        project.HasIndex(value => new { value.TenantId, value.Status }).HasDatabaseName("IX_projects_tenant_status");
+        project.HasMany(value => value.Epics)
+            .WithOne()
+            .HasForeignKey(epic => epic.ProjectId)
+            .OnDelete(DeleteBehavior.Cascade);
+        project.Navigation(value => value.Epics).UsePropertyAccessMode(PropertyAccessMode.Field);
+        project.HasMany(value => value.Stories)
+            .WithOne()
+            .HasForeignKey(story => story.ProjectId)
+            .OnDelete(DeleteBehavior.Cascade);
+        project.Navigation(value => value.Stories).UsePropertyAccessMode(PropertyAccessMode.Field);
+    }
+
+    private static void ConfigureEpic(ModelBuilder modelBuilder)
+    {
+        var epic = modelBuilder.Entity<ProjectEpic>();
+        epic.ToTable("project_epics", Schema);
+        epic.HasKey(value => value.Id);
+        epic.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        epic.Property(value => value.TenantId).HasColumnName("tenant_id");
+        epic.Property(value => value.ProjectId).HasColumnName("project_id");
+        epic.Property(value => value.Name).HasColumnName("name").HasMaxLength(ProjectEpic.NameMaxLength);
+        epic.Property(value => value.Position).HasColumnName("position");
+        epic.Property(value => value.SourcePhaseId).HasColumnName("source_phase_id");
+        epic.HasIndex(value => new { value.ProjectId, value.Position })
+            .IsUnique()
+            .HasDatabaseName("IX_project_epics_project_position");
+    }
+
+    // La FK a la épica es NoAction: la rebanada que quita épicas decide qué pasa con sus historias. La clave HU-n no se mapea: sale del número.
+    private static void ConfigureStory(ModelBuilder modelBuilder)
+    {
+        var story = modelBuilder.Entity<ProjectStory>();
+        story.ToTable("project_stories", Schema);
+        story.HasKey(value => value.Id);
+        story.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        story.Property(value => value.TenantId).HasColumnName("tenant_id");
+        story.Property(value => value.ProjectId).HasColumnName("project_id");
+        story.Property(value => value.EpicId).HasColumnName("epic_id");
+        story.Property(value => value.Number).HasColumnName("number");
+        story.Property(value => value.Title).HasColumnName("title").HasMaxLength(ProjectStory.TitleMaxLength);
+        story.Property(value => value.Column).HasColumnName("column").HasConversion<string>().HasMaxLength(16);
+        story.Property(value => value.AssigneeMemberId).HasColumnName("assignee_member_id");
+        story.Property(value => value.SourceItemId).HasColumnName("source_item_id");
+        story.Property(value => value.ServiceTypeId).HasColumnName("service_type_id");
+        story.Property(value => value.OutOfScope).HasColumnName("out_of_scope");
+        story.Property(value => value.CreatedAt).HasColumnName("created_at");
+        story.Property(value => value.UpdatedAt).HasColumnName("updated_at");
+        story.Ignore(value => value.Key);
+        story.HasOne<ProjectEpic>().WithMany().HasForeignKey(value => value.EpicId).OnDelete(DeleteBehavior.NoAction);
+        story.HasIndex(value => new { value.ProjectId, value.Number })
+            .IsUnique()
+            .HasDatabaseName("IX_project_stories_project_number");
+        story.HasIndex(value => new { value.TenantId, value.ProjectId }).HasDatabaseName("IX_project_stories_tenant_project");
     }
 }

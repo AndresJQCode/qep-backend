@@ -30,6 +30,14 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
                 "The projects configuration changed while the update was being committed.",
                 exception);
         }
+        catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.ProjectQuotationIndex))
+        {
+            // Dos creaciones a la vez sobre la misma cotización: la comprobación previa de Application no las separa, el índice único sí.
+            throw new ResourceConflictException(
+                ProjectsErrorCodes.QuotationHasProject,
+                "That quotation already has a project.",
+                exception);
+        }
         catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.ServiceTypeNameIndex))
         {
             throw new ProjectsDomainException(

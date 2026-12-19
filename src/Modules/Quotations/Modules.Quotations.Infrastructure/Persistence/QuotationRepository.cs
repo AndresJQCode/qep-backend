@@ -179,6 +179,17 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
         return rows.ToDictionary(row => row.RoleId, row => row.Count);
     }
 
+    public async Task<IReadOnlyList<Quotation>> ListApprovedProjectPlansAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        await dbContext.Quotations
+            .AsNoTracking()
+            .Where(quotation =>
+                quotation.TenantId == tenantId
+                && quotation.ProjectStage != null
+                && quotation.Status == QuotationStatus.Approved)
+            .OrderByDescending(quotation => quotation.CreatedAt)
+            .ThenByDescending(quotation => quotation.QuotationNumber)
+            .ToListAsync(cancellationToken);
+
     private sealed class RoleCountRow
     {
         public Guid RoleId { get; init; }

@@ -1,0 +1,234 @@
+using BuildingBlocks.Application;
+using FluentValidation;
+using FluentValidation.Results;
+using Modules.Projects.Domain;
+using Modules.Tenancy.Application;
+
+namespace Modules.Projects.Application;
+
+public sealed record ListProjectsQuery(Guid TenantId, string? Status, string? Search) : IQuery<ProjectListDto>;
+
+/// <summary>El texto libre de la búsqueda lleva tope de largo: sin él, un <c>q</c> enorme llegaría hasta la consulta SQL. Mismo tope que <c>SearchPosProductsValidator</c>.</summary>
+public sealed class ListProjectsValidator : AbstractValidator<ListProjectsQuery>
+{
+    public ListProjectsValidator() => RuleFor(query => query.Search).MaximumLength(200);
+}
+
+/// <summary>
+/// La lista de proyectos (spec 2026-12-19) y, en la misma respuesta, las cotizaciones aprobadas que esperan su proyecto: sólo para quien
+/// tiene <c>projects.manage</c>; sin él, <c>null</c>. Las cotizaciones aprobadas se piden por el puerto y se les quitan las que ya tienen
+/// proyecto, en vez de paginar la lista de cotizaciones en un bucle.
+/// </summary>
+public sealed class ListProjectsHandler(
+    IExecutionContext executionContext,
+    ITenantModules tenantModules,
+    IProjectRepository projects,
+    IProjectsMemberDirectory members,
+    IProjectsQuotationSource quotations,
+    IValidator<ListProjectsQuery> validator)
+    : IQueryHandler<ListProjectsQuery, ProjectListDto>
+{
+    private const string NoName = "Sin nombre";
+
+    public async Task<ProjectListDto> HandleAsync(ListProjectsQuery query, CancellationToken cancellationToken)
+    {
+        await ProjectsAuthorization.EnsureAsync(
+            executionContext, tenantModules, query.TenantId, ProjectsPermissions.Read, cancellationToken);
+        await validator.ValidateAndThrowAsync(query, cancellationToken);
+        var status = ParseStatus(query.Status);
+
+        var rows = await projects.ListAsync(query.TenantId, status, query.Search, cancellationToken);
+        var names = await members.FindNamesAsync(
+            query.TenantId, rows.Select(row => row.ResponsibleMemberId).Distinct().ToList(), cancellationToken);
+        var items = rows
+            .Select(row => new ProjectListItemDto(
+                row.Id,
+                row.Name,
+                row.CustomerName,
+                row.QuotationId,
+                row.QuotationNumber,
+                names.GetValueOrDefault(row.ResponsibleMemberId) ?? NoName,
+                row.Status.ToString(),
+                row.StoriesDone,
+                row.StoriesTotal,
+                row.EpicsTotal))
+            .ToList();
+
+        return new ProjectListDto(items, ProjectsAuthorization.CanManage(executionContext)
+            ? await QuotationsWithoutProjectAsync(query.TenantId, cancellationToken)
+            : null);
+    }
+
+    private async Task<IReadOnlyList<QuotationWithoutProjectDto>> QuotationsWithoutProjectAsync(
+        Guid tenantId, CancellationToken cancellationToken)
+    {
+        var approved = await quotations.ListApprovedAsync(tenantId, cancellationToken);
+        var withProject = await projects.ListQuotationIdsWithProjectAsync(tenantId, cancellationToken);
+        return approved
+            .Where(quotation => !withProject.Contains(quotation.Id))
+            .Select(quotation => new QuotationWithoutProjectDto(
+                quotation.Id, quotation.Number, quotation.Name, quotation.CustomerName ?? NoName))
+            .ToList();
+    }
+
+    // Por nombre y no con Enum.TryParse, que aceptaría «1». Otro valor es un 422 con el campo en `errors`; vacío es «sin filtro».
+    private static ProjectStatus? ParseStatus(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        var name = Enum.GetNames<ProjectStatus>()
+            .FirstOrDefault(candidate => string.Equals(candidate, value.Trim(), StringComparison.OrdinalIgnoreCase));
+        return name is not null
+            ? Enum.Parse<ProjectStatus>(name)
+            : throw new ValidationException(
+                [new ValidationFailure("status", $"Usa uno de: {string.Join(", ", Enum.GetNames<ProjectStatus>())}.")]);
+    }
+}
+
+public sealed record GetProjectQuery(Guid TenantId, Guid Id) : IQuery<ProjectBoardDto>;
+
+/// <summary>El tablero de un proyecto (spec 2026-12-19). Un proyecto de otro tenant no se encuentra: 404 <c>projects.project.not_found</c>.</summary>
+public sealed class GetProjectHandler(
+    IExecutionContext executionContext,
+    ITenantModules tenantModules,
+    IProjectRepository projects,
+    ProjectBoardComposer composer)
+    : IQueryHandler<GetProjectQuery, ProjectBoardDto>
+{
+    public async Task<ProjectBoardDto> HandleAsync(GetProjectQuery query, CancellationToken cancellationToken)
+    {
+        await ProjectsAuthorization.EnsureAsync(
+            executionContext, tenantModules, query.TenantId, ProjectsPermissions.Read, cancellationToken);
+
+        var project = await projects.FindAsync(query.TenantId, query.Id, cancellationToken)
+            ?? throw ProjectsNotFound.Project(query.Id);
+        return await composer.ComposeAsync(query.TenantId, project, cancellationToken);
+    }
+}
+
+public sealed record GetProjectQuotedScopeQuery(Guid TenantId, Guid Id) : IQuery<QuotedScopeDto>;
+
+/// <summary>
+/// El alcance cotizado de un proyecto (spec 2026-12-19): la foto inmutable que se copió al crearlo, sin precios ni tarifas. Un proyecto
+/// sin cotización no la tiene: 404 <c>projects.project.no_quoted_scope</c>. Los nombres del rol y del tipo de servicio salen de los
+/// repositorios propios del módulo, archivados incluidos; un id que ya no existe viaja con el nombre en <c>null</c>.
+/// </summary>
+public sealed class GetProjectQuotedScopeHandler(
+    IExecutionContext executionContext,
+    ITenantModules tenantModules,
+    IProjectRepository projects,
+    IProjectRoleRepository roles,
+    IServiceTypeRepository serviceTypes)
+    : IQueryHandler<GetProjectQuotedScopeQuery, QuotedScopeDto>
+{
+    public async Task<QuotedScopeDto> HandleAsync(GetProjectQuotedScopeQuery query, CancellationToken cancellationToken)
+    {
+        await ProjectsAuthorization.EnsureAsync(
+            executionContext, tenantModules, query.TenantId, ProjectsPermissions.Read, cancellationToken);
+
+        var project = await projects.FindAsync(query.TenantId, query.Id, cancellationToken)
+            ?? throw ProjectsNotFound.Project(query.Id);
+        if (project.QuotedScope is not { } scope || project.QuotationId is not { } quotationId)
+        {
+            throw ProjectsNotFound.NoQuotedScope(query.Id);
+        }
+
+        var roleNames = (await roles.ListAsync(query.TenantId, cancellationToken)).ToDictionary(role => role.Id, role => role.Name);
+        var typeNames = (await serviceTypes.ListAsync(query.TenantId, cancellationToken)).ToDictionary(type => type.Id, type => type.Name);
+
+        QuotedItemDto ItemOf(QuotedItem item) => new(
+            item.Id,
+            item.Text,
+            item.Detail,
+            item.ServiceTypeId,
+            item.ServiceTypeId is { } typeId ? typeNames.GetValueOrDefault(typeId) : null,
+            item.Estimates
+                .Select(estimate => new QuotedEstimateDto(estimate.RoleId, roleNames.GetValueOrDefault(estimate.RoleId), estimate.Hours))
+                .ToList());
+
+        return new QuotedScopeDto(
+            quotationId,
+            project.QuotationNumber ?? string.Empty,
+            scope.Phases
+                .Select(phase => new QuotedPhaseDto(phase.Id, phase.Name, phase.Optional, phase.Accepted, phase.Items.Select(ItemOf).ToList()))
+                .ToList(),
+            scope.Items.Select(ItemOf).ToList(),
+            scope.Assumptions,
+            scope.Exclusions);
+    }
+}
+
+public sealed record ListProjectMembersQuery(Guid TenantId) : IQuery<IReadOnlyList<ProjectMemberDto>>;
+
+/// <summary>El selector de responsable (spec 2026-12-19): los miembros activos con <c>projects.work</c> o <c>projects.manage</c>.</summary>
+public sealed class ListProjectMembersHandler(
+    IExecutionContext executionContext,
+    ITenantModules tenantModules,
+    IProjectsMemberDirectory members)
+    : IQueryHandler<ListProjectMembersQuery, IReadOnlyList<ProjectMemberDto>>
+{
+    public async Task<IReadOnlyList<ProjectMemberDto>> HandleAsync(ListProjectMembersQuery query, CancellationToken cancellationToken)
+    {
+        await ProjectsAuthorization.EnsureAsync(
+            executionContext, tenantModules, query.TenantId, ProjectsPermissions.Read, cancellationToken);
+
+        return (await members.ListEligibleAsync(query.TenantId, cancellationToken))
+            .Select(member => new ProjectMemberDto(member.MemberId, member.Name, member.Email))
+            .ToList();
+    }
+}
+
+/// <summary>
+/// El tablero tal como la pantalla lo dibuja, compartido por crear y leer: una sola llamada a <c>FindNamesAsync</c> con el responsable y los
+/// asignados; las épicas por <c>Position</c> y las historias por <c>Number</c>. <c>LoggedMinutes</c> vale 0 y <c>AllowedActions</c> va vacía
+/// hasta que existan el registro de tiempo y las acciones del tablero: cada rebanada agrega la suya.
+/// </summary>
+public sealed class ProjectBoardComposer(IProjectsMemberDirectory members)
+{
+    private const string NoName = "Sin nombre";
+
+    public async Task<ProjectBoardDto> ComposeAsync(Guid tenantId, Project project, CancellationToken cancellationToken)
+    {
+        var memberIds = project.Stories
+            .Where(story => story.AssigneeMemberId is not null)
+            .Select(story => story.AssigneeMemberId!.Value)
+            .Append(project.ResponsibleMemberId)
+            .Distinct()
+            .ToList();
+        var names = await members.FindNamesAsync(tenantId, memberIds, cancellationToken);
+
+        return new ProjectBoardDto(
+            project.Id,
+            project.Name,
+            project.Status.ToString(),
+            project.Version,
+            project.CustomerId,
+            project.CustomerName,
+            project.QuotationId,
+            project.QuotationNumber,
+            project.ResponsibleMemberId,
+            names.GetValueOrDefault(project.ResponsibleMemberId) ?? NoName,
+            project.Epics
+                .OrderBy(epic => epic.Position)
+                .Select(epic => new ProjectEpicDto(epic.Id, epic.Name, epic.Position, epic.SourcePhaseId))
+                .ToList(),
+            project.Stories
+                .OrderBy(story => story.Number)
+                .Select(story => new ProjectStoryDto(
+                    story.Id,
+                    story.Key,
+                    story.EpicId,
+                    story.Title,
+                    story.Column.ToString(),
+                    story.AssigneeMemberId,
+                    story.AssigneeMemberId is { } assignee ? names.GetValueOrDefault(assignee) : null,
+                    0,
+                    story.OutOfScope))
+                .ToList(),
+            project.OutOfScopeCount,
+            []);
+    }
+}

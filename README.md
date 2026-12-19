@@ -7236,6 +7236,40 @@ no queda en el log de acceso de la SPA. La pantalla lo lee de `location.hash`, l
 **Persistencia.** `quotations.project_approval_links` (sólo el SHA-256 del token; sin IP ni navegador). La migración `AddProjectApprovalLinks`
 sólo crea la tabla y sus índices. La rebanada 5 tiene que estar en producción antes.
 
+### Proyectos (crear el proyecto desde la cotización aprobada)
+
+Rebanada 1 de 8 de la entrega 2 de «Proyectos» (spec `docs/superpowers/specs/2026-12-19-projects-from-quotation-design.md`, tarjeta 557 del
+tablero): el **proyecto** (`Project`) con sus **épicas** (`ProjectEpic`) e **historias** (`ProjectStory`), que nace de una cotización de proyecto
+`Approved`. Una épica por fase incluida (una fase opcional es épica sólo si el cliente la aceptó al aprobar: `QuotedScope.IncludedPhases`, una
+sola fuente) y una historia por ítem en `ToDo`, con clave `HU-1…` correlativa por proyecto; los ítems sueltos nacen como historias sin épica.
+El **alcance cotizado** (`QuotedScope`, `jsonb`) es una foto inmutable del alcance aprobado **sin precios ni tarifas**: editar la cotización
+después no la cambia. Projects lee la cotización por un puerto propio (`IProjectsQuotationSource`, adaptador `ProjectsQuotationSource` en
+Bootstrapper, que no decide nada) y los miembros por `IProjectsMemberDirectory` (adaptador `ProjectsMemberDirectory`).
+
+**Permiso nuevo:** `projects.work` («Trabajar el tablero», categoría «Proyectos», forma `projects.project`, acción `work`), de núcleo con
+`OfferedWith = [projects]`. De fábrica sólo `admin` lo tiene; ninguna plantilla de rol; conceder a otro rol pasa por el techo de privilegios.
+Elegible como responsable es el miembro `Active` cuyos roles conceden `projects.work` **o** `projects.manage`.
+
+**Rutas**, bajo `/api/v1/tenants/{tenantId}/projects` (otra empresa en la ruta: `403 authorization.denied`; un proyecto de la propia empresa que
+no existe: `404 projects.project.not_found`):
+
+| Método y ruta | Política | Qué hace |
+| --- | --- | --- |
+| `GET /?status=&q=` | `projects.read` | `{ items[{ id, name, customerName, quotationId, quotationNumber, responsibleName, status, storiesDone, storiesTotal, epicsTotal }], quotationsWithoutProject[{ id, number, name, customerName }] }`; este último es `null` sin `projects.manage`. `status`: `Active` o `Paused` (por nombre; otro valor es `422 validation.failed` en `status`). `q` busca sin comodines por nombre del proyecto o del cliente |
+| `GET /quotations/{quotationId}/project-preview` | `projects.manage` | Épicas e historias que nacerían, fases opcionales excluidas y el líder como responsable sugerido (`leadMemberId`, `null` si no es elegible). Los ítems sueltos no se muestran |
+| `POST /from-quotation` `{ quotationId, name, responsibleMemberId }` | `projects.manage` | `201` con el tablero y `Location`. Audita `projects.project.created` en la misma transacción |
+| `GET /{id}` | `projects.read` | El tablero: épicas por `position`, historias por `number`, `column` por nombre, `loggedMinutes` 0, `allowedActions` vacía |
+| `GET /{id}/quoted-scope` | `projects.read` | Fases (también las opcionales no aceptadas, con `accepted: false`), ítems, supuestos, exclusiones y horas por rol, con los nombres de rol y tipo de servicio; `404 projects.project.no_quoted_scope` en un proyecto sin cotización |
+| `GET /members` | `projects.read` | `[{ memberId, name, email }]` de los miembros elegibles, por nombre |
+
+Errores: `404 projects.quotation.not_found`; `422 projects.project.quotation_not_approved` (sin plan o no `Approved`);
+`409 projects.project.quotation_has_project` (también la carrera de dos creaciones: lo traduce `ProjectsUnitOfWork` desde el índice único
+`IX_projects_tenant_quotation`, no la comprobación previa); `422 projects.project.responsible_not_eligible` (con `errors.responsibleMemberId`);
+`422 validation.failed` con `errors.name`, `errors.quotationId` o `errors.responsibleMemberId`.
+
+**Migración:** `Projects` `AddProjects` (tablas `projects`, `project_epics` y `project_stories`), aditiva: el `Up` sólo crea.
+**Eliminar una empresa:** las tres tablas nuevas van en `ProjectsTenantDataPurger`.
+
 ### Soporte
 
 Módulo `Modules.Support.{Domain,Application,Infrastructure,Api}`, esquema `support`, clave de módulo `support` (sin dependencias,
