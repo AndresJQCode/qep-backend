@@ -815,6 +815,40 @@ public sealed class QuotationPdfDocumentMapperTests
         Assert.Null(document.Scope);
     }
 
+    // Tarjeta 554: con una variante por fase, la tabla de líneas deja deducir el precio de cada fase que la vista oculta; las líneas
+    // no viajan a `qcode-pdf`. Los totales y la fase opcional (que conserva su precio) siguen.
+    [Fact]
+    public void APlanThatHidesPhasePricesCarriesNoLines()
+    {
+        var prices = new ProjectPricingFixtures();
+        var quotation = prices.PricedQuotation(new ProjectClientViewSettings(ShowPhasePrices: false, ShowHours: false));
+        var view = ProjectPricingFixtures.ClientViewOf(quotation);
+
+        var document = QuotationPdfDocumentMapper.From(Response(), Calendar, logo: null, projectView: view, hideItems: true);
+
+        Assert.Empty(document.Items);
+        Assert.False(document.ShowItems);
+        Assert.Equal([null, null, null, null, 9_500_000m], document.ProjectPlan!.Phases.Select(phase => phase.Price));
+        Assert.Equal((1290857.15m, 245262.85m, 1536120m), (document.Subtotal, document.TaxAmount, document.Total));
+    }
+
+    [Fact]
+    public void WithoutHidingTheDocumentKeepsItsLines()
+    {
+        var prices = new ProjectPricingFixtures();
+        var view = ProjectPricingFixtures.ClientViewOf(prices.PricedQuotation());
+
+        var withPlan = QuotationPdfDocumentMapper.From(Response(), Calendar, logo: null, projectView: view);
+        var withoutPlan = Map(Response());
+
+        foreach (var document in new[] { withPlan, withoutPlan })
+        {
+            Assert.True(document.ShowItems);
+            Assert.Equal(["BRONCEADOR RITUAL DEL SOL", "COMBO JALEA REAL 3"], document.Items.Select(line => line.ProductName));
+            Assert.Equal([366180m, 1169940m], document.Items.Select(line => line.LineTotal));
+        }
+    }
+
     private static QuotationResponse Response() => new(
         Guid.CreateVersion7(),
         "QUO-2026-0042",

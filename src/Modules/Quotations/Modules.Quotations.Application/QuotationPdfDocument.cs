@@ -108,7 +108,11 @@ public sealed record QuotationPdfDocument(
     /// <summary>El plan de una cotización de proyecto con alcance en horas (spec 2026-12-15 de precio): fases, plan de pagos, soporte,
     /// supuestos y exclusiones, tal como los ve el cliente; null en las demás. Sale de <see cref="ProjectClientViewDto"/>, nunca del
     /// detalle del líder: ni tarifas, ni sugerido, ni comentarios, ni lo que pidió el cliente.</summary>
-    QuotationPdfProjectPlan? ProjectPlan = null);
+    QuotationPdfProjectPlan? ProjectPlan = null,
+    /// <summary>Si la plantilla dibuja la tabla de líneas. Es false sólo en una cotización con plan cuya vista oculta el precio de las
+    /// fases (tarjeta 554): con una variante por fase, la tabla deja deducir ese precio. Con false, <see cref="Items"/> va vacío,
+    /// como <see cref="Shipping"/> con <see cref="IsStorePickup"/>: los precios de línea no viajan a <c>qcode-pdf</c>.</summary>
+    bool ShowItems = true);
 
 /// <summary>
 /// Viaja como texto (<c>"Quotation"</c> / <c>"Order"</c>) en <c>data.kind</c>: la plantilla compara
