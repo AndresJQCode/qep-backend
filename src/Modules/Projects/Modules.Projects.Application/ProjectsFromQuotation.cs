@@ -84,7 +84,7 @@ public sealed class GetProjectQuotationPreviewHandler(
         return new ProjectPreviewDto(
             facts.Number,
             facts.Name ?? facts.Number,
-            facts.CustomerName ?? "Sin nombre",
+            facts.CustomerName ?? ProjectBoardComposer.NoName,
             lead,
             scope.IncludedPhases
                 .Select(phase => new ProjectPreviewEpicDto(
@@ -163,7 +163,7 @@ public sealed class CreateProjectFromQuotationHandler(
             command.TenantId,
             request.Name!,
             responsibleId,
-            new ProjectQuotationOrigin(facts.Id, facts.Number, facts.ClientId, facts.CustomerName ?? "Sin nombre"),
+            new ProjectQuotationOrigin(facts.Id, facts.Number, facts.ClientId, facts.CustomerName ?? ProjectBoardComposer.NoName),
             QuotedScopeMapping.From(facts),
             now);
         projects.Add(project);
