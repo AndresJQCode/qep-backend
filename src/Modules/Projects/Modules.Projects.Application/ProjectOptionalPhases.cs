@@ -40,7 +40,7 @@ public sealed class AddProjectOptionalPhaseHandler(
             ?? throw ProjectsNotFound.Project(command.ProjectId);
         ProjectVersions.Ensure(project, command.ExpectedVersion);
 
-        if (project.QuotedScope?.FindPhase(command.PhaseId) is { Optional: true, Accepted: true })
+        if (project.QuotedScope?.FindPhase(command.PhaseId) is { IsAddedOptional: true })
         {
             throw new ResourceConflictException(ProjectsErrorCodes.PhaseAlreadyAdded, "That optional phase is already in the project.");
         }

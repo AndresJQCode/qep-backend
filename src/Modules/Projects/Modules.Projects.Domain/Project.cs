@@ -74,7 +74,8 @@ public sealed class Project
     public IReadOnlyList<ProjectStory> Stories => _stories;
 
     /// <summary>Las fases opcionales de la foto que todavía no están en el proyecto, en el orden del alcance; vacía en un proyecto en
-    /// blanco. Una sola fuente para el tablero y para la regla de <see cref="AddOptionalPhase"/>.</summary>
+    /// blanco. El predicado vive en <see cref="QuotedPhase.IsPendingOptional"/>, el mismo que usa <see cref="AddOptionalPhase"/> (vía
+    /// <see cref="QuotedScope.WithOptionalPhaseAccepted"/>): una sola fuente para el tablero y para la regla.</summary>
     public IReadOnlyList<QuotedPhase> AvailableOptionalPhases => QuotedScope?.ExcludedOptionalPhases ?? [];
 
     public int OutOfScopeCount => Stories.Count(story => story.OutOfScope);
@@ -323,14 +324,14 @@ public sealed class Project
     public ProjectEpic AddOptionalPhase(Guid phaseId, Guid? actorMemberId, DateTimeOffset now)
     {
         var phase = QuotedScope?.FindPhase(phaseId);
-        if (phase is not { Optional: true })
+        if (phase is null || !phase.Optional)
         {
             throw new ProjectsDomainException(
                 ProjectsErrorCodes.PhaseNotOptional,
                 "The phase does not exist in the quotation or is not optional.");
         }
 
-        if (phase.Accepted)
+        if (phase.IsAddedOptional)
         {
             throw new InvalidOperationException($"Phase {phaseId} is already in project {Id}.");
         }

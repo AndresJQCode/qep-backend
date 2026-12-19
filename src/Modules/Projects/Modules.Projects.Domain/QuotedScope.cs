@@ -34,6 +34,15 @@ public sealed record QuotedPhase(Guid Id, string Name, bool Optional, bool Accep
         && Items.SequenceEqual(other.Items);
 
     public override int GetHashCode() => HashCode.Combine(Id, Name, Optional, Accepted, Items.Count);
+
+    /// <summary>Opcional que el cliente no aceptó y el proyecto aún no agregó: la que <see cref="Project.AddOptionalPhase"/> admite y el
+    /// tablero ofrece. Una sola definición del predicado; calculada, no se guarda en el <c>jsonb</c>.</summary>
+    [JsonIgnore]
+    public bool IsPendingOptional => Optional && !Accepted;
+
+    /// <summary>Opcional que ya está en el proyecto (aceptada al aprobar o agregada después): agregarla otra vez es 409.</summary>
+    [JsonIgnore]
+    public bool IsAddedOptional => Optional && Accepted;
 }
 
 /// <summary>Dónde está un ítem en el alcance: en una fase o suelto (<see cref="Phase"/> <c>null</c>).</summary>
@@ -61,7 +70,7 @@ public sealed record QuotedScope(
     public IReadOnlyList<QuotedPhase> IncludedPhases => Phases.Where(phase => !phase.Optional || phase.Accepted).ToList();
 
     [JsonIgnore]
-    public IReadOnlyList<QuotedPhase> ExcludedOptionalPhases => Phases.Where(phase => phase.Optional && !phase.Accepted).ToList();
+    public IReadOnlyList<QuotedPhase> ExcludedOptionalPhases => Phases.Where(phase => phase.IsPendingOptional).ToList();
 
     /// <summary>Busca el ítem en las fases y después en los sueltos; <c>null</c> si no está.</summary>
     public QuotedItemLocation? Locate(Guid itemId)
@@ -88,7 +97,7 @@ public sealed record QuotedScope(
     public QuotedScope WithOptionalPhaseAccepted(Guid phaseId)
     {
         var phase = FindPhase(phaseId);
-        if (phase is not { Optional: true, Accepted: false })
+        if (phase is not { IsPendingOptional: true })
         {
             throw new InvalidOperationException($"Phase {phaseId} is not an optional phase waiting to be added.");
         }
