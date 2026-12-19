@@ -60,6 +60,9 @@ internal static class ProjectsRegistration
             Modules.Projects.Application.DeleteScopeTemplateHandler>();
         // Lo comparte crear y editar plantillas: cada roleId de las estimaciones es un rol del tenant.
         services.AddScoped<Modules.Projects.Application.ScopeTemplateRoles>();
+        services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.ListProjectMembersQuery, IReadOnlyList<Modules.Projects.Application.ProjectMemberDto>>,
+            Modules.Projects.Application.ListProjectMembersHandler>();
         services.AddValidatorsFromAssemblyContaining<Modules.Projects.Application.ReplaceProjectRolesValidator>();
         return services;
     }
@@ -71,6 +74,8 @@ internal static class ProjectsRegistration
         services.AddScoped<Modules.Projects.Application.IProjectsSiigoCodes, ProjectsSiigoCodes>();
         // Spec 2026-12-15 §2 (D-17): la columna «cotizaciones» de la tabla de roles la cuenta Quotations (Projects no lo referencia).
         services.AddScoped<Modules.Projects.Application.IProjectRoleQuotationCounts, ProjectRoleQuotationCounts>();
+        // Spec 2026-12-19: quién puede ser responsable de un proyecto o trabajar su tablero sale de los roles (Tenancy y Authorization).
+        services.AddScoped<Modules.Projects.Application.IProjectsMemberDirectory, ProjectsMemberDirectory>();
         return services;
     }
 

@@ -25,6 +25,11 @@ internal static class ProjectsAuthorization
     public static bool CanSeeRates(IExecutionContext executionContext) =>
         executionContext.HasPermission(ProjectsPermissions.Manage);
 
+    /// <summary>Quien gestiona proyectos ve además lo que sólo a él le toca (las cotizaciones aprobadas que esperan su proyecto). No se
+    /// reutiliza <see cref="CanSeeRates"/>: su nombre dice tarifas.</summary>
+    public static bool CanManage(IExecutionContext executionContext) =>
+        executionContext.HasPermission(ProjectsPermissions.Manage);
+
     public static RequestForbiddenException Denied() =>
         new("authorization.denied", "The subject cannot perform this projects operation for this tenant.");
 }

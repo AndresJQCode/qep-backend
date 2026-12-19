@@ -133,3 +133,19 @@ public interface IProjectsAuditPublisher
         IReadOnlyCollection<string> changedFields,
         DateTimeOffset occurredAt);
 }
+
+public sealed record ProjectsMember(Guid MemberId, string Name, string? Email);
+
+/// <summary>Los miembros de la empresa vistos desde Proyectos. El adaptador vive en Bootstrapper: Projects.Application no ve Tenancy por
+/// dentro ni Authorization, y quién concede <c>projects.work</c> o <c>projects.manage</c> sale de los roles.</summary>
+public interface IProjectsMemberDirectory
+{
+    /// <summary>Las membresías activas del tenant cuyos roles conceden <c>projects.work</c> o <c>projects.manage</c>, por nombre.</summary>
+    Task<IReadOnlyList<ProjectsMember>> ListEligibleAsync(Guid tenantId, CancellationToken cancellationToken);
+
+    Task<bool> IsEligibleAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken);
+
+    /// <summary>El nombre visible (regla de consola: nombre o correo) en cualquier estado; las membresías sin ninguno de los dos no vienen.</summary>
+    Task<IReadOnlyDictionary<Guid, string>> FindNamesAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken);
+}

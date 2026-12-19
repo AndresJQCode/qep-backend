@@ -16,6 +16,12 @@ public static class ProjectsEndpoints
             .MapGroup("/api/v1/tenants/{tenantId:guid}/projects")
             .WithTags("Projects");
 
+        // Los literales «members» y «quotations» van antes de «{id:guid}»: las rutas con guid no los capturan, pero el orden documenta que no chocan.
+        group.MapGet("/members", ListMembersAsync)
+            .RequireAuthorization(ProjectsPermissions.Read)
+            .Produces<IReadOnlyList<ProjectMemberDto>>()
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
         group.MapGet("/roles", ListRolesAsync)
             .RequireAuthorization(ProjectsPermissions.Read)
             .Produces<IReadOnlyList<ProjectRoleDto>>()
@@ -100,6 +106,10 @@ public static class ProjectsEndpoints
 
         return endpoints;
     }
+
+    private static async Task<IResult> ListMembersAsync(
+        Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new ListProjectMembersQuery(tenantId), cancellationToken));
 
     private static async Task<IResult> ListScopeTemplatesAsync(
         Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>

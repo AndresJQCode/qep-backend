@@ -1,0 +1,127 @@
+namespace Modules.Projects.Application;
+
+// Las APIs de este módulo son backend for frontend: la forma de cada respuesta es la que la pantalla dibuja, y el motivo de cada decisión
+// discutible va en el DTO, porque desde acá no se ve la pantalla que la obligó. Ningún DTO de este archivo trae un campo de precio, valor
+// o tarifa: el proyecto copia el alcance aprobado sin precios, y quien lee el tablero no tiene por qué verlos.
+
+/// <summary>
+/// El cuerpo de <c>POST /from-quotation</c> tal como llega por el cable: todo anulable para que su ausencia sea un
+/// <c>validation.failed</c> con el campo (<c>name</c>, <c>quotationId</c>, <c>responsibleMemberId</c>) y no un 400 del binding, que es
+/// el único 422 que el formulario sabe leer para marcar el input.
+/// </summary>
+public sealed record CreateProjectFromQuotationRequest(Guid? QuotationId, string? Name, Guid? ResponsibleMemberId);
+
+/// <summary>
+/// La pantalla de proyectos: la lista y, en la misma respuesta, las cotizaciones aprobadas que esperan su proyecto.
+/// <c>QuotationsWithoutProject</c> viaja <c>null</c> (no se omite ni va vacío) sin <c>projects.manage</c>: así la pantalla esconde el
+/// bloque sin conocer el permiso. Es la misma respuesta porque la pantalla los pinta juntos y un segundo viaje sólo la haría parpadear.
+/// </summary>
+public sealed record ProjectListDto(
+    IReadOnlyList<ProjectListItemDto> Items,
+    IReadOnlyList<QuotationWithoutProjectDto>? QuotationsWithoutProject);
+
+/// <summary>
+/// Una fila de la lista. <c>Status</c> viaja por nombre (<c>Active</c>, <c>Paused</c>): el diccionario lo tiene el frontend. Los conteos
+/// <c>StoriesDone</c>, <c>StoriesTotal</c> y <c>EpicsTotal</c> los calcula el servidor porque la lista no trae las historias, y la barra
+/// de avance no se puede armar sin ellas. <c>ResponsibleName</c> viene resuelto para que la pantalla no cruce ids.
+/// </summary>
+public sealed record ProjectListItemDto(
+    Guid Id,
+    string Name,
+    string CustomerName,
+    Guid? QuotationId,
+    string? QuotationNumber,
+    string ResponsibleName,
+    string Status,
+    int StoriesDone,
+    int StoriesTotal,
+    int EpicsTotal);
+
+/// <summary>Una cotización de proyecto aprobada que todavía no tiene proyecto. El nombre del cliente viene resuelto (no se cruza en la pantalla).</summary>
+public sealed record QuotationWithoutProjectDto(Guid Id, string Number, string Name, string CustomerName);
+
+/// <summary>
+/// Lo que la pantalla de crear muestra antes de confirmar: las épicas y las historias que nacerán y las fases opcionales que el cliente no
+/// aceptó (no son épica). <c>LeadMemberId</c> es el líder de la cotización sólo si puede ser responsable (<c>projects.work</c> o
+/// <c>projects.manage</c>), para preseleccionarlo; <c>null</c> si no, y la pantalla deja el selector vacío. Los ítems sueltos (fuera de
+/// toda fase) no se muestran acá: el contrato no tiene dónde, pero sí nacen como historias sin épica.
+/// </summary>
+public sealed record ProjectPreviewDto(
+    string QuotationNumber,
+    string Name,
+    string CustomerName,
+    Guid? LeadMemberId,
+    IReadOnlyList<ProjectPreviewEpicDto> Epics,
+    IReadOnlyList<ProjectPreviewPhaseDto> ExcludedOptionalPhases);
+
+public sealed record ProjectPreviewEpicDto(Guid PhaseId, string Name, IReadOnlyList<ProjectPreviewStoryDto> Stories);
+
+public sealed record ProjectPreviewStoryDto(Guid ItemId, string Title);
+
+public sealed record ProjectPreviewPhaseDto(Guid PhaseId, string Name);
+
+/// <summary>
+/// El tablero de un proyecto, entero: las épicas por <c>Position</c> y las historias por <c>Number</c>, que es el orden en que la pantalla
+/// las dibuja. <c>Status</c> y <c>Column</c> viajan por nombre. <c>ResponsibleName</c> y <c>AssigneeName</c> vienen resueltos para que la
+/// pantalla no cruce ids; <c>AssigneeName</c> es <c>null</c> sin asignado. <c>LoggedMinutes</c> vale 0 hasta que exista el registro de
+/// tiempo. <c>AllowedActions</c> dice qué puede hacer quien lo pide, para que la pantalla no replique la regla de permisos; vacía mientras
+/// el tablero sea de sólo lectura.
+/// </summary>
+public sealed record ProjectBoardDto(
+    Guid Id,
+    string Name,
+    string Status,
+    long Version,
+    Guid CustomerId,
+    string CustomerName,
+    Guid? QuotationId,
+    string? QuotationNumber,
+    Guid ResponsibleMemberId,
+    string ResponsibleName,
+    IReadOnlyList<ProjectEpicDto> Epics,
+    IReadOnlyList<ProjectStoryDto> Stories,
+    int OutOfScopeCount,
+    IReadOnlyList<string> AllowedActions);
+
+public sealed record ProjectEpicDto(Guid Id, string Name, int Position, Guid? SourcePhaseId);
+
+public sealed record ProjectStoryDto(
+    Guid Id,
+    string Key,
+    Guid? EpicId,
+    string Title,
+    string Column,
+    Guid? AssigneeMemberId,
+    string? AssigneeName,
+    int LoggedMinutes,
+    bool OutOfScope);
+
+/// <summary>
+/// El alcance tal como se aprobó, sin precios ni tarifas. Trae también las fases opcionales que el cliente no aceptó
+/// (<c>Accepted = false</c>) para que la pantalla las muestre tachadas sin pedir la cotización. <c>ServiceTypeName</c> y <c>RoleName</c>
+/// vienen resueltos (archivados incluidos) para que la pantalla no cruce ids; son <c>null</c> si el tipo o el rol ya no existen. Las horas
+/// no son precio: la tarifa del rol no viaja.
+/// </summary>
+public sealed record QuotedScopeDto(
+    Guid QuotationId,
+    string QuotationNumber,
+    IReadOnlyList<QuotedPhaseDto> Phases,
+    IReadOnlyList<QuotedItemDto> Items,
+    string Assumptions,
+    string Exclusions);
+
+public sealed record QuotedPhaseDto(Guid PhaseId, string Name, bool Optional, bool Accepted, IReadOnlyList<QuotedItemDto> Items);
+
+public sealed record QuotedItemDto(
+    Guid ItemId,
+    string Text,
+    string? Detail,
+    Guid? ServiceTypeId,
+    string? ServiceTypeName,
+    IReadOnlyList<QuotedEstimateDto> Estimates);
+
+public sealed record QuotedEstimateDto(Guid RoleId, string? RoleName, decimal Hours);
+
+/// <summary>Un miembro que puede ser responsable de un proyecto o trabajar su tablero: el selector de la pantalla. <c>Email</c> es
+/// <c>null</c> si la cuenta no tiene correo; el nombre es el visible de la consola (nombre o correo).</summary>
+public sealed record ProjectMemberDto(Guid MemberId, string Name, string? Email);
