@@ -231,4 +231,56 @@ public sealed class ProjectTests
         Assert.Null(story.ServiceTypeId);
         Assert.Equal(2, project.Version);
     }
+
+    [Fact]
+    public void AcceptingAnOptionalPhaseReturnsANewScopeWithOnlyThatPhaseChanged()
+    {
+        var original = Scope();
+
+        var accepted = original.WithOptionalPhaseAccepted(IntegrationsPhase);
+
+        Assert.NotSame(original, accepted);
+        var integrations = Assert.Single(accepted.Phases, phase => phase.Name == "Integraciones");
+        Assert.True(integrations.Accepted);
+        Assert.True(integrations.Optional);
+        Assert.Equal(original.Phases[0], accepted.Phases[0]);
+        Assert.Equal(original.Phases[1], accepted.Phases[1]);
+        Assert.Equal(["Descubrimiento", "App móvil", "Integraciones"], accepted.Phases.Select(phase => phase.Name));
+        Assert.Equal(original.Phases[2].Items, integrations.Items);
+        Assert.Equal(8m, integrations.Items[0].Estimates[0].Hours);
+        Assert.Equal(original.Items, accepted.Items);
+        Assert.Equal("El cliente aporta el contenido.", accepted.Assumptions);
+        Assert.Equal("No incluye hosting.", accepted.Exclusions);
+        Assert.False(original.Phases[2].Accepted);
+        Assert.Empty(accepted.ExcludedOptionalPhases);
+    }
+
+    [Fact]
+    public void AcceptingAMandatoryUnknownOrAcceptedPhaseIsABug()
+    {
+        var scope = Scope();
+
+        Assert.Throws<InvalidOperationException>(() => scope.WithOptionalPhaseAccepted(DiscoveryPhase));
+        Assert.Throws<InvalidOperationException>(() => scope.WithOptionalPhaseAccepted(Guid.Parse("01900000-0000-7000-8000-000000000cff")));
+        Assert.Throws<InvalidOperationException>(() => scope.WithOptionalPhaseAccepted(MobilePhase));
+    }
+
+    [Fact]
+    public void FindPhaseReturnsThePhaseOrNull()
+    {
+        var scope = Scope();
+
+        Assert.Equal("Integraciones", scope.FindPhase(IntegrationsPhase)?.Name);
+        Assert.Null(scope.FindPhase(ConnectorItem));
+    }
+
+    [Fact]
+    public void TheAvailableOptionalPhasesAreTheOnesNotYetInTheProject()
+    {
+        var project = Create();
+        var blank = Project.CreateBlank(TenantId, "Mantenimiento del portal", Responsible, CustomerId, "Verde Esencial S.A.S.", Now);
+
+        Assert.Equal(["Integraciones"], project.AvailableOptionalPhases.Select(phase => phase.Name));
+        Assert.Empty(blank.AvailableOptionalPhases);
+    }
 }
