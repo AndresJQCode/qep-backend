@@ -139,9 +139,10 @@ public sealed class PosRegisterEdgeApiTests
         Assert.Contains("validation.failed", await tooMany.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
     }
 
-    // Carry B8: un nombre en blanco no puede dejar el GUID congelado como nombre del cajero.
+    // Carry B8: un nombre en blanco no puede dejar el GUID congelado como nombre del cajero. Desde 2cefe9f82 tampoco el correo: el
+    // nombre sale impreso en el ticket, así que sin nombre de membresía queda una etiqueta.
     [Fact]
-    public async Task TheCashierNameFallsBackToTheEmailNeverToTheMembershipId()
+    public async Task TheCashierNameFallsBackToALabelNeverToTheEmailOrTheMembershipId()
     {
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString());
@@ -153,7 +154,8 @@ public sealed class PosRegisterEdgeApiTests
 
         var context = await world.Admin.GetFromJsonAsync<RegisterContextResponse>($"{world.Url}/register", TestContext.Current.CancellationToken);
 
-        Assert.Contains("@", context!.Cashier.Name, StringComparison.Ordinal);
+        Assert.Equal("Cajero", context!.Cashier.Name);
+        Assert.DoesNotContain("@", context.Cashier.Name, StringComparison.Ordinal);
         Assert.NotEqual(context.Cashier.MemberId.ToString(), context.Cashier.Name);
     }
 
@@ -275,6 +277,16 @@ public sealed class PosRegisterEdgeApiTests
             database,
             "UPDATE pos.sales SET cash_session_id = @foreign WHERE tenant_id = @t",
             ("foreign", foreign.Id), ("t", world.Tenant.TenantId));
+
+        // Sin nombre de membresía los dos cajeros salen como «Cajero» y la prueba no distinguiría nada.
+        await ExecuteSqlAsync(
+            database,
+            "UPDATE tenancy.memberships SET display_name = @name WHERE tenant_id = @tenantId AND user_id = @userId",
+            ("name", "Cajera Propia"), ("tenantId", world.Tenant.TenantId), ("userId", world.Tenant.OwnerUserId));
+        await ExecuteSqlAsync(
+            database,
+            "UPDATE tenancy.memberships SET display_name = @name WHERE tenant_id = @tenantId AND user_id = @userId",
+            ("name", "Cajera Ajena"), ("tenantId", other.Tenant.TenantId), ("userId", other.Tenant.OwnerUserId));
 
         var foreignCashier = (await other.Admin.GetFromJsonAsync<RegisterContextResponse>(
             $"{other.Url}/register", TestContext.Current.CancellationToken))!.Cashier.Name;
