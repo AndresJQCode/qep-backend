@@ -289,6 +289,14 @@ En el grupo `/api/v1/tenants/{tenantId:guid}/projects`, todas con `ProjectsIfMat
 - **`epicId` de otra épica al crear una historia responde 422 `projects.story.epic_not_found`** (campo `epicId`, código ya existente de la
   rebanada 2); el 404 `projects.epic.not_found` queda para la ruta de la épica (`PUT …/epics/{epicId}`), como lo lista el contrato.
 - **Migración con `UPDATE` de relleno** sobre la columna recién creada (ver (a)); se informa al owner antes del merge.
+- **`ProjectsReadApiTests.TheBoardReadsTheEpicsAndStories` lee ahora con el cliente manager (antes lector)**: `allowedActions` del tablero
+  difiere por rol (el manager suma `CreateStory`, `CreateEpic` y `RenameEpic`) y la prueba fija esa lista. Cambia también la evidencia
+  `projects_board.json`.
+- **Algunas pruebas quedaron en otra ubicación que la de `Pasos`** (`AnyStoryOfABlankProjectWithoutTimeCanBeDeleted` y
+  `ProjectEpicsApiTests.AnOldVersionIs412AndNoIfMatchIs428`): igual o mayor cobertura, agrupadas con las de su ruta.
+- **Borrar una historia mientras otra petición le agrega actividad responde 412** (`ProjectsUnitOfWork`, FK
+  `FK_project_story_activities_project_stories_story_id`, 23503/23001): la misma carrera que los índices únicos; cubierto por
+  `ProjectPersistenceTests.DeletingAStoryWhoseActivityGrewMeanwhileIs412`.
 
 ### Alternativas descartadas
 
@@ -563,7 +571,7 @@ RED: 404/405 de la ruta (salida de la prueba) y no compila en las unitarias. Cam
 
 **Paso 5 — borrar una historia y `allowedActions` del detalle (CA-3, CA-4, CA-5).** Pruebas primero:
 
-- Unitaria, `ProjectBoardWritesHandlerTests.DeletingAsksTheTimeProbeAndAStoryWithTimeIsHasTime`: `FakeProjectStoryTimeProbe` con la
+- Unitaria, `ProjectBoardWritesHandlerTests.AStoryWithTimeCannotBeDeleted`: `FakeProjectStoryTimeProbe` con la
   historia agregada → 422 `projects.story.has_time`, sin auditoría ni guardado.
 - Integración, `ProjectStoryAddDeleteApiTests`:
   - `DeletingAScopeStoryIs422`: `DELETE …/stories/{HU-1}` con `If-Match: "1"` → 422 `projects.story.from_quoted_scope` (deja
