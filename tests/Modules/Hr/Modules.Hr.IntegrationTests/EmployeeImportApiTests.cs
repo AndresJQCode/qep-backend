@@ -529,4 +529,27 @@ public sealed class EmployeeImportApiTests : IClassFixture<HrApiFixture>
         Assert.Equal(HttpStatusCode.Forbidden, confirm.StatusCode);
         Assert.Equal(0, await EmployeesOfAsync(_fixture, tenant));
     }
+
+    // El chequeo de 5 MB del analizador (HrImportColumns.MaxSizeInBytes) corre después de que el formulario se
+    // bufferizó entero, así que las rutas llevan su propio límite de cuerpo: el límite del handler + 1 MB de
+    // margen del formulario. Kestrel convierte el metadata en el límite real; el servidor de pruebas en memoria no
+    // lo aplica, así que se asevera sobre el metadata.
+    [Fact]
+    public void TheImportRoutesCarryARequestSizeLimit()
+    {
+        var limits = _fixture.Factory.Services.GetRequiredService<Microsoft.AspNetCore.Routing.EndpointDataSource>().Endpoints
+            .OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>()
+            .Where(endpoint => endpoint.RoutePattern.RawText?.Contains("/hr/employees/import", StringComparison.Ordinal) == true
+                && endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Routing.HttpMethodMetadata>()?.HttpMethods.Contains("POST") == true)
+            .Select(endpoint => endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Http.Metadata.IRequestSizeLimitMetadata>())
+            .ToList();
+
+        Assert.Equal(2, limits.Count);
+        Assert.All(limits, limit =>
+        {
+            Assert.NotNull(limit);
+            Assert.True(limit.MaxRequestBodySize > HrImportColumns.MaxSizeInBytes);
+            Assert.True(limit.MaxRequestBodySize <= 2 * HrImportColumns.MaxSizeInBytes);
+        });
+    }
 }

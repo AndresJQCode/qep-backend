@@ -1,6 +1,7 @@
 using BuildingBlocks.Application;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Modules.Hr.Application;
 using Modules.Hr.Application.MedicalExams;
@@ -14,6 +15,9 @@ namespace Modules.Hr.Api;
 /// </summary>
 internal static class MedicalExamEndpoints
 {
+    // Refleja el límite del handler (MedicalExamImportColumns: 5 MB) + 1 MB de margen del formulario; el binder bufferiza el cuerpo antes del chequeo del handler.
+    private const long ImportBodyMaxBytes = MedicalExamImportColumns.MaxSizeInBytes + (1024 * 1024);
+
     public static void MapMedicalExams(this RouteGroupBuilder group)
     {
         const string Exams = "/employees/{employeeId:guid}/medical-exams";
@@ -68,6 +72,7 @@ internal static class MedicalExamEndpoints
             .Produces<MedicalExamImportPreviewDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .WithMetadata(new RequestSizeLimitAttribute(ImportBodyMaxBytes))
             .DisableAntiforgery();
 
         group.MapPost("/medical-exams/import", ImportAsync)
@@ -75,6 +80,7 @@ internal static class MedicalExamEndpoints
             .Produces<MedicalExamImportResultDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .WithMetadata(new RequestSizeLimitAttribute(ImportBodyMaxBytes))
             .DisableAntiforgery();
 
         group.MapPost("/medical-exams/upload-session", OpenUploadSessionAsync)
