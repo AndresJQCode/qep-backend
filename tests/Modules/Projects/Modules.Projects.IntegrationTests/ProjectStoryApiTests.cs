@@ -55,6 +55,8 @@ public sealed class ProjectStoryApiTests
 
         var story = await JsonOfAsync(response);
         Assert.Equal("\"1\"", response.Headers.ETag?.Tag);
+        // La SPA no lee el ETag por CORS: la versión viaja también en el cuerpo y coincide con la cabecera.
+        Assert.Equal(1, story.GetProperty("version").GetInt64());
         Assert.Equal(opened.Stories["HU-1"], story.GetProperty("id").GetGuid());
         Assert.Equal("HU-1", story.GetProperty("key").GetString());
         Assert.Equal("Talleres con el cliente", story.GetProperty("title").GetString());
@@ -175,6 +177,7 @@ public sealed class ProjectStoryApiTests
 
         var story = await JsonOfAsync(response);
         Assert.Equal("\"2\"", response.Headers.ETag?.Tag);
+        Assert.Equal(2, story.GetProperty("version").GetInt64());
         Assert.Equal(EditedTitle, story.GetProperty("title").GetString());
         Assert.Equal(EditedDescription, story.GetProperty("description").GetString());
         Assert.Equal(walter.MembershipId, story.GetProperty("assigneeMemberId").GetGuid());
@@ -369,6 +372,7 @@ public sealed class ProjectStoryApiTests
         var story = await JsonOfAsync(response);
         Assert.Equal("Done", story.GetProperty("column").GetString());
         Assert.Equal("\"2\"", response.Headers.ETag?.Tag);
+        Assert.Equal(2, story.GetProperty("version").GetInt64());
         var moved = story.GetProperty("activity")[0];
         Assert.Equal("Moved", moved.GetProperty("kind").GetString());
         Assert.Equal("ToDo", moved.GetProperty("from").GetString());

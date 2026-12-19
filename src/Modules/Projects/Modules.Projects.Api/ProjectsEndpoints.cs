@@ -208,8 +208,9 @@ public static class ProjectsEndpoints
                 new MoveProjectStoryCommand(tenantId, id, storyId, ProjectsIfMatch.RequireVersion(httpContext, "project"), request),
                 cancellationToken));
 
-    /// <summary>La versión del proyecto va en el <c>ETag</c> (cabecera, no campo): el panel manda el siguiente <c>If-Match</c> sin releer el
-    /// tablero. Precedente: <c>ProjectQuotationEndpoints.Ok</c>.</summary>
+    /// <summary>La versión del proyecto va en el <c>ETag</c> y también en el cuerpo (<c>ProjectStoryDetailDto.Version</c>): la SPA es de otro
+    /// origen y la política CORS no expone el <c>ETag</c>, así que el panel lee la del cuerpo para mandar el siguiente <c>If-Match</c> sin
+    /// releer el tablero.</summary>
     private static IResult Ok(HttpContext httpContext, ProjectStoryResult result)
     {
         httpContext.Response.Headers.ETag = $"\"{result.Version}\"";

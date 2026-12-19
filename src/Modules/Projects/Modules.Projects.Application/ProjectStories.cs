@@ -47,8 +47,8 @@ public static class ProjectBoardActions
             : [];
 }
 
-/// <summary>El detalle de una historia con la versión del proyecto que lo protege: el endpoint la pone en el <c>ETag</c> y deja el cuerpo
-/// con la forma del contrato.</summary>
+/// <summary>El detalle de una historia con la versión del proyecto que lo protege: el endpoint la pone en el <c>ETag</c>; el cuerpo
+/// (<see cref="ProjectStoryDetailDto.Version"/>) la lleva también porque la SPA no puede leer el <c>ETag</c> por CORS.</summary>
 public sealed record ProjectStoryResult(ProjectStoryDetailDto Story, long Version);
 
 /// <summary>
@@ -62,8 +62,6 @@ public sealed class ProjectStoryDetailComposer(
     IProjectsMemberDirectory members,
     IServiceTypeRepository serviceTypes)
 {
-    private const string NoName = "Sin nombre";
-
     public async Task<ProjectStoryResult> ComposeAsync(
         Guid tenantId,
         Project project,
@@ -80,7 +78,7 @@ public sealed class ProjectStoryDetailComposer(
             .ToList();
         var names = await members.FindNamesAsync(tenantId, memberIds, cancellationToken);
 
-        string? NameOf(Guid? id) => id is { } value ? names.GetValueOrDefault(value) ?? NoName : null;
+        string? NameOf(Guid? id) => id is { } value ? names.GetValueOrDefault(value) ?? ProjectBoardComposer.NoName : null;
 
         var located = story.SourceItemId is { } itemId ? project.QuotedScope?.Locate(itemId) : null;
         StoryQuotedItemDto? quotedItem = null;
@@ -112,12 +110,13 @@ public sealed class ProjectStoryDetailComposer(
             activity
                 .Select(row => new StoryActivityDto(
                     row.OccurredAt,
-                    NameOf(row.ActorMemberId) ?? NoName,
+                    NameOf(row.ActorMemberId) ?? ProjectBoardComposer.NoName,
                     row.Kind.ToString(),
                     row.Kind == StoryActivityKind.Moved ? row.FromColumn?.ToString() : row.Kind == StoryActivityKind.Assigned ? NameOf(row.FromMemberId) : null,
                     row.Kind == StoryActivityKind.Moved ? row.ToColumn?.ToString() : row.Kind == StoryActivityKind.Assigned ? NameOf(row.ToMemberId) : null))
                 .ToList(),
-            ProjectBoardActions.For(executionContext));
+            ProjectBoardActions.For(executionContext),
+            project.Version);
         return new ProjectStoryResult(detail, project.Version);
     }
 }
