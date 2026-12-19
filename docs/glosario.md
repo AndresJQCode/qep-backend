@@ -83,6 +83,9 @@ Etapa del alcance y cada trabajo que contiene.
 **Fase opcional** (`Optional`):
 La que el cliente puede aceptar o no; no suma al total.
 
+**Fuera del alcance cotizado** (`OutOfScope`):
+Marca de una historia agregada después en un proyecto que nació de una cotización.
+
 **Historia** (`ProjectStory`):
 Trabajo concreto del tablero, con clave HU-n por proyecto; nace de un ítem o se agrega.
 _Evitar:_ tarea (es de Soporte).
