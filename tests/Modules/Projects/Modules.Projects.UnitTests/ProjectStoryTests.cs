@@ -122,6 +122,37 @@ public sealed class ProjectStoryTests
     }
 
     [Fact]
+    public void MovingEditingAndAssigningTouchTheStoryUpdatedAt()
+    {
+        var project = Create();
+        var story = project.Stories[0];
+        Assert.Equal(Now, story.UpdatedAt);
+
+        project.MoveStory(story.Id, StoryColumn.InProgress, Walter, Later);
+        Assert.Equal(Later, story.UpdatedAt);
+
+        var edited = Later.AddHours(1);
+        project.EditStory(story.Id, null, Edit(description: "Nueva descripción."), Walter, edited);
+        Assert.Equal(edited, story.UpdatedAt);
+
+        var assigned = edited.AddHours(1);
+        project.EditStory(story.Id, Walter, Edit(description: "Nueva descripción."), Walter, assigned);
+        Assert.Equal(assigned, story.UpdatedAt);
+    }
+
+    [Fact]
+    public void ChangesThatChangeNothingLeaveTheStoryUpdatedAtAlone()
+    {
+        var project = Create();
+        var story = project.Stories[0];
+
+        project.MoveStory(story.Id, StoryColumn.ToDo, Walter, Later);
+        project.EditStory(story.Id, null, Edit(title: story.Title, epicId: story.EpicId), Walter, Later);
+
+        Assert.Equal(Now, story.UpdatedAt);
+    }
+
+    [Fact]
     public void EditingRecordsAssignedThenEditedAndTheChangedFields()
     {
         var project = Create();

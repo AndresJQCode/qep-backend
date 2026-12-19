@@ -133,7 +133,7 @@ public sealed class Project
     {
         var story = RequireStory(storyId);
         var from = story.Column;
-        if (!story.Move(column))
+        if (!story.Move(column, now))
         {
             return false;
         }
@@ -160,8 +160,8 @@ public sealed class Project
         }
 
         var previousAssignee = story.AssigneeMemberId;
-        var changed = story.Edit(edit);
-        var assigneeChanged = story.Assign(assigneeMemberId);
+        var changed = story.Edit(edit, now);
+        var assigneeChanged = story.Assign(assigneeMemberId, now);
         if (assigneeChanged)
         {
             // El orden del contrato: título y descripción, después el responsable, después épica, fecha y criterios.

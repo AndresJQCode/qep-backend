@@ -80,7 +80,7 @@ public sealed class ProjectStory
 
     internal int NextActivityOrdinal() => ++ActivityCount;
 
-    internal bool Move(StoryColumn column)
+    internal bool Move(StoryColumn column, DateTimeOffset now)
     {
         if (Column == column)
         {
@@ -88,10 +88,11 @@ public sealed class ProjectStory
         }
 
         Column = column;
+        UpdatedAt = now;
         return true;
     }
 
-    internal bool Assign(Guid? memberId)
+    internal bool Assign(Guid? memberId, DateTimeOffset now)
     {
         if (AssigneeMemberId == memberId)
         {
@@ -99,12 +100,13 @@ public sealed class ProjectStory
         }
 
         AssigneeMemberId = memberId;
+        UpdatedAt = now;
         return true;
     }
 
     /// <summary>Aplica título, descripción, épica, fecha y criterios (el responsable va por <see cref="Assign"/>). Devuelve los campos que
-    /// cambiaron, con los nombres del contrato. La épica ya viene validada por el agregado.</summary>
-    internal List<string> Edit(StoryEdit edit)
+    /// cambiaron, con los nombres del contrato; si cambió algo, <c>UpdatedAt</c> toma <paramref name="now"/>. La épica ya viene validada por el agregado.</summary>
+    internal List<string> Edit(StoryEdit edit, DateTimeOffset now)
     {
         var title = NormalizeTitle(edit.Title);
         var description = NormalizeDescription(edit.Description);
@@ -137,6 +139,11 @@ public sealed class ProjectStory
         if (criteriaChanged)
         {
             changed.Add("criteria");
+        }
+
+        if (changed.Count > 0)
+        {
+            UpdatedAt = now;
         }
 
         return changed;
