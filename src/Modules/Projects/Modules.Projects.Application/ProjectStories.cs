@@ -119,6 +119,14 @@ public sealed class ProjectStoryDetailComposer(
 
         string? NameOf(Guid? id) => id is { } value ? names.GetValueOrDefault(value) ?? ProjectBoardComposer.NoName : null;
 
+        // Un movimiento muestra columnas, una asignación muestra nombres; creada y editada no tienen origen ni destino.
+        (string? From, string? To) Transition(ProjectStoryActivity row) => row.Kind switch
+        {
+            StoryActivityKind.Moved => (row.FromColumn?.ToString(), row.ToColumn?.ToString()),
+            StoryActivityKind.Assigned => (NameOf(row.FromMemberId), NameOf(row.ToMemberId)),
+            _ => (null, null),
+        };
+
         async Task<string?> ServiceTypeNameAsync(Guid typeId) =>
             (await serviceTypes.ListAsync(tenantId, cancellationToken)).FirstOrDefault(type => type.Id == typeId)?.Name;
 
@@ -150,12 +158,12 @@ public sealed class ProjectStoryDetailComposer(
             quotedItem,
             story.Criteria.Select(criterion => new AcceptanceCriterionDto(criterion.Id, criterion.Text, criterion.Done)).ToList(),
             activity
-                .Select(row => new StoryActivityDto(
-                    row.OccurredAt,
-                    NameOf(row.ActorMemberId) ?? ProjectBoardComposer.NoName,
-                    row.Kind.ToString(),
-                    row.Kind == StoryActivityKind.Moved ? row.FromColumn?.ToString() : row.Kind == StoryActivityKind.Assigned ? NameOf(row.FromMemberId) : null,
-                    row.Kind == StoryActivityKind.Moved ? row.ToColumn?.ToString() : row.Kind == StoryActivityKind.Assigned ? NameOf(row.ToMemberId) : null))
+                .Select(row =>
+                {
+                    var (from, to) = Transition(row);
+                    return new StoryActivityDto(
+                        row.OccurredAt, NameOf(row.ActorMemberId) ?? ProjectBoardComposer.NoName, row.Kind.ToString(), from, to);
+                })
                 .ToList(),
             ProjectBoardActions.ForStory(executionContext, await CanDeleteAsync(tenantId, project, story, cancellationToken)),
             project.Version);
