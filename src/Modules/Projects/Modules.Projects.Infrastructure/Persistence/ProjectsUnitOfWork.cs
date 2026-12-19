@@ -26,13 +26,7 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
         CustomerReferenceWrites.SaveHoldingAsync(
             dbContext,
             CustomerReferenceWrites.Collect(dbContext.ChangeTracker, ProjectCustomer),
-            reference => new ProjectsDomainException(
-                reference.NotFoundCode,
-                $"Customer '{reference.CustomerId}' was not found.",
-                new Dictionary<string, string[]>(StringComparer.Ordinal)
-                {
-                    ["CustomerId"] = ["Ese cliente no existe o está inactivo; elige otro."],
-                }),
+            _ => ProjectWriteRules.CustomerNotFound(),
             cancellationToken);
 
     // Copia de SuppliersUnitOfWork.BeginTransactionAsync: el Dispose sin Commit deshace todo.

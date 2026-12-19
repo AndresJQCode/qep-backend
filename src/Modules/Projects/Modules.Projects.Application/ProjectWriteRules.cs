@@ -7,7 +7,7 @@ namespace Modules.Projects.Application;
 /// Lo que comparten las dos altas de proyecto (desde cotización y en blanco), con un solo texto: las reglas de validador del nombre y del
 /// responsable, y el 422 del responsable que no puede trabajar en proyectos. Calco de <c>ProjectStoryRules.StoryTitle</c>.
 /// </summary>
-internal static class ProjectWriteRules
+public static class ProjectWriteRules
 {
     public static IRuleBuilderOptions<T, string?> ProjectName<T>(this IRuleBuilder<T, string?> rule) =>
         rule
@@ -27,5 +27,16 @@ internal static class ProjectWriteRules
         new Dictionary<string, string[]>(StringComparer.Ordinal)
         {
             ["ResponsibleMemberId"] = ["Elige a alguien que pueda trabajar en proyectos."],
+        });
+
+    /// <summary>El 422 del cliente que no existe en el tenant (o está inactivo al armar el alta), el mismo en el handler y en la unidad de
+    /// trabajo que lo comprueba bajo candado, donde sólo se ve si la fila existe. Público porque Infrastructure lo usa. El texto es cierto en los dos
+    /// sitios («no está disponible» cubre inexistente e inactivo); el código y la clave <c>CustomerId</c> son el contrato.</summary>
+    public static ProjectsDomainException CustomerNotFound() => new(
+        ProjectsErrorCodes.CustomerNotFound,
+        "The customer does not exist in this tenant or is not available.",
+        new Dictionary<string, string[]>(StringComparer.Ordinal)
+        {
+            ["CustomerId"] = ["Ese cliente no está disponible; elige otro."],
         });
 }

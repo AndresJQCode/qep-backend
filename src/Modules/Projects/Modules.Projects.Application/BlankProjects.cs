@@ -61,7 +61,7 @@ public sealed class CreateBlankProjectHandler(
         var customer = await customers.FindAsync(command.TenantId, customerId, cancellationToken);
         if (customer is not { IsActive: true })
         {
-            throw CustomerNotFound();
+            throw ProjectWriteRules.CustomerNotFound();
         }
 
         var responsibleId = request.ResponsibleMemberId!.Value;
@@ -85,12 +85,4 @@ public sealed class CreateBlankProjectHandler(
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return await composer.ComposeAsync(command.TenantId, project, cancellationToken);
     }
-
-    private static ProjectsDomainException CustomerNotFound() => new(
-        ProjectsErrorCodes.CustomerNotFound,
-        "The customer does not exist in this tenant or is inactive.",
-        new Dictionary<string, string[]>(StringComparer.Ordinal)
-        {
-            ["CustomerId"] = ["Ese cliente no existe o está inactivo; elige otro."],
-        });
 }
