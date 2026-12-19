@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-19 — Mergeado a `develop`, sin push: **54 pruebas de integración desactualizadas corregidas (ids de tenant de Hr, claves camelCase del 422, cajero de Pos, candado de compañías en Store/Quotations/Shopify, lista de endpoints anónimos y reloj de Tenancy); sólo `tests/`, sin código de producción ni migración. Quedan sin decidir la prueba de Payroll y el tope de consultas de Quotations.**
+  Rama `fix/stale-integration-tests`, deudas https://trello.com/c/kLvog6Y2, https://trello.com/c/c0miBxVY y https://trello.com/c/D9H6nRne.
 - 2026-12-19 — Mergeado a `develop`, sin push: **las historias de un proyecto se leen, se editan y se mueven entre columnas con `If-Match`, criterios y actividad con actor; la cotización de proyecto exige líder y estimador elegibles; migración `AddStoryDetail` que sólo agrega.**
   Rama `feature/projects-story-detail-edit-move`, merge `c657f5546`, tarjeta https://trello.com/c/H7I9oJnW.
 - 2026-12-19 — Mergeado a `develop`, sin push: **limpieza de Proyectos tras crear desde la cotización: una sola constante «Sin nombre», `CanSeeRates` reutiliza `CanManage`, `LoggedMinutes` y `AllowedActions` se quedan por contrato (motivo en el DTO) y el 422 de `q` largo queda cubierto por HTTP; contrato igual, sin migración.**
