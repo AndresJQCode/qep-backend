@@ -255,6 +255,7 @@ internal static class AuthorizationRegistration
                 // Spec 2026-12-15 (proyectos, rebanada 1): de núcleo; la capacidad projects la revisa cada handler. De fábrica sólo en admin.
                 ProjectsPermissions.Read,
                 ProjectsPermissions.Manage,
+                ProjectsPermissions.Work,
                 // Spec 2026-11-20 (RRHH fase 1): empleados y contratos los administra quien administra la empresa; ningún otro rol de
                 // sistema los lleva (el salario y los datos bancarios son sensibles).
                 HrPermissions.EmployeeRead,

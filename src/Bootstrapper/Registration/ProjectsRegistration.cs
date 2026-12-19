@@ -102,6 +102,19 @@ internal static class ProjectsRegistration
             Shape = new("projects.project", "Proyectos", "manage"),
             OfferedWith = [ModuleKeys.Projects],
         });
+        // Spec 2026-12-19 (entrega 2, rebanada 1): de núcleo como los otros dos. Conceder el permiso a otro rol pasa por el techo de
+        // privilegios genérico; ninguna plantilla de rol lo lleva.
+        services.AddSingleton(new PermissionDefinition(
+            ProjectsPermissions.Work,
+            "Trabajar el tablero",
+            "Permite trabajar las historias del tablero de los proyectos y ser responsable de uno.",
+            "Proyectos",
+            "low",
+            RequiredModules: [])
+        {
+            Shape = new("projects.project", "Proyectos", "work"),
+            OfferedWith = [ModuleKeys.Projects],
+        });
         return services;
     }
 
@@ -113,5 +126,8 @@ internal static class ProjectsRegistration
                 policy => AddPermissionRequirement(policy, ProjectsPermissions.Read))
             .AddPolicy(
                 ProjectsPermissions.Manage,
-                policy => AddPermissionRequirement(policy, ProjectsPermissions.Manage));
+                policy => AddPermissionRequirement(policy, ProjectsPermissions.Manage))
+            .AddPolicy(
+                ProjectsPermissions.Work,
+                policy => AddPermissionRequirement(policy, ProjectsPermissions.Work));
 }
