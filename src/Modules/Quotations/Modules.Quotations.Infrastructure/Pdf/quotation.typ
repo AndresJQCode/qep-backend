@@ -401,7 +401,7 @@
 }
 
 // Sin la tabla de líneas cuando la cotización tiene plan y su vista oculta el precio de las fases (tarjeta 554): con una línea por
-// variante, la tabla deja deducir el precio de cada fase. `data.showItems` lo decide C# (`ProjectPricing.HidesPhasePrices`), no la
+// variante, la tabla deja deducir el precio de cada fase. `data.showItems` lo decide C# (`Quotation.PdfHidesItems`), no la
 // plantilla, y con `false` `data.items` ya viaja vacío.
 #if data.showItems [
   #table(

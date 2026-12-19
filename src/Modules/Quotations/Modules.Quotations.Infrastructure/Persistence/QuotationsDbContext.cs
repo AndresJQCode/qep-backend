@@ -470,6 +470,7 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
             .HasFilter("project_estimation_task_id IS NOT NULL")
             .HasDatabaseName("IX_quotations_tenant_estimation_task");
         quotation.Ignore(value => value.HasProjectPlan);
+        quotation.Ignore(value => value.PdfHidesItems);
     }
 
     // Spec 2026-11-18 §3.4: tipo y unidad de la línea, por nombre, text not null. El default de la base es el valor de

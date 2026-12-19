@@ -118,7 +118,8 @@ public sealed record ProjectPricing(
     /// <summary>
     /// Tarjeta 554: la vista del cliente oculta el precio de cada fase. Sólo ocurre con precio por fase: en
     /// <see cref="ProjectPricingMode.Global"/> la fase no tiene precio que ocultar y el único es el global. Con una variante por fase,
-    /// la tabla de líneas del PDF dejaría deducir ese precio, así que el PDF no la imprime. Única copia de la regla; no se guarda.
+    /// la tabla de líneas del PDF dejaría deducir ese precio, así que el PDF no la imprime. Esta es la mitad de la regla que sale del precio; la regla del PDF entera, con el plan, es
+    /// <see cref="Quotation.PdfHidesItems"/>. No se guarda.
     /// </summary>
     [JsonIgnore]
     public bool HidesPhasePrices => Mode == ProjectPricingMode.PerPhase && !ClientView.ShowPhasePrices;
