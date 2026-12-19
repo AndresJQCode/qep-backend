@@ -52,12 +52,15 @@ public sealed class PayrollVacationsApiTests : IClassFixture<PayrollApiFixture>
     }
 
     // Hr's terminate is what sets the real end of the contract (a fixed-term end date is only the planned one).
-    private static async Task TerminateAsync(Scene scene, string date)
-    {
-        var terminate = await scene.Tenant.Payroll.PostAsJsonAsync(
+    private static Task<HttpResponseMessage> PostTerminateAsync(Scene scene, string date) =>
+        scene.Tenant.Payroll.PostAsJsonAsync(
             $"{scene.Tenant.HrBase}/employees/{scene.EmployeeId}/contracts/{scene.ContractId}/terminate",
             new { reason = "Resignation", date, notes = (string?)null },
             Ct);
+
+    private static async Task TerminateAsync(Scene scene, string date)
+    {
+        var terminate = await PostTerminateAsync(scene, date);
         Assert.True(terminate.StatusCode == HttpStatusCode.OK, await BodyAsync(terminate));
     }
 
@@ -935,10 +938,7 @@ public sealed class PayrollVacationsApiTests : IClassFixture<PayrollApiFixture>
 
         // Ended on the 10th, the live count of the first half would be 4 and not the 9 the approved result carries. Hr no longer
         // lets that happen: closing a contract that reaches a frozen period is a 422, so the approved days cannot drift.
-        var terminate = await scene.Tenant.Payroll.PostAsJsonAsync(
-            $"{scene.Tenant.HrBase}/employees/{scene.EmployeeId}/contracts/{scene.ContractId}/terminate",
-            new { reason = "Resignation", date = "2026-12-10", notes = (string?)null },
-            Ct);
+        var terminate = await PostTerminateAsync(scene, "2026-12-10");
         Assert.Equal(HttpStatusCode.UnprocessableEntity, terminate.StatusCode);
         Assert.Equal("hr.contract.used_by_payroll", CodeOf(await JsonOfAsync(terminate)));
 
