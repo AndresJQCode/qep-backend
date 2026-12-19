@@ -262,4 +262,66 @@ public sealed class ProjectOptionalPhasesApiTests
         Assert.Single(board.GetProperty("stories").EnumerateArray(), story => story.GetProperty("key").GetString() == "HU-5");
         Assert.Equal(1, await CountAuditEntriesAsync(factory, "projects.project.optional_phase_added", opened.ProjectId.ToString()));
     }
+
+    [Fact]
+    public async Task TheQuotedScopeShowsTheAddedPhase()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenedBoard.OpenAsync(factory);
+        using var lina = CreateManagerMemberClient(factory, opened.Setup.Members.Lead);
+        using var reader = CreateReader(factory);
+        using var added = await SendAsync(lina, HttpMethod.Post, AddUrl(opened, IntegrationsPhase), ifMatch: "\"1\"");
+        Assert.Equal(HttpStatusCode.Created, added.StatusCode);
+
+        using var response = await SendAsync(
+            reader, HttpMethod.Get, $"{opened.BoardUrl}/quoted-scope", evidenceFile: "projects_quoted_scope_with_added_phase.json");
+
+        var raw = await BodyAsync(response);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var scope = JsonDocument.Parse(raw).RootElement;
+        var phases = scope.GetProperty("phases").EnumerateArray().ToList();
+        Assert.Equal(["Descubrimiento", "App móvil", "Integraciones"], phases.Select(phase => phase.GetProperty("name").GetString()));
+        Assert.Equal([false, true, true], phases.Select(phase => phase.GetProperty("optional").GetBoolean()));
+        Assert.Equal([true, true, true], phases.Select(phase => phase.GetProperty("accepted").GetBoolean()));
+        var connector = Assert.Single(phases[2].GetProperty("items").EnumerateArray());
+        Assert.Equal("Conector con el ERP", connector.GetProperty("text").GetString());
+        Assert.Equal(8m, Assert.Single(connector.GetProperty("estimates").EnumerateArray()).GetProperty("hours").GetDecimal());
+        Assert.Equal(
+            ["Talleres con el cliente", "Mapa de procesos"],
+            phases[0].GetProperty("items").EnumerateArray().Select(item => item.GetProperty("text").GetString()));
+        Assert.Equal("App iOS y Android", Assert.Single(phases[1].GetProperty("items").EnumerateArray()).GetProperty("text").GetString());
+        Assert.Equal("Capacitación", Assert.Single(scope.GetProperty("items").EnumerateArray()).GetProperty("text").GetString());
+        Assert.Equal("El cliente aporta el contenido.", scope.GetProperty("assumptions").GetString());
+        Assert.Equal("No incluye hosting.", scope.GetProperty("exclusions").GetString());
+        Assert.DoesNotContain("1234567", raw, StringComparison.Ordinal);
+        Assert.DoesNotContain("7654321", raw, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TheQuotationAndItsApprovalDoNotChange()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenedBoard.OpenAsync(factory);
+        using var lina = CreateManagerMemberClient(factory, opened.Setup.Members.Lead);
+        var quotationUrl = $"{ProjectsUrl()}/quotations/{opened.Setup.Quotation.Id}";
+        using var beforeResponse = await SendAsync(opened.Setup.Lead, HttpMethod.Get, quotationUrl);
+        var before = await BodyAsync(beforeResponse);
+
+        using var added = await SendAsync(lina, HttpMethod.Post, AddUrl(opened, IntegrationsPhase), ifMatch: "\"1\"");
+        using var afterResponse = await SendAsync(opened.Setup.Lead, HttpMethod.Get, quotationUrl);
+        var after = await BodyAsync(afterResponse);
+
+        Assert.Equal(HttpStatusCode.Created, added.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, afterResponse.StatusCode);
+        Assert.Equal(before, after);
+        var quotation = JsonDocument.Parse(after).RootElement;
+        Assert.Equal("Approved", quotation.GetProperty("status").GetString());
+        Assert.Equal(
+            [MobilePhase],
+            quotation.GetProperty("approval").GetProperty("acceptedOptionalPhaseIds").EnumerateArray().Select(id => id.GetGuid()));
+    }
 }
