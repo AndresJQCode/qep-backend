@@ -90,22 +90,8 @@ public sealed class Project
     {
         ArgumentNullException.ThrowIfNull(origin);
         ArgumentNullException.ThrowIfNull(scope);
-        var project = new Project
-        {
-            Id = Guid.CreateVersion7(),
-            TenantId = tenantId,
-            Name = NormalizeName(name),
-            Status = ProjectStatus.Active,
-            CustomerId = origin.CustomerId,
-            CustomerName = SnapshotText.Fit(origin.CustomerName, CustomerNameMaxLength),
-            QuotationId = origin.QuotationId,
-            QuotationNumber = origin.QuotationNumber,
-            ResponsibleMemberId = responsibleMemberId,
-            QuotedScope = scope,
-            Version = 1,
-            CreatedAt = now,
-            UpdatedAt = now,
-        };
+        var project = New(
+            tenantId, name, responsibleMemberId, origin.CustomerId, origin.CustomerName, origin.QuotationId, origin.QuotationNumber, scope, now);
 
         var number = 0;
         var position = 0;
@@ -144,7 +130,21 @@ public sealed class Project
             throw new ArgumentException("A blank project needs a customer.", nameof(customerId));
         }
 
-        return new Project
+        return New(tenantId, name, responsibleMemberId, customerId, customerName, null, null, null, now);
+    }
+
+    // Lo que las dos altas comparten: normalización del nombre, foto del cliente, estado inicial y versión. Sólo el origen cotizado cambia.
+    private static Project New(
+        Guid tenantId,
+        string name,
+        Guid responsibleMemberId,
+        Guid customerId,
+        string customerName,
+        Guid? quotationId,
+        string? quotationNumber,
+        QuotedScope? scope,
+        DateTimeOffset now) =>
+        new()
         {
             Id = Guid.CreateVersion7(),
             TenantId = tenantId,
@@ -152,12 +152,14 @@ public sealed class Project
             Status = ProjectStatus.Active,
             CustomerId = customerId,
             CustomerName = SnapshotText.Fit(customerName, CustomerNameMaxLength),
+            QuotationId = quotationId,
+            QuotationNumber = quotationNumber,
             ResponsibleMemberId = responsibleMemberId,
+            QuotedScope = scope,
             Version = 1,
             CreatedAt = now,
             UpdatedAt = now,
         };
-    }
 
     /// <summary>La actividad que el agregado dejó pendiente, una sola vez: la unidad de trabajo la guarda en el mismo <c>SaveChanges</c> que
     /// el cambio (calco de <c>Deal.PullHistory</c>).</summary>
