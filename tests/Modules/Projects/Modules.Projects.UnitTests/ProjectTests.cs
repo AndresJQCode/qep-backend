@@ -1,0 +1,114 @@
+using System.Text.Json;
+using Modules.Projects.Domain;
+
+namespace Modules.Projects.UnitTests;
+
+public sealed class ProjectTests
+{
+    private static readonly Guid TenantId = Guid.Parse("01900000-0000-7000-8000-0000000000b1");
+    private static readonly Guid Responsible = Guid.Parse("01900000-0000-7000-8000-0000000000b2");
+    private static readonly Guid Developer = Guid.Parse("01900000-0000-7000-8000-0000000000a1");
+    private static readonly DateTimeOffset Now = new(2026, 12, 19, 10, 0, 0, TimeSpan.Zero);
+
+    private static readonly Guid DiscoveryPhase = Guid.Parse("01900000-0000-7000-8000-000000000c01");
+    private static readonly Guid MobilePhase = Guid.Parse("01900000-0000-7000-8000-000000000c02");
+    private static readonly Guid IntegrationsPhase = Guid.Parse("01900000-0000-7000-8000-000000000c03");
+    private static readonly Guid WorkshopsItem = Guid.Parse("01900000-0000-7000-8000-000000000d01");
+    private static readonly Guid ProcessMapItem = Guid.Parse("01900000-0000-7000-8000-000000000d02");
+    private static readonly Guid AppItem = Guid.Parse("01900000-0000-7000-8000-000000000d03");
+    private static readonly Guid ConnectorItem = Guid.Parse("01900000-0000-7000-8000-000000000d04");
+    private static readonly Guid TrainingItem = Guid.Parse("01900000-0000-7000-8000-000000000d05");
+    private static readonly Guid ServiceTypeA = Guid.Parse("01900000-0000-7000-8000-000000000e01");
+    private static readonly Guid ServiceTypeB = Guid.Parse("01900000-0000-7000-8000-000000000e02");
+
+    private static readonly Guid QuotationId = Guid.Parse("01900000-0000-7000-8000-000000000f01");
+    private static readonly Guid CustomerId = Guid.Parse("01900000-0000-7000-8000-000000000f02");
+
+    private static QuotedItem Item(Guid id, string text, Guid? serviceType) =>
+        new(id, text, null, serviceType, [new QuotedEstimate(Developer, 8m)]);
+
+    private static QuotedScope Scope() => new(
+        [
+            new QuotedPhase(DiscoveryPhase, "Descubrimiento", false, true,
+                [Item(WorkshopsItem, "Talleres con el cliente", ServiceTypeA), Item(ProcessMapItem, "Mapa de procesos", ServiceTypeA)]),
+            new QuotedPhase(MobilePhase, "App móvil", true, true, [Item(AppItem, "App iOS y Android", ServiceTypeB)]),
+            new QuotedPhase(IntegrationsPhase, "Integraciones", true, false, [Item(ConnectorItem, "Conector con el ERP", ServiceTypeB)]),
+        ],
+        [Item(TrainingItem, "Capacitación", null)],
+        "El cliente aporta el contenido.",
+        "No incluye hosting.");
+
+    private static ProjectQuotationOrigin Origin() => new(QuotationId, "COT-0001", CustomerId, "Verde Esencial S.A.S.");
+
+    private static Project Create(string name = "Portal de pacientes", QuotedScope? scope = null) =>
+        Project.CreateFromQuotation(TenantId, name, Responsible, Origin(), scope ?? Scope(), Now);
+
+    [Fact]
+    public void CreatingFromAQuotationMakesAnEpicPerIncludedPhaseAndAStoryPerItem()
+    {
+        var project = Create();
+
+        Assert.Equal(["Descubrimiento", "App móvil"], project.Epics.Select(epic => epic.Name));
+        Assert.Equal([1, 2], project.Epics.Select(epic => epic.Position));
+        Assert.Equal([DiscoveryPhase, MobilePhase], project.Epics.Select(epic => epic.SourcePhaseId));
+
+        Assert.Equal(["HU-1", "HU-2", "HU-3", "HU-4"], project.Stories.Select(story => story.Key));
+        Assert.Equal(
+            ["Talleres con el cliente", "Mapa de procesos", "App iOS y Android", "Capacitación"],
+            project.Stories.Select(story => story.Title));
+        var discovery = project.Epics[0].Id;
+        var mobile = project.Epics[1].Id;
+        Assert.Equal([discovery, discovery, mobile, (Guid?)null], project.Stories.Select(story => story.EpicId));
+        Assert.All(project.Stories, story =>
+        {
+            Assert.Equal(StoryColumn.ToDo, story.Column);
+            Assert.Null(story.AssigneeMemberId);
+            Assert.False(story.OutOfScope);
+        });
+        Assert.Equal([WorkshopsItem, ProcessMapItem, AppItem, TrainingItem], project.Stories.Select(story => story.SourceItemId));
+        Assert.Equal([ServiceTypeA, ServiceTypeA, ServiceTypeB, (Guid?)null], project.Stories.Select(story => story.ServiceTypeId));
+        Assert.Equal(ProjectStatus.Active, project.Status);
+        Assert.Equal(1, project.Version);
+        Assert.Equal(0, project.OutOfScopeCount);
+        Assert.Equal(QuotationId, project.QuotationId);
+        Assert.Equal("COT-0001", project.QuotationNumber);
+        Assert.Equal(CustomerId, project.CustomerId);
+        Assert.Equal("Verde Esencial S.A.S.", project.CustomerName);
+        Assert.Equal(Responsible, project.ResponsibleMemberId);
+    }
+
+    [Fact]
+    public void AnOptionalPhaseNotAcceptedMakesNoEpicButStaysInTheQuotedScope()
+    {
+        var project = Create();
+
+        Assert.DoesNotContain(project.Epics, epic => epic.Name == "Integraciones");
+        Assert.DoesNotContain(project.Stories, story => story.Title == "Conector con el ERP");
+        Assert.NotNull(project.QuotedScope);
+        Assert.Equal(["Integraciones"], project.QuotedScope!.ExcludedOptionalPhases.Select(phase => phase.Name));
+        var kept = Assert.Single(project.QuotedScope.Phases, phase => phase.Name == "Integraciones");
+        Assert.False(kept.Accepted);
+    }
+
+    [Fact]
+    public void TheNameIsTrimmedAndMustFit()
+    {
+        Assert.Equal("Portal", Create("  Portal  ").Name);
+        Assert.Throws<ArgumentException>(() => Create(string.Empty));
+        Assert.Throws<ArgumentException>(() => Create(new string('a', 201)));
+        Assert.Equal(200, Create(new string('a', 200)).Name.Length);
+    }
+
+    [Fact]
+    public void TheQuotedScopeRoundTripsThroughJsonAndComparesByContent()
+    {
+        var original = Scope();
+
+        var json = JsonSerializer.Serialize(original, QuotedScope.JsonOptions);
+        var restored = JsonSerializer.Deserialize<QuotedScope>(json, QuotedScope.JsonOptions);
+
+        Assert.Equal(original, restored);
+        Assert.Equal(Scope(), Scope());
+        Assert.NotEqual(original, original with { Exclusions = "Otra cosa." });
+    }
+}

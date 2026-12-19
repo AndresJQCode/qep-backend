@@ -9,5 +9,12 @@ public static class ProjectsErrorCodes
 
     public const string ServiceTypeVariantInvalid = "projects.service_type.variant_invalid";
 
+    public const string QuotationNotApproved = "projects.project.quotation_not_approved";
+
+    public const string ResponsibleNotEligible = "projects.project.responsible_not_eligible";
+
+    /// <summary>Lo usan Application (la comprobación previa) e Infrastructure (el índice único de la carrera).</summary>
+    public const string QuotationHasProject = "projects.project.quotation_has_project";
+
     public const string ValidationFailed = "validation.failed";
 }
