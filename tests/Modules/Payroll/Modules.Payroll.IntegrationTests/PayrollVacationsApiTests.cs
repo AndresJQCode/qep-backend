@@ -926,15 +926,21 @@ public sealed class PayrollVacationsApiTests : IClassFixture<PayrollApiFixture>
     }
 
     [Fact]
-    public async Task AnApprovedQuincenaKeepsTheDaysItLiquidatedWhenHrEndsTheContractLater()
+    public async Task AnApprovedQuincenaKeepsTheDaysItLiquidatedBecauseHrRefusesToEndTheContractInsideIt()
     {
         var scene = await NewSceneAsync();
         await CreateAsync(scene, QepBody("2026-12-07", "2026-12-15"));
         await LiquidatedAsync(scene);
         await ApprovedAsync(scene);
 
-        // Ended on the 10th, the live count of the first half would be 4 and not the 9 the approved result carries.
-        await TerminateAsync(scene, "2026-12-10");
+        // Ended on the 10th, the live count of the first half would be 4 and not the 9 the approved result carries. Hr no longer
+        // lets that happen: closing a contract that reaches a frozen period is a 422, so the approved days cannot drift.
+        var terminate = await scene.Tenant.Payroll.PostAsJsonAsync(
+            $"{scene.Tenant.HrBase}/employees/{scene.EmployeeId}/contracts/{scene.ContractId}/terminate",
+            new { reason = "Resignation", date = "2026-12-10", notes = (string?)null },
+            Ct);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, terminate.StatusCode);
+        Assert.Equal("hr.contract.used_by_payroll", CodeOf(await JsonOfAsync(terminate)));
 
         var detail = await OkAsync(await scene.Tenant.Payroll.GetAsync(scene.PeriodUrl, Ct));
         Assert.Equal(9, Single(detail.GetProperty("vacations")).GetProperty("days").GetInt32());
