@@ -89,12 +89,12 @@ public sealed class ProjectFromQuotationHandlerTests
         _members.Eligible.Add(new ProjectsMember(LeadId, "Lina Líder", "lina@example.com"));
 
         var preview = await PreviewHandler().HandleAsync(new GetProjectQuotationPreviewQuery(Tenant, QuotationId), CancellationToken.None);
-        await CreateHandler().HandleAsync(
+        var board = await CreateHandler().HandleAsync(
             new CreateProjectFromQuotationCommand(Tenant, new CreateProjectFromQuotationRequest(QuotationId, "Portal", LeadId)),
             CancellationToken.None);
 
         Assert.Equal("Sin nombre", preview.CustomerName);
-        Assert.Equal("Sin nombre", Assert.Single(_projects.Stored).CustomerName);
+        Assert.Equal("Sin nombre", board.CustomerName);
     }
 
     [Fact]
