@@ -17,7 +17,8 @@ public sealed class ProjectQuotationComposer(
     ITenantModules tenantModules,
     IMembershipDirectory membershipDirectory,
     IExecutionContext executionContext,
-    IQuotationCompanyLookup companies)
+    IQuotationCompanyLookup companies,
+    IQuotationProjectLookup projects)
 {
     public async Task<ProjectQuotationDto> ComposeAsync(
         Guid tenantId, Quotation quotation, CancellationToken cancellationToken)
@@ -40,6 +41,8 @@ public sealed class ProjectQuotationComposer(
         var company = canManage && quotation.BillingAccount is { } account
             ? await companies.FindAsync(tenantId, account.CompanyId, cancellationToken)
             : null;
+        // El proyecto es un hecho de Projects: se pregunta siempre, sin mirar el estado de la cotización, para que el enlace siga si éste cambia.
+        var projectId = await projects.FindProjectIdAsync(tenantId, quotation.Id.Value, cancellationToken);
 
         return new ProjectQuotationDto(
             quotation.Id.Value,
@@ -67,7 +70,8 @@ public sealed class ProjectQuotationComposer(
             tasksAvailable ? plan.EstimationTaskId : null,
             ApprovalOf(quotation, people),
             quotation.SentAt,
-            customer?.DeliveryEmail);
+            customer?.DeliveryEmail,
+            projectId);
     }
 
     // La aprobación viaja a todo lector y sin montos (los congelados van en pricing, sólo para quien gestiona).

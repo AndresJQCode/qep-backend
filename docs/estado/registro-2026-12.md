@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-19 — Mergeado a `develop`, sin push: **el tablero de Proyectos trae `storiesDone` y `storiesTotal`, el 409 `projects.project.quotation_has_project` lleva el `projectId` del proyecto existente en `extensions` y el detalle de la cotización de proyecto trae `projectId` (puerto `IQuotationProjectLookup` con adaptador en Bootstrapper); campos aditivos, sin migración.**
+  Rama `feature/projects-board-three-fields`, tarjeta https://trello.com/c/60C2LV1A.
 - 2026-12-19 — Mergeado a `develop`, sin push: **endurecimiento de subidas de archivos: las rutas de importación sin tope HTTP (Clientes, empleados y exámenes médicos de Hr, parámetros legales, facturación de ServiceContracts y saldos iniciales de WMS) llevan `RequestSizeLimitAttribute` a límite del handler + 1 MB, WMS rechaza todo lo que no sea `.xlsx` antes de leerlo, y el `Content-Disposition` prefirmado escapa el nombre del archivo (RFC 6266); contrato HTTP y códigos de error iguales, sin migración.**
   Rama `feature/file-upload-hardening`, sin tarjeta de Trello (pedido directo del owner).
 - 2026-12-19 — Mergeado a `develop`, sin push: **limpieza de Proyectos tras crear desde la cotización: una sola constante «Sin nombre», `CanSeeRates` reutiliza `CanManage`, `LoggedMinutes` y `AllowedActions` se quedan por contrato (motivo en el DTO) y el 422 de `q` largo queda cubierto por HTTP; contrato igual, sin migración.**

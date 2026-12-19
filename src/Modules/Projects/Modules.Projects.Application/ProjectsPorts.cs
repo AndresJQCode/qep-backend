@@ -46,7 +46,8 @@ public interface IProjectRepository
     /// <summary>Con épicas e historias. <c>null</c> si no existe en el tenant.</summary>
     Task<Project?> FindAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
 
-    Task<bool> ExistsForQuotationAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken);
+    /// <summary>El id del proyecto de esa cotización en el tenant, o null si no tiene. Sin seguimiento.</summary>
+    Task<Guid?> FindIdForQuotationAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken);
 
     Task<IReadOnlySet<Guid>> ListQuotationIdsWithProjectAsync(Guid tenantId, CancellationToken cancellationToken);
 

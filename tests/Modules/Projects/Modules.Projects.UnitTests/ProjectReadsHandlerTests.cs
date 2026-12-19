@@ -66,6 +66,37 @@ public sealed class ProjectReadsHandlerTests
     }
 
     [Fact]
+    public async Task TheBoardCarriesStoriesDoneAndStoriesTotal()
+    {
+        var project = Project.CreateFromQuotation(
+            Tenant,
+            "Portal",
+            MemberId,
+            new ProjectQuotationOrigin(Guid.CreateVersion7(), "COT-0003", ClientId, "Verde Esencial S.A.S."),
+            new QuotedScope(
+                [],
+                [
+                    new QuotedItem(Guid.CreateVersion7(), "Uno", null, null, []),
+                    new QuotedItem(Guid.CreateVersion7(), "Dos", null, null, []),
+                    new QuotedItem(Guid.CreateVersion7(), "Tres", null, null, []),
+                ],
+                string.Empty,
+                string.Empty),
+            DateTimeOffset.UtcNow);
+        _projects.Add(project);
+        var handler = new GetProjectHandler(
+            new FakeExecutionContext(Tenant, ProjectsPermissions.Read),
+            new FakeTenantModules(),
+            _projects,
+            new ProjectBoardComposer(_members));
+
+        var board = await handler.HandleAsync(new GetProjectQuery(Tenant, project.Id), CancellationToken.None);
+
+        Assert.Equal(0, board.StoriesDone);
+        Assert.Equal(3, board.StoriesTotal);
+    }
+
+    [Fact]
     public async Task AReaderGetsNullQuotationsWithoutProjectAndAManagerGetsThem()
     {
         _quotations.Approved.Add(new ProjectsApprovedQuotation(QuotationId, "COT-0001", "Portal de pacientes", "Verde Esencial S.A.S."));

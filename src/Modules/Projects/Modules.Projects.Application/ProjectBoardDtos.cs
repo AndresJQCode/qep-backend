@@ -71,7 +71,9 @@ public sealed record ProjectPreviewPhaseDto(Guid PhaseId, string Name);
 /// las dibuja. <c>Status</c> y <c>Column</c> viajan por nombre. <c>ResponsibleName</c> y <c>AssigneeName</c> vienen resueltos para que la
 /// pantalla no cruce ids; <c>AssigneeName</c> es <c>null</c> sin asignado. <c>LoggedMinutes</c> vale 0 hasta que exista el registro de
 /// tiempo. <c>AllowedActions</c> dice qué puede hacer quien lo pide, para que la pantalla no replique la regla de permisos; vacía mientras
-/// el tablero sea de sólo lectura.
+/// el tablero sea de sólo lectura. <c>StoriesDone</c> y <c>StoriesTotal</c> los cuenta el servidor para la línea «N de M historias
+/// hechas», con la misma regla que la lista (columna Hecha), para que la pantalla no repita cuál columna cuenta como hecha; los dos
+/// viajan siempre, en cero si el proyecto no tiene historias.
 /// </summary>
 /// <param name="AllowedActions">Se queda aunque hoy vaya siempre vacía: el contrato que el owner aprobó el 2026-12-18 en la necesidad
 /// https://trello.com/c/Xz3nDjlk la fija en el tablero para las rebanadas siguientes, y quitarla sería cambiar el contrato dos veces.
@@ -90,6 +92,8 @@ public sealed record ProjectBoardDto(
     IReadOnlyList<ProjectEpicDto> Epics,
     IReadOnlyList<ProjectStoryDto> Stories,
     int OutOfScopeCount,
+    int StoriesDone,
+    int StoriesTotal,
     IReadOnlyList<string> AllowedActions);
 
 public sealed record ProjectEpicDto(Guid Id, string Name, int Position, Guid? SourcePhaseId);
