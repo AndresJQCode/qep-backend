@@ -77,7 +77,9 @@ public sealed record ProjectPreviewPhaseDto(Guid PhaseId, string Name);
 /// (<c>Version</c>, que la SPA lee del cuerpo porque CORS no expone el <c>ETag</c>), el <c>OutOfScopeCount</c> recalculado y las épicas en
 /// orden, que es lo que repinta, sin un segundo viaje. <c>StoriesDone</c> y <c>StoriesTotal</c> los cuenta el servidor para la línea «N de M
 /// historias hechas», con la misma regla que la lista (columna Hecha), para que la pantalla no repita cuál columna cuenta como hecha; los dos
-/// viajan siempre, en cero si el proyecto no tiene historias.
+/// viajan siempre, en cero si el proyecto no tiene historias. En un proyecto en blanco (sin cotización detrás) <c>QuotationId</c> y
+/// <c>QuotationNumber</c> viajan <c>null</c>: la pantalla decide si muestra «Ver alcance cotizado» por <c>QuotationId</c>, porque no hay una
+/// acción en <c>AllowedActions</c> para eso y así no replica la regla de cómo nació el proyecto.
 /// </summary>
 /// <param name="AllowedActions">Vacía sin <c>projects.work</c> ni <c>projects.manage</c>. Nació en el contrato que el owner aprobó el
 /// 2026-12-18 en la necesidad https://trello.com/c/Xz3nDjlk: <c>MoveStory</c> y <c>EditStory</c> con <c>projects.work</c>; <c>CreateStory</c>,
