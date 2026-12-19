@@ -11,6 +11,19 @@ public enum StoryColumn
     Done,
 }
 
+/// <summary>Qué campo de una historia cambió al editarla. El orden de los valores es el del contrato —título, descripción, responsable,
+/// épica, fecha y criterios— y <c>Project.EditStory</c> devuelve la lista ordenada por él. Cómo se llama cada campo en el contrato HTTP
+/// lo decide la capa Application, no el dominio.</summary>
+public enum StoryEditField
+{
+    Title,
+    Description,
+    Assignee,
+    Epic,
+    DueDate,
+    Criteria,
+}
+
 /// <summary>Un criterio como lo manda el <c>PUT</c>: sin <see cref="Id"/> es nuevo; el que no viene se quita.</summary>
 public sealed record AcceptanceCriterionInput(Guid? Id, string Text, bool Done);
 
@@ -105,40 +118,40 @@ public sealed class ProjectStory
     }
 
     /// <summary>Aplica título, descripción, épica, fecha y criterios (el responsable va por <see cref="Assign"/>). Devuelve los campos que
-    /// cambiaron, con los nombres del contrato; si cambió algo, <c>UpdatedAt</c> toma <paramref name="now"/>. La épica ya viene validada por el agregado.</summary>
-    internal List<string> Edit(StoryEdit edit, DateTimeOffset now)
+    /// cambiaron (sin el responsable, que va por <see cref="Assign"/>); si cambió algo, <c>UpdatedAt</c> toma <paramref name="now"/>. La épica ya viene validada por el agregado.</summary>
+    internal List<StoryEditField> Edit(StoryEdit edit, DateTimeOffset now)
     {
         var title = NormalizeTitle(edit.Title);
         var description = NormalizeDescription(edit.Description);
-        var changed = new List<string>();
+        var changed = new List<StoryEditField>();
         var criteriaChanged = ReplaceCriteria(edit.Criteria);
         if (Title != title)
         {
             Title = title;
-            changed.Add("title");
+            changed.Add(StoryEditField.Title);
         }
 
         if (Description != description)
         {
             Description = description;
-            changed.Add("description");
+            changed.Add(StoryEditField.Description);
         }
 
         if (EpicId != edit.EpicId)
         {
             EpicId = edit.EpicId;
-            changed.Add("epicId");
+            changed.Add(StoryEditField.Epic);
         }
 
         if (DueDate != edit.DueDate)
         {
             DueDate = edit.DueDate;
-            changed.Add("dueDate");
+            changed.Add(StoryEditField.DueDate);
         }
 
         if (criteriaChanged)
         {
-            changed.Add("criteria");
+            changed.Add(StoryEditField.Criteria);
         }
 
         if (changed.Count > 0)

@@ -141,4 +141,22 @@ public sealed class ProjectStoriesHandlerTests
         Assert.Equal("concurrency.conflict", update.Code);
         Assert.Equal("concurrency.conflict", move.Code);
     }
+
+    [Theory]
+    [InlineData(StoryEditField.Title, "title")]
+    [InlineData(StoryEditField.Description, "description")]
+    [InlineData(StoryEditField.Assignee, "assigneeMemberId")]
+    [InlineData(StoryEditField.Epic, "epicId")]
+    [InlineData(StoryEditField.DueDate, "dueDate")]
+    [InlineData(StoryEditField.Criteria, "criteria")]
+    public void EachChangedFieldHasItsContractName(StoryEditField field, string expected) =>
+        Assert.Equal([expected], ProjectStoryEditFields.ContractNames([field]));
+
+    [Fact]
+    public void TheContractNamesKeepTheOrderReceived()
+    {
+        var names = ProjectStoryEditFields.ContractNames([StoryEditField.Criteria, StoryEditField.Title, StoryEditField.Assignee]);
+
+        Assert.Equal(["criteria", "title", "assigneeMemberId"], names);
+    }
 }

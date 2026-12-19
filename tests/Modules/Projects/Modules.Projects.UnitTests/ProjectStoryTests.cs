@@ -175,7 +175,9 @@ public sealed class ProjectStoryTests
             Walter,
             Later);
 
-        Assert.Equal(["title", "description", "assigneeMemberId", "epicId", "dueDate", "criteria"], changed);
+        Assert.Equal(
+            [StoryEditField.Title, StoryEditField.Description, StoryEditField.Assignee, StoryEditField.Epic, StoryEditField.DueDate, StoryEditField.Criteria],
+            changed);
         var story = project.Stories[0];
         Assert.Equal("Talleres de descubrimiento", story.Title);
         Assert.Equal("Como coordinadora quiero agendar los talleres para validar el alcance.", story.Description);
@@ -244,7 +246,7 @@ public sealed class ProjectStoryTests
             Edit(criteria: [new AcceptanceCriterionInput(b, "Segundo, ajustado", true), new AcceptanceCriterionInput(null, "Tercero", false)]),
             Walter, Later);
 
-        Assert.Equal(["criteria"], changed);
+        Assert.Equal([StoryEditField.Criteria], changed);
         Assert.Equal(["Segundo, ajustado", "Tercero"], story.Criteria.Select(criterion => criterion.Text));
         Assert.Equal(b, story.Criteria[0].Id);
         Assert.True(story.Criteria[0].Done);

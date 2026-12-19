@@ -268,7 +268,7 @@ public sealed class UpdateProjectStoryHandler(
                 ProjectsAuditActions.Resources.Story,
                 story.Id.ToString(),
                 "success",
-                changed,
+                ProjectStoryEditFields.ContractNames(changed),
                 now);
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
@@ -332,6 +332,23 @@ public sealed class MoveProjectStoryHandler(
 
         return await composer.ComposeAsync(command.TenantId, project, story, cancellationToken);
     }
+}
+
+/// <summary>Los nombres de los campos de una historia en el contrato HTTP y en la auditoría (<c>changed_fields</c>): el dominio sólo
+/// conoce <see cref="StoryEditField"/> y esta traducción vive en Application. Conserva el orden recibido.</summary>
+internal static class ProjectStoryEditFields
+{
+    public static IReadOnlyCollection<string> ContractNames(IReadOnlyList<StoryEditField> fields) =>
+        fields.Select(field => field switch
+        {
+            StoryEditField.Title => "title",
+            StoryEditField.Description => "description",
+            StoryEditField.Assignee => "assigneeMemberId",
+            StoryEditField.Epic => "epicId",
+            StoryEditField.DueDate => "dueDate",
+            StoryEditField.Criteria => "criteria",
+            _ => throw new ArgumentOutOfRangeException(nameof(fields), field, "The field has no contract name."),
+        }).ToList();
 }
 
 /// <summary>La versión que el cliente leyó tiene que ser la del proyecto: si no, 412 <c>concurrency.conflict</c> sin tocar nada (precedente
