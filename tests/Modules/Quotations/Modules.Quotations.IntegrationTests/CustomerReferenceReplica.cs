@@ -9,6 +9,8 @@ namespace Modules.Quotations.IntegrationTests;
 /// clientes (spec 2026-11-10, P1/P2) <see cref="QuotationsUnitOfWork"/> comprueba que el cliente de cada cotización o pedido
 /// nuevo exista antes de guardarlo (<c>CustomerReferenceWrites</c>). Esta réplica arma la tabla con las dos columnas que esa
 /// comprobación lee y da de alta a los clientes de lo que se va a insertar, y después guarda por el UoW real.
+/// Lo mismo con <c>companies.companies</c> y la empresa de la cuenta de cobro (<c>CompanyReferenceLock</c>, 2026-12-11): sin esa fila el
+/// guardado responde que la empresa no existe en el tenant.
 /// </summary>
 internal static class CustomerReferenceReplica
 {
@@ -26,10 +28,31 @@ internal static class CustomerReferenceReplica
             .Distinct()
             .ToArray();
 
+        var companies = context.ChangeTracker.Entries()
+            .Where(entry => entry.State is EntityState.Added or EntityState.Modified)
+            .Select(entry => entry.Entity switch
+            {
+                Quotation { BillingAccount: { } account } quotation => (quotation.TenantId, account.CompanyId),
+                Order { BillingAccount: { } account } order => (order.TenantId, account.CompanyId),
+                _ => ((Guid, Guid)?)null
+            })
+            .OfType<(Guid TenantId, Guid CompanyId)>()
+            .Distinct()
+            .ToArray();
+
         await context.Database.ExecuteSqlRawAsync(
             "CREATE SCHEMA IF NOT EXISTS customers; "
-            + "CREATE TABLE IF NOT EXISTS customers.customers (id uuid PRIMARY KEY, tenant_id uuid NOT NULL);",
+            + "CREATE TABLE IF NOT EXISTS customers.customers (id uuid PRIMARY KEY, tenant_id uuid NOT NULL); "
+            + "CREATE SCHEMA IF NOT EXISTS companies; "
+            + "CREATE TABLE IF NOT EXISTS companies.companies (id uuid PRIMARY KEY, tenant_id uuid NOT NULL);",
             TestContext.Current.CancellationToken);
+        foreach (var (tenantId, companyId) in companies)
+        {
+            await context.Database.ExecuteSqlAsync(
+                $"INSERT INTO companies.companies (id, tenant_id) VALUES ({companyId}, {tenantId}) ON CONFLICT DO NOTHING",
+                TestContext.Current.CancellationToken);
+        }
+
         foreach (var (tenantId, clientId) in clients)
         {
             await context.Database.ExecuteSqlAsync(

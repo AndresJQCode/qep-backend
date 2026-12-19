@@ -67,7 +67,7 @@ public sealed class HrSettingsApiTests : IClassFixture<HrSettingsApiTests.World>
 
     private async Task<Tenant> NewTenantAsync()
     {
-        var idText = $"01900000-0000-7000-8000-0000000000{Interlocked.Increment(ref _tenantCounter):x2}";
+        var idText = $"01900000-0000-7000-8000-{Interlocked.Increment(ref _tenantCounter):x12}";
         await SeedTenantAsync(_world.Factory, idText);
         var hr = CreateClient(
             _world.Factory, SubjectId, idText,

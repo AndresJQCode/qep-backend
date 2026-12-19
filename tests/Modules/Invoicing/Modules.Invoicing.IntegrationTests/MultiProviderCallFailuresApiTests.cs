@@ -135,6 +135,8 @@ public sealed class MultiProviderCallFailuresApiTests
                 services.Replace(ServiceDescriptor.Singleton<IClock>(time));
                 InvoicingWorld.UseSimulatedSiigo(services, siigo);
             });
+            // El host registra el doble envuelto en ScopedFakeInvoicingProvider, así que el mundo no lo encuentra para enlazarlo.
+            await InvoicingApiHarness.LinkFakeProviderConnectionAsync(world.Factory, world.TenantId, fake);
             await world.AssignAsync(world.NorthCompany, fake.ConnectionId, expectedVersion: 0);
             var cafe = await world.PrepareSiigoIssueAsync(siigo);
             var north = await world.SeedPaidOrderAsync(world.NorthCompany, cafe);
