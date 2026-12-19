@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-19 — Mergeado a `develop`, sin push: **`POST /projects` crea un proyecto en blanco (sin cotización, cliente obligatorio); Projects toma el candado del cliente, el borrado de clientes lo bloquea con el motivo `projects` y la fusión mueve sus proyectos; sin migración.**
+  Rama `feature/projects-blank-project`, tarjeta https://trello.com/c/oSyxTCzl (deuda https://trello.com/c/wcFh0j9H).
 - 2026-12-19 — Mergeado a `develop`, sin push: **limpieza de Proyectos sin cambio de contrato: un solo lugar para el From/To de la actividad, cargador de historia compartido, enum de campos editados en el dominio y `ProjectsUserReferenceProbe` sobre sus cinco columnas de membresía; sin migración.**
   Rama `feature/projects-story-debt-cleanup`, tarjeta https://trello.com/c/TUA16f3d (`If-Match` común: https://trello.com/c/HyiJomkS).
 - 2026-12-19 — Mergeado a `develop`, sin push: **la prueba de Payroll de la quincena aprobada se reescribe al comportamiento actual: Hr rechaza con 422 `hr.contract.used_by_payroll` terminar un contrato dentro de una quincena congelada y los 9 días liquidados no cambian; sólo `tests/`.**
