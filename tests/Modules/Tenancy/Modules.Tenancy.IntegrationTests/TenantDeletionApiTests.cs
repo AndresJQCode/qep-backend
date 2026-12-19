@@ -9,6 +9,7 @@ using Modules.Hr.Application;
 using Modules.Payroll.Application;
 using Modules.Quotations.Application;
 using Modules.Storage.Application;
+using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 using Modules.Tenancy.Infrastructure;
 using Modules.Tenancy.Infrastructure.Persistence;
@@ -1020,7 +1021,7 @@ public sealed class TenantDeletionApiTests
             },
             ct));
 
-        // El periodo de nómina en curso.
+        // El periodo de nómina en curso (hoy es el del reloj fijo de Host: ver FixedTenantClock).
         await ReadAsync(await owner.PostAsync($"/api/v1/tenants/{tenantId}/payroll/companies/{companyId}/periods/ensure-current", null, ct));
 
         // La bodega: un bin, una variante del catálogo y un ajuste aprobado y contabilizado (ledger y saldos).
@@ -1127,9 +1128,20 @@ public sealed class TenantDeletionApiTests
             testServices: services =>
             {
                 services.Remove(services.Single(descriptor => descriptor.ImplementationType == typeof(TenantDeletionWorker)));
+                // «Hoy» del tenant, fijo: con hoy en una segunda quincena (día 16 en adelante) y sin periodos, ensure-current no abre
+                // ninguno (la primera quincena arranca el día 1 del mes siguiente, R-13) y, a fin de año, ese mes no tiene aún los valores
+                // legales vigentes. La prueba del periodo de nómina fallaba según el día en que corría.
+                services.RemoveAll<ITenantClock>();
+                services.AddSingleton<ITenantClock>(new FixedTenantClock(new DateTimeOffset(2026, 11, 10, 15, 0, 0, TimeSpan.Zero)));
                 testServices?.Invoke(services);
             },
             publicPaymentProofLinks: publicPaymentProofLinks);
+
+    private sealed class FixedTenantClock(DateTimeOffset utcNow) : ITenantClock
+    {
+        public Task<TenantCalendar> GetAsync(Guid tenantId, CancellationToken cancellationToken) =>
+            Task.FromResult(new TenantCalendar(utcNow, TimeZoneInfo.FindSystemTimeZoneById("America/Bogota")));
+    }
 
     private static HttpClient Client(QepApiFactory factory) =>
         StubClient(factory, Guid.CreateVersion7(), OperatorTenantId, DeletePermissions);
