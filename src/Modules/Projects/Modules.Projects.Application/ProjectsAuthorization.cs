@@ -21,8 +21,8 @@ internal static class ProjectsAuthorization
         await TenantModuleGuard.EnsureEnabledAsync(tenantModules, tenantId, TenantModuleKeys.Projects, cancellationToken);
     }
 
-    /// <summary>La tarifa por hora es dato comercial sensible: sólo la ve quien puede gestionar (la tarifa la ve quien gestiona, por eso
-    /// reutiliza <see cref="CanManage"/>). Calco de <c>CatalogCostAccess.CanRead</c>.</summary>
+    /// <summary>La tarifa por hora es dato comercial sensible, así que sólo la ve quien puede gestionar y por eso
+    /// reutiliza <see cref="CanManage"/>. Calco de <c>CatalogCostAccess.CanRead</c>.</summary>
     public static bool CanSeeRates(IExecutionContext executionContext) => CanManage(executionContext);
 
     /// <summary>Quien gestiona proyectos (<c>projects.manage</c>) ve además lo que sólo a él le toca: las cotizaciones aprobadas que esperan

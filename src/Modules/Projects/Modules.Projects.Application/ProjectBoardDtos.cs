@@ -74,9 +74,8 @@ public sealed record ProjectPreviewPhaseDto(Guid PhaseId, string Name);
 /// el tablero sea de sólo lectura.
 /// </summary>
 /// <param name="AllowedActions">Se queda aunque hoy vaya siempre vacía: el contrato que el owner aprobó el 2026-12-18 en la necesidad
-/// https://trello.com/c/Xz3nDjlk la fija para las rebanadas siguientes y la pantalla del frontend ya la lee para pintar los botones.
-/// La primera que agrega acciones es la de mover y editar historias (tarjeta 559); la de pausar (567) deja sólo <c>resume</c> con el
-/// proyecto <c>Paused</c> y la del proyecto en blanco (563) quita la de ver el alcance cotizado. Quitarla sería cambiar el contrato dos veces.</param>
+/// https://trello.com/c/Xz3nDjlk la fija en el tablero para las rebanadas siguientes, y quitarla sería cambiar el contrato dos veces.
+/// Mientras esas rebanadas llegan, siempre viaja vacía.</param>
 public sealed record ProjectBoardDto(
     Guid Id,
     string Name,
@@ -96,8 +95,8 @@ public sealed record ProjectBoardDto(
 public sealed record ProjectEpicDto(Guid Id, string Name, int Position, Guid? SourcePhaseId);
 
 /// <param name="LoggedMinutes">Se queda aunque hoy valga siempre 0: el contrato que el owner aprobó el 2026-12-18 en la necesidad
-/// https://trello.com/c/Xz3nDjlk lo fija y la pantalla del frontend ya lo pinta en horas. La rebanada 7 (tiempo, tarjeta 569) lo llena
-/// por historia en <c>GET /projects/{id}</c>.</param>
+/// https://trello.com/c/Xz3nDjlk lo fija en el tablero para las rebanadas siguientes, y quitarlo sería cambiar el contrato dos veces.
+/// Mientras esas rebanadas llegan, siempre vale 0.</param>
 public sealed record ProjectStoryDto(
     Guid Id,
     string Key,
