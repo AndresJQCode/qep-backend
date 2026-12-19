@@ -185,6 +185,12 @@ public sealed class Quotation
 
     public bool HasProjectPlan => ProjectPlan is not null;
 
+    /// <summary>Tarjeta 554 y 555: el PDF de la cotización no imprime sus líneas. Es la regla entera, y la única que lee el
+    /// proveedor del PDF: una cotización con plan cuyo precio es por fase y cuya vista del cliente oculta el precio de las fases
+    /// (<see cref="Domain.ProjectPricing.HidesPhasePrices"/>). Sin plan, la cotización no tiene otra cosa que imprimir que sus
+    /// líneas. Se calcula; no se guarda.</summary>
+    public bool PdfHidesItems => HasProjectPlan && ProjectPricing is { HidesPhasePrices: true };
+
     /// <summary>Espejo de <see cref="Domain.ProjectPlan.EstimationTaskId"/>: la tarea de estimación, que el consumidor de
     /// Soporte busca por ella. Sólo lo escribe <see cref="AssignProjectPlan"/>; <see cref="UpdateProjectPlanHeader"/> lo deja
     /// <c>null</c> al desenlazar la tarea con Soporte apagado.</summary>
