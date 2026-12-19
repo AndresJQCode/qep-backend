@@ -19,6 +19,7 @@ public sealed class ProjectStoryDetailComposerTests
     private ProjectStoryDetailComposer Composer() =>
         new(
             new FakeExecutionContext(Tenant, ProjectsPermissions.Read, ProjectsPermissions.Work),
+            _projects,
             _members,
             new FakeServiceTypeRepository(),
             new FakeProjectStoryTimeProbe());
@@ -52,8 +53,7 @@ public sealed class ProjectStoryDetailComposerTests
         _projects.Add(project);
         _projects.Activity.AddRange(project.PullActivity());
 
-        var activity = await _projects.ListActivityAsync(Tenant, story.Id, CancellationToken.None);
-        var result = await Composer().ComposeAsync(Tenant, project, story, activity, CancellationToken.None);
+        var result = await Composer().ComposeAsync(Tenant, project, story, CancellationToken.None);
 
         var rows = result.Story.Activity.Select(row => (row.Kind, row.From, row.To)).ToList();
         Assert.Equal(

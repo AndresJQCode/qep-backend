@@ -234,8 +234,7 @@ public sealed class CreateProjectStoryHandler(
             now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        var activity = await projects.ListActivityAsync(command.TenantId, story.Id, cancellationToken);
-        return await composer.ComposeAsync(command.TenantId, project, story, activity, cancellationToken);
+        return await composer.ComposeAsync(command.TenantId, project, story, cancellationToken);
     }
 }
 

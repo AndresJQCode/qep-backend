@@ -42,7 +42,7 @@ public sealed class ProjectStoriesHandlerTests
         return project;
     }
 
-    private ProjectStoryDetailComposer Composer() => new(_context, _members, _types, _time);
+    private ProjectStoryDetailComposer Composer() => new(_context, _projects, _members, _types, _time);
 
     private UpdateProjectStoryHandler UpdateHandler() =>
         new(

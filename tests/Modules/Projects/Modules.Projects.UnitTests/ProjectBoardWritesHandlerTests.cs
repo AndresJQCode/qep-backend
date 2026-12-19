@@ -61,7 +61,7 @@ public sealed class ProjectBoardWritesHandlerTests
             _audit,
             new CreateProjectStoryValidator(),
             new ProjectsCaller(new FakeMembershipDirectory(Lina), context),
-            new ProjectStoryDetailComposer(context, _members, _types, _time));
+            new ProjectStoryDetailComposer(context, _projects, _members, _types, _time));
     }
 
     [Fact]

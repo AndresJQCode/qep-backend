@@ -90,13 +90,14 @@ public static class ProjectBoardActions
 public sealed record ProjectStoryResult(ProjectStoryDetailDto Story, long Version);
 
 /// <summary>
-/// El detalle de una historia tal como el panel lo dibuja, compartido por leer, editar y mover: una sola llamada a
+/// El detalle de una historia tal como el panel lo dibuja, compartido por leer, editar, mover y crear: lee la actividad de la historia y hace una sola llamada a
 /// <c>FindNamesAsync</c> con el responsable, los actores y los miembros de las asignaciones; los tipos de servicio sólo si el ítem
 /// cotizado trae uno. El ítem cotizado sale de la foto inmutable del alcance (<see cref="QuotedScope"/>), nunca de la historia: editarla
 /// no lo cambia.
 /// </summary>
 public sealed class ProjectStoryDetailComposer(
     IExecutionContext executionContext,
+    IProjectRepository projects,
     IProjectsMemberDirectory members,
     IServiceTypeRepository serviceTypes,
     IProjectStoryTimeProbe timeProbe)
@@ -105,9 +106,10 @@ public sealed class ProjectStoryDetailComposer(
         Guid tenantId,
         Project project,
         ProjectStory story,
-        IReadOnlyList<ProjectStoryActivity> activity,
         CancellationToken cancellationToken)
     {
+        // La actividad es parte del detalle: se lee acá, y en los handlers de escritura el composer se llama después de guardar.
+        var activity = await projects.ListActivityAsync(tenantId, story.Id, cancellationToken);
         var memberIds = activity
             .SelectMany(row => new[] { row.ActorMemberId, row.FromMemberId, row.ToMemberId })
             .Append(story.AssigneeMemberId)
@@ -199,8 +201,7 @@ public sealed class GetProjectStoryHandler(
             ?? throw ProjectsNotFound.Project(query.ProjectId);
         var story = project.Stories.FirstOrDefault(candidate => candidate.Id == query.StoryId)
             ?? throw ProjectsNotFound.Story(query.StoryId);
-        var activity = await projects.ListActivityAsync(query.TenantId, story.Id, cancellationToken);
-        return await composer.ComposeAsync(query.TenantId, project, story, activity, cancellationToken);
+        return await composer.ComposeAsync(query.TenantId, project, story, cancellationToken);
     }
 }
 
@@ -277,8 +278,7 @@ public sealed class UpdateProjectStoryHandler(
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
 
-        var activity = await projects.ListActivityAsync(command.TenantId, story.Id, cancellationToken);
-        return await composer.ComposeAsync(command.TenantId, project, story, activity, cancellationToken);
+        return await composer.ComposeAsync(command.TenantId, project, story, cancellationToken);
     }
 }
 
@@ -338,8 +338,7 @@ public sealed class MoveProjectStoryHandler(
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
 
-        var activity = await projects.ListActivityAsync(command.TenantId, story.Id, cancellationToken);
-        return await composer.ComposeAsync(command.TenantId, project, story, activity, cancellationToken);
+        return await composer.ComposeAsync(command.TenantId, project, story, cancellationToken);
     }
 }
 
