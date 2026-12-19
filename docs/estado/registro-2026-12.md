@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-19 — Mergeado a `develop`, sin push: **la regla «el PDF oculta las líneas» vive entera en `Quotation.PdfHidesItems` (calculada, sin persistir) y el proveedor del PDF sólo la lee; comportamiento, contrato y huella iguales, sin migración.**
+  Rama `feature/quotation-pdf-hides-items-rule`, tarjeta https://trello.com/c/0Bat4hZn.
 - 2026-12-18 — Mergeado a `develop`, sin push: **el PDF de una cotización de proyecto con precio por fase y `ShowPhasePrices=false` ya no imprime ni envía las líneas por variante; los PDF guardados de esas cotizaciones se regeneran por la huella (sin migración).**
   Rama `feature/project-pdf-hide-lines-without-phase-prices`, tarjeta https://trello.com/c/gKG1tuqj.
 - 2026-12-18 — Mergeado a `develop`, sin push: **el mensaje del nivel de servicio de Coordinadora que no está en la lista cerrada vive en `CoordinadoraSettings.ServiceLevelNotAllowedMessage` y lo usan el dominio y el validador; contrato igual, sin migración.**
