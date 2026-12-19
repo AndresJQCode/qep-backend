@@ -25,7 +25,7 @@ public sealed class ProjectStoriesHandlerTests
     private Project StoredProject()
     {
         var scope = new QuotedScope(
-            [],
+            [new QuotedPhase(Guid.CreateVersion7(), "Descubrimiento", false, true, [])],
             [new QuotedItem(Guid.CreateVersion7(), "Capacitación", null, null, [new QuotedEstimate(Guid.CreateVersion7(), 8m)])],
             string.Empty,
             string.Empty);
@@ -94,6 +94,34 @@ public sealed class ProjectStoriesHandlerTests
     }
 
     [Fact]
+    public async Task EditingEveryFieldAuditsAllSixContractNamesInOrder()
+    {
+        var project = StoredProject();
+        var story = project.Stories[0];
+        var otherEpic = Assert.Single(project.Epics).Id;
+        _members.Eligible.Add(new ProjectsMember(Walter, "Walter Trabajador", null));
+
+        await UpdateHandler().HandleAsync(
+            new UpdateProjectStoryCommand(
+                Tenant,
+                project.Id,
+                story.Id,
+                project.Version,
+                new UpdateProjectStoryRequest(
+                    "Capacitación del equipo",
+                    "Como coordinadora quiero agendar los talleres.",
+                    Walter,
+                    otherEpic,
+                    new DateOnly(2027, 3, 15),
+                    [new AcceptanceCriterionRequest(null, "Entrega el manual", false)])),
+            CancellationToken.None);
+
+        Assert.Equal(
+            ["title", "description", "assigneeMemberId", "epicId", "dueDate", "criteria"],
+            Assert.Single(_audit.ChangedFields));
+    }
+
+    [Fact]
     public async Task AMissingStoryIsNotFoundEvenWithAStaleVersion()
     {
         var project = StoredProject();
@@ -140,23 +168,5 @@ public sealed class ProjectStoriesHandlerTests
 
         Assert.Equal("concurrency.conflict", update.Code);
         Assert.Equal("concurrency.conflict", move.Code);
-    }
-
-    [Theory]
-    [InlineData(StoryEditField.Title, "title")]
-    [InlineData(StoryEditField.Description, "description")]
-    [InlineData(StoryEditField.Assignee, "assigneeMemberId")]
-    [InlineData(StoryEditField.Epic, "epicId")]
-    [InlineData(StoryEditField.DueDate, "dueDate")]
-    [InlineData(StoryEditField.Criteria, "criteria")]
-    public void EachChangedFieldHasItsContractName(StoryEditField field, string expected) =>
-        Assert.Equal([expected], ProjectStoryEditFields.ContractNames([field]));
-
-    [Fact]
-    public void TheContractNamesKeepTheOrderReceived()
-    {
-        var names = ProjectStoryEditFields.ContractNames([StoryEditField.Criteria, StoryEditField.Title, StoryEditField.Assignee]);
-
-        Assert.Equal(["criteria", "title", "assigneeMemberId"], names);
     }
 }
