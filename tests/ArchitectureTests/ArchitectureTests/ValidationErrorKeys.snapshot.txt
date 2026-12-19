@@ -1133,8 +1133,12 @@ Modules.Pos.Application.VoidPosSaleValidator | . | reason
 Modules.Projects.Application.CreateProjectFromQuotationValidator | . | name
 Modules.Projects.Application.CreateProjectFromQuotationValidator | . | quotationId
 Modules.Projects.Application.CreateProjectFromQuotationValidator | . | responsibleMemberId
+Modules.Projects.Application.CreateProjectStoryValidator | . | epicId
+Modules.Projects.Application.CreateProjectStoryValidator | . | serviceTypeId
+Modules.Projects.Application.CreateProjectStoryValidator | . | title
 Modules.Projects.Application.ListProjectsValidator | . | search
 Modules.Projects.Application.MoveProjectStoryValidator | . | column
+Modules.Projects.Application.ProjectEpicWriteValidator | . | name
 Modules.Projects.Application.ReplaceProjectRolesValidator | . | roles
 Modules.Projects.Application.ReplaceProjectRolesValidator | . | roles[]
 Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules | archived

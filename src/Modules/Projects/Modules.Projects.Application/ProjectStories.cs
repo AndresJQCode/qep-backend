@@ -94,6 +94,15 @@ public sealed class ProjectStoryDetailComposer(
             quotedItem = new StoryQuotedItemDto(found.Item.Text, found.Item.Detail, found.Phase?.Name, serviceTypeName);
         }
 
+        // El tipo de servicio de una historia agregada; el de una del alcance sigue en quotedItem.
+        Guid? addedServiceTypeId = story.SourceItemId is null ? story.ServiceTypeId : null;
+        string? addedServiceTypeName = null;
+        if (addedServiceTypeId is { } addedTypeId)
+        {
+            addedServiceTypeName = (await serviceTypes.ListAsync(tenantId, cancellationToken))
+                .FirstOrDefault(type => type.Id == addedTypeId)?.Name;
+        }
+
         var detail = new ProjectStoryDetailDto(
             story.Id,
             story.Key,
@@ -105,6 +114,8 @@ public sealed class ProjectStoryDetailComposer(
             story.AssigneeMemberId is { } assignee ? names.GetValueOrDefault(assignee) : null,
             story.DueDate,
             story.OutOfScope,
+            addedServiceTypeId,
+            addedServiceTypeName,
             quotedItem,
             story.Criteria.Select(criterion => new AcceptanceCriterionDto(criterion.Id, criterion.Text, criterion.Done)).ToList(),
             activity
@@ -308,11 +319,7 @@ public sealed class UpdateProjectStoryValidator : AbstractValidator<UpdateProjec
 {
     public UpdateProjectStoryValidator()
     {
-        RuleFor(request => request.Title)
-            .Cascade(CascadeMode.Stop)
-            .NotEmpty().WithMessage("Escribe el título de la historia.")
-            .Must(title => title!.Trim().Length <= ProjectStory.TitleMaxLength)
-            .WithMessage($"El título admite hasta {ProjectStory.TitleMaxLength} caracteres.");
+        RuleFor(request => request.Title).StoryTitle();
         RuleFor(request => request.Description)
             .Must(description => description!.Trim().Length <= ProjectStory.DescriptionMaxLength)
             .When(request => request.Description is not null)
@@ -342,6 +349,17 @@ public sealed class UpdateProjectStoryValidator : AbstractValidator<UpdateProjec
                     .WithMessage($"Cada criterio admite hasta {AcceptanceCriterion.TextMaxLength} caracteres.");
             });
     }
+}
+
+/// <summary>La regla de título de una historia, una sola para editarla y crearla: obligatorio y de hasta
+/// <see cref="ProjectStory.TitleMaxLength"/> caracteres recortado, con los mismos mensajes.</summary>
+internal static class ProjectStoryRules
+{
+    public static IRuleBuilderOptions<T, string?> StoryTitle<T>(this IRuleBuilder<T, string?> rule) =>
+        rule
+            .NotEmpty().WithMessage("Escribe el título de la historia.")
+            .Must(title => title is null || title.Trim().Length <= ProjectStory.TitleMaxLength)
+            .WithMessage($"El título admite hasta {ProjectStory.TitleMaxLength} caracteres.");
 }
 
 /// <summary>La columna es uno de los nombres de <see cref="StoryColumn"/>, sin distinguir mayúsculas y nunca un número (un
