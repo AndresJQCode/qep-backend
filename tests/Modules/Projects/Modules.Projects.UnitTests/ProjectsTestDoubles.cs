@@ -186,8 +186,8 @@ internal sealed class FakeProjectsAuditPublisher : IProjectsAuditPublisher
 {
     public List<(Guid TenantId, string Action, string ResourceType, string ResourceId, string Outcome)> Entries { get; } = [];
 
-    /// <summary>Los campos que cada entrada dice haber cambiado, en el mismo orden que <see cref="Entries"/>.</summary>
-    public List<IReadOnlyCollection<string>> ChangedFields { get; } = [];
+    /// <summary>Los campos que cada entrada declaró, en el mismo orden que <see cref="Entries"/>.</summary>
+    public List<string[]> ChangedFields { get; } = [];
 
     public void Publish(
         Guid tenantId,
@@ -197,14 +197,10 @@ internal sealed class FakeProjectsAuditPublisher : IProjectsAuditPublisher
         string resourceId,
         string outcome,
         IReadOnlyCollection<string> changedFields,
-        DateTimeOffset occurredAt) =>
-        Record(tenantId, action, resourceType, resourceId, outcome, changedFields);
-
-    private void Record(
-        Guid tenantId, string action, string resourceType, string resourceId, string outcome, IReadOnlyCollection<string> changedFields)
+        DateTimeOffset occurredAt)
     {
         Entries.Add((tenantId, action, resourceType, resourceId, outcome));
-        ChangedFields.Add(changedFields);
+        ChangedFields.Add(changedFields.ToArray());
     }
 }
 

@@ -1,0 +1,103 @@
+using BuildingBlocks.Application;
+using Microsoft.Extensions.DependencyInjection;
+using static Modules.Projects.IntegrationTests.ProjectPersistenceTests;
+using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
+using static Modules.Projects.IntegrationTests.ProjectsQuotationSeed;
+
+namespace Modules.Projects.IntegrationTests;
+
+/// <summary>
+/// La sonda de retención de Proyectos: Identity no borra a un usuario huérfano mientras alguna de sus membresías sea responsable de un
+/// proyecto o de una historia, o aparezca en la actividad de una historia (como quien actuó, como responsable anterior o como nuevo).
+/// Host propio: la sonda lee toda la base, sin tenant. Cada columna se prueba aislada, por SQL, para que una que falte en la sonda no la
+/// tape otra.
+/// </summary>
+public sealed class ProjectsUserReferenceProbeTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task TheResponsibleOfAProjectIsRetained()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var responsible = await SeedMemberAsync(factory, "Lina Líder", "lina.lider@example.com", "Active", "admin");
+        var bystander = await SeedMemberAsync(factory, "Ada Asesora", "ada.asesora@example.com", "Active", "advisor");
+        Assert.False(await RetainsAsync(factory, responsible.UserId));
+
+        await InsertBlankProjectAsync(factory, responsible.MembershipId);
+
+        Assert.True(await RetainsAsync(factory, responsible.UserId));
+        Assert.False(await RetainsAsync(factory, bystander.UserId));
+    }
+
+    [Fact]
+    public async Task TheAssigneeOfAStoryIsRetained()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var assignee = await SeedMemberAsync(factory, "Walter Trabajador", "walter.trabajador@example.com", "Active", "advisor");
+        var bystander = await SeedMemberAsync(factory, "Ada Asesora", "ada.asesora@example.com", "Active", "advisor");
+        var project = NewProject(Guid.Parse(TenantId), Guid.CreateVersion7());
+        await SaveAsync(factory.Services, project);
+        Assert.False(await RetainsAsync(factory, assignee.UserId));
+
+        await ExecuteSqlAsync(
+            factory,
+            $"UPDATE projects.project_stories SET assignee_member_id = '{assignee.MembershipId}' WHERE id = '{project.Stories[0].Id}'");
+
+        Assert.True(await RetainsAsync(factory, assignee.UserId));
+        Assert.False(await RetainsAsync(factory, bystander.UserId));
+    }
+
+    [Fact]
+    public async Task WhoActedOnOrWasNamedInTheActivityIsRetained()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var actor = await SeedMemberAsync(factory, "Lina Líder", "lina.lider@example.com", "Active", "advisor");
+        var previous = await SeedMemberAsync(factory, "Walter Trabajador", "walter.trabajador@example.com", "Active", "advisor");
+        var next = await SeedMemberAsync(factory, "Ada Asesora", "ada.asesora@example.com", "Active", "advisor");
+        var project = NewProject(Guid.Parse(TenantId), Guid.CreateVersion7());
+        await SaveAsync(factory.Services, project);
+        var story = project.Stories[0];
+        Assert.False(await RetainsAsync(factory, actor.UserId));
+        Assert.False(await RetainsAsync(factory, previous.UserId));
+        Assert.False(await RetainsAsync(factory, next.UserId));
+
+        await InsertActivityAsync(factory, project.Id, story.Id, 91, $"'{actor.MembershipId}'", "NULL", "NULL");
+        Assert.True(await RetainsAsync(factory, actor.UserId));
+        Assert.False(await RetainsAsync(factory, previous.UserId));
+        Assert.False(await RetainsAsync(factory, next.UserId));
+
+        await InsertActivityAsync(factory, project.Id, story.Id, 92, "NULL", $"'{previous.MembershipId}'", "NULL");
+        Assert.True(await RetainsAsync(factory, previous.UserId));
+        Assert.False(await RetainsAsync(factory, next.UserId));
+
+        await InsertActivityAsync(factory, project.Id, story.Id, 93, "NULL", "NULL", $"'{next.MembershipId}'");
+        Assert.True(await RetainsAsync(factory, next.UserId));
+    }
+
+    /// <summary>Una fila de actividad con una sola de las tres columnas de membresía; sólo para la sonda, ya que la API nunca deja una
+    /// fila con una única columna.</summary>
+    private static Task<int> InsertActivityAsync(
+        QepApiFactory factory, Guid projectId, Guid storyId, int ordinal, string actor, string fromMember, string toMember) =>
+        ExecuteSqlAsync(
+            factory,
+            $"""
+            INSERT INTO projects.project_story_activities
+                (id, tenant_id, project_id, story_id, ordinal, kind, occurred_at, actor_member_id, from_column, to_column, from_member_id, to_member_id)
+            VALUES
+                ('{Guid.CreateVersion7()}', '{TenantId}', '{projectId}', '{storyId}', {ordinal}, 'Assigned', now(), {actor}, NULL, NULL, {fromMember}, {toMember})
+            """);
+
+    private static async Task<bool> RetainsAsync(QepApiFactory factory, Guid userId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var probe = scope.ServiceProvider.GetServices<IUserReferenceProbe>().Single(candidate => candidate.Source == "projects");
+        return await probe.HasReferencesAsync(userId, Ct);
+    }
+}
