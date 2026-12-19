@@ -77,9 +77,12 @@ public static class QuotationPdfSectionsBuilder
     /// los tokens: los valores de las variables salen de la cotización y ya los cubre su versión. Apagar una sección o quitarle el
     /// tipo de documento la saca de la lista, así que también cambia la huella. La cuenta para el pago queda fuera a propósito
     /// (owner 2026-11-16: el despliegue no regenera ningún PDF); su cambio vence el caché al guardar
-    /// (<c>InvalidateQuotationPdfsAsync</c>).
+    /// (<c>InvalidateQuotationPdfsAsync</c>). <paramref name="itemsHidden"/> (tarjeta 554: cotización con plan que oculta el precio de
+    /// las fases, sin tabla de líneas) entra sólo cuando es verdadero, para que la huella de los demás PDF guardados no cambie y el
+    /// despliegue regenere únicamente los que antes imprimían las líneas.
     /// </summary>
-    public static string Fingerprint(PdfContent content, QuotationPdfKind kind, string? language = null)
+    public static string Fingerprint(
+        PdfContent content, QuotationPdfKind kind, string? language = null, bool itemsHidden = false)
     {
         ArgumentNullException.ThrowIfNull(content);
 
@@ -95,6 +98,11 @@ public static class QuotationPdfSectionsBuilder
         if (resolved != SupportedLanguages.Default)
         {
             text += $"\nlanguage|{resolved}";
+        }
+
+        if (itemsHidden)
+        {
+            text += "\nitems|hidden";
         }
 
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));

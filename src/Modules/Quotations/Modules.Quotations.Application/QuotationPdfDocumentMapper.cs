@@ -27,14 +27,17 @@ public static class QuotationPdfDocumentMapper
 
     /// <summary>El <paramref name="calendar"/> es el del tenant de la cotización: la fecha de emisión
     /// se imprime en su día, no en el de UTC (spec 2026-09-17, punto 7). El <paramref name="numberFormat"/>
-    /// es el del tenant y sólo decide los separadores (spec 2026-10-23, D-R1).</summary>
+    /// es el del tenant y sólo decide los separadores (spec 2026-10-23, D-R1). Con <paramref name="hideItems"/> (tarjeta 554) el
+    /// documento no lleva líneas ni imprime su tabla; es sólo para una cotización con plan (el llamador lo decide con
+    /// <c>HasProjectPlan</c> y <c>HidesPhasePrices</c>): una cotización sin plan no tiene otra cosa que imprimir que sus líneas.</summary>
     public static QuotationPdfDocument From(
         QuotationResponse quotation,
         TenantCalendar calendar,
         QuotationPdfLogo? logo,
         string? numberFormat = null,
         string? language = null,
-        ProjectClientViewDto? projectView = null)
+        ProjectClientViewDto? projectView = null,
+        bool hideItems = false)
     {
         var currency = Currencies.Get(quotation.Currency);
         var (thousands, decimals) = RegionalNumberFormat.Separators(numberFormat);
@@ -55,7 +58,7 @@ public static class QuotationPdfDocumentMapper
             currency.Decimals,
             BillingAccountFor(quotation.BillingAccount),
             quotation.PaymentMethod,
-            LinesFor(quotation.Items),
+            hideItems ? [] : LinesFor(quotation.Items),
             quotation.Subtotal,
             quotation.DiscountAmount,
             quotation.TaxPercentage,
@@ -77,7 +80,8 @@ public static class QuotationPdfDocumentMapper
             DecimalSeparator: decimals,
             Language: SupportedLanguages.OrDefault(language),
             Scope: ScopeFor(quotation.Project),
-            ProjectPlan: PlanFor(projectView));
+            ProjectPlan: PlanFor(projectView),
+            ShowItems: !hideItems);
     }
 
     /// <summary>

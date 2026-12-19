@@ -49,7 +49,10 @@ public sealed class QuotationPdfProvider(
         // cambiar un texto del PDF también lo vence.
         var pdfContent = await pdfContentStore.GetAsync(quotation.TenantId, cancellationToken);
         var language = regional?.Language;
-        var contentFingerprint = QuotationPdfSectionsBuilder.Fingerprint(pdfContent, QuotationPdfKind.Quotation, language);
+        // Una cotización con plan cuya vista oculta el precio de las fases no imprime sus líneas (tarjeta 554): la regla es una sola,
+        // la del dominio, y se lee aquí una vez para la huella y para el documento.
+        var hidesItems = quotation.HasProjectPlan && quotation.ProjectPricing is { HidesPhasePrices: true };
+        var contentFingerprint = QuotationPdfSectionsBuilder.Fingerprint(pdfContent, QuotationPdfKind.Quotation, language, hidesItems);
 
         // Generar cuesta una llamada de red a `qcode-pdf` mas una subida a R2, y la mayoria de
         // los pedidos son de cotizaciones que nadie toco desde el anterior.
@@ -74,8 +77,9 @@ public sealed class QuotationPdfProvider(
         // sin LogoFileId, el próximo export lo ve vencido y vuelve a intentar con el logo.
         var printedLogoFileId = pdfLogo is null ? null : logo?.FileId;
         // Una cotización con plan imprime lo que ve el cliente (spec 2026-12-15 de precio): la misma vista que la pantalla, así que ni
-        // tarifas, ni sugerido, ni comentarios, ni lo que pidió el cliente llegan al documento. La huella no cambia: el plan es dato
-        // de la cotización y lo cubre su `Version`, que sube con cada guardado.
+        // tarifas, ni sugerido, ni comentarios, ni lo que pidió el cliente llegan al documento. El plan es dato de la cotización y lo
+        // cubre su `Version`, que sube con cada guardado; la marca de líneas ocultas entra a la huella para vencer los PDF guardados
+        // antes de la tarjeta 554, que sí las imprimían.
         var projectView = quotation.HasProjectPlan
             ? ProjectClientView.Build(
                 quotation,
@@ -84,7 +88,7 @@ public sealed class QuotationPdfProvider(
                 string.Empty,
                 response.Client?.Name)
             : null;
-        var mapped = QuotationPdfDocumentMapper.From(response, calendar, pdfLogo, numberFormat, language, projectView);
+        var mapped = QuotationPdfDocumentMapper.From(response, calendar, pdfLogo, numberFormat, language, projectView, hidesItems);
         var content = await renderer.RenderAsync(
             mapped with { Sections = QuotationPdfSectionsBuilder.Build(pdfContent, mapped, richTextReader) }, cancellationToken);
         var storageKey = await storage.SaveAsync(

@@ -760,6 +760,34 @@ public sealed partial class QuotationTemplateTests
         }
     }
 
+    [Fact]
+    public async Task TheTemplateCompilesWithoutLines()
+    {
+        await AssertCompilesAsync(Complete() with { ProjectPlan = SamplePlan(showHours: false), Items = [], ShowItems = false });
+    }
+
+    // Tarjeta 554: con una variante por fase, la tabla de líneas deja deducir el precio de cada fase que la vista oculta.
+    [Fact]
+    public async Task TheTemplateLeavesOutTheLinesWhenTheyAreHidden()
+    {
+        var hidden = await RenderedTextAsync(
+            Complete() with { ProjectPlan = SamplePlan(showHours: false), Items = [], ShowItems = false });
+        var shown = await RenderedTextAsync(Complete() with { ProjectPlan = SamplePlan(showHours: false), ShowItems = true });
+
+        foreach (var absent in new[] { "BRONCEADOR RITUAL DEL SOL", "VALOR PÚBLICO" })
+        {
+            Assert.DoesNotContain(absent, hidden, StringComparison.Ordinal);
+        }
+
+        foreach (var expected in new[] { "Plan de pagos", "TOTAL INVERSIÓN", "1.536.120" })
+        {
+            Assert.Contains(expected, hidden, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("BRONCEADOR RITUAL DEL SOL", shown, StringComparison.Ordinal);
+        Assert.Contains("VALOR PÚBLICO", shown, StringComparison.Ordinal);
+    }
+
     // Los nombres y los textos del plan los escribe el tenant: se insertan como cadena, nunca como markup (ni `eval`).
     [Fact]
     public async Task TheTemplateNeverEvaluatesTheTextOfAProjectPlan()
