@@ -23,9 +23,9 @@ public sealed class ProjectQuotationPdfProviderTests
 
         await provider.EnsureCurrentAsync(quotation, TestContext.Current.CancellationToken);
 
+        Assert.True(linesBefore.Length > 1);
         Assert.False(renderer.Last!.ShowItems);
         Assert.Empty(renderer.Last.Items);
-        Assert.True(linesBefore.Length > 1);
         Assert.Equal(linesBefore, quotation.Items.Select(item => (item.VariantId, item.UnitPrice)));
     }
 
@@ -38,6 +38,8 @@ public sealed class ProjectQuotationPdfProviderTests
         await provider.EnsureCurrentAsync(quotation, TestContext.Current.CancellationToken);
 
         Assert.True(renderer.Last!.ShowItems);
+        Assert.Equal(quotation.Items.Count, renderer.Last.Items.Count);
+        Assert.NotEmpty(renderer.Last.Items);
     }
 
     // La fila que dejó la versión de antes de la tarjeta 554: misma Version, huella sin la marca.
@@ -67,6 +69,26 @@ public sealed class ProjectQuotationPdfProviderTests
         Assert.Equal(0, renderer.Calls);
     }
 
+    // El stub por defecto compone sin líneas, así que no distingue «las ocultó» de «nunca las hubo»: éste las trae de la cotización.
+    private sealed class LinesComposer : IQuotationResponseComposer
+    {
+        public async Task<QuotationResponse> ComposeAsync(
+            Guid tenantId, QuotationDto quotation, CancellationToken cancellationToken)
+        {
+            var response = await new StubQuotationResponseComposer().ComposeAsync(tenantId, quotation, cancellationToken);
+            return response with
+            {
+                Items =
+                [
+                    .. quotation.Items.Select((item, index) => new QuotationItemResponse(
+                        item.Id, item.VariantId, Guid.NewGuid(), "Producto " + index, "P" + index, null, [],
+                        item.Quantity, item.UnitPrice, 0m, 0m, item.UnitPrice, item.UnitPrice * item.Quantity, 0, 0m, index,
+                        "Own")),
+                ],
+            };
+        }
+    }
+
     private static Quotation PricedQuotation(bool showPhasePrices) =>
         new ProjectPricingFixtures().PricedQuotation(new ProjectClientViewSettings(showPhasePrices, ShowHours: false));
 
@@ -88,7 +110,7 @@ public sealed class ProjectQuotationPdfProviderTests
         var renderer = new CountingPdfRenderer();
         var provider = new QuotationPdfProvider(
             repository,
-            new StubQuotationResponseComposer(),
+            new LinesComposer(),
             renderer,
             new RecordingPdfStorage("https://r2.example.com/cot.pdf"),
             new FixedTenantClock(Now),

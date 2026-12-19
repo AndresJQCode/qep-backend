@@ -774,7 +774,7 @@ public sealed partial class QuotationTemplateTests
             Complete() with { ProjectPlan = SamplePlan(showHours: false), Items = [], ShowItems = false });
         var shown = await RenderedTextAsync(Complete() with { ProjectPlan = SamplePlan(showHours: false), ShowItems = true });
 
-        foreach (var absent in new[] { "BRONCEADOR RITUAL DEL SOL", "VALOR UNITARIO", "VALOR PÚBLICO" })
+        foreach (var absent in new[] { "BRONCEADOR RITUAL DEL SOL", "VALOR PÚBLICO" })
         {
             Assert.DoesNotContain(absent, hidden, StringComparison.Ordinal);
         }

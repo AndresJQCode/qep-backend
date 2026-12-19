@@ -14,8 +14,12 @@ public sealed class QuotationPdfHiddenItemsFingerprintTests
     {
         var content = PdfContent.Empty with { Terms = Section() };
 
+        // Literal calculado en develop (8bf1d3959), antes de la tarjeta 554, para un contenido con la sección de términos.
+        const string AsItWasBeforeCard554 = "10150a1e5f23330a122b1f10c866cbf8c591380b35754cd03cc77cef43df469a";
+
+        Assert.Equal(AsItWasBeforeCard554, QuotationPdfSectionsBuilder.Fingerprint(content, QuotationPdfKind.Quotation));
         Assert.Equal(
-            QuotationPdfSectionsBuilder.Fingerprint(content, QuotationPdfKind.Quotation),
+            AsItWasBeforeCard554,
             QuotationPdfSectionsBuilder.Fingerprint(content, QuotationPdfKind.Quotation, null, itemsHidden: false));
         Assert.Equal(
             "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",

@@ -110,31 +110,10 @@ public sealed class ProjectClientViewApiTests(SharedQuotationsHost sharedHost) :
     [Fact]
     public async Task APlanPrintsPhasesMilestonesSupportAndAssumptions()
     {
-        await using var database = await StartDatabaseAsync();
-        using var seeding = new QepApiFactory(database.GetConnectionString(), hostedServices: false);
-        var handler = QCodePdfStubHandler.Returning();
-        using var host = QuotationPdfExportApiTests.WithRealQCodePdf(seeding, handler);
-        var setup = await ProjectPricingSupport.SetUpAsync(seeding);
-        using var _ = setup.Manager;
-        using var __ = setup.Estimator;
-        var quotation = await InPricingAsync(setup);
-        var company = await CreateCompanyWithBankAccountAsync(setup.Manager, setup.TenantId);
-        var priced = await SavePricingAsync(
-            setup,
-            quotation,
-            setup.Prototype.PricingBody(
-                setup.Prototype.FortyThirtyThirty(),
-                AccountOf(company),
-                InDays(30),
-                support: new { days = 30, price = (decimal?)2_000_000m, serviceTypeId = (Guid?)setup.Prototype.ImplantationType }));
-        using var ready = await SendAsync(
-            setup.Manager,
-            HttpMethod.Post,
-            $"{QuotationUrl(setup, priced)}/ready",
-            ifMatch: priced.Version.ToString(CultureInfo.InvariantCulture));
-        await ReadAsync(ready, HttpStatusCode.OK);
-        var ownerSubject = Guid.Parse(setup.Manager.DefaultRequestHeaders.GetValues("X-Subject-Id").Single());
-        using var manager = QuotationPdfExportApiTests.ClientFor(host, ownerSubject, setup.TenantId, ProjectManagerPermissions);
+        await using var ready = await ReadyForExportAsync(
+            showPhasePrices: null,
+            support: setup => new { days = 30, price = (decimal?)2_000_000m, serviceTypeId = (Guid?)setup.Prototype.ImplantationType });
+        var (setup, priced, handler, manager) = (ready.Setup, ready.Priced, ready.Handler, ready.Manager);
 
         using var response = await SendAsync(
             manager, HttpMethod.Post, $"{QuotationUrl(setup, priced)}/pdf", evidence: "projects_quotation_pdf_exported.json");
@@ -165,6 +144,7 @@ public sealed class ProjectClientViewApiTests(SharedQuotationsHost sharedHost) :
 
     // Tarjeta 554: con una variante por fase, la tabla de líneas deja deducir el precio de cada fase que la vista oculta. Con la vista
     // en `showPhasePrices: false` el PDF viaja sin líneas; la fase opcional conserva su precio y los totales y el plan de pagos siguen.
+    // Host propio con el borde de `qcode-pdf` falso y el renderizador real: lee lo que viajaría al PDF.
     [Fact]
     public async Task APlanThatHidesPhasePricesSendsNoLinesToThePdf()
     {
@@ -186,6 +166,7 @@ public sealed class ProjectClientViewApiTests(SharedQuotationsHost sharedHost) :
 
     // El camino de siempre: con el precio por fase a la vista, las dos líneas del prototipo viajan con sus importes. «Implantación»
     // (19 %): 4.000.000 + 3.000.000 de base, 8.330.000 con IVA. «Desarrollo» (exento): el resto de las cuatro fases, 61.000.000.
+    // Host propio con el borde de `qcode-pdf` falso y el renderizador real: lee lo que viajaría al PDF.
     [Fact]
     public async Task APlanThatShowsPhasePricesSendsItsLinesToThePdf()
     {
@@ -199,40 +180,78 @@ public sealed class ProjectClientViewApiTests(SharedQuotationsHost sharedHost) :
 
     private static async Task<JsonElement> ExportedPdfDataAsync(bool showPhasePrices)
     {
-        await using var database = await StartDatabaseAsync();
-        using var seeding = new QepApiFactory(database.GetConnectionString(), hostedServices: false);
+        await using var ready = await ReadyForExportAsync(showPhasePrices, support: null);
+
+        using var response = await SendAsync(ready.Manager, HttpMethod.Post, $"{QuotationUrl(ready.Setup, ready.Priced)}/pdf");
+
+        await JsonOfAsync(response, HttpStatusCode.OK);
+        Assert.Equal(1, ready.Handler.Calls);
+        return ready.Handler.Last.Json().GetProperty("data").Clone();
+    }
+
+    // El montaje común de las pruebas del PDF: cotización con plan en `Ready`, con un `showPhasePrices` opcional y un soporte
+    // opcional, y un cliente del dueño con el borde de `qcode-pdf` falso listo para exportar.
+    private static async Task<ReadyExport> ReadyForExportAsync(bool? showPhasePrices, Func<Setup, object>? support)
+    {
+        var database = await StartDatabaseAsync();
+        var seeding = new QepApiFactory(database.GetConnectionString(), hostedServices: false);
         var handler = QCodePdfStubHandler.Returning();
-        using var host = QuotationPdfExportApiTests.WithRealQCodePdf(seeding, handler);
+        var host = QuotationPdfExportApiTests.WithRealQCodePdf(seeding, handler);
         var setup = await ProjectPricingSupport.SetUpAsync(seeding);
-        using var _ = setup.Manager;
-        using var __ = setup.Estimator;
         var quotation = await InPricingAsync(setup);
         var company = await CreateCompanyWithBankAccountAsync(setup.Manager, setup.TenantId);
-        var priced = await SavePricingAsync(
-            setup,
-            quotation,
-            setup.Prototype.PricingBody(setup.Prototype.FortyThirtyThirty(), AccountOf(company), InDays(30)));
-        using var changed = await SendAsync(
-            setup.Manager,
-            HttpMethod.Put,
-            $"{QuotationUrl(setup, priced)}/client-view",
-            new { showPhasePrices, showHours = false },
-            ifMatch: priced.Version.ToString(CultureInfo.InvariantCulture));
-        await ReadAsync(changed, HttpStatusCode.OK);
+        var body = setup.Prototype.PricingBody(setup.Prototype.FortyThirtyThirty(), AccountOf(company), InDays(30), support: support?.Invoke(setup));
+        var priced = await SavePricingAsync(setup, quotation, body);
+        var version = priced.Version;
+        if (showPhasePrices is { } show)
+        {
+            using var changed = await SendAsync(
+                setup.Manager,
+                HttpMethod.Put,
+                $"{QuotationUrl(setup, priced)}/client-view",
+                new { showPhasePrices = show, showHours = false },
+                ifMatch: version.ToString(CultureInfo.InvariantCulture));
+            await ReadAsync(changed, HttpStatusCode.OK);
+            version++;
+        }
+
         using var ready = await SendAsync(
             setup.Manager,
             HttpMethod.Post,
             $"{QuotationUrl(setup, priced)}/ready",
-            ifMatch: (priced.Version + 1).ToString(CultureInfo.InvariantCulture));
+            ifMatch: version.ToString(CultureInfo.InvariantCulture));
         await ReadAsync(ready, HttpStatusCode.OK);
         var ownerSubject = Guid.Parse(setup.Manager.DefaultRequestHeaders.GetValues("X-Subject-Id").Single());
-        using var manager = QuotationPdfExportApiTests.ClientFor(host, ownerSubject, setup.TenantId, ProjectManagerPermissions);
+        var manager = QuotationPdfExportApiTests.ClientFor(host, ownerSubject, setup.TenantId, ProjectManagerPermissions);
+        return new ReadyExport(database, seeding, host, setup, priced, handler, manager);
+    }
 
-        using var response = await SendAsync(manager, HttpMethod.Post, $"{QuotationUrl(setup, priced)}/pdf");
+    private sealed class ReadyExport(
+        IAsyncDisposable database,
+        IDisposable seeding,
+        IDisposable host,
+        Setup setup,
+        ProjectQuotationDto priced,
+        QCodePdfStubHandler handler,
+        HttpClient manager) : IAsyncDisposable
+    {
+        public Setup Setup { get; } = setup;
 
-        await JsonOfAsync(response, HttpStatusCode.OK);
-        Assert.Equal(1, handler.Calls);
-        return handler.Last.Json().GetProperty("data").Clone();
+        public ProjectQuotationDto Priced { get; } = priced;
+
+        public QCodePdfStubHandler Handler { get; } = handler;
+
+        public HttpClient Manager { get; } = manager;
+
+        public async ValueTask DisposeAsync()
+        {
+            Manager.Dispose();
+            Setup.Estimator.Dispose();
+            Setup.Manager.Dispose();
+            host.Dispose();
+            seeding.Dispose();
+            await database.DisposeAsync();
+        }
     }
 
     // Aprobación (spec 2026-12-15 de aprobación, §2 y CA-2): la vista del cliente y el PDF de una aprobada leen los hitos y totales
