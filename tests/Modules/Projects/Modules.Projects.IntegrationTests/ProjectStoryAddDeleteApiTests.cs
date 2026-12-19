@@ -265,5 +265,146 @@ public sealed class ProjectStoryAddDeleteApiTests
         var board = await opened.GetBoardAsync(withoutMembership);
         Assert.Equal(1, board.GetProperty("version").GetInt64());
         Assert.Equal(4, board.GetProperty("stories").GetArrayLength());
+
+        // Borrar: el lector y el trabajador tampoco; la historia agregada sigue ahí.
+        using var lina = CreateManagerMemberClient(factory, opened.Setup.Members.Lead);
+        var added = await AddStoryAsync(lina, opened, 1);
+        var addedUrl = $"{opened.StoriesUrl}/{added.GetProperty("id").GetGuid()}";
+        using var deleteAsReader = await SendAsync(reader, HttpMethod.Delete, addedUrl, ifMatch: "\"2\"");
+        using var deleteAsWorker = await SendAsync(worker, HttpMethod.Delete, addedUrl, ifMatch: "\"2\"");
+
+        Assert.Equal(HttpStatusCode.Forbidden, deleteAsReader.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, deleteAsWorker.StatusCode);
+        Assert.Contains(
+            (await opened.GetBoardAsync(lina)).GetProperty("stories").EnumerateArray(),
+            story => story.GetProperty("key").GetString() == "HU-5");
+    }
+
+    private static async Task<JsonElement> AddStoryAsync(HttpClient client, OpenedBoard opened, long version, string? evidenceFile = null) =>
+        await JsonOfAsync(
+            await SendAsync(
+                client, HttpMethod.Post, opened.StoriesUrl, new { title = NewTitle, serviceTypeId = opened.DevelopmentType }, evidenceFile,
+                $"\"{version}\""),
+            HttpStatusCode.Created);
+
+    [Fact]
+    public async Task DeletingAScopeStoryIs422()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenedBoard.OpenAsync(factory);
+        using var lina = CreateManagerMemberClient(factory, opened.Setup.Members.Lead);
+
+        using var response = await SendAsync(
+            lina, HttpMethod.Delete, opened.StoryUrl("HU-1"), evidenceFile: "projects_story_delete_from_quoted_scope.json", ifMatch: "\"1\"");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("projects.story.from_quoted_scope", (await ProblemOfAsync(response)).Code);
+        var board = await opened.GetBoardAsync(lina);
+        Assert.Equal(1, board.GetProperty("version").GetInt64());
+        Assert.Contains(board.GetProperty("stories").EnumerateArray(), story => story.GetProperty("key").GetString() == "HU-1");
+    }
+
+    [Fact]
+    public async Task DeletingAStoryWithTimeIs422()
+    {
+        var time = new SeededStoryTime();
+        var (database, factory) = await OpenAsync(configureServices: time.Replace());
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenedBoard.OpenAsync(factory);
+        using var lina = CreateManagerMemberClient(factory, opened.Setup.Members.Lead);
+        var added = await AddStoryAsync(lina, opened, 1);
+        var storyId = added.GetProperty("id").GetGuid();
+        // El tiempo se siembra después de crear la historia, con su id (la tabla de registros llega en otra rebanada).
+        time.Seed(storyId);
+
+        using var response = await SendAsync(
+            lina, HttpMethod.Delete, $"{opened.StoriesUrl}/{storyId}", evidenceFile: "projects_story_delete_has_time.json", ifMatch: "\"2\"");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("projects.story.has_time", (await ProblemOfAsync(response)).Code);
+        var board = await opened.GetBoardAsync(lina);
+        Assert.Equal(2, board.GetProperty("version").GetInt64());
+        Assert.Contains(board.GetProperty("stories").EnumerateArray(), story => story.GetProperty("key").GetString() == "HU-5");
+        Assert.Equal(0, await CountAuditEntriesAsync(factory, "projects.story.deleted", storyId.ToString()));
+    }
+
+    [Fact]
+    public async Task DeletingAnAddedStoryNeverReusesItsKey()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenedBoard.OpenAsync(factory);
+        using var lina = CreateManagerMemberClient(factory, opened.Setup.Members.Lead);
+        var added = await AddStoryAsync(lina, opened, 1);
+        var storyId = added.GetProperty("id").GetGuid();
+        Assert.Equal("HU-5", added.GetProperty("key").GetString());
+
+        using var deleted = await SendAsync(
+            lina, HttpMethod.Delete, $"{opened.StoriesUrl}/{storyId}", evidenceFile: "projects_story_deleted.json",
+            ifMatch: $"\"{added.GetProperty("version").GetInt64()}\"");
+
+        var board = await JsonOfAsync(deleted);
+        Assert.DoesNotContain(board.GetProperty("stories").EnumerateArray(), story => story.GetProperty("key").GetString() == "HU-5");
+        Assert.Equal(4, board.GetProperty("stories").GetArrayLength());
+        Assert.Equal(0, board.GetProperty("outOfScopeCount").GetInt32());
+        Assert.Equal(3, board.GetProperty("version").GetInt64());
+        using var gone = await SendAsync(lina, HttpMethod.Get, $"{opened.StoriesUrl}/{storyId}");
+        Assert.Equal(HttpStatusCode.NotFound, gone.StatusCode);
+        Assert.Equal("projects.story.not_found", (await ProblemOfAsync(gone)).Code);
+        Assert.Equal(1, await CountAuditEntriesAsync(factory, "projects.story.deleted", storyId.ToString()));
+
+        var next = await AddStoryAsync(lina, opened, 3, "projects_story_created_after_delete.json");
+        Assert.Equal("HU-6", next.GetProperty("key").GetString());
+    }
+
+    [Fact]
+    public async Task AnyStoryOfABlankProjectWithoutTimeCanBeDeleted()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var members = await SeedMembersAsync(factory);
+        var projectId = await InsertBlankProjectAsync(factory, members.Worker.MembershipId);
+        using var lina = CreateManagerMemberClient(factory, members.Lead);
+        var url = $"{ProjectsUrl()}/{projectId}/stories";
+        using var created = await SendAsync(lina, HttpMethod.Post, url, new { title = NewTitle }, ifMatch: "\"1\"");
+        var storyId = (await JsonOfAsync(created, HttpStatusCode.Created)).GetProperty("id").GetGuid();
+
+        using var deleted = await SendAsync(lina, HttpMethod.Delete, $"{url}/{storyId}", ifMatch: "\"2\"");
+
+        var board = await JsonOfAsync(deleted);
+        Assert.Empty(board.GetProperty("stories").EnumerateArray());
+        Assert.Equal(3, board.GetProperty("version").GetInt64());
+    }
+
+    [Fact]
+    public async Task TheDetailOffersDeleteOnlyForAnAddedStoryWithoutTime()
+    {
+        var time = new SeededStoryTime();
+        var (database, factory) = await OpenAsync(configureServices: time.Replace());
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenedBoard.OpenAsync(factory);
+        using var lina = CreateManagerMemberClient(factory, opened.Setup.Members.Lead);
+        using var worker = CreateWorkerClient(factory, opened.Setup.Members.Worker);
+        var added = await AddStoryAsync(lina, opened, 1);
+        var addedUrl = $"{opened.StoriesUrl}/{added.GetProperty("id").GetGuid()}";
+
+        using var addedDetail = await SendAsync(lina, HttpMethod.Get, addedUrl, evidenceFile: "projects_story_detail_out_of_scope.json");
+        using var scopeDetail = await SendAsync(lina, HttpMethod.Get, opened.StoryUrl("HU-1"));
+        using var workerDetail = await SendAsync(worker, HttpMethod.Get, addedUrl);
+        time.Seed(added.GetProperty("id").GetGuid());
+        using var withTime = await SendAsync(lina, HttpMethod.Get, addedUrl);
+
+        static string[] ActionsOf(JsonElement story) =>
+            story.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()!).ToArray();
+        Assert.Equal(["DeleteStory"], ActionsOf(await JsonOfAsync(addedDetail)));
+        Assert.Empty(ActionsOf(await JsonOfAsync(scopeDetail)));
+        Assert.Equal(["MoveStory", "EditStory"], ActionsOf(await JsonOfAsync(workerDetail)));
+        Assert.Empty(ActionsOf(await JsonOfAsync(withTime)));
     }
 }

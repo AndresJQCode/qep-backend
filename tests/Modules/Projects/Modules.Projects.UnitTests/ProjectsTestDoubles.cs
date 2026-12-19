@@ -283,3 +283,18 @@ internal sealed class FakeProjectsMemberDirectory : IProjectsMemberDirectory
         return Task.FromResult(found);
     }
 }
+
+/// <summary>El puerto de tiempo de las historias: las que están en <see cref="WithTime"/> tienen registros. La consulta real llega con la
+/// rebanada del registro de tiempo; mientras, el handler sólo tiene que preguntarle al puerto.</summary>
+internal sealed class FakeProjectStoryTimeProbe : IProjectStoryTimeProbe
+{
+    public HashSet<Guid> WithTime { get; } = [];
+
+    public List<Guid> Asked { get; } = [];
+
+    public Task<bool> HasTimeAsync(Guid tenantId, Guid storyId, CancellationToken cancellationToken)
+    {
+        Asked.Add(storyId);
+        return Task.FromResult(WithTime.Contains(storyId));
+    }
+}

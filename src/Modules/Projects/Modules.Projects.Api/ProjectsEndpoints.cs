@@ -61,6 +61,15 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
+        group.MapDelete("/{id:guid}/stories/{storyId:guid}", DeleteStoryAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Produces<ProjectBoardDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
         group.MapGet("/{id:guid}/stories/{storyId:guid}", GetStoryAsync)
             .RequireAuthorization(ProjectsPermissions.Read)
             .Produces<ProjectStoryDetailDto>()
@@ -235,6 +244,14 @@ public static class ProjectsEndpoints
         httpContext.Response.Headers.ETag = $"\"{created.Version}\"";
         return Results.Created($"/api/v1/tenants/{tenantId}/projects/{id}/stories/{created.Story.Id}", created.Story);
     }
+
+    /// <summary>Borra una historia y devuelve el tablero entero, no un 204: la pantalla que borra es el tablero y necesita la versión nueva
+    /// (la SPA la lee del cuerpo, no del <c>ETag</c>), el <c>outOfScopeCount</c> recalculado y las historias que quedan, sin un segundo
+    /// viaje.</summary>
+    private static async Task<IResult> DeleteStoryAsync(
+        Guid tenantId, Guid id, Guid storyId, IRequestDispatcher dispatcher, HttpContext httpContext, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new DeleteProjectStoryCommand(tenantId, id, storyId, ProjectsIfMatch.RequireVersion(httpContext, "project")), cancellationToken));
 
     /// <summary>La versión del proyecto va en el <c>ETag</c> y también en el cuerpo (<c>ProjectStoryDetailDto.Version</c>): la SPA es de otro
     /// origen y la política CORS no expone el <c>ETag</c>, así que el panel lee la del cuerpo para mandar el siguiente <c>If-Match</c> sin

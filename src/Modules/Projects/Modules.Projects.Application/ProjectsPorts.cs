@@ -138,6 +138,16 @@ public interface IProjectsAuditPublisher
         DateTimeOffset occurredAt);
 }
 
+/// <summary>
+/// Si una historia tiene registros de tiempo. Hasta la rebanada del registro de tiempo (tarjeta https://trello.com/c/44jhFnso) no existen:
+/// el adaptador responde <c>false</c>; esa rebanada lo reemplaza por la consulta a su tabla, y su criterio «Borrar una historia con
+/// registros sigue respondiendo 422 has_time» lo vuelve a probar con un registro real.
+/// </summary>
+public interface IProjectStoryTimeProbe
+{
+    Task<bool> HasTimeAsync(Guid tenantId, Guid storyId, CancellationToken cancellationToken);
+}
+
 public sealed record ProjectsMember(Guid MemberId, string Name, string? Email);
 
 /// <summary>Los miembros de la empresa vistos desde Proyectos. El adaptador vive en Bootstrapper: Projects.Application no ve Tenancy por

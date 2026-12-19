@@ -18,6 +18,7 @@ public sealed class ProjectBoardWritesHandlerTests
     private readonly FakeProjectsUnitOfWork _unitOfWork = new();
     private readonly FakeProjectsAuditPublisher _audit = new();
     private readonly FakeProjectsMemberDirectory _members = new();
+    private readonly FakeProjectStoryTimeProbe _time = new();
 
     private Project StoredProject()
     {
@@ -60,7 +61,7 @@ public sealed class ProjectBoardWritesHandlerTests
             _audit,
             new CreateProjectStoryValidator(),
             new ProjectsCaller(new FakeMembershipDirectory(Lina), context),
-            new ProjectStoryDetailComposer(context, _members, _types));
+            new ProjectStoryDetailComposer(context, _members, _types, _time));
     }
 
     [Fact]
@@ -94,5 +95,52 @@ public sealed class ProjectBoardWritesHandlerTests
 
         Assert.Equal("projects.story.service_type_not_found", exception.Code);
         Assert.Equal(0, _unitOfWork.Saves);
+    }
+
+    private DeleteProjectStoryHandler DeleteHandler()
+    {
+        var context = new FakeExecutionContext(Tenant, ProjectsPermissions.Manage);
+        return new DeleteProjectStoryHandler(
+            context,
+            new FakeTenantModules(),
+            new FakeClock(Now),
+            _projects,
+            _time,
+            _unitOfWork,
+            _audit,
+            new ProjectBoardComposer(context, _members));
+    }
+
+    [Fact]
+    public async Task DeletingAsksTheTimeProbeAndAStoryWithTimeIsHasTime()
+    {
+        var project = StoredProject();
+        var added = project.AddStory("Integración con la pasarela de pagos", null, Guid.CreateVersion7(), Lina, Now);
+        project.PullActivity();
+        _time.WithTime.Add(added.Id);
+
+        var exception = await Assert.ThrowsAsync<ProjectsDomainException>(() => DeleteHandler().HandleAsync(
+            new DeleteProjectStoryCommand(Tenant, project.Id, added.Id, project.Version), CancellationToken.None));
+
+        Assert.Equal("projects.story.has_time", exception.Code);
+        Assert.Equal([added.Id], _time.Asked);
+        Assert.Empty(_audit.Entries);
+        Assert.Equal(0, _unitOfWork.Saves);
+        Assert.Contains(project.Stories, story => story.Id == added.Id);
+    }
+
+    [Fact]
+    public async Task DeletingAnAddedStoryWithoutTimeRemovesItAndAudits()
+    {
+        var project = StoredProject();
+        var added = project.AddStory("Integración con la pasarela de pagos", null, Guid.CreateVersion7(), Lina, Now);
+        project.PullActivity();
+
+        var board = await DeleteHandler().HandleAsync(
+            new DeleteProjectStoryCommand(Tenant, project.Id, added.Id, project.Version), CancellationToken.None);
+
+        Assert.DoesNotContain(board.Stories, story => story.Id == added.Id);
+        Assert.Equal(1, _unitOfWork.Saves);
+        Assert.Equal(("projects.story.deleted", "story", added.Id.ToString()), (_audit.Entries.Single().Action, _audit.Entries.Single().ResourceType, _audit.Entries.Single().ResourceId));
     }
 }

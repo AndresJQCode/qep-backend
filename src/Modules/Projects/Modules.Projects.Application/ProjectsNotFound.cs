@@ -17,6 +17,9 @@ internal static class ProjectsNotFound
     public static ResourceNotFoundException Story(Guid id) =>
         new("projects.story.not_found", $"The story '{id}' does not exist in the project.");
 
+    public static ResourceNotFoundException Epic(Guid id) =>
+        new("projects.epic.not_found", $"The epic '{id}' does not exist in the project.");
+
     public static ResourceNotFoundException Quotation(Guid id) =>
         new("projects.quotation.not_found", $"The quotation '{id}' does not exist.");
 

@@ -5,6 +5,57 @@ using Modules.Tenancy.Application;
 
 namespace Modules.Projects.Application;
 
+public sealed record DeleteProjectStoryCommand(Guid TenantId, Guid ProjectId, Guid StoryId, long ExpectedVersion) : ICommand<ProjectBoardDto>;
+
+/// <summary>
+/// Borra una historia (spec 2026-12-19, rebanada 3, P14): sólo una agregada fuera del alcance cotizado y sin registros de tiempo; en un
+/// proyecto en blanco, cualquiera sin tiempo. Orden: permiso de gestionar, proyecto 404, historia 404, versión 412, puerto de tiempo y el
+/// agregado (422 <c>from_quoted_scope</c> y <c>has_time</c>). Borrar no deja actividad de la historia —se va con ella— y por eso no pide
+/// membresía. Devuelve el tablero entero: la pantalla que borra es el tablero y necesita su versión nueva, el contador de fuera del
+/// alcance recalculado y las épicas sin un segundo viaje (BFF).
+/// </summary>
+public sealed class DeleteProjectStoryHandler(
+    IExecutionContext executionContext,
+    ITenantModules tenantModules,
+    IClock clock,
+    IProjectRepository projects,
+    IProjectStoryTimeProbe timeProbe,
+    IProjectsUnitOfWork unitOfWork,
+    IProjectsAuditPublisher auditPublisher,
+    ProjectBoardComposer composer)
+    : ICommandHandler<DeleteProjectStoryCommand, ProjectBoardDto>
+{
+    private static readonly string[] ChangedFields = ["story"];
+
+    public async Task<ProjectBoardDto> HandleAsync(DeleteProjectStoryCommand command, CancellationToken cancellationToken)
+    {
+        await ProjectsAuthorization.EnsureAsync(
+            executionContext, tenantModules, command.TenantId, ProjectsPermissions.Manage, cancellationToken);
+
+        var project = await projects.FindAsync(command.TenantId, command.ProjectId, cancellationToken)
+            ?? throw ProjectsNotFound.Project(command.ProjectId);
+        var story = project.Stories.FirstOrDefault(candidate => candidate.Id == command.StoryId)
+            ?? throw ProjectsNotFound.Story(command.StoryId);
+        ProjectVersions.Ensure(project, command.ExpectedVersion);
+
+        var hasTime = await timeProbe.HasTimeAsync(command.TenantId, story.Id, cancellationToken);
+        var now = clock.UtcNow;
+        project.RemoveStory(story.Id, hasTime, now);
+        auditPublisher.Publish(
+            command.TenantId,
+            executionContext.SubjectId,
+            ProjectsAuditActions.StoryDeleted,
+            ProjectsAuditActions.Resources.Story,
+            story.Id.ToString(),
+            "success",
+            ChangedFields,
+            now);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        return await composer.ComposeAsync(command.TenantId, project, cancellationToken);
+    }
+}
+
 public sealed record CreateProjectStoryCommand(
     Guid TenantId, Guid ProjectId, long ExpectedVersion, CreateProjectStoryRequest Request) : ICommand<ProjectStoryResult>;
 

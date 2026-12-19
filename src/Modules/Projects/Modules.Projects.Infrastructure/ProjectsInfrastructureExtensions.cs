@@ -30,6 +30,7 @@ public static class ProjectsInfrastructureExtensions
         services.AddScoped<IProjectRepository, ProjectRepository>();
         services.AddScoped<IProjectsUnitOfWork, ProjectsUnitOfWork>();
         services.AddScoped<IProjectsAuditPublisher, ProjectsAuditPublisher>();
+        services.AddScoped<IProjectStoryTimeProbe, ProjectStoryTimeProbe>();
 
         // Lo de la empresa que se elimina (tenancy-y-servicios.md, «Eliminar una empresa»).
         services.AddScoped<ITenantDataPurger, ProjectsTenantDataPurger>();

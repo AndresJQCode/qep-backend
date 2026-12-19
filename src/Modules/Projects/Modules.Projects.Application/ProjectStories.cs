@@ -35,16 +35,46 @@ public enum ProjectBoardAction
 {
     MoveStory,
     EditStory,
+    CreateStory,
+    CreateEpic,
+    RenameEpic,
+    DeleteStory,
 }
 
 /// <summary>Una sola fuente de <c>allowedActions</c> para el tablero y el detalle de una historia (calco de <c>ProjectQuotationActions</c>):
-/// ambos ofrecen mover y editar con <c>projects.work</c> y nada sin él. La pantalla no replica la regla de permisos.</summary>
+/// ambos ofrecen mover y editar con <c>projects.work</c>; el tablero suma crear historia, crear y renombrar épicas con
+/// <c>projects.manage</c> y el detalle suma borrar cuando la historia se puede borrar. Sin permiso, nada. La pantalla no replica la regla
+/// de permisos ni la de borrado.</summary>
 public static class ProjectBoardActions
 {
-    public static IReadOnlyList<string> For(IExecutionContext executionContext) =>
-        executionContext.HasPermission(ProjectsPermissions.Work)
-            ? [nameof(ProjectBoardAction.MoveStory), nameof(ProjectBoardAction.EditStory)]
-            : [];
+    public static IReadOnlyList<string> For(IExecutionContext executionContext)
+    {
+        var actions = new List<string>();
+        AddWork(executionContext, actions);
+        return actions;
+    }
+
+    /// <summary><paramref name="canDelete"/> es la regla de borrado ya resuelta (alcance y tiempo): acá sólo se cruza con el permiso.</summary>
+    public static IReadOnlyList<string> ForStory(IExecutionContext executionContext, bool canDelete)
+    {
+        var actions = new List<string>();
+        AddWork(executionContext, actions);
+        if (canDelete && executionContext.HasPermission(ProjectsPermissions.Manage))
+        {
+            actions.Add(nameof(ProjectBoardAction.DeleteStory));
+        }
+
+        return actions;
+    }
+
+    private static void AddWork(IExecutionContext executionContext, List<string> actions)
+    {
+        if (executionContext.HasPermission(ProjectsPermissions.Work))
+        {
+            actions.Add(nameof(ProjectBoardAction.MoveStory));
+            actions.Add(nameof(ProjectBoardAction.EditStory));
+        }
+    }
 }
 
 /// <summary>El detalle de una historia con la versión del proyecto que lo protege: el endpoint la pone en el <c>ETag</c>; el cuerpo
@@ -60,7 +90,8 @@ public sealed record ProjectStoryResult(ProjectStoryDetailDto Story, long Versio
 public sealed class ProjectStoryDetailComposer(
     IExecutionContext executionContext,
     IProjectsMemberDirectory members,
-    IServiceTypeRepository serviceTypes)
+    IServiceTypeRepository serviceTypes,
+    IProjectStoryTimeProbe timeProbe)
 {
     public async Task<ProjectStoryResult> ComposeAsync(
         Guid tenantId,
@@ -126,10 +157,17 @@ public sealed class ProjectStoryDetailComposer(
                     row.Kind == StoryActivityKind.Moved ? row.FromColumn?.ToString() : row.Kind == StoryActivityKind.Assigned ? NameOf(row.FromMemberId) : null,
                     row.Kind == StoryActivityKind.Moved ? row.ToColumn?.ToString() : row.Kind == StoryActivityKind.Assigned ? NameOf(row.ToMemberId) : null))
                 .ToList(),
-            ProjectBoardActions.For(executionContext),
+            ProjectBoardActions.ForStory(executionContext, await CanDeleteAsync(tenantId, project, story, cancellationToken)),
             project.Version);
         return new ProjectStoryResult(detail, project.Version);
     }
+
+    /// <summary>Borrar se ofrece con <c>projects.manage</c>, si el alcance lo permite y si no tiene tiempo; el puerto de tiempo sólo se
+    /// consulta cuando las dos primeras condiciones se cumplen.</summary>
+    private async Task<bool> CanDeleteAsync(Guid tenantId, Project project, ProjectStory story, CancellationToken cancellationToken) =>
+        executionContext.HasPermission(ProjectsPermissions.Manage)
+        && project.CanRemoveStory(story)
+        && !await timeProbe.HasTimeAsync(tenantId, story.Id, cancellationToken);
 }
 
 public sealed record GetProjectStoryQuery(Guid TenantId, Guid ProjectId, Guid StoryId) : IQuery<ProjectStoryResult>;
