@@ -39,6 +39,7 @@ public sealed class ProjectPersistenceTests
             Responsible,
             new ProjectQuotationOrigin(quotationId, "COT-0001", Guid.CreateVersion7(), "Verde Esencial S.A.S."),
             SampleScope(),
+            Responsible,
             DateTimeOffset.UtcNow);
 
     internal static async Task SaveAsync(IServiceProvider services, Project project)

@@ -165,6 +165,7 @@ public sealed class CreateProjectFromQuotationHandler(
             responsibleId,
             new ProjectQuotationOrigin(facts.Id, facts.Number, facts.ClientId, facts.CustomerName ?? "Sin nombre"),
             QuotedScopeMapping.From(facts),
+            null,
             now);
         projects.Add(project);
         auditPublisher.Publish(

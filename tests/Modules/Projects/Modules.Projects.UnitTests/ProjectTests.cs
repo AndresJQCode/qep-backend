@@ -41,7 +41,7 @@ public sealed class ProjectTests
     private static ProjectQuotationOrigin Origin() => new(QuotationId, "COT-0001", CustomerId, "Verde Esencial S.A.S.");
 
     private static Project Create(string name = "Portal de pacientes", QuotedScope? scope = null) =>
-        Project.CreateFromQuotation(TenantId, name, Responsible, Origin(), scope ?? Scope(), Now);
+        Project.CreateFromQuotation(TenantId, name, Responsible, Origin(), scope ?? Scope(), Responsible, Now);
 
     [Fact]
     public void CreatingFromAQuotationMakesAnEpicPerIncludedPhaseAndAStoryPerItem()

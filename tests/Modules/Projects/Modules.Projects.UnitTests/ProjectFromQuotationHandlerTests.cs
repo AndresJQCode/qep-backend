@@ -90,6 +90,7 @@ public sealed class ProjectFromQuotationHandlerTests
             LeadId,
             new ProjectQuotationOrigin(QuotationId, "COT-0001", ClientId, "Verde Esencial S.A.S."),
             new QuotedScope([], [], string.Empty, string.Empty),
+            LeadId,
             DateTimeOffset.UtcNow));
         var taken = await Assert.ThrowsAsync<ResourceConflictException>(() => handler.HandleAsync(query, CancellationToken.None));
         Assert.Equal("projects.project.quotation_has_project", taken.Code);

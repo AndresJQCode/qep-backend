@@ -11,12 +11,25 @@ public enum StoryColumn
     Done,
 }
 
+/// <summary>Un criterio como lo manda el <c>PUT</c>: sin <see cref="Id"/> es nuevo; el que no viene se quita.</summary>
+public sealed record AcceptanceCriterionInput(Guid? Id, string Text, bool Done);
+
+/// <summary>Lo que el <c>PUT</c> deja editar de una historia, menos el responsable (que va aparte: cambia con su propia fila de actividad).</summary>
+public sealed record StoryEdit(
+    string Title, string? Description, Guid? EpicId, DateOnly? DueDate, IReadOnlyList<AcceptanceCriterionInput> Criteria);
+
 /// <summary>Historia (<c>ProjectStory</c>): trabajo concreto del tablero, con clave <c>HU-n</c> por proyecto. Nace de un ítem de la
 /// cotización o se agrega después. Sólo el agregado <see cref="Project"/> la crea.</summary>
 public sealed class ProjectStory
 {
     /// <summary>El tope de <c>ProjectPlanLimits.ItemTextMaxLength</c> de Quotations (la historia nace del texto del ítem): Projects no lo ve.</summary>
     public const int TitleMaxLength = 2000;
+
+    public const int DescriptionMaxLength = 4000;
+
+    public const int MaxCriteria = 50;
+
+    private readonly List<AcceptanceCriterion> _criteria = [];
 
     private ProjectStory()
     {
@@ -49,9 +62,179 @@ public sealed class ProjectStory
 
     public bool OutOfScope { get; private set; }
 
+    public string? Description { get; private set; }
+
+    public DateOnly? DueDate { get; private set; }
+
+    /// <summary>Cuántas filas de actividad lleva la historia: la siguiente toma <c>ActivityCount + 1</c> como ordinal. Viaja con la
+    /// historia y lo protege la versión del proyecto (calco de <c>Deal.HistoryCount</c>).</summary>
+    public int ActivityCount { get; private set; }
+
+    /// <summary>En el orden en que se dibujan (<see cref="AcceptanceCriterion.Position"/>).</summary>
+    public IReadOnlyList<AcceptanceCriterion> Criteria => _criteria;
+
     public DateTimeOffset CreatedAt { get; private set; }
 
     public DateTimeOffset UpdatedAt { get; private set; }
+
+    internal int NextActivityOrdinal() => ++ActivityCount;
+
+    internal bool Move(StoryColumn column)
+    {
+        if (Column == column)
+        {
+            return false;
+        }
+
+        Column = column;
+        return true;
+    }
+
+    internal bool Assign(Guid? memberId)
+    {
+        if (AssigneeMemberId == memberId)
+        {
+            return false;
+        }
+
+        AssigneeMemberId = memberId;
+        return true;
+    }
+
+    /// <summary>Aplica título, descripción, épica, fecha y criterios (el responsable va por <see cref="Assign"/>). Devuelve los campos que
+    /// cambiaron, con los nombres del contrato. La épica ya viene validada por el agregado.</summary>
+    internal List<string> Edit(StoryEdit edit)
+    {
+        var title = NormalizeTitle(edit.Title);
+        var description = NormalizeDescription(edit.Description);
+        var changed = new List<string>();
+        var criteriaChanged = ReplaceCriteria(edit.Criteria);
+        if (Title != title)
+        {
+            Title = title;
+            changed.Add("title");
+        }
+
+        if (Description != description)
+        {
+            Description = description;
+            changed.Add("description");
+        }
+
+        if (EpicId != edit.EpicId)
+        {
+            EpicId = edit.EpicId;
+            changed.Add("epicId");
+        }
+
+        if (DueDate != edit.DueDate)
+        {
+            DueDate = edit.DueDate;
+            changed.Add("dueDate");
+        }
+
+        if (criteriaChanged)
+        {
+            changed.Add("criteria");
+        }
+
+        return changed;
+    }
+
+    /// <summary>Calco de <c>ProjectRoleCatalog.Replace</c>: tope, id repetido, id ajeno; después se actualizan los que traen id, nacen los
+    /// nuevos, se quitan los que no vienen y cada uno queda en la posición de su índice + 1. Devuelve si algo cambió.</summary>
+    private bool ReplaceCriteria(IReadOnlyList<AcceptanceCriterionInput> inputs)
+    {
+        if (inputs.Count > MaxCriteria)
+        {
+            throw CriteriaFailed("Criteria", $"Puedes guardar hasta {MaxCriteria} criterios.");
+        }
+
+        var seen = new HashSet<Guid>();
+        var existing = _criteria.ToDictionary(criterion => criterion.Id);
+        for (var index = 0; index < inputs.Count; index++)
+        {
+            var id = inputs[index].Id;
+            if (id is null)
+            {
+                continue;
+            }
+
+            if (!seen.Add(id.Value))
+            {
+                throw CriteriaFailed($"Criteria[{index}].Id", "Hay criterios repetidos en la lista.");
+            }
+
+            if (!existing.ContainsKey(id.Value))
+            {
+                throw CriteriaFailed(
+                    $"Criteria[{index}].Id", "Ese criterio ya no está en la historia; recarga y vuelve a intentar.");
+            }
+        }
+
+        var changed = _criteria.Count != inputs.Count;
+        var next = new List<AcceptanceCriterion>(inputs.Count);
+        for (var index = 0; index < inputs.Count; index++)
+        {
+            var input = inputs[index];
+            var position = index + 1;
+            if (input.Id is { } id)
+            {
+                var criterion = existing[id];
+                changed |= criterion.Place(input.Text, input.Done, position);
+                next.Add(criterion);
+            }
+            else
+            {
+                next.Add(AcceptanceCriterion.Create(TenantId, Id, input.Text, input.Done, position));
+                changed = true;
+            }
+        }
+
+        // Los guardados que ya no vienen salen de la colección: EF los borra por huérfanos.
+        _criteria.RemoveAll(criterion => !next.Contains(criterion));
+        foreach (var criterion in next.Where(criterion => !_criteria.Contains(criterion)))
+        {
+            _criteria.Add(criterion);
+        }
+
+        _criteria.Sort((left, right) => left.Position.CompareTo(right.Position));
+        return changed;
+    }
+
+    private static ProjectsDomainException CriteriaFailed(string field, string message) =>
+        new(
+            ProjectsErrorCodes.ValidationFailed,
+            "The criteria list is not valid.",
+            new Dictionary<string, string[]>(StringComparer.Ordinal) { [field] = [message] });
+
+    /// <summary>La red del dominio: el 422 con campo lo da antes el validador de Application.</summary>
+    private static string NormalizeTitle(string title)
+    {
+        var trimmed = (title ?? string.Empty).Trim();
+        if (trimmed.Length is 0 or > TitleMaxLength)
+        {
+            throw new ArgumentException($"A story title has 1 to {TitleMaxLength} characters.", nameof(title));
+        }
+
+        return trimmed;
+    }
+
+    private static string? NormalizeDescription(string? description)
+    {
+        var trimmed = description?.Trim();
+        if (string.IsNullOrEmpty(trimmed))
+        {
+            return null;
+        }
+
+        if (trimmed.Length > DescriptionMaxLength)
+        {
+            throw new ArgumentException($"A story description has up to {DescriptionMaxLength} characters.", nameof(description));
+        }
+
+        return trimmed;
+    }
 
     internal static ProjectStory FromItem(
         Guid tenantId, Guid projectId, Guid? epicId, int number, QuotedItem item, DateTimeOffset now) =>
@@ -67,6 +250,7 @@ public sealed class ProjectStory
             SourceItemId = item.Id,
             ServiceTypeId = item.ServiceTypeId,
             OutOfScope = false,
+            ActivityCount = 1,
             CreatedAt = now,
             UpdatedAt = now,
         };
