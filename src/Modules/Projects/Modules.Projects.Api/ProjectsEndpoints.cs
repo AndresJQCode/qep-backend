@@ -51,6 +51,16 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        group.MapPost("/{id:guid}/stories", CreateStoryAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Accepts<CreateProjectStoryRequest>("application/json")
+            .Produces<ProjectStoryDetailDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
         group.MapGet("/{id:guid}/stories/{storyId:guid}", GetStoryAsync)
             .RequireAuthorization(ProjectsPermissions.Read)
             .Produces<ProjectStoryDetailDto>()
@@ -207,6 +217,24 @@ public static class ProjectsEndpoints
             await dispatcher.SendAsync(
                 new MoveProjectStoryCommand(tenantId, id, storyId, ProjectsIfMatch.RequireVersion(httpContext, "project"), request),
                 cancellationToken));
+
+    /// <summary>Crea una historia y devuelve su detalle con la versión nueva: la pantalla abre el panel de la historia recién creada y manda el
+    /// siguiente <c>If-Match</c> con la versión del cuerpo (la SPA no lee el <c>ETag</c> por CORS), sin releer el tablero. <c>ServiceTypeId</c>
+    /// es obligatorio en un proyecto con cotización y se ignora en uno en blanco.</summary>
+    private static async Task<IResult> CreateStoryAsync(
+        Guid tenantId,
+        Guid id,
+        CreateProjectStoryRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var created = await dispatcher.SendAsync(
+            new CreateProjectStoryCommand(tenantId, id, ProjectsIfMatch.RequireVersion(httpContext, "project"), request),
+            cancellationToken);
+        httpContext.Response.Headers.ETag = $"\"{created.Version}\"";
+        return Results.Created($"/api/v1/tenants/{tenantId}/projects/{id}/stories/{created.Story.Id}", created.Story);
+    }
 
     /// <summary>La versión del proyecto va en el <c>ETag</c> y también en el cuerpo (<c>ProjectStoryDetailDto.Version</c>): la SPA es de otro
     /// origen y la política CORS no expone el <c>ETag</c>, así que el panel lee la del cuerpo para mandar el siguiente <c>If-Match</c> sin

@@ -88,6 +88,10 @@ internal static class ProjectsRegistration
         services.AddScoped<
             ICommandHandler<Modules.Projects.Application.MoveProjectStoryCommand, Modules.Projects.Application.ProjectStoryResult>,
             Modules.Projects.Application.MoveProjectStoryHandler>();
+        // Spec 2026-12-19 (historia nueva fuera del alcance, borrar y épicas).
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.CreateProjectStoryCommand, Modules.Projects.Application.ProjectStoryResult>,
+            Modules.Projects.Application.CreateProjectStoryHandler>();
         // Lo comparten leer, editar y mover una historia: el detalle con los nombres resueltos.
         services.AddScoped<Modules.Projects.Application.ProjectStoryDetailComposer>();
         // La membresía activa de quien llama, una vez por request: es el actor de la actividad.

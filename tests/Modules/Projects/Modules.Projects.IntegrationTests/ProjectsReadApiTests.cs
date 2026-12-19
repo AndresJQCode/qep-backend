@@ -229,24 +229,6 @@ public sealed class ProjectsReadApiTests
         _ => [],
     };
 
-    /// <summary>Un rol «Desarrollo» con el id fijo del seed y una tarifa trampa, y un tipo de servicio real «Desarrollo» sobre un servicio del
-    /// catálogo: así el alcance cotizado resuelve nombres y las tarifas tienen dónde filtrarse si algo las copiara.</summary>
-    private static async Task<Guid> SeedRoleAndServiceTypeAsync(QepApiFactory factory)
-    {
-        using var catalog = CreateCatalogManager(factory);
-        using var roles = await SendAsync(catalog, HttpMethod.Put, $"{ProjectsUrl()}/roles", new
-        {
-            roles = new[] { new { id = DevelopmentRole, name = "Desarrollo", hourlyRate = 120_000m, archived = false } },
-        });
-        Assert.Equal(HttpStatusCode.OK, roles.StatusCode);
-        var service = await CreateCatalogProductAsync(catalog, "Desarrollo a la medida", "SRV-DEV", "Service");
-        using var type = await SendAsync(
-            catalog, HttpMethod.Post, $"{ProjectsUrl()}/service-types",
-            new { name = "Desarrollo", variantId = service.Variants[0].Id, isDefault = false });
-        Assert.Equal(HttpStatusCode.Created, type.StatusCode);
-        return (await JsonOfAsync(type, HttpStatusCode.Created)).GetProperty("id").GetGuid();
-    }
-
     [Fact]
     public async Task TheQuotedScopeIsTheApprovedOneWithoutPrices()
     {
@@ -373,18 +355,7 @@ public sealed class ProjectsReadApiTests
         await using var _ = database;
         using var __ = factory;
         var members = await SeedMembersAsync(factory);
-        var id = Guid.CreateVersion7();
-        // El estado que alcanzará la rebanada del proyecto en blanco: ninguna ruta de ésta lo escribe.
-        await ExecuteSqlAsync(
-            factory,
-            $"""
-            INSERT INTO projects.projects
-                (id, tenant_id, name, status, customer_id, customer_name, quotation_id, quotation_number, responsible_member_id,
-                 quoted_scope, version, created_at, updated_at)
-            VALUES
-                ('{id}', '{TenantId}', 'Proyecto en blanco', 'Active', '{Guid.CreateVersion7()}', 'Verde Esencial S.A.S.', NULL, NULL,
-                 '{members.Worker.MembershipId}', NULL, 1, now(), now())
-            """);
+        var id = await InsertBlankProjectAsync(factory, members.Worker.MembershipId);
         using var reader = CreateReader(factory);
 
         using var scope = await SendAsync(

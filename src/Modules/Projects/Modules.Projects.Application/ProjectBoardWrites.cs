@@ -1,7 +1,90 @@
+using BuildingBlocks.Application;
 using FluentValidation;
 using Modules.Projects.Domain;
+using Modules.Tenancy.Application;
 
 namespace Modules.Projects.Application;
+
+public sealed record CreateProjectStoryCommand(
+    Guid TenantId, Guid ProjectId, long ExpectedVersion, CreateProjectStoryRequest Request) : ICommand<ProjectStoryResult>;
+
+/// <summary>
+/// Agrega una historia al tablero (spec 2026-12-19, rebanada 3). El orden es el del contrato: permiso de gestionar, validador, membresía
+/// de quien llama (la creación deja una fila <c>Created</c> con su actor), proyecto 404, versión 412, tipo de servicio (sólo en un
+/// proyecto con cotización y con id; archivado cuenta como no encontrado) y el agregado, que valida la épica y el tipo requerido y
+/// numera la historia. La auditoría se publica por <see cref="IProjectsAuditPublisher"/> y la actividad la guarda la unidad de trabajo,
+/// las dos en el mismo <c>SaveChanges</c>.
+/// </summary>
+public sealed class CreateProjectStoryHandler(
+    IExecutionContext executionContext,
+    ITenantModules tenantModules,
+    IClock clock,
+    IProjectRepository projects,
+    IServiceTypeRepository serviceTypes,
+    IProjectsUnitOfWork unitOfWork,
+    IProjectsAuditPublisher auditPublisher,
+    IValidator<CreateProjectStoryRequest> validator,
+    ProjectsCaller caller,
+    ProjectStoryDetailComposer composer)
+    : ICommandHandler<CreateProjectStoryCommand, ProjectStoryResult>
+{
+    public async Task<ProjectStoryResult> HandleAsync(CreateProjectStoryCommand command, CancellationToken cancellationToken)
+    {
+        await ProjectsAuthorization.EnsureAsync(
+            executionContext, tenantModules, command.TenantId, ProjectsPermissions.Manage, cancellationToken);
+        await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
+        var actorMemberId = await caller.RequireAsync(command.TenantId, cancellationToken);
+
+        var project = await projects.FindAsync(command.TenantId, command.ProjectId, cancellationToken)
+            ?? throw ProjectsNotFound.Project(command.ProjectId);
+        ProjectVersions.Ensure(project, command.ExpectedVersion);
+
+        var request = command.Request;
+        // En un proyecto en blanco el tipo se ignora y no se busca: sólo cuenta cuando la historia nace fuera del alcance cotizado.
+        if (project.QuotationId is not null && request.ServiceTypeId is { } serviceTypeId)
+        {
+            var type = await serviceTypes.FindAsync(command.TenantId, serviceTypeId, cancellationToken);
+            if (type is null || type.IsArchived)
+            {
+                throw new ProjectsDomainException(
+                    ProjectsErrorCodes.StoryServiceTypeNotFound,
+                    "The service type does not exist or is archived.",
+                    new Dictionary<string, string[]>(StringComparer.Ordinal)
+                    {
+                        ["ServiceTypeId"] = ["Ese tipo de servicio ya no está disponible; elige otro."],
+                    });
+            }
+        }
+
+        var now = clock.UtcNow;
+        // El validador ya garantizó que el título no es nulo.
+        var story = project.AddStory(request.Title!, request.EpicId, request.ServiceTypeId, actorMemberId, now);
+        var changed = new List<string> { "title" };
+        if (request.EpicId is not null)
+        {
+            changed.Add("epicId");
+        }
+
+        if (request.ServiceTypeId is not null)
+        {
+            changed.Add("serviceTypeId");
+        }
+
+        auditPublisher.Publish(
+            command.TenantId,
+            executionContext.SubjectId,
+            ProjectsAuditActions.StoryCreated,
+            ProjectsAuditActions.Resources.Story,
+            story.Id.ToString(),
+            "success",
+            changed,
+            now);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        var activity = await projects.ListActivityAsync(command.TenantId, story.Id, cancellationToken);
+        return await composer.ComposeAsync(command.TenantId, project, story, activity, cancellationToken);
+    }
+}
 
 /// <summary>
 /// Texto libre ⇒ validador, aunque el dominio valide (CLAUDE.md): el dominio da un código, el validador da el campo. El título usa la misma
