@@ -400,52 +400,58 @@
   ("Producto", "Valor unitario", "Cantidad", "Subtotal")
 }
 
-#table(
-  columns: columnas,
-  align: if es-pedido {
-    (center, left, left, right, right, right)
-  } else {
-    (left, ..titulos.slice(1).map(_ => right))
-  },
-  inset: (x: 8pt, y: 7.5pt),
-  // Fila 0 oscura para el encabezado; el resto alterna blanco y panel, como en la referencia
-  // — la cebra ayuda a leer una fila completa en una tabla ancha, sin depender del color.
-  fill: (x, y) => if y == 0 { tinta } else if calc.even(y) { panel },
-  stroke: (x, y) => (bottom: if y == 0 { none } else { 0.4pt + filete }),
-  table.header(..titulos.map(titulo => rotulo(titulo, color: white))),
-  ..data.items
-    .enumerate()
-    .map(((posicion, item)) => {
-      let celdas = if es-pedido {
-        ([#str(posicion + 1)], [#if item.productCode == none { "" } else { item.productCode }], [#item.productName])
-      } else {
-        ([#item.productName],)
-      }
-      // Con una cuenta en dólares la tabla no decía la moneda: cada celda de dinero lleva el símbolo, igual que los
-      // totales y el ticket del POS (owner, 2026-12-05). La cantidad y la unidad siguen sin símbolo.
-      if es-pedido {
+// Sin la tabla de líneas cuando la cotización tiene plan y su vista oculta el precio de las fases (tarjeta 554): con una línea por
+// variante, la tabla deja deducir el precio de cada fase. `data.showItems` lo decide C# (`ProjectPricing.HidesPhasePrices`), no la
+// plantilla, y con `false` `data.items` ya viaja vacío.
+#if data.showItems [
+  #table(
+    columns: columnas,
+    align: if es-pedido {
+      (center, left, left, right, right, right)
+    } else {
+      (left, ..titulos.slice(1).map(_ => right))
+    },
+    inset: (x: 8pt, y: 7.5pt),
+    // Fila 0 oscura para el encabezado; el resto alterna blanco y panel, como en la referencia
+    // — la cebra ayuda a leer una fila completa en una tabla ancha, sin depender del color.
+    fill: (x, y) => if y == 0 { tinta } else if calc.even(y) { panel },
+    stroke: (x, y) => (bottom: if y == 0 { none } else { 0.4pt + filete }),
+    table.header(..titulos.map(titulo => rotulo(titulo, color: white))),
+    ..data.items
+      .enumerate()
+      .map(((posicion, item)) => {
+        let celdas = if es-pedido {
+          ([#str(posicion + 1)], [#if item.productCode == none { "" } else { item.productCode }], [#item.productName])
+        } else {
+          ([#item.productName],)
+        }
+        // Con una cuenta en dólares la tabla no decía la moneda: cada celda de dinero lleva el símbolo, igual que los
+        // totales y el ticket del POS (owner, 2026-12-05). La cantidad y la unidad siguen sin símbolo.
+        if es-pedido {
+          celdas.push([#if item.unit == none { cantidad(item.quantity) } else { cantidad(item.quantity) + " " + item.unit }])
+          celdas.push([#(moneda + importe(item.discountedUnitPrice))])
+          celdas.push([#(moneda + importe(item.lineTotal))])
+          return celdas
+        }
+        if hay-descuento {
+          celdas.push([#(moneda + importe(item.unitPrice))])
+          celdas.push([#(moneda + importe(item.discountedUnitPrice))])
+        } else {
+          celdas.push([#(moneda + importe(item.unitPrice))])
+        }
+        // La unidad («2 horas», spec 2026-11-18 §6) llega en español y con el plural resuelto, como texto: se concatena a
+        // la cadena de la cantidad y se inserta como cadena, nunca como markup. Sin unidad (todas las líneas en «unidad»)
+        // la celda es la de antes.
         celdas.push([#if item.unit == none { cantidad(item.quantity) } else { cantidad(item.quantity) + " " + item.unit }])
-        celdas.push([#(moneda + importe(item.discountedUnitPrice))])
         celdas.push([#(moneda + importe(item.lineTotal))])
-        return celdas
-      }
-      if hay-descuento {
-        celdas.push([#(moneda + importe(item.unitPrice))])
-        celdas.push([#(moneda + importe(item.discountedUnitPrice))])
-      } else {
-        celdas.push([#(moneda + importe(item.unitPrice))])
-      }
-      // La unidad («2 horas», spec 2026-11-18 §6) llega en español y con el plural resuelto, como texto: se concatena a
-      // la cadena de la cantidad y se inserta como cadena, nunca como markup. Sin unidad (todas las líneas en «unidad»)
-      // la celda es la de antes.
-      celdas.push([#if item.unit == none { cantidad(item.quantity) } else { cantidad(item.quantity) + " " + item.unit }])
-      celdas.push([#(moneda + importe(item.lineTotal))])
-      celdas
-    })
-    .flatten()
-)
+        celdas
+      })
+      .flatten()
+  )
 
-#v(14pt)
+
+  #v(14pt)
+]
 
 // ---------------------------------------------------------------------------- alcance
 
