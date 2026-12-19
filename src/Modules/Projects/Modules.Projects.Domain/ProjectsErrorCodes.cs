@@ -20,5 +20,13 @@ public static class ProjectsErrorCodes
 
     public const string StoryEpicNotFound = "projects.story.epic_not_found";
 
+    public const string StoryServiceTypeRequired = "projects.story.service_type_required";
+
+    public const string StoryServiceTypeNotFound = "projects.story.service_type_not_found";
+
+    public const string StoryFromQuotedScope = "projects.story.from_quoted_scope";
+
+    public const string StoryHasTime = "projects.story.has_time";
+
     public const string ValidationFailed = "validation.failed";
 }

@@ -244,6 +244,33 @@ public sealed class ProjectStory
         return trimmed;
     }
 
+    /// <summary>Una historia agregada en el proyecto, sin ítem de origen. El título lo escribe el usuario: se rechaza, no se recorta.</summary>
+    internal static ProjectStory Added(
+        Guid tenantId,
+        Guid projectId,
+        Guid? epicId,
+        int number,
+        string title,
+        bool outOfScope,
+        Guid? serviceTypeId,
+        DateTimeOffset now) =>
+        new()
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = tenantId,
+            ProjectId = projectId,
+            EpicId = epicId,
+            Number = number,
+            Title = NormalizeTitle(title),
+            Column = StoryColumn.ToDo,
+            SourceItemId = null,
+            ServiceTypeId = serviceTypeId,
+            OutOfScope = outOfScope,
+            ActivityCount = 1,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+
     internal static ProjectStory FromItem(
         Guid tenantId, Guid projectId, Guid? epicId, int number, QuotedItem item, DateTimeOffset now) =>
         new()
