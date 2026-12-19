@@ -6,6 +6,19 @@ using Modules.Tenancy.Domain;
 
 namespace Modules.Projects.UnitTests;
 
+/// <summary>La membresía activa del sujeto: siempre la misma, para el actor que <see cref="ProjectsCaller"/> atribuye a la actividad.</summary>
+internal sealed class FakeMembershipDirectory(Guid? memberId = null) : IMembershipDirectory
+{
+    public Task<IReadOnlyCollection<string>?> FindActiveRolesAsync(Guid userId, Guid tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyCollection<string>?>([]);
+
+    public Task<Guid?> FindActiveMembershipIdAsync(Guid userId, Guid tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult(memberId);
+
+    public Task<IReadOnlyList<Guid>> ListMembershipIdsByUserAsync(Guid userId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<Guid>>(memberId is { } id ? [id] : []);
+}
+
 internal sealed class FakeExecutionContext(Guid tenantId, params string[] permissions) : IExecutionContext
 {
     public Guid SubjectId { get; } = Guid.CreateVersion7();
