@@ -229,8 +229,40 @@ internal static class ProjectsApiHarness
         return System.Text.Json.JsonDocument.Parse(await BodyAsync(type)).RootElement.GetProperty("id").GetGuid();
     }
 
-    /// <summary>Un proyecto en blanco insertado por SQL: el estado que alcanzará la rebanada del proyecto en blanco, y ninguna ruta de
-    /// ésta lo escribe. Sin épicas ni historias; el responsable es el miembro dado.</summary>
+    /// <summary>Un cliente por SQL en <c>customers.customers</c> (calco de <c>LoansApiHarness.SeedCustomerAsync</c>): lo mínimo para que
+    /// exista, en el tenant dado y activo o no. Proyectos lo lee por su puerto, así que no hace falta pasar por el módulo Clientes.</summary>
+    public static async Task<Guid> SeedCustomerAsync(QepApiFactory factory, Guid tenantId, string name, bool active = true)
+    {
+        var id = Guid.CreateVersion7();
+        var connectionString = factory.Services
+            .GetRequiredService<IConfiguration>()
+            .GetConnectionString("QepDatabase")!;
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var insert = new NpgsqlCommand(
+            """
+            INSERT INTO customers.customers (id, tenant_id, name, is_active, completeness, whatsapp_user_id, with_retention, vat_surplus, version, created_at, updated_at)
+            VALUES (@id, @tenantId, @name, @active, 'Incomplete', @whatsAppUserId, false, false, 1, now(), now())
+            """,
+            connection);
+        insert.Parameters.AddWithValue("id", id);
+        insert.Parameters.AddWithValue("tenantId", tenantId);
+        insert.Parameters.AddWithValue("name", name);
+        insert.Parameters.AddWithValue("active", active);
+        // 'Incomplete' porque CK_customers_complete_fields exige CUC, documento y país a una ficha 'Complete'; único por llamada
+        // porque Customers puede exigir un whatsapp_user_id distinto por cliente.
+        insert.Parameters.AddWithValue("whatsAppUserId", $"CO.{id:N}");
+        await insert.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        return id;
+    }
+
+    /// <summary><c>POST /projects</c> (proyecto en blanco) con el cuerpo dado; devuelve la respuesta para que la prueba afirme el estado.</summary>
+    public static Task<HttpResponseMessage> CreateBlankProjectAsync(
+        HttpClient client, object body, string? evidenceFile = null, string tenantId = TenantId) =>
+        SendAsync(client, HttpMethod.Post, ProjectsUrl(tenantId), body, evidenceFile);
+
+    /// <summary>Un proyecto en blanco insertado por SQL: la siembra de las pruebas de la rebanada 3 (historias de un proyecto en blanco),
+    /// que no pasan por <c>POST /projects</c>. Sin épicas ni historias; el responsable es el miembro dado.</summary>
     public static async Task<Guid> InsertBlankProjectAsync(QepApiFactory factory, Guid responsibleMemberId)
     {
         var id = Guid.CreateVersion7();

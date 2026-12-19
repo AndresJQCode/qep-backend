@@ -36,6 +36,13 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        group.MapPost("/", CreateBlankAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Accepts<CreateBlankProjectRequest>("application/json")
+            .Produces<ProjectBoardDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         group.MapPost("/from-quotation", CreateFromQuotationAsync)
             .RequireAuthorization(ProjectsPermissions.Manage)
             .Accepts<CreateProjectFromQuotationRequest>("application/json")
@@ -321,6 +328,13 @@ public static class ProjectsEndpoints
     private static async Task<IResult> GetProjectPreviewAsync(
         Guid tenantId, Guid quotationId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(new GetProjectQuotationPreviewQuery(tenantId, quotationId), cancellationToken));
+
+    private static async Task<IResult> CreateBlankAsync(
+        Guid tenantId, CreateBlankProjectRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var created = await dispatcher.SendAsync(new CreateBlankProjectCommand(tenantId, request), cancellationToken);
+        return Results.Created($"/api/v1/tenants/{tenantId}/projects/{created.Id}", created);
+    }
 
     private static async Task<IResult> CreateFromQuotationAsync(
         Guid tenantId, CreateProjectFromQuotationRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken)

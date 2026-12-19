@@ -1,0 +1,131 @@
+using System.Net;
+using System.Text.Json;
+using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
+using static Modules.Projects.IntegrationTests.ProjectsQuotationSeed;
+
+namespace Modules.Projects.IntegrationTests;
+
+/// <summary>Spec 2026-12-19 (proyecto en blanco), pasos 4 a 6: <c>POST /projects</c> y un proyecto en blanco en las lecturas. Los esperados
+/// son los literales del seed de <see cref="ProjectsQuotationSeed"/> («Mantenimiento del portal», «Verde Esencial S.A.S.», «Walter
+/// Trabajador»), no lo que calcula el código.</summary>
+public sealed class ProjectsBlankApiTests
+{
+    private const string BlankName = "Mantenimiento del portal";
+
+    private static async Task<JsonElement> JsonOfAsync(HttpResponseMessage response, HttpStatusCode expected)
+    {
+        var text = await BodyAsync(response);
+        Assert.True(response.StatusCode == expected, $"{(int)response.StatusCode}: {text}");
+        return JsonDocument.Parse(text).RootElement.Clone();
+    }
+
+    /// <summary>Los cuatro miembros del seed y el cliente «Verde Esencial S.A.S.» creado por la API de clientes con el cliente de Lina.</summary>
+    private sealed record Seeded(Members Members, Guid CustomerId, HttpClient Lead) : IDisposable
+    {
+        public void Dispose() => Lead.Dispose();
+
+        public static async Task<Seeded> OpenAsync(QepApiFactory factory)
+        {
+            var members = await SeedMembersAsync(factory);
+            var lead = CreateLeadClient(factory, members);
+            return new Seeded(members, await CreateCustomerAsync(lead), lead);
+        }
+    }
+
+    private static async Task<int> ProjectCountAsync(HttpClient manager)
+    {
+        using var list = await SendAsync(manager, HttpMethod.Get, ProjectsUrl());
+        return (await JsonOfAsync(list, HttpStatusCode.OK)).GetProperty("items").GetArrayLength();
+    }
+
+    [Fact]
+    public async Task CreatingABlankProjectReturnsItActiveWithoutEpicsNorStories()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var seeded = await Seeded.OpenAsync(factory);
+        using var manager = CreateManager(factory);
+
+        using var response = await CreateBlankProjectAsync(
+            manager,
+            new { name = BlankName, customerId = seeded.CustomerId, responsibleMemberId = seeded.Members.Worker.MembershipId },
+            "projects_create_blank.json");
+
+        var board = await JsonOfAsync(response, HttpStatusCode.Created);
+        var id = board.GetProperty("id").GetGuid();
+        Assert.Equal($"/api/v1/tenants/{TenantId}/projects/{id}", response.Headers.Location!.ToString());
+        Assert.Equal(BlankName, board.GetProperty("name").GetString());
+        Assert.Equal("Active", board.GetProperty("status").GetString());
+        Assert.Equal(1, board.GetProperty("version").GetInt64());
+        Assert.Equal(seeded.CustomerId, board.GetProperty("customerId").GetGuid());
+        Assert.Equal("Verde Esencial S.A.S.", board.GetProperty("customerName").GetString());
+        Assert.Equal(JsonValueKind.Null, board.GetProperty("quotationId").ValueKind);
+        Assert.Equal(JsonValueKind.Null, board.GetProperty("quotationNumber").ValueKind);
+        Assert.Equal(seeded.Members.Worker.MembershipId, board.GetProperty("responsibleMemberId").GetGuid());
+        Assert.Equal("Walter Trabajador", board.GetProperty("responsibleName").GetString());
+        Assert.Equal(0, board.GetProperty("epics").GetArrayLength());
+        Assert.Equal(0, board.GetProperty("stories").GetArrayLength());
+        Assert.Equal(0, board.GetProperty("outOfScopeCount").GetInt32());
+        Assert.Equal(0, board.GetProperty("storiesDone").GetInt32());
+        Assert.Equal(0, board.GetProperty("storiesTotal").GetInt32());
+        Assert.Equal(
+            ["CreateStory", "CreateEpic", "RenameEpic"],
+            board.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()));
+
+        using var read = await SendAsync(manager, HttpMethod.Get, $"{ProjectsUrl()}/{id}");
+        var again = await JsonOfAsync(read, HttpStatusCode.OK);
+        Assert.Equal(board.GetRawText(), again.GetRawText());
+        Assert.Equal(1, await CountAuditEntriesAsync(factory, "projects.project.created", id.ToString()));
+    }
+
+    [Fact]
+    public async Task TheNameIsValidated()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var seeded = await Seeded.OpenAsync(factory);
+        using var manager = CreateManager(factory);
+        var worker = seeded.Members.Worker.MembershipId;
+
+        using var empty = await CreateBlankProjectAsync(
+            manager, new { name = "", customerId = seeded.CustomerId, responsibleMemberId = worker },
+            "projects_create_blank_name_required.json");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, empty.StatusCode);
+        var (code, errors) = await ProblemOfAsync(empty);
+        Assert.Equal("validation.failed", code);
+        Assert.Equal(["name"], errors.Keys);
+
+        using var tooLong = await CreateBlankProjectAsync(
+            manager, new { name = new string('a', 201), customerId = seeded.CustomerId, responsibleMemberId = worker });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, tooLong.StatusCode);
+        Assert.Equal(["name"], (await ProblemOfAsync(tooLong)).Errors.Keys);
+
+        Assert.Equal(0, await ProjectCountAsync(manager));
+    }
+
+    [Fact]
+    public async Task WithoutProjectsManageCreatingIs403()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var seeded = await Seeded.OpenAsync(factory);
+        using var manager = CreateManager(factory);
+        var body = new { name = BlankName, customerId = seeded.CustomerId, responsibleMemberId = seeded.Members.Worker.MembershipId };
+
+        using var reader = CreateReader(factory);
+        using var asReader = await CreateBlankProjectAsync(reader, body);
+        Assert.Equal(HttpStatusCode.Forbidden, asReader.StatusCode);
+
+        using var worker = CreateWorkerClient(factory, seeded.Members.Worker);
+        using var asWorker = await CreateBlankProjectAsync(worker, body, "projects_create_blank_forbidden.json");
+        Assert.Equal(HttpStatusCode.Forbidden, asWorker.StatusCode);
+
+        using var otherTenant = await CreateBlankProjectAsync(manager, body, tenantId: OtherTenantId);
+        Assert.Equal(HttpStatusCode.Forbidden, otherTenant.StatusCode);
+
+        Assert.Equal(0, await ProjectCountAsync(manager));
+    }
+}
