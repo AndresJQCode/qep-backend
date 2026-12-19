@@ -163,6 +163,78 @@ public sealed class ProjectClientViewApiTests(SharedQuotationsHost sharedHost) :
         Assert.Equal(1, handler.Calls);
     }
 
+    // Tarjeta 554: con una variante por fase, la tabla de líneas deja deducir el precio de cada fase que la vista oculta. Con la vista
+    // en `showPhasePrices: false` el PDF viaja sin líneas; la fase opcional conserva su precio y los totales y el plan de pagos siguen.
+    [Fact]
+    public async Task APlanThatHidesPhasePricesSendsNoLinesToThePdf()
+    {
+        var data = await ExportedPdfDataAsync(showPhasePrices: false);
+
+        Assert.False(data.GetProperty("showItems").GetBoolean());
+        Assert.Equal(0, data.GetProperty("items").GetArrayLength());
+        Assert.DoesNotContain(
+            PropertyNamesDeep(data),
+            name => name is "unitPrice" or "discountedUnitPrice" or "lineTotal");
+        var phases = data.GetProperty("projectPlan").GetProperty("phases").EnumerateArray().ToList();
+        Assert.Equal(
+            [JsonValueKind.Null, JsonValueKind.Null, JsonValueKind.Null, JsonValueKind.Null, JsonValueKind.Number],
+            phases.Select(phase => phase.GetProperty("price").ValueKind));
+        Assert.Equal(9_500_000m, phases[4].GetProperty("price").GetDecimal());
+        Assert.Equal(JsonValueKind.Number, data.GetProperty("total").ValueKind);
+        Assert.Equal(3, data.GetProperty("projectPlan").GetProperty("milestones").GetArrayLength());
+    }
+
+    // El camino de siempre: con el precio por fase a la vista, las dos líneas del prototipo viajan con sus importes. «Implantación»
+    // (19 %): 4.000.000 + 3.000.000 de base, 8.330.000 con IVA. «Desarrollo» (exento): el resto de las cuatro fases, 61.000.000.
+    [Fact]
+    public async Task APlanThatShowsPhasePricesSendsItsLinesToThePdf()
+    {
+        var data = await ExportedPdfDataAsync(showPhasePrices: true);
+
+        Assert.True(data.GetProperty("showItems").GetBoolean());
+        Assert.Equal(
+            [8_330_000m, 61_000_000m],
+            data.GetProperty("items").EnumerateArray().Select(line => line.GetProperty("lineTotal").GetDecimal()).Order());
+    }
+
+    private static async Task<JsonElement> ExportedPdfDataAsync(bool showPhasePrices)
+    {
+        await using var database = await StartDatabaseAsync();
+        using var seeding = new QepApiFactory(database.GetConnectionString(), hostedServices: false);
+        var handler = QCodePdfStubHandler.Returning();
+        using var host = QuotationPdfExportApiTests.WithRealQCodePdf(seeding, handler);
+        var setup = await ProjectPricingSupport.SetUpAsync(seeding);
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        var quotation = await InPricingAsync(setup);
+        var company = await CreateCompanyWithBankAccountAsync(setup.Manager, setup.TenantId);
+        var priced = await SavePricingAsync(
+            setup,
+            quotation,
+            setup.Prototype.PricingBody(setup.Prototype.FortyThirtyThirty(), AccountOf(company), InDays(30)));
+        using var changed = await SendAsync(
+            setup.Manager,
+            HttpMethod.Put,
+            $"{QuotationUrl(setup, priced)}/client-view",
+            new { showPhasePrices, showHours = false },
+            ifMatch: priced.Version.ToString(CultureInfo.InvariantCulture));
+        await ReadAsync(changed, HttpStatusCode.OK);
+        using var ready = await SendAsync(
+            setup.Manager,
+            HttpMethod.Post,
+            $"{QuotationUrl(setup, priced)}/ready",
+            ifMatch: (priced.Version + 1).ToString(CultureInfo.InvariantCulture));
+        await ReadAsync(ready, HttpStatusCode.OK);
+        var ownerSubject = Guid.Parse(setup.Manager.DefaultRequestHeaders.GetValues("X-Subject-Id").Single());
+        using var manager = QuotationPdfExportApiTests.ClientFor(host, ownerSubject, setup.TenantId, ProjectManagerPermissions);
+
+        using var response = await SendAsync(manager, HttpMethod.Post, $"{QuotationUrl(setup, priced)}/pdf");
+
+        await JsonOfAsync(response, HttpStatusCode.OK);
+        Assert.Equal(1, handler.Calls);
+        return handler.Last.Json().GetProperty("data").Clone();
+    }
+
     // Aprobación (spec 2026-12-15 de aprobación, §2 y CA-2): la vista del cliente y el PDF de una aprobada leen los hitos y totales
     // congelados, con el hito de la fase opcional aceptada, y esa fase ya no sale como opcional. Sin fase aceptada, nada cambia.
     [Fact]
