@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using ClosedXML.Excel;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Domain.Warehousing;
@@ -381,6 +383,54 @@ public sealed class InitialBalanceImportTests
 
         Assert.Equal(HttpStatusCode.PreconditionRequired, commit.StatusCode);
         Assert.Equal("wms.idempotency_key_required", await CodeOfAsync(commit));
+    }
+
+    // ClosedXML sólo parsea .xlsx: un .csv o un .xls debe rechazarse por extensión antes de que el lector
+    // lo vea, con un mensaje que lo dice (hoy cae en la guardia del zip y responde «no es una hoja de cálculo válida»).
+    [Fact]
+    public async Task ANonXlsxFileIs422InvalidFile()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+
+        var content = new MultipartFormDataContent();
+        var part = new ByteArrayContent("code,location\nV1,A-01-02\n"u8.ToArray());
+        part.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("text/csv");
+        content.Add(part, "file", "saldos.csv");
+
+        var response = await s.Manager.PostAsync(
+            $"{WmsUrl()}/imports/initial-balances/preview?warehouseId={s.WarehouseId}", content, Ct);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("wms.import.invalid_file", await CodeOfAsync(response));
+        using var document = JsonDocument.Parse(await BodyAsync(response));
+        Assert.Equal("El archivo debe ser .xlsx.", document.RootElement.GetProperty("detail").GetString());
+        Assert.Equal(0L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.import_previews"));
+    }
+
+    // El chequeo de 5 MB del handler corre después de que el formulario se bufferizó entero, así que la ruta lleva
+    // su propio límite de cuerpo: el límite del handler + 1 MB de margen del formulario. Kestrel convierte el
+    // metadata en el límite real; el servidor de pruebas en memoria no lo aplica, así que se asevera sobre el metadata.
+    [Fact]
+    public async Task TheImportRoutesCarryARequestSizeLimit()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+
+        var limits = factory.Services.GetRequiredService<Microsoft.AspNetCore.Routing.EndpointDataSource>().Endpoints
+            .OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>()
+            .Where(endpoint => endpoint.RoutePattern.RawText?.Contains("/imports/initial-balances/preview", StringComparison.Ordinal) == true
+                && endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Routing.HttpMethodMetadata>()?.HttpMethods.Contains("POST") == true)
+            .Select(endpoint => endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Http.Metadata.IRequestSizeLimitMetadata>())
+            .ToList();
+
+        var limit = Assert.Single(limits);
+        Assert.NotNull(limit);
+        Assert.True(limit.MaxRequestBodySize > PreviewInitialBalancesHandler.MaxFileBytes);
+        Assert.True(limit.MaxRequestBodySize <= 2 * PreviewInitialBalancesHandler.MaxFileBytes);
     }
 
     [Fact]

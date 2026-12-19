@@ -1,6 +1,7 @@
 using BuildingBlocks.Application;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Modules.ServiceContracts.Application;
 
@@ -8,6 +9,9 @@ namespace Modules.ServiceContracts.Api;
 
 public static class ServiceContractsEndpoints
 {
+    // Refleja el límite del handler (ServiceContractsImportAnalyzer: 10 MB) + 1 MB de margen del formulario; el binder bufferiza el cuerpo antes del chequeo del handler.
+    private const long ImportBodyMaxBytes = ServiceContractsImportAnalyzer.MaxSizeInBytes + (1024 * 1024);
+
     public static IEndpointRouteBuilder MapServiceContractsEndpoints(this IEndpointRouteBuilder endpoints)
     {
         // Tenant en la ruta, como suppliers y customers: la política frena a quien no tiene el
@@ -179,6 +183,7 @@ public static class ServiceContractsEndpoints
             .Produces<ImportPreviewDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .WithMetadata(new RequestSizeLimitAttribute(ImportBodyMaxBytes))
             .DisableAntiforgery();
 
         group.MapPost("/import", ImportAsync)
@@ -186,6 +191,7 @@ public static class ServiceContractsEndpoints
             .Produces<ImportResultDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .WithMetadata(new RequestSizeLimitAttribute(ImportBodyMaxBytes))
             .DisableAntiforgery();
 
         return endpoints;
