@@ -1,7 +1,9 @@
 using BuildingBlocks.Application;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Projects.Application;
 using Modules.Projects.Domain;
+using Modules.Projects.Infrastructure.Persistence;
 using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
 
 namespace Modules.Projects.IntegrationTests;
@@ -181,5 +183,130 @@ public sealed class ProjectPersistenceTests
             () => second.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken));
 
         Assert.Equal("concurrency.conflict", conflict.Code);
+    }
+
+    private static async Task<Project> LoadAsync(AsyncServiceScope scope, Guid projectId)
+    {
+        var project = await scope.ServiceProvider.GetRequiredService<IProjectRepository>()
+            .FindAsync(Tenant, projectId, TestContext.Current.CancellationToken);
+        Assert.NotNull(project);
+        return project;
+    }
+
+    private static Task CommitAsync(AsyncServiceScope scope) =>
+        scope.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    private const string ActivityRowsOfAStory = "SELECT count(*)::int AS \"Value\" FROM projects.project_story_activities WHERE story_id = {0}";
+    private const string CriteriaRowsOfAStory = "SELECT count(*)::int AS \"Value\" FROM projects.project_story_criteria WHERE story_id = {0}";
+    private const string StoryRows = "SELECT count(*)::int AS \"Value\" FROM projects.project_stories WHERE id = {0}";
+
+    private static async Task<int> CountRowsAsync(QepApiFactory factory, string sql, Guid id)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<ProjectsDbContext>();
+        return (await context.Database
+            .SqlQueryRaw<int>(sql, id)
+            .ToListAsync(TestContext.Current.CancellationToken)).Single();
+    }
+
+    [Fact]
+    public async Task TheStoryCounterSurvivesADeletion()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var saved = NewProject(Tenant, Guid.CreateVersion7());
+        await SaveAsync(factory.Services, saved);
+        Guid addedId;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var project = await LoadAsync(scope, saved.Id);
+            var added = project.AddStory("Integración con la pasarela de pagos", null, ServiceTypeA, Walter, DateTimeOffset.UtcNow);
+            addedId = added.Id;
+            Assert.Equal("HU-5", added.Key);
+            project.EditStory(
+                added.Id,
+                null,
+                new StoryEdit(added.Title, null, null, null, [new AcceptanceCriterionInput(null, "Cobro de prueba aprobado", false)]),
+                Walter,
+                DateTimeOffset.UtcNow);
+            await CommitAsync(scope);
+        }
+
+        Assert.Equal(2, await CountRowsAsync(factory, ActivityRowsOfAStory, addedId));
+        Assert.Equal(1, await CountRowsAsync(factory, CriteriaRowsOfAStory, addedId));
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var project = await LoadAsync(scope, saved.Id);
+            project.RemoveStory(addedId, false, DateTimeOffset.UtcNow);
+            await CommitAsync(scope);
+        }
+
+        Assert.Equal(0, await CountRowsAsync(factory, ActivityRowsOfAStory, addedId));
+        Assert.Equal(0, await CountRowsAsync(factory, CriteriaRowsOfAStory, addedId));
+        Assert.Equal(0, await CountRowsAsync(factory, StoryRows, addedId));
+        Assert.Equal(1, await CountRowsAsync(factory, ActivityRowsOfAStory, saved.Stories[0].Id));
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var project = await LoadAsync(scope, saved.Id);
+            Assert.Equal(5, project.LastStoryNumber);
+            Assert.Equal(4, project.Stories.Count);
+            var next = project.AddStory("Otra historia", null, ServiceTypeA, Walter, DateTimeOffset.UtcNow);
+            await CommitAsync(scope);
+            Assert.Equal("HU-6", next.Key);
+        }
+
+        await using var read = factory.Services.CreateAsyncScope();
+        var found = await LoadAsync(read, saved.Id);
+        Assert.Equal(6, found.LastStoryNumber);
+        Assert.Equal([1, 2, 3, 4, 6], found.Stories.Select(story => story.Number).Order());
+    }
+
+    [Fact]
+    public async Task ARowWrittenByAnOldPodStillGetsTheNextKey()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var saved = NewProject(Tenant, Guid.CreateVersion7());
+        await SaveAsync(factory.Services, saved);
+        // Lo que deja un pod viejo durante el rollout: crea el proyecto sin conocer la columna y ésta queda en su default.
+        await ProjectsQuotationSeed.ExecuteSqlAsync(
+            factory, $"UPDATE projects.projects SET last_story_number = 0 WHERE id = '{saved.Id}'");
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var project = await LoadAsync(scope, saved.Id);
+        Assert.Equal(0, project.LastStoryNumber);
+        var added = project.AddStory("Integración con la pasarela de pagos", null, ServiceTypeA, Walter, DateTimeOffset.UtcNow);
+        await CommitAsync(scope);
+
+        Assert.Equal("HU-5", added.Key);
+        await using var read = factory.Services.CreateAsyncScope();
+        Assert.Equal(5, (await LoadAsync(read, saved.Id)).LastStoryNumber);
+    }
+
+    [Fact]
+    public async Task TwoConcurrentAdditionsAre412()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var saved = NewProject(Tenant, Guid.CreateVersion7());
+        await SaveAsync(factory.Services, saved);
+        await using var first = factory.Services.CreateAsyncScope();
+        await using var second = factory.Services.CreateAsyncScope();
+        var firstProject = await LoadAsync(first, saved.Id);
+        var secondProject = await LoadAsync(second, saved.Id);
+        firstProject.AddStory("Primera alta", null, ServiceTypeA, Walter, DateTimeOffset.UtcNow);
+        secondProject.AddStory("Segunda alta", null, ServiceTypeA, Walter, DateTimeOffset.UtcNow);
+        await CommitAsync(first);
+
+        var conflict = await Assert.ThrowsAsync<RequestConcurrencyException>(() => CommitAsync(second));
+
+        Assert.Equal("concurrency.conflict", conflict.Code);
+        await using var read = factory.Services.CreateAsyncScope();
+        var found = await LoadAsync(read, saved.Id);
+        Assert.Equal(5, found.Stories.Count);
+        Assert.Equal(2, found.Version);
     }
 }

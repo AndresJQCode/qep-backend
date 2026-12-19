@@ -24,6 +24,23 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
             dbContext.StoryActivities.AddRange(entry.Entity.PullActivity());
         }
 
+        // La actividad de una historia quitada se va con ella, en el mismo SaveChanges: la FK es NoAction y no la borra la base. EF ordena
+        // los DELETE de la actividad antes del de la historia porque la relación está modelada.
+        foreach (var entry in dbContext.ChangeTracker.Entries<Project>().ToArray())
+        {
+            var removed = entry.Entity.PullRemovedStoryIds();
+            if (removed.Count == 0)
+            {
+                continue;
+            }
+
+            var tenantId = entry.Entity.TenantId;
+            dbContext.StoryActivities.RemoveRange(
+                await dbContext.StoryActivities
+                    .Where(activity => activity.TenantId == tenantId && removed.Contains(activity.StoryId))
+                    .ToListAsync(cancellationToken));
+        }
+
         try
         {
             await dbContext.SaveChangesAsync(cancellationToken);
@@ -42,6 +59,17 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
             throw new RequestConcurrencyException(
                 "concurrency.conflict",
                 "The story changed while the operation was being committed.",
+                exception);
+        }
+        // Dos altas a la vez sobre el mismo proyecto: EF puede mandar el INSERT de la historia o de la épica antes del UPDATE que revisa la
+        // versión, y entonces la carrera asoma como un índice único y no como DbUpdateConcurrencyException.
+        catch (DbUpdateException exception) when (
+            IsUniqueViolationOf(exception, ProjectsDbContext.ProjectStoryNumberIndex) ||
+            IsUniqueViolationOf(exception, ProjectsDbContext.ProjectEpicPositionIndex))
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict",
+                "The project changed while the operation was being committed.",
                 exception);
         }
         catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.ProjectQuotationIndex))

@@ -66,4 +66,38 @@ public sealed class ProjectsMigrationTests
             newTables.Order(),
             operations.OfType<CreateTableOperation>().Select(create => create.Name).Order());
     }
+
+    /// <summary>La migración <c>AddStoryNumberCounter</c> (spec 2026-12-19, rebanada 3): su <c>Up</c> agrega la columna no nula con default
+    /// 0 y la rellena con un <c>UPDATE</c> que escribe sólo esa columna recién creada. Ni un <c>DELETE</c>, <c>TRUNCATE</c> o <c>DROP</c>.</summary>
+    [Fact]
+    public void TheStoryNumberCounterUpOnlyAddsTheColumnAndFillsIt()
+    {
+        var operations = new AddStoryNumberCounter().UpOperations;
+
+        Assert.Equal(2, operations.Count);
+        var column = Assert.IsType<AddColumnOperation>(operations[0]);
+        Assert.Equal("projects", column.Schema);
+        Assert.Equal("projects", column.Table);
+        Assert.Equal("last_story_number", column.Name);
+        Assert.False(column.IsNullable);
+        Assert.Equal(0, column.DefaultValue);
+        var sql = Assert.IsType<SqlOperation>(operations[1]).Sql;
+        Assert.StartsWith("UPDATE projects.projects", sql.TrimStart(), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(["last_story_number"], SetColumns(sql));
+        Assert.DoesNotContain("DELETE", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("TRUNCATE", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("DROP", sql, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Las columnas que asigna el <c>SET</c> del <c>UPDATE</c>, sin el prefijo del alias.</summary>
+    private static string[] SetColumns(string sql)
+    {
+        var set = System.Text.RegularExpressions.Regex.Match(
+            sql, @"\bSET\b(?<assignments>.*?)\bFROM\b", System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        Assert.True(set.Success, "The UPDATE must have a SET ... FROM");
+        return set.Groups["assignments"].Value
+            .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Select(assignment => assignment.Split('=')[0].Trim())
+            .ToArray();
+    }
 }

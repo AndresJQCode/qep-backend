@@ -147,6 +147,12 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("customer_name");
 
+                    b.Property<int>("LastStoryNumber")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("last_story_number");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(200)

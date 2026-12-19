@@ -26,6 +26,12 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
     /// <summary>El índice único del orden de la actividad de una historia: la red de la carrera entre dos escrituras de la misma historia.</summary>
     internal const string StoryActivityOrdinalIndex = "IX_project_story_activities_story_ordinal";
 
+    /// <summary>El índice único de la clave de una historia en su proyecto: la red de la carrera entre dos altas.</summary>
+    internal const string ProjectStoryNumberIndex = "IX_project_stories_project_number";
+
+    /// <summary>El índice único de la posición de una épica en su proyecto: la red de la carrera entre dos altas de épica.</summary>
+    internal const string ProjectEpicPositionIndex = "IX_project_epics_project_position";
+
     public DbSet<ProjectRole> Roles => Set<ProjectRole>();
 
     public DbSet<ServiceType> ServiceTypes => Set<ServiceType>();
@@ -169,6 +175,7 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
                     (left, right) => JsonSerializer.Serialize(left, json) == JsonSerializer.Serialize(right, json),
                     value => JsonSerializer.Serialize(value, json).GetHashCode(StringComparison.Ordinal),
                     value => value == null ? null : JsonSerializer.Deserialize<QuotedScope>(JsonSerializer.Serialize(value, json), json)));
+        project.Property(value => value.LastStoryNumber).HasColumnName("last_story_number").HasDefaultValue(0);
         project.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
         project.Property(value => value.CreatedAt).HasColumnName("created_at");
         project.Property(value => value.UpdatedAt).HasColumnName("updated_at");
@@ -203,7 +210,7 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         epic.Property(value => value.SourcePhaseId).HasColumnName("source_phase_id");
         epic.HasIndex(value => new { value.ProjectId, value.Position })
             .IsUnique()
-            .HasDatabaseName("IX_project_epics_project_position");
+            .HasDatabaseName(ProjectEpicPositionIndex);
     }
 
     // La FK a la épica es NoAction: la rebanada que quita épicas decide qué pasa con sus historias. La clave HU-n no se mapea: sale del número.
@@ -232,7 +239,7 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         story.HasOne<ProjectEpic>().WithMany().HasForeignKey(value => value.EpicId).OnDelete(DeleteBehavior.NoAction);
         story.HasIndex(value => new { value.ProjectId, value.Number })
             .IsUnique()
-            .HasDatabaseName("IX_project_stories_project_number");
+            .HasDatabaseName(ProjectStoryNumberIndex);
         story.HasIndex(value => new { value.TenantId, value.ProjectId }).HasDatabaseName("IX_project_stories_tenant_project");
         // Un criterio no existe sin su historia: quitarlo del arreglo lo borra por huérfano.
         story.HasMany(value => value.Criteria)
