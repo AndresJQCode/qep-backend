@@ -155,6 +155,30 @@ public sealed class ProjectsReadApiTests
     }
 
     [Fact]
+    public async Task TheBoardOffersMoveAndEditOnlyWithProjectsWork()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedAsync(factory);
+        using var manager = CreateManager(factory);
+        var id = (await CreateProjectAsync(manager, setup)).GetProperty("id").GetGuid();
+        using var worker = CreateWorkerClient(factory, setup.Members.Worker);
+        using var reader = CreateReader(factory);
+
+        using var asWorker = await SendAsync(worker, HttpMethod.Get, $"{ProjectsUrl()}/{id}", evidenceFile: "projects_board_worker.json");
+        using var asReader = await SendAsync(reader, HttpMethod.Get, $"{ProjectsUrl()}/{id}");
+        using var asManager = await SendAsync(manager, HttpMethod.Get, $"{ProjectsUrl()}/{id}");
+
+        Assert.Equal(
+            ["MoveStory", "EditStory"],
+            (await JsonOfAsync(asWorker)).GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()));
+        Assert.Empty((await JsonOfAsync(asReader)).GetProperty("allowedActions").EnumerateArray());
+        // Gestionar no concede trabajar el tablero: sin projects.work el gerente tampoco ve las acciones.
+        Assert.Empty((await JsonOfAsync(asManager)).GetProperty("allowedActions").EnumerateArray());
+    }
+
+    [Fact]
     public async Task AProjectOfAnotherTenantIs404()
     {
         var (database, factory) = await OpenAsync();

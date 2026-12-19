@@ -64,8 +64,8 @@ public sealed record ProjectPreviewPhaseDto(Guid PhaseId, string Name);
 /// El tablero de un proyecto, entero: las épicas por <c>Position</c> y las historias por <c>Number</c>, que es el orden en que la pantalla
 /// las dibuja. <c>Status</c> y <c>Column</c> viajan por nombre. <c>ResponsibleName</c> y <c>AssigneeName</c> vienen resueltos para que la
 /// pantalla no cruce ids; <c>AssigneeName</c> es <c>null</c> sin asignado. <c>LoggedMinutes</c> vale 0 hasta que exista el registro de
-/// tiempo. <c>AllowedActions</c> dice qué puede hacer quien lo pide, para que la pantalla no replique la regla de permisos; vacía mientras
-/// el tablero sea de sólo lectura.
+/// tiempo. <c>AllowedActions</c> dice qué puede hacer quien lo pide, para que la pantalla no replique la regla de permisos: <c>MoveStory</c> y
+/// <c>EditStory</c> con <c>projects.work</c>, vacía sin él.
 /// </summary>
 public sealed record ProjectBoardDto(
     Guid Id,

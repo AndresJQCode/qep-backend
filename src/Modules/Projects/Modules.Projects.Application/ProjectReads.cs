@@ -183,10 +183,11 @@ public sealed class ListProjectMembersHandler(
 
 /// <summary>
 /// El tablero tal como la pantalla lo dibuja, compartido por crear y leer: una sola llamada a <c>FindNamesAsync</c> con el responsable y los
-/// asignados; las épicas por <c>Position</c> y las historias por <c>Number</c>. <c>LoggedMinutes</c> vale 0 y <c>AllowedActions</c> va vacía
-/// hasta que existan el registro de tiempo y las acciones del tablero: cada rebanada agrega la suya.
+/// asignados; las épicas por <c>Position</c> y las historias por <c>Number</c>. <c>LoggedMinutes</c> vale 0 hasta que exista el registro
+/// de tiempo; <c>AllowedActions</c> sale de <see cref="ProjectBoardActions"/>, la misma fuente que el detalle de una historia: cada
+/// rebanada agrega las suyas.
 /// </summary>
-public sealed class ProjectBoardComposer(IProjectsMemberDirectory members)
+public sealed class ProjectBoardComposer(IExecutionContext executionContext, IProjectsMemberDirectory members)
 {
     private const string NoName = "Sin nombre";
 
@@ -229,6 +230,6 @@ public sealed class ProjectBoardComposer(IProjectsMemberDirectory members)
                     story.OutOfScope))
                 .ToList(),
             project.OutOfScopeCount,
-            []);
+            ProjectBoardActions.For(executionContext));
     }
 }
