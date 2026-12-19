@@ -116,4 +116,150 @@ public sealed class ProjectOptionalPhasesApiTests
         Assert.Equal("Created", activity.GetProperty("kind").GetString());
         Assert.Equal("Lina Líder", activity.GetProperty("actorName").GetString());
     }
+
+    private static async Task AssertBoardIsAsOpenedAsync(OpenedBoard opened, HttpClient client, int epics, int stories, long version)
+    {
+        var board = await opened.GetBoardAsync(client);
+        Assert.Equal(epics, board.GetProperty("epics").GetArrayLength());
+        Assert.Equal(stories, board.GetProperty("stories").GetArrayLength());
+        Assert.Equal(version, board.GetProperty("version").GetInt64());
+    }
+
+    [Fact]
+    public async Task AddingItTwiceIs409()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenedBoard.OpenAsync(factory);
+        using var lina = CreateManagerMemberClient(factory, opened.Setup.Members.Lead);
+        using var first = await SendAsync(lina, HttpMethod.Post, AddUrl(opened, IntegrationsPhase), ifMatch: "\"1\"");
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+
+        using var again = await SendAsync(
+            lina, HttpMethod.Post, AddUrl(opened, IntegrationsPhase), evidenceFile: "projects_optional_phase_already_added.json", ifMatch: "\"2\"");
+        using var acceptedAtApproval = await SendAsync(lina, HttpMethod.Post, AddUrl(opened, MobilePhase), ifMatch: "\"2\"");
+
+        Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
+        Assert.Equal("projects.project.phase_already_added", (await ProblemOfAsync(again)).Code);
+        Assert.Equal(HttpStatusCode.Conflict, acceptedAtApproval.StatusCode);
+        Assert.Equal("projects.project.phase_already_added", (await ProblemOfAsync(acceptedAtApproval)).Code);
+        await AssertBoardIsAsOpenedAsync(opened, lina, 3, 5, 2);
+    }
+
+    [Fact]
+    public async Task AMandatoryOrUnknownPhaseIs422()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenedBoard.OpenAsync(factory);
+        using var lina = CreateManagerMemberClient(factory, opened.Setup.Members.Lead);
+
+        using var mandatory = await SendAsync(
+            lina, HttpMethod.Post, AddUrl(opened, DiscoveryPhase), evidenceFile: "projects_optional_phase_not_optional.json", ifMatch: "\"1\"");
+        using var unknown = await SendAsync(lina, HttpMethod.Post, AddUrl(opened, Guid.CreateVersion7()), ifMatch: "\"1\"");
+        using var anItem = await SendAsync(lina, HttpMethod.Post, AddUrl(opened, ConnectorItem), ifMatch: "\"1\"");
+
+        foreach (var response in new[] { mandatory, unknown, anItem })
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+            Assert.Equal("projects.project.phase_not_optional", (await ProblemOfAsync(response)).Code);
+        }
+
+        await AssertBoardIsAsOpenedAsync(opened, lina, 2, 4, 1);
+    }
+
+    [Fact]
+    public async Task InABlankProjectNoPhaseIsOptional()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenedBoard.OpenAsync(factory);
+        var blankId = await InsertBlankProjectAsync(factory, opened.Setup.Members.Worker.MembershipId);
+        using var lina = CreateManagerMemberClient(factory, opened.Setup.Members.Lead);
+
+        using var response = await SendAsync(
+            lina,
+            HttpMethod.Post,
+            $"{ProjectsUrl()}/{blankId}/optional-phases/{IntegrationsPhase}",
+            evidenceFile: "projects_optional_phase_blank_not_optional.json",
+            ifMatch: "\"1\"");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("projects.project.phase_not_optional", (await ProblemOfAsync(response)).Code);
+    }
+
+    [Fact]
+    public async Task WithoutProjectsManageItIs403()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenedBoard.OpenAsync(factory);
+        using var walter = CreateWorkerClient(factory, opened.Setup.Members.Worker);
+        using var manager = CreateManager(factory);
+
+        using var worker = await SendAsync(
+            walter, HttpMethod.Post, AddUrl(opened, IntegrationsPhase), evidenceFile: "projects_optional_phase_forbidden.json", ifMatch: "\"1\"");
+        using var otherTenant = await SendAsync(
+            manager,
+            HttpMethod.Post,
+            $"{ProjectsUrl(OtherTenantId)}/{opened.ProjectId}/optional-phases/{IntegrationsPhase}",
+            ifMatch: "\"1\"");
+
+        // La política de la ruta corta a quien no gestiona y a quien pide la ruta de otra empresa antes del handler: 403 (nunca 404), sin
+        // cuerpo. El código authorization.denied del handler lo cubre AddProjectOptionalPhaseHandlerTests.
+        Assert.Equal(HttpStatusCode.Forbidden, worker.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, otherTenant.StatusCode);
+
+        await AssertBoardIsAsOpenedAsync(opened, manager, 2, 4, 1);
+    }
+
+    [Fact]
+    public async Task AStaleIfMatchIs412AndAMissingOneIs428()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenedBoard.OpenAsync(factory);
+        using var lina = CreateManagerMemberClient(factory, opened.Setup.Members.Lead);
+
+        using var stale = await SendAsync(
+            lina, HttpMethod.Post, AddUrl(opened, IntegrationsPhase), evidenceFile: "projects_optional_phase_stale_version.json", ifMatch: "\"2\"");
+        using var withoutHeader = await SendAsync(lina, HttpMethod.Post, AddUrl(opened, IntegrationsPhase));
+        using var unknownProject = await SendAsync(
+            lina, HttpMethod.Post, $"{ProjectsUrl()}/{Guid.CreateVersion7()}/optional-phases/{IntegrationsPhase}", ifMatch: "\"1\"");
+
+        Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+        Assert.Equal("concurrency.conflict", (await ProblemOfAsync(stale)).Code);
+        Assert.Equal((HttpStatusCode)428, withoutHeader.StatusCode);
+        Assert.Equal("precondition.if_match_required", (await ProblemOfAsync(withoutHeader)).Code);
+        Assert.Equal(HttpStatusCode.NotFound, unknownProject.StatusCode);
+        Assert.Equal("projects.project.not_found", (await ProblemOfAsync(unknownProject)).Code);
+        await AssertBoardIsAsOpenedAsync(opened, lina, 2, 4, 1);
+    }
+
+    [Fact]
+    public async Task TwoAdditionsAtOnceLeaveOnePhase()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenedBoard.OpenAsync(factory);
+        using var lina = CreateManagerMemberClient(factory, opened.Setup.Members.Lead);
+
+        var responses = await Task.WhenAll(
+            SendAsync(lina, HttpMethod.Post, AddUrl(opened, IntegrationsPhase), ifMatch: "\"1\""),
+            SendAsync(lina, HttpMethod.Post, AddUrl(opened, IntegrationsPhase), ifMatch: "\"1\""));
+        using var one = responses[0];
+        using var two = responses[1];
+
+        Assert.Equal([HttpStatusCode.Created, HttpStatusCode.PreconditionFailed], responses.Select(response => response.StatusCode).Order());
+        var board = await opened.GetBoardAsync(lina);
+        Assert.Single(board.GetProperty("epics").EnumerateArray(), epic => epic.GetProperty("name").GetString() == "Integraciones");
+        Assert.Single(board.GetProperty("stories").EnumerateArray(), story => story.GetProperty("key").GetString() == "HU-5");
+        Assert.Equal(1, await CountAuditEntriesAsync(factory, "projects.project.optional_phase_added", opened.ProjectId.ToString()));
+    }
 }
