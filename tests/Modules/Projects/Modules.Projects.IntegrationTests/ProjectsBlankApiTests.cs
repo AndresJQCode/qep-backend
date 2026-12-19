@@ -221,4 +221,108 @@ public sealed class ProjectsBlankApiTests
 
         Assert.Equal(0, await ProjectCountAsync(manager));
     }
+
+    private static string[] ActionsOf(JsonElement board) =>
+        board.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()!).ToArray();
+
+    [Fact]
+    public async Task TheBlankProjectIsListedWithoutQuotation()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedAsync(factory);
+        using var manager = CreateManager(factory);
+        using var created = await CreateBlankProjectAsync(
+            manager,
+            new { name = BlankName, customerId = setup.CustomerId, responsibleMemberId = setup.Members.Worker.MembershipId });
+        await JsonOfAsync(created, HttpStatusCode.Created);
+
+        using var list = await SendAsync(manager, HttpMethod.Get, ProjectsUrl(), evidenceFile: "projects_list_with_blank.json");
+
+        var body = await JsonOfAsync(list, HttpStatusCode.OK);
+        var row = Assert.Single(body.GetProperty("items").EnumerateArray());
+        Assert.Equal(BlankName, row.GetProperty("name").GetString());
+        Assert.Equal(JsonValueKind.Null, row.GetProperty("quotationId").ValueKind);
+        Assert.Equal(JsonValueKind.Null, row.GetProperty("quotationNumber").ValueKind);
+        Assert.Equal("Verde Esencial S.A.S.", row.GetProperty("customerName").GetString());
+        Assert.Equal("Walter Trabajador", row.GetProperty("responsibleName").GetString());
+        Assert.Equal("Active", row.GetProperty("status").GetString());
+        Assert.Equal(0, row.GetProperty("storiesDone").GetInt32());
+        Assert.Equal(0, row.GetProperty("storiesTotal").GetInt32());
+        Assert.Equal(0, row.GetProperty("epicsTotal").GetInt32());
+        var pending = Assert.Single(body.GetProperty("quotationsWithoutProject").EnumerateArray());
+        Assert.Equal("Portal de pacientes", pending.GetProperty("name").GetString());
+
+        foreach (var term in new[] { "esencial", "mantenimiento" })
+        {
+            using var search = await SendAsync(manager, HttpMethod.Get, $"{ProjectsUrl()}?q={term}");
+            var found = Assert.Single((await JsonOfAsync(search, HttpStatusCode.OK)).GetProperty("items").EnumerateArray());
+            Assert.Equal(BlankName, found.GetProperty("name").GetString());
+        }
+    }
+
+    [Fact]
+    public async Task TheBlankBoardHasNoQuotationNorQuotedScopeAction()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedAsync(factory);
+        await SeedRoleAndServiceTypeAsync(factory);
+        // Un cliente con los tres permisos: así «MoveStory» y «EditStory» (projects.work) también salen en las dos listas.
+        using var all = CreateClient(
+            factory, SubjectId, TenantId, Modules.Projects.Application.ProjectsPermissions.Read,
+            Modules.Projects.Application.ProjectsPermissions.Work, Modules.Projects.Application.ProjectsPermissions.Manage);
+        using var created = await CreateBlankProjectAsync(
+            all,
+            new { name = BlankName, customerId = setup.CustomerId, responsibleMemberId = setup.Members.Worker.MembershipId });
+        var blankId = (await JsonOfAsync(created, HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        using var fromQuotation = await SendAsync(
+            all,
+            HttpMethod.Post,
+            $"{ProjectsUrl()}/from-quotation",
+            new { quotationId = setup.Quotation.Id, name = "Portal de pacientes", responsibleMemberId = setup.Members.Worker.MembershipId });
+        var quotationBoard = await JsonOfAsync(fromQuotation, HttpStatusCode.Created);
+
+        using var read = await SendAsync(all, HttpMethod.Get, $"{ProjectsUrl()}/{blankId}", evidenceFile: "projects_board_blank.json");
+
+        var board = await JsonOfAsync(read, HttpStatusCode.OK);
+        Assert.Equal(JsonValueKind.Null, board.GetProperty("quotationId").ValueKind);
+        Assert.Equal(JsonValueKind.Null, board.GetProperty("quotationNumber").ValueKind);
+        Assert.Equal(["MoveStory", "EditStory", "CreateStory", "CreateEpic", "RenameEpic"], ActionsOf(board));
+        Assert.Equal(ActionsOf(quotationBoard), ActionsOf(board));
+
+        using var scope = await SendAsync(
+            all, HttpMethod.Get, $"{ProjectsUrl()}/{blankId}/quoted-scope", evidenceFile: "projects_blank_quoted_scope_not_found.json");
+        Assert.Equal(HttpStatusCode.NotFound, scope.StatusCode);
+        Assert.Equal("projects.project.no_quoted_scope", (await ProblemOfAsync(scope)).Code);
+    }
+
+    [Fact]
+    public async Task ANewStoryInABlankProjectCreatedByTheRouteHasNoMark()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var seeded = await Seeded.OpenAsync(factory);
+        using var manager = CreateManager(factory);
+        using var created = await CreateBlankProjectAsync(
+            manager,
+            new { name = BlankName, customerId = seeded.CustomerId, responsibleMemberId = seeded.Members.Worker.MembershipId });
+        var blankId = (await JsonOfAsync(created, HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        using var lina = CreateManagerMemberClient(factory, seeded.Members.Lead);
+
+        using var response = await SendAsync(
+            lina,
+            HttpMethod.Post,
+            $"{ProjectsUrl()}/{blankId}/stories",
+            new { title = "Ajustar el formulario de citas", serviceTypeId = Guid.CreateVersion7() },
+            ifMatch: "\"1\"");
+
+        var story = await JsonOfAsync(response, HttpStatusCode.Created);
+        Assert.Equal("HU-1", story.GetProperty("key").GetString());
+        Assert.False(story.GetProperty("outOfScope").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, story.GetProperty("serviceTypeId").ValueKind);
+    }
 }
