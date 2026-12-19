@@ -21,12 +21,12 @@ internal static class ProjectsAuthorization
         await TenantModuleGuard.EnsureEnabledAsync(tenantModules, tenantId, TenantModuleKeys.Projects, cancellationToken);
     }
 
-    /// <summary>La tarifa por hora es dato comercial sensible: sólo la ve quien puede gestionar. Calco de <c>CatalogCostAccess.CanRead</c>.</summary>
-    public static bool CanSeeRates(IExecutionContext executionContext) =>
-        executionContext.HasPermission(ProjectsPermissions.Manage);
+    /// <summary>La tarifa por hora es dato comercial sensible: sólo la ve quien puede gestionar (la tarifa la ve quien gestiona, por eso
+    /// reutiliza <see cref="CanManage"/>). Calco de <c>CatalogCostAccess.CanRead</c>.</summary>
+    public static bool CanSeeRates(IExecutionContext executionContext) => CanManage(executionContext);
 
-    /// <summary>Quien gestiona proyectos ve además lo que sólo a él le toca (las cotizaciones aprobadas que esperan su proyecto). No se
-    /// reutiliza <see cref="CanSeeRates"/>: su nombre dice tarifas.</summary>
+    /// <summary>Quien gestiona proyectos (<c>projects.manage</c>) ve además lo que sólo a él le toca: las cotizaciones aprobadas que esperan
+    /// su proyecto y las tarifas (<see cref="CanSeeRates"/>). La regla vive acá, en el método de nombre general.</summary>
     public static bool CanManage(IExecutionContext executionContext) =>
         executionContext.HasPermission(ProjectsPermissions.Manage);
 
