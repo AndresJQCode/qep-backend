@@ -67,6 +67,16 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
+        group.MapPost("/{id:guid}/stories/{storyId:guid}/move", MoveStoryAsync)
+            .RequireAuthorization(ProjectsPermissions.Work)
+            .Accepts<MoveProjectStoryRequest>("application/json")
+            .Produces<ProjectStoryDetailDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
         group.MapGet("/{id:guid}/quoted-scope", GetQuotedScopeAsync)
             .RequireAuthorization(ProjectsPermissions.Read)
             .Produces<QuotedScopeDto>()
@@ -182,6 +192,20 @@ public static class ProjectsEndpoints
             httpContext,
             await dispatcher.SendAsync(
                 new UpdateProjectStoryCommand(tenantId, id, storyId, ProjectsIfMatch.RequireVersion(httpContext, "project"), request),
+                cancellationToken));
+
+    private static async Task<IResult> MoveStoryAsync(
+        Guid tenantId,
+        Guid id,
+        Guid storyId,
+        MoveProjectStoryRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        Ok(
+            httpContext,
+            await dispatcher.SendAsync(
+                new MoveProjectStoryCommand(tenantId, id, storyId, ProjectsIfMatch.RequireVersion(httpContext, "project"), request),
                 cancellationToken));
 
     /// <summary>La versión del proyecto va en el <c>ETag</c> (cabecera, no campo): el panel manda el siguiente <c>If-Match</c> sin releer el

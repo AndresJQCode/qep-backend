@@ -226,6 +226,67 @@ public sealed class UpdateProjectStoryHandler(
     }
 }
 
+public sealed record MoveProjectStoryCommand(
+    Guid TenantId, Guid ProjectId, Guid StoryId, long ExpectedVersion, MoveProjectStoryRequest Request) : ICommand<ProjectStoryResult>;
+
+/// <summary>
+/// Mueve una historia a cualquier columna, también hacia atrás (spec 2026-12-19, P13). El mismo orden que la edición: validador,
+/// membresía, proyecto 404, historia 404, versión 412. Mover a la columna en que ya está no sube la versión, ni audita, ni guarda. El
+/// avance del proyecto (<c>storiesDone</c>) se cuenta en SQL al leer: no hay contador que mantener.
+/// </summary>
+public sealed class MoveProjectStoryHandler(
+    IExecutionContext executionContext,
+    ITenantModules tenantModules,
+    IClock clock,
+    IProjectRepository projects,
+    IProjectsUnitOfWork unitOfWork,
+    IProjectsAuditPublisher auditPublisher,
+    IValidator<MoveProjectStoryRequest> validator,
+    ProjectsCaller caller,
+    ProjectStoryDetailComposer composer)
+    : ICommandHandler<MoveProjectStoryCommand, ProjectStoryResult>
+{
+    private static readonly string[] ChangedFields = ["column"];
+
+    public async Task<ProjectStoryResult> HandleAsync(MoveProjectStoryCommand command, CancellationToken cancellationToken)
+    {
+        await ProjectsAuthorization.EnsureAsync(
+            executionContext, tenantModules, command.TenantId, ProjectsPermissions.Work, cancellationToken);
+        await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
+        var actorMemberId = await caller.RequireAsync(command.TenantId, cancellationToken);
+
+        var project = await projects.FindAsync(command.TenantId, command.ProjectId, cancellationToken)
+            ?? throw ProjectsNotFound.Project(command.ProjectId);
+        var story = project.Stories.FirstOrDefault(candidate => candidate.Id == command.StoryId)
+            ?? throw ProjectsNotFound.Story(command.StoryId);
+        ProjectVersions.Ensure(project, command.ExpectedVersion);
+
+        // El validador ya garantizó que es un nombre de columna.
+        if (!MoveProjectStoryColumn.TryParse(command.Request.Column, out var column))
+        {
+            throw new InvalidOperationException("The validator accepted a column that is not a StoryColumn name.");
+        }
+
+        var now = clock.UtcNow;
+        if (project.MoveStory(story.Id, column, actorMemberId, now))
+        {
+            auditPublisher.Publish(
+                command.TenantId,
+                executionContext.SubjectId,
+                ProjectsAuditActions.StoryMoved,
+                ProjectsAuditActions.Resources.Story,
+                story.Id.ToString(),
+                "success",
+                ChangedFields,
+                now);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+
+        var activity = await projects.ListActivityAsync(command.TenantId, story.Id, cancellationToken);
+        return await composer.ComposeAsync(command.TenantId, project, story, activity, cancellationToken);
+    }
+}
+
 /// <summary>La versión que el cliente leyó tiene que ser la del proyecto: si no, 412 <c>concurrency.conflict</c> sin tocar nada (precedente
 /// <c>UpdateLoanHandler</c>). La carrera entre dos escrituras la cierra el token de concurrencia de <c>projects.version</c>.</summary>
 internal static class ProjectVersions

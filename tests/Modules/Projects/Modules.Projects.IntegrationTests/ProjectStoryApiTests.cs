@@ -350,4 +350,130 @@ public sealed class ProjectStoryApiTests
         Assert.Equal(current.GetProperty("activity").GetRawText(), story.GetProperty("activity").GetRawText());
         Assert.Equal(1, await CountAuditEntriesAsync(factory, "projects.story.updated", opened.Stories["HU-1"].ToString()));
     }
+
+    private static string MoveUrl(Opened opened, string key) => $"{StoryUrl(opened, key)}/move";
+
+    [Fact]
+    public async Task MovingToDoneLeavesItThereAndUpdatesTheProgress()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenProjectAsync(factory);
+        using var worker = CreateWorkerClient(factory, opened.Setup.Members.Worker);
+
+        using var response = await SendAsync(
+            worker, HttpMethod.Post, MoveUrl(opened, "HU-2"), new { column = "Done" },
+            evidenceFile: "projects_story_moved_done.json", ifMatch: "\"1\"");
+
+        var story = await JsonOfAsync(response);
+        Assert.Equal("Done", story.GetProperty("column").GetString());
+        Assert.Equal("\"2\"", response.Headers.ETag?.Tag);
+        var moved = story.GetProperty("activity")[0];
+        Assert.Equal("Moved", moved.GetProperty("kind").GetString());
+        Assert.Equal("ToDo", moved.GetProperty("from").GetString());
+        Assert.Equal("Done", moved.GetProperty("to").GetString());
+        Assert.Equal("Walter Trabajador", moved.GetProperty("actorName").GetString());
+        using var manager = CreateManager(factory);
+        using var board = await SendAsync(manager, HttpMethod.Get, $"{ProjectsUrl()}/{opened.ProjectId}");
+        var boardJson = await JsonOfAsync(board);
+        Assert.Equal(2, boardJson.GetProperty("version").GetInt64());
+        var columns = boardJson.GetProperty("stories").EnumerateArray()
+            .ToDictionary(item => item.GetProperty("key").GetString()!, item => item.GetProperty("column").GetString()!);
+        Assert.Equal("Done", columns["HU-2"]);
+        Assert.Equal(["ToDo", "ToDo", "ToDo"], new[] { columns["HU-1"], columns["HU-3"], columns["HU-4"] });
+        using var list = await SendAsync(manager, HttpMethod.Get, ProjectsUrl());
+        var item = Assert.Single((await JsonOfAsync(list)).GetProperty("items").EnumerateArray());
+        Assert.Equal(1, item.GetProperty("storiesDone").GetInt32());
+        Assert.Equal(4, item.GetProperty("storiesTotal").GetInt32());
+        Assert.Equal(1, await CountAuditEntriesAsync(factory, "projects.story.moved", opened.Stories["HU-2"].ToString()));
+    }
+
+    [Fact]
+    public async Task MovingBackwardsIsAllowed()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenProjectAsync(factory);
+        using var worker = CreateWorkerClient(factory, opened.Setup.Members.Worker);
+        using var toDone = await SendAsync(worker, HttpMethod.Post, MoveUrl(opened, "HU-2"), new { column = "Done" }, ifMatch: "\"1\"");
+        Assert.Equal(HttpStatusCode.OK, toDone.StatusCode);
+
+        using var toReview = await SendAsync(worker, HttpMethod.Post, MoveUrl(opened, "HU-2"), new { column = "InReview" }, ifMatch: "\"2\"");
+        using var toProgress = await SendAsync(
+            worker, HttpMethod.Post, MoveUrl(opened, "HU-2"), new { column = "inprogress" },
+            evidenceFile: "projects_story_moved_back.json", ifMatch: "\"3\"");
+
+        var review = await JsonOfAsync(toReview);
+        Assert.Equal("InReview", review.GetProperty("column").GetString());
+        Assert.Equal("Done", review.GetProperty("activity")[0].GetProperty("from").GetString());
+        Assert.Equal("InReview", review.GetProperty("activity")[0].GetProperty("to").GetString());
+        var progress = await JsonOfAsync(toProgress);
+        Assert.Equal("InProgress", progress.GetProperty("column").GetString());
+        Assert.Equal("InReview", progress.GetProperty("activity")[0].GetProperty("from").GetString());
+        Assert.Equal("InProgress", progress.GetProperty("activity")[0].GetProperty("to").GetString());
+        Assert.Equal(["Moved", "Moved", "Moved", "Created"], progress.GetProperty("activity").EnumerateArray().Select(row => row.GetProperty("kind").GetString()));
+        using var manager = CreateManager(factory);
+        using var list = await SendAsync(manager, HttpMethod.Get, ProjectsUrl());
+        Assert.Equal(0, Assert.Single((await JsonOfAsync(list)).GetProperty("items").EnumerateArray()).GetProperty("storiesDone").GetInt32());
+    }
+
+    [Fact]
+    public async Task AStaleMoveIs412AndAnUnknownColumnIs422()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenProjectAsync(factory);
+        using var worker = CreateWorkerClient(factory, opened.Setup.Members.Worker);
+        using var first = await SendAsync(worker, HttpMethod.Post, MoveUrl(opened, "HU-1"), new { column = "InProgress" }, ifMatch: "\"1\"");
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+
+        using var stale = await SendAsync(worker, HttpMethod.Post, MoveUrl(opened, "HU-2"), new { column = "Done" }, ifMatch: "\"1\"");
+        using var unknown = await SendAsync(worker, HttpMethod.Post, MoveUrl(opened, "HU-2"), new { column = "Archived" }, ifMatch: "\"2\"");
+        using var missing = await SendAsync(worker, HttpMethod.Post, MoveUrl(opened, "HU-2"), new { column = "Done" });
+        using var noChange = await SendAsync(worker, HttpMethod.Post, MoveUrl(opened, "HU-1"), new { column = "InProgress" }, ifMatch: "\"2\"");
+
+        Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+        Assert.Equal("concurrency.conflict", (await ProblemOfAsync(stale)).Code);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, unknown.StatusCode);
+        var (code, errors) = await ProblemOfAsync(unknown);
+        Assert.Equal("validation.failed", code);
+        Assert.Equal(["column"], errors.Keys);
+        Assert.Equal((HttpStatusCode)428, missing.StatusCode);
+        // Mover a la columna en que ya está no cambia nada: ni versión nueva ni fila.
+        Assert.Equal("\"2\"", noChange.Headers.ETag?.Tag);
+        Assert.Equal(["Moved", "Created"], (await JsonOfAsync(noChange)).GetProperty("activity").EnumerateArray().Select(row => row.GetProperty("kind").GetString()));
+        Assert.Equal(1, await CountAuditEntriesAsync(factory, "projects.story.moved", opened.Stories["HU-1"].ToString()));
+    }
+
+    [Fact]
+    public async Task WithoutProjectsWorkEditingAndMovingAre403()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenProjectAsync(factory);
+        using var reader = CreateReader(factory);
+        using var manager = CreateManager(factory);
+
+        using var readerMove = await SendAsync(
+            reader, HttpMethod.Post, MoveUrl(opened, "HU-1"), new { column = "Done" },
+            evidenceFile: "projects_story_move_forbidden.json", ifMatch: "\"1\"");
+        using var readerEdit = await SendAsync(reader, HttpMethod.Put, StoryUrl(opened, "HU-1"), EditBody(opened), ifMatch: "\"1\"");
+        using var managerMove = await SendAsync(manager, HttpMethod.Post, MoveUrl(opened, "HU-1"), new { column = "Done" }, ifMatch: "\"1\"");
+        using var managerEdit = await SendAsync(manager, HttpMethod.Put, StoryUrl(opened, "HU-1"), EditBody(opened), ifMatch: "\"1\"");
+
+        foreach (var response in new[] { readerMove, readerEdit, managerMove, managerEdit })
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        }
+
+        using var read = await SendAsync(reader, HttpMethod.Get, StoryUrl(opened, "HU-1"));
+        var story = await JsonOfAsync(read);
+        Assert.Equal("\"1\"", read.Headers.ETag?.Tag);
+        Assert.Equal("ToDo", story.GetProperty("column").GetString());
+        Assert.Equal("Talleres con el cliente", story.GetProperty("title").GetString());
+    }
 }
