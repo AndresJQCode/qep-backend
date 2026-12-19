@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-18 — Mergeado a `develop`, sin push: **el PDF de una cotización de proyecto con precio por fase y `ShowPhasePrices=false` ya no imprime ni envía las líneas por variante; los PDF guardados de esas cotizaciones se regeneran por la huella (sin migración).**
+  Rama `feature/project-pdf-hide-lines-without-phase-prices`, tarjeta https://trello.com/c/gKG1tuqj.
 - 2026-12-18 — Mergeado a `develop`, sin push: **el mensaje del nivel de servicio de Coordinadora que no está en la lista cerrada vive en `CoordinadoraSettings.ServiceLevelNotAllowedMessage` y lo usan el dominio y el validador; contrato igual, sin migración.**
   Merge `6b63b8ca7`, rama `feature/coordinadora-service-level-type`, tarjeta https://trello.com/c/274d2nq4.
 - 2026-12-18 — Mergeado a `develop`, sin push (`3bb298d42`): **la importación de productos comparte un solo comparador de precios, los topes del .xlsx y un tipo de archivo subido; el worker de auditoría aparta el mensaje que no se proyecta; sin migración.**
