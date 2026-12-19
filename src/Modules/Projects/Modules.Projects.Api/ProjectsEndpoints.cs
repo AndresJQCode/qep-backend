@@ -87,6 +87,16 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
+        group.MapPost("/{id:guid}/optional-phases/{phaseId:guid}", AddOptionalPhaseAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Produces<ProjectBoardDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
         group.MapPut("/{id:guid}/epics/{epicId:guid}", RenameEpicAsync)
             .RequireAuthorization(ProjectsPermissions.Manage)
             .Accepts<ProjectEpicWriteRequest>("application/json")
@@ -292,6 +302,17 @@ public static class ProjectsEndpoints
     {
         var board = await dispatcher.SendAsync(
             new CreateProjectEpicCommand(tenantId, id, ProjectsIfMatch.RequireVersion(httpContext, "project"), request), cancellationToken);
+        return Results.Created($"/api/v1/tenants/{tenantId}/projects/{id}", board);
+    }
+
+    /// <summary>Agrega una fase opcional que el cliente no aceptó (sin cuerpo: el id va en la ruta) y devuelve el tablero entero con su
+    /// <c>Location</c>, por la misma razón que crear una épica: la pantalla repinta épicas, historias, <c>availableOptionalPhases</c> y la
+    /// versión nueva sin un segundo viaje.</summary>
+    private static async Task<IResult> AddOptionalPhaseAsync(
+        Guid tenantId, Guid id, Guid phaseId, IRequestDispatcher dispatcher, HttpContext httpContext, CancellationToken cancellationToken)
+    {
+        var board = await dispatcher.SendAsync(
+            new AddProjectOptionalPhaseCommand(tenantId, id, phaseId, ProjectsIfMatch.RequireVersion(httpContext, "project")), cancellationToken);
         return Results.Created($"/api/v1/tenants/{tenantId}/projects/{id}", board);
     }
 
