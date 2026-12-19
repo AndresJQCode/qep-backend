@@ -13,8 +13,8 @@ public enum ProjectStatus
 public sealed record ProjectQuotationOrigin(Guid QuotationId, string QuotationNumber, Guid CustomerId, string CustomerName);
 
 /// <summary>
-/// Proyecto (<c>Project</c>): trabajo que ejecuta el alcance cotizado de una cotización de proyecto aprobada. Guarda una foto
-/// inmutable del alcance (<see cref="QuotedScope"/>), una épica por fase incluida y una historia por ítem. El nombre del cliente es una
+/// Proyecto (<c>Project</c>): trabajo que ejecuta el alcance cotizado de una cotización de proyecto aprobada, o uno en blanco (sin cotización detrás, con el cliente
+/// obligatorio). Guarda una foto inmutable del alcance (<see cref="QuotedScope"/>), una épica por fase incluida y una historia por ítem. El nombre del cliente es una
 /// foto (<see cref="SnapshotText.Fit"/>, como <c>ServiceVariantSnapshot</c>): la lista lo muestra y lo busca sin cruzar a Customers.
 /// </summary>
 public sealed class Project
@@ -126,6 +126,37 @@ public sealed class Project
 
         project.LastStoryNumber = number;
         return project;
+    }
+
+    /// <summary>Un proyecto en blanco: sin cotización detrás, sin alcance cotizado, épicas ni historias, y con el cliente obligatorio. El
+    /// nombre del cliente es una foto, como en <see cref="CreateFromQuotation"/>. Un <see cref="Guid.Empty"/> de cliente es la red del
+    /// dominio: el 422 con código lo da antes el handler.</summary>
+    public static Project CreateBlank(
+        Guid tenantId,
+        string name,
+        Guid responsibleMemberId,
+        Guid customerId,
+        string customerName,
+        DateTimeOffset now)
+    {
+        if (customerId == Guid.Empty)
+        {
+            throw new ArgumentException("A blank project needs a customer.", nameof(customerId));
+        }
+
+        return new Project
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = tenantId,
+            Name = NormalizeName(name),
+            Status = ProjectStatus.Active,
+            CustomerId = customerId,
+            CustomerName = SnapshotText.Fit(customerName, CustomerNameMaxLength),
+            ResponsibleMemberId = responsibleMemberId,
+            Version = 1,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
     }
 
     /// <summary>La actividad que el agregado dejó pendiente, una sola vez: la unidad de trabajo la guarda en el mismo <c>SaveChanges</c> que
