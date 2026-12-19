@@ -111,4 +111,43 @@ public sealed class ProjectTests
         Assert.Equal(Scope(), Scope());
         Assert.NotEqual(original, original with { Exclusions = "Otra cosa." });
     }
+
+    private static bool HasLoneSurrogate(string text)
+    {
+        for (var index = 0; index < text.Length; index++)
+        {
+            if (char.IsHighSurrogate(text[index]) && index + 1 < text.Length && char.IsLowSurrogate(text[index + 1]))
+            {
+                index++;
+            }
+            else if (char.IsSurrogate(text[index]))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    [Fact]
+    public void AnEpicNameAndAStoryTitleThatAreTrimmedNeverLeaveASplitEmoji()
+    {
+        // El emoji ocupa los índices 199 y 200 del nombre y 1999 y 2000 del título: un corte seco en el tope parte el par sustituto.
+        var phaseName = new string('a', ProjectEpic.NameMaxLength - 1) + "😀b";
+        var itemText = new string('a', ProjectStory.TitleMaxLength - 1) + "😀b";
+        var scope = new QuotedScope(
+            [new QuotedPhase(DiscoveryPhase, phaseName, false, true, [Item(WorkshopsItem, itemText, ServiceTypeA)])],
+            [],
+            string.Empty,
+            string.Empty);
+
+        var project = Create(scope: scope);
+
+        var name = Assert.Single(project.Epics).Name;
+        var title = Assert.Single(project.Stories).Title;
+        Assert.False(HasLoneSurrogate(name));
+        Assert.False(HasLoneSurrogate(title));
+        Assert.True(name.Length <= ProjectEpic.NameMaxLength);
+        Assert.True(title.Length <= ProjectStory.TitleMaxLength);
+    }
 }

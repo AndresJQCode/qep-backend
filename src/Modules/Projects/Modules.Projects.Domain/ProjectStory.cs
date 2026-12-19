@@ -1,3 +1,5 @@
+using BuildingBlocks.Domain;
+
 namespace Modules.Projects.Domain;
 
 /// <summary>Las columnas del tablero: Por hacer, En progreso, En revisión, Hecho. Viajan por nombre.</summary>
@@ -60,7 +62,7 @@ public sealed class ProjectStory
             ProjectId = projectId,
             EpicId = epicId,
             Number = number,
-            Title = item.Text.Length > TitleMaxLength ? item.Text[..TitleMaxLength] : item.Text,
+            Title = SnapshotText.Fit(item.Text, TitleMaxLength),
             Column = StoryColumn.ToDo,
             SourceItemId = item.Id,
             ServiceTypeId = item.ServiceTypeId,

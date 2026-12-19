@@ -1,3 +1,5 @@
+using BuildingBlocks.Domain;
+
 namespace Modules.Projects.Domain;
 
 /// <summary>Épica (<c>ProjectEpic</c>): grupo de historias del tablero; nace de una fase de la cotización o se crea en el proyecto.
@@ -32,7 +34,7 @@ public sealed class ProjectEpic
             Id = Guid.CreateVersion7(),
             TenantId = tenantId,
             ProjectId = projectId,
-            Name = phase.Name.Length > NameMaxLength ? phase.Name[..NameMaxLength] : phase.Name,
+            Name = SnapshotText.Fit(phase.Name, NameMaxLength),
             Position = position,
             SourcePhaseId = phase.Id,
         };
