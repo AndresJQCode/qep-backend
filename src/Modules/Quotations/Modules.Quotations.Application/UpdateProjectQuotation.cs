@@ -57,8 +57,15 @@ public sealed class UpdateProjectQuotationHandler(
                     "Cambia el responsable de la tarea de estimación en Tareas.")]);
         }
 
+        // Sólo el id que cambia: quien ya estaba guardado y dejó de ser elegible no impide guardar el resto de la cabecera.
         await ProjectPlanMembers.EnsureEligibleAsync(
-            projectMembers, command.TenantId, leadId, estimatorId, cancellationToken);
+            projectMembers,
+            command.TenantId,
+            leadId,
+            estimatorId,
+            cancellationToken,
+            checkLead: leadId != quotation.AdvisorId.Value,
+            checkEstimator: estimatorId != quotation.ProjectPlan!.EstimatorMemberId);
         var updatedBy = await QuotationAdvisorResolver.ResolveAsync(
             membershipDirectory, executionContext, command.TenantId, cancellationToken);
         var now = clock.UtcNow;
