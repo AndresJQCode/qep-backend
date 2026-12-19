@@ -1130,6 +1130,8 @@ Modules.Pos.Application.SearchPosProductsValidator | . | page
 Modules.Pos.Application.SearchPosProductsValidator | . | pageSize
 Modules.Pos.Application.SearchPosProductsValidator | . | search
 Modules.Pos.Application.VoidPosSaleValidator | . | reason
+Modules.Projects.Application.CreateBlankProjectValidator | . | name
+Modules.Projects.Application.CreateBlankProjectValidator | . | responsibleMemberId
 Modules.Projects.Application.CreateProjectFromQuotationValidator | . | name
 Modules.Projects.Application.CreateProjectFromQuotationValidator | . | quotationId
 Modules.Projects.Application.CreateProjectFromQuotationValidator | . | responsibleMemberId

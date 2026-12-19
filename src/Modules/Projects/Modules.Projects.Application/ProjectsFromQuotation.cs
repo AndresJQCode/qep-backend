@@ -103,14 +103,8 @@ public sealed class CreateProjectFromQuotationValidator : AbstractValidator<Crea
         RuleFor(request => request.QuotationId)
             .Must(id => id is { } value && value != Guid.Empty)
             .WithMessage("Elige la cotización.");
-        RuleFor(request => request.Name)
-            .Cascade(CascadeMode.Stop)
-            .NotEmpty().WithMessage("Escribe el nombre del proyecto.")
-            .Must(name => name!.Trim().Length <= Project.NameMaxLength)
-            .WithMessage($"El nombre del proyecto admite hasta {Project.NameMaxLength} caracteres.");
-        RuleFor(request => request.ResponsibleMemberId)
-            .Must(id => id is { } value && value != Guid.Empty)
-            .WithMessage("Elige el responsable del proyecto.");
+        RuleFor(request => request.Name).ProjectName();
+        RuleFor(request => request.ResponsibleMemberId).ResponsibleMember();
     }
 }
 
