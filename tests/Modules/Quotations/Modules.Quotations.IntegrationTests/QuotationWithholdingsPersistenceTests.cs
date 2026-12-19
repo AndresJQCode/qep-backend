@@ -146,12 +146,16 @@ public sealed class QuotationWithholdingsPersistenceTests
 
         var spanishCompanyId = Guid.CreateVersion7();
         var spanish = NewQuotation([], ColombianAccount with { CompanyId = spanishCompanyId });
-        var unknown = NewQuotation([], ColombianAccount with { CompanyId = Guid.CreateVersion7() });
+        var unknownCompanyId = Guid.CreateVersion7();
+        var unknown = NewQuotation([], ColombianAccount with { CompanyId = unknownCompanyId });
         await using (var create = NewContext(connectionString))
         {
             create.Quotations.AddRange(spanish, unknown);
             await CustomerReferenceReplica.SaveAsync(create);
         }
+
+        // Guardar exigió que la empresa existiera: la «desconocida» se quita después, para que el relleno no la encuentre.
+        await ExecuteAsync(connectionString, $"DELETE FROM companies.companies WHERE id = '{unknownCompanyId}';");
 
         await using (var context = NewContext(connectionString))
         {
@@ -159,7 +163,7 @@ public sealed class QuotationWithholdingsPersistenceTests
             await migrator.MigrateAsync(LastMigrationBeforeWithholdings, TestContext.Current.CancellationToken);
 
             // Sólo el esquema de Quotations migra acá: la tabla de empresas la creó la réplica del guardado con id y tenant_id (guardar
-            // exige que la empresa exista) y se le agrega la columna que lee el relleno. Una empresa sin país guardado queda en CO.
+            // exige que la empresa exista) y se le agrega la columna que lee el relleno. La empresa desconocida ya no está en la tabla, así que queda en CO.
             await ExecuteAsync(
                 connectionString,
                 "ALTER TABLE companies.companies ADD COLUMN country varchar(2) NOT NULL DEFAULT 'CO'; " +

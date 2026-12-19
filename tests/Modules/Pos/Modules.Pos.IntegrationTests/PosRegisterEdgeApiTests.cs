@@ -270,14 +270,7 @@ public sealed class PosRegisterEdgeApiTests
         using var factory = new QepApiFactory(database.GetConnectionString());
         var world = await PosWorld.ArrangeAsync(factory, database);
         var other = await PosWorld.ArrangeAsync(factory, database);
-        var session = await world.OpenSessionAsync(world.Admin);
-        var foreign = await other.OpenSessionAsync(other.Admin);
-        await PostSaleAsync(world, Guid.CreateVersion7(), session.Id);
-        await ExecuteSqlAsync(
-            database,
-            "UPDATE pos.sales SET cash_session_id = @foreign WHERE tenant_id = @t",
-            ("foreign", foreign.Id), ("t", world.Tenant.TenantId));
-
+        // El nombre del cajero se congela al abrir la caja y /sales lee ese nombre congelado: los nombres van antes de abrir las cajas.
         // Sin nombre de membresía los dos cajeros salen como «Cajero» y la prueba no distinguiría nada.
         await ExecuteSqlAsync(
             database,
@@ -287,6 +280,13 @@ public sealed class PosRegisterEdgeApiTests
             database,
             "UPDATE tenancy.memberships SET display_name = @name WHERE tenant_id = @tenantId AND user_id = @userId",
             ("name", "Cajera Ajena"), ("tenantId", other.Tenant.TenantId), ("userId", other.Tenant.OwnerUserId));
+        var session = await world.OpenSessionAsync(world.Admin);
+        var foreign = await other.OpenSessionAsync(other.Admin);
+        await PostSaleAsync(world, Guid.CreateVersion7(), session.Id);
+        await ExecuteSqlAsync(
+            database,
+            "UPDATE pos.sales SET cash_session_id = @foreign WHERE tenant_id = @t",
+            ("foreign", foreign.Id), ("t", world.Tenant.TenantId));
 
         var foreignCashier = (await other.Admin.GetFromJsonAsync<RegisterContextResponse>(
             $"{other.Url}/register", TestContext.Current.CancellationToken))!.Cashier.Name;
