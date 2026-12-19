@@ -137,6 +137,29 @@ public sealed class ProjectEpicsApiTests
     }
 
     [Fact]
+    public async Task AnotherCompanyInTheRouteGets403NeverTheProjectLookup()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenedBoard.OpenAsync(factory);
+        await SeedTenantAsync(factory, OtherTenantId);
+        using var other = CreateClient(
+            factory, OtherSubjectId, OtherTenantId, Modules.Projects.Application.ProjectsPermissions.Read, Modules.Projects.Application.ProjectsPermissions.Manage);
+
+        // En la ruta de otra empresa, 403 y nunca 404: un 404 confirmaría que el proyecto existe en otra empresa.
+        using var create = await SendAsync(other, HttpMethod.Post, opened.EpicsUrl, new { name = "Soporte posterior" }, ifMatch: "\"1\"");
+        using var rename = await SendAsync(
+            other, HttpMethod.Put, $"{opened.EpicsUrl}/{opened.Epics["App móvil"]}", new { name = "Otro nombre" }, ifMatch: "\"1\"");
+
+        foreach (var response in new[] { create, rename })
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            Assert.Equal("authorization.denied", (await ProblemOfAsync(response)).Code);
+        }
+    }
+
+    [Fact]
     public async Task WithoutProjectsManageEpicsAre403()
     {
         var (database, factory) = await OpenAsync();

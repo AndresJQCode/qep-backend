@@ -7321,12 +7321,12 @@ inexistente: `404 projects.project.not_found`):
 | Método y ruta | Cuerpo | Respuesta |
 | --- | --- | --- |
 | `POST /{id}/stories` | `{ title, epicId?, serviceTypeId? }` | `201` con `ProjectStoryDetailDto` (`ETag` y `Location` de la historia): la historia queda en `ToDo` con la clave `HU-n` siguiente |
-| `DELETE /{id}/stories/{storyId}` | sin cuerpo | `200` con el tablero entero (`ProjectBoardDto`, `ETag`) sin la historia |
+| `DELETE /{id}/stories/{storyId}` | sin cuerpo | `200` con el tablero entero (`ProjectBoardDto`) sin la historia |
 | `POST /{id}/epics` | `{ name }` | `201` con el tablero entero; la épica nueva va al final (`sourcePhaseId` `null`) |
 | `PUT /{id}/epics/{epicId}` | `{ name }` | `200` con el tablero entero; conserva su posición. Con el mismo nombre (sin contar espacios de borde) no sube la versión ni audita |
 
-Las cuatro exigen `If-Match` con la versión del proyecto (la del tablero y el `ETag`): sin él, `428 precondition.if_match_required`; vieja,
-`412 concurrency.conflict`. Las escrituras devuelven el tablero entero porque la pantalla lo repinta de una vez (backend for frontend).
+Las cuatro exigen `If-Match` con la versión del proyecto (la del tablero, `version`): sin él, `428 precondition.if_match_required`; vieja,
+`412 concurrency.conflict`. Las escrituras devuelven el tablero entero porque la pantalla lo repinta de una vez (backend for frontend). Sólo `POST /stories` pone `ETag`; las otras tres no lo ponen y la pantalla lee la versión nueva del cuerpo (`version`; la SPA es de otro origen y CORS no expone el `ETag`).
 
 **Historia nueva.** En un proyecto con `quotationId` nace `outOfScope: true` y `serviceTypeId` es obligatorio (la pantalla siembra el de la épica; el
 backend no pone un tipo por defecto); `quotedItem` es `null`, `outOfScopeCount` sube y la actividad trae una `Created`. En un proyecto en blanco
@@ -7335,7 +7335,7 @@ nace `outOfScope: false` y `serviceTypeId` **se ignora** (P9): ni se valida ni s
 
 **Borrar una historia (P14).** Sólo una historia agregada (`outOfScope`) sin registros de tiempo; en un proyecto en blanco, cualquiera sin tiempo.
 El tiempo lo responde la costura `IProjectStoryTimeProbe` (`ProjectStoryTimeProbe` responde siempre `false` hasta la rebanada 7, que la reemplaza
-por la consulta a su tabla). Al borrar se van con la historia sus criterios y su actividad, en el mismo `SaveChanges` (`ProjectsUnitOfWork`).
+por la consulta a su tabla). Al borrar se van con la historia sus criterios y su actividad, en el mismo `SaveChanges` (`ProjectsUnitOfWork`). Si otra petición le agrega actividad (la mueve o la edita) justo antes del borrado, la FK responde y la unidad de trabajo la traduce a `412 concurrency.conflict`, no a 500.
 
 **Claves que no se reutilizan.** `projects.last_story_number` es el contador de claves del proyecto: `AddStory` lo sube y nunca baja, así que
 borrar `HU-5` no deja `HU-5` libre (la siguiente es `HU-6`). Dos altas concurrentes sobre la misma versión: la segunda recibe `412`, ya sea por la
