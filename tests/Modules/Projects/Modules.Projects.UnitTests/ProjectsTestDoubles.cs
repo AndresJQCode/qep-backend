@@ -186,6 +186,9 @@ internal sealed class FakeProjectsAuditPublisher : IProjectsAuditPublisher
 {
     public List<(Guid TenantId, string Action, string ResourceType, string ResourceId, string Outcome)> Entries { get; } = [];
 
+    /// <summary>Los campos que cada entrada declaró, en el mismo orden que <see cref="Entries"/>.</summary>
+    public List<string[]> ChangedFields { get; } = [];
+
     public void Publish(
         Guid tenantId,
         Guid actorId,
@@ -194,8 +197,11 @@ internal sealed class FakeProjectsAuditPublisher : IProjectsAuditPublisher
         string resourceId,
         string outcome,
         IReadOnlyCollection<string> changedFields,
-        DateTimeOffset occurredAt) =>
+        DateTimeOffset occurredAt)
+    {
         Entries.Add((tenantId, action, resourceType, resourceId, outcome));
+        ChangedFields.Add(changedFields.ToArray());
+    }
 }
 
 /// <summary>Los proyectos guardados en memoria. La lista y las búsquedas de verdad son SQL y se prueban contra Postgres.</summary>

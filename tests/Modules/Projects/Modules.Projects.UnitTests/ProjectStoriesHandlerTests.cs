@@ -1,0 +1,144 @@
+using BuildingBlocks.Application;
+using Modules.Projects.Application;
+using Modules.Projects.Domain;
+
+namespace Modules.Projects.UnitTests;
+
+/// <summary>Editar y mover una historia con los puertos como dobles (spec 2026-12-19, deuda 577): lo que la auditoría publica y el
+/// orden de los errores (404 antes que 412) no cambian con el cargador ni con el enum de campos.</summary>
+public sealed class ProjectStoriesHandlerTests
+{
+    private static readonly Guid Tenant = Guid.Parse("01900000-0000-7000-8000-0000000000e1");
+    private static readonly Guid Responsible = Guid.Parse("01900000-0000-7000-8000-0000000000e2");
+    private static readonly Guid Lina = Guid.Parse("01900000-0000-7000-8000-0000000000e3");
+    private static readonly Guid Walter = Guid.Parse("01900000-0000-7000-8000-0000000000e4");
+    private static readonly DateTimeOffset Now = new(2026, 12, 19, 10, 0, 0, TimeSpan.Zero);
+
+    private readonly FakeProjectRepository _projects = new();
+    private readonly FakeServiceTypeRepository _types = new();
+    private readonly FakeProjectsUnitOfWork _unitOfWork = new();
+    private readonly FakeProjectsAuditPublisher _audit = new();
+    private readonly FakeProjectsMemberDirectory _members = new();
+    private readonly FakeProjectStoryTimeProbe _time = new();
+    private readonly FakeExecutionContext _context = new(Tenant, ProjectsPermissions.Work);
+
+    private Project StoredProject()
+    {
+        var scope = new QuotedScope(
+            [],
+            [new QuotedItem(Guid.CreateVersion7(), "Capacitación", null, null, [new QuotedEstimate(Guid.CreateVersion7(), 8m)])],
+            string.Empty,
+            string.Empty);
+        var project = Project.CreateFromQuotation(
+            Tenant,
+            "Portal de pacientes",
+            Responsible,
+            new ProjectQuotationOrigin(Guid.CreateVersion7(), "COT-0001", Guid.CreateVersion7(), "Verde Esencial S.A.S."),
+            scope,
+            Lina,
+            Now);
+        project.PullActivity();
+        _projects.Add(project);
+        return project;
+    }
+
+    private ProjectStoryDetailComposer Composer() => new(_context, _members, _types, _time);
+
+    private UpdateProjectStoryHandler UpdateHandler() =>
+        new(
+            _context,
+            new FakeTenantModules(),
+            new FakeClock(Now.AddHours(1)),
+            _projects,
+            _members,
+            _unitOfWork,
+            _audit,
+            new UpdateProjectStoryValidator(),
+            new ProjectsCaller(new FakeMembershipDirectory(Lina), _context),
+            Composer());
+
+    private MoveProjectStoryHandler MoveHandler() =>
+        new(
+            _context,
+            new FakeTenantModules(),
+            new FakeClock(Now.AddHours(1)),
+            _projects,
+            _unitOfWork,
+            _audit,
+            new MoveProjectStoryValidator(),
+            new ProjectsCaller(new FakeMembershipDirectory(Lina), _context),
+            Composer());
+
+    private static UpdateProjectStoryRequest SameStoryWith(string title, Guid? assignee, IReadOnlyList<AcceptanceCriterionRequest> criteria) =>
+        new(title, null, assignee, null, null, criteria);
+
+    [Fact]
+    public async Task EditingAuditsTheChangedFieldsWithTheContractNamesInOrder()
+    {
+        var project = StoredProject();
+        var story = project.Stories[0];
+        _members.Eligible.Add(new ProjectsMember(Walter, "Walter Trabajador", null));
+
+        await UpdateHandler().HandleAsync(
+            new UpdateProjectStoryCommand(
+                Tenant,
+                project.Id,
+                story.Id,
+                project.Version,
+                SameStoryWith("Capacitación del equipo", Walter, [new AcceptanceCriterionRequest(null, "Entrega el manual", false)])),
+            CancellationToken.None);
+
+        var entry = Assert.Single(_audit.Entries);
+        Assert.Equal("projects.story.updated", entry.Action);
+        Assert.Equal(["title", "assigneeMemberId", "criteria"], Assert.Single(_audit.ChangedFields));
+    }
+
+    [Fact]
+    public async Task AMissingStoryIsNotFoundEvenWithAStaleVersion()
+    {
+        var project = StoredProject();
+        var missing = Guid.CreateVersion7();
+
+        var update = await Assert.ThrowsAsync<ResourceNotFoundException>(() => UpdateHandler().HandleAsync(
+            new UpdateProjectStoryCommand(Tenant, project.Id, missing, 99, SameStoryWith("Capacitación", null, [])),
+            CancellationToken.None));
+        var move = await Assert.ThrowsAsync<ResourceNotFoundException>(() => MoveHandler().HandleAsync(
+            new MoveProjectStoryCommand(Tenant, project.Id, missing, 99, new MoveProjectStoryRequest("Done")),
+            CancellationToken.None));
+
+        Assert.Equal("projects.story.not_found", update.Code);
+        Assert.Equal("projects.story.not_found", move.Code);
+        Assert.Equal(0, _unitOfWork.Saves);
+    }
+
+    [Fact]
+    public async Task AMissingProjectIsNotFoundEvenWithAStaleVersion()
+    {
+        var update = await Assert.ThrowsAsync<ResourceNotFoundException>(() => UpdateHandler().HandleAsync(
+            new UpdateProjectStoryCommand(Tenant, Guid.CreateVersion7(), Guid.CreateVersion7(), 99, SameStoryWith("Capacitación", null, [])),
+            CancellationToken.None));
+        var move = await Assert.ThrowsAsync<ResourceNotFoundException>(() => MoveHandler().HandleAsync(
+            new MoveProjectStoryCommand(Tenant, Guid.CreateVersion7(), Guid.CreateVersion7(), 99, new MoveProjectStoryRequest("Done")),
+            CancellationToken.None));
+
+        Assert.Equal("projects.project.not_found", update.Code);
+        Assert.Equal("projects.project.not_found", move.Code);
+    }
+
+    [Fact]
+    public async Task AnExistingStoryWithAStaleVersionIsAConcurrencyConflict()
+    {
+        var project = StoredProject();
+        var story = project.Stories[0];
+
+        var update = await Assert.ThrowsAsync<RequestConcurrencyException>(() => UpdateHandler().HandleAsync(
+            new UpdateProjectStoryCommand(Tenant, project.Id, story.Id, 99, SameStoryWith("Capacitación", null, [])),
+            CancellationToken.None));
+        var move = await Assert.ThrowsAsync<RequestConcurrencyException>(() => MoveHandler().HandleAsync(
+            new MoveProjectStoryCommand(Tenant, project.Id, story.Id, 99, new MoveProjectStoryRequest("Done")),
+            CancellationToken.None));
+
+        Assert.Equal("concurrency.conflict", update.Code);
+        Assert.Equal("concurrency.conflict", move.Code);
+    }
+}
