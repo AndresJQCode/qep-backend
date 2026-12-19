@@ -11,9 +11,6 @@ public sealed class QuotationPdfHidesItemsTests
 {
     private readonly ProjectPricingFixtures fixtures = new();
 
-    private static void Seed(Quotation quotation, string property, object? value) =>
-        typeof(Quotation).GetProperty(property)!.SetValue(quotation, value);
-
     [Fact]
     public void APlanPricedPerPhaseHidingPhasePricesHidesItems()
     {
@@ -33,16 +30,12 @@ public sealed class QuotationPdfHidesItemsTests
     [Fact]
     public void AGlobalPlanShowsItemsEvenWithPhasePricesOff()
     {
-        var quotation = fixtures.PricedQuotation();
-        Seed(
-            quotation,
-            nameof(Quotation.ProjectPricing),
-            ProjectPricing.Initial with
-            {
-                Mode = ProjectPricingMode.Global,
-                ClientView = new ProjectClientViewSettings(ShowPhasePrices: false, ShowHours: false)
-            });
+        var quotation = fixtures.PricedQuotation(
+            new ProjectClientViewSettings(ShowPhasePrices: false, ShowHours: false),
+            edit: fixtures.GlobalEdit());
 
+        Assert.Equal(ProjectPricingMode.Global, quotation.ProjectPricing!.Mode);
+        Assert.False(quotation.ProjectPricing.ClientView.ShowPhasePrices);
         Assert.False(quotation.PdfHidesItems);
     }
 
@@ -50,7 +43,9 @@ public sealed class QuotationPdfHidesItemsTests
     public void AQuotationWithoutAPlanShowsItemsEvenWithAPricingThatHides()
     {
         var quotation = fixtures.PricedQuotation(new ProjectClientViewSettings(ShowPhasePrices: false, ShowHours: false));
-        Seed(quotation, nameof(Quotation.ProjectPlan), null);
+        // El dominio nunca deja el plan nulo con un precio guardado; es lo que EF haría al leer una fila así. Por eso este es el
+        // único estado que se siembra por reflexión: sin él, la prueba no fallaría si la propiedad olvidara `HasProjectPlan`.
+        typeof(Quotation).GetProperty(nameof(Quotation.ProjectPlan))!.SetValue(quotation, null);
 
         Assert.False(quotation.HasProjectPlan);
         Assert.NotNull(quotation.ProjectPricing);
@@ -60,10 +55,10 @@ public sealed class QuotationPdfHidesItemsTests
     [Fact]
     public void APlanWithoutAStoredPricingShowsItems()
     {
-        var quotation = fixtures.PricedQuotation();
-        Seed(quotation, nameof(Quotation.ProjectPricing), null);
+        var quotation = fixtures.UnpricedQuotation();
 
         Assert.True(quotation.HasProjectPlan);
+        Assert.Null(quotation.ProjectPricing);
         Assert.False(quotation.PdfHidesItems);
     }
 }
