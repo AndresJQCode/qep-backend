@@ -90,13 +90,14 @@ public static class ProjectBoardActions
 public sealed record ProjectStoryResult(ProjectStoryDetailDto Story, long Version);
 
 /// <summary>
-/// El detalle de una historia tal como el panel lo dibuja, compartido por leer, editar y mover: una sola llamada a
+/// El detalle de una historia tal como el panel lo dibuja, compartido por leer, editar, mover y crear: lee la actividad de la historia y hace una sola llamada a
 /// <c>FindNamesAsync</c> con el responsable, los actores y los miembros de las asignaciones; los tipos de servicio sólo si el ítem
 /// cotizado trae uno. El ítem cotizado sale de la foto inmutable del alcance (<see cref="QuotedScope"/>), nunca de la historia: editarla
 /// no lo cambia.
 /// </summary>
 public sealed class ProjectStoryDetailComposer(
     IExecutionContext executionContext,
+    IProjectRepository projects,
     IProjectsMemberDirectory members,
     IServiceTypeRepository serviceTypes,
     IProjectStoryTimeProbe timeProbe)
@@ -105,9 +106,10 @@ public sealed class ProjectStoryDetailComposer(
         Guid tenantId,
         Project project,
         ProjectStory story,
-        IReadOnlyList<ProjectStoryActivity> activity,
         CancellationToken cancellationToken)
     {
+        // La actividad es parte del detalle: se lee acá, y en los handlers de escritura el composer se llama después de guardar.
+        var activity = await projects.ListActivityAsync(tenantId, story.Id, cancellationToken);
         var memberIds = activity
             .SelectMany(row => new[] { row.ActorMemberId, row.FromMemberId, row.ToMemberId })
             .Append(story.AssigneeMemberId)
@@ -118,6 +120,14 @@ public sealed class ProjectStoryDetailComposer(
         var names = await members.FindNamesAsync(tenantId, memberIds, cancellationToken);
 
         string? NameOf(Guid? id) => id is { } value ? names.GetValueOrDefault(value) ?? ProjectBoardComposer.NoName : null;
+
+        // Un movimiento muestra columnas, una asignación muestra nombres; creada y editada no tienen origen ni destino.
+        (string? From, string? To) Transition(ProjectStoryActivity row) => row.Kind switch
+        {
+            StoryActivityKind.Moved => (row.FromColumn?.ToString(), row.ToColumn?.ToString()),
+            StoryActivityKind.Assigned => (NameOf(row.FromMemberId), NameOf(row.ToMemberId)),
+            _ => (null, null),
+        };
 
         async Task<string?> ServiceTypeNameAsync(Guid typeId) =>
             (await serviceTypes.ListAsync(tenantId, cancellationToken)).FirstOrDefault(type => type.Id == typeId)?.Name;
@@ -150,12 +160,12 @@ public sealed class ProjectStoryDetailComposer(
             quotedItem,
             story.Criteria.Select(criterion => new AcceptanceCriterionDto(criterion.Id, criterion.Text, criterion.Done)).ToList(),
             activity
-                .Select(row => new StoryActivityDto(
-                    row.OccurredAt,
-                    NameOf(row.ActorMemberId) ?? ProjectBoardComposer.NoName,
-                    row.Kind.ToString(),
-                    row.Kind == StoryActivityKind.Moved ? row.FromColumn?.ToString() : row.Kind == StoryActivityKind.Assigned ? NameOf(row.FromMemberId) : null,
-                    row.Kind == StoryActivityKind.Moved ? row.ToColumn?.ToString() : row.Kind == StoryActivityKind.Assigned ? NameOf(row.ToMemberId) : null))
+                .Select(row =>
+                {
+                    var (from, to) = Transition(row);
+                    return new StoryActivityDto(
+                        row.OccurredAt, NameOf(row.ActorMemberId) ?? ProjectBoardComposer.NoName, row.Kind.ToString(), from, to);
+                })
                 .ToList(),
             ProjectBoardActions.ForStory(executionContext, await CanDeleteAsync(tenantId, project, story, cancellationToken)),
             project.Version);
@@ -187,12 +197,9 @@ public sealed class GetProjectStoryHandler(
         await ProjectsAuthorization.EnsureAsync(
             executionContext, tenantModules, query.TenantId, ProjectsPermissions.Read, cancellationToken);
 
-        var project = await projects.FindAsync(query.TenantId, query.ProjectId, cancellationToken)
-            ?? throw ProjectsNotFound.Project(query.ProjectId);
-        var story = project.Stories.FirstOrDefault(candidate => candidate.Id == query.StoryId)
-            ?? throw ProjectsNotFound.Story(query.StoryId);
-        var activity = await projects.ListActivityAsync(query.TenantId, story.Id, cancellationToken);
-        return await composer.ComposeAsync(query.TenantId, project, story, activity, cancellationToken);
+        var (project, story) = await ProjectStoryLoader.LoadAsync(
+            projects, query.TenantId, query.ProjectId, query.StoryId, cancellationToken);
+        return await composer.ComposeAsync(query.TenantId, project, story, cancellationToken);
     }
 }
 
@@ -226,11 +233,8 @@ public sealed class UpdateProjectStoryHandler(
         await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
         var actorMemberId = await caller.RequireAsync(command.TenantId, cancellationToken);
 
-        var project = await projects.FindAsync(command.TenantId, command.ProjectId, cancellationToken)
-            ?? throw ProjectsNotFound.Project(command.ProjectId);
-        var story = project.Stories.FirstOrDefault(candidate => candidate.Id == command.StoryId)
-            ?? throw ProjectsNotFound.Story(command.StoryId);
-        ProjectVersions.Ensure(project, command.ExpectedVersion);
+        var (project, story) = await ProjectStoryLoader.LoadForWriteAsync(
+            projects, command.TenantId, command.ProjectId, command.StoryId, command.ExpectedVersion, cancellationToken);
 
         var request = command.Request;
         if (request.AssigneeMemberId is { } assigneeId
@@ -264,13 +268,12 @@ public sealed class UpdateProjectStoryHandler(
                 ProjectsAuditActions.Resources.Story,
                 story.Id.ToString(),
                 "success",
-                changed,
+                ProjectStoryEditFields.ContractNames(changed),
                 now);
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
 
-        var activity = await projects.ListActivityAsync(command.TenantId, story.Id, cancellationToken);
-        return await composer.ComposeAsync(command.TenantId, project, story, activity, cancellationToken);
+        return await composer.ComposeAsync(command.TenantId, project, story, cancellationToken);
     }
 }
 
@@ -303,11 +306,8 @@ public sealed class MoveProjectStoryHandler(
         await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
         var actorMemberId = await caller.RequireAsync(command.TenantId, cancellationToken);
 
-        var project = await projects.FindAsync(command.TenantId, command.ProjectId, cancellationToken)
-            ?? throw ProjectsNotFound.Project(command.ProjectId);
-        var story = project.Stories.FirstOrDefault(candidate => candidate.Id == command.StoryId)
-            ?? throw ProjectsNotFound.Story(command.StoryId);
-        ProjectVersions.Ensure(project, command.ExpectedVersion);
+        var (project, story) = await ProjectStoryLoader.LoadForWriteAsync(
+            projects, command.TenantId, command.ProjectId, command.StoryId, command.ExpectedVersion, cancellationToken);
 
         // El validador ya garantizó que es un nombre de columna.
         if (!MoveProjectStoryColumn.TryParse(command.Request.Column, out var column))
@@ -330,9 +330,25 @@ public sealed class MoveProjectStoryHandler(
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
 
-        var activity = await projects.ListActivityAsync(command.TenantId, story.Id, cancellationToken);
-        return await composer.ComposeAsync(command.TenantId, project, story, activity, cancellationToken);
+        return await composer.ComposeAsync(command.TenantId, project, story, cancellationToken);
     }
+}
+
+/// <summary>Los nombres de los campos de una historia en el contrato HTTP y en la auditoría (<c>changed_fields</c>): el dominio sólo
+/// conoce <see cref="StoryEditField"/> y esta traducción vive en Application. Conserva el orden recibido.</summary>
+internal static class ProjectStoryEditFields
+{
+    public static IReadOnlyCollection<string> ContractNames(IReadOnlyList<StoryEditField> fields) =>
+        fields.Select(field => field switch
+        {
+            StoryEditField.Title => "title",
+            StoryEditField.Description => "description",
+            StoryEditField.Assignee => "assigneeMemberId",
+            StoryEditField.Epic => "epicId",
+            StoryEditField.DueDate => "dueDate",
+            StoryEditField.Criteria => "criteria",
+            _ => throw new ArgumentOutOfRangeException(nameof(fields), field, "The field has no contract name."),
+        }).ToList();
 }
 
 /// <summary>La versión que el cliente leyó tiene que ser la del proyecto: si no, 412 <c>concurrency.conflict</c> sin tocar nada (precedente

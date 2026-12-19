@@ -1,0 +1,43 @@
+using BuildingBlocks.Application;
+using Microsoft.EntityFrameworkCore;
+using Modules.Tenancy.Application;
+
+namespace Modules.Projects.Infrastructure.Persistence;
+
+/// <summary>
+/// Un proyecto o una historia con responsable, o una fila de actividad, es historia: Identity no borra al usuario huérfano mientras
+/// alguna de sus membresías —también las quitadas, a propósito— aparezca en el esquema <c>projects</c>. Las cinco columnas que guardan
+/// un id de membresía son:
+/// <c>projects.responsible_member_id</c> (responsable del proyecto), <c>project_stories.assignee_member_id</c> (responsable de la historia),
+/// <c>project_story_activities.actor_member_id</c> (quien dejó la fila), <c>from_member_id</c> (responsable anterior de una fila
+/// <c>Assigned</c>) y <c>to_member_id</c> (el nuevo). <b>Una columna nueva con un id de membresía entra acá.</b> La actividad no guarda el
+/// nombre (se resuelve al leer), así que cuenta aunque sea append-only: mismo criterio que <c>PurchasesUserReferenceProbe</c> y
+/// <c>WmsUserReferenceProbe</c>. Al borrar una historia su actividad se va con ella y la retención se suelta sola. Son consultas LINQ, no
+/// SQL crudo: renombrar una columna rompe la compilación. Proyectos no guarda nada efímero del usuario, así que no necesita
+/// <see cref="IUserReferencePurger"/>.
+/// </summary>
+internal sealed class ProjectsUserReferenceProbe(
+    ProjectsDbContext dbContext,
+    IMembershipDirectory membershipDirectory) : IUserReferenceProbe
+{
+    public string Source => "projects";
+
+    public async Task<bool> HasReferencesAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var membershipIds = await membershipDirectory.ListMembershipIdsByUserAsync(userId, cancellationToken);
+        if (membershipIds.Count == 0)
+        {
+            return false;
+        }
+
+        return await dbContext.Projects.AnyAsync(
+                project => membershipIds.Contains(project.ResponsibleMemberId), cancellationToken)
+            || await dbContext.ProjectStories.AnyAsync(
+                story => story.AssigneeMemberId != null && membershipIds.Contains(story.AssigneeMemberId.Value), cancellationToken)
+            || await dbContext.StoryActivities.AnyAsync(
+                row => (row.ActorMemberId != null && membershipIds.Contains(row.ActorMemberId.Value))
+                    || (row.FromMemberId != null && membershipIds.Contains(row.FromMemberId.Value))
+                    || (row.ToMemberId != null && membershipIds.Contains(row.ToMemberId.Value)),
+                cancellationToken);
+    }
+}

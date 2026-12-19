@@ -153,10 +153,10 @@ public sealed class Project
         return true;
     }
 
-    /// <summary>Edita la historia y devuelve los campos que cambiaron (vacía si no cambió nada: no sube la versión ni deja fila). Un
+    /// <summary>Edita la historia y devuelve los campos que cambiaron (vacía si no cambió nada: no sube la versión ni deja fila), en el orden de <see cref="StoryEditField"/>. Un
     /// <c>EpicId</c> que no es de este proyecto falla antes de tocar nada. Si cambia el responsable deja <c>Assigned</c>; si cambia algo
     /// más, <c>Edited</c>, en ese orden.</summary>
-    public IReadOnlyList<string> EditStory(
+    public IReadOnlyList<StoryEditField> EditStory(
         Guid storyId, Guid? assigneeMemberId, StoryEdit edit, Guid actorMemberId, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(edit);
@@ -174,12 +174,11 @@ public sealed class Project
         var assigneeChanged = story.Assign(assigneeMemberId, now);
         if (assigneeChanged)
         {
-            // El orden del contrato: título y descripción, después el responsable, después épica, fecha y criterios.
-            changed.Insert(changed.Count(field => field is "title" or "description"), "assigneeMemberId");
+            changed.Add(StoryEditField.Assignee);
             _pendingActivity.Add(ProjectStoryActivity.Assigned(story, previousAssignee, assigneeMemberId, actorMemberId, now));
         }
 
-        if (changed.Any(field => field != "assigneeMemberId"))
+        if (changed.Any(field => field != StoryEditField.Assignee))
         {
             _pendingActivity.Add(ProjectStoryActivity.Edited(story, actorMemberId, now));
         }
@@ -189,6 +188,8 @@ public sealed class Project
             Touch(now);
         }
 
+        // El orden es el del enum, que es el del contrato.
+        changed.Sort();
         return changed;
     }
 

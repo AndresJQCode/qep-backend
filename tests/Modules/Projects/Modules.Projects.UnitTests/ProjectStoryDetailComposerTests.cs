@@ -1,0 +1,68 @@
+using Modules.Projects.Application;
+using Modules.Projects.Domain;
+
+namespace Modules.Projects.UnitTests;
+
+/// <summary>Caracterización del detalle de una historia (spec 2026-12-19, deuda 577): qué columnas y qué nombres lleva cada fila de
+/// actividad según su clase. Los literales están escritos a mano: no se calculan con el mismo <c>switch</c> que el código.</summary>
+public sealed class ProjectStoryDetailComposerTests
+{
+    private static readonly Guid Tenant = Guid.Parse("01900000-0000-7000-8000-0000000000d1");
+    private static readonly Guid Responsible = Guid.Parse("01900000-0000-7000-8000-0000000000d2");
+    private static readonly Guid Lina = Guid.Parse("01900000-0000-7000-8000-0000000000d3");
+    private static readonly Guid Walter = Guid.Parse("01900000-0000-7000-8000-0000000000d4");
+    private static readonly DateTimeOffset Now = new(2026, 12, 19, 10, 0, 0, TimeSpan.Zero);
+
+    private readonly FakeProjectRepository _projects = new();
+    private readonly FakeProjectsMemberDirectory _members = new();
+
+    private ProjectStoryDetailComposer Composer() =>
+        new(
+            new FakeExecutionContext(Tenant, ProjectsPermissions.Read, ProjectsPermissions.Work),
+            _projects,
+            _members,
+            new FakeServiceTypeRepository(),
+            new FakeProjectStoryTimeProbe());
+
+    [Fact]
+    public async Task TheActivityShowsColumnsForAMoveNamesForAnAssignmentAndNothingForCreatedOrEdited()
+    {
+        _members.Names[Lina] = "Lina Líder";
+        _members.Names[Walter] = "Walter Trabajador";
+        var scope = new QuotedScope(
+            [],
+            [new QuotedItem(Guid.CreateVersion7(), "Capacitación", null, null, [new QuotedEstimate(Guid.CreateVersion7(), 8m)])],
+            string.Empty,
+            string.Empty);
+        var project = Project.CreateFromQuotation(
+            Tenant,
+            "Portal de pacientes",
+            Responsible,
+            new ProjectQuotationOrigin(Guid.CreateVersion7(), "COT-0001", Guid.CreateVersion7(), "Verde Esencial S.A.S."),
+            scope,
+            Lina,
+            Now);
+        var story = project.Stories[0];
+        project.MoveStory(story.Id, StoryColumn.InProgress, Lina, Now.AddMinutes(1));
+        project.EditStory(
+            story.Id,
+            Walter,
+            new StoryEdit("Capacitación del equipo", null, null, null, []),
+            Lina,
+            Now.AddMinutes(2));
+        _projects.Add(project);
+        _projects.Activity.AddRange(project.PullActivity());
+
+        var result = await Composer().ComposeAsync(Tenant, project, story, CancellationToken.None);
+
+        var rows = result.Story.Activity.Select(row => (row.Kind, row.From, row.To)).ToList();
+        Assert.Equal(
+            [
+                ("Edited", (string?)null, (string?)null),
+                ("Assigned", null, "Walter Trabajador"),
+                ("Moved", "ToDo", "InProgress"),
+                ("Created", null, null),
+            ],
+            rows);
+    }
+}
