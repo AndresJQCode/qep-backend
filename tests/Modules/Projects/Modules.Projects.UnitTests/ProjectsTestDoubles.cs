@@ -208,6 +208,18 @@ internal sealed class FakeProjectRepository : IProjectRepository
     public Task<Project?> FindAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
         Task.FromResult(Stored.FirstOrDefault(project => project.TenantId == tenantId && project.Id == id));
 
+    public List<ProjectStoryActivity> Activity { get; } = [];
+
+    public Task<IReadOnlyList<ProjectStoryActivity>> ListActivityAsync(
+        Guid tenantId, Guid storyId, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<ProjectStoryActivity> rows = Activity
+            .Where(row => row.TenantId == tenantId && row.StoryId == storyId)
+            .OrderByDescending(row => row.Ordinal)
+            .ToList();
+        return Task.FromResult(rows);
+    }
+
     public Task<bool> ExistsForQuotationAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken) =>
         Task.FromResult(Stored.Any(project => project.TenantId == tenantId && project.QuotationId == quotationId));
 

@@ -66,8 +66,17 @@ internal sealed class ProjectRepository(ProjectsDbContext dbContext) : IProjectR
         dbContext.Projects
             .Include(project => project.Epics)
             .Include(project => project.Stories)
+            .ThenInclude(story => story.Criteria)
             .AsSplitQuery()
             .FirstOrDefaultAsync(project => project.TenantId == tenantId && project.Id == id, cancellationToken);
+
+    public async Task<IReadOnlyList<ProjectStoryActivity>> ListActivityAsync(
+        Guid tenantId, Guid storyId, CancellationToken cancellationToken) =>
+        await dbContext.StoryActivities
+            .AsNoTracking()
+            .Where(row => row.TenantId == tenantId && row.StoryId == storyId)
+            .OrderByDescending(row => row.Ordinal)
+            .ToListAsync(cancellationToken);
 
     public Task<bool> ExistsForQuotationAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken) =>
         dbContext.Projects.AnyAsync(

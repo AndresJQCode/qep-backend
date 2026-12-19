@@ -23,6 +23,9 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
     /// <summary>El índice único parcial de «una cotización, un proyecto»: la red de la carrera entre dos creaciones.</summary>
     internal const string ProjectQuotationIndex = "IX_projects_tenant_quotation";
 
+    /// <summary>El índice único del orden de la actividad de una historia: la red de la carrera entre dos escrituras de la misma historia.</summary>
+    internal const string StoryActivityOrdinalIndex = "IX_project_story_activities_story_ordinal";
+
     public DbSet<ProjectRole> Roles => Set<ProjectRole>();
 
     public DbSet<ServiceType> ServiceTypes => Set<ServiceType>();
@@ -34,6 +37,10 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
     public DbSet<ProjectEpic> ProjectEpics => Set<ProjectEpic>();
 
     public DbSet<ProjectStory> ProjectStories => Set<ProjectStory>();
+
+    public DbSet<AcceptanceCriterion> StoryCriteria => Set<AcceptanceCriterion>();
+
+    public DbSet<ProjectStoryActivity> StoryActivities => Set<ProjectStoryActivity>();
 
     // Proyección de escritura de audit.entries (ExcludeFromMigrations): el módulo Audit es dueño de la tabla.
     internal DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
@@ -47,6 +54,8 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         ConfigureProject(modelBuilder);
         ConfigureEpic(modelBuilder);
         ConfigureStory(modelBuilder);
+        ConfigureCriterion(modelBuilder);
+        ConfigureStoryActivity(modelBuilder);
     }
 
     // Sin índice único sobre el nombre: el PUT reemplaza la lista entera, y intercambiar dos nombres en un guardado chocaría a mitad
@@ -214,6 +223,9 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         story.Property(value => value.SourceItemId).HasColumnName("source_item_id");
         story.Property(value => value.ServiceTypeId).HasColumnName("service_type_id");
         story.Property(value => value.OutOfScope).HasColumnName("out_of_scope");
+        story.Property(value => value.Description).HasColumnName("description").HasMaxLength(ProjectStory.DescriptionMaxLength);
+        story.Property(value => value.DueDate).HasColumnName("due_date").HasColumnType("date");
+        story.Property(value => value.ActivityCount).HasColumnName("activity_count").HasDefaultValue(0);
         story.Property(value => value.CreatedAt).HasColumnName("created_at");
         story.Property(value => value.UpdatedAt).HasColumnName("updated_at");
         story.Ignore(value => value.Key);
@@ -222,5 +234,52 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
             .IsUnique()
             .HasDatabaseName("IX_project_stories_project_number");
         story.HasIndex(value => new { value.TenantId, value.ProjectId }).HasDatabaseName("IX_project_stories_tenant_project");
+        // Un criterio no existe sin su historia: quitarlo del arreglo lo borra por huérfano.
+        story.HasMany(value => value.Criteria)
+            .WithOne()
+            .HasForeignKey(criterion => criterion.StoryId)
+            .OnDelete(DeleteBehavior.Cascade);
+        story.Navigation(value => value.Criteria).UsePropertyAccessMode(PropertyAccessMode.Field);
+    }
+
+    // Sin índice único sobre (story_id, position): reordenar en un PUT chocaría a mitad del UPDATE fila por fila (el mismo motivo que
+    // ConfigureRole); el orden lo garantiza el dominio.
+    private static void ConfigureCriterion(ModelBuilder modelBuilder)
+    {
+        var criterion = modelBuilder.Entity<AcceptanceCriterion>();
+        criterion.ToTable("project_story_criteria", Schema);
+        criterion.HasKey(value => value.Id);
+        criterion.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        criterion.Property(value => value.TenantId).HasColumnName("tenant_id");
+        criterion.Property(value => value.StoryId).HasColumnName("story_id");
+        criterion.Property(value => value.Position).HasColumnName("position");
+        criterion.Property(value => value.Text).HasColumnName("text").HasMaxLength(AcceptanceCriterion.TextMaxLength);
+        criterion.Property(value => value.Done).HasColumnName("done");
+        criterion.HasIndex(value => value.StoryId).HasDatabaseName("IX_project_story_criteria_story");
+    }
+
+    // Append-only (calco de ConfigureHistory de Pipeline). La FK a la historia es NoAction y sin navegación: la rebanada que quita historias
+    // decide qué pasa con su actividad (mismo criterio que la FK de la épica). Sin CHECK sobre kind ni las columnas: un valor nuevo
+    // sería una migración de contrato.
+    private static void ConfigureStoryActivity(ModelBuilder modelBuilder)
+    {
+        var activity = modelBuilder.Entity<ProjectStoryActivity>();
+        activity.ToTable("project_story_activities", Schema);
+        activity.HasKey(value => value.Id);
+        activity.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        activity.Property(value => value.TenantId).HasColumnName("tenant_id");
+        activity.Property(value => value.ProjectId).HasColumnName("project_id");
+        activity.Property(value => value.StoryId).HasColumnName("story_id");
+        activity.Property(value => value.Ordinal).HasColumnName("ordinal");
+        activity.Property(value => value.Kind).HasColumnName("kind").HasConversion<string>().HasMaxLength(16);
+        activity.Property(value => value.OccurredAt).HasColumnName("occurred_at");
+        activity.Property(value => value.ActorMemberId).HasColumnName("actor_member_id");
+        activity.Property(value => value.FromColumn).HasColumnName("from_column").HasConversion<string>().HasMaxLength(16);
+        activity.Property(value => value.ToColumn).HasColumnName("to_column").HasConversion<string>().HasMaxLength(16);
+        activity.Property(value => value.FromMemberId).HasColumnName("from_member_id");
+        activity.Property(value => value.ToMemberId).HasColumnName("to_member_id");
+        activity.HasOne<ProjectStory>().WithMany().HasForeignKey(value => value.StoryId).OnDelete(DeleteBehavior.NoAction);
+        activity.HasIndex(value => new { value.StoryId, value.Ordinal }).IsUnique().HasDatabaseName(StoryActivityOrdinalIndex);
+        activity.HasIndex(value => new { value.TenantId, value.StoryId }).HasDatabaseName("IX_project_story_activities_tenant_story");
     }
 }

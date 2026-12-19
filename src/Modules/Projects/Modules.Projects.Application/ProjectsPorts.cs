@@ -43,8 +43,12 @@ public interface IProjectRepository
     Task<IReadOnlyList<ProjectListRow>> ListAsync(
         Guid tenantId, ProjectStatus? status, string? search, CancellationToken cancellationToken);
 
-    /// <summary>Con épicas e historias. <c>null</c> si no existe en el tenant.</summary>
+    /// <summary>Con épicas, historias y los criterios de cada historia (una sola forma del agregado: ninguna instancia tiene historias con
+    /// criterios a medio cargar). <c>null</c> si no existe en el tenant.</summary>
     Task<Project?> FindAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
+
+    /// <summary>La actividad de una historia, sin seguimiento, de la más nueva a la más vieja (<c>Ordinal</c> descendente).</summary>
+    Task<IReadOnlyList<ProjectStoryActivity>> ListActivityAsync(Guid tenantId, Guid storyId, CancellationToken cancellationToken);
 
     Task<bool> ExistsForQuotationAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken);
 

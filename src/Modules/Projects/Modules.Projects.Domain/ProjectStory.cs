@@ -70,8 +70,9 @@ public sealed class ProjectStory
     /// historia y lo protege la versión del proyecto (calco de <c>Deal.HistoryCount</c>).</summary>
     public int ActivityCount { get; private set; }
 
-    /// <summary>En el orden en que se dibujan (<see cref="AcceptanceCriterion.Position"/>).</summary>
-    public IReadOnlyList<AcceptanceCriterion> Criteria => _criteria;
+    /// <summary>En el orden en que se dibujan (<see cref="AcceptanceCriterion.Position"/>): siempre ordenados aquí, porque la base no
+    /// garantiza el orden con que EF los trae.</summary>
+    public IReadOnlyList<AcceptanceCriterion> Criteria => _criteria.OrderBy(criterion => criterion.Position).ToList();
 
     public DateTimeOffset CreatedAt { get; private set; }
 

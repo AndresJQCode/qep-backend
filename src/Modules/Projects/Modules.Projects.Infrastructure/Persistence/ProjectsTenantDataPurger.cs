@@ -19,6 +19,8 @@ internal sealed class ProjectsTenantDataPurger(ProjectsDbContext dbContext) : IT
         new("projects", "roles"),
         new("projects", "service_types"),
         new("projects", "scope_templates"),
+        new("projects", "project_story_activities"),
+        new("projects", "project_story_criteria"),
         new("projects", "project_stories"),
         new("projects", "project_epics"),
         new("projects", "projects"),
@@ -36,6 +38,11 @@ internal sealed class ProjectsTenantDataPurger(ProjectsDbContext dbContext) : IT
             $"DELETE FROM projects.service_types WHERE tenant_id = {tenantId}", cancellationToken);
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM projects.scope_templates WHERE tenant_id = {tenantId}", cancellationToken);
+        // Actividad y criterios antes que historias (su FK a la historia).
+        rows += await dbContext.Database.ExecuteSqlAsync(
+            $"DELETE FROM projects.project_story_activities WHERE tenant_id = {tenantId}", cancellationToken);
+        rows += await dbContext.Database.ExecuteSqlAsync(
+            $"DELETE FROM projects.project_story_criteria WHERE tenant_id = {tenantId}", cancellationToken);
         // Historias antes que épicas (la FK de la historia a su épica) y épicas antes que proyectos.
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM projects.project_stories WHERE tenant_id = {tenantId}", cancellationToken);

@@ -18,6 +18,12 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
 
     public async Task SaveChangesAsync(CancellationToken cancellationToken)
     {
+        // La actividad pendiente de cada proyecto rastreado entra en el mismo SaveChanges que el cambio (calco de PipelineUnitOfWork).
+        foreach (var entry in dbContext.ChangeTracker.Entries<Project>().ToArray())
+        {
+            dbContext.StoryActivities.AddRange(entry.Entity.PullActivity());
+        }
+
         try
         {
             await dbContext.SaveChangesAsync(cancellationToken);
@@ -28,6 +34,14 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
             throw new RequestConcurrencyException(
                 "concurrency.conflict",
                 "The projects configuration changed while the update was being committed.",
+                exception);
+        }
+        // La misma carrera vista desde la actividad: otra escritura ya usó este ordinal de la historia.
+        catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.StoryActivityOrdinalIndex))
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict",
+                "The story changed while the operation was being committed.",
                 exception);
         }
         catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.ProjectQuotationIndex))
