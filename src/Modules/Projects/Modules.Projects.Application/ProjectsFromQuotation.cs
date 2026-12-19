@@ -24,11 +24,9 @@ public sealed class ProjectQuotationGate(IProjectsQuotationSource quotations, IP
                 "Only an approved project quotation can become a project.");
         }
 
-        if (await projects.ExistsForQuotationAsync(tenantId, quotationId, cancellationToken))
+        if (await projects.FindIdForQuotationAsync(tenantId, quotationId, cancellationToken) is { } existing)
         {
-            throw new ResourceConflictException(
-                ProjectsErrorCodes.QuotationHasProject,
-                "That quotation already has a project.");
+            throw new ProjectQuotationHasProjectException(existing);
         }
 
         return facts;
@@ -180,7 +178,21 @@ public sealed class CreateProjectFromQuotationHandler(
             "success",
             ["name", "responsibleMemberId", "quotationId", "epics", "stories"],
             now);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (ResourceConflictException conflict)
+            when (conflict.Code == ProjectsErrorCodes.QuotationHasProject && conflict is not ProjectQuotationHasProjectException)
+        {
+            // El índice único separó dos creaciones a la vez: la ganadora ya está guardada; se relee por el repositorio para dar su id.
+            if (await projects.FindIdForQuotationAsync(command.TenantId, request.QuotationId!.Value, cancellationToken) is { } winner)
+            {
+                throw new ProjectQuotationHasProjectException(winner, conflict);
+            }
+
+            throw;
+        }
 
         return await composer.ComposeAsync(command.TenantId, project, cancellationToken);
     }

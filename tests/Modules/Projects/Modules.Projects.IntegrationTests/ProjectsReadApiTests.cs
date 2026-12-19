@@ -228,6 +228,29 @@ public sealed class ProjectsReadApiTests
     }
 
     [Fact]
+    public async Task TheBoardCountsTheStoriesDone()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedAsync(factory);
+        using var manager = CreateManager(factory);
+        var id = (await CreateProjectAsync(manager, setup)).GetProperty("id").GetGuid();
+        // Ninguna ruta mueve todavía una historia de columna: HU-1 y HU-3 pasan a Hecha por SQL, como los demás estados inalcanzables.
+        await ExecuteSqlAsync(
+            factory,
+            $"UPDATE projects.project_stories SET \"column\" = 'Done' WHERE project_id = '{id}' AND number IN (1, 3)");
+        using var reader = CreateReader(factory);
+
+        using var response = await SendAsync(
+            reader, HttpMethod.Get, $"{ProjectsUrl()}/{id}", evidenceFile: "projects_board_stories_done.json");
+
+        var board = await JsonOfAsync(response);
+        Assert.Equal(2, board.GetProperty("storiesDone").GetInt32());
+        Assert.Equal(4, board.GetProperty("storiesTotal").GetInt32());
+    }
+
+    [Fact]
     public async Task AProjectOfAnotherTenantIs404()
     {
         var (database, factory) = await OpenAsync();
@@ -391,7 +414,8 @@ public sealed class ProjectsReadApiTests
 
         using var scope = await SendAsync(
             reader, HttpMethod.Get, $"{ProjectsUrl()}/{id}/quoted-scope", evidenceFile: "projects_quoted_scope_without_quotation.json");
-        using var board = await SendAsync(reader, HttpMethod.Get, $"{ProjectsUrl()}/{id}");
+        using var board = await SendAsync(
+            reader, HttpMethod.Get, $"{ProjectsUrl()}/{id}", evidenceFile: "projects_board_without_stories.json");
 
         Assert.Equal(HttpStatusCode.NotFound, scope.StatusCode);
         Assert.Equal("projects.project.no_quoted_scope", (await ProblemOfAsync(scope)).Code);
@@ -399,5 +423,8 @@ public sealed class ProjectsReadApiTests
         Assert.Equal(JsonValueKind.Null, body.GetProperty("quotationId").ValueKind);
         Assert.Equal(JsonValueKind.Null, body.GetProperty("quotationNumber").ValueKind);
         Assert.Empty(body.GetProperty("epics").EnumerateArray());
+        // Los dos conteos viajan aunque no haya historias.
+        Assert.Equal(0, body.GetProperty("storiesDone").GetInt32());
+        Assert.Equal(0, body.GetProperty("storiesTotal").GetInt32());
     }
 }

@@ -1,6 +1,7 @@
 using BuildingBlocks.Application;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Modules.Customers.Application;
 
@@ -12,6 +13,9 @@ public static class CustomerEndpoints
     // el .xls binario viejo, asi que un solo tipo de contenido alcanza.
     private const string ExcelContentType =
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+    // Refleja el límite del handler (ImportCustomers: 10 MB) + 1 MB de margen del formulario; el binder bufferiza el cuerpo antes del chequeo del handler.
+    private const long ImportBodyMaxBytes = (10 * 1024 * 1024) + (1024 * 1024);
 
     public static IEndpointRouteBuilder MapCustomerEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -208,6 +212,7 @@ public static class CustomerEndpoints
             .Produces<ImportCustomersResponse>(StatusCodes.Status202Accepted)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .WithMetadata(new RequestSizeLimitAttribute(ImportBodyMaxBytes))
             .DisableAntiforgery();
 
         // Fase 6. Mismo permiso que /import: descargar la plantilla es parte del mismo flujo de

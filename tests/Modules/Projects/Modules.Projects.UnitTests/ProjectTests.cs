@@ -44,6 +44,24 @@ public sealed class ProjectTests
         Project.CreateFromQuotation(TenantId, name, Responsible, Origin(), scope ?? Scope(), Responsible, Now);
 
     [Fact]
+    public void ANewProjectHasNoStoriesDoneAndCountsAllItsStories()
+    {
+        var scope = new QuotedScope(
+            [
+                new QuotedPhase(DiscoveryPhase, "Descubrimiento", false, true, [Item(WorkshopsItem, "Talleres con el cliente", ServiceTypeA)]),
+                new QuotedPhase(MobilePhase, "App móvil", true, true, [Item(AppItem, "App iOS y Android", ServiceTypeB)]),
+            ],
+            [Item(TrainingItem, "Capacitación", null)],
+            string.Empty,
+            string.Empty);
+
+        var project = Create(scope: scope);
+
+        Assert.Equal(0, project.StoriesDone);
+        Assert.Equal(3, project.Stories.Count);
+    }
+
+    [Fact]
     public void CreatingFromAQuotationMakesAnEpicPerIncludedPhaseAndAStoryPerItem()
     {
         var project = Create();

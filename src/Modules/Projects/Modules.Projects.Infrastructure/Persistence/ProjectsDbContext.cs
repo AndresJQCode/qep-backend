@@ -180,6 +180,7 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         project.Property(value => value.CreatedAt).HasColumnName("created_at");
         project.Property(value => value.UpdatedAt).HasColumnName("updated_at");
         project.Ignore(value => value.OutOfScopeCount);
+        project.Ignore(value => value.StoriesDone);
         project.HasIndex(value => new { value.TenantId, value.QuotationId })
             .IsUnique()
             .HasFilter("quotation_id IS NOT NULL")

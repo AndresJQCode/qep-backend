@@ -189,6 +189,51 @@ public sealed class R2ObjectStorageTests
         Assert.DoesNotContain('"', url.AbsoluteUri);
     }
 
+    // FileUploadPolicy deja pasar nombres con comillas o caracteres de control (Path.GetFileName, ≤ 260).
+    // En la quoted-string de Content-Disposition (RFC 6266) la comilla se escapa con backslash; sin eso
+    // la cabecera queda rota y la descarga termina con un nombre equivocado.
+    [Fact]
+    public async Task DownloadUrlEscapesQuotesInTheContentDispositionFileName()
+    {
+        using var client = new CapturingS3Client();
+        var storage = new R2ObjectStorage(client, Options.Create(new StorageOptions
+        {
+            R2 = new R2Options { Bucket = "qep-private" },
+        }));
+
+        var url = await storage.CreatePresignedDownloadUrlAsync(
+            "files/tenants/x/2026/09/report.pdf",
+            TimeSpan.FromHours(24),
+            "we\"ird.pdf",
+            TestContext.Current.CancellationToken);
+
+        var query = Uri.UnescapeDataString(url.Query);
+        Assert.Contains("filename=\"we\\\"ird.pdf\"", query, StringComparison.Ordinal);
+    }
+
+    // Un CR o un LF dentro del nombre partirían la cabecera (inyección de cabeceras): los caracteres de
+    // control se quitan. Con nombres sin ninguno de esos caracteres la salida es idéntica a la de antes.
+    [Fact]
+    public async Task DownloadUrlStripsControlCharactersFromTheContentDispositionFileName()
+    {
+        using var client = new CapturingS3Client();
+        var storage = new R2ObjectStorage(client, Options.Create(new StorageOptions
+        {
+            R2 = new R2Options { Bucket = "qep-private" },
+        }));
+
+        var url = await storage.CreatePresignedDownloadUrlAsync(
+            "files/tenants/x/2026/09/report.pdf",
+            TimeSpan.FromHours(24),
+            "mal\r\ninado.pdf",
+            TestContext.Current.CancellationToken);
+
+        var query = Uri.UnescapeDataString(url.Query);
+        Assert.DoesNotContain('\r', query);
+        Assert.DoesNotContain('\n', query);
+        Assert.Contains("filename=\"malinado.pdf\"", query, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ClientIsBuiltWithoutChecksumTrailers()
     {

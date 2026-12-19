@@ -231,6 +231,8 @@ public sealed class ProjectBoardComposer(IExecutionContext executionContext, IPr
                     story.OutOfScope))
                 .ToList(),
             project.OutOfScopeCount,
+            project.StoriesDone,
+            project.Stories.Count,
             ProjectBoardActions.For(executionContext));
     }
 }

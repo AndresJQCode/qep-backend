@@ -2271,6 +2271,13 @@ internal sealed class StubProjectRoleDirectory(params ProjectRoleFacts[] roles) 
         Task.FromResult<IReadOnlyList<ProjectRoleFacts>>(roles);
 }
 
+/// <summary>El proyecto que nació de cada cotización (tarjeta 575, D-3), por cotización; vacío = ninguna tiene proyecto.</summary>
+internal sealed class StubQuotationProjectLookup(params (Guid QuotationId, Guid ProjectId)[] projects) : IQuotationProjectLookup
+{
+    public Task<Guid?> FindProjectIdAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken) =>
+        Task.FromResult(projects.Where(entry => entry.QuotationId == quotationId).Select(entry => (Guid?)entry.ProjectId).FirstOrDefault());
+}
+
 /// <summary>Los tipos de servicio de la configuración de Proyectos (spec 2026-12-15 de precio), archivados incluidos.</summary>
 internal sealed class StubProjectServiceTypeDirectory(params ProjectServiceTypeFacts[] types) : IProjectServiceTypeDirectory
 {

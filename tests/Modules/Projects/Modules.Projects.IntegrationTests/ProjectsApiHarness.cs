@@ -278,6 +278,14 @@ internal static class ProjectsApiHarness
         return (root.TryGetProperty("code", out var code) ? code.GetString() : null, errors);
     }
 
+    /// <summary>Una extensión del problema (<c>extensions</c> de un ProblemDetails, que viajan en la raíz), por su nombre. Si no viaja, el
+    /// elemento es <see cref="System.Text.Json.JsonValueKind.Undefined"/>.</summary>
+    public static async Task<System.Text.Json.JsonElement> ProblemExtensionAsync(HttpResponseMessage response, string name)
+    {
+        using var document = System.Text.Json.JsonDocument.Parse(await BodyAsync(response));
+        return document.RootElement.TryGetProperty(name, out var value) ? value.Clone() : default;
+    }
+
     /// <summary>Manda la petición y deja el intercambio como evidencia de la tarjeta si se le da <paramref name="evidenceFile"/>.</summary>
     public static async Task<HttpResponseMessage> SendAsync(
         HttpClient client, HttpMethod method, string url, object? body = null, string? evidenceFile = null, string? ifMatch = null)

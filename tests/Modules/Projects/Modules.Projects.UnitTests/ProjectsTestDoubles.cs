@@ -87,9 +87,14 @@ internal sealed class FakeProjectsUnitOfWork : IProjectsUnitOfWork
 
     public int Commits { get; private set; }
 
+    /// <summary>Lo que pasa en la base al guardar, si la prueba lo pide: simula el borde (por ejemplo, el índice único que responde con
+    /// un 409), nunca el handler.</summary>
+    public Action? OnSave { get; set; }
+
     public Task SaveChangesAsync(CancellationToken cancellationToken)
     {
         Saves++;
+        OnSave?.Invoke();
         return Task.CompletedTask;
     }
 
@@ -233,8 +238,11 @@ internal sealed class FakeProjectRepository : IProjectRepository
         return Task.FromResult(rows);
     }
 
-    public Task<bool> ExistsForQuotationAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken) =>
-        Task.FromResult(Stored.Any(project => project.TenantId == tenantId && project.QuotationId == quotationId));
+    public Task<Guid?> FindIdForQuotationAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken) =>
+        Task.FromResult(Stored
+            .Where(project => project.TenantId == tenantId && project.QuotationId == quotationId)
+            .Select(project => (Guid?)project.Id)
+            .FirstOrDefault());
 
     public Task<IReadOnlySet<Guid>> ListQuotationIdsWithProjectAsync(Guid tenantId, CancellationToken cancellationToken)
     {

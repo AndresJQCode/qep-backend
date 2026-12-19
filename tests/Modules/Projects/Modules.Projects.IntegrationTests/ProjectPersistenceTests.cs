@@ -85,6 +85,25 @@ public sealed class ProjectPersistenceTests
     }
 
     [Fact]
+    public async Task FindIdForQuotationGivesTheProjectOfThatQuotationOnlyInItsTenant()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var quotationId = Guid.CreateVersion7();
+        var saved = NewProject(Tenant, quotationId);
+        await SaveAsync(factory.Services, saved);
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var repository = scope.ServiceProvider.GetRequiredService<IProjectRepository>();
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        Assert.Equal(saved.Id, await repository.FindIdForQuotationAsync(Tenant, quotationId, cancellationToken));
+        Assert.Null(await repository.FindIdForQuotationAsync(Guid.Parse(OtherTenantId), quotationId, cancellationToken));
+        Assert.Null(await repository.FindIdForQuotationAsync(Tenant, Guid.CreateVersion7(), cancellationToken));
+    }
+
+    [Fact]
     public async Task ASecondProjectForTheSameQuotationIs409()
     {
         var (database, factory) = await OpenAsync();

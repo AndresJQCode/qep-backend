@@ -80,6 +80,13 @@ public sealed class PreviewInitialBalancesHandler(
             throw new WmsDomainException(WmsErrorCodes.ImportInvalidFile, "El archivo está vacío o pesa más de 5 MB.");
         }
 
+        // ClosedXML solo parsea .xlsx (nunca el .xls binario viejo): un nombre de otra extensión se rechaza acá,
+        // antes que el lector, para que el mensaje diga lo que pasa y no «no es una hoja de cálculo válida».
+        if (!Path.GetExtension(command.FileName).Equals(".xlsx", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new WmsDomainException(WmsErrorCodes.ImportInvalidFile, "El archivo debe ser .xlsx.");
+        }
+
         // El Self lo escribe sólo el provisioner (S5). Este flujo no abre transacción: la única escritura es la fila del preview.
         if (command.OwnerId is null)
         {

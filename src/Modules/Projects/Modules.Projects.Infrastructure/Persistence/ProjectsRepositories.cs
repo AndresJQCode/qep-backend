@@ -78,9 +78,12 @@ internal sealed class ProjectRepository(ProjectsDbContext dbContext) : IProjectR
             .OrderByDescending(row => row.Ordinal)
             .ToListAsync(cancellationToken);
 
-    public Task<bool> ExistsForQuotationAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken) =>
-        dbContext.Projects.AnyAsync(
-            project => project.TenantId == tenantId && project.QuotationId == quotationId, cancellationToken);
+    public Task<Guid?> FindIdForQuotationAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken) =>
+        dbContext.Projects
+            .AsNoTracking()
+            .Where(project => project.TenantId == tenantId && project.QuotationId == quotationId)
+            .Select(project => (Guid?)project.Id)
+            .FirstOrDefaultAsync(cancellationToken);
 
     public async Task<IReadOnlySet<Guid>> ListQuotationIdsWithProjectAsync(Guid tenantId, CancellationToken cancellationToken) =>
         (await dbContext.Projects

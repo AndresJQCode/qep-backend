@@ -75,7 +75,9 @@ public sealed record ProjectPreviewPhaseDto(Guid PhaseId, string Name);
 /// orden; vacía sin ninguno. Borrar una historia (<c>DeleteStory</c>) se decide por historia y viaja en su detalle. Borrar una historia y
 /// crear o renombrar una épica devuelven este mismo tablero entero: la pantalla que escribe es el tablero, y con él recibe la versión nueva
 /// (<c>Version</c>, que la SPA lee del cuerpo porque CORS no expone el <c>ETag</c>), el <c>OutOfScopeCount</c> recalculado y las épicas en
-/// orden, que es lo que repinta, sin un segundo viaje.
+/// orden, que es lo que repinta, sin un segundo viaje. <c>StoriesDone</c> y <c>StoriesTotal</c> los cuenta el servidor para la línea «N de M
+/// historias hechas», con la misma regla que la lista (columna Hecha), para que la pantalla no repita cuál columna cuenta como hecha; los dos
+/// viajan siempre, en cero si el proyecto no tiene historias.
 /// </summary>
 /// <param name="AllowedActions">Vacía sin <c>projects.work</c> ni <c>projects.manage</c>. Nació en el contrato que el owner aprobó el
 /// 2026-12-18 en la necesidad https://trello.com/c/Xz3nDjlk: <c>MoveStory</c> y <c>EditStory</c> con <c>projects.work</c>; <c>CreateStory</c>,
@@ -94,6 +96,8 @@ public sealed record ProjectBoardDto(
     IReadOnlyList<ProjectEpicDto> Epics,
     IReadOnlyList<ProjectStoryDto> Stories,
     int OutOfScopeCount,
+    int StoriesDone,
+    int StoriesTotal,
     IReadOnlyList<string> AllowedActions);
 
 public sealed record ProjectEpicDto(Guid Id, string Name, int Position, Guid? SourcePhaseId);

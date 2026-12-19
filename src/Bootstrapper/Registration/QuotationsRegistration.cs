@@ -372,6 +372,8 @@ internal static class QuotationsRegistration
         // Spec 2026-12-15 §2: los roles y las tarifas de Proyectos para estimar y sugerir (Quotations no referencia Projects), y la regla
         // «miembro elegible de Proyectos» (spec 2026-12-19) para el líder y el estimador, en `QuotationProjectMembers`.
         services.AddScoped<IProjectRoleDirectory, ProjectRoleDirectory>();
+        // Tarjeta 575, D-3: el proyecto que nació de la cotización, para el detalle (Quotations no referencia Projects).
+        services.AddScoped<IQuotationProjectLookup, QuotationProjectLookup>();
         // Spec 2026-12-15 de precio: los tipos de servicio de Proyectos para facturar cada ítem (Quotations no referencia Projects).
         services.AddScoped<IProjectServiceTypeDirectory, ProjectServiceTypeDirectory>();
         // Spec 2026-12-15 §2: las tareas de una cotización de proyecto sobre el motor de Soporte (Quotations no referencia Support).
