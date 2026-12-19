@@ -40,11 +40,15 @@ public static class CustomerDeletionBlockReasons
 
     /// <summary>PD-6 del plan de la Agenda (2026-11-22): cualquier cita del cliente, en cualquier estado (también la cancelada), bloquea.</summary>
     public const string SchedulingAppointments = "schedulingAppointments";
+
+    /// <summary>Spec 2026-12-19 (proyecto en blanco): cualquier proyecto del cliente, en cualquier estado, bloquea. Un proyecto en blanco
+    /// no tiene cotización detrás que proteja al cliente; el de una cotización trae también <see cref="Quotations"/>.</summary>
+    public const string Projects = "projects";
     public const string BlockedContact = "blockedContact";
 
     /// <summary>El orden del contrato: así salen los motivos en la respuesta, venga como venga del adaptador.</summary>
     public static IReadOnlyList<string> Ordered { get; } =
-        [Quotations, Orders, Loans, ServiceContracts, SupportTickets, SchedulingAppointments, BlockedContact];
+        [Quotations, Orders, Loans, ServiceContracts, SupportTickets, SchedulingAppointments, Projects, BlockedContact];
 }
 
 public sealed class BulkDeleteCustomersValidator : AbstractValidator<BulkDeleteCustomersCommand>
