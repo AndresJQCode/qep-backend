@@ -73,9 +73,8 @@ public sealed record ProjectPreviewPhaseDto(Guid PhaseId, string Name);
 /// tiempo. <c>AllowedActions</c> dice qué puede hacer quien lo pide, para que la pantalla no replique la regla de permisos: <c>MoveStory</c> y
 /// <c>EditStory</c> con <c>projects.work</c>, vacía sin él.
 /// </summary>
-/// <param name="AllowedActions">Se queda aunque hoy vaya siempre vacía: el contrato que el owner aprobó el 2026-12-18 en la necesidad
-/// https://trello.com/c/Xz3nDjlk la fija en el tablero para las rebanadas siguientes, y quitarla sería cambiar el contrato dos veces.
-/// Mientras esas rebanadas llegan, siempre viaja vacía.</param>
+/// <param name="AllowedActions">Vacía sin <c>projects.work</c>. Nació en el contrato que el owner aprobó el 2026-12-18 en la necesidad
+/// https://trello.com/c/Xz3nDjlk y ya se llena: <c>MoveStory</c> y <c>EditStory</c> con ese permiso.</param>
 public sealed record ProjectBoardDto(
     Guid Id,
     string Name,

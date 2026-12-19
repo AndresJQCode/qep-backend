@@ -7002,7 +7002,7 @@ que el frontend; `ProjectsSiigoCodes` lee `siigo.variant_links` por nombre (ver 
 Rebanada 2 de 6 de «Proyectos» (spec `docs/superpowers/specs/2026-12-15-proyectos-cotizacion-alcance-design.md`, tarjeta 489 del
 tablero). **Vive en `Modules.Quotations`**, no en `Modules.Projects`: la cotización ya tiene numeración, impuestos e historial, y
 `QuotationsLayerTests` impide que `Quotations.Application` referencie `Projects.*` (y al revés), así que todo lo que cruza va por
-puertos con adaptador en Bootstrapper (`ProjectRoleDirectory`, `PipelineActiveMembers` como `IQuotationActiveMembers`,
+puertos con adaptador en Bootstrapper (`ProjectRoleDirectory`, `QuotationProjectMembers` como `IQuotationProjectMembers`,
 `ProjectCommentAttachmentStorage`, `ProjectRoleQuotationCounts`). El líder crea la cotización directamente, sin ticket, y el estimador
 arma fases, ítems y horas **sin ver precios**.
 
@@ -7306,7 +7306,7 @@ guarda `ProjectsUnitOfWork` en el mismo `SaveChanges` que el cambio. La auditor�
 **Cotización de proyecto:** el líder y el estimador de una cotización de proyecto tienen que ser miembros elegibles de Proyectos (`Active` con
 `projects.work` o `projects.manage`, la misma regla de `GET /projects/members`); si no, `422 quotation.project.member_invalid` con el campo
 (`leadMemberId` o `estimatorMemberId`). Quotations lo pide por `IQuotationProjectMembers` (antes `IQuotationActiveMembers`) y el adaptador
-`QuotationProjectMembers`, en Bootstrapper, delega en `IProjectsMemberDirectory`. El estimador que escribe el consumidor de eventos de Soporte no
+`QuotationProjectMembers`, en Bootstrapper, delega en `IProjectsMemberDirectory`. Al editar sólo se valida el id que cambia respecto de lo guardado: un líder o estimador que dejó de ser elegible no impide guardar el resto. El estimador que escribe el consumidor de eventos de Soporte no
 pasa por esta validación.
 
 ### Soporte
