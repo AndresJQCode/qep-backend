@@ -80,6 +80,27 @@ public sealed class ListProjectsHandler(
     }
 }
 
+public sealed record GetProjectQuery(Guid TenantId, Guid Id) : IQuery<ProjectBoardDto>;
+
+/// <summary>El tablero de un proyecto (spec 2026-12-19). Un proyecto de otro tenant no se encuentra: 404 <c>projects.project.not_found</c>.</summary>
+public sealed class GetProjectHandler(
+    IExecutionContext executionContext,
+    ITenantModules tenantModules,
+    IProjectRepository projects,
+    ProjectBoardComposer composer)
+    : IQueryHandler<GetProjectQuery, ProjectBoardDto>
+{
+    public async Task<ProjectBoardDto> HandleAsync(GetProjectQuery query, CancellationToken cancellationToken)
+    {
+        await ProjectsAuthorization.EnsureAsync(
+            executionContext, tenantModules, query.TenantId, ProjectsPermissions.Read, cancellationToken);
+
+        var project = await projects.FindAsync(query.TenantId, query.Id, cancellationToken)
+            ?? throw ProjectsNotFound.Project(query.Id);
+        return await composer.ComposeAsync(query.TenantId, project, cancellationToken);
+    }
+}
+
 public sealed record ListProjectMembersQuery(Guid TenantId) : IQuery<IReadOnlyList<ProjectMemberDto>>;
 
 /// <summary>El selector de responsable (spec 2026-12-19): los miembros activos con <c>projects.work</c> o <c>projects.manage</c>.</summary>

@@ -121,4 +121,62 @@ public sealed class ProjectsReadApiTests
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
+
+    [Fact]
+    public async Task TheBoardReadsTheEpicsAndStories()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedAsync(factory);
+        using var manager = CreateManager(factory);
+        var created = await CreateProjectAsync(manager, setup);
+        var id = created.GetProperty("id").GetGuid();
+        using var reader = CreateReader(factory);
+
+        using var response = await SendAsync(reader, HttpMethod.Get, $"{ProjectsUrl()}/{id}", evidenceFile: "projects_board.json");
+
+        var board = await JsonOfAsync(response);
+        // Lo que devuelve crear es lo mismo que lo que lee el tablero.
+        Assert.Equal(created.GetRawText(), board.GetRawText());
+        Assert.Equal("Portal de pacientes", board.GetProperty("name").GetString());
+        Assert.Equal("Walter Trabajador", board.GetProperty("responsibleName").GetString());
+        var epics = board.GetProperty("epics").EnumerateArray().ToList();
+        Assert.Equal(["Descubrimiento", "App móvil"], epics.Select(epic => epic.GetProperty("name").GetString()));
+        Assert.Equal([DiscoveryPhase, MobilePhase], epics.Select(epic => epic.GetProperty("sourcePhaseId").GetGuid()));
+        var stories = board.GetProperty("stories").EnumerateArray().ToList();
+        Assert.Equal(["HU-1", "HU-2", "HU-3", "HU-4"], stories.Select(story => story.GetProperty("key").GetString()));
+        Assert.All(stories, story =>
+        {
+            Assert.Equal("ToDo", story.GetProperty("column").GetString());
+            Assert.Equal(JsonValueKind.Null, story.GetProperty("assigneeMemberId").ValueKind);
+            Assert.Equal(JsonValueKind.Null, story.GetProperty("assigneeName").ValueKind);
+        });
+    }
+
+    [Fact]
+    public async Task AProjectOfAnotherTenantIs404()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedAsync(factory);
+        using var manager = CreateManager(factory);
+        var id = (await CreateProjectAsync(manager, setup)).GetProperty("id").GetGuid();
+        await SeedTenantAsync(factory, OtherTenantId);
+        using var other = CreateClient(factory, OtherSubjectId, OtherTenantId, Modules.Projects.Application.ProjectsPermissions.Read);
+
+        // En su propia empresa, el proyecto no existe: 404. En la ruta de otra empresa, 403 (un 404 confirmaría que el id existe).
+        using var notFound = await SendAsync(
+            other, HttpMethod.Get, $"{ProjectsUrl(OtherTenantId)}/{id}", evidenceFile: "projects_project_other_tenant_not_found.json");
+        using var denied = await SendAsync(other, HttpMethod.Get, $"{ProjectsUrl()}/{id}");
+        using var invented = await SendAsync(manager, HttpMethod.Get, $"{ProjectsUrl()}/{Guid.CreateVersion7()}");
+
+        Assert.Equal(HttpStatusCode.NotFound, notFound.StatusCode);
+        Assert.Equal("projects.project.not_found", (await ProblemOfAsync(notFound)).Code);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        Assert.Equal("authorization.denied", (await ProblemOfAsync(denied)).Code);
+        Assert.Equal(HttpStatusCode.NotFound, invented.StatusCode);
+        Assert.Equal("projects.project.not_found", (await ProblemOfAsync(invented)).Code);
+    }
 }

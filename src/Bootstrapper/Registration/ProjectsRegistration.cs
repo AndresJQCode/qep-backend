@@ -64,6 +64,9 @@ internal static class ProjectsRegistration
             IQueryHandler<Modules.Projects.Application.ListProjectsQuery, Modules.Projects.Application.ProjectListDto>,
             Modules.Projects.Application.ListProjectsHandler>();
         services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.GetProjectQuery, Modules.Projects.Application.ProjectBoardDto>,
+            Modules.Projects.Application.GetProjectHandler>();
+        services.AddScoped<
             IQueryHandler<Modules.Projects.Application.ListProjectMembersQuery, IReadOnlyList<Modules.Projects.Application.ProjectMemberDto>>,
             Modules.Projects.Application.ListProjectMembersHandler>();
         services.AddScoped<
