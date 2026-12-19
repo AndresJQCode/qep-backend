@@ -6,7 +6,7 @@ using Modules.Customers.Infrastructure.Persistence;
 namespace Bootstrapper;
 
 /// <summary>
-/// Adapta Quotations, Pos, Pipeline, Messaging, ServiceContracts, Loans, Support, Ai, Scheduling y Shopify al puerto <see cref="ICustomerMergeReferences"/> de Customers
+/// Adapta Quotations, Pos, Pipeline, Messaging, ServiceContracts, Loans, Support, Ai, Scheduling, Projects y Shopify al puerto <see cref="ICustomerMergeReferences"/> de Customers
 /// (spec 2026-10-24 §4). Vive en el composition root por la misma razón que <see cref="CatalogVariantUsageChecker"/>:
 /// Customers no referencia los otros módulos (<c>CustomersLayerTests</c>) y el acoplamiento entre esquemas se cablea acá.
 ///
@@ -170,6 +170,13 @@ internal sealed class CustomerMergeReferences(CustomersDbContext customers) : IC
         // citas, porque borrar a ese cliente está bloqueado.
         await database.ExecuteSqlAsync($"""
             UPDATE scheduling.appointments SET customer_id = {survivorId} WHERE tenant_id = {tenantId} AND customer_id = ANY({ids})
+            """, cancellationToken);
+
+        // Proyectos (spec 2026-12-19, proyecto en blanco): los del fusionado, en cualquier estado, pasan al que queda, sin subir la versión
+        // (F15): un tablero abierto en otra pestaña no da 412 por la fusión. La foto customer_name no se toca (precedente pos.sales). No
+        // entran en CountAsync: sumar una columna cambiaría la vista previa de la fusión (precedente Billing).
+        await database.ExecuteSqlAsync($"""
+            UPDATE projects.projects SET customer_id = {survivorId} WHERE tenant_id = {tenantId} AND customer_id = ANY({ids})
             """, cancellationToken);
 
         await database.ExecuteSqlAsync($"""

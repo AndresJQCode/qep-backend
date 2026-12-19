@@ -225,7 +225,7 @@ public sealed class CustomerMergeReferencesTests
         await new CustomerMergeReferences(customers).MoveAsync(
             TenantId, survivor, [merged], TestContext.Current.CancellationToken);
 
-        foreach (var table in new[] { "messaging.conversations", "pipeline.deals", "shopify.orders" })
+        foreach (var table in new[] { "messaging.conversations", "pipeline.deals", "shopify.orders", "projects.projects" })
         {
             Assert.Equal(1, Assert.Single(await ScalarsAsync<int>(database, $"SELECT version FROM {table}")));
         }
@@ -329,6 +329,7 @@ public sealed class CustomerMergeReferencesTests
         ("support.tickets", "customer_id"),
         ("ai.tests", "customer_id"),
         ("scheduling.appointments", "customer_id"),
+        ("projects.projects", "customer_id"),
     ];
 
     private static CustomersDbContext CustomersFor(PostgreSqlContainer database, CommandCounter? commands = null)
@@ -356,6 +357,9 @@ public sealed class CustomerMergeReferencesTests
             CREATE SCHEMA scheduling;
             CREATE TABLE scheduling.appointments (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id uuid NOT NULL,
                 customer_id uuid NOT NULL, status varchar(16) NOT NULL DEFAULT 'Confirmed', version bigint NOT NULL DEFAULT 1);
+            CREATE SCHEMA projects;
+            CREATE TABLE projects.projects (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id uuid NOT NULL,
+                customer_id uuid NOT NULL, version integer NOT NULL DEFAULT 1);
             CREATE SCHEMA ai;
             CREATE TABLE ai.tests (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id uuid NOT NULL, customer_id uuid);
             CREATE TABLE loans.loans (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id uuid NOT NULL, customer_id uuid NOT NULL);
