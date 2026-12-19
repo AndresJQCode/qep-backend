@@ -39,11 +39,12 @@ public enum ProjectBoardAction
     CreateEpic,
     RenameEpic,
     DeleteStory,
+    AddOptionalPhase,
 }
 
 /// <summary>Una sola fuente de <c>allowedActions</c> para el tablero y el detalle de una historia (calco de <c>ProjectQuotationActions</c>):
-/// ambos ofrecen mover y editar con <c>projects.work</c>; el tablero suma crear historia, crear y renombrar épicas con
-/// <c>projects.manage</c> y el detalle suma borrar cuando la historia se puede borrar. Sin permiso, nada. La pantalla no replica la regla
+/// ambos ofrecen mover y editar con <c>projects.work</c>; el tablero suma crear historia, crear y renombrar épicas y agregar una fase opcional
+/// con <c>projects.manage</c> y el detalle suma borrar cuando la historia se puede borrar. Sin permiso, nada. La pantalla no replica la regla
 /// de permisos ni la de borrado.</summary>
 public static class ProjectBoardActions
 {
@@ -56,6 +57,7 @@ public static class ProjectBoardActions
             actions.Add(nameof(ProjectBoardAction.CreateStory));
             actions.Add(nameof(ProjectBoardAction.CreateEpic));
             actions.Add(nameof(ProjectBoardAction.RenameEpic));
+            actions.Add(nameof(ProjectBoardAction.AddOptionalPhase));
         }
 
         return actions;

@@ -233,6 +233,9 @@ public sealed class ProjectBoardComposer(IExecutionContext executionContext, IPr
             project.OutOfScopeCount,
             project.StoriesDone,
             project.Stories.Count,
+            project.AvailableOptionalPhases
+                .Select(phase => new AvailableOptionalPhaseDto(phase.Id, phase.Name, phase.Items.Count))
+                .ToList(),
             ProjectBoardActions.For(executionContext));
     }
 }
