@@ -16,6 +16,11 @@ public static class ProjectsErrorCodes
     /// <summary>Lo usan Application (la comprobación previa) e Infrastructure (el índice único de la carrera).</summary>
     public const string QuotationHasProject = "projects.project.quotation_has_project";
 
+    public const string PhaseNotOptional = "projects.project.phase_not_optional";
+
+    /// <summary>Lo usa Application (el 409 de agregar dos veces la misma fase opcional); el dominio sólo lanza 422.</summary>
+    public const string PhaseAlreadyAdded = "projects.project.phase_already_added";
+
     public const string CustomerRequired = "projects.project.customer_required";
 
     /// <summary>Lo usan Application (la consulta previa del cliente) e Infrastructure (la carrera con el borrado del cliente).</summary>

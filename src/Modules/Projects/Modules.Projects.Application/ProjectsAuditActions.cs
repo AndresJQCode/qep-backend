@@ -21,6 +21,8 @@ internal static class ProjectsAuditActions
 
     public const string ProjectCreated = "projects.project.created";
 
+    public const string OptionalPhaseAdded = "projects.project.optional_phase_added";
+
     public const string StoryUpdated = "projects.story.updated";
 
     public const string StoryMoved = "projects.story.moved";
