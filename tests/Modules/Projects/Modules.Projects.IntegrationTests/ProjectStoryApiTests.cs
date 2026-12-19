@@ -131,4 +131,223 @@ public sealed class ProjectStoryApiTests
         Assert.Equal(HttpStatusCode.Forbidden, otherRoute.StatusCode);
         Assert.Equal("authorization.denied", (await ProblemOfAsync(otherRoute)).Code);
     }
+
+    // Textos de edición de las pruebas (datos inventados del seed de la tarjeta).
+    private const string EditedTitle = "Talleres de descubrimiento";
+    private const string EditedDescription = "Como coordinadora quiero agendar los talleres para validar el alcance.";
+
+    private static object EditBody(
+        Opened opened,
+        Guid? assignee = null,
+        Guid? epic = null,
+        string title = EditedTitle,
+        string? description = EditedDescription,
+        object[]? criteria = null) => new
+        {
+            title,
+            description,
+            assigneeMemberId = assignee,
+            epicId = epic ?? opened.Epics["App móvil"],
+            dueDate = "2027-03-15",
+            criteria = criteria ?? [new { text = "Agenda enviada al cliente", done = true }, new { text = "Acta firmada", done = false }],
+        };
+
+    private static async Task<JsonElement> GetStoryAsync(HttpClient client, Opened opened, string key)
+    {
+        using var response = await SendAsync(client, HttpMethod.Get, StoryUrl(opened, key));
+        return await JsonOfAsync(response);
+    }
+
+    [Fact]
+    public async Task EditingTheStoryKeepsTheQuotedItemAndLeavesActivity()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenProjectAsync(factory);
+        var walter = opened.Setup.Members.Worker;
+        using var worker = CreateWorkerClient(factory, walter);
+        var before = await GetStoryAsync(worker, opened, "HU-1");
+
+        using var response = await SendAsync(
+            worker, HttpMethod.Put, StoryUrl(opened, "HU-1"), EditBody(opened, assignee: walter.MembershipId),
+            evidenceFile: "projects_story_updated.json", ifMatch: "\"1\"");
+
+        var story = await JsonOfAsync(response);
+        Assert.Equal("\"2\"", response.Headers.ETag?.Tag);
+        Assert.Equal(EditedTitle, story.GetProperty("title").GetString());
+        Assert.Equal(EditedDescription, story.GetProperty("description").GetString());
+        Assert.Equal(walter.MembershipId, story.GetProperty("assigneeMemberId").GetGuid());
+        Assert.Equal("Walter Trabajador", story.GetProperty("assigneeName").GetString());
+        Assert.Equal(opened.Epics["App móvil"], story.GetProperty("epicId").GetGuid());
+        Assert.Equal("2027-03-15", story.GetProperty("dueDate").GetString());
+        var criteria = story.GetProperty("criteria").EnumerateArray().ToList();
+        Assert.Equal(["Agenda enviada al cliente", "Acta firmada"], criteria.Select(item => item.GetProperty("text").GetString()));
+        Assert.Equal([true, false], criteria.Select(item => item.GetProperty("done").GetBoolean()));
+        Assert.All(criteria, item => Assert.NotEqual(Guid.Empty, item.GetProperty("id").GetGuid()));
+        // CA-2: el ítem cotizado es la foto del alcance aprobado, idéntica antes y después de editar la historia.
+        Assert.Equal(before.GetProperty("quotedItem").GetRawText(), story.GetProperty("quotedItem").GetRawText());
+        var activity = story.GetProperty("activity").EnumerateArray().ToList();
+        Assert.Equal(["Edited", "Assigned", "Created"], activity.Select(row => row.GetProperty("kind").GetString()));
+        Assert.Equal("Walter Trabajador", activity[0].GetProperty("actorName").GetString());
+        Assert.NotEqual(default, activity[0].GetProperty("at").GetDateTimeOffset());
+        Assert.Equal(JsonValueKind.Null, activity[1].GetProperty("from").ValueKind);
+        Assert.Equal("Walter Trabajador", activity[1].GetProperty("to").GetString());
+        Assert.Equal(["MoveStory", "EditStory"], story.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()));
+        Assert.Equal(1, await CountAuditEntriesAsync(factory, "projects.story.updated", opened.Stories["HU-1"].ToString()));
+
+        // Un segundo PUT con la versión nueva: quita el primer criterio, marca el segundo y suelta al responsable.
+        var secondId = criteria[1].GetProperty("id").GetGuid();
+        using var second = await SendAsync(
+            worker,
+            HttpMethod.Put,
+            StoryUrl(opened, "HU-1"),
+            EditBody(opened, epic: opened.Epics["App móvil"], criteria: [new { id = secondId, text = "Acta firmada", done = true }]),
+            ifMatch: "\"2\"");
+
+        var edited = await JsonOfAsync(second);
+        Assert.Equal("\"3\"", second.Headers.ETag?.Tag);
+        var remaining = Assert.Single(edited.GetProperty("criteria").EnumerateArray());
+        Assert.Equal(secondId, remaining.GetProperty("id").GetGuid());
+        Assert.Equal("Acta firmada", remaining.GetProperty("text").GetString());
+        Assert.True(remaining.GetProperty("done").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, edited.GetProperty("assigneeMemberId").ValueKind);
+        var latest = edited.GetProperty("activity").EnumerateArray().Take(2).ToList();
+        Assert.Equal(["Edited", "Assigned"], latest.Select(row => row.GetProperty("kind").GetString()));
+        Assert.Equal("Walter Trabajador", latest[1].GetProperty("from").GetString());
+        Assert.Equal(JsonValueKind.Null, latest[1].GetProperty("to").ValueKind);
+        Assert.Equal(2, await CountAuditEntriesAsync(factory, "projects.story.updated", opened.Stories["HU-1"].ToString()));
+    }
+
+    [Fact]
+    public async Task AnAssigneeWithoutWorkNorManageIs422()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenProjectAsync(factory);
+        using var worker = CreateWorkerClient(factory, opened.Setup.Members.Worker);
+
+        using var advisor = await SendAsync(
+            worker, HttpMethod.Put, StoryUrl(opened, "HU-1"), EditBody(opened, assignee: opened.Setup.Members.Advisor.MembershipId),
+            evidenceFile: "projects_story_assignee_not_eligible.json", ifMatch: "\"1\"");
+        using var suspended = await SendAsync(
+            worker, HttpMethod.Put, StoryUrl(opened, "HU-1"), EditBody(opened, assignee: opened.Setup.Members.Suspended.MembershipId),
+            ifMatch: "\"1\"");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, advisor.StatusCode);
+        var (code, errors) = await ProblemOfAsync(advisor);
+        Assert.Equal("projects.story.assignee_not_eligible", code);
+        Assert.Contains("assigneeMemberId", errors.Keys);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, suspended.StatusCode);
+        Assert.Equal("projects.story.assignee_not_eligible", (await ProblemOfAsync(suspended)).Code);
+        using var read = await SendAsync(worker, HttpMethod.Get, StoryUrl(opened, "HU-1"));
+        var story = await JsonOfAsync(read);
+        Assert.Equal("\"1\"", read.Headers.ETag?.Tag);
+        Assert.Equal(JsonValueKind.Null, story.GetProperty("assigneeMemberId").ValueKind);
+    }
+
+    [Fact]
+    public async Task AnEpicOfAnotherProjectIs422()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenProjectAsync(factory);
+        using var worker = CreateWorkerClient(factory, opened.Setup.Members.Worker);
+
+        using var response = await SendAsync(
+            worker, HttpMethod.Put, StoryUrl(opened, "HU-1"), EditBody(opened, epic: Guid.CreateVersion7()),
+            evidenceFile: "projects_story_epic_not_found.json", ifMatch: "\"1\"");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var (code, errors) = await ProblemOfAsync(response);
+        Assert.Equal("projects.story.epic_not_found", code);
+        Assert.Contains("epicId", errors.Keys);
+        Assert.Equal(opened.Epics["Descubrimiento"], (await GetStoryAsync(worker, opened, "HU-1")).GetProperty("epicId").GetGuid());
+    }
+
+    [Fact]
+    public async Task TheTitleDescriptionAndCriteriaAreValidated()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenProjectAsync(factory);
+        using var worker = CreateWorkerClient(factory, opened.Setup.Members.Worker);
+
+        using var response = await SendAsync(
+            worker,
+            HttpMethod.Put,
+            StoryUrl(opened, "HU-1"),
+            EditBody(opened, title: "", description: new string('a', 4001), criteria: [new { text = "", done = false }]),
+            evidenceFile: "projects_story_validation_failed.json",
+            ifMatch: "\"1\"");
+        var fiftyOne = Enumerable.Range(0, 51).Select(index => (object)new { text = $"Criterio {index}", done = false }).ToArray();
+        using var tooMany = await SendAsync(
+            worker, HttpMethod.Put, StoryUrl(opened, "HU-1"), EditBody(opened, criteria: fiftyOne), ifMatch: "\"1\"");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var (code, errors) = await ProblemOfAsync(response);
+        Assert.Equal("validation.failed", code);
+        Assert.Equal(["criteria[0].text", "description", "title"], errors.Keys.Order());
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, tooMany.StatusCode);
+        Assert.Equal(["criteria"], (await ProblemOfAsync(tooMany)).Errors.Keys);
+    }
+
+    [Fact]
+    public async Task AnOldVersionIs412()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenProjectAsync(factory);
+        using var worker = CreateWorkerClient(factory, opened.Setup.Members.Worker);
+        using var first = await SendAsync(
+            worker, HttpMethod.Put, StoryUrl(opened, "HU-1"), EditBody(opened), ifMatch: "\"1\"");
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+
+        using var stale = await SendAsync(
+            worker, HttpMethod.Put, StoryUrl(opened, "HU-1"), EditBody(opened, title: "Otro título"),
+            evidenceFile: "projects_story_stale_version.json", ifMatch: "\"1\"");
+        using var withoutHeader = await SendAsync(worker, HttpMethod.Put, StoryUrl(opened, "HU-1"), EditBody(opened, title: "Otro título"));
+
+        Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+        Assert.Equal("concurrency.conflict", (await ProblemOfAsync(stale)).Code);
+        Assert.Equal((HttpStatusCode)428, withoutHeader.StatusCode);
+        Assert.Equal("precondition.if_match_required", (await ProblemOfAsync(withoutHeader)).Code);
+        Assert.Equal(EditedTitle, (await GetStoryAsync(worker, opened, "HU-1")).GetProperty("title").GetString());
+    }
+
+    [Fact]
+    public async Task SavingWithoutChangesLeavesNoActivity()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenProjectAsync(factory);
+        var walter = opened.Setup.Members.Worker;
+        using var worker = CreateWorkerClient(factory, walter);
+        using var first = await SendAsync(
+            worker, HttpMethod.Put, StoryUrl(opened, "HU-1"), EditBody(opened, assignee: walter.MembershipId), ifMatch: "\"1\"");
+        var current = await JsonOfAsync(first);
+        var sameBody = new
+        {
+            title = current.GetProperty("title").GetString(),
+            description = current.GetProperty("description").GetString(),
+            assigneeMemberId = current.GetProperty("assigneeMemberId").GetGuid(),
+            epicId = current.GetProperty("epicId").GetGuid(),
+            dueDate = current.GetProperty("dueDate").GetString(),
+            criteria = current.GetProperty("criteria").EnumerateArray()
+                .Select(item => new { id = item.GetProperty("id").GetGuid(), text = item.GetProperty("text").GetString(), done = item.GetProperty("done").GetBoolean() })
+                .ToArray(),
+        };
+
+        using var again = await SendAsync(worker, HttpMethod.Put, StoryUrl(opened, "HU-1"), sameBody, ifMatch: first.Headers.ETag!.Tag);
+
+        var story = await JsonOfAsync(again);
+        Assert.Equal(first.Headers.ETag!.Tag, again.Headers.ETag?.Tag);
+        Assert.Equal(current.GetProperty("activity").GetRawText(), story.GetProperty("activity").GetRawText());
+        Assert.Equal(1, await CountAuditEntriesAsync(factory, "projects.story.updated", opened.Stories["HU-1"].ToString()));
+    }
 }

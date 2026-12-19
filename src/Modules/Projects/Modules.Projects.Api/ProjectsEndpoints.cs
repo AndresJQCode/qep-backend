@@ -57,6 +57,16 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        group.MapPut("/{id:guid}/stories/{storyId:guid}", UpdateStoryAsync)
+            .RequireAuthorization(ProjectsPermissions.Work)
+            .Accepts<UpdateProjectStoryRequest>("application/json")
+            .Produces<ProjectStoryDetailDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
         group.MapGet("/{id:guid}/quoted-scope", GetQuotedScopeAsync)
             .RequireAuthorization(ProjectsPermissions.Read)
             .Produces<QuotedScopeDto>()
@@ -159,6 +169,20 @@ public static class ProjectsEndpoints
     private static async Task<IResult> GetStoryAsync(
         Guid tenantId, Guid id, Guid storyId, IRequestDispatcher dispatcher, HttpContext httpContext, CancellationToken cancellationToken) =>
         Ok(httpContext, await dispatcher.QueryAsync(new GetProjectStoryQuery(tenantId, id, storyId), cancellationToken));
+
+    private static async Task<IResult> UpdateStoryAsync(
+        Guid tenantId,
+        Guid id,
+        Guid storyId,
+        UpdateProjectStoryRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        Ok(
+            httpContext,
+            await dispatcher.SendAsync(
+                new UpdateProjectStoryCommand(tenantId, id, storyId, ProjectsIfMatch.RequireVersion(httpContext, "project"), request),
+                cancellationToken));
 
     /// <summary>La versión del proyecto va en el <c>ETag</c> (cabecera, no campo): el panel manda el siguiente <c>If-Match</c> sin releer el
     /// tablero. Precedente: <c>ProjectQuotationEndpoints.Ok</c>.</summary>

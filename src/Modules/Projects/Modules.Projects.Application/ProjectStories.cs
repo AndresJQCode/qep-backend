@@ -148,6 +148,97 @@ public sealed class GetProjectStoryHandler(
     }
 }
 
+public sealed record UpdateProjectStoryCommand(
+    Guid TenantId, Guid ProjectId, Guid StoryId, long ExpectedVersion, UpdateProjectStoryRequest Request) : ICommand<ProjectStoryResult>;
+
+/// <summary>
+/// Edita una historia (spec 2026-12-19): título, descripción, responsable, épica, fecha y la lista entera de criterios. El orden es el
+/// del contrato: validador, membresía de quien llama, proyecto 404, historia 404, versión 412, responsable elegible (sólo si cambia: quien
+/// perdió el permiso no bloquea corregir la descripción; quitarlo siempre se puede) y el agregado, que valida la épica y deja la
+/// actividad. Un guardado sin cambios no sube la versión, ni audita, ni guarda. La auditoría se publica por
+/// <see cref="IProjectsAuditPublisher"/> y la actividad la guarda la unidad de trabajo, las dos en el mismo <c>SaveChanges</c>.
+/// </summary>
+public sealed class UpdateProjectStoryHandler(
+    IExecutionContext executionContext,
+    ITenantModules tenantModules,
+    IClock clock,
+    IProjectRepository projects,
+    IProjectsMemberDirectory members,
+    IProjectsUnitOfWork unitOfWork,
+    IProjectsAuditPublisher auditPublisher,
+    IValidator<UpdateProjectStoryRequest> validator,
+    ProjectsCaller caller,
+    ProjectStoryDetailComposer composer)
+    : ICommandHandler<UpdateProjectStoryCommand, ProjectStoryResult>
+{
+    public async Task<ProjectStoryResult> HandleAsync(UpdateProjectStoryCommand command, CancellationToken cancellationToken)
+    {
+        await ProjectsAuthorization.EnsureAsync(
+            executionContext, tenantModules, command.TenantId, ProjectsPermissions.Work, cancellationToken);
+        await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
+        var actorMemberId = await caller.RequireAsync(command.TenantId, cancellationToken);
+
+        var project = await projects.FindAsync(command.TenantId, command.ProjectId, cancellationToken)
+            ?? throw ProjectsNotFound.Project(command.ProjectId);
+        var story = project.Stories.FirstOrDefault(candidate => candidate.Id == command.StoryId)
+            ?? throw ProjectsNotFound.Story(command.StoryId);
+        ProjectVersions.Ensure(project, command.ExpectedVersion);
+
+        var request = command.Request;
+        if (request.AssigneeMemberId is { } assigneeId
+            && assigneeId != story.AssigneeMemberId
+            && !await members.IsEligibleAsync(command.TenantId, assigneeId, cancellationToken))
+        {
+            throw new ProjectsDomainException(
+                ProjectsErrorCodes.StoryAssigneeNotEligible,
+                "The assignee must be an active member who can work on projects.",
+                new Dictionary<string, string[]>(StringComparer.Ordinal)
+                {
+                    ["AssigneeMemberId"] = ["Elige a alguien que pueda trabajar en proyectos."],
+                });
+        }
+
+        // El validador ya garantizó que título, lista y textos de criterio no son nulos.
+        var edit = new StoryEdit(
+            request.Title!,
+            request.Description,
+            request.EpicId,
+            request.DueDate,
+            request.Criteria!.Select(criterion => new AcceptanceCriterionInput(criterion!.Id, criterion.Text!, criterion.Done)).ToList());
+        var now = clock.UtcNow;
+        var changed = project.EditStory(story.Id, request.AssigneeMemberId, edit, actorMemberId, now);
+        if (changed.Count > 0)
+        {
+            auditPublisher.Publish(
+                command.TenantId,
+                executionContext.SubjectId,
+                ProjectsAuditActions.StoryUpdated,
+                ProjectsAuditActions.Resources.Story,
+                story.Id.ToString(),
+                "success",
+                changed,
+                now);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+
+        var activity = await projects.ListActivityAsync(command.TenantId, story.Id, cancellationToken);
+        return await composer.ComposeAsync(command.TenantId, project, story, activity, cancellationToken);
+    }
+}
+
+/// <summary>La versión que el cliente leyó tiene que ser la del proyecto: si no, 412 <c>concurrency.conflict</c> sin tocar nada (precedente
+/// <c>UpdateLoanHandler</c>). La carrera entre dos escrituras la cierra el token de concurrencia de <c>projects.version</c>.</summary>
+internal static class ProjectVersions
+{
+    public static void Ensure(Project project, long expected)
+    {
+        if (project.Version != expected)
+        {
+            throw new RequestConcurrencyException("concurrency.conflict", "The project changed after it was loaded.");
+        }
+    }
+}
+
 /// <summary>
 /// Texto libre ⇒ validador, aunque el dominio valide (CLAUDE.md): el dominio da un código, el validador da el campo. Valida el cuerpo y
 /// no el comando para que la ruta del error sea <c>Criteria[0].Text</c> (calco de <see cref="ReplaceProjectRolesValidator"/>); el
