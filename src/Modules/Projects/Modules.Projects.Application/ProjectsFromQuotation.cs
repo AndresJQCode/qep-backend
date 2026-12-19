@@ -142,13 +142,7 @@ public sealed class CreateProjectFromQuotationHandler(
         var responsibleId = request.ResponsibleMemberId!.Value;
         if (!await members.IsEligibleAsync(command.TenantId, responsibleId, cancellationToken))
         {
-            throw new ProjectsDomainException(
-                ProjectsErrorCodes.ResponsibleNotEligible,
-                "The responsible member must be an active member who can work on projects.",
-                new Dictionary<string, string[]>(StringComparer.Ordinal)
-                {
-                    ["ResponsibleMemberId"] = ["Elige a alguien que pueda trabajar en proyectos."],
-                });
+            throw ProjectWriteRules.ResponsibleNotEligible();
         }
 
         // Quien crea sin membresía activa sigue pudiendo crear: la fila Created de cada historia sale sin actor.

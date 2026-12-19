@@ -186,6 +186,9 @@ internal sealed class FakeProjectsAuditPublisher : IProjectsAuditPublisher
 {
     public List<(Guid TenantId, string Action, string ResourceType, string ResourceId, string Outcome)> Entries { get; } = [];
 
+    /// <summary>Los campos que cada entrada dice haber cambiado, en el mismo orden que <see cref="Entries"/>.</summary>
+    public List<IReadOnlyCollection<string>> ChangedFields { get; } = [];
+
     public void Publish(
         Guid tenantId,
         Guid actorId,
@@ -195,7 +198,14 @@ internal sealed class FakeProjectsAuditPublisher : IProjectsAuditPublisher
         string outcome,
         IReadOnlyCollection<string> changedFields,
         DateTimeOffset occurredAt) =>
+        Record(tenantId, action, resourceType, resourceId, outcome, changedFields);
+
+    private void Record(
+        Guid tenantId, string action, string resourceType, string resourceId, string outcome, IReadOnlyCollection<string> changedFields)
+    {
         Entries.Add((tenantId, action, resourceType, resourceId, outcome));
+        ChangedFields.Add(changedFields);
+    }
 }
 
 /// <summary>Los proyectos guardados en memoria. La lista y las búsquedas de verdad son SQL y se prueban contra Postgres.</summary>
@@ -300,4 +310,14 @@ internal sealed class FakeProjectStoryTimeProbe : IProjectStoryTimeProbe
 
     public Task<bool> HasTimeAsync(Guid tenantId, Guid storyId, CancellationToken cancellationToken) =>
         Task.FromResult(WithTime.Contains(storyId));
+}
+
+/// <summary>Los clientes que Projects lee por su puerto: es el borde hacia Customers (el adaptador real se prueba contra Postgres). No
+/// decide nada: que un inactivo cuente como no encontrado lo decide el caso de uso.</summary>
+internal sealed class FakeProjectsCustomerLookup : IProjectsCustomerLookup
+{
+    public Dictionary<Guid, ProjectsCustomerFacts> Customers { get; } = [];
+
+    public Task<ProjectsCustomerFacts?> FindAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken) =>
+        Task.FromResult(Customers.GetValueOrDefault(customerId));
 }

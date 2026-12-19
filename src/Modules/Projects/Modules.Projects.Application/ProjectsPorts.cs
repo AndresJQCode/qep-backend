@@ -209,3 +209,13 @@ public interface IProjectsQuotationSource
     /// <summary>Las cotizaciones con plan en <c>Approved</c> del tenant, de la más nueva a la más vieja.</summary>
     Task<IReadOnlyList<ProjectsApprovedQuotation>> ListApprovedAsync(Guid tenantId, CancellationToken cancellationToken);
 }
+
+/// <summary>Lo que Proyectos lee de un cliente. El adaptador vive en Bootstrapper (Projects.Application no ve Customers) y no decide
+/// nada: que un inactivo cuente como no encontrado lo decide el caso de uso. Un fusionado llega inactivo (<c>Customer.ApplyMergedInto</c>).</summary>
+public sealed record ProjectsCustomerFacts(Guid Id, string Name, bool IsActive);
+
+public interface IProjectsCustomerLookup
+{
+    /// <summary><c>null</c> si no existe en el tenant (uno de otro tenant no se alcanza).</summary>
+    Task<ProjectsCustomerFacts?> FindAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken);
+}

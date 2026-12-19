@@ -4,8 +4,8 @@ using Modules.Projects.Domain;
 namespace Modules.Projects.Application;
 
 /// <summary>
-/// Las reglas de validador que comparten las dos altas de proyecto (desde cotización y en blanco), con un solo texto: el nombre y el
-/// responsable. Calco de <c>ProjectStoryRules.StoryTitle</c>.
+/// Lo que comparten las dos altas de proyecto (desde cotización y en blanco), con un solo texto: las reglas de validador del nombre y del
+/// responsable, y el 422 del responsable que no puede trabajar en proyectos. Calco de <c>ProjectStoryRules.StoryTitle</c>.
 /// </summary>
 internal static class ProjectWriteRules
 {
@@ -19,4 +19,13 @@ internal static class ProjectWriteRules
         rule
             .Must(id => id is { } value && value != Guid.Empty)
             .WithMessage("Elige el responsable del proyecto.");
+
+    /// <summary>El 422 del responsable que no puede trabajar en proyectos, el mismo en las dos altas.</summary>
+    public static ProjectsDomainException ResponsibleNotEligible() => new(
+        ProjectsErrorCodes.ResponsibleNotEligible,
+        "The responsible member must be an active member who can work on projects.",
+        new Dictionary<string, string[]>(StringComparer.Ordinal)
+        {
+            ["ResponsibleMemberId"] = ["Elige a alguien que pueda trabajar en proyectos."],
+        });
 }
