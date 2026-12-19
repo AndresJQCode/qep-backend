@@ -3,6 +3,9 @@
 **Alcance** (`ProjectPlanScope`):
 Fases, ítems, supuestos y exclusiones de una cotización de proyecto.
 
+**Alcance cotizado** (`QuotedScope`):
+Copia inmutable, sin precios, del alcance aprobado al crear el proyecto.
+
 **Archivo plano** (`PayrollBankFile`):
 Archivo de texto con el que el banco dispersa los pagos de una quincena.
 
@@ -21,6 +24,9 @@ Color de marca y Color de acción que un **Espacio de trabajo** define para su b
 
 **Colores personalizados** (`customColors`):
 Color de marca y Color de acción que un usuario elige para sí en un **Espacio de trabajo**, en lugar de los Colores de la empresa.
+
+**Columna** (`StoryColumn`):
+Por hacer, En progreso, En revisión o Hecho: el estado de una historia en el tablero.
 
 **Complemento de incapacidad**:
 Lo que la empresa paga por encima del auxilio legal de incapacidad.
@@ -52,6 +58,9 @@ Método de envío en que el pedido va a la dirección del comprador y cobra el *
 **Enlace de aprobación** (`ProjectApprovalLink`):
 Dirección secreta con que el cliente lee y aprueba la versión que se le envió.
 
+**Épica** (`ProjectEpic`):
+Grupo de historias del tablero; nace de una fase o se crea en el proyecto.
+
 **Espacio de trabajo** (`Tenant`):
 Cuenta de QEP con sus propios datos y usuarios.
 
@@ -70,6 +79,10 @@ Etapa del alcance y cada trabajo que contiene.
 
 **Fase opcional** (`Optional`):
 La que el cliente puede aceptar o no; no suma al total.
+
+**Historia** (`ProjectStory`):
+Trabajo concreto del tablero, con clave HU-n por proyecto; nace de un ítem o se agrega.
+_Evitar:_ tarea (es de Soporte).
 
 **Líder** (`Lead`):
 Quien responde por una cotización de proyecto y le pone precio.
@@ -99,11 +112,17 @@ Valor por moneda de la tienda que suma el envío a domicilio, IVA incluido con l
 Servicio externo con el que una **Empresa** emite sus facturas.
 _Evitar:_ proveedor, a secas.
 
+**Proyecto** (`Project`):
+Trabajo que ejecuta el alcance cotizado de una cotización de proyecto aprobada, o uno en blanco.
+
 **Punto de recogida** (`pickupPoint`):
 Lugar de la tienda donde se recoge un pedido (nombre, dirección, ciudad, horario, activo). El pedido guarda una copia. No es una sede de Agenda, un centro de trabajo de RR. HH. ni una bodega de WMS.
 
 **Recoger en tienda** (`StorePickup`, `IsStorePickup`):
 Método de envío en que el comprador recoge en un **Punto de recogida**, sin flete.
+
+**Responsable del proyecto** (`ResponsibleMemberId`):
+Miembro que responde por el proyecto.
 
 **Rol** (`ProjectRole`):
 Perfil que trabaja en un proyecto, con su tarifa por hora.
