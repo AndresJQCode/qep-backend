@@ -283,4 +283,101 @@ public sealed class ProjectTests
         Assert.Equal(["Integraciones"], project.AvailableOptionalPhases.Select(phase => phase.Name));
         Assert.Empty(blank.AvailableOptionalPhases);
     }
+
+    private static Project CreateWithCleanActivity()
+    {
+        var project = Create();
+        project.PullActivity();
+        return project;
+    }
+
+    [Fact]
+    public void AddingAnOptionalPhaseAppendsItsEpicAndStoriesWithTheNextKeys()
+    {
+        var project = CreateWithCleanActivity();
+        var later = Now.AddDays(3);
+
+        var epic = project.AddOptionalPhase(IntegrationsPhase, Responsible, later);
+
+        Assert.Equal(["Descubrimiento", "App móvil", "Integraciones"], project.Epics.Select(candidate => candidate.Name));
+        Assert.Equal([1, 2, 3], project.Epics.Select(candidate => candidate.Position));
+        Assert.Equal(IntegrationsPhase, project.Epics[2].SourcePhaseId);
+        Assert.Same(project.Epics[2], epic);
+        Assert.Equal(["HU-1", "HU-2", "HU-3", "HU-4", "HU-5"], project.Stories.Select(story => story.Key));
+        var added = project.Stories[4];
+        Assert.Equal("Conector con el ERP", added.Title);
+        Assert.Equal(epic.Id, added.EpicId);
+        Assert.Equal(StoryColumn.ToDo, added.Column);
+        Assert.False(added.OutOfScope);
+        Assert.Equal(ConnectorItem, added.SourceItemId);
+        Assert.Equal(ServiceTypeB, added.ServiceTypeId);
+        Assert.Null(added.AssigneeMemberId);
+        Assert.Equal(0, project.OutOfScopeCount);
+        Assert.Equal(5, project.LastStoryNumber);
+        Assert.Equal(2, project.Version);
+        Assert.Equal(later, project.UpdatedAt);
+        var activity = Assert.Single(project.PullActivity());
+        Assert.Equal(StoryActivityKind.Created, activity.Kind);
+        Assert.Equal(added.Id, activity.StoryId);
+        Assert.Equal(Responsible, activity.ActorMemberId);
+        Assert.True(project.QuotedScope!.FindPhase(IntegrationsPhase)!.Accepted);
+        Assert.Empty(project.AvailableOptionalPhases);
+    }
+
+    [Fact]
+    public void AnOptionalPhaseGoesAfterAnEpicCreatedInTheProjectAndSkipsGivenKeys()
+    {
+        var project = CreateWithCleanActivity();
+        project.AddEpic("Soporte posterior", Now);
+        var extra = project.AddStory("Ajuste menor", null, ServiceTypeA, Responsible, Now);
+        Assert.Equal("HU-5", extra.Key);
+        project.RemoveStory(extra.Id, false, Now);
+
+        project.AddOptionalPhase(IntegrationsPhase, Responsible, Now.AddDays(1));
+
+        Assert.Equal(4, project.Epics.Single(epic => epic.SourcePhaseId == IntegrationsPhase).Position);
+        Assert.Equal("HU-6", project.Stories[^1].Key);
+        Assert.Equal("Conector con el ERP", project.Stories[^1].Title);
+    }
+
+    [Fact]
+    public void AnActorlessAdditionLeavesTheActivityWithoutActor()
+    {
+        var project = CreateWithCleanActivity();
+
+        project.AddOptionalPhase(IntegrationsPhase, null, Now.AddDays(1));
+
+        var activity = Assert.Single(project.PullActivity());
+        Assert.Null(activity.ActorMemberId);
+    }
+
+    [Fact]
+    public void AMandatoryOrUnknownPhaseOrABlankProjectIsNotOptional()
+    {
+        var project = CreateWithCleanActivity();
+        var blank = Project.CreateBlank(TenantId, "Mantenimiento del portal", Responsible, CustomerId, "Verde Esencial S.A.S.", Now);
+
+        foreach (var phaseId in new[] { DiscoveryPhase, Guid.Parse("01900000-0000-7000-8000-000000000cff"), ConnectorItem })
+        {
+            var exception = Assert.Throws<ProjectsDomainException>(() => project.AddOptionalPhase(phaseId, Responsible, Now.AddDays(1)));
+            Assert.Equal("projects.project.phase_not_optional", exception.Code);
+        }
+
+        var inBlank = Assert.Throws<ProjectsDomainException>(() => blank.AddOptionalPhase(IntegrationsPhase, Responsible, Now.AddDays(1)));
+        Assert.Equal("projects.project.phase_not_optional", inBlank.Code);
+        Assert.Equal(["Descubrimiento", "App móvil"], project.Epics.Select(epic => epic.Name));
+        Assert.Equal(4, project.Stories.Count);
+        Assert.Equal(1, project.Version);
+        Assert.Empty(project.PullActivity());
+        Assert.Empty(blank.Epics);
+        Assert.Equal(1, blank.Version);
+    }
+
+    [Fact]
+    public void AnAlreadyAcceptedPhaseIsABugInTheAggregate()
+    {
+        var project = CreateWithCleanActivity();
+
+        Assert.Throws<InvalidOperationException>(() => project.AddOptionalPhase(MobilePhase, Responsible, Now.AddDays(1)));
+    }
 }

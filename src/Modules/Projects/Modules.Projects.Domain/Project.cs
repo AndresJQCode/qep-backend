@@ -14,7 +14,8 @@ public sealed record ProjectQuotationOrigin(Guid QuotationId, string QuotationNu
 
 /// <summary>
 /// Proyecto (<c>Project</c>): trabajo que ejecuta el alcance cotizado de una cotización de proyecto aprobada, o uno en blanco (sin cotización detrás, con el cliente
-/// obligatorio). Guarda una foto inmutable del alcance (<see cref="QuotedScope"/>), una épica por fase incluida y una historia por ítem. El nombre del cliente es una
+/// obligatorio). Guarda una foto inmutable del alcance (<see cref="QuotedScope"/>), una épica por fase incluida y una historia por ítem; una fase opcional
+/// que el cliente no aceptó puede agregarse después (<see cref="AddOptionalPhase"/>). El nombre del cliente es una
 /// foto (<see cref="SnapshotText.Fit"/>, como <c>ServiceVariantSnapshot</c>): la lista lo muestra y lo busca sin cruzar a Customers.
 /// </summary>
 public sealed class Project
@@ -308,9 +309,42 @@ public sealed class Project
     /// <summary>Crea una épica al final del orden, sin fase de origen.</summary>
     public ProjectEpic AddEpic(string name, DateTimeOffset now)
     {
-        var position = _epics.Count == 0 ? 1 : _epics.Max(epic => epic.Position) + 1;
-        var epic = ProjectEpic.Create(TenantId, Id, position, name);
+        var epic = ProjectEpic.Create(TenantId, Id, NextEpicPosition(), name);
         _epics.Add(epic);
+        Touch(now);
+        return epic;
+    }
+
+    /// <summary>Agrega al proyecto una fase opcional que el cliente no aceptó al aprobar: su épica al final y una historia por ítem en
+    /// <c>ToDo</c>, dentro del alcance cotizado (sin la marca de fuera del alcance), con las claves siguientes. La foto la reemplaza una
+    /// instancia en la que esa fase pasa a aceptada y la versión sube una sola vez. Una fase que no existe en la foto (también en un proyecto en
+    /// blanco) o que no es opcional es 422 <c>phase_not_optional</c>; una ya aceptada es la red del agregado (el 409 lo da antes el handler).
+    /// Falla antes de tocar nada.</summary>
+    public ProjectEpic AddOptionalPhase(Guid phaseId, Guid? actorMemberId, DateTimeOffset now)
+    {
+        var phase = QuotedScope?.FindPhase(phaseId);
+        if (phase is not { Optional: true })
+        {
+            throw new ProjectsDomainException(
+                ProjectsErrorCodes.PhaseNotOptional,
+                "The phase does not exist in the quotation or is not optional.");
+        }
+
+        if (phase.Accepted)
+        {
+            throw new InvalidOperationException($"Phase {phaseId} is already in project {Id}.");
+        }
+
+        var epic = ProjectEpic.FromPhase(TenantId, Id, NextEpicPosition(), phase);
+        _epics.Add(epic);
+        var number = NextStoryNumber();
+        foreach (var item in phase.Items)
+        {
+            AppendStory(ProjectStory.FromItem(TenantId, Id, epic.Id, number++, item, now), actorMemberId, now);
+        }
+
+        LastStoryNumber = NextStoryNumber() - 1;
+        QuotedScope = QuotedScope!.WithOptionalPhaseAccepted(phase.Id);
         Touch(now);
         return epic;
     }
@@ -334,6 +368,8 @@ public sealed class Project
     /// la columna durante el despliegue.</summary>
     private int NextStoryNumber() =>
         Math.Max(LastStoryNumber, _stories.Select(story => story.Number).DefaultIfEmpty(0).Max()) + 1;
+
+    private int NextEpicPosition() => _epics.Count == 0 ? 1 : _epics.Max(epic => epic.Position) + 1;
 
     private void AppendStory(ProjectStory story, Guid? actorMemberId, DateTimeOffset now)
     {
