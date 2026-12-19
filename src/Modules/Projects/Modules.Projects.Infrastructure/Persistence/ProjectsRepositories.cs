@@ -16,6 +16,73 @@ internal sealed class ProjectRoleRepository(ProjectsDbContext dbContext) : IProj
     public void Add(ProjectRole role) => dbContext.Roles.Add(role);
 }
 
+internal sealed class ProjectRepository(ProjectsDbContext dbContext) : IProjectRepository
+{
+    private const string LikeEscapeCharacter = "\\";
+
+    // La barra va primero: escaparla después convertiría en literal la barra que acaban de agregar los otros dos reemplazos.
+    private static string LikePattern(string term) => "%" + term
+        .Replace("\\", "\\\\", StringComparison.Ordinal)
+        .Replace("%", "\\%", StringComparison.Ordinal)
+        .Replace("_", "\\_", StringComparison.Ordinal) + "%";
+
+    // Los conteos se calculan en la base con subconsultas: la lista no carga las historias ni las épicas.
+    public async Task<IReadOnlyList<ProjectListRow>> ListAsync(
+        Guid tenantId, ProjectStatus? status, string? search, CancellationToken cancellationToken)
+    {
+        var projects = dbContext.Projects.AsNoTracking().Where(project => project.TenantId == tenantId);
+        if (status is not null)
+        {
+            projects = projects.Where(project => project.Status == status);
+        }
+
+        var term = search?.Trim();
+        if (!string.IsNullOrEmpty(term))
+        {
+            var pattern = LikePattern(term);
+            projects = projects.Where(project =>
+                EF.Functions.ILike(project.Name, pattern, LikeEscapeCharacter)
+                || EF.Functions.ILike(project.CustomerName, pattern, LikeEscapeCharacter));
+        }
+
+        return await projects
+            .OrderByDescending(project => project.CreatedAt)
+            .ThenByDescending(project => project.Id)
+            .Select(project => new ProjectListRow(
+                project.Id,
+                project.Name,
+                project.CustomerName,
+                project.QuotationId,
+                project.QuotationNumber,
+                project.ResponsibleMemberId,
+                project.Status,
+                dbContext.ProjectStories.Count(story => story.ProjectId == project.Id && story.Column == StoryColumn.Done),
+                dbContext.ProjectStories.Count(story => story.ProjectId == project.Id),
+                dbContext.ProjectEpics.Count(epic => epic.ProjectId == project.Id)))
+            .ToListAsync(cancellationToken);
+    }
+
+    public Task<Project?> FindAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
+        dbContext.Projects
+            .Include(project => project.Epics)
+            .Include(project => project.Stories)
+            .AsSplitQuery()
+            .FirstOrDefaultAsync(project => project.TenantId == tenantId && project.Id == id, cancellationToken);
+
+    public Task<bool> ExistsForQuotationAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken) =>
+        dbContext.Projects.AnyAsync(
+            project => project.TenantId == tenantId && project.QuotationId == quotationId, cancellationToken);
+
+    public async Task<IReadOnlySet<Guid>> ListQuotationIdsWithProjectAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        (await dbContext.Projects
+            .Where(project => project.TenantId == tenantId && project.QuotationId != null)
+            .Select(project => project.QuotationId!.Value)
+            .ToListAsync(cancellationToken))
+        .ToHashSet();
+
+    public void Add(Project project) => dbContext.Projects.Add(project);
+}
+
 internal sealed class ServiceTypeRepository(ProjectsDbContext dbContext) : IServiceTypeRepository
 {
     // Con seguimiento: los handlers editan lo que leen.

@@ -91,6 +91,118 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Modules.Projects.Domain.Project", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<string>("CustomerName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("customer_name");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<Guid?>("QuotationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("quotation_id");
+
+                    b.Property<string>("QuotationNumber")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("quotation_number");
+
+                    b.Property<string>("QuotedScope")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("quoted_scope");
+
+                    b.Property<Guid>("ResponsibleMemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("responsible_member_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "QuotationId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_projects_tenant_quotation")
+                        .HasFilter("quotation_id IS NOT NULL");
+
+                    b.HasIndex("TenantId", "Status")
+                        .HasDatabaseName("IX_projects_tenant_status");
+
+                    b.ToTable("projects", "projects");
+                });
+
+            modelBuilder.Entity("Modules.Projects.Domain.ProjectEpic", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_id");
+
+                    b.Property<Guid?>("SourcePhaseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_phase_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProjectId", "Position")
+                        .IsUnique()
+                        .HasDatabaseName("IX_project_epics_project_position");
+
+                    b.ToTable("project_epics", "projects");
+                });
+
             modelBuilder.Entity("Modules.Projects.Domain.ProjectRole", b =>
                 {
                     b.Property<Guid>("Id")
@@ -137,6 +249,78 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_roles_hourly_rate", "hourly_rate >= 0");
                         });
+                });
+
+            modelBuilder.Entity("Modules.Projects.Domain.ProjectStory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("AssigneeMemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("assignee_member_id");
+
+                    b.Property<string>("Column")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("column");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("EpicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("epic_id");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("integer")
+                        .HasColumnName("number");
+
+                    b.Property<bool>("OutOfScope")
+                        .HasColumnType("boolean")
+                        .HasColumnName("out_of_scope");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_id");
+
+                    b.Property<Guid?>("ServiceTypeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("service_type_id");
+
+                    b.Property<Guid?>("SourceItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_item_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("title");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EpicId");
+
+                    b.HasIndex("ProjectId", "Number")
+                        .IsUnique()
+                        .HasDatabaseName("IX_project_stories_project_number");
+
+                    b.HasIndex("TenantId", "ProjectId")
+                        .HasDatabaseName("IX_project_stories_tenant_project");
+
+                    b.ToTable("project_stories", "projects");
                 });
 
             modelBuilder.Entity("Modules.Projects.Domain.ScopeTemplate", b =>
@@ -239,6 +423,29 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                     b.ToTable("service_types", "projects");
                 });
 
+            modelBuilder.Entity("Modules.Projects.Domain.ProjectEpic", b =>
+                {
+                    b.HasOne("Modules.Projects.Domain.Project", null)
+                        .WithMany("Epics")
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Projects.Domain.ProjectStory", b =>
+                {
+                    b.HasOne("Modules.Projects.Domain.ProjectEpic", null)
+                        .WithMany()
+                        .HasForeignKey("EpicId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("Modules.Projects.Domain.Project", null)
+                        .WithMany("Stories")
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Modules.Projects.Domain.ServiceType", b =>
                 {
                     b.OwnsOne("Modules.Projects.Domain.ServiceVariantSnapshot", "Variant", b1 =>
@@ -276,6 +483,13 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
 
                     b.Navigation("Variant")
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Projects.Domain.Project", b =>
+                {
+                    b.Navigation("Epics");
+
+                    b.Navigation("Stories");
                 });
 #pragma warning restore 612, 618
         }

@@ -22,6 +22,37 @@ public interface IProjectRoleQuotationCounts
     Task<IReadOnlyDictionary<Guid, int>> CountAsync(Guid tenantId, CancellationToken cancellationToken);
 }
 
+/// <summary>Una fila de la lista de proyectos: los conteos los calcula la base, la lista no carga las historias.</summary>
+public sealed record ProjectListRow(
+    Guid Id,
+    string Name,
+    string CustomerName,
+    Guid? QuotationId,
+    string? QuotationNumber,
+    Guid ResponsibleMemberId,
+    ProjectStatus Status,
+    int StoriesDone,
+    int StoriesTotal,
+    int EpicsTotal);
+
+/// <summary>Todo método recibe <c>tenantId</c>: un proyecto de otro tenant no se alcanza ni por error.</summary>
+public interface IProjectRepository
+{
+    /// <summary>Sin seguimiento, de la más nueva a la más vieja (<c>CreatedAt</c> descendente, después <c>Id</c>). <paramref name="search"/> busca
+    /// sin comodines, sin distinguir mayúsculas, por el nombre del proyecto o el del cliente.</summary>
+    Task<IReadOnlyList<ProjectListRow>> ListAsync(
+        Guid tenantId, ProjectStatus? status, string? search, CancellationToken cancellationToken);
+
+    /// <summary>Con épicas e historias. <c>null</c> si no existe en el tenant.</summary>
+    Task<Project?> FindAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
+
+    Task<bool> ExistsForQuotationAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken);
+
+    Task<IReadOnlySet<Guid>> ListQuotationIdsWithProjectAsync(Guid tenantId, CancellationToken cancellationToken);
+
+    void Add(Project project);
+}
+
 public interface IProjectsUnitOfWork
 {
     Task SaveChangesAsync(CancellationToken cancellationToken);

@@ -56,6 +56,9 @@ public sealed class ProjectsTenantDataPurgerTests
             },
         });
         Assert.Equal(HttpStatusCode.Created, template.StatusCode);
+        // Un proyecto con sus épicas e historias, por el repositorio: la cotización de origen es una referencia blanda.
+        await ProjectPersistenceTests.SaveAsync(
+            factory.Services, ProjectPersistenceTests.NewProject(Guid.Parse(tenantId), Guid.CreateVersion7()));
     }
 
     [Fact]
@@ -73,7 +76,7 @@ public sealed class ProjectsTenantDataPurgerTests
         using var scope = factory.Services.CreateScope();
         var purger = scope.ServiceProvider.GetServices<ITenantDataPurger>().Single(candidate => candidate.Source == "projects");
         Assert.Equal(
-            ["projects.roles", "projects.scope_templates", "projects.service_types"],
+            ["projects.project_epics", "projects.project_stories", "projects.projects", "projects.roles", "projects.scope_templates", "projects.service_types"],
             purger.Tables.Select(table => $"{table.Schema}.{table.Table}").Order());
         var witnessBefore = await TenantDataPurgerRows.OfAsync(connectionString, purger, witness);
         var before = await TenantDataPurgerRows.OfAsync(connectionString, purger, tenant);
