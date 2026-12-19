@@ -61,12 +61,13 @@ public static class ProjectBoardActions
         return actions;
     }
 
-    /// <summary><paramref name="canDelete"/> es la regla de borrado ya resuelta (alcance y tiempo): acá sólo se cruza con el permiso.</summary>
+    /// <summary><paramref name="canDelete"/> es la regla de borrado ya resuelta (permiso, alcance y tiempo), que se comprueba una sola vez
+    /// en <c>ProjectStoryDetailComposer.CanDeleteAsync</c>.</summary>
     public static IReadOnlyList<string> ForStory(IExecutionContext executionContext, bool canDelete)
     {
         var actions = new List<string>();
         AddWork(executionContext, actions);
-        if (canDelete && executionContext.HasPermission(ProjectsPermissions.Manage))
+        if (canDelete)
         {
             actions.Add(nameof(ProjectBoardAction.DeleteStory));
         }
@@ -118,28 +119,20 @@ public sealed class ProjectStoryDetailComposer(
 
         string? NameOf(Guid? id) => id is { } value ? names.GetValueOrDefault(value) ?? ProjectBoardComposer.NoName : null;
 
+        async Task<string?> ServiceTypeNameAsync(Guid typeId) =>
+            (await serviceTypes.ListAsync(tenantId, cancellationToken)).FirstOrDefault(type => type.Id == typeId)?.Name;
+
         var located = story.SourceItemId is { } itemId ? project.QuotedScope?.Locate(itemId) : null;
         StoryQuotedItemDto? quotedItem = null;
         if (located is { } found)
         {
-            string? serviceTypeName = null;
-            if (found.Item.ServiceTypeId is { } typeId)
-            {
-                serviceTypeName = (await serviceTypes.ListAsync(tenantId, cancellationToken))
-                    .FirstOrDefault(type => type.Id == typeId)?.Name;
-            }
-
+            var serviceTypeName = found.Item.ServiceTypeId is { } typeId ? await ServiceTypeNameAsync(typeId) : null;
             quotedItem = new StoryQuotedItemDto(found.Item.Text, found.Item.Detail, found.Phase?.Name, serviceTypeName);
         }
 
         // El tipo de servicio de una historia agregada; el de una del alcance sigue en quotedItem.
         Guid? addedServiceTypeId = story.SourceItemId is null ? story.ServiceTypeId : null;
-        string? addedServiceTypeName = null;
-        if (addedServiceTypeId is { } addedTypeId)
-        {
-            addedServiceTypeName = (await serviceTypes.ListAsync(tenantId, cancellationToken))
-                .FirstOrDefault(type => type.Id == addedTypeId)?.Name;
-        }
+        var addedServiceTypeName = addedServiceTypeId is { } addedTypeId ? await ServiceTypeNameAsync(addedTypeId) : null;
 
         var detail = new ProjectStoryDetailDto(
             story.Id,

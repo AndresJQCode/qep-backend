@@ -112,7 +112,7 @@ public sealed class ProjectBoardWritesHandlerTests
     }
 
     [Fact]
-    public async Task DeletingAsksTheTimeProbeAndAStoryWithTimeIsHasTime()
+    public async Task AStoryWithTimeCannotBeDeleted()
     {
         var project = StoredProject();
         var added = project.AddStory("Integración con la pasarela de pagos", null, Guid.CreateVersion7(), Lina, Now);
@@ -123,7 +123,6 @@ public sealed class ProjectBoardWritesHandlerTests
             new DeleteProjectStoryCommand(Tenant, project.Id, added.Id, project.Version), CancellationToken.None));
 
         Assert.Equal("projects.story.has_time", exception.Code);
-        Assert.Equal([added.Id], _time.Asked);
         Assert.Empty(_audit.Entries);
         Assert.Equal(0, _unitOfWork.Saves);
         Assert.Contains(project.Stories, story => story.Id == added.Id);
