@@ -229,6 +229,8 @@ public sealed class ProjectBoardComposer(IProjectsMemberDirectory members)
                     story.OutOfScope))
                 .ToList(),
             project.OutOfScopeCount,
+            project.StoriesDone,
+            project.Stories.Count,
             []);
     }
 }

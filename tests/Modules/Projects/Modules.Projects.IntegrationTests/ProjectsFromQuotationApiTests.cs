@@ -113,6 +113,8 @@ public sealed class ProjectsFromQuotationApiTests
         Assert.Equal(setup.Quotation.Number, board.GetProperty("quotationNumber").GetString());
         Assert.Equal(setup.Members.Worker.MembershipId, board.GetProperty("responsibleMemberId").GetGuid());
         Assert.Equal("Walter Trabajador", board.GetProperty("responsibleName").GetString());
+        Assert.Equal(0, board.GetProperty("storiesDone").GetInt32());
+        Assert.Equal(4, board.GetProperty("storiesTotal").GetInt32());
 
         var epics = board.GetProperty("epics").EnumerateArray().ToList();
         Assert.Equal(["Descubrimiento", "App móvil"], epics.Select(epic => epic.GetProperty("name").GetString()));
