@@ -1,8 +1,84 @@
 using BuildingBlocks.Application;
+using FluentValidation;
+using FluentValidation.Results;
 using Modules.Projects.Domain;
 using Modules.Tenancy.Application;
 
 namespace Modules.Projects.Application;
+
+public sealed record ListProjectsQuery(Guid TenantId, string? Status, string? Search) : IQuery<ProjectListDto>;
+
+/// <summary>
+/// La lista de proyectos (spec 2026-12-19) y, en la misma respuesta, las cotizaciones aprobadas que esperan su proyecto: sólo para quien
+/// tiene <c>projects.manage</c>; sin él, <c>null</c>. Las cotizaciones aprobadas se piden por el puerto y se les quitan las que ya tienen
+/// proyecto, en vez de paginar la lista de cotizaciones en un bucle.
+/// </summary>
+public sealed class ListProjectsHandler(
+    IExecutionContext executionContext,
+    ITenantModules tenantModules,
+    IProjectRepository projects,
+    IProjectsMemberDirectory members,
+    IProjectsQuotationSource quotations)
+    : IQueryHandler<ListProjectsQuery, ProjectListDto>
+{
+    private const string NoName = "Sin nombre";
+
+    public async Task<ProjectListDto> HandleAsync(ListProjectsQuery query, CancellationToken cancellationToken)
+    {
+        await ProjectsAuthorization.EnsureAsync(
+            executionContext, tenantModules, query.TenantId, ProjectsPermissions.Read, cancellationToken);
+        var status = ParseStatus(query.Status);
+
+        var rows = await projects.ListAsync(query.TenantId, status, query.Search, cancellationToken);
+        var names = await members.FindNamesAsync(
+            query.TenantId, rows.Select(row => row.ResponsibleMemberId).Distinct().ToList(), cancellationToken);
+        var items = rows
+            .Select(row => new ProjectListItemDto(
+                row.Id,
+                row.Name,
+                row.CustomerName,
+                row.QuotationId,
+                row.QuotationNumber,
+                names.GetValueOrDefault(row.ResponsibleMemberId) ?? NoName,
+                row.Status.ToString(),
+                row.StoriesDone,
+                row.StoriesTotal,
+                row.EpicsTotal))
+            .ToList();
+
+        return new ProjectListDto(items, ProjectsAuthorization.CanManage(executionContext)
+            ? await QuotationsWithoutProjectAsync(query.TenantId, cancellationToken)
+            : null);
+    }
+
+    private async Task<IReadOnlyList<QuotationWithoutProjectDto>> QuotationsWithoutProjectAsync(
+        Guid tenantId, CancellationToken cancellationToken)
+    {
+        var approved = await quotations.ListApprovedAsync(tenantId, cancellationToken);
+        var withProject = await projects.ListQuotationIdsWithProjectAsync(tenantId, cancellationToken);
+        return approved
+            .Where(quotation => !withProject.Contains(quotation.Id))
+            .Select(quotation => new QuotationWithoutProjectDto(
+                quotation.Id, quotation.Number, quotation.Name, quotation.CustomerName ?? NoName))
+            .ToList();
+    }
+
+    // Por nombre y no con Enum.TryParse, que aceptaría «1». Otro valor es un 422 con el campo en `errors`; vacío es «sin filtro».
+    private static ProjectStatus? ParseStatus(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        var name = Enum.GetNames<ProjectStatus>()
+            .FirstOrDefault(candidate => string.Equals(candidate, value.Trim(), StringComparison.OrdinalIgnoreCase));
+        return name is not null
+            ? Enum.Parse<ProjectStatus>(name)
+            : throw new ValidationException(
+                [new ValidationFailure("status", $"Usa uno de: {string.Join(", ", Enum.GetNames<ProjectStatus>())}.")]);
+    }
+}
 
 public sealed record ListProjectMembersQuery(Guid TenantId) : IQuery<IReadOnlyList<ProjectMemberDto>>;
 

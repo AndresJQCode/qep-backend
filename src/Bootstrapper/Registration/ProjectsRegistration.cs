@@ -61,6 +61,9 @@ internal static class ProjectsRegistration
         // Lo comparte crear y editar plantillas: cada roleId de las estimaciones es un rol del tenant.
         services.AddScoped<Modules.Projects.Application.ScopeTemplateRoles>();
         services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.ListProjectsQuery, Modules.Projects.Application.ProjectListDto>,
+            Modules.Projects.Application.ListProjectsHandler>();
+        services.AddScoped<
             IQueryHandler<Modules.Projects.Application.ListProjectMembersQuery, IReadOnlyList<Modules.Projects.Application.ProjectMemberDto>>,
             Modules.Projects.Application.ListProjectMembersHandler>();
         services.AddScoped<

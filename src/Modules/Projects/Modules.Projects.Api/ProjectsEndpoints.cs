@@ -16,6 +16,12 @@ public static class ProjectsEndpoints
             .MapGroup("/api/v1/tenants/{tenantId:guid}/projects")
             .WithTags("Projects");
 
+        group.MapGet("/", ListProjectsAsync)
+            .RequireAuthorization(ProjectsPermissions.Read)
+            .Produces<ProjectListDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         // Los literales «members» y «quotations» van antes de «{id:guid}»: las rutas con guid no los capturan, pero el orden documenta que no chocan.
         group.MapGet("/members", ListMembersAsync)
             .RequireAuthorization(ProjectsPermissions.Read)
@@ -123,6 +129,10 @@ public static class ProjectsEndpoints
 
         return endpoints;
     }
+
+    private static async Task<IResult> ListProjectsAsync(
+        Guid tenantId, string? status, string? q, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new ListProjectsQuery(tenantId, status, q), cancellationToken));
 
     private static async Task<IResult> ListMembersAsync(
         Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
