@@ -130,7 +130,7 @@ public sealed class SerialAdjustmentApiTests
         Assert.Equal((HttpStatusCode.UnprocessableEntity, "wms.serial.count_mismatch", "IMEI-1"), await ProblemAsync(fewer));
         Assert.Equal((HttpStatusCode.UnprocessableEntity, "wms.serial.unknown", "IMEI-9"), await ProblemAsync(unknown));
         Assert.Equal((HttpStatusCode.UnprocessableEntity, "validation.failed"), (blank.StatusCode, await CodeOfAsync(blank)));
-        Assert.Contains("Lines[0].Serials", await BodyAsync(blank), StringComparison.Ordinal);
+        Assert.Contains("lines[0].serials", await BodyAsync(blank), StringComparison.Ordinal);
         Assert.Equal(0L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.adjustments"));
     }
 
