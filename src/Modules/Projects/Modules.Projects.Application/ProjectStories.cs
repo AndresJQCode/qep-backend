@@ -197,10 +197,8 @@ public sealed class GetProjectStoryHandler(
         await ProjectsAuthorization.EnsureAsync(
             executionContext, tenantModules, query.TenantId, ProjectsPermissions.Read, cancellationToken);
 
-        var project = await projects.FindAsync(query.TenantId, query.ProjectId, cancellationToken)
-            ?? throw ProjectsNotFound.Project(query.ProjectId);
-        var story = project.Stories.FirstOrDefault(candidate => candidate.Id == query.StoryId)
-            ?? throw ProjectsNotFound.Story(query.StoryId);
+        var (project, story) = await ProjectStoryLoader.LoadAsync(
+            projects, query.TenantId, query.ProjectId, query.StoryId, cancellationToken);
         return await composer.ComposeAsync(query.TenantId, project, story, cancellationToken);
     }
 }
@@ -235,11 +233,8 @@ public sealed class UpdateProjectStoryHandler(
         await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
         var actorMemberId = await caller.RequireAsync(command.TenantId, cancellationToken);
 
-        var project = await projects.FindAsync(command.TenantId, command.ProjectId, cancellationToken)
-            ?? throw ProjectsNotFound.Project(command.ProjectId);
-        var story = project.Stories.FirstOrDefault(candidate => candidate.Id == command.StoryId)
-            ?? throw ProjectsNotFound.Story(command.StoryId);
-        ProjectVersions.Ensure(project, command.ExpectedVersion);
+        var (project, story) = await ProjectStoryLoader.LoadForWriteAsync(
+            projects, command.TenantId, command.ProjectId, command.StoryId, command.ExpectedVersion, cancellationToken);
 
         var request = command.Request;
         if (request.AssigneeMemberId is { } assigneeId
@@ -311,11 +306,8 @@ public sealed class MoveProjectStoryHandler(
         await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
         var actorMemberId = await caller.RequireAsync(command.TenantId, cancellationToken);
 
-        var project = await projects.FindAsync(command.TenantId, command.ProjectId, cancellationToken)
-            ?? throw ProjectsNotFound.Project(command.ProjectId);
-        var story = project.Stories.FirstOrDefault(candidate => candidate.Id == command.StoryId)
-            ?? throw ProjectsNotFound.Story(command.StoryId);
-        ProjectVersions.Ensure(project, command.ExpectedVersion);
+        var (project, story) = await ProjectStoryLoader.LoadForWriteAsync(
+            projects, command.TenantId, command.ProjectId, command.StoryId, command.ExpectedVersion, cancellationToken);
 
         // El validador ya garantizó que es un nombre de columna.
         if (!MoveProjectStoryColumn.TryParse(command.Request.Column, out var column))

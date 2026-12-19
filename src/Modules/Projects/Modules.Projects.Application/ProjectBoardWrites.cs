@@ -32,11 +32,8 @@ public sealed class DeleteProjectStoryHandler(
         await ProjectsAuthorization.EnsureAsync(
             executionContext, tenantModules, command.TenantId, ProjectsPermissions.Manage, cancellationToken);
 
-        var project = await projects.FindAsync(command.TenantId, command.ProjectId, cancellationToken)
-            ?? throw ProjectsNotFound.Project(command.ProjectId);
-        var story = project.Stories.FirstOrDefault(candidate => candidate.Id == command.StoryId)
-            ?? throw ProjectsNotFound.Story(command.StoryId);
-        ProjectVersions.Ensure(project, command.ExpectedVersion);
+        var (project, story) = await ProjectStoryLoader.LoadForWriteAsync(
+            projects, command.TenantId, command.ProjectId, command.StoryId, command.ExpectedVersion, cancellationToken);
 
         var hasTime = await timeProbe.HasTimeAsync(command.TenantId, story.Id, cancellationToken);
         var now = clock.UtcNow;
