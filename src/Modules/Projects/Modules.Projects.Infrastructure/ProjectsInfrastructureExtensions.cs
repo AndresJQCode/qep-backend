@@ -32,6 +32,9 @@ public static class ProjectsInfrastructureExtensions
         services.AddScoped<IProjectsAuditPublisher, ProjectsAuditPublisher>();
         services.AddScoped<IProjectStoryTimeProbe, ProjectStoryTimeProbe>();
 
+        // Retención de usuarios: no se borra a quien es responsable o dejó actividad (retención de usuarios, IUserReferenceProbe).
+        services.AddScoped<IUserReferenceProbe, ProjectsUserReferenceProbe>();
+
         // Lo de la empresa que se elimina (tenancy-y-servicios.md, «Eliminar una empresa»).
         services.AddScoped<ITenantDataPurger, ProjectsTenantDataPurger>();
 
