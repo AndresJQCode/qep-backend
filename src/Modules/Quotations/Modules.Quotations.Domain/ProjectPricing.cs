@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using BuildingBlocks.Domain.Catalog;
 
 namespace Modules.Quotations.Domain;
@@ -113,6 +114,14 @@ public sealed record ProjectPricing(
         new ProjectSupport(0, null, null),
         [],
         ProjectClientViewSettings.Default);
+
+    /// <summary>
+    /// Tarjeta 554: la vista del cliente oculta el precio de cada fase. Sólo ocurre con precio por fase: en
+    /// <see cref="ProjectPricingMode.Global"/> la fase no tiene precio que ocultar y el único es el global. Con una variante por fase,
+    /// la tabla de líneas del PDF dejaría deducir ese precio, así que el PDF no la imprime. Única copia de la regla; no se guarda.
+    /// </summary>
+    [JsonIgnore]
+    public bool HidesPhasePrices => Mode == ProjectPricingMode.PerPhase && !ClientView.ShowPhasePrices;
 
     public bool Equals(ProjectPricing? other) =>
         other is not null
