@@ -98,6 +98,16 @@ public sealed class ProjectFromQuotationHandlerTests
     }
 
     [Fact]
+    public async Task ThePreviewNameFallsBackToTheQuotationNumberWithoutAPlanName()
+    {
+        _quotations.Facts[QuotationId] = Facts(planName: null);
+
+        var preview = await PreviewHandler().HandleAsync(new GetProjectQuotationPreviewQuery(Tenant, QuotationId), CancellationToken.None);
+
+        Assert.Equal("COT-0001", preview.Name);
+    }
+
+    [Fact]
     public async Task TheGateChecksExistenceThenApprovalThenAnExistingProject()
     {
         var handler = PreviewHandler();
