@@ -54,6 +54,16 @@ public sealed class ProjectFromQuotationHandlerTests
     private GetProjectQuotationPreviewHandler PreviewHandler() =>
         new(new FakeExecutionContext(Tenant, Manager), new FakeTenantModules(), Gate(), _members);
 
+    private readonly FakeProjectsUnitOfWork _unitOfWork = new();
+
+    private static Project ProjectOfTheQuotation() => Project.CreateFromQuotation(
+        Tenant,
+        "Portal",
+        LeadId,
+        new ProjectQuotationOrigin(QuotationId, "COT-0001", ClientId, "Verde Esencial S.A.S."),
+        new QuotedScope([], [], string.Empty, string.Empty),
+        DateTimeOffset.UtcNow);
+
     private CreateProjectFromQuotationHandler CreateHandler() => new(
         new FakeExecutionContext(Tenant, Manager),
         new FakeTenantModules(),
@@ -61,7 +71,7 @@ public sealed class ProjectFromQuotationHandlerTests
         Gate(),
         _members,
         _projects,
-        new FakeProjectsUnitOfWork(),
+        _unitOfWork,
         new FakeProjectsAuditPublisher(),
         new CreateProjectFromQuotationValidator(),
         new ProjectBoardComposer(_members));
@@ -132,7 +142,85 @@ public sealed class ProjectFromQuotationHandlerTests
             new ProjectQuotationOrigin(QuotationId, "COT-0001", ClientId, "Verde Esencial S.A.S."),
             new QuotedScope([], [], string.Empty, string.Empty),
             DateTimeOffset.UtcNow));
-        var taken = await Assert.ThrowsAsync<ResourceConflictException>(() => handler.HandleAsync(query, CancellationToken.None));
+        var taken = await Assert.ThrowsAnyAsync<ResourceConflictException>(() => handler.HandleAsync(query, CancellationToken.None));
         Assert.Equal("projects.project.quotation_has_project", taken.Code);
+    }
+
+    [Fact]
+    public async Task ThePreviewOfAQuotationWithProjectIs409WithItsProjectId()
+    {
+        _quotations.Facts[QuotationId] = Facts();
+        var existing = ProjectOfTheQuotation();
+        _projects.Add(existing);
+
+        var taken = await Assert.ThrowsAsync<ProjectQuotationHasProjectException>(
+            () => PreviewHandler().HandleAsync(new GetProjectQuotationPreviewQuery(Tenant, QuotationId), CancellationToken.None));
+
+        Assert.Equal("projects.project.quotation_has_project", taken.Code);
+        Assert.Equal(existing.Id, taken.ProjectId);
+        Assert.Equal(existing.Id, taken.ProblemExtensions["projectId"]);
+    }
+
+    [Fact]
+    public async Task CreatingForAQuotationWithProjectIs409WithItsProjectId()
+    {
+        _quotations.Facts[QuotationId] = Facts();
+        _members.Eligible.Add(new ProjectsMember(LeadId, "Lina Líder", "lina@example.com"));
+        var existing = ProjectOfTheQuotation();
+        _projects.Add(existing);
+
+        var taken = await Assert.ThrowsAsync<ProjectQuotationHasProjectException>(() => CreateHandler().HandleAsync(
+            new CreateProjectFromQuotationCommand(Tenant, new CreateProjectFromQuotationRequest(QuotationId, "Otro", LeadId)),
+            CancellationToken.None));
+
+        Assert.Equal("projects.project.quotation_has_project", taken.Code);
+        Assert.Equal(existing.Id, taken.ProjectId);
+        Assert.Equal(existing.Id, taken.ProblemExtensions["projectId"]);
+        Assert.Equal(0, _unitOfWork.Saves);
+    }
+
+    [Fact]
+    public async Task WhenTheUniqueIndexSeparatesTwoCreationsTheLoserGetsTheWinnersId()
+    {
+        _quotations.Facts[QuotationId] = Facts();
+        _members.Eligible.Add(new ProjectsMember(LeadId, "Lina Líder", "lina@example.com"));
+        var winner = ProjectOfTheQuotation();
+        var indexConflict = new ResourceConflictException("projects.project.quotation_has_project", "That quotation already has a project.");
+        // La otra creación gana la carrera entre la compuerta y el guardado: el índice único responde por ella. El repositorio de memoria
+        // ya tiene el proyecto de ésta (Add); la base, que es lo que se relee, no: sólo tiene al ganador.
+        _unitOfWork.OnSave = () =>
+        {
+            _projects.Stored.Clear();
+            _projects.Add(winner);
+            throw indexConflict;
+        };
+
+        var lost = await Assert.ThrowsAsync<ProjectQuotationHasProjectException>(() => CreateHandler().HandleAsync(
+            new CreateProjectFromQuotationCommand(Tenant, new CreateProjectFromQuotationRequest(QuotationId, "Otro", LeadId)),
+            CancellationToken.None));
+
+        Assert.Equal("projects.project.quotation_has_project", lost.Code);
+        Assert.Equal(winner.Id, lost.ProjectId);
+        Assert.Same(indexConflict, lost.InnerException);
+    }
+
+    [Fact]
+    public async Task AConflictWithoutAWinnerKeepsThePlain409()
+    {
+        _quotations.Facts[QuotationId] = Facts();
+        _members.Eligible.Add(new ProjectsMember(LeadId, "Lina Líder", "lina@example.com"));
+        var indexConflict = new ResourceConflictException("projects.project.quotation_has_project", "That quotation already has a project.");
+        // La base no tiene ningún proyecto de la cotización (el de esta creación no se guardó): la relectura no encuentra ganador.
+        _unitOfWork.OnSave = () =>
+        {
+            _projects.Stored.Clear();
+            throw indexConflict;
+        };
+
+        var lost = await Assert.ThrowsAsync<ResourceConflictException>(() => CreateHandler().HandleAsync(
+            new CreateProjectFromQuotationCommand(Tenant, new CreateProjectFromQuotationRequest(QuotationId, "Otro", LeadId)),
+            CancellationToken.None));
+
+        Assert.Same(indexConflict, lost);
     }
 }

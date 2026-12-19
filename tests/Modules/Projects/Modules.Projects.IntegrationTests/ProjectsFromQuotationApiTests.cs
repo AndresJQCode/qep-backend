@@ -163,13 +163,35 @@ public sealed class ProjectsFromQuotationApiTests
         using var manager = CreateManager(factory);
         var body = CreateBody(setup.Quotation.Id, setup.Members.Lead.MembershipId);
         using var first = await SendAsync(manager, HttpMethod.Post, FromQuotation, body);
-        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        var firstId = (await JsonOfAsync(first, HttpStatusCode.Created)).GetProperty("id").GetGuid();
 
         using var second = await SendAsync(
-            manager, HttpMethod.Post, FromQuotation, body, evidenceFile: "projects_create_twice_conflict.json");
+            manager, HttpMethod.Post, FromQuotation, body, evidenceFile: "projects_from_quotation_conflict_project_id.json");
 
         Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
         Assert.Equal("projects.project.quotation_has_project", (await ProblemOfAsync(second)).Code);
+        Assert.Equal(firstId, (await ProblemExtensionAsync(second, "projectId")).GetGuid());
+    }
+
+    [Fact]
+    public async Task ThePreviewOfAQuotationWithProjectIs409WithItsProjectId()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedAsync(factory);
+        using var manager = CreateManager(factory);
+        using var created = await SendAsync(
+            manager, HttpMethod.Post, FromQuotation, CreateBody(setup.Quotation.Id, setup.Members.Lead.MembershipId));
+        var id = (await JsonOfAsync(created, HttpStatusCode.Created)).GetProperty("id").GetGuid();
+
+        using var preview = await SendAsync(
+            manager, HttpMethod.Get, $"{ProjectsUrl()}/quotations/{setup.Quotation.Id}/project-preview",
+            evidenceFile: "projects_preview_conflict_project_id.json");
+
+        Assert.Equal(HttpStatusCode.Conflict, preview.StatusCode);
+        Assert.Equal("projects.project.quotation_has_project", (await ProblemOfAsync(preview)).Code);
+        Assert.Equal(id, (await ProblemExtensionAsync(preview, "projectId")).GetGuid());
     }
 
     [Fact]
@@ -189,6 +211,12 @@ public sealed class ProjectsFromQuotationApiTests
         using var two = responses[1];
 
         Assert.Equal([HttpStatusCode.Created, HttpStatusCode.Conflict], responses.Select(response => response.StatusCode).Order());
+        // La que pierde, también cuando la separa el índice único, dice cuál ganó.
+        var created = responses.Single(response => response.StatusCode == HttpStatusCode.Created);
+        var conflict = responses.Single(response => response.StatusCode == HttpStatusCode.Conflict);
+        var winnerId = (await JsonOfAsync(created, HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        Assert.Equal("projects.project.quotation_has_project", (await ProblemOfAsync(conflict)).Code);
+        Assert.Equal(winnerId, (await ProblemExtensionAsync(conflict, "projectId")).GetGuid());
         await using var scope = factory.Services.CreateAsyncScope();
         var rows = await scope.ServiceProvider.GetRequiredService<IProjectRepository>()
             .ListAsync(Guid.Parse(TenantId), null, null, TestContext.Current.CancellationToken);
