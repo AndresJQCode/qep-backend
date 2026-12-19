@@ -49,9 +49,9 @@ public sealed class QuotationPdfProvider(
         // cambiar un texto del PDF también lo vence.
         var pdfContent = await pdfContentStore.GetAsync(quotation.TenantId, cancellationToken);
         var language = regional?.Language;
-        // Una cotización con plan cuya vista oculta el precio de las fases no imprime sus líneas (tarjeta 554): la regla es una sola,
-        // la del dominio, y se lee aquí una vez para la huella y para el documento.
-        var hidesItems = quotation.HasProjectPlan && quotation.ProjectPricing is { HidesPhasePrices: true };
+        // Una cotización con plan cuya vista oculta el precio de las fases no imprime sus líneas (tarjeta 554): la regla entera es
+        // una propiedad del dominio, y se lee aquí una vez para la huella y para el documento.
+        var hidesItems = quotation.PdfHidesItems;
         var contentFingerprint = QuotationPdfSectionsBuilder.Fingerprint(pdfContent, QuotationPdfKind.Quotation, language, hidesItems);
 
         // Generar cuesta una llamada de red a `qcode-pdf` mas una subida a R2, y la mayoria de

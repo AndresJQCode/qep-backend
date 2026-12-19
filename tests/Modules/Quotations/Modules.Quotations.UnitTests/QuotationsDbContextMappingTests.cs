@@ -48,6 +48,19 @@ public sealed class QuotationsDbContextMappingTests
         Assert.False(property.IsNullable);
     }
 
+    /// <summary>Tarjeta 555: si el PDF oculta las líneas se calcula del plan y del precio guardado; no es columna ni va en el
+    /// <c>jsonb</c>. Guardarla congelaría una decisión que cambia cuando el asesor cambia la vista del cliente.</summary>
+    [Fact]
+    public void PdfHidesItemsIsDerivedAndNeverPersisted()
+    {
+        using var context = new QuotationsDbContextFactory().CreateDbContext([]);
+        var model = context.GetService<IDesignTimeModel>().Model;
+
+        var quotation = model.FindEntityType(typeof(Quotation))!;
+
+        Assert.Null(quotation.FindProperty(nameof(Quotation.PdfHidesItems)));
+    }
+
     /// <summary>
     /// El unitario con descuento se deriva de cantidad, precio y descuento cada vez que se lee:
     /// no hay columna, no hay migracion, y una linea guardada antes de que el campo existiera lo

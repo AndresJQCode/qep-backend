@@ -121,22 +121,39 @@ internal sealed class ProjectPricingFixtures
             support ?? new ProjectSupport(0, null, null),
             milestones ?? []);
 
+    /// <summary>El mismo guardado, pero con un precio global, sin valores por fase ni por ítem (el global es el único precio).</summary>
+    public ProjectPricingEdit GlobalEdit() =>
+        new(
+            ProjectPricingMode.Global,
+            68_000_000m,
+            DevelopmentType,
+            ProjectBillingMode.Fixed,
+            Rates,
+            [
+                new ProjectPhasePriceEdit(Discovery, false, null),
+                new ProjectPhasePriceEdit(Build, false, null),
+                new ProjectPhasePriceEdit(Testing, false, null),
+                new ProjectPhasePriceEdit(GoLive, false, null),
+                new ProjectPhasePriceEdit(Mobile, false, null)
+            ],
+            new[] { Workshops, Survey, Modules, TestPlan, Training, InitialSupport, App }
+                .Select(item => new ProjectItemPriceEdit(item, null, null))
+                .ToList(),
+            new ProjectSupport(0, null, null),
+            [Percent("Al aprobar", 100m)]);
+
     public static readonly string ClientRequest = "Un portal para agendar citas con cinco sedes";
 
     /// <summary>El prototipo en «Pricing», con el 40/30/30 y la vigencia, sin empresa (IVA del catálogo y moneda del tenant): lo
     /// que el líder dejaría guardado.</summary>
-    public Quotation PricedQuotation(ProjectClientViewSettings? view = null, ProjectSupport? support = null)
+    public Quotation PricedQuotation(ProjectClientViewSettings? view = null, ProjectSupport? support = null, ProjectPricingEdit? edit = null)
     {
         var lead = new MemberId(Guid.CreateVersion7());
         var estimator = new MemberId(Guid.CreateVersion7());
         var now = new DateTimeOffset(2026, 12, 15, 12, 0, 0, TimeSpan.Zero);
-        var quotation = Quotation.CreateProjectPlan(
-            QuotationId.New(), Guid.CreateVersion7(), "COT-2026-0001", Guid.CreateVersion7(), lead,
-            new ProjectPlanHeader("Portal de pacientes", ClientRequest, estimator.Value, null), "COP", false, [], lead, now);
-        quotation.ReplaceProjectPlanScope(UnpricedScope(), estimator, now);
-        quotation.SubmitProjectScope(estimator, now);
+        var quotation = SubmittedQuotation(lead, estimator, now);
         quotation.ApplyProjectPricing(
-            Edit(
+            edit ?? Edit(
                 [
                     Percent("Al aprobar", 40m),
                     Percent("Al entregar construcción", 30m, ProjectMilestoneTrigger.PhaseDelivery, Build),
@@ -154,6 +171,25 @@ internal sealed class ProjectPricingFixtures
             quotation.SetProjectClientView(view, lead, now);
         }
 
+        return quotation;
+    }
+
+    /// <summary>El plan con su alcance entregado por el estimador y sin precio guardado: lo que queda antes del primer guardado de
+    /// precio.</summary>
+    public Quotation UnpricedQuotation()
+    {
+        var lead = new MemberId(Guid.CreateVersion7());
+        var estimator = new MemberId(Guid.CreateVersion7());
+        return SubmittedQuotation(lead, estimator, new DateTimeOffset(2026, 12, 15, 12, 0, 0, TimeSpan.Zero));
+    }
+
+    private Quotation SubmittedQuotation(MemberId lead, MemberId estimator, DateTimeOffset now)
+    {
+        var quotation = Quotation.CreateProjectPlan(
+            QuotationId.New(), Guid.CreateVersion7(), "COT-2026-0001", Guid.CreateVersion7(), lead,
+            new ProjectPlanHeader("Portal de pacientes", ClientRequest, estimator.Value, null), "COP", false, [], lead, now);
+        quotation.ReplaceProjectPlanScope(UnpricedScope(), estimator, now);
+        quotation.SubmitProjectScope(estimator, now);
         return quotation;
     }
 
