@@ -35,16 +35,54 @@ public enum ProjectBoardAction
 {
     MoveStory,
     EditStory,
+    CreateStory,
+    CreateEpic,
+    RenameEpic,
+    DeleteStory,
 }
 
 /// <summary>Una sola fuente de <c>allowedActions</c> para el tablero y el detalle de una historia (calco de <c>ProjectQuotationActions</c>):
-/// ambos ofrecen mover y editar con <c>projects.work</c> y nada sin él. La pantalla no replica la regla de permisos.</summary>
+/// ambos ofrecen mover y editar con <c>projects.work</c>; el tablero suma crear historia, crear y renombrar épicas con
+/// <c>projects.manage</c> y el detalle suma borrar cuando la historia se puede borrar. Sin permiso, nada. La pantalla no replica la regla
+/// de permisos ni la de borrado.</summary>
 public static class ProjectBoardActions
 {
-    public static IReadOnlyList<string> For(IExecutionContext executionContext) =>
-        executionContext.HasPermission(ProjectsPermissions.Work)
-            ? [nameof(ProjectBoardAction.MoveStory), nameof(ProjectBoardAction.EditStory)]
-            : [];
+    public static IReadOnlyList<string> For(IExecutionContext executionContext)
+    {
+        var actions = new List<string>();
+        AddWork(executionContext, actions);
+        if (executionContext.HasPermission(ProjectsPermissions.Manage))
+        {
+            actions.Add(nameof(ProjectBoardAction.CreateStory));
+            actions.Add(nameof(ProjectBoardAction.CreateEpic));
+            actions.Add(nameof(ProjectBoardAction.RenameEpic));
+        }
+
+        return actions;
+    }
+
+    /// <summary><paramref name="canDelete"/> es la regla de borrado ya resuelta (permiso, alcance y tiempo), que se comprueba una sola vez
+    /// en <c>ProjectStoryDetailComposer.CanDeleteAsync</c>.</summary>
+    public static IReadOnlyList<string> ForStory(IExecutionContext executionContext, bool canDelete)
+    {
+        var actions = new List<string>();
+        AddWork(executionContext, actions);
+        if (canDelete)
+        {
+            actions.Add(nameof(ProjectBoardAction.DeleteStory));
+        }
+
+        return actions;
+    }
+
+    private static void AddWork(IExecutionContext executionContext, List<string> actions)
+    {
+        if (executionContext.HasPermission(ProjectsPermissions.Work))
+        {
+            actions.Add(nameof(ProjectBoardAction.MoveStory));
+            actions.Add(nameof(ProjectBoardAction.EditStory));
+        }
+    }
 }
 
 /// <summary>El detalle de una historia con la versión del proyecto que lo protege: el endpoint la pone en el <c>ETag</c>; el cuerpo
@@ -60,7 +98,8 @@ public sealed record ProjectStoryResult(ProjectStoryDetailDto Story, long Versio
 public sealed class ProjectStoryDetailComposer(
     IExecutionContext executionContext,
     IProjectsMemberDirectory members,
-    IServiceTypeRepository serviceTypes)
+    IServiceTypeRepository serviceTypes,
+    IProjectStoryTimeProbe timeProbe)
 {
     public async Task<ProjectStoryResult> ComposeAsync(
         Guid tenantId,
@@ -80,19 +119,20 @@ public sealed class ProjectStoryDetailComposer(
 
         string? NameOf(Guid? id) => id is { } value ? names.GetValueOrDefault(value) ?? ProjectBoardComposer.NoName : null;
 
+        async Task<string?> ServiceTypeNameAsync(Guid typeId) =>
+            (await serviceTypes.ListAsync(tenantId, cancellationToken)).FirstOrDefault(type => type.Id == typeId)?.Name;
+
         var located = story.SourceItemId is { } itemId ? project.QuotedScope?.Locate(itemId) : null;
         StoryQuotedItemDto? quotedItem = null;
         if (located is { } found)
         {
-            string? serviceTypeName = null;
-            if (found.Item.ServiceTypeId is { } typeId)
-            {
-                serviceTypeName = (await serviceTypes.ListAsync(tenantId, cancellationToken))
-                    .FirstOrDefault(type => type.Id == typeId)?.Name;
-            }
-
+            var serviceTypeName = found.Item.ServiceTypeId is { } typeId ? await ServiceTypeNameAsync(typeId) : null;
             quotedItem = new StoryQuotedItemDto(found.Item.Text, found.Item.Detail, found.Phase?.Name, serviceTypeName);
         }
+
+        // El tipo de servicio de una historia agregada; el de una del alcance sigue en quotedItem.
+        Guid? addedServiceTypeId = story.SourceItemId is null ? story.ServiceTypeId : null;
+        var addedServiceTypeName = addedServiceTypeId is { } addedTypeId ? await ServiceTypeNameAsync(addedTypeId) : null;
 
         var detail = new ProjectStoryDetailDto(
             story.Id,
@@ -105,6 +145,8 @@ public sealed class ProjectStoryDetailComposer(
             story.AssigneeMemberId is { } assignee ? names.GetValueOrDefault(assignee) : null,
             story.DueDate,
             story.OutOfScope,
+            addedServiceTypeId,
+            addedServiceTypeName,
             quotedItem,
             story.Criteria.Select(criterion => new AcceptanceCriterionDto(criterion.Id, criterion.Text, criterion.Done)).ToList(),
             activity
@@ -115,10 +157,17 @@ public sealed class ProjectStoryDetailComposer(
                     row.Kind == StoryActivityKind.Moved ? row.FromColumn?.ToString() : row.Kind == StoryActivityKind.Assigned ? NameOf(row.FromMemberId) : null,
                     row.Kind == StoryActivityKind.Moved ? row.ToColumn?.ToString() : row.Kind == StoryActivityKind.Assigned ? NameOf(row.ToMemberId) : null))
                 .ToList(),
-            ProjectBoardActions.For(executionContext),
+            ProjectBoardActions.ForStory(executionContext, await CanDeleteAsync(tenantId, project, story, cancellationToken)),
             project.Version);
         return new ProjectStoryResult(detail, project.Version);
     }
+
+    /// <summary>Borrar se ofrece con <c>projects.manage</c>, si el alcance lo permite y si no tiene tiempo; el puerto de tiempo sólo se
+    /// consulta cuando las dos primeras condiciones se cumplen.</summary>
+    private async Task<bool> CanDeleteAsync(Guid tenantId, Project project, ProjectStory story, CancellationToken cancellationToken) =>
+        executionContext.HasPermission(ProjectsPermissions.Manage)
+        && project.CanRemoveStory(story)
+        && !await timeProbe.HasTimeAsync(tenantId, story.Id, cancellationToken);
 }
 
 public sealed record GetProjectStoryQuery(Guid TenantId, Guid ProjectId, Guid StoryId) : IQuery<ProjectStoryResult>;
@@ -308,11 +357,7 @@ public sealed class UpdateProjectStoryValidator : AbstractValidator<UpdateProjec
 {
     public UpdateProjectStoryValidator()
     {
-        RuleFor(request => request.Title)
-            .Cascade(CascadeMode.Stop)
-            .NotEmpty().WithMessage("Escribe el título de la historia.")
-            .Must(title => title!.Trim().Length <= ProjectStory.TitleMaxLength)
-            .WithMessage($"El título admite hasta {ProjectStory.TitleMaxLength} caracteres.");
+        RuleFor(request => request.Title).StoryTitle();
         RuleFor(request => request.Description)
             .Must(description => description!.Trim().Length <= ProjectStory.DescriptionMaxLength)
             .When(request => request.Description is not null)
@@ -342,6 +387,17 @@ public sealed class UpdateProjectStoryValidator : AbstractValidator<UpdateProjec
                     .WithMessage($"Cada criterio admite hasta {AcceptanceCriterion.TextMaxLength} caracteres.");
             });
     }
+}
+
+/// <summary>La regla de título de una historia, una sola para editarla y crearla: obligatorio y de hasta
+/// <see cref="ProjectStory.TitleMaxLength"/> caracteres recortado, con los mismos mensajes.</summary>
+internal static class ProjectStoryRules
+{
+    public static IRuleBuilderOptions<T, string?> StoryTitle<T>(this IRuleBuilder<T, string?> rule) =>
+        rule
+            .NotEmpty().WithMessage("Escribe el título de la historia.")
+            .Must(title => title is null || title.Trim().Length <= ProjectStory.TitleMaxLength)
+            .WithMessage($"El título admite hasta {ProjectStory.TitleMaxLength} caracteres.");
 }
 
 /// <summary>La columna es uno de los nombres de <see cref="StoryColumn"/>, sin distinguir mayúsculas y nunca un número (un

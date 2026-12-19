@@ -183,7 +183,8 @@ public sealed class ListProjectMembersHandler(
 /// El tablero tal como la pantalla lo dibuja, compartido por crear y leer: una sola llamada a <c>FindNamesAsync</c> con el responsable y los
 /// asignados; las épicas por <c>Position</c> y las historias por <c>Number</c>. <c>LoggedMinutes</c> vale 0 hasta que exista el registro
 /// de tiempo; <c>AllowedActions</c> sale de <see cref="ProjectBoardActions"/>, la misma fuente que el detalle de una historia: cada
-/// rebanada agrega las suyas.
+/// rebanada agrega las suyas. Lo comparten también borrar una historia y crear o renombrar una épica, que devuelven el tablero entero
+/// para que la pantalla repinte con la versión nueva y el contador de fuera del alcance recalculado, sin un segundo viaje.
 /// </summary>
 public sealed class ProjectBoardComposer(IExecutionContext executionContext, IProjectsMemberDirectory members)
 {

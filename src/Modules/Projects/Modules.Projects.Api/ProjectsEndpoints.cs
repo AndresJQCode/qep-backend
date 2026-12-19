@@ -51,6 +51,45 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        group.MapPost("/{id:guid}/stories", CreateStoryAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Accepts<CreateProjectStoryRequest>("application/json")
+            .Produces<ProjectStoryDetailDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        group.MapDelete("/{id:guid}/stories/{storyId:guid}", DeleteStoryAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Produces<ProjectBoardDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        group.MapPost("/{id:guid}/epics", CreateEpicAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Accepts<ProjectEpicWriteRequest>("application/json")
+            .Produces<ProjectBoardDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        group.MapPut("/{id:guid}/epics/{epicId:guid}", RenameEpicAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Accepts<ProjectEpicWriteRequest>("application/json")
+            .Produces<ProjectBoardDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
         group.MapGet("/{id:guid}/stories/{storyId:guid}", GetStoryAsync)
             .RequireAuthorization(ProjectsPermissions.Read)
             .Produces<ProjectStoryDetailDto>()
@@ -207,6 +246,60 @@ public static class ProjectsEndpoints
             await dispatcher.SendAsync(
                 new MoveProjectStoryCommand(tenantId, id, storyId, ProjectsIfMatch.RequireVersion(httpContext, "project"), request),
                 cancellationToken));
+
+    /// <summary>Crea una historia y devuelve su detalle con la versión nueva: la pantalla abre el panel de la historia recién creada y manda el
+    /// siguiente <c>If-Match</c> con la versión del cuerpo (la SPA no lee el <c>ETag</c> por CORS), sin releer el tablero. <c>ServiceTypeId</c>
+    /// es obligatorio en un proyecto con cotización y se ignora en uno en blanco.</summary>
+    private static async Task<IResult> CreateStoryAsync(
+        Guid tenantId,
+        Guid id,
+        CreateProjectStoryRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var created = await dispatcher.SendAsync(
+            new CreateProjectStoryCommand(tenantId, id, ProjectsIfMatch.RequireVersion(httpContext, "project"), request),
+            cancellationToken);
+        httpContext.Response.Headers.ETag = $"\"{created.Version}\"";
+        return Results.Created($"/api/v1/tenants/{tenantId}/projects/{id}/stories/{created.Story.Id}", created.Story);
+    }
+
+    /// <summary>Borra una historia y devuelve el tablero entero, no un 204: la pantalla que borra es el tablero y necesita la versión nueva
+    /// (la SPA la lee del cuerpo, no del <c>ETag</c>), el <c>outOfScopeCount</c> recalculado y las historias que quedan, sin un segundo
+    /// viaje.</summary>
+    private static async Task<IResult> DeleteStoryAsync(
+        Guid tenantId, Guid id, Guid storyId, IRequestDispatcher dispatcher, HttpContext httpContext, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new DeleteProjectStoryCommand(tenantId, id, storyId, ProjectsIfMatch.RequireVersion(httpContext, "project")), cancellationToken));
+
+    /// <summary>Crea una épica y devuelve el tablero entero: la pantalla que gestiona épicas es el tablero y necesita la versión nueva (la SPA
+    /// la lee del cuerpo, no del <c>ETag</c>) y las épicas en orden, que es lo que repinta, sin un segundo viaje.</summary>
+    private static async Task<IResult> CreateEpicAsync(
+        Guid tenantId,
+        Guid id,
+        ProjectEpicWriteRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var board = await dispatcher.SendAsync(
+            new CreateProjectEpicCommand(tenantId, id, ProjectsIfMatch.RequireVersion(httpContext, "project"), request), cancellationToken);
+        return Results.Created($"/api/v1/tenants/{tenantId}/projects/{id}", board);
+    }
+
+    /// <summary>Renombra una épica y devuelve el tablero entero, por la misma razón que crearla.</summary>
+    private static async Task<IResult> RenameEpicAsync(
+        Guid tenantId,
+        Guid id,
+        Guid epicId,
+        ProjectEpicWriteRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new RenameProjectEpicCommand(tenantId, id, epicId, ProjectsIfMatch.RequireVersion(httpContext, "project"), request),
+            cancellationToken));
 
     /// <summary>La versión del proyecto va en el <c>ETag</c> y también en el cuerpo (<c>ProjectStoryDetailDto.Version</c>): la SPA es de otro
     /// origen y la política CORS no expone el <c>ETag</c>, así que el panel lee la del cuerpo para mandar el siguiente <c>If-Match</c> sin

@@ -29,6 +29,8 @@ public sealed class Project
 
     private readonly List<ProjectStoryActivity> _pendingActivity = [];
 
+    private readonly List<Guid> _removedStoryIds = [];
+
     private Project()
     {
         Name = string.Empty;
@@ -55,6 +57,10 @@ public sealed class Project
 
     /// <summary>La foto del alcance aprobado; <c>null</c> en un proyecto sin cotización.</summary>
     public QuotedScope? QuotedScope { get; private set; }
+
+    /// <summary>El número más alto que el proyecto entregó alguna vez a una historia; nunca baja, así que una clave <c>HU-n</c> borrada
+    /// no se reutiliza. Lo escribe el agregado; un pod viejo que no conoce la columna la deja en 0 y <see cref="NextStoryNumber"/> lo cubre.</summary>
+    public int LastStoryNumber { get; private set; }
 
     public long Version { get; private set; }
 
@@ -106,15 +112,16 @@ public sealed class Project
             project._epics.Add(epic);
             foreach (var item in phase.Items)
             {
-                project.AddStory(ProjectStory.FromItem(tenantId, project.Id, epic.Id, ++number, item, now), actorMemberId, now);
+                project.AppendStory(ProjectStory.FromItem(tenantId, project.Id, epic.Id, ++number, item, now), actorMemberId, now);
             }
         }
 
         foreach (var item in scope.Items)
         {
-            project.AddStory(ProjectStory.FromItem(tenantId, project.Id, null, ++number, item, now), actorMemberId, now);
+            project.AppendStory(ProjectStory.FromItem(tenantId, project.Id, null, ++number, item, now), actorMemberId, now);
         }
 
+        project.LastStoryNumber = number;
         return project;
     }
 
@@ -182,7 +189,112 @@ public sealed class Project
         return changed;
     }
 
-    private void AddStory(ProjectStory story, Guid? actorMemberId, DateTimeOffset now)
+    /// <summary>Los ids de las historias que el agregado quitó, una sola vez: la unidad de trabajo borra su actividad en el mismo
+    /// <c>SaveChanges</c> (calco de <see cref="PullActivity"/>).</summary>
+    public IReadOnlyList<Guid> PullRemovedStoryIds()
+    {
+        var removed = _removedStoryIds.ToArray();
+        _removedStoryIds.Clear();
+        return removed;
+    }
+
+    /// <summary>Agrega una historia en <c>ToDo</c> con la clave siguiente. En un proyecto con cotización nace fuera del alcance cotizado y
+    /// pide tipo de servicio; en uno en blanco no lleva marca y el tipo se ignora. Una épica ajena o un tipo faltante fallan antes de tocar nada.</summary>
+    public ProjectStory AddStory(string title, Guid? epicId, Guid? serviceTypeId, Guid actorMemberId, DateTimeOffset now)
+    {
+        if (epicId is { } epic && _epics.All(candidate => candidate.Id != epic))
+        {
+            throw new ProjectsDomainException(
+                ProjectsErrorCodes.StoryEpicNotFound,
+                "The epic does not belong to this project.",
+                new Dictionary<string, string[]>(StringComparer.Ordinal) { ["EpicId"] = ["Esa épica ya no está en el proyecto."] });
+        }
+
+        var fromQuotation = QuotationId is not null;
+        if (fromQuotation && serviceTypeId is null)
+        {
+            throw new ProjectsDomainException(
+                ProjectsErrorCodes.StoryServiceTypeRequired,
+                "A story added to a quotation project needs a service type.",
+                new Dictionary<string, string[]>(StringComparer.Ordinal)
+                {
+                    ["ServiceTypeId"] = ["Elige el tipo de servicio de la historia."],
+                });
+        }
+
+        var number = NextStoryNumber();
+        var story = ProjectStory.Added(
+            TenantId, Id, epicId, number, title, fromQuotation, fromQuotation ? serviceTypeId : null, now);
+        LastStoryNumber = number;
+        AppendStory(story, actorMemberId, now);
+        Touch(now);
+        return story;
+    }
+
+    /// <summary>Quita una historia. En un proyecto con cotización sólo una agregada (<c>OutOfScope</c>); con tiempo registrado, ninguna
+    /// (<paramref name="hasTime"/> lo responde el puerto de tiempo). Falla antes de tocar nada; si pasa, el número queda gastado en
+    /// <see cref="LastStoryNumber"/>.</summary>
+    public void RemoveStory(Guid storyId, bool hasTime, DateTimeOffset now)
+    {
+        var story = RequireStory(storyId);
+        if (!CanRemoveStory(story))
+        {
+            throw new ProjectsDomainException(
+                ProjectsErrorCodes.StoryFromQuotedScope,
+                "A story of the quoted scope cannot be deleted.");
+        }
+
+        if (hasTime)
+        {
+            throw new ProjectsDomainException(
+                ProjectsErrorCodes.StoryHasTime,
+                "A story with logged time cannot be deleted.");
+        }
+
+        LastStoryNumber = NextStoryNumber() - 1;
+        _stories.Remove(story);
+        _removedStoryIds.Add(story.Id);
+        Touch(now);
+    }
+
+    /// <summary>La regla de borrado sin el tiempo: en un proyecto con cotización sólo se quita lo agregado después.</summary>
+    public bool CanRemoveStory(ProjectStory story)
+    {
+        ArgumentNullException.ThrowIfNull(story);
+        return QuotationId is null || story.OutOfScope;
+    }
+
+    /// <summary>Crea una épica al final del orden, sin fase de origen.</summary>
+    public ProjectEpic AddEpic(string name, DateTimeOffset now)
+    {
+        var position = _epics.Count == 0 ? 1 : _epics.Max(epic => epic.Position) + 1;
+        var epic = ProjectEpic.Create(TenantId, Id, position, name);
+        _epics.Add(epic);
+        Touch(now);
+        return epic;
+    }
+
+    /// <summary>Renombra una épica y devuelve si cambió: el mismo nombre (recortado) no sube la versión. La épica tiene que ser del
+    /// agregado (el handler ya respondió 404).</summary>
+    public bool RenameEpic(Guid epicId, string name, DateTimeOffset now)
+    {
+        var epic = _epics.FirstOrDefault(candidate => candidate.Id == epicId)
+            ?? throw new InvalidOperationException($"Epic {epicId} does not belong to project {Id}.");
+        if (!epic.Rename(name))
+        {
+            return false;
+        }
+
+        Touch(now);
+        return true;
+    }
+
+    /// <summary>El siguiente número: nunca uno ya entregado ni uno en uso. El <c>Max</c> con las historias cubre al pod viejo que no escribe
+    /// la columna durante el despliegue.</summary>
+    private int NextStoryNumber() =>
+        Math.Max(LastStoryNumber, _stories.Select(story => story.Number).DefaultIfEmpty(0).Max()) + 1;
+
+    private void AppendStory(ProjectStory story, Guid? actorMemberId, DateTimeOffset now)
     {
         _stories.Add(story);
         _pendingActivity.Add(ProjectStoryActivity.Created(story, actorMemberId, now));

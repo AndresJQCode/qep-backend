@@ -150,9 +150,9 @@ public sealed class ProjectsReadApiTests
         using var manager = CreateManager(factory);
         var created = await CreateProjectAsync(manager, setup);
         var id = created.GetProperty("id").GetGuid();
-        using var reader = CreateReader(factory);
 
-        using var response = await SendAsync(reader, HttpMethod.Get, $"{ProjectsUrl()}/{id}", evidenceFile: "projects_board.json");
+        // Lo lee quien lo creó: sus acciones permitidas (gestionar) son las mismas en las dos respuestas.
+        using var response = await SendAsync(manager, HttpMethod.Get, $"{ProjectsUrl()}/{id}", evidenceFile: "projects_board.json");
 
         var board = await JsonOfAsync(response);
         // Lo que devuelve crear es lo mismo que lo que lee el tablero.
@@ -192,8 +192,39 @@ public sealed class ProjectsReadApiTests
             ["MoveStory", "EditStory"],
             (await JsonOfAsync(asWorker)).GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()));
         Assert.Empty((await JsonOfAsync(asReader)).GetProperty("allowedActions").EnumerateArray());
-        // Gestionar no concede trabajar el tablero: sin projects.work el gerente tampoco ve las acciones.
-        Assert.Empty((await JsonOfAsync(asManager)).GetProperty("allowedActions").EnumerateArray());
+        // Gestionar no concede trabajar el tablero: sin projects.work el gerente no ve mover ni editar, sólo las de gestionar.
+        Assert.Equal(
+            ["CreateStory", "CreateEpic", "RenameEpic"],
+            (await JsonOfAsync(asManager)).GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()));
+    }
+
+    [Fact]
+    public async Task TheBoardOffersCreateAndEpicActionsOnlyWithProjectsManage()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedAsync(factory);
+        using var manager = CreateManager(factory);
+        var id = (await CreateProjectAsync(manager, setup)).GetProperty("id").GetGuid();
+        using var everything = CreateClient(
+            factory, SubjectId, TenantId,
+            Modules.Projects.Application.ProjectsPermissions.Read,
+            Modules.Projects.Application.ProjectsPermissions.Work,
+            Modules.Projects.Application.ProjectsPermissions.Manage);
+        using var reader = CreateReader(factory);
+
+        using var asManager = await SendAsync(
+            manager, HttpMethod.Get, $"{ProjectsUrl()}/{id}", evidenceFile: "projects_board_manager_actions.json");
+        using var asEverything = await SendAsync(everything, HttpMethod.Get, $"{ProjectsUrl()}/{id}");
+        using var asReader = await SendAsync(reader, HttpMethod.Get, $"{ProjectsUrl()}/{id}");
+
+        static string[] ActionsOf(JsonElement board) =>
+            board.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()!).ToArray();
+        Assert.Equal(["CreateStory", "CreateEpic", "RenameEpic"], ActionsOf(await JsonOfAsync(asManager)));
+        Assert.Equal(
+            ["MoveStory", "EditStory", "CreateStory", "CreateEpic", "RenameEpic"], ActionsOf(await JsonOfAsync(asEverything)));
+        Assert.Empty(ActionsOf(await JsonOfAsync(asReader)));
     }
 
     [Fact]
@@ -228,24 +259,6 @@ public sealed class ProjectsReadApiTests
         JsonValueKind.Array => [.. element.EnumerateArray().SelectMany(AllPropertyNames)],
         _ => [],
     };
-
-    /// <summary>Un rol «Desarrollo» con el id fijo del seed y una tarifa trampa, y un tipo de servicio real «Desarrollo» sobre un servicio del
-    /// catálogo: así el alcance cotizado resuelve nombres y las tarifas tienen dónde filtrarse si algo las copiara.</summary>
-    private static async Task<Guid> SeedRoleAndServiceTypeAsync(QepApiFactory factory)
-    {
-        using var catalog = CreateCatalogManager(factory);
-        using var roles = await SendAsync(catalog, HttpMethod.Put, $"{ProjectsUrl()}/roles", new
-        {
-            roles = new[] { new { id = DevelopmentRole, name = "Desarrollo", hourlyRate = 120_000m, archived = false } },
-        });
-        Assert.Equal(HttpStatusCode.OK, roles.StatusCode);
-        var service = await CreateCatalogProductAsync(catalog, "Desarrollo a la medida", "SRV-DEV", "Service");
-        using var type = await SendAsync(
-            catalog, HttpMethod.Post, $"{ProjectsUrl()}/service-types",
-            new { name = "Desarrollo", variantId = service.Variants[0].Id, isDefault = false });
-        Assert.Equal(HttpStatusCode.Created, type.StatusCode);
-        return (await JsonOfAsync(type, HttpStatusCode.Created)).GetProperty("id").GetGuid();
-    }
 
     [Fact]
     public async Task TheQuotedScopeIsTheApprovedOneWithoutPrices()
@@ -373,18 +386,7 @@ public sealed class ProjectsReadApiTests
         await using var _ = database;
         using var __ = factory;
         var members = await SeedMembersAsync(factory);
-        var id = Guid.CreateVersion7();
-        // El estado que alcanzará la rebanada del proyecto en blanco: ninguna ruta de ésta lo escribe.
-        await ExecuteSqlAsync(
-            factory,
-            $"""
-            INSERT INTO projects.projects
-                (id, tenant_id, name, status, customer_id, customer_name, quotation_id, quotation_number, responsible_member_id,
-                 quoted_scope, version, created_at, updated_at)
-            VALUES
-                ('{id}', '{TenantId}', 'Proyecto en blanco', 'Active', '{Guid.CreateVersion7()}', 'Verde Esencial S.A.S.', NULL, NULL,
-                 '{members.Worker.MembershipId}', NULL, 1, now(), now())
-            """);
+        var id = await InsertBlankProjectAsync(factory, members.Worker.MembershipId);
         using var reader = CreateReader(factory);
 
         using var scope = await SendAsync(

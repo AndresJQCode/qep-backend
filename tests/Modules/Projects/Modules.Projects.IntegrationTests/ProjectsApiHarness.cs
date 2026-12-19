@@ -131,6 +131,11 @@ internal static class ProjectsApiHarness
     public static HttpClient CreateWorkerClient(QepApiFactory factory, ProjectsQuotationSeed.Member member) =>
         CreateClient(factory, member.UserId.ToString(), TenantId, ProjectsPermissions.Read, ProjectsPermissions.Work);
 
+    /// <summary>El cliente de un miembro que gestiona proyectos: su <c>UserId</c> es el sujeto (quien crea una historia necesita membresía
+    /// activa) y pide <c>projects.read</c> y <c>projects.manage</c>.</summary>
+    public static HttpClient CreateManagerMemberClient(QepApiFactory factory, ProjectsQuotationSeed.Member member) =>
+        CreateClient(factory, member.UserId.ToString(), TenantId, ProjectsPermissions.Read, ProjectsPermissions.Manage);
+
     /// <summary>El cliente que además siembra el catálogo (productos y tasas): el stub concede sólo los permisos de tenancy.</summary>
     public static HttpClient CreateCatalogManager(QepApiFactory factory) =>
         CreateClient(
@@ -199,12 +204,56 @@ internal static class ProjectsApiHarness
         Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
 
-    /// <summary>Abre base, fábrica y tenant sembrado: el arranque que repiten todas las pruebas.</summary>
+    /// <summary>Un rol «Desarrollo» con el id fijo del seed y una tarifa trampa, y un tipo de servicio real «Desarrollo» sobre un servicio del
+    /// catálogo: así el alcance cotizado resuelve nombres y las tarifas tienen dónde filtrarse si algo las copiara.</summary>
+    public static async Task<Guid> SeedRoleAndServiceTypeAsync(QepApiFactory factory)
+    {
+        using var catalog = CreateCatalogManager(factory);
+        using var roles = await SendAsync(catalog, HttpMethod.Put, $"{ProjectsUrl()}/roles", new
+        {
+            roles = new[] { new { id = ProjectsQuotationSeed.DevelopmentRole, name = "Desarrollo", hourlyRate = 120_000m, archived = false } },
+        });
+        Assert.Equal(System.Net.HttpStatusCode.OK, roles.StatusCode);
+        return await SeedServiceTypeAsync(factory, "Desarrollo", "Desarrollo a la medida", "SRV-DEV");
+    }
+
+    /// <summary>Un tipo de servicio real con ese nombre, sobre un servicio nuevo del catálogo, creado por la API; devuelve su id.</summary>
+    public static async Task<Guid> SeedServiceTypeAsync(QepApiFactory factory, string name, string productName, string code)
+    {
+        using var catalog = CreateCatalogManager(factory);
+        var service = await CreateCatalogProductAsync(catalog, productName, code, "Service");
+        using var type = await SendAsync(
+            catalog, HttpMethod.Post, $"{ProjectsUrl()}/service-types",
+            new { name, variantId = service.Variants[0].Id, isDefault = false });
+        Assert.Equal(System.Net.HttpStatusCode.Created, type.StatusCode);
+        return System.Text.Json.JsonDocument.Parse(await BodyAsync(type)).RootElement.GetProperty("id").GetGuid();
+    }
+
+    /// <summary>Un proyecto en blanco insertado por SQL: el estado que alcanzará la rebanada del proyecto en blanco, y ninguna ruta de
+    /// ésta lo escribe. Sin épicas ni historias; el responsable es el miembro dado.</summary>
+    public static async Task<Guid> InsertBlankProjectAsync(QepApiFactory factory, Guid responsibleMemberId)
+    {
+        var id = Guid.CreateVersion7();
+        await ProjectsQuotationSeed.ExecuteSqlAsync(
+            factory,
+            $"""
+            INSERT INTO projects.projects
+                (id, tenant_id, name, status, customer_id, customer_name, quotation_id, quotation_number, responsible_member_id,
+                 quoted_scope, version, created_at, updated_at)
+            VALUES
+                ('{id}', '{TenantId}', 'Proyecto en blanco', 'Active', '{Guid.CreateVersion7()}', 'Verde Esencial S.A.S.', NULL, NULL,
+                 '{responsibleMemberId}', NULL, 1, now(), now())
+            """);
+        return id;
+    }
+
+    /// <summary>Abre base, fábrica y tenant sembrado: el arranque que repiten todas las pruebas. <paramref name="configureServices"/>
+    /// reemplaza un servicio en el host cuando una prueba necesita un doble.</summary>
     public static async Task<(PostgreSqlContainer Database, QepApiFactory Factory)> OpenAsync(
-        IEnumerable<TenantModuleKey>? modules = null)
+        IEnumerable<TenantModuleKey>? modules = null, Action<IServiceCollection>? configureServices = null)
     {
         var database = await StartDatabaseAsync();
-        var factory = new QepApiFactory(database.GetConnectionString());
+        var factory = new QepApiFactory(database.GetConnectionString(), configureServices);
         await SeedTenantAsync(factory, modules: modules);
         return (database, factory);
     }
@@ -251,6 +300,28 @@ internal static class ProjectsApiHarness
         }
 
         return response;
+    }
+
+    /// <summary>
+    /// El único doble de integración de la rebanada «borrar historias»: la respuesta del puerto <c>IProjectStoryTimeProbe</c>, sembrada por
+    /// la prueba con el id de la historia «con tiempo». La tabla de registros de tiempo no existe todavía (llega con su rebanada): ese día
+    /// el adaptador real la lee y la prueba que lo usa guarda un registro de verdad.
+    /// </summary>
+    public sealed class SeededStoryTime : IProjectStoryTimeProbe
+    {
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, bool> _withTime = new();
+
+        public void Seed(Guid storyId) => _withTime[storyId] = true;
+
+        public Task<bool> HasTimeAsync(Guid tenantId, Guid storyId, CancellationToken cancellationToken) =>
+            Task.FromResult(_withTime.ContainsKey(storyId));
+
+        /// <summary>El <c>configureServices</c> de <see cref="OpenAsync"/> que pone este doble en lugar del adaptador.</summary>
+        public Action<IServiceCollection> Replace() => services =>
+        {
+            Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.RemoveAll<IProjectStoryTimeProbe>(services);
+            services.AddSingleton<IProjectStoryTimeProbe>(this);
+        };
     }
 
     public sealed class QepApiFactory(string connectionString, Action<IServiceCollection>? configureServices = null)

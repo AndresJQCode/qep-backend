@@ -25,6 +25,18 @@ public sealed record AcceptanceCriterionRequest(Guid? Id, string? Text, bool Don
 public sealed record MoveProjectStoryRequest(string? Column);
 
 /// <summary>
+/// El cuerpo del <c>POST</c> de una historia nueva. Todo anulable para que su ausencia sea un <c>validation.failed</c> con el campo
+/// (<c>title</c>) y no un 400 del binding. <c>ServiceTypeId</c> es obligatorio en un proyecto con cotización (la historia nace fuera del
+/// alcance cotizado y la entrega de facturación necesita el tipo para cobrarla con su IVA) y se ignora en uno en blanco; la pantalla lo
+/// siembra con el tipo de servicio de la épica, y el backend no pone uno por defecto.
+/// </summary>
+public sealed record CreateProjectStoryRequest(string? Title, Guid? EpicId, Guid? ServiceTypeId);
+
+/// <summary>El cuerpo de crear o renombrar una épica. <c>Name</c> anulable: su ausencia es un <c>validation.failed</c> con el campo
+/// <c>name</c>, el único 422 que el formulario sabe leer para marcar el input.</summary>
+public sealed record ProjectEpicWriteRequest(string? Name);
+
+/// <summary>
 /// El detalle de una historia tal como el panel lo dibuja. <c>Column</c> y <c>Kind</c> viajan por nombre (el diccionario lo tiene el
 /// frontend). <c>AssigneeName</c>, <c>ActorName</c>, <c>PhaseName</c>, <c>ServiceTypeName</c> y los nombres de <c>From</c>/<c>To</c> de una
 /// asignación vienen resueltos para que el panel no cruce ids. <c>QuotedItem</c> es <c>null</c> explícito (no se omite) en una historia
@@ -34,7 +46,9 @@ public sealed record MoveProjectStoryRequest(string? Column);
 /// <c>Version</c> es la versión del proyecto que protege las escrituras (la del <c>If-Match</c>): viaja también en el cuerpo, además del
 /// <c>ETag</c>, porque la SPA vive en otro origen y la política CORS no expone el <c>ETag</c>; así el panel manda el siguiente
 /// <c>If-Match</c> sin releer el tablero (mismo patrón que <c>ProjectBoardDto.Version</c> y <c>ProjectQuotationDto.Version</c>).
-/// Desviación del contrato: campo <c>version</c> añadido al cuerpo de la historia.
+/// Desviación del contrato: campo <c>version</c> añadido al cuerpo de la historia. <c>ServiceTypeId</c> y <c>ServiceTypeName</c> son los de
+/// una historia agregada después (<c>null</c> explícito en una del alcance, cuyo tipo sigue en <c>QuotedItem.ServiceTypeName</c>); el nombre
+/// viene resuelto, archivados incluidos, para que el panel no cruce ids.
 /// </summary>
 public sealed record ProjectStoryDetailDto(
     Guid Id,
@@ -47,6 +61,8 @@ public sealed record ProjectStoryDetailDto(
     string? AssigneeName,
     DateOnly? DueDate,
     bool OutOfScope,
+    Guid? ServiceTypeId,
+    string? ServiceTypeName,
     StoryQuotedItemDto? QuotedItem,
     IReadOnlyList<AcceptanceCriterionDto> Criteria,
     IReadOnlyList<StoryActivityDto> Activity,

@@ -25,6 +25,14 @@ internal static class ProjectsAuditActions
 
     public const string StoryMoved = "projects.story.moved";
 
+    public const string StoryCreated = "projects.story.created";
+
+    public const string StoryDeleted = "projects.story.deleted";
+
+    public const string EpicCreated = "projects.epic.created";
+
+    public const string EpicRenamed = "projects.epic.renamed";
+
     public static class Resources
     {
         // La lista de roles es un solo recurso por tenant: el resourceId es el tenant.
@@ -37,5 +45,7 @@ internal static class ProjectsAuditActions
         public const string Project = "project";
 
         public const string Story = "story";
+
+        public const string Epic = "epic";
     }
 }

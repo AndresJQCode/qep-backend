@@ -7309,6 +7309,55 @@ guarda `ProjectsUnitOfWork` en el mismo `SaveChanges` que el cambio. La auditor�
 `QuotationProjectMembers`, en Bootstrapper, delega en `IProjectsMemberDirectory`. Al editar sólo se valida el id que cambia respecto de lo guardado: un líder o estimador que dejó de ser elegible no impide guardar el resto. El estimador que escribe el consumidor de eventos de Soporte no
 pasa por esta validación.
 
+### Proyectos (historia nueva fuera del alcance, borrar historias y épicas)
+
+Rebanada 3 de 8 de la entrega 2 de «Proyectos» (spec `docs/superpowers/specs/2026-12-19-projects-story-out-of-scope-delete-epics-design.md`,
+tarjeta 561 del tablero). Quien tiene `projects.manage` agrega al tablero trabajo que no estaba cotizado, borra lo agregado que no tiene tiempo y crea
+y renombra épicas.
+
+**Rutas**, bajo `/api/v1/tenants/{tenantId}/projects`, todas con `projects.manage` (otra empresa en la ruta: `403 authorization.denied`; proyecto
+inexistente: `404 projects.project.not_found`):
+
+| Método y ruta | Cuerpo | Respuesta |
+| --- | --- | --- |
+| `POST /{id}/stories` | `{ title, epicId?, serviceTypeId? }` | `201` con `ProjectStoryDetailDto` (`ETag` y `Location` de la historia): la historia queda en `ToDo` con la clave `HU-n` siguiente |
+| `DELETE /{id}/stories/{storyId}` | sin cuerpo | `200` con el tablero entero (`ProjectBoardDto`) sin la historia |
+| `POST /{id}/epics` | `{ name }` | `201` con el tablero entero; la épica nueva va al final (`sourcePhaseId` `null`) |
+| `PUT /{id}/epics/{epicId}` | `{ name }` | `200` con el tablero entero; conserva su posición. Con el mismo nombre (sin contar espacios de borde) no sube la versión ni audita |
+
+Las cuatro exigen `If-Match` con la versión del proyecto (la del tablero, `version`): sin él, `428 precondition.if_match_required`; vieja,
+`412 concurrency.conflict`. Las escrituras devuelven el tablero entero porque la pantalla lo repinta de una vez (backend for frontend). Sólo `POST /stories` pone `ETag`; las otras tres no lo ponen y la pantalla lee la versión nueva del cuerpo (`version`; la SPA es de otro origen y CORS no expone el `ETag`).
+
+**Historia nueva.** En un proyecto con `quotationId` nace `outOfScope: true` y `serviceTypeId` es obligatorio (la pantalla siembra el de la épica; el
+backend no pone un tipo por defecto); `quotedItem` es `null`, `outOfScopeCount` sube y la actividad trae una `Created`. En un proyecto en blanco
+nace `outOfScope: false` y `serviceTypeId` **se ignora** (P9): ni se valida ni se guarda. El tipo de servicio viaja en el detalle como
+`serviceTypeId` y `serviceTypeName` (`null` en una historia del alcance, cuyo tipo sigue en `quotedItem`).
+
+**Borrar una historia (P14).** Sólo una historia agregada (`outOfScope`) sin registros de tiempo; en un proyecto en blanco, cualquiera sin tiempo.
+El tiempo lo responde la costura `IProjectStoryTimeProbe` (`ProjectStoryTimeProbe` responde siempre `false` hasta la rebanada 7, que la reemplaza
+por la consulta a su tabla). Al borrar se van con la historia sus criterios y su actividad, en el mismo `SaveChanges` (`ProjectsUnitOfWork`). Si otra petición le agrega actividad (la mueve o la edita) justo antes del borrado, la FK responde y la unidad de trabajo la traduce a `412 concurrency.conflict`, no a 500.
+
+**Claves que no se reutilizan.** `projects.last_story_number` es el contador de claves del proyecto: `AddStory` lo sube y nunca baja, así que
+borrar `HU-5` no deja `HU-5` libre (la siguiente es `HU-6`). Dos altas concurrentes sobre la misma versión: la segunda recibe `412`, ya sea por la
+versión o por el índice único del número.
+
+**Errores:** `422 projects.story.service_type_required` (`errors.serviceTypeId`), `422 projects.story.service_type_not_found`
+(`errors.serviceTypeId`; archivado cuenta como no encontrado), `422 projects.story.epic_not_found` (`errors.epicId`), `422 projects.story.from_quoted_scope`
+(borrar una del alcance), `422 projects.story.has_time` (borrar con tiempo), `404 projects.epic.not_found` (épica que no es del proyecto),
+`422 validation.failed` (`title` obligatorio y hasta 2000, `epicId` y `serviceTypeId` sin `Guid.Empty`; `name` de la épica obligatorio y hasta 200)
+y `403` sin `projects.manage`.
+
+**`allowedActions`:** el tablero (`GET /{id}`) suma `CreateStory`, `CreateEpic` y `RenameEpic` con `projects.manage`; el detalle de la historia
+suma `DeleteStory` sólo si quien llama tiene `projects.manage` y la historia se puede borrar (agregada y sin tiempo). Los valores anteriores
+(`MoveStory`, `EditStory`, con `projects.work`) no cambian.
+
+**Auditoría:** `projects.story.created`, `projects.story.deleted`, `projects.epic.created` y `projects.epic.renamed`, por
+`IProjectsAuditPublisher`.
+
+**Migración:** `Projects` `AddStoryNumberCounter`, aditiva: el `Up` sólo agrega `last_story_number` (entero, no nulo, default 0) a `projects` y
+la llena con el `MAX(number)` de las historias de cada proyecto; no borra ni pisa ningún valor guardado. **Eliminar una empresa:** no hay tabla
+nueva, `ProjectsTenantDataPurger` no cambia.
+
 ### Soporte
 
 Módulo `Modules.Support.{Domain,Application,Infrastructure,Api}`, esquema `support`, clave de módulo `support` (sin dependencias,

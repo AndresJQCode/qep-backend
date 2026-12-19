@@ -11,6 +11,7 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
 {
     // Se discrimina por nombre de índice y no sólo por SqlState: 23505 dice que se violó algún índice único, no cuál.
     private const string RolePrimaryKey = "PK_roles";
+    private const string StoryActivityStoryForeignKey = "FK_project_story_activities_project_stories_story_id";
 
     // Copia de SuppliersUnitOfWork.BeginTransactionAsync: el Dispose sin Commit deshace todo.
     public async Task<IProjectsTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
@@ -22,6 +23,23 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
         foreach (var entry in dbContext.ChangeTracker.Entries<Project>().ToArray())
         {
             dbContext.StoryActivities.AddRange(entry.Entity.PullActivity());
+        }
+
+        // La actividad de una historia quitada se va con ella, en el mismo SaveChanges: la FK es NoAction y no la borra la base. EF ordena
+        // los DELETE de la actividad antes del de la historia porque la relación está modelada.
+        foreach (var entry in dbContext.ChangeTracker.Entries<Project>().ToArray())
+        {
+            var removed = entry.Entity.PullRemovedStoryIds();
+            if (removed.Count == 0)
+            {
+                continue;
+            }
+
+            var tenantId = entry.Entity.TenantId;
+            dbContext.StoryActivities.RemoveRange(
+                await dbContext.StoryActivities
+                    .Where(activity => activity.TenantId == tenantId && removed.Contains(activity.StoryId))
+                    .ToListAsync(cancellationToken));
         }
 
         try
@@ -42,6 +60,26 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
             throw new RequestConcurrencyException(
                 "concurrency.conflict",
                 "The story changed while the operation was being committed.",
+                exception);
+        }
+        // Dos altas a la vez sobre el mismo proyecto: EF puede mandar el INSERT de la historia o de la épica antes del UPDATE que revisa la
+        // versión, y entonces la carrera asoma como un índice único y no como DbUpdateConcurrencyException.
+        // Borrar una historia mientras otra petición le agrega actividad (la movió o la editó) entre la lectura y el DELETE: la FK es NoAction
+        // y responde 23503, o 23001 si la restricción se evalúa de inmediato. Es la misma carrera, no un 500. Sólo esa FK, no cualquier otra.
+        catch (DbUpdateException exception) when (IsForeignKeyViolationOf(exception, StoryActivityStoryForeignKey))
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict",
+                "The story changed while it was being deleted.",
+                exception);
+        }
+        catch (DbUpdateException exception) when (
+            IsUniqueViolationOf(exception, ProjectsDbContext.ProjectStoryNumberIndex) ||
+            IsUniqueViolationOf(exception, ProjectsDbContext.ProjectEpicPositionIndex))
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict",
+                "The project changed while the operation was being committed.",
                 exception);
         }
         catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.ProjectQuotationIndex))
@@ -87,6 +125,11 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
         exception.InnerException is PostgresException postgres &&
         postgres.SqlState == PostgresErrorCodes.UniqueViolation &&
         string.Equals(postgres.ConstraintName, indexName, StringComparison.Ordinal);
+
+    private static bool IsForeignKeyViolationOf(DbUpdateException exception, string constraintName) =>
+        exception.InnerException is PostgresException postgres &&
+        postgres.SqlState is PostgresErrorCodes.ForeignKeyViolation or PostgresErrorCodes.RestrictViolation &&
+        string.Equals(postgres.ConstraintName, constraintName, StringComparison.Ordinal);
 
     private sealed class ProjectsTransaction(IDbContextTransaction transaction) : IProjectsTransaction
     {
