@@ -158,13 +158,12 @@ public sealed class QuotationWithholdingsPersistenceTests
             var migrator = context.GetService<IMigrator>();
             await migrator.MigrateAsync(LastMigrationBeforeWithholdings, TestContext.Current.CancellationToken);
 
-            // Sólo el esquema de Quotations migra acá: la tabla de empresas se arma a mano con las dos columnas
-            // que lee el relleno.
+            // Sólo el esquema de Quotations migra acá: la tabla de empresas la creó la réplica del guardado con id y tenant_id (guardar
+            // exige que la empresa exista) y se le agrega la columna que lee el relleno. Una empresa sin país guardado queda en CO.
             await ExecuteAsync(
                 connectionString,
-                "CREATE SCHEMA IF NOT EXISTS companies; " +
-                "CREATE TABLE companies.companies (id uuid PRIMARY KEY, country varchar(2) NOT NULL); " +
-                $"INSERT INTO companies.companies (id, country) VALUES ('{spanishCompanyId}', 'ES');");
+                "ALTER TABLE companies.companies ADD COLUMN country varchar(2) NOT NULL DEFAULT 'CO'; " +
+                $"UPDATE companies.companies SET country = 'ES' WHERE id = '{spanishCompanyId}';");
 
             await migrator.MigrateAsync(null, TestContext.Current.CancellationToken);
         }
@@ -190,6 +189,9 @@ public sealed class QuotationWithholdingsPersistenceTests
         {
             context.Quotations.Add(quotation);
             await CustomerReferenceReplica.SaveAsync(context);
+            // Guardar necesitó la tabla de empresas; la base «donde Companies no migró» es esta sin el esquema, así que se aparta.
+            await context.Database.ExecuteSqlRawAsync(
+                "ALTER SCHEMA companies RENAME TO companies_ausente;", TestContext.Current.CancellationToken);
             var migrator = context.GetService<IMigrator>();
             await migrator.MigrateAsync(LastMigrationBeforeWithholdings, TestContext.Current.CancellationToken);
             await migrator.MigrateAsync(null, TestContext.Current.CancellationToken);
