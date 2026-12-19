@@ -95,6 +95,12 @@ internal static class ProjectsRegistration
         services.AddScoped<
             ICommandHandler<Modules.Projects.Application.DeleteProjectStoryCommand, Modules.Projects.Application.ProjectBoardDto>,
             Modules.Projects.Application.DeleteProjectStoryHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.CreateProjectEpicCommand, Modules.Projects.Application.ProjectBoardDto>,
+            Modules.Projects.Application.CreateProjectEpicHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.RenameProjectEpicCommand, Modules.Projects.Application.ProjectBoardDto>,
+            Modules.Projects.Application.RenameProjectEpicHandler>();
         // Lo comparten leer, editar y mover una historia: el detalle con los nombres resueltos.
         services.AddScoped<Modules.Projects.Application.ProjectStoryDetailComposer>();
         // La membresía activa de quien llama, una vez por request: es el actor de la actividad.

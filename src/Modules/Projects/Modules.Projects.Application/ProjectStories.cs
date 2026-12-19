@@ -51,6 +51,13 @@ public static class ProjectBoardActions
     {
         var actions = new List<string>();
         AddWork(executionContext, actions);
+        if (executionContext.HasPermission(ProjectsPermissions.Manage))
+        {
+            actions.Add(nameof(ProjectBoardAction.CreateStory));
+            actions.Add(nameof(ProjectBoardAction.CreateEpic));
+            actions.Add(nameof(ProjectBoardAction.RenameEpic));
+        }
+
         return actions;
     }
 

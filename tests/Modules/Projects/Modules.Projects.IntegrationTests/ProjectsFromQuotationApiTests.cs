@@ -136,7 +136,10 @@ public sealed class ProjectsFromQuotationApiTests
             Assert.Equal(JsonValueKind.Null, story.GetProperty("assigneeMemberId").ValueKind);
         });
         Assert.Equal(0, board.GetProperty("outOfScopeCount").GetInt32());
-        Assert.Empty(board.GetProperty("allowedActions").EnumerateArray());
+        // El cliente que crea el proyecto gestiona pero no trabaja el tablero: sólo ve las acciones de gestionar.
+        Assert.Equal(
+            ["CreateStory", "CreateEpic", "RenameEpic"],
+            board.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()));
 
         // Cada historia guarda el ítem del que nació y su tipo de servicio.
         await using var scope = factory.Services.CreateAsyncScope();

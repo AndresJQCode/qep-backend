@@ -70,6 +70,26 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
+        group.MapPost("/{id:guid}/epics", CreateEpicAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Accepts<ProjectEpicWriteRequest>("application/json")
+            .Produces<ProjectBoardDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        group.MapPut("/{id:guid}/epics/{epicId:guid}", RenameEpicAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Accepts<ProjectEpicWriteRequest>("application/json")
+            .Produces<ProjectBoardDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
         group.MapGet("/{id:guid}/stories/{storyId:guid}", GetStoryAsync)
             .RequireAuthorization(ProjectsPermissions.Read)
             .Produces<ProjectStoryDetailDto>()
@@ -252,6 +272,34 @@ public static class ProjectsEndpoints
         Guid tenantId, Guid id, Guid storyId, IRequestDispatcher dispatcher, HttpContext httpContext, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(
             new DeleteProjectStoryCommand(tenantId, id, storyId, ProjectsIfMatch.RequireVersion(httpContext, "project")), cancellationToken));
+
+    /// <summary>Crea una épica y devuelve el tablero entero: la pantalla que gestiona épicas es el tablero y necesita la versión nueva (la SPA
+    /// la lee del cuerpo, no del <c>ETag</c>) y las épicas en orden, que es lo que repinta, sin un segundo viaje.</summary>
+    private static async Task<IResult> CreateEpicAsync(
+        Guid tenantId,
+        Guid id,
+        ProjectEpicWriteRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var board = await dispatcher.SendAsync(
+            new CreateProjectEpicCommand(tenantId, id, ProjectsIfMatch.RequireVersion(httpContext, "project"), request), cancellationToken);
+        return Results.Created($"/api/v1/tenants/{tenantId}/projects/{id}", board);
+    }
+
+    /// <summary>Renombra una épica y devuelve el tablero entero, por la misma razón que crearla.</summary>
+    private static async Task<IResult> RenameEpicAsync(
+        Guid tenantId,
+        Guid id,
+        Guid epicId,
+        ProjectEpicWriteRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new RenameProjectEpicCommand(tenantId, id, epicId, ProjectsIfMatch.RequireVersion(httpContext, "project"), request),
+            cancellationToken));
 
     /// <summary>La versión del proyecto va en el <c>ETag</c> y también en el cuerpo (<c>ProjectStoryDetailDto.Version</c>): la SPA es de otro
     /// origen y la política CORS no expone el <c>ETag</c>, así que el panel lee la del cuerpo para mandar el siguiente <c>If-Match</c> sin

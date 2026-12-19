@@ -56,6 +56,107 @@ public sealed class DeleteProjectStoryHandler(
     }
 }
 
+public sealed record CreateProjectEpicCommand(
+    Guid TenantId, Guid ProjectId, long ExpectedVersion, ProjectEpicWriteRequest Request) : ICommand<ProjectBoardDto>;
+
+/// <summary>
+/// Crea una épica al final del tablero (spec 2026-12-19, rebanada 3). Orden: permiso de gestionar, validador, proyecto 404, versión 412 y el
+/// agregado. Devuelve el tablero entero: la pantalla que gestiona épicas es el tablero, y necesita la versión nueva (la SPA la lee del
+/// cuerpo, no del <c>ETag</c>) y las épicas en orden, que es lo que repinta, sin un segundo viaje (BFF).
+/// </summary>
+public sealed class CreateProjectEpicHandler(
+    IExecutionContext executionContext,
+    ITenantModules tenantModules,
+    IClock clock,
+    IProjectRepository projects,
+    IProjectsUnitOfWork unitOfWork,
+    IProjectsAuditPublisher auditPublisher,
+    IValidator<ProjectEpicWriteRequest> validator,
+    ProjectBoardComposer composer)
+    : ICommandHandler<CreateProjectEpicCommand, ProjectBoardDto>
+{
+    private static readonly string[] ChangedFields = ["name"];
+
+    public async Task<ProjectBoardDto> HandleAsync(CreateProjectEpicCommand command, CancellationToken cancellationToken)
+    {
+        await ProjectsAuthorization.EnsureAsync(
+            executionContext, tenantModules, command.TenantId, ProjectsPermissions.Manage, cancellationToken);
+        await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
+
+        var project = await projects.FindAsync(command.TenantId, command.ProjectId, cancellationToken)
+            ?? throw ProjectsNotFound.Project(command.ProjectId);
+        ProjectVersions.Ensure(project, command.ExpectedVersion);
+
+        var now = clock.UtcNow;
+        // El validador ya garantizó que el nombre no es nulo.
+        var epic = project.AddEpic(command.Request.Name!, now);
+        auditPublisher.Publish(
+            command.TenantId,
+            executionContext.SubjectId,
+            ProjectsAuditActions.EpicCreated,
+            ProjectsAuditActions.Resources.Epic,
+            epic.Id.ToString(),
+            "success",
+            ChangedFields,
+            now);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        return await composer.ComposeAsync(command.TenantId, project, cancellationToken);
+    }
+}
+
+public sealed record RenameProjectEpicCommand(
+    Guid TenantId, Guid ProjectId, Guid EpicId, long ExpectedVersion, ProjectEpicWriteRequest Request) : ICommand<ProjectBoardDto>;
+
+/// <summary>
+/// Renombra una épica (spec 2026-12-19, rebanada 3). Orden: permiso de gestionar, validador, proyecto 404, épica 404
+/// <c>projects.epic.not_found</c>, versión 412 y el agregado. Guardar el mismo nombre (recortado) no sube la versión, ni audita, ni guarda.
+/// Devuelve el tablero entero por la misma razón que crear una épica.
+/// </summary>
+public sealed class RenameProjectEpicHandler(
+    IExecutionContext executionContext,
+    ITenantModules tenantModules,
+    IClock clock,
+    IProjectRepository projects,
+    IProjectsUnitOfWork unitOfWork,
+    IProjectsAuditPublisher auditPublisher,
+    IValidator<ProjectEpicWriteRequest> validator,
+    ProjectBoardComposer composer)
+    : ICommandHandler<RenameProjectEpicCommand, ProjectBoardDto>
+{
+    private static readonly string[] ChangedFields = ["name"];
+
+    public async Task<ProjectBoardDto> HandleAsync(RenameProjectEpicCommand command, CancellationToken cancellationToken)
+    {
+        await ProjectsAuthorization.EnsureAsync(
+            executionContext, tenantModules, command.TenantId, ProjectsPermissions.Manage, cancellationToken);
+        await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
+
+        var project = await projects.FindAsync(command.TenantId, command.ProjectId, cancellationToken)
+            ?? throw ProjectsNotFound.Project(command.ProjectId);
+        var epic = project.Epics.FirstOrDefault(candidate => candidate.Id == command.EpicId)
+            ?? throw ProjectsNotFound.Epic(command.EpicId);
+        ProjectVersions.Ensure(project, command.ExpectedVersion);
+
+        var now = clock.UtcNow;
+        if (project.RenameEpic(epic.Id, command.Request.Name!, now))
+        {
+            auditPublisher.Publish(
+                command.TenantId,
+                executionContext.SubjectId,
+                ProjectsAuditActions.EpicRenamed,
+                ProjectsAuditActions.Resources.Epic,
+                epic.Id.ToString(),
+                "success",
+                ChangedFields,
+                now);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+
+        return await composer.ComposeAsync(command.TenantId, project, cancellationToken);
+    }
+}
+
 public sealed record CreateProjectStoryCommand(
     Guid TenantId, Guid ProjectId, long ExpectedVersion, CreateProjectStoryRequest Request) : ICommand<ProjectStoryResult>;
 

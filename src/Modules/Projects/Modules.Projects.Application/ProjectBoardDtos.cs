@@ -71,10 +71,15 @@ public sealed record ProjectPreviewPhaseDto(Guid PhaseId, string Name);
 /// las dibuja. <c>Status</c> y <c>Column</c> viajan por nombre. <c>ResponsibleName</c> y <c>AssigneeName</c> vienen resueltos para que la
 /// pantalla no cruce ids; <c>AssigneeName</c> es <c>null</c> sin asignado. <c>LoggedMinutes</c> vale 0 hasta que exista el registro de
 /// tiempo. <c>AllowedActions</c> dice qué puede hacer quien lo pide, para que la pantalla no replique la regla de permisos: <c>MoveStory</c> y
-/// <c>EditStory</c> con <c>projects.work</c>, vacía sin él.
+/// <c>EditStory</c> con <c>projects.work</c>, más <c>CreateStory</c>, <c>CreateEpic</c> y <c>RenameEpic</c> con <c>projects.manage</c>, en ese
+/// orden; vacía sin ninguno. Borrar una historia (<c>DeleteStory</c>) se decide por historia y viaja en su detalle. Borrar una historia y
+/// crear o renombrar una épica devuelven este mismo tablero entero: la pantalla que escribe es el tablero, y con él recibe la versión nueva
+/// (<c>Version</c>, que la SPA lee del cuerpo porque CORS no expone el <c>ETag</c>), el <c>OutOfScopeCount</c> recalculado y las épicas en
+/// orden, que es lo que repinta, sin un segundo viaje.
 /// </summary>
-/// <param name="AllowedActions">Vacía sin <c>projects.work</c>. Nació en el contrato que el owner aprobó el 2026-12-18 en la necesidad
-/// https://trello.com/c/Xz3nDjlk y ya se llena: <c>MoveStory</c> y <c>EditStory</c> con ese permiso.</param>
+/// <param name="AllowedActions">Vacía sin <c>projects.work</c> ni <c>projects.manage</c>. Nació en el contrato que el owner aprobó el
+/// 2026-12-18 en la necesidad https://trello.com/c/Xz3nDjlk: <c>MoveStory</c> y <c>EditStory</c> con <c>projects.work</c>; <c>CreateStory</c>,
+/// <c>CreateEpic</c> y <c>RenameEpic</c> con <c>projects.manage</c> (nombres que el contrato no fija y la pantalla necesita).</param>
 public sealed record ProjectBoardDto(
     Guid Id,
     string Name,

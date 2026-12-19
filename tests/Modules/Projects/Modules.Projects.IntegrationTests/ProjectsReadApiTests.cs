@@ -150,9 +150,9 @@ public sealed class ProjectsReadApiTests
         using var manager = CreateManager(factory);
         var created = await CreateProjectAsync(manager, setup);
         var id = created.GetProperty("id").GetGuid();
-        using var reader = CreateReader(factory);
 
-        using var response = await SendAsync(reader, HttpMethod.Get, $"{ProjectsUrl()}/{id}", evidenceFile: "projects_board.json");
+        // Lo lee quien lo creó: sus acciones permitidas (gestionar) son las mismas en las dos respuestas.
+        using var response = await SendAsync(manager, HttpMethod.Get, $"{ProjectsUrl()}/{id}", evidenceFile: "projects_board.json");
 
         var board = await JsonOfAsync(response);
         // Lo que devuelve crear es lo mismo que lo que lee el tablero.
@@ -192,8 +192,39 @@ public sealed class ProjectsReadApiTests
             ["MoveStory", "EditStory"],
             (await JsonOfAsync(asWorker)).GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()));
         Assert.Empty((await JsonOfAsync(asReader)).GetProperty("allowedActions").EnumerateArray());
-        // Gestionar no concede trabajar el tablero: sin projects.work el gerente tampoco ve las acciones.
-        Assert.Empty((await JsonOfAsync(asManager)).GetProperty("allowedActions").EnumerateArray());
+        // Gestionar no concede trabajar el tablero: sin projects.work el gerente no ve mover ni editar, sólo las de gestionar.
+        Assert.Equal(
+            ["CreateStory", "CreateEpic", "RenameEpic"],
+            (await JsonOfAsync(asManager)).GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()));
+    }
+
+    [Fact]
+    public async Task TheBoardOffersCreateAndEpicActionsOnlyWithProjectsManage()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedAsync(factory);
+        using var manager = CreateManager(factory);
+        var id = (await CreateProjectAsync(manager, setup)).GetProperty("id").GetGuid();
+        using var everything = CreateClient(
+            factory, SubjectId, TenantId,
+            Modules.Projects.Application.ProjectsPermissions.Read,
+            Modules.Projects.Application.ProjectsPermissions.Work,
+            Modules.Projects.Application.ProjectsPermissions.Manage);
+        using var reader = CreateReader(factory);
+
+        using var asManager = await SendAsync(
+            manager, HttpMethod.Get, $"{ProjectsUrl()}/{id}", evidenceFile: "projects_board_manager_actions.json");
+        using var asEverything = await SendAsync(everything, HttpMethod.Get, $"{ProjectsUrl()}/{id}");
+        using var asReader = await SendAsync(reader, HttpMethod.Get, $"{ProjectsUrl()}/{id}");
+
+        static string[] ActionsOf(JsonElement board) =>
+            board.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()!).ToArray();
+        Assert.Equal(["CreateStory", "CreateEpic", "RenameEpic"], ActionsOf(await JsonOfAsync(asManager)));
+        Assert.Equal(
+            ["MoveStory", "EditStory", "CreateStory", "CreateEpic", "RenameEpic"], ActionsOf(await JsonOfAsync(asEverything)));
+        Assert.Empty(ActionsOf(await JsonOfAsync(asReader)));
     }
 
     [Fact]
