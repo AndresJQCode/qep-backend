@@ -5,9 +5,9 @@ namespace Modules.Projects.Application;
 // o tarifa: el proyecto copia el alcance aprobado sin precios, y quien lee el tablero no tiene por qué verlos.
 
 /// <summary>
-/// El cuerpo de <c>POST /from-quotation</c> tal como llega por el cable: todo anulable para que su ausencia sea un
-/// <c>validation.failed</c> con el campo (<c>name</c>, <c>quotationId</c>, <c>responsibleMemberId</c>) y no un 400 del binding, que es
-/// el único 422 que el formulario sabe leer para marcar el input.
+/// El cuerpo de <c>POST /from-quotation</c> tal como llega por el cable: todo anulable para que un campo ausente responda 422
+/// <c>validation.failed</c> con su clave en <c>errors</c> (<c>name</c>, <c>quotationId</c>, <c>responsibleMemberId</c>), el único 422 que
+/// el formulario sabe leer para marcar el input, y no un 400 del binding.
 /// </summary>
 public sealed record CreateProjectFromQuotationRequest(Guid? QuotationId, string? Name, Guid? ResponsibleMemberId);
 
@@ -38,6 +38,9 @@ public sealed record ProjectListItemDto(
     int EpicsTotal);
 
 /// <summary>Una cotización de proyecto aprobada que todavía no tiene proyecto. El nombre del cliente viene resuelto (no se cruza en la pantalla).</summary>
+/// <param name="Name">El nombre del plan de la cotización, obligatorio en Quotations. Si faltara, el adaptador
+/// (<c>ProjectsQuotationSource.ListApprovedAsync</c>) manda el número de la cotización: es una red defensiva y no un caso de la pantalla,
+/// porque el filtro de cotizaciones con plan ya excluye las que no lo tienen.</param>
 public sealed record QuotationWithoutProjectDto(Guid Id, string Number, string Name, string CustomerName);
 
 /// <summary>
@@ -46,6 +49,9 @@ public sealed record QuotationWithoutProjectDto(Guid Id, string Number, string N
 /// <c>projects.manage</c>), para preseleccionarlo; <c>null</c> si no, y la pantalla deja el selector vacío. Los ítems sueltos (fuera de
 /// toda fase) no se muestran acá: el contrato no tiene dónde, pero sí nacen como historias sin épica.
 /// </summary>
+/// <param name="Name">El nombre del plan de la cotización, que Quotations exige. Sin nombre de plan la vista previa usa el número de la
+/// cotización (<c>facts.Name ?? facts.Number</c>): es una red defensiva y no un caso de la pantalla, porque la compuerta
+/// (<c>ProjectQuotationGate</c>, 422 sin plan) y el filtro de cotizaciones con plan ya excluyen una cotización sin plan.</param>
 public sealed record ProjectPreviewDto(
     string QuotationNumber,
     string Name,
@@ -67,6 +73,9 @@ public sealed record ProjectPreviewPhaseDto(Guid PhaseId, string Name);
 /// tiempo. <c>AllowedActions</c> dice qué puede hacer quien lo pide, para que la pantalla no replique la regla de permisos: <c>MoveStory</c> y
 /// <c>EditStory</c> con <c>projects.work</c>, vacía sin él.
 /// </summary>
+/// <param name="AllowedActions">Se queda aunque hoy vaya siempre vacía: el contrato que el owner aprobó el 2026-12-18 en la necesidad
+/// https://trello.com/c/Xz3nDjlk la fija en el tablero para las rebanadas siguientes, y quitarla sería cambiar el contrato dos veces.
+/// Mientras esas rebanadas llegan, siempre viaja vacía.</param>
 public sealed record ProjectBoardDto(
     Guid Id,
     string Name,
@@ -85,6 +94,9 @@ public sealed record ProjectBoardDto(
 
 public sealed record ProjectEpicDto(Guid Id, string Name, int Position, Guid? SourcePhaseId);
 
+/// <param name="LoggedMinutes">Se queda aunque hoy valga siempre 0: el contrato que el owner aprobó el 2026-12-18 en la necesidad
+/// https://trello.com/c/Xz3nDjlk lo fija en el tablero para las rebanadas siguientes, y quitarlo sería cambiar el contrato dos veces.
+/// Mientras esas rebanadas llegan, siempre vale 0.</param>
 public sealed record ProjectStoryDto(
     Guid Id,
     string Key,

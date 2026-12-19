@@ -28,8 +28,6 @@ public sealed class ListProjectsHandler(
     IValidator<ListProjectsQuery> validator)
     : IQueryHandler<ListProjectsQuery, ProjectListDto>
 {
-    private const string NoName = "Sin nombre";
-
     public async Task<ProjectListDto> HandleAsync(ListProjectsQuery query, CancellationToken cancellationToken)
     {
         await ProjectsAuthorization.EnsureAsync(
@@ -47,7 +45,7 @@ public sealed class ListProjectsHandler(
                 row.CustomerName,
                 row.QuotationId,
                 row.QuotationNumber,
-                names.GetValueOrDefault(row.ResponsibleMemberId) ?? NoName,
+                names.GetValueOrDefault(row.ResponsibleMemberId) ?? ProjectBoardComposer.NoName,
                 row.Status.ToString(),
                 row.StoriesDone,
                 row.StoriesTotal,
@@ -67,7 +65,7 @@ public sealed class ListProjectsHandler(
         return approved
             .Where(quotation => !withProject.Contains(quotation.Id))
             .Select(quotation => new QuotationWithoutProjectDto(
-                quotation.Id, quotation.Number, quotation.Name, quotation.CustomerName ?? NoName))
+                quotation.Id, quotation.Number, quotation.Name, quotation.CustomerName ?? ProjectBoardComposer.NoName))
             .ToList();
     }
 
@@ -189,7 +187,9 @@ public sealed class ListProjectMembersHandler(
 /// </summary>
 public sealed class ProjectBoardComposer(IExecutionContext executionContext, IProjectsMemberDirectory members)
 {
-    private const string NoName = "Sin nombre";
+    /// <summary>El texto que la pantalla muestra cuando no hay nombre que mostrar (el responsable ya no es miembro, la cotización no trae
+    /// cliente). Una sola, para que la lista, el tablero y la vista previa digan lo mismo.</summary>
+    internal const string NoName = "Sin nombre";
 
     public async Task<ProjectBoardDto> ComposeAsync(Guid tenantId, Project project, CancellationToken cancellationToken)
     {

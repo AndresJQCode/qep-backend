@@ -110,6 +110,24 @@ public sealed class ProjectsReadApiTests
     }
 
     [Fact]
+    public async Task ASearchLongerThan200CharactersIs422WithTheSearchField()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var reader = CreateReader(factory);
+
+        using var tooLong = await SendAsync(reader, HttpMethod.Get, $"{ProjectsUrl()}?q={new string('a', 201)}");
+        using var atTheLimit = await SendAsync(reader, HttpMethod.Get, $"{ProjectsUrl()}?q={new string('a', 200)}");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, tooLong.StatusCode);
+        var (code, errors) = await ProblemOfAsync(tooLong);
+        Assert.Equal("validation.failed", code);
+        Assert.Contains("search", errors.Keys);
+        Assert.Equal(HttpStatusCode.OK, atTheLimit.StatusCode);
+    }
+
+    [Fact]
     public async Task TheListNeedsProjectsRead()
     {
         var (database, factory) = await OpenAsync();

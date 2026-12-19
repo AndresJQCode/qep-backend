@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-19 — Mergeado a `develop`, sin push: **limpieza de Proyectos tras crear desde la cotización: una sola constante «Sin nombre», `CanSeeRates` reutiliza `CanManage`, `LoggedMinutes` y `AllowedActions` se quedan por contrato (motivo en el DTO) y el 422 de `q` largo queda cubierto por HTTP; contrato igual, sin migración.**
+  Rama `feature/projects-quotation-cleanup`, tarjeta https://trello.com/c/UcL308ft.
 - 2026-12-19 — Mergeado a `develop`, sin push: **un proyecto nace de una cotización aprobada: `Project` con épicas, historias `HU-n` y alcance cotizado sin precios, seis rutas (vista previa, crear, lista, tablero, alcance, miembros), permiso `projects.work`, migración `AddProjects` que sólo crea.**
   Rama `feature/projects-from-quotation`, tarjeta https://trello.com/c/L5NbbD9d.
 - 2026-12-19 — Mergeado a `develop`, sin push: **la regla «el PDF oculta las líneas» vive entera en `Quotation.PdfHidesItems` (calculada, sin persistir) y el proveedor del PDF sólo la lee; comportamiento, contrato y huella iguales, sin migración.**

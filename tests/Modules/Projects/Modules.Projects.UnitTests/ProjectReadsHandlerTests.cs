@@ -1,0 +1,81 @@
+using Modules.Projects.Application;
+using Modules.Projects.Domain;
+
+namespace Modules.Projects.UnitTests;
+
+/// <summary>Spec 2026-12-19 (limpieza tras la cotización), pasos 1 y 2: el texto de respaldo «Sin nombre» que viaja a la pantalla y el
+/// bloque de cotizaciones sin proyecto, que sólo ve quien gestiona. Los puertos hacia otros módulos son dobles.</summary>
+public sealed class ProjectReadsHandlerTests
+{
+    private static readonly Guid Tenant = Guid.Parse("01900000-0000-7000-8000-000000000001");
+    private static readonly Guid QuotationId = Guid.Parse("01900000-0000-7000-8000-000000000f01");
+    private static readonly Guid MemberId = Guid.Parse("01900000-0000-7000-8000-000000000a01");
+    private static readonly Guid ClientId = Guid.Parse("01900000-0000-7000-8000-000000000f02");
+
+    private readonly FakeProjectRepository _projects = new();
+    private readonly FakeProjectsQuotationSource _quotations = new();
+    private readonly FakeProjectsMemberDirectory _members = new();
+
+    private ListProjectsHandler ListHandler(params string[] permissions) => new(
+        new FakeExecutionContext(Tenant, permissions),
+        new FakeTenantModules(),
+        _projects,
+        _members,
+        _quotations,
+        new ListProjectsValidator());
+
+    private Project Stored()
+    {
+        var project = Project.CreateFromQuotation(
+            Tenant,
+            "Portal",
+            MemberId,
+            new ProjectQuotationOrigin(Guid.CreateVersion7(), "COT-0002", ClientId, "Verde Esencial S.A.S."),
+            new QuotedScope([], [], string.Empty, string.Empty),
+            DateTimeOffset.UtcNow);
+        _projects.Add(project);
+        return project;
+    }
+
+    [Fact]
+    public async Task AMissingResponsibleOrCustomerNameShowsSinNombreInTheList()
+    {
+        Stored();
+        _quotations.Approved.Add(new ProjectsApprovedQuotation(QuotationId, "COT-0001", "Portal de pacientes", null));
+
+        var list = await ListHandler(ProjectsPermissions.Read, ProjectsPermissions.Manage)
+            .HandleAsync(new ListProjectsQuery(Tenant, null, null), CancellationToken.None);
+
+        Assert.Equal("Sin nombre", Assert.Single(list.Items).ResponsibleName);
+        Assert.Equal("Sin nombre", Assert.Single(list.QuotationsWithoutProject!).CustomerName);
+    }
+
+    [Fact]
+    public async Task AMissingResponsibleNameShowsSinNombreOnTheBoard()
+    {
+        var project = Stored();
+        var handler = new GetProjectHandler(
+            new FakeExecutionContext(Tenant, ProjectsPermissions.Read),
+            new FakeTenantModules(),
+            _projects,
+            new ProjectBoardComposer(_members));
+
+        var board = await handler.HandleAsync(new GetProjectQuery(Tenant, project.Id), CancellationToken.None);
+
+        Assert.Equal("Sin nombre", board.ResponsibleName);
+    }
+
+    [Fact]
+    public async Task AReaderGetsNullQuotationsWithoutProjectAndAManagerGetsThem()
+    {
+        _quotations.Approved.Add(new ProjectsApprovedQuotation(QuotationId, "COT-0001", "Portal de pacientes", "Verde Esencial S.A.S."));
+
+        var asReader = await ListHandler(ProjectsPermissions.Read)
+            .HandleAsync(new ListProjectsQuery(Tenant, null, null), CancellationToken.None);
+        var asManager = await ListHandler(ProjectsPermissions.Read, ProjectsPermissions.Manage)
+            .HandleAsync(new ListProjectsQuery(Tenant, null, null), CancellationToken.None);
+
+        Assert.Null(asReader.QuotationsWithoutProject);
+        Assert.Equal([QuotationId], asManager.QuotationsWithoutProject!.Select(quotation => quotation.Id));
+    }
+}

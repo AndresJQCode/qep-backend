@@ -23,15 +23,19 @@ public sealed class ProjectFromQuotationHandlerTests
 
     private static ProjectsQuotationItem Item(string text) => new(Guid.CreateVersion7(), text, null, null, []);
 
-    private static ProjectsQuotationFacts Facts(bool hasPlan = true, bool approved = true) => new(
+    private static ProjectsQuotationFacts Facts(
+        bool hasPlan = true,
+        bool approved = true,
+        string? customerName = "Verde Esencial S.A.S.",
+        string? planName = "Portal de pacientes") => new(
         QuotationId,
         "COT-0001",
         ClientId,
-        "Verde Esencial S.A.S.",
+        customerName,
         LeadId,
         hasPlan,
         approved,
-        hasPlan ? "Portal de pacientes" : null,
+        hasPlan ? planName : null,
         hasPlan
             ? new ProjectsQuotationScope(
                 [
@@ -50,6 +54,18 @@ public sealed class ProjectFromQuotationHandlerTests
     private GetProjectQuotationPreviewHandler PreviewHandler() =>
         new(new FakeExecutionContext(Tenant, Manager), new FakeTenantModules(), Gate(), _members);
 
+    private CreateProjectFromQuotationHandler CreateHandler() => new(
+        new FakeExecutionContext(Tenant, Manager),
+        new FakeTenantModules(),
+        new FakeClock(DateTimeOffset.UtcNow),
+        Gate(),
+        _members,
+        _projects,
+        new FakeProjectsUnitOfWork(),
+        new FakeProjectsAuditPublisher(),
+        new CreateProjectFromQuotationValidator(),
+        new ProjectBoardComposer(_members));
+
     [Fact]
     public async Task ThePreviewProposesTheLeadOnlyWhenEligible()
     {
@@ -64,6 +80,31 @@ public sealed class ProjectFromQuotationHandlerTests
         Assert.Equal(["Descubrimiento", "App móvil"], eligible.Epics.Select(epic => epic.Name));
         Assert.Equal(["Talleres", "Entrevistas"], eligible.Epics[0].Stories.Select(story => story.Title));
         Assert.Equal(["Integraciones"], eligible.ExcludedOptionalPhases.Select(phase => phase.Name));
+    }
+
+    [Fact]
+    public async Task AMissingCustomerNameShowsSinNombreInThePreviewAndTheProject()
+    {
+        _quotations.Facts[QuotationId] = Facts(customerName: null);
+        _members.Eligible.Add(new ProjectsMember(LeadId, "Lina Líder", "lina@example.com"));
+
+        var preview = await PreviewHandler().HandleAsync(new GetProjectQuotationPreviewQuery(Tenant, QuotationId), CancellationToken.None);
+        var board = await CreateHandler().HandleAsync(
+            new CreateProjectFromQuotationCommand(Tenant, new CreateProjectFromQuotationRequest(QuotationId, "Portal", LeadId)),
+            CancellationToken.None);
+
+        Assert.Equal("Sin nombre", preview.CustomerName);
+        Assert.Equal("Sin nombre", board.CustomerName);
+    }
+
+    [Fact]
+    public async Task ThePreviewNameFallsBackToTheQuotationNumberWithoutAPlanName()
+    {
+        _quotations.Facts[QuotationId] = Facts(planName: null);
+
+        var preview = await PreviewHandler().HandleAsync(new GetProjectQuotationPreviewQuery(Tenant, QuotationId), CancellationToken.None);
+
+        Assert.Equal("COT-0001", preview.Name);
     }
 
     [Fact]
