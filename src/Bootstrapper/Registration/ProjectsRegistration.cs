@@ -66,6 +66,11 @@ internal static class ProjectsRegistration
         services.AddScoped<
             IQueryHandler<Modules.Projects.Application.GetProjectQuotationPreviewQuery, Modules.Projects.Application.ProjectPreviewDto>,
             Modules.Projects.Application.GetProjectQuotationPreviewHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.CreateProjectFromQuotationCommand, Modules.Projects.Application.ProjectBoardDto>,
+            Modules.Projects.Application.CreateProjectFromQuotationHandler>();
+        // Lo comparten crear y leer el tablero: el DTO del proyecto con los nombres resueltos.
+        services.AddScoped<Modules.Projects.Application.ProjectBoardComposer>();
         // Lo comparten la vista previa y la creación: la cotización existe, está aprobada y no tiene proyecto.
         services.AddScoped<Modules.Projects.Application.ProjectQuotationGate>();
         services.AddValidatorsFromAssemblyContaining<Modules.Projects.Application.ReplaceProjectRolesValidator>();

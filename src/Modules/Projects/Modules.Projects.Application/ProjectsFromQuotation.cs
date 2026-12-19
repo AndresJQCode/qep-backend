@@ -1,4 +1,5 @@
 using BuildingBlocks.Application;
+using FluentValidation;
 using Modules.Projects.Domain;
 using Modules.Tenancy.Application;
 
@@ -90,5 +91,93 @@ public sealed class GetProjectQuotationPreviewHandler(
                     phase.Id, phase.Name, phase.Items.Select(item => new ProjectPreviewStoryDto(item.Id, item.Text)).ToList()))
                 .ToList(),
             scope.ExcludedOptionalPhases.Select(phase => new ProjectPreviewPhaseDto(phase.Id, phase.Name)).ToList());
+    }
+}
+
+/// <summary>
+/// Texto libre ⇒ validador, aunque el dominio valide (CLAUDE.md): el dominio da un código, el validador da el campo. Las claves son
+/// <c>Name</c>, <c>QuotationId</c> y <c>ResponsibleMemberId</c>; el 422 las lleva en minúscula inicial por <c>ApiExceptionHandler</c>.
+/// </summary>
+public sealed class CreateProjectFromQuotationValidator : AbstractValidator<CreateProjectFromQuotationRequest>
+{
+    public CreateProjectFromQuotationValidator()
+    {
+        RuleFor(request => request.QuotationId)
+            .Must(id => id is { } value && value != Guid.Empty)
+            .WithMessage("Elige la cotización.");
+        RuleFor(request => request.Name)
+            .Cascade(CascadeMode.Stop)
+            .NotEmpty().WithMessage("Escribe el nombre del proyecto.")
+            .Must(name => name!.Trim().Length <= Project.NameMaxLength)
+            .WithMessage($"El nombre del proyecto admite hasta {Project.NameMaxLength} caracteres.");
+        RuleFor(request => request.ResponsibleMemberId)
+            .Must(id => id is { } value && value != Guid.Empty)
+            .WithMessage("Elige el responsable del proyecto.");
+    }
+}
+
+public sealed record CreateProjectFromQuotationCommand(Guid TenantId, CreateProjectFromQuotationRequest Request)
+    : ICommand<ProjectBoardDto>;
+
+/// <summary>
+/// Crea el proyecto de una cotización aprobada (spec 2026-12-19): copia el alcance aprobado, sin precios, como alcance cotizado
+/// inmutable, una épica por fase incluida y una historia por ítem en <c>ToDo</c>. El proyecto y su auditoría se guardan juntos por
+/// <see cref="IProjectsAuditPublisher"/> (la entrada se acumula en el <c>DbContext</c> del módulo): no por <c>IAuditRecorder</c>, cuya
+/// entrada se perdería sin error. Dos creaciones a la vez sobre la misma cotización las separa el índice único, que la unidad de trabajo
+/// traduce a 409.
+/// </summary>
+public sealed class CreateProjectFromQuotationHandler(
+    IExecutionContext executionContext,
+    ITenantModules tenantModules,
+    IClock clock,
+    ProjectQuotationGate gate,
+    IProjectsMemberDirectory members,
+    IProjectRepository projects,
+    IProjectsUnitOfWork unitOfWork,
+    IProjectsAuditPublisher auditPublisher,
+    IValidator<CreateProjectFromQuotationRequest> validator,
+    ProjectBoardComposer composer)
+    : ICommandHandler<CreateProjectFromQuotationCommand, ProjectBoardDto>
+{
+    public async Task<ProjectBoardDto> HandleAsync(CreateProjectFromQuotationCommand command, CancellationToken cancellationToken)
+    {
+        await ProjectsAuthorization.EnsureAsync(
+            executionContext, tenantModules, command.TenantId, ProjectsPermissions.Manage, cancellationToken);
+        await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
+        var request = command.Request;
+        var facts = await gate.LoadAsync(command.TenantId, request.QuotationId!.Value, cancellationToken);
+        var responsibleId = request.ResponsibleMemberId!.Value;
+        if (!await members.IsEligibleAsync(command.TenantId, responsibleId, cancellationToken))
+        {
+            throw new ProjectsDomainException(
+                ProjectsErrorCodes.ResponsibleNotEligible,
+                "The responsible member must be an active member who can work on projects.",
+                new Dictionary<string, string[]>(StringComparer.Ordinal)
+                {
+                    ["ResponsibleMemberId"] = ["Elige a alguien que pueda trabajar en proyectos."],
+                });
+        }
+
+        var now = clock.UtcNow;
+        var project = Project.CreateFromQuotation(
+            command.TenantId,
+            request.Name!,
+            responsibleId,
+            new ProjectQuotationOrigin(facts.Id, facts.Number, facts.ClientId, facts.CustomerName ?? "Sin nombre"),
+            QuotedScopeMapping.From(facts),
+            now);
+        projects.Add(project);
+        auditPublisher.Publish(
+            command.TenantId,
+            executionContext.SubjectId,
+            ProjectsAuditActions.ProjectCreated,
+            ProjectsAuditActions.Resources.Project,
+            project.Id.ToString(),
+            "success",
+            ["name", "responsibleMemberId", "quotationId", "epics", "stories"],
+            now);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        return await composer.ComposeAsync(command.TenantId, project, cancellationToken);
     }
 }

@@ -19,6 +19,8 @@ internal static class ProjectsAuditActions
 
     public const string ScopeTemplateDeleted = "projects.scope_template.deleted";
 
+    public const string ProjectCreated = "projects.project.created";
+
     public static class Resources
     {
         // La lista de roles es un solo recurso por tenant: el resourceId es el tenant.
@@ -27,5 +29,7 @@ internal static class ProjectsAuditActions
         public const string ServiceType = "service_type";
 
         public const string ScopeTemplate = "scope_template";
+
+        public const string Project = "project";
     }
 }
