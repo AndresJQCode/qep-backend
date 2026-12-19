@@ -182,6 +182,28 @@ internal static class QuotationsApiHarness
             .SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
+    /// <summary>Una membresía activa que puede ser líder o estimador de una cotización de proyecto (spec 2026-12-19): Proyectos acepta
+    /// a quien concede <c>projects.work</c> o <c>projects.manage</c> por sus roles de la base. Asegura una sola vez por tenant el rol
+    /// propio <c>project-worker</c> con sólo <c>projects.work</c> y siembra la membresía con él.</summary>
+    public static async Task<(Guid MembershipId, Guid UserId)> SeedProjectMemberAsync(
+        QepApiFactory factory, Guid tenantId, string? displayName)
+    {
+        const string roleKey = "project-worker";
+        bool exists;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            exists = await scope.ServiceProvider.GetRequiredService<Modules.Authorization.Application.IRoleRepository>()
+                .FindByKeyAsync(tenantId, roleKey, TestContext.Current.CancellationToken) is not null;
+        }
+
+        if (!exists)
+        {
+            await SeedCustomRoleAsync(factory, tenantId, roleKey, "Trabajador de proyectos", Modules.Projects.Application.ProjectsPermissions.Work);
+        }
+
+        return await SeedMemberAsync(factory, tenantId, displayName, roles: [roleKey]);
+    }
+
     // Las opciones del DbContext (QuotationsDbContext.ProjectPlanJson): Web y enums por nombre.
     private static readonly JsonSerializerOptions ProjectPlanJson =
         new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };

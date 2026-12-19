@@ -35,7 +35,7 @@ public sealed class ProjectQuotationApprovedApiTests(SharedQuotationsHost shared
         await EnableModuleAsync(factory, tenantId, TenantModuleKeys.Pipeline);
         var clientId = await CreateActiveCustomerAsync(manager, tenantId);
         var leadId = await ExternalOrderServiceTests.OwnerMembershipIdAsync(factory, tenantId, ownerUserId);
-        var (estimatorId, _) = await SeedMemberAsync(factory, tenantId, "Estela Estimadora");
+        var (estimatorId, _) = await SeedProjectMemberAsync(factory, tenantId, "Estela Estimadora");
         var plan = await CreateAsync(
             manager,
             tenantId,
