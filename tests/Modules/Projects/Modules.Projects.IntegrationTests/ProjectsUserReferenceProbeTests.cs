@@ -40,7 +40,8 @@ public sealed class ProjectsUserReferenceProbeTests
         using var __ = factory;
         var assignee = await SeedMemberAsync(factory, "Walter Trabajador", "walter.trabajador@example.com", "Active", "advisor");
         var bystander = await SeedMemberAsync(factory, "Ada Asesora", "ada.asesora@example.com", "Active", "advisor");
-        var project = NewProject(Guid.Parse(TenantId), Guid.CreateVersion7());
+        var project = NewProject(
+            Guid.Parse(TenantId), Guid.CreateVersion7(), await SeedCustomerAsync(factory, Guid.Parse(TenantId), "Verde Esencial S.A.S."));
         await SaveAsync(factory.Services, project);
         Assert.False(await RetainsAsync(factory, assignee.UserId));
 
@@ -61,7 +62,8 @@ public sealed class ProjectsUserReferenceProbeTests
         var actor = await SeedMemberAsync(factory, "Lina Líder", "lina.lider@example.com", "Active", "advisor");
         var previous = await SeedMemberAsync(factory, "Walter Trabajador", "walter.trabajador@example.com", "Active", "advisor");
         var next = await SeedMemberAsync(factory, "Ada Asesora", "ada.asesora@example.com", "Active", "advisor");
-        var project = NewProject(Guid.Parse(TenantId), Guid.CreateVersion7());
+        var project = NewProject(
+            Guid.Parse(TenantId), Guid.CreateVersion7(), await SeedCustomerAsync(factory, Guid.Parse(TenantId), "Verde Esencial S.A.S."));
         await SaveAsync(factory.Services, project);
         var story = project.Stories[0];
         Assert.False(await RetainsAsync(factory, actor.UserId));
