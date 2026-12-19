@@ -77,7 +77,9 @@ public sealed record ProjectPreviewPhaseDto(Guid PhaseId, string Name);
 /// (<c>Version</c>, que la SPA lee del cuerpo porque CORS no expone el <c>ETag</c>), el <c>OutOfScopeCount</c> recalculado y las épicas en
 /// orden, que es lo que repinta, sin un segundo viaje. <c>StoriesDone</c> y <c>StoriesTotal</c> los cuenta el servidor para la línea «N de M
 /// historias hechas», con la misma regla que la lista (columna Hecha), para que la pantalla no repita cuál columna cuenta como hecha; los dos
-/// viajan siempre, en cero si el proyecto no tiene historias.
+/// viajan siempre, en cero si el proyecto no tiene historias. En un proyecto en blanco (sin cotización detrás) <c>QuotationId</c> y
+/// <c>QuotationNumber</c> viajan <c>null</c>: la pantalla decide si muestra «Ver alcance cotizado» por <c>QuotationId</c>, porque no hay una
+/// acción en <c>AllowedActions</c> para eso y así no replica la regla de cómo nació el proyecto.
 /// </summary>
 /// <param name="AllowedActions">Vacía sin <c>projects.work</c> ni <c>projects.manage</c>. Nació en el contrato que el owner aprobó el
 /// 2026-12-18 en la necesidad https://trello.com/c/Xz3nDjlk: <c>MoveStory</c> y <c>EditStory</c> con <c>projects.work</c>; <c>CreateStory</c>,
@@ -145,3 +147,11 @@ public sealed record QuotedEstimateDto(Guid RoleId, string? RoleName, decimal Ho
 /// <summary>Un miembro que puede ser responsable de un proyecto o trabajar su tablero: el selector de la pantalla. <c>Email</c> es
 /// <c>null</c> si la cuenta no tiene correo; el nombre es el visible de la consola (nombre o correo).</summary>
 public sealed record ProjectMemberDto(Guid MemberId, string Name, string? Email);
+
+/// <summary>
+/// El cuerpo de <c>POST /projects</c> (proyecto en blanco) tal como llega por el cable: todo anulable para que un campo ausente responda
+/// 422 con su clave en <c>errors</c> (<c>name</c>, <c>customerId</c>, <c>responsibleMemberId</c>), el único 422 que el formulario sabe
+/// leer para marcar el input, y no un 400 del binding. Sin cliente el 422 es <c>projects.project.customer_required</c>, no
+/// <c>validation.failed</c>: la pantalla distingue «falta elegirlo» de «ese ya no existe».
+/// </summary>
+public sealed record CreateBlankProjectRequest(string? Name, Guid? CustomerId, Guid? ResponsibleMemberId);

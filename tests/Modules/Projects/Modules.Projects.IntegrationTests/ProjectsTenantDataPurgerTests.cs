@@ -58,7 +58,8 @@ public sealed class ProjectsTenantDataPurgerTests
         });
         Assert.Equal(HttpStatusCode.Created, template.StatusCode);
         // Un proyecto con sus épicas e historias, por el repositorio: la cotización de origen es una referencia blanda.
-        var project = ProjectPersistenceTests.NewProject(Guid.Parse(tenantId), Guid.CreateVersion7());
+        var project = ProjectPersistenceTests.NewProject(
+            Guid.Parse(tenantId), Guid.CreateVersion7(), await SeedCustomerAsync(factory, Guid.Parse(tenantId), "Verde Esencial S.A.S."));
         await ProjectPersistenceTests.SaveAsync(factory.Services, project);
         // Una historia con un criterio y una fila de movimiento: las dos tablas nuevas de la rebanada 2 llegan con filas.
         using var scope = factory.Services.CreateScope();

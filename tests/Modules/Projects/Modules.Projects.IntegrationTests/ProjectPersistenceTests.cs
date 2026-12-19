@@ -36,12 +36,14 @@ public sealed class ProjectPersistenceTests
         "El cliente aporta el contenido.",
         "No incluye hosting.");
 
-    internal static Project NewProject(Guid tenant, Guid quotationId, string name = "Portal de pacientes") =>
+    /// <summary>Un proyecto desde cotización cuyo cliente es <paramref name="customerId"/>: guardar un proyecto toma el candado compartido del
+    /// cliente y comprueba que exista, así que el id es el de un cliente sembrado (<see cref="SeedCustomerAsync"/>), no uno inventado.</summary>
+    internal static Project NewProject(Guid tenant, Guid quotationId, Guid customerId, string name = "Portal de pacientes") =>
         Project.CreateFromQuotation(
             tenant,
             name,
             Responsible,
-            new ProjectQuotationOrigin(quotationId, "COT-0001", Guid.CreateVersion7(), "Verde Esencial S.A.S."),
+            new ProjectQuotationOrigin(quotationId, "COT-0001", customerId, "Verde Esencial S.A.S."),
             SampleScope(),
             Responsible,
             DateTimeOffset.UtcNow);
@@ -60,7 +62,7 @@ public sealed class ProjectPersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var saved = NewProject(Tenant, Guid.CreateVersion7());
+        var saved = NewProject(Tenant, Guid.CreateVersion7(), await SeedCustomerAsync(factory, Tenant, "Verde Esencial S.A.S."));
 
         await SaveAsync(factory.Services, saved);
 
@@ -91,7 +93,7 @@ public sealed class ProjectPersistenceTests
         await using var _ = database;
         using var __ = factory;
         var quotationId = Guid.CreateVersion7();
-        var saved = NewProject(Tenant, quotationId);
+        var saved = NewProject(Tenant, quotationId, await SeedCustomerAsync(factory, Tenant, "Verde Esencial S.A.S."));
         await SaveAsync(factory.Services, saved);
 
         await using var scope = factory.Services.CreateAsyncScope();
@@ -110,10 +112,10 @@ public sealed class ProjectPersistenceTests
         await using var _ = database;
         using var __ = factory;
         var quotationId = Guid.CreateVersion7();
-        await SaveAsync(factory.Services, NewProject(Tenant, quotationId));
+        await SaveAsync(factory.Services, NewProject(Tenant, quotationId, await SeedCustomerAsync(factory, Tenant, "Verde Esencial S.A.S.")));
 
-        var conflict = await Assert.ThrowsAsync<ResourceConflictException>(
-            () => SaveAsync(factory.Services, NewProject(Tenant, quotationId, "Otro")));
+        var other = NewProject(Tenant, quotationId, await SeedCustomerAsync(factory, Tenant, "Verde Esencial S.A.S."), "Otro");
+        var conflict = await Assert.ThrowsAsync<ResourceConflictException>(() => SaveAsync(factory.Services, other));
 
         Assert.Equal("projects.project.quotation_has_project", conflict.Code);
     }
@@ -126,7 +128,7 @@ public sealed class ProjectPersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var saved = NewProject(Tenant, Guid.CreateVersion7());
+        var saved = NewProject(Tenant, Guid.CreateVersion7(), await SeedCustomerAsync(factory, Tenant, "Verde Esencial S.A.S."));
         await SaveAsync(factory.Services, saved);
         var storyId = saved.Stories[0].Id;
         var epicId = saved.Epics[1].Id;
@@ -186,7 +188,7 @@ public sealed class ProjectPersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var saved = NewProject(Tenant, Guid.CreateVersion7());
+        var saved = NewProject(Tenant, Guid.CreateVersion7(), await SeedCustomerAsync(factory, Tenant, "Verde Esencial S.A.S."));
         await SaveAsync(factory.Services, saved);
         await using var first = factory.Services.CreateAsyncScope();
         await using var second = factory.Services.CreateAsyncScope();
@@ -236,7 +238,7 @@ public sealed class ProjectPersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var saved = NewProject(Tenant, Guid.CreateVersion7());
+        var saved = NewProject(Tenant, Guid.CreateVersion7(), await SeedCustomerAsync(factory, Tenant, "Verde Esencial S.A.S."));
         await SaveAsync(factory.Services, saved);
         Guid addedId;
         await using (var scope = factory.Services.CreateAsyncScope())
@@ -289,7 +291,7 @@ public sealed class ProjectPersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var saved = NewProject(Tenant, Guid.CreateVersion7());
+        var saved = NewProject(Tenant, Guid.CreateVersion7(), await SeedCustomerAsync(factory, Tenant, "Verde Esencial S.A.S."));
         await SaveAsync(factory.Services, saved);
         // Lo que deja un pod viejo durante el rollout: crea el proyecto sin conocer la columna y ésta queda en su default.
         await ProjectsQuotationSeed.ExecuteSqlAsync(
@@ -312,7 +314,7 @@ public sealed class ProjectPersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var saved = NewProject(Tenant, Guid.CreateVersion7());
+        var saved = NewProject(Tenant, Guid.CreateVersion7(), await SeedCustomerAsync(factory, Tenant, "Verde Esencial S.A.S."));
         await SaveAsync(factory.Services, saved);
         await using var first = factory.Services.CreateAsyncScope();
         await using var second = factory.Services.CreateAsyncScope();
@@ -358,7 +360,7 @@ public sealed class ProjectPersistenceTests
             configureServices: services => services.ConfigureDbContext<ProjectsDbContext>(options => options.AddInterceptors(interceptor)));
         await using var _ = database;
         using var __ = factory;
-        var saved = NewProject(Tenant, Guid.CreateVersion7());
+        var saved = NewProject(Tenant, Guid.CreateVersion7(), await SeedCustomerAsync(factory, Tenant, "Verde Esencial S.A.S."));
         Guid addedId;
         await using (var add = factory.Services.CreateAsyncScope())
         {

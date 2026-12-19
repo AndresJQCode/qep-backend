@@ -89,14 +89,15 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   quien reportó una novedad el `Count` que la verifica (DA-45), y `FindOpenCountAsync` y el barrido leen `wms.task_lines` y
   `wms.tasks` por nombre de columna. Es SQL crudo dentro del mismo módulo: renombrar una de esas columnas compila y rompe el filtro
   o el barrido en ejecución. Las amarran `TaskCandidateQueryTests` y `TaskForwardCompatibilityTests`.
-- **`CustomerMergeReferences` escribe en nueve esquemas por nombre.** La fusión de clientes conoce por nombre las tablas de
-  quotations, pos, pipeline, messaging, billing, loans, support, ai y shopify: es SQL crudo en Bootstrapper sobre
+- **`CustomerMergeReferences` escribe en once esquemas por nombre.** La fusión de clientes conoce por nombre las tablas de
+  quotations, pos, pipeline, messaging, billing, loans, support, ai, scheduling, projects y shopify: es SQL crudo en Bootstrapper sobre
   `quotations.quotations`/`orders.client_id`, `pos.sales.customer_id`,
   `pipeline.deals`/`deal_quotations`/`deal_orders`/`triage_decisions.customer_id`, `messaging.conversations.customer_id`,
   `messaging.campaigns.audience_customer_ids`, `billing.services`/`charges`/`customer_profiles.customer_id`,
   `loans.loans.customer_id`, `support.tickets.customer_id` (sin subir `version`, como el préstamo), `ai.tests.customer_id` (las pruebas
   del playground de agentes de IA; las sesiones siguen a su conversación), `scheduling.appointments.customer_id` (citas en
-  cualquier estado, sin subir `version`) y `shopify.orders.qep_customer_id`, sobre la
+  cualquier estado, sin subir `version`), `projects.projects.customer_id` (proyectos en cualquier estado, sin subir `version` y sin tocar la foto
+  `customer_name`) y `shopify.orders.qep_customer_id`, sobre la
   conexión del `CustomersDbContext` para quedar dentro de su transacción. Renombrar una de esas columnas compila y la fusión
   responde 500 (`42703`); como todo es una transacción, no fusiona nada. Lo amarran `CustomerMergeReferencesTests` (réplicas
   hechas a mano: no siguen solas a una migración) y `CustomerMergeAcrossModulesApiTests.TheRealAdapterRunsAgainstTheMigratedSchema`.
@@ -165,8 +166,10 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   cotizaciones, pedidos, préstamos, contratos de servicio (y sus cobros), tickets de soporte (`support.tickets.customer_id`, motivo
   `supportTickets`, en cualquier estado: también uno cerrado), citas de la Agenda (`scheduling.appointments.customer_id`, motivo
   `schedulingAppointments`, en cualquier estado: también una cancelada, PD-6; la salida es la fusión, que las mueve sin subir `version`)
-  y una conversación bloqueada. Los amarran `CustomerMergeReferencesTests` (réplica de `scheduling.appointments`),
-  `CustomerMergeAcrossModulesApiTests.TheRealAdapterRunsAgainstTheMigratedSchema` y `ADeleteIsBlockedByAnAppointmentInAnyState`.
+  proyectos (`projects.projects.customer_id`, motivo `projects`, en cualquier estado: un proyecto en blanco no tiene cotización que proteja al
+  cliente; la salida es la fusión, que los mueve sin subir `version`) y una conversación bloqueada. Los amarran `CustomerMergeReferencesTests`
+  (réplicas de `scheduling.appointments` y `projects.projects`), `CustomerMergeAcrossModulesApiTests.TheRealAdapterRunsAgainstTheMigratedSchema`,
+  `ADeleteIsBlockedByAnAppointmentInAnyState` y `CustomerDeletionAcrossModulesTests.EachBlockerIsFound` (filas `project`).
 - **`TenantDeletionPendingData` ya no lee ninguna tabla ni cuenta nada** (spec 2026-12-10 §2.7): con la rebanada 4 nómina, RRHH,
   préstamos, contratos de servicio (`billing`) y bodega tienen su purgador, la lista pendiente quedó vacía y `CountAsync` devuelve
   ceros sin consultar (`PayrollPeriods` lo cuenta `PayrollTenantDataPurger`; los conteos de ventas, catálogo y conversaciones, cada

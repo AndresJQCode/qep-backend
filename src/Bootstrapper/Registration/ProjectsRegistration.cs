@@ -101,6 +101,10 @@ internal static class ProjectsRegistration
         services.AddScoped<
             ICommandHandler<Modules.Projects.Application.RenameProjectEpicCommand, Modules.Projects.Application.ProjectBoardDto>,
             Modules.Projects.Application.RenameProjectEpicHandler>();
+        // Spec 2026-12-19 (proyecto en blanco): el alta sin cotización. El validador lo recoge AddValidatorsFromAssemblyContaining.
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.CreateBlankProjectCommand, Modules.Projects.Application.ProjectBoardDto>,
+            Modules.Projects.Application.CreateBlankProjectHandler>();
         // Lo comparten leer, editar y mover una historia: el detalle con los nombres resueltos.
         services.AddScoped<Modules.Projects.Application.ProjectStoryDetailComposer>();
         // La membresía activa de quien llama, una vez por request: es el actor de la actividad.
@@ -124,6 +128,8 @@ internal static class ProjectsRegistration
         services.AddScoped<Modules.Projects.Application.IProjectsMemberDirectory, ProjectsMemberDirectory>();
         // Spec 2026-12-19: Projects lee la cotización aprobada por un puerto propio; el adaptador no decide nada ni copia precios.
         services.AddScoped<Modules.Projects.Application.IProjectsQuotationSource, ProjectsQuotationSource>();
+        // Spec 2026-12-19 (proyecto en blanco): el cliente del proyecto se lee por un puerto propio; el adaptador no decide nada.
+        services.AddScoped<Modules.Projects.Application.IProjectsCustomerLookup, ProjectsCustomerLookup>();
         return services;
     }
 

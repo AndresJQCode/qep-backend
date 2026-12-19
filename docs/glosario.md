@@ -121,6 +121,9 @@ _Evitar:_ proveedor, a secas.
 **Proyecto** (`Project`):
 Trabajo que ejecuta el alcance cotizado de una cotización de proyecto aprobada, o uno en blanco.
 
+**Proyecto en blanco** (`Project` con `QuotationId` nulo):
+Proyecto sin cotización detrás, para trabajos que no pasaron por una cotización de proyecto; su cliente es obligatorio.
+
 **Punto de recogida** (`pickupPoint`):
 Lugar de la tienda donde se recoge un pedido (nombre, dirección, ciudad, horario, activo). El pedido guarda una copia. No es una sede de Agenda, un centro de trabajo de RR. HH. ni una bodega de WMS.
 

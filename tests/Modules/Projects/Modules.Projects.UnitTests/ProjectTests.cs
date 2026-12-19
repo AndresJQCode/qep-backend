@@ -168,4 +168,67 @@ public sealed class ProjectTests
         Assert.True(name.Length <= ProjectEpic.NameMaxLength);
         Assert.True(title.Length <= ProjectStory.TitleMaxLength);
     }
+
+    [Fact]
+    public void CreatingABlankProjectHasNoQuotationEpicsNorStories()
+    {
+        var project = Project.CreateBlank(TenantId, "  Mantenimiento del portal  ", Responsible, CustomerId, "Verde Esencial S.A.S.", Now);
+
+        Assert.Equal("Mantenimiento del portal", project.Name);
+        Assert.Equal(ProjectStatus.Active, project.Status);
+        Assert.Equal(1, project.Version);
+        Assert.Equal(TenantId, project.TenantId);
+        Assert.Equal(Responsible, project.ResponsibleMemberId);
+        Assert.Equal(CustomerId, project.CustomerId);
+        Assert.Equal("Verde Esencial S.A.S.", project.CustomerName);
+        Assert.Null(project.QuotationId);
+        Assert.Null(project.QuotationNumber);
+        Assert.Null(project.QuotedScope);
+        Assert.Empty(project.Epics);
+        Assert.Empty(project.Stories);
+        Assert.Equal(0, project.LastStoryNumber);
+        Assert.Equal(0, project.OutOfScopeCount);
+        Assert.Equal(0, project.StoriesDone);
+        Assert.Empty(project.PullActivity());
+        Assert.Equal(Now, project.CreatedAt);
+        Assert.Equal(Now, project.UpdatedAt);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void ABlankProjectNeedsAName(string name) =>
+        Assert.Throws<ArgumentException>(() => Project.CreateBlank(TenantId, name, Responsible, CustomerId, "Verde Esencial S.A.S.", Now));
+
+    [Fact]
+    public void ABlankProjectNameOf201CharactersIsRefusedAndOneOf200Passes()
+    {
+        Assert.Throws<ArgumentException>(
+            () => Project.CreateBlank(TenantId, new string('a', 201), Responsible, CustomerId, "Verde Esencial S.A.S.", Now));
+        Assert.Equal(200, Project.CreateBlank(TenantId, new string('a', 200), Responsible, CustomerId, "Verde Esencial S.A.S.", Now).Name.Length);
+    }
+
+    [Fact]
+    public void ABlankProjectNeedsACustomerAndKeepsTheFirst200CharactersOfItsName()
+    {
+        Assert.Throws<ArgumentException>(
+            () => Project.CreateBlank(TenantId, "Mantenimiento del portal", Responsible, Guid.Empty, "Verde Esencial S.A.S.", Now));
+
+        var project = Project.CreateBlank(TenantId, "Mantenimiento del portal", Responsible, CustomerId, new string('c', 250), Now);
+
+        Assert.Equal(200, project.CustomerName.Length);
+    }
+
+    [Fact]
+    public void TheFirstStoryOfABlankProjectIsHU1WithoutMarkNorServiceType()
+    {
+        var project = Project.CreateBlank(TenantId, "Mantenimiento del portal", Responsible, CustomerId, "Verde Esencial S.A.S.", Now);
+
+        var story = project.AddStory("Ajustar el formulario de citas", null, ServiceTypeA, Responsible, Now);
+
+        Assert.Equal("HU-1", story.Key);
+        Assert.False(story.OutOfScope);
+        Assert.Null(story.ServiceTypeId);
+        Assert.Equal(2, project.Version);
+    }
 }

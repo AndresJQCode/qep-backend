@@ -7358,6 +7358,44 @@ suma `DeleteStory` sólo si quien llama tiene `projects.manage` y la historia se
 la llena con el `MAX(number)` de las historias de cada proyecto; no borra ni pisa ningún valor guardado. **Eliminar una empresa:** no hay tabla
 nueva, `ProjectsTenantDataPurger` no cambia.
 
+### Proyectos (proyecto en blanco)
+
+Rebanada 4 de 8 de la entrega 2 de «Proyectos» (spec `docs/superpowers/specs/2026-12-19-projects-blank-project-design.md`, tarjeta 563 del
+tablero). Un **proyecto en blanco** es un proyecto sin cotización detrás (`QuotationId` `null`, creado por `Project.CreateBlank`) para trabajos que
+no pasaron por una cotización de proyecto; su cliente es obligatorio. Nace `Active`, sin épicas ni historias, con `version` 1.
+
+**Ruta**, bajo `/api/v1/tenants/{tenantId}/projects` (otra empresa en la ruta: `403 authorization.denied`):
+
+| Método y ruta | Política | Qué hace |
+| --- | --- | --- |
+| `POST /` `{ name, customerId, responsibleMemberId }` | `projects.manage` | `201` con el tablero entero (`ProjectBoardDto`, el mismo de `POST /from-quotation`) y `Location` `/api/v1/tenants/{tenantId}/projects/{id}`: `quotationId` y `quotationNumber` viajan `null`, `customerName` es la foto del nombre del cliente, `epics` y `stories` `[]`. Sin `If-Match` (es un alta). Audita `projects.project.created` por `IProjectsAuditPublisher`, en el mismo `SaveChanges` |
+
+Todo el cuerpo es anulable para que un campo ausente responda `422` con su clave en `errors` y no un `400` del binding. Un proyecto en blanco aparece en
+`GET /` con `quotationId` y `quotationNumber` `null` y no saca a ninguna cotización de `quotationsWithoutProject`; `GET /{id}/quoted-scope` responde
+`404 projects.project.no_quoted_scope`; `allowedActions` es la misma lista que la de un proyecto con cotización (no hay acción de «ver el alcance
+cotizado»: la pantalla decide ese botón por `quotationId`).
+
+**Los cuatro 422, en este orden:** `validation.failed` (`errors.name`, `errors.responsibleMemberId`) antes que `projects.project.customer_required`
+(`errors.customerId`: sin cliente o `Guid.Empty`), éste antes que `projects.project.customer_not_found` (`errors.customerId`: no existe, es de otra
+empresa o está inactivo) y `projects.project.responsible_not_eligible` (`errors.responsibleMemberId`). No se pueden juntar: `ValidationException`
+siempre responde `validation.failed` y el contrato pide su propio código para el cliente.
+
+**Cliente.** Projects lee el cliente por un puerto propio (`IProjectsCustomerLookup`, adaptador `ProjectsCustomerLookup` en Bootstrapper: proyección
+tipada de `CustomersDbContext` sobre `Id`, `Name` e `IsActive`, que no decide nada; que un inactivo cuente como no encontrado lo decide el caso de uso).
+
+**Integridad con Clientes.** Un proyecto en blanco es la primera fila de Proyectos cuya referencia al cliente no protege nadie más:
+- *Escritor:* `ProjectsUnitOfWork` guarda con `CustomerReferenceWrites` (candado compartido del cliente y comprobación de existencia en la misma
+  transacción) en **toda** alta de proyecto, en blanco o desde cotización. Si el borrado gana la carrera, el alta responde
+  `422 projects.project.customer_not_found` sin guardar nada.
+- *Borrado:* `POST /customers/bulk-delete` bloquea a un cliente con cualquier proyecto, en cualquier estado, con el motivo nuevo `projects` en
+  `blocked[].reasons` (`CustomerDeletionBlockReasons.Projects`, entre `schedulingAppointments` y `blockedContact`); el de una cotización trae
+  `["quotations", "projects"]`. La etiqueta de pantalla («tiene proyectos») la pone el frontend.
+- *Fusión:* `CustomerMergeReferences` mueve `projects.projects.customer_id` al cliente que queda, sin subir `version` y sin tocar la foto
+  `customer_name`; no entra en `CountAsync` (la vista previa de la fusión no cambia). Cierra también el hueco de la rebanada 1.
+
+**Migración:** ninguna. Las columnas que un proyecto en blanco deja vacías (`quotation_id`, `quotation_number`, `quoted_scope`) ya eran anulables.
+**Eliminar una empresa:** no hay tabla nueva, `ProjectsTenantDataPurger` no cambia.
+
 ### Soporte
 
 Módulo `Modules.Support.{Domain,Application,Infrastructure,Api}`, esquema `support`, clave de módulo `support` (sin dependencias,

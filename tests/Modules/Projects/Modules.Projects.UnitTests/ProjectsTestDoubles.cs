@@ -307,3 +307,13 @@ internal sealed class FakeProjectStoryTimeProbe : IProjectStoryTimeProbe
     public Task<bool> HasTimeAsync(Guid tenantId, Guid storyId, CancellationToken cancellationToken) =>
         Task.FromResult(WithTime.Contains(storyId));
 }
+
+/// <summary>Los clientes que Projects lee por su puerto: es el borde hacia Customers (el adaptador real se prueba contra Postgres). No
+/// decide nada: que un inactivo cuente como no encontrado lo decide el caso de uso.</summary>
+internal sealed class FakeProjectsCustomerLookup : IProjectsCustomerLookup
+{
+    public Dictionary<Guid, ProjectsCustomerFacts> Customers { get; } = [];
+
+    public Task<ProjectsCustomerFacts?> FindAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken) =>
+        Task.FromResult(Customers.GetValueOrDefault(customerId));
+}

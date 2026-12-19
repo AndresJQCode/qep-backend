@@ -1,4 +1,5 @@
 using BuildingBlocks.Application;
+using BuildingBlocks.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Modules.Projects.Application;
@@ -12,6 +13,21 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
     // Se discrimina por nombre de índice y no sólo por SqlState: 23505 dice que se violó algún índice único, no cuál.
     private const string RolePrimaryKey = "PK_roles";
     private const string StoryActivityStoryForeignKey = "FK_project_story_activities_project_stories_story_id";
+
+    // Borrar clientes (spec 2026-11-10, P1/P2): guardar un proyecto es escribir una referencia a customers.customers, que no tiene FK. Un
+    // proyecto en blanco no tiene cotización detrás que proteja al cliente, así que el alta (en blanco o desde cotización) toma el
+    // candado compartido de cada cliente y, ya con él, comprueba que la fila exista, todo en la transacción que guarda: si el borrado
+    // ganó la carrera, el candado espera a su commit y la comprobación ve el cliente ya borrado. Collect sólo junta proyectos nuevos o con
+    // CustomerId modificado: mover, editar, agregar o borrar historias y épicas no lo toman. Calco de LoansUnitOfWork.
+    private static readonly CustomerReferenceSource ProjectCustomer =
+        new(typeof(Project), nameof(Project.CustomerId), ProjectsErrorCodes.CustomerNotFound);
+
+    private Task<int> SaveHoldingCustomerReferencesAsync(CancellationToken cancellationToken) =>
+        CustomerReferenceWrites.SaveHoldingAsync(
+            dbContext,
+            CustomerReferenceWrites.Collect(dbContext.ChangeTracker, ProjectCustomer),
+            _ => ProjectWriteRules.CustomerNotFound(),
+            cancellationToken);
 
     // Copia de SuppliersUnitOfWork.BeginTransactionAsync: el Dispose sin Commit deshace todo.
     public async Task<IProjectsTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
@@ -44,7 +60,7 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
 
         try
         {
-            await dbContext.SaveChangesAsync(cancellationToken);
+            await SaveHoldingCustomerReferencesAsync(cancellationToken);
         }
         // Va antes que las ramas de DbUpdateException porque DbUpdateConcurrencyException hereda de ella: al revés, saldría 500 y no 412.
         catch (DbUpdateConcurrencyException exception)

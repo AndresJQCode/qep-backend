@@ -103,14 +103,8 @@ public sealed class CreateProjectFromQuotationValidator : AbstractValidator<Crea
         RuleFor(request => request.QuotationId)
             .Must(id => id is { } value && value != Guid.Empty)
             .WithMessage("Elige la cotización.");
-        RuleFor(request => request.Name)
-            .Cascade(CascadeMode.Stop)
-            .NotEmpty().WithMessage("Escribe el nombre del proyecto.")
-            .Must(name => name!.Trim().Length <= Project.NameMaxLength)
-            .WithMessage($"El nombre del proyecto admite hasta {Project.NameMaxLength} caracteres.");
-        RuleFor(request => request.ResponsibleMemberId)
-            .Must(id => id is { } value && value != Guid.Empty)
-            .WithMessage("Elige el responsable del proyecto.");
+        RuleFor(request => request.Name).ProjectName();
+        RuleFor(request => request.ResponsibleMemberId).ResponsibleMember();
     }
 }
 
@@ -148,13 +142,7 @@ public sealed class CreateProjectFromQuotationHandler(
         var responsibleId = request.ResponsibleMemberId!.Value;
         if (!await members.IsEligibleAsync(command.TenantId, responsibleId, cancellationToken))
         {
-            throw new ProjectsDomainException(
-                ProjectsErrorCodes.ResponsibleNotEligible,
-                "The responsible member must be an active member who can work on projects.",
-                new Dictionary<string, string[]>(StringComparer.Ordinal)
-                {
-                    ["ResponsibleMemberId"] = ["Elige a alguien que pueda trabajar en proyectos."],
-                });
+            throw ProjectWriteRules.ResponsibleNotEligible();
         }
 
         // Quien crea sin membresía activa sigue pudiendo crear: la fila Created de cada historia sale sin actor.
