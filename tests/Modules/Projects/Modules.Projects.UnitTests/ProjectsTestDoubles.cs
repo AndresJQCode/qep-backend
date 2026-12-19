@@ -179,3 +179,82 @@ internal sealed class FakeProjectsAuditPublisher : IProjectsAuditPublisher
         DateTimeOffset occurredAt) =>
         Entries.Add((tenantId, action, resourceType, resourceId, outcome));
 }
+
+/// <summary>Los proyectos guardados en memoria. La lista y las búsquedas de verdad son SQL y se prueban contra Postgres.</summary>
+internal sealed class FakeProjectRepository : IProjectRepository
+{
+    public List<Project> Stored { get; } = [];
+
+    public Task<IReadOnlyList<ProjectListRow>> ListAsync(
+        Guid tenantId, ProjectStatus? status, string? search, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<ProjectListRow> rows = Stored
+            .Where(project => project.TenantId == tenantId && (status is null || project.Status == status))
+            .Select(project => new ProjectListRow(
+                project.Id,
+                project.Name,
+                project.CustomerName,
+                project.QuotationId,
+                project.QuotationNumber,
+                project.ResponsibleMemberId,
+                project.Status,
+                project.Stories.Count(story => story.Column == StoryColumn.Done),
+                project.Stories.Count,
+                project.Epics.Count))
+            .ToList();
+        return Task.FromResult(rows);
+    }
+
+    public Task<Project?> FindAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
+        Task.FromResult(Stored.FirstOrDefault(project => project.TenantId == tenantId && project.Id == id));
+
+    public Task<bool> ExistsForQuotationAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken) =>
+        Task.FromResult(Stored.Any(project => project.TenantId == tenantId && project.QuotationId == quotationId));
+
+    public Task<IReadOnlySet<Guid>> ListQuotationIdsWithProjectAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        IReadOnlySet<Guid> ids = Stored
+            .Where(project => project.TenantId == tenantId && project.QuotationId is not null)
+            .Select(project => project.QuotationId!.Value)
+            .ToHashSet();
+        return Task.FromResult(ids);
+    }
+
+    public void Add(Project project) => Stored.Add(project);
+}
+
+/// <summary>La cotización que Projects lee por su puerto: es el borde hacia Quotations (el adaptador real pasa por el repositorio de
+/// cotizaciones y se prueba contra Postgres).</summary>
+internal sealed class FakeProjectsQuotationSource : IProjectsQuotationSource
+{
+    public Dictionary<Guid, ProjectsQuotationFacts> Facts { get; } = [];
+
+    public List<ProjectsApprovedQuotation> Approved { get; } = [];
+
+    public Task<ProjectsQuotationFacts?> FindAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken) =>
+        Task.FromResult(Facts.GetValueOrDefault(quotationId));
+
+    public Task<IReadOnlyList<ProjectsApprovedQuotation>> ListApprovedAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ProjectsApprovedQuotation>>(Approved);
+}
+
+/// <summary>Los miembros de la empresa vistos desde Projects: borde hacia Tenancy y Authorization.</summary>
+internal sealed class FakeProjectsMemberDirectory : IProjectsMemberDirectory
+{
+    public List<ProjectsMember> Eligible { get; } = [];
+
+    public Dictionary<Guid, string> Names { get; } = [];
+
+    public Task<IReadOnlyList<ProjectsMember>> ListEligibleAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ProjectsMember>>(Eligible);
+
+    public Task<bool> IsEligibleAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
+        Task.FromResult(Eligible.Any(member => member.MemberId == memberId));
+
+    public Task<IReadOnlyDictionary<Guid, string>> FindNamesAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken)
+    {
+        IReadOnlyDictionary<Guid, string> found = memberIds.Where(Names.ContainsKey).Distinct().ToDictionary(id => id, id => Names[id]);
+        return Task.FromResult(found);
+    }
+}

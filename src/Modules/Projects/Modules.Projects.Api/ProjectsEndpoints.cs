@@ -22,6 +22,14 @@ public static class ProjectsEndpoints
             .Produces<IReadOnlyList<ProjectMemberDto>>()
             .ProducesProblem(StatusCodes.Status403Forbidden);
 
+        group.MapGet("/quotations/{quotationId:guid}/project-preview", GetProjectPreviewAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Produces<ProjectPreviewDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         group.MapGet("/roles", ListRolesAsync)
             .RequireAuthorization(ProjectsPermissions.Read)
             .Produces<IReadOnlyList<ProjectRoleDto>>()
@@ -110,6 +118,10 @@ public static class ProjectsEndpoints
     private static async Task<IResult> ListMembersAsync(
         Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(new ListProjectMembersQuery(tenantId), cancellationToken));
+
+    private static async Task<IResult> GetProjectPreviewAsync(
+        Guid tenantId, Guid quotationId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetProjectQuotationPreviewQuery(tenantId, quotationId), cancellationToken));
 
     private static async Task<IResult> ListScopeTemplatesAsync(
         Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>

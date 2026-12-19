@@ -11,6 +11,15 @@ internal static class ProjectsNotFound
     public static ResourceNotFoundException ServiceType(Guid id) =>
         new("projects.service_type.not_found", $"The service type '{id}' does not exist.");
 
+    public static ResourceNotFoundException Project(Guid id) =>
+        new("projects.project.not_found", $"The project '{id}' does not exist.");
+
+    public static ResourceNotFoundException Quotation(Guid id) =>
+        new("projects.quotation.not_found", $"The quotation '{id}' does not exist.");
+
+    public static ResourceNotFoundException NoQuotedScope(Guid id) =>
+        new("projects.project.no_quoted_scope", $"The project '{id}' has no quoted scope because it was not created from a quotation.");
+
     public static ResourceNotFoundException ScopeTemplate(Guid id) =>
         new("projects.scope_template.not_found", $"The scope template '{id}' does not exist.");
 }

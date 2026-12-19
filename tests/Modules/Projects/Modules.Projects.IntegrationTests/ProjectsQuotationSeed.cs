@@ -1,6 +1,10 @@
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Projects.Infrastructure.Persistence;
+using Modules.Quotations.Domain;
 using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
 
 namespace Modules.Projects.IntegrationTests;
@@ -75,5 +79,194 @@ internal static class ProjectsQuotationSeed
             await SeedMemberAsync(factory, "Walter Trabajador", "walter.trabajador@example.com", "Active", "board_worker"),
             await SeedMemberAsync(factory, "Ada Asesora", "ada.asesora@example.com", "Active", "advisor"),
             await SeedMemberAsync(factory, "Sara Suspendida", "sara.suspendida@example.com", "Suspended", "admin"));
+    }
+
+    // Ids fijos del alcance sembrado: los esperados de las pruebas son literales, no se calculan con el código bajo prueba.
+    public static readonly Guid DiscoveryPhase = Guid.Parse("01900000-0000-7000-8000-000000000c01");
+    public static readonly Guid MobilePhase = Guid.Parse("01900000-0000-7000-8000-000000000c02");
+    public static readonly Guid IntegrationsPhase = Guid.Parse("01900000-0000-7000-8000-000000000c03");
+    public static readonly Guid WorkshopsItem = Guid.Parse("01900000-0000-7000-8000-000000000d01");
+    public static readonly Guid ProcessMapItem = Guid.Parse("01900000-0000-7000-8000-000000000d02");
+    public static readonly Guid AppItem = Guid.Parse("01900000-0000-7000-8000-000000000d03");
+    public static readonly Guid ConnectorItem = Guid.Parse("01900000-0000-7000-8000-000000000d04");
+    public static readonly Guid TrainingItem = Guid.Parse("01900000-0000-7000-8000-000000000d05");
+    public static readonly Guid DevelopmentRole = Guid.Parse("01900000-0000-7000-8000-000000000a01");
+    public static readonly Guid DevelopmentServiceType = Guid.Parse("01900000-0000-7000-8000-000000000e01");
+    public static readonly Guid MobileServiceType = Guid.Parse("01900000-0000-7000-8000-000000000e02");
+
+    /// <summary>Precios trampa: no deben aparecer en ninguna respuesta de Proyectos.</summary>
+    public const decimal TrapItemValue = 1234567m;
+
+    public const decimal TrapPhasePrice = 7654321m;
+
+    // Las opciones de QuotationsDbContext (Web y enums por nombre), las mismas con que el DbContext lee el jsonb.
+    private static readonly JsonSerializerOptions QuotationsJson =
+        new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
+
+    public sealed record SeededQuotation(Guid Id, string Number);
+
+    private static ProjectPlanItem PlanItem(Guid id, string text, Guid serviceType) =>
+        new(id, text, null, [new ProjectPlanEstimate(DevelopmentRole, 8m)], serviceType, TrapItemValue);
+
+    /// <summary>El plan del seed: «Descubrimiento» (obligatoria), «App móvil» e «Integraciones» (opcionales) y el ítem suelto «Capacitación».</summary>
+    public static ProjectPlan SeedPlan(Guid estimatorMemberId, ProjectQuotationStage stage = ProjectQuotationStage.Ready) => new(
+        "Portal de pacientes",
+        "Un portal para que los pacientes agenden sus citas.",
+        estimatorMemberId,
+        new DateOnly(2027, 2, 1),
+        stage,
+        ProjectPlanScope.Create(
+            [
+                new ProjectPlanPhase(
+                    DiscoveryPhase, "Descubrimiento", false,
+                    [PlanItem(WorkshopsItem, "Talleres con el cliente", DevelopmentServiceType), PlanItem(ProcessMapItem, "Mapa de procesos", DevelopmentServiceType)],
+                    TrapPhasePrice),
+                new ProjectPlanPhase(
+                    MobilePhase, "App móvil", true, [PlanItem(AppItem, "App iOS y Android", MobileServiceType)], TrapPhasePrice),
+                new ProjectPlanPhase(
+                    IntegrationsPhase, "Integraciones", true, [PlanItem(ConnectorItem, "Conector con el ERP", MobileServiceType)], TrapPhasePrice),
+            ],
+            [PlanItem(TrainingItem, "Capacitación", DevelopmentServiceType)],
+            "El cliente aporta el contenido.",
+            "No incluye hosting."));
+
+    public static string[] QuotationClientPermissions =>
+    [
+        Modules.Quotations.Application.QuotationsPermissions.QuotationRead,
+        Modules.Quotations.Application.QuotationsPermissions.QuotationManage,
+        Modules.Customers.Application.CustomersPermissions.CustomerRead,
+        Modules.Customers.Application.CustomersPermissions.CustomerManage,
+        Modules.Customers.Application.CustomersPermissions.ClassificationRead,
+        Modules.Customers.Application.CustomersPermissions.ClassificationManage,
+        Modules.Projects.Application.ProjectsPermissions.Read,
+        Modules.Projects.Application.ProjectsPermissions.Manage,
+    ];
+
+    /// <summary>El cliente de «Lina Líder»: quien crea la cotización (<c>QuotationAdvisorResolver</c> exige su membresía activa).</summary>
+    public static HttpClient CreateLeadClient(QepApiFactory factory, Members members) =>
+        CreateClient(factory, members.Lead.UserId.ToString(), TenantId, QuotationClientPermissions);
+
+    /// <summary>Un cliente activo «Verde Esencial S.A.S.» por la API de clientes (copia de <c>QuotationsApiHarness.CreateActiveCustomerAsync</c>).</summary>
+    public static async Task<Guid> CreateCustomerAsync(HttpClient client)
+    {
+        var departments = await client.GetFromJsonAsync<List<JsonElement>>("/api/v1/departments", TestContext.Current.CancellationToken);
+        Assert.NotNull(departments);
+        Guid? cityId = null;
+        foreach (var department in departments)
+        {
+            var cities = await client.GetFromJsonAsync<List<JsonElement>>(
+                $"/api/v1/cities?departmentId={department.GetProperty("id").GetGuid()}", TestContext.Current.CancellationToken);
+            if (cities is { Count: > 0 })
+            {
+                cityId = cities[0].GetProperty("id").GetGuid();
+                break;
+            }
+        }
+
+        Assert.NotNull(cityId);
+        var suffix = Guid.NewGuid().ToString("N")[..6];
+        using var classification = await client.PostAsJsonAsync(
+            $"/api/v1/tenants/{TenantId}/customers/classifications",
+            new { name = $"Mediano-{suffix}", prefix = $"C{suffix}" },
+            TestContext.Current.CancellationToken);
+        classification.EnsureSuccessStatusCode();
+        var classificationId = (await classification.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken))
+            .GetProperty("id").GetGuid();
+
+        using var response = await client.PostAsJsonAsync(
+            $"/api/v1/tenants/{TenantId}/customers",
+            new
+            {
+                name = "Verde Esencial S.A.S.",
+                identificationType = "NIT",
+                identificationNumber = $"900.{Random.Shared.Next(100, 999)}.{Random.Shared.Next(100, 999)}-1",
+                phone = "310 935 2187",
+                email = "compras@verde.co",
+                address = "Calle 10 # 45-12",
+                country = "CO",
+                personType = (string?)null,
+                cityId,
+                classificationId,
+                withRetention = false,
+                vatSurplus = false,
+                withholdingTaxRateIds = Array.Empty<Guid>(),
+            },
+            TestContext.Current.CancellationToken);
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        return (await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken)).GetProperty("id").GetGuid();
+    }
+
+    /// <summary>Crea por la API de cotizaciones de proyecto una cotización «Portal de pacientes» (en borrador, en estimación) y le pone por
+    /// SQL el plan del seed, con ids fijos y precios trampa: ninguna ruta de Quotations escribe esos ids ni los deja en este estado.</summary>
+    public static async Task<SeededQuotation> CreateQuotationWithPlanAsync(
+        QepApiFactory factory, HttpClient leadClient, Members members, Guid customerId)
+    {
+        using var response = await leadClient.PostAsJsonAsync(
+            $"/api/v1/tenants/{TenantId}/projects/quotations",
+            new
+            {
+                clientId = customerId,
+                name = "Portal de pacientes",
+                clientRequest = "Un portal para que los pacientes agenden sus citas.",
+                leadMemberId = members.Lead.MembershipId,
+                estimatorMemberId = members.Advisor.MembershipId,
+                promisedOn = "2027-02-01",
+            },
+            TestContext.Current.CancellationToken);
+        Assert.True(response.StatusCode == System.Net.HttpStatusCode.Created, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        var created = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
+        var id = created.GetProperty("id").GetGuid();
+        await SetPlanAsync(factory, id, SeedPlan(members.Advisor.MembershipId));
+        return new SeededQuotation(id, created.GetProperty("quotationNumber").GetString()!);
+    }
+
+    /// <summary>Pone el plan por SQL con la forma camelCase que serializa el <c>DbContext</c> y los espejos coherentes con él.</summary>
+    public static async Task SetPlanAsync(QepApiFactory factory, Guid quotationId, ProjectPlan plan)
+    {
+        var json = JsonSerializer.Serialize(plan, QuotationsJson);
+        var stage = plan.Stage.ToString();
+        var updated = await ExecuteAsync(factory, context => context.Database.ExecuteSqlAsync(
+            $"""
+            UPDATE quotations.quotations
+            SET project_plan = {json}::jsonb, project_stage = {stage}, project_name = {plan.Name},
+                project_estimator_id = {plan.EstimatorMemberId}
+            WHERE id = {quotationId}
+            """,
+            TestContext.Current.CancellationToken));
+        Assert.Equal(1, updated);
+    }
+
+    /// <summary>La aprobación por SQL: estado <c>Approved</c> y <c>project_approval</c> con «App móvil» como única fase opcional aceptada.</summary>
+    public static async Task ApproveAsync(QepApiFactory factory, Guid quotationId)
+    {
+        var approval = new ProjectApproval(
+            new DateOnly(2027, 1, 15),
+            ProjectApprovalChannel.Email,
+            null,
+            new DateTimeOffset(2027, 1, 15, 10, 0, 0, TimeSpan.Zero),
+            [MobilePhase],
+            [],
+            null);
+        var json = JsonSerializer.Serialize(approval, QuotationsJson);
+        var updated = await ExecuteAsync(factory, context => context.Database.ExecuteSqlAsync(
+            $"UPDATE quotations.quotations SET status = 'Approved', project_approval = {json}::jsonb WHERE id = {quotationId}",
+            TestContext.Current.CancellationToken));
+        Assert.Equal(1, updated);
+    }
+
+    /// <summary>Todo lo sembrado para una prueba: los cuatro miembros, el cliente de «Lina Líder» y una cotización aprobada del seed.</summary>
+    public sealed record Setup(Members Members, HttpClient Lead, Guid CustomerId, SeededQuotation Quotation) : IDisposable
+    {
+        public void Dispose() => Lead.Dispose();
+    }
+
+    public static async Task<Setup> SetUpApprovedAsync(QepApiFactory factory)
+    {
+        var members = await SeedMembersAsync(factory);
+        var lead = CreateLeadClient(factory, members);
+        var customerId = await CreateCustomerAsync(lead);
+        var quotation = await CreateQuotationWithPlanAsync(factory, lead, members, customerId);
+        await ApproveAsync(factory, quotation.Id);
+        return new Setup(members, lead, customerId, quotation);
     }
 }

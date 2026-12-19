@@ -63,6 +63,11 @@ internal static class ProjectsRegistration
         services.AddScoped<
             IQueryHandler<Modules.Projects.Application.ListProjectMembersQuery, IReadOnlyList<Modules.Projects.Application.ProjectMemberDto>>,
             Modules.Projects.Application.ListProjectMembersHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.GetProjectQuotationPreviewQuery, Modules.Projects.Application.ProjectPreviewDto>,
+            Modules.Projects.Application.GetProjectQuotationPreviewHandler>();
+        // Lo comparten la vista previa y la creación: la cotización existe, está aprobada y no tiene proyecto.
+        services.AddScoped<Modules.Projects.Application.ProjectQuotationGate>();
         services.AddValidatorsFromAssemblyContaining<Modules.Projects.Application.ReplaceProjectRolesValidator>();
         return services;
     }
@@ -76,6 +81,8 @@ internal static class ProjectsRegistration
         services.AddScoped<Modules.Projects.Application.IProjectRoleQuotationCounts, ProjectRoleQuotationCounts>();
         // Spec 2026-12-19: quién puede ser responsable de un proyecto o trabajar su tablero sale de los roles (Tenancy y Authorization).
         services.AddScoped<Modules.Projects.Application.IProjectsMemberDirectory, ProjectsMemberDirectory>();
+        // Spec 2026-12-19: Projects lee la cotización aprobada por un puerto propio; el adaptador no decide nada ni copia precios.
+        services.AddScoped<Modules.Projects.Application.IProjectsQuotationSource, ProjectsQuotationSource>();
         return services;
     }
 
