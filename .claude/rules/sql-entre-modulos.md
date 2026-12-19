@@ -89,7 +89,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   quien reportó una novedad el `Count` que la verifica (DA-45), y `FindOpenCountAsync` y el barrido leen `wms.task_lines` y
   `wms.tasks` por nombre de columna. Es SQL crudo dentro del mismo módulo: renombrar una de esas columnas compila y rompe el filtro
   o el barrido en ejecución. Las amarran `TaskCandidateQueryTests` y `TaskForwardCompatibilityTests`.
-- **`CustomerMergeReferences` escribe en diez esquemas por nombre.** La fusión de clientes conoce por nombre las tablas de
+- **`CustomerMergeReferences` escribe en once esquemas por nombre.** La fusión de clientes conoce por nombre las tablas de
   quotations, pos, pipeline, messaging, billing, loans, support, ai, scheduling, projects y shopify: es SQL crudo en Bootstrapper sobre
   `quotations.quotations`/`orders.client_id`, `pos.sales.customer_id`,
   `pipeline.deals`/`deal_quotations`/`deal_orders`/`triage_decisions.customer_id`, `messaging.conversations.customer_id`,

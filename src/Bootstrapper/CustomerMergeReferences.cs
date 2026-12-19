@@ -22,7 +22,7 @@ namespace Bootstrapper;
 /// no se toca: es la foto de un envío y su índice único <c>(campaign_id, customer_id)</c> chocaría. La foto del nombre de
 /// <c>pos.sales</c> tampoco: es lo que se cobró.
 ///
-/// **El costo de este camino (§4).** La fusión conoce por nombre las tablas y columnas de los ocho módulos de arriba. Renombrar una de
+/// **El costo de este camino (§4).** La fusión conoce por nombre las tablas y columnas de los once módulos de arriba. Renombrar una de
 /// ellas compila y rompe la fusión en ejecución con <c>42703 undefined_column</c> o <c>42P01 undefined_table</c>. Lo amarran
 /// <c>CustomerMergeReferencesTests</c> (réplicas mínimas, que no siguen solas a las migraciones) y
 /// <c>CustomerMergeAcrossModulesApiTests.TheRealAdapterRunsAgainstTheMigratedSchema</c>, que resuelve este adaptador del
