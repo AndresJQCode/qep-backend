@@ -64,7 +64,7 @@ public sealed class ProjectQuotationHandlerTests
             new SequentialQuotationNumberGenerator(),
             new DefaultNumberingFormats(),
             // El líder está activo; el estimador no aparece (suspendido, de otro tenant o inexistente).
-            new StubQuotationActiveMembers(Lead.Value),
+            new StubQuotationProjectMembers(Lead.Value),
             new StubMembershipDirectory(Lead.Value),
             context,
             new FixedTenantClock(Now),
@@ -93,7 +93,7 @@ public sealed class ProjectQuotationHandlerTests
         var handler = new CreateProjectQuotationHandler(
             new StubQuotationRepository(NewPlan()), unitOfWork, new RecordingQuotationAuditPublisher(), Customer(),
             new FixedTenantDefaultCurrency(), new StubQuotationWithholdingLookup(), new SequentialQuotationNumberGenerator(),
-            new DefaultNumberingFormats(), new StubQuotationActiveMembers(Lead.Value, Estimator.Value),
+            new DefaultNumberingFormats(), new StubQuotationProjectMembers(Lead.Value, Estimator.Value),
             new StubMembershipDirectory(Lead.Value), context, new FixedTenantClock(Now), FixedTenantModules.Simulated,
             new CreateProjectQuotationValidator(), NewComposer(context));
 
@@ -574,7 +574,7 @@ public sealed class ProjectQuotationHandlerTests
         var other = Guid.CreateVersion7();
         var handler = new UpdateProjectQuotationHandler(
             new StubQuotationRepository(quotation), unitOfWork, new RecordingQuotationAuditPublisher(),
-            new StubQuotationActiveMembers(Lead.Value, Estimator.Value, other), new StubMembershipDirectory(Lead.Value), context,
+            new StubQuotationProjectMembers(Lead.Value, Estimator.Value, other), new StubMembershipDirectory(Lead.Value), context,
             new FixedClock(Now), FixedTenantModules.Simulated, new UpdateProjectQuotationValidator(), NewComposer(context));
 
         var error = await Assert.ThrowsAsync<ValidationException>(() => handler.HandleAsync(
@@ -597,7 +597,7 @@ public sealed class ProjectQuotationHandlerTests
         var other = Guid.CreateVersion7();
         var handler = new UpdateProjectQuotationHandler(
             new StubQuotationRepository(quotation), unitOfWork, new RecordingQuotationAuditPublisher(),
-            new StubQuotationActiveMembers(Lead.Value, Estimator.Value, other), new StubMembershipDirectory(Lead.Value), context,
+            new StubQuotationProjectMembers(Lead.Value, Estimator.Value, other), new StubMembershipDirectory(Lead.Value), context,
             new FixedClock(Now), FixedTenantModules.WithoutSupport, new UpdateProjectQuotationValidator(),
             NewComposer(context, FixedTenantModules.WithoutSupport));
 

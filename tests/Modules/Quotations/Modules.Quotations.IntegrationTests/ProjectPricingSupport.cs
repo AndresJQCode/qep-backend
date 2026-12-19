@@ -43,7 +43,7 @@ internal static class ProjectPricingSupport
         await EnableModuleAsync(factory, tenantId, TenantModuleKeys.Projects);
         var clientId = await CreateActiveCustomerAsync(manager, tenantId);
         var leadId = await ExternalOrderServiceTests.OwnerMembershipIdAsync(factory, tenantId, ownerUserId);
-        var (estimatorId, estimatorUserId) = await SeedMemberAsync(factory, tenantId, "Estela Estimadora");
+        var (estimatorId, estimatorUserId) = await SeedProjectMemberAsync(factory, tenantId, "Estela Estimadora");
         var prototype = await ProjectPrototype.SaveAsync(manager, tenantId);
         var estimator = CreateClient(factory, estimatorUserId.ToString(), tenantId.ToString(), ProjectReaderPermissions);
         return new Setup(factory, manager, estimator, tenantId, leadId, clientId, estimatorId, prototype);

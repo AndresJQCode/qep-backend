@@ -34,6 +34,9 @@ public sealed record QuotedPhase(Guid Id, string Name, bool Optional, bool Accep
     public override int GetHashCode() => HashCode.Combine(Id, Name, Optional, Accepted, Items.Count);
 }
 
+/// <summary>Dónde está un ítem en el alcance: en una fase o suelto (<see cref="Phase"/> <c>null</c>).</summary>
+public sealed record QuotedItemLocation(QuotedItem Item, QuotedPhase? Phase);
+
 /// <summary>
 /// El alcance aprobado de una cotización de proyecto, congelado al crear el proyecto: fases (también las opcionales no aceptadas),
 /// ítems sueltos, supuestos, exclusiones y las horas por rol de cada ítem. Es una foto que nunca se consulta por campo, por eso se guarda
@@ -56,6 +59,22 @@ public sealed record QuotedScope(
 
     [JsonIgnore]
     public IReadOnlyList<QuotedPhase> ExcludedOptionalPhases => Phases.Where(phase => phase.Optional && !phase.Accepted).ToList();
+
+    /// <summary>Busca el ítem en las fases y después en los sueltos; <c>null</c> si no está.</summary>
+    public QuotedItemLocation? Locate(Guid itemId)
+    {
+        foreach (var phase in Phases)
+        {
+            var inPhase = phase.Items.FirstOrDefault(item => item.Id == itemId);
+            if (inPhase is not null)
+            {
+                return new QuotedItemLocation(inPhase, phase);
+            }
+        }
+
+        var loose = Items.FirstOrDefault(item => item.Id == itemId);
+        return loose is null ? null : new QuotedItemLocation(loose, null);
+    }
 
     public bool Equals(QuotedScope? other) =>
         other is not null

@@ -51,6 +51,32 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        group.MapGet("/{id:guid}/stories/{storyId:guid}", GetStoryAsync)
+            .RequireAuthorization(ProjectsPermissions.Read)
+            .Produces<ProjectStoryDetailDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPut("/{id:guid}/stories/{storyId:guid}", UpdateStoryAsync)
+            .RequireAuthorization(ProjectsPermissions.Work)
+            .Accepts<UpdateProjectStoryRequest>("application/json")
+            .Produces<ProjectStoryDetailDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        group.MapPost("/{id:guid}/stories/{storyId:guid}/move", MoveStoryAsync)
+            .RequireAuthorization(ProjectsPermissions.Work)
+            .Accepts<MoveProjectStoryRequest>("application/json")
+            .Produces<ProjectStoryDetailDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
         group.MapGet("/{id:guid}/quoted-scope", GetQuotedScopeAsync)
             .RequireAuthorization(ProjectsPermissions.Read)
             .Produces<QuotedScopeDto>()
@@ -149,6 +175,47 @@ public static class ProjectsEndpoints
     private static async Task<IResult> GetProjectAsync(
         Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(new GetProjectQuery(tenantId, id), cancellationToken));
+
+    private static async Task<IResult> GetStoryAsync(
+        Guid tenantId, Guid id, Guid storyId, IRequestDispatcher dispatcher, HttpContext httpContext, CancellationToken cancellationToken) =>
+        Ok(httpContext, await dispatcher.QueryAsync(new GetProjectStoryQuery(tenantId, id, storyId), cancellationToken));
+
+    private static async Task<IResult> UpdateStoryAsync(
+        Guid tenantId,
+        Guid id,
+        Guid storyId,
+        UpdateProjectStoryRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        Ok(
+            httpContext,
+            await dispatcher.SendAsync(
+                new UpdateProjectStoryCommand(tenantId, id, storyId, ProjectsIfMatch.RequireVersion(httpContext, "project"), request),
+                cancellationToken));
+
+    private static async Task<IResult> MoveStoryAsync(
+        Guid tenantId,
+        Guid id,
+        Guid storyId,
+        MoveProjectStoryRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        Ok(
+            httpContext,
+            await dispatcher.SendAsync(
+                new MoveProjectStoryCommand(tenantId, id, storyId, ProjectsIfMatch.RequireVersion(httpContext, "project"), request),
+                cancellationToken));
+
+    /// <summary>La versión del proyecto va en el <c>ETag</c> y también en el cuerpo (<c>ProjectStoryDetailDto.Version</c>): la SPA es de otro
+    /// origen y la política CORS no expone el <c>ETag</c>, así que el panel lee la del cuerpo para mandar el siguiente <c>If-Match</c> sin
+    /// releer el tablero.</summary>
+    private static IResult Ok(HttpContext httpContext, ProjectStoryResult result)
+    {
+        httpContext.Response.Headers.ETag = $"\"{result.Version}\"";
+        return Results.Ok(result.Story);
+    }
 
     private static async Task<IResult> GetQuotedScopeAsync(
         Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>

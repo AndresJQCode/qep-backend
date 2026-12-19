@@ -25,7 +25,7 @@ public sealed class ProjectRoleQuotationCountApiTests(SharedQuotationsHost share
         await EnableModuleAsync(factory, tenantId, TenantModuleKeys.Projects);
         var clientId = await CreateActiveCustomerAsync(manager, tenantId);
         var leadId = await ExternalOrderServiceTests.OwnerMembershipIdAsync(factory, tenantId, ownerUserId);
-        var (estimatorId, _) = await SeedMemberAsync(factory, tenantId, "Estela Estimadora");
+        var (estimatorId, _) = await SeedProjectMemberAsync(factory, tenantId, "Estela Estimadora");
         var (development, design) = await SaveProjectRolesAsync(manager, tenantId);
         return new Tenant(tenantId, manager, leadId, estimatorId, clientId, development, design);
     }

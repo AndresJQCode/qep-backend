@@ -136,6 +136,7 @@ public sealed class CreateProjectFromQuotationHandler(
     IProjectsUnitOfWork unitOfWork,
     IProjectsAuditPublisher auditPublisher,
     IValidator<CreateProjectFromQuotationRequest> validator,
+    ProjectsCaller caller,
     ProjectBoardComposer composer)
     : ICommandHandler<CreateProjectFromQuotationCommand, ProjectBoardDto>
 {
@@ -158,6 +159,8 @@ public sealed class CreateProjectFromQuotationHandler(
                 });
         }
 
+        // Quien crea sin membresía activa sigue pudiendo crear: la fila Created de cada historia sale sin actor.
+        var actorMemberId = await caller.FindAsync(command.TenantId, cancellationToken);
         var now = clock.UtcNow;
         var project = Project.CreateFromQuotation(
             command.TenantId,
@@ -165,6 +168,7 @@ public sealed class CreateProjectFromQuotationHandler(
             responsibleId,
             new ProjectQuotationOrigin(facts.Id, facts.Number, facts.ClientId, facts.CustomerName ?? ProjectBoardComposer.NoName),
             QuotedScopeMapping.From(facts),
+            actorMemberId,
             now);
         projects.Add(project);
         auditPublisher.Publish(

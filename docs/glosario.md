@@ -39,6 +39,9 @@ Método de pago en que se paga al recibir; sólo con envío a domicilio. Es un m
 Propuesta por fases e ítems estimada en horas.
 _Evitar:_ ticket de cotización.
 
+**Criterio de aceptación** (`AcceptanceCriterion`):
+Condición con casilla que una **Historia** debe cumplir.
+
 **Cuenta pagadora** (`PayingAccount`):
 Cuenta de la **Empresa** de la que sale el dinero.
 

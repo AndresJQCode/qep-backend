@@ -64,7 +64,8 @@ public sealed class ProjectFromQuotationHandlerTests
         new FakeProjectsUnitOfWork(),
         new FakeProjectsAuditPublisher(),
         new CreateProjectFromQuotationValidator(),
-        new ProjectBoardComposer(_members));
+        new ProjectsCaller(new FakeMembershipDirectory(LeadId), new FakeExecutionContext(Tenant, Manager)),
+        new ProjectBoardComposer(new FakeExecutionContext(Tenant, Manager), _members));
 
     [Fact]
     public async Task ThePreviewProposesTheLeadOnlyWhenEligible()
@@ -131,6 +132,7 @@ public sealed class ProjectFromQuotationHandlerTests
             LeadId,
             new ProjectQuotationOrigin(QuotationId, "COT-0001", ClientId, "Verde Esencial S.A.S."),
             new QuotedScope([], [], string.Empty, string.Empty),
+            LeadId,
             DateTimeOffset.UtcNow));
         var taken = await Assert.ThrowsAsync<ResourceConflictException>(() => handler.HandleAsync(query, CancellationToken.None));
         Assert.Equal("projects.project.quotation_has_project", taken.Code);

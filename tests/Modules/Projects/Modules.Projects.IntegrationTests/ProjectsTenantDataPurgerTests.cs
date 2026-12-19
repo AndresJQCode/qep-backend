@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using BuildingBlocks.Application;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Projects.Application;
+using Modules.Projects.Domain;
 using Qep.Testing;
 using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
 
@@ -57,8 +58,20 @@ public sealed class ProjectsTenantDataPurgerTests
         });
         Assert.Equal(HttpStatusCode.Created, template.StatusCode);
         // Un proyecto con sus épicas e historias, por el repositorio: la cotización de origen es una referencia blanda.
-        await ProjectPersistenceTests.SaveAsync(
-            factory.Services, ProjectPersistenceTests.NewProject(Guid.Parse(tenantId), Guid.CreateVersion7()));
+        var project = ProjectPersistenceTests.NewProject(Guid.Parse(tenantId), Guid.CreateVersion7());
+        await ProjectPersistenceTests.SaveAsync(factory.Services, project);
+        // Una historia con un criterio y una fila de movimiento: las dos tablas nuevas de la rebanada 2 llegan con filas.
+        using var scope = factory.Services.CreateScope();
+        var saved = await scope.ServiceProvider.GetRequiredService<IProjectRepository>().FindAsync(Guid.Parse(tenantId), project.Id, Ct);
+        Assert.NotNull(saved);
+        var actor = Guid.CreateVersion7();
+        var storyId = saved.Stories[0].Id;
+        saved.EditStory(
+            storyId, null,
+            new StoryEdit(saved.Stories[0].Title, null, null, null, [new AcceptanceCriterionInput(null, "Acta firmada", false)]),
+            actor, DateTimeOffset.UtcNow);
+        saved.MoveStory(storyId, StoryColumn.InProgress, actor, DateTimeOffset.UtcNow);
+        await scope.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(Ct);
     }
 
     [Fact]
@@ -76,7 +89,7 @@ public sealed class ProjectsTenantDataPurgerTests
         using var scope = factory.Services.CreateScope();
         var purger = scope.ServiceProvider.GetServices<ITenantDataPurger>().Single(candidate => candidate.Source == "projects");
         Assert.Equal(
-            ["projects.project_epics", "projects.project_stories", "projects.projects", "projects.roles", "projects.scope_templates", "projects.service_types"],
+            ["projects.project_epics", "projects.project_stories", "projects.project_story_activities", "projects.project_story_criteria", "projects.projects", "projects.roles", "projects.scope_templates", "projects.service_types"],
             purger.Tables.Select(table => $"{table.Schema}.{table.Table}").Order());
         var witnessBefore = await TenantDataPurgerRows.OfAsync(connectionString, purger, witness);
         var before = await TenantDataPurgerRows.OfAsync(connectionString, purger, tenant);

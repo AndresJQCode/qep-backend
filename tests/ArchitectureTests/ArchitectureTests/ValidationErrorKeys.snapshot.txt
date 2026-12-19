@@ -1134,6 +1134,7 @@ Modules.Projects.Application.CreateProjectFromQuotationValidator | . | name
 Modules.Projects.Application.CreateProjectFromQuotationValidator | . | quotationId
 Modules.Projects.Application.CreateProjectFromQuotationValidator | . | responsibleMemberId
 Modules.Projects.Application.ListProjectsValidator | . | search
+Modules.Projects.Application.MoveProjectStoryValidator | . | column
 Modules.Projects.Application.ReplaceProjectRolesValidator | . | roles
 Modules.Projects.Application.ReplaceProjectRolesValidator | . | roles[]
 Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules | archived
@@ -1166,6 +1167,14 @@ Modules.Projects.Application.ScopeTemplateWriteValidator | content.phases[] Chil
 Modules.Projects.Application.ServiceTypeWriteValidator | . | isDefault
 Modules.Projects.Application.ServiceTypeWriteValidator | . | name
 Modules.Projects.Application.ServiceTypeWriteValidator | . | variantId
+Modules.Projects.Application.UpdateProjectStoryValidator | . | assigneeMemberId
+Modules.Projects.Application.UpdateProjectStoryValidator | . | criteria
+Modules.Projects.Application.UpdateProjectStoryValidator | . | criteria[]
+Modules.Projects.Application.UpdateProjectStoryValidator | . | description
+Modules.Projects.Application.UpdateProjectStoryValidator | . | epicId
+Modules.Projects.Application.UpdateProjectStoryValidator | . | title
+Modules.Projects.Application.UpdateProjectStoryValidator | criteria[] ChildRules | id
+Modules.Projects.Application.UpdateProjectStoryValidator | criteria[] ChildRules | text
 Modules.Purchases.Application.ConfirmPurchaseOrderValidator | . | lines[]
 Modules.Purchases.Application.ConfirmPurchaseOrderValidator | lines[] ChildRules | confirmedQuantity
 Modules.Purchases.Application.ConfirmPurchaseOrderValidator | lines[] ChildRules | confirmedUnitCost

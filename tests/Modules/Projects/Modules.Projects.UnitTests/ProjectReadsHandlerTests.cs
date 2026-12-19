@@ -32,6 +32,7 @@ public sealed class ProjectReadsHandlerTests
             MemberId,
             new ProjectQuotationOrigin(Guid.CreateVersion7(), "COT-0002", ClientId, "Verde Esencial S.A.S."),
             new QuotedScope([], [], string.Empty, string.Empty),
+            null,
             DateTimeOffset.UtcNow);
         _projects.Add(project);
         return project;
@@ -58,7 +59,7 @@ public sealed class ProjectReadsHandlerTests
             new FakeExecutionContext(Tenant, ProjectsPermissions.Read),
             new FakeTenantModules(),
             _projects,
-            new ProjectBoardComposer(_members));
+            new ProjectBoardComposer(new FakeExecutionContext(Tenant, ProjectsPermissions.Read), _members));
 
         var board = await handler.HandleAsync(new GetProjectQuery(Tenant, project.Id), CancellationToken.None);
 

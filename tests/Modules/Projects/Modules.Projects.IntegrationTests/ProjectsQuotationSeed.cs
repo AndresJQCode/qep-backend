@@ -213,14 +213,14 @@ internal static class ProjectsQuotationSeed
                 name = "Portal de pacientes",
                 clientRequest = "Un portal para que los pacientes agenden sus citas.",
                 leadMemberId = members.Lead.MembershipId,
-                estimatorMemberId = members.Advisor.MembershipId,
+                estimatorMemberId = members.Worker.MembershipId,
                 promisedOn = "2027-02-01",
             },
             TestContext.Current.CancellationToken);
         Assert.True(response.StatusCode == System.Net.HttpStatusCode.Created, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         var created = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
         var id = created.GetProperty("id").GetGuid();
-        await SetPlanAsync(factory, id, SeedPlan(members.Advisor.MembershipId));
+        await SetPlanAsync(factory, id, SeedPlan(members.Worker.MembershipId));
         return new SeededQuotation(id, created.GetProperty("quotationNumber").GetString()!);
     }
 

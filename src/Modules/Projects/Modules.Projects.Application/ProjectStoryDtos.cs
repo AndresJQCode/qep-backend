@@ -1,0 +1,64 @@
+namespace Modules.Projects.Application;
+
+// Las APIs de este módulo son backend for frontend (ver ProjectBoardDtos.cs): la forma de cada respuesta es la que el panel de detalle
+// dibuja y el motivo de cada decisión discutible va en el DTO. Ningún DTO de este archivo trae un campo de precio, valor o tarifa.
+
+/// <summary>
+/// El cuerpo del <c>PUT</c> de una historia tal como llega por el cable: todo lo obligatorio es anulable para que su ausencia sea un
+/// <c>validation.failed</c> con el campo (<c>title</c>, <c>criteria</c>) y no un 400 del binding, que es el único 422 que el formulario
+/// sabe leer para marcar el input. <c>Criteria</c> es la lista entera que el formulario repinta: el criterio sin <c>Id</c> es nuevo y el
+/// guardado que no viene se quita.
+/// </summary>
+public sealed record UpdateProjectStoryRequest(
+    string? Title,
+    string? Description,
+    Guid? AssigneeMemberId,
+    Guid? EpicId,
+    DateOnly? DueDate,
+    IReadOnlyList<AcceptanceCriterionRequest>? Criteria);
+
+/// <summary>Un criterio del <c>PUT</c>. <c>Text</c> anulable por la misma razón que el resto: su ausencia marca <c>criteria[n].text</c>.</summary>
+public sealed record AcceptanceCriterionRequest(Guid? Id, string? Text, bool Done);
+
+/// <summary><c>Column</c> viaja por nombre (<c>ToDo</c>, <c>InProgress</c>, <c>InReview</c>, <c>Done</c>), como la devuelve el tablero; anulable
+/// para que su ausencia sea <c>validation.failed</c> en <c>column</c>.</summary>
+public sealed record MoveProjectStoryRequest(string? Column);
+
+/// <summary>
+/// El detalle de una historia tal como el panel lo dibuja. <c>Column</c> y <c>Kind</c> viajan por nombre (el diccionario lo tiene el
+/// frontend). <c>AssigneeName</c>, <c>ActorName</c>, <c>PhaseName</c>, <c>ServiceTypeName</c> y los nombres de <c>From</c>/<c>To</c> de una
+/// asignación vienen resueltos para que el panel no cruce ids. <c>QuotedItem</c> es <c>null</c> explícito (no se omite) en una historia
+/// sin ítem cotizado: así el panel esconde «Ítem cotizado» sin saber de dónde nace la historia. Los criterios llegan en orden y la
+/// colección que se edita vuelve entera, que es lo que el formulario repinta. La actividad llega de la más nueva a la más vieja, que es
+/// como se dibuja. <c>AllowedActions</c> dice qué puede hacer quien lo pide, para que el panel no replique la regla de permisos.
+/// <c>Version</c> es la versión del proyecto que protege las escrituras (la del <c>If-Match</c>): viaja también en el cuerpo, además del
+/// <c>ETag</c>, porque la SPA vive en otro origen y la política CORS no expone el <c>ETag</c>; así el panel manda el siguiente
+/// <c>If-Match</c> sin releer el tablero (mismo patrón que <c>ProjectBoardDto.Version</c> y <c>ProjectQuotationDto.Version</c>).
+/// Desviación del contrato: campo <c>version</c> añadido al cuerpo de la historia.
+/// </summary>
+public sealed record ProjectStoryDetailDto(
+    Guid Id,
+    string Key,
+    string Title,
+    string? Description,
+    string Column,
+    Guid? EpicId,
+    Guid? AssigneeMemberId,
+    string? AssigneeName,
+    DateOnly? DueDate,
+    bool OutOfScope,
+    StoryQuotedItemDto? QuotedItem,
+    IReadOnlyList<AcceptanceCriterionDto> Criteria,
+    IReadOnlyList<StoryActivityDto> Activity,
+    IReadOnlyList<string> AllowedActions,
+    long Version);
+
+/// <summary>El ítem de la cotización del que nació la historia, tal como se aprobó (no cambia al editarla). <c>PhaseName</c> es <c>null</c>
+/// en un ítem suelto, que no tiene fase; <c>ServiceTypeName</c> es <c>null</c> sin tipo de servicio o si ya no existe.</summary>
+public sealed record StoryQuotedItemDto(string Text, string? Detail, string? PhaseName, string? ServiceTypeName);
+
+public sealed record AcceptanceCriterionDto(Guid Id, string Text, bool Done);
+
+/// <summary>Una fila de la actividad. <c>From</c>/<c>To</c> son los nombres de columna en un movimiento y el nombre del miembro en una
+/// asignación (<c>null</c> es «sin asignar»); en una creación o una edición van <c>null</c>.</summary>
+public sealed record StoryActivityDto(DateTimeOffset At, string ActorName, string Kind, string? From, string? To);

@@ -16,5 +16,9 @@ public static class ProjectsErrorCodes
     /// <summary>Lo usan Application (la comprobación previa) e Infrastructure (el índice único de la carrera).</summary>
     public const string QuotationHasProject = "projects.project.quotation_has_project";
 
+    public const string StoryAssigneeNotEligible = "projects.story.assignee_not_eligible";
+
+    public const string StoryEpicNotFound = "projects.story.epic_not_found";
+
     public const string ValidationFailed = "validation.failed";
 }

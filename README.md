@@ -7002,7 +7002,7 @@ que el frontend; `ProjectsSiigoCodes` lee `siigo.variant_links` por nombre (ver 
 Rebanada 2 de 6 de «Proyectos» (spec `docs/superpowers/specs/2026-12-15-proyectos-cotizacion-alcance-design.md`, tarjeta 489 del
 tablero). **Vive en `Modules.Quotations`**, no en `Modules.Projects`: la cotización ya tiene numeración, impuestos e historial, y
 `QuotationsLayerTests` impide que `Quotations.Application` referencie `Projects.*` (y al revés), así que todo lo que cruza va por
-puertos con adaptador en Bootstrapper (`ProjectRoleDirectory`, `PipelineActiveMembers` como `IQuotationActiveMembers`,
+puertos con adaptador en Bootstrapper (`ProjectRoleDirectory`, `QuotationProjectMembers` como `IQuotationProjectMembers`,
 `ProjectCommentAttachmentStorage`, `ProjectRoleQuotationCounts`). El líder crea la cotización directamente, sin ticket, y el estimador
 arma fases, ítems y horas **sin ver precios**.
 
@@ -7269,6 +7269,45 @@ Errores: `404 projects.quotation.not_found`; `422 projects.project.quotation_not
 
 **Migración:** `Projects` `AddProjects` (tablas `projects`, `project_epics` y `project_stories`), aditiva: el `Up` sólo crea.
 **Eliminar una empresa:** las tres tablas nuevas van en `ProjectsTenantDataPurger`.
+
+### Proyectos (detalle, edición y movimiento de historias)
+
+Rebanada 2 de 8 de la entrega 2 de «Proyectos» (spec `docs/superpowers/specs/2026-12-19-projects-story-detail-edit-move-design.md`, tarjeta 559
+del tablero). El equipo lee el detalle de una historia, la edita y la mueve entre columnas con `projects.work`.
+
+**Rutas**, bajo `/api/v1/tenants/{tenantId}/projects` (otra empresa en la ruta: `403 authorization.denied`; proyecto inexistente:
+`404 projects.project.not_found`; historia que no es del proyecto: `404 projects.story.not_found`):
+
+| Método y ruta | Política | Qué hace |
+| --- | --- | --- |
+| `GET /{id}/stories/{storyId}` | `projects.read` | `ProjectStoryDetailDto`: `{ id, key, title, description?, column, epicId?, assigneeMemberId?, assigneeName?, dueDate?, outOfScope, quotedItem? { text, detail?, phaseName?, serviceTypeName? }, criteria[{ id, text, done }], activity[{ at, actorName, kind, from?, to? }], allowedActions[] }`, con `ETag` (la versión del proyecto). `quotedItem` es `null` en una historia sin ítem cotizado y sale de la foto `QuotedScope`; `phaseName` es `null` en un ítem suelto. La actividad llega de la más nueva a la más vieja |
+| `PUT /{id}/stories/{storyId}` `{ title, description?, assigneeMemberId?, epicId?, dueDate?, criteria[{ id?, text, done }] }` | `projects.work` | Reemplaza los criterios (id ausente = nuevo, omitido = se quita). Responde el detalle con `ETag`. Sin cambios no deja actividad, no sube la versión ni audita |
+| `POST /{id}/stories/{storyId}/move` `{ column }` | `projects.work` | `column` por nombre (`ToDo`, `InProgress`, `InReview`, `Done`, sin distinguir mayúsculas); cualquier columna, también hacia atrás. Responde el detalle con `ETag` |
+
+**Concurrencia:** `PUT` y `move` exigen `If-Match` con la versión del proyecto (`Project.Version`, la que trae el tablero y el `ETag`): sin él,
+`428 precondition.if_match_required`; vieja, `412 concurrency.conflict`. Dos personas que mueven historias distintas a la vez chocan: la segunda relee.
+
+**Errores:** `422 projects.story.assignee_not_eligible` (`errors.assigneeMemberId`; sólo se valida si el responsable cambia, y quitarlo siempre se
+permite), `422 projects.story.epic_not_found` (`errors.epicId`), `422 validation.failed` (`title` obligatorio y hasta 2000, `description` hasta
+4000, `criteria` hasta 50, `criteria[n].text` obligatorio y hasta 500, `criteria[n].id` repetido o ajeno a la historia, `column` desconocida) y
+`403` sin `projects.work` (también sin membresía activa de quien llama).
+
+**`allowedActions`:** `MoveStory` y `EditStory` con `projects.work`, vacía sin él; el tablero (`GET /{id}`) y el detalle usan el mismo cálculo
+(`ProjectBoardActions`).
+
+**Actividad** (`ProjectStoryActivity`, append-only con `Ordinal` por historia): `Created` al crear la historia, `Moved` (`from`/`to` columnas),
+`Assigned` (`from`/`to` nombres de miembro, `null` = sin asignar) y `Edited` (una por `PUT` que cambia algo más). La escribe el agregado y la
+guarda `ProjectsUnitOfWork` en el mismo `SaveChanges` que el cambio. La auditoría (`projects.story.updated`, `projects.story.moved`) va por
+`IProjectsAuditPublisher`.
+
+**Migración:** `Projects` `AddStoryDetail`, aditiva: el `Up` sólo agrega `description`, `due_date` y `activity_count` a `project_stories` y crea
+`project_story_criteria` y `project_story_activities`. **Eliminar una empresa:** las dos tablas nuevas van en `ProjectsTenantDataPurger`.
+
+**Cotización de proyecto:** el líder y el estimador de una cotización de proyecto tienen que ser miembros elegibles de Proyectos (`Active` con
+`projects.work` o `projects.manage`, la misma regla de `GET /projects/members`); si no, `422 quotation.project.member_invalid` con el campo
+(`leadMemberId` o `estimatorMemberId`). Quotations lo pide por `IQuotationProjectMembers` (antes `IQuotationActiveMembers`) y el adaptador
+`QuotationProjectMembers`, en Bootstrapper, delega en `IProjectsMemberDirectory`. Al editar sólo se valida el id que cambia respecto de lo guardado: un líder o estimador que dejó de ser elegible no impide guardar el resto. El estimador que escribe el consumidor de eventos de Soporte no
+pasa por esta validación.
 
 ### Soporte
 

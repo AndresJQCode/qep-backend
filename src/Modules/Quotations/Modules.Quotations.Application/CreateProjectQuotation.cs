@@ -23,7 +23,7 @@ public sealed class CreateProjectQuotationHandler(
     IQuotationWithholdingLookup withholdingLookup,
     IQuotationNumberGenerator numberGenerator,
     IDocumentNumberingFormatLookup numberingFormats,
-    IQuotationActiveMembers activeMembers,
+    IQuotationProjectMembers projectMembers,
     IMembershipDirectory membershipDirectory,
     IExecutionContext executionContext,
     ITenantClock tenantClock,
@@ -42,8 +42,8 @@ public sealed class CreateProjectQuotationHandler(
         var clientId = request.ClientId!.Value;
         var leadId = request.LeadMemberId!.Value;
         var estimatorId = request.EstimatorMemberId!.Value;
-        await ProjectPlanMembers.EnsureActiveAsync(
-            activeMembers, command.TenantId, leadId, estimatorId, cancellationToken);
+        await ProjectPlanMembers.EnsureEligibleAsync(
+            projectMembers, command.TenantId, leadId, estimatorId, cancellationToken);
         var customer = await customerLookup.FindAsync(command.TenantId, clientId, cancellationToken);
         QuotationCustomerEligibility.Ensure(customer, command.TenantId, clientId);
 

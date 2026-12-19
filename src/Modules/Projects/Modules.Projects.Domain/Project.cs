@@ -27,6 +27,8 @@ public sealed class Project
 
     private readonly List<ProjectStory> _stories = [];
 
+    private readonly List<ProjectStoryActivity> _pendingActivity = [];
+
     private Project()
     {
         Name = string.Empty;
@@ -74,6 +76,7 @@ public sealed class Project
         Guid responsibleMemberId,
         ProjectQuotationOrigin origin,
         QuotedScope scope,
+        Guid? actorMemberId,
         DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(origin);
@@ -103,16 +106,96 @@ public sealed class Project
             project._epics.Add(epic);
             foreach (var item in phase.Items)
             {
-                project._stories.Add(ProjectStory.FromItem(tenantId, project.Id, epic.Id, ++number, item, now));
+                project.AddStory(ProjectStory.FromItem(tenantId, project.Id, epic.Id, ++number, item, now), actorMemberId, now);
             }
         }
 
         foreach (var item in scope.Items)
         {
-            project._stories.Add(ProjectStory.FromItem(tenantId, project.Id, null, ++number, item, now));
+            project.AddStory(ProjectStory.FromItem(tenantId, project.Id, null, ++number, item, now), actorMemberId, now);
         }
 
         return project;
+    }
+
+    /// <summary>La actividad que el agregado dejó pendiente, una sola vez: la unidad de trabajo la guarda en el mismo <c>SaveChanges</c> que
+    /// el cambio (calco de <c>Deal.PullHistory</c>).</summary>
+    public IReadOnlyList<ProjectStoryActivity> PullActivity()
+    {
+        var pending = _pendingActivity.ToArray();
+        _pendingActivity.Clear();
+        return pending;
+    }
+
+    /// <summary>Mueve la historia a cualquier columna, también hacia atrás. Devuelve si cambió: mover a la misma columna no sube la versión
+    /// ni deja fila. La historia tiene que ser del agregado (el handler ya respondió 404).</summary>
+    public bool MoveStory(Guid storyId, StoryColumn column, Guid actorMemberId, DateTimeOffset now)
+    {
+        var story = RequireStory(storyId);
+        var from = story.Column;
+        if (!story.Move(column, now))
+        {
+            return false;
+        }
+
+        _pendingActivity.Add(ProjectStoryActivity.Moved(story, from, column, actorMemberId, now));
+        Touch(now);
+        return true;
+    }
+
+    /// <summary>Edita la historia y devuelve los campos que cambiaron (vacía si no cambió nada: no sube la versión ni deja fila). Un
+    /// <c>EpicId</c> que no es de este proyecto falla antes de tocar nada. Si cambia el responsable deja <c>Assigned</c>; si cambia algo
+    /// más, <c>Edited</c>, en ese orden.</summary>
+    public IReadOnlyList<string> EditStory(
+        Guid storyId, Guid? assigneeMemberId, StoryEdit edit, Guid actorMemberId, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(edit);
+        var story = RequireStory(storyId);
+        if (edit.EpicId is { } epicId && _epics.All(epic => epic.Id != epicId))
+        {
+            throw new ProjectsDomainException(
+                ProjectsErrorCodes.StoryEpicNotFound,
+                "The epic does not belong to this project.",
+                new Dictionary<string, string[]>(StringComparer.Ordinal) { ["EpicId"] = ["Esa épica ya no está en el proyecto."] });
+        }
+
+        var previousAssignee = story.AssigneeMemberId;
+        var changed = story.Edit(edit, now);
+        var assigneeChanged = story.Assign(assigneeMemberId, now);
+        if (assigneeChanged)
+        {
+            // El orden del contrato: título y descripción, después el responsable, después épica, fecha y criterios.
+            changed.Insert(changed.Count(field => field is "title" or "description"), "assigneeMemberId");
+            _pendingActivity.Add(ProjectStoryActivity.Assigned(story, previousAssignee, assigneeMemberId, actorMemberId, now));
+        }
+
+        if (changed.Any(field => field != "assigneeMemberId"))
+        {
+            _pendingActivity.Add(ProjectStoryActivity.Edited(story, actorMemberId, now));
+        }
+
+        if (changed.Count > 0)
+        {
+            Touch(now);
+        }
+
+        return changed;
+    }
+
+    private void AddStory(ProjectStory story, Guid? actorMemberId, DateTimeOffset now)
+    {
+        _stories.Add(story);
+        _pendingActivity.Add(ProjectStoryActivity.Created(story, actorMemberId, now));
+    }
+
+    private ProjectStory RequireStory(Guid storyId) =>
+        _stories.FirstOrDefault(story => story.Id == storyId)
+        ?? throw new InvalidOperationException($"Story {storyId} does not belong to project {Id}.");
+
+    private void Touch(DateTimeOffset now)
+    {
+        Version++;
+        UpdatedAt = now;
     }
 
     /// <summary>La red del dominio: el 422 con campo lo da antes el validador de Application.</summary>

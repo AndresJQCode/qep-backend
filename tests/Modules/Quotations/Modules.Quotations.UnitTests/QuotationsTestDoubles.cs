@@ -2255,13 +2255,13 @@ internal sealed class RecordingOrderVariantCostLookup(IReadOnlyDictionary<Guid, 
     }
 }
 
-/// <summary>Las membresías activas del tenant (spec 2026-12-15 §2): devuelve sólo las pedidas que están sembradas, como el adaptador
-/// real, que deja fuera a la suspendida, a la de otro tenant y a la que no existe.</summary>
-internal sealed class StubQuotationActiveMembers(params Guid[] active) : IQuotationActiveMembers
+/// <summary>Los miembros elegibles de Proyectos (spec 2026-12-19): devuelve sólo los pedidos que están sembrados, como el adaptador
+/// real, que deja fuera a la suspendida, a la de otro tenant, a la que no existe y a la que no puede trabajar en proyectos.</summary>
+internal sealed class StubQuotationProjectMembers(params Guid[] eligible) : IQuotationProjectMembers
 {
-    public Task<IReadOnlySet<Guid>> FindActiveAsync(
+    public Task<IReadOnlySet<Guid>> FindEligibleAsync(
         Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlySet<Guid>>(memberIds.Where(active.Contains).ToHashSet());
+        Task.FromResult<IReadOnlySet<Guid>>(memberIds.Where(eligible.Contains).ToHashSet());
 }
 
 /// <summary>Los roles y tarifas de la configuración de Proyectos, en el orden dado (su posición).</summary>

@@ -6,6 +6,19 @@ using Modules.Tenancy.Domain;
 
 namespace Modules.Projects.UnitTests;
 
+/// <summary>La membresía activa del sujeto: siempre la misma, para el actor que <see cref="ProjectsCaller"/> atribuye a la actividad.</summary>
+internal sealed class FakeMembershipDirectory(Guid? memberId = null) : IMembershipDirectory
+{
+    public Task<IReadOnlyCollection<string>?> FindActiveRolesAsync(Guid userId, Guid tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyCollection<string>?>([]);
+
+    public Task<Guid?> FindActiveMembershipIdAsync(Guid userId, Guid tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult(memberId);
+
+    public Task<IReadOnlyList<Guid>> ListMembershipIdsByUserAsync(Guid userId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<Guid>>(memberId is { } id ? [id] : []);
+}
+
 internal sealed class FakeExecutionContext(Guid tenantId, params string[] permissions) : IExecutionContext
 {
     public Guid SubjectId { get; } = Guid.CreateVersion7();
@@ -207,6 +220,18 @@ internal sealed class FakeProjectRepository : IProjectRepository
 
     public Task<Project?> FindAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
         Task.FromResult(Stored.FirstOrDefault(project => project.TenantId == tenantId && project.Id == id));
+
+    public List<ProjectStoryActivity> Activity { get; } = [];
+
+    public Task<IReadOnlyList<ProjectStoryActivity>> ListActivityAsync(
+        Guid tenantId, Guid storyId, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<ProjectStoryActivity> rows = Activity
+            .Where(row => row.TenantId == tenantId && row.StoryId == storyId)
+            .OrderByDescending(row => row.Ordinal)
+            .ToList();
+        return Task.FromResult(rows);
+    }
 
     public Task<bool> ExistsForQuotationAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken) =>
         Task.FromResult(Stored.Any(project => project.TenantId == tenantId && project.QuotationId == quotationId));

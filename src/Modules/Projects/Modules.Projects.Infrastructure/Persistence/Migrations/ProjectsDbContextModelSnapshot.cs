@@ -91,6 +91,42 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Modules.Projects.Domain.AcceptanceCriterion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("Done")
+                        .HasColumnType("boolean")
+                        .HasColumnName("done");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.Property<Guid>("StoryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("story_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StoryId")
+                        .HasDatabaseName("IX_project_story_criteria_story");
+
+                    b.ToTable("project_story_criteria", "projects");
+                });
+
             modelBuilder.Entity("Modules.Projects.Domain.Project", b =>
                 {
                     b.Property<Guid>("Id")
@@ -257,6 +293,12 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<int>("ActivityCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("activity_count");
+
                     b.Property<Guid?>("AssigneeMemberId")
                         .HasColumnType("uuid")
                         .HasColumnName("assignee_member_id");
@@ -270,6 +312,15 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)")
+                        .HasColumnName("description");
+
+                    b.Property<DateOnly?>("DueDate")
+                        .HasColumnType("date")
+                        .HasColumnName("due_date");
 
                     b.Property<Guid?>("EpicId")
                         .HasColumnType("uuid")
@@ -321,6 +372,72 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("IX_project_stories_tenant_project");
 
                     b.ToTable("project_stories", "projects");
+                });
+
+            modelBuilder.Entity("Modules.Projects.Domain.ProjectStoryActivity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("ActorMemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_member_id");
+
+                    b.Property<string>("FromColumn")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("from_column");
+
+                    b.Property<Guid?>("FromMemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("from_member_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("kind");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<int>("Ordinal")
+                        .HasColumnType("integer")
+                        .HasColumnName("ordinal");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_id");
+
+                    b.Property<Guid>("StoryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("story_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("ToColumn")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("to_column");
+
+                    b.Property<Guid?>("ToMemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("to_member_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StoryId", "Ordinal")
+                        .IsUnique()
+                        .HasDatabaseName("IX_project_story_activities_story_ordinal");
+
+                    b.HasIndex("TenantId", "StoryId")
+                        .HasDatabaseName("IX_project_story_activities_tenant_story");
+
+                    b.ToTable("project_story_activities", "projects");
                 });
 
             modelBuilder.Entity("Modules.Projects.Domain.ScopeTemplate", b =>
@@ -423,6 +540,15 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                     b.ToTable("service_types", "projects");
                 });
 
+            modelBuilder.Entity("Modules.Projects.Domain.AcceptanceCriterion", b =>
+                {
+                    b.HasOne("Modules.Projects.Domain.ProjectStory", null)
+                        .WithMany("Criteria")
+                        .HasForeignKey("StoryId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Modules.Projects.Domain.ProjectEpic", b =>
                 {
                     b.HasOne("Modules.Projects.Domain.Project", null)
@@ -443,6 +569,15 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .WithMany("Stories")
                         .HasForeignKey("ProjectId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Projects.Domain.ProjectStoryActivity", b =>
+                {
+                    b.HasOne("Modules.Projects.Domain.ProjectStory", null)
+                        .WithMany()
+                        .HasForeignKey("StoryId")
+                        .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });
 
@@ -490,6 +625,11 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                     b.Navigation("Epics");
 
                     b.Navigation("Stories");
+                });
+
+            modelBuilder.Entity("Modules.Projects.Domain.ProjectStory", b =>
+                {
+                    b.Navigation("Criteria");
                 });
 #pragma warning restore 612, 618
         }
