@@ -1,5 +1,7 @@
 using BuildingBlocks.Application;
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Projects.Application;
 using Modules.Projects.Domain;
@@ -308,5 +310,59 @@ public sealed class ProjectPersistenceTests
         var found = await LoadAsync(read, saved.Id);
         Assert.Equal(5, found.Stories.Count);
         Assert.Equal(2, found.Version);
+    }
+
+    /// <summary>Deja pasar la lectura de la actividad de la historia que la unidad de trabajo hace antes de borrarla y, justo después,
+    /// corre <see cref="AfterRead"/>: ahí otra petición inserta su fila de actividad, la carrera entre el SELECT y el DELETE.</summary>
+    private sealed class ActivityReadInterceptor : DbCommandInterceptor
+    {
+        public Func<Task>? AfterRead { get; set; }
+
+        public override async ValueTask<DbDataReader> ReaderExecutedAsync(
+            DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
+        {
+            if (AfterRead is { } hook && command.CommandText.Contains("SELECT", StringComparison.Ordinal) && command.CommandText.Contains("project_story_activities", StringComparison.Ordinal))
+            {
+                AfterRead = null;
+                await hook();
+            }
+
+            return result;
+        }
+    }
+
+    [Fact]
+    public async Task DeletingAStoryWhoseActivityGrewMeanwhileIs412()
+    {
+        var interceptor = new ActivityReadInterceptor();
+        var (database, factory) = await OpenAsync(
+            configureServices: services => services.ConfigureDbContext<ProjectsDbContext>(options => options.AddInterceptors(interceptor)));
+        await using var _ = database;
+        using var __ = factory;
+        var saved = NewProject(Tenant, Guid.CreateVersion7());
+        Guid addedId;
+        await using (var add = factory.Services.CreateAsyncScope())
+        {
+            await SaveAsync(factory.Services, saved);
+            var project = await LoadAsync(add, saved.Id);
+            addedId = project.AddStory("Fuera del alcance", null, ServiceTypeA, Walter, DateTimeOffset.UtcNow).Id;
+            await CommitAsync(add);
+        }
+
+        await using var second = factory.Services.CreateAsyncScope();
+        var secondProject = await LoadAsync(second, saved.Id);
+        secondProject.RemoveStory(addedId, false, DateTimeOffset.UtcNow);
+        // Otra petición mueve la misma historia y confirma entre la lectura de su actividad y el borrado.
+        interceptor.AfterRead = () => ProjectsQuotationSeed.ExecuteSqlAsync(
+            factory,
+            $"""
+            INSERT INTO projects.project_story_activities (id, tenant_id, project_id, story_id, ordinal, kind, occurred_at, actor_member_id, from_column, to_column)
+            VALUES ('{Guid.CreateVersion7()}', '{Tenant}', '{saved.Id}', '{addedId}', 99, 'Moved', now(), '{Walter}', 'ToDo', 'InProgress')
+            """);
+
+        var conflict = await Assert.ThrowsAsync<RequestConcurrencyException>(() => CommitAsync(second));
+
+        Assert.Equal("concurrency.conflict", conflict.Code);
+        Assert.Equal(1, await CountRowsAsync(factory, StoryRows, addedId));
     }
 }
