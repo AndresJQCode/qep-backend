@@ -8,6 +8,12 @@ namespace Modules.Projects.Application;
 
 public sealed record ListProjectsQuery(Guid TenantId, string? Status, string? Search) : IQuery<ProjectListDto>;
 
+/// <summary>El texto libre de la búsqueda lleva tope de largo: sin él, un <c>q</c> enorme llegaría hasta la consulta SQL. Mismo tope que <c>SearchPosProductsValidator</c>.</summary>
+public sealed class ListProjectsValidator : AbstractValidator<ListProjectsQuery>
+{
+    public ListProjectsValidator() => RuleFor(query => query.Search).MaximumLength(200);
+}
+
 /// <summary>
 /// La lista de proyectos (spec 2026-12-19) y, en la misma respuesta, las cotizaciones aprobadas que esperan su proyecto: sólo para quien
 /// tiene <c>projects.manage</c>; sin él, <c>null</c>. Las cotizaciones aprobadas se piden por el puerto y se les quitan las que ya tienen
@@ -18,7 +24,8 @@ public sealed class ListProjectsHandler(
     ITenantModules tenantModules,
     IProjectRepository projects,
     IProjectsMemberDirectory members,
-    IProjectsQuotationSource quotations)
+    IProjectsQuotationSource quotations,
+    IValidator<ListProjectsQuery> validator)
     : IQueryHandler<ListProjectsQuery, ProjectListDto>
 {
     private const string NoName = "Sin nombre";
@@ -27,6 +34,7 @@ public sealed class ListProjectsHandler(
     {
         await ProjectsAuthorization.EnsureAsync(
             executionContext, tenantModules, query.TenantId, ProjectsPermissions.Read, cancellationToken);
+        await validator.ValidateAndThrowAsync(query, cancellationToken);
         var status = ParseStatus(query.Status);
 
         var rows = await projects.ListAsync(query.TenantId, status, query.Search, cancellationToken);

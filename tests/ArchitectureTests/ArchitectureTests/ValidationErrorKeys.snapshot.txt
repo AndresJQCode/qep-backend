@@ -1133,6 +1133,7 @@ Modules.Pos.Application.VoidPosSaleValidator | . | reason
 Modules.Projects.Application.CreateProjectFromQuotationValidator | . | name
 Modules.Projects.Application.CreateProjectFromQuotationValidator | . | quotationId
 Modules.Projects.Application.CreateProjectFromQuotationValidator | . | responsibleMemberId
+Modules.Projects.Application.ListProjectsValidator | . | search
 Modules.Projects.Application.ReplaceProjectRolesValidator | . | roles
 Modules.Projects.Application.ReplaceProjectRolesValidator | . | roles[]
 Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules | archived
