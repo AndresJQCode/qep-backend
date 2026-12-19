@@ -217,7 +217,8 @@ public sealed class CreateProjectStoryHandler(
             changed.Add("epicId");
         }
 
-        if (request.ServiceTypeId is not null)
+        // Lo que se guardó, no lo que se envió: en un proyecto en blanco el dominio descarta el tipo.
+        if (story.ServiceTypeId is not null)
         {
             changed.Add("serviceTypeId");
         }

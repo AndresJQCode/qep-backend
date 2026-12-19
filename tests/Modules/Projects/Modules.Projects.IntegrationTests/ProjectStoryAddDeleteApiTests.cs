@@ -1,5 +1,8 @@
 using System.Net;
 using System.Text.Json;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
 using static Modules.Projects.IntegrationTests.ProjectsQuotationSeed;
 
@@ -177,6 +180,10 @@ public sealed class ProjectStoryAddDeleteApiTests
         var firstStory = await JsonOfAsync(first, HttpStatusCode.Created);
         Assert.Equal("HU-1", firstStory.GetProperty("key").GetString());
         Assert.False(firstStory.GetProperty("outOfScope").GetBoolean());
+        // La auditoría dice lo que se guardó: el tipo de servicio enviado se ignoró y no es un campo cambiado.
+        Assert.Equal(
+            ["title"],
+            await ChangedFieldsOfAsync(factory, "projects.story.created", firstStory.GetProperty("id").GetString()!));
         Assert.Equal(JsonValueKind.Null, firstStory.GetProperty("serviceTypeId").ValueKind);
         Assert.Equal(JsonValueKind.Null, firstStory.GetProperty("serviceTypeName").ValueKind);
         var secondStory = await JsonOfAsync(second, HttpStatusCode.Created);
@@ -186,6 +193,19 @@ public sealed class ProjectStoryAddDeleteApiTests
         var body = await JsonOfAsync(board);
         Assert.Equal(0, body.GetProperty("outOfScopeCount").GetInt32());
         Assert.Equal(["HU-1", "HU-2"], body.GetProperty("stories").EnumerateArray().Select(story => story.GetProperty("key").GetString()));
+    }
+
+    private static async Task<string[]> ChangedFieldsOfAsync(QepApiFactory factory, string action, string resourceId)
+    {
+        var connectionString = factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var query = new NpgsqlCommand(
+            "SELECT changed_fields::text FROM audit.entries WHERE action = @action AND resource_id = @resourceId", connection);
+        query.Parameters.AddWithValue("action", action);
+        query.Parameters.AddWithValue("resourceId", resourceId);
+        var json = (string)(await query.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+        return JsonSerializer.Deserialize<string[]>(json)!;
     }
 
     [Fact]
