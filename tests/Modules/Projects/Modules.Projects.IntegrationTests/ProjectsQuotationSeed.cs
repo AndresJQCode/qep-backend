@@ -109,7 +109,11 @@ internal static class ProjectsQuotationSeed
         new(id, text, null, [new ProjectPlanEstimate(DevelopmentRole, 8m)], serviceType, TrapItemValue);
 
     /// <summary>El plan del seed: «Descubrimiento» (obligatoria), «App móvil» e «Integraciones» (opcionales) y el ítem suelto «Capacitación».</summary>
-    public static ProjectPlan SeedPlan(Guid estimatorMemberId, ProjectQuotationStage stage = ProjectQuotationStage.Ready) => new(
+    public static ProjectPlan SeedPlan(
+        Guid estimatorMemberId,
+        ProjectQuotationStage stage = ProjectQuotationStage.Ready,
+        Guid? developmentServiceType = null,
+        Guid? mobileServiceType = null) => new(
         "Portal de pacientes",
         "Un portal para que los pacientes agenden sus citas.",
         estimatorMemberId,
@@ -119,14 +123,14 @@ internal static class ProjectsQuotationSeed
             [
                 new ProjectPlanPhase(
                     DiscoveryPhase, "Descubrimiento", false,
-                    [PlanItem(WorkshopsItem, "Talleres con el cliente", DevelopmentServiceType), PlanItem(ProcessMapItem, "Mapa de procesos", DevelopmentServiceType)],
+                    [PlanItem(WorkshopsItem, "Talleres con el cliente", developmentServiceType ?? DevelopmentServiceType), PlanItem(ProcessMapItem, "Mapa de procesos", developmentServiceType ?? DevelopmentServiceType)],
                     TrapPhasePrice),
                 new ProjectPlanPhase(
-                    MobilePhase, "App móvil", true, [PlanItem(AppItem, "App iOS y Android", MobileServiceType)], TrapPhasePrice),
+                    MobilePhase, "App móvil", true, [PlanItem(AppItem, "App iOS y Android", mobileServiceType ?? MobileServiceType)], TrapPhasePrice),
                 new ProjectPlanPhase(
-                    IntegrationsPhase, "Integraciones", true, [PlanItem(ConnectorItem, "Conector con el ERP", MobileServiceType)], TrapPhasePrice),
+                    IntegrationsPhase, "Integraciones", true, [PlanItem(ConnectorItem, "Conector con el ERP", mobileServiceType ?? MobileServiceType)], TrapPhasePrice),
             ],
-            [PlanItem(TrainingItem, "Capacitación", DevelopmentServiceType)],
+            [PlanItem(TrainingItem, "Capacitación", developmentServiceType ?? DevelopmentServiceType)],
             "El cliente aporta el contenido.",
             "No incluye hosting."));
 

@@ -51,6 +51,12 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        group.MapGet("/{id:guid}/quoted-scope", GetQuotedScopeAsync)
+            .RequireAuthorization(ProjectsPermissions.Read)
+            .Produces<QuotedScopeDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         group.MapGet("/roles", ListRolesAsync)
             .RequireAuthorization(ProjectsPermissions.Read)
             .Produces<IReadOnlyList<ProjectRoleDto>>()
@@ -143,6 +149,10 @@ public static class ProjectsEndpoints
     private static async Task<IResult> GetProjectAsync(
         Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(new GetProjectQuery(tenantId, id), cancellationToken));
+
+    private static async Task<IResult> GetQuotedScopeAsync(
+        Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetProjectQuotedScopeQuery(tenantId, id), cancellationToken));
 
     private static async Task<IResult> ListMembersAsync(
         Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>

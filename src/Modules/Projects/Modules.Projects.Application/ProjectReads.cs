@@ -101,6 +101,58 @@ public sealed class GetProjectHandler(
     }
 }
 
+public sealed record GetProjectQuotedScopeQuery(Guid TenantId, Guid Id) : IQuery<QuotedScopeDto>;
+
+/// <summary>
+/// El alcance cotizado de un proyecto (spec 2026-12-19): la foto inmutable que se copió al crearlo, sin precios ni tarifas. Un proyecto
+/// sin cotización no la tiene: 404 <c>projects.project.no_quoted_scope</c>. Los nombres del rol y del tipo de servicio salen de los
+/// repositorios propios del módulo, archivados incluidos; un id que ya no existe viaja con el nombre en <c>null</c>.
+/// </summary>
+public sealed class GetProjectQuotedScopeHandler(
+    IExecutionContext executionContext,
+    ITenantModules tenantModules,
+    IProjectRepository projects,
+    IProjectRoleRepository roles,
+    IServiceTypeRepository serviceTypes)
+    : IQueryHandler<GetProjectQuotedScopeQuery, QuotedScopeDto>
+{
+    public async Task<QuotedScopeDto> HandleAsync(GetProjectQuotedScopeQuery query, CancellationToken cancellationToken)
+    {
+        await ProjectsAuthorization.EnsureAsync(
+            executionContext, tenantModules, query.TenantId, ProjectsPermissions.Read, cancellationToken);
+
+        var project = await projects.FindAsync(query.TenantId, query.Id, cancellationToken)
+            ?? throw ProjectsNotFound.Project(query.Id);
+        if (project.QuotedScope is not { } scope || project.QuotationId is not { } quotationId)
+        {
+            throw ProjectsNotFound.NoQuotedScope(query.Id);
+        }
+
+        var roleNames = (await roles.ListAsync(query.TenantId, cancellationToken)).ToDictionary(role => role.Id, role => role.Name);
+        var typeNames = (await serviceTypes.ListAsync(query.TenantId, cancellationToken)).ToDictionary(type => type.Id, type => type.Name);
+
+        QuotedItemDto ItemOf(QuotedItem item) => new(
+            item.Id,
+            item.Text,
+            item.Detail,
+            item.ServiceTypeId,
+            item.ServiceTypeId is { } typeId ? typeNames.GetValueOrDefault(typeId) : null,
+            item.Estimates
+                .Select(estimate => new QuotedEstimateDto(estimate.RoleId, roleNames.GetValueOrDefault(estimate.RoleId), estimate.Hours))
+                .ToList());
+
+        return new QuotedScopeDto(
+            quotationId,
+            project.QuotationNumber ?? string.Empty,
+            scope.Phases
+                .Select(phase => new QuotedPhaseDto(phase.Id, phase.Name, phase.Optional, phase.Accepted, phase.Items.Select(ItemOf).ToList()))
+                .ToList(),
+            scope.Items.Select(ItemOf).ToList(),
+            scope.Assumptions,
+            scope.Exclusions);
+    }
+}
+
 public sealed record ListProjectMembersQuery(Guid TenantId) : IQuery<IReadOnlyList<ProjectMemberDto>>;
 
 /// <summary>El selector de responsable (spec 2026-12-19): los miembros activos con <c>projects.work</c> o <c>projects.manage</c>.</summary>

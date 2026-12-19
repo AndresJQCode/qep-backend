@@ -179,4 +179,181 @@ public sealed class ProjectsReadApiTests
         Assert.Equal(HttpStatusCode.NotFound, invented.StatusCode);
         Assert.Equal("projects.project.not_found", (await ProblemOfAsync(invented)).Code);
     }
+
+    private static string[] AllPropertyNames(JsonElement element) => element.ValueKind switch
+    {
+        JsonValueKind.Object => [.. element.EnumerateObject().SelectMany(property => AllPropertyNames(property.Value).Prepend(property.Name))],
+        JsonValueKind.Array => [.. element.EnumerateArray().SelectMany(AllPropertyNames)],
+        _ => [],
+    };
+
+    /// <summary>Un rol «Desarrollo» con el id fijo del seed y una tarifa trampa, y un tipo de servicio real «Desarrollo» sobre un servicio del
+    /// catálogo: así el alcance cotizado resuelve nombres y las tarifas tienen dónde filtrarse si algo las copiara.</summary>
+    private static async Task<Guid> SeedRoleAndServiceTypeAsync(QepApiFactory factory)
+    {
+        using var catalog = CreateCatalogManager(factory);
+        using var roles = await SendAsync(catalog, HttpMethod.Put, $"{ProjectsUrl()}/roles", new
+        {
+            roles = new[] { new { id = DevelopmentRole, name = "Desarrollo", hourlyRate = 120_000m, archived = false } },
+        });
+        Assert.Equal(HttpStatusCode.OK, roles.StatusCode);
+        var service = await CreateCatalogProductAsync(catalog, "Desarrollo a la medida", "SRV-DEV", "Service");
+        using var type = await SendAsync(
+            catalog, HttpMethod.Post, $"{ProjectsUrl()}/service-types",
+            new { name = "Desarrollo", variantId = service.Variants[0].Id, isDefault = false });
+        Assert.Equal(HttpStatusCode.Created, type.StatusCode);
+        return (await JsonOfAsync(type, HttpStatusCode.Created)).GetProperty("id").GetGuid();
+    }
+
+    [Fact]
+    public async Task TheQuotedScopeIsTheApprovedOneWithoutPrices()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedAsync(factory);
+        var developmentType = await SeedRoleAndServiceTypeAsync(factory);
+        await SetPlanAsync(factory, setup.Quotation.Id, SeedPlan(setup.Members.Advisor.MembershipId, developmentServiceType: developmentType));
+        using var manager = CreateManager(factory);
+        var id = (await CreateProjectAsync(manager, setup)).GetProperty("id").GetGuid();
+        using var reader = CreateReader(factory);
+
+        using var response = await SendAsync(reader, HttpMethod.Get, $"{ProjectsUrl()}/{id}/quoted-scope", evidenceFile: "projects_quoted_scope.json");
+
+        var scope = await JsonOfAsync(response);
+        Assert.Equal(setup.Quotation.Id, scope.GetProperty("quotationId").GetGuid());
+        Assert.Equal(setup.Quotation.Number, scope.GetProperty("quotationNumber").GetString());
+        var phases = scope.GetProperty("phases").EnumerateArray().ToList();
+        Assert.Equal(["Descubrimiento", "App móvil", "Integraciones"], phases.Select(phase => phase.GetProperty("name").GetString()));
+        Assert.Equal([false, true, true], phases.Select(phase => phase.GetProperty("optional").GetBoolean()));
+        Assert.Equal([true, true, false], phases.Select(phase => phase.GetProperty("accepted").GetBoolean()));
+        Assert.Equal(
+            ["Talleres con el cliente", "Mapa de procesos"],
+            phases[0].GetProperty("items").EnumerateArray().Select(item => item.GetProperty("text").GetString()));
+        var workshop = phases[0].GetProperty("items")[0];
+        Assert.Equal(WorkshopsItem, workshop.GetProperty("itemId").GetGuid());
+        Assert.Equal(developmentType, workshop.GetProperty("serviceTypeId").GetGuid());
+        Assert.Equal("Desarrollo", workshop.GetProperty("serviceTypeName").GetString());
+        var estimate = Assert.Single(workshop.GetProperty("estimates").EnumerateArray());
+        Assert.Equal(DevelopmentRole, estimate.GetProperty("roleId").GetGuid());
+        Assert.Equal("Desarrollo", estimate.GetProperty("roleName").GetString());
+        Assert.Equal(8m, estimate.GetProperty("hours").GetDecimal());
+        // El tipo de servicio de la app móvil ya no existe: el id viaja y el nombre es null.
+        var app = phases[1].GetProperty("items")[0];
+        Assert.Equal(MobileServiceType, app.GetProperty("serviceTypeId").GetGuid());
+        Assert.Equal(JsonValueKind.Null, app.GetProperty("serviceTypeName").ValueKind);
+        var loose = Assert.Single(scope.GetProperty("items").EnumerateArray());
+        Assert.Equal("Capacitación", loose.GetProperty("text").GetString());
+        Assert.Equal("El cliente aporta el contenido.", scope.GetProperty("assumptions").GetString());
+        Assert.Equal("No incluye hosting.", scope.GetProperty("exclusions").GetString());
+    }
+
+    [Fact]
+    public async Task NoResponseCarriesPricesRatesOrAmounts()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedAsync(factory);
+        await SeedRoleAndServiceTypeAsync(factory);
+        using var manager = CreateManager(factory);
+        string[] forbidden = ["price", "rate", "value", "amount", "tax", "milestone", "suggested", "currency"];
+        string[] trapNumbers = ["1234567", "7654321", "120000"];
+
+        using var preview = await SendAsync(manager, HttpMethod.Get, $"{ProjectsUrl()}/quotations/{setup.Quotation.Id}/project-preview");
+        using var created = await SendAsync(
+            manager, HttpMethod.Post, $"{ProjectsUrl()}/from-quotation",
+            new { quotationId = setup.Quotation.Id, name = "Portal de pacientes", responsibleMemberId = setup.Members.Worker.MembershipId });
+        var id = (await JsonOfAsync(created, HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        using var list = await SendAsync(manager, HttpMethod.Get, ProjectsUrl());
+        using var board = await SendAsync(manager, HttpMethod.Get, $"{ProjectsUrl()}/{id}");
+        using var scope = await SendAsync(manager, HttpMethod.Get, $"{ProjectsUrl()}/{id}/quoted-scope");
+
+        foreach (var response in new[] { preview, created, list, board, scope })
+        {
+            var text = await BodyAsync(response);
+            Assert.True(response.IsSuccessStatusCode, text);
+            foreach (var number in trapNumbers)
+            {
+                Assert.DoesNotContain(number, text, StringComparison.Ordinal);
+            }
+
+            foreach (var name in AllPropertyNames(JsonDocument.Parse(text).RootElement))
+            {
+                foreach (var word in forbidden)
+                {
+                    Assert.DoesNotContain(word, name, StringComparison.OrdinalIgnoreCase);
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public async Task EditingTheQuotationLaterDoesNotChangeTheQuotedScope()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedAsync(factory);
+        using var manager = CreateManager(factory);
+        var id = (await CreateProjectAsync(manager, setup)).GetProperty("id").GetGuid();
+        using var beforeScope = await SendAsync(manager, HttpMethod.Get, $"{ProjectsUrl()}/{id}/quoted-scope");
+        using var beforeBoard = await SendAsync(manager, HttpMethod.Get, $"{ProjectsUrl()}/{id}");
+        var scopeBefore = await BodyAsync(beforeScope);
+        var boardBefore = await BodyAsync(beforeBoard);
+        // Sin esto la prueba compararía dos respuestas vacías de una ruta que no existe.
+        Assert.Equal(HttpStatusCode.OK, beforeScope.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, beforeBoard.StatusCode);
+
+        // Ninguna ruta edita una cotización aprobada: el plan se reescribe por SQL, como las pruebas de Quotations ponen estados que
+        // ninguna ruta alcanza. Una fase renombrada y un ítem nuevo.
+        var edited = SeedPlan(setup.Members.Advisor.MembershipId);
+        var phases = edited.Scope.Phases.ToList();
+        phases[0] = phases[0] with
+        {
+            Name = "Descubrimiento v2",
+            Items = [.. phases[0].Items, new Modules.Quotations.Domain.ProjectPlanItem(Guid.CreateVersion7(), "Taller extra", null, [])],
+        };
+        await SetPlanAsync(factory, setup.Quotation.Id, edited with { Scope = edited.Scope with { Phases = phases } });
+
+        using var afterScope = await SendAsync(manager, HttpMethod.Get, $"{ProjectsUrl()}/{id}/quoted-scope");
+        using var afterBoard = await SendAsync(manager, HttpMethod.Get, $"{ProjectsUrl()}/{id}");
+
+        Assert.Equal(scopeBefore, await BodyAsync(afterScope));
+        Assert.Equal(boardBefore, await BodyAsync(afterBoard));
+        Assert.DoesNotContain("Descubrimiento v2", scopeBefore, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AProjectWithoutQuotationHasNoQuotedScope()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var members = await SeedMembersAsync(factory);
+        var id = Guid.CreateVersion7();
+        // El estado que alcanzará la rebanada del proyecto en blanco: ninguna ruta de ésta lo escribe.
+        await ExecuteSqlAsync(
+            factory,
+            $"""
+            INSERT INTO projects.projects
+                (id, tenant_id, name, status, customer_id, customer_name, quotation_id, quotation_number, responsible_member_id,
+                 quoted_scope, version, created_at, updated_at)
+            VALUES
+                ('{id}', '{TenantId}', 'Proyecto en blanco', 'Active', '{Guid.CreateVersion7()}', 'Verde Esencial S.A.S.', NULL, NULL,
+                 '{members.Worker.MembershipId}', NULL, 1, now(), now())
+            """);
+        using var reader = CreateReader(factory);
+
+        using var scope = await SendAsync(
+            reader, HttpMethod.Get, $"{ProjectsUrl()}/{id}/quoted-scope", evidenceFile: "projects_quoted_scope_without_quotation.json");
+        using var board = await SendAsync(reader, HttpMethod.Get, $"{ProjectsUrl()}/{id}");
+
+        Assert.Equal(HttpStatusCode.NotFound, scope.StatusCode);
+        Assert.Equal("projects.project.no_quoted_scope", (await ProblemOfAsync(scope)).Code);
+        var body = await JsonOfAsync(board);
+        Assert.Equal(JsonValueKind.Null, body.GetProperty("quotationId").ValueKind);
+        Assert.Equal(JsonValueKind.Null, body.GetProperty("quotationNumber").ValueKind);
+        Assert.Empty(body.GetProperty("epics").EnumerateArray());
+    }
 }
