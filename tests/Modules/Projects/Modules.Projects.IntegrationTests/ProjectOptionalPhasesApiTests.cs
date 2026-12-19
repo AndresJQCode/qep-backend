@@ -18,6 +18,16 @@ public sealed class ProjectOptionalPhasesApiTests
     private static List<string?> ActionsOf(JsonElement board) =>
         [.. board.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString())];
 
+    /// <summary>Un proyecto en blanco por <c>POST /projects</c> (la ruta real), con el cliente que el seed ya creó por la API de Clientes.</summary>
+    private static async Task<Guid> CreateBlankAsync(QepApiFactory factory, OpenedBoard opened)
+    {
+        using var manager = CreateManager(factory);
+        using var response = await CreateBlankProjectAsync(
+            manager,
+            new { name = "Proyecto en blanco", customerId = opened.Setup.CustomerId, responsibleMemberId = opened.Setup.Members.Worker.MembershipId });
+        return (await JsonOfAsync(response, HttpStatusCode.Created)).GetProperty("id").GetGuid();
+    }
+
     [Fact]
     public async Task TheBoardListsTheOptionalPhasesNotYetInTheProject()
     {
@@ -51,7 +61,7 @@ public sealed class ProjectOptionalPhasesApiTests
         await using var _ = database;
         using var __ = factory;
         using var opened = await OpenedBoard.OpenAsync(factory);
-        var blankId = await InsertBlankProjectAsync(factory, opened.Setup.Members.Worker.MembershipId);
+        var blankId = await CreateBlankAsync(factory, opened);
         using var manager = CreateManager(factory);
 
         using var response = await SendAsync(
@@ -177,7 +187,7 @@ public sealed class ProjectOptionalPhasesApiTests
         await using var _ = database;
         using var __ = factory;
         using var opened = await OpenedBoard.OpenAsync(factory);
-        var blankId = await InsertBlankProjectAsync(factory, opened.Setup.Members.Worker.MembershipId);
+        var blankId = await CreateBlankAsync(factory, opened);
         using var lina = CreateManagerMemberClient(factory, opened.Setup.Members.Lead);
 
         using var response = await SendAsync(
