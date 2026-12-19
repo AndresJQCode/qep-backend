@@ -71,6 +71,8 @@ Lo verificado: `Quotation.HasProjectPlan` (`Quotation.cs:186`, `ProjectPlan is n
 - `tests/Modules/Quotations/Modules.Quotations.UnitTests/QuotationPdfHidesItemsTests.cs` (nuevo): la regla sobre `Quotation`.
 - `tests/Modules/Quotations/Modules.Quotations.UnitTests/QuotationsDbContextMappingTests.cs`: prueba de que no se persiste.
 - `.claude/rules/quotations-pos-catalog.md`: la línea de la excepción 554 cita `Quotation.PdfHidesItems`.
+- `src/Modules/Quotations/Modules.Quotations.Infrastructure/Pdf/quotation.typ`: el comentario de `data.showItems` (líneas 403-405) cita `Quotation.PdfHidesItems`; sólo comentario (la revisión lo halló; el spec no lo vio).
+- `tests/Modules/Quotations/Modules.Quotations.UnitTests/ProjectPricingFixtures.cs`: `GlobalEdit()`, `UnpricedQuotation()` y el parámetro `edit` de `PricedQuotation`, para sembrar los estados por la API pública del dominio.
 
 ## 6. Pasos
 
