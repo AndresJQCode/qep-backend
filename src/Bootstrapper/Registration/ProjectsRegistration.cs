@@ -78,6 +78,14 @@ internal static class ProjectsRegistration
         services.AddScoped<
             ICommandHandler<Modules.Projects.Application.CreateProjectFromQuotationCommand, Modules.Projects.Application.ProjectBoardDto>,
             Modules.Projects.Application.CreateProjectFromQuotationHandler>();
+        // Spec 2026-12-19 (detalle, edición y movimiento de historias).
+        services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.GetProjectStoryQuery, Modules.Projects.Application.ProjectStoryResult>,
+            Modules.Projects.Application.GetProjectStoryHandler>();
+        // Lo comparten leer, editar y mover una historia: el detalle con los nombres resueltos.
+        services.AddScoped<Modules.Projects.Application.ProjectStoryDetailComposer>();
+        // La membresía activa de quien llama, una vez por request: es el actor de la actividad.
+        services.AddScoped<Modules.Projects.Application.ProjectsCaller>();
         // Lo comparten crear y leer el tablero: el DTO del proyecto con los nombres resueltos.
         services.AddScoped<Modules.Projects.Application.ProjectBoardComposer>();
         // Lo comparten la vista previa y la creación: la cotización existe, está aprobada y no tiene proyecto.

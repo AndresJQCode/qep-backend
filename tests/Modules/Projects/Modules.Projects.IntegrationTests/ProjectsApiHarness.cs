@@ -126,6 +126,11 @@ internal static class ProjectsApiHarness
     public static HttpClient CreateReader(QepApiFactory factory) =>
         CreateClient(factory, SubjectId, TenantId, ProjectsPermissions.Read);
 
+    /// <summary>El cliente de un miembro que trabaja el tablero: su <c>UserId</c> es el sujeto (lo exige <c>ProjectsCaller</c>, que atribuye
+    /// el cambio a su membresía activa) y pide <c>projects.read</c> y <c>projects.work</c>.</summary>
+    public static HttpClient CreateWorkerClient(QepApiFactory factory, ProjectsQuotationSeed.Member member) =>
+        CreateClient(factory, member.UserId.ToString(), TenantId, ProjectsPermissions.Read, ProjectsPermissions.Work);
+
     /// <summary>El cliente que además siembra el catálogo (productos y tasas): el stub concede sólo los permisos de tenancy.</summary>
     public static HttpClient CreateCatalogManager(QepApiFactory factory) =>
         CreateClient(
@@ -226,9 +231,14 @@ internal static class ProjectsApiHarness
 
     /// <summary>Manda la petición y deja el intercambio como evidencia de la tarjeta si se le da <paramref name="evidenceFile"/>.</summary>
     public static async Task<HttpResponseMessage> SendAsync(
-        HttpClient client, HttpMethod method, string url, object? body = null, string? evidenceFile = null)
+        HttpClient client, HttpMethod method, string url, object? body = null, string? evidenceFile = null, string? ifMatch = null)
     {
         using var request = new HttpRequestMessage(method, url);
+        if (ifMatch is not null)
+        {
+            request.Headers.TryAddWithoutValidation("If-Match", ifMatch);
+        }
+
         if (body is not null)
         {
             request.Content = JsonContent.Create(body);
