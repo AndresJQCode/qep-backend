@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-19 — Mergeado a `develop`, sin push: **se agregan historias fuera del alcance cotizado, se borran historias sin tiempo y se crean y renombran épicas con `If-Match`; las claves `HU-n` no se reutilizan (contador `last_story_number`, migración `AddStoryNumberCounter` que sólo agrega).**
+  Rama `feature/projects-story-out-of-scope-delete-epics`, tarjeta https://trello.com/c/bYGQeGot.
 - 2026-12-19 — Mergeado a `develop`, sin push: **54 pruebas de integración desactualizadas corregidas (ids de tenant de Hr, claves camelCase del 422, cajero de Pos, candado de compañías en Store/Quotations/Shopify, lista de endpoints anónimos y reloj de Tenancy); sólo `tests/`, sin código de producción ni migración. Quedan sin decidir la prueba de Payroll y el tope de consultas de Quotations.**
   Rama `fix/stale-integration-tests`, deudas https://trello.com/c/kLvog6Y2, https://trello.com/c/c0miBxVY y https://trello.com/c/D9H6nRne.
 - 2026-12-19 — Mergeado a `develop`, sin push: **las historias de un proyecto se leen, se editan y se mueven entre columnas con `If-Match`, criterios y actividad con actor; la cotización de proyecto exige líder y estimador elegibles; migración `AddStoryDetail` que sólo agrega.**
