@@ -28,6 +28,19 @@ public static class ProjectsEndpoints
             .Produces<IReadOnlyList<ProjectMemberDto>>()
             .ProducesProblem(StatusCodes.Status403Forbidden);
 
+        // Los literales «timer» y «timer/stop» van antes de «{id:guid}»: el orden documenta que no chocan con las rutas de un proyecto.
+        group.MapGet("/timer", GetMyTimerAsync)
+            .RequireAuthorization(ProjectsPermissions.Work)
+            .Produces<RunningTimerDto>()
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
+        group.MapPost("/timer/stop", StopMyTimerAsync)
+            .RequireAuthorization(ProjectsPermissions.Work)
+            .Produces<StoppedTimerDto>()
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
         group.MapGet("/quotations/{quotationId:guid}/project-preview", GetProjectPreviewAsync)
             .RequireAuthorization(ProjectsPermissions.Manage)
             .Produces<ProjectPreviewDto>()
@@ -151,6 +164,14 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
+        group.MapPost("/{id:guid}/stories/{storyId:guid}/timer/start", StartTimerAsync)
+            .RequireAuthorization(ProjectsPermissions.Work)
+            .Produces<RunningTimerDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         group.MapGet("/{id:guid}/quoted-scope", GetQuotedScopeAsync)
             .RequireAuthorization(ProjectsPermissions.Read)
             .Produces<QuotedScopeDto>()
@@ -241,6 +262,29 @@ public static class ProjectsEndpoints
 
         return endpoints;
     }
+
+    /// <summary>El cronómetro corriendo de quien llama, o 204 sin cronómetro (calco de <c>TaskEndpoints.NextAsync</c>): la pantalla pregunta al
+    /// abrir y un 204 le dice «no hay» sin tratarlo como error.</summary>
+    private static async Task<IResult> GetMyTimerAsync(
+        Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var timer = await dispatcher.QueryAsync(new GetMyTimerQuery(tenantId), cancellationToken);
+        return timer is null ? Results.NoContent() : Results.Ok(timer);
+    }
+
+    /// <summary>Detiene el cronómetro de quien llama: 200 con el registro creado y las horas que la historia suma, o 204 si no había uno.</summary>
+    private static async Task<IResult> StopMyTimerAsync(
+        Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var stopped = await dispatcher.SendAsync(new StopMyTimerCommand(tenantId), cancellationToken);
+        return stopped is null ? Results.NoContent() : Results.Ok(stopped);
+    }
+
+    /// <summary>Arranca el cronómetro en una historia (sin cuerpo: todo va en la ruta) y devuelve el cronómetro. No pide <c>If-Match</c>: el
+    /// tiempo no es parte del tablero que protege la versión del proyecto.</summary>
+    private static async Task<IResult> StartTimerAsync(
+        Guid tenantId, Guid id, Guid storyId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(new StartStoryTimerCommand(tenantId, id, storyId), cancellationToken));
 
     private static async Task<IResult> ListProjectsAsync(
         Guid tenantId, string? status, string? q, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
