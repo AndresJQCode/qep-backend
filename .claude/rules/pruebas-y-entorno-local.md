@@ -41,9 +41,26 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
     `TheSharedServerFitsTheWorstCaseOfTheAssembly` comprueba que cupo × pool del host + hosts propios cabe en el
     `max_connections` de su Postgres. Shopify dio 38 `53300` antes de esa cuenta (2026-11-30).
   - Medir una fase: `$env:QEP_TEST_PHASE_TIMING = "1"` y `-- xUnit.DiagnosticMessages=true`.
-- **El Valkey de prueba arranca por `tests/Shared/ValkeyStartup.cs`**: 75 s por intento, un reintento con contenedor
-  nuevo y, si falla, el log del contenedor en el mensaje de la excepción. Una sola copia de `ValkeyTestServer` en
-  `tests/Shared`; `Bootstrapper.UnitTests` tiene la suya con ACL sobre el mismo arranque.
+- **El Valkey de prueba arranca por `tests/Shared/ValkeyStartup.cs`**: 75 s de arranque por intento más 20 s para que el
+  puerto publicado responda un `PING` **desde el host** (`WaitHostReadyAsync`: cualquier respuesta RESP, `+PONG` o un
+  `-NOAUTH`; un connect TCP sin respuesta no cuenta, porque Docker Desktop lo acepta antes de llegar al contenedor), un
+  reintento con contenedor nuevo y, si falla, el log del contenedor y el último error de la sonda en el mensaje de la
+  excepción. Una sola copia de `ValkeyTestServer` en `tests/Shared`; `Bootstrapper.UnitTests` tiene la suya con ACL sobre el
+  mismo arranque.
+  - **Si `WaitConnectedAsync` falla con «Valkey de prueba no conectó en 30 s», el mensaje trae el diagnóstico**; léelo así:
+    `contenedor:` distinto de `Running` (con su código de salida, 137 = matado) es H1, el contenedor murió después de arrancar;
+    `ping interno` con PONG/NOAUTH pero `desde el host: no respondió` es H2, el reenvío de puertos de Docker Desktop no llega;
+    contenedor, ping interno y host bien, con `cliente:` desconectado o el thread pool lleno de pendientes, es H3, el
+    cliente quedó trabado en el proceso de pruebas. El tope de 30 s no se sube (ver el episodio de abajo).
+  - **Episodio del 2026-12-19 (Mac, Docker Desktop, tarjeta 581): causa NO confirmada.** En `test-feature.ps1` cayeron las 10
+    pruebas de `ValkeyBuyerLoginThrottleTests` que usan el contenedor del fixture de clase con `Valkey de prueba no conectó
+    en 30 s.`; las 2 con contenedor propio y las demás clases `Valkey*` pasaron, y en la segunda corrida pasó todo. Descartado
+    con el código: el arranque del contenedor (el `valkey-cli ping` interno pasó), la ACL y las opciones del cliente (las 2
+    pruebas con contenedor propio usan lo mismo) y un arranque lento (la clase corre en serie: el contenedor estuvo
+    inalcanzable ~5 minutos mientras otros nuevos respondían). Nadie leyó el contenedor mientras fallaba, así que H1, H2 y H3
+    siguen siendo hipótesis; la sonda desde el host ataca H2 en el arranque y el diagnóstico dice cuál fue la próxima vez.
+    Cuando pase de nuevo y deje el diagnóstico, escribe aquí la causa confirmada y, si hace falta otro arreglo (H1 o H3), abre
+    su tarjeta. Una corrida verde no demuestra que la intermitencia desapareció.
 
 - **El stub de desarrollo concede sólo los permisos de tenancy por defecto.** Una prueba que
   necesita un permiso de otro módulo tiene que pedirlo por `X-Permissions`, o su 403 va a
