@@ -12,9 +12,6 @@ public static class MembershipEndpoints
 {
     private const string IfMatchRequired = "A valid If-Match header containing the loaded membership version is required.";
 
-    private static long RequireVersion(HttpContext httpContext) =>
-        IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, IfMatchRequired);
-
     public static IEndpointRouteBuilder MapMembershipEndpoints(
         this IEndpointRouteBuilder endpoints)
     {
@@ -136,7 +133,7 @@ public static class MembershipEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        var expectedVersion = RequireVersion(httpContext);
+        var expectedVersion = TenancyPreconditions.RequireVersion(httpContext, IfMatchRequired);
 
         var membership = await dispatcher.SendAsync(
             new UpdateMemberRolesCommand(
@@ -158,7 +155,7 @@ public static class MembershipEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        var expectedVersion = RequireVersion(httpContext);
+        var expectedVersion = TenancyPreconditions.RequireVersion(httpContext, IfMatchRequired);
 
         var membership = await dispatcher.SendAsync(
             new UpdateMemberProfileCommand(

@@ -13,9 +13,6 @@ public static class ProductEndpoints
 {
     private const string IfMatchRequired = "A valid If-Match header containing the loaded product version is required.";
 
-    private static long RequireVersion(HttpContext httpContext) =>
-        IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, IfMatchRequired);
-
     public static IEndpointRouteBuilder MapCatalogEndpoints(this IEndpointRouteBuilder endpoints)
     {
         var group = endpoints
@@ -335,7 +332,7 @@ public static class ProductEndpoints
         CancellationToken cancellationToken)
     {
         await dispatcher.SendAsync(
-            new DeleteProductCommand(tenantId, productId, RequireVersion(httpContext)),
+            new DeleteProductCommand(tenantId, productId, CatalogPreconditions.RequireVersion(httpContext, IfMatchRequired)),
             cancellationToken);
 
         return Results.NoContent();

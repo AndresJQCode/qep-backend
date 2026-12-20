@@ -18,9 +18,6 @@ public static class CarrierEndpoints
 {
     private const string IfMatchRequired = "A valid If-Match header containing the loaded carrier version is required.";
 
-    private static long RequireVersion(HttpContext httpContext) =>
-        IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, IfMatchRequired);
-
     public static IEndpointRouteBuilder MapCarrierEndpoints(this IEndpointRouteBuilder endpoints)
     {
         var tenant = endpoints.MapGroup("/api/v1/tenants/{tenantId:guid}");
@@ -116,7 +113,7 @@ public static class CarrierEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        var expectedVersion = RequireVersion(httpContext);
+        var expectedVersion = QuotationsPreconditions.RequireVersion(httpContext, IfMatchRequired);
 
         var carrier = await dispatcher.SendAsync(
             new UpdateCarrierCommand(

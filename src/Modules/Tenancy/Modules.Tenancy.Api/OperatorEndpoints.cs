@@ -16,9 +16,6 @@ public static class OperatorEndpoints
 {
     private const string IfMatchRequired = "A valid If-Match header containing the loaded version is required.";
 
-    private static long RequireVersion(HttpContext httpContext) =>
-        IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, IfMatchRequired);
-
     public static IEndpointRouteBuilder MapOperatorEndpoints(this IEndpointRouteBuilder endpoints)
     {
         var group = endpoints
@@ -308,7 +305,7 @@ public static class OperatorEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        var expectedVersion = RequireVersion(httpContext);
+        var expectedVersion = TenancyPreconditions.RequireVersion(httpContext, IfMatchRequired);
         var result = await dispatcher.SendAsync(
             new RequestTenantDeletionCommand(
                 new TenantId(tenantId), new TenantId(targetTenantId), request.ConfirmationSlug, request.Note, expectedVersion),
@@ -337,7 +334,7 @@ public static class OperatorEndpoints
         CancellationToken cancellationToken)
     {
         // D3: el tenant tiene versión de agregado; sin If-Match es 428 antes de despachar.
-        var expectedVersion = RequireVersion(httpContext);
+        var expectedVersion = TenancyPreconditions.RequireVersion(httpContext, IfMatchRequired);
         var result = await dispatcher.SendAsync(
             new ChangeTenantStatusCommand(
                 new TenantId(tenantId), new TenantId(targetTenantId), request.Status, request.Reason, request.Note,

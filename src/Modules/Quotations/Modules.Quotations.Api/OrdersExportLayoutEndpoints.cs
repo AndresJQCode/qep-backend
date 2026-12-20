@@ -18,9 +18,6 @@ public static class OrdersExportLayoutEndpoints
 {
     private const string IfMatchRequired = "A valid If-Match header containing the loaded layout version is required.";
 
-    private static long RequireVersion(HttpContext httpContext) =>
-        IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, IfMatchRequired);
-
     public static IEndpointRouteBuilder MapOrdersExportLayoutEndpoints(this IEndpointRouteBuilder endpoints)
     {
         var group = endpoints
@@ -62,7 +59,7 @@ public static class OrdersExportLayoutEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        var expectedVersion = RequireVersion(httpContext);
+        var expectedVersion = QuotationsPreconditions.RequireVersion(httpContext, IfMatchRequired);
 
         // Columns nula viaja nula: es el validador el que la rechaza con errors.Columns.
         var layout = await dispatcher.SendAsync(

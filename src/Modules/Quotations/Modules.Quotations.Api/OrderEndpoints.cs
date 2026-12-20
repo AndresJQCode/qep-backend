@@ -15,9 +15,6 @@ public static class OrderEndpoints
 {
     private const string IfMatchRequired = "A valid If-Match header containing the loaded order version is required.";
 
-    private static long RequireVersion(HttpContext httpContext) =>
-        IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, IfMatchRequired);
-
     public static IEndpointRouteBuilder MapOrderEndpoints(this IEndpointRouteBuilder endpoints)
     {
         var collection = endpoints
@@ -495,7 +492,7 @@ public static class OrderEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        var expectedVersion = RequireVersion(httpContext);
+        var expectedVersion = QuotationsPreconditions.RequireVersion(httpContext, IfMatchRequired);
 
         var (items, proofs) = ToEdits(request);
         var detail = await dispatcher.SendAsync(
@@ -519,7 +516,7 @@ public static class OrderEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        var expectedVersion = RequireVersion(httpContext);
+        var expectedVersion = QuotationsPreconditions.RequireVersion(httpContext, IfMatchRequired);
         var detail = await dispatcher.SendAsync(
             new SetOrderBuyerAccountCommand(tenantId, orderId, expectedVersion, request.Email ?? string.Empty),
             cancellationToken);
@@ -535,7 +532,7 @@ public static class OrderEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        var expectedVersion = RequireVersion(httpContext);
+        var expectedVersion = QuotationsPreconditions.RequireVersion(httpContext, IfMatchRequired);
         var detail = await dispatcher.SendAsync(
             new RemoveOrderBuyerAccountCommand(tenantId, orderId, expectedVersion), cancellationToken);
         httpContext.Response.Headers.ETag = $"\"{detail.Order.Version}\"";

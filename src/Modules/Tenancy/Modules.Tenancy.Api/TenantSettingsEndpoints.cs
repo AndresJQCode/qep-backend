@@ -12,9 +12,6 @@ public static class TenantSettingsEndpoints
     private const string IfMatchRequired = "A valid If-Match header containing the loaded version is required.";
     private const string ETagRequired = "A valid If-Match header containing the loaded section etag is required.";
 
-    private static long RequireVersion(HttpContext httpContext) =>
-        IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, IfMatchRequired);
-
     private static string RequireETag(HttpContext httpContext) =>
         IfMatchPrecondition.RequireOpaque(httpContext.Request.Headers.IfMatch, ETagRequired);
 
@@ -140,7 +137,7 @@ public static class TenantSettingsEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        var expectedVersion = RequireVersion(httpContext);
+        var expectedVersion = TenancyPreconditions.RequireVersion(httpContext, IfMatchRequired);
 
         // Ventana de despliegue: un frontend anterior a la moneda y al formato de número no manda
         // esos dos campos. Sin ellos se conserva lo guardado, en vez de un 422 que esa versión no
@@ -189,7 +186,7 @@ public static class TenantSettingsEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        var expectedVersion = RequireVersion(httpContext);
+        var expectedVersion = TenancyPreconditions.RequireVersion(httpContext, IfMatchRequired);
 
         var settings = await dispatcher.SendAsync(
             new SetTenantLogoCommand(
@@ -204,7 +201,7 @@ public static class TenantSettingsEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        var expectedVersion = RequireVersion(httpContext);
+        var expectedVersion = TenancyPreconditions.RequireVersion(httpContext, IfMatchRequired);
 
         var settings = await dispatcher.SendAsync(
             new RemoveTenantLogoCommand(new TenantId(tenantId), expectedVersion, httpContext.TraceIdentifier),

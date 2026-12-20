@@ -13,9 +13,6 @@ public static class CategoryEndpoints
 {
     private const string IfMatchRequired = "A valid If-Match header containing the loaded category version is required.";
 
-    private static long RequireVersion(HttpContext httpContext) =>
-        IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, IfMatchRequired);
-
     public static IEndpointRouteBuilder MapCatalogCategoryEndpoints(
         this IEndpointRouteBuilder endpoints)
     {
@@ -109,7 +106,7 @@ public static class CategoryEndpoints
                 categoryId,
                 request.Name,
                 request.ParentId,
-                RequireVersion(httpContext)),
+                CatalogPreconditions.RequireVersion(httpContext, IfMatchRequired)),
             cancellationToken);
 
         return Results.Ok(ToResponse(category));
@@ -123,7 +120,7 @@ public static class CategoryEndpoints
         CancellationToken cancellationToken)
     {
         await dispatcher.SendAsync(
-            new DeleteCategoryCommand(tenantId, categoryId, RequireVersion(httpContext)),
+            new DeleteCategoryCommand(tenantId, categoryId, CatalogPreconditions.RequireVersion(httpContext, IfMatchRequired)),
             cancellationToken);
 
         return Results.NoContent();
