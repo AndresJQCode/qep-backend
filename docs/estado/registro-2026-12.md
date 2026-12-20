@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-20 — Mergeado a `develop`, sin push: **el tablero y el detalle de historia traen `pausedActions` (`[]` en `Active`; en `Paused`, lo que quien llama podría hacer al reanudar), para que la pantalla muestre los controles apagados sin copiar la regla de permisos; sin migración.**
+  Rama `feature/projects-paused-actions-591`, tarjeta https://trello.com/c/1yJbojp1.
 - 2026-12-20 — Mergeado a `develop`, sin push: **cuatro pruebas de integración intermitentes (Messaging dos hosts, Quotations curva de reintento, Wms puerto de Postgres) aisladas de su causa; sólo `tests/`.**
   Rama `fix/flaky-integration-tests-579`, tarjeta https://trello.com/c/c0miBxVY.
 - 2026-12-20 — Mergeado a `develop`, sin push: **`POST /projects/{id}/pause` y `/resume` pausan y reanudan un proyecto; pausado, toda escritura del tablero responde 422 `projects.project.paused`; migración aditiva `AddProjectPause`.**

@@ -87,10 +87,13 @@ public sealed record ProjectPreviewPhaseDto(Guid PhaseId, string Name);
 /// <c>PausedAt</c> y <c>PausedByName</c> viajan siempre (nunca se omiten): <c>null</c> con el proyecto <c>Active</c>; con <c>Paused</c>, la fecha de
 /// la pausa y el nombre visible de quien pausó, para que la pantalla dibuje «Pausado por X el …» sin cruzar ids (BFF). <c>PausedByName</c> es
 /// <c>null</c> si se pausó sin membresía (o, desde la entrega 3, por el sistema) y «Sin nombre» si la membresía ya no tiene nombre, como el
-/// responsable: así la pantalla distingue «sin quién» de «ya no está».
+/// responsable: así la pantalla distingue «sin quién» de «ya no está». <c>PausedActions</c> viaja siempre, vacía (<c>[]</c>, nunca <c>null</c> ni
+/// omitida) con el proyecto <c>Active</c>; con <c>Paused</c> trae lo que <c>AllowedActions</c> ofrecería con el proyecto activo, sin <c>Pause</c>,
+/// con los mismos nombres y según los permisos de quien lo pide. La pantalla dibuja esos controles apagados con su motivo en vez de esconderlos, y
+/// sin esta lista tendría que copiar la regla de permisos en el cliente (BFF); <c>AllowedActions</c> sigue diciendo qué se puede hacer ahora.
 /// </summary>
 /// <param name="AllowedActions">El estado manda sobre el permiso: con el proyecto pausado sólo trae <c>Resume</c> (con <c>projects.manage</c>), sin
-/// ninguna escritura de historias, épicas ni fases. Activo: vacía sin <c>projects.work</c> ni <c>projects.manage</c>; <c>Pause</c> va al final, con
+/// ninguna escritura de historias, épicas ni fases (lo que se podría hacer al reanudar viaja en <c>PausedActions</c>). Activo: vacía sin <c>projects.work</c> ni <c>projects.manage</c>; <c>Pause</c> va al final, con
 /// <c>projects.manage</c>. Nació en el contrato que el owner aprobó el
 /// 2026-12-18 en la necesidad https://trello.com/c/Xz3nDjlk: <c>MoveStory</c> y <c>EditStory</c> con <c>projects.work</c>; <c>CreateStory</c>,
 /// <c>CreateEpic</c> y <c>RenameEpic</c> con <c>projects.manage</c> (nombres que el contrato no fija y la pantalla necesita); <c>AddOptionalPhase</c>
@@ -114,7 +117,8 @@ public sealed record ProjectBoardDto(
     DateTimeOffset? PausedAt,
     string? PausedByName,
     IReadOnlyList<AvailableOptionalPhaseDto> AvailableOptionalPhases,
-    IReadOnlyList<string> AllowedActions);
+    IReadOnlyList<string> AllowedActions,
+    IReadOnlyList<string> PausedActions);
 
 /// <summary>Una fase opcional de la cotización que todavía no está en el proyecto: la pantalla la ofrece para agregarla. <c>ItemsCount</c>
 /// lo cuenta el servidor para el texto «N historias» sin mandar los ítems (BFF).</summary>

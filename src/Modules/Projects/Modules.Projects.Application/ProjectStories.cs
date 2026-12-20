@@ -48,7 +48,8 @@ public enum ProjectBoardAction
 /// ambos ofrecen mover y editar con <c>projects.work</c>; el tablero suma crear historia, crear y renombrar épicas, agregar una fase opcional y
 /// pausar con <c>projects.manage</c> y el detalle suma borrar cuando la historia se puede borrar. Sin permiso, nada. El estado manda sobre el
 /// permiso: con el proyecto pausado ninguna de las dos listas ofrece una escritura (el tablero sólo ofrece <c>Resume</c>, con
-/// <c>projects.manage</c>). La pantalla no replica la regla de permisos, la de estado ni la de borrado.</summary>
+/// <c>projects.manage</c>). <c>pausedActions</c> (<see cref="PausedFor"/> y <see cref="PausedForStoryAsync"/>) dice qué ofrecerían con el proyecto
+/// activo, con la misma regla. La pantalla no replica la regla de permisos, la de estado ni la de borrado.</summary>
 public static class ProjectBoardActions
 {
     public static IReadOnlyList<string> For(IExecutionContext executionContext, ProjectStatus status)
@@ -77,9 +78,25 @@ public static class ProjectBoardActions
         return actions;
     }
 
+    /// <summary>Lo que el tablero ofrecería con el proyecto activo, sin <c>Pause</c>: es <c>pausedActions</c>, para que la pantalla dibuje esos
+    /// controles apagados con su motivo sin replicar la regla de permisos. Reutiliza <see cref="For"/> con <see cref="ProjectStatus.Active"/>;
+    /// vacía si el proyecto no está pausado.</summary>
+    public static IReadOnlyList<string> PausedFor(IExecutionContext executionContext, ProjectStatus status) =>
+        status == ProjectStatus.Paused
+            ? [.. For(executionContext, ProjectStatus.Active).Where(action => action != nameof(ProjectBoardAction.Pause))]
+            : [];
+
+    /// <summary>Lo que el detalle de una historia ofrecería con el proyecto activo (<c>pausedActions</c>); vacía si el proyecto no está
+    /// pausado. Reutiliza <see cref="ForStoryAsync"/> con <see cref="ProjectStatus.Active"/>, así que <paramref name="canDelete"/> sólo se
+    /// consulta con el proyecto pausado.</summary>
+    public static async Task<IReadOnlyList<string>> PausedForStoryAsync(
+        IExecutionContext executionContext, ProjectStatus status, Func<Task<bool>> canDelete) =>
+        status == ProjectStatus.Paused ? await ForStoryAsync(executionContext, ProjectStatus.Active, canDelete) : [];
+
     /// <summary><paramref name="canDelete"/> es la regla de borrado (permiso, alcance y tiempo), que se resuelve una sola vez en
     /// <c>ProjectStoryDetailComposer.CanDeleteAsync</c> y sólo se consulta si el proyecto no está pausado. Con el proyecto pausado el detalle no
-    /// ofrece nada: ni mover, ni editar, ni borrar, porque las tres responderían 422 <c>paused</c>; el estado se decide acá y en ningún otro lado.</summary>
+    /// ofrece nada: ni mover, ni editar, ni borrar, porque las tres responderían 422 <c>paused</c>; el estado se decide acá y en ningún otro lado
+    /// (lo que se podría hacer al reanudar lo dice <see cref="PausedForStoryAsync"/>).</summary>
     public static async Task<IReadOnlyList<string>> ForStoryAsync(
         IExecutionContext executionContext, ProjectStatus status, Func<Task<bool>> canDelete)
     {
@@ -167,6 +184,8 @@ public sealed class ProjectStoryDetailComposer(
         Guid? addedServiceTypeId = story.SourceItemId is null ? story.ServiceTypeId : null;
         var addedServiceTypeName = addedServiceTypeId is { } addedTypeId ? await ServiceTypeNameAsync(addedTypeId) : null;
 
+        Func<Task<bool>> canDelete = () => CanDeleteAsync(tenantId, project, story, cancellationToken);
+
         var detail = new ProjectStoryDetailDto(
             story.Id,
             story.Key,
@@ -190,15 +209,15 @@ public sealed class ProjectStoryDetailComposer(
                         row.OccurredAt, NameOf(row.ActorMemberId) ?? ProjectBoardComposer.NoName, row.Kind.ToString(), from, to);
                 })
                 .ToList(),
-            await ProjectBoardActions.ForStoryAsync(
-                executionContext, project.Status, () => CanDeleteAsync(tenantId, project, story, cancellationToken)),
+            await ProjectBoardActions.ForStoryAsync(executionContext, project.Status, canDelete),
+            await ProjectBoardActions.PausedForStoryAsync(executionContext, project.Status, canDelete),
             project.Version);
         return new ProjectStoryResult(detail, project.Version);
     }
 
     /// <summary>Borrar se ofrece con <c>projects.manage</c>, si el alcance lo permite y si no tiene tiempo; el puerto de tiempo sólo se
-    /// consulta cuando las condiciones anteriores se cumplen. El estado del proyecto lo decide <see cref="ProjectBoardActions.ForStoryAsync"/>,
-    /// que no llama esto con el proyecto pausado.</summary>
+    /// consulta cuando las condiciones anteriores se cumplen. El estado del proyecto lo deciden <see cref="ProjectBoardActions.ForStoryAsync"/>
+    /// (activo) y <see cref="ProjectBoardActions.PausedForStoryAsync"/> (pausado): sólo una de las dos llama esto, así que se consulta una vez por detalle.</summary>
     private async Task<bool> CanDeleteAsync(Guid tenantId, Project project, ProjectStory story, CancellationToken cancellationToken) =>
         executionContext.HasPermission(ProjectsPermissions.Manage)
         && project.CanRemoveStory(story)

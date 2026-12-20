@@ -304,8 +304,13 @@ internal sealed class FakeProjectStoryTimeProbe : IProjectStoryTimeProbe
 {
     public HashSet<Guid> WithTime { get; } = [];
 
-    public Task<bool> HasTimeAsync(Guid tenantId, Guid storyId, CancellationToken cancellationToken) =>
-        Task.FromResult(WithTime.Contains(storyId));
+    public int Calls { get; private set; }
+
+    public Task<bool> HasTimeAsync(Guid tenantId, Guid storyId, CancellationToken cancellationToken)
+    {
+        Calls++;
+        return Task.FromResult(WithTime.Contains(storyId));
+    }
 }
 
 /// <summary>Los clientes que Projects lee por su puerto: es el borde hacia Customers (el adaptador real se prueba contra Postgres). No
