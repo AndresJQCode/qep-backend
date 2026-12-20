@@ -79,6 +79,19 @@ siguiente). Si las tres requests tardan más de esos ≥10 s con la máquina car
    `AwayFromTheMinuteBoundaryAsync` sobra y se borra. Cada prueba tiene su propio contenedor de Valkey, así que dos pruebas
    con el mismo inicio de ventana no comparten clave.
 
+**Qué más lee ese `TimeProvider` (verificado en `src/`, 2026-12-20, revisión de la rama).** `SharedRateLimitPartitions` es
+interno y recibe el `TimeProvider` del singleton de DI (`ValkeyServiceCollectionExtensions.cs:64`), así que el reloj fijo
+cambia para todo el host. Consumidores con `GetUtcNow()`: cachés de permisos, sesiones y parámetros legales, presencia,
+`LocalRealtimePresence`, throttle de login del comprador, `SiigoTokenCache`, `InvoiceBatchWorker`. Con un instante fijo una
+entrada no vence; la prueba dura segundos, no tiene datos de esos módulos y de las áreas de Valkey sólo está prendida la de
+limitadores. Con `GetTimestamp()`/`GetElapsedTime()` (`CampaignDispatchWorker`, `ScheduledMessageWorker`, `InvoiceBatchWorker`) y
+`CreateTimer()` (`WmsWarehouseNoticeCoalescer` toma `TimeProvider.System` por su constructor) un reloj congelado haría que los
+bucles «hasta gastar un intervalo» no terminaran, pero la clase base `TimeProvider` ya los resuelve con `Stopwatch` y un `Timer`
+reales (comprobado con una subclase que sólo fija `GetUtcNow()`: mide 208 ms tras un `Delay` de 200 ms y dispara su timer).
+`FixedWindowClock` fija sólo `GetUtcNow()`. Delegar `TimestampFrequency`, `GetTimestamp` y `CreateTimer` en `TimeProvider.System` se
+probó y empeoró la prueba de la clave (falló 3 de 8 corridas, con 200 en la tercera request y sin respaldos; sin delegar, 0 de 11):
+la causa no se explicó y no se dejó.
+
 El riesgo que queda: una operación de Valkey que tarde más de 2 s en plena prueba. Deja de ser una roja muda: el paso 2
 la nombra. No se sube más el tope (ver alternativas).
 
@@ -219,6 +232,7 @@ Todo bajo `tests/`. **No se toca código de producción ni `tests/ArchitectureTe
 | `tests/Modules/Quotations/Modules.Quotations.IntegrationTests/WmsOrderPackedConsumerTests.cs` | `WithInterference` con `IClock` asignable; la prueba de la curva afirma igualdades y adelanta el reloj en vez del `UPDATE` con `now()`. |
 | `tests/Shared/MigratedPostgres.cs` | Comprueba el puerto publicado con `SELECT 1` tras arrancar; un contenedor nuevo si no contesta Postgres; reporte de los intentos en la excepción. |
 | Prueba del núcleo del arranque de `MigratedPostgres` (nueva; ubicación al criterio del implementador, ver §8) | El reintento con contenedor nuevo y el reporte, sin Docker, como `ValkeyStartupTests`. |
+| `tests/Bootstrapper/Bootstrapper.UnitTests/Valkey/ValkeyAreaTagTests.cs` (nuevo; desviación de la revisión, 2026-12-20) | Fija `ValkeyAreas.TagOf(ValkeyArea.RateLimiting) == "rate_limiting"`: `ValkeyConnectionRecorder.RateLimitingArea` copia ese valor a mano (el área es interna de Bootstrapper) y, si cambiara, `AssertNoRateLimitingFallbacks` pasaría sin afirmar nada. `Bootstrapper.UnitTests` ya ve los internos (`InternalsVisibleTo` en `Bootstrapper.csproj`). |
 
 ## 6. Pasos
 
