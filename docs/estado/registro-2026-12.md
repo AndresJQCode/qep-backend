@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-20 — Mergeado a `develop`, sin push: **`ListByIdsReturnsOnlyTheRequestedEmployeesOfTheTenant` ya no es intermitente: ordena los dos lados porque el orden de `Guid` de dos ids v7 del mismo milisegundo es aleatorio y `ListByIdsAsync` no promete orden; sólo `tests/`, sin producción.**
+  Rama `fix/hr-listbyids-order-580`, tarjeta https://trello.com/c/D9H6nRne.
 - 2026-12-20 — Mergeado a `develop`, sin push: **el detalle de cotización y de pedido lee el cliente y la empresa una sola vez por petición (`QuotationRequestMemo`, 24→22 y 28→26 sentencias); `OrderDetailBudget` sube a 30 por decisión del owner (`AsSplitQuery`); Store y Shopify siembran la empresa por `tests/Shared/CompanySeed.cs`; sin migración.**
   Rama `chore/pre-main-test-closure-578`, tarjeta https://trello.com/c/kLvog6Y2.
 - 2026-12-20 — Mergeado a `develop`, sin push: **`POST /projects/{id}/pause` y `/resume` pausan y reanudan un proyecto; pausado, toda escritura del tablero responde 422 `projects.project.paused`; migración aditiva `AddProjectPause`.**
