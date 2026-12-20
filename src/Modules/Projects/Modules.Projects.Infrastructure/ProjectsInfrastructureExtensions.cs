@@ -33,6 +33,7 @@ public static class ProjectsInfrastructureExtensions
         services.AddScoped<IProjectsUnitOfWork, ProjectsUnitOfWork>();
         services.AddScoped<IProjectsAuditPublisher, ProjectsAuditPublisher>();
         services.AddScoped<IProjectStoryTimeProbe, ProjectStoryTimeProbe>();
+        services.AddScoped<TimerRunningLongStore>();
 
         // Retención de usuarios: no se borra a quien es responsable o dejó actividad (retención de usuarios, IUserReferenceProbe).
         services.AddScoped<IUserReferenceProbe, ProjectsUserReferenceProbe>();
