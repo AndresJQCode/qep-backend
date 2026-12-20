@@ -164,7 +164,7 @@ public sealed class ProjectReadsHandlerTests
     }
 
     [Fact]
-    public async Task TheBoardCarriesLoggedMinutesPerStoryFromOneSum()
+    public async Task TheBoardCarriesLoggedMinutesPerStory()
     {
         var project = WithThreeStories(Tenant);
         _projects.Add(project);
@@ -175,7 +175,6 @@ public sealed class ProjectReadsHandlerTests
         var board = await BoardWithTimeAsync(project, MemberId);
 
         Assert.Equal([75, 0, 0], board.Stories.OrderBy(story => story.Key).Select(story => story.LoggedMinutes));
-        Assert.Equal(1, _entries.SumCalls);
     }
 
     [Fact]

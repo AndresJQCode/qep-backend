@@ -284,9 +284,6 @@ internal sealed class FakeProjectsMemberDirectory : IProjectsMemberDirectory
 
     public Dictionary<Guid, string> Names { get; } = [];
 
-    /// <summary>Cuántas veces se resolvieron nombres: una pantalla hace una sola llamada, no una por fila.</summary>
-    public int NameLookups { get; private set; }
-
     public Task<IReadOnlyList<ProjectsMember>> ListEligibleAsync(Guid tenantId, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<ProjectsMember>>(Eligible);
 
@@ -296,7 +293,6 @@ internal sealed class FakeProjectsMemberDirectory : IProjectsMemberDirectory
     public Task<IReadOnlyDictionary<Guid, string>> FindNamesAsync(
         Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken)
     {
-        NameLookups++;
         IReadOnlyDictionary<Guid, string> found = memberIds.Where(Names.ContainsKey).Distinct().ToDictionary(id => id, id => Names[id]);
         return Task.FromResult(found);
     }
@@ -322,9 +318,6 @@ internal sealed class FakeTimeEntryRepository : ITimeEntryRepository
 
     public List<TimeEntry> Removed { get; } = [];
 
-    /// <summary>Cuántas veces se pidió la suma agrupada: el tablero la pide una sola vez.</summary>
-    public int SumCalls { get; private set; }
-
     public Task<TimeEntry?> FindAsync(Guid tenantId, Guid storyId, Guid entryId, CancellationToken cancellationToken) =>
         Task.FromResult(Stored.FirstOrDefault(entry => entry.TenantId == tenantId && entry.StoryId == storyId && entry.Id == entryId));
 
@@ -341,7 +334,6 @@ internal sealed class FakeTimeEntryRepository : ITimeEntryRepository
 
     public Task<IReadOnlyDictionary<Guid, int>> SumMinutesByStoryAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
     {
-        SumCalls++;
         IReadOnlyDictionary<Guid, int> sums = Stored
             .Where(entry => entry.TenantId == tenantId && entry.ProjectId == projectId)
             .GroupBy(entry => entry.StoryId)

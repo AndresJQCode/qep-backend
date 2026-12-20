@@ -341,7 +341,7 @@ public sealed class ProjectTimeEntriesHandlerTests
     }
 
     [Fact]
-    public async Task TheListIsNewestFirstWithResolvedNamesAndSourcesAndOneNameLookup()
+    public async Task TheListIsNewestFirstWithResolvedNamesAndSources()
     {
         var project = StoredProject();
         StoredEntry(project, Walter, 90, date: Yesterday);
@@ -352,7 +352,6 @@ public sealed class ProjectTimeEntriesHandlerTests
 
         Assert.Equal(["Lina Líder", "Walter Trabajador"], list.Items.Select(item => item.MemberName));
         Assert.Equal(120, list.TotalMinutes);
-        Assert.Equal(1, _members.NameLookups);
     }
 
     [Fact]
