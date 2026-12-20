@@ -40,17 +40,30 @@ public enum ProjectBoardAction
     RenameEpic,
     DeleteStory,
     AddOptionalPhase,
+    Pause,
+    Resume,
 }
 
 /// <summary>Una sola fuente de <c>allowedActions</c> para el tablero y el detalle de una historia (calco de <c>ProjectQuotationActions</c>):
-/// ambos ofrecen mover y editar con <c>projects.work</c>; el tablero suma crear historia, crear y renombrar épicas y agregar una fase opcional
-/// con <c>projects.manage</c> y el detalle suma borrar cuando la historia se puede borrar. Sin permiso, nada. La pantalla no replica la regla
-/// de permisos ni la de borrado.</summary>
+/// ambos ofrecen mover y editar con <c>projects.work</c>; el tablero suma crear historia, crear y renombrar épicas, agregar una fase opcional y
+/// pausar con <c>projects.manage</c> y el detalle suma borrar cuando la historia se puede borrar. Sin permiso, nada. El estado manda sobre el
+/// permiso: con el proyecto pausado ninguna de las dos listas ofrece una escritura (el tablero sólo ofrece <c>Resume</c>, con
+/// <c>projects.manage</c>). La pantalla no replica la regla de permisos, la de estado ni la de borrado.</summary>
 public static class ProjectBoardActions
 {
-    public static IReadOnlyList<string> For(IExecutionContext executionContext)
+    public static IReadOnlyList<string> For(IExecutionContext executionContext, ProjectStatus status)
     {
         var actions = new List<string>();
+        if (status == ProjectStatus.Paused)
+        {
+            if (executionContext.HasPermission(ProjectsPermissions.Manage))
+            {
+                actions.Add(nameof(ProjectBoardAction.Resume));
+            }
+
+            return actions;
+        }
+
         AddWork(executionContext, actions);
         if (executionContext.HasPermission(ProjectsPermissions.Manage))
         {
@@ -58,6 +71,7 @@ public static class ProjectBoardActions
             actions.Add(nameof(ProjectBoardAction.CreateEpic));
             actions.Add(nameof(ProjectBoardAction.RenameEpic));
             actions.Add(nameof(ProjectBoardAction.AddOptionalPhase));
+            actions.Add(nameof(ProjectBoardAction.Pause));
         }
 
         return actions;

@@ -198,6 +198,7 @@ public sealed class ProjectBoardComposer(IExecutionContext executionContext, IPr
             .Where(story => story.AssigneeMemberId is not null)
             .Select(story => story.AssigneeMemberId!.Value)
             .Append(project.ResponsibleMemberId)
+            .Concat(project.PausedByMemberId is { } pausedBy ? [pausedBy] : [])
             .Distinct()
             .ToList();
         var names = await members.FindNamesAsync(tenantId, memberIds, cancellationToken);
@@ -233,9 +234,11 @@ public sealed class ProjectBoardComposer(IExecutionContext executionContext, IPr
             project.OutOfScopeCount,
             project.StoriesDone,
             project.Stories.Count,
+            project.PausedAt,
+            project.PausedByMemberId is { } pauser ? names.GetValueOrDefault(pauser) ?? NoName : null,
             project.AvailableOptionalPhases
                 .Select(phase => new AvailableOptionalPhaseDto(phase.Id, phase.Name, phase.Items.Count))
                 .ToList(),
-            ProjectBoardActions.For(executionContext));
+            ProjectBoardActions.For(executionContext, project.Status));
     }
 }
