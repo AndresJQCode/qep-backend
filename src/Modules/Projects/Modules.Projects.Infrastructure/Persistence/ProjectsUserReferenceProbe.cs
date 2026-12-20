@@ -6,9 +6,9 @@ namespace Modules.Projects.Infrastructure.Persistence;
 
 /// <summary>
 /// Un proyecto o una historia con responsable, o una fila de actividad, es historia: Identity no borra al usuario huérfano mientras
-/// alguna de sus membresías —también las quitadas, a propósito— aparezca en el esquema <c>projects</c>. Las cinco columnas que guardan
+/// alguna de sus membresías —también las quitadas, a propósito— aparezca en el esquema <c>projects</c>. Las seis columnas que guardan
 /// un id de membresía son:
-/// <c>projects.responsible_member_id</c> (responsable del proyecto), <c>project_stories.assignee_member_id</c> (responsable de la historia),
+/// <c>projects.responsible_member_id</c> (responsable del proyecto), <c>projects.paused_by_member_id</c> (quien pausó el proyecto), <c>project_stories.assignee_member_id</c> (responsable de la historia),
 /// <c>project_story_activities.actor_member_id</c> (quien dejó la fila), <c>from_member_id</c> (responsable anterior de una fila
 /// <c>Assigned</c>) y <c>to_member_id</c> (el nuevo). <b>Una columna nueva con un id de membresía entra acá.</b> La actividad no guarda el
 /// nombre (se resuelve al leer), así que cuenta aunque sea append-only: mismo criterio que <c>PurchasesUserReferenceProbe</c> y
@@ -31,7 +31,9 @@ internal sealed class ProjectsUserReferenceProbe(
         }
 
         return await dbContext.Projects.AnyAsync(
-                project => membershipIds.Contains(project.ResponsibleMemberId), cancellationToken)
+                project => membershipIds.Contains(project.ResponsibleMemberId)
+                    || (project.PausedByMemberId != null && membershipIds.Contains(project.PausedByMemberId.Value)),
+                cancellationToken)
             || await dbContext.ProjectStories.AnyAsync(
                 story => story.AssigneeMemberId != null && membershipIds.Contains(story.AssigneeMemberId.Value), cancellationToken)
             || await dbContext.StoryActivities.AnyAsync(
