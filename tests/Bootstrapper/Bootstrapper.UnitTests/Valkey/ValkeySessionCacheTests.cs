@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using Bootstrapper.Valkey;
 using Bootstrapper.Valkey.Sessions;
 using BuildingBlocks.Observability;
+using DotNet.Testcontainers.Containers;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -22,7 +23,7 @@ public sealed class ValkeySessionCacheTests(ValkeyPlainServer server) : IClassFi
     [Fact]
     public async Task ASetEntryIsReadBack()
     {
-        await using var harness = await Harness.StartAsync(ConnectionString());
+        await using var harness = await Harness.StartAsync(server.Container, asQep: false);
         var hash = NewHash();
         var session = NewSession(Harness.Now + TimeSpan.FromDays(7));
 
@@ -34,7 +35,7 @@ public sealed class ValkeySessionCacheTests(ValkeyPlainServer server) : IClassFi
     [Fact]
     public async Task TheTtlNeverExceedsFifteenMinutes()
     {
-        await using var harness = await Harness.StartAsync(ConnectionString());
+        await using var harness = await Harness.StartAsync(server.Container, asQep: false);
         var hash = NewHash();
 
         await harness.Cache.SetAsync(hash, NewSession(Harness.Now + TimeSpan.FromDays(30)), Ct);
@@ -47,7 +48,7 @@ public sealed class ValkeySessionCacheTests(ValkeyPlainServer server) : IClassFi
     [Fact]
     public async Task TheTtlFollowsAnEarlierValidUntil()
     {
-        await using var harness = await Harness.StartAsync(ConnectionString());
+        await using var harness = await Harness.StartAsync(server.Container, asQep: false);
         var hash = NewHash();
 
         await harness.Cache.SetAsync(hash, NewSession(Harness.Now + TimeSpan.FromMinutes(2)), Ct);
@@ -60,7 +61,7 @@ public sealed class ValkeySessionCacheTests(ValkeyPlainServer server) : IClassFi
     [Fact]
     public async Task RemoveDeletesTheEntry()
     {
-        await using var harness = await Harness.StartAsync(ConnectionString());
+        await using var harness = await Harness.StartAsync(server.Container, asQep: false);
         var hash = NewHash();
         var session = NewSession(Harness.Now + TimeSpan.FromDays(7));
         await harness.Cache.SetAsync(hash, session, Ct);
@@ -75,7 +76,7 @@ public sealed class ValkeySessionCacheTests(ValkeyPlainServer server) : IClassFi
     [Fact]
     public async Task ARepopulateAfterTheRevokeIsIgnored()
     {
-        await using var harness = await Harness.StartAsync(ConnectionString());
+        await using var harness = await Harness.StartAsync(server.Container, asQep: false);
         var hash = NewHash();
         var session = NewSession(Harness.Now + TimeSpan.FromDays(7));
         await harness.Cache.SetAsync(hash, session, Ct);
@@ -94,7 +95,7 @@ public sealed class ValkeySessionCacheTests(ValkeyPlainServer server) : IClassFi
     public async Task WithValkeyDownGetReturnsNullAndCountsAFallback()
     {
         await using var container = await ValkeyTestServer.StartAsync(withProductionAcl: false, Ct);
-        await using var harness = await Harness.StartAsync(ValkeyTestServer.ConnectionString(container, asQep: false));
+        await using var harness = await Harness.StartAsync(container, asQep: false);
         var hash = NewHash();
         await harness.Cache.SetAsync(hash, NewSession(Harness.Now + TimeSpan.FromDays(7)), Ct);
         await container.StopAsync(Ct);
@@ -108,7 +109,7 @@ public sealed class ValkeySessionCacheTests(ValkeyPlainServer server) : IClassFi
     public async Task TheKeyIsTheHashNeverTheToken()
     {
         await using var container = await ValkeyTestServer.StartAsync(withProductionAcl: false, Ct);
-        await using var harness = await Harness.StartAsync(ValkeyTestServer.ConnectionString(container, asQep: false));
+        await using var harness = await Harness.StartAsync(container, asQep: false);
         var rawToken = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=');
         var hash = Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(rawToken)));
         var session = NewSession(Harness.Now + TimeSpan.FromDays(7));
@@ -124,8 +125,6 @@ public sealed class ValkeySessionCacheTests(ValkeyPlainServer server) : IClassFi
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
-
-    private string ConnectionString() => ValkeyTestServer.ConnectionString(server.Container, asQep: false);
 
     private static string NewHash() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
 
@@ -155,10 +154,10 @@ public sealed class ValkeySessionCacheTests(ValkeyPlainServer server) : IClassFi
 
         public IServer Server => _connection.Multiplexer!.GetServers()[0];
 
-        public static async Task<Harness> StartAsync(string connectionString)
+        public static async Task<Harness> StartAsync(IContainer container, bool asQep)
         {
             var configuration = new ConfigurationBuilder()
-                .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Valkey"] = connectionString })
+                .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Valkey"] = ValkeyTestServer.ConnectionString(container, asQep) })
                 .Build();
             var provider = new ServiceCollection().AddMetrics().BuildServiceProvider();
             var factory = provider.GetRequiredService<IMeterFactory>();
@@ -168,7 +167,7 @@ public sealed class ValkeySessionCacheTests(ValkeyPlainServer server) : IClassFi
             var gateway = new ValkeyGateway(
                 connection, options, new ValkeyMetrics(factory, connection), NullLogger<ValkeyGateway>.Instance);
             await connection.StartAsync(Ct);
-            await ValkeyTestServer.WaitConnectedAsync(connection, Ct);
+            await ValkeyTestServer.WaitConnectedAsync(connection, container, Ct);
             var cache = new ValkeySessionCache(gateway, TimeProvider.System, NullLogger<ValkeySessionCache>.Instance);
             return new Harness(provider, connection, cache, fallbacks);
         }

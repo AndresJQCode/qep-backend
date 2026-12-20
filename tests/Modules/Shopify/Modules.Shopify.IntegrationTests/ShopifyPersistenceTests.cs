@@ -6,6 +6,7 @@ using Modules.Audit.Domain;
 using Modules.Shopify.Application;
 using Modules.Shopify.Domain;
 using Modules.Shopify.Infrastructure.Persistence;
+using Qep.Testing;
 using static Modules.Shopify.IntegrationTests.ShopifyApiHarness;
 
 namespace Modules.Shopify.IntegrationTests;
@@ -157,11 +158,7 @@ public sealed class ShopifyPersistenceTests
             advisor, new ShopifyBillingAccount(company, "Bancolombia", "123-456", "COP"), classification, "Cédula", "Tipo", "NIT", 14,
             ShopifyEditSync.Automatic, ["PendingVerification", "PaymentPending"], advisor, Now);
         // Guardar toma el candado de la empresa de la cuenta de cobro y exige que exista en el tenant (CompanyReferenceLock).
-        await ExecuteAsync(
-            database.GetConnectionString(),
-            "INSERT INTO companies.companies (id, tenant_id, name, tax_id, country, document_type, city_id, is_active, version, created_at, updated_at) " +
-            "VALUES (@id, @tenantId, 'Empresa de pruebas', '900123456', 'CO', 'NIT', (SELECT id FROM geography.cities LIMIT 1), true, 1, now(), now())",
-            ("id", company), ("tenantId", store.TenantId));
+        await CompanySeed.InsertAsync(database.GetConnectionString(), store.TenantId, company);
 
         using (var scope = factory.Services.CreateScope())
         {

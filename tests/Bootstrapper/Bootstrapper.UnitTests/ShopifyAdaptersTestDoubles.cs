@@ -784,3 +784,64 @@ internal sealed class FakeCompanyRepository(params Company[] companies) : ICompa
 
     public void Remove(Company company) => throw new NotSupportedException();
 }
+
+/// <summary>El catálogo de tasas del tenant: lo que no está acá se comporta como una tasa borrada. Sin tasas, un catálogo vacío.</summary>
+internal sealed class CatalogRates(params CustomerTaxRateRef[] rates) : ICustomerTaxRateLookup
+{
+    public Task<IReadOnlyDictionary<Guid, CustomerTaxRateRef>> FindManyAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> taxRateIds, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, CustomerTaxRateRef>>(
+            rates.Where(rate => taxRateIds.Contains(rate.Id)).ToDictionary(rate => rate.Id));
+
+    public Task<IReadOnlyList<CustomerTaxRateRef>> ListWithholdingAsync(
+        Guid tenantId, CancellationToken cancellationToken) => throw new NotSupportedException();
+}
+
+/// <summary>Geografía de clientes sin datos: ninguna ciudad ni región se resuelve.</summary>
+internal sealed class EmptyCustomerGeography : ICustomerGeographyLookup
+{
+    public Task<CustomerCityRef?> FindCityAsync(Guid cityId, CancellationToken cancellationToken) =>
+        Task.FromResult<CustomerCityRef?>(null);
+
+    public bool HasRegionCatalog(string country) => throw new NotSupportedException();
+
+    public Task<IReadOnlyDictionary<Guid, CustomerRegionRef>> FindRegionsAsync(
+        IReadOnlyCollection<Guid> regionIds, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, CustomerRegionRef>>(new Dictionary<Guid, CustomerRegionRef>());
+
+    public Task<IReadOnlyDictionary<Guid, CustomerCityRef>> FindCitiesAsync(
+        IReadOnlyCollection<Guid> cityIds, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, CustomerCityRef>>(new Dictionary<Guid, CustomerCityRef>());
+
+    public Task<CustomerCityRef?> FindCityByNameAsync(
+        string departmentName, string cityName, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public Task<IReadOnlyList<CustomerDepartmentDto>> ListDepartmentsAsync(CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public Task<IReadOnlyList<CustomerDepartmentWithCitiesDto>> ListDepartmentsWithCitiesAsync(
+        CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public Task<IReadOnlyCollection<Guid>> ListCityIdsByDepartmentsAsync(
+        IReadOnlyCollection<Guid> departmentIds, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+}
+
+/// <summary>
+/// Valores de la unidad tributaria en memoria; sin valores, un repositorio vacío. Compara crudo, como el repositorio real
+/// (<c>TaxUnitValueRepository</c>): quien llama pasa el código canónico.
+/// </summary>
+internal sealed class InMemoryTaxUnitValues(params TaxUnitValue[] values) : ITaxUnitValueRepository
+{
+    public Task<IReadOnlyList<TaxUnitValue>> ListAsync(string? country, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<TaxUnitValue>>(
+            [.. values.Where(value => country is null || value.Country == country).OrderByDescending(value => value.Year)]);
+
+    public Task<TaxUnitValue?> FindAsync(string country, int year, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public Task<bool> AnyAsync(string country, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public void Add(TaxUnitValue value) => throw new NotSupportedException();
+}
