@@ -5,20 +5,42 @@ namespace ArchitectureTests;
 
 /// <summary>
 /// Tarjeta 585: el <c>If-Match</c> se lee una sola vez, en <c>BuildingBlocks.Application.IfMatchPrecondition</c>. Es un trinquete: el
-/// diccionario de abajo son los archivos de <c>src/</c> (fuera de BuildingBlocks) que leen un ETag por su cuenta y no son un If-Match, cada
-/// uno con su motivo, y sólo puede encoger. Una copia nueva rompe <see cref="OnlyListedFilesReadAnEntityTagOnTheirOwn"/>; migrar una obliga a
-/// sacarla de la lista.
+/// diccionario de abajo son los archivos de <c>src/</c> (todo, salvo <c>IfMatchPrecondition.cs</c>) que leen un ETag por su cuenta y no son
+/// un If-Match. La prueba garantiza tres cosas: cada archivo listado lleva su motivo (<see cref="EveryListedFileSaysWhyAndNoneIsPendingMigration"/>),
+/// ninguno dice «Pendiente», y todo archivo nuevo que lea el tag por su cuenta (con alguna de las firmas de abajo) rompe
+/// <see cref="OnlyListedFilesReadAnEntityTagOnTheirOwn"/> hasta que se migre o se liste con su motivo. No impone que la lista encoja.
 /// </summary>
 public sealed class IfMatchConsolidationTests
 {
-    // Una lectura propia es un archivo con cualquiera de estas tres firmas: quitar el prefijo débil, quitar las comillas de un ETag
-    // o declarar un tipo con IfMatch en el nombre.
+    // Una lectura propia es un archivo con cualquiera de estas firmas: quitar el prefijo débil (el literal "W/" o TrimStart('W'), quitar las
+    // comillas de un ETag con Trim/TrimStart/TrimEnd y un solo carácter o con un arreglo de caracteres, o declarar un tipo con IfMatch en
+    // el nombre.
     private static readonly Regex[] Signatures =
     [
         new(@"""W/""", RegexOptions.CultureInvariant),
-        new(@"Trim\('""'\)", RegexOptions.CultureInvariant),
+        new(@"TrimStart\('W'", RegexOptions.CultureInvariant),
+        new(@"TrimStart\(""W/""", RegexOptions.CultureInvariant),
+        new(@"Trim(Start|End)?\('""'\)", RegexOptions.CultureInvariant),
+        new(@"Trim(Start|End)?\(new\s*(char)?\s*\[\]", RegexOptions.CultureInvariant),
         new(@"\b(class|record|struct)\s+\w*IfMatch\w*\b", RegexOptions.CultureInvariant),
     ];
+
+    // Una firma por forma de esquivar la lectura común: si una deja de atraparla, esta prueba lo dice sin depender de un archivo de src/.
+    [Theory]
+    [InlineData("""var tag = value.Trim('"');""")]
+    [InlineData("""var tag = value.TrimStart('"');""")]
+    [InlineData("""var tag = value.TrimEnd('"');""")]
+    [InlineData("""var tag = value.Trim(new[] { '"' });""")]
+    [InlineData("""var tag = value.Trim(new char[] { '"' });""")]
+    [InlineData("""var tag = value.TrimStart('W').TrimStart('/');""")]
+    [InlineData("""var tag = value.TrimStart("W/");""")]
+    [InlineData("""var weak = value.StartsWith("W/");""")]
+    [InlineData("""public sealed class RoleIfMatchReader { }""")]
+    public void EverySignatureCatchesItsForm(string source) =>
+        Assert.Contains(Signatures, signature => signature.IsMatch(source));
+
+    // El único archivo que puede leer el If-Match: la lectura común, en BuildingBlocks.Application. Todo lo demás de src/ cuenta, BuildingBlocks incluido.
+    private const string CommonReading = "IfMatchPrecondition.cs";
 
     private static readonly Dictionary<string, string> FilesReadingAnEntityTag = new(StringComparer.Ordinal)
     {
@@ -26,16 +48,14 @@ public sealed class IfMatchConsolidationTests
             "If-None-Match del GET de ubicaciones escaneables (304), no If-Match: lista separada por comas, W/ sensible a mayúsculas y comparación ordinal con el ETag opaco y sus comillas.",
         ["src/Modules/Storage/Modules.Storage.Infrastructure/ObjectStorage/R2ObjectStorage.cs"] =
             "Quita las comillas del ETag que responde R2 (metadatos S3) para usarlo de checksum; no lee If-Match.",
-
     };
 
     [Fact]
     public void OnlyListedFilesReadAnEntityTagOnTheirOwn()
     {
         var root = RepositoryRoot();
-        var buildingBlocks = Path.Combine(root, "src", "BuildingBlocks") + Path.DirectorySeparatorChar;
         var found = Directory.EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories)
-            .Where(path => !path.StartsWith(buildingBlocks, StringComparison.OrdinalIgnoreCase))
+            .Where(path => !string.Equals(Path.GetFileName(path), CommonReading, StringComparison.OrdinalIgnoreCase))
             .Where(path => !IsBuildOutput(path))
             .Where(path =>
             {
