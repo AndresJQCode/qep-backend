@@ -11,6 +11,11 @@ namespace Modules.Catalog.Api;
 // catalog.product.read y toda escritura catalog.product.manage, cuyas políticas ya existen.
 public static class CategoryEndpoints
 {
+    private const string IfMatchRequired = "A valid If-Match header containing the loaded category version is required.";
+
+    private static long RequireVersion(HttpContext httpContext) =>
+        IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, IfMatchRequired);
+
     public static IEndpointRouteBuilder MapCatalogCategoryEndpoints(
         this IEndpointRouteBuilder endpoints)
     {
@@ -104,7 +109,7 @@ public static class CategoryEndpoints
                 categoryId,
                 request.Name,
                 request.ParentId,
-                CatalogIfMatch.RequireVersion(httpContext, "category")),
+                RequireVersion(httpContext)),
             cancellationToken);
 
         return Results.Ok(ToResponse(category));
@@ -118,7 +123,7 @@ public static class CategoryEndpoints
         CancellationToken cancellationToken)
     {
         await dispatcher.SendAsync(
-            new DeleteCategoryCommand(tenantId, categoryId, CatalogIfMatch.RequireVersion(httpContext, "category")),
+            new DeleteCategoryCommand(tenantId, categoryId, RequireVersion(httpContext)),
             cancellationToken);
 
         return Results.NoContent();

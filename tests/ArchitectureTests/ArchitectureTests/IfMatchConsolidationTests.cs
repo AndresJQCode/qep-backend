@@ -28,11 +28,8 @@ public sealed class IfMatchConsolidationTests
             "If-None-Match del GET de ubicaciones escaneables (304), no If-Match: lista separada por comas, W/ sensible a mayúsculas y comparación ordinal con el ETag opaco y sus comillas.",
         ["src/Modules/Storage/Modules.Storage.Infrastructure/ObjectStorage/R2ObjectStorage.cs"] =
             "Quita las comillas del ETag que responde R2 (metadatos S3) para usarlo de checksum; no lee If-Match.",
-        ["src/Api/RoleEndpoints.cs"] = Pending,
         ["src/Modules/Ai/Modules.Ai.Api/AiEndpoints.cs"] = Pending,
         ["src/Modules/Automations/Modules.Automations.Api/AutomationsEndpoints.cs"] = Pending,
-        ["src/Modules/Catalog/Modules.Catalog.Api/CatalogIfMatch.cs"] = Pending,
-        ["src/Modules/Companies/Modules.Companies.Api/CompaniesIfMatch.cs"] = Pending,
         ["src/Modules/Coordinadora/Modules.Coordinadora.Api/CoordinadoraEndpoints.cs"] = Pending,
         ["src/Modules/Customers/Modules.Customers.Api/CustomerEndpoints.cs"] = Pending,
         ["src/Modules/Hr/Modules.Hr.Application/HrIfMatch.cs"] = Pending,
@@ -42,18 +39,12 @@ public sealed class IfMatchConsolidationTests
         ["src/Modules/Messaging/Modules.Messaging.Api/MessagingEndpoints.cs"] = Pending,
         ["src/Modules/Payroll/Modules.Payroll.Application/PayrollIfMatch.cs"] = Pending,
         ["src/Modules/Pos/Modules.Pos.Api/PosEndpoints.cs"] = Pending,
-        ["src/Modules/Quotations/Modules.Quotations.Api/CarrierEndpoints.cs"] = Pending,
-        ["src/Modules/Quotations/Modules.Quotations.Api/OrderEndpoints.cs"] = Pending,
-        ["src/Modules/Quotations/Modules.Quotations.Api/OrdersExportLayoutEndpoints.cs"] = Pending,
-        ["src/Modules/Quotations/Modules.Quotations.Api/QuotationsIfMatch.cs"] = Pending,
         ["src/Modules/Scheduling/Modules.Scheduling.Application/SchedulingSupport.cs"] = Pending,
         ["src/Modules/ServiceContracts/Modules.ServiceContracts.Api/ServiceContractsEndpoints.cs"] = Pending,
         ["src/Modules/Shopify/Modules.Shopify.Api/ShopifyEndpoints.cs"] = Pending,
         ["src/Modules/Siigo/Modules.Siigo.Api/SiigoEndpoints.cs"] = Pending,
         ["src/Modules/Store/Modules.Store.Api/StoreEndpoints.cs"] = Pending,
         ["src/Modules/Support/Modules.Support.Api/SupportEndpoints.cs"] = Pending,
-        ["src/Modules/Tenancy/Modules.Tenancy.Api/IfMatchHeader.cs"] = Pending,
-        ["src/Modules/Tenancy/Modules.Tenancy.Api/MembershipEndpoints.cs"] = Pending,
 
     };
 

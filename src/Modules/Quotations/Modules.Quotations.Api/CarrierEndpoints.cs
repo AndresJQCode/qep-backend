@@ -16,6 +16,11 @@ namespace Modules.Quotations.Api;
 /// </summary>
 public static class CarrierEndpoints
 {
+    private const string IfMatchRequired = "A valid If-Match header containing the loaded carrier version is required.";
+
+    private static long RequireVersion(HttpContext httpContext) =>
+        IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, IfMatchRequired);
+
     public static IEndpointRouteBuilder MapCarrierEndpoints(this IEndpointRouteBuilder endpoints)
     {
         var tenant = endpoints.MapGroup("/api/v1/tenants/{tenantId:guid}");
@@ -111,12 +116,7 @@ public static class CarrierEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        if (!TryParseVersion(httpContext.Request.Headers.IfMatch, out var expectedVersion))
-        {
-            throw new PreconditionRequiredException(
-                "precondition.if_match_required",
-                "A valid If-Match header containing the loaded carrier version is required.");
-        }
+        var expectedVersion = RequireVersion(httpContext);
 
         var carrier = await dispatcher.SendAsync(
             new UpdateCarrierCommand(
@@ -192,25 +192,6 @@ public static class CarrierEndpoints
 
     private static FreightChargeModeResponse[] ToResponse(IReadOnlyList<FreightChargeModeDto> modes) =>
         [.. modes.Select(mode => new FreightChargeModeResponse(mode.Mode, mode.IsEnabled))];
-
-    // Copia de OrdersExportLayoutEndpoints.TryParseVersion (privado allá): acepta "3", 3 y W/"3".
-    private static bool TryParseVersion(string? etag, out long version)
-    {
-        version = 0;
-        if (string.IsNullOrWhiteSpace(etag))
-        {
-            return false;
-        }
-
-        var normalized = etag.Trim();
-        if (normalized.StartsWith("W/", StringComparison.OrdinalIgnoreCase))
-        {
-            normalized = normalized[2..].Trim();
-        }
-
-        normalized = normalized.Trim('"');
-        return long.TryParse(normalized, out version) && version > 0;
-    }
 }
 
 /// <summary>Crear y editar llevan el mismo cuerpo. Todo nullable: es el validador el que marca el

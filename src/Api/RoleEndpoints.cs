@@ -11,6 +11,11 @@ namespace Api;
 
 public static class RoleEndpoints
 {
+    private const string IfMatchRequired = "A valid If-Match header containing the loaded role version is required.";
+
+    private static long RequireVersion(HttpContext httpContext) =>
+        IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, IfMatchRequired);
+
     public static IEndpointRouteBuilder MapRoleEndpoints(this IEndpointRouteBuilder endpoints)
     {
         var group = endpoints
@@ -95,12 +100,7 @@ public static class RoleEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        if (!TryParseVersion(httpContext.Request.Headers.IfMatch, out var expectedVersion))
-        {
-            throw new PreconditionRequiredException(
-                "precondition.if_match_required",
-                "A valid If-Match header containing the loaded role version is required.");
-        }
+        var expectedVersion = RequireVersion(httpContext);
 
         var role = await dispatcher.SendAsync(
             new UpdateRoleCommand(
@@ -158,24 +158,6 @@ public static class RoleEndpoints
             role.Permissions,
             role.IsSystem,
             role.Version);
-
-    private static bool TryParseVersion(string? etag, out long version)
-    {
-        version = 0;
-        if (string.IsNullOrWhiteSpace(etag))
-        {
-            return false;
-        }
-
-        var normalized = etag.Trim();
-        if (normalized.StartsWith("W/", StringComparison.OrdinalIgnoreCase))
-        {
-            normalized = normalized[2..].Trim();
-        }
-
-        normalized = normalized.Trim('"');
-        return long.TryParse(normalized, out version) && version > 0;
-    }
 }
 
 public sealed record RoleWriteRequest(

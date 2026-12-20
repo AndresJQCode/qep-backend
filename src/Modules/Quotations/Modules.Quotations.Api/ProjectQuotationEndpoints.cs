@@ -14,6 +14,11 @@ namespace Modules.Quotations.Api;
 /// </summary>
 public static class ProjectQuotationEndpoints
 {
+    private const string IfMatchRequired = "A valid If-Match header containing the loaded quotation version is required.";
+
+    private static long RequireVersion(HttpContext httpContext) =>
+        IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, IfMatchRequired);
+
     public static IEndpointRouteBuilder MapProjectQuotationEndpoints(this IEndpointRouteBuilder endpoints)
     {
         var group = endpoints
@@ -304,7 +309,7 @@ public static class ProjectQuotationEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        var expectedVersion = QuotationsIfMatch.Require(httpContext.Request.Headers.IfMatch, "quotation");
+        var expectedVersion = RequireVersion(httpContext);
         var quotation = await dispatcher.SendAsync(
             new UpdateProjectQuotationCommand(tenantId, quotationId, expectedVersion, request), cancellationToken);
         return Ok(httpContext, quotation);
@@ -318,7 +323,7 @@ public static class ProjectQuotationEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        var expectedVersion = QuotationsIfMatch.Require(httpContext.Request.Headers.IfMatch, "quotation");
+        var expectedVersion = RequireVersion(httpContext);
         var quotation = await dispatcher.SendAsync(
             new SaveProjectScopeCommand(tenantId, quotationId, expectedVersion, request), cancellationToken);
         return Ok(httpContext, quotation);
@@ -331,7 +336,7 @@ public static class ProjectQuotationEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        var expectedVersion = QuotationsIfMatch.Require(httpContext.Request.Headers.IfMatch, "quotation");
+        var expectedVersion = RequireVersion(httpContext);
         var quotation = await dispatcher.SendAsync(
             new SubmitProjectScopeCommand(tenantId, quotationId, expectedVersion), cancellationToken);
         return Ok(httpContext, quotation);
@@ -345,7 +350,7 @@ public static class ProjectQuotationEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        var expectedVersion = QuotationsIfMatch.Require(httpContext.Request.Headers.IfMatch, "quotation");
+        var expectedVersion = RequireVersion(httpContext);
         var quotation = await dispatcher.SendAsync(
             new SaveProjectPricingCommand(tenantId, quotationId, expectedVersion, request), cancellationToken);
         return Ok(httpContext, quotation);
@@ -367,7 +372,7 @@ public static class ProjectQuotationEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        var expectedVersion = QuotationsIfMatch.Require(httpContext.Request.Headers.IfMatch, "quotation");
+        var expectedVersion = RequireVersion(httpContext);
         var quotation = await dispatcher.SendAsync(
             new MarkProjectReadyCommand(tenantId, quotationId, expectedVersion), cancellationToken);
         return Ok(httpContext, quotation);
@@ -390,7 +395,7 @@ public static class ProjectQuotationEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        var expectedVersion = QuotationsIfMatch.Require(httpContext.Request.Headers.IfMatch, "quotation");
+        var expectedVersion = RequireVersion(httpContext);
         var quotation = await dispatcher.SendAsync(
             new ApproveProjectQuotationCommand(tenantId, quotationId, expectedVersion, request), cancellationToken);
         return Ok(httpContext, quotation);
@@ -403,7 +408,7 @@ public static class ProjectQuotationEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        var expectedVersion = QuotationsIfMatch.Require(httpContext.Request.Headers.IfMatch, "quotation");
+        var expectedVersion = RequireVersion(httpContext);
         var quotation = await dispatcher.SendAsync(
             new SendProjectQuotationCommand(tenantId, quotationId, expectedVersion), cancellationToken);
         return Ok(httpContext, quotation);
@@ -429,7 +434,7 @@ public static class ProjectQuotationEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        var expectedVersion = QuotationsIfMatch.Require(httpContext.Request.Headers.IfMatch, "quotation");
+        var expectedVersion = RequireVersion(httpContext);
         var view = await dispatcher.SendAsync(
             new SaveProjectClientViewCommand(tenantId, quotationId, expectedVersion, request), cancellationToken);
         httpContext.Response.Headers.ETag = $"\"{view.Version}\"";
@@ -452,7 +457,7 @@ public static class ProjectQuotationEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        var expectedVersion = QuotationsIfMatch.Require(httpContext.Request.Headers.IfMatch, "quotation");
+        var expectedVersion = RequireVersion(httpContext);
         var quotation = await dispatcher.SendAsync(
             new ReturnProjectToEstimationCommand(tenantId, quotationId, expectedVersion, request), cancellationToken);
         return Ok(httpContext, quotation);
@@ -465,7 +470,7 @@ public static class ProjectQuotationEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        var expectedVersion = QuotationsIfMatch.Require(httpContext.Request.Headers.IfMatch, "quotation");
+        var expectedVersion = RequireVersion(httpContext);
         var quotation = await dispatcher.SendAsync(
             new VoidProjectQuotationCommand(tenantId, quotationId, expectedVersion), cancellationToken);
         return Ok(httpContext, quotation);
