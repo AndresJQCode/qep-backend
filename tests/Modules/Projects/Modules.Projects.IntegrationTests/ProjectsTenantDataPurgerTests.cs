@@ -72,6 +72,12 @@ public sealed class ProjectsTenantDataPurgerTests
             new StoryEdit(saved.Stories[0].Title, null, null, null, [new AcceptanceCriterionInput(null, "Acta firmada", false)]),
             actor, DateTimeOffset.UtcNow);
         saved.MoveStory(storyId, StoryColumn.InProgress, actor, DateTimeOffset.UtcNow);
+        // Un registro de tiempo y un cronómetro: las dos tablas de la rebanada 7 llegan con filas.
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var timers = scope.ServiceProvider.GetRequiredService<IStoryTimerRepository>();
+        scope.ServiceProvider.GetRequiredService<ITimeEntryRepository>()
+            .Add(saved.LogTime(storyId, actor, today, 30, "Taller", today, DateTimeOffset.UtcNow));
+        timers.Add(saved.StartTimer(storyId, actor, DateTimeOffset.UtcNow));
         await scope.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(Ct);
     }
 
@@ -90,7 +96,7 @@ public sealed class ProjectsTenantDataPurgerTests
         using var scope = factory.Services.CreateScope();
         var purger = scope.ServiceProvider.GetServices<ITenantDataPurger>().Single(candidate => candidate.Source == "projects");
         Assert.Equal(
-            ["projects.project_epics", "projects.project_stories", "projects.project_story_activities", "projects.project_story_criteria", "projects.projects", "projects.roles", "projects.scope_templates", "projects.service_types"],
+            ["projects.project_epics", "projects.project_stories", "projects.project_story_activities", "projects.project_story_criteria", "projects.project_story_timers", "projects.project_time_entries", "projects.projects", "projects.roles", "projects.scope_templates", "projects.service_types"],
             purger.Tables.Select(table => $"{table.Schema}.{table.Table}").Order());
         var witnessBefore = await TenantDataPurgerRows.OfAsync(connectionString, purger, witness);
         var before = await TenantDataPurgerRows.OfAsync(connectionString, purger, tenant);

@@ -104,6 +104,54 @@ public sealed class ProjectsUserReferenceProbeTests
         Assert.False(await RetainsAsync(factory, pauser.UserId));
     }
 
+    [Fact]
+    public async Task TheAuthorOfATimeEntryIsRetained()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var author = await SeedMemberAsync(factory, "Walter Trabajador", "walter.trabajador@example.com", "Active", "advisor");
+        var bystander = await SeedMemberAsync(factory, "Ada Asesora", "ada.asesora@example.com", "Active", "advisor");
+        var project = NewProject(
+            Guid.Parse(TenantId), Guid.CreateVersion7(), await SeedCustomerAsync(factory, Guid.Parse(TenantId), "Verde Esencial S.A.S."));
+        await SaveAsync(factory.Services, project);
+        Assert.False(await RetainsAsync(factory, author.UserId));
+
+        await ExecuteSqlAsync(
+            factory,
+            $"""
+            INSERT INTO projects.project_time_entries (id, tenant_id, project_id, story_id, member_id, date, minutes, source, version, created_at, updated_at)
+            VALUES ('{Guid.CreateVersion7()}', '{TenantId}', '{project.Id}', '{project.Stories[0].Id}', '{author.MembershipId}', '2026-12-19', 30, 'Manual', 1, now(), now())
+            """);
+
+        Assert.True(await RetainsAsync(factory, author.UserId));
+        Assert.False(await RetainsAsync(factory, bystander.UserId));
+    }
+
+    [Fact]
+    public async Task TheOwnerOfARunningTimerIsRetained()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var owner = await SeedMemberAsync(factory, "Walter Trabajador", "walter.trabajador@example.com", "Active", "advisor");
+        var bystander = await SeedMemberAsync(factory, "Ada Asesora", "ada.asesora@example.com", "Active", "advisor");
+        var project = NewProject(
+            Guid.Parse(TenantId), Guid.CreateVersion7(), await SeedCustomerAsync(factory, Guid.Parse(TenantId), "Verde Esencial S.A.S."));
+        await SaveAsync(factory.Services, project);
+        Assert.False(await RetainsAsync(factory, owner.UserId));
+
+        await ExecuteSqlAsync(
+            factory,
+            $"""
+            INSERT INTO projects.project_story_timers (id, tenant_id, project_id, story_id, member_id, started_at)
+            VALUES ('{Guid.CreateVersion7()}', '{TenantId}', '{project.Id}', '{project.Stories[0].Id}', '{owner.MembershipId}', now())
+            """);
+
+        Assert.True(await RetainsAsync(factory, owner.UserId));
+        Assert.False(await RetainsAsync(factory, bystander.UserId));
+    }
+
     /// <summary>Una fila de actividad con una sola de las tres columnas de membresía; sólo para la sonda, ya que la API nunca deja una
     /// fila con una única columna.</summary>
     private static Task<int> InsertActivityAsync(
