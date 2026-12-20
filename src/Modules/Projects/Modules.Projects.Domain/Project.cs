@@ -359,6 +359,36 @@ public sealed class Project
         }
     }
 
+    /// <summary>Registra a mano el tiempo de una persona en una historia. Con el proyecto pausado es 422 <c>paused</c> (antes que la fecha); una
+    /// <paramref name="date"/> posterior a <paramref name="today"/> (la fecha local del tenant) es 422 <c>future_date</c>. No toca la versión
+    /// del proyecto ni deja fila de actividad: el agregado crea el registro y el handler lo guarda. La historia tiene que ser del agregado
+    /// (el handler ya respondió 404).</summary>
+    public TimeEntry LogTime(
+        Guid storyId, Guid memberId, DateOnly date, int minutes, string? note, DateOnly today, DateTimeOffset now)
+    {
+        EnsureNotPaused();
+        var story = RequireStory(storyId);
+        return TimeEntry.Manual(story, memberId, date, minutes, note, today, now);
+    }
+
+    /// <summary>Edita un registro y devuelve los campos que cambiaron, en el orden de <see cref="TimeEntryField"/> (vacía si no cambió nada: no
+    /// sube la versión del registro). Pausado es 422 <c>paused</c>, antes que la fecha. El registro tiene que ser de este proyecto.</summary>
+    public IReadOnlyList<TimeEntryField> EditTimeEntry(
+        TimeEntry entry, DateOnly date, int minutes, string? note, DateOnly today, DateTimeOffset now)
+    {
+        EnsureNotPaused();
+        RequireEntry(entry);
+        return entry.Edit(date, minutes, note, today, now);
+    }
+
+    /// <summary>La regla del borrado de un registro: pausado es 422 <c>paused</c>. No quita nada por sí mismo: el handler lo saca del
+    /// repositorio cuando el guardián deja pasar. El registro tiene que ser de este proyecto.</summary>
+    public void RemoveTimeEntry(TimeEntry entry)
+    {
+        EnsureNotPaused();
+        RequireEntry(entry);
+    }
+
     /// <summary>Crea una épica al final del orden, sin fase de origen.</summary>
     public ProjectEpic AddEpic(string name, DateTimeOffset now)
     {
@@ -436,6 +466,15 @@ public sealed class Project
     private ProjectStory RequireStory(Guid storyId) =>
         _stories.FirstOrDefault(story => story.Id == storyId)
         ?? throw new InvalidOperationException($"Story {storyId} does not belong to project {Id}.");
+
+    private void RequireEntry(TimeEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        if (entry.ProjectId != Id)
+        {
+            throw new InvalidOperationException($"Time entry {entry.Id} does not belong to project {Id}.");
+        }
+    }
 
     private void Touch(DateTimeOffset now)
     {

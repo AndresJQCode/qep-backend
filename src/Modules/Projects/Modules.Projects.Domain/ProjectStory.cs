@@ -60,7 +60,10 @@ public sealed class ProjectStory
     /// <summary>Desde 1, por proyecto.</summary>
     public int Number { get; private set; }
 
-    public string Key => $"HU-{Number}";
+    /// <summary>La clave <c>HU-n</c> de un número; la usa también el cronómetro, que la lee por proyección sin cargar la historia.</summary>
+    public static string KeyOf(int number) => $"HU-{number}";
+
+    public string Key => KeyOf(Number);
 
     public string Title { get; private set; }
 

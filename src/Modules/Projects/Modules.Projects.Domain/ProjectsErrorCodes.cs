@@ -45,5 +45,8 @@ public static class ProjectsErrorCodes
 
     public const string StoryHasTime = "projects.story.has_time";
 
+    /// <summary>La fecha de un registro de tiempo es posterior a «hoy» en la zona del tenant.</summary>
+    public const string TimeEntryFutureDate = "projects.time_entry.future_date";
+
     public const string ValidationFailed = "validation.failed";
 }

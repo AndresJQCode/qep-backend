@@ -1,0 +1,161 @@
+namespace Modules.Projects.Domain;
+
+/// <summary>De dónde salió un registro de tiempo: del cronómetro al detenerlo o escrito a mano. Viaja por nombre.</summary>
+public enum TimeEntrySource
+{
+    Timer,
+    Manual,
+}
+
+/// <summary>Qué campo de un registro de tiempo cambió al editarlo. El orden de los valores es el del contrato —fecha, minutos y nota— y
+/// <c>Project.EditTimeEntry</c> devuelve la lista ordenada por él. Cómo se llama cada campo en el contrato HTTP lo decide Application.</summary>
+public enum TimeEntryField
+{
+    Date,
+    Minutes,
+    Note,
+}
+
+/// <summary>
+/// Registro de tiempo (<c>TimeEntry</c>): los minutos que una persona trabajó en una historia en una fecha. Vive fuera del agregado
+/// <see cref="Project"/> (su propia tabla y su propio repositorio, como <see cref="ProjectStoryActivity"/>), pero sólo lo crean y lo cambian
+/// los métodos de <see cref="Project"/> que llaman <see cref="Project.EnsureNotPaused"/>, y el cronómetro al detenerse
+/// (<see cref="StoryTimer.Stop"/>). Registrar tiempo no sube la versión del proyecto: si lo hiciera, cada registro invalidaría el
+/// <c>If-Match</c> del tablero que tienen abierto los demás.
+/// </summary>
+public sealed class TimeEntry
+{
+    /// <summary>El tope de la entrada a mano. Un registro del cronómetro no lo tiene: guarda los minutos reales.</summary>
+    public const int MaxManualMinutes = 1440;
+
+    public const int NoteMaxLength = 500;
+
+    private TimeEntry()
+    {
+    }
+
+    public Guid Id { get; private set; }
+
+    public Guid TenantId { get; private set; }
+
+    public Guid ProjectId { get; private set; }
+
+    public Guid StoryId { get; private set; }
+
+    /// <summary>La membresía del autor (como <c>ActorMemberId</c>), no el usuario.</summary>
+    public Guid MemberId { get; private set; }
+
+    /// <summary>La fecha local del tenant: la de inicio si salió del cronómetro.</summary>
+    public DateOnly Date { get; private set; }
+
+    public int Minutes { get; private set; }
+
+    /// <summary>Recortada; vacía queda <c>null</c>.</summary>
+    public string? Note { get; private set; }
+
+    public TimeEntrySource Source { get; private set; }
+
+    /// <summary>Token de concurrencia: nace en 1 y sube una vez por edición con cambios.</summary>
+    public long Version { get; private set; }
+
+    public DateTimeOffset CreatedAt { get; private set; }
+
+    public DateTimeOffset UpdatedAt { get; private set; }
+
+    internal static TimeEntry Manual(
+        ProjectStory story, Guid memberId, DateOnly date, int minutes, string? note, DateOnly today, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(story);
+        EnsureNotFuture(date, today);
+        return new TimeEntry
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = story.TenantId,
+            ProjectId = story.ProjectId,
+            StoryId = story.Id,
+            MemberId = memberId,
+            Date = date,
+            Minutes = RequireManualMinutes(minutes),
+            Note = NormalizeNote(note),
+            Source = TimeEntrySource.Manual,
+            Version = 1,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+    }
+
+    /// <summary>Aplica fecha, minutos y nota. Devuelve los campos que cambiaron, en el orden de <see cref="TimeEntryField"/>; sin cambios no
+    /// toca nada. <see cref="Source"/> no cambia: un registro del cronómetro editado sigue siendo <c>Timer</c>. Falla antes de tocar nada.</summary>
+    internal List<TimeEntryField> Edit(DateOnly date, int minutes, string? note, DateOnly today, DateTimeOffset now)
+    {
+        EnsureNotFuture(date, today);
+        var newMinutes = RequireManualMinutes(minutes);
+        var newNote = NormalizeNote(note);
+        var changed = new List<TimeEntryField>();
+        if (Date != date)
+        {
+            changed.Add(TimeEntryField.Date);
+        }
+
+        if (Minutes != newMinutes)
+        {
+            changed.Add(TimeEntryField.Minutes);
+        }
+
+        if (Note != newNote)
+        {
+            changed.Add(TimeEntryField.Note);
+        }
+
+        if (changed.Count == 0)
+        {
+            return changed;
+        }
+
+        Date = date;
+        Minutes = newMinutes;
+        Note = newNote;
+        Version++;
+        UpdatedAt = now;
+        return changed;
+    }
+
+    private static void EnsureNotFuture(DateOnly date, DateOnly today)
+    {
+        if (date > today)
+        {
+            throw new ProjectsDomainException(
+                ProjectsErrorCodes.TimeEntryFutureDate,
+                "The date is after today in the tenant time zone.",
+                new Dictionary<string, string[]>(StringComparer.Ordinal) { ["Date"] = ["La fecha no puede ser posterior a hoy."] });
+        }
+    }
+
+    /// <summary>La red del dominio: el 422 con campo lo da antes el validador de Application.</summary>
+    private static int RequireManualMinutes(int minutes)
+    {
+        if (minutes is < 1 or > MaxManualMinutes)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(minutes), minutes, $"A manual time entry has 1 to {MaxManualMinutes} minutes.");
+        }
+
+        return minutes;
+    }
+
+    private static string? NormalizeNote(string? note)
+    {
+        var trimmed = note?.Trim();
+        if (string.IsNullOrEmpty(trimmed))
+        {
+            return null;
+        }
+
+        if (trimmed.Length > NoteMaxLength)
+        {
+            throw new ArgumentOutOfRangeException(nameof(note), $"A time entry note has up to {NoteMaxLength} characters.");
+        }
+
+        return trimmed;
+    }
+}
