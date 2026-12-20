@@ -2,11 +2,13 @@ using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Store.Application;
 using Modules.Store.Domain;
 using Modules.Store.Infrastructure.Persistence;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Store.IntegrationTests.StoreApiHarness;
 
 namespace Modules.Store.IntegrationTests;
@@ -93,17 +95,12 @@ public sealed class StorePersistenceTests
     /// (<c>StoreUnitOfWork</c>, 7863a8803): las pruebas que inventaban el id de la empresa la siembran antes.</summary>
     private static async Task SeedCompaniesOfAsync(QepApiFactory factory, OnlineStore store)
     {
-        await using var scope = factory.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<StoreDbContext>();
+        var connectionString = factory.Services
+            .GetRequiredService<IConfiguration>()
+            .GetConnectionString("QepDatabase")!;
         foreach (var companyId in store.Currencies.Select(c => c.BillingAccount.CompanyId).Distinct())
         {
-            await db.Database.ExecuteSqlInterpolatedAsync(
-                $"""
-                INSERT INTO companies.companies (id, tenant_id, name, tax_id, country, document_type, city_id, is_active, version, created_at, updated_at)
-                VALUES ({companyId}, {store.TenantId}, 'Empresa de pruebas', {companyId.ToString("N")[..9]}, 'CO', 'NIT', (SELECT id FROM geography.cities LIMIT 1), true, 1, now(), now())
-                ON CONFLICT (id) DO NOTHING
-                """,
-                Ct);
+            await CompanySeed.InsertAsync(connectionString, store.TenantId, companyId);
         }
     }
 
