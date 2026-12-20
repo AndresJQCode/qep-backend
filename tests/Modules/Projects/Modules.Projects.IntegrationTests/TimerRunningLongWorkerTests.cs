@@ -88,23 +88,7 @@ public sealed class TimerRunningLongWorkerTests
     }
 
     [Fact]
-    public async Task ASecondPassDoesNotRepeatTheAlert()
-    {
-        var (database, factory) = await OpenHostAsync();
-        await using var _ = database;
-        using var __ = factory;
-        var project = await SaveProjectAsync(factory, Tenant);
-        await StartTimerAsync(factory, project, 0, Walter, T0);
-
-        Assert.Equal(1, await RunAsync(factory, T0.AddHours(8)));
-        Assert.Equal(0, await RunAsync(factory, T0.AddHours(9)));
-
-        var payload = Assert.Single(await EventsAsync(factory));
-        Assert.Equal(Walter, payload.GetProperty("memberId").GetGuid());
-    }
-
-    [Fact]
-    public async Task ATimerOfSevenHoursFiftyNineMinutesDoesNotAlert()
+    public async Task ATimerAlertsFromEightHoursOnwardAndOnlyOnce()
     {
         var (database, factory) = await OpenHostAsync();
         await using var _ = database;
@@ -117,7 +101,11 @@ public sealed class TimerRunningLongWorkerTests
         Assert.False(await IsNotifiedAsync(factory, timerId));
 
         Assert.Equal(1, await RunAsync(factory, T0.AddHours(8)));
-        Assert.Equal(timerId, Assert.Single(await EventsAsync(factory)).GetProperty("timerId").GetGuid());
+        Assert.Equal(0, await RunAsync(factory, T0.AddHours(9)));
+
+        var payload = Assert.Single(await EventsAsync(factory));
+        Assert.Equal(timerId, payload.GetProperty("timerId").GetGuid());
+        Assert.Equal(Walter, payload.GetProperty("memberId").GetGuid());
     }
 
     [Fact]
