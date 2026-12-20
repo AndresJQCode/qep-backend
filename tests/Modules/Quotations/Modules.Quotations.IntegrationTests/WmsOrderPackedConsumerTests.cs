@@ -3,8 +3,10 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Quotations.Application;
 using Modules.Quotations.Infrastructure;
@@ -324,10 +326,24 @@ public sealed class WmsOrderPackedConsumerTests(SharedQuotationsHost sharedHost)
         public void DiscardPendingChanges() => inner.DiscardPendingChanges();
     }
 
-    private static WebApplicationFactory<Program> WithInterference(QepApiFactory factory, Interference interference) =>
+    /// <summary>Hora de la app asignable. El reclamo y la espera de la curva se escriben con <c>IClock</c>: con la hora fija, lo que tarde
+    /// el arranque del host derivado o la máquina cargada no entra en las cuentas de la prueba.</summary>
+    private sealed class FakeClock(DateTimeOffset now) : IClock
+    {
+        public DateTimeOffset UtcNow { get; set; } = now;
+    }
+
+    private static WebApplicationFactory<Program> WithInterference(QepApiFactory factory, Interference interference, FakeClock? clock = null) =>
         factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
             services.AddScoped<IQuotationsUnitOfWork>(provider =>
-                new InterferingUnitOfWork(new QuotationsUnitOfWork(provider.GetRequiredService<QuotationsDbContext>()), interference))));
+                new InterferingUnitOfWork(new QuotationsUnitOfWork(provider.GetRequiredService<QuotationsDbContext>()), interference));
+            if (clock is not null)
+            {
+                services.RemoveAll<IClock>();
+                services.AddSingleton<IClock>(clock);
+            }
+        }));
 
     private static async Task ExecuteOnInboxAsync(QepApiFactory factory, Guid orderId, string assignment)
     {
@@ -355,26 +371,30 @@ public sealed class WmsOrderPackedConsumerTests(SharedQuotationsHost sharedHost)
         var order = await CreateOrderAsync(client, factory, tenantId);
         await PublishPackedAsync(factory, tenantId, order.Id, Guid.CreateVersion7());
         var interference = new Interference(InterferenceMode.FailFirstSave, factory, order.Id);
-        using var interfered = WithInterference(factory, interference);
-        var margin = TimeSpan.FromSeconds(30);
+        // Hora fija de la app en el host derivado (el que procesa): las cuentas del reclamo no dependen de cuánto tarde en arrancar ni de la
+        // carga de la máquina. timestamptz guarda microsegundos: la hora fija va a segundos para que las igualdades cierren.
         var startedAt = DateTimeOffset.UtcNow;
+        var t0 = startedAt.AddTicks(-(startedAt.Ticks % TimeSpan.TicksPerSecond));
+        var clock = new FakeClock(t0);
+        using var interfered = WithInterference(factory, interference, clock);
 
         await ProcessOnceAsync(interfered);
 
         // Reclamo fijo mientras procesa, espera de la curva después de la falla.
-        Assert.True(interference.ClaimedUntilWhileProcessing >= startedAt + TimeSpan.FromMinutes(2) - TimeSpan.FromSeconds(1));
+        Assert.Equal(t0 + TimeSpan.FromMinutes(2), interference.ClaimedUntilWhileProcessing);
         Assert.Equal("NotPrepared", (await GetOrderAsync(client, tenantId, order.Id)).FulfillmentStatus);
         var failed = await InboxRowAsync(factory, order.Id);
         Assert.Null(failed.ProcessedAt);
         Assert.Equal(1, failed.Attempts);
-        Assert.True(failed.ClaimedUntil >= startedAt + TimeSpan.FromSeconds(5) - TimeSpan.FromSeconds(1));
-        Assert.True(failed.ClaimedUntil <= startedAt + TimeSpan.FromSeconds(5) + margin);
+        Assert.Equal(t0 + TimeSpan.FromSeconds(5), failed.ClaimedUntil);
 
+        // Con la hora quieta la espera de 5 s no vence: el segundo lote no lo vuelve a tomar.
         await ProcessOnceAsync(interfered);
 
         Assert.Equal(1, (await InboxRowAsync(factory, order.Id)).Attempts);
 
-        await ExecuteOnInboxAsync(factory, order.Id, "claimed_until = now() - interval '1 second'");
+        // Vencida la espera, el tercer lote lo aplica.
+        clock.UtcNow = t0 + TimeSpan.FromSeconds(6);
         await ProcessOnceAsync(interfered);
 
         Assert.Equal("Prepared", (await GetOrderAsync(client, tenantId, order.Id)).FulfillmentStatus);
