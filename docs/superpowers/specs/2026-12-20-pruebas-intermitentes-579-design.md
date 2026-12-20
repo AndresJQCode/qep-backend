@@ -73,9 +73,10 @@ siguiente). Si las tres requests tardan más de esos ≥10 s con la máquina car
    operación pasa del tope por carga, la prueba falla diciendo «el limitador cayó a memoria» y no «esperaba 429, llegó
    200», que es lo que hizo perder la pista.
 3. **Fijar el reloj de la ventana en los dos hosts**: un `TimeProvider` que sólo sobrescribe `GetUtcNow()` con el inicio
-   de un minuto y delega lo demás (timestamps, timers) en `TimeProvider.System`, como el `FixedClock : TimeProvider` de
-   `SharedRateLimitPartitionsTests.cs:118-121`. Se registra en el `ConfigureTestServices` de `ArrangeAsync` cuando hay
-   Valkey; el segundo host lo hereda porque `WithWebHostBuilder` encadena la configuración. Con eso
+   de un minuto; lo demás (timestamps, timers) lo resuelve la clase base con el reloj real, como el
+   `FixedClock : TimeProvider` de `SharedRateLimitPartitionsTests.cs:118-121`. Se crea **una vez** en `ArrangeAsync`
+   cuando hay Valkey y esa misma instancia se registra en `ConfigureTestServices`; el segundo host la hereda porque
+   `WithWebHostBuilder` encadena la configuración (calcularla dentro de la lambda daba a cada host su propia ventana). Con eso
    `AwayFromTheMinuteBoundaryAsync` sobra y se borra. Cada prueba tiene su propio contenedor de Valkey, así que dos pruebas
    con el mismo inicio de ventana no comparten clave.
 
@@ -233,7 +234,7 @@ Todo bajo `tests/`. **No se toca código de producción ni `tests/ArchitectureTe
 | `tests/Modules/Messaging/Modules.Messaging.IntegrationTests/ValkeyConnectionRecorder.cs` (nuevo) | Por host: espera a `qep.valkey.connected = 1` con tope y cuenta `qep.valkey.fallbacks` del área `rate_limiting`. |
 | `tests/Modules/Messaging/Modules.Messaging.IntegrationTests/ExternalApiSurfaceTests.cs` | Las dos pruebas de dos hosts esperan la conexión, afirman cero respaldos y fijan el reloj de la ventana; se borra `AwayFromTheMinuteBoundaryAsync`. |
 | `tests/Modules/Quotations/Modules.Quotations.IntegrationTests/WmsOrderPackedConsumerTests.cs` | `WithInterference` con `IClock` asignable; la prueba de la curva afirma igualdades y adelanta el reloj en vez del `UPDATE` con `now()`. |
-| `tests/Shared/MigratedPostgres.cs` | Comprueba el puerto publicado con `SELECT 1` tras arrancar; un contenedor nuevo si no contesta Postgres; reporte de los intentos en la excepción. |
+| `tests/Shared/MigratedPostgres.cs` | Comprueba el puerto publicado con `SELECT 1` tras arrancar; un contenedor nuevo si no contesta Postgres; reporte de los intentos en la excepción y, aunque el reintento acierte, cada intento fallido en stderr con el prefijo `[MigratedPostgres]`; un contenedor cuyo arranque falla o se cancela se suelta, sin reintento. |
 | Prueba del núcleo del arranque de `MigratedPostgres` (nueva; ubicación al criterio del implementador, ver §8) | El reintento con contenedor nuevo y el reporte, sin Docker, como `ValkeyStartupTests`. |
 | `tests/Bootstrapper/Bootstrapper.UnitTests/Valkey/ValkeyAreaTagTests.cs` (nuevo; desviación de la revisión, 2026-12-20) | Fija `ValkeyAreas.TagOf(ValkeyArea.RateLimiting) == "rate_limiting"`: `ValkeyConnectionRecorder.RateLimitingArea` copia ese valor a mano (el área es interna de Bootstrapper) y, si cambiara, `AssertNoRateLimitingFallbacks` pasaría sin afirmar nada. `Bootstrapper.UnitTests` ya ve los internos (`InternalsVisibleTo` en `Bootstrapper.csproj`). |
 
