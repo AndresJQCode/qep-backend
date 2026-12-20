@@ -3628,6 +3628,16 @@ La columna `Version` está marcada `IsConcurrencyToken()` y se expone como
 `ETag` / `If-Match` en los endpoints HTTP: `428` si falta el encabezado, `412`
 si la versión enviada quedó desactualizada.
 
+El `If-Match` se lee en un solo lugar: `BuildingBlocks.Application.IfMatchPrecondition` (tarjeta 585). Recibe el texto del
+encabezado, no `HttpContext`, así que la usan igual un endpoint (`httpContext.Request.Headers.IfMatch`) y un caso de uso de
+Application que lee el `If-Match` crudo del comando después de autorizar (Hr, Payroll, Scheduling). `RequireVersion` normaliza
+`W/` y comillas y exige un entero; la regla del cero la dice cada llamada con `IfMatchZero.Rejected` (`> 0`) o
+`IfMatchZero.Accepted` (`>= 0`, para el recurso que todavía no tiene fila), sin valor por defecto. `RequireOpaque` devuelve el ETag
+opaco de Tenancy. El mensaje del `428` (`precondition.if_match_required`) lo pone siempre el módulo y no cambia: la lectura común no
+tiene uno propio. Un módulo no escribe su propia lectura: `IfMatchConsolidationTests` falla si aparece una (quitar `W/`, quitar las
+comillas de un ETag o un tipo con `IfMatch` en el nombre) y lista, con su motivo, lo único que se queda: el `If-None-Match` de Wms y
+las comillas del ETag de R2.
+
 ### Outbox e Inbox (ADR 0009)
 
 Sin broker externo. `OutboxMessage` vive en `platform.outbox_messages`;

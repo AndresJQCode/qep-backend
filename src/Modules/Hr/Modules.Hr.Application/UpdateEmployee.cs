@@ -33,7 +33,7 @@ public sealed class UpdateEmployeeHandler(
     {
         await HrAuthorization.EnsureAsync(
             executionContext, tenantModules, command.TenantId, cancellationToken, HrPermissions.EmployeeRead, HrPermissions.EmployeeManage);
-        var expectedVersion = HrIfMatch.Require(command.IfMatch);
+        var expectedVersion = HrPreconditions.RequireVersion(command.IfMatch);
         await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
 
         var tenantId = command.TenantId;

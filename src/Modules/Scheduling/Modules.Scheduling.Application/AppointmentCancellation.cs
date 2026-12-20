@@ -71,7 +71,7 @@ public sealed class AppointmentCancellation(
     {
         if (expectedVersion is { } expected)
         {
-            SchedulingIfMatch.EnsureVersion(appointment.Version, expected);
+            SchedulingPreconditions.EnsureVersion(appointment.Version, expected);
         }
     }
 }

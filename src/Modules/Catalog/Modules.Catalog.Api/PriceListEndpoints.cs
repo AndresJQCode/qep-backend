@@ -28,6 +28,8 @@ public sealed record ChannelPricesWriteRequest(IReadOnlyList<ChannelPriceInput>?
 /// </summary>
 public static class PriceListEndpoints
 {
+    private const string IfMatchRequired = "A valid If-Match header containing the loaded price list version is required.";
+
     public static IEndpointRouteBuilder MapCatalogPriceListEndpoints(this IEndpointRouteBuilder endpoints)
     {
         var group = endpoints
@@ -126,14 +128,14 @@ public static class PriceListEndpoints
         Results.Ok(await dispatcher.SendAsync(
             new UpdatePriceListCommand(
                 tenantId, priceListId, request.Name, request.AdjustmentPercent, request.Visibility, request.CategoryIds ?? [],
-                CatalogIfMatch.RequireVersion(httpContext, "price list"), request.ShowPrices, request.Exclusions),
+                CatalogPreconditions.RequireVersion(httpContext, IfMatchRequired), request.ShowPrices, request.Exclusions),
             cancellationToken));
 
     private static async Task<IResult> DeleteAsync(
         Guid tenantId, Guid priceListId, HttpContext httpContext, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
     {
         await dispatcher.SendAsync(
-            new DeletePriceListCommand(tenantId, priceListId, CatalogIfMatch.RequireVersion(httpContext, "price list")),
+            new DeletePriceListCommand(tenantId, priceListId, CatalogPreconditions.RequireVersion(httpContext, IfMatchRequired)),
             cancellationToken);
         return Results.NoContent();
     }
@@ -159,7 +161,7 @@ public static class PriceListEndpoints
         CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(
             new UpdatePriceListOverridesCommand(
-                tenantId, priceListId, request.Set, request.Remove, CatalogIfMatch.RequireVersion(httpContext, "price list")),
+                tenantId, priceListId, request.Set, request.Remove, CatalogPreconditions.RequireVersion(httpContext, IfMatchRequired)),
             cancellationToken));
 
     private static async Task<IResult> GetChannelPricesAsync(

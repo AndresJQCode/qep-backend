@@ -16,6 +16,10 @@ namespace Modules.Wholesale.Api;
 public static class WholesaleEndpoints
 {
     private const string DistributorResource = "distributor";
+    private const string IfMatchRequired = $"A valid If-Match header containing the loaded {DistributorResource} version is required.";
+
+    private static long RequireVersion(HttpContext httpContext) =>
+        IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, IfMatchRequired);
 
     public static IEndpointRouteBuilder MapWholesaleEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -217,7 +221,7 @@ public static class WholesaleEndpoints
         IRequestDispatcher dispatcher,
         CancellationToken cancellationToken)
     {
-        var version = WholesaleIfMatch.RequireVersion(httpContext, DistributorResource);
+        var version = RequireVersion(httpContext);
         var distributor = await dispatcher.SendAsync(
             new UpdateDistributorCommand(
                 tenantId,
@@ -250,7 +254,7 @@ public static class WholesaleEndpoints
         IRequestDispatcher dispatcher,
         CancellationToken cancellationToken)
     {
-        var version = WholesaleIfMatch.RequireVersion(httpContext, DistributorResource);
+        var version = RequireVersion(httpContext);
         await dispatcher.SendAsync(new DeleteDistributorCommand(tenantId, distributorId, version), cancellationToken);
 
         return Results.NoContent();
@@ -264,7 +268,7 @@ public static class WholesaleEndpoints
         IRequestDispatcher dispatcher,
         CancellationToken cancellationToken)
     {
-        var version = WholesaleIfMatch.RequireVersion(httpContext, DistributorResource);
+        var version = RequireVersion(httpContext);
         var distributor = await dispatcher.SendAsync(
             new TransitionDistributorCommand(tenantId, distributorId, version, action, httpContext.TraceIdentifier),
             cancellationToken);
@@ -279,7 +283,7 @@ public static class WholesaleEndpoints
         IRequestDispatcher dispatcher,
         CancellationToken cancellationToken)
     {
-        var version = WholesaleIfMatch.RequireVersion(httpContext, DistributorResource);
+        var version = RequireVersion(httpContext);
         var distributor = await dispatcher.SendAsync(
             new RotateInvitationLinkCommand(tenantId, distributorId, version, httpContext.TraceIdentifier),
             cancellationToken);

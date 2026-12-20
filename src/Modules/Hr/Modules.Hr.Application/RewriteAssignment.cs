@@ -26,7 +26,7 @@ public sealed class RewriteAssignmentHandler(
     public async Task<EmployeeDetailDto> HandleAsync(RewriteAssignmentCommand command, CancellationToken cancellationToken)
     {
         await writes.AuthorizeAsync(command.TenantId, cancellationToken);
-        var expectedVersion = HrIfMatch.Require(command.IfMatch);
+        var expectedVersion = HrPreconditions.RequireVersion(command.IfMatch);
         await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
 
         var request = command.Request;

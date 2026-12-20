@@ -745,37 +745,12 @@ public static class CustomerEndpoints
         return Results.Ok(ToResponse(customer));
     }
 
-    /// <summary>
-    /// La versión de <c>If-Match</c>; sin ella, 428 <c>precondition.if_match_required</c>. Es copia literal de las privadas de
-    /// <c>ShopifyEndpoints</c> e <c>IntegrationsEndpoints</c> y de la pública de <c>Modules.Tenancy.Api/IfMatchHeader.cs</c>:
-    /// Customers.Api no referencia esos módulos, y subir un helper compartido queda fuera de este slice (ruling B5). Si
-    /// cambias cómo se lee el header, cambia las cuatro.
-    /// </summary>
+    // Sin If-Match válido, 428 con el mensaje de este módulo; la versión vieja es 412 en el handler.
     private static long RequireVersion(HttpContext httpContext) =>
-        TryParseVersion(httpContext.Request.Headers.IfMatch, out var version)
-            ? version
-            : throw new PreconditionRequiredException(
-                "precondition.if_match_required",
-                "A valid If-Match header containing the loaded customer version is required.");
-
-    // Acepta lo que la SPA ya manda en el resto del repo: "7" y también el débil W/"7".
-    private static bool TryParseVersion(string? etag, out long version)
-    {
-        version = 0;
-        if (string.IsNullOrWhiteSpace(etag))
-        {
-            return false;
-        }
-
-        var normalized = etag.Trim();
-        if (normalized.StartsWith("W/", StringComparison.OrdinalIgnoreCase))
-        {
-            normalized = normalized[2..].Trim();
-        }
-
-        normalized = normalized.Trim('"');
-        return long.TryParse(normalized, out version) && version > 0;
-    }
+        IfMatchPrecondition.RequireVersion(
+            httpContext.Request.Headers.IfMatch,
+            IfMatchZero.Rejected,
+            "A valid If-Match header containing the loaded customer version is required.");
 
     private static CustomerResponse ToResponse(CustomerDto customer) => new(
         customer.Id,
