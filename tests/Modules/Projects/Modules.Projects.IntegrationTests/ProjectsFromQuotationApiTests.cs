@@ -140,7 +140,7 @@ public sealed class ProjectsFromQuotationApiTests
         Assert.Equal(0, board.GetProperty("outOfScopeCount").GetInt32());
         // El cliente que crea el proyecto gestiona pero no trabaja el tablero: sólo ve las acciones de gestionar.
         Assert.Equal(
-            ["CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase"],
+            ["CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase", "Pause"],
             board.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()));
 
         // Cada historia guarda el ítem del que nació y su tipo de servicio.
