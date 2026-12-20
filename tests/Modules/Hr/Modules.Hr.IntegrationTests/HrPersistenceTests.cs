@@ -209,7 +209,9 @@ public sealed class HrPersistenceTests : IClassFixture<HrPersistenceTests.World>
         var found = await InScopeAsync(provider => provider.GetRequiredService<IEmployeeRepository>()
             .ListByIdsAsync(tenant, [first.Id, third.Id, foreign.Id, EmployeeId.New()], Ct));
 
-        // Within one millisecond the Guid order of a v7 is random and the repository promises no order: order both sides.
+        // El repositorio no promete orden, así que se ordenan los dos lados con la misma clave. Los ids de arriba
+        // quedan con el orden de Guid inverso al del pedido a propósito: si la aserción vuelve a depender del orden,
+        // falla siempre y no según el reloj.
         Assert.Equal(
             new[] { first.Id, third.Id }.OrderBy(id => id.Value),
             found.Select(employee => employee.Id).OrderBy(id => id.Value));
