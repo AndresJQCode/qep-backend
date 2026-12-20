@@ -456,4 +456,71 @@ public sealed class ProjectTests
         Assert.Equal("projects.project.not_paused", exception.Code);
         Assert.Equal(1, project.Version);
     }
+
+    [Fact]
+    public void EveryBoardWriteOnAPausedProjectIs422PausedAndChangesNothing()
+    {
+        var project = CreateWithCleanActivity();
+        var added = project.AddStory("Soporte inicial", null, ServiceTypeA, Responsible, Now.AddHours(1));
+        project.PullActivity();
+        var later = Now.AddDays(1);
+        project.Pause(Lina, later);
+        var first = project.Stories[0];
+        var epic = project.Epics[0];
+        var snapshot = project.Stories.Select(story => (story.Key, story.Title, story.Column)).ToArray();
+        var epicNames = project.Epics.Select(candidate => candidate.Name).ToArray();
+        var lastNumber = project.LastStoryNumber;
+
+        var writes = new Action[]
+        {
+            () => project.MoveStory(first.Id, StoryColumn.InProgress, Responsible, later),
+            () => project.MoveStory(first.Id, first.Column, Responsible, later),
+            () => project.EditStory(first.Id, null, new StoryEdit("Otro título", null, null, null, []), Responsible, later),
+            () => project.AddStory("Soporte posterior", null, ServiceTypeA, Responsible, later),
+            () => project.RemoveStory(added.Id, false, later),
+            () => project.AddEpic("Soporte", later),
+            () => project.RenameEpic(epic.Id, epic.Name, later),
+            () => project.AddOptionalPhase(IntegrationsPhase, Responsible, later),
+        };
+        foreach (var write in writes)
+        {
+            var exception = Assert.Throws<ProjectsDomainException>(write);
+            Assert.Equal("projects.project.paused", exception.Code);
+        }
+
+        Assert.Equal(3, project.Version);
+        Assert.Equal(snapshot, project.Stories.Select(story => (story.Key, story.Title, story.Column)));
+        Assert.Equal(epicNames, project.Epics.Select(candidate => candidate.Name));
+        Assert.Equal(lastNumber, project.LastStoryNumber);
+        Assert.Equal(["Integraciones"], project.AvailableOptionalPhases.Select(phase => phase.Name));
+        Assert.Empty(project.PullActivity());
+    }
+
+    [Fact]
+    public void AfterResumingEveryBoardWriteWorksAgain()
+    {
+        var project = CreateWithCleanActivity();
+        var added = project.AddStory("Soporte inicial", null, ServiceTypeA, Responsible, Now.AddHours(1));
+        project.PullActivity();
+        project.Pause(Lina, Now.AddDays(1));
+        project.Resume(Now.AddDays(2));
+        var later = Now.AddDays(3);
+        var first = project.Stories[0];
+
+        project.MoveStory(first.Id, StoryColumn.InProgress, Responsible, later);
+        project.EditStory(first.Id, null, new StoryEdit("Otro título", null, null, null, []), Responsible, later);
+        project.AddStory("Soporte posterior", null, ServiceTypeA, Responsible, later);
+        project.RemoveStory(added.Id, false, later);
+        project.AddEpic("Soporte", later);
+        project.RenameEpic(project.Epics[0].Id, "Descubrimiento ampliado", later);
+        project.AddOptionalPhase(IntegrationsPhase, Responsible, later);
+
+        Assert.Equal(StoryColumn.InProgress, first.Column);
+        Assert.Equal("Otro título", first.Title);
+        Assert.Contains(project.Stories, story => story.Title == "Soporte posterior");
+        Assert.DoesNotContain(project.Stories, story => story.Id == added.Id);
+        Assert.Contains(project.Epics, epic => epic.Name == "Soporte");
+        Assert.Equal("Descubrimiento ampliado", project.Epics[0].Name);
+        Assert.Empty(project.AvailableOptionalPhases);
+    }
 }

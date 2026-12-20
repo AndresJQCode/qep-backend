@@ -15,7 +15,8 @@ public sealed record ProjectQuotationOrigin(Guid QuotationId, string QuotationNu
 /// <summary>
 /// Proyecto (<c>Project</c>): trabajo que ejecuta el alcance cotizado de una cotización de proyecto aprobada, o uno en blanco (sin cotización detrás, con el cliente
 /// obligatorio). Guarda una foto inmutable del alcance (<see cref="QuotedScope"/>), una épica por fase incluida y una historia por ítem; una fase opcional
-/// que el cliente no aceptó puede agregarse después (<see cref="AddOptionalPhase"/>). El nombre del cliente es una
+/// que el cliente no aceptó puede agregarse después (<see cref="AddOptionalPhase"/>). Se pausa y se reanuda (<see cref="Pause"/>, <see cref="Resume"/>): pausado,
+/// el tablero no admite escrituras (<see cref="EnsureNotPaused"/>). El nombre del cliente es una
 /// foto (<see cref="SnapshotText.Fit"/>, como <c>ServiceVariantSnapshot</c>): la lista lo muestra y lo busca sin cruzar a Customers.
 /// </summary>
 public sealed class Project
@@ -186,6 +187,7 @@ public sealed class Project
     /// ni deja fila. La historia tiene que ser del agregado (el handler ya respondió 404).</summary>
     public bool MoveStory(Guid storyId, StoryColumn column, Guid actorMemberId, DateTimeOffset now)
     {
+        EnsureNotPaused();
         var story = RequireStory(storyId);
         var from = story.Column;
         if (!story.Move(column, now))
@@ -204,6 +206,7 @@ public sealed class Project
     public IReadOnlyList<StoryEditField> EditStory(
         Guid storyId, Guid? assigneeMemberId, StoryEdit edit, Guid actorMemberId, DateTimeOffset now)
     {
+        EnsureNotPaused();
         ArgumentNullException.ThrowIfNull(edit);
         var story = RequireStory(storyId);
         if (edit.EpicId is { } epicId && _epics.All(epic => epic.Id != epicId))
@@ -251,6 +254,7 @@ public sealed class Project
     /// pide tipo de servicio; en uno en blanco no lleva marca y el tipo se ignora. Una épica ajena o un tipo faltante fallan antes de tocar nada.</summary>
     public ProjectStory AddStory(string title, Guid? epicId, Guid? serviceTypeId, Guid actorMemberId, DateTimeOffset now)
     {
+        EnsureNotPaused();
         if (epicId is { } epic && _epics.All(candidate => candidate.Id != epic))
         {
             throw new ProjectsDomainException(
@@ -285,6 +289,7 @@ public sealed class Project
     /// <see cref="LastStoryNumber"/>.</summary>
     public void RemoveStory(Guid storyId, bool hasTime, DateTimeOffset now)
     {
+        EnsureNotPaused();
         var story = RequireStory(storyId);
         if (!CanRemoveStory(story))
         {
@@ -342,9 +347,22 @@ public sealed class Project
         Touch(now);
     }
 
+    /// <summary>El guardián de toda escritura del tablero: con el proyecto pausado es 422 <c>projects.project.paused</c>, sin mapa de campos.
+    /// Es la primera línea de cada método que escribe el tablero, antes de cualquier otra regla y del «no cambió nada», así que ni una
+    /// escritura sin cambios pasa sobre un proyecto pausado. Es público porque Application lo anticipa para fijar el orden de los errores
+    /// y porque la rebanada 7 (cronómetro y tiempo) lo llama desde cada escritura de tiempo.</summary>
+    public void EnsureNotPaused()
+    {
+        if (Status == ProjectStatus.Paused)
+        {
+            throw new ProjectsDomainException(ProjectsErrorCodes.ProjectPaused, "The project is paused.");
+        }
+    }
+
     /// <summary>Crea una épica al final del orden, sin fase de origen.</summary>
     public ProjectEpic AddEpic(string name, DateTimeOffset now)
     {
+        EnsureNotPaused();
         var epic = ProjectEpic.Create(TenantId, Id, NextEpicPosition(), name);
         _epics.Add(epic);
         Touch(now);
@@ -358,6 +376,7 @@ public sealed class Project
     /// Falla antes de tocar nada.</summary>
     public ProjectEpic AddOptionalPhase(Guid phaseId, Guid? actorMemberId, DateTimeOffset now)
     {
+        EnsureNotPaused();
         var phase = QuotedScope?.FindPhase(phaseId);
         if (phase is null || !phase.Optional)
         {
@@ -389,6 +408,7 @@ public sealed class Project
     /// agregado (el handler ya respondió 404).</summary>
     public bool RenameEpic(Guid epicId, string name, DateTimeOffset now)
     {
+        EnsureNotPaused();
         var epic = _epics.FirstOrDefault(candidate => candidate.Id == epicId)
             ?? throw new InvalidOperationException($"Epic {epicId} does not belong to project {Id}.");
         if (!epic.Rename(name))
