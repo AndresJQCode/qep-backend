@@ -360,7 +360,7 @@ Modificar (sólo la lectura del header y su mensaje; nada más de cada archivo):
 - `src/Modules/Payroll/Modules.Payroll.Application/` — `LiquidatePeriod.cs`, `CancelLeaveRequest.cs`, `UpdatePayrollSettings.cs`,
   `SaveVacation.cs`, `DeleteVacation.cs`, `UpdateVacationBalance.cs`, `DeleteAbsence.cs`, `SaveRecurringConcept.cs`,
   `SaveConcept.cs`, `PeriodTransitions.cs` (×3), `SaveAbsence.cs`, `ReviewLeaveRequest.cs` (×3), `UpdateEmployeeInputs.cs`,
-  `Import/InputsImportHandlers.cs` — `Require` → `Rejected`, `RequireAllowingZero` → `Accepted`.
+  `Import/InputsImportHandlers.cs` — `Require` → `Rejected`, `RequireAllowingZero` → `Accepted` (18 llamadas: 16 `Rejected` y 2 `Accepted`).
 - `src/Modules/Scheduling/Modules.Scheduling.Application/SchedulingSupport.cs` — `SchedulingIfMatch` → `SchedulingPreconditions`
   (`EnsureVersion` y `IfMatchRequired`), sin `Require` ni `TryParse`.
 - `src/Modules/Scheduling/Modules.Scheduling.Application/` — `Blocks.cs`, `Locations.cs`, `Services.cs`, `Settings.cs`,
@@ -464,7 +464,7 @@ Messaging, Automations, Shopify, Pos, Invoicing, Coordinadora, Siigo, Store, Sup
 `HrPreconditions.IfMatchRequired` y `Rejected` en el mismo punto del handler (después de autorizar); borrar `HrIfMatch.cs`.
 
 **C2. Payroll.** RED: sacar `PayrollIfMatch.cs`. GREEN: `PayrollSupport.IfMatchRequired`; `Require` → `Rejected`,
-`RequireAllowingZero` → `Accepted` en las 17 llamadas; borrar `PayrollIfMatch.cs`.
+`RequireAllowingZero` → `Accepted` en las 18 llamadas; borrar `PayrollIfMatch.cs`.
 
 **C3. Scheduling.** RED: sacar `SchedulingSupport.cs`. GREEN: `SchedulingIfMatch` → `SchedulingPreconditions` (sin `Require` ni
 `TryParse`, con `IfMatchRequired` y `EnsureVersion`); sus llamadas a la lectura común con `Rejected`.
@@ -523,3 +523,34 @@ temporal) y C4.
 - El texto de los `<summary>` y comentarios (español, tuteando) y cómo agrupar los `InlineData`, sin quitar ningún caso de A1.
 - La redacción del párrafo de README.
 - El mensaje de cada commit (conventional commits en inglés, con las líneas `Session:` y `Co-Authored-By:` del encargo).
+
+## 9. Desviaciones registradas
+
+Cada una con su motivo; ninguna cambia un comportamiento (mensajes del 428, regla del cero y orden autorización → 428 quedan igual).
+
+- **Commits por lote.** El plan agrupaba por bloque; los commits quedaron por lote de módulos (3836a67fe, 01885d4ee, 9d64b937c,
+  e36970200), más el trinquete (e9c2b44e5), la lectura común (4f4739dd9) y el README (ad33d13af). Cada uno compila y deja verde el
+  trinquete.
+- **RED de migraciones = entrada obsoleta.** En vez de una prueba nueva por módulo, el RED de cada migración es la entrada del
+  diccionario del trinquete que queda obsoleta al migrar el archivo: la prueba falla porque la lista pide un archivo que ya no lee el
+  tag por su cuenta.
+- **Mensaje en `const` y método privado de una línea.** § 8 lo deja al criterio: cada clase de endpoints guardó el texto del 428 en
+  una `const` y una `RequireVersion(HttpContext)` privada de una línea. Este ciclo de corrección de la revisión lo unifica por
+  módulo: `QuotationsPreconditions`, `CatalogPreconditions` y `TenancyPreconditions` (`RequireVersion(HttpContext, string message)`),
+  y cada clase pasa su `IfMatchRequired`. En Hr, Payroll y Scheduling, `HrPreconditions.RequireVersion(string?)`,
+  `SchedulingPreconditions.RequireVersion(string?)`, `PayrollSupport.RequireVersion(string?)` (rechaza el 0) y
+  `PayrollSupport.RequireVersionOrZero(string?)` (el 0 vale, R-17); las constantes del mensaje quedaron privadas. Los nombres no
+  contienen `IfMatch`, para no chocar con las firmas del trinquete.
+- **Conteo.** Las llamadas de Application son 12 en Hr, 18 en Payroll (16 `Rejected`, 2 `Accepted`) y 6 en Scheduling; el spec decía 17
+  en Payroll. Gana el código.
+- **Constante `Pending` retirada.** El trinquete no necesita un estado «Pendiente» en la lista: `EveryListedFileSaysWhyAndNoneIsPendingMigration`
+  exige motivo y rechaza cualquier entrada que diga «Pendiente».
+- **Reemplazos masivos con scripts.** § 7 prohíbe los reemplazos masivos sin revisar; se hicieron con scripts de Python con aserción de
+  conteo por módulo y revisión del diff y de las pruebas después, no con `sed` ni `Get-Content`/`Set-Content`.
+- **Endurecimiento del trinquete (ciclo de corrección).** Además de `"W/"` y `Trim('"')`, detecta `TrimStart('W'`, `TrimStart("W/"`,
+  `TrimStart`/`TrimEnd` de comillas, `Trim(new[] { ... })` y `Trim(new char[] ...)`, y mira todo `src/` (también
+  `BuildingBlocks.Infrastructure` y los demás proyectos de BuildingBlocks), excluyendo sólo `IfMatchPrecondition.cs`. Wms y R2 siguen
+  siendo las únicas entradas. El resumen del trinquete dice lo que la prueba garantiza (motivo en cada entrada, ninguna «Pendiente»,
+  un archivo nuevo rompe la prueba) y no que la lista sólo pueda encoger.
+- **Trailers de los commits anteriores.** Los commits previos a este ciclo llevan `Co-Authored-By`; `CLAUDE.md` lo quitó el 2026-12-19
+  y los commits ya hechos no se reescriben. Los de este ciclo llevan sólo `Session:`.
