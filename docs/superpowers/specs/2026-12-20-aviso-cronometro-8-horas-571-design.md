@@ -137,7 +137,7 @@ Evidencia: ninguna — no se crea ni se cambia ningún endpoint: el `kind` nuevo
   `{tenantId, timerId, memberId, projectId, storyId, storyKey, startedAt, occurredAt}`, con `storyKey = ProjectStory.KeyOf(storyNumber)`.
   Sin título de historia ni nombre de proyecto (contrato).
 - `ProjectsWorkerOptions.cs` (nuevo): `SectionName = "Projects:Workers"`, `RunningLongTimerIntervalMinutes = 5`. Calco de
-  `SupportWorkerOptions`. Sin entrada en `appsettings*.json`: el default vive en código, como Soporte.
+  `SupportWorkerOptions`. Con entrada en `src/Api/appsettings.example.json` (la exige `ConfigurationExampleTests`; ver «Desviaciones del plan»).
 - `ProjectsTimerRunningLongWorker.cs` (nuevo, `internal sealed partial class : BackgroundService`). Calco de
   `SupportUnassignedAlertWorker`, sin horario laboral ni destinatarios:
   - `ExecuteAsync`: `PeriodicTimer` de `Math.Max(1, RunningLongTimerIntervalMinutes)` minutos, primer tick al arrancar (`do … while`), `now`
@@ -412,6 +412,21 @@ Projects no se referencian). Migración nueva con `Up` aditivo: se informa al ow
 - Si `ListTenantIdsAsync` y `ListCandidatesAsync` van en LINQ o en `SqlQuery`, mientras filtren igual y la segunda filtre por tenant.
 - El orden de los `using` y el lugar exacto de los registros dentro de `AddProjectsInfrastructure`.
 - El timestamp de la migración (lo pone `dotnet ef`).
+
+## Desviaciones del plan (registradas al cerrar la rama)
+
+- `src/Api/appsettings.example.json` suma `Projects:Workers:RunningLongTimerIntervalMinutes: 5`: la línea «sin entrada en
+  `appsettings*.json`» de § 5 era falsa, porque `ConfigurationExampleTests.EveryBoundConfigurationKeyIsDocumentedInTheExample`
+  exige toda clave de una clase con `SectionName` (Soporte sí tiene su sección `Support:Workers` en el example).
+- `MultiReplicaInventory` lleva la línea real (42) de `TryMarkAsync`, no el marcador del plan.
+- La referencia a `Modules.Tenancy.Application` desde `Projects.Infrastructure` llega de forma transitiva por
+  `Projects.Application`; no hay referencia nueva entre módulos.
+- `StoppingAnAlertedTimerLogsItsTimeAndANewTimerAlertsAgain` detiene el cronómetro por dominio y repositorio, no por
+  `StopMyTimerHandler`: el handler toma la hora de `ITenantClock` (reloj real) y no admite el `StartedAt` fijo ni el
+  registro de 490 minutos de la prueba.
+- `TheMarkRefusesATimerStoppedAfterTheCandidateRead` quita el cronómetro por el repositorio sin llamar `StoryTimer.Stop`
+  (mismo efecto en la base); `ProjectsApiHarness` suma `RemoveTenantDeletionWorker` (calco de `SupportApiHarness`), que
+  da sentido a `ATenantBeingDeletedGetsNoAlert`.
 
 ## Desviaciones del contrato aprobado
 
