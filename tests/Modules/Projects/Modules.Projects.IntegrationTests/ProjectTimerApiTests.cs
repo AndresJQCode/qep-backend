@@ -89,6 +89,11 @@ public sealed class ProjectTimerApiTests
         var body = await JsonOfAsync(second);
         Assert.Equal("HU-2", body.GetProperty("storyKey").GetString());
         Assert.Equal(T0.AddMinutes(10), body.GetProperty("startedAt").GetDateTimeOffset());
+        using var entries = await SendAsync(walter, HttpMethod.Get, $"{opened.StoryUrl("HU-1")}/time-entries");
+        var entry = Assert.Single((await JsonOfAsync(entries)).GetProperty("items").EnumerateArray());
+        Assert.Equal("Timer", entry.GetProperty("source").GetString());
+        Assert.Equal(10, entry.GetProperty("minutes").GetInt32());
+        Assert.Equal("2026-12-19", entry.GetProperty("date").GetString());
         var board = await GetBoardAsync(walter, opened, "projects_board_my_running_timer.json");
         Assert.Equal(10, LoggedMinutesOf(board, "HU-1"));
         Assert.Equal(0, LoggedMinutesOf(board, "HU-2"));

@@ -222,5 +222,10 @@ internal static class ProjectsRegistration
                 policy => AddPermissionRequirement(policy, ProjectsPermissions.Manage))
             .AddPolicy(
                 ProjectsPermissions.Work,
-                policy => AddPermissionRequirement(policy, ProjectsPermissions.Work));
+                policy => AddPermissionRequirement(policy, ProjectsPermissions.Work))
+            // Spec 2026-12-20: editar o borrar un registro de tiempo acepta work o manage. No es un permiso: no se asigna a roles, se satisface
+            // con uno de los dos. Sin esta política, RequireAuthorization no resuelve y la ruta responde 500.
+            .AddPolicy(
+                Modules.Projects.Application.ProjectsPolicies.TimeEntryWrite,
+                policy => AddAnyPermissionRequirement(policy, ProjectsPermissions.Work, ProjectsPermissions.Manage));
 }
