@@ -149,4 +149,17 @@ public sealed class AddProjectOptionalPhaseHandlerTests
         Assert.Null(activity.ActorMemberId);
         Assert.Equal(1, _unitOfWork.Saves);
     }
+
+    [Fact]
+    public async Task AddingAPhaseToAPausedProjectIs422PausedBeforeThe409()
+    {
+        var project = StoredProject();
+        project.Pause(Lina, Now);
+
+        var error = await Assert.ThrowsAsync<ProjectsDomainException>(() => Handler(Lina)
+            .HandleAsync(new AddProjectOptionalPhaseCommand(Tenant, project.Id, MobilePhase, project.Version), CancellationToken.None));
+
+        Assert.Equal("projects.project.paused", error.Code);
+        AssertNothingHappened();
+    }
 }

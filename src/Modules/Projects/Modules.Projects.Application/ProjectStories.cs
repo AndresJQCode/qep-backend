@@ -210,7 +210,7 @@ public sealed record UpdateProjectStoryCommand(
 
 /// <summary>
 /// Edita una historia (spec 2026-12-19): título, descripción, responsable, épica, fecha y la lista entera de criterios. El orden es el
-/// del contrato: validador, membresía de quien llama, proyecto 404, historia 404, versión 412, responsable elegible (sólo si cambia: quien
+/// del contrato: validador, membresía de quien llama, proyecto 404, historia 404, versión 412, 422 <c>paused</c>, responsable elegible (sólo si cambia: quien
 /// perdió el permiso no bloquea corregir la descripción; quitarlo siempre se puede) y el agregado, que valida la épica y deja la
 /// actividad. Un guardado sin cambios no sube la versión, ni audita, ni guarda. La auditoría se publica por
 /// <see cref="IProjectsAuditPublisher"/> y la actividad la guarda la unidad de trabajo, las dos en el mismo <c>SaveChanges</c>.
@@ -284,7 +284,7 @@ public sealed record MoveProjectStoryCommand(
 
 /// <summary>
 /// Mueve una historia a cualquier columna, también hacia atrás (spec 2026-12-19, P13). El mismo orden que la edición: validador,
-/// membresía, proyecto 404, historia 404, versión 412. Mover a la columna en que ya está no sube la versión, ni audita, ni guarda. El
+/// membresía, proyecto 404, historia 404, versión 412, 422 <c>paused</c>. Mover a la columna en que ya está no sube la versión, ni audita, ni guarda. El
 /// avance del proyecto (<c>storiesDone</c>) se cuenta en SQL al leer: no hay contador que mantener.
 /// </summary>
 public sealed class MoveProjectStoryHandler(
@@ -351,6 +351,18 @@ internal static class ProjectStoryEditFields
             StoryEditField.Criteria => "criteria",
             _ => throw new ArgumentOutOfRangeException(nameof(fields), field, "The field has no contract name."),
         }).ToList();
+}
+
+/// <summary>La versión que el cliente leyó (412) y, después, que el proyecto no esté pausado (422 <c>projects.project.paused</c>): el orden de toda
+/// escritura del tablero. La regla vive en el agregado (<see cref="Project.EnsureNotPaused"/>, que cada método de escritura llama primero); acá sólo
+/// se anticipa para que el 422 salga antes de las reglas propias de cada handler.</summary>
+internal static class ProjectBoardWriteGate
+{
+    public static void Ensure(Project project, long expectedVersion)
+    {
+        ProjectVersions.Ensure(project, expectedVersion);
+        project.EnsureNotPaused();
+    }
 }
 
 /// <summary>La versión que el cliente leyó tiene que ser la del proyecto: si no, 412 <c>concurrency.conflict</c> sin tocar nada (precedente

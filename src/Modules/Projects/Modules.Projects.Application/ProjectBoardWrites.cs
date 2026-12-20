@@ -9,7 +9,7 @@ public sealed record DeleteProjectStoryCommand(Guid TenantId, Guid ProjectId, Gu
 
 /// <summary>
 /// Borra una historia (spec 2026-12-19, rebanada 3, P14): sólo una agregada fuera del alcance cotizado y sin registros de tiempo; en un
-/// proyecto en blanco, cualquiera sin tiempo. Orden: permiso de gestionar, proyecto 404, historia 404, versión 412, puerto de tiempo y el
+/// proyecto en blanco, cualquiera sin tiempo. Orden: permiso de gestionar, proyecto 404, historia 404, versión 412, 422 <c>paused</c>, puerto de tiempo y el
 /// agregado (422 <c>from_quoted_scope</c> y <c>has_time</c>). Borrar no deja actividad de la historia —se va con ella— y por eso no pide
 /// membresía. Devuelve el tablero entero: la pantalla que borra es el tablero y necesita su versión nueva, el contador de fuera del
 /// alcance recalculado y las épicas sin un segundo viaje (BFF).
@@ -57,7 +57,7 @@ public sealed record CreateProjectEpicCommand(
     Guid TenantId, Guid ProjectId, long ExpectedVersion, ProjectEpicWriteRequest Request) : ICommand<ProjectBoardDto>;
 
 /// <summary>
-/// Crea una épica al final del tablero (spec 2026-12-19, rebanada 3). Orden: permiso de gestionar, validador, proyecto 404, versión 412 y el
+/// Crea una épica al final del tablero (spec 2026-12-19, rebanada 3). Orden: permiso de gestionar, validador, proyecto 404, versión 412, 422 <c>paused</c> y el
 /// agregado. Devuelve el tablero entero: la pantalla que gestiona épicas es el tablero, y necesita la versión nueva (la SPA la lee del
 /// cuerpo, no del <c>ETag</c>) y las épicas en orden, que es lo que repinta, sin un segundo viaje (BFF).
 /// </summary>
@@ -82,7 +82,7 @@ public sealed class CreateProjectEpicHandler(
 
         var project = await projects.FindAsync(command.TenantId, command.ProjectId, cancellationToken)
             ?? throw ProjectsNotFound.Project(command.ProjectId);
-        ProjectVersions.Ensure(project, command.ExpectedVersion);
+        ProjectBoardWriteGate.Ensure(project, command.ExpectedVersion);
 
         var now = clock.UtcNow;
         // El validador ya garantizó que el nombre no es nulo.
@@ -107,7 +107,7 @@ public sealed record RenameProjectEpicCommand(
 
 /// <summary>
 /// Renombra una épica (spec 2026-12-19, rebanada 3). Orden: permiso de gestionar, validador, proyecto 404, épica 404
-/// <c>projects.epic.not_found</c>, versión 412 y el agregado. Guardar el mismo nombre (recortado) no sube la versión, ni audita, ni guarda.
+/// <c>projects.epic.not_found</c>, versión 412, 422 <c>paused</c> y el agregado. Guardar el mismo nombre (recortado) no sube la versión, ni audita, ni guarda.
 /// Devuelve el tablero entero por la misma razón que crear una épica.
 /// </summary>
 public sealed class RenameProjectEpicHandler(
@@ -133,7 +133,7 @@ public sealed class RenameProjectEpicHandler(
             ?? throw ProjectsNotFound.Project(command.ProjectId);
         var epic = project.Epics.FirstOrDefault(candidate => candidate.Id == command.EpicId)
             ?? throw ProjectsNotFound.Epic(command.EpicId);
-        ProjectVersions.Ensure(project, command.ExpectedVersion);
+        ProjectBoardWriteGate.Ensure(project, command.ExpectedVersion);
 
         var now = clock.UtcNow;
         if (project.RenameEpic(epic.Id, command.Request.Name!, now))
@@ -159,7 +159,7 @@ public sealed record CreateProjectStoryCommand(
 
 /// <summary>
 /// Agrega una historia al tablero (spec 2026-12-19, rebanada 3). El orden es el del contrato: permiso de gestionar, validador, membresía
-/// de quien llama (la creación deja una fila <c>Created</c> con su actor), proyecto 404, versión 412, tipo de servicio (sólo en un
+/// de quien llama (la creación deja una fila <c>Created</c> con su actor), proyecto 404, versión 412, 422 <c>paused</c>, tipo de servicio (sólo en un
 /// proyecto con cotización y con id; archivado cuenta como no encontrado) y el agregado, que valida la épica y el tipo requerido y
 /// numera la historia. La auditoría se publica por <see cref="IProjectsAuditPublisher"/> y la actividad la guarda la unidad de trabajo,
 /// las dos en el mismo <c>SaveChanges</c>.
@@ -186,7 +186,7 @@ public sealed class CreateProjectStoryHandler(
 
         var project = await projects.FindAsync(command.TenantId, command.ProjectId, cancellationToken)
             ?? throw ProjectsNotFound.Project(command.ProjectId);
-        ProjectVersions.Ensure(project, command.ExpectedVersion);
+        ProjectBoardWriteGate.Ensure(project, command.ExpectedVersion);
 
         var request = command.Request;
         // En un proyecto en blanco el tipo se ignora y no se busca: sólo cuenta cuando la historia nace fuera del alcance cotizado.
