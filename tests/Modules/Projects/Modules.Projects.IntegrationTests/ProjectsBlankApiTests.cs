@@ -290,7 +290,7 @@ public sealed class ProjectsBlankApiTests
         var board = await JsonOfAsync(read, HttpStatusCode.OK);
         Assert.Equal(JsonValueKind.Null, board.GetProperty("quotationId").ValueKind);
         Assert.Equal(JsonValueKind.Null, board.GetProperty("quotationNumber").ValueKind);
-        Assert.Equal(["MoveStory", "EditStory", "CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase", "Pause"], ActionsOf(board));
+        Assert.Equal(["MoveStory", "EditStory", "LogTime", "CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase", "Pause"], ActionsOf(board));
         Assert.Equal(ActionsOf(quotationBoard), ActionsOf(board));
 
         using var scope = await SendAsync(

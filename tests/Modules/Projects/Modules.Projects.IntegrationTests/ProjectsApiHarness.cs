@@ -356,28 +356,6 @@ internal static class ProjectsApiHarness
         return response;
     }
 
-    /// <summary>
-    /// El único doble de integración de la rebanada «borrar historias»: la respuesta del puerto <c>IProjectStoryTimeProbe</c>, sembrada por
-    /// la prueba con el id de la historia «con tiempo». La tabla de registros de tiempo no existe todavía (llega con su rebanada): ese día
-    /// el adaptador real la lee y la prueba que lo usa guarda un registro de verdad.
-    /// </summary>
-    public sealed class SeededStoryTime : IProjectStoryTimeProbe
-    {
-        private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, bool> _withTime = new();
-
-        public void Seed(Guid storyId) => _withTime[storyId] = true;
-
-        public Task<bool> HasTimeAsync(Guid tenantId, Guid storyId, CancellationToken cancellationToken) =>
-            Task.FromResult(_withTime.ContainsKey(storyId));
-
-        /// <summary>El <c>configureServices</c> de <see cref="OpenAsync"/> que pone este doble en lugar del adaptador.</summary>
-        public Action<IServiceCollection> Replace() => services =>
-        {
-            Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.RemoveAll<IProjectStoryTimeProbe>(services);
-            services.AddSingleton<IProjectStoryTimeProbe>(this);
-        };
-    }
-
     /// <summary>Reloj del tenant movible (calco del de Loans): la prueba fija «ahora» y lo adelanta sin esperar. La zona es Bogotá, UTC−5 y
     /// sin horario de verano. Es el único doble de integración de la rebanada de tiempo.</summary>
     public sealed class MutableTenantClock(DateTimeOffset utcNow) : ITenantClock
