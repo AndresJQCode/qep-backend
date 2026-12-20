@@ -11,7 +11,10 @@ namespace Qep.Tests.Shared;
 /// <see cref="TimeoutException"/>: el 2026-12-02 se vio que la espera leía el log con el reloj de Docker atrasado (ver
 /// <see cref="NewBuilder"/>). Queda la red de seguridad por si falla por otra causa: cada intento tiene su propio tope,
 /// un intento fallido guarda el log antes de soltar el contenedor, se reintenta una vez con uno
-/// nuevo, y si todo falla el log de cada intento viaja en el mensaje de la excepción.
+/// nuevo, y si todo falla el log de cada intento viaja en el mensaje de la excepción. Listo no es sólo «el contenedor
+/// arrancó»: después de arrancar, el puerto publicado tiene que responder un <c>PING</c> <b>desde el host</b>
+/// (<see cref="WaitHostReadyAsync"/>), que es por donde conecta la prueba; un contenedor sano por dentro con el reenvío de
+/// puertos roto (Docker Desktop en el Mac) se reemplaza antes de que corra la primera prueba.
 /// </summary>
 internal static class ValkeyStartup
 {
@@ -41,6 +44,8 @@ internal static class ValkeyStartup
         StartAsync(
             create: () => build().Build(),
             start: (container, token) => container.StartAsync(token),
+            ready: (container, token) =>
+                WaitHostReadyAsync(container.Hostname, container.GetMappedPublicPort(Port), HostReadyTimeout, token),
             readLogs: async container =>
             {
                 var (stdout, stderr) = await container.GetLogsAsync(ct: CancellationToken.None);
@@ -54,6 +59,7 @@ internal static class ValkeyStartup
     internal static async Task<T> StartAsync<T>(
         Func<T> create,
         Func<T, CancellationToken, Task> start,
+        Func<T, CancellationToken, Task> ready,
         Func<T, Task<string>> readLogs,
         Func<T, ValueTask> dispose,
         int attempts,
@@ -68,6 +74,7 @@ internal static class ValkeyStartup
             try
             {
                 await start(container, ct);
+                await ready(container, ct);
                 return container;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -93,8 +100,83 @@ internal static class ValkeyStartup
         }
 
         throw new InvalidOperationException(
-            $"El Valkey de prueba no arrancó tras {attempts} intentos (tope por intento {AttemptTimeout.TotalSeconds:0} s).\n{report}",
+            $"El Valkey de prueba no quedó listo tras {attempts} intentos (tope de arranque por intento {AttemptTimeout.TotalSeconds:0} s, " +
+            $"más {HostReadyTimeout.TotalSeconds:0} s para responder desde el host).\n{report}",
             last);
+    }
+
+    /// <summary>
+    /// Tope de la espera de respuesta desde el host. Un reenvío de puertos sano responde en menos de un segundo, y 20 s
+    /// aguantan una máquina cargada; si no responde, un contenedor nuevo sale más barato que seguir esperando.
+    /// </summary>
+    internal static readonly TimeSpan HostReadyTimeout = TimeSpan.FromSeconds(20);
+
+    private static readonly TimeSpan ProbeAttemptTimeout = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan ProbePause = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>
+    /// Espera a que el puerto publicado responda <b>desde el host</b>, que es por donde conecta la prueba. Manda un <c>PING</c> por
+    /// socket crudo y cuenta como listo cualquier respuesta RESP (<c>+PONG</c>, o un <c>-NOAUTH</c> con <c>user default off</c>):
+    /// el mismo criterio que la espera interna con <c>valkey-cli</c>. Un connect TCP que funciona no prueba nada, porque Docker
+    /// Desktop lo acepta en el host antes de llegar al contenedor; un connect rechazado, una conexión sin respuesta o un cierre
+    /// sin datos se reintentan cada ~250 ms hasta <paramref name="timeout"/>. Si vence, lanza <see cref="TimeoutException"/> con
+    /// el host, el puerto y el último error de la sonda.
+    /// </summary>
+    internal static async Task WaitHostReadyAsync(string host, int port, TimeSpan timeout, CancellationToken ct)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        var lastError = "sin intentos";
+
+        while (true)
+        {
+            try
+            {
+                await ProbeOnceAsync(host, port, ct);
+                return;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                lastError = $"{ex.GetType().Name}: {ex.Message}";
+            }
+
+            if (DateTime.UtcNow >= deadline)
+            {
+                throw new TimeoutException(
+                    $"El Valkey de prueba no respondió desde el host en {host}:{port.ToString(CultureInfo.InvariantCulture)} " +
+                    $"tras {timeout.TotalSeconds:0.#} s. Último error de la sonda: {lastError}");
+            }
+
+            await Task.Delay(ProbePause, ct);
+        }
+    }
+
+    private static async Task ProbeOnceAsync(string host, int port, CancellationToken ct)
+    {
+        using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        attempt.CancelAfter(ProbeAttemptTimeout);
+
+        using var client = new System.Net.Sockets.TcpClient();
+        try
+        {
+            await client.ConnectAsync(host, port, attempt.Token);
+            var stream = client.GetStream();
+            await stream.WriteAsync(Encoding.ASCII.GetBytes("PING\r\n"), attempt.Token);
+            var first = new byte[1];
+            var read = await stream.ReadAsync(first, attempt.Token);
+            if (read == 0)
+            {
+                throw new IOException("la conexión se cerró sin responder");
+            }
+
+            if (first[0] is not ((byte)'+' or (byte)'-'))
+            {
+                throw new IOException($"respuesta que no es RESP (primer byte {first[0]})");
+            }
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new TimeoutException($"sin respuesta en {ProbeAttemptTimeout.TotalSeconds:0.#} s");
+        }
     }
 
     private static async Task SafeDisposeAsync<T>(T container, Func<T, ValueTask> dispose)
