@@ -1,4 +1,3 @@
-using Modules.Companies.Application;
 using Modules.Companies.Domain;
 using Modules.Quotations.Application;
 
@@ -8,7 +7,7 @@ namespace Bootstrapper;
 /// Adapta el módulo de empresas al puerto que <c>quotations</c> declara para saber con qué cuenta
 /// se factura. Vive acá, como el resto de los adaptadores entre módulos.
 /// </summary>
-internal sealed class QuotationCompanyLookup(ICompanyRepository repository)
+internal sealed class QuotationCompanyLookup(QuotationRequestMemo memo)
     : IQuotationCompanyLookup
 {
     public async Task<QuotationCompanyRef?> FindAsync(
@@ -16,8 +15,7 @@ internal sealed class QuotationCompanyLookup(ICompanyRepository repository)
         Guid companyId,
         CancellationToken cancellationToken)
     {
-        var company = await repository.FindAsync(
-            tenantId, new CompanyId(companyId), cancellationToken);
+        var company = await memo.FindCompanyAsync(tenantId, companyId, cancellationToken);
 
         return company is null
             ? null
