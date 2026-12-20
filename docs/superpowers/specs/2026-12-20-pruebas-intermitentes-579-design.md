@@ -88,9 +88,12 @@ limitadores. Con `GetTimestamp()`/`GetElapsedTime()` (`CampaignDispatchWorker`, 
 `CreateTimer()` (`WmsWarehouseNoticeCoalescer` toma `TimeProvider.System` por su constructor) un reloj congelado haría que los
 bucles «hasta gastar un intervalo» no terminaran, pero la clase base `TimeProvider` ya los resuelve con `Stopwatch` y un `Timer`
 reales (comprobado con una subclase que sólo fija `GetUtcNow()`: mide 208 ms tras un `Delay` de 200 ms y dispara su timer).
-`FixedWindowClock` fija sólo `GetUtcNow()`. Delegar `TimestampFrequency`, `GetTimestamp` y `CreateTimer` en `TimeProvider.System` se
-probó y empeoró la prueba de la clave (falló 3 de 8 corridas, con 200 en la tercera request y sin respaldos; sin delegar, 0 de 11):
-la causa no se explicó y no se dejó.
+`FixedWindowClock` fija sólo `GetUtcNow()`; delegar `GetTimestamp`/`CreateTimer` en `TimeProvider.System` no cambia nada (la base hace
+lo mismo). **Una sola instancia para los dos hosts:** `ConfigureTestServices` corre una vez por cada host que se construye (el
+segundo `WithWebHostBuilder` repite la cadena), así que calcular el minuto dentro de esa lambda daba a cada host su `windowStart`
+si el minuto cambiaba entre un arranque y otro, y las claves de la ventana diferían (rojas intermitentes: 200 en la tercera request
+de la clave, 401 en la de IP, con cero respaldos). `ArrangeAsync` crea el reloj una vez y registra esa instancia; se reprodujo con
+una sonda que devolvía un minuto distinto en cada llamada.
 
 El riesgo que queda: una operación de Valkey que tarde más de 2 s en plena prueba. Deja de ser una roja muda: el paso 2
 la nombra. No se sube más el tope (ver alternativas).
