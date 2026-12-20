@@ -27,6 +27,7 @@ public sealed class ValkeyStartupTests
                 return container;
             },
             start: (c, _) => c.Starts ? Task.CompletedTask : throw new TimeoutException("sin Ready"),
+            ready: (_, _) => Task.CompletedTask,
             readLogs: c => Task.FromResult(c.Log),
             dispose: c =>
             {
@@ -87,6 +88,7 @@ public sealed class ValkeyStartupTests
                 return container;
             },
             start: (_, _) => throw new TimeoutException("sin Ready"),
+            ready: (_, _) => Task.CompletedTask,
             readLogs: _ => throw new IOException("docker no responde"),
             dispose: _ => ValueTask.CompletedTask,
             attempts: 2,
@@ -94,6 +96,91 @@ public sealed class ValkeyStartupTests
 
         Assert.Equal(2, created.Count);
         Assert.Contains("docker no responde", ex.Message);
+    }
+
+    [Fact]
+    public async Task SiElContenedorArrancaPeroNoRespondeDesdeElHostReintentaConUnoNuevo()
+    {
+        var created = new List<FakeContainer>();
+
+        var result = await ValkeyStartup.StartAsync(
+            create: () =>
+            {
+                var container = new FakeContainer(created.Count + 1, starts: true);
+                created.Add(container);
+                return container;
+            },
+            start: (_, _) => Task.CompletedTask,
+            ready: (c, _) => c.Number == 1 ? throw new TimeoutException("no responde desde el host") : Task.CompletedTask,
+            readLogs: c => Task.FromResult(c.Log),
+            dispose: c =>
+            {
+                c.Disposed = true;
+                return ValueTask.CompletedTask;
+            },
+            attempts: 2,
+            ct: Ct);
+
+        Assert.Equal(2, created.Count);
+        Assert.True(created[0].Disposed);
+        Assert.Same(created[1], result);
+        Assert.False(created[1].Disposed);
+    }
+
+    [Fact]
+    public async Task SiNingunoRespondeDesdeElHostElMensajeLlevaElLogYLaSonda()
+    {
+        var created = new List<FakeContainer>();
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => ValkeyStartup.StartAsync(
+            create: () =>
+            {
+                var container = new FakeContainer(created.Count + 1, starts: true);
+                created.Add(container);
+                return container;
+            },
+            start: (_, _) => Task.CompletedTask,
+            ready: (_, _) => throw new TimeoutException("no responde desde el host"),
+            readLogs: c => Task.FromResult(c.Log),
+            dispose: c =>
+            {
+                c.Disposed = true;
+                return ValueTask.CompletedTask;
+            },
+            attempts: 2,
+            ct: Ct));
+
+        Assert.Equal(2, created.Count);
+        Assert.All(created, c => Assert.True(c.Disposed));
+        Assert.Contains("no responde desde el host", ex.Message);
+        Assert.Contains("log del intento 1", ex.Message);
+        Assert.Contains("log del intento 2", ex.Message);
+    }
+
+    [Fact]
+    public async Task UnIntentoFallidoQueDespuesSeRecuperaDejaSuReporteEnLaSalida()
+    {
+        var created = new List<FakeContainer>();
+        var emitted = new List<string>();
+
+        await ValkeyStartup.StartAsync(
+            create: () =>
+            {
+                var container = new FakeContainer(created.Count + 1, starts: true);
+                created.Add(container);
+                return container;
+            },
+            start: (_, _) => Task.CompletedTask,
+            ready: (c, _) => c.Number == 1 ? throw new TimeoutException("no responde desde el host") : Task.CompletedTask,
+            readLogs: c => Task.FromResult(c.Log),
+            dispose: _ => ValueTask.CompletedTask,
+            attempts: 2,
+            ct: Ct,
+            onFailedAttempt: emitted.Add);
+
+        var report = Assert.Single(emitted);
+        Assert.Contains("no responde desde el host", report);
+        Assert.Contains("log del intento 1", report);
     }
 
     [Fact]
@@ -114,6 +201,7 @@ public sealed class ValkeyStartupTests
                 cts.Cancel();
                 throw new OperationCanceledException(cts.Token);
             },
+            ready: (_, _) => Task.CompletedTask,
             readLogs: c => Task.FromResult(c.Log),
             dispose: _ => ValueTask.CompletedTask,
             attempts: 2,

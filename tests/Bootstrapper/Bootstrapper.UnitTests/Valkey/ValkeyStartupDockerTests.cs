@@ -11,6 +11,24 @@ public sealed class ValkeyStartupDockerTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheStartedContainerAnswersAPingFromTheHost(bool withProductionAcl)
+    {
+        var container = await ValkeyTestServer.StartAsync(withProductionAcl, Ct);
+
+        try
+        {
+            await ValkeyStartup.WaitHostReadyAsync(
+                container.Hostname, container.GetMappedPublicPort(ValkeyStartup.Port), TimeSpan.FromSeconds(2), Ct);
+        }
+        finally
+        {
+            await container.DisposeAsync();
+        }
+    }
+
     [Fact]
     public async Task AValkeyThatListensWithoutLoggingToStdoutIsReady()
     {
