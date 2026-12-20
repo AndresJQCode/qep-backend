@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Projects.Application;
 using Modules.Projects.Domain;
 using Modules.Projects.Infrastructure;
+using TenantModuleKeys = Modules.Tenancy.Domain.TenantModuleKeys;
 using Npgsql;
 using Qep.Testing;
 using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
@@ -161,6 +162,36 @@ public sealed class TimerRunningLongWorkerTests
 
         Assert.Empty(await EventsAsync(factory));
         Assert.False(await IsNotifiedAsync(factory, timerId));
+    }
+
+    [Fact]
+    public async Task ATenantWithProjectsOffGetsNoAlertUntilItIsTurnedOn()
+    {
+        var (database, factory) = await OpenAsync(
+            modules: TenantModuleKeys.All.Where(key => key != TenantModuleKeys.Projects),
+            configureServices: TenantDeletionTestSupport.RemoveTenantDeletionWorker);
+        await using var _ = database;
+        using var __ = factory;
+        await SeedTenantAsync(factory, OtherTenantId);
+        var project = await SaveProjectAsync(factory, Tenant);
+        var other = await SaveProjectAsync(factory, Other);
+        var timerId = await StartTimerAsync(factory, project, 0, Walter, T0);
+        await StartTimerAsync(factory, other, 0, Lina, T0);
+
+        // Con Proyectos apagado el cronómetro de Tenant ni se avisa ni se marca; el del otro tenant sí.
+        Assert.Equal(1, await RunAsync(factory, T0.AddHours(8)));
+        var first = Assert.Single(await EventsAsync(factory));
+        Assert.Equal(Other, first.GetProperty("tenantId").GetGuid());
+        Assert.False(await IsNotifiedAsync(factory, timerId));
+
+        // Al prenderlo, el aviso que quedó pendiente sale en la siguiente pasada.
+        await SeedTenantAsync(factory, TenantId, [TenantModuleKeys.Projects]);
+        Assert.Equal(1, await RunAsync(factory, T0.AddHours(8).AddMinutes(5)));
+        var events = await EventsAsync(factory);
+        Assert.Equal(2, events.Count);
+        Assert.Equal(Tenant, events[1].GetProperty("tenantId").GetGuid());
+        Assert.Equal(timerId, events[1].GetProperty("timerId").GetGuid());
+        Assert.True(await IsNotifiedAsync(factory, timerId));
     }
 
     [Fact]
