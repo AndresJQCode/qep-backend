@@ -114,6 +114,31 @@ internal static class ProjectsRegistration
         services.AddScoped<
             ICommandHandler<Modules.Projects.Application.CreateBlankProjectCommand, Modules.Projects.Application.ProjectBoardDto>,
             Modules.Projects.Application.CreateBlankProjectHandler>();
+        // Spec 2026-12-20 (cronómetro y registro de tiempo): los siete casos de uso, a mano y con la ruta completa (uno olvidado responde 500).
+        // El validador del cuerpo lo recoge AddValidatorsFromAssemblyContaining.
+        services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.GetMyTimerQuery, Modules.Projects.Application.RunningTimerDto?>,
+            Modules.Projects.Application.GetMyTimerHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.StartStoryTimerCommand, Modules.Projects.Application.RunningTimerDto>,
+            Modules.Projects.Application.StartStoryTimerHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.StopMyTimerCommand, Modules.Projects.Application.StoppedTimerDto?>,
+            Modules.Projects.Application.StopMyTimerHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.ListStoryTimeEntriesQuery, Modules.Projects.Application.TimeEntryListDto>,
+            Modules.Projects.Application.ListStoryTimeEntriesHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.LogTimeEntryCommand, Modules.Projects.Application.TimeEntryListDto>,
+            Modules.Projects.Application.LogTimeEntryHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.UpdateTimeEntryCommand, Modules.Projects.Application.TimeEntryListDto>,
+            Modules.Projects.Application.UpdateTimeEntryHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.DeleteTimeEntryCommand, Modules.Projects.Application.TimeEntryListDto>,
+            Modules.Projects.Application.DeleteTimeEntryHandler>();
+        // Lo comparten leer, registrar, editar y borrar: la lista de registros con los nombres resueltos y canEdit.
+        services.AddScoped<Modules.Projects.Application.TimeEntryListComposer>();
         // Lo comparten leer, editar y mover una historia: el detalle con los nombres resueltos.
         services.AddScoped<Modules.Projects.Application.ProjectStoryDetailComposer>();
         // La membresía activa de quien llama, una vez por request: es el actor de la actividad.
@@ -197,5 +222,10 @@ internal static class ProjectsRegistration
                 policy => AddPermissionRequirement(policy, ProjectsPermissions.Manage))
             .AddPolicy(
                 ProjectsPermissions.Work,
-                policy => AddPermissionRequirement(policy, ProjectsPermissions.Work));
+                policy => AddPermissionRequirement(policy, ProjectsPermissions.Work))
+            // Spec 2026-12-20: editar o borrar un registro de tiempo acepta work o manage. No es un permiso: no se asigna a roles, se satisface
+            // con uno de los dos. Sin esta política, RequireAuthorization no resuelve y la ruta responde 500.
+            .AddPolicy(
+                Modules.Projects.Application.ProjectsPolicies.TimeEntryWrite,
+                policy => AddAnyPermissionRequirement(policy, ProjectsPermissions.Work, ProjectsPermissions.Manage));
 }

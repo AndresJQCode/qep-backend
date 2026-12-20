@@ -109,7 +109,7 @@ public sealed class ProjectBoardWritesHandlerTests
             _time,
             _unitOfWork,
             _audit,
-            new ProjectBoardComposer(context, _members));
+            TestBoardComposer.Create(context, _members));
     }
 
     [Fact]
@@ -155,7 +155,7 @@ public sealed class ProjectBoardWritesHandlerTests
             _unitOfWork,
             _audit,
             new ProjectEpicWriteValidator(),
-            new ProjectBoardComposer(context, _members));
+            TestBoardComposer.Create(context, _members));
     }
 
     private RenameProjectEpicHandler RenameEpicHandler()
@@ -169,7 +169,7 @@ public sealed class ProjectBoardWritesHandlerTests
             _unitOfWork,
             _audit,
             new ProjectEpicWriteValidator(),
-            new ProjectBoardComposer(context, _members));
+            TestBoardComposer.Create(context, _members));
     }
 
     private Project PausedProject()

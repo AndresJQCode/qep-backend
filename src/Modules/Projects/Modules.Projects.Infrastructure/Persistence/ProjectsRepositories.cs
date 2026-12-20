@@ -122,3 +122,57 @@ internal sealed class ScopeTemplateRepository(ProjectsDbContext dbContext) : ISc
 
     public void Remove(ScopeTemplate scopeTemplate) => dbContext.ScopeTemplates.Remove(scopeTemplate);
 }
+
+internal sealed class TimeEntryRepository(ProjectsDbContext dbContext) : ITimeEntryRepository
+{
+    // Con seguimiento: editar y borrar un registro trabajan sobre lo que leen. La búsqueda va por tenant, historia e id: un registro de otra
+    // historia es «no encontrado» y no se confunde con uno ajeno.
+    public Task<TimeEntry?> FindAsync(Guid tenantId, Guid storyId, Guid entryId, CancellationToken cancellationToken) =>
+        dbContext.TimeEntries.FirstOrDefaultAsync(
+            entry => entry.TenantId == tenantId && entry.StoryId == storyId && entry.Id == entryId, cancellationToken);
+
+    public async Task<IReadOnlyList<TimeEntry>> ListByStoryAsync(Guid tenantId, Guid storyId, CancellationToken cancellationToken) =>
+        await dbContext.TimeEntries
+            .AsNoTracking()
+            .Where(entry => entry.TenantId == tenantId && entry.StoryId == storyId)
+            .OrderByDescending(entry => entry.Date)
+            .ThenByDescending(entry => entry.CreatedAt)
+            .ThenBy(entry => entry.Id)
+            .ToListAsync(cancellationToken);
+
+    // Una sola consulta agrupada: el tablero pinta las horas de todas sus historias sin una consulta por historia.
+    public async Task<IReadOnlyDictionary<Guid, int>> SumMinutesByStoryAsync(
+        Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
+        (await dbContext.TimeEntries
+            .AsNoTracking()
+            .Where(entry => entry.TenantId == tenantId && entry.ProjectId == projectId)
+            .GroupBy(entry => entry.StoryId)
+            .Select(group => new { StoryId = group.Key, Minutes = group.Sum(entry => entry.Minutes) })
+            .ToListAsync(cancellationToken))
+        .ToDictionary(row => row.StoryId, row => row.Minutes);
+
+    public void Add(TimeEntry entry) => dbContext.TimeEntries.Add(entry);
+
+    public void Remove(TimeEntry entry) => dbContext.TimeEntries.Remove(entry);
+}
+
+internal sealed class StoryTimerRepository(ProjectsDbContext dbContext) : IStoryTimerRepository
+{
+    // Con seguimiento: detener lo quita y arrancar en otra historia lo cambia por uno nuevo.
+    public Task<StoryTimer?> FindRunningAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
+        dbContext.StoryTimers.FirstOrDefaultAsync(
+            timer => timer.TenantId == tenantId && timer.MemberId == memberId, cancellationToken);
+
+    // Una sola consulta que cruza el cronómetro con su proyecto y su historia, todo dentro de este módulo.
+    public Task<RunningTimerRow?> FindRunningRowAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
+        (from timer in dbContext.StoryTimers.AsNoTracking()
+         join project in dbContext.Projects on timer.ProjectId equals project.Id
+         join story in dbContext.ProjectStories on timer.StoryId equals story.Id
+         where timer.TenantId == tenantId && timer.MemberId == memberId
+         select new RunningTimerRow(project.Id, project.Name, story.Id, story.Number, story.Title, timer.StartedAt))
+        .FirstOrDefaultAsync(cancellationToken);
+
+    public void Add(StoryTimer timer) => dbContext.StoryTimers.Add(timer);
+
+    public void Remove(StoryTimer timer) => dbContext.StoryTimers.Remove(timer);
+}

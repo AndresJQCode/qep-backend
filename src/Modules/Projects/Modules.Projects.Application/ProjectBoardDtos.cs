@@ -69,9 +69,12 @@ public sealed record ProjectPreviewPhaseDto(Guid PhaseId, string Name);
 /// <summary>
 /// El tablero de un proyecto, entero: las épicas por <c>Position</c> y las historias por <c>Number</c>, que es el orden en que la pantalla
 /// las dibuja. <c>Status</c> y <c>Column</c> viajan por nombre. <c>ResponsibleName</c> y <c>AssigneeName</c> vienen resueltos para que la
-/// pantalla no cruce ids; <c>AssigneeName</c> es <c>null</c> sin asignado. <c>LoggedMinutes</c> vale 0 hasta que exista el registro de
-/// tiempo. <c>AllowedActions</c> dice qué puede hacer quien lo pide, para que la pantalla no replique la regla de permisos: <c>MoveStory</c> y
-/// <c>EditStory</c> con <c>projects.work</c>, más <c>CreateStory</c>, <c>CreateEpic</c>, <c>RenameEpic</c> y <c>AddOptionalPhase</c> con
+/// pantalla no cruce ids; <c>AssigneeName</c> es <c>null</c> sin asignado. <c>LoggedMinutes</c> son los minutos registrados en la historia, sumados por el servidor en
+/// una sola consulta agrupada: el tablero no trae los registros, y pedirlos por historia sería una lectura por cada una (N+1). <c>MyRunningTimer</c> es el cronómetro de quien lee el
+/// tablero y viaja siempre (<c>null</c> sin cronómetro, nunca se omite): sólo si corre en una historia de <b>este</b> proyecto, para que la
+/// tarjeta lo pinte corriendo; uno que corre en otro proyecto no tiene sentido sobre este tablero y lo da <c>GET /projects/timer</c>.
+/// <c>AllowedActions</c> dice qué puede hacer quien lo pide, para que la pantalla no replique la regla de permisos: <c>MoveStory</c>,
+/// <c>EditStory</c> y <c>LogTime</c> (arrancar el cronómetro o registrar a mano) con <c>projects.work</c>, más <c>CreateStory</c>, <c>CreateEpic</c>, <c>RenameEpic</c> y <c>AddOptionalPhase</c> con
 /// <c>projects.manage</c>, en ese orden; vacía sin ninguno. Borrar una historia (<c>DeleteStory</c>) se decide por historia y viaja en su detalle. Borrar una historia y
 /// crear o renombrar una épica devuelven este mismo tablero entero: la pantalla que escribe es el tablero, y con él recibe la versión nueva
 /// (<c>Version</c>, que la SPA lee del cuerpo porque CORS no expone el <c>ETag</c>), el <c>OutOfScopeCount</c> recalculado y las épicas en
@@ -93,7 +96,9 @@ public sealed record ProjectPreviewPhaseDto(Guid PhaseId, string Name);
 /// ninguna escritura de historias, épicas ni fases. Activo: vacía sin <c>projects.work</c> ni <c>projects.manage</c>; <c>Pause</c> va al final, con
 /// <c>projects.manage</c>. Nació en el contrato que el owner aprobó el
 /// 2026-12-18 en la necesidad https://trello.com/c/Xz3nDjlk: <c>MoveStory</c> y <c>EditStory</c> con <c>projects.work</c>; <c>CreateStory</c>,
-/// <c>CreateEpic</c> y <c>RenameEpic</c> con <c>projects.manage</c> (nombres que el contrato no fija y la pantalla necesita); <c>AddOptionalPhase</c>
+/// <c>CreateEpic</c> y <c>RenameEpic</c> con <c>projects.manage</c> (nombres que el contrato no fija y la pantalla necesita); <c>LogTime</c>
+/// (después de <c>EditStory</c>, con <c>projects.work</c>) no está en el contrato: la pantalla pinta el botón del cronómetro y el de registrar
+/// por esta acción, sin replicar el permiso ni la pausa; <c>AddOptionalPhase</c>
 /// con <c>projects.manage</c> sale siempre con el permiso, haya o no fases por agregar (la lista de arriba dice si las hay), con el mismo motivo.</param>
 public sealed record ProjectBoardDto(
     Guid Id,
@@ -113,6 +118,7 @@ public sealed record ProjectBoardDto(
     int StoriesTotal,
     DateTimeOffset? PausedAt,
     string? PausedByName,
+    MyRunningTimerDto? MyRunningTimer,
     IReadOnlyList<AvailableOptionalPhaseDto> AvailableOptionalPhases,
     IReadOnlyList<string> AllowedActions);
 
@@ -122,9 +128,9 @@ public sealed record AvailableOptionalPhaseDto(Guid PhaseId, string Name, int It
 
 public sealed record ProjectEpicDto(Guid Id, string Name, int Position, Guid? SourcePhaseId);
 
-/// <param name="LoggedMinutes">Se queda aunque hoy valga siempre 0: el contrato que el owner aprobó el 2026-12-18 en la necesidad
-/// https://trello.com/c/Xz3nDjlk lo fija en el tablero para las rebanadas siguientes, y quitarlo sería cambiar el contrato dos veces.
-/// Mientras esas rebanadas llegan, siempre vale 0.</param>
+/// <param name="LoggedMinutes">Los minutos registrados en la historia, de todas las personas, y 0 si no tiene registros. Lo suma el servidor
+/// (contrato que el owner aprobó el 2026-12-18 en la necesidad https://trello.com/c/Xz3nDjlk): el tablero no trae los registros de tiempo y pedirlos por
+/// historia sería una lectura por cada una (N+1), así que el servidor suma los minutos de todo el proyecto en una consulta agrupada. No incluye el cronómetro que sigue corriendo.</param>
 public sealed record ProjectStoryDto(
     Guid Id,
     string Key,

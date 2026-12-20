@@ -16,7 +16,9 @@ public sealed record ProjectQuotationOrigin(Guid QuotationId, string QuotationNu
 /// Proyecto (<c>Project</c>): trabajo que ejecuta el alcance cotizado de una cotización de proyecto aprobada, o uno en blanco (sin cotización detrás, con el cliente
 /// obligatorio). Guarda una foto inmutable del alcance (<see cref="QuotedScope"/>), una épica por fase incluida y una historia por ítem; una fase opcional
 /// que el cliente no aceptó puede agregarse después (<see cref="AddOptionalPhase"/>). Se pausa y se reanuda (<see cref="Pause"/>, <see cref="Resume"/>): pausado,
-/// el tablero no admite escrituras (<see cref="EnsureNotPaused"/>). El nombre del cliente es una
+/// el tablero no admite escrituras (<see cref="EnsureNotPaused"/>). Crea el cronómetro y los registros de tiempo
+/// (<see cref="StartTimer"/>, <see cref="LogTime"/>, <see cref="EditTimeEntry"/>, <see cref="RemoveTimeEntry"/>) pero no los guarda ni sube su versión:
+/// viven fuera del agregado. El nombre del cliente es una
 /// foto (<see cref="SnapshotText.Fit"/>, como <c>ServiceVariantSnapshot</c>): la lista lo muestra y lo busca sin cruzar a Customers.
 /// </summary>
 public sealed class Project
@@ -349,14 +351,55 @@ public sealed class Project
 
     /// <summary>El guardián de toda escritura del tablero: con el proyecto pausado es 422 <c>projects.project.paused</c>, sin mapa de campos.
     /// Es la primera línea de cada método que escribe el tablero, antes de cualquier otra regla y del «no cambió nada», así que ni una
-    /// escritura sin cambios pasa sobre un proyecto pausado. Es público porque Application lo anticipa para fijar el orden de los errores
-    /// y porque la rebanada 7 (cronómetro y tiempo) lo llama desde cada escritura de tiempo.</summary>
+    /// escritura sin cambios pasa sobre un proyecto pausado. Es público porque Application lo anticipa para fijar el orden de los errores.
+    /// Lo llaman también <see cref="StartTimer"/>, <see cref="LogTime"/>, <see cref="EditTimeEntry"/> y <see cref="RemoveTimeEntry"/>; detener el
+    /// cronómetro no lo llama, porque se permite con el proyecto pausado.</summary>
     public void EnsureNotPaused()
     {
         if (Status == ProjectStatus.Paused)
         {
             throw new ProjectsDomainException(ProjectsErrorCodes.ProjectPaused, "The project is paused.");
         }
+    }
+
+    /// <summary>Arranca el cronómetro de una persona en una historia. Con el proyecto pausado es 422 <c>paused</c>. No toca la versión del
+    /// proyecto: el agregado crea el cronómetro y el handler lo guarda. Detener no pasa por aquí (<see cref="StoryTimer.Stop"/>): se permite
+    /// con el proyecto pausado. La historia tiene que ser del agregado (el handler ya respondió 404).</summary>
+    public StoryTimer StartTimer(Guid storyId, Guid memberId, DateTimeOffset now)
+    {
+        EnsureNotPaused();
+        var story = RequireStory(storyId);
+        return StoryTimer.Start(story, memberId, now);
+    }
+
+    /// <summary>Registra a mano el tiempo de una persona en una historia. Con el proyecto pausado es 422 <c>paused</c> (antes que la fecha); una
+    /// <paramref name="date"/> posterior a <paramref name="today"/> (la fecha local del tenant) es 422 <c>future_date</c>. No toca la versión
+    /// del proyecto ni deja fila de actividad: el agregado crea el registro y el handler lo guarda. La historia tiene que ser del agregado
+    /// (el handler ya respondió 404).</summary>
+    public TimeEntry LogTime(
+        Guid storyId, Guid memberId, DateOnly date, int minutes, string? note, DateOnly today, DateTimeOffset now)
+    {
+        EnsureNotPaused();
+        var story = RequireStory(storyId);
+        return TimeEntry.Manual(story, memberId, date, minutes, note, today, now);
+    }
+
+    /// <summary>Edita un registro y devuelve los campos que cambiaron, en el orden de <see cref="TimeEntryField"/> (vacía si no cambió nada: no
+    /// sube la versión del registro). Pausado es 422 <c>paused</c>, antes que la fecha. El registro tiene que ser de este proyecto.</summary>
+    public IReadOnlyList<TimeEntryField> EditTimeEntry(
+        TimeEntry entry, DateOnly date, int minutes, string? note, DateOnly today, DateTimeOffset now)
+    {
+        EnsureNotPaused();
+        RequireEntry(entry);
+        return entry.Edit(date, minutes, note, today, now);
+    }
+
+    /// <summary>La regla del borrado de un registro: pausado es 422 <c>paused</c>. No quita nada por sí mismo: el handler lo saca del
+    /// repositorio cuando el guardián deja pasar. El registro tiene que ser de este proyecto.</summary>
+    public void RemoveTimeEntry(TimeEntry entry)
+    {
+        EnsureNotPaused();
+        RequireEntry(entry);
     }
 
     /// <summary>Crea una épica al final del orden, sin fase de origen.</summary>
@@ -436,6 +479,15 @@ public sealed class Project
     private ProjectStory RequireStory(Guid storyId) =>
         _stories.FirstOrDefault(story => story.Id == storyId)
         ?? throw new InvalidOperationException($"Story {storyId} does not belong to project {Id}.");
+
+    private void RequireEntry(TimeEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        if (entry.ProjectId != Id)
+        {
+            throw new InvalidOperationException($"Time entry {entry.Id} does not belong to project {Id}.");
+        }
+    }
 
     private void Touch(DateTimeOffset now)
     {

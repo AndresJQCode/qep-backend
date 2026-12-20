@@ -35,6 +35,7 @@ public enum ProjectBoardAction
 {
     MoveStory,
     EditStory,
+    LogTime,
     CreateStory,
     CreateEpic,
     RenameEpic,
@@ -45,7 +46,8 @@ public enum ProjectBoardAction
 }
 
 /// <summary>Una sola fuente de <c>allowedActions</c> para el tablero y el detalle de una historia (calco de <c>ProjectQuotationActions</c>):
-/// ambos ofrecen mover y editar con <c>projects.work</c>; el tablero suma crear historia, crear y renombrar épicas, agregar una fase opcional y
+/// ambos ofrecen mover, editar y registrar tiempo (<c>LogTime</c>: arrancar el cronómetro y registrar a mano, que tienen el mismo permiso y la
+/// misma regla de estado) con <c>projects.work</c>; el tablero suma crear historia, crear y renombrar épicas, agregar una fase opcional y
 /// pausar con <c>projects.manage</c> y el detalle suma borrar cuando la historia se puede borrar. Sin permiso, nada. El estado manda sobre el
 /// permiso: con el proyecto pausado ninguna de las dos listas ofrece una escritura (el tablero sólo ofrece <c>Resume</c>, con
 /// <c>projects.manage</c>). La pantalla no replica la regla de permisos, la de estado ni la de borrado.</summary>
@@ -79,7 +81,7 @@ public static class ProjectBoardActions
 
     /// <summary><paramref name="canDelete"/> es la regla de borrado (permiso, alcance y tiempo), que se resuelve una sola vez en
     /// <c>ProjectStoryDetailComposer.CanDeleteAsync</c> y sólo se consulta si el proyecto no está pausado. Con el proyecto pausado el detalle no
-    /// ofrece nada: ni mover, ni editar, ni borrar, porque las tres responderían 422 <c>paused</c>; el estado se decide acá y en ningún otro lado.</summary>
+    /// ofrece nada: ni mover, ni editar, ni registrar tiempo, ni borrar, porque las cuatro responderían 422 <c>paused</c>; el estado se decide acá y en ningún otro lado.</summary>
     public static async Task<IReadOnlyList<string>> ForStoryAsync(
         IExecutionContext executionContext, ProjectStatus status, Func<Task<bool>> canDelete)
     {
@@ -104,6 +106,7 @@ public static class ProjectBoardActions
         {
             actions.Add(nameof(ProjectBoardAction.MoveStory));
             actions.Add(nameof(ProjectBoardAction.EditStory));
+            actions.Add(nameof(ProjectBoardAction.LogTime));
         }
     }
 }

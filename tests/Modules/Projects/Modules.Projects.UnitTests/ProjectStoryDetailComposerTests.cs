@@ -92,6 +92,6 @@ public sealed class ProjectStoryDetailComposerTests
         var resumed = await composer.ComposeAsync(Tenant, project, story, CancellationToken.None);
 
         Assert.Empty(paused.Story.AllowedActions);
-        Assert.Equal(["MoveStory", "EditStory", "DeleteStory"], resumed.Story.AllowedActions);
+        Assert.Equal(["MoveStory", "EditStory", "LogTime", "DeleteStory"], resumed.Story.AllowedActions);
     }
 }

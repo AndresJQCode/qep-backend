@@ -76,7 +76,7 @@ public sealed class ProjectFromQuotationHandlerTests
         new FakeProjectsAuditPublisher(),
         new CreateProjectFromQuotationValidator(),
         new ProjectsCaller(new FakeMembershipDirectory(LeadId), new FakeExecutionContext(Tenant, Manager)),
-        new ProjectBoardComposer(new FakeExecutionContext(Tenant, Manager), _members));
+        TestBoardComposer.Create(new FakeExecutionContext(Tenant, Manager), _members));
 
     [Fact]
     public async Task ThePreviewProposesTheLeadOnlyWhenEligible()

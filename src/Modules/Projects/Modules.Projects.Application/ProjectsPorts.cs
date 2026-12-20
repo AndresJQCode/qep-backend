@@ -140,13 +140,49 @@ public interface IProjectsAuditPublisher
 }
 
 /// <summary>
-/// Si una historia tiene registros de tiempo. Hasta la rebanada del registro de tiempo (tarjeta https://trello.com/c/44jhFnso) no existen:
-/// el adaptador responde <c>false</c>; esa rebanada lo reemplaza por la consulta a su tabla, y su criterio «Borrar una historia con
-/// registros sigue respondiendo 422 has_time» lo vuelve a probar con un registro real.
+/// Si una historia tiene tiempo: algún registro (<c>TimeEntry</c>) <b>o</b> un cronómetro corriendo. Con cualquiera de los dos borrar la
+/// historia es 422 <c>has_time</c>: de lo contrario el cronómetro quedaría sin historia y el tiempo en curso de esa persona se perdería en
+/// silencio. El adaptador es la consulta a las dos tablas del tiempo.
 /// </summary>
 public interface IProjectStoryTimeProbe
 {
     Task<bool> HasTimeAsync(Guid tenantId, Guid storyId, CancellationToken cancellationToken);
+}
+
+/// <summary>Todo método recibe <c>tenantId</c>: un registro de otro tenant no se alcanza ni por error.</summary>
+public interface ITimeEntryRepository
+{
+    /// <summary>Con seguimiento. <c>null</c> si no existe en esa historia del tenant (la búsqueda va por tenant, historia e id).</summary>
+    Task<TimeEntry?> FindAsync(Guid tenantId, Guid storyId, Guid entryId, CancellationToken cancellationToken);
+
+    /// <summary>Sin seguimiento, de la fecha más nueva a la más vieja, después <c>CreatedAt</c> descendente y después <c>Id</c>.</summary>
+    Task<IReadOnlyList<TimeEntry>> ListByStoryAsync(Guid tenantId, Guid storyId, CancellationToken cancellationToken);
+
+    /// <summary>Una sola consulta agrupada (<c>GROUP BY story_id</c>): los minutos de cada historia del proyecto. Una historia sin registros no
+    /// aparece.</summary>
+    Task<IReadOnlyDictionary<Guid, int>> SumMinutesByStoryAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+
+    void Add(TimeEntry entry);
+
+    void Remove(TimeEntry entry);
+}
+
+/// <summary>El cronómetro corriendo de una persona con lo que la pantalla muestra, leído en una sola consulta (cronómetro, proyecto e historia).</summary>
+public sealed record RunningTimerRow(
+    Guid ProjectId, string ProjectName, Guid StoryId, int StoryNumber, string StoryTitle, DateTimeOffset StartedAt);
+
+/// <summary>Todo método recibe <c>tenantId</c>: un cronómetro de otro tenant no se alcanza ni por error.</summary>
+public interface IStoryTimerRepository
+{
+    /// <summary>Con seguimiento. <c>null</c> si la persona no tiene uno corriendo.</summary>
+    Task<StoryTimer?> FindRunningAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken);
+
+    /// <summary>Sin seguimiento: la proyección de <c>GET /projects/timer</c>.</summary>
+    Task<RunningTimerRow?> FindRunningRowAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken);
+
+    void Add(StoryTimer timer);
+
+    void Remove(StoryTimer timer);
 }
 
 public sealed record ProjectsMember(Guid MemberId, string Name, string? Email);

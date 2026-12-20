@@ -1,13 +1,16 @@
+using Microsoft.EntityFrameworkCore;
 using Modules.Projects.Application;
 
 namespace Modules.Projects.Infrastructure.Persistence;
 
 /// <summary>
-/// El adaptador del puerto de tiempo de las historias. El registro de tiempo (<c>TimeEntry</c>) no existe todavía: su modelo lo fija la
-/// rebanada de la tarjeta https://trello.com/c/44jhFnso, así que acá no hay tabla que leer y ninguna historia tiene tiempo. Esa rebanada
-/// reemplaza este cuerpo por la consulta a su tabla; hasta entonces borrar una historia agregada no se detiene por tiempo.
+/// El adaptador del puerto de tiempo de las historias: una historia tiene tiempo si tiene algún registro (<c>TimeEntry</c>) o un
+/// cronómetro corriendo. Con cualquiera de los dos, borrarla es 422 <c>has_time</c>; con el cronómetro, para que el tiempo en curso de esa
+/// persona no se pierda en silencio.
 /// </summary>
-internal sealed class ProjectStoryTimeProbe : IProjectStoryTimeProbe
+internal sealed class ProjectStoryTimeProbe(ProjectsDbContext dbContext) : IProjectStoryTimeProbe
 {
-    public Task<bool> HasTimeAsync(Guid tenantId, Guid storyId, CancellationToken cancellationToken) => Task.FromResult(false);
+    public async Task<bool> HasTimeAsync(Guid tenantId, Guid storyId, CancellationToken cancellationToken) =>
+        await dbContext.TimeEntries.AnyAsync(entry => entry.TenantId == tenantId && entry.StoryId == storyId, cancellationToken)
+        || await dbContext.StoryTimers.AnyAsync(timer => timer.TenantId == tenantId && timer.StoryId == storyId, cancellationToken);
 }

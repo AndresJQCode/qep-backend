@@ -181,12 +181,20 @@ public sealed class ListProjectMembersHandler(
 
 /// <summary>
 /// El tablero tal como la pantalla lo dibuja, compartido por crear y leer: una sola llamada a <c>FindNamesAsync</c> con el responsable y los
-/// asignados; las épicas por <c>Position</c> y las historias por <c>Number</c>. <c>LoggedMinutes</c> vale 0 hasta que exista el registro
-/// de tiempo; <c>AllowedActions</c> sale de <see cref="ProjectBoardActions"/>, la misma fuente que el detalle de una historia: cada
-/// rebanada agrega las suyas. Lo comparten también borrar una historia y crear o renombrar una épica, que devuelven el tablero entero
-/// para que la pantalla repinte con la versión nueva y el contador de fuera del alcance recalculado, sin un segundo viaje.
+/// asignados; las épicas por <c>Position</c> y las historias por <c>Number</c>. Las horas y el cronómetro no cuestan una consulta por historia:
+/// <c>LoggedMinutes</c> sale de una sola suma agrupada por proyecto (<see cref="ITimeEntryRepository.SumMinutesByStoryAsync"/>) y
+/// <c>MyRunningTimer</c> de una membresía (que <see cref="ProjectsCaller"/> guarda por request) y, si la hay, una consulta del cronómetro, que
+/// sólo se muestra si corre en una historia de este proyecto. <c>AllowedActions</c> sale de <see cref="ProjectBoardActions"/>, la misma fuente
+/// que el detalle de una historia: cada rebanada agrega las suyas. Lo comparten también borrar una historia y crear o renombrar una épica,
+/// que devuelven el tablero entero para que la pantalla repinte con la versión nueva y el contador de fuera del alcance recalculado, sin un
+/// segundo viaje.
 /// </summary>
-public sealed class ProjectBoardComposer(IExecutionContext executionContext, IProjectsMemberDirectory members)
+public sealed class ProjectBoardComposer(
+    IExecutionContext executionContext,
+    IProjectsMemberDirectory members,
+    ITimeEntryRepository timeEntries,
+    IStoryTimerRepository timers,
+    ProjectsCaller caller)
 {
     /// <summary>El texto que la pantalla muestra cuando no hay nombre que mostrar (el responsable ya no es miembro, la cotización no trae
     /// cliente). Una sola, para que la lista, el tablero y la vista previa digan lo mismo.</summary>
@@ -202,6 +210,14 @@ public sealed class ProjectBoardComposer(IExecutionContext executionContext, IPr
             .Distinct()
             .ToList();
         var names = await members.FindNamesAsync(tenantId, memberIds, cancellationToken);
+        var logged = await timeEntries.SumMinutesByStoryAsync(tenantId, project.Id, cancellationToken);
+        MyRunningTimerDto? myTimer = null;
+        if (await caller.FindAsync(tenantId, cancellationToken) is { } callerMemberId
+            && await timers.FindRunningAsync(tenantId, callerMemberId, cancellationToken) is { } running
+            && running.ProjectId == project.Id)
+        {
+            myTimer = new MyRunningTimerDto(running.StoryId, running.StartedAt);
+        }
 
         return new ProjectBoardDto(
             project.Id,
@@ -228,7 +244,7 @@ public sealed class ProjectBoardComposer(IExecutionContext executionContext, IPr
                     story.Column.ToString(),
                     story.AssigneeMemberId,
                     story.AssigneeMemberId is { } assignee ? names.GetValueOrDefault(assignee) : null,
-                    0,
+                    logged.GetValueOrDefault(story.Id),
                     story.OutOfScope))
                 .ToList(),
             project.OutOfScopeCount,
@@ -236,6 +252,7 @@ public sealed class ProjectBoardComposer(IExecutionContext executionContext, IPr
             project.Stories.Count,
             project.PausedAt,
             project.PausedByMemberId is { } pauser ? names.GetValueOrDefault(pauser) ?? NoName : null,
+            myTimer,
             project.AvailableOptionalPhases
                 .Select(phase => new AvailableOptionalPhaseDto(phase.Id, phase.Name, phase.Items.Count))
                 .ToList(),

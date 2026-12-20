@@ -32,6 +32,10 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
     /// <summary>El índice único de la posición de una épica en su proyecto: la red de la carrera entre dos altas de épica.</summary>
     internal const string ProjectEpicPositionIndex = "IX_project_epics_project_position";
 
+    /// <summary>El índice único de «un cronómetro por persona»: la red de la carrera entre dos arranques de la misma persona. Completo y no
+    /// parcial, porque la tabla sólo guarda cronómetros corriendo.</summary>
+    internal const string StoryTimerMemberIndex = "IX_project_story_timers_tenant_member";
+
     public DbSet<ProjectRole> Roles => Set<ProjectRole>();
 
     public DbSet<ServiceType> ServiceTypes => Set<ServiceType>();
@@ -48,6 +52,10 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
 
     public DbSet<ProjectStoryActivity> StoryActivities => Set<ProjectStoryActivity>();
 
+    public DbSet<TimeEntry> TimeEntries => Set<TimeEntry>();
+
+    public DbSet<StoryTimer> StoryTimers => Set<StoryTimer>();
+
     // Proyección de escritura de audit.entries (ExcludeFromMigrations): el módulo Audit es dueño de la tabla.
     internal DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
 
@@ -62,6 +70,8 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         ConfigureStory(modelBuilder);
         ConfigureCriterion(modelBuilder);
         ConfigureStoryActivity(modelBuilder);
+        ConfigureTimeEntry(modelBuilder);
+        ConfigureStoryTimer(modelBuilder);
     }
 
     // Sin índice único sobre el nombre: el PUT reemplaza la lista entera, y intercambiar dos nombres en un guardado chocaría a mitad
@@ -292,5 +302,48 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         activity.HasOne<ProjectStory>().WithMany().HasForeignKey(value => value.StoryId).OnDelete(DeleteBehavior.NoAction);
         activity.HasIndex(value => new { value.StoryId, value.Ordinal }).IsUnique().HasDatabaseName(StoryActivityOrdinalIndex);
         activity.HasIndex(value => new { value.TenantId, value.StoryId }).HasDatabaseName("IX_project_story_activities_tenant_story");
+    }
+
+    // El registro de tiempo vive fuera del agregado (calco de ConfigureStoryActivity): FK a la historia sin navegación y sin cascada, así
+    // que borrar una historia con registros choca con la base y no los pierde en silencio. El CHECK repite lo que el dominio ya valida,
+    // para que la base no dependa de quien escribe (calco de CK_roles_hourly_rate).
+    private static void ConfigureTimeEntry(ModelBuilder modelBuilder)
+    {
+        var entry = modelBuilder.Entity<TimeEntry>();
+        entry.ToTable("project_time_entries", Schema, table =>
+            table.HasCheckConstraint("CK_project_time_entries_minutes", "minutes >= 1"));
+        entry.HasKey(value => value.Id);
+        entry.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        entry.Property(value => value.TenantId).HasColumnName("tenant_id");
+        entry.Property(value => value.ProjectId).HasColumnName("project_id");
+        entry.Property(value => value.StoryId).HasColumnName("story_id");
+        entry.Property(value => value.MemberId).HasColumnName("member_id");
+        entry.Property(value => value.Date).HasColumnName("date").HasColumnType("date");
+        entry.Property(value => value.Minutes).HasColumnName("minutes").HasColumnType("integer");
+        entry.Property(value => value.Note).HasColumnName("note").HasMaxLength(TimeEntry.NoteMaxLength);
+        entry.Property(value => value.Source).HasColumnName("source").HasConversion<string>().HasMaxLength(16);
+        entry.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
+        entry.Property(value => value.CreatedAt).HasColumnName("created_at");
+        entry.Property(value => value.UpdatedAt).HasColumnName("updated_at");
+        entry.HasOne<ProjectStory>().WithMany().HasForeignKey(value => value.StoryId).OnDelete(DeleteBehavior.NoAction);
+        entry.HasIndex(value => new { value.TenantId, value.StoryId }).HasDatabaseName("IX_project_time_entries_tenant_story");
+        entry.HasIndex(value => new { value.TenantId, value.ProjectId }).HasDatabaseName("IX_project_time_entries_tenant_project");
+    }
+
+    // La fila sólo existe mientras el cronómetro corre: detenerlo la borra y crea el registro. Por eso el índice único de la persona es
+    // completo y no parcial, y «un cronómetro por persona» lo garantiza la base.
+    private static void ConfigureStoryTimer(ModelBuilder modelBuilder)
+    {
+        var timer = modelBuilder.Entity<StoryTimer>();
+        timer.ToTable("project_story_timers", Schema);
+        timer.HasKey(value => value.Id);
+        timer.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        timer.Property(value => value.TenantId).HasColumnName("tenant_id");
+        timer.Property(value => value.ProjectId).HasColumnName("project_id");
+        timer.Property(value => value.StoryId).HasColumnName("story_id");
+        timer.Property(value => value.MemberId).HasColumnName("member_id");
+        timer.Property(value => value.StartedAt).HasColumnName("started_at");
+        timer.HasOne<ProjectStory>().WithMany().HasForeignKey(value => value.StoryId).OnDelete(DeleteBehavior.NoAction);
+        timer.HasIndex(value => new { value.TenantId, value.MemberId }).IsUnique().HasDatabaseName(StoryTimerMemberIndex);
     }
 }

@@ -89,6 +89,34 @@ public sealed class ProjectsMigrationTests
         Assert.DoesNotContain("DROP", sql, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>La migración <c>AddTimeTracking</c> (spec 2026-12-20, rebanada 7): su <c>Up</c> sólo crea las dos tablas nuevas del tiempo con
+    /// sus índices, su CHECK y sus llaves. Ni toca ni borra nada de lo que ya existía.</summary>
+    [Fact]
+    public void TheTimeTrackingUpOnlyCreatesTheTwoTimeTables()
+    {
+        string[] newTables = ["project_time_entries", "project_story_timers"];
+
+        var operations = new AddTimeTracking().UpOperations;
+
+        Assert.NotEmpty(operations);
+        foreach (var operation in operations)
+        {
+            var table = operation switch
+            {
+                CreateTableOperation create => create.Name,
+                CreateIndexOperation index => index.Table,
+                AddForeignKeyOperation foreignKey => foreignKey.Table,
+                AddCheckConstraintOperation check => check.Table,
+                _ => null,
+            };
+            Assert.True(table is not null, $"Unexpected operation in the Up: {operation.GetType().Name}");
+            Assert.Contains(table, newTables);
+        }
+
+        Assert.Equal(newTables.Order(), operations.OfType<CreateTableOperation>().Select(create => create.Name).Order());
+        Assert.DoesNotContain(operations, operation => operation is DropTableOperation or DropColumnOperation or AlterColumnOperation or SqlOperation);
+    }
+
     /// <summary>Las columnas que asigna el <c>SET</c> del <c>UPDATE</c>, sin el prefijo del alias.</summary>
     private static string[] SetColumns(string sql)
     {

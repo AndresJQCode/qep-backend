@@ -352,16 +352,18 @@ public sealed class ProjectStoryAddDeleteApiTests
     [Fact]
     public async Task DeletingAStoryWithTimeIs422()
     {
-        var time = new SeededStoryTime();
-        var (database, factory) = await OpenAsync(configureServices: time.Replace());
+        var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
         using var opened = await OpenedBoard.OpenAsync(factory);
         using var lina = CreateManagerMemberClient(factory, opened.Setup.Members.Lead);
+        using var walter = CreateWorkerClient(factory, opened.Setup.Members.Worker);
         var added = await AddStoryAsync(lina, opened, 1);
         var storyId = added.GetProperty("id").GetGuid();
-        // El tiempo se siembra después de crear la historia, con su id (la tabla de registros llega en otra rebanada).
-        time.Seed(storyId);
+        opened.Stories["HU-5"] = storyId;
+        // Un registro real por la ruta: registrar tiempo no sube la versión del proyecto, que sigue en 2.
+        using var logged = await LogTimeAsync(walter, opened, "HU-5", new { date = "2026-01-02", minutes = 30 });
+        Assert.Equal(HttpStatusCode.Created, logged.StatusCode);
 
         using var response = await SendAsync(
             lina, HttpMethod.Delete, $"{opened.StoriesUrl}/{storyId}", evidenceFile: "projects_story_delete_has_time.json", ifMatch: "\"2\"");
@@ -427,8 +429,7 @@ public sealed class ProjectStoryAddDeleteApiTests
     [Fact]
     public async Task TheDetailOffersDeleteOnlyForAnAddedStoryWithoutTime()
     {
-        var time = new SeededStoryTime();
-        var (database, factory) = await OpenAsync(configureServices: time.Replace());
+        var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
         using var opened = await OpenedBoard.OpenAsync(factory);
@@ -440,14 +441,16 @@ public sealed class ProjectStoryAddDeleteApiTests
         using var addedDetail = await SendAsync(lina, HttpMethod.Get, addedUrl, evidenceFile: "projects_story_detail_out_of_scope.json");
         using var scopeDetail = await SendAsync(lina, HttpMethod.Get, opened.StoryUrl("HU-1"));
         using var workerDetail = await SendAsync(worker, HttpMethod.Get, addedUrl);
-        time.Seed(added.GetProperty("id").GetGuid());
+        opened.Stories["HU-5"] = added.GetProperty("id").GetGuid();
+        using var logged = await LogTimeAsync(worker, opened, "HU-5", new { date = "2026-01-02", minutes = 30 });
+        Assert.Equal(HttpStatusCode.Created, logged.StatusCode);
         using var withTime = await SendAsync(lina, HttpMethod.Get, addedUrl);
 
         static string[] ActionsOf(JsonElement story) =>
             story.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()!).ToArray();
         Assert.Equal(["DeleteStory"], ActionsOf(await JsonOfAsync(addedDetail)));
         Assert.Empty(ActionsOf(await JsonOfAsync(scopeDetail)));
-        Assert.Equal(["MoveStory", "EditStory"], ActionsOf(await JsonOfAsync(workerDetail)));
+        Assert.Equal(["MoveStory", "EditStory", "LogTime"], ActionsOf(await JsonOfAsync(workerDetail)));
         Assert.Empty(ActionsOf(await JsonOfAsync(withTime)));
     }
 }

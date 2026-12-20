@@ -13,6 +13,8 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
     // Se discrimina por nombre de índice y no sólo por SqlState: 23505 dice que se violó algún índice único, no cuál.
     private const string RolePrimaryKey = "PK_roles";
     private const string StoryActivityStoryForeignKey = "FK_project_story_activities_project_stories_story_id";
+    private const string TimeEntryStoryForeignKey = "FK_project_time_entries_project_stories_story_id";
+    private const string StoryTimerStoryForeignKey = "FK_project_story_timers_project_stories_story_id";
 
     // Borrar clientes (spec 2026-11-10, P1/P2): guardar un proyecto es escribir una referencia a customers.customers, que no tiene FK. Un
     // proyecto en blanco no tiene cotización detrás que proteja al cliente, así que el alta (en blanco o desde cotización) toma el
@@ -76,6 +78,26 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
             throw new RequestConcurrencyException(
                 "concurrency.conflict",
                 "The story changed while the operation was being committed.",
+                exception);
+        }
+        // Dos arranques a la vez de la misma persona: la comprobación previa del handler no los separa, el índice único sí (un cronómetro
+        // por persona). El segundo reintenta y ve el cronómetro que dejó el primero.
+        catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.StoryTimerMemberIndex))
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict",
+                "Another timer of this person was started while this one was being saved.",
+                exception);
+        }
+        // Borrar una historia mientras alguien le registra tiempo o le arranca un cronómetro (la FK es NoAction): 23503, o 23001 si la
+        // restricción se evalúa de inmediato. La misma carrera de la actividad, no un 500. Sólo estas dos FK, no cualquier otra.
+        catch (DbUpdateException exception) when (
+            IsForeignKeyViolationOf(exception, TimeEntryStoryForeignKey) ||
+            IsForeignKeyViolationOf(exception, StoryTimerStoryForeignKey))
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict",
+                "The story changed while time was being recorded on it.",
                 exception);
         }
         // Dos altas a la vez sobre el mismo proyecto: EF puede mandar el INSERT de la historia o de la épica antes del UPDATE que revisa la

@@ -51,7 +51,7 @@ public sealed class ProjectOptionalPhasesApiTests
         Assert.Empty(ActionsOf(board));
         Assert.Equal(
             ["CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase", "Pause"], ActionsOf(await JsonOfAsync(asManager)));
-        Assert.Equal(["MoveStory", "EditStory"], ActionsOf(await JsonOfAsync(asWorker)));
+        Assert.Equal(["MoveStory", "EditStory", "LogTime"], ActionsOf(await JsonOfAsync(asWorker)));
     }
 
     [Fact]

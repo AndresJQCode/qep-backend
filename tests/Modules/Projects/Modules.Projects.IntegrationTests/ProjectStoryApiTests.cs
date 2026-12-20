@@ -196,7 +196,7 @@ public sealed class ProjectStoryApiTests
         Assert.NotEqual(default, activity[0].GetProperty("at").GetDateTimeOffset());
         Assert.Equal(JsonValueKind.Null, activity[1].GetProperty("from").ValueKind);
         Assert.Equal("Walter Trabajador", activity[1].GetProperty("to").GetString());
-        Assert.Equal(["MoveStory", "EditStory"], story.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()));
+        Assert.Equal(["MoveStory", "EditStory", "LogTime"], story.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()));
         Assert.Equal(1, await CountAuditEntriesAsync(factory, "projects.story.updated", opened.Stories["HU-1"].ToString()));
 
         // Un segundo PUT con la versión nueva: quita el primer criterio, marca el segundo y suelta al responsable.
