@@ -150,7 +150,7 @@ public sealed class UpdateResourceHandler(
             throw SchedulingAuthorization.Denied();
         }
 
-        var expectedVersion = SchedulingIfMatch.Require(command.IfMatch);
+        var expectedVersion = SchedulingPreconditions.RequireVersion(command.IfMatch);
         await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
 
         var resource = await resources.FindAsync(command.TenantId, new ResourceId(command.ResourceId), cancellationToken)
@@ -169,7 +169,7 @@ public sealed class UpdateResourceHandler(
             throw SchedulingAuthorization.Denied();
         }
 
-        SchedulingIfMatch.EnsureVersion(resource.Version, expectedVersion);
+        SchedulingPreconditions.EnsureVersion(resource.Version, expectedVersion);
         if (request.LocationId is { } locationId && locationId != resource.LocationId.Value)
         {
             SchedulingFieldErrors.Throw("locationId", "La sede de un recurso no cambia.");

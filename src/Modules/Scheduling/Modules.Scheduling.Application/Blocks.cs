@@ -251,7 +251,7 @@ public sealed class UpdateBlockHandler(
         await SchedulingAuthorization.EnsureAsync(
             executionContext, tenantModules, command.TenantId, cancellationToken,
             SchedulingPermissions.AppointmentRead, SchedulingPermissions.AvailabilityManage);
-        var expectedVersion = SchedulingIfMatch.Require(command.IfMatch);
+        var expectedVersion = SchedulingPreconditions.RequireVersion(command.IfMatch);
         await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
 
         var block = await blocks.FindAsync(command.TenantId, new AvailabilityBlockId(command.BlockId), cancellationToken)
@@ -264,7 +264,7 @@ public sealed class UpdateBlockHandler(
         BlockInput.EnsureInScope(scope, block.ResourceIds);
         BlockInput.EnsureInScope(scope, resourceIds);
 
-        SchedulingIfMatch.EnsureVersion(block.Version, expectedVersion);
+        SchedulingPreconditions.EnsureVersion(block.Version, expectedVersion);
         await BlockInput.EnsureReferencesAsync(resources, services, command.TenantId, resourceIds, serviceIds, block, cancellationToken);
 
         var now = (await tenantClock.GetAsync(command.TenantId, cancellationToken)).UtcNow;

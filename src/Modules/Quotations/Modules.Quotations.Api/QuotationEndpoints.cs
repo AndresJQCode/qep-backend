@@ -8,6 +8,8 @@ namespace Modules.Quotations.Api;
 
 public static class QuotationEndpoints
 {
+    private const string IfMatchRequired = "A valid If-Match header containing the loaded quotation version is required.";
+
     public static IEndpointRouteBuilder MapQuotationEndpoints(this IEndpointRouteBuilder endpoints)
     {
         var group = endpoints
@@ -339,7 +341,7 @@ public static class QuotationEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        var expectedVersion = QuotationsIfMatch.Require(httpContext.Request.Headers.IfMatch, "quotation");
+        var expectedVersion = QuotationsPreconditions.RequireVersion(httpContext, IfMatchRequired);
 
         var quotation = await dispatcher.SendAsync(
             new SaveQuotationCommand(

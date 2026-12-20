@@ -88,11 +88,10 @@ public static class ShopifyOrderEditEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        if (!ShopifyEndpoints.TryParseVersion(httpContext.Request.Headers.IfMatch, out var version))
-        {
-            throw new PreconditionRequiredException(
-                "precondition.if_match_required", "A valid If-Match header containing the loaded order version is required.");
-        }
+        var version = IfMatchPrecondition.RequireVersion(
+            httpContext.Request.Headers.IfMatch,
+            IfMatchZero.Rejected,
+            "A valid If-Match header containing the loaded order version is required.");
 
         return Results.Ok(await dispatcher.SendAsync(
             new CorrectShopifyOrderCommand(tenantId, orderId, version, request.ShippingParty, request.BuyerNotes, request.Attributes),
