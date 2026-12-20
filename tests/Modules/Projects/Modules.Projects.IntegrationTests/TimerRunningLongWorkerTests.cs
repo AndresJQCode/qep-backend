@@ -5,15 +5,16 @@ using Modules.Projects.Application;
 using Modules.Projects.Domain;
 using Modules.Projects.Infrastructure;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
 using static Modules.Projects.IntegrationTests.TimerRunningLongStoreTests;
 
 namespace Modules.Projects.IntegrationTests;
 
 /// <summary>
-/// Spec 2026-12-20 §6, tarea 6 (rebanada 8): the job of the timer that has been running 8 hours. Own host with the workers off: the test builds
-/// the worker and calls <c>RunOnceAsync</c> with the instant it wants, so «8 hours later» is an argument and not a wait (CA-4). Every test
-/// reads the payload of the outbox event and not only the count.
+/// Spec 2026-12-20 §6, tarea 6 (rebanada 8): el job del cronómetro que lleva 8 horas corriendo. Host propio con los workers apagados: la
+/// prueba arma el worker y llama a <c>RunOnceAsync</c> con el instante que quiere, así que «8 horas después» es un argumento y no una espera
+/// (CA-4). Cada prueba lee el payload del evento del outbox y no sólo el conteo.
 /// </summary>
 public sealed class TimerRunningLongWorkerTests
 {
@@ -26,7 +27,7 @@ public sealed class TimerRunningLongWorkerTests
     private static readonly DateTimeOffset T0 = new(2026, 12, 20, 15, 0, 0, TimeSpan.Zero);
 
     private static Task<(Testcontainers.PostgreSql.PostgreSqlContainer Database, QepApiFactory Factory)> OpenHostAsync() =>
-        OpenAsync(configureServices: RemoveTenantDeletionWorker);
+        OpenAsync(configureServices: TenantDeletionTestSupport.RemoveTenantDeletionWorker);
 
     private static Task<int> RunAsync(QepApiFactory factory, DateTimeOffset now) =>
         ActivatorUtilities.CreateInstance<ProjectsTimerRunningLongWorker>(factory.Services).RunOnceAsync(now, TestContext.Current.CancellationToken);
@@ -88,23 +89,7 @@ public sealed class TimerRunningLongWorkerTests
     }
 
     [Fact]
-    public async Task ASecondPassDoesNotRepeatTheAlert()
-    {
-        var (database, factory) = await OpenHostAsync();
-        await using var _ = database;
-        using var __ = factory;
-        var project = await SaveProjectAsync(factory, Tenant);
-        await StartTimerAsync(factory, project, 0, Walter, T0);
-
-        Assert.Equal(1, await RunAsync(factory, T0.AddHours(8)));
-        Assert.Equal(0, await RunAsync(factory, T0.AddHours(9)));
-
-        var payload = Assert.Single(await EventsAsync(factory));
-        Assert.Equal(Walter, payload.GetProperty("memberId").GetGuid());
-    }
-
-    [Fact]
-    public async Task ATimerOfSevenHoursFiftyNineMinutesDoesNotAlert()
+    public async Task ATimerAlertsFromEightHoursOnwardAndOnlyOnce()
     {
         var (database, factory) = await OpenHostAsync();
         await using var _ = database;
@@ -117,7 +102,11 @@ public sealed class TimerRunningLongWorkerTests
         Assert.False(await IsNotifiedAsync(factory, timerId));
 
         Assert.Equal(1, await RunAsync(factory, T0.AddHours(8)));
-        Assert.Equal(timerId, Assert.Single(await EventsAsync(factory)).GetProperty("timerId").GetGuid());
+        Assert.Equal(0, await RunAsync(factory, T0.AddHours(9)));
+
+        var payload = Assert.Single(await EventsAsync(factory));
+        Assert.Equal(timerId, payload.GetProperty("timerId").GetGuid());
+        Assert.Equal(Walter, payload.GetProperty("memberId").GetGuid());
     }
 
     [Fact]
@@ -130,7 +119,7 @@ public sealed class TimerRunningLongWorkerTests
         var first = await StartTimerAsync(factory, project, 0, Walter, T0);
         Assert.Equal(1, await RunAsync(factory, T0.AddHours(8)));
 
-        // The persona stops it ten minutes later: the alert did not stop it, and the record has the real minutes.
+        // La persona lo detiene diez minutos después: el aviso no lo detuvo, y el registro queda con los minutos reales.
         var stoppedAt = T0.AddHours(8).AddMinutes(10);
         TimeEntry entry;
         await using (var stop = factory.Services.CreateAsyncScope())
@@ -166,7 +155,7 @@ public sealed class TimerRunningLongWorkerTests
         using var __ = factory;
         var project = await SaveProjectAsync(factory, Tenant);
         var timerId = await StartTimerAsync(factory, project, 0, Walter, T0);
-        await RequestTenantDeletionAsync(factory, Tenant);
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, Tenant);
 
         Assert.Equal(0, await RunAsync(factory, T0.AddHours(8)));
 

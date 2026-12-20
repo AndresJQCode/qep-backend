@@ -20,6 +20,8 @@
     <Compile Include="$(MSBuildThisFileDirectory)Shared/ApiEvidence.cs" Link="Shared/ApiEvidence.cs" />
     <!-- Los permisos del titular que declaran las pruebas que invitan, asignan o definen roles (techo de privilegios). -->
     <Compile Include="$(MSBuildThisFileDirectory)Shared/StubPermissions.cs" Link="Shared/StubPermissions.cs" />
+    <!-- Quitar el worker de la eliminación de empresas del host y pedir esa eliminación por el agregado, una sola copia. -->
+    <Compile Include="$(MSBuildThisFileDirectory)Shared/TenantDeletionTestSupport.cs" Link="Shared/TenantDeletionTestSupport.cs" />
     <!-- El bucket en memoria que sustituye a IObjectStorage en las pruebas que suben o descargan archivos. -->
     <Compile Include="$(MSBuildThisFileDirectory)Shared/InMemoryObjectStorage.cs" Link="Shared/InMemoryObjectStorage.cs" />
   </ItemGroup>

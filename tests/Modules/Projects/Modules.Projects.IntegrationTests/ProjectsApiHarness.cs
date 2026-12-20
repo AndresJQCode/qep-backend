@@ -4,7 +4,6 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Modules.Authorization.Application;
 using Modules.Projects.Application;
 using Modules.Tenancy.Application;
@@ -378,30 +377,6 @@ internal static class ProjectsApiHarness
     public static Task<HttpResponseMessage> LogTimeAsync(
         HttpClient client, OpenedBoard opened, string key, object body, string? evidenceFile = null) =>
         SendAsync(client, HttpMethod.Post, $"{opened.StoryUrl(key)}/time-entries", body, evidenceFile);
-
-    /// <summary>Spec 2026-12-09 §2.6: saca el worker de la eliminación de empresas. Una prueba que registra una eliminación
-    /// (<see cref="RequestTenantDeletionAsync"/>) compara filas que ese worker purgaría por detrás.</summary>
-    public static void RemoveTenantDeletionWorker(IServiceCollection services)
-    {
-        var workers = services
-            .Where(descriptor => descriptor.ServiceType == typeof(IHostedService)
-                && descriptor.ImplementationType?.Name == "TenantDeletionWorker")
-            .ToList();
-        foreach (var descriptor in workers)
-        {
-            services.Remove(descriptor);
-        }
-    }
-
-    /// <summary>Spec 2026-12-09 §2.5: la eliminación de la empresa pedida (<c>Running</c>) por el agregado y la unidad de trabajo de
-    /// Tenancy del host, no por <c>INSERT</c> (calco de <c>SupportApiHarness.RequestTenantDeletionAsync</c>).</summary>
-    public static async Task RequestTenantDeletionAsync(QepApiFactory factory, Guid tenantId)
-    {
-        await using var scope = factory.Services.CreateAsyncScope();
-        scope.ServiceProvider.GetRequiredService<ITenantDeletionRepository>().Add(TenantDeletion.Request(
-            new Modules.Tenancy.Domain.TenantId(tenantId), "empresa-eliminada", "Empresa eliminada", null, Guid.CreateVersion7(), DateTimeOffset.UtcNow));
-        await scope.ServiceProvider.GetRequiredService<ITenancyUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
-    }
 
     public sealed class QepApiFactory(string connectionString, Action<IServiceCollection>? configureServices = null)
         : WebApplicationFactory<Program>

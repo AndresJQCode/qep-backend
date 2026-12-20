@@ -59,7 +59,7 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
     // Proyección de escritura de audit.entries (ExcludeFromMigrations): el módulo Audit es dueño de la tabla.
     internal DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
 
-    // Write projection of platform.outbox_messages (ExcludeFromMigrations): Tenancy owns the table. Spec 2026-12-20 (rebanada 8).
+    // Proyección de escritura de platform.outbox_messages (ExcludeFromMigrations): Tenancy es dueño de la tabla. Spec 2026-12-20 (rebanada 8).
     internal DbSet<ProjectsOutboxMessage> Outbox => Set<ProjectsOutboxMessage>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
