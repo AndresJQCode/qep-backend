@@ -5,6 +5,7 @@ using Bootstrapper.Valkey;
 using Bootstrapper.Valkey.Permissions;
 using Bootstrapper.Valkey.Sessions;
 using BuildingBlocks.Application;
+using DotNet.Testcontainers.Containers;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -34,7 +35,7 @@ public sealed class ValkeyAclCompatibilityTests(ValkeyAclServer server) : IClass
     [Fact]
     public async Task SessionCacheWorksUnderTheProductionAcl()
     {
-        await using var harness = await Harness.StartAsync(ConnectionString());
+        await using var harness = await Harness.StartAsync(ConnectionString(), server.Container);
         var identityCache = new ValkeySessionCache(
             harness.Gateway, TimeProvider.System, NullLogger<ValkeySessionCache>.Instance);
         var buyerCache = new ValkeyBuyerSessionCache(
@@ -68,7 +69,7 @@ public sealed class ValkeyAclCompatibilityTests(ValkeyAclServer server) : IClass
     [Fact]
     public async Task TenantVersionWorksUnderTheProductionAcl()
     {
-        await using var harness = await Harness.StartAsync(ConnectionString());
+        await using var harness = await Harness.StartAsync(ConnectionString(), server.Container);
         var memberships = new CountingMembershipDirectory();
         var authorization = new CachedAuthorizationService(
             new AuthorizationService(memberships, null!, null!, new ModuleEntitlementMask([]), null!),
@@ -102,7 +103,7 @@ public sealed class ValkeyAclCompatibilityTests(ValkeyAclServer server) : IClass
     [Fact]
     public async Task DoorbellsWorkUnderTheProductionAcl()
     {
-        await using var harness = await Harness.StartAsync(ConnectionString());
+        await using var harness = await Harness.StartAsync(ConnectionString(), server.Container);
         var doorbell = new ValkeyQueueDoorbell(harness.Gateway);
         using var listener = doorbell.Listen(DoorbellQueues.Outbox);
         var deadline = DateTime.UtcNow.AddSeconds(5);
@@ -129,7 +130,7 @@ public sealed class ValkeyAclCompatibilityTests(ValkeyAclServer server) : IClass
     [Fact]
     public async Task TouchGateAndLeaderWorkUnderTheProductionAcl()
     {
-        await using var harness = await Harness.StartAsync(ConnectionString());
+        await using var harness = await Harness.StartAsync(ConnectionString(), server.Container);
         var gate = new ValkeyApiKeyTouchGate(harness.Gateway);
 
         var keyId = Guid.CreateVersion7();
@@ -234,7 +235,7 @@ public sealed class ValkeyAclCompatibilityTests(ValkeyAclServer server) : IClass
 
         public IDatabase Database => _connection.Multiplexer!.GetDatabase();
 
-        public static async Task<Harness> StartAsync(string connectionString)
+        public static async Task<Harness> StartAsync(string connectionString, IContainer container)
         {
             var configuration = new ConfigurationBuilder()
                 .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Valkey"] = connectionString })
@@ -252,7 +253,7 @@ public sealed class ValkeyAclCompatibilityTests(ValkeyAclServer server) : IClass
             var gateway = new ValkeyGateway(
                 connection, options, new ValkeyMetrics(factory, connection), NullLogger<ValkeyGateway>.Instance);
             await connection.StartAsync(Ct);
-            await ValkeyTestServer.WaitConnectedAsync(connection, Ct);
+            await ValkeyTestServer.WaitConnectedAsync(connection, container, Ct);
             return new Harness(provider, connection, gateway, fallbacks);
         }
 
