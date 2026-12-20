@@ -81,7 +81,7 @@ public sealed class UpdateSettingsHandler(
         await SchedulingAuthorization.EnsureAsync(
             executionContext, tenantModules, command.TenantId, cancellationToken,
             SchedulingPermissions.AppointmentRead, SchedulingPermissions.SettingsManage);
-        var expectedVersion = IfMatchPrecondition.RequireVersion(command.IfMatch, IfMatchZero.Rejected, SchedulingPreconditions.IfMatchRequired);
+        var expectedVersion = SchedulingPreconditions.RequireVersion(command.IfMatch);
         await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
         await firstAccess.EnsureAsync(command.TenantId, cancellationToken);
 

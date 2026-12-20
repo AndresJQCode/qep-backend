@@ -251,7 +251,7 @@ public sealed class UpdateBlockHandler(
         await SchedulingAuthorization.EnsureAsync(
             executionContext, tenantModules, command.TenantId, cancellationToken,
             SchedulingPermissions.AppointmentRead, SchedulingPermissions.AvailabilityManage);
-        var expectedVersion = IfMatchPrecondition.RequireVersion(command.IfMatch, IfMatchZero.Rejected, SchedulingPreconditions.IfMatchRequired);
+        var expectedVersion = SchedulingPreconditions.RequireVersion(command.IfMatch);
         await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
 
         var block = await blocks.FindAsync(command.TenantId, new AvailabilityBlockId(command.BlockId), cancellationToken)

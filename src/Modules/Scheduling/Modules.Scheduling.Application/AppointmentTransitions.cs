@@ -32,7 +32,7 @@ public sealed class AppointmentTransitions(
         await SchedulingAuthorization.EnsureAsync(
             executionContext, tenantModules, tenantId, cancellationToken,
             SchedulingPermissions.AppointmentRead, SchedulingPermissions.AppointmentManage);
-        var expectedVersion = IfMatchPrecondition.RequireVersion(ifMatch, IfMatchZero.Rejected, SchedulingPreconditions.IfMatchRequired);
+        var expectedVersion = SchedulingPreconditions.RequireVersion(ifMatch);
 
         var appointment = await appointments.FindAsync(tenantId, new AppointmentId(appointmentId), cancellationToken)
             ?? throw SchedulingNotFound.Appointment(appointmentId);

@@ -127,7 +127,7 @@ public sealed class UpdateRecurringConceptHandler(
     {
         await PayrollAuthorization.EnsureAsync(
             executionContext, tenantModules, command.TenantId, cancellationToken, PayrollPermissions.SettingsManage);
-        var expectedVersion = IfMatchPrecondition.RequireVersion(command.IfMatch, IfMatchZero.Rejected, PayrollSupport.IfMatchRequired);
+        var expectedVersion = PayrollSupport.RequireVersion(command.IfMatch);
         await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
         await companies.RequireAsync(command.TenantId, command.CompanyId, cancellationToken);
         await employees.RequireInCompanyAsync(command.TenantId, command.CompanyId, command.EmployeeId, cancellationToken);

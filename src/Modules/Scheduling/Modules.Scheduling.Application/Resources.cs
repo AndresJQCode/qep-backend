@@ -150,7 +150,7 @@ public sealed class UpdateResourceHandler(
             throw SchedulingAuthorization.Denied();
         }
 
-        var expectedVersion = IfMatchPrecondition.RequireVersion(command.IfMatch, IfMatchZero.Rejected, SchedulingPreconditions.IfMatchRequired);
+        var expectedVersion = SchedulingPreconditions.RequireVersion(command.IfMatch);
         await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
 
         var resource = await resources.FindAsync(command.TenantId, new ResourceId(command.ResourceId), cancellationToken)

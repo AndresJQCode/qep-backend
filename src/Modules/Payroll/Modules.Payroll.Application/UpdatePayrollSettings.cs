@@ -32,7 +32,7 @@ public sealed class UpdatePayrollSettingsHandler(
     {
         await PayrollAuthorization.EnsureAsync(
             executionContext, tenantModules, command.TenantId, cancellationToken, PayrollPermissions.SettingsManage);
-        var expectedVersion = IfMatchPrecondition.RequireVersion(command.IfMatch, IfMatchZero.Accepted, PayrollSupport.IfMatchRequired);
+        var expectedVersion = PayrollSupport.RequireVersionOrZero(command.IfMatch);
         await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
 
         var company = await companies.RequireAsync(command.TenantId, command.CompanyId, cancellationToken);

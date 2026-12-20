@@ -1,3 +1,5 @@
+using BuildingBlocks.Application;
+
 namespace Modules.Hr.Application;
 
 /// <summary>
@@ -7,5 +9,9 @@ namespace Modules.Hr.Application;
 /// </summary>
 internal static class HrPreconditions
 {
-    public const string IfMatchRequired = "A valid If-Match header containing the loaded record version is required.";
+    private const string IfMatchRequired = "A valid If-Match header containing the loaded record version is required.";
+
+    /// <summary>La versión cargada del <c>If-Match</c>; el 0 no vale (el recurso ya existe). Sin un valor válido: 428 con el mensaje de Hr.</summary>
+    public static long RequireVersion(string? ifMatch) =>
+        IfMatchPrecondition.RequireVersion(ifMatch, IfMatchZero.Rejected, IfMatchRequired);
 }

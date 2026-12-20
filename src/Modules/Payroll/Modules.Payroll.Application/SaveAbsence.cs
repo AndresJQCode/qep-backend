@@ -119,7 +119,7 @@ public sealed class UpdateAbsenceHandler(
         await PayrollAuthorization.EnsureAsync(
             executionContext, tenantModules, command.TenantId, cancellationToken,
             PayrollPermissions.PeriodRead, PayrollPermissions.PeriodManage);
-        var expectedVersion = IfMatchPrecondition.RequireVersion(command.IfMatch, IfMatchZero.Rejected, PayrollSupport.IfMatchRequired);
+        var expectedVersion = PayrollSupport.RequireVersion(command.IfMatch);
         await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
 
         // The repository filters by tenant and id only: the company and the employee of the route must be the absence's own.

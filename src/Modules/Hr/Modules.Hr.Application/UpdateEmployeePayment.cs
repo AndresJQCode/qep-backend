@@ -32,7 +32,7 @@ public sealed class UpdateEmployeePaymentHandler(
             HrPermissions.EmployeeRead,
             HrPermissions.ContractRead,
             HrPermissions.ContractManage);
-        var expectedVersion = IfMatchPrecondition.RequireVersion(command.IfMatch, IfMatchZero.Rejected, HrPreconditions.IfMatchRequired);
+        var expectedVersion = HrPreconditions.RequireVersion(command.IfMatch);
         await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
 
         var employee = await employees.FindAsync(command.TenantId, new EmployeeId(command.EmployeeId), cancellationToken)

@@ -21,7 +21,7 @@ public sealed class RemoveAssignmentHandler(
     public async Task<EmployeeDetailDto> HandleAsync(RemoveAssignmentCommand command, CancellationToken cancellationToken)
     {
         await writes.AuthorizeAsync(command.TenantId, cancellationToken);
-        var expectedVersion = IfMatchPrecondition.RequireVersion(command.IfMatch, IfMatchZero.Rejected, HrPreconditions.IfMatchRequired);
+        var expectedVersion = HrPreconditions.RequireVersion(command.IfMatch);
 
         var employee = await writes.LoadEmployeeAsync(command.TenantId, command.EmployeeId, cancellationToken);
         HrSettingsSupport.EnsureVersion(employee.Version, expectedVersion);
