@@ -415,3 +415,21 @@ internal sealed class FakeProjectsCustomerLookup : IProjectsCustomerLookup
     public Task<ProjectsCustomerFacts?> FindAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken) =>
         Task.FromResult(Customers.GetValueOrDefault(customerId));
 }
+
+/// <summary>El compositor del tablero con dobles vacíos de tiempo (sin registros ni cronómetro) y sin membresía: lo que las pruebas que sólo
+/// miran otra cosa del tablero necesitan sin repetir el constructor. Las que miran las horas o el cronómetro pasan sus dobles.</summary>
+internal static class TestBoardComposer
+{
+    public static ProjectBoardComposer Create(
+        IExecutionContext context,
+        IProjectsMemberDirectory members,
+        ITimeEntryRepository? entries = null,
+        IStoryTimerRepository? timers = null,
+        Guid? memberId = null) =>
+        new(
+            context,
+            members,
+            entries ?? new FakeTimeEntryRepository(),
+            timers ?? new FakeStoryTimerRepository(),
+            new ProjectsCaller(new FakeMembershipDirectory(memberId), context));
+}

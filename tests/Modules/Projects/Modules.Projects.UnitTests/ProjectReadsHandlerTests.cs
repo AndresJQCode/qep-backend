@@ -15,6 +15,10 @@ public sealed class ProjectReadsHandlerTests
     private readonly FakeProjectRepository _projects = new();
     private readonly FakeProjectsQuotationSource _quotations = new();
     private readonly FakeProjectsMemberDirectory _members = new();
+    private readonly FakeTimeEntryRepository _entries = new();
+    private readonly FakeStoryTimerRepository _timers;
+
+    public ProjectReadsHandlerTests() => _timers = new FakeStoryTimerRepository(_projects);
 
     private ListProjectsHandler ListHandler(params string[] permissions) => new(
         new FakeExecutionContext(Tenant, permissions),
@@ -59,7 +63,7 @@ public sealed class ProjectReadsHandlerTests
             new FakeExecutionContext(Tenant, ProjectsPermissions.Read),
             new FakeTenantModules(),
             _projects,
-            new ProjectBoardComposer(new FakeExecutionContext(Tenant, ProjectsPermissions.Read), _members));
+            TestBoardComposer.Create(new FakeExecutionContext(Tenant, ProjectsPermissions.Read), _members));
 
         var board = await handler.HandleAsync(new GetProjectQuery(Tenant, project.Id), CancellationToken.None);
 
@@ -90,7 +94,7 @@ public sealed class ProjectReadsHandlerTests
             new FakeExecutionContext(Tenant, ProjectsPermissions.Read),
             new FakeTenantModules(),
             _projects,
-            new ProjectBoardComposer(new FakeExecutionContext(Tenant, ProjectsPermissions.Read), _members));
+            TestBoardComposer.Create(new FakeExecutionContext(Tenant, ProjectsPermissions.Read), _members));
 
         var board = await handler.HandleAsync(new GetProjectQuery(Tenant, project.Id), CancellationToken.None);
 
@@ -115,7 +119,7 @@ public sealed class ProjectReadsHandlerTests
     private async Task<ProjectBoardDto> BoardAsync(Project project, params string[] permissions)
     {
         var context = new FakeExecutionContext(Tenant, permissions);
-        return await new GetProjectHandler(context, new FakeTenantModules(), _projects, new ProjectBoardComposer(context, _members))
+        return await new GetProjectHandler(context, new FakeTenantModules(), _projects, TestBoardComposer.Create(context, _members))
             .HandleAsync(new GetProjectQuery(Tenant, project.Id), CancellationToken.None);
     }
 
@@ -129,8 +133,68 @@ public sealed class ProjectReadsHandlerTests
         Assert.Null(board.PausedAt);
         Assert.Null(board.PausedByName);
         Assert.Equal(
-            ["MoveStory", "EditStory", "CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase", "Pause"],
+            ["MoveStory", "EditStory", "LogTime", "CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase", "Pause"],
             board.AllowedActions);
+    }
+
+    private static Project WithThreeStories(Guid tenant) =>
+        Project.CreateFromQuotation(
+            tenant,
+            "Portal",
+            MemberId,
+            new ProjectQuotationOrigin(Guid.CreateVersion7(), "COT-0004", ClientId, "Verde Esencial S.A.S."),
+            new QuotedScope(
+                [],
+                [
+                    new QuotedItem(Guid.CreateVersion7(), "Uno", null, null, []),
+                    new QuotedItem(Guid.CreateVersion7(), "Dos", null, null, []),
+                    new QuotedItem(Guid.CreateVersion7(), "Tres", null, null, []),
+                ],
+                string.Empty,
+                string.Empty),
+            null,
+            DateTimeOffset.UtcNow);
+
+    private async Task<ProjectBoardDto> BoardWithTimeAsync(Project project, Guid? memberId)
+    {
+        var context = new FakeExecutionContext(Tenant, ProjectsPermissions.Read, ProjectsPermissions.Work);
+        return await new GetProjectHandler(
+                context, new FakeTenantModules(), _projects, TestBoardComposer.Create(context, _members, _entries, _timers, memberId))
+            .HandleAsync(new GetProjectQuery(Tenant, project.Id), CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TheBoardCarriesLoggedMinutesPerStoryFromOneSum()
+    {
+        var project = WithThreeStories(Tenant);
+        _projects.Add(project);
+        var today = new DateOnly(2026, 12, 20);
+        _entries.Stored.Add(project.LogTime(project.Stories[0].Id, MemberId, today, 30, null, today, DateTimeOffset.UtcNow));
+        _entries.Stored.Add(project.LogTime(project.Stories[0].Id, MemberId, today, 45, null, today, DateTimeOffset.UtcNow));
+
+        var board = await BoardWithTimeAsync(project, MemberId);
+
+        Assert.Equal([75, 0, 0], board.Stories.OrderBy(story => story.Key).Select(story => story.LoggedMinutes));
+        Assert.Equal(1, _entries.SumCalls);
+    }
+
+    [Fact]
+    public async Task TheBoardShowsMyRunningTimerOnlyForThisProject()
+    {
+        var project = WithThreeStories(Tenant);
+        var other = WithThreeStories(Tenant);
+        _projects.Add(project);
+        _projects.Add(other);
+        var startedAt = new DateTimeOffset(2026, 12, 20, 15, 0, 0, TimeSpan.Zero);
+        _timers.Stored.Add(project.StartTimer(project.Stories[1].Id, MemberId, startedAt));
+
+        var mine = await BoardWithTimeAsync(project, MemberId);
+        var elsewhere = await BoardWithTimeAsync(other, MemberId);
+        var withoutMembership = await BoardWithTimeAsync(project, null);
+
+        Assert.Equal(new MyRunningTimerDto(project.Stories[1].Id, startedAt), mine.MyRunningTimer);
+        Assert.Null(elsewhere.MyRunningTimer);
+        Assert.Null(withoutMembership.MyRunningTimer);
     }
 
     [Fact]
