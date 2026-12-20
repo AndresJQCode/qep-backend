@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-20 — Mergeado a `develop`, sin push: **un cronómetro con 8 horas o más avisa una sola vez en la campana a su dueño (`ProjectTimerRunningLong`) sin detenerse; job de Projects por outbox y migración aditiva `AddTimerRunningLongNotice`.**
+  Rama `feature/timer-running-long-alert`, tarjeta https://trello.com/c/XGqkBI2u.
 - 2026-12-20 — Mergeado a `develop`, sin push: **la lectura del `If-Match` (428) vive una sola vez en `BuildingBlocks.Application.IfMatchPrecondition`: 29 copias de 24 módulos migradas con su mensaje y su regla del cero idénticos, `IfMatchConsolidationTests` falla si aparece una copia nueva (sólo Wms y R2 listados); sin cambio de contrato HTTP ni migración.**
   Rama `chore/if-match-buildingblocks-585`, merge `e0ede481d`, tarjeta https://trello.com/c/HyiJomkS.
 - 2026-12-20 — Mergeado a `develop`, sin push: **cada persona registra tiempo por historia con un cronómetro (uno por persona) o a mano; `loggedMinutes` y `myRunningTimer` en el tablero, y `has_time` ya frena el borrado; migración aditiva `AddTimeTracking`.**
