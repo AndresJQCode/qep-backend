@@ -345,3 +345,10 @@ pedido queda en 26 sentencias contra un tope de 25; la diferencia es el `AsSplit
 
 Si el owner elige A o C, es un paso más sobre esta misma rama (la constante y el `<remarks>`, o el `WithAggregate` y su
 prueba), con la prueba del tope como RED/GREEN.
+
+## Desviaciones registradas al implementar (2026-12-20)
+
+- (a) Por la decisión del owner (APROBADO 2026-12-19, opción A), `OrderDetailBudget` sube a 30 y `QuotationDetailBudget` queda en 25, con el pedido en 26 y la cotización en 22; el spec decía «el plan no sube el tope».
+- (b) `QuotationCustomerLookupContactsTests.cs` también se tocó, sólo por el constructor nuevo, para que compile.
+- (c) Store tiene 31 casos: el spec contó 29 atributos, pero hay un `Theory` con 3 `InlineData`.
+- (d) Revisión de llamadores de Quotations Application: Quotations no referencia Customers ni Companies y no crea ni borra clientes ni empresas, así que el memo no le cambia ninguna respuesta.
