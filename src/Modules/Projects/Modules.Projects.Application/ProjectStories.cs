@@ -77,11 +77,17 @@ public static class ProjectBoardActions
         return actions;
     }
 
-    /// <summary><paramref name="canDelete"/> es la regla de borrado ya resuelta (permiso, alcance y tiempo), que se comprueba una sola vez
-    /// en <c>ProjectStoryDetailComposer.CanDeleteAsync</c>.</summary>
-    public static IReadOnlyList<string> ForStory(IExecutionContext executionContext, bool canDelete)
+    /// <summary><paramref name="canDelete"/> es la regla de borrado ya resuelta (permiso, alcance, tiempo y estado), que se comprueba una sola
+    /// vez en <c>ProjectStoryDetailComposer.CanDeleteAsync</c>. Con el proyecto pausado el detalle no ofrece nada: ni mover, ni editar, ni
+    /// borrar, porque las tres responderían 422 <c>paused</c>.</summary>
+    public static IReadOnlyList<string> ForStory(IExecutionContext executionContext, ProjectStatus status, bool canDelete)
     {
         var actions = new List<string>();
+        if (status == ProjectStatus.Paused)
+        {
+            return actions;
+        }
+
         AddWork(executionContext, actions);
         if (canDelete)
         {
@@ -183,15 +189,16 @@ public sealed class ProjectStoryDetailComposer(
                         row.OccurredAt, NameOf(row.ActorMemberId) ?? ProjectBoardComposer.NoName, row.Kind.ToString(), from, to);
                 })
                 .ToList(),
-            ProjectBoardActions.ForStory(executionContext, await CanDeleteAsync(tenantId, project, story, cancellationToken)),
+            ProjectBoardActions.ForStory(executionContext, project.Status, await CanDeleteAsync(tenantId, project, story, cancellationToken)),
             project.Version);
         return new ProjectStoryResult(detail, project.Version);
     }
 
-    /// <summary>Borrar se ofrece con <c>projects.manage</c>, si el alcance lo permite y si no tiene tiempo; el puerto de tiempo sólo se
-    /// consulta cuando las dos primeras condiciones se cumplen.</summary>
+    /// <summary>Borrar se ofrece con <c>projects.manage</c>, con el proyecto activo, si el alcance lo permite y si no tiene tiempo; el puerto
+    /// de tiempo sólo se consulta cuando las condiciones anteriores se cumplen (con el proyecto pausado no se consulta).</summary>
     private async Task<bool> CanDeleteAsync(Guid tenantId, Project project, ProjectStory story, CancellationToken cancellationToken) =>
         executionContext.HasPermission(ProjectsPermissions.Manage)
+        && project.Status == ProjectStatus.Active
         && project.CanRemoveStory(story)
         && !await timeProbe.HasTimeAsync(tenantId, story.Id, cancellationToken);
 }
