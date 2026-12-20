@@ -19,12 +19,19 @@ namespace Modules.Quotations.IntegrationTests;
 /// (porcentajes de impuesto en una lista, memo de retenciones, conexiones en una lectura):
 /// <c>GET quotations/{id}</c> = 24 sentencias, <c>GET orders/{id}</c> = 24 sentencias,
 /// con dos líneas y cuenta de cobro de una empresa CO.
+/// <para>
+/// Medido el 2026-12-19: <c>GET quotations/{id}</c> = 22, <c>GET orders/{id}</c> = 26. El pedido sumó 4 el 2026-12-11
+/// (<c>3e1595485</c>, <c>AsSplitQuery</c> en <c>OrderRepository.WithAggregate</c>: el pedido y una sentencia por
+/// colección) y los dos bajaron 2 al compartir el memo del cliente y la empresa (<c>QuotationRequestMemo</c>). El tope
+/// del pedido es 30 por decisión del owner (2026-12-19, tarjeta 578): 4 de sus 26 sentencias son el split, y se aceptan
+/// por el producto cartesiano que evita. El de la cotización sigue en 25.
+/// </para>
 /// </remarks>
 public sealed class RequestQueryBudgetApiTests(SharedQuotationsHost sharedHost) : IClassFixture<SharedQuotationsHost>
 {
     private const int QuotationDetailBudget = 25;
 
-    private const int OrderDetailBudget = 25;
+    private const int OrderDetailBudget = 30;
 
     [Fact]
     public async Task GettingAQuotationStaysWithinItsQueryBudget()
