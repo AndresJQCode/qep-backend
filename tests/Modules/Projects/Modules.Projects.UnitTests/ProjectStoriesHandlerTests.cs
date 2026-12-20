@@ -169,4 +169,43 @@ public sealed class ProjectStoriesHandlerTests
         Assert.Equal("concurrency.conflict", update.Code);
         Assert.Equal("concurrency.conflict", move.Code);
     }
+
+    [Fact]
+    public async Task EditingAStoryOnAPausedProjectIs422PausedBeforeTheAssigneeCheck()
+    {
+        var project = StoredProject();
+        var story = project.Stories[0];
+        project.Pause(Lina, Now);
+
+        var exception = await Assert.ThrowsAsync<ProjectsDomainException>(() => UpdateHandler().HandleAsync(
+            new UpdateProjectStoryCommand(
+                Tenant, project.Id, story.Id, project.Version, SameStoryWith("Capacitación del equipo", Walter, [])),
+            CancellationToken.None));
+
+        Assert.Equal("projects.project.paused", exception.Code);
+        Assert.Empty(_audit.Entries);
+        Assert.Equal(0, _unitOfWork.Saves);
+        Assert.Equal("Capacitación", story.Title);
+    }
+
+    [Fact]
+    public async Task MovingAStoryOnAPausedProjectIs422Paused()
+    {
+        var project = StoredProject();
+        var story = project.Stories[0];
+        project.Pause(Lina, Now);
+
+        var toAnother = await Assert.ThrowsAsync<ProjectsDomainException>(() => MoveHandler().HandleAsync(
+            new MoveProjectStoryCommand(Tenant, project.Id, story.Id, project.Version, new MoveProjectStoryRequest("Done")),
+            CancellationToken.None));
+        var toTheSame = await Assert.ThrowsAsync<ProjectsDomainException>(() => MoveHandler().HandleAsync(
+            new MoveProjectStoryCommand(Tenant, project.Id, story.Id, project.Version, new MoveProjectStoryRequest("ToDo")),
+            CancellationToken.None));
+
+        Assert.Equal("projects.project.paused", toAnother.Code);
+        Assert.Equal("projects.project.paused", toTheSame.Code);
+        Assert.Empty(_audit.Entries);
+        Assert.Equal(0, _unitOfWork.Saves);
+        Assert.Equal(StoryColumn.ToDo, story.Column);
+    }
 }

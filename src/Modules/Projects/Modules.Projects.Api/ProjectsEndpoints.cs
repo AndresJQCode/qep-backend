@@ -107,6 +107,24 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
+        group.MapPost("/{id:guid}/pause", PauseAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Produces<ProjectBoardDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        group.MapPost("/{id:guid}/resume", ResumeAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Produces<ProjectBoardDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
         group.MapGet("/{id:guid}/stories/{storyId:guid}", GetStoryAsync)
             .RequireAuthorization(ProjectsPermissions.Read)
             .Produces<ProjectStoryDetailDto>()
@@ -315,6 +333,20 @@ public static class ProjectsEndpoints
             new AddProjectOptionalPhaseCommand(tenantId, id, phaseId, ProjectsIfMatch.RequireVersion(httpContext, "project")), cancellationToken);
         return Results.Created($"/api/v1/tenants/{tenantId}/projects/{id}", board);
     }
+
+    /// <summary>Pausa el proyecto (sin cuerpo: el id va en la ruta) y devuelve el tablero entero con 200: no crea un recurso, y la pantalla que
+    /// pausa es el tablero, que repinta estado, <c>pausedAt</c>, <c>pausedByName</c>, <c>allowedActions</c> y la versión nueva sin un
+    /// segundo viaje.</summary>
+    private static async Task<IResult> PauseAsync(
+        Guid tenantId, Guid id, IRequestDispatcher dispatcher, HttpContext httpContext, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new PauseProjectCommand(tenantId, id, ProjectsIfMatch.RequireVersion(httpContext, "project")), cancellationToken));
+
+    /// <summary>Reanuda el proyecto pausado y devuelve el tablero entero con 200, por la misma razón que pausarlo.</summary>
+    private static async Task<IResult> ResumeAsync(
+        Guid tenantId, Guid id, IRequestDispatcher dispatcher, HttpContext httpContext, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new ResumeProjectCommand(tenantId, id, ProjectsIfMatch.RequireVersion(httpContext, "project")), cancellationToken));
 
     /// <summary>Renombra una épica y devuelve el tablero entero, por la misma razón que crearla.</summary>
     private static async Task<IResult> RenameEpicAsync(

@@ -105,6 +105,9 @@ Cómo paga el comprador un pedido de la tienda: **Contra entrega**, **Transferen
 **Pago en tienda** (`PayInStore`):
 Método de pago en que se paga al recoger; sólo con recoger en tienda.
 
+**Pausado** (`Paused`):
+Estado del proyecto en que no se mueven historias ni se registra tiempo.
+
 **Plan de pagos** e **Hito** (`ProjectMilestone`):
 Cobros acordados de un proyecto y cada uno de ellos.
 

@@ -8,7 +8,7 @@ public sealed record AddProjectOptionalPhaseCommand(Guid TenantId, Guid ProjectI
 
 /// <summary>
 /// Agrega al proyecto una fase opcional que el cliente no aceptó al aprobar (spec 2026-12-19, rebanada 5): su épica al final y una historia
-/// por ítem en <c>ToDo</c>, dentro del alcance cotizado. Orden: permiso de gestionar, proyecto 404, versión 412, 409
+/// por ítem en <c>ToDo</c>, dentro del alcance cotizado. Orden: permiso de gestionar, proyecto 404, versión 412, 422 <c>paused</c>, 409
 /// <c>phase_already_added</c> y el agregado (422 <c>phase_not_optional</c>). El 409 vive aquí y no en el dominio porque
 /// <see cref="ResourceConflictException"/> es de <c>BuildingBlocks.Application</c> y el dominio sólo lanza 422 (precedente:
 /// <c>ProjectQuotationGate</c>); una fase obligatoria también está aceptada, pero no es opcional y sale 422. La fase sale de la foto del
@@ -38,7 +38,7 @@ public sealed class AddProjectOptionalPhaseHandler(
 
         var project = await projects.FindAsync(command.TenantId, command.ProjectId, cancellationToken)
             ?? throw ProjectsNotFound.Project(command.ProjectId);
-        ProjectVersions.Ensure(project, command.ExpectedVersion);
+        ProjectBoardWriteGate.Ensure(project, command.ExpectedVersion);
 
         if (project.QuotedScope?.FindPhase(command.PhaseId) is { IsAddedOptional: true })
         {

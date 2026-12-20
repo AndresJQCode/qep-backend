@@ -164,6 +164,8 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         project.Property(value => value.QuotationId).HasColumnName("quotation_id");
         project.Property(value => value.QuotationNumber).HasColumnName("quotation_number").HasMaxLength(20);
         project.Property(value => value.ResponsibleMemberId).HasColumnName("responsible_member_id");
+        project.Property(value => value.PausedAt).HasColumnName("paused_at");
+        project.Property(value => value.PausedByMemberId).HasColumnName("paused_by_member_id");
         project.Property(value => value.QuotedScope)
             .HasColumnName("quoted_scope")
             .HasColumnType("jsonb")
