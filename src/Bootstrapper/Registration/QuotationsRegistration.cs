@@ -367,6 +367,9 @@ internal static class QuotationsRegistration
         // lo impide a proposito — y el composition root cablea los puertos que declara
         // `quotations` contra los repositorios que ya registraron AddCustomersInfrastructure y
         // AddCatalogInfrastructure.
+        // El cliente y la empresa que leen los adaptadores de abajo se memoizan por request en un solo lugar: sin él, la
+        // misma fila viaja una vez por adaptador.
+        services.AddScoped<QuotationRequestMemo>();
         services.AddScoped<IQuotationCustomerLookup, QuotationCustomerLookup>();
         services.AddScoped<IQuotationAdvisorLookup, QuotationAdvisorLookup>();
         // Spec 2026-12-15 §2: los roles y las tarifas de Proyectos para estimar y sugerir (Quotations no referencia Projects), y la regla

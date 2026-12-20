@@ -53,8 +53,9 @@ public sealed class QuotationCustomerBillingProfileRefTests
             },
             false,
             Now);
+        var repository = new FakeCustomerRepository(customer);
         var lookup = new QuotationCustomerLookup(
-            new FakeCustomerRepository(customer), new Geography(), new CatalogRates(Retefuente), companies: null!);
+            repository, new QuotationRequestMemo(repository, new FakeCompanyRepository()), new Geography(), new CatalogRates(Retefuente), companies: null!);
 
         var found = await lookup.FindAsync(TenantId, customer.Id.Value, TestContext.Current.CancellationToken);
 
@@ -106,17 +107,6 @@ public sealed class QuotationCustomerBillingProfileRefTests
             new CustomerContactInfo { Phone = "310 935 2187", Country = Customer.ColombiaCountryCode, CityId = CityId },
             new CustomerCommercialInfo { ClassificationId = null },
             Now);
-
-    private sealed class CatalogRates(params CustomerTaxRateRef[] rates) : ICustomerTaxRateLookup
-    {
-        public Task<IReadOnlyDictionary<Guid, CustomerTaxRateRef>> FindManyAsync(
-            Guid tenantId, IReadOnlyCollection<Guid> taxRateIds, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyDictionary<Guid, CustomerTaxRateRef>>(
-                rates.Where(rate => taxRateIds.Contains(rate.Id)).ToDictionary(rate => rate.Id));
-
-        public Task<IReadOnlyList<CustomerTaxRateRef>> ListWithholdingAsync(
-            Guid tenantId, CancellationToken cancellationToken) => throw new NotSupportedException();
-    }
 
     private sealed class Geography : ICustomerGeographyLookup
     {
