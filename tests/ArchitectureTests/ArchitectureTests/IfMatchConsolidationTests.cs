@@ -42,8 +42,6 @@ public sealed class IfMatchConsolidationTests
         ["src/Modules/Messaging/Modules.Messaging.Api/MessagingEndpoints.cs"] = Pending,
         ["src/Modules/Payroll/Modules.Payroll.Application/PayrollIfMatch.cs"] = Pending,
         ["src/Modules/Pos/Modules.Pos.Api/PosEndpoints.cs"] = Pending,
-        ["src/Modules/Projects/Modules.Projects.Api/ProjectsIfMatch.cs"] = Pending,
-        ["src/Modules/Purchases/Modules.Purchases.Api/PurchasesIfMatch.cs"] = Pending,
         ["src/Modules/Quotations/Modules.Quotations.Api/CarrierEndpoints.cs"] = Pending,
         ["src/Modules/Quotations/Modules.Quotations.Api/OrderEndpoints.cs"] = Pending,
         ["src/Modules/Quotations/Modules.Quotations.Api/OrdersExportLayoutEndpoints.cs"] = Pending,
@@ -56,7 +54,6 @@ public sealed class IfMatchConsolidationTests
         ["src/Modules/Support/Modules.Support.Api/SupportEndpoints.cs"] = Pending,
         ["src/Modules/Tenancy/Modules.Tenancy.Api/IfMatchHeader.cs"] = Pending,
         ["src/Modules/Tenancy/Modules.Tenancy.Api/MembershipEndpoints.cs"] = Pending,
-        ["src/Modules/Wholesale/Modules.Wholesale.Api/WholesaleIfMatch.cs"] = Pending,
 
     };
 

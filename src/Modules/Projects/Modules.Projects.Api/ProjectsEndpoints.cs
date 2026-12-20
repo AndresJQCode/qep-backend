@@ -8,6 +8,11 @@ namespace Modules.Projects.Api;
 
 public static class ProjectsEndpoints
 {
+    private const string IfMatchRequired = "A valid If-Match header containing the loaded project version is required.";
+
+    private static long RequireVersion(HttpContext httpContext) =>
+        IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, IfMatchRequired);
+
     public static IEndpointRouteBuilder MapProjectsEndpoints(this IEndpointRouteBuilder endpoints)
     {
         // Tenant en la ruta, como loans y suppliers: la política frena a quien no tiene el permiso y el handler
@@ -265,7 +270,7 @@ public static class ProjectsEndpoints
         Ok(
             httpContext,
             await dispatcher.SendAsync(
-                new UpdateProjectStoryCommand(tenantId, id, storyId, ProjectsIfMatch.RequireVersion(httpContext, "project"), request),
+                new UpdateProjectStoryCommand(tenantId, id, storyId, RequireVersion(httpContext), request),
                 cancellationToken));
 
     private static async Task<IResult> MoveStoryAsync(
@@ -279,7 +284,7 @@ public static class ProjectsEndpoints
         Ok(
             httpContext,
             await dispatcher.SendAsync(
-                new MoveProjectStoryCommand(tenantId, id, storyId, ProjectsIfMatch.RequireVersion(httpContext, "project"), request),
+                new MoveProjectStoryCommand(tenantId, id, storyId, RequireVersion(httpContext), request),
                 cancellationToken));
 
     /// <summary>Crea una historia y devuelve su detalle con la versión nueva: la pantalla abre el panel de la historia recién creada y manda el
@@ -294,7 +299,7 @@ public static class ProjectsEndpoints
         CancellationToken cancellationToken)
     {
         var created = await dispatcher.SendAsync(
-            new CreateProjectStoryCommand(tenantId, id, ProjectsIfMatch.RequireVersion(httpContext, "project"), request),
+            new CreateProjectStoryCommand(tenantId, id, RequireVersion(httpContext), request),
             cancellationToken);
         httpContext.Response.Headers.ETag = $"\"{created.Version}\"";
         return Results.Created($"/api/v1/tenants/{tenantId}/projects/{id}/stories/{created.Story.Id}", created.Story);
@@ -306,7 +311,7 @@ public static class ProjectsEndpoints
     private static async Task<IResult> DeleteStoryAsync(
         Guid tenantId, Guid id, Guid storyId, IRequestDispatcher dispatcher, HttpContext httpContext, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(
-            new DeleteProjectStoryCommand(tenantId, id, storyId, ProjectsIfMatch.RequireVersion(httpContext, "project")), cancellationToken));
+            new DeleteProjectStoryCommand(tenantId, id, storyId, RequireVersion(httpContext)), cancellationToken));
 
     /// <summary>Crea una épica y devuelve el tablero entero: la pantalla que gestiona épicas es el tablero y necesita la versión nueva (la SPA
     /// la lee del cuerpo, no del <c>ETag</c>) y las épicas en orden, que es lo que repinta, sin un segundo viaje.</summary>
@@ -319,7 +324,7 @@ public static class ProjectsEndpoints
         CancellationToken cancellationToken)
     {
         var board = await dispatcher.SendAsync(
-            new CreateProjectEpicCommand(tenantId, id, ProjectsIfMatch.RequireVersion(httpContext, "project"), request), cancellationToken);
+            new CreateProjectEpicCommand(tenantId, id, RequireVersion(httpContext), request), cancellationToken);
         return Results.Created($"/api/v1/tenants/{tenantId}/projects/{id}", board);
     }
 
@@ -330,7 +335,7 @@ public static class ProjectsEndpoints
         Guid tenantId, Guid id, Guid phaseId, IRequestDispatcher dispatcher, HttpContext httpContext, CancellationToken cancellationToken)
     {
         var board = await dispatcher.SendAsync(
-            new AddProjectOptionalPhaseCommand(tenantId, id, phaseId, ProjectsIfMatch.RequireVersion(httpContext, "project")), cancellationToken);
+            new AddProjectOptionalPhaseCommand(tenantId, id, phaseId, RequireVersion(httpContext)), cancellationToken);
         return Results.Created($"/api/v1/tenants/{tenantId}/projects/{id}", board);
     }
 
@@ -340,13 +345,13 @@ public static class ProjectsEndpoints
     private static async Task<IResult> PauseAsync(
         Guid tenantId, Guid id, IRequestDispatcher dispatcher, HttpContext httpContext, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(
-            new PauseProjectCommand(tenantId, id, ProjectsIfMatch.RequireVersion(httpContext, "project")), cancellationToken));
+            new PauseProjectCommand(tenantId, id, RequireVersion(httpContext)), cancellationToken));
 
     /// <summary>Reanuda el proyecto pausado y devuelve el tablero entero con 200, por la misma razón que pausarlo.</summary>
     private static async Task<IResult> ResumeAsync(
         Guid tenantId, Guid id, IRequestDispatcher dispatcher, HttpContext httpContext, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(
-            new ResumeProjectCommand(tenantId, id, ProjectsIfMatch.RequireVersion(httpContext, "project")), cancellationToken));
+            new ResumeProjectCommand(tenantId, id, RequireVersion(httpContext)), cancellationToken));
 
     /// <summary>Renombra una épica y devuelve el tablero entero, por la misma razón que crearla.</summary>
     private static async Task<IResult> RenameEpicAsync(
@@ -358,7 +363,7 @@ public static class ProjectsEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(
-            new RenameProjectEpicCommand(tenantId, id, epicId, ProjectsIfMatch.RequireVersion(httpContext, "project"), request),
+            new RenameProjectEpicCommand(tenantId, id, epicId, RequireVersion(httpContext), request),
             cancellationToken));
 
     /// <summary>La versión del proyecto va en el <c>ETag</c> y también en el cuerpo (<c>ProjectStoryDetailDto.Version</c>): la SPA es de otro
