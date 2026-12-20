@@ -28,32 +28,16 @@ public sealed class PauseProjectHandler(
     ProjectBoardComposer composer)
     : ICommandHandler<PauseProjectCommand, ProjectBoardDto>
 {
-    private static readonly string[] ChangedFields = ["status", "pausedAt", "pausedByMemberId"];
-
     public async Task<ProjectBoardDto> HandleAsync(PauseProjectCommand command, CancellationToken cancellationToken)
     {
-        await ProjectsAuthorization.EnsureAsync(
-            executionContext, tenantModules, command.TenantId, ProjectsPermissions.Manage, cancellationToken);
-
-        var project = await projects.FindAsync(command.TenantId, command.ProjectId, cancellationToken)
-            ?? throw ProjectsNotFound.Project(command.ProjectId);
-        ProjectVersions.Ensure(project, command.ExpectedVersion);
+        var project = await ProjectPauseFlow.LoadAsync(
+            executionContext, tenantModules, projects, command.TenantId, command.ProjectId, command.ExpectedVersion, cancellationToken);
 
         var actorMemberId = await caller.FindAsync(command.TenantId, cancellationToken);
         var now = clock.UtcNow;
         project.Pause(actorMemberId, now);
-        auditPublisher.Publish(
-            command.TenantId,
-            executionContext.SubjectId,
-            ProjectsAuditActions.ProjectPaused,
-            ProjectsAuditActions.Resources.Project,
-            project.Id.ToString(),
-            "success",
-            ChangedFields,
-            now);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-
-        return await composer.ComposeAsync(command.TenantId, project, cancellationToken);
+        return await ProjectPauseFlow.PersistAsync(
+            executionContext, auditPublisher, unitOfWork, composer, command.TenantId, project, ProjectsAuditActions.ProjectPaused, now, cancellationToken);
     }
 }
 
@@ -73,23 +57,57 @@ public sealed class ResumeProjectHandler(
     ProjectBoardComposer composer)
     : ICommandHandler<ResumeProjectCommand, ProjectBoardDto>
 {
-    private static readonly string[] ChangedFields = ["status", "pausedAt", "pausedByMemberId"];
-
     public async Task<ProjectBoardDto> HandleAsync(ResumeProjectCommand command, CancellationToken cancellationToken)
     {
-        await ProjectsAuthorization.EnsureAsync(
-            executionContext, tenantModules, command.TenantId, ProjectsPermissions.Manage, cancellationToken);
-
-        var project = await projects.FindAsync(command.TenantId, command.ProjectId, cancellationToken)
-            ?? throw ProjectsNotFound.Project(command.ProjectId);
-        ProjectVersions.Ensure(project, command.ExpectedVersion);
+        var project = await ProjectPauseFlow.LoadAsync(
+            executionContext, tenantModules, projects, command.TenantId, command.ProjectId, command.ExpectedVersion, cancellationToken);
 
         var now = clock.UtcNow;
         project.Resume(now);
+        return await ProjectPauseFlow.PersistAsync(
+            executionContext, auditPublisher, unitOfWork, composer, command.TenantId, project, ProjectsAuditActions.ProjectResumed, now, cancellationToken);
+    }
+}
+
+/// <summary>El cuerpo que comparten pausar y reanudar, en el orden de errores del spec: permiso (403), proyecto (404), versión (412) y, tras el
+/// agregado, auditoría y guardado en el mismo <c>SaveChanges</c> y el tablero entero. Las dos acciones cambian los mismos tres campos.</summary>
+internal static class ProjectPauseFlow
+{
+    private static readonly string[] ChangedFields = ["status", "pausedAt", "pausedByMemberId"];
+
+    public static async Task<Project> LoadAsync(
+        IExecutionContext executionContext,
+        ITenantModules tenantModules,
+        IProjectRepository projects,
+        Guid tenantId,
+        Guid projectId,
+        long expectedVersion,
+        CancellationToken cancellationToken)
+    {
+        await ProjectsAuthorization.EnsureAsync(
+            executionContext, tenantModules, tenantId, ProjectsPermissions.Manage, cancellationToken);
+
+        var project = await projects.FindAsync(tenantId, projectId, cancellationToken)
+            ?? throw ProjectsNotFound.Project(projectId);
+        ProjectVersions.Ensure(project, expectedVersion);
+        return project;
+    }
+
+    public static async Task<ProjectBoardDto> PersistAsync(
+        IExecutionContext executionContext,
+        IProjectsAuditPublisher auditPublisher,
+        IProjectsUnitOfWork unitOfWork,
+        ProjectBoardComposer composer,
+        Guid tenantId,
+        Project project,
+        string auditAction,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
         auditPublisher.Publish(
-            command.TenantId,
+            tenantId,
             executionContext.SubjectId,
-            ProjectsAuditActions.ProjectResumed,
+            auditAction,
             ProjectsAuditActions.Resources.Project,
             project.Id.ToString(),
             "success",
@@ -97,6 +115,6 @@ public sealed class ResumeProjectHandler(
             now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return await composer.ComposeAsync(command.TenantId, project, cancellationToken);
+        return await composer.ComposeAsync(tenantId, project, cancellationToken);
     }
 }
