@@ -22,7 +22,8 @@ public sealed class MigratedPostgresStartupTests
     }
 
     private static Task<FakeContainer> RunAsync(
-        List<FakeContainer> created, Func<int, bool> answersOnAttempt, int attempts, CancellationToken ct, Func<FakeContainer, CancellationToken, Task>? verify = null) =>
+        List<FakeContainer> created, Func<int, bool> answersOnAttempt, int attempts, CancellationToken ct,
+        Func<FakeContainer, CancellationToken, Task>? verify = null, Func<FakeContainer, CancellationToken, Task>? start = null, Action<string>? report = null) =>
         MigratedPostgres.StartVerifiedAsync(
             create: () =>
             {
@@ -30,7 +31,7 @@ public sealed class MigratedPostgresStartupTests
                 created.Add(container);
                 return container;
             },
-            start: (_, _) => Task.CompletedTask,
+            start: start ?? ((_, _) => Task.CompletedTask),
             verify: verify ?? ((c, _) => c.Answers
                 ? Task.CompletedTask
                 : throw new NpgsqlException($"Received unknown response H for SSLRequest (intento {c.Number})")),
@@ -41,7 +42,8 @@ public sealed class MigratedPostgresStartupTests
                 return ValueTask.CompletedTask;
             },
             attempts,
-            ct);
+            ct,
+            report);
 
     [Fact]
     public async Task AContainerWhosePortDoesNotAnswerPostgresIsReplacedByANewOneAndTheFirstIsReleased()
@@ -94,6 +96,59 @@ public sealed class MigratedPostgresStartupTests
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => RunAsync(
             created, _ => true, attempts: 2, cancelled.Token, verify: (_, token) => Task.FromCanceled(token)));
+
+        Assert.Single(created);
+        Assert.True(created[0].Disposed);
+    }
+
+    [Fact]
+    public async Task AFailedAttemptStaysVisibleEvenWhenTheRetryAnswers()
+    {
+        var created = new List<FakeContainer>();
+        var lines = new List<string>();
+
+        var result = await RunAsync(created, attempt => attempt == 2, attempts: 2, Ct, report: lines.Add);
+
+        Assert.Same(created[1], result);
+        var line = Assert.Single(lines);
+        Assert.StartsWith("[MigratedPostgres]", line);
+        Assert.Contains("Received unknown response H for SSLRequest (intento 1)", line);
+        Assert.Contains("estado del intento 1", line);
+    }
+
+    [Fact]
+    public async Task NothingIsReportedWhenTheFirstAttemptAnswers()
+    {
+        var created = new List<FakeContainer>();
+        var lines = new List<string>();
+
+        await RunAsync(created, _ => true, attempts: 2, Ct, report: lines.Add);
+
+        Assert.Empty(lines);
+    }
+
+    [Fact]
+    public async Task AContainerWhoseStartFailsIsReleasedAndTheFailureIsNotRetried()
+    {
+        var created = new List<FakeContainer>();
+
+        var ex = await Assert.ThrowsAsync<TimeoutException>(() => RunAsync(
+            created, _ => true, attempts: 2, Ct, start: (_, _) => throw new TimeoutException("sin Ready")));
+
+        Assert.Single(created);
+        Assert.True(created[0].Disposed);
+        Assert.Equal("sin Ready", ex.Message);
+    }
+
+    [Fact]
+    public async Task AContainerWhoseStartIsCancelledIsReleased()
+    {
+        var created = new List<FakeContainer>();
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => RunAsync(
+            created, _ => true, attempts: 2, cancelled.Token, start: (_, token) => Task.FromCanceled(token)));
 
         Assert.Single(created);
         Assert.True(created[0].Disposed);

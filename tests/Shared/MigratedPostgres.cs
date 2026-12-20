@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using Npgsql;
 using Testcontainers.PostgreSql;
 
 namespace Qep.Testing;
@@ -76,7 +77,7 @@ internal static class MigratedPostgres
     /// al arrancar y la prueba cae en su primer contacto con la base. Acá, tras arrancar, <paramref name="verify"/> se conecta por el
     /// puerto publicado; si falla, el intento queda en el reporte (excepción, puerto y estado), el contenedor se suelta y se arranca
     /// uno nuevo, una sola vez. Si todos fallan, el reporte de cada intento viaja en la excepción. Un fallo de
-    /// <paramref name="start"/> no se reintenta: ya lo trata Testcontainers y se quiere ver tal cual.
+    /// <paramref name="start"/> no se reintenta (ya lo trata Testcontainers y se quiere ver tal cual), pero el contenedor se suelta.
     /// </summary>
     internal static async Task<T> StartVerifiedAsync<T>(
         Func<T> create,
@@ -85,15 +86,29 @@ internal static class MigratedPostgres
         Func<T, Task<string>> describe,
         Func<T, ValueTask> dispose,
         int attempts,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Action<string>? report = null)
     {
-        var report = new StringBuilder();
+        // Un intento fallido que el siguiente repara también queda a la vista: sin esto el reporte sólo existía si fallaban todos y el
+        // flake que el reintento tapa nunca dejaba rastro. Por defecto va a la salida de error del proceso de pruebas.
+        report ??= line => Console.Error.WriteLine(line);
+        var failures = new StringBuilder();
         Exception? last = null;
 
         for (var attempt = 1; attempt <= attempts; attempt++)
         {
             var container = create();
-            await start(container, cancellationToken);
+            try
+            {
+                await start(container, cancellationToken);
+            }
+            catch
+            {
+                // Un fallo (o cancelación) de start no se reintenta, pero el contenedor a medio arrancar se suelta siempre.
+                await SafeDisposeAsync(container, dispose);
+                throw;
+            }
+
             try
             {
                 await verify(container, cancellationToken);
@@ -107,23 +122,26 @@ internal static class MigratedPostgres
             catch (Exception exception)
             {
                 last = exception;
-                report.AppendLine(CultureInfo.InvariantCulture, $"--- Intento {attempt} de {attempts}: {exception.GetType().Name}: {exception.Message}");
+                var attemptReport = new StringBuilder();
+                attemptReport.AppendLine(CultureInfo.InvariantCulture, $"--- Intento {attempt} de {attempts}: {exception.GetType().Name}: {exception.Message}");
                 try
                 {
-                    report.AppendLine(await describe(container));
+                    attemptReport.AppendLine(await describe(container));
                 }
                 catch (Exception describeException)
                 {
-                    report.AppendLine(CultureInfo.InvariantCulture, $"(no se pudo describir el contenedor: {describeException.Message})");
+                    attemptReport.AppendLine(CultureInfo.InvariantCulture, $"(no se pudo describir el contenedor: {describeException.Message})");
                 }
 
+                failures.Append(attemptReport);
+                report($"[MigratedPostgres] {attemptReport.ToString().TrimEnd()}");
                 await SafeDisposeAsync(container, dispose);
             }
         }
 
         throw new InvalidOperationException(
             $"The test Postgres started but its published port did not answer Postgres after {attempts} attempts "
-            + $"(limit per attempt {VerifyTimeout.TotalSeconds:0} s).\n{report}",
+            + $"(limit per attempt {VerifyTimeout.TotalSeconds:0} s).\n{failures}",
             last);
     }
 
@@ -146,10 +164,10 @@ internal static class MigratedPostgres
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         limit.CancelAfter(VerifyTimeout);
-        var connectionString = new Npgsql.NpgsqlConnectionStringBuilder(container.GetConnectionString()) { Pooling = false }.ConnectionString;
-        await using var connection = new Npgsql.NpgsqlConnection(connectionString);
+        var connectionString = new NpgsqlConnectionStringBuilder(container.GetConnectionString()) { Pooling = false }.ConnectionString;
+        await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(limit.Token);
-        await using var command = new Npgsql.NpgsqlCommand("SELECT 1", connection);
+        await using var command = new NpgsqlCommand("SELECT 1", connection);
         await command.ExecuteScalarAsync(limit.Token);
     }
 

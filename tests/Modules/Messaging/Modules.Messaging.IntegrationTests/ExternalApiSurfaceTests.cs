@@ -284,7 +284,21 @@ public sealed class ExternalApiSurfaceTests
 
     // El limitador de Valkey corta la ventana en cada minuto de la época Unix (V6), con TimeProvider.GetUtcNow(). Con el reloj real,
     // tres requests a ambos lados del corte caerían en dos ventanas y la tercera pasaría. La prueba fija ese reloj en el inicio de un
-    // minuto: sólo GetUtcNow() (como FixedClock de SharedRateLimitPartitionsTests); timers y marcas de tiempo siguen siendo los reales.
+    // minuto.
+    //
+    // Alcance: SharedRateLimitPartitions (interno de Bootstrapper) recibe el TimeProvider del singleton de DI, así que no se puede
+    // acotar al limitador sin abrir internos: el reloj cambia para todo el host. Revisado en src/ quién lo consume (2026-12-20):
+    //  - GetUtcNow(): cachés de permisos, sesiones y parámetros legales (TTL), presencia, LocalRealtimePresence, throttle de login del
+    //    comprador, SiigoTokenCache e InvoiceBatchWorker. Con un instante fijo una entrada nunca vence y un vencimiento futuro se ve
+    //    algo más lejano; la prueba dura segundos y no tiene datos de esos módulos, y de esas áreas sólo la de limitadores está
+    //    prendida (Valkey:Areas:RateLimiting), así que el resto usa su respaldo de memoria sin TTL observable.
+    //  - GetTimestamp()/GetElapsedTime() (CampaignDispatchWorker, ScheduledMessageWorker, InvoiceBatchWorker) y CreateTimer()
+    //    (WmsWarehouseNoticeCoalescer usa TimeProvider.System por su constructor, no el de DI): congelados, un bucle «hasta gastar un
+    //    intervalo» no terminaría. No hay que delegarlos: la clase base TimeProvider ya los resuelve con Stopwatch y un Timer reales
+    //    (comprobado: una subclase que sólo fija GetUtcNow() mide 208 ms tras un Delay de 200 ms y dispara su timer). Delegarlos
+    //    expresamente en TimeProvider.System se probó y TheKeyLimitIsSharedAcrossTwoHosts falló 3 de 8 corridas (200 en la tercera
+    //    request, sin respaldos), contra 0 de 11 sin delegar; la causa no se explicó, así que se deja sólo GetUtcNow().
+    // El cálculo de la ventana sólo lee GetUtcNow().
     private sealed class FixedWindowClock(DateTimeOffset windowStart) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => windowStart;

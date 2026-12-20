@@ -12,7 +12,8 @@ internal sealed class ValkeyConnectionRecorder : IDisposable
 
     private const string FallbacksInstrument = "qep.valkey.fallbacks";
 
-    // La etiqueta `area` del área de limitadores (ValkeyAreas.TagOf(ValkeyArea.RateLimiting), interno de Bootstrapper).
+    // La etiqueta `area` del área de limitadores (ValkeyAreas.TagOf(ValkeyArea.RateLimiting), interno de Bootstrapper). Una copia a mano:
+    // ValkeyAreaTagTests (Bootstrapper.UnitTests) fija el valor del lado de producción y falla si cambia.
     private const string RateLimitingArea = "rate_limiting";
 
     private static readonly TimeSpan PollEvery = TimeSpan.FromMilliseconds(100);
