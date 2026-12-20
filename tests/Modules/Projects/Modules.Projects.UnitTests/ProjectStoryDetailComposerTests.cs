@@ -65,4 +65,33 @@ public sealed class ProjectStoryDetailComposerTests
             ],
             rows);
     }
+
+    [Fact]
+    public async Task TheStoryOfAPausedProjectOffersNoAction()
+    {
+        var project = Project.CreateFromQuotation(
+            Tenant,
+            "Portal de pacientes",
+            Responsible,
+            new ProjectQuotationOrigin(Guid.CreateVersion7(), "COT-0001", Guid.CreateVersion7(), "Verde Esencial S.A.S."),
+            new QuotedScope([], [], string.Empty, string.Empty),
+            Lina,
+            Now);
+        var story = project.AddStory("Soporte posterior", null, Guid.CreateVersion7(), Lina, Now);
+        _projects.Add(project);
+        var composer = new ProjectStoryDetailComposer(
+            new FakeExecutionContext(Tenant, ProjectsPermissions.Read, ProjectsPermissions.Work, ProjectsPermissions.Manage),
+            _projects,
+            _members,
+            new FakeServiceTypeRepository(),
+            new FakeProjectStoryTimeProbe());
+        project.Pause(Lina, Now);
+
+        var paused = await composer.ComposeAsync(Tenant, project, story, CancellationToken.None);
+        project.Resume(Now);
+        var resumed = await composer.ComposeAsync(Tenant, project, story, CancellationToken.None);
+
+        Assert.Empty(paused.Story.AllowedActions);
+        Assert.Equal(["MoveStory", "EditStory", "DeleteStory"], resumed.Story.AllowedActions);
+    }
 }

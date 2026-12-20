@@ -40,17 +40,30 @@ public enum ProjectBoardAction
     RenameEpic,
     DeleteStory,
     AddOptionalPhase,
+    Pause,
+    Resume,
 }
 
 /// <summary>Una sola fuente de <c>allowedActions</c> para el tablero y el detalle de una historia (calco de <c>ProjectQuotationActions</c>):
-/// ambos ofrecen mover y editar con <c>projects.work</c>; el tablero suma crear historia, crear y renombrar épicas y agregar una fase opcional
-/// con <c>projects.manage</c> y el detalle suma borrar cuando la historia se puede borrar. Sin permiso, nada. La pantalla no replica la regla
-/// de permisos ni la de borrado.</summary>
+/// ambos ofrecen mover y editar con <c>projects.work</c>; el tablero suma crear historia, crear y renombrar épicas, agregar una fase opcional y
+/// pausar con <c>projects.manage</c> y el detalle suma borrar cuando la historia se puede borrar. Sin permiso, nada. El estado manda sobre el
+/// permiso: con el proyecto pausado ninguna de las dos listas ofrece una escritura (el tablero sólo ofrece <c>Resume</c>, con
+/// <c>projects.manage</c>). La pantalla no replica la regla de permisos, la de estado ni la de borrado.</summary>
 public static class ProjectBoardActions
 {
-    public static IReadOnlyList<string> For(IExecutionContext executionContext)
+    public static IReadOnlyList<string> For(IExecutionContext executionContext, ProjectStatus status)
     {
         var actions = new List<string>();
+        if (status == ProjectStatus.Paused)
+        {
+            if (executionContext.HasPermission(ProjectsPermissions.Manage))
+            {
+                actions.Add(nameof(ProjectBoardAction.Resume));
+            }
+
+            return actions;
+        }
+
         AddWork(executionContext, actions);
         if (executionContext.HasPermission(ProjectsPermissions.Manage))
         {
@@ -58,18 +71,26 @@ public static class ProjectBoardActions
             actions.Add(nameof(ProjectBoardAction.CreateEpic));
             actions.Add(nameof(ProjectBoardAction.RenameEpic));
             actions.Add(nameof(ProjectBoardAction.AddOptionalPhase));
+            actions.Add(nameof(ProjectBoardAction.Pause));
         }
 
         return actions;
     }
 
-    /// <summary><paramref name="canDelete"/> es la regla de borrado ya resuelta (permiso, alcance y tiempo), que se comprueba una sola vez
-    /// en <c>ProjectStoryDetailComposer.CanDeleteAsync</c>.</summary>
-    public static IReadOnlyList<string> ForStory(IExecutionContext executionContext, bool canDelete)
+    /// <summary><paramref name="canDelete"/> es la regla de borrado (permiso, alcance y tiempo), que se resuelve una sola vez en
+    /// <c>ProjectStoryDetailComposer.CanDeleteAsync</c> y sólo se consulta si el proyecto no está pausado. Con el proyecto pausado el detalle no
+    /// ofrece nada: ni mover, ni editar, ni borrar, porque las tres responderían 422 <c>paused</c>; el estado se decide acá y en ningún otro lado.</summary>
+    public static async Task<IReadOnlyList<string>> ForStoryAsync(
+        IExecutionContext executionContext, ProjectStatus status, Func<Task<bool>> canDelete)
     {
         var actions = new List<string>();
+        if (status == ProjectStatus.Paused)
+        {
+            return actions;
+        }
+
         AddWork(executionContext, actions);
-        if (canDelete)
+        if (await canDelete())
         {
             actions.Add(nameof(ProjectBoardAction.DeleteStory));
         }
@@ -169,13 +190,15 @@ public sealed class ProjectStoryDetailComposer(
                         row.OccurredAt, NameOf(row.ActorMemberId) ?? ProjectBoardComposer.NoName, row.Kind.ToString(), from, to);
                 })
                 .ToList(),
-            ProjectBoardActions.ForStory(executionContext, await CanDeleteAsync(tenantId, project, story, cancellationToken)),
+            await ProjectBoardActions.ForStoryAsync(
+                executionContext, project.Status, () => CanDeleteAsync(tenantId, project, story, cancellationToken)),
             project.Version);
         return new ProjectStoryResult(detail, project.Version);
     }
 
     /// <summary>Borrar se ofrece con <c>projects.manage</c>, si el alcance lo permite y si no tiene tiempo; el puerto de tiempo sólo se
-    /// consulta cuando las dos primeras condiciones se cumplen.</summary>
+    /// consulta cuando las condiciones anteriores se cumplen. El estado del proyecto lo decide <see cref="ProjectBoardActions.ForStoryAsync"/>,
+    /// que no llama esto con el proyecto pausado.</summary>
     private async Task<bool> CanDeleteAsync(Guid tenantId, Project project, ProjectStory story, CancellationToken cancellationToken) =>
         executionContext.HasPermission(ProjectsPermissions.Manage)
         && project.CanRemoveStory(story)
@@ -210,7 +233,7 @@ public sealed record UpdateProjectStoryCommand(
 
 /// <summary>
 /// Edita una historia (spec 2026-12-19): título, descripción, responsable, épica, fecha y la lista entera de criterios. El orden es el
-/// del contrato: validador, membresía de quien llama, proyecto 404, historia 404, versión 412, responsable elegible (sólo si cambia: quien
+/// del contrato: validador, membresía de quien llama, proyecto 404, historia 404, versión 412, 422 <c>paused</c>, responsable elegible (sólo si cambia: quien
 /// perdió el permiso no bloquea corregir la descripción; quitarlo siempre se puede) y el agregado, que valida la épica y deja la
 /// actividad. Un guardado sin cambios no sube la versión, ni audita, ni guarda. La auditoría se publica por
 /// <see cref="IProjectsAuditPublisher"/> y la actividad la guarda la unidad de trabajo, las dos en el mismo <c>SaveChanges</c>.
@@ -284,7 +307,7 @@ public sealed record MoveProjectStoryCommand(
 
 /// <summary>
 /// Mueve una historia a cualquier columna, también hacia atrás (spec 2026-12-19, P13). El mismo orden que la edición: validador,
-/// membresía, proyecto 404, historia 404, versión 412. Mover a la columna en que ya está no sube la versión, ni audita, ni guarda. El
+/// membresía, proyecto 404, historia 404, versión 412, 422 <c>paused</c>. Mover a la columna en que ya está no sube la versión, ni audita, ni guarda. El
 /// avance del proyecto (<c>storiesDone</c>) se cuenta en SQL al leer: no hay contador que mantener.
 /// </summary>
 public sealed class MoveProjectStoryHandler(
@@ -351,6 +374,18 @@ internal static class ProjectStoryEditFields
             StoryEditField.Criteria => "criteria",
             _ => throw new ArgumentOutOfRangeException(nameof(fields), field, "The field has no contract name."),
         }).ToList();
+}
+
+/// <summary>La versión que el cliente leyó (412) y, después, que el proyecto no esté pausado (422 <c>projects.project.paused</c>): el orden de toda
+/// escritura del tablero. La regla vive en el agregado (<see cref="Project.EnsureNotPaused"/>, que cada método de escritura llama primero); acá sólo
+/// se anticipa para que el 422 salga antes de las reglas propias de cada handler.</summary>
+internal static class ProjectBoardWriteGate
+{
+    public static void Ensure(Project project, long expectedVersion)
+    {
+        ProjectVersions.Ensure(project, expectedVersion);
+        project.EnsureNotPaused();
+    }
 }
 
 /// <summary>La versión que el cliente leyó tiene que ser la del proyecto: si no, 412 <c>concurrency.conflict</c> sin tocar nada (precedente

@@ -102,6 +102,12 @@ internal static class ProjectsRegistration
             ICommandHandler<Modules.Projects.Application.AddProjectOptionalPhaseCommand, Modules.Projects.Application.ProjectBoardDto>,
             Modules.Projects.Application.AddProjectOptionalPhaseHandler>();
         services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.PauseProjectCommand, Modules.Projects.Application.ProjectBoardDto>,
+            Modules.Projects.Application.PauseProjectHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.ResumeProjectCommand, Modules.Projects.Application.ProjectBoardDto>,
+            Modules.Projects.Application.ResumeProjectHandler>();
+        services.AddScoped<
             ICommandHandler<Modules.Projects.Application.RenameProjectEpicCommand, Modules.Projects.Application.ProjectBoardDto>,
             Modules.Projects.Application.RenameProjectEpicHandler>();
         // Spec 2026-12-19 (proyecto en blanco): el alta sin cotización. El validador lo recoge AddValidatorsFromAssemblyContaining.

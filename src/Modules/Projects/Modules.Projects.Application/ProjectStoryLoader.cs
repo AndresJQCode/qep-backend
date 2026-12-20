@@ -22,8 +22,8 @@ internal static class ProjectStoryLoader
         return (project, story);
     }
 
-    /// <summary>Para escribir: lo mismo y después la versión que el cliente leyó (412 <c>concurrency.conflict</c> si no es la del
-    /// proyecto). El 404 va antes que el 412.</summary>
+    /// <summary>Para escribir el tablero: lo mismo y después la versión que el cliente leyó (412 <c>concurrency.conflict</c> si no es la del
+    /// proyecto) y que el proyecto no esté pausado (422 <c>projects.project.paused</c>). El 404 va antes que el 412 y el 412 antes que el 422.</summary>
     public static async Task<(Project Project, ProjectStory Story)> LoadForWriteAsync(
         IProjectRepository projects,
         Guid tenantId,
@@ -33,7 +33,7 @@ internal static class ProjectStoryLoader
         CancellationToken cancellationToken)
     {
         var loaded = await LoadAsync(projects, tenantId, projectId, storyId, cancellationToken);
-        ProjectVersions.Ensure(loaded.Project, expectedVersion);
+        ProjectBoardWriteGate.Ensure(loaded.Project, expectedVersion);
         return loaded;
     }
 }

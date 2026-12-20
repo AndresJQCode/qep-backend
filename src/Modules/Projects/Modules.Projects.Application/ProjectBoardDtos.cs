@@ -83,9 +83,15 @@ public sealed record ProjectPreviewPhaseDto(Guid PhaseId, string Name);
 /// opcionales de la cotización que todavía no están en el proyecto, para el bloque «agregar una fase»: viaja siempre, vacía (<c>[]</c>, nunca
 /// <c>null</c> ni omitida) en un proyecto en blanco o cuando no queda ninguna, para que la pantalla esconda el bloque por la lista sin conocer
 /// cómo nació el proyecto; viaja también a quien sólo lee (<c>quoted-scope</c> ya muestra esas fases a <c>projects.read</c>) y qué puede hacer
-/// cada quien lo dice <c>AllowedActions</c>. Agregar una fase opcional devuelve este mismo tablero entero.
+/// cada quien lo dice <c>AllowedActions</c>. Agregar una fase opcional, pausar y reanudar devuelven este mismo tablero entero.
+/// <c>PausedAt</c> y <c>PausedByName</c> viajan siempre (nunca se omiten): <c>null</c> con el proyecto <c>Active</c>; con <c>Paused</c>, la fecha de
+/// la pausa y el nombre visible de quien pausó, para que la pantalla dibuje «Pausado por X el …» sin cruzar ids (BFF). <c>PausedByName</c> es
+/// <c>null</c> si se pausó sin membresía (o, desde la entrega 3, por el sistema) y «Sin nombre» si la membresía ya no tiene nombre, como el
+/// responsable: así la pantalla distingue «sin quién» de «ya no está».
 /// </summary>
-/// <param name="AllowedActions">Vacía sin <c>projects.work</c> ni <c>projects.manage</c>. Nació en el contrato que el owner aprobó el
+/// <param name="AllowedActions">El estado manda sobre el permiso: con el proyecto pausado sólo trae <c>Resume</c> (con <c>projects.manage</c>), sin
+/// ninguna escritura de historias, épicas ni fases. Activo: vacía sin <c>projects.work</c> ni <c>projects.manage</c>; <c>Pause</c> va al final, con
+/// <c>projects.manage</c>. Nació en el contrato que el owner aprobó el
 /// 2026-12-18 en la necesidad https://trello.com/c/Xz3nDjlk: <c>MoveStory</c> y <c>EditStory</c> con <c>projects.work</c>; <c>CreateStory</c>,
 /// <c>CreateEpic</c> y <c>RenameEpic</c> con <c>projects.manage</c> (nombres que el contrato no fija y la pantalla necesita); <c>AddOptionalPhase</c>
 /// con <c>projects.manage</c> sale siempre con el permiso, haya o no fases por agregar (la lista de arriba dice si las hay), con el mismo motivo.</param>
@@ -105,6 +111,8 @@ public sealed record ProjectBoardDto(
     int OutOfScopeCount,
     int StoriesDone,
     int StoriesTotal,
+    DateTimeOffset? PausedAt,
+    string? PausedByName,
     IReadOnlyList<AvailableOptionalPhaseDto> AvailableOptionalPhases,
     IReadOnlyList<string> AllowedActions);
 

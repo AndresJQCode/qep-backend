@@ -83,6 +83,27 @@ public sealed class ProjectsUserReferenceProbeTests
         Assert.True(await RetainsAsync(factory, next.UserId));
     }
 
+    [Fact]
+    public async Task WhoPausedAProjectIsRetained()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var pauser = await SeedMemberAsync(factory, "Lina Líder", "lina.lider@example.com", "Active", "admin");
+        var bystander = await SeedMemberAsync(factory, "Ada Asesora", "ada.asesora@example.com", "Active", "advisor");
+        var project = await InsertBlankProjectAsync(factory, Guid.CreateVersion7());
+        Assert.False(await RetainsAsync(factory, pauser.UserId));
+
+        await ExecuteSqlAsync(
+            factory,
+            $"UPDATE projects.projects SET status = 'Paused', paused_at = now(), paused_by_member_id = '{pauser.MembershipId}' WHERE id = '{project}'");
+        Assert.True(await RetainsAsync(factory, pauser.UserId));
+        Assert.False(await RetainsAsync(factory, bystander.UserId));
+
+        await ExecuteSqlAsync(factory, $"UPDATE projects.projects SET paused_by_member_id = NULL WHERE id = '{project}'");
+        Assert.False(await RetainsAsync(factory, pauser.UserId));
+    }
+
     /// <summary>Una fila de actividad con una sola de las tres columnas de membresía; sólo para la sonda, ya que la API nunca deja una
     /// fila con una única columna.</summary>
     private static Task<int> InsertActivityAsync(

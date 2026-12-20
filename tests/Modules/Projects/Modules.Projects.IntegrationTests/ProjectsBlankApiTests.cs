@@ -70,7 +70,7 @@ public sealed class ProjectsBlankApiTests
         Assert.Equal(0, board.GetProperty("storiesDone").GetInt32());
         Assert.Equal(0, board.GetProperty("storiesTotal").GetInt32());
         Assert.Equal(
-            ["CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase"],
+            ["CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase", "Pause"],
             board.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()));
 
         using var read = await SendAsync(manager, HttpMethod.Get, $"{ProjectsUrl()}/{id}");
@@ -290,7 +290,7 @@ public sealed class ProjectsBlankApiTests
         var board = await JsonOfAsync(read, HttpStatusCode.OK);
         Assert.Equal(JsonValueKind.Null, board.GetProperty("quotationId").ValueKind);
         Assert.Equal(JsonValueKind.Null, board.GetProperty("quotationNumber").ValueKind);
-        Assert.Equal(["MoveStory", "EditStory", "CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase"], ActionsOf(board));
+        Assert.Equal(["MoveStory", "EditStory", "CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase", "Pause"], ActionsOf(board));
         Assert.Equal(ActionsOf(quotationBoard), ActionsOf(board));
 
         using var scope = await SendAsync(

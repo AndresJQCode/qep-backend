@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Modules.Projects.Application;
 using Modules.Projects.Domain;
 
@@ -141,5 +142,121 @@ public sealed class ProjectBoardWritesHandlerTests
         Assert.DoesNotContain(board.Stories, story => story.Id == added.Id);
         Assert.Equal(1, _unitOfWork.Saves);
         Assert.Equal(("projects.story.deleted", "story", added.Id.ToString()), (_audit.Entries.Single().Action, _audit.Entries.Single().ResourceType, _audit.Entries.Single().ResourceId));
+    }
+
+    private CreateProjectEpicHandler CreateEpicHandler()
+    {
+        var context = new FakeExecutionContext(Tenant, ProjectsPermissions.Manage);
+        return new CreateProjectEpicHandler(
+            context,
+            new FakeTenantModules(),
+            new FakeClock(Now),
+            _projects,
+            _unitOfWork,
+            _audit,
+            new ProjectEpicWriteValidator(),
+            new ProjectBoardComposer(context, _members));
+    }
+
+    private RenameProjectEpicHandler RenameEpicHandler()
+    {
+        var context = new FakeExecutionContext(Tenant, ProjectsPermissions.Manage);
+        return new RenameProjectEpicHandler(
+            context,
+            new FakeTenantModules(),
+            new FakeClock(Now),
+            _projects,
+            _unitOfWork,
+            _audit,
+            new ProjectEpicWriteValidator(),
+            new ProjectBoardComposer(context, _members));
+    }
+
+    private Project PausedProject()
+    {
+        var project = StoredProject();
+        project.Pause(Lina, Now);
+        return project;
+    }
+
+    private void AssertNothingSavedOrAudited()
+    {
+        Assert.Empty(_audit.Entries);
+        Assert.Equal(0, _unitOfWork.Saves);
+    }
+
+    [Fact]
+    public async Task CreatingAStoryOnAPausedProjectIs422PausedBeforeTheServiceTypeLookup()
+    {
+        var project = PausedProject();
+        var archived = StoredType(archived: true);
+
+        var exception = await Assert.ThrowsAsync<ProjectsDomainException>(() => CreateHandler().HandleAsync(
+            new CreateProjectStoryCommand(
+                Tenant, project.Id, project.Version, new CreateProjectStoryRequest("Integración con la pasarela de pagos", null, archived.Id)),
+            CancellationToken.None));
+
+        Assert.Equal("projects.project.paused", exception.Code);
+        AssertNothingSavedOrAudited();
+        Assert.Empty(project.Stories);
+    }
+
+    [Fact]
+    public async Task DeletingAStoryOnAPausedProjectIs422Paused()
+    {
+        var project = StoredProject();
+        var added = project.AddStory("Integración con la pasarela de pagos", null, Guid.CreateVersion7(), Lina, Now);
+        project.PullActivity();
+        project.Pause(Lina, Now);
+
+        var exception = await Assert.ThrowsAsync<ProjectsDomainException>(() => DeleteHandler().HandleAsync(
+            new DeleteProjectStoryCommand(Tenant, project.Id, added.Id, project.Version), CancellationToken.None));
+
+        Assert.Equal("projects.project.paused", exception.Code);
+        AssertNothingSavedOrAudited();
+        Assert.Contains(project.Stories, story => story.Id == added.Id);
+    }
+
+    [Fact]
+    public async Task CreatingAnEpicOnAPausedProjectIs422Paused()
+    {
+        var project = PausedProject();
+
+        var exception = await Assert.ThrowsAsync<ProjectsDomainException>(() => CreateEpicHandler().HandleAsync(
+            new CreateProjectEpicCommand(Tenant, project.Id, project.Version, new ProjectEpicWriteRequest("Soporte")),
+            CancellationToken.None));
+
+        Assert.Equal("projects.project.paused", exception.Code);
+        AssertNothingSavedOrAudited();
+        Assert.Empty(project.Epics);
+    }
+
+    [Fact]
+    public async Task RenamingAnEpicOnAPausedProjectIs422Paused()
+    {
+        var project = StoredProject();
+        var epic = project.AddEpic("Soporte", Now);
+        project.Pause(Lina, Now);
+
+        var exception = await Assert.ThrowsAsync<ProjectsDomainException>(() => RenameEpicHandler().HandleAsync(
+            new RenameProjectEpicCommand(Tenant, project.Id, epic.Id, project.Version, new ProjectEpicWriteRequest("Soporte posterior")),
+            CancellationToken.None));
+
+        Assert.Equal("projects.project.paused", exception.Code);
+        AssertNothingSavedOrAudited();
+        Assert.Equal("Soporte", epic.Name);
+    }
+
+    [Fact]
+    public async Task AStaleVersionOnAPausedProjectIs412()
+    {
+        var project = PausedProject();
+
+        var exception = await Assert.ThrowsAsync<RequestConcurrencyException>(() => CreateEpicHandler().HandleAsync(
+            new CreateProjectEpicCommand(Tenant, project.Id, 1, new ProjectEpicWriteRequest("Soporte")),
+            CancellationToken.None));
+
+        Assert.Equal("concurrency.conflict", exception.Code);
+        AssertNothingSavedOrAudited();
     }
 }
