@@ -554,6 +554,113 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                     b.ToTable("service_types", "projects");
                 });
 
+            modelBuilder.Entity("Modules.Projects.Domain.StoryTimer", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_id");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
+
+                    b.Property<Guid>("StoryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("story_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StoryId");
+
+                    b.HasIndex("TenantId", "MemberId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_project_story_timers_tenant_member");
+
+                    b.ToTable("project_story_timers", "projects");
+                });
+
+            modelBuilder.Entity("Modules.Projects.Domain.TimeEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date")
+                        .HasColumnName("date");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<int>("Minutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("minutes");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("note");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_id");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("source");
+
+                    b.Property<Guid>("StoryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("story_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StoryId");
+
+                    b.HasIndex("TenantId", "ProjectId")
+                        .HasDatabaseName("IX_project_time_entries_tenant_project");
+
+                    b.HasIndex("TenantId", "StoryId")
+                        .HasDatabaseName("IX_project_time_entries_tenant_story");
+
+                    b.ToTable("project_time_entries", "projects", t =>
+                        {
+                            t.HasCheckConstraint("CK_project_time_entries_minutes", "minutes >= 1");
+                        });
+                });
+
             modelBuilder.Entity("Modules.Projects.Domain.AcceptanceCriterion", b =>
                 {
                     b.HasOne("Modules.Projects.Domain.ProjectStory", null)
@@ -631,6 +738,24 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         });
 
                     b.Navigation("Variant")
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Projects.Domain.StoryTimer", b =>
+                {
+                    b.HasOne("Modules.Projects.Domain.ProjectStory", null)
+                        .WithMany()
+                        .HasForeignKey("StoryId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Projects.Domain.TimeEntry", b =>
+                {
+                    b.HasOne("Modules.Projects.Domain.ProjectStory", null)
+                        .WithMany()
+                        .HasForeignKey("StoryId")
+                        .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });
 
