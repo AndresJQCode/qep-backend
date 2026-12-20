@@ -47,6 +47,10 @@ public sealed class ExternalApiSurfaceTests
         await EnableDeveloperAsync(connectionString, tenant.TenantId);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var member = await OwnerMembershipIdAsync(connectionString, tenant);
+        // Una sola instancia para los dos hosts: ConfigureTestServices corre una vez por cada host que se construye (el segundo
+        // WithWebHostBuilder repite la cadena), así que calcular el minuto dentro de la lambda daría a cada host su propia ventana si el
+        // minuto cambia entre el arranque de uno y el del otro, y las claves de Valkey diferirían.
+        var windowClock = valkey is null ? null : StartOfAMinute();
         var factory = seeding.WithRealAuthentication().WithWebHostBuilder(builder =>
         {
             if (perKey is { } key)
@@ -74,11 +78,11 @@ public sealed class ExternalApiSurfaceTests
             builder.ConfigureTestServices(services =>
             {
                 services.AddTransient<IStartupFilter, ProbeStartupFilter>();
-                if (valkey is not null)
+                if (windowClock is not null)
                 {
                     // El segundo host de la prueba hereda esto: WithWebHostBuilder encadena la configuración.
                     services.RemoveAll<TimeProvider>();
-                    services.AddSingleton<TimeProvider>(StartOfAMinute());
+                    services.AddSingleton<TimeProvider>(windowClock);
                 }
             });
         });
@@ -295,9 +299,10 @@ public sealed class ExternalApiSurfaceTests
     //  - GetTimestamp()/GetElapsedTime() (CampaignDispatchWorker, ScheduledMessageWorker, InvoiceBatchWorker) y CreateTimer()
     //    (WmsWarehouseNoticeCoalescer usa TimeProvider.System por su constructor, no el de DI): congelados, un bucle «hasta gastar un
     //    intervalo» no terminaría. No hay que delegarlos: la clase base TimeProvider ya los resuelve con Stopwatch y un Timer reales
-    //    (comprobado: una subclase que sólo fija GetUtcNow() mide 208 ms tras un Delay de 200 ms y dispara su timer). Delegarlos
-    //    expresamente en TimeProvider.System se probó y TheKeyLimitIsSharedAcrossTwoHosts falló 3 de 8 corridas (200 en la tercera
-    //    request, sin respaldos), contra 0 de 11 sin delegar; la causa no se explicó, así que se deja sólo GetUtcNow().
+    //    (comprobado: una subclase que sólo fija GetUtcNow() mide 208 ms tras un Delay de 200 ms y dispara su timer), igual que
+    //    TimeProvider.System. Por eso la clase fija sólo GetUtcNow().
+    // Una sola instancia para los dos hosts (ArrangeAsync): ConfigureTestServices corre por cada host que se construye, y calcular el
+    // minuto ahí daba a cada host su propia ventana si el minuto cambiaba entre un arranque y otro (rojas 200/401 en la tercera request).
     // El cálculo de la ventana sólo lee GetUtcNow().
     private sealed class FixedWindowClock(DateTimeOffset windowStart) : TimeProvider
     {
