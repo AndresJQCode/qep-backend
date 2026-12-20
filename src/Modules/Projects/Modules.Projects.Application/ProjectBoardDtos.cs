@@ -70,7 +70,7 @@ public sealed record ProjectPreviewPhaseDto(Guid PhaseId, string Name);
 /// El tablero de un proyecto, entero: las épicas por <c>Position</c> y las historias por <c>Number</c>, que es el orden en que la pantalla
 /// las dibuja. <c>Status</c> y <c>Column</c> viajan por nombre. <c>ResponsibleName</c> y <c>AssigneeName</c> vienen resueltos para que la
 /// pantalla no cruce ids; <c>AssigneeName</c> es <c>null</c> sin asignado. <c>LoggedMinutes</c> son los minutos registrados en la historia, sumados por el servidor en
-/// una sola consulta agrupada: la pantalla no puede sumar las páginas de registros. <c>MyRunningTimer</c> es el cronómetro de quien lee el
+/// una sola consulta agrupada: el tablero no trae los registros, y pedirlos por historia sería una lectura por cada una (N+1). <c>MyRunningTimer</c> es el cronómetro de quien lee el
 /// tablero y viaja siempre (<c>null</c> sin cronómetro, nunca se omite): sólo si corre en una historia de <b>este</b> proyecto, para que la
 /// tarjeta lo pinte corriendo; uno que corre en otro proyecto no tiene sentido sobre este tablero y lo da <c>GET /projects/timer</c>.
 /// <c>AllowedActions</c> dice qué puede hacer quien lo pide, para que la pantalla no replique la regla de permisos: <c>MoveStory</c>,
@@ -129,8 +129,8 @@ public sealed record AvailableOptionalPhaseDto(Guid PhaseId, string Name, int It
 public sealed record ProjectEpicDto(Guid Id, string Name, int Position, Guid? SourcePhaseId);
 
 /// <param name="LoggedMinutes">Los minutos registrados en la historia, de todas las personas, y 0 si no tiene registros. Lo suma el servidor
-/// (contrato que el owner aprobó el 2026-12-18 en la necesidad https://trello.com/c/Xz3nDjlk): el tablero pagina los registros, así que un total
-/// del lado de la pantalla dependería de la página que se esté mirando. No incluye el cronómetro que sigue corriendo.</param>
+/// (contrato que el owner aprobó el 2026-12-18 en la necesidad https://trello.com/c/Xz3nDjlk): el tablero no trae los registros de tiempo y pedirlos por
+/// historia sería una lectura por cada una (N+1), así que el servidor suma los minutos de todo el proyecto en una consulta agrupada. No incluye el cronómetro que sigue corriendo.</param>
 public sealed record ProjectStoryDto(
     Guid Id,
     string Key,
