@@ -103,6 +103,20 @@ internal static class ProjectsApiHarness
         return (int)(long)(await count.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
     }
 
+    /// <summary>La cantidad de filas de <c>audit.entries</c> de una acción, de cualquier recurso: el cronómetro y el registro de tiempo nacen con un
+    /// id que la prueba no conoce de antemano.</summary>
+    public static async Task<int> CountAuditEntriesByActionAsync(QepApiFactory factory, string action)
+    {
+        var connectionString = factory.Services
+            .GetRequiredService<IConfiguration>()
+            .GetConnectionString("QepDatabase")!;
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var count = new NpgsqlCommand("SELECT count(*) FROM audit.entries WHERE action = @action", connection);
+        count.Parameters.AddWithValue("action", action);
+        return (int)(long)(await count.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+    }
+
     public static HttpClient CreateClient(
         QepApiFactory factory,
         string subjectId,
@@ -342,27 +356,27 @@ internal static class ProjectsApiHarness
         return response;
     }
 
-    /// <summary>
-    /// El único doble de integración de la rebanada «borrar historias»: la respuesta del puerto <c>IProjectStoryTimeProbe</c>, sembrada por
-    /// la prueba con el id de la historia «con tiempo». La tabla de registros de tiempo no existe todavía (llega con su rebanada): ese día
-    /// el adaptador real la lee y la prueba que lo usa guarda un registro de verdad.
-    /// </summary>
-    public sealed class SeededStoryTime : IProjectStoryTimeProbe
+    /// <summary>Reloj del tenant movible (calco del de Loans): la prueba fija «ahora» y lo adelanta sin esperar. La zona es Bogotá, UTC−5 y
+    /// sin horario de verano. Es el único doble de integración de la rebanada de tiempo.</summary>
+    public sealed class MutableTenantClock(DateTimeOffset utcNow) : ITenantClock
     {
-        private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, bool> _withTime = new();
+        public DateTimeOffset UtcNow { get; set; } = utcNow;
 
-        public void Seed(Guid storyId) => _withTime[storyId] = true;
+        public Task<TenantCalendar> GetAsync(Guid tenantId, CancellationToken cancellationToken) =>
+            Task.FromResult(new TenantCalendar(UtcNow, TimeZoneInfo.FindSystemTimeZoneById("America/Bogota")));
 
-        public Task<bool> HasTimeAsync(Guid tenantId, Guid storyId, CancellationToken cancellationToken) =>
-            Task.FromResult(_withTime.ContainsKey(storyId));
-
-        /// <summary>El <c>configureServices</c> de <see cref="OpenAsync"/> que pone este doble en lugar del adaptador.</summary>
+        /// <summary>El <c>configureServices</c> de <see cref="OpenAsync"/> que pone este reloj en lugar del real.</summary>
         public Action<IServiceCollection> Replace() => services =>
         {
-            Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.RemoveAll<IProjectStoryTimeProbe>(services);
-            services.AddSingleton<IProjectStoryTimeProbe>(this);
+            Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.RemoveAll<ITenantClock>(services);
+            services.AddSingleton<ITenantClock>(this);
         };
     }
+
+    /// <summary><c>POST …/stories/{key}/time-entries</c> con el cuerpo dado: registra tiempo a mano por la ruta real.</summary>
+    public static Task<HttpResponseMessage> LogTimeAsync(
+        HttpClient client, OpenedBoard opened, string key, object body, string? evidenceFile = null) =>
+        SendAsync(client, HttpMethod.Post, $"{opened.StoryUrl(key)}/time-entries", body, evidenceFile);
 
     public sealed class QepApiFactory(string connectionString, Action<IServiceCollection>? configureServices = null)
         : WebApplicationFactory<Program>

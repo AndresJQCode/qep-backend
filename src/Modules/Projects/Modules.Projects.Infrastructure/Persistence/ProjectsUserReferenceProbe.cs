@@ -6,11 +6,12 @@ namespace Modules.Projects.Infrastructure.Persistence;
 
 /// <summary>
 /// Un proyecto o una historia con responsable, o una fila de actividad, es historia: Identity no borra al usuario huérfano mientras
-/// alguna de sus membresías —también las quitadas, a propósito— aparezca en el esquema <c>projects</c>. Las seis columnas que guardan
+/// alguna de sus membresías —también las quitadas, a propósito— aparezca en el esquema <c>projects</c>. Las ocho columnas que guardan
 /// un id de membresía son:
 /// <c>projects.responsible_member_id</c> (responsable del proyecto), <c>projects.paused_by_member_id</c> (quien pausó el proyecto), <c>project_stories.assignee_member_id</c> (responsable de la historia),
 /// <c>project_story_activities.actor_member_id</c> (quien dejó la fila), <c>from_member_id</c> (responsable anterior de una fila
-/// <c>Assigned</c>) y <c>to_member_id</c> (el nuevo). <b>Una columna nueva con un id de membresía entra acá.</b> La actividad no guarda el
+/// <c>Assigned</c>), <c>to_member_id</c> (el nuevo), <c>project_time_entries.member_id</c> (el autor de un registro de tiempo) y
+/// <c>project_story_timers.member_id</c> (el dueño de un cronómetro corriendo). <b>Una columna nueva con un id de membresía entra acá.</b> La actividad no guarda el
 /// nombre (se resuelve al leer), así que cuenta aunque sea append-only: mismo criterio que <c>PurchasesUserReferenceProbe</c> y
 /// <c>WmsUserReferenceProbe</c>. Al borrar una historia su actividad se va con ella y la retención se suelta sola. Son consultas LINQ, no
 /// SQL crudo: renombrar una columna rompe la compilación. Proyectos no guarda nada efímero del usuario, así que no necesita
@@ -40,6 +41,8 @@ internal sealed class ProjectsUserReferenceProbe(
                 row => (row.ActorMemberId != null && membershipIds.Contains(row.ActorMemberId.Value))
                     || (row.FromMemberId != null && membershipIds.Contains(row.FromMemberId.Value))
                     || (row.ToMemberId != null && membershipIds.Contains(row.ToMemberId.Value)),
-                cancellationToken);
+                cancellationToken)
+            || await dbContext.TimeEntries.AnyAsync(entry => membershipIds.Contains(entry.MemberId), cancellationToken)
+            || await dbContext.StoryTimers.AnyAsync(timer => membershipIds.Contains(timer.MemberId), cancellationToken);
     }
 }

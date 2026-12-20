@@ -42,6 +42,9 @@ _Evitar:_ ticket de cotización.
 **Criterio de aceptación** (`AcceptanceCriterion`):
 Condición con casilla que una **Historia** debe cumplir.
 
+**Cronómetro** (`Timer`; en código `StoryTimer`):
+Medición en curso del tiempo de una persona en una historia; uno por persona.
+
 **Cuenta pagadora** (`PayingAccount`):
 Cuenta de la **Empresa** de la que sale el dinero.
 
@@ -132,6 +135,9 @@ Lugar de la tienda donde se recoge un pedido (nombre, dirección, ciudad, horari
 
 **Recoger en tienda** (`StorePickup`, `IsStorePickup`):
 Método de envío en que el comprador recoge en un **Punto de recogida**, sin flete.
+
+**Registro de tiempo** (`TimeEntry`):
+Minutos trabajados por una persona en una historia en una fecha.
 
 **Responsable del proyecto** (`ResponsibleMemberId`):
 Miembro que responde por el proyecto.

@@ -49,7 +49,7 @@ public sealed class ProjectPauseHandlerTests
             _unitOfWork,
             _audit,
             new ProjectsCaller(new FakeMembershipDirectory(memberId), context),
-            new ProjectBoardComposer(context, _members));
+            TestBoardComposer.Create(context, _members));
     }
 
     private ResumeProjectHandler ResumeHandler(params string[] permissions)
@@ -62,7 +62,7 @@ public sealed class ProjectPauseHandlerTests
             _projects,
             _unitOfWork,
             _audit,
-            new ProjectBoardComposer(context, _members));
+            TestBoardComposer.Create(context, _members));
     }
 
     private void AssertNothingHappened()

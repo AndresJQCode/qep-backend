@@ -33,6 +33,19 @@ public static class ProjectsEndpoints
             .Produces<IReadOnlyList<ProjectMemberDto>>()
             .ProducesProblem(StatusCodes.Status403Forbidden);
 
+        // Los literales «timer» y «timer/stop» van antes de «{id:guid}»: el orden documenta que no chocan con las rutas de un proyecto.
+        group.MapGet("/timer", GetMyTimerAsync)
+            .RequireAuthorization(ProjectsPermissions.Work)
+            .Produces<RunningTimerDto>()
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
+        group.MapPost("/timer/stop", StopMyTimerAsync)
+            .RequireAuthorization(ProjectsPermissions.Work)
+            .Produces<StoppedTimerDto>()
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
         group.MapGet("/quotations/{quotationId:guid}/project-preview", GetProjectPreviewAsync)
             .RequireAuthorization(ProjectsPermissions.Manage)
             .Produces<ProjectPreviewDto>()
@@ -156,6 +169,47 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
+        group.MapPost("/{id:guid}/stories/{storyId:guid}/timer/start", StartTimerAsync)
+            .RequireAuthorization(ProjectsPermissions.Work)
+            .Produces<RunningTimerDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapGet("/{id:guid}/stories/{storyId:guid}/time-entries", ListTimeEntriesAsync)
+            .RequireAuthorization(ProjectsPermissions.Read)
+            .Produces<TimeEntryListDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPost("/{id:guid}/stories/{storyId:guid}/time-entries", LogTimeEntryAsync)
+            .RequireAuthorization(ProjectsPermissions.Work)
+            .Accepts<TimeEntryWriteRequest>("application/json")
+            .Produces<TimeEntryListDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        // Política compuesta (work o manage): un gestor sin work edita el registro de otra persona; si es suyo o ajeno lo decide el handler.
+        group.MapPut("/{id:guid}/stories/{storyId:guid}/time-entries/{entryId:guid}", UpdateTimeEntryAsync)
+            .RequireAuthorization(ProjectsPolicies.TimeEntryWrite)
+            .Accepts<TimeEntryWriteRequest>("application/json")
+            .Produces<TimeEntryListDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapDelete("/{id:guid}/stories/{storyId:guid}/time-entries/{entryId:guid}", DeleteTimeEntryAsync)
+            .RequireAuthorization(ProjectsPolicies.TimeEntryWrite)
+            .Produces<TimeEntryListDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         group.MapGet("/{id:guid}/quoted-scope", GetQuotedScopeAsync)
             .RequireAuthorization(ProjectsPermissions.Read)
             .Produces<QuotedScopeDto>()
@@ -246,6 +300,58 @@ public static class ProjectsEndpoints
 
         return endpoints;
     }
+
+    /// <summary>El cronómetro corriendo de quien llama, o 204 sin cronómetro (calco de <c>TaskEndpoints.NextAsync</c>): la pantalla pregunta al
+    /// abrir y un 204 le dice «no hay» sin tratarlo como error.</summary>
+    private static async Task<IResult> GetMyTimerAsync(
+        Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var timer = await dispatcher.QueryAsync(new GetMyTimerQuery(tenantId), cancellationToken);
+        return timer is null ? Results.NoContent() : Results.Ok(timer);
+    }
+
+    /// <summary>Detiene el cronómetro de quien llama: 200 con el registro creado y las horas que la historia suma, o 204 si no había uno.</summary>
+    private static async Task<IResult> StopMyTimerAsync(
+        Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var stopped = await dispatcher.SendAsync(new StopMyTimerCommand(tenantId), cancellationToken);
+        return stopped is null ? Results.NoContent() : Results.Ok(stopped);
+    }
+
+    /// <summary>Arranca el cronómetro en una historia (sin cuerpo: todo va en la ruta) y devuelve el cronómetro. No pide <c>If-Match</c>: el
+    /// tiempo no es parte del tablero que protege la versión del proyecto.</summary>
+    private static async Task<IResult> StartTimerAsync(
+        Guid tenantId, Guid id, Guid storyId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(new StartStoryTimerCommand(tenantId, id, storyId), cancellationToken));
+
+    private static async Task<IResult> ListTimeEntriesAsync(
+        Guid tenantId, Guid id, Guid storyId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new ListStoryTimeEntriesQuery(tenantId, id, storyId), cancellationToken));
+
+    /// <summary>Registra tiempo a mano y devuelve la lista entera con su total (201, con la URL de la lista): la sección Tiempo repinta lista y
+    /// total sin un segundo viaje. No pide <c>If-Match</c>.</summary>
+    private static async Task<IResult> LogTimeEntryAsync(
+        Guid tenantId, Guid id, Guid storyId, TimeEntryWriteRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var list = await dispatcher.SendAsync(new LogTimeEntryCommand(tenantId, id, storyId, request), cancellationToken);
+        return Results.Created($"/api/v1/tenants/{tenantId}/projects/{id}/stories/{storyId}/time-entries", list);
+    }
+
+    /// <summary>Edita un registro y devuelve la lista entera con su total, por la misma razón que registrar.</summary>
+    private static async Task<IResult> UpdateTimeEntryAsync(
+        Guid tenantId,
+        Guid id,
+        Guid storyId,
+        Guid entryId,
+        TimeEntryWriteRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(new UpdateTimeEntryCommand(tenantId, id, storyId, entryId, request), cancellationToken));
+
+    /// <summary>Borra un registro y devuelve la lista que queda con su total, no un 204: la sección Tiempo repinta sin un segundo viaje.</summary>
+    private static async Task<IResult> DeleteTimeEntryAsync(
+        Guid tenantId, Guid id, Guid storyId, Guid entryId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(new DeleteTimeEntryCommand(tenantId, id, storyId, entryId), cancellationToken));
 
     private static async Task<IResult> ListProjectsAsync(
         Guid tenantId, string? status, string? q, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>

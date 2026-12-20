@@ -7268,7 +7268,7 @@ no existe: `404 projects.project.not_found`):
 | `GET /?status=&q=` | `projects.read` | `{ items[{ id, name, customerName, quotationId, quotationNumber, responsibleName, status, storiesDone, storiesTotal, epicsTotal }], quotationsWithoutProject[{ id, number, name, customerName }] }`; este último es `null` sin `projects.manage`. `status`: `Active` o `Paused` (por nombre; otro valor es `422 validation.failed` en `status`). `q` busca sin comodines por nombre del proyecto o del cliente |
 | `GET /quotations/{quotationId}/project-preview` | `projects.manage` | Épicas e historias que nacerían, fases opcionales excluidas y el líder como responsable sugerido (`leadMemberId`, `null` si no es elegible). Los ítems sueltos no se muestran |
 | `POST /from-quotation` `{ quotationId, name, responsibleMemberId }` | `projects.manage` | `201` con el tablero y `Location`. Audita `projects.project.created` en la misma transacción |
-| `GET /{id}` | `projects.read` | El tablero: épicas por `position`, historias por `number`, `column` por nombre, `loggedMinutes` 0, `allowedActions` vacía |
+| `GET /{id}` | `projects.read` | El tablero: épicas por `position`, historias por `number`, `column` por nombre, `loggedMinutes` (suma de sus registros de tiempo), `allowedActions` vacía |
 | `GET /{id}/quoted-scope` | `projects.read` | Fases (también las opcionales no aceptadas, con `accepted: false`), ítems, supuestos, exclusiones y horas por rol, con los nombres de rol y tipo de servicio; `404 projects.project.no_quoted_scope` en un proyecto sin cotización |
 | `GET /members` | `projects.read` | `[{ memberId, name, email }]` de los miembros elegibles, por nombre |
 
@@ -7465,8 +7465,63 @@ distinguir mayúsculas) filtra en SQL (`ProjectRepository.ListAsync`) y sólo tr
 (las filas existentes están `Active` y quedan en `null`); el `Down` las quita. `paused_by_member_id` entra a `ProjectsUserReferenceProbe`: quien
 pausó retiene al usuario.
 
-**Cronómetro y tiempo (rebanada 7).** Aún no existen; cuando lleguen, cada escritura de tiempo llama `Project.EnsureNotPaused` (o la compuerta) y
-responde el mismo 422.
+**Cronómetro y tiempo (rebanada 7).** Ya existen ([Proyectos (cronómetro y registro de tiempo)](#proyectos-cronómetro-y-registro-de-tiempo)): arrancar,
+registrar a mano, editar y borrar responden el mismo 422 con el proyecto pausado, porque cada método del agregado que escribe tiempo llama
+`Project.EnsureNotPaused` primero. **Detener el cronómetro sí se permite pausado.**
+
+### Proyectos (cronómetro y registro de tiempo)
+
+Rebanada 7 de 8 de la entrega 2 de «Proyectos» (spec `docs/superpowers/specs/2026-12-20-projects-time-tracking-design.md`, tarjeta 569 del
+tablero). Cada persona mide con un **cronómetro** (`StoryTimer`; uno corriendo por persona) o registra a mano el tiempo que dedica a una historia
+(**registro de tiempo**, `TimeEntry`). Todo vive en `Modules.Projects`; no hay puerto, adaptador ni referencia nueva entre módulos. «Hoy» y la
+fecha local salen de `ITenantClock` (zona del tenant), nunca de la fecha de la máquina. El tiempo no tiene valor en pesos.
+
+| Método y ruta (bajo `/api/v1/tenants/{tenantId}/projects`) | Política | Qué hace |
+| --- | --- | --- |
+| `GET /timer` | `projects.work` | El cronómetro de quien llama `{projectId, projectName, storyId, storyKey, storyTitle, startedAt}`; `204` sin cronómetro o sin membresía |
+| `POST /{id}/stories/{storyId}/timer/start` | `projects.work` | Sin cuerpo ni `If-Match`. `200` con el cronómetro. Si había otro en otra historia lo detiene y guarda su registro en el mismo `SaveChanges` |
+| `POST /timer/stop` | `projects.work` | `200` con `{projectId, storyId, timeEntryId, date, minutes, storyLoggedMinutes}`; `204` si no había cronómetro |
+| `GET /{id}/stories/{storyId}/time-entries` | `projects.read` | `200` `{items, totalMinutes}`; cada ítem `{id, memberId, memberName, date, minutes, note, source (Timer o Manual), canEdit}`, de la fecha más nueva a la más vieja |
+| `POST /{id}/stories/{storyId}/time-entries` | `projects.work` | Cuerpo `{date, minutes, note?}`. `201` con la lista entera |
+| `PUT /{id}/stories/{storyId}/time-entries/{entryId}` | `projects.time_entry.write` | Mismo cuerpo. `200` con la lista entera; sólo el autor o quien tiene `projects.manage` |
+| `DELETE /{id}/stories/{storyId}/time-entries/{entryId}` | `projects.time_entry.write` | `200` con la lista que queda (no `204`) |
+
+**Tablero.** `loggedMinutes` de cada historia es la suma real de sus registros (una sola consulta agrupada por proyecto, sin N+1) y `myRunningTimer`
+`{storyId, startedAt}` viaja siempre, `null` si no hay cronómetro **o si corre en otro proyecto** (ese lo da `GET /timer`). `allowedActions` suma
+`LogTime` después de `EditStory` con `projects.work` (arrancar el cronómetro y registrar a mano), en el tablero y en el detalle de una historia, y
+sólo con el proyecto activo.
+
+**Un cronómetro por persona.** Lo garantiza el índice único `IX_project_story_timers_tenant_member`; dos arranques a la vez dejan uno y el otro
+responde `412 concurrency.conflict`. La fila sólo existe mientras corre: detener la borra y crea el registro. Arrancar en la **misma** historia
+devuelve el cronómetro actual sin tocarlo (no deja un registro de un minuto con el doble clic). Arrancar en un proyecto pausado responde 422 antes de
+detener el cronómetro anterior, que sigue corriendo.
+
+**Detener.** Minutos redondeados **hacia arriba**, mínimo 1 (61 s son 2), con aritmética de ticks; la fecha es la local del **inicio**. Un registro del
+cronómetro **no tiene tope de minutos** (el aviso del cronómetro largo es de otra rebanada); el tope 1 a 1440 es de la entrada a mano. Detener no
+carga el proyecto: funciona con el proyecto pausado.
+
+**Registro a mano.** `date` es la fecha local del tenant: una posterior a hoy responde `422 projects.time_entry.future_date` con `errors.date`;
+`minutes` entre 1 y 1440 y `note` de hasta 500 caracteres recortada (vacía queda `null`) responden `422 validation.failed` con su campo.
+**Dueño:** editar o borrar el registro de otra persona sin `projects.manage` responde `403 projects.time_entry.not_owner` (nunca 404); uno que no es
+de esa historia, `404 projects.time_entry.not_found`. La política compuesta `projects.time_entry.write` (`work` o `manage`) deja pasar a un gestor sin
+`work`; no es un permiso y no se asigna a roles. `canEdit` es verdadero para el autor con `work` o para quien gestiona, y **falso con el proyecto
+pausado**.
+
+**Pausa.** Arrancar, registrar, editar y borrar responden `422 projects.project.paused` (antes que `future_date`); detener funciona. **Orden de los
+errores:** 403 permiso o tenant, 422 `validation.failed`, 403 sin membresía (arrancar y registrar), 404 proyecto, historia y registro, 403
+`not_owner`, 422 `paused` y 422 `future_date`. Registrar tiempo no sube la `version` del proyecto ni pide `If-Match`. Un `412` también sale al borrar
+la historia mientras alguien registra o arranca en ella (FK `NoAction`).
+
+**Borrar una historia** con registros **o con un cronómetro corriendo** responde `422 projects.story.has_time` (`ProjectStoryTimeProbe`, consulta
+real a las dos tablas).
+
+**Auditoría** (`IProjectsAuditPublisher`, en el mismo `SaveChanges`): `projects.timer.started`, `projects.timer.stopped`,
+`projects.time_entry.created`, `projects.time_entry.updated` (campos cambiados `date`, `minutes`, `note`) y `projects.time_entry.deleted`.
+
+**Migración `AddTimeTracking`:** aditiva, su `Up` sólo crea `projects.project_time_entries` y `projects.project_story_timers` con sus índices, el
+CHECK `minutes >= 1` y las FK `NoAction` a la historia; el `Down` las borra. Durante un despliegue un pod viejo muestra `loggedMinutes` 0 y no ve el
+cronómetro. `member_id` de las dos tablas entra a `ProjectsUserReferenceProbe` (quien registró o mide retiene al usuario) y las dos tablas a
+`ProjectsTenantDataPurger`.
 
 ### Soporte
 

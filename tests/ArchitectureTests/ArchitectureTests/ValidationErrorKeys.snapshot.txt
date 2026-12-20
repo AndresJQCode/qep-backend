@@ -1173,6 +1173,9 @@ Modules.Projects.Application.ScopeTemplateWriteValidator | content.phases[] Chil
 Modules.Projects.Application.ServiceTypeWriteValidator | . | isDefault
 Modules.Projects.Application.ServiceTypeWriteValidator | . | name
 Modules.Projects.Application.ServiceTypeWriteValidator | . | variantId
+Modules.Projects.Application.TimeEntryWriteValidator | . | date
+Modules.Projects.Application.TimeEntryWriteValidator | . | minutes
+Modules.Projects.Application.TimeEntryWriteValidator | . | note
 Modules.Projects.Application.UpdateProjectStoryValidator | . | assigneeMemberId
 Modules.Projects.Application.UpdateProjectStoryValidator | . | criteria
 Modules.Projects.Application.UpdateProjectStoryValidator | . | criteria[]

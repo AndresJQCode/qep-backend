@@ -1,5 +1,6 @@
 using Bootstrapper.Valkey;
 using Bootstrapper.Valkey.RateLimiting;
+using DotNet.Testcontainers.Containers;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -22,8 +23,6 @@ public sealed class ValkeyBuyerLoginThrottleTests(ValkeyAclServer server) : ICla
     private const string Ip = "203.0.113.10";
     private const string OtherIp = "203.0.113.20";
 
-    private string ConnectionString() => ValkeyTestServer.ConnectionString(server.Container, asQep: true);
-
     // Cada intento desde una IP nueva: sólo gasta el tope del correo. Afirma que todos pasan.
     private static async Task SpreadAsync(ValkeyBuyerLoginThrottle throttle, string email, int attempts, int firstVisitor = 1)
     {
@@ -37,8 +36,8 @@ public sealed class ValkeyBuyerLoginThrottleTests(ValkeyAclServer server) : ICla
     [Fact]
     public async Task TwoInstancesShareTheVisitorCounter()
     {
-        await using var podA = await Harness.StartAsync(ConnectionString());
-        await using var podB = await Harness.StartAsync(ConnectionString());
+        await using var podA = await Harness.StartAsync(server.Container, asQep: true);
+        await using var podB = await Harness.StartAsync(server.Container, asQep: true);
         var email = NewEmail();
 
         for (var attempt = 0; attempt < 3; attempt++)
@@ -61,7 +60,7 @@ public sealed class ValkeyBuyerLoginThrottleTests(ValkeyAclServer server) : ICla
     [Fact]
     public async Task TheRetryAfterComesFromTheTtlOfTheKey()
     {
-        await using var pod = await Harness.StartAsync(ConnectionString());
+        await using var pod = await Harness.StartAsync(server.Container, asQep: true);
         var email = NewEmail();
         for (var attempt = 0; attempt < 5; attempt++)
         {
@@ -82,7 +81,7 @@ public sealed class ValkeyBuyerLoginThrottleTests(ValkeyAclServer server) : ICla
     [Fact]
     public async Task TheWindowStartsAtTheFirstAttemptAndIsNotRenewed()
     {
-        await using var pod = await Harness.StartAsync(ConnectionString());
+        await using var pod = await Harness.StartAsync(server.Container, asQep: true);
         var email = NewEmail();
         var keys = new[] { ValkeyBuyerLoginThrottle.VisitorKey(email, Ip), ValkeyBuyerLoginThrottle.EmailKey(email) };
         await pod.Throttle.TryReserveAttemptAsync(email, Ip, Ct);
@@ -104,7 +103,7 @@ public sealed class ValkeyBuyerLoginThrottleTests(ValkeyAclServer server) : ICla
     [Fact]
     public async Task AnotherVisitorIsNotLocked()
     {
-        await using var pod = await Harness.StartAsync(ConnectionString());
+        await using var pod = await Harness.StartAsync(server.Container, asQep: true);
         var email = NewEmail();
         for (var attempt = 0; attempt < 6; attempt++)
         {
@@ -118,8 +117,8 @@ public sealed class ValkeyBuyerLoginThrottleTests(ValkeyAclServer server) : ICla
     [Fact]
     public async Task TheEmailCapIsSharedAcrossVisitorsAndPods()
     {
-        await using var podA = await Harness.StartAsync(ConnectionString());
-        await using var podB = await Harness.StartAsync(ConnectionString());
+        await using var podA = await Harness.StartAsync(server.Container, asQep: true);
+        await using var podB = await Harness.StartAsync(server.Container, asQep: true);
         var email = NewEmail();
 
         await SpreadAsync(podA.Throttle, email, 25);
@@ -134,7 +133,7 @@ public sealed class ValkeyBuyerLoginThrottleTests(ValkeyAclServer server) : ICla
     [Fact]
     public async Task RejectedVisitorAttemptsDoNotCountTowardsTheEmailCap()
     {
-        await using var pod = await Harness.StartAsync(ConnectionString());
+        await using var pod = await Harness.StartAsync(server.Container, asQep: true);
         var email = NewEmail();
 
         for (var attempt = 0; attempt < 12; attempt++)
@@ -149,7 +148,7 @@ public sealed class ValkeyBuyerLoginThrottleTests(ValkeyAclServer server) : ICla
     [Fact]
     public async Task TheRetryAfterOfTheEmailCapComesFromItsKeyTtl()
     {
-        await using var pod = await Harness.StartAsync(ConnectionString());
+        await using var pod = await Harness.StartAsync(server.Container, asQep: true);
         var email = NewEmail();
         await SpreadAsync(pod.Throttle, email, 50);
 
@@ -165,7 +164,7 @@ public sealed class ValkeyBuyerLoginThrottleTests(ValkeyAclServer server) : ICla
     [Fact]
     public async Task TheKeysNeverHoldTheEmailOrTheIpInTheClear()
     {
-        await using var pod = await Harness.StartAsync(ConnectionString());
+        await using var pod = await Harness.StartAsync(server.Container, asQep: true);
         var email = NewEmail();
 
         await pod.Throttle.TryReserveAttemptAsync(email, Ip, Ct);
@@ -185,7 +184,7 @@ public sealed class ValkeyBuyerLoginThrottleTests(ValkeyAclServer server) : ICla
     [Fact]
     public async Task ClearVisitorDeletesOnlyThePairKey()
     {
-        await using var pod = await Harness.StartAsync(ConnectionString());
+        await using var pod = await Harness.StartAsync(server.Container, asQep: true);
         var email = NewEmail();
         for (var attempt = 0; attempt < 6; attempt++)
         {
@@ -203,7 +202,7 @@ public sealed class ValkeyBuyerLoginThrottleTests(ValkeyAclServer server) : ICla
     [Fact]
     public async Task ClearAfterResetDeletesBothKeys()
     {
-        await using var pod = await Harness.StartAsync(ConnectionString());
+        await using var pod = await Harness.StartAsync(server.Container, asQep: true);
         var email = NewEmail();
         await pod.Throttle.TryReserveAttemptAsync(email, Ip, Ct);
 
@@ -219,7 +218,7 @@ public sealed class ValkeyBuyerLoginThrottleTests(ValkeyAclServer server) : ICla
     public async Task WithValkeyDownTheMemoryFallbackCountsAndLocks()
     {
         await using var container = await ValkeyTestServer.StartAsync(withProductionAcl: true, Ct);
-        await using var pod = await Harness.StartAsync(ValkeyTestServer.ConnectionString(container, asQep: true));
+        await using var pod = await Harness.StartAsync(container, asQep: true);
         var email = NewEmail();
         await container.StopAsync(Ct);
         var before = pod.Fallbacks.Count("rate_limiting");
@@ -241,7 +240,7 @@ public sealed class ValkeyBuyerLoginThrottleTests(ValkeyAclServer server) : ICla
     public async Task ClearAlsoForgetsTheAttemptsCountedInTheMemoryFallback()
     {
         await using var container = await ValkeyTestServer.StartAsync(withProductionAcl: true, Ct);
-        await using var pod = await Harness.StartAsync(ValkeyTestServer.ConnectionString(container, asQep: true));
+        await using var pod = await Harness.StartAsync(container, asQep: true);
         var email = NewEmail();
         await container.StopAsync(Ct);
         for (var attempt = 0; attempt < 6; attempt++)
@@ -284,10 +283,10 @@ public sealed class ValkeyBuyerLoginThrottleTests(ValkeyAclServer server) : ICla
 
         public IDatabase Database => _connection.Multiplexer!.GetDatabase();
 
-        public static async Task<Harness> StartAsync(string connectionString)
+        public static async Task<Harness> StartAsync(IContainer container, bool asQep)
         {
             var configuration = new ConfigurationBuilder()
-                .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Valkey"] = connectionString })
+                .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Valkey"] = ValkeyTestServer.ConnectionString(container, asQep) })
                 .Build();
             var provider = new ServiceCollection().AddMetrics().BuildServiceProvider();
             var factory = provider.GetRequiredService<System.Diagnostics.Metrics.IMeterFactory>();
@@ -302,7 +301,7 @@ public sealed class ValkeyBuyerLoginThrottleTests(ValkeyAclServer server) : ICla
             var gateway = new ValkeyGateway(
                 connection, options, new ValkeyMetrics(factory, connection), NullLogger<ValkeyGateway>.Instance);
             await connection.StartAsync(Ct);
-            await ValkeyTestServer.WaitConnectedAsync(connection, Ct);
+            await ValkeyTestServer.WaitConnectedAsync(connection, container, Ct);
             return new Harness(provider, connection, new ValkeyBuyerLoginThrottle(gateway, TimeProvider.System), fallbacks);
         }
 

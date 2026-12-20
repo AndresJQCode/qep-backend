@@ -30,7 +30,7 @@ public sealed class CreateBlankProjectHandlerTests
         _unitOfWork,
         _audit,
         new CreateBlankProjectValidator(),
-        new ProjectBoardComposer(new FakeExecutionContext(Tenant, permissions.Length == 0 ? Manager : permissions), _members));
+        TestBoardComposer.Create(new FakeExecutionContext(Tenant, permissions.Length == 0 ? Manager : permissions), _members));
 
     private void KnownCustomerAndEligibleWalter(bool customerActive = true)
     {

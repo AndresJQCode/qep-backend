@@ -189,7 +189,7 @@ public sealed class ProjectsReadApiTests
         using var asManager = await SendAsync(manager, HttpMethod.Get, $"{ProjectsUrl()}/{id}");
 
         Assert.Equal(
-            ["MoveStory", "EditStory"],
+            ["MoveStory", "EditStory", "LogTime"],
             (await JsonOfAsync(asWorker)).GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()));
         Assert.Empty((await JsonOfAsync(asReader)).GetProperty("allowedActions").EnumerateArray());
         // Gestionar no concede trabajar el tablero: sin projects.work el gerente no ve mover ni editar, sólo las de gestionar.
@@ -223,7 +223,7 @@ public sealed class ProjectsReadApiTests
             board.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()!).ToArray();
         Assert.Equal(["CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase", "Pause"], ActionsOf(await JsonOfAsync(asManager)));
         Assert.Equal(
-            ["MoveStory", "EditStory", "CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase", "Pause"], ActionsOf(await JsonOfAsync(asEverything)));
+            ["MoveStory", "EditStory", "LogTime", "CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase", "Pause"], ActionsOf(await JsonOfAsync(asEverything)));
         Assert.Empty(ActionsOf(await JsonOfAsync(asReader)));
     }
 

@@ -3,6 +3,10 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-20 — Mergeado a `develop`, sin push: **cada persona registra tiempo por historia con un cronómetro (uno por persona) o a mano; `loggedMinutes` y `myRunningTimer` en el tablero, y `has_time` ya frena el borrado; migración aditiva `AddTimeTracking`.**
+  Rama `feature/projects-time-tracking`, merge `955e4ebef`, tarjeta https://trello.com/c/44jhFnso.
+- 2026-12-20 — Mergeado a `develop`, sin push: **el Valkey de prueba sólo se da por listo cuando responde un `PING` desde el host (se reintenta con contenedor nuevo si no) y, si una prueba no conecta, la falla trae el diagnóstico (contenedor, ping interno y del host, cliente, log); causa de la intermitencia del 2026-12-19 sin confirmar; sólo `tests/` y la regla `pruebas-y-entorno-local`.**
+  Rama `fix/valkey-buyer-login-throttle-581`, tarjeta https://trello.com/c/7O10YfGy.
 - 2026-12-20 — Mergeado a `develop`, sin push: **`ListByIdsReturnsOnlyTheRequestedEmployeesOfTheTenant` ya no es intermitente: ordena los dos lados porque el orden de `Guid` de dos ids v7 del mismo milisegundo es aleatorio y `ListByIdsAsync` no promete orden; sólo `tests/`, sin producción.**
   Rama `fix/hr-listbyids-order-580`, tarjeta https://trello.com/c/D9H6nRne.
 - 2026-12-20 — Mergeado a `develop`, sin push: **el detalle de cotización y de pedido lee el cliente y la empresa una sola vez por petición (`QuotationRequestMemo`, 24→22 y 28→26 sentencias); `OrderDetailBudget` sube a 30 por decisión del owner (`AsSplitQuery`); Store y Shopify siembran la empresa por `tests/Shared/CompanySeed.cs`; sin migración.**
