@@ -158,8 +158,8 @@ public sealed class ProjectStoryDetailComposerTests
     [Fact]
     public async Task ThePausedStoryOffersNoDeleteWhenItCouldNotBeDeleted()
     {
-        var withTimeScope = new QuotedScope([], [], string.Empty, string.Empty);
-        var withTime = ProjectWithAddedStory(withTimeScope, out var storyWithTime);
+        var emptyScope = new QuotedScope([], [], string.Empty, string.Empty);
+        var withTime = ProjectWithAddedStory(emptyScope, out var storyWithTime);
         _projects.Add(withTime);
         withTime.Pause(Lina, Now);
         var probe = new FakeProjectStoryTimeProbe();
@@ -171,7 +171,7 @@ public sealed class ProjectStoryDetailComposerTests
             string.Empty,
             string.Empty);
         var quoted = ProjectWithAddedStory(quotedScope, out _);
-        var quotedStory = quoted.Stories[0];
+        var quotedStory = quoted.Stories.Single(candidate => !candidate.OutOfScope);
         _projects.Add(quoted);
         quoted.Pause(Lina, Now);
 
@@ -182,5 +182,27 @@ public sealed class ProjectStoryDetailComposerTests
 
         Assert.Equal(["MoveStory", "EditStory"], tracked.Story.PausedActions);
         Assert.Equal(["MoveStory", "EditStory"], fromScope.Story.PausedActions);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheTimePortIsAskedAtMostOncePerDetailWhetherActiveOrPaused(bool paused)
+    {
+        var project = ProjectWithAddedStory(new QuotedScope([], [], string.Empty, string.Empty), out var story);
+        _projects.Add(project);
+        if (paused)
+        {
+            project.Pause(Lina, Now);
+        }
+
+        var probe = new FakeProjectStoryTimeProbe();
+        var composer = ComposerWith(
+            probe, ProjectsPermissions.Read, ProjectsPermissions.Work, ProjectsPermissions.Manage);
+
+        var result = await composer.ComposeAsync(Tenant, project, story, CancellationToken.None);
+
+        Assert.Contains("DeleteStory", paused ? result.Story.PausedActions : result.Story.AllowedActions);
+        Assert.Equal(1, probe.Calls);
     }
 }

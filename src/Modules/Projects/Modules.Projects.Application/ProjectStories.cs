@@ -184,6 +184,8 @@ public sealed class ProjectStoryDetailComposer(
         Guid? addedServiceTypeId = story.SourceItemId is null ? story.ServiceTypeId : null;
         var addedServiceTypeName = addedServiceTypeId is { } addedTypeId ? await ServiceTypeNameAsync(addedTypeId) : null;
 
+        Func<Task<bool>> canDelete = () => CanDeleteAsync(tenantId, project, story, cancellationToken);
+
         var detail = new ProjectStoryDetailDto(
             story.Id,
             story.Key,
@@ -207,10 +209,8 @@ public sealed class ProjectStoryDetailComposer(
                         row.OccurredAt, NameOf(row.ActorMemberId) ?? ProjectBoardComposer.NoName, row.Kind.ToString(), from, to);
                 })
                 .ToList(),
-            await ProjectBoardActions.ForStoryAsync(
-                executionContext, project.Status, () => CanDeleteAsync(tenantId, project, story, cancellationToken)),
-            await ProjectBoardActions.PausedForStoryAsync(
-                executionContext, project.Status, () => CanDeleteAsync(tenantId, project, story, cancellationToken)),
+            await ProjectBoardActions.ForStoryAsync(executionContext, project.Status, canDelete),
+            await ProjectBoardActions.PausedForStoryAsync(executionContext, project.Status, canDelete),
             project.Version);
         return new ProjectStoryResult(detail, project.Version);
     }
