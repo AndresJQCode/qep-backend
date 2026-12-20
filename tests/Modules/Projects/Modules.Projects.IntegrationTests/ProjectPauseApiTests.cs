@@ -225,4 +225,135 @@ public sealed class ProjectPauseApiTests
         Assert.Equal("Descubrimiento|App móvil|Soporte y mejoras|Integraciones", KeysOf(final, "epics", "name"));
         Assert.Equal(10, final.GetProperty("version").GetInt64());
     }
+
+    private static async Task<List<Guid>> ListIdsAsync(HttpClient client, string query, string? evidenceFile = null)
+    {
+        using var response = await SendAsync(client, HttpMethod.Get, $"{ProjectsUrl()}{query}", evidenceFile: evidenceFile);
+        return [.. (await JsonOfAsync(response)).GetProperty("items").EnumerateArray().Select(item => item.GetProperty("id").GetGuid())];
+    }
+
+    [Fact]
+    public async Task TheListFilteredByPausedReturnsOnlyThePausedProjects()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenedBoard.OpenAsync(factory);
+        using var lina = CreateManagerMemberClient(factory, opened.Setup.Members.Lead);
+        using var manager = CreateManager(factory);
+        using var blank = await CreateBlankProjectAsync(
+            manager,
+            new { name = "Mantenimiento del portal", customerId = opened.Setup.CustomerId, responsibleMemberId = opened.Setup.Members.Worker.MembershipId });
+        var blankId = (await JsonOfAsync(blank, HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        await PauseAsync(lina, opened, 1);
+
+        var paused = await ListIdsAsync(manager, "?status=Paused", "projects_list_paused.json");
+        var active = await ListIdsAsync(manager, "?status=Active");
+        var all = await ListIdsAsync(manager, string.Empty);
+        var lowerCase = await ListIdsAsync(manager, "?status=paused");
+
+        Assert.Equal([opened.ProjectId], paused);
+        Assert.Equal([blankId], active);
+        Assert.Equal(2, all.Count);
+        Assert.Contains(opened.ProjectId, all);
+        Assert.Contains(blankId, all);
+        Assert.Equal(paused, lowerCase);
+
+        using var resumed = await SendAsync(lina, HttpMethod.Post, ResumeUrl(opened), ifMatch: "\"2\"");
+        Assert.Equal(HttpStatusCode.OK, resumed.StatusCode);
+        Assert.Empty(await ListIdsAsync(manager, "?status=Paused"));
+    }
+
+    [Fact]
+    public async Task PausingTwiceIs422AlreadyPausedAndResumingAnActiveProjectIs422NotPaused()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenedBoard.OpenAsync(factory);
+        using var lina = CreateManagerMemberClient(factory, opened.Setup.Members.Lead);
+
+        using var notPaused = await SendAsync(
+            lina, HttpMethod.Post, ResumeUrl(opened), evidenceFile: "projects_resume_not_paused.json", ifMatch: "\"1\"");
+        await PauseAsync(lina, opened, 1);
+        using var again = await SendAsync(
+            lina, HttpMethod.Post, PauseUrl(opened), evidenceFile: "projects_pause_already_paused.json", ifMatch: "\"2\"");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, notPaused.StatusCode);
+        Assert.Equal("projects.project.not_paused", (await ProblemOfAsync(notPaused)).Code);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, again.StatusCode);
+        Assert.Equal("projects.project.already_paused", (await ProblemOfAsync(again)).Code);
+        Assert.Equal(2, (await opened.GetBoardAsync(lina)).GetProperty("version").GetInt64());
+        Assert.Equal(1, await CountAuditEntriesAsync(factory, "projects.project.paused", opened.ProjectId.ToString()));
+        Assert.Equal(0, await CountAuditEntriesAsync(factory, "projects.project.resumed", opened.ProjectId.ToString()));
+    }
+
+    [Fact]
+    public async Task WithoutProjectsManagePauseAndResumeAre403()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenedBoard.OpenAsync(factory);
+        using var walter = CreateWorkerClient(factory, opened.Setup.Members.Worker);
+        using var manager = CreateManager(factory);
+
+        using var pause = await SendAsync(
+            walter, HttpMethod.Post, PauseUrl(opened), evidenceFile: "projects_pause_forbidden.json", ifMatch: "\"1\"");
+        using var resume = await SendAsync(walter, HttpMethod.Post, ResumeUrl(opened), ifMatch: "\"1\"");
+        using var otherTenant = await SendAsync(
+            manager, HttpMethod.Post, $"{ProjectsUrl(OtherTenantId)}/{opened.ProjectId}/pause", ifMatch: "\"1\"");
+
+        // La política de la ruta corta antes del handler: 403 (nunca 404) y sin cuerpo.
+        Assert.Equal(HttpStatusCode.Forbidden, pause.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, resume.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, otherTenant.StatusCode);
+        Assert.Equal("Active", (await opened.GetBoardAsync(manager)).GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task AStaleIfMatchIs412AMissingOneIs428AndAnUnknownProjectIs404()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenedBoard.OpenAsync(factory);
+        using var lina = CreateManagerMemberClient(factory, opened.Setup.Members.Lead);
+
+        using var stale = await SendAsync(
+            lina, HttpMethod.Post, PauseUrl(opened), evidenceFile: "projects_pause_stale_version.json", ifMatch: "\"2\"");
+        using var withoutHeader = await SendAsync(lina, HttpMethod.Post, PauseUrl(opened));
+        using var unknown = await SendAsync(
+            lina, HttpMethod.Post, $"{ProjectsUrl()}/{Guid.CreateVersion7()}/pause", ifMatch: "\"1\"");
+
+        Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+        Assert.Equal("concurrency.conflict", (await ProblemOfAsync(stale)).Code);
+        Assert.Equal((HttpStatusCode)428, withoutHeader.StatusCode);
+        Assert.Equal("precondition.if_match_required", (await ProblemOfAsync(withoutHeader)).Code);
+        Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+        Assert.Equal("projects.project.not_found", (await ProblemOfAsync(unknown)).Code);
+        Assert.Equal("Active", (await opened.GetBoardAsync(lina)).GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task TwoPausesAtOnceLeaveOnePause()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenedBoard.OpenAsync(factory);
+        using var lina = CreateManagerMemberClient(factory, opened.Setup.Members.Lead);
+
+        var responses = await Task.WhenAll(
+            SendAsync(lina, HttpMethod.Post, PauseUrl(opened), ifMatch: "\"1\""),
+            SendAsync(lina, HttpMethod.Post, PauseUrl(opened), ifMatch: "\"1\""));
+        using var one = responses[0];
+        using var two = responses[1];
+
+        Assert.Equal([HttpStatusCode.OK, HttpStatusCode.PreconditionFailed], responses.Select(response => response.StatusCode).Order());
+        var board = await opened.GetBoardAsync(lina);
+        Assert.Equal("Paused", board.GetProperty("status").GetString());
+        Assert.Equal(2, board.GetProperty("version").GetInt64());
+        Assert.Equal(1, await CountAuditEntriesAsync(factory, "projects.project.paused", opened.ProjectId.ToString()));
+    }
 }
