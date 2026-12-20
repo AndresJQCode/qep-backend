@@ -10,7 +10,7 @@ public sealed class ValkeyTestServerTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static readonly TimeSpan Timeout = TimeSpan.FromMilliseconds(300);
+    private static readonly TimeSpan ConnectTimeout = TimeSpan.FromMilliseconds(300);
 
     [Fact]
     public async Task WhenItConnectsItReturnsWithoutDiagnosing()
@@ -25,7 +25,7 @@ public sealed class ValkeyTestServerTests
                 diagnosed = true;
                 return Task.FromResult("no debería llamarse");
             },
-            Timeout,
+            ConnectTimeout,
             Ct);
 
         Assert.False(diagnosed);
@@ -37,7 +37,7 @@ public sealed class ValkeyTestServerTests
         var ex = await Assert.ThrowsAnyAsync<XunitException>(() => ValkeyTestServer.WaitConnectedAsync(
             isConnected: () => false,
             diagnose: () => Task.FromResult("estado: Exited (137)"),
-            Timeout,
+            ConnectTimeout,
             Ct));
 
         Assert.Contains("no conectó", ex.Message, StringComparison.Ordinal);
@@ -50,7 +50,7 @@ public sealed class ValkeyTestServerTests
         var ex = await Assert.ThrowsAnyAsync<XunitException>(() => ValkeyTestServer.WaitConnectedAsync(
             isConnected: () => false,
             diagnose: () => throw new IOException("docker no responde"),
-            Timeout,
+            ConnectTimeout,
             Ct));
 
         Assert.Contains("no conectó", ex.Message, StringComparison.Ordinal);

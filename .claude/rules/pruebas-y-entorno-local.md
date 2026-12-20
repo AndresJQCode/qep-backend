@@ -43,9 +43,12 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   - Medir una fase: `$env:QEP_TEST_PHASE_TIMING = "1"` y `-- xUnit.DiagnosticMessages=true`.
 - **El Valkey de prueba arranca por `tests/Shared/ValkeyStartup.cs`**: 75 s de arranque por intento más 20 s para que el
   puerto publicado responda un `PING` **desde el host** (`WaitHostReadyAsync`: cualquier respuesta RESP, `+PONG` o un
-  `-NOAUTH`; un connect TCP sin respuesta no cuenta, porque Docker Desktop lo acepta antes de llegar al contenedor), un
-  reintento con contenedor nuevo y, si falla, el log del contenedor y el último error de la sonda en el mensaje de la
-  excepción. Una sola copia de `ValkeyTestServer` en `tests/Shared`; `Bootstrapper.UnitTests` tiene la suya con ACL sobre el
+  `-NOAUTH`; un connect TCP sin respuesta no cuenta: hipótesis, conducta conocida de Docker Desktop que no se midió en este
+  repo, es que acepta el connect en el host antes de llegar al contenedor), un reintento con contenedor nuevo y, si falla,
+  el log del contenedor y el último error de la sonda en el mensaje de la excepción. **El reporte de un intento fallido que
+  luego se recupera no está en ningún mensaje:** sale por `Console.Error` apenas ocurre, así que se lee en la salida de la
+  corrida (stderr del host de pruebas, o la salida de la clase en el `.trx`); si ahí aparece «El Valkey de prueba falló en un
+  intento de arranque», un contenedor se tuvo que reemplazar aunque la prueba pasara. Una sola copia de `ValkeyTestServer` en `tests/Shared`; `Bootstrapper.UnitTests` tiene la suya con ACL sobre el
   mismo arranque.
   - **Si `WaitConnectedAsync` falla con «Valkey de prueba no conectó en 30 s», el mensaje trae el diagnóstico**; léelo así:
     `contenedor:` distinto de `Running` (con su código de salida, 137 = matado) es H1, el contenedor murió después de arrancar;
@@ -54,7 +57,8 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
     cliente quedó trabado en el proceso de pruebas. El tope de 30 s no se sube (ver el episodio de abajo).
   - **Episodio del 2026-12-19 (Mac, Docker Desktop, tarjeta 581): causa NO confirmada.** En `test-feature.ps1` cayeron las 10
     pruebas de `ValkeyBuyerLoginThrottleTests` que usan el contenedor del fixture de clase con `Valkey de prueba no conectó
-    en 30 s.`; las 2 con contenedor propio y las demás clases `Valkey*` pasaron, y en la segunda corrida pasó todo. Descartado
+    en 30 s.`; por conteo (10 rojas en todo el gate, no por lectura del `.trx`) se deduce que las 2 con contenedor propio y
+    las demás clases `Valkey*` pasaron, y en la segunda corrida pasó todo. Descartado
     con el código: el arranque del contenedor (el `valkey-cli ping` interno pasó), la ACL y las opciones del cliente (las 2
     pruebas con contenedor propio usan lo mismo) y un arranque lento (la clase corre en serie: el contenedor estuvo
     inalcanzable ~5 minutos mientras otros nuevos respondían). Nadie leyó el contenedor mientras fallaba, así que H1, H2 y H3

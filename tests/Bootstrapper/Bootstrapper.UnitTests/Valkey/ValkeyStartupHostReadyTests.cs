@@ -22,25 +22,24 @@ public sealed class ValkeyStartupHostReadyTests
         private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
         private readonly CancellationTokenSource _stop = new();
         private readonly Task _loop;
+        private readonly List<Task> _handlers = [];
 
-        public FakePort(Func<TcpClient, int, Task> handle)
+        public FakePort(Func<TcpClient, CancellationToken, Task> handle)
         {
             _listener.Start();
             Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
             _loop = Task.Run(async () =>
             {
-                var count = 0;
                 try
                 {
                     while (!_stop.IsCancellationRequested)
                     {
                         var client = await _listener.AcceptTcpClientAsync(_stop.Token);
-                        var n = ++count;
-                        _ = Task.Run(async () =>
+                        var handler = Task.Run(async () =>
                         {
                             try
                             {
-                                await handle(client, n);
+                                await handle(client, _stop.Token);
                             }
                             catch
                             {
@@ -51,6 +50,10 @@ public sealed class ValkeyStartupHostReadyTests
                                 client.Dispose();
                             }
                         });
+                        lock (_handlers)
+                        {
+                            _handlers.Add(handler);
+                        }
                     }
                 }
                 catch (OperationCanceledException)
@@ -67,6 +70,13 @@ public sealed class ValkeyStartupHostReadyTests
             await _stop.CancelAsync();
             _listener.Stop();
             await _loop;
+            Task[] pending;
+            lock (_handlers)
+            {
+                pending = [.. _handlers];
+            }
+
+            await Task.WhenAll(pending);
             _stop.Dispose();
         }
     }
@@ -101,7 +111,7 @@ public sealed class ValkeyStartupHostReadyTests
     public async Task APortThatAcceptsButNeverAnswersIsNotReady()
     {
         // El proxy de Docker Desktop acepta el connect antes de llegar al contenedor: aceptar no prueba nada.
-        await using var port = new FakePort(async (_, _) => await Task.Delay(TimeSpan.FromSeconds(10)));
+        await using var port = new FakePort(async (_, token) => await Task.Delay(TimeSpan.FromSeconds(10), token));
         var timeout = TimeSpan.FromSeconds(1);
         var clock = Stopwatch.StartNew();
 

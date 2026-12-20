@@ -158,6 +158,32 @@ public sealed class ValkeyStartupTests
     }
 
     [Fact]
+    public async Task UnIntentoFallidoQueDespuesSeRecuperaDejaSuReporteEnLaSalida()
+    {
+        var created = new List<FakeContainer>();
+        var emitted = new List<string>();
+
+        await ValkeyStartup.StartAsync(
+            create: () =>
+            {
+                var container = new FakeContainer(created.Count + 1, starts: true);
+                created.Add(container);
+                return container;
+            },
+            start: (_, _) => Task.CompletedTask,
+            ready: (c, _) => c.Number == 1 ? throw new TimeoutException("no responde desde el host") : Task.CompletedTask,
+            readLogs: c => Task.FromResult(c.Log),
+            dispose: _ => ValueTask.CompletedTask,
+            attempts: 2,
+            ct: Ct,
+            onFailedAttempt: emitted.Add);
+
+        var report = Assert.Single(emitted);
+        Assert.Contains("no responde desde el host", report);
+        Assert.Contains("log del intento 1", report);
+    }
+
+    [Fact]
     public async Task UnaCancelacionNoSeReintenta()
     {
         var created = new List<FakeContainer>();

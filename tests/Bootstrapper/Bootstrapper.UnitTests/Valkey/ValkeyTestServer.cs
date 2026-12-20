@@ -49,9 +49,11 @@ internal static class ValkeyTestServer
     internal static Task WaitConnectedAsync(ValkeyConnection connection, IContainer container, CancellationToken ct) =>
         WaitConnectedAsync(
             isConnected: () => connection.Multiplexer is { IsConnected: true },
-            diagnose: () => DiagnoseAsync(container, connection),
+            diagnose: () => DiagnoseAsync(container, connection, ct),
             TimeSpan.FromSeconds(30),
             ct);
+
+    private static readonly TimeSpan DiagnosisBudget = TimeSpan.FromSeconds(10);
 
     /// <summary>El núcleo, sin Docker: sondea cada 50 ms y, si vence el tope, falla con el diagnóstico (una sola llamada).</summary>
     internal static async Task WaitConnectedAsync(
@@ -86,8 +88,12 @@ internal static class ValkeyTestServer
     /// (H1), <c>valkey-cli ping</c> interno, <c>PING</c> desde el host (H2), estado del cliente con el thread pool (H3) y el log
     /// del contenedor. Cada punto se lee por su cuenta: uno que falle no tapa a los demás. No imprime la cadena de conexión.
     /// </summary>
-    private static async Task<string> DiagnoseAsync(IContainer container, ValkeyConnection connection)
+    private static async Task<string> DiagnoseAsync(IContainer container, ValkeyConnection connection, CancellationToken ct)
     {
+        // Un diagnóstico que se cuelga (Docker no responde) no puede colgar la prueba: tope de 10 s para todo.
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        budget.CancelAfter(DiagnosisBudget);
+        var token = budget.Token;
         var report = new StringBuilder();
 
         // 1. El contenedor (H1).
@@ -97,7 +103,7 @@ internal static class ValkeyTestServer
             report.Append("contenedor: ").Append(state);
             if (state != TestcontainersStates.Running)
             {
-                report.Append(", código de salida ").Append(await container.GetExitCodeAsync(CancellationToken.None));
+                report.Append(", código de salida ").Append(await container.GetExitCodeAsync(token));
             }
         }
         catch (Exception ex)
@@ -112,9 +118,7 @@ internal static class ValkeyTestServer
         {
             if (container.State == TestcontainersStates.Running)
             {
-                var result = await container.ExecAsync(
-                    ["valkey-cli", "-p", ValkeyStartup.Port.ToString(System.Globalization.CultureInfo.InvariantCulture), "ping"],
-                    CancellationToken.None);
+                var result = await container.ExecAsync(ValkeyStartup.InternalPingCommand, token);
                 report.Append("ping interno: código ").Append(result.ExitCode).Append(", salida «")
                     .Append((result.Stdout + result.Stderr).Trim()).Append('»');
             }
@@ -134,7 +138,7 @@ internal static class ValkeyTestServer
         try
         {
             await ValkeyStartup.WaitHostReadyAsync(
-                container.Hostname, container.GetMappedPublicPort(ValkeyStartup.Port), TimeSpan.FromSeconds(2), CancellationToken.None);
+                container.Hostname, container.GetMappedPublicPort(ValkeyStartup.Port), TimeSpan.FromSeconds(2), token);
             report.Append("desde el host: responde");
         }
         catch (Exception ex)
@@ -163,7 +167,7 @@ internal static class ValkeyTestServer
         // 5. El log del contenedor.
         try
         {
-            var (stdout, stderr) = await container.GetLogsAsync(ct: CancellationToken.None);
+            var (stdout, stderr) = await container.GetLogsAsync(ct: token);
             report.Append("log del contenedor:\nstdout:\n").Append(stdout).Append("\nstderr:\n").Append(stderr);
         }
         catch (Exception ex)

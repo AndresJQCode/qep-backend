@@ -24,19 +24,23 @@ internal static class ValkeyStartup
     /// <summary>Tope por intento. Un Valkey sano está listo en segundos; sin tope Testcontainers espera una hora.</summary>
     internal static readonly TimeSpan AttemptTimeout = TimeSpan.FromSeconds(75);
 
+    /// <summary>El <c>valkey-cli ping</c> que corre dentro del contenedor: lo usan la espera de arranque y el diagnóstico.</summary>
+    internal static readonly string[] InternalPingCommand = ["valkey-cli", "-p", Port.ToString(CultureInfo.InvariantCulture), "ping"];
+
     /// <summary>
     /// El constructor base: imagen, puerto aleatorio y la espera de listo. La espera es un <c>valkey-cli ping</c> dentro del
     /// contenedor y no el mensaje «Ready to accept connections» del log: con el reloj de Docker atrasado, la lectura de logs sale
     /// vacía y la espera nunca termina aunque Valkey escuche. El <c>valkey-cli</c> sin <c>-e</c> sale 0 ante una respuesta de error
     /// (<c>NOAUTH</c>/<c>NOPERM</c> con <c>user default off</c>), así que con ACL también prueba que escucha; sale 1 si no conecta
     /// (comprobado con ambas configuraciones). No se usa <c>Testcontainers.Redis</c> porque su espera es un <c>PING</c> sin
-    /// usuario, que con <c>user default off</c> nunca responde.
+    /// usuario, que con <c>user default off</c> nunca responde. Esta espera sigue siendo la de dentro del contenedor: la de
+    /// que el puerto publicado responda desde el host se suma después, en <see cref="WaitHostReadyAsync"/>.
     /// </summary>
     internal static ContainerBuilder NewBuilder() =>
         new ContainerBuilder(Image)
             .WithPortBinding(Port, true)
             .WithWaitStrategy(Wait.ForUnixContainer().UntilCommandIsCompleted(
-                ["valkey-cli", "-p", Port.ToString(CultureInfo.InvariantCulture), "ping"],
+                InternalPingCommand,
                 wait => wait.WithTimeout(AttemptTimeout)));
 
     /// <summary>Arranca con reintento un contenedor que <paramref name="build"/> arma de nuevo en cada intento.</summary>
@@ -55,7 +59,12 @@ internal static class ValkeyStartup
             attempts,
             ct);
 
-    /// <summary>El núcleo, sin Docker, para probar el reintento y el volcado del log.</summary>
+    /// <summary>
+    /// El núcleo, sin Docker, para probar el reintento y el volcado del log. El reporte de cada intento fallido sale por
+    /// <paramref name="onFailedAttempt"/> apenas ocurre (por defecto <see cref="Console.Error"/>, que queda en la salida de la
+    /// corrida): si un intento posterior tiene éxito, el reporte no se pierde, y es la única huella de un contenedor que se
+    /// tuvo que reemplazar.
+    /// </summary>
     internal static async Task<T> StartAsync<T>(
         Func<T> create,
         Func<T, CancellationToken, Task> start,
@@ -63,8 +72,10 @@ internal static class ValkeyStartup
         Func<T, Task<string>> readLogs,
         Func<T, ValueTask> dispose,
         int attempts,
-        CancellationToken ct)
+        CancellationToken ct,
+        Action<string>? onFailedAttempt = null)
     {
+        onFailedAttempt ??= Console.Error.WriteLine;
         var report = new StringBuilder();
         Exception? last = null;
 
@@ -85,15 +96,19 @@ internal static class ValkeyStartup
             catch (Exception ex)
             {
                 last = ex;
-                report.AppendLine(CultureInfo.InvariantCulture, $"--- Intento {attempt} de {attempts}: {ex.GetType().Name}: {ex.Message}");
+                var attemptReport = new StringBuilder();
+                attemptReport.AppendLine(CultureInfo.InvariantCulture, $"--- Intento {attempt} de {attempts}: {ex.GetType().Name}: {ex.Message}");
                 try
                 {
-                    report.AppendLine(await readLogs(container));
+                    attemptReport.AppendLine(await readLogs(container));
                 }
                 catch (Exception logEx)
                 {
-                    report.AppendLine(CultureInfo.InvariantCulture, $"(no se pudo leer el log del contenedor: {logEx.Message})");
+                    attemptReport.AppendLine(CultureInfo.InvariantCulture, $"(no se pudo leer el log del contenedor: {logEx.Message})");
                 }
+
+                report.Append(attemptReport);
+                onFailedAttempt($"El Valkey de prueba falló en un intento de arranque:\n{attemptReport}");
 
                 await SafeDisposeAsync(container, dispose);
             }
@@ -117,8 +132,9 @@ internal static class ValkeyStartup
     /// <summary>
     /// Espera a que el puerto publicado responda <b>desde el host</b>, que es por donde conecta la prueba. Manda un <c>PING</c> por
     /// socket crudo y cuenta como listo cualquier respuesta RESP (<c>+PONG</c>, o un <c>-NOAUTH</c> con <c>user default off</c>):
-    /// el mismo criterio que la espera interna con <c>valkey-cli</c>. Un connect TCP que funciona no prueba nada, porque Docker
-    /// Desktop lo acepta en el host antes de llegar al contenedor; un connect rechazado, una conexión sin respuesta o un cierre
+    /// el mismo criterio que la espera interna con <c>valkey-cli</c>. Un connect TCP que funciona no prueba nada (hipótesis,
+    /// conducta conocida de Docker Desktop que no se midió en este repo: acepta el connect en el host antes de llegar al
+    /// contenedor); un connect rechazado, una conexión sin respuesta o un cierre
     /// sin datos se reintentan cada ~250 ms hasta <paramref name="timeout"/>. Si vence, lanza <see cref="TimeoutException"/> con
     /// el host, el puerto y el último error de la sonda.
     /// </summary>
