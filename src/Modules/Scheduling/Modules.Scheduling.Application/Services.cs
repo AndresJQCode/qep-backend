@@ -80,12 +80,12 @@ public sealed class UpdateServiceHandler(
         await SchedulingAuthorization.EnsureAsync(
             executionContext, tenantModules, command.TenantId, cancellationToken,
             SchedulingPermissions.AppointmentRead, SchedulingPermissions.SettingsManage);
-        var expectedVersion = SchedulingIfMatch.Require(command.IfMatch);
+        var expectedVersion = IfMatchPrecondition.RequireVersion(command.IfMatch, IfMatchZero.Rejected, SchedulingPreconditions.IfMatchRequired);
         await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
 
         var service = await services.FindAsync(command.TenantId, new ServiceId(command.ServiceId), cancellationToken)
             ?? throw SchedulingNotFound.Service(command.ServiceId);
-        SchedulingIfMatch.EnsureVersion(service.Version, expectedVersion);
+        SchedulingPreconditions.EnsureVersion(service.Version, expectedVersion);
 
         var request = command.Request;
         var now = (await tenantClock.GetAsync(command.TenantId, cancellationToken)).UtcNow;

@@ -78,12 +78,12 @@ public sealed class UpdateLocationHandler(
         await SchedulingAuthorization.EnsureAsync(
             executionContext, tenantModules, command.TenantId, cancellationToken,
             SchedulingPermissions.AppointmentRead, SchedulingPermissions.SettingsManage);
-        var expectedVersion = SchedulingIfMatch.Require(command.IfMatch);
+        var expectedVersion = IfMatchPrecondition.RequireVersion(command.IfMatch, IfMatchZero.Rejected, SchedulingPreconditions.IfMatchRequired);
         await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
 
         var location = await locations.FindAsync(command.TenantId, new LocationId(command.LocationId), cancellationToken)
             ?? throw SchedulingNotFound.Location(command.LocationId);
-        SchedulingIfMatch.EnsureVersion(location.Version, expectedVersion);
+        SchedulingPreconditions.EnsureVersion(location.Version, expectedVersion);
 
         var now = (await tenantClock.GetAsync(command.TenantId, cancellationToken)).UtcNow;
         location.Rename(command.Request.Name!, now);

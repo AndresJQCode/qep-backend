@@ -69,7 +69,7 @@ public sealed class UpdateSiteHandler(
     {
         await HrAuthorization.EnsureAsync(
             executionContext, tenantModules, command.TenantId, cancellationToken, HrPermissions.EmployeeRead, HrPermissions.SettingsManage);
-        var expectedVersion = HrIfMatch.Require(command.IfMatch);
+        var expectedVersion = IfMatchPrecondition.RequireVersion(command.IfMatch, IfMatchZero.Rejected, HrPreconditions.IfMatchRequired);
         await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
 
         var request = command.Request;

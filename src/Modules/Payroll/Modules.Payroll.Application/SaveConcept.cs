@@ -81,7 +81,7 @@ public sealed class UpdateConceptHandler(
     {
         await PayrollAuthorization.EnsureAsync(
             executionContext, tenantModules, command.TenantId, cancellationToken, PayrollPermissions.SettingsManage);
-        var expectedVersion = PayrollIfMatch.Require(command.IfMatch);
+        var expectedVersion = IfMatchPrecondition.RequireVersion(command.IfMatch, IfMatchZero.Rejected, PayrollSupport.IfMatchRequired);
         await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
         await companies.RequireAsync(command.TenantId, command.CompanyId, cancellationToken);
 

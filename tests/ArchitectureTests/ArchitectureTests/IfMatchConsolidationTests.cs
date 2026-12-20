@@ -5,14 +5,12 @@ namespace ArchitectureTests;
 
 /// <summary>
 /// Tarjeta 585: el <c>If-Match</c> se lee una sola vez, en <c>BuildingBlocks.Application.IfMatchPrecondition</c>. Es un trinquete: el
-/// diccionario de abajo son los archivos de <c>src/</c> (fuera de BuildingBlocks) que todavía leen un ETag por su cuenta, cada uno con
-/// su motivo, y sólo puede encoger. Una copia nueva rompe <see cref="OnlyListedFilesReadAnEntityTagOnTheirOwn"/>; migrar una obliga a
+/// diccionario de abajo son los archivos de <c>src/</c> (fuera de BuildingBlocks) que leen un ETag por su cuenta y no son un If-Match, cada
+/// uno con su motivo, y sólo puede encoger. Una copia nueva rompe <see cref="OnlyListedFilesReadAnEntityTagOnTheirOwn"/>; migrar una obliga a
 /// sacarla de la lista.
 /// </summary>
 public sealed class IfMatchConsolidationTests
 {
-    private const string Pending = "Pendiente de migrar (tarjeta 585)";
-
     // Una lectura propia es un archivo con cualquiera de estas tres firmas: quitar el prefijo débil, quitar las comillas de un ETag
     // o declarar un tipo con IfMatch en el nombre.
     private static readonly Regex[] Signatures =
@@ -28,9 +26,6 @@ public sealed class IfMatchConsolidationTests
             "If-None-Match del GET de ubicaciones escaneables (304), no If-Match: lista separada por comas, W/ sensible a mayúsculas y comparación ordinal con el ETag opaco y sus comillas.",
         ["src/Modules/Storage/Modules.Storage.Infrastructure/ObjectStorage/R2ObjectStorage.cs"] =
             "Quita las comillas del ETag que responde R2 (metadatos S3) para usarlo de checksum; no lee If-Match.",
-        ["src/Modules/Hr/Modules.Hr.Application/HrIfMatch.cs"] = Pending,
-        ["src/Modules/Payroll/Modules.Payroll.Application/PayrollIfMatch.cs"] = Pending,
-        ["src/Modules/Scheduling/Modules.Scheduling.Application/SchedulingSupport.cs"] = Pending,
 
     };
 
@@ -52,6 +47,19 @@ public sealed class IfMatchConsolidationTests
             .ToArray();
 
         Assert.Equal(FilesReadingAnEntityTag.Keys.Order(StringComparer.Ordinal).ToArray(), found);
+    }
+
+    // La lista sólo guarda lo que se queda por diseño: cada archivo dice por qué y ninguno espera migrar.
+    [Fact]
+    public void EveryListedFileSaysWhyAndNoneIsPendingMigration()
+    {
+        var withoutReason = FilesReadingAnEntityTag
+            .Where(entry => string.IsNullOrWhiteSpace(entry.Value) || entry.Value.StartsWith("Pendiente", StringComparison.Ordinal))
+            .Select(entry => entry.Key)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.Empty(withoutReason);
     }
 
     // La lectura común no conoce ASP.NET Core: Hr, Payroll y Scheduling la llaman desde Application con el texto del header.

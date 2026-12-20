@@ -16,7 +16,7 @@ public sealed class DeleteMedicalExamHandler(MedicalExamWrites writes, IHrDocume
     public async Task<EmployeeMedicalExamsDto> HandleAsync(DeleteMedicalExamCommand command, CancellationToken cancellationToken)
     {
         await writes.AuthorizeWriteAsync(command.TenantId, cancellationToken);
-        var expectedVersion = HrIfMatch.Require(command.IfMatch);
+        var expectedVersion = IfMatchPrecondition.RequireVersion(command.IfMatch, IfMatchZero.Rejected, HrPreconditions.IfMatchRequired);
 
         var context = await writes.LoadAsync(command.TenantId, command.EmployeeId, cancellationToken);
         var exam = MedicalExamWrites.Find(context, command.ExamId);

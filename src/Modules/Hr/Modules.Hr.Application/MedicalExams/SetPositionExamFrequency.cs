@@ -28,7 +28,7 @@ public sealed class SetPositionExamFrequencyHandler(
     {
         await HrAuthorization.EnsureAsync(
             executionContext, tenantModules, command.TenantId, cancellationToken, HrPermissions.EmployeeRead, HrPermissions.SettingsManage);
-        var expectedVersion = HrIfMatch.Require(command.IfMatch);
+        var expectedVersion = IfMatchPrecondition.RequireVersion(command.IfMatch, IfMatchZero.Rejected, HrPreconditions.IfMatchRequired);
 
         var position = await settings.FindPositionAsync(command.TenantId, new PositionId(command.Id), cancellationToken)
             ?? throw HrNotFound.Position(command.Id);

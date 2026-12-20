@@ -25,7 +25,7 @@ public sealed class DeleteVacationHandler(
         await PayrollAuthorization.EnsureAsync(
             executionContext, tenantModules, command.TenantId, cancellationToken,
             PayrollPermissions.PeriodRead, PayrollPermissions.PeriodManage);
-        var expectedVersion = PayrollIfMatch.Require(command.IfMatch);
+        var expectedVersion = IfMatchPrecondition.RequireVersion(command.IfMatch, IfMatchZero.Rejected, PayrollSupport.IfMatchRequired);
 
         // The repository filters by tenant and id only: the company and the employee of the route must be the vacation's own.
         var found = await vacations.FindAsync(command.TenantId, new VacationId(command.VacationId), cancellationToken);

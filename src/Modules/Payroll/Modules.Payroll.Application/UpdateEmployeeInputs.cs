@@ -36,7 +36,7 @@ public sealed class UpdateEmployeeInputsHandler(
         await PayrollAuthorization.EnsureAsync(
             executionContext, tenantModules, command.TenantId, cancellationToken,
             PayrollPermissions.PeriodRead, PayrollPermissions.PeriodManage);
-        var expectedVersion = PayrollIfMatch.Require(command.IfMatch);
+        var expectedVersion = IfMatchPrecondition.RequireVersion(command.IfMatch, IfMatchZero.Rejected, PayrollSupport.IfMatchRequired);
         await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
 
         var period = await periods.FindAsync(command.TenantId, new PayrollPeriodId(command.PeriodId), cancellationToken)

@@ -46,7 +46,7 @@ public sealed class SaveBirthdayNoticesHandler(
         }
         else
         {
-            HrSettingsSupport.EnsureVersion(setting.Version, HrIfMatch.Require(command.IfMatch));
+            HrSettingsSupport.EnsureVersion(setting.Version, IfMatchPrecondition.RequireVersion(command.IfMatch, IfMatchZero.Rejected, HrPreconditions.IfMatchRequired));
         }
 
         await validator.ValidateAndThrowAsync(command.Request, cancellationToken);

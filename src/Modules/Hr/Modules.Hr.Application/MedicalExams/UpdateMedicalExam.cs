@@ -19,7 +19,7 @@ public sealed class UpdateMedicalExamHandler(MedicalExamWrites writes, IValidato
     public async Task<EmployeeMedicalExamsDto> HandleAsync(UpdateMedicalExamCommand command, CancellationToken cancellationToken)
     {
         await writes.AuthorizeWriteAsync(command.TenantId, cancellationToken);
-        var expectedVersion = HrIfMatch.Require(command.IfMatch);
+        var expectedVersion = IfMatchPrecondition.RequireVersion(command.IfMatch, IfMatchZero.Rejected, HrPreconditions.IfMatchRequired);
         await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
 
         var request = command.Request;

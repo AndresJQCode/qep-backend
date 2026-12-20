@@ -7,18 +7,13 @@ using Modules.Scheduling.Domain;
 namespace Modules.Scheduling.Application;
 
 /// <summary>
-/// El <c>If-Match</c> de un <c>PUT</c>. Llega crudo al caso de uso y se lee <b>después</b> de autorizar: quien opera en otro tenant
-/// recibe 403 y no un 428 sobre un encabezado que todavía no puede usar. Sin encabezado válido es 428; la versión vieja es 412.
-/// Calco de <c>HrIfMatch</c>.
+/// La precondición de las escrituras de Scheduling. El <c>If-Match</c> llega crudo al caso de uso y se lee con
+/// <c>IfMatchPrecondition</c> (BuildingBlocks) <b>después</b> de autorizar: quien opera en otro tenant recibe 403 y no un 428 sobre
+/// un encabezado que todavía no puede usar. La versión vieja es 412.
 /// </summary>
-internal static class SchedulingIfMatch
+internal static class SchedulingPreconditions
 {
-    public static long Require(string? ifMatch) =>
-        TryParse(ifMatch, out var version)
-            ? version
-            : throw new PreconditionRequiredException(
-                "precondition.if_match_required",
-                "A valid If-Match header containing the loaded record version is required.");
+    public const string IfMatchRequired = "A valid If-Match header containing the loaded record version is required.";
 
     /// <summary>Un <c>PUT</c> se aplica sobre lo que la pantalla cargó: otra versión es 412.</summary>
     public static void EnsureVersion(long current, long expected)
@@ -27,24 +22,6 @@ internal static class SchedulingIfMatch
         {
             throw new RequestConcurrencyException("concurrency.conflict", "The scheduling record changed after it was loaded.");
         }
-    }
-
-    private static bool TryParse(string? etag, out long version)
-    {
-        version = 0;
-        if (string.IsNullOrWhiteSpace(etag))
-        {
-            return false;
-        }
-
-        var normalized = etag.Trim();
-        if (normalized.StartsWith("W/", StringComparison.OrdinalIgnoreCase))
-        {
-            normalized = normalized[2..].Trim();
-        }
-
-        normalized = normalized.Trim('"');
-        return long.TryParse(normalized, System.Globalization.CultureInfo.InvariantCulture, out version) && version > 0;
     }
 }
 

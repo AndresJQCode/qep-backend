@@ -32,7 +32,7 @@ public sealed class AppointmentTransitions(
         await SchedulingAuthorization.EnsureAsync(
             executionContext, tenantModules, tenantId, cancellationToken,
             SchedulingPermissions.AppointmentRead, SchedulingPermissions.AppointmentManage);
-        var expectedVersion = SchedulingIfMatch.Require(ifMatch);
+        var expectedVersion = IfMatchPrecondition.RequireVersion(ifMatch, IfMatchZero.Rejected, SchedulingPreconditions.IfMatchRequired);
 
         var appointment = await appointments.FindAsync(tenantId, new AppointmentId(appointmentId), cancellationToken)
             ?? throw SchedulingNotFound.Appointment(appointmentId);
@@ -42,7 +42,7 @@ public sealed class AppointmentTransitions(
             throw SchedulingAuthorization.Denied();
         }
 
-        SchedulingIfMatch.EnsureVersion(appointment.Version, expectedVersion);
+        SchedulingPreconditions.EnsureVersion(appointment.Version, expectedVersion);
         return (appointment, scope);
     }
 

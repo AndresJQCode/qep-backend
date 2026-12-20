@@ -62,7 +62,7 @@ public sealed class ApprovePeriodHandler(
         await PayrollAuthorization.EnsureAsync(
             executionContext, tenantModules, command.TenantId, cancellationToken,
             PayrollPermissions.PeriodRead, PayrollPermissions.PeriodApprove);
-        var expectedVersion = PayrollIfMatch.Require(command.IfMatch);
+        var expectedVersion = IfMatchPrecondition.RequireVersion(command.IfMatch, IfMatchZero.Rejected, PayrollSupport.IfMatchRequired);
         var period = await PeriodTransition.LoadAsync(periods, command.TenantId, command.PeriodId, expectedVersion, cancellationToken);
 
         var actor = await actors.CurrentAsync(command.TenantId, cancellationToken);
@@ -97,7 +97,7 @@ public sealed class ClosePeriodHandler(
         await PayrollAuthorization.EnsureAsync(
             executionContext, tenantModules, command.TenantId, cancellationToken,
             PayrollPermissions.PeriodRead, PayrollPermissions.PeriodManage);
-        var expectedVersion = PayrollIfMatch.Require(command.IfMatch);
+        var expectedVersion = IfMatchPrecondition.RequireVersion(command.IfMatch, IfMatchZero.Rejected, PayrollSupport.IfMatchRequired);
         var period = await PeriodTransition.LoadAsync(periods, command.TenantId, command.PeriodId, expectedVersion, cancellationToken);
 
         var actor = await actors.CurrentAsync(command.TenantId, cancellationToken);
@@ -130,7 +130,7 @@ public sealed class ReopenPeriodHandler(
         await PayrollAuthorization.EnsureAsync(
             executionContext, tenantModules, command.TenantId, cancellationToken,
             PayrollPermissions.PeriodRead, PayrollPermissions.PeriodManage);
-        var expectedVersion = PayrollIfMatch.Require(command.IfMatch);
+        var expectedVersion = IfMatchPrecondition.RequireVersion(command.IfMatch, IfMatchZero.Rejected, PayrollSupport.IfMatchRequired);
         await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
         var period = await PeriodTransition.LoadAsync(periods, command.TenantId, command.PeriodId, expectedVersion, cancellationToken);
 

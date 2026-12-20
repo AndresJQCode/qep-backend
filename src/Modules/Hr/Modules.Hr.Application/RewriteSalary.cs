@@ -24,7 +24,7 @@ public sealed class RewriteSalaryHandler(
     public async Task<EmployeeDetailDto> HandleAsync(RewriteSalaryCommand command, CancellationToken cancellationToken)
     {
         await writes.AuthorizeAsync(command.TenantId, cancellationToken);
-        var expectedVersion = HrIfMatch.Require(command.IfMatch);
+        var expectedVersion = IfMatchPrecondition.RequireVersion(command.IfMatch, IfMatchZero.Rejected, HrPreconditions.IfMatchRequired);
         await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
 
         var request = command.Request;

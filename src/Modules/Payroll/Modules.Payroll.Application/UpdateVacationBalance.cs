@@ -32,7 +32,7 @@ public sealed class UpdateVacationBalanceHandler(
     {
         await PayrollAuthorization.EnsureAsync(
             executionContext, tenantModules, command.TenantId, cancellationToken, PayrollPermissions.RequestManage);
-        var expectedVersion = PayrollIfMatch.RequireAllowingZero(command.IfMatch);
+        var expectedVersion = IfMatchPrecondition.RequireVersion(command.IfMatch, IfMatchZero.Accepted, PayrollSupport.IfMatchRequired);
         await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
 
         var employee = await hr.FindEmployeeContractsAsync(command.TenantId, command.EmployeeId, cancellationToken)

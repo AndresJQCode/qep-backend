@@ -81,13 +81,13 @@ public sealed class UpdateSettingsHandler(
         await SchedulingAuthorization.EnsureAsync(
             executionContext, tenantModules, command.TenantId, cancellationToken,
             SchedulingPermissions.AppointmentRead, SchedulingPermissions.SettingsManage);
-        var expectedVersion = SchedulingIfMatch.Require(command.IfMatch);
+        var expectedVersion = IfMatchPrecondition.RequireVersion(command.IfMatch, IfMatchZero.Rejected, SchedulingPreconditions.IfMatchRequired);
         await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
         await firstAccess.EnsureAsync(command.TenantId, cancellationToken);
 
         var row = await settings.FindAsync(command.TenantId, cancellationToken)
             ?? throw new InvalidOperationException("The scheduling settings row is missing after provisioning.");
-        SchedulingIfMatch.EnsureVersion(row.Version, expectedVersion);
+        SchedulingPreconditions.EnsureVersion(row.Version, expectedVersion);
 
         var request = command.Request;
         var now = (await tenantClock.GetAsync(command.TenantId, cancellationToken)).UtcNow;

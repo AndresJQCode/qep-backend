@@ -32,7 +32,7 @@ public sealed class RejectLeaveRequestHandler(
     {
         await PayrollAuthorization.EnsureAsync(
             executionContext, tenantModules, command.TenantId, cancellationToken, PayrollPermissions.RequestManage);
-        var expectedVersion = PayrollIfMatch.Require(command.IfMatch);
+        var expectedVersion = IfMatchPrecondition.RequireVersion(command.IfMatch, IfMatchZero.Rejected, PayrollSupport.IfMatchRequired);
         await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
         var found = await requests.FindAsync(command.TenantId, new LeaveRequestId(command.RequestId), cancellationToken)
             ?? throw PayrollNotFound.Request(command.RequestId);
@@ -81,7 +81,7 @@ public sealed class AnnulLeaveRequestHandler(
     {
         await PayrollAuthorization.EnsureAsync(
             executionContext, tenantModules, command.TenantId, cancellationToken, PayrollPermissions.RequestManage);
-        var expectedVersion = PayrollIfMatch.Require(command.IfMatch);
+        var expectedVersion = IfMatchPrecondition.RequireVersion(command.IfMatch, IfMatchZero.Rejected, PayrollSupport.IfMatchRequired);
         var found = await requests.FindAsync(command.TenantId, new LeaveRequestId(command.RequestId), cancellationToken)
             ?? throw PayrollNotFound.Request(command.RequestId);
         PayrollSupport.EnsureVersion(found.Version, expectedVersion);
@@ -151,7 +151,7 @@ public sealed class ApproveLeaveRequestHandler(
     {
         await PayrollAuthorization.EnsureAsync(
             executionContext, tenantModules, command.TenantId, cancellationToken, PayrollPermissions.RequestManage);
-        var expectedVersion = PayrollIfMatch.Require(command.IfMatch);
+        var expectedVersion = IfMatchPrecondition.RequireVersion(command.IfMatch, IfMatchZero.Rejected, PayrollSupport.IfMatchRequired);
         var found = await requests.FindAsync(command.TenantId, new LeaveRequestId(command.RequestId), cancellationToken)
             ?? throw PayrollNotFound.Request(command.RequestId);
         PayrollSupport.EnsureVersion(found.Version, expectedVersion);
