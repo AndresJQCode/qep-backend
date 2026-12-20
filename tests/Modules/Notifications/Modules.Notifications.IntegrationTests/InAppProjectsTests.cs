@@ -124,4 +124,97 @@ public sealed class InAppProjectsTests
             [$"project-quotation:{quotationId:D}:scope-submitted:3", $"project-quotation:{quotationId:D}:scope-submitted:6"],
             entries.Select(entry => entry.DedupeKey).Order(StringComparer.Ordinal));
     }
+
+    private const string TimerEvent = "projects.timer.running-long.v1";
+
+    private static string TimerPayload(Guid tenantId, Guid timerId, Guid memberId, Guid projectId, Guid storyId, DateTimeOffset startedAt) =>
+        JsonSerializer.Serialize(new
+        {
+            tenantId,
+            timerId,
+            memberId,
+            projectId,
+            storyId,
+            storyKey = "HU-7",
+            startedAt,
+            occurredAt = startedAt.AddHours(8),
+        });
+
+    [Fact]
+    public async Task TimerRunningLongCreatesOneEntryForTheTimerOwner()
+    {
+        await using var database = await StartDatabaseAsync();
+        var publisher = new RecordingMemberPublisher();
+        using var factory = NewFactory(database.GetConnectionString(), publisher);
+        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var owner = await MemberIdOfAsync(database.GetConnectionString(), tenantId, ownerUserId);
+        var timerId = Guid.CreateVersion7();
+        var projectId = Guid.CreateVersion7();
+        var storyId = Guid.CreateVersion7();
+        var startedAt = new DateTimeOffset(2026, 12, 20, 15, 0, 0, TimeSpan.Zero);
+        var messageId = await InsertOutboxAsync(
+            database.GetConnectionString(), TimerEvent, TimerPayload(tenantId, timerId, owner, projectId, storyId, startedAt));
+
+        await DrainAsync(factory, Consumer);
+
+        var entry = Assert.Single(await EntriesAsync(database.GetConnectionString(), tenantId));
+        Assert.Equal(owner, entry.MemberId);
+        Assert.Equal(nameof(InAppNotificationKind.ProjectTimerRunningLong), entry.Kind);
+        Assert.Equal(storyId, entry.ResourceId);
+        Assert.Equal(["projectId", "startedAt", "storyId", "storyKey"], KeysOf(entry.Data));
+        Assert.Equal(projectId, entry.Data.GetProperty("projectId").GetGuid());
+        Assert.Equal(storyId, entry.Data.GetProperty("storyId").GetGuid());
+        Assert.Equal("HU-7", entry.Data.GetProperty("storyKey").GetString());
+        Assert.Equal(startedAt, entry.Data.GetProperty("startedAt").GetDateTimeOffset());
+        Assert.Equal($"project-timer-running-long:{timerId:D}", entry.DedupeKey);
+        Assert.Equal(messageId, entry.SourceMessageId);
+        var notice = Assert.Single(publisher.Published);
+        Assert.Equal((tenantId, owner, "notificationsChanged"), (notice.TenantId, notice.MemberId, notice.Kind));
+    }
+
+    [Fact]
+    public async Task ARepublishedTimerMessageDoesNotDuplicateTheEntry()
+    {
+        await using var database = await StartDatabaseAsync();
+        var publisher = new RecordingMemberPublisher();
+        using var factory = NewFactory(database.GetConnectionString(), publisher);
+        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var owner = await MemberIdOfAsync(database.GetConnectionString(), tenantId, ownerUserId);
+        var payload = TimerPayload(
+            tenantId, Guid.CreateVersion7(), owner, Guid.CreateVersion7(), Guid.CreateVersion7(), DateTimeOffset.UtcNow.AddHours(-8));
+        await InsertOutboxAsync(database.GetConnectionString(), TimerEvent, payload);
+        await DrainAsync(factory, Consumer);
+
+        var again = await InsertOutboxAsync(database.GetConnectionString(), TimerEvent, payload);
+        await DrainAsync(factory, Consumer);
+
+        Assert.Single(await EntriesAsync(database.GetConnectionString(), tenantId));
+        Assert.Single(publisher.Published);
+        Assert.NotNull((await FindInboxAsync(database.GetConnectionString(), Consumer, again))!.ProcessedAt);
+    }
+
+    [Fact]
+    public async Task ANewTimerOfTheSameStoryNotifiesAgain()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = NewFactory(database.GetConnectionString(), new RecordingMemberPublisher());
+        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var owner = await MemberIdOfAsync(database.GetConnectionString(), tenantId, ownerUserId);
+        var projectId = Guid.CreateVersion7();
+        var storyId = Guid.CreateVersion7();
+        var first = Guid.CreateVersion7();
+        var second = Guid.CreateVersion7();
+        var startedAt = new DateTimeOffset(2026, 12, 20, 15, 0, 0, TimeSpan.Zero);
+        await InsertOutboxAsync(database.GetConnectionString(), TimerEvent, TimerPayload(tenantId, first, owner, projectId, storyId, startedAt));
+        await InsertOutboxAsync(
+            database.GetConnectionString(), TimerEvent, TimerPayload(tenantId, second, owner, projectId, storyId, startedAt.AddDays(1)));
+
+        await DrainAsync(factory, Consumer);
+
+        var entries = await EntriesAsync(database.GetConnectionString(), tenantId);
+        Assert.Equal(2, entries.Count);
+        Assert.Equal(
+            new[] { $"project-timer-running-long:{first:D}", $"project-timer-running-long:{second:D}" }.Order(StringComparer.Ordinal),
+            entries.Select(entry => entry.DedupeKey).Order(StringComparer.Ordinal));
+    }
 }
