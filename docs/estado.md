@@ -677,8 +677,11 @@ ningún pod ni frontend viejo en producción. Nunca en la misma release que las 
   2026-11-29 y 30). Los diez harness del pool reintentan ese arranque (`SharedServerStart`) y guardan una falla que no es
   pasajera; los de contenedor por prueba, todavía no. **Buyers arranca su Postgres sin ese reintento** (`BuyersApiHarness`
   levanta su propio contenedor) y mostró el transitorio el 2026-12-01.
-- Messaging `*SharedAcrossTwoHosts` (límite compartido entre dos hosts) dan 200 en vez de 429 a ratos, previas al pool.
-  `RegistrationApiTests` es-ES (pedido de más de 100 s) fallaba con la máquina cargada; el tope de hosts propios de Tenancy
+- Messaging `*SharedAcrossTwoHosts`, Quotations `AFailedPackedEventWaitsForTheRetryCurve…` y Wms
+  `LosingTheSignalReleasesTheOffer…` (tarjeta `c0miBxVY`): aisladas de su causa en la rama `fix/flaky-integration-tests-579`
+  (Valkey conectado y reloj de ventana único; reloj de la app fijo; puerto de Postgres comprobado con un cambio de
+  contenedor). **Por confirmar:** tres corridas seguidas de la suite completa en el Mac; la de Wms era una hipótesis de
+  infraestructura. `RegistrationApiTests` es-ES (pedido de más de 100 s) fallaba con la máquina cargada; el tope de hosts propios de Tenancy
   (`OwnHostSlots`) y `ForwardedHeadersApiTests` sobre `/api/v1/version` lo atacan: **por confirmar** con el proyecto completo.
 - Los proyectos de integración sin pool con hosts por prueba (Wms, 908 pruebas) llegaron a 21,8 GB de RAM. Causa (2026-12-01,
   volcado con `gcroot`): cada `QepApiFactory` dejaba dos `FileSystemWatcher` de configuración (`reloadOnChange`) que nadie
