@@ -284,6 +284,9 @@ internal sealed class FakeProjectsMemberDirectory : IProjectsMemberDirectory
 
     public Dictionary<Guid, string> Names { get; } = [];
 
+    /// <summary>Cuántas veces se resolvieron nombres: una pantalla hace una sola llamada, no una por fila.</summary>
+    public int NameLookups { get; private set; }
+
     public Task<IReadOnlyList<ProjectsMember>> ListEligibleAsync(Guid tenantId, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<ProjectsMember>>(Eligible);
 
@@ -293,6 +296,7 @@ internal sealed class FakeProjectsMemberDirectory : IProjectsMemberDirectory
     public Task<IReadOnlyDictionary<Guid, string>> FindNamesAsync(
         Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken)
     {
+        NameLookups++;
         IReadOnlyDictionary<Guid, string> found = memberIds.Where(Names.ContainsKey).Distinct().ToDictionary(id => id, id => Names[id]);
         return Task.FromResult(found);
     }
