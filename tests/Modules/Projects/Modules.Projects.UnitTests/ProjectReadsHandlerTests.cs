@@ -111,4 +111,55 @@ public sealed class ProjectReadsHandlerTests
         Assert.Null(asReader.QuotationsWithoutProject);
         Assert.Equal([QuotationId], asManager.QuotationsWithoutProject!.Select(quotation => quotation.Id));
     }
+
+    private async Task<ProjectBoardDto> BoardAsync(Project project, params string[] permissions)
+    {
+        var context = new FakeExecutionContext(Tenant, permissions);
+        return await new GetProjectHandler(context, new FakeTenantModules(), _projects, new ProjectBoardComposer(context, _members))
+            .HandleAsync(new GetProjectQuery(Tenant, project.Id), CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TheBoardOfAnActiveProjectHasNoPauseAndOffersPause()
+    {
+        var project = Stored();
+
+        var board = await BoardAsync(project, ProjectsPermissions.Read, ProjectsPermissions.Work, ProjectsPermissions.Manage);
+
+        Assert.Null(board.PausedAt);
+        Assert.Null(board.PausedByName);
+        Assert.Equal(
+            ["MoveStory", "EditStory", "CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase", "Pause"],
+            board.AllowedActions);
+    }
+
+    [Fact]
+    public async Task ThePausedBoardShowsWhoAndWhenAndOffersOnlyResume()
+    {
+        var project = Stored();
+        var pausedAt = DateTimeOffset.UtcNow;
+        project.Pause(MemberId, pausedAt);
+        _members.Names[MemberId] = "Lina Líder";
+
+        var manager = await BoardAsync(project, ProjectsPermissions.Read, ProjectsPermissions.Work, ProjectsPermissions.Manage);
+        var worker = await BoardAsync(project, ProjectsPermissions.Read, ProjectsPermissions.Work);
+        var reader = await BoardAsync(project, ProjectsPermissions.Read);
+
+        Assert.Equal(pausedAt, manager.PausedAt);
+        Assert.Equal("Lina Líder", manager.PausedByName);
+        Assert.Equal(["Resume"], manager.AllowedActions);
+        Assert.Empty(worker.AllowedActions);
+        Assert.Empty(reader.AllowedActions);
+    }
+
+    [Fact]
+    public async Task APauserWithoutNameShowsSinNombre()
+    {
+        var project = Stored();
+        project.Pause(MemberId, DateTimeOffset.UtcNow);
+
+        var board = await BoardAsync(project, ProjectsPermissions.Read);
+
+        Assert.Equal("Sin nombre", board.PausedByName);
+    }
 }

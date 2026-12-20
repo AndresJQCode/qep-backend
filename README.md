@@ -7424,6 +7424,40 @@ en el proyecto». La cotización, su estado y su `AcceptedOptionalPhaseIds` no c
 
 **Migración:** ninguna (la forma del `jsonb` no cambia); `dotnet ef migrations has-pending-model-changes` sobre `ProjectsDbContext` no encuentra cambios.
 
+### Proyectos (pausar y reanudar)
+
+Rebanada 6 de 8 de la entrega 2 de «Proyectos» (spec `docs/superpowers/specs/2026-12-20-projects-pause-resume-design.md`, tarjeta 567 del
+tablero). Pausar un proyecto congela su tablero: nadie mueve, edita, crea ni borra historias, épicas o fases hasta reanudarlo. Todo vive en
+`Modules.Projects`; no hay puerto, adaptador ni referencia nueva entre módulos, y ninguna prueba de arquitectura cambia.
+
+| Método y ruta | Política | Qué hace |
+| --- | --- | --- |
+| `POST /api/v1/tenants/{tenantId}/projects/{id}/pause` | `projects.manage` | Sin cuerpo; exige `If-Match` con la `version`. `200` con el tablero entero (`ProjectBoardDto`): `status` `Paused`, `pausedAt` y `pausedByName`. Sube la `version` una vez. Audita `projects.project.paused` (campos `status`, `pausedAt`, `pausedByMemberId`) por `IProjectsAuditPublisher`, en el mismo `SaveChanges` |
+| `POST /api/v1/tenants/{tenantId}/projects/{id}/resume` | `projects.manage` | Igual: `If-Match`, sin cuerpo, `200` con el tablero. Vuelve a `Active` y borra `pausedAt` y `pausedByMemberId` (quién y cuándo pausó antes queda en la auditoría). Audita `projects.project.resumed` con los mismos campos |
+
+**Tablero.** `pausedAt` y `pausedByName` viajan **siempre**, `null` en `Active`. Con `Paused`, `pausedByName` es el nombre de quien pausó, `null` si
+pausó sin membresía activa y «Sin nombre» si su membresía ya no tiene nombre. `allowedActions` depende del estado: `Active` suma `Pause`
+(`projects.manage`) al final; `Paused` ofrece sólo `Resume` (`projects.manage`) y ninguna acción de escritura de historias, épicas ni fases. El
+detalle de una historia también sale sin acciones estando pausado.
+
+**Las siete escrituras que responden 422.** Con el proyecto pausado, `projects.project.paused` (sin mapa `errors`) sale de mover, editar, crear y
+borrar una historia, crear y renombrar una épica y agregar una fase opcional, incluso si no cambiarían nada (mover a la misma columna). La regla vive
+una vez, en `Project.EnsureNotPaused`, primera línea de cada método del agregado que escribe el tablero; `ProjectBoardWriteGate` sólo la anticipa en
+Application para fijar el orden. **Orden de los errores:** 403, 422 `validation.failed`, 404, 412, 422 `paused` y después las reglas propias de la
+escritura (409 `phase_already_added`, 422 `story.service_type_not_found`, `story.assignee_not_eligible`, ...); `428 precondition.if_match_required` si
+falta `If-Match`. `pause` sobre uno pausado responde 422 `projects.project.already_paused` y `resume` sobre uno activo, 422
+`projects.project.not_paused`; ninguno pasa por la compuerta (reanudar es escribir sobre un proyecto pausado).
+
+**Sigue permitido** estando pausado: leer el tablero, el detalle de una historia, el alcance cotizado y la lista. `GET /projects?status=Paused` (sin
+distinguir mayúsculas) filtra en SQL (`ProjectRepository.ListAsync`) y sólo trae los pausados.
+
+**Migración `AddProjectPause`:** aditiva, su `Up` sólo agrega `projects.projects.paused_at` y `paused_by_member_id`, anulables y sin valor por defecto
+(las filas existentes están `Active` y quedan en `null`); el `Down` las quita. `paused_by_member_id` entra a `ProjectsUserReferenceProbe`: quien
+pausó retiene al usuario.
+
+**Cronómetro y tiempo (rebanada 7).** Aún no existen; cuando lleguen, cada escritura de tiempo llama `Project.EnsureNotPaused` (o la compuerta) y
+responde el mismo 422.
+
 ### Soporte
 
 Módulo `Modules.Support.{Domain,Application,Infrastructure,Api}`, esquema `support`, clave de módulo `support` (sin dependencias,

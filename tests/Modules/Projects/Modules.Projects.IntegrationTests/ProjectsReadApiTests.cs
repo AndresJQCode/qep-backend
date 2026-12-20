@@ -194,7 +194,7 @@ public sealed class ProjectsReadApiTests
         Assert.Empty((await JsonOfAsync(asReader)).GetProperty("allowedActions").EnumerateArray());
         // Gestionar no concede trabajar el tablero: sin projects.work el gerente no ve mover ni editar, sólo las de gestionar.
         Assert.Equal(
-            ["CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase"],
+            ["CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase", "Pause"],
             (await JsonOfAsync(asManager)).GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()));
     }
 
@@ -221,9 +221,9 @@ public sealed class ProjectsReadApiTests
 
         static string[] ActionsOf(JsonElement board) =>
             board.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()!).ToArray();
-        Assert.Equal(["CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase"], ActionsOf(await JsonOfAsync(asManager)));
+        Assert.Equal(["CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase", "Pause"], ActionsOf(await JsonOfAsync(asManager)));
         Assert.Equal(
-            ["MoveStory", "EditStory", "CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase"], ActionsOf(await JsonOfAsync(asEverything)));
+            ["MoveStory", "EditStory", "CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase", "Pause"], ActionsOf(await JsonOfAsync(asEverything)));
         Assert.Empty(ActionsOf(await JsonOfAsync(asReader)));
     }
 

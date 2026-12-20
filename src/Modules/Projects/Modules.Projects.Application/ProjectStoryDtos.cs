@@ -42,7 +42,8 @@ public sealed record ProjectEpicWriteRequest(string? Name);
 /// asignación vienen resueltos para que el panel no cruce ids. <c>QuotedItem</c> es <c>null</c> explícito (no se omite) en una historia
 /// sin ítem cotizado: así el panel esconde «Ítem cotizado» sin saber de dónde nace la historia. Los criterios llegan en orden y la
 /// colección que se edita vuelve entera, que es lo que el formulario repinta. La actividad llega de la más nueva a la más vieja, que es
-/// como se dibuja. <c>AllowedActions</c> dice qué puede hacer quien lo pide, para que el panel no replique la regla de permisos.
+/// como se dibuja. <c>AllowedActions</c> dice qué puede hacer quien lo pide, para que el panel no replique la regla de permisos ni la de estado: con el proyecto
+/// pausado viaja vacía (mover, editar y borrar responderían 422 <c>paused</c>), aunque el usuario tenga el permiso.
 /// <c>Version</c> es la versión del proyecto que protege las escrituras (la del <c>If-Match</c>): viaja también en el cuerpo, además del
 /// <c>ETag</c>, porque la SPA vive en otro origen y la política CORS no expone el <c>ETag</c>; así el panel manda el siguiente
 /// <c>If-Match</c> sin releer el tablero (mismo patrón que <c>ProjectBoardDto.Version</c> y <c>ProjectQuotationDto.Version</c>).
