@@ -380,4 +380,80 @@ public sealed class ProjectTests
 
         Assert.Throws<InvalidOperationException>(() => project.AddOptionalPhase(MobilePhase, Responsible, Now.AddDays(1)));
     }
+
+    private static readonly Guid Lina = Guid.Parse("01900000-0000-7000-8000-0000000000a9");
+
+    [Fact]
+    public void PausingAnActiveProjectRecordsWhenAndWhoAndBumpsTheVersion()
+    {
+        var project = CreateWithCleanActivity();
+        var later = Now.AddDays(1);
+        var epics = project.Epics.Select(epic => epic.Name).ToArray();
+        var stories = project.Stories.Select(story => (story.Key, story.Title, story.Column)).ToArray();
+
+        project.Pause(Lina, later);
+
+        Assert.Equal(ProjectStatus.Paused, project.Status);
+        Assert.Equal(later, project.PausedAt);
+        Assert.Equal(Lina, project.PausedByMemberId);
+        Assert.Equal(2, project.Version);
+        Assert.Equal(later, project.UpdatedAt);
+        Assert.Equal(epics, project.Epics.Select(epic => epic.Name));
+        Assert.Equal(stories, project.Stories.Select(story => (story.Key, story.Title, story.Column)));
+        Assert.Empty(project.PullActivity());
+    }
+
+    [Fact]
+    public void APauseWithoutActorLeavesNoPauser()
+    {
+        var project = CreateWithCleanActivity();
+        var later = Now.AddDays(1);
+
+        project.Pause(null, later);
+
+        Assert.Equal(ProjectStatus.Paused, project.Status);
+        Assert.Equal(later, project.PausedAt);
+        Assert.Null(project.PausedByMemberId);
+    }
+
+    [Fact]
+    public void PausingAPausedProjectIs422AlreadyPaused()
+    {
+        var project = CreateWithCleanActivity();
+        var later = Now.AddDays(1);
+        project.Pause(Lina, later);
+
+        var exception = Assert.Throws<ProjectsDomainException>(() => project.Pause(Responsible, later.AddHours(2)));
+
+        Assert.Equal("projects.project.already_paused", exception.Code);
+        Assert.Equal(2, project.Version);
+        Assert.Equal(later, project.PausedAt);
+        Assert.Equal(Lina, project.PausedByMemberId);
+    }
+
+    [Fact]
+    public void ResumingClearsThePauseAndBumpsTheVersion()
+    {
+        var project = CreateWithCleanActivity();
+        var later = Now.AddDays(1);
+        project.Pause(Lina, later);
+
+        project.Resume(later.AddHours(1));
+
+        Assert.Equal(ProjectStatus.Active, project.Status);
+        Assert.Null(project.PausedAt);
+        Assert.Null(project.PausedByMemberId);
+        Assert.Equal(3, project.Version);
+    }
+
+    [Fact]
+    public void ResumingAnActiveProjectIs422NotPaused()
+    {
+        var project = CreateWithCleanActivity();
+
+        var exception = Assert.Throws<ProjectsDomainException>(() => project.Resume(Now.AddDays(1)));
+
+        Assert.Equal("projects.project.not_paused", exception.Code);
+        Assert.Equal(1, project.Version);
+    }
 }

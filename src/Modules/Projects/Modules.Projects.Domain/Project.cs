@@ -2,7 +2,7 @@ using BuildingBlocks.Domain;
 
 namespace Modules.Projects.Domain;
 
-/// <summary><c>Paused</c> existe ya para leer y filtrar (lector antes que escritor); nadie lo escribe hasta la rebanada de pausar.</summary>
+/// <summary><c>Paused</c> lo escriben <see cref="Project.Pause"/> y <see cref="Project.Resume"/>; con <c>Paused</c> el agregado rechaza toda escritura del tablero (<see cref="Project.EnsureNotPaused"/>).</summary>
 public enum ProjectStatus
 {
     Active,
@@ -62,6 +62,12 @@ public sealed class Project
     /// <summary>El número más alto que el proyecto entregó alguna vez a una historia; nunca baja, así que una clave <c>HU-n</c> borrada
     /// no se reutiliza. Lo escribe el agregado; un pod viejo que no conoce la columna la deja en 0 y <see cref="NextStoryNumber"/> lo cubre.</summary>
     public int LastStoryNumber { get; private set; }
+
+    /// <summary>Cuándo se pausó el proyecto; <c>null</c> en <c>Active</c>.</summary>
+    public DateTimeOffset? PausedAt { get; private set; }
+
+    /// <summary>La membresía que pausó; <c>null</c> en <c>Active</c> y también si quien pausó no tiene membresía activa o pausó el sistema.</summary>
+    public Guid? PausedByMemberId { get; private set; }
 
     public long Version { get; private set; }
 
@@ -305,6 +311,35 @@ public sealed class Project
     {
         ArgumentNullException.ThrowIfNull(story);
         return QuotationId is null || story.OutOfScope;
+    }
+
+    /// <summary>Pausa el proyecto: congela el tablero hasta <see cref="Resume"/>. Ya pausado es 422 <c>already_paused</c> y no toca nada. La
+    /// membresía puede ser <c>null</c> (sin membresía activa, o la pausa automática del sistema).</summary>
+    public void Pause(Guid? actorMemberId, DateTimeOffset now)
+    {
+        if (Status == ProjectStatus.Paused)
+        {
+            throw new ProjectsDomainException(ProjectsErrorCodes.AlreadyPaused, "The project is already paused.");
+        }
+
+        Status = ProjectStatus.Paused;
+        PausedAt = now;
+        PausedByMemberId = actorMemberId;
+        Touch(now);
+    }
+
+    /// <summary>Reanuda el proyecto y borra la pausa vigente (el historial de pausas vive en la auditoría). Sin pausar es 422 <c>not_paused</c>.</summary>
+    public void Resume(DateTimeOffset now)
+    {
+        if (Status != ProjectStatus.Paused)
+        {
+            throw new ProjectsDomainException(ProjectsErrorCodes.NotPaused, "The project is not paused.");
+        }
+
+        Status = ProjectStatus.Active;
+        PausedAt = null;
+        PausedByMemberId = null;
+        Touch(now);
     }
 
     /// <summary>Crea una épica al final del orden, sin fase de origen.</summary>

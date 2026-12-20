@@ -21,6 +21,13 @@ public static class ProjectsErrorCodes
     /// <summary>Lo usa Application (el 409 de agregar dos veces la misma fase opcional); el dominio sólo lanza 422.</summary>
     public const string PhaseAlreadyAdded = "projects.project.phase_already_added";
 
+    /// <summary>Toda escritura del tablero (y, desde la rebanada 7, del tiempo) sobre un proyecto pausado.</summary>
+    public const string ProjectPaused = "projects.project.paused";
+
+    public const string AlreadyPaused = "projects.project.already_paused";
+
+    public const string NotPaused = "projects.project.not_paused";
+
     public const string CustomerRequired = "projects.project.customer_required";
 
     /// <summary>Lo usan Application (la consulta previa del cliente) e Infrastructure (la carrera con el borrado del cliente).</summary>
