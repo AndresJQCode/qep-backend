@@ -16,7 +16,9 @@ public sealed record ProjectQuotationOrigin(Guid QuotationId, string QuotationNu
 /// Proyecto (<c>Project</c>): trabajo que ejecuta el alcance cotizado de una cotización de proyecto aprobada, o uno en blanco (sin cotización detrás, con el cliente
 /// obligatorio). Guarda una foto inmutable del alcance (<see cref="QuotedScope"/>), una épica por fase incluida y una historia por ítem; una fase opcional
 /// que el cliente no aceptó puede agregarse después (<see cref="AddOptionalPhase"/>). Se pausa y se reanuda (<see cref="Pause"/>, <see cref="Resume"/>): pausado,
-/// el tablero no admite escrituras (<see cref="EnsureNotPaused"/>). El nombre del cliente es una
+/// el tablero no admite escrituras (<see cref="EnsureNotPaused"/>). Crea el cronómetro y los registros de tiempo
+/// (<see cref="StartTimer"/>, <see cref="LogTime"/>, <see cref="EditTimeEntry"/>, <see cref="RemoveTimeEntry"/>) pero no los guarda ni sube su versión:
+/// viven fuera del agregado. El nombre del cliente es una
 /// foto (<see cref="SnapshotText.Fit"/>, como <c>ServiceVariantSnapshot</c>): la lista lo muestra y lo busca sin cruzar a Customers.
 /// </summary>
 public sealed class Project
@@ -349,14 +351,25 @@ public sealed class Project
 
     /// <summary>El guardián de toda escritura del tablero: con el proyecto pausado es 422 <c>projects.project.paused</c>, sin mapa de campos.
     /// Es la primera línea de cada método que escribe el tablero, antes de cualquier otra regla y del «no cambió nada», así que ni una
-    /// escritura sin cambios pasa sobre un proyecto pausado. Es público porque Application lo anticipa para fijar el orden de los errores
-    /// y porque la rebanada 7 (cronómetro y tiempo) lo llama desde cada escritura de tiempo.</summary>
+    /// escritura sin cambios pasa sobre un proyecto pausado. Es público porque Application lo anticipa para fijar el orden de los errores.
+    /// Lo llaman también <see cref="StartTimer"/>, <see cref="LogTime"/>, <see cref="EditTimeEntry"/> y <see cref="RemoveTimeEntry"/>; detener el
+    /// cronómetro no lo llama, porque se permite con el proyecto pausado.</summary>
     public void EnsureNotPaused()
     {
         if (Status == ProjectStatus.Paused)
         {
             throw new ProjectsDomainException(ProjectsErrorCodes.ProjectPaused, "The project is paused.");
         }
+    }
+
+    /// <summary>Arranca el cronómetro de una persona en una historia. Con el proyecto pausado es 422 <c>paused</c>. No toca la versión del
+    /// proyecto: el agregado crea el cronómetro y el handler lo guarda. Detener no pasa por aquí (<see cref="StoryTimer.Stop"/>): se permite
+    /// con el proyecto pausado. La historia tiene que ser del agregado (el handler ya respondió 404).</summary>
+    public StoryTimer StartTimer(Guid storyId, Guid memberId, DateTimeOffset now)
+    {
+        EnsureNotPaused();
+        var story = RequireStory(storyId);
+        return StoryTimer.Start(story, memberId, now);
     }
 
     /// <summary>Registra a mano el tiempo de una persona en una historia. Con el proyecto pausado es 422 <c>paused</c> (antes que la fecha); una

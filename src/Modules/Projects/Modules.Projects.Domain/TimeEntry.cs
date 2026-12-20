@@ -84,6 +84,29 @@ public sealed class TimeEntry
         };
     }
 
+    /// <summary>El registro de un cronómetro detenido: <c>Timer</c>, sin nota, en la fecha local del inicio y con los minutos que llegan (≥ 1,
+    /// sin tope: el aviso del cronómetro largo es de otra rebanada y recortar inventaría un dato).</summary>
+    internal static TimeEntry FromTimer(StoryTimer timer, DateOnly startedOn, int minutes, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(timer);
+        ArgumentOutOfRangeException.ThrowIfLessThan(minutes, 1);
+        return new TimeEntry
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = timer.TenantId,
+            ProjectId = timer.ProjectId,
+            StoryId = timer.StoryId,
+            MemberId = timer.MemberId,
+            Date = startedOn,
+            Minutes = minutes,
+            Note = null,
+            Source = TimeEntrySource.Timer,
+            Version = 1,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+    }
+
     /// <summary>Aplica fecha, minutos y nota. Devuelve los campos que cambiaron, en el orden de <see cref="TimeEntryField"/>; sin cambios no
     /// toca nada. <see cref="Source"/> no cambia: un registro del cronómetro editado sigue siendo <c>Timer</c>. Falla antes de tocar nada.</summary>
     internal List<TimeEntryField> Edit(DateOnly date, int minutes, string? note, DateOnly today, DateTimeOffset now)
