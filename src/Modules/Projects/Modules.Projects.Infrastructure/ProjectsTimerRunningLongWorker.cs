@@ -7,6 +7,7 @@ using Modules.Projects.Application;
 using Modules.Projects.Domain;
 using Modules.Projects.Infrastructure.Persistence;
 using Modules.Tenancy.Application;
+using Modules.Tenancy.Domain;
 
 namespace Modules.Projects.Infrastructure;
 
@@ -16,7 +17,7 @@ namespace Modules.Projects.Infrastructure;
 /// <c>projects.timer.running-long.v1</c> para la campanita de su dueño. Nunca detiene el cronómetro. Un aviso por cronómetro, sin importar
 /// cuántas réplicas lo corran: la marca es un <c>UPDATE … WHERE running_long_notified_at IS NULL</c> condicional, en la misma transacción que
 /// el evento, así que quien pierde la carrera actualiza cero filas y no publica nada. La falla de un tenant o de un cronómetro se registra y
-/// los demás siguen. No escribe auditoría: es una acción del sistema, no un cambio hecho por una persona.
+/// los demás siguen. Un tenant con el módulo Proyectos apagado no recibe avisos y sus cronómetros quedan sin marca, para que salgan si lo prenden. No escribe auditoría: es una acción del sistema, no un cambio hecho por una persona.
 /// </summary>
 internal sealed partial class ProjectsTimerRunningLongWorker(
     IServiceScopeFactory scopeFactory,
@@ -101,6 +102,14 @@ internal sealed partial class ProjectsTimerRunningLongWorker(
         {
             // Spec 2026-12-09 §2.6: un tenant con la eliminación pedida no recibe avisos. Sin caché.
             if (await scope.ServiceProvider.GetRequiredService<ITenantDeletionState>().IsDeletionRequestedAsync(tenantId, cancellationToken))
+            {
+                return 0;
+            }
+
+            // Un tenant con Proyectos apagado tampoco recibe avisos, y no se marca nada: al prenderlo, el aviso pendiente sale solo.
+            // Un conjunto null (tenant del stub, sin fila) no bloquea, igual que TenantModuleGuard y los handlers de Proyectos.
+            var modules = await scope.ServiceProvider.GetRequiredService<ITenantModules>().FindAsync(tenantId, cancellationToken);
+            if (modules is not null && !modules.IsEnabled(TenantModuleKeys.Projects))
             {
                 return 0;
             }
