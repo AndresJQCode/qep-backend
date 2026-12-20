@@ -7497,7 +7497,7 @@ devuelve el cronómetro actual sin tocarlo (no deja un registro de un minuto con
 detener el cronómetro anterior, que sigue corriendo.
 
 **Detener.** Minutos redondeados **hacia arriba**, mínimo 1 (61 s son 2), con aritmética de ticks; la fecha es la local del **inicio**. Un registro del
-cronómetro **no tiene tope de minutos** (el aviso del cronómetro largo es de otra rebanada); el tope 1 a 1440 es de la entrada a mano. Detener no
+cronómetro **no tiene tope de minutos** (el aviso del cronómetro largo es la [rebanada 8](#proyectos-aviso-del-cronómetro-de-8-horas)); el tope 1 a 1440 es de la entrada a mano. Detener no
 carga el proyecto: funciona con el proyecto pausado.
 
 **Registro a mano.** `date` es la fecha local del tenant: una posterior a hoy responde `422 projects.time_entry.future_date` con `errors.date`;
@@ -7522,6 +7522,39 @@ real a las dos tablas).
 CHECK `minutes >= 1` y las FK `NoAction` a la historia; el `Down` las borra. Durante un despliegue un pod viejo muestra `loggedMinutes` 0 y no ve el
 cronómetro. `member_id` de las dos tablas entra a `ProjectsUserReferenceProbe` (quien registró o mide retiene al usuario) y las dos tablas a
 `ProjectsTenantDataPurger`.
+
+### Proyectos (aviso del cronómetro de 8 horas)
+
+Rebanada 8 de 8 de la entrega 2 de «Proyectos» (spec `docs/superpowers/specs/2026-12-20-aviso-cronometro-8-horas-571-design.md`, tarjeta 571 del
+tablero). Un cronómetro olvidado infla las horas: cuando uno lleva **8 horas o más** corriendo, su dueño recibe **un** aviso en la campana. **No hay
+rutas nuevas** y el cronómetro **no se detiene**: sigue corriendo y quien lo tenía puede detenerlo como siempre.
+
+**El job.** `ProjectsTimerRunningLongWorker` (`BackgroundService` de `Modules.Projects.Infrastructure`) corre cada
+`Projects:Workers:RunningLongTimerIntervalMinutes` minutos (5 por defecto, mínimo 1; `ProjectsWorkerOptions`, `appsettings.example.json`). En cada
+pasada calcula el corte `StoryTimer.RunningLongCutoff(now)` (`now` menos `StoryTimer.RunningLongAfter`, 8 horas) y recorre tenant por tenant los
+cronómetros con `StartedAt <= corte` y `running_long_notified_at IS NULL`, del más viejo al más nuevo y hasta 200 por tenant y pasada
+(`CandidatesPerTenant`; el resto sale en la pasada siguiente). Un cronómetro de 7 h 59 min no avisa. Un tenant con el borrado pedido
+(`ITenantDeletionState`) no recibe nada. Un fallo de un tenant o de un cronómetro se registra y no frena a los demás; se reintenta en la pasada
+siguiente. El job no escribe auditoría: es una acción del sistema, no un cambio hecho por una persona.
+
+**Una sola vez, también con réplicas.** La marca es un `UPDATE … WHERE running_long_notified_at IS NULL AND started_at <= corte` en SQL crudo
+(`TimerRunningLongStore.TryMarkAsync`; el cronómetro no tiene versión ni token de concurrencia, así que sólo un `UPDATE` condicional garantiza que
+gane una réplica). Gana la que actualiza una fila; la que actualiza cero filas (otra réplica, una segunda pasada, un cronómetro detenido entre la
+lectura y la marca) no publica nada. La marca y el evento van en la **misma transacción**, un cronómetro por transacción
+(`TimerRunningLongEventPublisher`).
+
+**El evento y la campana.** El evento `projects.timer.running-long.v1` (`ProjectsEventNames.TimerRunningLong`) viaja por el outbox de la plataforma.
+`ProjectsInAppConsumer` (Notifications) crea la entrada `InAppNotificationKind.ProjectTimerRunningLong` para el dueño del cronómetro (`memberId`),
+con `resourceId` = la historia y `data {projectId, storyId, storyKey, startedAt}`: sin título de la historia ni del proyecto, como los avisos de
+Soporte. La clave de deduplicación es `project-timer-running-long:{timerId}`. El nombre del evento vive en dos copias (Projects y Notifications,
+ningún módulo referencia al otro). El destino de la pantalla es `/projects/$projectId`.
+
+**Qué no hace.** No detiene el cronómetro, no avisa por WhatsApp ni por correo, y detener o cambiar de cronómetro no borra el aviso ya creado; un
+cronómetro nuevo puede volver a avisar cuando cumpla sus 8 horas. El job tampoco consulta `ITenantModules`: un tenant que apaga Proyectos con un
+cronómetro corriendo igual avisa a su dueño (decisión de producto pendiente del owner, tarjeta 590).
+
+**Migración `AddTimerRunningLongNotice`:** aditiva, su `Up` sólo agrega la columna anulable `running_long_notified_at` (`timestamptz`) a
+`projects.project_story_timers`; no toca filas. Un pod viejo no la lee ni la escribe.
 
 ### Soporte
 
