@@ -5,6 +5,7 @@ using Modules.Projects.Application;
 using Modules.Projects.Domain;
 using Modules.Projects.Infrastructure;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
 using static Modules.Projects.IntegrationTests.TimerRunningLongStoreTests;
 
@@ -26,7 +27,7 @@ public sealed class TimerRunningLongWorkerTests
     private static readonly DateTimeOffset T0 = new(2026, 12, 20, 15, 0, 0, TimeSpan.Zero);
 
     private static Task<(Testcontainers.PostgreSql.PostgreSqlContainer Database, QepApiFactory Factory)> OpenHostAsync() =>
-        OpenAsync(configureServices: RemoveTenantDeletionWorker);
+        OpenAsync(configureServices: TenantDeletionTestSupport.RemoveTenantDeletionWorker);
 
     private static Task<int> RunAsync(QepApiFactory factory, DateTimeOffset now) =>
         ActivatorUtilities.CreateInstance<ProjectsTimerRunningLongWorker>(factory.Services).RunOnceAsync(now, TestContext.Current.CancellationToken);
@@ -154,7 +155,7 @@ public sealed class TimerRunningLongWorkerTests
         using var __ = factory;
         var project = await SaveProjectAsync(factory, Tenant);
         var timerId = await StartTimerAsync(factory, project, 0, Walter, T0);
-        await RequestTenantDeletionAsync(factory, Tenant);
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, Tenant);
 
         Assert.Equal(0, await RunAsync(factory, T0.AddHours(8)));
 
