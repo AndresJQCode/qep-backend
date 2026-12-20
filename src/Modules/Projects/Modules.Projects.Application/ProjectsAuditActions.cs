@@ -39,6 +39,16 @@ internal static class ProjectsAuditActions
 
     public const string EpicRenamed = "projects.epic.renamed";
 
+    public const string TimerStarted = "projects.timer.started";
+
+    public const string TimerStopped = "projects.timer.stopped";
+
+    public const string TimeEntryCreated = "projects.time_entry.created";
+
+    public const string TimeEntryUpdated = "projects.time_entry.updated";
+
+    public const string TimeEntryDeleted = "projects.time_entry.deleted";
+
     public static class Resources
     {
         // La lista de roles es un solo recurso por tenant: el resourceId es el tenant.
@@ -53,5 +63,9 @@ internal static class ProjectsAuditActions
         public const string Story = "story";
 
         public const string Epic = "epic";
+
+        public const string Timer = "timer";
+
+        public const string TimeEntry = "time_entry";
     }
 }
