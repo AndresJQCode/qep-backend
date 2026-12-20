@@ -1,8 +1,8 @@
 namespace Modules.Projects.Infrastructure.Persistence;
 
-// Write projection of the platform outbox, owned by Tenancy (a copy of ServiceContractsOutboxMessage). Projects writes here the integration
-// events other modules consume (the bell of Notifications, spec 2026-12-20), in the same transaction as the change that causes them.
-// Mapped with ExcludeFromMigrations: it creates no table.
+// Proyección de escritura del outbox de la plataforma, que es de Tenancy (calco de ServiceContractsOutboxMessage). Projects escribe aquí los
+// eventos de integración que consumen otros módulos (la campanita de Notifications, spec 2026-12-20), en la misma transacción que el cambio
+// que los causa. Se mapea con ExcludeFromMigrations: no crea ninguna tabla.
 internal sealed class ProjectsOutboxMessage
 {
     public Guid Id { get; init; }

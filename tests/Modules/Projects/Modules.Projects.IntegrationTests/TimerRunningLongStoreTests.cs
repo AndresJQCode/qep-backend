@@ -8,8 +8,9 @@ using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
 
 namespace Modules.Projects.IntegrationTests;
 
-/// <summary>Spec 2026-12-20 §2 (rebanada 8): the running-long mark and the candidates against Postgres. The mark is the net between two replicas
-/// (and between two passes): an <c>UPDATE … WHERE running_long_notified_at IS NULL</c> that wins once. The instant is an argument, never a wait.</summary>
+/// <summary>Spec 2026-12-20 §2 (rebanada 8): la marca del cronómetro largo y los candidatos contra Postgres. La marca es la red entre dos
+/// réplicas (y entre dos pasadas): un <c>UPDATE … WHERE running_long_notified_at IS NULL</c> que gana una sola vez. El instante es un
+/// argumento, nunca una espera.</summary>
 public sealed class TimerRunningLongStoreTests
 {
     private static readonly Guid Tenant = Guid.Parse(TenantId);

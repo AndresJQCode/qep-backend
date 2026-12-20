@@ -11,9 +11,9 @@ using static Modules.Projects.IntegrationTests.TimerRunningLongStoreTests;
 namespace Modules.Projects.IntegrationTests;
 
 /// <summary>
-/// Spec 2026-12-20 §6, tarea 6 (rebanada 8): the job of the timer that has been running 8 hours. Own host with the workers off: the test builds
-/// the worker and calls <c>RunOnceAsync</c> with the instant it wants, so «8 hours later» is an argument and not a wait (CA-4). Every test
-/// reads the payload of the outbox event and not only the count.
+/// Spec 2026-12-20 §6, tarea 6 (rebanada 8): el job del cronómetro que lleva 8 horas corriendo. Host propio con los workers apagados: la
+/// prueba arma el worker y llama a <c>RunOnceAsync</c> con el instante que quiere, así que «8 horas después» es un argumento y no una espera
+/// (CA-4). Cada prueba lee el payload del evento del outbox y no sólo el conteo.
 /// </summary>
 public sealed class TimerRunningLongWorkerTests
 {
@@ -118,7 +118,7 @@ public sealed class TimerRunningLongWorkerTests
         var first = await StartTimerAsync(factory, project, 0, Walter, T0);
         Assert.Equal(1, await RunAsync(factory, T0.AddHours(8)));
 
-        // The persona stops it ten minutes later: the alert did not stop it, and the record has the real minutes.
+        // La persona lo detiene diez minutos después: el aviso no lo detuvo, y el registro queda con los minutos reales.
         var stoppedAt = T0.AddHours(8).AddMinutes(10);
         TimeEntry entry;
         await using (var stop = factory.Services.CreateAsyncScope())

@@ -11,19 +11,19 @@ using Modules.Tenancy.Application;
 namespace Modules.Projects.Infrastructure;
 
 /// <summary>
-/// Spec 2026-12-20 §2 (rebanada 8): every <see cref="ProjectsWorkerOptions.RunningLongTimerIntervalMinutes"/> (5) it looks, tenant by tenant,
-/// for timers that have been running <see cref="StoryTimer.RunningLongAfter"/> (8 hours) or more without a notice, and writes
-/// <c>projects.timer.running-long.v1</c> for the bell of their owner. It never stops the timer. One notice per timer, however many replicas run
-/// it: the mark is a conditional <c>UPDATE … WHERE running_long_notified_at IS NULL</c> in the same transaction as the event, so the loser of a
-/// race updates zero rows and publishes nothing. One tenant's or one timer's failure is logged and the rest go on. It writes no audit: it is
-/// an action of the system, not a change by a person.
+/// Spec 2026-12-20 §2 (rebanada 8): cada <see cref="ProjectsWorkerOptions.RunningLongTimerIntervalMinutes"/> (5) busca, tenant por tenant,
+/// los cronómetros que llevan <see cref="StoryTimer.RunningLongAfter"/> (8 horas) o más corriendo sin aviso, y escribe
+/// <c>projects.timer.running-long.v1</c> para la campanita de su dueño. Nunca detiene el cronómetro. Un aviso por cronómetro, sin importar
+/// cuántas réplicas lo corran: la marca es un <c>UPDATE … WHERE running_long_notified_at IS NULL</c> condicional, en la misma transacción que
+/// el evento, así que quien pierde la carrera actualiza cero filas y no publica nada. La falla de un tenant o de un cronómetro se registra y
+/// los demás siguen. No escribe auditoría: es una acción del sistema, no un cambio hecho por una persona.
 /// </summary>
 internal sealed partial class ProjectsTimerRunningLongWorker(
     IServiceScopeFactory scopeFactory,
     IOptions<ProjectsWorkerOptions> options,
     ILogger<ProjectsTimerRunningLongWorker> logger) : BackgroundService
 {
-    /// <summary>Timers looked at per tenant per tick, oldest first; what is left is picked up on the next tick.</summary>
+    /// <summary>Cronómetros que se miran por tenant en cada tick, del más antiguo al más nuevo; lo que quede se toma en el siguiente tick.</summary>
     internal const int CandidatesPerTenant = 200;
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Projects running-long timer tick failed; it runs again on the next interval.")]
@@ -42,7 +42,7 @@ internal sealed partial class ProjectsTimerRunningLongWorker(
         {
             try
             {
-                // IClock is scoped in this application: it is read from a scope of the tick.
+                // IClock es scoped en esta aplicación: se lee desde un scope del tick.
                 DateTimeOffset now;
                 await using (var scope = scopeFactory.CreateAsyncScope())
                 {
@@ -63,10 +63,10 @@ internal sealed partial class ProjectsTimerRunningLongWorker(
         while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 
-    /// <summary>One pass over every tenant with a timer past the threshold. Returns how many notices it marked.</summary>
+    /// <summary>Una pasada por cada tenant con un cronómetro que ya pasó el umbral. Devuelve cuántos avisos marcó.</summary>
     internal async Task<int> RunOnceAsync(DateTimeOffset now, CancellationToken cancellationToken)
     {
-        // Npgsql only writes UTC instants, and everything below is compared as instants.
+        // Npgsql sólo escribe instantes en UTC, y todo lo que sigue se compara como instantes.
         now = now.ToUniversalTime();
         IReadOnlyList<Guid> tenantIds;
         await using (var scope = scopeFactory.CreateAsyncScope())
@@ -99,7 +99,7 @@ internal sealed partial class ProjectsTimerRunningLongWorker(
         IReadOnlyList<RunningLongTimer> candidates;
         await using (var scope = scopeFactory.CreateAsyncScope())
         {
-            // Spec 2026-12-09 §2.6: a tenant whose deletion was requested gets no notice. No cache.
+            // Spec 2026-12-09 §2.6: un tenant con la eliminación pedida no recibe avisos. Sin caché.
             if (await scope.ServiceProvider.GetRequiredService<ITenantDeletionState>().IsDeletionRequestedAsync(tenantId, cancellationToken))
             {
                 return 0;
@@ -132,7 +132,7 @@ internal sealed partial class ProjectsTimerRunningLongWorker(
         return marked;
     }
 
-    // One timer in its own scope and transaction: the mark and the event commit together or not at all.
+    // Un cronómetro en su propio scope y transacción: la marca y el evento se confirman juntos o ninguno.
     private async Task<bool> NotifyAsync(RunningLongTimer candidate, DateTimeOffset now, CancellationToken cancellationToken)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
@@ -143,7 +143,7 @@ internal sealed partial class ProjectsTimerRunningLongWorker(
             .TryMarkAsync(candidate, now, cancellationToken);
         if (!won)
         {
-            // Another replica (or an earlier tick) marked it, or it was stopped since the read: nothing is published twice.
+            // Otra réplica (o un tick anterior) lo marcó, o lo detuvieron después de leerlo: nada se publica dos veces.
             return false;
         }
 

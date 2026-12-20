@@ -6,9 +6,9 @@ using Modules.Projects.Infrastructure.Persistence;
 namespace Modules.Projects.Infrastructure;
 
 /// <summary>
-/// Spec 2026-12-20 §2 (rebanada 8): writes <see cref="ProjectsEventNames.TimerRunningLong"/> to the outbox for the bell of the owner of a timer.
-/// It only adds the message to the context: the unit of work of the worker saves it in the same transaction as the mark of the timer, so the
-/// mark and the event commit together or not at all. No story title nor project name travels (contract).
+/// Spec 2026-12-20 §2 (rebanada 8): escribe <see cref="ProjectsEventNames.TimerRunningLong"/> en el outbox para la campanita del dueño de un
+/// cronómetro. Sólo agrega el mensaje al contexto: la unidad de trabajo del worker lo guarda en la misma transacción que la marca del
+/// cronómetro, así que la marca y el evento se confirman juntos o ninguno. No viaja el título de la historia ni el nombre del proyecto (contrato).
 /// </summary>
 internal sealed class TimerRunningLongEventPublisher(ProjectsDbContext dbContext)
 {
@@ -24,7 +24,7 @@ internal sealed class TimerRunningLongEventPublisher(ProjectsDbContext dbContext
             Attempts = 0,
         });
 
-    // camelCase names are the contract with Notifications (read by name); System.Text.Json writes a record's parameter names as they are.
+    // Los nombres en camelCase son el contrato con Notifications (los lee por nombre); System.Text.Json escribe los parámetros de un record tal cual.
     private sealed record TimerPayload(
         Guid tenantId, Guid timerId, Guid memberId, Guid projectId, Guid storyId, string storyKey, DateTimeOffset startedAt, DateTimeOffset occurredAt);
 }
