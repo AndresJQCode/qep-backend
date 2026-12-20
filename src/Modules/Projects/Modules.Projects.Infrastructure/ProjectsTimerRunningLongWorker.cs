@@ -68,11 +68,10 @@ internal sealed partial class ProjectsTimerRunningLongWorker(
     {
         // Npgsql only writes UTC instants, and everything below is compared as instants.
         now = now.ToUniversalTime();
-        var cutoff = StoryTimer.RunningLongCutoff(now);
         IReadOnlyList<Guid> tenantIds;
         await using (var scope = scopeFactory.CreateAsyncScope())
         {
-            tenantIds = await scope.ServiceProvider.GetRequiredService<TimerRunningLongStore>().ListTenantIdsAsync(cutoff, cancellationToken);
+            tenantIds = await scope.ServiceProvider.GetRequiredService<TimerRunningLongStore>().ListTenantIdsAsync(now, cancellationToken);
         }
 
         var marked = 0;
@@ -80,7 +79,7 @@ internal sealed partial class ProjectsTimerRunningLongWorker(
         {
             try
             {
-                marked += await RunTenantAsync(tenantId, now, cutoff, cancellationToken);
+                marked += await RunTenantAsync(tenantId, now, cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -95,7 +94,7 @@ internal sealed partial class ProjectsTimerRunningLongWorker(
         return marked;
     }
 
-    private async Task<int> RunTenantAsync(Guid tenantId, DateTimeOffset now, DateTimeOffset cutoff, CancellationToken cancellationToken)
+    private async Task<int> RunTenantAsync(Guid tenantId, DateTimeOffset now, CancellationToken cancellationToken)
     {
         IReadOnlyList<RunningLongTimer> candidates;
         await using (var scope = scopeFactory.CreateAsyncScope())
@@ -107,7 +106,7 @@ internal sealed partial class ProjectsTimerRunningLongWorker(
             }
 
             candidates = await scope.ServiceProvider.GetRequiredService<TimerRunningLongStore>()
-                .ListCandidatesAsync(tenantId, cutoff, CandidatesPerTenant, cancellationToken);
+                .ListCandidatesAsync(tenantId, now, CandidatesPerTenant, cancellationToken);
         }
 
         var marked = 0;
@@ -115,7 +114,7 @@ internal sealed partial class ProjectsTimerRunningLongWorker(
         {
             try
             {
-                if (await NotifyAsync(tenantId, candidate, now, cutoff, cancellationToken))
+                if (await NotifyAsync(candidate, now, cancellationToken))
                 {
                     marked++;
                 }
@@ -134,22 +133,21 @@ internal sealed partial class ProjectsTimerRunningLongWorker(
     }
 
     // One timer in its own scope and transaction: the mark and the event commit together or not at all.
-    private async Task<bool> NotifyAsync(
-        Guid tenantId, RunningLongTimer candidate, DateTimeOffset now, DateTimeOffset cutoff, CancellationToken cancellationToken)
+    private async Task<bool> NotifyAsync(RunningLongTimer candidate, DateTimeOffset now, CancellationToken cancellationToken)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
         var services = scope.ServiceProvider;
         var unitOfWork = services.GetRequiredService<IProjectsUnitOfWork>();
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         var won = await services.GetRequiredService<TimerRunningLongStore>()
-            .TryMarkAsync(tenantId, candidate.TimerId, cutoff, now, cancellationToken);
+            .TryMarkAsync(candidate, now, cancellationToken);
         if (!won)
         {
             // Another replica (or an earlier tick) marked it, or it was stopped since the read: nothing is published twice.
             return false;
         }
 
-        services.GetRequiredService<TimerRunningLongEventPublisher>().Add(candidate, tenantId, now);
+        services.GetRequiredService<TimerRunningLongEventPublisher>().Add(candidate, now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return true;

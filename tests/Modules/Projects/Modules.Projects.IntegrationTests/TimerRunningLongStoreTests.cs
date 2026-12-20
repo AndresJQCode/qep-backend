@@ -47,11 +47,15 @@ public sealed class TimerRunningLongStoreTests
         return value is DateTime or DateTimeOffset ? new DateTimeOffset(Convert.ToDateTime(value, System.Globalization.CultureInfo.InvariantCulture), TimeSpan.Zero) : null;
     }
 
-    private static async Task<bool> MarkAsync(QepApiFactory factory, Guid tenant, Guid timerId, DateTimeOffset now)
+    // El registro sale de los datos reales del cronómetro sembrado, no de valores de relleno.
+    private static RunningLongTimer TimerOf(Guid tenant, Project project, int storyIndex, Guid timerId, Guid memberId, DateTimeOffset startedAt) =>
+        new(tenant, timerId, project.Id, project.Stories[storyIndex].Id, project.Stories[storyIndex].Number, memberId, startedAt);
+
+    private static async Task<bool> MarkAsync(QepApiFactory factory, RunningLongTimer timer, DateTimeOffset now)
     {
         await using var scope = factory.Services.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<TimerRunningLongStore>()
-            .TryMarkAsync(tenant, timerId, StoryTimer.RunningLongCutoff(now), now, TestContext.Current.CancellationToken);
+            .TryMarkAsync(timer, now, TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -62,10 +66,11 @@ public sealed class TimerRunningLongStoreTests
         using var __ = factory;
         var project = await SaveProjectAsync(factory, Tenant);
         var timerId = await StartTimerAsync(factory, project, 0, Walter, T0);
+        var timer = TimerOf(Tenant, project, 0, timerId, Walter, T0);
         var now = T0.AddHours(8);
 
-        Assert.True(await MarkAsync(factory, Tenant, timerId, now));
-        Assert.False(await MarkAsync(factory, Tenant, timerId, now.AddHours(1)));
+        Assert.True(await MarkAsync(factory, timer, now));
+        Assert.False(await MarkAsync(factory, timer, now.AddHours(1)));
 
         Assert.Equal(now, await NotifiedAtAsync(factory, timerId));
     }
@@ -79,7 +84,7 @@ public sealed class TimerRunningLongStoreTests
         var project = await SaveProjectAsync(factory, Tenant);
         var timerId = await StartTimerAsync(factory, project, 0, Walter, T0);
 
-        Assert.False(await MarkAsync(factory, Tenant, timerId, T0.AddHours(7).AddMinutes(59)));
+        Assert.False(await MarkAsync(factory, TimerOf(Tenant, project, 0, timerId, Walter, T0), T0.AddHours(7).AddMinutes(59)));
 
         Assert.Null(await NotifiedAtAsync(factory, timerId));
     }
@@ -97,7 +102,7 @@ public sealed class TimerRunningLongStoreTests
         await using (var read = factory.Services.CreateAsyncScope())
         {
             candidate = Assert.Single(await read.ServiceProvider.GetRequiredService<TimerRunningLongStore>()
-                .ListCandidatesAsync(Tenant, StoryTimer.RunningLongCutoff(now), 10, TestContext.Current.CancellationToken));
+                .ListCandidatesAsync(Tenant, now, 10, TestContext.Current.CancellationToken));
         }
 
         await using (var stop = factory.Services.CreateAsyncScope())
@@ -109,7 +114,7 @@ public sealed class TimerRunningLongStoreTests
             await stop.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
-        Assert.False(await MarkAsync(factory, Tenant, candidate.TimerId, now));
+        Assert.False(await MarkAsync(factory, candidate, now));
     }
 
     [Fact]
@@ -126,20 +131,20 @@ public sealed class TimerRunningLongStoreTests
         var marked = await StartTimerAsync(factory, project, 2, Marta, T0.AddMinutes(5));
         await StartTimerAsync(factory, foreign, 0, Walter, T0.AddMinutes(1));
         var now = T0.AddHours(9);
-        Assert.True(await MarkAsync(factory, Tenant, marked, now));
+        Assert.True(await MarkAsync(factory, TimerOf(Tenant, project, 2, marked, Marta, T0.AddMinutes(5)), now));
 
         await using var scope = factory.Services.CreateAsyncScope();
         var store = scope.ServiceProvider.GetRequiredService<TimerRunningLongStore>();
-        var cutoff = StoryTimer.RunningLongCutoff(now);
-        var candidates = await store.ListCandidatesAsync(Tenant, cutoff, 10, TestContext.Current.CancellationToken);
+        var candidates = await store.ListCandidatesAsync(Tenant, now, 10, TestContext.Current.CancellationToken);
 
+        Assert.All(candidates, candidate => Assert.Equal(Tenant, candidate.TenantId));
         Assert.Equal([older, newer], candidates.Select(candidate => candidate.TimerId));
         Assert.Equal([Walter, Lina], candidates.Select(candidate => candidate.MemberId));
         Assert.Equal([project.Stories[0].Number, project.Stories[1].Number], candidates.Select(candidate => candidate.StoryNumber));
         Assert.All(candidates, candidate => Assert.Equal(project.Id, candidate.ProjectId));
         Assert.Equal(
             new[] { Tenant, Other }.Order(),
-            (await store.ListTenantIdsAsync(cutoff, TestContext.Current.CancellationToken)).Order());
-        Assert.Single(await store.ListCandidatesAsync(Tenant, cutoff, 1, TestContext.Current.CancellationToken));
+            (await store.ListTenantIdsAsync(now, TestContext.Current.CancellationToken)).Order());
+        Assert.Single(await store.ListCandidatesAsync(Tenant, now, 1, TestContext.Current.CancellationToken));
     }
 }

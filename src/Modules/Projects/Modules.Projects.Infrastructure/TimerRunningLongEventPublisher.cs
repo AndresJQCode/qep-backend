@@ -12,13 +12,13 @@ namespace Modules.Projects.Infrastructure;
 /// </summary>
 internal sealed class TimerRunningLongEventPublisher(ProjectsDbContext dbContext)
 {
-    public void Add(RunningLongTimer timer, Guid tenantId, DateTimeOffset now) =>
+    public void Add(RunningLongTimer timer, DateTimeOffset now) =>
         dbContext.Outbox.Add(new ProjectsOutboxMessage
         {
             Id = Guid.CreateVersion7(),
             EventName = ProjectsEventNames.TimerRunningLong,
             PayloadJson = JsonSerializer.Serialize(new TimerPayload(
-                tenantId, timer.TimerId, timer.MemberId, timer.ProjectId, timer.StoryId, ProjectStory.KeyOf(timer.StoryNumber), timer.StartedAt, now)),
+                timer.TenantId, timer.TimerId, timer.MemberId, timer.ProjectId, timer.StoryId, ProjectStory.KeyOf(timer.StoryNumber), timer.StartedAt, now)),
             CorrelationId = timer.TimerId.ToString("D"),
             OccurredAt = now,
             Attempts = 0,
