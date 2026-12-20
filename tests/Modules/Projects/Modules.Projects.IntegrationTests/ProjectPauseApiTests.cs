@@ -84,4 +84,145 @@ public sealed class ProjectPauseApiTests
         Assert.Equal(opened.ProjectId, row.GetProperty("id").GetGuid());
         Assert.Equal("Paused", row.GetProperty("status").GetString());
     }
+
+    private static async Task AssertPausedAsync(HttpResponseMessage response)
+    {
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("projects.project.paused", (await ProblemOfAsync(response)).Code);
+    }
+
+    private static string KeysOf(JsonElement board, string collection, string property) =>
+        string.Join('|', board.GetProperty(collection).EnumerateArray().Select(item => item.GetProperty(property).GetString()));
+
+    [Fact]
+    public async Task EveryStoryWriteOnAPausedProjectIs422Paused()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenedBoard.OpenAsync(factory);
+        using var lina = CreateManagerMemberClient(factory, opened.Setup.Members.Lead);
+        using var walter = CreateWorkerClient(factory, opened.Setup.Members.Worker);
+        using var addedResponse = await SendAsync(
+            lina, HttpMethod.Post, opened.StoriesUrl, new { title = "Integración con la pasarela de pagos", serviceTypeId = opened.DevelopmentType },
+            ifMatch: "\"1\"");
+        var added = await JsonOfAsync(addedResponse, HttpStatusCode.Created);
+        var addedUrl = $"{opened.StoriesUrl}/{added.GetProperty("id").GetGuid()}";
+        await PauseAsync(lina, opened, 2);
+
+        using var move = await SendAsync(
+            walter, HttpMethod.Post, $"{opened.StoryUrl("HU-1")}/move", new { column = "InProgress" },
+            "projects_paused_move_story.json", "\"3\"");
+        using var edit = await SendAsync(
+            walter,
+            HttpMethod.Put,
+            opened.StoryUrl("HU-1"),
+            new { title = "Talleres con el cliente, segunda ronda", description = (string?)null, assigneeMemberId = (Guid?)null, epicId = opened.Epics["Descubrimiento"], dueDate = (string?)null, criteria = Array.Empty<object>() },
+            ifMatch: "\"3\"");
+        using var create = await SendAsync(
+            lina, HttpMethod.Post, opened.StoriesUrl, new { title = "Soporte posterior", serviceTypeId = opened.DevelopmentType },
+            "projects_paused_create_story.json", "\"3\"");
+        using var delete = await SendAsync(lina, HttpMethod.Delete, addedUrl, ifMatch: "\"3\"");
+
+        foreach (var response in new[] { move, edit, create, delete })
+        {
+            await AssertPausedAsync(response);
+        }
+
+        var board = await opened.GetBoardAsync(lina);
+        Assert.Equal(3, board.GetProperty("version").GetInt64());
+        Assert.Equal("HU-1|HU-2|HU-3|HU-4|HU-5", KeysOf(board, "stories", "key"));
+        Assert.Equal("ToDo", board.GetProperty("stories")[0].GetProperty("column").GetString());
+        Assert.Equal("Talleres con el cliente", board.GetProperty("stories")[0].GetProperty("title").GetString());
+        Assert.Equal(0, await CountAuditEntriesAsync(factory, "projects.story.moved", opened.Stories["HU-1"].ToString()));
+        Assert.Equal(0, await CountAuditEntriesAsync(factory, "projects.story.updated", opened.Stories["HU-1"].ToString()));
+        Assert.Equal(0, await CountAuditEntriesAsync(factory, "projects.story.deleted", added.GetProperty("id").GetGuid().ToString()));
+        Assert.Equal(1, await CountAuditEntriesAsync(factory, "projects.story.created", added.GetProperty("id").GetGuid().ToString()));
+    }
+
+    [Fact]
+    public async Task EveryEpicAndPhaseWriteOnAPausedProjectIs422Paused()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenedBoard.OpenAsync(factory);
+        using var lina = CreateManagerMemberClient(factory, opened.Setup.Members.Lead);
+        await PauseAsync(lina, opened, 1);
+
+        using var create = await SendAsync(
+            lina, HttpMethod.Post, opened.EpicsUrl, new { name = "Soporte" }, "projects_paused_create_epic.json", "\"2\"");
+        using var rename = await SendAsync(
+            lina, HttpMethod.Put, $"{opened.EpicsUrl}/{opened.Epics["Descubrimiento"]}", new { name = "Descubrimiento y talleres" }, ifMatch: "\"2\"");
+        using var phase = await SendAsync(
+            lina, HttpMethod.Post, $"{opened.BoardUrl}/optional-phases/{IntegrationsPhase}",
+            evidenceFile: "projects_paused_add_optional_phase.json", ifMatch: "\"2\"");
+
+        foreach (var response in new[] { create, rename, phase })
+        {
+            await AssertPausedAsync(response);
+        }
+
+        var board = await opened.GetBoardAsync(lina);
+        Assert.Equal("Descubrimiento|App móvil", KeysOf(board, "epics", "name"));
+        Assert.Equal(IntegrationsPhase, Assert.Single(board.GetProperty("availableOptionalPhases").EnumerateArray()).GetProperty("phaseId").GetGuid());
+        Assert.Equal(2, board.GetProperty("version").GetInt64());
+    }
+
+    [Fact]
+    public async Task ResumingReopensEveryBoardWrite()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenedBoard.OpenAsync(factory);
+        using var lina = CreateManagerMemberClient(factory, opened.Setup.Members.Lead);
+        await PauseAsync(lina, opened, 1);
+
+        using var resumed = await SendAsync(lina, HttpMethod.Post, ResumeUrl(opened), evidenceFile: "projects_resume.json", ifMatch: "\"2\"");
+
+        var board = await JsonOfAsync(resumed);
+        Assert.Equal("Active", board.GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, board.GetProperty("pausedAt").ValueKind);
+        Assert.Equal(JsonValueKind.Null, board.GetProperty("pausedByName").ValueKind);
+        Assert.Equal(3, board.GetProperty("version").GetInt64());
+        Assert.Equal(["CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase", "Pause"], ActionsOf(board));
+        Assert.Equal(1, await CountAuditEntriesAsync(factory, "projects.project.resumed", opened.ProjectId.ToString()));
+
+        // Las siete escrituras, encadenando la versión que devuelve cada una.
+        using var walter = CreateWorkerClient(factory, opened.Setup.Members.Worker);
+        using var move = await SendAsync(
+            walter, HttpMethod.Post, $"{opened.StoryUrl("HU-1")}/move", new { column = "InProgress" }, ifMatch: "\"3\"");
+        var moved = await JsonOfAsync(move);
+        using var edit = await SendAsync(
+            walter,
+            HttpMethod.Put,
+            opened.StoryUrl("HU-1"),
+            new { title = "Talleres con el cliente, segunda ronda", description = (string?)null, assigneeMemberId = (Guid?)null, epicId = opened.Epics["Descubrimiento"], dueDate = (string?)null, criteria = Array.Empty<object>() },
+            ifMatch: $"\"{moved.GetProperty("version").GetInt64()}\"");
+        var edited = await JsonOfAsync(edit);
+        using var create = await SendAsync(
+            lina, HttpMethod.Post, opened.StoriesUrl, new { title = "Soporte posterior", serviceTypeId = opened.DevelopmentType },
+            ifMatch: $"\"{edited.GetProperty("version").GetInt64()}\"");
+        var created = await JsonOfAsync(create, HttpStatusCode.Created);
+        using var delete = await SendAsync(
+            lina, HttpMethod.Delete, $"{opened.StoriesUrl}/{created.GetProperty("id").GetGuid()}",
+            ifMatch: $"\"{created.GetProperty("version").GetInt64()}\"");
+        var deleted = await JsonOfAsync(delete);
+        using var epic = await SendAsync(
+            lina, HttpMethod.Post, opened.EpicsUrl, new { name = "Soporte" }, ifMatch: $"\"{deleted.GetProperty("version").GetInt64()}\"");
+        var withEpic = await JsonOfAsync(epic, HttpStatusCode.Created);
+        var supportEpic = withEpic.GetProperty("epics").EnumerateArray().Single(item => item.GetProperty("name").GetString() == "Soporte");
+        using var rename = await SendAsync(
+            lina, HttpMethod.Put, $"{opened.EpicsUrl}/{supportEpic.GetProperty("id").GetGuid()}", new { name = "Soporte y mejoras" },
+            ifMatch: $"\"{withEpic.GetProperty("version").GetInt64()}\"");
+        var renamed = await JsonOfAsync(rename);
+        using var phase = await SendAsync(
+            lina, HttpMethod.Post, $"{opened.BoardUrl}/optional-phases/{IntegrationsPhase}",
+            ifMatch: $"\"{renamed.GetProperty("version").GetInt64()}\"");
+        var final = await JsonOfAsync(phase, HttpStatusCode.Created);
+
+        Assert.Equal("Descubrimiento|App móvil|Soporte y mejoras|Integraciones", KeysOf(final, "epics", "name"));
+        Assert.Equal(10, final.GetProperty("version").GetInt64());
+    }
 }
