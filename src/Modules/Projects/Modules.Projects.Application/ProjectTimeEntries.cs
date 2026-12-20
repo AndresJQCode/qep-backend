@@ -58,7 +58,9 @@ public sealed class TimeEntryListComposer(
         var works = executionContext.HasPermission(ProjectsPermissions.Work);
 
         bool CanEdit(TimeEntry entry) =>
-            project.Status == ProjectStatus.Active && (manages || (works && callerMemberId == entry.MemberId));
+            project.Status == ProjectStatus.Active
+            && (manages || works)
+            && TimeEntryAccess.CanWrite(manages, callerMemberId, entry.MemberId);
 
         return new TimeEntryListDto(
             entries
@@ -260,13 +262,18 @@ internal static class TimeEntryAccess
         var (project, story) = await ProjectStoryLoader.LoadAsync(projects, tenantId, projectId, storyId, cancellationToken);
         var entry = await timeEntries.FindAsync(tenantId, story.Id, entryId, cancellationToken)
             ?? throw ProjectsNotFound.TimeEntry(entryId);
-        if (entry.MemberId != callerMemberId && !executionContext.HasPermission(ProjectsPermissions.Manage))
+        if (!CanWrite(executionContext.HasPermission(ProjectsPermissions.Manage), callerMemberId, entry.MemberId))
         {
             throw ProjectsAuthorization.NotOwner();
         }
 
         return (project, story, entry);
     }
+
+    /// <summary>La regla única de quién puede escribir un registro: su autor, o quien tiene <c>projects.manage</c>. La usan editar y borrar
+    /// (403 <c>not_owner</c>) y la bandera <c>canEdit</c> de la lista.</summary>
+    public static bool CanWrite(bool manages, Guid? callerMemberId, Guid entryMemberId) =>
+        manages || callerMemberId == entryMemberId;
 }
 
 /// <summary>Los nombres de los campos de un registro de tiempo en el contrato HTTP y en la auditoría (<c>changed_fields</c>): el dominio sólo
