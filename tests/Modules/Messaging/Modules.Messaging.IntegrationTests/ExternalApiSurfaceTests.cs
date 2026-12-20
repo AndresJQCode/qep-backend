@@ -1,3 +1,4 @@
+using System.Diagnostics.Metrics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -11,6 +12,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Messaging.Application;
 using static Modules.Messaging.IntegrationTests.MessagingApiHarness;
 
@@ -69,7 +71,16 @@ public sealed class ExternalApiSurfaceTests
                 builder.UseSetting("Valkey:OperationTimeoutMs", "2000");
             }
 
-            builder.ConfigureTestServices(services => services.AddTransient<IStartupFilter, ProbeStartupFilter>());
+            builder.ConfigureTestServices(services =>
+            {
+                services.AddTransient<IStartupFilter, ProbeStartupFilter>();
+                if (valkey is not null)
+                {
+                    // El segundo host de la prueba hereda esto: WithWebHostBuilder encadena la configuración.
+                    services.RemoveAll<TimeProvider>();
+                    services.AddSingleton<TimeProvider>(StartOfAMinute());
+                }
+            });
         });
         return new Fixture(factory, connectionString, tenant.TenantId, member);
     }
@@ -190,12 +201,13 @@ public sealed class ExternalApiSurfaceTests
         var (_, plaintext) = await SeedApiKeyAsync(f.ConnectionString, f.TenantId, f.MemberId, SendScope);
         using var clientA = CreateExternalClient(f.Factory, plaintext);
         using var clientB = CreateExternalClient(second, plaintext);
-        await AwayFromTheMinuteBoundaryAsync();
+        using var hosts = await WaitUntilBothHostsHaveValkeyAsync(f.Factory, second);
 
         Assert.Equal(HttpStatusCode.OK, (await clientA.GetAsync(ExternalConnectionsUrl, Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await clientB.GetAsync(ExternalConnectionsUrl, Ct)).StatusCode);
         var third = await clientA.GetAsync(ExternalConnectionsUrl, Ct);
 
+        hosts.AssertNoRateLimitingFallbacks();
         Assert.Equal(HttpStatusCode.TooManyRequests, third.StatusCode);
         Assert.Equal("external.rate_limited", (await BodyAsync(third)).GetProperty("code").GetString());
         AssertRetryAfterWithinTheWindow(third);
@@ -212,12 +224,13 @@ public sealed class ExternalApiSurfaceTests
         using var second = f.Factory.WithWebHostBuilder(_ => { });
         using var clientA = CreateExternalClient(f.Factory, InventedKey);
         using var clientB = CreateExternalClient(second, InventedKey);
-        await AwayFromTheMinuteBoundaryAsync();
+        using var hosts = await WaitUntilBothHostsHaveValkeyAsync(f.Factory, second);
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await clientA.GetAsync(ExternalConnectionsUrl, Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await clientB.GetAsync(ExternalConnectionsUrl, Ct)).StatusCode);
         var third = await clientA.GetAsync(ExternalConnectionsUrl, Ct);
 
+        hosts.AssertNoRateLimitingFallbacks();
         Assert.Equal(HttpStatusCode.TooManyRequests, third.StatusCode);
         Assert.Equal("external.rate_limited", (await BodyAsync(third)).GetProperty("code").GetString());
         AssertRetryAfterWithinTheWindow(third);
@@ -229,15 +242,58 @@ public sealed class ExternalApiSurfaceTests
         Assert.InRange(int.Parse(retryAfter, System.Globalization.CultureInfo.InvariantCulture), 1, 60);
     }
 
-    // La ventana de Valkey corta en cada minuto de la época Unix (V6): tres requests a ambos lados del corte caerían en dos
-    // ventanas y la tercera pasaría. Cerca del corte se espera al minuto siguiente.
-    private static async Task AwayFromTheMinuteBoundaryAsync()
+    // Los dos hosts de la prueba, vistos por sus métricas: se arranca el host (Services), se espera por estado a que conecte con Valkey
+    // y, al final, se afirma que ningún limitador cayó a su memoria. Sin la espera, una request que llega antes de la conexión cuenta en
+    // la memoria de su host y el cupo deja de ser compartido (StartupConnectTimeout de ValkeyConnection es de 2 s; con la máquina
+    // cargada el connect pasa de ahí y el host arranca igual).
+    private static readonly TimeSpan ValkeyConnectTimeout = TimeSpan.FromSeconds(60);
+
+    private sealed class TwoValkeyHosts(ValkeyConnectionRecorder first, ValkeyConnectionRecorder second) : IDisposable
     {
-        var second = DateTimeOffset.UtcNow.ToUnixTimeSeconds() % 60;
-        if (second >= 50)
+        public void AssertNoRateLimitingFallbacks()
         {
-            await Task.Delay(TimeSpan.FromSeconds(61 - second), Ct);
+            first.AssertNoRateLimitingFallbacks();
+            second.AssertNoRateLimitingFallbacks();
         }
+
+        public void Dispose()
+        {
+            first.Dispose();
+            second.Dispose();
+        }
+    }
+
+    private static async Task<TwoValkeyHosts> WaitUntilBothHostsHaveValkeyAsync(
+        WebApplicationFactory<Program> first, WebApplicationFactory<Program> second)
+    {
+        var a = new ValkeyConnectionRecorder("A", first.Services.GetRequiredService<IMeterFactory>());
+        var b = new ValkeyConnectionRecorder("B", second.Services.GetRequiredService<IMeterFactory>());
+        var hosts = new TwoValkeyHosts(a, b);
+        try
+        {
+            await a.WaitUntilConnectedAsync(ValkeyConnectTimeout, Ct);
+            await b.WaitUntilConnectedAsync(ValkeyConnectTimeout, Ct);
+            return hosts;
+        }
+        catch
+        {
+            hosts.Dispose();
+            throw;
+        }
+    }
+
+    // El limitador de Valkey corta la ventana en cada minuto de la época Unix (V6), con TimeProvider.GetUtcNow(). Con el reloj real,
+    // tres requests a ambos lados del corte caerían en dos ventanas y la tercera pasaría. La prueba fija ese reloj en el inicio de un
+    // minuto: sólo GetUtcNow() (como FixedClock de SharedRateLimitPartitionsTests); timers y marcas de tiempo siguen siendo los reales.
+    private sealed class FixedWindowClock(DateTimeOffset windowStart) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => windowStart;
+    }
+
+    private static FixedWindowClock StartOfAMinute()
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        return new FixedWindowClock(DateTimeOffset.FromUnixTimeSeconds(now - (now % 60)));
     }
 
     [Fact]
