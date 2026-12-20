@@ -211,31 +211,12 @@ public static class ShopifyEndpoints
         Guid tenantId, Guid orderId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(new ReviewShopifyOrderWarningsCommand(tenantId, orderId), cancellationToken));
 
+    // Sin If-Match válido, 428 con el mensaje de este módulo; la versión vieja es 412 en el handler.
     private static long RequireVersion(HttpContext httpContext) =>
-        TryParseVersion(httpContext.Request.Headers.IfMatch, out var version)
-            ? version
-            : throw new PreconditionRequiredException(
-                "precondition.if_match_required",
-                "A valid If-Match header containing the loaded store version is required.");
-
-    // Acepta lo que la SPA ya manda en el resto del repo: "7" y también el débil W/"7".
-    internal static bool TryParseVersion(string? etag, out long version)
-    {
-        version = 0;
-        if (string.IsNullOrWhiteSpace(etag))
-        {
-            return false;
-        }
-
-        var normalized = etag.Trim();
-        if (normalized.StartsWith("W/", StringComparison.OrdinalIgnoreCase))
-        {
-            normalized = normalized[2..].Trim();
-        }
-
-        normalized = normalized.Trim('"');
-        return long.TryParse(normalized, out version) && version > 0;
-    }
+        IfMatchPrecondition.RequireVersion(
+            httpContext.Request.Headers.IfMatch,
+            IfMatchZero.Rejected,
+            "A valid If-Match header containing the loaded store version is required.");
 }
 
 /// <summary>El cuerpo de <c>POST /stores/{connectionId}/setup/company</c> (spec 2026-11-17 onboarding §4.2). Todo opcional en el

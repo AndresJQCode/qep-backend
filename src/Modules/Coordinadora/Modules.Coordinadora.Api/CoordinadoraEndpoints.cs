@@ -187,32 +187,13 @@ public static class CoordinadoraEndpoints
         return Results.Ok(settings);
     }
 
-    // Mismo contrato que el resto del repo: sin If-Match 428, versión vieja 412 (en el handler), y el ETag trae la nueva.
+    // Sin If-Match válido, 428 con el mensaje de este módulo; la versión vieja es 412 en el handler. A diferencia de otras
+    // entidades, la configuración nace en versión 0, así que el 0 es una versión válida.
     private static long RequireVersion(HttpContext httpContext) =>
-        TryParseVersion(httpContext.Request.Headers.IfMatch, out var version)
-            ? version
-            : throw new PreconditionRequiredException(
-                "precondition.if_match_required",
-                "A valid If-Match header containing the loaded settings version is required.");
-
-    // Acepta "7" y el débil W/"7"; la configuración nace en versión 0, así que el 0 es una versión válida.
-    internal static bool TryParseVersion(string? etag, out long version)
-    {
-        version = 0;
-        if (string.IsNullOrWhiteSpace(etag))
-        {
-            return false;
-        }
-
-        var normalized = etag.Trim();
-        if (normalized.StartsWith("W/", StringComparison.OrdinalIgnoreCase))
-        {
-            normalized = normalized[2..].Trim();
-        }
-
-        normalized = normalized.Trim('"');
-        return long.TryParse(normalized, out version) && version >= 0;
-    }
+        IfMatchPrecondition.RequireVersion(
+            httpContext.Request.Headers.IfMatch,
+            IfMatchZero.Accepted,
+            "A valid If-Match header containing the loaded settings version is required.");
 }
 
 /// <summary>El paquete en un cuerpo. Todo nullable: el validador dice qué campo falta, no el enlace del JSON.</summary>

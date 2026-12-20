@@ -290,29 +290,10 @@ public static class LoansEndpoints
         return Results.Ok(loan);
     }
 
-    // Copia de ServiceContractsEndpoints.RequireVersion (Loans no referencia ese módulo): sin If-Match 428; la versión vieja es 412 en el handler.
+    // Sin If-Match válido, 428 con el mensaje de este módulo; la versión vieja es 412 en el handler.
     private static long RequireVersion(HttpContext httpContext) =>
-        TryParseVersion(httpContext.Request.Headers.IfMatch, out var version)
-            ? version
-            : throw new PreconditionRequiredException(
-                "precondition.if_match_required",
-                "A valid If-Match header containing the loaded loan version is required.");
-
-    private static bool TryParseVersion(string? etag, out long version)
-    {
-        version = 0;
-        if (string.IsNullOrWhiteSpace(etag))
-        {
-            return false;
-        }
-
-        var normalized = etag.Trim();
-        if (normalized.StartsWith("W/", StringComparison.OrdinalIgnoreCase))
-        {
-            normalized = normalized[2..].Trim();
-        }
-
-        normalized = normalized.Trim('"');
-        return long.TryParse(normalized, out version) && version > 0;
-    }
+        IfMatchPrecondition.RequireVersion(
+            httpContext.Request.Headers.IfMatch,
+            IfMatchZero.Rejected,
+            "A valid If-Match header containing the loaded loan version is required.");
 }

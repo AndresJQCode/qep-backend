@@ -304,10 +304,10 @@ public static class AiEndpoints
     /// <summary>Como <see cref="RequireVersion"/>, pero acepta 0: la configuración del copiloto y un hilo recién leído sin fila tienen
     /// versión 0 hasta el primer guardado.</summary>
     private static long RequireCopilotVersion(HttpContext httpContext) =>
-        TryParseVersion(httpContext.Request.Headers.IfMatch, out var version, allowZero: true)
-            ? version
-            : throw new PreconditionRequiredException(
-                "precondition.if_match_required", "A valid If-Match header containing the loaded version is required.");
+        IfMatchPrecondition.RequireVersion(
+            httpContext.Request.Headers.IfMatch,
+            IfMatchZero.Accepted,
+            "A valid If-Match header containing the loaded version is required.");
 
     // Sin Location: el playground abre con la prueba que vuelve. El cuerpo es opcional (sin cliente fijo).
     private static async Task<IResult> CreateTestAsync(
@@ -345,29 +345,12 @@ public static class AiEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
-    // Copia de AutomationsEndpoints.RequireVersion: sin If-Match 428; la versión vieja la responde el handler con 412.
+    // Sin If-Match válido, 428 con el mensaje del agente; la versión vieja la responde el handler con 412.
     private static long RequireVersion(HttpContext httpContext) =>
-        TryParseVersion(httpContext.Request.Headers.IfMatch, out var version)
-            ? version
-            : throw new PreconditionRequiredException(
-                "precondition.if_match_required", "A valid If-Match header containing the loaded agent version is required.");
-
-    private static bool TryParseVersion(string? etag, out long version, bool allowZero = false)
-    {
-        version = 0;
-        if (string.IsNullOrWhiteSpace(etag))
-        {
-            return false;
-        }
-
-        var normalized = etag.Trim();
-        if (normalized.StartsWith("W/", StringComparison.OrdinalIgnoreCase))
-        {
-            normalized = normalized[2..].Trim();
-        }
-
-        return long.TryParse(normalized.Trim('"'), out version) && (version > 0 || (allowZero && version == 0));
-    }
+        IfMatchPrecondition.RequireVersion(
+            httpContext.Request.Headers.IfMatch,
+            IfMatchZero.Rejected,
+            "A valid If-Match header containing the loaded agent version is required.");
 
     private static async Task<IResult> ListConnectionsAsync(Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(new ListAiConnectionsQuery(tenantId), cancellationToken));
