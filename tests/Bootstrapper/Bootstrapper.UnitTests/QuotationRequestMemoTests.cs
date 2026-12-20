@@ -23,7 +23,7 @@ public sealed class QuotationRequestMemoTests
         var customer = NewCustomer();
         var customers = new FakeCustomerRepository(customer);
         var memo = new QuotationRequestMemo(customers, new FakeCompanyRepository());
-        var customerLookup = new QuotationCustomerLookup(customers, memo, new EmptyGeography(), new EmptyRates(), companies: null!);
+        var customerLookup = new QuotationCustomerLookup(customers, memo, new EmptyCustomerGeography(), new CatalogRates(), companies: null!);
         var withholdingLookup = NewWithholdingLookup(memo);
         var ct = TestContext.Current.CancellationToken;
 
@@ -57,7 +57,7 @@ public sealed class QuotationRequestMemoTests
     {
         var customers = new FakeCustomerRepository();
         var memo = new QuotationRequestMemo(customers, new FakeCompanyRepository());
-        var customerLookup = new QuotationCustomerLookup(customers, memo, new EmptyGeography(), new EmptyRates(), companies: null!);
+        var customerLookup = new QuotationCustomerLookup(customers, memo, new EmptyCustomerGeography(), new CatalogRates(), companies: null!);
         var withholdingLookup = NewWithholdingLookup(memo);
         var unknown = Guid.NewGuid();
         var ct = TestContext.Current.CancellationToken;
@@ -71,7 +71,7 @@ public sealed class QuotationRequestMemoTests
     }
 
     private static QuotationWithholdingLookup NewWithholdingLookup(QuotationRequestMemo memo) =>
-        new(memo, new FakeTaxRateRepository(), new NoTaxUnitValues());
+        new(memo, new FakeTaxRateRepository(), new InMemoryTaxUnitValues());
 
     private static Customer NewCustomer() =>
         Customer.Create(
@@ -104,57 +104,4 @@ public sealed class QuotationRequestMemoTests
             [new CompanyBankAccount { BankName = "Bancolombia", AccountNumber = "CTA-1", Currency = "COP" }],
             "900.111.222-3", Company.ColombiaCountryCode, CompanyDocumentType.Nit, CityId, null,
             CompanyContactInfo.Empty, Now);
-
-    private sealed class NoTaxUnitValues : ITaxUnitValueRepository
-    {
-        public Task<IReadOnlyList<TaxUnitValue>> ListAsync(string? country, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<TaxUnitValue>>([]);
-
-        public Task<TaxUnitValue?> FindAsync(string country, int year, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
-        public Task<bool> AnyAsync(string country, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public void Add(TaxUnitValue value) => throw new NotSupportedException();
-    }
-
-    private sealed class EmptyRates : ICustomerTaxRateLookup
-    {
-        public Task<IReadOnlyDictionary<Guid, CustomerTaxRateRef>> FindManyAsync(
-            Guid tenantId, IReadOnlyCollection<Guid> taxRateIds, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyDictionary<Guid, CustomerTaxRateRef>>(new Dictionary<Guid, CustomerTaxRateRef>());
-
-        public Task<IReadOnlyList<CustomerTaxRateRef>> ListWithholdingAsync(
-            Guid tenantId, CancellationToken cancellationToken) => throw new NotSupportedException();
-    }
-
-    private sealed class EmptyGeography : ICustomerGeographyLookup
-    {
-        public Task<CustomerCityRef?> FindCityAsync(Guid cityId, CancellationToken cancellationToken) =>
-            Task.FromResult<CustomerCityRef?>(null);
-
-        public bool HasRegionCatalog(string country) => throw new NotSupportedException();
-
-        public Task<IReadOnlyDictionary<Guid, CustomerRegionRef>> FindRegionsAsync(
-            IReadOnlyCollection<Guid> regionIds, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyDictionary<Guid, CustomerRegionRef>>(new Dictionary<Guid, CustomerRegionRef>());
-
-        public Task<IReadOnlyDictionary<Guid, CustomerCityRef>> FindCitiesAsync(
-            IReadOnlyCollection<Guid> cityIds, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyDictionary<Guid, CustomerCityRef>>(new Dictionary<Guid, CustomerCityRef>());
-
-        public Task<CustomerCityRef?> FindCityByNameAsync(
-            string departmentName, string cityName, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
-        public Task<IReadOnlyList<CustomerDepartmentDto>> ListDepartmentsAsync(CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
-        public Task<IReadOnlyList<CustomerDepartmentWithCitiesDto>> ListDepartmentsWithCitiesAsync(
-            CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public Task<IReadOnlyCollection<Guid>> ListCityIdsByDepartmentsAsync(
-            IReadOnlyCollection<Guid> departmentIds, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-    }
 }

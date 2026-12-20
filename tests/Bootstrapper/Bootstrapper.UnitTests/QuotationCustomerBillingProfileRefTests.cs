@@ -108,17 +108,6 @@ public sealed class QuotationCustomerBillingProfileRefTests
             new CustomerCommercialInfo { ClassificationId = null },
             Now);
 
-    private sealed class CatalogRates(params CustomerTaxRateRef[] rates) : ICustomerTaxRateLookup
-    {
-        public Task<IReadOnlyDictionary<Guid, CustomerTaxRateRef>> FindManyAsync(
-            Guid tenantId, IReadOnlyCollection<Guid> taxRateIds, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyDictionary<Guid, CustomerTaxRateRef>>(
-                rates.Where(rate => taxRateIds.Contains(rate.Id)).ToDictionary(rate => rate.Id));
-
-        public Task<IReadOnlyList<CustomerTaxRateRef>> ListWithholdingAsync(
-            Guid tenantId, CancellationToken cancellationToken) => throw new NotSupportedException();
-    }
-
     private sealed class Geography : ICustomerGeographyLookup
     {
         public Task<IReadOnlyDictionary<Guid, CustomerCityRef>> FindCitiesAsync(

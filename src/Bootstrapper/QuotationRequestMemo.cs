@@ -11,9 +11,10 @@ namespace Bootstrapper;
 /// retenciones (<see cref="QuotationWithholdingLookup"/>).
 /// <para>
 /// Scoped a propósito: memoiza el agregado que lee, y el memo vive lo que el request. El composer pide el mismo cliente
-/// dos o tres veces (<c>MunicipalWithholdingExplanation.cs:66-72</c>, <c>MunicipalContexts.cs:83-86</c>,
-/// <c>QuotationDraftBuilder.cs:76</c>), y en producción cada lectura en serie paga la red hasta la base. Antes cada
-/// adaptador tenía su propio memo y la misma fila viajaba una vez por adaptador. El memo guarda la instancia que devolvió
+/// dos o tres veces (<c>MunicipalWithholdingExplanation</c>, <c>MunicipalContexts</c>,
+/// <c>QuotationDraftBuilder</c>), y en producción cada lectura en serie paga la red hasta la base. Antes sólo
+/// <see cref="QuotationWithholdingLookup"/> tenía memo; el del cliente y el de la empresa iban al repositorio en cada
+/// llamada, y la misma fila viajaba una vez por adaptador y por pregunta. El memo guarda la instancia que devolvió
 /// el repositorio, no una copia, así que ve lo que el mismo scope le cambie. Nunca se cachea más allá del request.
 /// </para>
 /// </summary>

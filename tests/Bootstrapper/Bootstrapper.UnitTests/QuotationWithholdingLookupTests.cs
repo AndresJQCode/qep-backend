@@ -337,19 +337,4 @@ public sealed class QuotationWithholdingLookupTests
                 VatSurplus = false
             },
             Now);
-
-    // Compara crudo, como el repositorio real (TaxUnitValueRepository): quien llama pasa el código canónico.
-    private sealed class InMemoryTaxUnitValues(params TaxUnitValue[] values) : ITaxUnitValueRepository
-    {
-        public Task<IReadOnlyList<TaxUnitValue>> ListAsync(string? country, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<TaxUnitValue>>(
-                [.. values.Where(value => country is null || value.Country == country).OrderByDescending(value => value.Year)]);
-
-        public Task<TaxUnitValue?> FindAsync(string country, int year, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
-        public Task<bool> AnyAsync(string country, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public void Add(TaxUnitValue value) => throw new NotSupportedException();
-    }
 }

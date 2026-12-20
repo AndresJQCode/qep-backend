@@ -1,9 +1,7 @@
 using BuildingBlocks.Domain.Taxes;
 using Modules.Catalog.Application;
 using Modules.Catalog.Domain;
-using Modules.Companies.Application;
 using Modules.Companies.Domain;
-using Modules.Customers.Application;
 using Modules.Customers.Domain;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
@@ -27,11 +25,10 @@ internal sealed class QuotationWithholdingLookup(
     ITaxUnitValueRepository taxUnitValues)
     : IQuotationWithholdingLookup
 {
-
     public async Task<IReadOnlyList<WithholdingRate>> ForCompanyMunicipalAsync(
         Guid tenantId, Guid companyId, string country, Guid cityId, DateOnly documentDate, CancellationToken cancellationToken)
     {
-        var company = await FindCompanyAsync(tenantId, companyId, cancellationToken);
+        var company = await memo.FindCompanyAsync(tenantId, companyId, cancellationToken);
         if (company is null || company.WithholdingTaxRateIds.Count == 0)
         {
             return [];
@@ -53,7 +50,7 @@ internal sealed class QuotationWithholdingLookup(
     public async Task<bool> IsWithholdingAgentAsync(
         Guid tenantId, Guid customerId, string country, string type, Guid cityId, CancellationToken cancellationToken)
     {
-        var customer = await FindCustomerAsync(tenantId, customerId, cancellationToken);
+        var customer = await memo.FindCustomerAsync(tenantId, customerId, cancellationToken);
         return customer is not null && customer.IsWithholdingAgent(Canonical(country), type, cityId);
     }
 
@@ -87,7 +84,7 @@ internal sealed class QuotationWithholdingLookup(
     public async Task<IReadOnlyList<WithholdingRate>> ForCustomerAsync(
         Guid tenantId, Guid customerId, string? country, DateOnly documentDate, CancellationToken cancellationToken)
     {
-        var customer = await FindCustomerAsync(tenantId, customerId, cancellationToken);
+        var customer = await memo.FindCustomerAsync(tenantId, customerId, cancellationToken);
         if (customer is null || customer.WithholdingTaxRateIds.Count == 0)
         {
             return [];
@@ -129,12 +126,6 @@ internal sealed class QuotationWithholdingLookup(
             .Zip(photos, (rate, photo) => new WithholdingRateCandidate(photo, rate.IsActive, Withholds(rate)))
             .ToDictionary(candidate => candidate.Rate.TaxRateId);
     }
-
-    private Task<Customer?> FindCustomerAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken) =>
-        memo.FindCustomerAsync(tenantId, customerId, cancellationToken);
-
-    private Task<Company?> FindCompanyAsync(Guid tenantId, Guid companyId, CancellationToken cancellationToken) =>
-        memo.FindCompanyAsync(tenantId, companyId, cancellationToken);
 
     // La UVT se lee sólo si alguna tasa tiene base mínima en un país con unidad, y una sola vez para todas.
     private async Task<IReadOnlyList<WithholdingRate>> PhotosAsync(
