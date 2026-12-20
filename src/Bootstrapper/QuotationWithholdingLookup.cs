@@ -17,21 +17,16 @@ namespace Bootstrapper;
 /// <see cref="QuotationCustomerLookup"/>: Quotations no referencia ni a Catalog ni a Customers. No decide si una
 /// tasa sirve para un selector (eso es <see cref="WithholdingSelection"/>): sólo arma la foto.
 /// <para>
-/// Scoped a propósito: memoiza el cliente y la empresa que lee, y el memo vive lo que el request. El composer pide el
-/// mismo cliente dos o tres veces (<c>MunicipalWithholdingExplanation.cs:66-72</c>, <c>MunicipalContexts.cs:83-86</c>,
-/// <c>QuotationDraftBuilder.cs:76</c>), y en producción cada lectura en serie paga la red hasta la base. El memo guarda
-/// la instancia que devolvió el repositorio, no una copia, así que ve lo que el mismo scope le cambie.
+/// Scoped a propósito: lee el cliente y la empresa por <see cref="QuotationRequestMemo"/>, el memo del request que
+/// comparte con los otros adaptadores de Quotations (ahí está el porqué).
 /// </para>
 /// </summary>
 internal sealed class QuotationWithholdingLookup(
-    ICustomerRepository customers,
-    ICompanyRepository companies,
+    QuotationRequestMemo memo,
     ITaxRateRepository taxRates,
     ITaxUnitValueRepository taxUnitValues)
     : IQuotationWithholdingLookup
 {
-    private readonly Dictionary<(Guid TenantId, Guid CustomerId), Customer?> customerMemo = [];
-    private readonly Dictionary<(Guid TenantId, Guid CompanyId), Company?> companyMemo = [];
 
     public async Task<IReadOnlyList<WithholdingRate>> ForCompanyMunicipalAsync(
         Guid tenantId, Guid companyId, string country, Guid cityId, DateOnly documentDate, CancellationToken cancellationToken)
@@ -135,28 +130,11 @@ internal sealed class QuotationWithholdingLookup(
             .ToDictionary(candidate => candidate.Rate.TaxRateId);
     }
 
-    // Un id que no existe también se memoiza: preguntar otra vez en el mismo request daría lo mismo.
-    private async Task<Customer?> FindCustomerAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken)
-    {
-        if (!customerMemo.TryGetValue((tenantId, customerId), out var customer))
-        {
-            customer = await customers.FindAsync(tenantId, new CustomerId(customerId), cancellationToken);
-            customerMemo[(tenantId, customerId)] = customer;
-        }
+    private Task<Customer?> FindCustomerAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken) =>
+        memo.FindCustomerAsync(tenantId, customerId, cancellationToken);
 
-        return customer;
-    }
-
-    private async Task<Company?> FindCompanyAsync(Guid tenantId, Guid companyId, CancellationToken cancellationToken)
-    {
-        if (!companyMemo.TryGetValue((tenantId, companyId), out var company))
-        {
-            company = await companies.FindAsync(tenantId, new CompanyId(companyId), cancellationToken);
-            companyMemo[(tenantId, companyId)] = company;
-        }
-
-        return company;
-    }
+    private Task<Company?> FindCompanyAsync(Guid tenantId, Guid companyId, CancellationToken cancellationToken) =>
+        memo.FindCompanyAsync(tenantId, companyId, cancellationToken);
 
     // La UVT se lee sólo si alguna tasa tiene base mínima en un país con unidad, y una sola vez para todas.
     private async Task<IReadOnlyList<WithholdingRate>> PhotosAsync(

@@ -48,8 +48,10 @@ public sealed class QuotationCustomerWithRetentionTests
             customer.SetWithholdingTaxRates(taxRateIds, Now);
         }
 
+        var repository = new FakeCustomerRepository(customer);
         var lookup = new QuotationCustomerLookup(
-            new FakeCustomerRepository(customer),
+            repository,
+            new QuotationRequestMemo(repository, new FakeCompanyRepository()),
             new EmptyGeography(),
             new CatalogRates(RetefuenteSpain),
             companies: null!);

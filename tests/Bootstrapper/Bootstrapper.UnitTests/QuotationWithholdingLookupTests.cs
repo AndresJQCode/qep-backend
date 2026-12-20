@@ -181,7 +181,7 @@ public sealed class QuotationWithholdingLookupTests
         var company = NewCompany();
         company.SetWithholdingTaxRates([bogota.Id.Value, medellin.Id.Value, inactive.Id.Value], Now);
         var lookup = new QuotationWithholdingLookup(
-            new FakeCustomerRepository(), new FakeCompanyRepository(company),
+            new QuotationRequestMemo(new FakeCustomerRepository(), new FakeCompanyRepository(company)),
             new FakeTaxRateRepository(bogota, medellin, inactive, notAssigned, Retefuente),
             new InMemoryTaxUnitValues(Uvt(2026, 49_799m)));
         var date = new DateOnly(2026, 6, 1);
@@ -273,7 +273,9 @@ public sealed class QuotationWithholdingLookupTests
         var company = NewCompany();
         var companies = new FakeCompanyRepository(company);
         var lookup = new QuotationWithholdingLookup(
-            new FakeCustomerRepository(), companies, new FakeTaxRateRepository(Retefuente), new InMemoryTaxUnitValues());
+            new QuotationRequestMemo(new FakeCustomerRepository(), companies),
+            new FakeTaxRateRepository(Retefuente),
+            new InMemoryTaxUnitValues());
         var date = new DateOnly(2026, 6, 1);
         var ct = TestContext.Current.CancellationToken;
 
@@ -303,7 +305,10 @@ public sealed class QuotationWithholdingLookupTests
 
     private static QuotationWithholdingLookup Lookup(
         FakeCustomerRepository customers, TaxRate[] rates, params TaxUnitValue[] uvts) =>
-        new(customers, new FakeCompanyRepository(), new FakeTaxRateRepository(rates), new InMemoryTaxUnitValues(uvts));
+        new(
+            new QuotationRequestMemo(customers, new FakeCompanyRepository()),
+            new FakeTaxRateRepository(rates),
+            new InMemoryTaxUnitValues(uvts));
 
     private static TaxUnitValue Uvt(int year, decimal value) =>
         TaxUnitValue.Create("CO", year, value, Guid.NewGuid(), Now, currentYear: 2027);

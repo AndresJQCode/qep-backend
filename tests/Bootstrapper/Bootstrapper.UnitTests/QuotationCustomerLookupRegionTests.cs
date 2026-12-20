@@ -47,8 +47,9 @@ public sealed class QuotationCustomerLookupRegionTests
         var first = NewForeignCustomer();
         var second = NewForeignCustomer();
         var geography = new RegionGeography();
+        var repository = new FakeCustomerRepository(first, second);
         var lookup = new QuotationCustomerLookup(
-            new FakeCustomerRepository(first, second), geography, null!, companies: null!);
+            repository, new QuotationRequestMemo(repository, new FakeCompanyRepository()), geography, null!, companies: null!);
 
         var found = await lookup.FindManyAsync(
             TenantId, [first.Id.Value, second.Id.Value], TestContext.Current.CancellationToken);
@@ -72,8 +73,11 @@ public sealed class QuotationCustomerLookupRegionTests
         Assert.Equal(0, geography.FindRegionsCalls);
     }
 
-    private static QuotationCustomerLookup NewLookup(Customer customer, RegionGeography geography) =>
-        new(new FakeCustomerRepository(customer), geography, null!, companies: null!);
+    private static QuotationCustomerLookup NewLookup(Customer customer, RegionGeography geography)
+    {
+        var repository = new FakeCustomerRepository(customer);
+        return new(repository, new QuotationRequestMemo(repository, new FakeCompanyRepository()), geography, null!, companies: null!);
+    }
 
     private static Customer NewForeignCustomer(bool withRegion = true) =>
         Customer.Create(

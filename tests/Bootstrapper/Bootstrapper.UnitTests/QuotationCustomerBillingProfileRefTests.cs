@@ -53,8 +53,9 @@ public sealed class QuotationCustomerBillingProfileRefTests
             },
             false,
             Now);
+        var repository = new FakeCustomerRepository(customer);
         var lookup = new QuotationCustomerLookup(
-            new FakeCustomerRepository(customer), new Geography(), new CatalogRates(Retefuente), companies: null!);
+            repository, new QuotationRequestMemo(repository, new FakeCompanyRepository()), new Geography(), new CatalogRates(Retefuente), companies: null!);
 
         var found = await lookup.FindAsync(TenantId, customer.Id.Value, TestContext.Current.CancellationToken);
 
