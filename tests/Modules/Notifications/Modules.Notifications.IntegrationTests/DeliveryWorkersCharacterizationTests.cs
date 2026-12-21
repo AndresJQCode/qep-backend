@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Notifications.Application;
 using Modules.Notifications.Infrastructure.Messaging;
+using Qep.Testing;
 using static Modules.Notifications.IntegrationTests.NotificationsDeliveryHarness;
 
 namespace Modules.Notifications.IntegrationTests;
@@ -226,11 +227,11 @@ public sealed class DeliveryWorkersCharacterizationTests
         await using var database = await StartDatabaseAsync();
         var channel = new RecordingEmailChannel();
         using var factory = new NotificationsApiFactory(
-            database.GetConnectionString(), channel, configureServices: InAppTestSupport.RemoveTenantDeletionWorker);
+            database.GetConnectionString(), channel, configureServices: TenantDeletionTestSupport.RemoveTenantDeletionWorker);
         var (tenantId, ownerUserId, email) = await RegisterOwnerAsync(factory);
         var message = await InsertOutboxAsync(
             database.GetConnectionString(), eventName, PayloadFor(eventName, tenantId, ownerUserId));
-        await InAppTestSupport.RequestTenantDeletionAsync(factory, tenantId);
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, tenantId);
 
         var workers = factory.Services.GetServices<OutboxDeliveryWorker>().ToList();
         foreach (var worker in workers)

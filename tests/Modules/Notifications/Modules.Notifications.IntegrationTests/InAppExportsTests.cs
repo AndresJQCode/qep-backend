@@ -7,6 +7,7 @@ using Modules.Notifications.Domain;
 using Modules.Notifications.Infrastructure.InApp;
 using Modules.Notifications.Infrastructure.Persistence;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Notifications.IntegrationTests.InAppTestSupport;
 using static Modules.Notifications.IntegrationTests.NotificationsDeliveryHarness;
 
@@ -106,7 +107,7 @@ public sealed class InAppExportsTests
             {
                 services.RemoveAll<IRealtimeMemberPublisher>();
                 services.AddSingleton<IRealtimeMemberPublisher>(new RecordingMemberPublisher());
-                RemoveTenantDeletionWorker(services);
+                TenantDeletionTestSupport.RemoveTenantDeletionWorker(services);
             });
         var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
         var fileId = Guid.CreateVersion7();
@@ -144,7 +145,7 @@ public sealed class InAppExportsTests
             {
                 services.RemoveAll<IRealtimeMemberPublisher>();
                 services.AddSingleton<IRealtimeMemberPublisher>(new RecordingMemberPublisher());
-                RemoveTenantDeletionWorker(services);
+                TenantDeletionTestSupport.RemoveTenantDeletionWorker(services);
             });
         var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
         var fileId = Guid.CreateVersion7();

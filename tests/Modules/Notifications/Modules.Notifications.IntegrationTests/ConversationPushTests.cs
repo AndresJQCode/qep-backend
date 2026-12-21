@@ -7,6 +7,7 @@ using Modules.Messaging.Infrastructure.Persistence;
 using Modules.Notifications.Application;
 using Modules.Notifications.Infrastructure.Push;
 using Npgsql;
+using Qep.Testing;
 using Testcontainers.PostgreSql;
 using static Modules.Notifications.IntegrationTests.InAppTestSupport;
 using static Modules.Notifications.IntegrationTests.NotificationsDeliveryHarness;
@@ -59,7 +60,7 @@ public sealed class ConversationPushTests
     {
         await using var rig = await Rig.StartAsync();
         await rig.NewMemberAsync();
-        await RequestTenantDeletionAsync(rig.Factory, rig.TenantId);
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(rig.Factory.Services, rig.TenantId);
 
         var message = await rig.InboundAsync(Guid.CreateVersion7(), assignedMemberId: null);
 
@@ -427,7 +428,7 @@ public sealed class ConversationPushTests
                     services.AddSingleton<IPushSender>(sender);
                     services.RemoveAll<ITaskNoticePresence>();
                     services.AddSingleton<ITaskNoticePresence>(presence);
-                    RemoveTenantDeletionWorker(services);
+                    TenantDeletionTestSupport.RemoveTenantDeletionWorker(services);
                     if (namesThrow)
                     {
                         services.RemoveAll<IInAppNotificationNames>();
