@@ -5,8 +5,7 @@ using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
 using Modules.Quotations.Infrastructure.Expiration;
 using Modules.Quotations.Infrastructure.Persistence;
-using Modules.Tenancy.Application;
-using Modules.Tenancy.Domain;
+using Qep.Testing;
 using static Modules.Quotations.IntegrationTests.QuotationsApiHarness;
 
 namespace Modules.Quotations.IntegrationTests;
@@ -204,14 +203,7 @@ public sealed class QuotationExpirationApiTests
             .Where(quotation => quotation.Id == quotationId)
             .Select(quotation => quotation.TenantId)
             .SingleAsync(TestContext.Current.CancellationToken);
-        scope.ServiceProvider.GetRequiredService<ITenantDeletionRepository>().Add(TenantDeletion.Request(
-            new Modules.Tenancy.Domain.TenantId(tenantId),
-            "quotations-api-tests",
-            "Quotations API Tests",
-            null,
-            Guid.CreateVersion7(),
-            DateTimeOffset.UtcNow));
-        await scope.ServiceProvider.GetRequiredService<ITenancyUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, tenantId);
     }
 
     // Sin fila en tenancy.tenants: el mismo estado que deja un tenant borrado a mano.

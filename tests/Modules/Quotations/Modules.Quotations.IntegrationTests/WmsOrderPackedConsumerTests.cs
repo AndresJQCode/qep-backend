@@ -12,9 +12,8 @@ using Modules.Quotations.Application;
 using Modules.Quotations.Infrastructure;
 using Modules.Quotations.Infrastructure.Messaging;
 using Modules.Quotations.Infrastructure.Persistence;
-using Modules.Tenancy.Application;
-using Modules.Tenancy.Domain;
 using Modules.Wms.Application;
+using Qep.Testing;
 using static Modules.Quotations.IntegrationTests.QuotationsApiHarness;
 
 namespace Modules.Quotations.IntegrationTests;
@@ -200,12 +199,7 @@ public sealed class WmsOrderPackedConsumerTests(SharedQuotationsHost sharedHost)
         var (tenantId, _, client) = await RegisterTenantAsync(factory, AllPermissions);
         using var _ = client;
         var order = await CreateOrderAsync(client, factory, tenantId);
-        await using (var deletionScope = factory.Services.CreateAsyncScope())
-        {
-            deletionScope.ServiceProvider.GetRequiredService<ITenantDeletionRepository>().Add(TenantDeletion.Request(
-                new Modules.Tenancy.Domain.TenantId(tenantId), "quotations-api-tests", "Quotations API Tests", null, Guid.CreateVersion7(), DateTimeOffset.UtcNow));
-            await deletionScope.ServiceProvider.GetRequiredService<ITenancyUnitOfWork>().SaveChangesAsync(Ct);
-        }
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, tenantId);
 
         await PublishPackedAsync(factory, tenantId, order.Id, Guid.CreateVersion7());
         await DrainAsync(factory);
