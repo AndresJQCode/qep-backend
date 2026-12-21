@@ -190,6 +190,21 @@ correr (también en su sección).
 Orden acordado con el owner: variantes → productos desde Shopify → campanita → alertas. Los tres primeros ya están en
 `main`; queda el de alertas.
 
+## Proyectos: las cuatro entregas
+
+Resumen pedido por el owner el 2026-12-20. El alcance sale de las tarjetas de necesidad
+[486](https://trello.com/c/UvP1xZpE) y [556](https://trello.com/c/Xz3nDjlk) y de los specs; el detalle de lo construido está en las
+filas de «Trabajo en curso».
+
+| Entrega | Qué incluye | Estado |
+|---|---|---|
+| 1. Cotización de proyecto | Configuración (roles, tipos de servicio, plantillas), alcance y horas, tareas, precio y plan de pagos, aprobación a mano y por enlace | Backend: 6 de 6 rebanadas en `develop` |
+| 2. Proyecto y tablero | Proyecto desde la cotización o en blanco, historias y épicas, fase opcional, pausa, cronómetro y tiempo, aviso de 8 horas | Backend: 8 de 8 rebanadas en `develop` (`pausedActions`, tarjeta 591, se hizo en otro equipo y no está en este `develop`) |
+| 3. Cobros | Anticipo, cobro de los hitos, prefactura y factura, horas sin cobrar, rentabilidad, cobro de la fase opcional agregada después y de lo fuera del alcance, pausa automática por anticipo vencido | Sin necesidad ni spec |
+| 4. Entrega y cierre | Entregas de fase, cierre y plazo de soporte | Sin necesidad ni spec |
+
+Las pantallas viven en `qep-frontend` y este resumen no las verifica.
+
 ## Specs
 
 | Spec | Estado | Notas |
