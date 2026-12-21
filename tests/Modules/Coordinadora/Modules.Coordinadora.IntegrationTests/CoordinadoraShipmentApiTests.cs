@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Coordinadora.Application;
 using Modules.Coordinadora.Domain;
+using Qep.Testing;
 using static Modules.Coordinadora.IntegrationTests.CoordinadoraApiHarness;
 
 namespace Modules.Coordinadora.IntegrationTests;
@@ -118,23 +119,21 @@ public sealed class CoordinadoraShipmentApiTests
         Assert.Equal(0, world.Coordinadora.CallsTo(FakeCoordinadoraApi.PrintLabels));
     }
 
-    [Theory]
-    [InlineData("track", "Guias.rastreoSimple")]
-    [InlineData("cancel", "Guias.anularGuia")]
-    public async Task TrackingAndCancellingAnswer503WithoutAContractAndTheGuideStaysCreated(string route, string method)
+    [Fact]
+    public async Task TrackingAnswers503WithoutAContractAndTheGuideStaysCreated()
     {
         await using var world = await CoordinadoraShipmentWorld.ArrangeAsync();
         var ct = TestContext.Current.CancellationToken;
         await EnsureSuccessAsync(await world.Client.PostAsync(world.ShipmentRoute, null, ct));
 
-        var response = await world.Client.PostAsync($"{world.ShipmentRoute}/{route}", null, ct);
+        var response = await world.Client.PostAsync($"{world.ShipmentRoute}/track", null, ct);
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
         var problem = await response.Content.ReadAsStringAsync(ct);
         Assert.Contains(CoordinadoraErrorCodes.Unavailable, problem, StringComparison.Ordinal);
         Assert.Contains("V-5", problem, StringComparison.Ordinal);
         Assert.DoesNotContain("did not answer", problem, StringComparison.Ordinal);
-        Assert.Equal(0, world.Coordinadora.CallsTo(method));
+        Assert.Equal(0, world.Coordinadora.CallsTo("Guias.rastreoSimple"));
         Assert.Equal([("Created", (string?)FakeCoordinadoraApi.GuideNumber)], await world.ShipmentRowsAsync());
         var read = await ReadAsync(await world.Client.GetAsync(world.ShipmentRoute, ct));
         Assert.Equal("Created", read.GetProperty("status").GetString());
@@ -142,6 +141,133 @@ public sealed class CoordinadoraShipmentApiTests
         Assert.Equal(System.Text.Json.JsonValueKind.Null, read.GetProperty("trackingDetail").ValueKind);
         Assert.Equal(System.Text.Json.JsonValueKind.Null, read.GetProperty("trackedAt").ValueKind);
     }
+
+    [Fact]
+    public async Task ACancelledGuideFreesTheOrderAndIsAudited()
+    {
+        await using var world = await CoordinadoraShipmentWorld.ArrangeAsync();
+        var ct = TestContext.Current.CancellationToken;
+        var created = await ReadAsync(await world.Client.PostAsync(world.ShipmentRoute, null, ct));
+        world.Coordinadora.On(FakeCoordinadoraApi.CancelGuide, _ => Task.FromResult(FakeCoordinadoraApi.GuideCancelled()));
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{world.ShipmentRoute}/cancel");
+        var response = await world.Client.SendAsync(request, ct);
+        await ApiEvidence.WriteAsync("Coordinadora_anular_guia_200.json", request, null, response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var cancelled = await ReadAsync(response);
+        Assert.Equal("Cancelled", cancelled.GetProperty("status").GetString());
+        Assert.NotEqual(System.Text.Json.JsonValueKind.Null, cancelled.GetProperty("cancelledAt").ValueKind);
+        Assert.False(cancelled.GetProperty("hasLabel").GetBoolean());
+        Assert.Equal(FakeCoordinadoraApi.GuideNumber, cancelled.GetProperty("guideNumber").GetString());
+        var call = world.Coordinadora.Calls.Single(entry => entry.Operation == FakeCoordinadoraApi.CancelGuide);
+        using var sent = System.Text.Json.JsonDocument.Parse(call.Body);
+        Assert.Equal(FakeCoordinadoraApi.GuideNumber, sent.RootElement.GetProperty("params").GetProperty("codigo_remision").GetString());
+        Assert.Equal(12345, sent.RootElement.GetProperty("id").GetInt64());
+        Assert.Equal(1, await CancellationAuditsAsync(world, created.GetProperty("id").GetGuid()));
+
+        var read = await ReadAsync(await world.Client.GetAsync(world.ShipmentRoute, ct));
+        Assert.Equal("Cancelled", read.GetProperty("status").GetString());
+
+        // Sin guía viva no hay qué anular, y no se vuelve a llamar.
+        var again = await world.Client.PostAsync($"{world.ShipmentRoute}/cancel", null, ct);
+        Assert.Equal(HttpStatusCode.NotFound, again.StatusCode);
+        Assert.Equal(CoordinadoraErrorCodes.ShipmentNotFound, await CodeOfAsync(again));
+        Assert.Equal(1, world.Coordinadora.CallsTo(FakeCoordinadoraApi.CancelGuide));
+
+        // El pedido quedó libre para otra guía.
+        var replacement = await ReadAsync(await world.Client.PostAsync(world.ShipmentRoute, null, ct));
+        Assert.Equal("Created", replacement.GetProperty("status").GetString());
+        Assert.Equal(
+            [("Cancelled", (string?)FakeCoordinadoraApi.GuideNumber), ("Created", FakeCoordinadoraApi.GuideNumber)],
+            await world.ShipmentRowsAsync());
+    }
+
+    // El mensaje «Guia no anulable» es inventado: Coordinadora no ha entregado sus respuestas de rechazo para anular.
+    [Fact]
+    public async Task ARejectedCancellationIs422AndTheGuideStaysCreated()
+    {
+        await using var world = await CoordinadoraShipmentWorld.ArrangeAsync();
+        var ct = TestContext.Current.CancellationToken;
+        var created = await ReadAsync(await world.Client.PostAsync(world.ShipmentRoute, null, ct));
+        world.Coordinadora.On(
+            FakeCoordinadoraApi.CancelGuide, _ => Task.FromResult(FakeCoordinadoraApi.JsonRpcError(7, "Guia no anulable")));
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{world.ShipmentRoute}/cancel");
+        var response = await world.Client.SendAsync(request, ct);
+        await ApiEvidence.WriteAsync("Coordinadora_anular_guia_rechazada_422.json", request, null, response);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal(CoordinadoraErrorCodes.ShipmentCancelRejected, await CodeOfAsync(response));
+        Assert.Equal([("Created", (string?)FakeCoordinadoraApi.GuideNumber)], await world.ShipmentRowsAsync());
+        Assert.Equal(0, await CancellationAuditsAsync(world, created.GetProperty("id").GetGuid()));
+    }
+
+    [Fact]
+    public async Task ACancellationWithoutAnswerIs503AndCanBeRetried()
+    {
+        await using var world = await CoordinadoraShipmentWorld.ArrangeAsync();
+        var ct = TestContext.Current.CancellationToken;
+        var created = await ReadAsync(await world.Client.PostAsync(world.ShipmentRoute, null, ct));
+        world.Coordinadora.On(
+            FakeCoordinadoraApi.CancelGuide, _ => Task.FromResult(FakeCoordinadoraApi.Text(HttpStatusCode.ServiceUnavailable, "upstream down")));
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{world.ShipmentRoute}/cancel");
+        var response = await world.Client.SendAsync(request, ct);
+        await ApiEvidence.WriteAsync("Coordinadora_anular_guia_sin_respuesta_503.json", request, null, response);
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Equal(CoordinadoraErrorCodes.Unavailable, await CodeOfAsync(response));
+        Assert.Equal(1, world.Coordinadora.CallsTo(FakeCoordinadoraApi.CancelGuide));
+        Assert.Equal([("Created", (string?)FakeCoordinadoraApi.GuideNumber)], await world.ShipmentRowsAsync());
+        Assert.Equal(0, await CancellationAuditsAsync(world, created.GetProperty("id").GetGuid()));
+
+        // La persona vuelve a intentar: nada se reintentó solo.
+        world.Coordinadora.On(FakeCoordinadoraApi.CancelGuide, _ => Task.FromResult(FakeCoordinadoraApi.GuideCancelled()));
+        var retried = await ReadAsync(await world.Client.PostAsync($"{world.ShipmentRoute}/cancel", null, ct));
+        Assert.Equal("Cancelled", retried.GetProperty("status").GetString());
+        Assert.Equal(2, world.Coordinadora.CallsTo(FakeCoordinadoraApi.CancelGuide));
+    }
+
+    [Fact]
+    public async Task ACancellationIsSavedEvenIfTheRequestIsAborted()
+    {
+        await using var world = await CoordinadoraShipmentWorld.ArrangeAsync();
+        var ct = TestContext.Current.CancellationToken;
+        await EnsureSuccessAsync(await world.Client.PostAsync(world.ShipmentRoute, null, ct));
+        var received = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        world.Coordinadora.On(FakeCoordinadoraApi.CancelGuide, async _ =>
+        {
+            received.SetResult();
+            await release.Task.WaitAsync(TimeSpan.FromSeconds(30), CancellationToken.None);
+            return FakeCoordinadoraApi.GuideCancelled();
+        });
+        using var screen = CancellationTokenSource.CreateLinkedTokenSource(ct);
+
+        var request = world.Client.PostAsync($"{world.ShipmentRoute}/cancel", null, screen.Token);
+        await received.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
+        // Cancelar el token del cliente aborta el request en el servidor antes de volver; el cliente de TestServer, en cambio, no falla hasta
+        // que el servidor termina, así que la respuesta de Coordinadora se suelta antes de esperar la excepción.
+        await screen.CancelAsync();
+        release.SetResult();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => request);
+
+        var rows = await world.ShipmentRowsAsync();
+        for (var attempt = 0; attempt < 100 && rows.Single().Status != "Cancelled"; attempt++)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(100), ct);
+            rows = await world.ShipmentRowsAsync();
+        }
+
+        Assert.Equal([("Cancelled", (string?)FakeCoordinadoraApi.GuideNumber)], rows);
+    }
+
+    private static Task<long> CancellationAuditsAsync(CoordinadoraShipmentWorld world, Guid shipmentId) =>
+        ScalarAsync<long>(
+            world.ConnectionString,
+            "SELECT count(*) FROM audit.entries WHERE action = 'coordinadora.shipment.cancelled' AND resource_id = @id",
+            ("id", shipmentId.ToString()));
 
     [Fact]
     public async Task A5xxLeavesTheGuideUnknownWithoutResendingAndResolveExistsCreatesIt()

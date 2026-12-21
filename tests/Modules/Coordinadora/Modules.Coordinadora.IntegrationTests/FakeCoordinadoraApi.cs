@@ -15,6 +15,7 @@ internal sealed class FakeCoordinadoraApi
 {
     public const string CreateGuide = "Guias.generarGuia";
     public const string PrintLabels = "Guias.imprimirRotulos";
+    public const string CancelGuide = "Guias.anularGuia";
     public const string GuideNumber = "12345678901";
 
     /// <summary>Un PDF mínimo: el rótulo que el doble entrega en <c>pdf_rotulo</c> y en <c>rotulos</c>.</summary>
@@ -67,6 +68,11 @@ internal sealed class FakeCoordinadoraApi
         JsonRpc(
             HttpStatusCode.OK,
             new { jsonrpc = "2.0", result = new { error = false, errorMessage = string.Empty, rotulos = Convert.ToBase64String(pdf), rotulosRd = string.Empty }, error = (object?)null, id = 12345 });
+
+    /// <summary>La respuesta de éxito de <c>Guias.anularGuia</c>, con la forma literal del contrato: <c>jsonrpc</c> número y <c>result: true</c>.
+    /// No se registra por defecto: una prueba que no la pida recibe el 404 <c>no stub</c>.</summary>
+    public static HttpResponseMessage GuideCancelled() =>
+        JsonRpc(HttpStatusCode.OK, new { jsonrpc = 2, id = 26200, error = (object?)null, result = true });
 
     /// <summary>Un <c>error</c> de JSON-RPC, como el que Coordinadora contesta a una guía que no acepta.</summary>
     public static HttpResponseMessage JsonRpcError(int code, string message, HttpStatusCode status = HttpStatusCode.OK) =>
