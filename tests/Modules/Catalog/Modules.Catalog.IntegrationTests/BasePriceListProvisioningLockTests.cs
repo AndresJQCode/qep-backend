@@ -35,20 +35,7 @@ public sealed class BasePriceListProvisioningLockTests
             await lockCommand.ExecuteNonQueryAsync(Ct);
         }
 
-        await using (var insert = new NpgsqlCommand(
-            """
-            INSERT INTO catalog.price_lists
-                (id, tenant_id, name, adjustment_percent, visibility, category_ids, excluded_category_ids,
-                 excluded_product_ids, show_prices, version, created_at, updated_at)
-            VALUES (gen_random_uuid(), @tenant, 'Mayoristas', 0, 'AllActive', '{}'::uuid[], '{}'::uuid[], '{}'::uuid[],
-                    true, 1, now(), now())
-            """,
-            holder,
-            holderTransaction))
-        {
-            insert.Parameters.AddWithValue("tenant", tenantId);
-            await insert.ExecuteNonQueryAsync(Ct);
-        }
+        await PriceListRows.InsertWholesalersAsync(holder, tenantId, 0m, 1, DateTimeOffset.UtcNow, holderTransaction);
 
         await using var scope = lease.Factory.Services.CreateAsyncScope();
         var provisioning = scope.ServiceProvider.GetRequiredService<IBasePriceListProvisioning>();

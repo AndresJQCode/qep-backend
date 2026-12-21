@@ -105,8 +105,9 @@ public sealed class BasePriceListBackfillMigrationTests
             CREATE TABLE tenancy.tenant_deletions (tenant_id uuid, status varchar(16));
             """);
 
-    private static Task SeedAsync(string connectionString) =>
-        ExecuteAsync(
+    private static async Task SeedAsync(string connectionString)
+    {
+        await ExecuteAsync(
             connectionString,
             $"""
              INSERT INTO tenancy.tenant_modules (tenant_id, module_key, status) VALUES
@@ -115,13 +116,13 @@ public sealed class BasePriceListBackfillMigrationTests
                  ('{Inactive}', 'wholesale', 'inactive'),
                  ('{CatalogOnly}', 'catalog', 'active'),
                  ('{BeingDeleted}', 'wholesale', 'active');
-             INSERT INTO tenancy.tenant_deletions (tenant_id, status) VALUES ('{BeingDeleted}', 'requested');
-             INSERT INTO catalog.price_lists
-                 (id, tenant_id, name, adjustment_percent, visibility, category_ids, excluded_category_ids,
-                  excluded_product_ids, show_prices, version, created_at, updated_at)
-             VALUES (gen_random_uuid(), '{WithAList}', 'Mayoristas', 5, 'AllActive', ARRAY[]::uuid[], ARRAY[]::uuid[],
-                     ARRAY[]::uuid[], true, 3, '2026-09-01T12:00:00Z', '2026-09-01T12:00:00Z');
+             INSERT INTO tenancy.tenant_deletions (tenant_id, status) VALUES ('{BeingDeleted}', 'Running');
              """);
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(Ct);
+        await PriceListRows.InsertWholesalersAsync(
+            connection, Guid.Parse(WithAList), 5m, 3, new DateTimeOffset(2026, 9, 1, 12, 0, 0, TimeSpan.Zero));
+    }
 
     private static async Task ExecuteAsync(string connectionString, string sql)
     {
