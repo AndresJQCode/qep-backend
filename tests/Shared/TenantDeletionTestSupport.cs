@@ -31,13 +31,19 @@ internal static class TenantDeletionTestSupport
 
     /// <summary>
     /// La eliminación de la empresa pedida (<c>Running</c>) por el agregado y la unidad de trabajo de Tenancy del host, no por
-    /// <c>INSERT</c>.
+    /// <c>INSERT</c>; con <paramref name="completed"/>, ya terminada (<c>Completed</c>), como la deja el procesador.
     /// </summary>
-    public static async Task RequestTenantDeletionAsync(IServiceProvider services, Guid tenantId)
+    public static async Task RequestTenantDeletionAsync(IServiceProvider services, Guid tenantId, bool completed = false)
     {
         await using var scope = services.CreateAsyncScope();
-        scope.ServiceProvider.GetRequiredService<ITenantDeletionRepository>().Add(TenantDeletion.Request(
-            new TenantId(tenantId), "empresa-eliminada", "Empresa eliminada", null, Guid.CreateVersion7(), DateTimeOffset.UtcNow));
+        var deletion = TenantDeletion.Request(
+            new TenantId(tenantId), "empresa-eliminada", "Empresa eliminada", null, Guid.CreateVersion7(), DateTimeOffset.UtcNow);
+        if (completed)
+        {
+            deletion.Complete(DateTimeOffset.UtcNow, new Dictionary<string, int>());
+        }
+
+        scope.ServiceProvider.GetRequiredService<ITenantDeletionRepository>().Add(deletion);
         await scope.ServiceProvider.GetRequiredService<ITenancyUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 }
