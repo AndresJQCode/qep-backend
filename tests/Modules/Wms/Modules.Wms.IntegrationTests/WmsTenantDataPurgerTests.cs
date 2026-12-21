@@ -3,7 +3,6 @@ using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Tenancy.Application;
-using Modules.Tenancy.Domain;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Infrastructure.Persistence;
 using Modules.Wms.IntegrationTests.Inbound;
@@ -64,7 +63,7 @@ public sealed class WmsTenantDataPurgerTests
         var factory = f.Outbound.Factory;
         await SeedEverythingAsync(f);
         await SeedWitnessAsync(factory, database);
-        await RequestDeletionAsync(factory, Tenant);
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, Tenant);
         using var scope = factory.Services.CreateScope();
         var purger = Purger(scope);
         var connectionString = database.GetConnectionString();
@@ -94,7 +93,7 @@ public sealed class WmsTenantDataPurgerTests
         var factory = f.Outbound.Factory;
         await SeedEverythingAsync(f);
         await SeedWitnessAsync(factory, database);
-        await RequestDeletionAsync(factory, Tenant);
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, Tenant);
         using var scope = factory.Services.CreateScope();
         var purger = SmallBatchPurger(scope);
         var connectionString = database.GetConnectionString();
@@ -155,7 +154,7 @@ public sealed class WmsTenantDataPurgerTests
             previous = incident.Id;
         }
 
-        await RequestDeletionAsync(factory, Tenant);
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, Tenant);
         using var scope = factory.Services.CreateScope();
 
         await SmallBatchPurger(scope).PurgeAsync(Tenant, Ct);
@@ -178,7 +177,7 @@ public sealed class WmsTenantDataPurgerTests
             await WmsLedgerSeeding.SeedBalanceAsync(database, setup, new StockKey(setup.OwnerId, setup.BinA, setup.VariantId, null, status), 1m);
         }
 
-        await RequestDeletionAsync(factory, Tenant);
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, Tenant);
         // Cuando quedan 3 saldos (el primer lote de 2 ya salió), la base falla el siguiente borrado.
         await ExecuteAsync(
             database,
@@ -228,7 +227,7 @@ public sealed class WmsTenantDataPurgerTests
             await InsertRawMovementAsync(database, witness, DateTimeOffset.UtcNow),
             await InsertRawMovementAsync(database, witness, DateTimeOffset.UtcNow.AddYears(5)),
         ];
-        await RequestDeletionAsync(factory, Tenant);
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, Tenant);
         using var scope = factory.Services.CreateScope();
 
         await Purger(scope).PurgeAsync(Tenant, Ct);
@@ -266,7 +265,7 @@ public sealed class WmsTenantDataPurgerTests
         await InsertRawMovementAsync(database, await SeedMovementAnchorsAsync(factory, database), DateTimeOffset.UtcNow);
         var witness = await InsertRawMovementAsync(
             database, await SeedMovementAnchorsAsync(factory, database, OtherTenantId), DateTimeOffset.UtcNow);
-        await RequestDeletionAsync(factory, Tenant);
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, Tenant);
         using var scope = factory.Services.CreateScope();
         await Purger(scope).PurgeAsync(Tenant, Ct);
         var again = await InsertRawMovementAsync(database, await SeedMovementAnchorsAsync(factory, database), DateTimeOffset.UtcNow);
@@ -293,15 +292,6 @@ public sealed class WmsTenantDataPurgerTests
 
     private static ITenantDataPurger Purger(IServiceScope scope) =>
         scope.ServiceProvider.GetServices<ITenantDataPurger>().Single(purger => purger.Source == "wms");
-
-    /// <summary>La eliminación pedida por el agregado, como la deja la solicitud del operador.</summary>
-    private static async Task RequestDeletionAsync(QepApiFactory factory, Guid tenantId)
-    {
-        using var scope = factory.Services.CreateScope();
-        scope.ServiceProvider.GetRequiredService<ITenantDeletionRepository>().Add(TenantDeletion.Request(
-            new Modules.Tenancy.Domain.TenantId(tenantId), "wms-api-tests", "Wms API Tests", null, Guid.CreateVersion7(), DateTimeOffset.UtcNow));
-        await scope.ServiceProvider.GetRequiredService<ITenancyUnitOfWork>().SaveChangesAsync(Ct);
-    }
 
     /// <summary>
     /// La empresa que se elimina, por la API y el harness: bodega con sus ubicaciones, dueño, variantes, lote y serie; stock posteado y
