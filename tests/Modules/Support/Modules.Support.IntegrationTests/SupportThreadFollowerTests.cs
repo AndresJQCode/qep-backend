@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Support.Application;
 using Modules.Support.Domain;
+using Qep.Testing;
 using Testcontainers.PostgreSql;
 using static Modules.Support.IntegrationTests.SupportApiHarness;
 using static Modules.Support.IntegrationTests.SupportMessagingSeed;
@@ -62,7 +63,7 @@ public sealed class SupportThreadFollowerTests : IAsyncLifetime
             Factory, tenant, ticket.Id,
             value => value.ChangeStatus(SupportTicketStatus.WaitingOnCustomer, Guid.CreateVersion7(), Since.AddMinutes(1), Clock));
         var message = await SeedMessageAsync(Factory, tenant, conversation, Since.AddMinutes(5));
-        await RequestTenantDeletionAsync(Factory, tenant);
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(Factory.Services, tenant);
 
         await ProcessAsync();
 
