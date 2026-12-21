@@ -3,6 +3,7 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-20 — `origin/develop` (591 y 579) unido a `develop` local, sin push: **`pausedActions` incluye `LogTime`; se adaptaron las pruebas de la 591 al tiempo real.** Sin migraciones; gate en verde.
 - 2026-12-20 — **`estado.md` resume las cuatro entregas de Proyectos (la 3, cobros, y la 4, entrega y cierre, sin necesidad ni spec); pedido del owner.**
 - 2026-12-20 — Decisión del owner: **la validación de Coordinadora se cierra porque ya genera guías en local (V-1 a V-3); cotizar (V-4) y rastrear y anular (V-5) siguen sin verificar.**
   Tarjeta https://trello.com/c/PKyLfM2O; pendientes en https://trello.com/c/uXtk2WI3.
