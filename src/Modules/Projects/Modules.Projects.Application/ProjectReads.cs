@@ -256,6 +256,7 @@ public sealed class ProjectBoardComposer(
             project.AvailableOptionalPhases
                 .Select(phase => new AvailableOptionalPhaseDto(phase.Id, phase.Name, phase.Items.Count))
                 .ToList(),
-            ProjectBoardActions.For(executionContext, project.Status));
+            ProjectBoardActions.For(executionContext, project.Status),
+            ProjectBoardActions.PausedFor(executionContext, project.Status));
     }
 }

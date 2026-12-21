@@ -91,6 +91,28 @@ public sealed class ProjectPauseHandlerTests
     }
 
     [Fact]
+    public async Task PausingReturnsTheBoardWithWhatTheCallerCouldDoOnceResumed()
+    {
+        var project = StoredProject();
+
+        var board = await PauseHandler(Lina).HandleAsync(new PauseProjectCommand(Tenant, project.Id, 1), CancellationToken.None);
+
+        Assert.Equal(["Resume"], board.AllowedActions);
+        Assert.Equal(["CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase"], board.PausedActions);
+    }
+
+    [Fact]
+    public async Task ResumingReturnsTheBoardWithNoPausedActions()
+    {
+        var project = StoredProject(paused: true);
+
+        var board = await ResumeHandler().HandleAsync(new ResumeProjectCommand(Tenant, project.Id, 2), CancellationToken.None);
+
+        Assert.NotNull(board.PausedActions);
+        Assert.Empty(board.PausedActions);
+    }
+
+    [Fact]
     public async Task ACallerWithoutMembershipStillPausesWithoutPauser()
     {
         var project = StoredProject();
