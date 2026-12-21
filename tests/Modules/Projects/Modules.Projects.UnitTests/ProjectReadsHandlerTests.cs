@@ -237,11 +237,11 @@ public sealed class ProjectReadsHandlerTests
         var worker = await BoardAsync(project, ProjectsPermissions.Read, ProjectsPermissions.Work);
         var reader = await BoardAsync(project, ProjectsPermissions.Read);
 
-        Assert.Equal(["MoveStory", "EditStory", "CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase"], manager.PausedActions);
+        Assert.Equal(["MoveStory", "EditStory", "LogTime", "CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase"], manager.PausedActions);
         Assert.Equal(["Resume"], manager.AllowedActions);
         Assert.Equal(["CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase"], onlyManage.PausedActions);
         Assert.Equal(["Resume"], onlyManage.AllowedActions);
-        Assert.Equal(["MoveStory", "EditStory"], worker.PausedActions);
+        Assert.Equal(["MoveStory", "EditStory", "LogTime"], worker.PausedActions);
         Assert.Empty(worker.AllowedActions);
         Assert.Empty(reader.PausedActions);
         Assert.Empty(reader.AllowedActions);

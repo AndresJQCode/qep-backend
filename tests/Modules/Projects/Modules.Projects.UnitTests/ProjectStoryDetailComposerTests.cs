@@ -124,7 +124,7 @@ public sealed class ProjectStoryDetailComposerTests
 
         Assert.NotNull(result.Story.PausedActions);
         Assert.Empty(result.Story.PausedActions);
-        Assert.Equal(["MoveStory", "EditStory", "DeleteStory"], result.Story.AllowedActions);
+        Assert.Equal(["MoveStory", "EditStory", "LogTime", "DeleteStory"], result.Story.AllowedActions);
     }
 
     [Fact]
@@ -145,9 +145,9 @@ public sealed class ProjectStoryDetailComposerTests
         var reader = await ComposerWith(probe, ProjectsPermissions.Read)
             .ComposeAsync(Tenant, project, story, CancellationToken.None);
 
-        Assert.Equal(["MoveStory", "EditStory", "DeleteStory"], manager.Story.PausedActions);
+        Assert.Equal(["MoveStory", "EditStory", "LogTime", "DeleteStory"], manager.Story.PausedActions);
         Assert.Equal(["DeleteStory"], onlyManage.Story.PausedActions);
-        Assert.Equal(["MoveStory", "EditStory"], worker.Story.PausedActions);
+        Assert.Equal(["MoveStory", "EditStory", "LogTime"], worker.Story.PausedActions);
         Assert.Empty(reader.Story.PausedActions);
         Assert.Empty(manager.Story.AllowedActions);
         Assert.Empty(onlyManage.Story.AllowedActions);
@@ -180,8 +180,8 @@ public sealed class ProjectStoryDetailComposerTests
         var tracked = await composer.ComposeAsync(Tenant, withTime, storyWithTime, CancellationToken.None);
         var fromScope = await composer.ComposeAsync(Tenant, quoted, quotedStory, CancellationToken.None);
 
-        Assert.Equal(["MoveStory", "EditStory"], tracked.Story.PausedActions);
-        Assert.Equal(["MoveStory", "EditStory"], fromScope.Story.PausedActions);
+        Assert.Equal(["MoveStory", "EditStory", "LogTime"], tracked.Story.PausedActions);
+        Assert.Equal(["MoveStory", "EditStory", "LogTime"], fromScope.Story.PausedActions);
     }
 
     [Theory]
