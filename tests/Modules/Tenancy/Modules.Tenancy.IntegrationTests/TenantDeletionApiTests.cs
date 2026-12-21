@@ -1127,7 +1127,7 @@ public sealed class TenantDeletionApiTests
             operatorTenantId: OperatorTenantId,
             testServices: services =>
             {
-                services.Remove(services.Single(descriptor => descriptor.ImplementationType == typeof(TenantDeletionWorker)));
+                TenantDeletionTestSupport.RemoveTenantDeletionWorker(services);
                 // «Hoy» del tenant, fijo: con hoy en una segunda quincena (día 16 en adelante) y sin periodos, ensure-current no abre
                 // ninguno (la primera quincena arranca el día 1 del mes siguiente, R-13) y, a fin de año, ese mes no tiene aún los valores
                 // legales vigentes. La prueba del periodo de nómina fallaba según el día en que corría.
