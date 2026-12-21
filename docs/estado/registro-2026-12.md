@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-21 — **Prender mayorista crea la «Lista base» (0 %) en tenants sin ninguna lista, y la migración la agrega a los que ya lo tenían: el alta de un distribuidor ya no falla por `no-price-lists`.**
+  Migración sólo aditiva; rama `feature/default-company-and-base-price-list`, tarjeta https://trello.com/c/0LPFl7hX.
 - 2026-12-21 — **Deuda 593: las pruebas de integración de diez módulos usan `TenantDeletionTestSupport`; queda una sola copia de los ayudantes de eliminación de empresas (una excepción comentada en Support).**
   Sólo `tests/`, sin migración ni contrato; rama `chore/tenant-deletion-support-593`, tarjeta https://trello.com/c/HBYWuq7d.
 - 2026-12-21 — **Deuda 592: el README documenta `pausedActions` y la decisión por estado de las acciones de proyecto quedó en un solo lugar (`ProjectBoardActions`).** Sin cambio de contrato; rama `chore/projects-paused-actions-debt-592`, tarjeta `EV1ciKF9`.

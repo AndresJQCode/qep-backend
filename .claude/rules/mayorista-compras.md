@@ -201,6 +201,9 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `ThePriceListPermissionIsCatalogsAndGoesToAdminOnly` los amarra. Las rutas de vista previa, categorías y productos piden además
   `wholesale.distributor.read`, que es lo que las cierra con el módulo apagado. `wholesale.price_lists` queda sin uso hasta su
   migración de contrato.
+- **Prender `wholesale` siembra «Lista base» si el tenant no tiene ninguna lista** (spec 2026-12-18, maestros por defecto;
+  `WholesaleBasePriceListActivation`), con ajuste 0 % y sólo en ese caso. Los que ya tenían el módulo prendido la recibieron por
+  `AddBasePriceListsForWholesaleTenants`.
 - **Eliminar una empresa vinculada no borra lo de la otra: lo desvincula por el agregado** (spec 2026-12-09, rebanada 2). Si la
   eliminada es el distribuidor, `WholesaleBuyerRelease` deja el pedido `Wholesale` del mayorista con `BuyerTenantId` y
   `PurchaseOrderId` en `null` (`Order.ReleaseWholesaleBuyer`) y `DistributorTenantRelease` deja la relación sin tenant

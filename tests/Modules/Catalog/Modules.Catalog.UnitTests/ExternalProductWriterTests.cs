@@ -226,6 +226,8 @@ internal sealed class WriterUsageChecker : IVariantUsageChecker
 
 internal sealed class WriterUnitOfWork : ICatalogUnitOfWork
 {
+    public Task LockPriceListProvisioningAsync(Guid tenantId, CancellationToken cancellationToken) => Task.CompletedTask;
+
     public Task<int> SaveChangesAsync(CancellationToken cancellationToken) => Task.FromResult(1);
 
     public Task<ICatalogTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
