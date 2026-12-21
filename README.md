@@ -6785,12 +6785,13 @@ categoría `Shipping`. Recogidas, despachos agrupados, conciliación del recaudo
 **Contrato.** Es el legacy de Coordinadora, el mismo con el que se regenera `coordinadora-cities.json` (ver [Nombres de ciudad de
 Coordinadora](#nombres-de-ciudad-de-coordinadora)): los dos servidores hablan **JSON-RPC 2.0** por `POST` con `application/json`: el AGS
 (`ws.coordinadora.com/ags/1.5/server.php`) para `Cotizador.cotizar`, y el servidor de guías (`guias.coordinadora.com/ws/guias/1.6/server.php`)
-para `Guias.generarGuia` y `Guias.imprimirRotulos`. El spec de 2026-11-21 supuso SOAP 1.2 para guías (copiando un cliente PHP público)
+para `Guias.generarGuia`, `Guias.imprimirRotulos` y `Guias.anularGuia`. El spec de 2026-11-21 supuso SOAP 1.2 para guías (copiando un cliente PHP público)
 y Coordinadora contestaba un error genérico; el owner probó el JSON-RPC en Postman y el contrato quedó en `docs/superpowers/specs/2026-12-17-coordinadora-guias-json-rpc-design.md`. Las
 credenciales viajan dentro de `p` (AGS: `nit`, `apikey`, `clave`) o de `params` (guías: `usuario` y `clave` = SHA-256 de la contraseña;
-`id_cliente` como número, que debe ser numérico en la conexión). **Rastreo y anulación (`Guias.rastreoSimple`, `Guias.anularGuia`) no
-tienen contrato verificado (V-5): el cliente no las llama** y `/track` y `/cancel` responden `503 coordinadora.unavailable` hasta que
-el owner pase sus respuestas. Las URL salen de la sección `Coordinadora` de la configuración (`AgsUrl`, `GuidesUrl`; vacías valen las de
+`id_cliente` como número, que debe ser numérico en la conexión). La anulación (`Guias.anularGuia`, spec
+`2026-12-21-coordinadora-cancel-guide-595-design.md`) manda `id` = `id_cliente` y en `params` sólo `codigo_remision`, `usuario` y `clave`; lo
+único verificado como éxito es `result: true` con 2xx. **El rastreo (`Guias.rastreoSimple`) no tiene contrato verificado (V-5): el cliente no
+la llama** y `/track` responde `503 coordinadora.unavailable` hasta que el owner pase su respuesta. Las URL salen de la sección `Coordinadora` de la configuración (`AgsUrl`, `GuidesUrl`; vacías valen las de
 producción, y el sandbox se usa cambiándolas en el ambiente).
 
 **Conexión.** El tenant crea la conexión `coordinadora` en Integrations (una por tenant) con su NIT y los dos juegos de credenciales
@@ -6813,7 +6814,7 @@ fábrica `admin` y `advisor`; el handler revalida tenant y permiso: 403, nunca 4
 | `POST` | `/` | Genera la guía. Cuerpo opcional igual al de `quote` |
 | `GET` | `/label` | El PDF del rótulo: el `pdf_rotulo` guardado al crear o `Guias.imprimirRotulos` en vivo con el `labelFormat` |
 | `POST` | `/track` | `Guias.rastreoSimple`: sin contrato (V-5), `503 coordinadora.unavailable` sin llamar; la fila no cambia |
-| `POST` | `/cancel` | `Guias.anularGuia`: sin contrato (V-5), `503 coordinadora.unavailable` sin llamar; la fila sigue `Created` |
+| `POST` | `/cancel` | `Guias.anularGuia`, sólo una guía `Created`: con `result: true` la fila pasa a `Cancelled` y el pedido queda libre. Rechazo: `422 coordinadora.shipment.cancel_rejected`; sin respuesta utilizable: `503 coordinadora.unavailable` (en los dos la fila sigue `Created` y no se reintenta sola); sin `id_cliente` numérico: `409 coordinadora.connection_unavailable` |
 | `POST` | `/resolve` | `{ "outcome": "exists", "guideNumber": "…" }` o `{ "outcome": "missing" }`, sólo desde `Unknown` |
 
 - Si falta algo (pedido anulado o de recogida, sin líneas físicas, transportadora distinta de Coordinadora, destinatario sin
@@ -6852,7 +6853,7 @@ mensaje: nunca el cuerpo, las credenciales, un PDF ni el texto libre de Coordina
 | V-2 | Resuelta: el PDF viene en `pdf_rotulo` (guía) y `rotulos` (rótulo); `pdf_guia` no se guarda | `CoordinadoraApiClient` |
 | V-3 | Resuelta: `recaudos` es un arreglo. Falta la forma de sus elementos | `CoordinadoraGuideBuilder` |
 | V-4 | `Cotizador.cotizar` por JSON-RPC con `params: {"p": …}` y la forma de su `result` | `CoordinadoraApiClient.QuoteAsync` |
-| V-5 (abierta) | El contrato JSON-RPC de `Guias.rastreoSimple` y `Guias.anularGuia` | `CoordinadoraApiClient.TrackAsync`, `CancelGuideAsync` |
+| V-5 (abierta) | El contrato JSON-RPC de `Guias.rastreoSimple`. Además, qué contesta `Guias.anularGuia` a una guía ya anulada o que no se puede anular | `CoordinadoraApiClient.TrackAsync`, `CancelGuideAsync` |
 
 ### Contratos de servicio (cobros recurrentes)
 
