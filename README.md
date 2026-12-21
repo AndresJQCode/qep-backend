@@ -7290,7 +7290,7 @@ del tablero). El equipo lee el detalle de una historia, la edita y la mueve entr
 
 | Método y ruta | Política | Qué hace |
 | --- | --- | --- |
-| `GET /{id}/stories/{storyId}` | `projects.read` | `ProjectStoryDetailDto`: `{ id, key, title, description?, column, epicId?, assigneeMemberId?, assigneeName?, dueDate?, outOfScope, quotedItem? { text, detail?, phaseName?, serviceTypeName? }, criteria[{ id, text, done }], activity[{ at, actorName, kind, from?, to? }], allowedActions[] }`, con `ETag` (la versión del proyecto). `quotedItem` es `null` en una historia sin ítem cotizado y sale de la foto `QuotedScope`; `phaseName` es `null` en un ítem suelto. La actividad llega de la más nueva a la más vieja |
+| `GET /{id}/stories/{storyId}` | `projects.read` | `ProjectStoryDetailDto`: `{ id, key, title, description?, column, epicId?, assigneeMemberId?, assigneeName?, dueDate?, outOfScope, quotedItem? { text, detail?, phaseName?, serviceTypeName? }, criteria[{ id, text, done }], activity[{ at, actorName, kind, from?, to? }], allowedActions[], pausedActions: string[] }`, con `ETag` (la versión del proyecto). `pausedActions` viaja siempre: `[]` con el proyecto activo y, pausado, lo que la persona podría hacer al reanudar. `quotedItem` es `null` en una historia sin ítem cotizado y sale de la foto `QuotedScope`; `phaseName` es `null` en un ítem suelto. La actividad llega de la más nueva a la más vieja |
 | `PUT /{id}/stories/{storyId}` `{ title, description?, assigneeMemberId?, epicId?, dueDate?, criteria[{ id?, text, done }] }` | `projects.work` | Reemplaza los criterios (id ausente = nuevo, omitido = se quita). Responde el detalle con `ETag`. Sin cambios no deja actividad, no sube la versión ni audita |
 | `POST /{id}/stories/{storyId}/move` `{ column }` | `projects.work` | `column` por nombre (`ToDo`, `InProgress`, `InReview`, `Done`, sin distinguir mayúsculas); cualquier columna, también hacia atrás. Responde el detalle con `ETag` |
 
@@ -7448,7 +7448,9 @@ tablero). Pausar un proyecto congela su tablero: nadie mueve, edita, crea ni bor
 **Tablero.** `pausedAt` y `pausedByName` viajan **siempre**, `null` en `Active`. Con `Paused`, `pausedByName` es el nombre de quien pausó, `null` si
 pausó sin membresía activa y «Sin nombre» si su membresía ya no tiene nombre. `allowedActions` depende del estado: `Active` suma `Pause`
 (`projects.manage`) al final; `Paused` ofrece sólo `Resume` (`projects.manage`) y ninguna acción de escritura de historias, épicas ni fases. El
-detalle de una historia también sale sin acciones estando pausado.
+detalle de una historia también sale con `allowedActions` vacía estando pausado. Los dos llevan además `pausedActions: string[]`, que viaja
+**siempre**: `[]` con el proyecto activo y, pausado, lo que la persona podría hacer al reanudar (en el tablero, sin `Pause`), para que la pantalla
+dibuje esos controles apagados.
 
 **Las siete escrituras que responden 422.** Con el proyecto pausado, `projects.project.paused` (sin mapa `errors`) sale de mover, editar, crear y
 borrar una historia, crear y renombrar una épica y agregar una fase opcional, incluso si no cambiarían nada (mover a la misma columna). La regla vive

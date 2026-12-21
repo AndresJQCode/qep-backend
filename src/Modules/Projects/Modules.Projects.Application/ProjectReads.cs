@@ -219,6 +219,8 @@ public sealed class ProjectBoardComposer(
             myTimer = new MyRunningTimerDto(running.StoryId, running.StartedAt);
         }
 
+        var actions = ProjectBoardActions.ForBoard(executionContext, project.Status);
+
         return new ProjectBoardDto(
             project.Id,
             project.Name,
@@ -256,7 +258,7 @@ public sealed class ProjectBoardComposer(
             project.AvailableOptionalPhases
                 .Select(phase => new AvailableOptionalPhaseDto(phase.Id, phase.Name, phase.Items.Count))
                 .ToList(),
-            ProjectBoardActions.For(executionContext, project.Status),
-            ProjectBoardActions.PausedFor(executionContext, project.Status));
+            actions.Allowed,
+            actions.Paused);
     }
 }
