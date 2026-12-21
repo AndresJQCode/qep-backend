@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-20 — Decisión del owner: **la validación de Coordinadora se cierra porque ya genera guías en local (V-1 a V-3); cotizar (V-4) y rastrear y anular (V-5) siguen sin verificar.**
+  Tarjeta https://trello.com/c/PKyLfM2O; pendientes en https://trello.com/c/uXtk2WI3.
 - 2026-12-20 — Mergeado a `develop`, sin push: **el aviso del cronómetro de 8 horas respeta el módulo Proyectos: un tenant con Proyectos apagado no recibe el aviso y sus cronómetros quedan sin marca (salen al prenderlo); decisión del owner D-1.** Sigue pendiente la base común de workers.
   Rama `chore/timer-debt-590-modules`, tarjeta https://trello.com/c/iO8f9mKp; sin migración.
 - 2026-12-20 — Mergeado a `develop`, sin push: **deuda del aviso del cronómetro: `RunningLongTimer` lleva su tenant y el store deriva el corte de `StoryTimer.RunningLongCutoff`, las dos pruebas repetidas del worker quedan en una, comentarios en español y `TenantDeletionTestSupport` compartido en `tests/Shared` (sólo Projects lo usa).** Quedan para el owner: que el job respete `ITenantModules` y una base común de workers.
