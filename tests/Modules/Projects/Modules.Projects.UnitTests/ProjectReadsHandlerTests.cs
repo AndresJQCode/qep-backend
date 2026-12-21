@@ -216,6 +216,38 @@ public sealed class ProjectReadsHandlerTests
     }
 
     [Fact]
+    public async Task TheBoardOfAnActiveProjectHasNoPausedActions()
+    {
+        var project = Stored();
+
+        var board = await BoardAsync(project, ProjectsPermissions.Read, ProjectsPermissions.Work, ProjectsPermissions.Manage);
+
+        Assert.NotNull(board.PausedActions);
+        Assert.Empty(board.PausedActions);
+    }
+
+    [Fact]
+    public async Task ThePausedBoardListsWhatEachCallerCouldDoOnceResumed()
+    {
+        var project = Stored();
+        project.Pause(MemberId, DateTimeOffset.UtcNow);
+
+        var manager = await BoardAsync(project, ProjectsPermissions.Read, ProjectsPermissions.Work, ProjectsPermissions.Manage);
+        var onlyManage = await BoardAsync(project, ProjectsPermissions.Read, ProjectsPermissions.Manage);
+        var worker = await BoardAsync(project, ProjectsPermissions.Read, ProjectsPermissions.Work);
+        var reader = await BoardAsync(project, ProjectsPermissions.Read);
+
+        Assert.Equal(["MoveStory", "EditStory", "CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase"], manager.PausedActions);
+        Assert.Equal(["Resume"], manager.AllowedActions);
+        Assert.Equal(["CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase"], onlyManage.PausedActions);
+        Assert.Equal(["Resume"], onlyManage.AllowedActions);
+        Assert.Equal(["MoveStory", "EditStory"], worker.PausedActions);
+        Assert.Empty(worker.AllowedActions);
+        Assert.Empty(reader.PausedActions);
+        Assert.Empty(reader.AllowedActions);
+    }
+
+    [Fact]
     public async Task APauserWithoutNameShowsSinNombre()
     {
         var project = Stored();

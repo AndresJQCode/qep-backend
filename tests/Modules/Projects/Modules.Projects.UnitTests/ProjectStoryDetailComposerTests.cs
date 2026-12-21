@@ -94,4 +94,115 @@ public sealed class ProjectStoryDetailComposerTests
         Assert.Empty(paused.Story.AllowedActions);
         Assert.Equal(["MoveStory", "EditStory", "LogTime", "DeleteStory"], resumed.Story.AllowedActions);
     }
+
+    private static Project ProjectWithAddedStory(QuotedScope scope, out ProjectStory story)
+    {
+        var project = Project.CreateFromQuotation(
+            Tenant,
+            "Portal de pacientes",
+            Responsible,
+            new ProjectQuotationOrigin(Guid.CreateVersion7(), "COT-0001", Guid.CreateVersion7(), "Verde Esencial S.A.S."),
+            scope,
+            Lina,
+            Now);
+        story = project.AddStory("Soporte posterior", null, Guid.CreateVersion7(), Lina, Now);
+        return project;
+    }
+
+    private ProjectStoryDetailComposer ComposerWith(FakeProjectStoryTimeProbe probe, params string[] permissions) =>
+        new(new FakeExecutionContext(Tenant, permissions), _projects, _members, new FakeServiceTypeRepository(), probe);
+
+    [Fact]
+    public async Task TheStoryOfAnActiveProjectHasNoPausedActions()
+    {
+        var project = ProjectWithAddedStory(new QuotedScope([], [], string.Empty, string.Empty), out var story);
+        _projects.Add(project);
+        var composer = ComposerWith(
+            new FakeProjectStoryTimeProbe(), ProjectsPermissions.Read, ProjectsPermissions.Work, ProjectsPermissions.Manage);
+
+        var result = await composer.ComposeAsync(Tenant, project, story, CancellationToken.None);
+
+        Assert.NotNull(result.Story.PausedActions);
+        Assert.Empty(result.Story.PausedActions);
+        Assert.Equal(["MoveStory", "EditStory", "DeleteStory"], result.Story.AllowedActions);
+    }
+
+    [Fact]
+    public async Task TheStoryOfAPausedProjectListsWhatEachCallerCouldDoOnceResumed()
+    {
+        var project = ProjectWithAddedStory(new QuotedScope([], [], string.Empty, string.Empty), out var story);
+        _projects.Add(project);
+        project.Pause(Lina, Now);
+        var probe = new FakeProjectStoryTimeProbe();
+
+        var manager = await ComposerWith(
+            probe, ProjectsPermissions.Read, ProjectsPermissions.Work, ProjectsPermissions.Manage)
+            .ComposeAsync(Tenant, project, story, CancellationToken.None);
+        var onlyManage = await ComposerWith(probe, ProjectsPermissions.Read, ProjectsPermissions.Manage)
+            .ComposeAsync(Tenant, project, story, CancellationToken.None);
+        var worker = await ComposerWith(probe, ProjectsPermissions.Read, ProjectsPermissions.Work)
+            .ComposeAsync(Tenant, project, story, CancellationToken.None);
+        var reader = await ComposerWith(probe, ProjectsPermissions.Read)
+            .ComposeAsync(Tenant, project, story, CancellationToken.None);
+
+        Assert.Equal(["MoveStory", "EditStory", "DeleteStory"], manager.Story.PausedActions);
+        Assert.Equal(["DeleteStory"], onlyManage.Story.PausedActions);
+        Assert.Equal(["MoveStory", "EditStory"], worker.Story.PausedActions);
+        Assert.Empty(reader.Story.PausedActions);
+        Assert.Empty(manager.Story.AllowedActions);
+        Assert.Empty(onlyManage.Story.AllowedActions);
+        Assert.Empty(worker.Story.AllowedActions);
+        Assert.Empty(reader.Story.AllowedActions);
+    }
+
+    [Fact]
+    public async Task ThePausedStoryOffersNoDeleteWhenItCouldNotBeDeleted()
+    {
+        var emptyScope = new QuotedScope([], [], string.Empty, string.Empty);
+        var withTime = ProjectWithAddedStory(emptyScope, out var storyWithTime);
+        _projects.Add(withTime);
+        withTime.Pause(Lina, Now);
+        var probe = new FakeProjectStoryTimeProbe();
+        probe.WithTime.Add(storyWithTime.Id);
+
+        var quotedScope = new QuotedScope(
+            [],
+            [new QuotedItem(Guid.CreateVersion7(), "Capacitación", null, null, [new QuotedEstimate(Guid.CreateVersion7(), 8m)])],
+            string.Empty,
+            string.Empty);
+        var quoted = ProjectWithAddedStory(quotedScope, out _);
+        var quotedStory = quoted.Stories.Single(candidate => !candidate.OutOfScope);
+        _projects.Add(quoted);
+        quoted.Pause(Lina, Now);
+
+        var composer = ComposerWith(
+            probe, ProjectsPermissions.Read, ProjectsPermissions.Work, ProjectsPermissions.Manage);
+        var tracked = await composer.ComposeAsync(Tenant, withTime, storyWithTime, CancellationToken.None);
+        var fromScope = await composer.ComposeAsync(Tenant, quoted, quotedStory, CancellationToken.None);
+
+        Assert.Equal(["MoveStory", "EditStory"], tracked.Story.PausedActions);
+        Assert.Equal(["MoveStory", "EditStory"], fromScope.Story.PausedActions);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheTimePortIsAskedAtMostOncePerDetailWhetherActiveOrPaused(bool paused)
+    {
+        var project = ProjectWithAddedStory(new QuotedScope([], [], string.Empty, string.Empty), out var story);
+        _projects.Add(project);
+        if (paused)
+        {
+            project.Pause(Lina, Now);
+        }
+
+        var probe = new FakeProjectStoryTimeProbe();
+        var composer = ComposerWith(
+            probe, ProjectsPermissions.Read, ProjectsPermissions.Work, ProjectsPermissions.Manage);
+
+        var result = await composer.ComposeAsync(Tenant, project, story, CancellationToken.None);
+
+        Assert.Contains("DeleteStory", paused ? result.Story.PausedActions : result.Story.AllowedActions);
+        Assert.Equal(1, probe.Calls);
+    }
 }
