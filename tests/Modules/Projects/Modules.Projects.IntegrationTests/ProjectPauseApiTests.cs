@@ -113,7 +113,7 @@ public sealed class ProjectPauseApiTests
         Assert.Equal(["CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase"], PausedActionsOf(managerBoard));
         Assert.Equal(["Resume"], ActionsOf(managerBoard));
         var workerBoard = await JsonOfAsync(asWorker);
-        Assert.Equal(["MoveStory", "EditStory"], PausedActionsOf(workerBoard));
+        Assert.Equal(["MoveStory", "EditStory", "LogTime"], PausedActionsOf(workerBoard));
         Assert.Empty(ActionsOf(workerBoard));
         var readerBoard = await JsonOfAsync(asReader);
         Assert.Equal(JsonValueKind.Array, readerBoard.GetProperty("pausedActions").ValueKind);
@@ -124,8 +124,7 @@ public sealed class ProjectPauseApiTests
     [Fact]
     public async Task APausedStoryListsWhatEachCallerCouldDoOnceResumed()
     {
-        var time = new SeededStoryTime();
-        var (database, factory) = await OpenAsync(configureServices: time.Replace());
+        var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
         using var opened = await OpenedBoard.OpenAsync(factory);
@@ -134,7 +133,8 @@ public sealed class ProjectPauseApiTests
         using var created = await SendAsync(
             lina, HttpMethod.Post, opened.StoriesUrl, new { title = "Soporte posterior", serviceTypeId = opened.DevelopmentType },
             ifMatch: "\"1\"");
-        var addedId = (await JsonOfAsync(created, HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        var added = await JsonOfAsync(created, HttpStatusCode.Created);
+        var addedId = added.GetProperty("id").GetGuid();
         var addedUrl = $"{opened.StoriesUrl}/{addedId}";
 
         using var active = await SendAsync(
@@ -143,17 +143,23 @@ public sealed class ProjectPauseApiTests
         Assert.Equal(JsonValueKind.Array, activeDetail.GetProperty("pausedActions").ValueKind);
         Assert.Empty(PausedActionsOf(activeDetail));
 
-        await PauseAsync(lina, opened, 2);
+        var paused = await PauseAsync(lina, opened, 2);
         using var asManager = await SendAsync(lina, HttpMethod.Get, addedUrl, evidenceFile: "projects_story_detail_paused_actions.json");
         using var asWorker = await SendAsync(walter, HttpMethod.Get, addedUrl);
         using var scopeStory = await SendAsync(lina, HttpMethod.Get, opened.StoryUrl("HU-1"));
-        time.Seed(addedId);
+        // Un proyecto pausado no deja registrar tiempo: se reanuda, se registra por la ruta real y se vuelve a pausar.
+        using var resumed = await SendAsync(
+            lina, HttpMethod.Post, ResumeUrl(opened), ifMatch: $"\"{paused.GetProperty("version").GetInt64()}\"");
+        await JsonOfAsync(resumed);
+        using var logged = await SendAsync(walter, HttpMethod.Post, $"{addedUrl}/time-entries", new { date = "2026-01-02", minutes = 30 });
+        Assert.True(logged.IsSuccessStatusCode);
+        await PauseAsync(lina, opened, (await opened.GetBoardAsync(lina)).GetProperty("version").GetInt64());
         using var withTime = await SendAsync(lina, HttpMethod.Get, addedUrl);
 
         var managerDetail = await JsonOfAsync(asManager);
         Assert.Equal(["DeleteStory"], PausedActionsOf(managerDetail));
         Assert.Empty(ActionsOf(managerDetail));
-        Assert.Equal(["MoveStory", "EditStory"], PausedActionsOf(await JsonOfAsync(asWorker)));
+        Assert.Equal(["MoveStory", "EditStory", "LogTime"], PausedActionsOf(await JsonOfAsync(asWorker)));
         Assert.Empty(PausedActionsOf(await JsonOfAsync(scopeStory)));
         Assert.Empty(PausedActionsOf(await JsonOfAsync(withTime)));
     }
