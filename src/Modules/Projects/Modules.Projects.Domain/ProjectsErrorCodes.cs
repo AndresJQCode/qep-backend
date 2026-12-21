@@ -9,5 +9,44 @@ public static class ProjectsErrorCodes
 
     public const string ServiceTypeVariantInvalid = "projects.service_type.variant_invalid";
 
+    public const string QuotationNotApproved = "projects.project.quotation_not_approved";
+
+    public const string ResponsibleNotEligible = "projects.project.responsible_not_eligible";
+
+    /// <summary>Lo usan Application (la comprobación previa) e Infrastructure (el índice único de la carrera).</summary>
+    public const string QuotationHasProject = "projects.project.quotation_has_project";
+
+    public const string PhaseNotOptional = "projects.project.phase_not_optional";
+
+    /// <summary>Lo usa Application (el 409 de agregar dos veces la misma fase opcional); el dominio sólo lanza 422.</summary>
+    public const string PhaseAlreadyAdded = "projects.project.phase_already_added";
+
+    /// <summary>Toda escritura del tablero (y, desde la rebanada 7, del tiempo) sobre un proyecto pausado.</summary>
+    public const string ProjectPaused = "projects.project.paused";
+
+    public const string AlreadyPaused = "projects.project.already_paused";
+
+    public const string NotPaused = "projects.project.not_paused";
+
+    public const string CustomerRequired = "projects.project.customer_required";
+
+    /// <summary>Lo usan Application (la consulta previa del cliente) e Infrastructure (la carrera con el borrado del cliente).</summary>
+    public const string CustomerNotFound = "projects.project.customer_not_found";
+
+    public const string StoryAssigneeNotEligible = "projects.story.assignee_not_eligible";
+
+    public const string StoryEpicNotFound = "projects.story.epic_not_found";
+
+    public const string StoryServiceTypeRequired = "projects.story.service_type_required";
+
+    public const string StoryServiceTypeNotFound = "projects.story.service_type_not_found";
+
+    public const string StoryFromQuotedScope = "projects.story.from_quoted_scope";
+
+    public const string StoryHasTime = "projects.story.has_time";
+
+    /// <summary>La fecha de un registro de tiempo es posterior a «hoy» en la zona del tenant.</summary>
+    public const string TimeEntryFutureDate = "projects.time_entry.future_date";
+
     public const string ValidationFailed = "validation.failed";
 }

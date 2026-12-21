@@ -58,8 +58,14 @@ public static class InvoicingEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
+        // Sin If-Match 428; con una versión vieja 412 (lo dice el handler). La asignación de una empresa sin fila vale versión 0,
+        // así que el 0 es una versión válida.
+        var expectedVersion = IfMatchPrecondition.RequireVersion(
+            httpContext.Request.Headers.IfMatch,
+            IfMatchZero.Accepted,
+            "A valid If-Match header containing the loaded assignment version is required.");
         var company = await dispatcher.SendAsync(
-            new AssignInvoicingProviderCommand(tenantId, companyId, request.ConnectionId, InvoicingIfMatch.Require(httpContext)),
+            new AssignInvoicingProviderCommand(tenantId, companyId, request.ConnectionId, expectedVersion),
             cancellationToken);
         // El ETag es la versión: lo que la pantalla manda de vuelta en If-Match.
         httpContext.Response.Headers.ETag = $"\"{company.Version}\"";

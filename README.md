@@ -1537,7 +1537,7 @@ Los flujos que cruzan varios endpoints tienen guía propia en [`docs/`](docs/):
 | `/api/v1/tenants/{tenantId}/authorization/catalog`                                    | `GET`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `advisorship.read`                                                                                                                                                 |
 | `/api/v1/tenants/{tenantId}/settings`                                                 | `GET`, `PUT`; `PUT`/`DELETE logo`; por sección `PUT identity`, `PUT`/`DELETE identity/logo`, `PUT regional`, `PUT customers`, `PUT appearance` (ver [Configuración del tenant](#configuración-del-tenant))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | `tenancy.settings.read` / `.update`                                                                                                                                |
 | `/api/v1/tenants/{tenantId}/memberships`                                              | `POST`, `GET`, y `suspend`, `remove`, `reactivate`, `roles`, `profile` por membership                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `advisorship.invite` / `.read` / `.manage`                                                                                                                         |
-| `/api/v1/tenants/{tenantId}/catalog/products`                                         | `GET` (`includeVariants`), `POST`, `export`, `price-scales/copy`, `identifier-availability` (`code`, `barcode`, `excludeProductId`; sólo `.manage`), y por producto `GET`, `PUT` (`expectedVersion`), `activate`, `deactivate` (ver [Catálogo](#catálogo-opciones-variantes-y-galería))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | `catalog.product.read` / `.manage`                                                                                                                                 |
+| `/api/v1/tenants/{tenantId}/catalog/products`                                         | `GET` (`includeVariants`), `POST`, `export`, `price-scales/copy`, `identifier-availability` (`code`, `barcode`, `excludeProductId`; sólo `.manage`), `import/template` (`GET`), `import/preview` y `import` (`POST`, multipart `file`; sólo `.manage`; ver [Importar productos desde Excel](#importar-productos-desde-excel)), y por producto `GET`, `PUT` (`expectedVersion`), `activate`, `deactivate` (ver [Catálogo](#catálogo-opciones-variantes-y-galería))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | `catalog.product.read` / `.manage`                                                                                                                                 |
 | `/api/v1/tenants/{tenantId}/catalog/options`                                          | `GET`, `POST`, y por opción `PUT`, `DELETE`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `catalog.product.read` / `.manage`                                                                                                                                 |
 | `/api/v1/tenants/{tenantId}/catalog/categories`                                       | `GET`, `POST`; por categoría `PUT` y `DELETE` (`If-Match`); `PUT pos-quick-access`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | `catalog.product.read` / `.manage`                                                                                                                                 |
 | `/api/v1/tenants/{tenantId}/catalog/price-lists`                                      | `GET` (todas, por nombre), `POST` (201 + `Location`), y por lista `GET`, `PUT` y `DELETE` (`If-Match`; 409 `catalog.price_list.in_use` si un canal o un distribuidor la usa), `overrides` (`GET` paginado con `search`; `PUT` por lote `{ set, remove }`, `If-Match`, hasta 500 filas). Ver [Listas de precios por canal](#listas-de-precios-por-canal)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `catalog.price_list.manage`                                                                                                                                        |
@@ -1549,7 +1549,7 @@ Los flujos que cruzan varios endpoints tienen guía propia en [`docs/`](docs/):
 | `/api/v1/tenants/{tenantId}/orders-settings`                                          | `GET`, `PUT` (los tres ajustes del pedido; ver [Pedidos](#pedidos-datos-propios-y-pedido-manual))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | `tenancy.settings.read` / `.update`                                                                                                                                |
 | `/api/v1/tenants/{tenantId}/pos`                                                      | 14 operaciones: caja y ventas del punto de venta (ver [POS](#pos-caja-y-ventas))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | `pos.register.operate` / `pos.sale.read` / `.create` / `.void` / `.customer`                                                                                       |
 | `/api/v1/tenants/{tenantId}/suppliers`                                                | `GET` (`search`, `status`=`active`\|`inactive`, `category`, `page`, `pageSize` por defecto 50, tope 200; orden por nombre), `POST` (201 + `Location`), `categories` (`GET`, distintas y ordenadas, máx. 200), `export` (`POST`, mismos filtros sin paginación; 202 `{ fileName, supplierCount, expiresAt }` y el archivo llega por correo), y por proveedor `GET`, `PUT` (las listas `bankAccounts` y `contacts` que llegan son las que quedan), `activate` y `deactivate` (`POST`) y `DELETE` (204, sin `If-Match`; borra también sus cuentas y contactos). El detalle trae `canDelete`: `true` sólo sin mayorista vinculado y sin órdenes de compra de ningún estado. Módulo `suppliers` (apagado por defecto). Errores propios: `suppliers.supplier.identification_taken`, `.city_not_found`, `.status_filter_invalid`, `.already_active`, `.already_inactive`, `.not_found`, `.in_use` y `.linked` (409, del `DELETE`), `suppliers.export.empty`, `suppliers.export.too_many_rows`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `suppliers.supplier.read` (`GET`, `categories`, `export`) / `suppliers.supplier.manage` (`POST`, `PUT`, `activate`, `deactivate`, `DELETE`)                                |
-| `/api/v1/tenants/{tenantId}/purchases/orders`                                         | `GET` (`status`=`Draft`\|`Sent`\|`Confirmed`\|`Received`\|`Cancelled` sin importar mayúsculas, `supplierId`, `search` en el número o el nombre del proveedor, `page`, `pageSize` por defecto 50, tope 200; de la más nueva a la más vieja; `counts` por estado más `all` con los mismos filtros salvo `status`), `POST` (201 + `Location`, en `Draft` con número `OC-0001` por tenant; un alta rechazada no gasta número), `preview` (`POST`, mismo cuerpo, no escribe; `purchases.order.manage`), y por orden `GET`, `pdf` (`GET`, `application/pdf`, `OC-0001.pdf`, en cualquier estado), `PUT` y `DELETE` (sólo `Draft`, `If-Match`), `send`, `confirm` (cuerpo `{ lines: [{ lineId, confirmedQuantity, confirmedUnitCost }] }` con cada línea una vez), `receive` y `cancel` (`POST`, `If-Match`). Costos sin IVA; el IVA se suma en `totals` con la tasa que la línea copió del catálogo al guardar el borrador. Módulo `purchases` (apagado por defecto). Errores propios: `purchases.order.not_found` (404), `.not_draft` y `.invalid_transition` (409), `.empty`, `.line_not_in_catalog`, `.supplier_inactive`, `.invalid_currency`, `.confirm_lines_mismatch` (422), `.pdf_render_failed` (502); proveedor inexistente: `suppliers.supplier.not_found` (404), también para un `POST` o `PUT` que choca con el borrado de ese proveedor | `purchases.order.read` (`GET`, `pdf`) / `purchases.order.manage` (`POST`, `preview`, `PUT`, `DELETE`, `send`, `confirm`, `receive`, `cancel`)                      |
+| `/api/v1/tenants/{tenantId}/purchases/orders`                                         | `GET` (`status`=`Draft`\|`Sent`\|`Confirmed`\|`Received`\|`Cancelled` sin importar mayúsculas, `supplierId`, `search` en el número o el nombre del proveedor, `page`, `pageSize` por defecto 50, tope 200; de la más nueva a la más vieja; `counts` por estado más `all` con los mismos filtros salvo `status`), `POST` (201 + `Location`, en `Draft` con número `OC-0001` por tenant; un alta rechazada no gasta número), `preview` (`POST`, mismo cuerpo, no escribe; `purchases.order.manage`), y por orden `GET`, `pdf` (`GET`, `application/pdf`, `OC-0001.pdf`, en cualquier estado), `PUT` y `DELETE` (sólo `Draft`, `If-Match`), `send`, `confirm` (cuerpo `{ lines: [{ lineId, confirmedQuantity, confirmedUnitCost }] }` con cada línea una vez), `receive` y `cancel` (`POST`, `If-Match`). Costos sin IVA; en una orden externa el IVA se suma en `totals` con la tasa que la línea copió del catálogo al guardar el borrador. Una orden **externa** acepta además, en `POST`, `PUT` y `preview`, `freight` `{ subtotal, tax }` y `withholdings[]` `{ name, ratePercent, base, amount }` (opcionales, escritos a mano; el sistema sólo suma; ver [Orden externa con envío y retenciones](#orden-de-compra-externa-envío-y-retenciones-a-mano)). Una orden vinculada a un mayorista calcula como el pedido del mayorista: total de línea = cantidad × precio con IVA y el IVA se extrae de ese total (ver [Mayorista: órdenes vinculadas](#mayorista-órdenes-de-compra-vinculadas)). Módulo `purchases` (apagado por defecto). Errores propios: `purchases.order.not_found` (404), `.not_draft` y `.invalid_transition` (409), `.empty`, `.line_not_in_catalog`, `.supplier_inactive`, `.invalid_currency`, `.confirm_lines_mismatch` (422), `.pdf_render_failed` (502); proveedor inexistente: `suppliers.supplier.not_found` (404), también para un `POST` o `PUT` que choca con el borrado de ese proveedor | `purchases.order.read` (`GET`, `pdf`) / `purchases.order.manage` (`POST`, `preview`, `PUT`, `DELETE`, `send`, `confirm`, `receive`, `cancel`)                      |
 | `/api/v1/tenants/{tenantId}/purchases/suppliers/{supplierId}/catalog`                 | `GET` (`search`, `page`, `pageSize` por defecto 50, tope 200): el catálogo del mayorista de un proveedor vinculado en su moneda, con `priceList { name, discountPercent }` y, por variante, base, descuento y precio de lista con IVA más `unitCost` sin IVA (ver [Mayorista: órdenes vinculadas](#mayorista-órdenes-de-compra-vinculadas)). `404 suppliers.supplier.not_found`, `422 purchases.order.supplier_not_linked`, `403 wholesale.relationship.inactive`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | `purchases.order.manage`                                                                                                                                           |
 | `/api/v1/tenants/{tenantId}/wholesale/price-lists/preview`                            | `POST` (la lista sin guardar, `{ adjustmentPercent, visibility, categoryIds, exclusions }`: hasta 20 variantes con precio base y de lista y `totalProducts`; no escribe). Las listas mismas están en `/catalog/price-lists` desde el spec 2026-11-22. Módulo `wholesale`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `catalog.price_list.manage` + `wholesale.distributor.read`                                                                                                         |
 | `/api/v1/tenants/{tenantId}/wholesale/categories`                                     | `GET` (las categorías del catálogo como árbol plano `{ id, name, parentId }`, para elegir la visibilidad sin `catalog.product.read`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | `catalog.price_list.manage` + `wholesale.distributor.read`                                                                                                         |
@@ -2120,8 +2120,10 @@ en el `PUT` conserva el guardado).
   sí pide la tasa del envío. Cambiar la empresa después no toca los documentos ya emitidos. En POS, la caja
   congela `company_charges_vat` al abrirse.
 - **Tasas por defecto.** Crear una empresa colombiana que cobra IVA, o pasar una a «cobra IVA» en Colombia,
-  siembra «IVA 19 %», «IVA 5 %» y «Exento» si el tenant no tiene ninguna tasa de IVA activa de `CO`, y fija
-  la de 19 % como tasa del envío si estaba vacía (`CompanyDefaultTaxRates`, en Bootstrapper, bajo un
+  siembra «IVA general» (19 %), «IVA reducido» (5 %) y «Exento» si el tenant no tiene ninguna tasa de IVA activa de `CO`
+  (en España: «IVA general» 21 %, «IVA reducido» 10 %, «IVA superreducido» 4 % y «Exento»; el nombre no lleva el
+  porcentaje, que es su propio campo, y las tasas ya sembradas con el nombre viejo no se renombran), y fija
+  la general del país como tasa del envío si estaba vacía (`CompanyDefaultTaxRates`, en Bootstrapper, bajo un
   advisory lock por tenant). Salta la que ya exista con el mismo nombre y porcentaje, activa o no. Corre
   después de guardar la empresa: si falla, queda un `Warning` y la empresa se guarda igual. Una prueba de
   integración que necesite el tenant sin tasa del envío la borra después de crear la empresa
@@ -2434,6 +2436,33 @@ código de esta versión y el backend detenido, en orden **Pos → Quotations �
 `AddOrderExternalKey`, `AddProductPrices`); el `Down` de Catalog pierde las variantes que no son la que vuelve, con sus
 precios y escalas, los códigos de barras, la galería salvo la principal y la biblioteca de opciones (el historial de
 precios se queda en el producto, sin la variante). Los comandos y el detalle están en el § 13 del handoff.
+
+### Importar productos desde Excel
+
+Tarjeta 549. Tres pasos, como la importación de empleados y la de contratos de servicio: se baja la plantilla
+(`GET /catalog/products/import/template`, `plantilla-productos.xlsx`), se sube el archivo y se pide una **vista previa que no
+escribe nada** (`POST .../import/preview`, multipart `file`) y se confirma reenviando **el mismo archivo** (`POST .../import`). Las tres
+rutas exigen `catalog.product.manage` (también la plantilla) y responden 403, nunca 404, a otro tenant. El archivo no se guarda: la
+confirmación vuelve a analizarlo entero, y si alguna fila tiene error responde 422 `catalog.import.rows_invalid` sin escribir. Sin
+errores escribe todo en **un solo guardado** (productos, variantes, precios, escalas, historial de precios y auditoría), así que una
+falla a mitad no deja nada. Las columnas son las de la exportación (`ProductSheetColumns`, que lee también el export): un libro
+exportado se puede editar y volver a subir, y si no cambia nada tampoco sube la versión de ningún producto ni deja historial.
+
+- **Alta o actualización por `Código`**, que es el de la **variante**. Un código nuevo crea un producto **sin opciones**; uno que ya
+  existe actualiza esa variante y los datos de su producto. Una columna que no viene no toca lo guardado; con la columna presente, un
+  código de barras, una descripción o una tasa vacíos los limpian, un `Estado` vacío es `Activo`, y un precio, un descuento o un
+  `Maneja inventario` vacíos conservan lo guardado. Las columnas `Final …` se ignoran.
+- **Topes:** 1000 filas con datos y 10 MB (comprimido; 40 MB descomprimido). Errores de archivo, todos 422 sin mapa `errors`:
+  `catalog.import.file_required`, `extension_invalid`, `too_large`, `unreadable`, `header_mismatch`, `empty`, `too_many_rows` y
+  `rows_invalid`. Los de fila viajan dentro de `errors[]` de la vista previa con su `field` (`catalog.import.row.*`).
+- **Límites de la v1** (decisión pendiente del owner): no crea productos con opciones ni variantes nuevas en uno existente
+  (`variant_not_supported`), no crea escalas (`scale_not_found`: sólo cambia el descuento de las que ya existen), no borra un precio con
+  la celda vacía y no toca categoría, galería, tipo, unidad, visibilidad en la tienda ni costos.
+- **Productos de Shopify:** nombre, código de barras, precios base y estado los administra la tienda y dan
+  `catalog.import.row.managed_externally`; la descripción, la tasa, `Maneja inventario` y los descuentos de las escalas que ya existen
+  sí se importan (`ExternallyManagedProducts.ChangesFromImport`, la misma lista que el `PUT`).
+- Las carreras entre el análisis y el guardado las cierra `CatalogUnitOfWork`: `412 concurrency.conflict` y 422
+  `catalog.product.code_taken` / `catalog.variant.barcode_taken`, sin que se guarde nada.
 
 ### Código y nombre del producto en cada línea
 
@@ -3065,18 +3094,49 @@ enviarla, crea el pedido en el tenant mayorista (`source: "Wholesale"`, `externa
 
 - **Catálogo:** `GET …/purchases/suppliers/{supplierId}/catalog` exige la relación `Active` entre los dos tenants y sólo muestra lo
   visible en la lista del distribuidor. El costo de la orden es el precio de lista sin IVA; la línea congela base, descuento y
-  precio de lista con IVA.
+  precio de lista con IVA. Los importes salen del precio con IVA, con la misma cuenta del pedido del mayorista (spec
+  2026-12-17): total de línea = Round2(cantidad × precio con IVA), IVA = Round2(total × tasa / (100 + tasa)) y subtotal =
+  total − IVA. Al aprobar se guarda el precio con IVA confirmado (`confirmed_list_unit_price`). El detalle suma por línea
+  `unitPriceWithTax` y `total`, y el PDF imprime «Vr. unitario» con IVA y «Vr. total». El total de la orden no incluye
+  envío, excedente de IVA ni retenciones del pedido del mayorista: con alguno de esos, los totales difieren.
+- **Una orden vinculada con `freight` o `withholdings` en el cuerpo responde 422 `validation.failed`** con el mapa `errors` en `freight` /
+  `withholdings` (spec 2026-12-18): sus datos vienen sólo de la aprobación del mayorista.
 - **Enviar** es idempotente por la clave `purchase-order:{comprador}:{orden}`: un reintento adopta el pedido que ya existe con sus
   líneas, sin revalidar. Si el motor de pedidos del mayorista lo rechaza, o su moneda ya no es la de la orden, `409
 purchases.order.wholesaler_rejected` (el código interno queda en el log).
 - **Aprobar** (`POST /orders/{id}/approve`, `quotations.order.manage`) congela el pedido y publica
   `quotations.order.wholesale-approved.v1` con las líneas finales. Compras lo consume con su inbox (`purchases.inbox_messages`,
   consumidor `purchases.wholesale-order-events`) y confirma la orden línea por línea (`Unchanged`, `Changed`, `Rejected`,
-  `Added`), creando en el catálogo propio, en la misma transacción, los productos que no encuentra por código.
+  `Added`), creando en el catálogo propio, en la misma transacción, los productos que no encuentra por código. El evento trae
+  también la foto de los totales del pedido (spec 2026-12-17, rama 1; campos opcionales): `freightSubtotal`, `freightTaxAmount`,
+  `vatSurplus`, `taxAmount`, `total`, `retentionAmount`, `netTotal` y `withholdings[]` (`name`, `ratePercent`, `base`, `amount`).
+  La orden los guarda (migración aditiva `AddWholesalerFreightAndWithholdings`) y su `totals` suma, como campos opcionales,
+  `freightSubtotal`, `freightTax`, `vatSurplus`, `retentionAmount`, `netTotal` y `withholdings[]`; `total` sigue siendo lo
+  facturado y `netTotal` lo que se paga después de retenciones. El PDF y el correo imprimen el envío, la nota de excedente, el
+  desglose por tasa y el neto. Una orden aprobada antes del cambio queda con envío y retenciones en 0.
 - **Cancelar** una orden vinculada en `Sent` anula primero el pedido; aprobado o tocado, `409 purchases.order.not_cancellable`.
   Cancelar o borrar un borrador vinculado también anula el pedido que haya dejado un envío que no terminó de guardarse. La
   anulación del mayorista (`quotations.order.wholesale-cancelled.v1`) cancela la orden salvo si ya se recibió.
 - **Proveedores** suma `linkedRelationshipStatus` (`Active`, `Blocked`, `Invited` o `null`) en la lista y el detalle.
+
+### Orden de compra externa: envío y retenciones a mano
+
+Spec 2026-12-18 (rama 2). Una orden a un proveedor **sin mayorista** registra el envío y las retenciones que el usuario escribe; el
+sistema no calcula el IVA del envío ni la retención, sólo suma. Se guardan en las mismas columnas y en la misma tabla de desglose que la
+foto del mayorista de la orden vinculada (sin migración nueva).
+
+- **Cuerpo** de `POST`, `PUT` (sólo `Draft`) y `POST /preview`, dos campos opcionales:
+  `"freight": { "subtotal": 10000, "tax": 1900 }` y
+  `"withholdings": [ { "name": "Retefuente", "ratePercent": 2.5, "base": 70000, "amount": 1750 } ]`. Ausentes = sin envío ni
+  retenciones; en `PUT` ausentes **borran** lo que había (el cuerpo es la orden entera).
+- **Reglas** (422 `validation.failed`, mapa `errors` con `freight.subtotal`, `withholdings[0].amount`…): montos ≥ 0 con hasta 2
+  decimales (`numeric(14,2)`), `name` no vacío de hasta 120 caracteres, `ratePercent` de 0 a 100 con hasta 3 decimales. Una orden
+  **vinculada** con `freight` o `withholdings` responde 422 en esos campos.
+- **Cuentas:** retención = Σ `amount`; `total` = subtotal + IVA + `freight.subtotal` + `freight.tax`; `netTotal` = `total` − retención;
+  sin excedente de IVA. `requestedTotal` incluye el envío escrito (no cambia al confirmar).
+- **Detalle:** `totals` trae `freightSubtotal`, `freightTax`, `retentionAmount`, `netTotal` y `withholdings[]` como en la vinculada, y la
+  orden suma `freight` y `withholdings[]` tal como se escribieron para repintar el formulario (`null` si no hay). El PDF y el correo
+  imprimen envío, desglose y neto a pagar igual que en la vinculada.
 
 ### RRHH: editar y eliminar cargo y lugar de trabajo
 
@@ -3567,6 +3627,16 @@ formato de slug) y eventos de dominio acumulados internamente
 La columna `Version` está marcada `IsConcurrencyToken()` y se expone como
 `ETag` / `If-Match` en los endpoints HTTP: `428` si falta el encabezado, `412`
 si la versión enviada quedó desactualizada.
+
+El `If-Match` se lee en un solo lugar: `BuildingBlocks.Application.IfMatchPrecondition` (tarjeta 585). Recibe el texto del
+encabezado, no `HttpContext`, así que la usan igual un endpoint (`httpContext.Request.Headers.IfMatch`) y un caso de uso de
+Application que lee el `If-Match` crudo del comando después de autorizar (Hr, Payroll, Scheduling). `RequireVersion` normaliza
+`W/` y comillas y exige un entero; la regla del cero la dice cada llamada con `IfMatchZero.Rejected` (`> 0`) o
+`IfMatchZero.Accepted` (`>= 0`, para el recurso que todavía no tiene fila), sin valor por defecto. `RequireOpaque` devuelve el ETag
+opaco de Tenancy. El mensaje del `428` (`precondition.if_match_required`) lo pone siempre el módulo y no cambia: la lectura común no
+tiene uno propio. Un módulo no escribe su propia lectura: `IfMatchConsolidationTests` falla si aparece una (quitar `W/`, quitar las
+comillas de un ETag o un tipo con `IfMatch` en el nombre) y lista, con su motivo, lo único que se queda: el `If-None-Match` de Wms y
+las comillas del ETag de R2.
 
 ### Outbox e Inbox (ADR 0009)
 
@@ -6713,21 +6783,23 @@ anula. Módulo `coordinadora` (depende de `orders`, no está en `DefaultForNewTe
 categoría `Shipping`. Recogidas, despachos agrupados, conciliación del recaudo y peso por producto quedan fuera (spec §2).
 
 **Contrato.** Es el legacy de Coordinadora, el mismo con el que se regenera `coordinadora-cities.json` (ver [Nombres de ciudad de
-Coordinadora](#nombres-de-ciudad-de-coordinadora)): el AGS (`ws.coordinadora.com/ags/1.5/server.php`) por JSON-RPC 2.0 para
-`Cotizador.cotizar`, y el servidor de guías (`guias.coordinadora.com/ws/guias/1.6/server.php`) por SOAP 1.2 para `Guias_generarGuia`,
-`Guias_imprimirRotulos`, `Guias_rastreoSimple` y `Guias_anularGuia`. Las credenciales viajan dentro de `p`: `nit`, `apikey` y `clave`
-en el AGS; `id_cliente`, `usuario` y `clave` (SHA-256 de la contraseña) en guías. El portal REST nuevo de Coordinadora no se pudo leer
-al diseñar; cinco detalles del contrato legacy quedan por verificar con la primera guía real (spec §9, V-1 a V-5) y cada uno vive en
-un solo lugar del cliente. Las URL y el `xmlns` de guías salen de la sección `Coordinadora` de la configuración (`AgsUrl`, `GuidesUrl`,
-`GuidesNamespace`; vacías valen las de producción, y el sandbox se usa cambiándolas en el ambiente).
+Coordinadora](#nombres-de-ciudad-de-coordinadora)): los dos servidores hablan **JSON-RPC 2.0** por `POST` con `application/json`: el AGS
+(`ws.coordinadora.com/ags/1.5/server.php`) para `Cotizador.cotizar`, y el servidor de guías (`guias.coordinadora.com/ws/guias/1.6/server.php`)
+para `Guias.generarGuia` y `Guias.imprimirRotulos`. El spec de 2026-11-21 supuso SOAP 1.2 para guías (copiando un cliente PHP público)
+y Coordinadora contestaba un error genérico; el owner probó el JSON-RPC en Postman y el contrato quedó en `docs/superpowers/specs/2026-12-17-coordinadora-guias-json-rpc-design.md`. Las
+credenciales viajan dentro de `p` (AGS: `nit`, `apikey`, `clave`) o de `params` (guías: `usuario` y `clave` = SHA-256 de la contraseña;
+`id_cliente` como número, que debe ser numérico en la conexión). **Rastreo y anulación (`Guias.rastreoSimple`, `Guias.anularGuia`) no
+tienen contrato verificado (V-5): el cliente no las llama** y `/track` y `/cancel` responden `503 coordinadora.unavailable` hasta que
+el owner pase sus respuestas. Las URL salen de la sección `Coordinadora` de la configuración (`AgsUrl`, `GuidesUrl`; vacías valen las de
+producción, y el sandbox se usa cambiándolas en el ambiente).
 
 **Conexión.** El tenant crea la conexión `coordinadora` en Integrations (una por tenant) con su NIT y los dos juegos de credenciales
 (cifradas, como las demás). El probador sólo comprueba que el AGS responde (`Cotizador.departamentos`, sin credenciales): ninguna lectura
 barata las verifica, así que se confirman con la primera cotización y la primera guía. La configuración vive bajo
 `/api/v1/tenants/{tenantId}/coordinadora/connections/{connectionId}/settings` (`coordinadora.settings.manage`; `GET` y `PUT` con
 `If-Match`: sin él 428, con una versión vieja 412): el remitente (nombre, dirección, teléfono y ciudad de Geography), `accountCode`,
-`productCode`, `serviceLevel`, `div`, el paquete por defecto (`defaultPackage`: alto, ancho y largo en cm y peso en kg; el catálogo no
-tiene medidas), `packagingType` (`ubl`), `declaredValueMinimum`, `collectOnDelivery` (nace apagado) y `labelFormat`. El `GET` trae
+`productCode`, `serviceLevel` (nulo, o uno de `1`, `22` o `26`; con otro entero el `PUT` responde `422 validation.failed` con `errors.serviceLevel`, y el dominio `coordinadora.settings.service_level_not_allowed`), `div`, el paquete por defecto (`defaultPackage`: alto, ancho y largo en cm y peso en kg; el catálogo no
+tiene medidas), `packagingType` (`ubl`), `declaredValueMinimum`, `collectOnDelivery` (nace apagado) y `labelFormat`, que es el **`id_rotulo`** de `Guias.imprimirRotulos` (sin valor por defecto: depende de la cuenta, y es el número del rótulo; sin él, o con un valor guardado que no es numérico como el `PDF` de antes, el rótulo en vivo responde `422 coordinadora.settings.value_invalid` y no se llama). En el código es `LabelId`; el nombre JSON y la columna `label_format` no cambian. El `GET` trae
 `readiness` con lo que falta (`sender_incomplete`, `sender_city_not_served`, `package_defaults_missing`).
 
 **La guía.** Bajo `/api/v1/tenants/{tenantId}/orders/{orderId}/coordinadora-shipment` (permiso `coordinadora.shipment.manage`, de
@@ -6739,9 +6811,9 @@ fábrica `admin` y `advisor`; el handler revalida tenant y permiso: 403, nunca 4
 | `GET` | `/preview` | La petición armada (sin credenciales) o los faltantes, y el paquete y el valor declarado que se usarían |
 | `POST` | `/quote` | `Cotizador.cotizar` con los mismos datos; devuelve el `result` crudo y el flete total si se pudo leer. Cuerpo opcional con `package` y `declaredValue` |
 | `POST` | `/` | Genera la guía. Cuerpo opcional igual al de `quote` |
-| `GET` | `/label` | El PDF del rótulo: el guardado al crear o `Guias_imprimirRotulos` en vivo |
-| `POST` | `/track` | `Guias_rastreoSimple`; guarda `trackingStatus`, `trackingDetail` y `trackedAt` |
-| `POST` | `/cancel` | `Guias_anularGuia`; la fila pasa a `Cancelled` y el pedido queda libre |
+| `GET` | `/label` | El PDF del rótulo: el `pdf_rotulo` guardado al crear o `Guias.imprimirRotulos` en vivo con el `labelFormat` |
+| `POST` | `/track` | `Guias.rastreoSimple`: sin contrato (V-5), `503 coordinadora.unavailable` sin llamar; la fila no cambia |
+| `POST` | `/cancel` | `Guias.anularGuia`: sin contrato (V-5), `503 coordinadora.unavailable` sin llamar; la fila sigue `Created` |
 | `POST` | `/resolve` | `{ "outcome": "exists", "guideNumber": "…" }` o `{ "outcome": "missing" }`, sólo desde `Unknown` |
 
 - Si falta algo (pedido anulado o de recogida, sin líneas físicas, transportadora distinta de Coordinadora, destinatario sin
@@ -6750,14 +6822,17 @@ fábrica `admin` y `advisor`; el handler revalida tenant y permiso: 403, nunca 4
 - Un candado por pedido (`pg_advisory_xact_lock(20261121, …)`) serializa el envío, y el índice único parcial
   `IX_shipments_tenant_order_live` cierra la carrera (`409 coordinadora.shipment.already_exists`). Con una fila viva (`Pending`,
   `Created` o `Unknown`) el `POST` la devuelve tal cual. **Nunca reenvía**: Coordinadora no tiene clave de idempotencia, así que un
-  timeout o un 5xx deja la fila `Unknown` y la resuelve una persona mirando en Coordinadora.
-- El valor declarado es el total con IVA de las líneas (nunca por debajo de `declaredValueMinimum`); el recaudo contraentrega va
-  sólo con el pedido contraentrega **y** `collectOnDelivery` prendido.
+  timeout, cualquier 5xx (con o sin `error`: el servidor pudo fallar después de crear la guía) o una respuesta ilegible deja la fila `Unknown` y la resuelve una persona mirando en Coordinadora. Un `error` JSON-RPC con HTTP 2xx o 4xx, o un `result.error`, es un rechazo: la fila queda `Rejected`, el pedido queda libre y el mensaje de Coordinadora llega a `errorDetail`.
+- El valor declarado es el total con IVA de las líneas (nunca por debajo de `declaredValueMinimum`); el recaudo contraentrega no se
+  arma todavía: con el pedido contraentrega **y** `collectOnDelivery` prendido el armador devuelve el faltante
+  `collect_on_delivery_unsupported`, porque el contrato probado sólo dice que `recaudos` es un arreglo y no la forma de sus elementos.
 - El pedido no cambia por tener guía: `Order` no guarda el número y el Excel de pedidos sigue igual (spec §9, P-2).
 
 **Seguridad.** Las tres claves no salen a logs, auditoría, `request_json` ni respuestas; `request_json`, `error_detail` (lo que dijo
 Coordinadora, recortado a 200) y `label_pdf` llevan datos del destinatario y sólo los devuelven `…/preview` y `…/label` a quien tiene
-el permiso de guías. Los clientes HTTP `coordinadora` e `integrations.coordinadora` no tienen loggers ni siguen redirecciones.
+el permiso de guías. Los clientes HTTP `coordinadora` e `integrations.coordinadora` no tienen loggers ni siguen redirecciones. El cliente de guías sí
+escribe un log `Warning` por rechazo o falla sin respuesta, pero sólo con la operación, la conexión, el código o el motivo y la longitud del
+mensaje: nunca el cuerpo, las credenciales, un PDF ni el texto libre de Coordinadora (que puede repetir el destinatario).
 
 **Despliegue.**
 
@@ -6769,15 +6844,15 @@ el permiso de guías. Los clientes HTTP `coordinadora` e `integrations.coordinad
 3. Prende el módulo al tenant desde la consola de operador, crea la conexión, configura el remitente y el paquete, y cotiza antes de
    generar la primera guía: la cotización confirma las credenciales del AGS y la primera guía las de guías.
 
-**Lo que se mira en la primera guía real** (spec §9):
+**Lo que se mira en la primera guía real** (spec §9; V-1 a V-3 se resolvieron con el contrato JSON-RPC probado, `docs/superpowers/specs/2026-12-17-coordinadora-guias-json-rpc-design.md`):
 
 | | Qué | Dónde se corrige |
 | --- | --- | --- |
-| V-1 | El `xmlns` del cuerpo SOAP de guías y que el servidor acepte SOAP 1.2 | `Coordinadora:GuidesNamespace`, `CoordinadoraSoap` |
-| V-2 | El campo del PDF en `Guias_generarGuia` e `imprimirRotulos` | `CoordinadoraSoap.Reply.Pdf` |
-| V-3 | El tipo de `recaudos` | `CoordinadoraGuideBuilder` |
+| V-1 | Desaparece: el servidor de guías habla JSON-RPC, no SOAP | — |
+| V-2 | Resuelta: el PDF viene en `pdf_rotulo` (guía) y `rotulos` (rótulo); `pdf_guia` no se guarda | `CoordinadoraApiClient` |
+| V-3 | Resuelta: `recaudos` es un arreglo. Falta la forma de sus elementos | `CoordinadoraGuideBuilder` |
 | V-4 | `Cotizador.cotizar` por JSON-RPC con `params: {"p": …}` y la forma de su `result` | `CoordinadoraApiClient.QuoteAsync` |
-| V-5 | Los campos de `Guias_rastreoSimple` | `CoordinadoraApiClient.TrackAsync` |
+| V-5 (abierta) | El contrato JSON-RPC de `Guias.rastreoSimple` y `Guias.anularGuia` | `CoordinadoraApiClient.TrackAsync`, `CancelGuideAsync` |
 
 ### Contratos de servicio (cobros recurrentes)
 
@@ -6937,7 +7012,7 @@ que el frontend; `ProjectsSiigoCodes` lee `siigo.variant_links` por nombre (ver 
 Rebanada 2 de 6 de «Proyectos» (spec `docs/superpowers/specs/2026-12-15-proyectos-cotizacion-alcance-design.md`, tarjeta 489 del
 tablero). **Vive en `Modules.Quotations`**, no en `Modules.Projects`: la cotización ya tiene numeración, impuestos e historial, y
 `QuotationsLayerTests` impide que `Quotations.Application` referencie `Projects.*` (y al revés), así que todo lo que cruza va por
-puertos con adaptador en Bootstrapper (`ProjectRoleDirectory`, `PipelineActiveMembers` como `IQuotationActiveMembers`,
+puertos con adaptador en Bootstrapper (`ProjectRoleDirectory`, `QuotationProjectMembers` como `IQuotationProjectMembers`,
 `ProjectCommentAttachmentStorage`, `ProjectRoleQuotationCounts`). El líder crea la cotización directamente, sin ticket, y el estimador
 arma fases, ítems y horas **sin ver precios**.
 
@@ -7150,7 +7225,8 @@ líder envía la cotización al correo del cliente con un **enlace de aprobació
 | --- | --- | --- |
 | `POST /send` (sin cuerpo) | sí (428 sin él, 412 con una versión vieja) | Desde «lista», sin enviar o ya enviada (reenviar). 200 con el `ProjectQuotationDto` y su `ETag`. `422 quotation.project.stage_invalid`, `quotation.quotation.not_editable`, `quotation.project.pricing_incomplete` (con `missing[]`), `quotation.project.customer_email_required` y `quotation.send.unrecorded` (el correo salió y no se pudo guardar el evento); `409 quotation.send.in_progress`; `502 quotation.project.email_failed` (la cotización vuelve a como estaba y se puede reintentar) |
 
-`allowedActions` suma `Send` (al final) en «lista» sin enviar y en enviada, y `Update` y `Void` también en enviada; el detalle suma `sentAt`.
+`allowedActions` suma `Send` (al final) en «lista» sin enviar y en enviada, y `Update` y `Void` también en enviada; el detalle suma `sentAt` y `customerEmail` (el correo de la ficha del cliente al que saldrá el envío, `null` si no tiene o es sólo espacios; lo
+lee todo lector del detalle).
 El historial deja `Sent`, `Resent` o `SendFailed`; se publica `quotations.quotation.sent.v1` sólo con el envío aceptado. El correo lleva
 `{Notifications:AppBaseUrl}/cotizacion/{tenantSlug}#token=…`: el token va en el fragmento, que el navegador nunca manda al servidor, así que
 no queda en el log de acceso de la SPA. La pantalla lo lee de `location.hash`, lo quita de la barra y lo manda en el cuerpo de las rutas públicas.
@@ -7159,7 +7235,8 @@ no queda en el log de acceso de la SPA. La pantalla lo lee de `location.hash`, l
 
 | Método y ruta | Límite | Qué hace |
 | --- | --- | --- |
-| `POST /api/v1/public/projects/{tenantSlug}/quotation/lookup` `{ token }` | 30/min | 200 con `{ tenantName, logoUrl, state: Open\|Approved, quotation, approval: { approvedOn, acceptedOptionalPhaseIds } \| null }` |
+| `POST /api/v1/public/projects/{tenantSlug}/quotation/lookup` `{ token }` | 30/min | 200 con `{ tenantName, logoUrl, state: Open\|Approved, quotation, approval: { approvedOn, acceptedOptionalPhaseIds } \| null, regional: { timeZone, dateFormat, numberFormat } }` (`regional` es el formato guardado de la empresa, siempre viaja, y viaja también en `approve`) |
+| `POST /api/v1/public/projects/{tenantSlug}/quotation/preview` `{ token, acceptedOptionalPhaseIds: [] }` | 60/min | 200 con `{ totals: { base, tax, total, totalWithOptional } }`: el total que quedaría al aprobar con esa selección, el mismo que `approve` congela; no escribe nada. Con la cotización aprobada por este enlace es `409` |
 | `POST /api/v1/public/projects/{tenantSlug}/quotation/approve` `{ token, acceptedOptionalPhaseIds: [] }` | 10/min | 200 con el mismo cuerpo y `state: Approved`; aprobar otra vez devuelve la aprobada |
 
 `quotation` es la vista del cliente (sin tarifas, sugerido, comentarios ni lo que pidió el cliente). Errores: `404 quotation.approval.not_found`
@@ -7168,6 +7245,318 @@ no queda en el log de acceso de la SPA. La pantalla lo lee de `location.hash`, l
 
 **Persistencia.** `quotations.project_approval_links` (sólo el SHA-256 del token; sin IP ni navegador). La migración `AddProjectApprovalLinks`
 sólo crea la tabla y sus índices. La rebanada 5 tiene que estar en producción antes.
+
+### Proyectos (crear el proyecto desde la cotización aprobada)
+
+Rebanada 1 de 8 de la entrega 2 de «Proyectos» (spec `docs/superpowers/specs/2026-12-19-projects-from-quotation-design.md`, tarjeta 557 del
+tablero): el **proyecto** (`Project`) con sus **épicas** (`ProjectEpic`) e **historias** (`ProjectStory`), que nace de una cotización de proyecto
+`Approved`. Una épica por fase incluida (una fase opcional es épica sólo si el cliente la aceptó al aprobar: `QuotedScope.IncludedPhases`, una
+sola fuente) y una historia por ítem en `ToDo`, con clave `HU-1…` correlativa por proyecto; los ítems sueltos nacen como historias sin épica.
+El **alcance cotizado** (`QuotedScope`, `jsonb`) es una foto inmutable del alcance aprobado **sin precios ni tarifas**: editar la cotización
+después no la cambia. Projects lee la cotización por un puerto propio (`IProjectsQuotationSource`, adaptador `ProjectsQuotationSource` en
+Bootstrapper, que no decide nada) y los miembros por `IProjectsMemberDirectory` (adaptador `ProjectsMemberDirectory`).
+
+**Permiso nuevo:** `projects.work` («Trabajar el tablero», categoría «Proyectos», forma `projects.project`, acción `work`), de núcleo con
+`OfferedWith = [projects]`. De fábrica sólo `admin` lo tiene; ninguna plantilla de rol; conceder a otro rol pasa por el techo de privilegios.
+Elegible como responsable es el miembro `Active` cuyos roles conceden `projects.work` **o** `projects.manage`.
+
+**Rutas**, bajo `/api/v1/tenants/{tenantId}/projects` (otra empresa en la ruta: `403 authorization.denied`; un proyecto de la propia empresa que
+no existe: `404 projects.project.not_found`):
+
+| Método y ruta | Política | Qué hace |
+| --- | --- | --- |
+| `GET /?status=&q=` | `projects.read` | `{ items[{ id, name, customerName, quotationId, quotationNumber, responsibleName, status, storiesDone, storiesTotal, epicsTotal }], quotationsWithoutProject[{ id, number, name, customerName }] }`; este último es `null` sin `projects.manage`. `status`: `Active` o `Paused` (por nombre; otro valor es `422 validation.failed` en `status`). `q` busca sin comodines por nombre del proyecto o del cliente |
+| `GET /quotations/{quotationId}/project-preview` | `projects.manage` | Épicas e historias que nacerían, fases opcionales excluidas y el líder como responsable sugerido (`leadMemberId`, `null` si no es elegible). Los ítems sueltos no se muestran |
+| `POST /from-quotation` `{ quotationId, name, responsibleMemberId }` | `projects.manage` | `201` con el tablero y `Location`. Audita `projects.project.created` en la misma transacción |
+| `GET /{id}` | `projects.read` | El tablero: épicas por `position`, historias por `number`, `column` por nombre, `loggedMinutes` (suma de sus registros de tiempo), `allowedActions` y `pausedActions` según permisos y estado (ver abajo) |
+| `GET /{id}/quoted-scope` | `projects.read` | Fases (también las opcionales no aceptadas, con `accepted: false`), ítems, supuestos, exclusiones y horas por rol, con los nombres de rol y tipo de servicio; `404 projects.project.no_quoted_scope` en un proyecto sin cotización |
+| `GET /members` | `projects.read` | `[{ memberId, name, email }]` de los miembros elegibles, por nombre |
+
+Errores: `404 projects.quotation.not_found`; `422 projects.project.quotation_not_approved` (sin plan o no `Approved`);
+`409 projects.project.quotation_has_project` (también la carrera de dos creaciones: lo traduce `ProjectsUnitOfWork` desde el índice único
+`IX_projects_tenant_quotation`, no la comprobación previa); `422 projects.project.responsible_not_eligible` (con `errors.responsibleMemberId`);
+`422 validation.failed` con `errors.name`, `errors.quotationId` o `errors.responsibleMemberId`.
+
+**Migración:** `Projects` `AddProjects` (tablas `projects`, `project_epics` y `project_stories`), aditiva: el `Up` sólo crea.
+**Eliminar una empresa:** las tres tablas nuevas van en `ProjectsTenantDataPurger`.
+
+### Proyectos (detalle, edición y movimiento de historias)
+
+Rebanada 2 de 8 de la entrega 2 de «Proyectos» (spec `docs/superpowers/specs/2026-12-19-projects-story-detail-edit-move-design.md`, tarjeta 559
+del tablero). El equipo lee el detalle de una historia, la edita y la mueve entre columnas con `projects.work`.
+
+**Rutas**, bajo `/api/v1/tenants/{tenantId}/projects` (otra empresa en la ruta: `403 authorization.denied`; proyecto inexistente:
+`404 projects.project.not_found`; historia que no es del proyecto: `404 projects.story.not_found`):
+
+| Método y ruta | Política | Qué hace |
+| --- | --- | --- |
+| `GET /{id}/stories/{storyId}` | `projects.read` | `ProjectStoryDetailDto`: `{ id, key, title, description?, column, epicId?, assigneeMemberId?, assigneeName?, dueDate?, outOfScope, quotedItem? { text, detail?, phaseName?, serviceTypeName? }, criteria[{ id, text, done }], activity[{ at, actorName, kind, from?, to? }], allowedActions[], pausedActions: string[] }`, con `ETag` (la versión del proyecto). `pausedActions` viaja siempre: `[]` con el proyecto activo y, pausado, lo que la persona podría hacer al reanudar. `quotedItem` es `null` en una historia sin ítem cotizado y sale de la foto `QuotedScope`; `phaseName` es `null` en un ítem suelto. La actividad llega de la más nueva a la más vieja |
+| `PUT /{id}/stories/{storyId}` `{ title, description?, assigneeMemberId?, epicId?, dueDate?, criteria[{ id?, text, done }] }` | `projects.work` | Reemplaza los criterios (id ausente = nuevo, omitido = se quita). Responde el detalle con `ETag`. Sin cambios no deja actividad, no sube la versión ni audita |
+| `POST /{id}/stories/{storyId}/move` `{ column }` | `projects.work` | `column` por nombre (`ToDo`, `InProgress`, `InReview`, `Done`, sin distinguir mayúsculas); cualquier columna, también hacia atrás. Responde el detalle con `ETag` |
+
+**Concurrencia:** `PUT` y `move` exigen `If-Match` con la versión del proyecto (`Project.Version`, la que trae el tablero y el `ETag`): sin él,
+`428 precondition.if_match_required`; vieja, `412 concurrency.conflict`. Dos personas que mueven historias distintas a la vez chocan: la segunda relee.
+
+**Errores:** `422 projects.story.assignee_not_eligible` (`errors.assigneeMemberId`; sólo se valida si el responsable cambia, y quitarlo siempre se
+permite), `422 projects.story.epic_not_found` (`errors.epicId`), `422 validation.failed` (`title` obligatorio y hasta 2000, `description` hasta
+4000, `criteria` hasta 50, `criteria[n].text` obligatorio y hasta 500, `criteria[n].id` repetido o ajeno a la historia, `column` desconocida) y
+`403` sin `projects.work` (también sin membresía activa de quien llama).
+
+**`allowedActions`:** `MoveStory` y `EditStory` con `projects.work`, vacía sin él; el tablero (`GET /{id}`) y el detalle usan el mismo cálculo
+(`ProjectBoardActions`).
+
+**Actividad** (`ProjectStoryActivity`, append-only con `Ordinal` por historia): `Created` al crear la historia, `Moved` (`from`/`to` columnas),
+`Assigned` (`from`/`to` nombres de miembro, `null` = sin asignar) y `Edited` (una por `PUT` que cambia algo más). La escribe el agregado y la
+guarda `ProjectsUnitOfWork` en el mismo `SaveChanges` que el cambio. La auditoría (`projects.story.updated`, `projects.story.moved`) va por
+`IProjectsAuditPublisher`.
+
+**Migración:** `Projects` `AddStoryDetail`, aditiva: el `Up` sólo agrega `description`, `due_date` y `activity_count` a `project_stories` y crea
+`project_story_criteria` y `project_story_activities`. **Eliminar una empresa:** las dos tablas nuevas van en `ProjectsTenantDataPurger`.
+
+**Cotización de proyecto:** el líder y el estimador de una cotización de proyecto tienen que ser miembros elegibles de Proyectos (`Active` con
+`projects.work` o `projects.manage`, la misma regla de `GET /projects/members`); si no, `422 quotation.project.member_invalid` con el campo
+(`leadMemberId` o `estimatorMemberId`). Quotations lo pide por `IQuotationProjectMembers` (antes `IQuotationActiveMembers`) y el adaptador
+`QuotationProjectMembers`, en Bootstrapper, delega en `IProjectsMemberDirectory`. Al editar sólo se valida el id que cambia respecto de lo guardado: un líder o estimador que dejó de ser elegible no impide guardar el resto. El estimador que escribe el consumidor de eventos de Soporte no
+pasa por esta validación.
+
+### Proyectos (historia nueva fuera del alcance, borrar historias y épicas)
+
+Rebanada 3 de 8 de la entrega 2 de «Proyectos» (spec `docs/superpowers/specs/2026-12-19-projects-story-out-of-scope-delete-epics-design.md`,
+tarjeta 561 del tablero). Quien tiene `projects.manage` agrega al tablero trabajo que no estaba cotizado, borra lo agregado que no tiene tiempo y crea
+y renombra épicas.
+
+**Rutas**, bajo `/api/v1/tenants/{tenantId}/projects`, todas con `projects.manage` (otra empresa en la ruta: `403 authorization.denied`; proyecto
+inexistente: `404 projects.project.not_found`):
+
+| Método y ruta | Cuerpo | Respuesta |
+| --- | --- | --- |
+| `POST /{id}/stories` | `{ title, epicId?, serviceTypeId? }` | `201` con `ProjectStoryDetailDto` (`ETag` y `Location` de la historia): la historia queda en `ToDo` con la clave `HU-n` siguiente |
+| `DELETE /{id}/stories/{storyId}` | sin cuerpo | `200` con el tablero entero (`ProjectBoardDto`) sin la historia |
+| `POST /{id}/epics` | `{ name }` | `201` con el tablero entero; la épica nueva va al final (`sourcePhaseId` `null`) |
+| `PUT /{id}/epics/{epicId}` | `{ name }` | `200` con el tablero entero; conserva su posición. Con el mismo nombre (sin contar espacios de borde) no sube la versión ni audita |
+
+Las cuatro exigen `If-Match` con la versión del proyecto (la del tablero, `version`): sin él, `428 precondition.if_match_required`; vieja,
+`412 concurrency.conflict`. Las escrituras devuelven el tablero entero porque la pantalla lo repinta de una vez (backend for frontend). Sólo `POST /stories` pone `ETag`; las otras tres no lo ponen y la pantalla lee la versión nueva del cuerpo (`version`; la SPA es de otro origen y CORS no expone el `ETag`).
+
+**Historia nueva.** En un proyecto con `quotationId` nace `outOfScope: true` y `serviceTypeId` es obligatorio (la pantalla siembra el de la épica; el
+backend no pone un tipo por defecto); `quotedItem` es `null`, `outOfScopeCount` sube y la actividad trae una `Created`. En un proyecto en blanco
+nace `outOfScope: false` y `serviceTypeId` **se ignora** (P9): ni se valida ni se guarda. El tipo de servicio viaja en el detalle como
+`serviceTypeId` y `serviceTypeName` (`null` en una historia del alcance, cuyo tipo sigue en `quotedItem`).
+
+**Borrar una historia (P14).** Sólo una historia agregada (`outOfScope`) sin registros de tiempo; en un proyecto en blanco, cualquiera sin tiempo.
+El tiempo lo responde la costura `IProjectStoryTimeProbe` (`ProjectStoryTimeProbe` responde siempre `false` hasta la rebanada 7, que la reemplaza
+por la consulta a su tabla). Al borrar se van con la historia sus criterios y su actividad, en el mismo `SaveChanges` (`ProjectsUnitOfWork`). Si otra petición le agrega actividad (la mueve o la edita) justo antes del borrado, la FK responde y la unidad de trabajo la traduce a `412 concurrency.conflict`, no a 500.
+
+**Claves que no se reutilizan.** `projects.last_story_number` es el contador de claves del proyecto: `AddStory` lo sube y nunca baja, así que
+borrar `HU-5` no deja `HU-5` libre (la siguiente es `HU-6`). Dos altas concurrentes sobre la misma versión: la segunda recibe `412`, ya sea por la
+versión o por el índice único del número.
+
+**Errores:** `422 projects.story.service_type_required` (`errors.serviceTypeId`), `422 projects.story.service_type_not_found`
+(`errors.serviceTypeId`; archivado cuenta como no encontrado), `422 projects.story.epic_not_found` (`errors.epicId`), `422 projects.story.from_quoted_scope`
+(borrar una del alcance), `422 projects.story.has_time` (borrar con tiempo), `404 projects.epic.not_found` (épica que no es del proyecto),
+`422 validation.failed` (`title` obligatorio y hasta 2000, `epicId` y `serviceTypeId` sin `Guid.Empty`; `name` de la épica obligatorio y hasta 200)
+y `403` sin `projects.manage`.
+
+**`allowedActions`:** el tablero (`GET /{id}`) suma `CreateStory`, `CreateEpic` y `RenameEpic` con `projects.manage`; el detalle de la historia
+suma `DeleteStory` sólo si quien llama tiene `projects.manage` y la historia se puede borrar (agregada y sin tiempo). Los valores anteriores
+(`MoveStory`, `EditStory`, con `projects.work`) no cambian.
+
+**Auditoría:** `projects.story.created`, `projects.story.deleted`, `projects.epic.created` y `projects.epic.renamed`, por
+`IProjectsAuditPublisher`.
+
+**Migración:** `Projects` `AddStoryNumberCounter`, aditiva: el `Up` sólo agrega `last_story_number` (entero, no nulo, default 0) a `projects` y
+la llena con el `MAX(number)` de las historias de cada proyecto; no borra ni pisa ningún valor guardado. **Eliminar una empresa:** no hay tabla
+nueva, `ProjectsTenantDataPurger` no cambia.
+
+### Proyectos (proyecto en blanco)
+
+Rebanada 4 de 8 de la entrega 2 de «Proyectos» (spec `docs/superpowers/specs/2026-12-19-projects-blank-project-design.md`, tarjeta 563 del
+tablero). Un **proyecto en blanco** es un proyecto sin cotización detrás (`QuotationId` `null`, creado por `Project.CreateBlank`) para trabajos que
+no pasaron por una cotización de proyecto; su cliente es obligatorio. Nace `Active`, sin épicas ni historias, con `version` 1.
+
+**Ruta**, bajo `/api/v1/tenants/{tenantId}/projects` (otra empresa en la ruta: `403 authorization.denied`):
+
+| Método y ruta | Política | Qué hace |
+| --- | --- | --- |
+| `POST /` `{ name, customerId, responsibleMemberId }` | `projects.manage` | `201` con el tablero entero (`ProjectBoardDto`, el mismo de `POST /from-quotation`) y `Location` `/api/v1/tenants/{tenantId}/projects/{id}`: `quotationId` y `quotationNumber` viajan `null`, `customerName` es la foto del nombre del cliente, `epics` y `stories` `[]`. Sin `If-Match` (es un alta). Audita `projects.project.created` por `IProjectsAuditPublisher`, en el mismo `SaveChanges` |
+
+Todo el cuerpo es anulable para que un campo ausente responda `422` con su clave en `errors` y no un `400` del binding. Un proyecto en blanco aparece en
+`GET /` con `quotationId` y `quotationNumber` `null` y no saca a ninguna cotización de `quotationsWithoutProject`; `GET /{id}/quoted-scope` responde
+`404 projects.project.no_quoted_scope`; `allowedActions` es la misma lista que la de un proyecto con cotización (no hay acción de «ver el alcance
+cotizado»: la pantalla decide ese botón por `quotationId`).
+
+**Los cuatro 422, en este orden:** `validation.failed` (`errors.name`, `errors.responsibleMemberId`) antes que `projects.project.customer_required`
+(`errors.customerId`: sin cliente o `Guid.Empty`), éste antes que `projects.project.customer_not_found` (`errors.customerId`: no existe, es de otra
+empresa o está inactivo) y `projects.project.responsible_not_eligible` (`errors.responsibleMemberId`). No se pueden juntar: `ValidationException`
+siempre responde `validation.failed` y el contrato pide su propio código para el cliente.
+
+**Cliente.** Projects lee el cliente por un puerto propio (`IProjectsCustomerLookup`, adaptador `ProjectsCustomerLookup` en Bootstrapper: proyección
+tipada de `CustomersDbContext` sobre `Id`, `Name` e `IsActive`, que no decide nada; que un inactivo cuente como no encontrado lo decide el caso de uso).
+
+**Integridad con Clientes.** Un proyecto en blanco es la primera fila de Proyectos cuya referencia al cliente no protege nadie más:
+- *Escritor:* `ProjectsUnitOfWork` guarda con `CustomerReferenceWrites` (candado compartido del cliente y comprobación de existencia en la misma
+  transacción) en **toda** alta de proyecto, en blanco o desde cotización. Si el borrado gana la carrera, el alta responde
+  `422 projects.project.customer_not_found` sin guardar nada.
+- *Borrado:* `POST /customers/bulk-delete` bloquea a un cliente con cualquier proyecto, en cualquier estado, con el motivo nuevo `projects` en
+  `blocked[].reasons` (`CustomerDeletionBlockReasons.Projects`, entre `schedulingAppointments` y `blockedContact`); el de una cotización trae
+  `["quotations", "projects"]`. La etiqueta de pantalla («tiene proyectos») la pone el frontend.
+- *Fusión:* `CustomerMergeReferences` mueve `projects.projects.customer_id` al cliente que queda, sin subir `version` y sin tocar la foto
+  `customer_name`; no entra en `CountAsync` (la vista previa de la fusión no cambia). Cierra también el hueco de la rebanada 1.
+
+**Migración:** ninguna. Las columnas que un proyecto en blanco deja vacías (`quotation_id`, `quotation_number`, `quoted_scope`) ya eran anulables.
+**Eliminar una empresa:** no hay tabla nueva, `ProjectsTenantDataPurger` no cambia.
+
+### Proyectos (agregar después una fase opcional)
+
+Rebanada 5 de 8 de la entrega 2 de «Proyectos» (spec `docs/superpowers/specs/2026-12-19-projects-optional-phase-design.md`, tarjeta 565 del
+tablero). Cuando el cliente acepta más tarde una fase opcional que no aceptó al aprobar, el proyecto la agrega como épica con sus historias,
+dentro del alcance cotizado. Todo vive en `Modules.Projects`; no hay puerto, adaptador ni referencia nueva entre módulos.
+
+| Método y ruta | Política | Qué hace |
+| --- | --- | --- |
+| `POST /api/v1/tenants/{tenantId}/projects/{id}/optional-phases/{phaseId}` | `projects.manage` | Sin cuerpo; exige `If-Match` con la `version`. `201` con el tablero entero (`ProjectBoardDto`) y `Location` `/api/v1/tenants/{tenantId}/projects/{id}`: crea la épica de la fase al final (`sourcePhaseId` = la fase) y una historia por ítem en `ToDo`, con las claves `HU-n` siguientes (nunca una ya entregada) y `outOfScope: false`. Sube la `version` una sola vez. Audita `projects.project.optional_phase_added` (campos `quotedScope`, `epics`, `stories`) por `IProjectsAuditPublisher`, en el mismo `SaveChanges` |
+
+**Errores y su orden:** `403 authorization.denied` (sin `projects.manage` o ruta de otra empresa), `404 projects.project.not_found`, `412
+concurrency.conflict`, `409 projects.project.phase_already_added` (la fase ya está en el proyecto, también una opcional aceptada al aprobar) y `422
+projects.project.phase_not_optional` (la fase no existe en el alcance, es obligatoria, es un id de ítem o el proyecto está en blanco); `428
+precondition.if_match_required` si falta `If-Match`. Una versión vieja responde 412 aunque la fase ya esté o no sea opcional. El 409 vive en
+Application (`ResourceConflictException` no se ve desde Domain); dos `POST` a la vez los separa la versión: uno `201` y el otro `412`.
+
+**Tablero.** `GET /{id}` (y toda escritura que devuelve el tablero) trae `availableOptionalPhases[] { phaseId, name, itemsCount }`: las fases
+opcionales que todavía no están en el proyecto, en el orden del alcance. Viaja **siempre**, vacía (`[]`) en un proyecto en blanco o cuando no queda
+ninguna, también a quien sólo lee. `allowedActions` suma `AddOptionalPhase` con `projects.manage`, después de `RenameEpic`, haya o no fases por agregar.
+
+**De dónde sale la fase.** De la foto del alcance cotizado (`QuotedScope`), no de la cotización: la foto ya guarda todas las fases, también las
+opcionales no aceptadas, y una cotización aprobada no se edita, así que son lo mismo sin cruzar a Quotations. La foto es inmutable salvo una
+transición: la fase agregada pasa de `accepted: false` a `accepted: true` (`QuotedScope.WithOptionalPhaseAccepted` devuelve una instancia nueva;
+nombres, ítems, horas, supuestos y exclusiones no cambian), y `GET /{id}/quoted-scope` la muestra aceptada. `accepted` pasa a significar «la fase está
+en el proyecto». La cotización, su estado y su `AcceptedOptionalPhaseIds` no cambian; el cobro de la fase es de la entrega 3.
+
+**Migración:** ninguna (la forma del `jsonb` no cambia); `dotnet ef migrations has-pending-model-changes` sobre `ProjectsDbContext` no encuentra cambios.
+
+### Proyectos (pausar y reanudar)
+
+Rebanada 6 de 8 de la entrega 2 de «Proyectos» (spec `docs/superpowers/specs/2026-12-20-projects-pause-resume-design.md`, tarjeta 567 del
+tablero). Pausar un proyecto congela su tablero: nadie mueve, edita, crea ni borra historias, épicas o fases hasta reanudarlo. Todo vive en
+`Modules.Projects`; no hay puerto, adaptador ni referencia nueva entre módulos, y ninguna prueba de arquitectura cambia.
+
+| Método y ruta | Política | Qué hace |
+| --- | --- | --- |
+| `POST /api/v1/tenants/{tenantId}/projects/{id}/pause` | `projects.manage` | Sin cuerpo; exige `If-Match` con la `version`. `200` con el tablero entero (`ProjectBoardDto`): `status` `Paused`, `pausedAt` y `pausedByName`. Sube la `version` una vez. Audita `projects.project.paused` (campos `status`, `pausedAt`, `pausedByMemberId`) por `IProjectsAuditPublisher`, en el mismo `SaveChanges` |
+| `POST /api/v1/tenants/{tenantId}/projects/{id}/resume` | `projects.manage` | Igual: `If-Match`, sin cuerpo, `200` con el tablero. Vuelve a `Active` y borra `pausedAt` y `pausedByMemberId` (quién y cuándo pausó antes queda en la auditoría). Audita `projects.project.resumed` con los mismos campos |
+
+**Tablero.** `pausedAt` y `pausedByName` viajan **siempre**, `null` en `Active`. Con `Paused`, `pausedByName` es el nombre de quien pausó, `null` si
+pausó sin membresía activa y «Sin nombre» si su membresía ya no tiene nombre. `allowedActions` depende del estado: `Active` suma `Pause`
+(`projects.manage`) al final; `Paused` ofrece sólo `Resume` (`projects.manage`) y ninguna acción de escritura de historias, épicas ni fases. El
+detalle de una historia también sale con `allowedActions` vacía estando pausado. Los dos llevan además `pausedActions: string[]`, que viaja
+**siempre**: `[]` con el proyecto activo y, pausado, lo que la persona podría hacer al reanudar (en el tablero, sin `Pause`), para que la pantalla
+dibuje esos controles apagados.
+
+**Las siete escrituras que responden 422.** Con el proyecto pausado, `projects.project.paused` (sin mapa `errors`) sale de mover, editar, crear y
+borrar una historia, crear y renombrar una épica y agregar una fase opcional, incluso si no cambiarían nada (mover a la misma columna). La regla vive
+una vez, en `Project.EnsureNotPaused`, primera línea de cada método del agregado que escribe el tablero; `ProjectBoardWriteGate` sólo la anticipa en
+Application para fijar el orden. **Orden de los errores:** 403, 422 `validation.failed`, 404, 412, 422 `paused` y después las reglas propias de la
+escritura (409 `phase_already_added`, 422 `story.service_type_not_found`, `story.assignee_not_eligible`, ...); `428 precondition.if_match_required` si
+falta `If-Match`. `pause` sobre uno pausado responde 422 `projects.project.already_paused` y `resume` sobre uno activo, 422
+`projects.project.not_paused`; ninguno pasa por la compuerta (reanudar es escribir sobre un proyecto pausado).
+
+**Sigue permitido** estando pausado: leer el tablero, el detalle de una historia, el alcance cotizado y la lista. `GET /projects?status=Paused` (sin
+distinguir mayúsculas) filtra en SQL (`ProjectRepository.ListAsync`) y sólo trae los pausados.
+
+**Migración `AddProjectPause`:** aditiva, su `Up` sólo agrega `projects.projects.paused_at` y `paused_by_member_id`, anulables y sin valor por defecto
+(las filas existentes están `Active` y quedan en `null`); el `Down` las quita. `paused_by_member_id` entra a `ProjectsUserReferenceProbe`: quien
+pausó retiene al usuario.
+
+**Cronómetro y tiempo (rebanada 7).** Ya existen ([Proyectos (cronómetro y registro de tiempo)](#proyectos-cronómetro-y-registro-de-tiempo)): arrancar,
+registrar a mano, editar y borrar responden el mismo 422 con el proyecto pausado, porque cada método del agregado que escribe tiempo llama
+`Project.EnsureNotPaused` primero. **Detener el cronómetro sí se permite pausado.**
+
+### Proyectos (cronómetro y registro de tiempo)
+
+Rebanada 7 de 8 de la entrega 2 de «Proyectos» (spec `docs/superpowers/specs/2026-12-20-projects-time-tracking-design.md`, tarjeta 569 del
+tablero). Cada persona mide con un **cronómetro** (`StoryTimer`; uno corriendo por persona) o registra a mano el tiempo que dedica a una historia
+(**registro de tiempo**, `TimeEntry`). Todo vive en `Modules.Projects`; no hay puerto, adaptador ni referencia nueva entre módulos. «Hoy» y la
+fecha local salen de `ITenantClock` (zona del tenant), nunca de la fecha de la máquina. El tiempo no tiene valor en pesos.
+
+| Método y ruta (bajo `/api/v1/tenants/{tenantId}/projects`) | Política | Qué hace |
+| --- | --- | --- |
+| `GET /timer` | `projects.work` | El cronómetro de quien llama `{projectId, projectName, storyId, storyKey, storyTitle, startedAt}`; `204` sin cronómetro o sin membresía |
+| `POST /{id}/stories/{storyId}/timer/start` | `projects.work` | Sin cuerpo ni `If-Match`. `200` con el cronómetro. Si había otro en otra historia lo detiene y guarda su registro en el mismo `SaveChanges` |
+| `POST /timer/stop` | `projects.work` | `200` con `{projectId, storyId, timeEntryId, date, minutes, storyLoggedMinutes}`; `204` si no había cronómetro |
+| `GET /{id}/stories/{storyId}/time-entries` | `projects.read` | `200` `{items, totalMinutes}`; cada ítem `{id, memberId, memberName, date, minutes, note, source (Timer o Manual), canEdit}`, de la fecha más nueva a la más vieja |
+| `POST /{id}/stories/{storyId}/time-entries` | `projects.work` | Cuerpo `{date, minutes, note?}`. `201` con la lista entera |
+| `PUT /{id}/stories/{storyId}/time-entries/{entryId}` | `projects.time_entry.write` | Mismo cuerpo. `200` con la lista entera; sólo el autor o quien tiene `projects.manage` |
+| `DELETE /{id}/stories/{storyId}/time-entries/{entryId}` | `projects.time_entry.write` | `200` con la lista que queda (no `204`) |
+
+**Tablero.** `loggedMinutes` de cada historia es la suma real de sus registros (una sola consulta agrupada por proyecto, sin N+1) y `myRunningTimer`
+`{storyId, startedAt}` viaja siempre, `null` si no hay cronómetro **o si corre en otro proyecto** (ese lo da `GET /timer`). `allowedActions` suma
+`LogTime` después de `EditStory` con `projects.work` (arrancar el cronómetro y registrar a mano), en el tablero y en el detalle de una historia, y
+sólo con el proyecto activo.
+
+**Un cronómetro por persona.** Lo garantiza el índice único `IX_project_story_timers_tenant_member`; dos arranques a la vez dejan uno y el otro
+responde `412 concurrency.conflict`. La fila sólo existe mientras corre: detener la borra y crea el registro. Arrancar en la **misma** historia
+devuelve el cronómetro actual sin tocarlo (no deja un registro de un minuto con el doble clic). Arrancar en un proyecto pausado responde 422 antes de
+detener el cronómetro anterior, que sigue corriendo.
+
+**Detener.** Minutos redondeados **hacia arriba**, mínimo 1 (61 s son 2), con aritmética de ticks; la fecha es la local del **inicio**. Un registro del
+cronómetro **no tiene tope de minutos** (el aviso del cronómetro largo es la [rebanada 8](#proyectos-aviso-del-cronómetro-de-8-horas)); el tope 1 a 1440 es de la entrada a mano. Detener no
+carga el proyecto: funciona con el proyecto pausado.
+
+**Registro a mano.** `date` es la fecha local del tenant: una posterior a hoy responde `422 projects.time_entry.future_date` con `errors.date`;
+`minutes` entre 1 y 1440 y `note` de hasta 500 caracteres recortada (vacía queda `null`) responden `422 validation.failed` con su campo.
+**Dueño:** editar o borrar el registro de otra persona sin `projects.manage` responde `403 projects.time_entry.not_owner` (nunca 404); uno que no es
+de esa historia, `404 projects.time_entry.not_found`. La política compuesta `projects.time_entry.write` (`work` o `manage`) deja pasar a un gestor sin
+`work`; no es un permiso y no se asigna a roles. `canEdit` es verdadero para el autor con `work` o para quien gestiona, y **falso con el proyecto
+pausado**.
+
+**Pausa.** Arrancar, registrar, editar y borrar responden `422 projects.project.paused` (antes que `future_date`); detener funciona. **Orden de los
+errores:** 403 permiso o tenant, 422 `validation.failed`, 403 sin membresía (arrancar y registrar), 404 proyecto, historia y registro, 403
+`not_owner`, 422 `paused` y 422 `future_date`. Registrar tiempo no sube la `version` del proyecto ni pide `If-Match`. Un `412` también sale al borrar
+la historia mientras alguien registra o arranca en ella (FK `NoAction`).
+
+**Borrar una historia** con registros **o con un cronómetro corriendo** responde `422 projects.story.has_time` (`ProjectStoryTimeProbe`, consulta
+real a las dos tablas).
+
+**Auditoría** (`IProjectsAuditPublisher`, en el mismo `SaveChanges`): `projects.timer.started`, `projects.timer.stopped`,
+`projects.time_entry.created`, `projects.time_entry.updated` (campos cambiados `date`, `minutes`, `note`) y `projects.time_entry.deleted`.
+
+**Migración `AddTimeTracking`:** aditiva, su `Up` sólo crea `projects.project_time_entries` y `projects.project_story_timers` con sus índices, el
+CHECK `minutes >= 1` y las FK `NoAction` a la historia; el `Down` las borra. Durante un despliegue un pod viejo muestra `loggedMinutes` 0 y no ve el
+cronómetro. `member_id` de las dos tablas entra a `ProjectsUserReferenceProbe` (quien registró o mide retiene al usuario) y las dos tablas a
+`ProjectsTenantDataPurger`.
+
+### Proyectos (aviso del cronómetro de 8 horas)
+
+Rebanada 8 de 8 de la entrega 2 de «Proyectos» (spec `docs/superpowers/specs/2026-12-20-aviso-cronometro-8-horas-571-design.md`, tarjeta 571 del
+tablero). Un cronómetro olvidado infla las horas: cuando uno lleva **8 horas o más** corriendo, su dueño recibe **un** aviso en la campana. **No hay
+rutas nuevas** y el cronómetro **no se detiene**: sigue corriendo y quien lo tenía puede detenerlo como siempre.
+
+**El job.** `ProjectsTimerRunningLongWorker` (`BackgroundService` de `Modules.Projects.Infrastructure`) corre cada
+`Projects:Workers:RunningLongTimerIntervalMinutes` minutos (5 por defecto, mínimo 1; `ProjectsWorkerOptions`, `appsettings.example.json`). En cada
+pasada calcula el corte `StoryTimer.RunningLongCutoff(now)` (`now` menos `StoryTimer.RunningLongAfter`, 8 horas) y recorre tenant por tenant los
+cronómetros con `StartedAt <= corte` y `running_long_notified_at IS NULL`, del más viejo al más nuevo y hasta 200 por tenant y pasada
+(`CandidatesPerTenant`; el resto sale en la pasada siguiente). Un cronómetro de 7 h 59 min no avisa. Un tenant con el borrado pedido
+(`ITenantDeletionState`) no recibe nada. Un fallo de un tenant o de un cronómetro se registra y no frena a los demás; se reintenta en la pasada
+siguiente. El job no escribe auditoría: es una acción del sistema, no un cambio hecho por una persona.
+
+**Una sola vez, también con réplicas.** La marca es un `UPDATE … WHERE running_long_notified_at IS NULL AND started_at <= corte` en SQL crudo
+(`TimerRunningLongStore.TryMarkAsync`; el cronómetro no tiene versión ni token de concurrencia, así que sólo un `UPDATE` condicional garantiza que
+gane una réplica). Gana la que actualiza una fila; la que actualiza cero filas (otra réplica, una segunda pasada, un cronómetro detenido entre la
+lectura y la marca) no publica nada. La marca y el evento van en la **misma transacción**, un cronómetro por transacción
+(`TimerRunningLongEventPublisher`).
+
+**El evento y la campana.** El evento `projects.timer.running-long.v1` (`ProjectsEventNames.TimerRunningLong`) viaja por el outbox de la plataforma.
+`ProjectsInAppConsumer` (Notifications) crea la entrada `InAppNotificationKind.ProjectTimerRunningLong` para el dueño del cronómetro (`memberId`),
+con `resourceId` = la historia y `data {projectId, storyId, storyKey, startedAt}`: sin título de la historia ni del proyecto, como los avisos de
+Soporte. La clave de deduplicación es `project-timer-running-long:{timerId}`. El nombre del evento vive en dos copias (Projects y Notifications,
+ningún módulo referencia al otro). El destino de la pantalla es `/projects/$projectId`.
+
+**Qué no hace.** No detiene el cronómetro, no avisa por WhatsApp ni por correo, y detener o cambiar de cronómetro no borra el aviso ya creado; un
+cronómetro nuevo puede volver a avisar cuando cumpla sus 8 horas. El job tampoco consulta `ITenantModules`: un tenant que apaga Proyectos con un
+cronómetro corriendo igual avisa a su dueño (decisión de producto pendiente del owner, tarjeta 590).
+
+**Migración `AddTimerRunningLongNotice`:** aditiva, su `Up` sólo agrega la columna anulable `running_long_notified_at` (`timestamptz`) a
+`projects.project_story_timers`; no toca filas. Un pod viejo no la lee ni la escribe.
 
 ### Soporte
 

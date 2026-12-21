@@ -149,9 +149,33 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   se guarda: se deriva de `cancelled_by` nulo (`Order.CancelledByBuyer`).
 - **La orden vinculada guarda costo sin IVA y congela la lista** (D-9). `UnitCost` es el precio de lista del mayorista sin IVA
   (`PurchaseOrderMath.NetOfVat`); `list_base_price`, `list_discount_percent` y `list_unit_price` (con IVA) quedan como foto para
-  pintar «base y descuento». Los totales de la orden y del pedido pueden diferir en centavos. La moneda del pedido tiene que ser
-  la de la orden: si el mayorista cambió la suya, el envío es 409 `wholesaler_rejected` y una aprobación en otra moneda se
-  registra y no se aplica.
+  pintar «base y descuento». La moneda del pedido tiene que ser la de la orden: si el mayorista cambió la suya, el envío es
+  409 `wholesaler_rejected` y una aprobación en otra moneda se registra y no se aplica.
+- **Los importes de la línea vinculada salen del precio con IVA, con la cuenta del pedido del mayorista** (spec 2026-12-17; reemplaza
+  el «pueden diferir en centavos»). Total = `Round(cantidad × precio con IVA)`, IVA extraído = `Round(total × tasa / (100 + tasa))`,
+  subtotal = total − IVA (`PurchaseOrderMath.VatIncluded`, calca `VatIncludedLine.Compute` con descuento 0). El precio es
+  `list_unit_price` en lo pedido y `confirmed_list_unit_price` (el `UnitPrice` del evento de aprobación) en lo confirmado; una
+  línea confirmada antes del spec, sin ese campo, usa `list_unit_price` si el costo no cambió y la cuenta del neto si cambió.
+  `UnitCost` sin IVA sigue guardándose (estado de la línea y costo del producto que crea la confirmación), pero **no** se usa
+  para los importes: no vuelvas a calcular la línea vinculada con `NetOfVat` × cantidad + IVA encima, que da 69.999,99 donde el
+  pedido dice 70.000. La orden externa sí sigue con el costo sin IVA y el IVA encima (D-19). La vista previa usa la misma
+  `PurchaseOrderMath.Line`. **El envío, el excedente de IVA y las retenciones llegan hechos con la aprobación** (spec 2026-12-17,
+  rama 1): `wholesale-approved.v1` suma, como campos opcionales, `freightSubtotal`, `freightTaxAmount`, `vatSurplus`,
+  `taxAmount`, `total`, `retentionAmount`, `netTotal` y `withholdings[]` (`name`, `ratePercent`, `base`, `amount`), tomados del
+  `Order` ya aprobado (`AppliedWithholdings`, la misma foto de `RetentionAmount`). Compras los guarda en `PurchaseOrder`
+  (`freight_subtotal`, `freight_tax_amount`, `vat_surplus`, `retention_amount` y la tabla `purchase_order_withholdings`) y **no
+  recalcula** retenciones ni excedente: `Totals()` suma las líneas, el envío y resta las retenciones en `NetTotal`. Con excedente
+  el IVA del encabezado y el del envío son 0 y las líneas conservan el suyo. `Total` es lo facturado y `NetTotal` lo que se paga;
+  una orden aprobada antes del cambio queda con todo en 0 y sin desglose (sin backfill). El detalle, el PDF y el correo imprimen
+  el envío (si es mayor que 0), la nota de excedente, el desglose por tasa y el neto sólo si la orden los trae. **La foto es
+  final porque ningún mutador recalcula un pedido mayorista aprobado sin `EnsureEditable`** (`Order.cs`; verificado en R9): si un
+  cambio futuro recalcula un pedido aprobado, la orden de compra queda con la foto vieja. Las pruebas de totales
+  (`PurchaseOrderTotalsTests`) comparan contra `DocumentTotals`; la referencia de ese proyecto de pruebas a `Modules.Quotations.Domain`
+  es sólo de pruebas. La orden **externa** los escribe a mano (spec 2026-12-18, rama 2): `freight` `{ subtotal, tax }` y
+  `withholdings[]` en `POST`/`PUT`/`preview`, guardados en las mismas columnas y tabla; **el sistema sólo suma** (no calcula IVA del
+  envío ni retención, y nunca hay excedente). Una vinculada con esos campos es 422 con `errors` (`PurchaseOrderLineBuilder`, antes de
+  tocar el catálogo del mayorista): sus datos vienen sólo de la aprobación, no los pisa el formulario. `PUT` sin ellos los borra. El
+  total pedido (`RequestedTotals`) incluye el envío escrito de una externa y no el de una vinculada, que llega con la aprobación.
 - **Los eventos de vuelta del mayorista los consume Purchases con inbox propio, y la creación de productos va en su
   transacción** (`WholesaleOrderEventsProcessor`, consumidor `purchases.wholesale-order-events`). `PurchasesCatalogWriter` enrola
   el `CatalogDbContext` en la conexión y la transacción de `PurchasesDbContext` (calca `ShopifyCatalogWriter`) y abre un punto de

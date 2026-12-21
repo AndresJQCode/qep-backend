@@ -8,6 +8,11 @@ namespace Modules.Projects.Api;
 
 public static class ProjectsEndpoints
 {
+    private const string IfMatchRequired = "A valid If-Match header containing the loaded project version is required.";
+
+    private static long RequireVersion(HttpContext httpContext) =>
+        IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, IfMatchRequired);
+
     public static IEndpointRouteBuilder MapProjectsEndpoints(this IEndpointRouteBuilder endpoints)
     {
         // Tenant en la ruta, como loans y suppliers: la política frena a quien no tiene el permiso y el handler
@@ -15,6 +20,201 @@ public static class ProjectsEndpoints
         var group = endpoints
             .MapGroup("/api/v1/tenants/{tenantId:guid}/projects")
             .WithTags("Projects");
+
+        group.MapGet("/", ListProjectsAsync)
+            .RequireAuthorization(ProjectsPermissions.Read)
+            .Produces<ProjectListDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        // Los literales «members» y «quotations» van antes de «{id:guid}»: las rutas con guid no los capturan, pero el orden documenta que no chocan.
+        group.MapGet("/members", ListMembersAsync)
+            .RequireAuthorization(ProjectsPermissions.Read)
+            .Produces<IReadOnlyList<ProjectMemberDto>>()
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
+        // Los literales «timer» y «timer/stop» van antes de «{id:guid}»: el orden documenta que no chocan con las rutas de un proyecto.
+        group.MapGet("/timer", GetMyTimerAsync)
+            .RequireAuthorization(ProjectsPermissions.Work)
+            .Produces<RunningTimerDto>()
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
+        group.MapPost("/timer/stop", StopMyTimerAsync)
+            .RequireAuthorization(ProjectsPermissions.Work)
+            .Produces<StoppedTimerDto>()
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
+        group.MapGet("/quotations/{quotationId:guid}/project-preview", GetProjectPreviewAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Produces<ProjectPreviewDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPost("/", CreateBlankAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Accepts<CreateBlankProjectRequest>("application/json")
+            .Produces<ProjectBoardDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPost("/from-quotation", CreateFromQuotationAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Accepts<CreateProjectFromQuotationRequest>("application/json")
+            .Produces<ProjectBoardDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapGet("/{id:guid}", GetProjectAsync)
+            .RequireAuthorization(ProjectsPermissions.Read)
+            .Produces<ProjectBoardDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPost("/{id:guid}/stories", CreateStoryAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Accepts<CreateProjectStoryRequest>("application/json")
+            .Produces<ProjectStoryDetailDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        group.MapDelete("/{id:guid}/stories/{storyId:guid}", DeleteStoryAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Produces<ProjectBoardDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        group.MapPost("/{id:guid}/epics", CreateEpicAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Accepts<ProjectEpicWriteRequest>("application/json")
+            .Produces<ProjectBoardDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        group.MapPost("/{id:guid}/optional-phases/{phaseId:guid}", AddOptionalPhaseAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Produces<ProjectBoardDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        group.MapPut("/{id:guid}/epics/{epicId:guid}", RenameEpicAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Accepts<ProjectEpicWriteRequest>("application/json")
+            .Produces<ProjectBoardDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        group.MapPost("/{id:guid}/pause", PauseAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Produces<ProjectBoardDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        group.MapPost("/{id:guid}/resume", ResumeAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Produces<ProjectBoardDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        group.MapGet("/{id:guid}/stories/{storyId:guid}", GetStoryAsync)
+            .RequireAuthorization(ProjectsPermissions.Read)
+            .Produces<ProjectStoryDetailDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPut("/{id:guid}/stories/{storyId:guid}", UpdateStoryAsync)
+            .RequireAuthorization(ProjectsPermissions.Work)
+            .Accepts<UpdateProjectStoryRequest>("application/json")
+            .Produces<ProjectStoryDetailDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        group.MapPost("/{id:guid}/stories/{storyId:guid}/move", MoveStoryAsync)
+            .RequireAuthorization(ProjectsPermissions.Work)
+            .Accepts<MoveProjectStoryRequest>("application/json")
+            .Produces<ProjectStoryDetailDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        group.MapPost("/{id:guid}/stories/{storyId:guid}/timer/start", StartTimerAsync)
+            .RequireAuthorization(ProjectsPermissions.Work)
+            .Produces<RunningTimerDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapGet("/{id:guid}/stories/{storyId:guid}/time-entries", ListTimeEntriesAsync)
+            .RequireAuthorization(ProjectsPermissions.Read)
+            .Produces<TimeEntryListDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPost("/{id:guid}/stories/{storyId:guid}/time-entries", LogTimeEntryAsync)
+            .RequireAuthorization(ProjectsPermissions.Work)
+            .Accepts<TimeEntryWriteRequest>("application/json")
+            .Produces<TimeEntryListDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        // Política compuesta (work o manage): un gestor sin work edita el registro de otra persona; si es suyo o ajeno lo decide el handler.
+        group.MapPut("/{id:guid}/stories/{storyId:guid}/time-entries/{entryId:guid}", UpdateTimeEntryAsync)
+            .RequireAuthorization(ProjectsPolicies.TimeEntryWrite)
+            .Accepts<TimeEntryWriteRequest>("application/json")
+            .Produces<TimeEntryListDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapDelete("/{id:guid}/stories/{storyId:guid}/time-entries/{entryId:guid}", DeleteTimeEntryAsync)
+            .RequireAuthorization(ProjectsPolicies.TimeEntryWrite)
+            .Produces<TimeEntryListDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapGet("/{id:guid}/quoted-scope", GetQuotedScopeAsync)
+            .RequireAuthorization(ProjectsPermissions.Read)
+            .Produces<QuotedScopeDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         group.MapGet("/roles", ListRolesAsync)
             .RequireAuthorization(ProjectsPermissions.Read)
@@ -99,6 +299,212 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         return endpoints;
+    }
+
+    /// <summary>El cronómetro corriendo de quien llama, o 204 sin cronómetro (calco de <c>TaskEndpoints.NextAsync</c>): la pantalla pregunta al
+    /// abrir y un 204 le dice «no hay» sin tratarlo como error.</summary>
+    private static async Task<IResult> GetMyTimerAsync(
+        Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var timer = await dispatcher.QueryAsync(new GetMyTimerQuery(tenantId), cancellationToken);
+        return timer is null ? Results.NoContent() : Results.Ok(timer);
+    }
+
+    /// <summary>Detiene el cronómetro de quien llama: 200 con el registro creado y las horas que la historia suma, o 204 si no había uno.</summary>
+    private static async Task<IResult> StopMyTimerAsync(
+        Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var stopped = await dispatcher.SendAsync(new StopMyTimerCommand(tenantId), cancellationToken);
+        return stopped is null ? Results.NoContent() : Results.Ok(stopped);
+    }
+
+    /// <summary>Arranca el cronómetro en una historia (sin cuerpo: todo va en la ruta) y devuelve el cronómetro. No pide <c>If-Match</c>: el
+    /// tiempo no es parte del tablero que protege la versión del proyecto.</summary>
+    private static async Task<IResult> StartTimerAsync(
+        Guid tenantId, Guid id, Guid storyId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(new StartStoryTimerCommand(tenantId, id, storyId), cancellationToken));
+
+    private static async Task<IResult> ListTimeEntriesAsync(
+        Guid tenantId, Guid id, Guid storyId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new ListStoryTimeEntriesQuery(tenantId, id, storyId), cancellationToken));
+
+    /// <summary>Registra tiempo a mano y devuelve la lista entera con su total (201, con la URL de la lista): la sección Tiempo repinta lista y
+    /// total sin un segundo viaje. No pide <c>If-Match</c>.</summary>
+    private static async Task<IResult> LogTimeEntryAsync(
+        Guid tenantId, Guid id, Guid storyId, TimeEntryWriteRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var list = await dispatcher.SendAsync(new LogTimeEntryCommand(tenantId, id, storyId, request), cancellationToken);
+        return Results.Created($"/api/v1/tenants/{tenantId}/projects/{id}/stories/{storyId}/time-entries", list);
+    }
+
+    /// <summary>Edita un registro y devuelve la lista entera con su total, por la misma razón que registrar.</summary>
+    private static async Task<IResult> UpdateTimeEntryAsync(
+        Guid tenantId,
+        Guid id,
+        Guid storyId,
+        Guid entryId,
+        TimeEntryWriteRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(new UpdateTimeEntryCommand(tenantId, id, storyId, entryId, request), cancellationToken));
+
+    /// <summary>Borra un registro y devuelve la lista que queda con su total, no un 204: la sección Tiempo repinta sin un segundo viaje.</summary>
+    private static async Task<IResult> DeleteTimeEntryAsync(
+        Guid tenantId, Guid id, Guid storyId, Guid entryId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(new DeleteTimeEntryCommand(tenantId, id, storyId, entryId), cancellationToken));
+
+    private static async Task<IResult> ListProjectsAsync(
+        Guid tenantId, string? status, string? q, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new ListProjectsQuery(tenantId, status, q), cancellationToken));
+
+    private static async Task<IResult> GetProjectAsync(
+        Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetProjectQuery(tenantId, id), cancellationToken));
+
+    private static async Task<IResult> GetStoryAsync(
+        Guid tenantId, Guid id, Guid storyId, IRequestDispatcher dispatcher, HttpContext httpContext, CancellationToken cancellationToken) =>
+        Ok(httpContext, await dispatcher.QueryAsync(new GetProjectStoryQuery(tenantId, id, storyId), cancellationToken));
+
+    private static async Task<IResult> UpdateStoryAsync(
+        Guid tenantId,
+        Guid id,
+        Guid storyId,
+        UpdateProjectStoryRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        Ok(
+            httpContext,
+            await dispatcher.SendAsync(
+                new UpdateProjectStoryCommand(tenantId, id, storyId, RequireVersion(httpContext), request),
+                cancellationToken));
+
+    private static async Task<IResult> MoveStoryAsync(
+        Guid tenantId,
+        Guid id,
+        Guid storyId,
+        MoveProjectStoryRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        Ok(
+            httpContext,
+            await dispatcher.SendAsync(
+                new MoveProjectStoryCommand(tenantId, id, storyId, RequireVersion(httpContext), request),
+                cancellationToken));
+
+    /// <summary>Crea una historia y devuelve su detalle con la versión nueva: la pantalla abre el panel de la historia recién creada y manda el
+    /// siguiente <c>If-Match</c> con la versión del cuerpo (la SPA no lee el <c>ETag</c> por CORS), sin releer el tablero. <c>ServiceTypeId</c>
+    /// es obligatorio en un proyecto con cotización y se ignora en uno en blanco.</summary>
+    private static async Task<IResult> CreateStoryAsync(
+        Guid tenantId,
+        Guid id,
+        CreateProjectStoryRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var created = await dispatcher.SendAsync(
+            new CreateProjectStoryCommand(tenantId, id, RequireVersion(httpContext), request),
+            cancellationToken);
+        httpContext.Response.Headers.ETag = $"\"{created.Version}\"";
+        return Results.Created($"/api/v1/tenants/{tenantId}/projects/{id}/stories/{created.Story.Id}", created.Story);
+    }
+
+    /// <summary>Borra una historia y devuelve el tablero entero, no un 204: la pantalla que borra es el tablero y necesita la versión nueva
+    /// (la SPA la lee del cuerpo, no del <c>ETag</c>), el <c>outOfScopeCount</c> recalculado y las historias que quedan, sin un segundo
+    /// viaje.</summary>
+    private static async Task<IResult> DeleteStoryAsync(
+        Guid tenantId, Guid id, Guid storyId, IRequestDispatcher dispatcher, HttpContext httpContext, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new DeleteProjectStoryCommand(tenantId, id, storyId, RequireVersion(httpContext)), cancellationToken));
+
+    /// <summary>Crea una épica y devuelve el tablero entero: la pantalla que gestiona épicas es el tablero y necesita la versión nueva (la SPA
+    /// la lee del cuerpo, no del <c>ETag</c>) y las épicas en orden, que es lo que repinta, sin un segundo viaje.</summary>
+    private static async Task<IResult> CreateEpicAsync(
+        Guid tenantId,
+        Guid id,
+        ProjectEpicWriteRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var board = await dispatcher.SendAsync(
+            new CreateProjectEpicCommand(tenantId, id, RequireVersion(httpContext), request), cancellationToken);
+        return Results.Created($"/api/v1/tenants/{tenantId}/projects/{id}", board);
+    }
+
+    /// <summary>Agrega una fase opcional que el cliente no aceptó (sin cuerpo: el id va en la ruta) y devuelve el tablero entero con su
+    /// <c>Location</c>, por la misma razón que crear una épica: la pantalla repinta épicas, historias, <c>availableOptionalPhases</c> y la
+    /// versión nueva sin un segundo viaje.</summary>
+    private static async Task<IResult> AddOptionalPhaseAsync(
+        Guid tenantId, Guid id, Guid phaseId, IRequestDispatcher dispatcher, HttpContext httpContext, CancellationToken cancellationToken)
+    {
+        var board = await dispatcher.SendAsync(
+            new AddProjectOptionalPhaseCommand(tenantId, id, phaseId, RequireVersion(httpContext)), cancellationToken);
+        return Results.Created($"/api/v1/tenants/{tenantId}/projects/{id}", board);
+    }
+
+    /// <summary>Pausa el proyecto (sin cuerpo: el id va en la ruta) y devuelve el tablero entero con 200: no crea un recurso, y la pantalla que
+    /// pausa es el tablero, que repinta estado, <c>pausedAt</c>, <c>pausedByName</c>, <c>allowedActions</c> y la versión nueva sin un
+    /// segundo viaje.</summary>
+    private static async Task<IResult> PauseAsync(
+        Guid tenantId, Guid id, IRequestDispatcher dispatcher, HttpContext httpContext, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new PauseProjectCommand(tenantId, id, RequireVersion(httpContext)), cancellationToken));
+
+    /// <summary>Reanuda el proyecto pausado y devuelve el tablero entero con 200, por la misma razón que pausarlo.</summary>
+    private static async Task<IResult> ResumeAsync(
+        Guid tenantId, Guid id, IRequestDispatcher dispatcher, HttpContext httpContext, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new ResumeProjectCommand(tenantId, id, RequireVersion(httpContext)), cancellationToken));
+
+    /// <summary>Renombra una épica y devuelve el tablero entero, por la misma razón que crearla.</summary>
+    private static async Task<IResult> RenameEpicAsync(
+        Guid tenantId,
+        Guid id,
+        Guid epicId,
+        ProjectEpicWriteRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new RenameProjectEpicCommand(tenantId, id, epicId, RequireVersion(httpContext), request),
+            cancellationToken));
+
+    /// <summary>La versión del proyecto va en el <c>ETag</c> y también en el cuerpo (<c>ProjectStoryDetailDto.Version</c>): la SPA es de otro
+    /// origen y la política CORS no expone el <c>ETag</c>, así que el panel lee la del cuerpo para mandar el siguiente <c>If-Match</c> sin
+    /// releer el tablero.</summary>
+    private static IResult Ok(HttpContext httpContext, ProjectStoryResult result)
+    {
+        httpContext.Response.Headers.ETag = $"\"{result.Version}\"";
+        return Results.Ok(result.Story);
+    }
+
+    private static async Task<IResult> GetQuotedScopeAsync(
+        Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetProjectQuotedScopeQuery(tenantId, id), cancellationToken));
+
+    private static async Task<IResult> ListMembersAsync(
+        Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new ListProjectMembersQuery(tenantId), cancellationToken));
+
+    private static async Task<IResult> GetProjectPreviewAsync(
+        Guid tenantId, Guid quotationId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetProjectQuotationPreviewQuery(tenantId, quotationId), cancellationToken));
+
+    private static async Task<IResult> CreateBlankAsync(
+        Guid tenantId, CreateBlankProjectRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var created = await dispatcher.SendAsync(new CreateBlankProjectCommand(tenantId, request), cancellationToken);
+        return Results.Created($"/api/v1/tenants/{tenantId}/projects/{created.Id}", created);
+    }
+
+    private static async Task<IResult> CreateFromQuotationAsync(
+        Guid tenantId, CreateProjectFromQuotationRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var created = await dispatcher.SendAsync(new CreateProjectFromQuotationCommand(tenantId, request), cancellationToken);
+        return Results.Created($"/api/v1/tenants/{tenantId}/projects/{created.Id}", created);
     }
 
     private static async Task<IResult> ListScopeTemplatesAsync(

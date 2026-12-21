@@ -22,6 +22,42 @@ public interface IProjectRoleQuotationCounts
     Task<IReadOnlyDictionary<Guid, int>> CountAsync(Guid tenantId, CancellationToken cancellationToken);
 }
 
+/// <summary>Una fila de la lista de proyectos: los conteos los calcula la base, la lista no carga las historias.</summary>
+public sealed record ProjectListRow(
+    Guid Id,
+    string Name,
+    string CustomerName,
+    Guid? QuotationId,
+    string? QuotationNumber,
+    Guid ResponsibleMemberId,
+    ProjectStatus Status,
+    int StoriesDone,
+    int StoriesTotal,
+    int EpicsTotal);
+
+/// <summary>Todo método recibe <c>tenantId</c>: un proyecto de otro tenant no se alcanza ni por error.</summary>
+public interface IProjectRepository
+{
+    /// <summary>Sin seguimiento, de la más nueva a la más vieja (<c>CreatedAt</c> descendente, después <c>Id</c>). <paramref name="search"/> busca
+    /// sin comodines, sin distinguir mayúsculas, por el nombre del proyecto o el del cliente.</summary>
+    Task<IReadOnlyList<ProjectListRow>> ListAsync(
+        Guid tenantId, ProjectStatus? status, string? search, CancellationToken cancellationToken);
+
+    /// <summary>Con épicas, historias y los criterios de cada historia (una sola forma del agregado: ninguna instancia tiene historias con
+    /// criterios a medio cargar). <c>null</c> si no existe en el tenant.</summary>
+    Task<Project?> FindAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
+
+    /// <summary>La actividad de una historia, sin seguimiento, de la más nueva a la más vieja (<c>Ordinal</c> descendente).</summary>
+    Task<IReadOnlyList<ProjectStoryActivity>> ListActivityAsync(Guid tenantId, Guid storyId, CancellationToken cancellationToken);
+
+    /// <summary>El id del proyecto de esa cotización en el tenant, o null si no tiene. Sin seguimiento.</summary>
+    Task<Guid?> FindIdForQuotationAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken);
+
+    Task<IReadOnlySet<Guid>> ListQuotationIdsWithProjectAsync(Guid tenantId, CancellationToken cancellationToken);
+
+    void Add(Project project);
+}
+
 public interface IProjectsUnitOfWork
 {
     Task SaveChangesAsync(CancellationToken cancellationToken);
@@ -101,4 +137,121 @@ public interface IProjectsAuditPublisher
         string outcome,
         IReadOnlyCollection<string> changedFields,
         DateTimeOffset occurredAt);
+}
+
+/// <summary>
+/// Si una historia tiene tiempo: algún registro (<c>TimeEntry</c>) <b>o</b> un cronómetro corriendo. Con cualquiera de los dos borrar la
+/// historia es 422 <c>has_time</c>: de lo contrario el cronómetro quedaría sin historia y el tiempo en curso de esa persona se perdería en
+/// silencio. El adaptador es la consulta a las dos tablas del tiempo.
+/// </summary>
+public interface IProjectStoryTimeProbe
+{
+    Task<bool> HasTimeAsync(Guid tenantId, Guid storyId, CancellationToken cancellationToken);
+}
+
+/// <summary>Todo método recibe <c>tenantId</c>: un registro de otro tenant no se alcanza ni por error.</summary>
+public interface ITimeEntryRepository
+{
+    /// <summary>Con seguimiento. <c>null</c> si no existe en esa historia del tenant (la búsqueda va por tenant, historia e id).</summary>
+    Task<TimeEntry?> FindAsync(Guid tenantId, Guid storyId, Guid entryId, CancellationToken cancellationToken);
+
+    /// <summary>Sin seguimiento, de la fecha más nueva a la más vieja, después <c>CreatedAt</c> descendente y después <c>Id</c>.</summary>
+    Task<IReadOnlyList<TimeEntry>> ListByStoryAsync(Guid tenantId, Guid storyId, CancellationToken cancellationToken);
+
+    /// <summary>Una sola consulta agrupada (<c>GROUP BY story_id</c>): los minutos de cada historia del proyecto. Una historia sin registros no
+    /// aparece.</summary>
+    Task<IReadOnlyDictionary<Guid, int>> SumMinutesByStoryAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+
+    void Add(TimeEntry entry);
+
+    void Remove(TimeEntry entry);
+}
+
+/// <summary>El cronómetro corriendo de una persona con lo que la pantalla muestra, leído en una sola consulta (cronómetro, proyecto e historia).</summary>
+public sealed record RunningTimerRow(
+    Guid ProjectId, string ProjectName, Guid StoryId, int StoryNumber, string StoryTitle, DateTimeOffset StartedAt);
+
+/// <summary>Todo método recibe <c>tenantId</c>: un cronómetro de otro tenant no se alcanza ni por error.</summary>
+public interface IStoryTimerRepository
+{
+    /// <summary>Con seguimiento. <c>null</c> si la persona no tiene uno corriendo.</summary>
+    Task<StoryTimer?> FindRunningAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken);
+
+    /// <summary>Sin seguimiento: la proyección de <c>GET /projects/timer</c>.</summary>
+    Task<RunningTimerRow?> FindRunningRowAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken);
+
+    void Add(StoryTimer timer);
+
+    void Remove(StoryTimer timer);
+}
+
+public sealed record ProjectsMember(Guid MemberId, string Name, string? Email);
+
+/// <summary>Los miembros de la empresa vistos desde Proyectos. El adaptador vive en Bootstrapper: Projects.Application no ve Tenancy por
+/// dentro ni Authorization, y quién concede <c>projects.work</c> o <c>projects.manage</c> sale de los roles.</summary>
+public interface IProjectsMemberDirectory
+{
+    /// <summary>Las membresías activas del tenant cuyos roles conceden <c>projects.work</c> o <c>projects.manage</c>, por nombre.</summary>
+    Task<IReadOnlyList<ProjectsMember>> ListEligibleAsync(Guid tenantId, CancellationToken cancellationToken);
+
+    Task<bool> IsEligibleAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken);
+
+    /// <summary>El nombre visible (regla de consola: nombre o correo) en cualquier estado; las membresías sin ninguno de los dos no vienen.</summary>
+    Task<IReadOnlyDictionary<Guid, string>> FindNamesAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken);
+}
+
+/// <summary>Las horas de un rol en un ítem de la cotización, en el vocabulario de Proyectos. Son horas, no precio.</summary>
+public sealed record ProjectsQuotationEstimate(Guid RoleId, decimal Hours);
+
+public sealed record ProjectsQuotationItem(
+    Guid Id, string Text, string? Detail, Guid? ServiceTypeId, IReadOnlyList<ProjectsQuotationEstimate> Estimates);
+
+public sealed record ProjectsQuotationPhase(Guid Id, string Name, bool Optional, IReadOnlyList<ProjectsQuotationItem> Items);
+
+public sealed record ProjectsQuotationScope(
+    IReadOnlyList<ProjectsQuotationPhase> Phases,
+    IReadOnlyList<ProjectsQuotationItem> Items,
+    string Assumptions,
+    string Exclusions);
+
+/// <summary>
+/// Lo que Proyectos lee de una cotización, en su vocabulario y <b>sin ningún campo de precio</b>: ni el de la fase ni el valor del ítem
+/// tienen dónde caer. <c>LeadMemberId</c> es el líder (<c>Quotation.AdvisorId</c>). Una estándar o una de noviembre llega con
+/// <c>HasProjectPlan = false</c> y <c>Scope = null</c>. <c>AcceptedOptionalPhaseIds</c> son las fases opcionales que el cliente aceptó al
+/// aprobar; qué fases son épica lo decide Proyectos (<c>QuotedScope.IncludedPhases</c>), no el adaptador.
+/// </summary>
+public sealed record ProjectsQuotationFacts(
+    Guid Id,
+    string Number,
+    Guid ClientId,
+    string? CustomerName,
+    Guid LeadMemberId,
+    bool HasProjectPlan,
+    bool IsApproved,
+    string? Name,
+    ProjectsQuotationScope? Scope,
+    IReadOnlyList<Guid> AcceptedOptionalPhaseIds);
+
+public sealed record ProjectsApprovedQuotation(Guid Id, string Number, string Name, string? CustomerName);
+
+/// <summary>Las cotizaciones vistas desde Proyectos. Declarado acá y no como referencia a <c>Modules.Quotations.*</c>: ningún módulo de
+/// negocio referencia a otro (<c>ProjectsLayerTests</c>) y el adaptador vive en Bootstrapper. No decide nada.</summary>
+public interface IProjectsQuotationSource
+{
+    /// <summary><c>null</c> si no existe en el tenant.</summary>
+    Task<ProjectsQuotationFacts?> FindAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken);
+
+    /// <summary>Las cotizaciones con plan en <c>Approved</c> del tenant, de la más nueva a la más vieja.</summary>
+    Task<IReadOnlyList<ProjectsApprovedQuotation>> ListApprovedAsync(Guid tenantId, CancellationToken cancellationToken);
+}
+
+/// <summary>Lo que Proyectos lee de un cliente. El adaptador vive en Bootstrapper (Projects.Application no ve Customers) y no decide
+/// nada: que un inactivo cuente como no encontrado lo decide el caso de uso. Un fusionado llega inactivo (<c>Customer.ApplyMergedInto</c>).</summary>
+public sealed record ProjectsCustomerFacts(Guid Id, string Name, bool IsActive);
+
+public interface IProjectsCustomerLookup
+{
+    /// <summary><c>null</c> si no existe en el tenant (uno de otro tenant no se alcanza).</summary>
+    Task<ProjectsCustomerFacts?> FindAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken);
 }

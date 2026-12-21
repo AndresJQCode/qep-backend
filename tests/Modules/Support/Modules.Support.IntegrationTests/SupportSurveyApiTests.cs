@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Support.Application;
+using Qep.Testing;
 using Testcontainers.PostgreSql;
 using static Modules.Support.IntegrationTests.SupportApiHarness;
 using static Modules.Support.IntegrationTests.SupportMessagingSeed;
@@ -112,7 +113,7 @@ public sealed class SupportSurveyApiTests : IAsyncLifetime
         var scenario = await StartAsync(Factory);
         await EnableSurveyAsync(scenario);
         var resolved = await scenario.MoveAsync(await scenario.CreateAsync(), "Resolved");
-        await RequestTenantDeletionAsync(Factory, scenario.TenantId);
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(Factory.Services, scenario.TenantId);
         // Resolver ya avisó el ticket; lo que se mira es el aviso del envío.
         _realtime.Clear();
 

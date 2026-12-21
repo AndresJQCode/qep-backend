@@ -163,6 +163,14 @@ public interface IQuotationRepository
     /// </summary>
     Task<IReadOnlyDictionary<Guid, int>> CountProjectPlansByRoleAsync(Guid tenantId, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Las cotizaciones con plan (<c>project_stage IS NOT NULL</c>) en <c>Approved</c> del tenant, sin rastreo y sin líneas ni partes, de
+    /// la más nueva a la más vieja (spec 2026-12-19). Las pide Projects por el puerto <c>IProjectsQuotationSource</c> para el bloque
+    /// «cotizaciones sin proyecto» de su lista; como <see cref="CountProjectPlansByRoleAsync"/>, existe para Projects. No pagina: un método
+    /// propio es lo correcto, no un bucle de páginas de <see cref="SearchProjectPlansAsync"/> para esquivar <c>MaxPageSize</c>.
+    /// </summary>
+    Task<IReadOnlyList<Quotation>> ListApprovedProjectPlansAsync(Guid tenantId, CancellationToken cancellationToken);
+
     void Add(Quotation quotation);
 
     /// <summary>

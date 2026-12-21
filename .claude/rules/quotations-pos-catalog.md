@@ -139,7 +139,10 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   cotización con fila en `quotation_pdfs` sigue sirviendo el objeto viejo de R2 hasta que alguien la edite (cualquier edición sube
   la `Version`). Para ver un cambio de plantilla, usa una cotización nueva o edita una; antes de concluir que el render está mal,
   descarta esto (2026-09-10: se rediseñó la plantilla y en la app salía el diseño viejo). Cerrarlo de raíz exige una versión de
-  plantilla en la clave (columna y migración) y sigue abierto.
+  plantilla en la clave (columna y migración) y sigue abierto. Excepción con precedente (tarjeta 554): la
+  huella también lleva la marca de líneas ocultas de una cotización con plan que oculta el precio de las fases
+  (`Quotation.PdfHidesItems`); un sufijo condicional en `QuotationPdfSectionsBuilder.Fingerprint` es el camino para
+  regenerar un subconjunto de PDF sin migración ni `UPDATE`. La prueba que lo amarra es `WithoutHiddenItemsTheFingerprintIsAsItWas`.
 - **`qcode-pdf` es genérico y compartido: no guarda plantillas.** El `source` Typst viaja entero en cada `POST /pdf`
   (`X-Api-Key`; `400 {error, details}` si no compila). La fuente que sirve es `Liberation Sans`; pedir una inexistente **no falla**,
   Typst avisa por `warning` y cae a la serif por defecto, y el documento sale feo sin que nada se ponga rojo. La versión de Typst
@@ -280,5 +283,6 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   **Las rutas públicas** (`/api/v1/public/projects/{slug}/quotation/…`): el tenant sale del slug (`ProjectPublicResolver`, falla cerrado sin fila de
   módulos), toda causa de «no existe» es el mismo `404 quotation.approval.not_found` por un solo método (`EveryUnknownTokenIsTheSame404`), un
   enlace cerrado es `409 quotation.approval.closed` sin decir por qué, con `no-store` y CSRF puesto (la página es de la SPA; no hay excepción:
-  `ThePublicRoutesNeedNoSessionAndIgnoreTheCookieWithRealAuth`). El enlace y la cotización se leen en dos consultas: antes de decir «cerrado» se
-  relee una vez (`PublicProjectApprovals.FindSettledAsync`), o dos aprobaciones a la vez dan un 409 falso (`TwoPublicApprovalsAtOnceLeaveOne`).
+  `ThePublicRoutesNeedNoSessionAndIgnoreTheCookieWithRealAuth`). `regional` siempre viaja: una empresa cuya fila no existe es el mismo 404
+  (`ComposeAsync`; en la práctica `TenantClock` falla antes), no un formato inventado. El enlace y la cotización se leen en dos consultas:
+  antes de decir «cerrado» se relee una vez (`PublicProjectApprovals.FindSettledAsync`), o dos aprobaciones a la vez dan un 409 falso (`TwoPublicApprovalsAtOnceLeaveOne`).

@@ -50,7 +50,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **`MergeForStore` toma el país de la solicitud junto con su documento cuando el cliente no tiene documento** (la dirección sale de la solicitud y el teléfono conserva su E.164
   anterior cuando se reemplaza el país); `CustomerMergePlan` rellena documento y país como un par.
 - **`CustomerReferenceLock` serializa el borrado contra quien referencia al cliente** (advisory lock por cliente, `Exclusive` para el
-  borrado, `Shared` para escritores). Lo toman las unidades de trabajo de Quotations, Loans, ServiceContracts y Support; en Messaging, el ingreso
+  borrado, `Shared` para escritores). Lo toman las unidades de trabajo de Quotations, Loans, ServiceContracts, Support, Scheduling y Projects (`ProjectsUnitOfWork`: toda alta de proyecto, no sólo el proyecto en blanco); en Messaging, el ingreso
   (entrante y coexistencia), el opener, el cambio de cliente y el despacho de campañas, con **un solo candado compartido antes de
   cualquier candado de fila de conversación**. El borrado además toma el candado por conversación del runner de Automations
   (`AutomationsConversationLock.Namespace`) antes del `FOR UPDATE` de `conversations`: sin ese orden hay un ciclo de espera que la base

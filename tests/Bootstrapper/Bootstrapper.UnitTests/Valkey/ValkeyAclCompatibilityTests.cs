@@ -5,6 +5,7 @@ using Bootstrapper.Valkey;
 using Bootstrapper.Valkey.Permissions;
 using Bootstrapper.Valkey.Sessions;
 using BuildingBlocks.Application;
+using DotNet.Testcontainers.Containers;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -34,7 +35,7 @@ public sealed class ValkeyAclCompatibilityTests(ValkeyAclServer server) : IClass
     [Fact]
     public async Task SessionCacheWorksUnderTheProductionAcl()
     {
-        await using var harness = await Harness.StartAsync(ConnectionString());
+        await using var harness = await Harness.StartAsync(server.Container, asQep: true);
         var identityCache = new ValkeySessionCache(
             harness.Gateway, TimeProvider.System, NullLogger<ValkeySessionCache>.Instance);
         var buyerCache = new ValkeyBuyerSessionCache(
@@ -68,7 +69,7 @@ public sealed class ValkeyAclCompatibilityTests(ValkeyAclServer server) : IClass
     [Fact]
     public async Task TenantVersionWorksUnderTheProductionAcl()
     {
-        await using var harness = await Harness.StartAsync(ConnectionString());
+        await using var harness = await Harness.StartAsync(server.Container, asQep: true);
         var memberships = new CountingMembershipDirectory();
         var authorization = new CachedAuthorizationService(
             new AuthorizationService(memberships, null!, null!, new ModuleEntitlementMask([]), null!),
@@ -102,7 +103,7 @@ public sealed class ValkeyAclCompatibilityTests(ValkeyAclServer server) : IClass
     [Fact]
     public async Task DoorbellsWorkUnderTheProductionAcl()
     {
-        await using var harness = await Harness.StartAsync(ConnectionString());
+        await using var harness = await Harness.StartAsync(server.Container, asQep: true);
         var doorbell = new ValkeyQueueDoorbell(harness.Gateway);
         using var listener = doorbell.Listen(DoorbellQueues.Outbox);
         var deadline = DateTime.UtcNow.AddSeconds(5);
@@ -129,7 +130,7 @@ public sealed class ValkeyAclCompatibilityTests(ValkeyAclServer server) : IClass
     [Fact]
     public async Task TouchGateAndLeaderWorkUnderTheProductionAcl()
     {
-        await using var harness = await Harness.StartAsync(ConnectionString());
+        await using var harness = await Harness.StartAsync(server.Container, asQep: true);
         var gate = new ValkeyApiKeyTouchGate(harness.Gateway);
 
         var keyId = Guid.CreateVersion7();
@@ -185,8 +186,6 @@ public sealed class ValkeyAclCompatibilityTests(ValkeyAclServer server) : IClass
         Assert.InRange(ttl.Value, TimeSpan.FromMilliseconds(1), max + ValkeyTestServer.ClockSkew);
     }
 
-    private string ConnectionString() => ValkeyTestServer.ConnectionString(server.Container, asQep: true);
-
     private static string NewHash() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
 
     /// <summary>Sin membresía activa: <see cref="AuthorizationService"/> devuelve <c>null</c> sin tocar sus otras dependencias.</summary>
@@ -234,10 +233,10 @@ public sealed class ValkeyAclCompatibilityTests(ValkeyAclServer server) : IClass
 
         public IDatabase Database => _connection.Multiplexer!.GetDatabase();
 
-        public static async Task<Harness> StartAsync(string connectionString)
+        public static async Task<Harness> StartAsync(IContainer container, bool asQep)
         {
             var configuration = new ConfigurationBuilder()
-                .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Valkey"] = connectionString })
+                .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Valkey"] = ValkeyTestServer.ConnectionString(container, asQep) })
                 .Build();
             var provider = new ServiceCollection().AddMetrics().BuildServiceProvider();
             var factory = provider.GetRequiredService<IMeterFactory>();
@@ -252,7 +251,7 @@ public sealed class ValkeyAclCompatibilityTests(ValkeyAclServer server) : IClass
             var gateway = new ValkeyGateway(
                 connection, options, new ValkeyMetrics(factory, connection), NullLogger<ValkeyGateway>.Instance);
             await connection.StartAsync(Ct);
-            await ValkeyTestServer.WaitConnectedAsync(connection, Ct);
+            await ValkeyTestServer.WaitConnectedAsync(connection, container, Ct);
             return new Harness(provider, connection, gateway, fallbacks);
         }
 

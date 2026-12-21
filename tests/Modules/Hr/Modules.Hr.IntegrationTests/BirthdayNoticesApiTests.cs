@@ -90,7 +90,7 @@ public sealed class BirthdayNoticesApiTests : IClassFixture<BirthdayNoticesApiTe
 
     private async Task<BirthdayTenant> NewTenantAsync()
     {
-        var idText = $"01900000-0000-7000-8000-0000000000{Interlocked.Increment(ref _tenantCounter):x2}";
+        var idText = $"01900000-0000-7000-8000-{Interlocked.Increment(ref _tenantCounter):x12}";
         await SeedTenantAsync(_world.Factory, idText);
         var caller = await SeedCallerMembershipAsync(_world.Factory, "Quien configura", tenantId: idText);
         var hr = CreateClient(_world.Factory, SubjectId, idText, AllPermissions);

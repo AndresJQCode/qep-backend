@@ -26,7 +26,7 @@ public sealed class CancelLeaveRequestHandler(
     {
         await PayrollAuthorization.EnsureAsync(
             executionContext, tenantModules, command.TenantId, cancellationToken, PayrollPermissions.RequestOwn);
-        var expectedVersion = PayrollIfMatch.Require(command.IfMatch);
+        var expectedVersion = PayrollSupport.RequireVersion(command.IfMatch);
         var employee = await linkedEmployees.RequireAsync(command.TenantId, executionContext.SubjectId, cancellationToken);
 
         // El repositorio filtra por tenant e id: que sea suya se comprueba acá.

@@ -103,6 +103,20 @@ internal static class ProjectsApiHarness
         return (int)(long)(await count.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
     }
 
+    /// <summary>La cantidad de filas de <c>audit.entries</c> de una acción, de cualquier recurso: el cronómetro y el registro de tiempo nacen con un
+    /// id que la prueba no conoce de antemano.</summary>
+    public static async Task<int> CountAuditEntriesByActionAsync(QepApiFactory factory, string action)
+    {
+        var connectionString = factory.Services
+            .GetRequiredService<IConfiguration>()
+            .GetConnectionString("QepDatabase")!;
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var count = new NpgsqlCommand("SELECT count(*) FROM audit.entries WHERE action = @action", connection);
+        count.Parameters.AddWithValue("action", action);
+        return (int)(long)(await count.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+    }
+
     public static HttpClient CreateClient(
         QepApiFactory factory,
         string subjectId,
@@ -125,6 +139,16 @@ internal static class ProjectsApiHarness
 
     public static HttpClient CreateReader(QepApiFactory factory) =>
         CreateClient(factory, SubjectId, TenantId, ProjectsPermissions.Read);
+
+    /// <summary>El cliente de un miembro que trabaja el tablero: su <c>UserId</c> es el sujeto (lo exige <c>ProjectsCaller</c>, que atribuye
+    /// el cambio a su membresía activa) y pide <c>projects.read</c> y <c>projects.work</c>.</summary>
+    public static HttpClient CreateWorkerClient(QepApiFactory factory, ProjectsQuotationSeed.Member member) =>
+        CreateClient(factory, member.UserId.ToString(), TenantId, ProjectsPermissions.Read, ProjectsPermissions.Work);
+
+    /// <summary>El cliente de un miembro que gestiona proyectos: su <c>UserId</c> es el sujeto (quien crea una historia necesita membresía
+    /// activa) y pide <c>projects.read</c> y <c>projects.manage</c>.</summary>
+    public static HttpClient CreateManagerMemberClient(QepApiFactory factory, ProjectsQuotationSeed.Member member) =>
+        CreateClient(factory, member.UserId.ToString(), TenantId, ProjectsPermissions.Read, ProjectsPermissions.Manage);
 
     /// <summary>El cliente que además siembra el catálogo (productos y tasas): el stub concede sólo los permisos de tenancy.</summary>
     public static HttpClient CreateCatalogManager(QepApiFactory factory) =>
@@ -194,12 +218,88 @@ internal static class ProjectsApiHarness
         Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
 
-    /// <summary>Abre base, fábrica y tenant sembrado: el arranque que repiten todas las pruebas.</summary>
+    /// <summary>Un rol «Desarrollo» con el id fijo del seed y una tarifa trampa, y un tipo de servicio real «Desarrollo» sobre un servicio del
+    /// catálogo: así el alcance cotizado resuelve nombres y las tarifas tienen dónde filtrarse si algo las copiara.</summary>
+    public static async Task<Guid> SeedRoleAndServiceTypeAsync(QepApiFactory factory)
+    {
+        using var catalog = CreateCatalogManager(factory);
+        using var roles = await SendAsync(catalog, HttpMethod.Put, $"{ProjectsUrl()}/roles", new
+        {
+            roles = new[] { new { id = ProjectsQuotationSeed.DevelopmentRole, name = "Desarrollo", hourlyRate = 120_000m, archived = false } },
+        });
+        Assert.Equal(System.Net.HttpStatusCode.OK, roles.StatusCode);
+        return await SeedServiceTypeAsync(factory, "Desarrollo", "Desarrollo a la medida", "SRV-DEV");
+    }
+
+    /// <summary>Un tipo de servicio real con ese nombre, sobre un servicio nuevo del catálogo, creado por la API; devuelve su id.</summary>
+    public static async Task<Guid> SeedServiceTypeAsync(QepApiFactory factory, string name, string productName, string code)
+    {
+        using var catalog = CreateCatalogManager(factory);
+        var service = await CreateCatalogProductAsync(catalog, productName, code, "Service");
+        using var type = await SendAsync(
+            catalog, HttpMethod.Post, $"{ProjectsUrl()}/service-types",
+            new { name, variantId = service.Variants[0].Id, isDefault = false });
+        Assert.Equal(System.Net.HttpStatusCode.Created, type.StatusCode);
+        return System.Text.Json.JsonDocument.Parse(await BodyAsync(type)).RootElement.GetProperty("id").GetGuid();
+    }
+
+    /// <summary>Un cliente por SQL en <c>customers.customers</c> (calco de <c>LoansApiHarness.SeedCustomerAsync</c>): lo mínimo para que
+    /// exista, en el tenant dado y activo o no. Proyectos lo lee por su puerto, así que no hace falta pasar por el módulo Clientes.</summary>
+    public static async Task<Guid> SeedCustomerAsync(QepApiFactory factory, Guid tenantId, string name, bool active = true)
+    {
+        var id = Guid.CreateVersion7();
+        var connectionString = factory.Services
+            .GetRequiredService<IConfiguration>()
+            .GetConnectionString("QepDatabase")!;
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var insert = new NpgsqlCommand(
+            """
+            INSERT INTO customers.customers (id, tenant_id, name, is_active, completeness, whatsapp_user_id, with_retention, vat_surplus, version, created_at, updated_at)
+            VALUES (@id, @tenantId, @name, @active, 'Incomplete', @whatsAppUserId, false, false, 1, now(), now())
+            """,
+            connection);
+        insert.Parameters.AddWithValue("id", id);
+        insert.Parameters.AddWithValue("tenantId", tenantId);
+        insert.Parameters.AddWithValue("name", name);
+        insert.Parameters.AddWithValue("active", active);
+        // 'Incomplete' porque CK_customers_complete_fields exige CUC, documento y país a una ficha 'Complete'; único por llamada
+        // porque Customers puede exigir un whatsapp_user_id distinto por cliente.
+        insert.Parameters.AddWithValue("whatsAppUserId", $"CO.{id:N}");
+        await insert.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        return id;
+    }
+
+    /// <summary><c>POST /projects</c> (proyecto en blanco) con el cuerpo dado; devuelve la respuesta para que la prueba afirme el estado.</summary>
+    public static Task<HttpResponseMessage> CreateBlankProjectAsync(
+        HttpClient client, object body, string? evidenceFile = null, string tenantId = TenantId) =>
+        SendAsync(client, HttpMethod.Post, ProjectsUrl(tenantId), body, evidenceFile);
+
+    /// <summary>Un proyecto en blanco insertado por SQL: la siembra de las pruebas de la rebanada 3 (historias de un proyecto en blanco),
+    /// que no pasan por <c>POST /projects</c>. Sin épicas ni historias; el responsable es el miembro dado.</summary>
+    public static async Task<Guid> InsertBlankProjectAsync(QepApiFactory factory, Guid responsibleMemberId)
+    {
+        var id = Guid.CreateVersion7();
+        await ProjectsQuotationSeed.ExecuteSqlAsync(
+            factory,
+            $"""
+            INSERT INTO projects.projects
+                (id, tenant_id, name, status, customer_id, customer_name, quotation_id, quotation_number, responsible_member_id,
+                 quoted_scope, version, created_at, updated_at)
+            VALUES
+                ('{id}', '{TenantId}', 'Proyecto en blanco', 'Active', '{Guid.CreateVersion7()}', 'Verde Esencial S.A.S.', NULL, NULL,
+                 '{responsibleMemberId}', NULL, 1, now(), now())
+            """);
+        return id;
+    }
+
+    /// <summary>Abre base, fábrica y tenant sembrado: el arranque que repiten todas las pruebas. <paramref name="configureServices"/>
+    /// reemplaza un servicio en el host cuando una prueba necesita un doble.</summary>
     public static async Task<(PostgreSqlContainer Database, QepApiFactory Factory)> OpenAsync(
-        IEnumerable<TenantModuleKey>? modules = null)
+        IEnumerable<TenantModuleKey>? modules = null, Action<IServiceCollection>? configureServices = null)
     {
         var database = await StartDatabaseAsync();
-        var factory = new QepApiFactory(database.GetConnectionString());
+        var factory = new QepApiFactory(database.GetConnectionString(), configureServices);
         await SeedTenantAsync(factory, modules: modules);
         return (database, factory);
     }
@@ -224,11 +324,24 @@ internal static class ProjectsApiHarness
         return (root.TryGetProperty("code", out var code) ? code.GetString() : null, errors);
     }
 
+    /// <summary>Una extensión del problema (<c>extensions</c> de un ProblemDetails, que viajan en la raíz), por su nombre. Si no viaja, el
+    /// elemento es <see cref="System.Text.Json.JsonValueKind.Undefined"/>.</summary>
+    public static async Task<System.Text.Json.JsonElement> ProblemExtensionAsync(HttpResponseMessage response, string name)
+    {
+        using var document = System.Text.Json.JsonDocument.Parse(await BodyAsync(response));
+        return document.RootElement.TryGetProperty(name, out var value) ? value.Clone() : default;
+    }
+
     /// <summary>Manda la petición y deja el intercambio como evidencia de la tarjeta si se le da <paramref name="evidenceFile"/>.</summary>
     public static async Task<HttpResponseMessage> SendAsync(
-        HttpClient client, HttpMethod method, string url, object? body = null, string? evidenceFile = null)
+        HttpClient client, HttpMethod method, string url, object? body = null, string? evidenceFile = null, string? ifMatch = null)
     {
         using var request = new HttpRequestMessage(method, url);
+        if (ifMatch is not null)
+        {
+            request.Headers.TryAddWithoutValidation("If-Match", ifMatch);
+        }
+
         if (body is not null)
         {
             request.Content = JsonContent.Create(body);
@@ -242,6 +355,28 @@ internal static class ProjectsApiHarness
 
         return response;
     }
+
+    /// <summary>Reloj del tenant movible (calco del de Loans): la prueba fija «ahora» y lo adelanta sin esperar. La zona es Bogotá, UTC−5 y
+    /// sin horario de verano. Es el único doble de integración de la rebanada de tiempo.</summary>
+    public sealed class MutableTenantClock(DateTimeOffset utcNow) : ITenantClock
+    {
+        public DateTimeOffset UtcNow { get; set; } = utcNow;
+
+        public Task<TenantCalendar> GetAsync(Guid tenantId, CancellationToken cancellationToken) =>
+            Task.FromResult(new TenantCalendar(UtcNow, TimeZoneInfo.FindSystemTimeZoneById("America/Bogota")));
+
+        /// <summary>El <c>configureServices</c> de <see cref="OpenAsync"/> que pone este reloj en lugar del real.</summary>
+        public Action<IServiceCollection> Replace() => services =>
+        {
+            Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.RemoveAll<ITenantClock>(services);
+            services.AddSingleton<ITenantClock>(this);
+        };
+    }
+
+    /// <summary><c>POST …/stories/{key}/time-entries</c> con el cuerpo dado: registra tiempo a mano por la ruta real.</summary>
+    public static Task<HttpResponseMessage> LogTimeAsync(
+        HttpClient client, OpenedBoard opened, string key, object body, string? evidenceFile = null) =>
+        SendAsync(client, HttpMethod.Post, $"{opened.StoryUrl(key)}/time-entries", body, evidenceFile);
 
     public sealed class QepApiFactory(string connectionString, Action<IServiceCollection>? configureServices = null)
         : WebApplicationFactory<Program>
@@ -263,6 +398,8 @@ internal static class ProjectsApiHarness
             builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
             // Fijado: los user-secrets del developer pueden traer Seed:Enabled=true y sembrar datos en el tenant de pruebas.
             builder.UseSetting("Seed:Enabled", "false");
+            // Spec 2026-12-20 (rebanada 8): ningún worker del host le gana la carrera a la prueba, que llama RunOnceAsync con el instante que quiere.
+            builder.UseSetting("Projects:Workers:Enabled", "false");
 
             if (configureServices is not null)
             {

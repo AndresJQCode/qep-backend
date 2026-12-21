@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Geography.Application;
 using Modules.Geography.Domain;
 using Modules.Geography.Infrastructure.Persistence;
+using Qep.Testing;
 using static Modules.Geography.IntegrationTests.GeographyApiHarness;
 
 namespace Modules.Geography.IntegrationTests;
@@ -47,7 +48,7 @@ public sealed class ForeignCityReporterTests
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString());
         using var warmUpClient = factory.CreateClient();
-        await RequestTenantDeletionAsync(factory, ReportTenantId);
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, ReportTenantId);
 
         var outcome = await ReportAsync(factory, Report("Miamy"));
 

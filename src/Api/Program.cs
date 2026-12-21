@@ -320,6 +320,18 @@ builder.Services.AddRateLimiter(options =>
                 Window = TimeSpan.FromMinutes(1),
                 QueueLimit = 0,
             }));
+    // La vista previa del total se llama en cada casilla que el cliente marca: su cubeta va aparte de la de consultar.
+    options.AddPolicy(
+        RateLimiterPolicies.ProjectPublicPreview,
+        httpContext => Shared(httpContext).FixedWindow(
+            RateLimiterPolicies.ProjectPublicPreview,
+            httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 60,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+            }));
 
     static string? StorefrontSecret(HttpContext httpContext) =>
         httpContext.RequestServices.GetRequiredService<IOptions<StoreOptions>>().Value.Storefront.SharedSecret;
@@ -503,7 +515,8 @@ app.MapPublicSupportEndpoints(
     RateLimiterPolicies.SupportPublicUpload);
 // Página pública del cliente de una cotización de proyecto (spec 2026-12-15 de envío): anónima, con la defensa CSRF puesta y
 // limitadores por IP.
-app.MapPublicProjectQuotationEndpoints(RateLimiterPolicies.ProjectPublicLookup, RateLimiterPolicies.ProjectPublicApprove);
+app.MapPublicProjectQuotationEndpoints(
+    RateLimiterPolicies.ProjectPublicLookup, RateLimiterPolicies.ProjectPublicApprove, RateLimiterPolicies.ProjectPublicPreview);
 // Spec WMS 2026-10-31: bodegas, ubicaciones, dueños, unidades y perfiles de variante.
 app.MapWmsEndpoints();
 

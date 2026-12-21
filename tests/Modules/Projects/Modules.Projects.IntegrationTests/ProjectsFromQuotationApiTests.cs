@@ -1,0 +1,315 @@
+using System.Net;
+using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Projects.Application;
+using Modules.Projects.Domain;
+using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
+using static Modules.Projects.IntegrationTests.ProjectsQuotationSeed;
+
+namespace Modules.Projects.IntegrationTests;
+
+/// <summary>Spec 2026-12-19, pasos 5 y 6: la vista previa y la creación del proyecto desde la cotización aprobada. Los esperados son los
+/// literales del seed de <see cref="ProjectsQuotationSeed"/>, no lo que calcula el código.</summary>
+public sealed class ProjectsFromQuotationApiTests
+{
+    private static string Preview(Guid quotationId) => $"{ProjectsUrl()}/quotations/{quotationId}/project-preview";
+
+    private static async Task<JsonElement> JsonOfAsync(HttpResponseMessage response, HttpStatusCode expected)
+    {
+        var text = await BodyAsync(response);
+        Assert.True(response.StatusCode == expected, $"{(int)response.StatusCode}: {text}");
+        return JsonDocument.Parse(text).RootElement.Clone();
+    }
+
+    [Fact]
+    public async Task ThePreviewShowsTheEpicsAndTheExcludedOptionalPhase()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedAsync(factory);
+        using var manager = CreateManager(factory);
+
+        using var response = await SendAsync(
+            manager, HttpMethod.Get, Preview(setup.Quotation.Id), evidenceFile: "projects_project_preview.json");
+
+        var body = await JsonOfAsync(response, HttpStatusCode.OK);
+        Assert.Equal(setup.Quotation.Number, body.GetProperty("quotationNumber").GetString());
+        Assert.Equal("Portal de pacientes", body.GetProperty("name").GetString());
+        Assert.Equal("Verde Esencial S.A.S.", body.GetProperty("customerName").GetString());
+        Assert.Equal(setup.Members.Lead.MembershipId, body.GetProperty("leadMemberId").GetGuid());
+        var epics = body.GetProperty("epics").EnumerateArray().ToList();
+        Assert.Equal(["Descubrimiento", "App móvil"], epics.Select(epic => epic.GetProperty("name").GetString()));
+        Assert.Equal([DiscoveryPhase, MobilePhase], epics.Select(epic => epic.GetProperty("phaseId").GetGuid()));
+        Assert.Equal(
+            ["Talleres con el cliente", "Mapa de procesos"],
+            epics[0].GetProperty("stories").EnumerateArray().Select(story => story.GetProperty("title").GetString()));
+        Assert.Equal(
+            [WorkshopsItem, ProcessMapItem],
+            epics[0].GetProperty("stories").EnumerateArray().Select(story => story.GetProperty("itemId").GetGuid()));
+        Assert.Equal(
+            ["App iOS y Android"],
+            epics[1].GetProperty("stories").EnumerateArray().Select(story => story.GetProperty("title").GetString()));
+        var excluded = Assert.Single(body.GetProperty("excludedOptionalPhases").EnumerateArray());
+        Assert.Equal(IntegrationsPhase, excluded.GetProperty("phaseId").GetGuid());
+        Assert.Equal("Integraciones", excluded.GetProperty("name").GetString());
+    }
+
+    [Fact]
+    public async Task ThePreviewOfAMissingQuotationIs404()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var manager = CreateManager(factory);
+
+        using var response = await SendAsync(
+            manager, HttpMethod.Get, Preview(Guid.CreateVersion7()), evidenceFile: "projects_preview_quotation_not_found.json");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal("projects.quotation.not_found", (await ProblemOfAsync(response)).Code);
+    }
+
+    [Fact]
+    public async Task ThePreviewNeedsProjectsManage()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var reader = CreateReader(factory);
+
+        using var response = await SendAsync(reader, HttpMethod.Get, Preview(Guid.CreateVersion7()));
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    private static string FromQuotation => $"{ProjectsUrl()}/from-quotation";
+
+    private static object CreateBody(Guid quotationId, Guid responsibleMemberId, string name = "Portal de pacientes") =>
+        new { quotationId, name, responsibleMemberId };
+
+    [Fact]
+    public async Task CreatingFromTheApprovedQuotationBuildsTheBoard()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedAsync(factory);
+        using var manager = CreateManager(factory);
+
+        using var response = await SendAsync(
+            manager, HttpMethod.Post, FromQuotation, CreateBody(setup.Quotation.Id, setup.Members.Worker.MembershipId),
+            evidenceFile: "projects_create_from_quotation.json");
+
+        var board = await JsonOfAsync(response, HttpStatusCode.Created);
+        var id = board.GetProperty("id").GetGuid();
+        Assert.Equal($"/api/v1/tenants/{TenantId}/projects/{id}", response.Headers.Location!.ToString());
+        Assert.Equal("Portal de pacientes", board.GetProperty("name").GetString());
+        Assert.Equal("Active", board.GetProperty("status").GetString());
+        Assert.Equal(1, board.GetProperty("version").GetInt64());
+        Assert.Equal(setup.CustomerId, board.GetProperty("customerId").GetGuid());
+        Assert.Equal("Verde Esencial S.A.S.", board.GetProperty("customerName").GetString());
+        Assert.Equal(setup.Quotation.Id, board.GetProperty("quotationId").GetGuid());
+        Assert.Equal(setup.Quotation.Number, board.GetProperty("quotationNumber").GetString());
+        Assert.Equal(setup.Members.Worker.MembershipId, board.GetProperty("responsibleMemberId").GetGuid());
+        Assert.Equal("Walter Trabajador", board.GetProperty("responsibleName").GetString());
+        Assert.Equal(0, board.GetProperty("storiesDone").GetInt32());
+        Assert.Equal(4, board.GetProperty("storiesTotal").GetInt32());
+
+        var epics = board.GetProperty("epics").EnumerateArray().ToList();
+        Assert.Equal(["Descubrimiento", "App móvil"], epics.Select(epic => epic.GetProperty("name").GetString()));
+        Assert.Equal([1, 2], epics.Select(epic => epic.GetProperty("position").GetInt32()));
+        Assert.Equal([DiscoveryPhase, MobilePhase], epics.Select(epic => epic.GetProperty("sourcePhaseId").GetGuid()));
+        var stories = board.GetProperty("stories").EnumerateArray().ToList();
+        Assert.Equal(["HU-1", "HU-2", "HU-3", "HU-4"], stories.Select(story => story.GetProperty("key").GetString()));
+        Assert.Equal(
+            ["Talleres con el cliente", "Mapa de procesos", "App iOS y Android", "Capacitación"],
+            stories.Select(story => story.GetProperty("title").GetString()));
+        var discovery = epics[0].GetProperty("id").GetGuid();
+        var mobile = epics[1].GetProperty("id").GetGuid();
+        Assert.Equal(
+            [discovery, discovery, mobile, null],
+            stories.Select(story => story.GetProperty("epicId").ValueKind == JsonValueKind.Null ? (Guid?)null : story.GetProperty("epicId").GetGuid()));
+        Assert.All(stories, story =>
+        {
+            Assert.Equal("ToDo", story.GetProperty("column").GetString());
+            Assert.Equal(0, story.GetProperty("loggedMinutes").GetInt32());
+            Assert.False(story.GetProperty("outOfScope").GetBoolean());
+            Assert.Equal(JsonValueKind.Null, story.GetProperty("assigneeMemberId").ValueKind);
+        });
+        Assert.Equal(0, board.GetProperty("outOfScopeCount").GetInt32());
+        // El cliente que crea el proyecto gestiona pero no trabaja el tablero: sólo ve las acciones de gestionar.
+        Assert.Equal(
+            ["CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase", "Pause"],
+            board.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()));
+
+        // Cada historia guarda el ítem del que nació y su tipo de servicio.
+        await using var scope = factory.Services.CreateAsyncScope();
+        var saved = await scope.ServiceProvider.GetRequiredService<IProjectRepository>()
+            .FindAsync(Guid.Parse(TenantId), id, TestContext.Current.CancellationToken);
+        Assert.NotNull(saved);
+        var byNumber = saved.Stories.OrderBy(story => story.Number).ToList();
+        Assert.Equal([WorkshopsItem, ProcessMapItem, AppItem, TrainingItem], byNumber.Select(story => story.SourceItemId));
+        Assert.Equal(
+            [DevelopmentServiceType, DevelopmentServiceType, MobileServiceType, DevelopmentServiceType],
+            byNumber.Select(story => story.ServiceTypeId));
+        Assert.Equal(1, await CountAuditEntriesAsync(factory, "projects.project.created", id.ToString()));
+    }
+
+    [Fact]
+    public async Task CreatingTwiceIs409()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedAsync(factory);
+        using var manager = CreateManager(factory);
+        var body = CreateBody(setup.Quotation.Id, setup.Members.Lead.MembershipId);
+        using var first = await SendAsync(manager, HttpMethod.Post, FromQuotation, body);
+        var firstId = (await JsonOfAsync(first, HttpStatusCode.Created)).GetProperty("id").GetGuid();
+
+        using var second = await SendAsync(
+            manager, HttpMethod.Post, FromQuotation, body, evidenceFile: "projects_from_quotation_conflict_project_id.json");
+
+        Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
+        Assert.Equal("projects.project.quotation_has_project", (await ProblemOfAsync(second)).Code);
+        Assert.Equal(firstId, (await ProblemExtensionAsync(second, "projectId")).GetGuid());
+    }
+
+    [Fact]
+    public async Task ThePreviewOfAQuotationWithProjectIs409WithItsProjectId()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedAsync(factory);
+        using var manager = CreateManager(factory);
+        using var created = await SendAsync(
+            manager, HttpMethod.Post, FromQuotation, CreateBody(setup.Quotation.Id, setup.Members.Lead.MembershipId));
+        var id = (await JsonOfAsync(created, HttpStatusCode.Created)).GetProperty("id").GetGuid();
+
+        using var preview = await SendAsync(
+            manager, HttpMethod.Get, $"{ProjectsUrl()}/quotations/{setup.Quotation.Id}/project-preview",
+            evidenceFile: "projects_preview_conflict_project_id.json");
+
+        Assert.Equal(HttpStatusCode.Conflict, preview.StatusCode);
+        Assert.Equal("projects.project.quotation_has_project", (await ProblemOfAsync(preview)).Code);
+        Assert.Equal(id, (await ProblemExtensionAsync(preview, "projectId")).GetGuid());
+    }
+
+    [Fact]
+    public async Task TwoCreationsAtOnceLeaveOneProject()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedAsync(factory);
+        using var manager = CreateManager(factory);
+        var body = CreateBody(setup.Quotation.Id, setup.Members.Lead.MembershipId);
+
+        var responses = await Task.WhenAll(
+            SendAsync(manager, HttpMethod.Post, FromQuotation, body),
+            SendAsync(manager, HttpMethod.Post, FromQuotation, body));
+        using var one = responses[0];
+        using var two = responses[1];
+
+        Assert.Equal([HttpStatusCode.Created, HttpStatusCode.Conflict], responses.Select(response => response.StatusCode).Order());
+        // La que pierde, también cuando la separa el índice único, dice cuál ganó.
+        var created = responses.Single(response => response.StatusCode == HttpStatusCode.Created);
+        var conflict = responses.Single(response => response.StatusCode == HttpStatusCode.Conflict);
+        var winnerId = (await JsonOfAsync(created, HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        Assert.Equal("projects.project.quotation_has_project", (await ProblemOfAsync(conflict)).Code);
+        Assert.Equal(winnerId, (await ProblemExtensionAsync(conflict, "projectId")).GetGuid());
+        await using var scope = factory.Services.CreateAsyncScope();
+        var rows = await scope.ServiceProvider.GetRequiredService<IProjectRepository>()
+            .ListAsync(Guid.Parse(TenantId), null, null, TestContext.Current.CancellationToken);
+        Assert.Single(rows, row => row.QuotationId == setup.Quotation.Id);
+    }
+
+    [Fact]
+    public async Task ANotApprovedOrPlanlessQuotationIs422()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedAsync(factory);
+        using var manager = CreateManager(factory);
+        var draft = await CreateQuotationWithPlanAsync(factory, setup.Lead, setup.Members, setup.CustomerId);
+        var planless = await CreateQuotationWithPlanAsync(factory, setup.Lead, setup.Members, setup.CustomerId);
+        await ExecuteSqlAsync(
+            factory,
+            $"UPDATE quotations.quotations SET status = 'Approved', project_plan = NULL, project_stage = NULL WHERE id = '{planless.Id}'");
+
+        using var notApproved = await SendAsync(
+            manager, HttpMethod.Post, FromQuotation, CreateBody(draft.Id, setup.Members.Lead.MembershipId),
+            evidenceFile: "projects_create_quotation_not_approved.json");
+        using var withoutPlan = await SendAsync(
+            manager, HttpMethod.Post, FromQuotation, CreateBody(planless.Id, setup.Members.Lead.MembershipId));
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, notApproved.StatusCode);
+        Assert.Equal("projects.project.quotation_not_approved", (await ProblemOfAsync(notApproved)).Code);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, withoutPlan.StatusCode);
+        Assert.Equal("projects.project.quotation_not_approved", (await ProblemOfAsync(withoutPlan)).Code);
+    }
+
+    [Fact]
+    public async Task AResponsibleWithoutWorkNorManageIs422()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedAsync(factory);
+        using var manager = CreateManager(factory);
+
+        using var advisor = await SendAsync(
+            manager, HttpMethod.Post, FromQuotation, CreateBody(setup.Quotation.Id, setup.Members.Advisor.MembershipId),
+            evidenceFile: "projects_create_responsible_not_eligible.json");
+        using var suspended = await SendAsync(
+            manager, HttpMethod.Post, FromQuotation, CreateBody(setup.Quotation.Id, setup.Members.Suspended.MembershipId));
+
+        foreach (var response in new[] { advisor, suspended })
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+            var (code, errors) = await ProblemOfAsync(response);
+            Assert.Equal("projects.project.responsible_not_eligible", code);
+            Assert.Contains("responsibleMemberId", errors.Keys);
+        }
+    }
+
+    [Fact]
+    public async Task TheNameIsRequiredAndCapped()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedAsync(factory);
+        using var manager = CreateManager(factory);
+
+        using var empty = await SendAsync(
+            manager, HttpMethod.Post, FromQuotation, CreateBody(setup.Quotation.Id, setup.Members.Lead.MembershipId, name: string.Empty),
+            evidenceFile: "projects_create_name_required.json");
+        using var tooLong = await SendAsync(
+            manager, HttpMethod.Post, FromQuotation, CreateBody(setup.Quotation.Id, setup.Members.Lead.MembershipId, name: new string('a', 201)));
+
+        foreach (var response in new[] { empty, tooLong })
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+            var (code, errors) = await ProblemOfAsync(response);
+            Assert.Equal("validation.failed", code);
+            Assert.Contains("name", errors.Keys);
+        }
+    }
+
+    [Fact]
+    public async Task CreatingNeedsProjectsManage()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var reader = CreateReader(factory);
+
+        using var response = await SendAsync(reader, HttpMethod.Post, FromQuotation, CreateBody(Guid.CreateVersion7(), Guid.CreateVersion7()));
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+}

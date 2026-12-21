@@ -3,6 +3,95 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-21 — **Deuda 593: las pruebas de integración de diez módulos usan `TenantDeletionTestSupport`; queda una sola copia de los ayudantes de eliminación de empresas (una excepción comentada en Support).**
+  Sólo `tests/`, sin migración ni contrato; rama `chore/tenant-deletion-support-593`, tarjeta https://trello.com/c/HBYWuq7d.
+- 2026-12-21 — **Deuda 592: el README documenta `pausedActions` y la decisión por estado de las acciones de proyecto quedó en un solo lugar (`ProjectBoardActions`).** Sin cambio de contrato; rama `chore/projects-paused-actions-debt-592`, tarjeta `EV1ciKF9`.
+- 2026-12-20 — `origin/develop` (591 y 579) unido a `develop` local, sin push: **`pausedActions` incluye `LogTime`; se adaptaron las pruebas de la 591 al tiempo real.** Sin migraciones; gate en verde.
+- 2026-12-20 — **`estado.md` resume las cuatro entregas de Proyectos (la 3, cobros, y la 4, entrega y cierre, sin necesidad ni spec); pedido del owner.**
+- 2026-12-20 — Decisión del owner: **la validación de Coordinadora se cierra porque ya genera guías en local (V-1 a V-3); cotizar (V-4) y rastrear y anular (V-5) siguen sin verificar.**
+  Tarjeta https://trello.com/c/PKyLfM2O; pendientes en https://trello.com/c/uXtk2WI3.
+- 2026-12-20 — Mergeado a `develop`, sin push: **el aviso del cronómetro de 8 horas respeta el módulo Proyectos: un tenant con Proyectos apagado no recibe el aviso y sus cronómetros quedan sin marca (salen al prenderlo); decisión del owner D-1.** Sigue pendiente la base común de workers.
+  Rama `chore/timer-debt-590-modules`, tarjeta https://trello.com/c/iO8f9mKp; sin migración.
+- 2026-12-20 — Mergeado a `develop`, sin push: **deuda del aviso del cronómetro: `RunningLongTimer` lleva su tenant y el store deriva el corte de `StoryTimer.RunningLongCutoff`, las dos pruebas repetidas del worker quedan en una, comentarios en español y `TenantDeletionTestSupport` compartido en `tests/Shared` (sólo Projects lo usa).** Quedan para el owner: que el job respete `ITenantModules` y una base común de workers.
+  Rama `chore/timer-debt-590`, tarjeta https://trello.com/c/iO8f9mKp (parcial: sin migración).
+- 2026-12-20 — Mergeado a `develop`, sin push: **el README documenta el aviso del cronómetro de 8 horas (job, marca única con réplicas, evento, campana y migración), que se había mergeado sin sección.**
+  Rama `docs/readme-timer-running-long`, sin tarjeta (hallado al revisar pendientes del módulo); sólo `README.md`, sin gate.
+- 2026-12-20 — Mergeado a `develop`, sin push: **un cronómetro con 8 horas o más avisa una sola vez en la campana a su dueño (`ProjectTimerRunningLong`) sin detenerse; job de Projects por outbox y migración aditiva `AddTimerRunningLongNotice`.**
+  Rama `feature/timer-running-long-alert`, tarjeta https://trello.com/c/XGqkBI2u.
+- 2026-12-20 — Mergeado a `develop`, sin push: **la lectura del `If-Match` (428) vive una sola vez en `BuildingBlocks.Application.IfMatchPrecondition`: 29 copias de 24 módulos migradas con su mensaje y su regla del cero idénticos, `IfMatchConsolidationTests` falla si aparece una copia nueva (sólo Wms y R2 listados); sin cambio de contrato HTTP ni migración.**
+  Rama `chore/if-match-buildingblocks-585`, merge `e0ede481d`, tarjeta https://trello.com/c/HyiJomkS.
+- 2026-12-20 — Mergeado a `develop`, sin push: **cada persona registra tiempo por historia con un cronómetro (uno por persona) o a mano; `loggedMinutes` y `myRunningTimer` en el tablero, y `has_time` ya frena el borrado; migración aditiva `AddTimeTracking`.**
+  Rama `feature/projects-time-tracking`, merge `955e4ebef`, tarjeta https://trello.com/c/44jhFnso.
+- 2026-12-20 — Mergeado a `develop`, sin push: **el Valkey de prueba sólo se da por listo cuando responde un `PING` desde el host (se reintenta con contenedor nuevo si no) y, si una prueba no conecta, la falla trae el diagnóstico (contenedor, ping interno y del host, cliente, log); causa de la intermitencia del 2026-12-19 sin confirmar; sólo `tests/` y la regla `pruebas-y-entorno-local`.**
+  Rama `fix/valkey-buyer-login-throttle-581`, tarjeta https://trello.com/c/7O10YfGy.
+- 2026-12-20 — Mergeado a `develop`, sin push: **`ListByIdsReturnsOnlyTheRequestedEmployeesOfTheTenant` ya no es intermitente: ordena los dos lados porque el orden de `Guid` de dos ids v7 del mismo milisegundo es aleatorio y `ListByIdsAsync` no promete orden; sólo `tests/`, sin producción.**
+  Rama `fix/hr-listbyids-order-580`, tarjeta https://trello.com/c/D9H6nRne.
+- 2026-12-20 — Mergeado a `develop`, sin push: **el detalle de cotización y de pedido lee el cliente y la empresa una sola vez por petición (`QuotationRequestMemo`, 24→22 y 28→26 sentencias); `OrderDetailBudget` sube a 30 por decisión del owner (`AsSplitQuery`); Store y Shopify siembran la empresa por `tests/Shared/CompanySeed.cs`; sin migración.**
+  Rama `chore/pre-main-test-closure-578`, tarjeta https://trello.com/c/kLvog6Y2.
+- 2026-12-20 — Mergeado a `develop`, sin push: **el tablero y el detalle de historia traen `pausedActions` (`[]` en `Active`; en `Paused`, lo que quien llama podría hacer al reanudar), para que la pantalla muestre los controles apagados sin copiar la regla de permisos; sin migración.**
+  Rama `feature/projects-paused-actions-591`, tarjeta https://trello.com/c/1yJbojp1.
+- 2026-12-20 — Mergeado a `develop`, sin push: **cuatro pruebas de integración intermitentes (Messaging dos hosts, Quotations curva de reintento, Wms puerto de Postgres) aisladas de su causa; sólo `tests/`.**
+  Rama `fix/flaky-integration-tests-579`, tarjeta https://trello.com/c/c0miBxVY.
+- 2026-12-20 — Mergeado a `develop`, sin push: **`POST /projects/{id}/pause` y `/resume` pausan y reanudan un proyecto; pausado, toda escritura del tablero responde 422 `projects.project.paused`; migración aditiva `AddProjectPause`.**
+  Rama `feature/projects-pause-resume`, tarjeta https://trello.com/c/hjA5ZhVN.
+- 2026-12-19 — Mergeado a `develop`, sin push: **`POST /projects/{id}/optional-phases/{phaseId}` agrega una fase opcional no aceptada como épica con sus historias y la suma al alcance cotizado; `GET /projects/{id}` trae `availableOptionalPhases`; sin migración.**
+  Rama `feature/projects-optional-phase`, tarjeta https://trello.com/c/fZPrau1p.
+- 2026-12-19 — Mergeado a `develop`, sin push: **`POST /projects` crea un proyecto en blanco (sin cotización, cliente obligatorio); Projects toma el candado del cliente, el borrado de clientes lo bloquea con el motivo `projects` y la fusión mueve sus proyectos; sin migración.**
+  Rama `feature/projects-blank-project`, tarjeta https://trello.com/c/oSyxTCzl (deuda https://trello.com/c/wcFh0j9H).
+- 2026-12-19 — Mergeado a `develop`, sin push: **limpieza de Proyectos sin cambio de contrato: un solo lugar para el From/To de la actividad, cargador de historia compartido, enum de campos editados en el dominio y `ProjectsUserReferenceProbe` sobre sus cinco columnas de membresía; sin migración.**
+  Rama `feature/projects-story-debt-cleanup`, tarjeta https://trello.com/c/TUA16f3d (`If-Match` común: https://trello.com/c/HyiJomkS).
+- 2026-12-19 — Mergeado a `develop`, sin push: **la prueba de Payroll de la quincena aprobada se reescribe al comportamiento actual: Hr rechaza con 422 `hr.contract.used_by_payroll` terminar un contrato dentro de una quincena congelada y los 9 días liquidados no cambian; sólo `tests/`.**
+  Rama `fix/payroll-approved-quincena-test`, deuda https://trello.com/c/kLvog6Y2.
+- 2026-12-19 — Mergeado a `develop`, sin push: **se agregan historias fuera del alcance cotizado, se borran historias sin tiempo y se crean y renombran épicas con `If-Match`; las claves `HU-n` no se reutilizan (contador `last_story_number`, migración `AddStoryNumberCounter` que sólo agrega).**
+  Rama `feature/projects-story-out-of-scope-delete-epics`, tarjeta https://trello.com/c/bYGQeGot.
+- 2026-12-19 — Mergeado a `develop`, sin push: **54 pruebas de integración desactualizadas corregidas (ids de tenant de Hr, claves camelCase del 422, cajero de Pos, candado de compañías en Store/Quotations/Shopify, lista de endpoints anónimos y reloj de Tenancy); sólo `tests/`, sin código de producción ni migración. Quedan sin decidir la prueba de Payroll y el tope de consultas de Quotations.**
+  Rama `fix/stale-integration-tests`, deudas https://trello.com/c/kLvog6Y2, https://trello.com/c/c0miBxVY y https://trello.com/c/D9H6nRne.
+- 2026-12-19 — Mergeado a `develop`, sin push: **las historias de un proyecto se leen, se editan y se mueven entre columnas con `If-Match`, criterios y actividad con actor; la cotización de proyecto exige líder y estimador elegibles; migración `AddStoryDetail` que sólo agrega.**
+  Rama `feature/projects-story-detail-edit-move`, merge `c657f5546`, tarjeta https://trello.com/c/H7I9oJnW.
+- 2026-12-19 — Mergeado a `develop`, sin push: **el tablero de Proyectos trae `storiesDone` y `storiesTotal`, el 409 `projects.project.quotation_has_project` lleva el `projectId` del proyecto existente en `extensions` y el detalle de la cotización de proyecto trae `projectId` (puerto `IQuotationProjectLookup` con adaptador en Bootstrapper); campos aditivos, sin migración.**
+  Rama `feature/projects-board-three-fields`, tarjeta https://trello.com/c/60C2LV1A.
+- 2026-12-19 — Mergeado a `develop`, sin push: **endurecimiento de subidas de archivos: las rutas de importación sin tope HTTP (Clientes, empleados y exámenes médicos de Hr, parámetros legales, facturación de ServiceContracts y saldos iniciales de WMS) llevan `RequestSizeLimitAttribute` a límite del handler + 1 MB, WMS rechaza todo lo que no sea `.xlsx` antes de leerlo, y el `Content-Disposition` prefirmado escapa el nombre del archivo (RFC 6266); contrato HTTP y códigos de error iguales, sin migración.**
+  Rama `feature/file-upload-hardening`, sin tarjeta de Trello (pedido directo del owner).
+- 2026-12-19 — Mergeado a `develop`, sin push: **limpieza de Proyectos tras crear desde la cotización: una sola constante «Sin nombre», `CanSeeRates` reutiliza `CanManage`, `LoggedMinutes` y `AllowedActions` se quedan por contrato (motivo en el DTO) y el 422 de `q` largo queda cubierto por HTTP; contrato igual, sin migración.**
+  Rama `feature/projects-quotation-cleanup`, tarjeta https://trello.com/c/UcL308ft.
+- 2026-12-19 — Mergeado a `develop`, sin push: **un proyecto nace de una cotización aprobada: `Project` con épicas, historias `HU-n` y alcance cotizado sin precios, seis rutas (vista previa, crear, lista, tablero, alcance, miembros), permiso `projects.work`, migración `AddProjects` que sólo crea.**
+  Rama `feature/projects-from-quotation`, tarjeta https://trello.com/c/L5NbbD9d.
+- 2026-12-19 — Mergeado a `develop`, sin push: **la regla «el PDF oculta las líneas» vive entera en `Quotation.PdfHidesItems` (calculada, sin persistir) y el proveedor del PDF sólo la lee; comportamiento, contrato y huella iguales, sin migración.**
+  Rama `feature/quotation-pdf-hides-items-rule`, tarjeta https://trello.com/c/0Bat4hZn.
+- 2026-12-18 — Mergeado a `develop`, sin push: **el PDF de una cotización de proyecto con precio por fase y `ShowPhasePrices=false` ya no imprime ni envía las líneas por variante; los PDF guardados de esas cotizaciones se regeneran por la huella (sin migración).**
+  Rama `feature/project-pdf-hide-lines-without-phase-prices`, tarjeta https://trello.com/c/gKG1tuqj.
+- 2026-12-18 — Mergeado a `develop`, sin push: **el mensaje del nivel de servicio de Coordinadora que no está en la lista cerrada vive en `CoordinadoraSettings.ServiceLevelNotAllowedMessage` y lo usan el dominio y el validador; contrato igual, sin migración.**
+  Merge `6b63b8ca7`, rama `feature/coordinadora-service-level-type`, tarjeta https://trello.com/c/274d2nq4.
+- 2026-12-18 — Mergeado a `develop`, sin push (`3bb298d42`): **la importación de productos comparte un solo comparador de precios, los topes del .xlsx y un tipo de archivo subido; el worker de auditoría aparta el mensaje que no se proyecta; sin migración.**
+  Rama `feature/catalog-import-debt`, tarjeta https://trello.com/c/qOh37B7G.
+- 2026-12-18 — Mergeado a `develop`, sin push: **el catálogo importa productos desde Excel (plantilla, vista previa y confirmación todo o nada, upsert por código de variante); sin migración.**
+  Rama `feature/catalog-products-excel-import`, tarjeta https://trello.com/c/qVvsSHT6.
+- 2026-12-18 — Mergeado a `develop`, sin push: **la orden de compra externa registra envío y retenciones escritos a mano (`freight`, `withholdings[]` en alta, edición y vista previa; el sistema sólo suma); snapshot de claves de validación de `ArchitectureTests` con 24 claves nuevas.**
+  Merge `776c7f230`, rama `feature/orden-compra-externa-envio-retenciones`, tarjeta https://trello.com/c/5xPVhvaT.
+- 2026-12-18 — Mergeado a `develop`, sin push: **la orden de compra vinculada recibe del pedido del mayorista el envío, el excedente de IVA y las retenciones (desglose por tasa) y muestra total facturado y neto a pagar; decisión del owner 2026-12-17; migración aditiva.**
+  Merge `2ac4fcef6`, rama `feature/orden-compra-envio-retenciones-mayorista`, tarjeta https://trello.com/c/5xPVhvaT.
+- 2026-12-17 — Mergeado a `develop`, sin push: **las pruebas de la orden de compra generan el PDF: `PurchaseOrderTemplateTests` compila `purchase-order.typ` con `typst` (vinculada, externa, sin precios, confirmada y texto con sintaxis Typst); sin cambios en `src/`.**
+  Merge `cda7e4e26`, rama `test/purchase-order-pdf-render`, sin tarjeta de Trello.
+- 2026-12-17 — Mergeado a `develop`, sin push: **la orden de compra vinculada calcula como el pedido del mayorista (total = cantidad × precio con IVA, IVA extraído del total): 7 × $10.000 al 19 % da 70.000,00 y no 69.999,99; columna aditiva `confirmed_list_unit_price`; PDF y correo con «Vr. unitario / Vr. total».**
+  Merge `30dcfa720`, rama `feature/calculos-orden-compra-igual-mayorista`, sin tarjeta de Trello.
+- 2026-12-17 — Mergeado a `develop`, sin push: **el IVA que se siembra al crear una empresa ya no lleva el porcentaje en el nombre («IVA general», «IVA reducido», «IVA superreducido», «Exento»; CO y ES); sin migración, las tasas ya sembradas conservan su nombre.**
+  Rama `feature/seed-tasas-iva-sin-porcentaje`, tarjeta https://trello.com/c/YmZrolnM.
+- 2026-12-17 — Mergeado a `develop`, sin push: **deuda de la regla ubl 0 de Coordinadora: una prueba muestra que, sin el validador, el dominio responde 422 `coordinadora.settings.product_code_must_be_zero` por el mapeo central, y la evidencia manda `productCode "0"` exacto; sólo pruebas, sin cambios en `src/`.**
+  Rama `feature/coordinadora-deuda-ubl-producto`, tarjeta https://trello.com/c/if3TFEAR.
+- 2026-12-17 — Mergeado a `develop`, sin push: **la guía de Coordinadora envía `atributo1_nombre` y `atributo1_valor` con `-` (con ambos vacíos `generarGuia` falla); sin migración.**
+  Rama `feature/coordinadora-atributo1-guion`.
+- 2026-12-17 — Mergeado a `develop`, sin push: **el nivel de servicio de Coordinadora es una lista cerrada, `1`, `22` y `26` (422 `validation.failed`, `errors.serviceLevel`; antes aceptaba de 0 a 99); sin migración.**
+  Rama `feature/coordinadora-nivel-servicio`, tarjeta https://trello.com/c/VGOzibcR.
+- 2026-12-17 — Mergeado a `develop`, sin push: **la configuración de Coordinadora rechaza `packagingType 0` con `productCode` distinto de `0` (422 `validation.failed`, `errors.productCode`; Coordinadora lo rechazaba con «el codigo de producto para la ubl cero debe de ser cero»); sin migración.**
+  Rama `feature/coordinadora-ubl-producto`, tarjeta https://trello.com/c/PziCHQzN, deuda https://trello.com/c/if3TFEAR.
+- 2026-12-17 — Mergeado a `develop`, sin push: **deuda de Coordinadora JSON-RPC: todo 5xx del servidor de guías deja la guía `Unknown` (nunca libera ni reenvía), `error.code` y el PDF (`%PDF`) se validan, el enmascarado de credenciales y el número de guía se endurecen, un solo clasificador, `Today` fuera, `LabelFormat` es `LabelId` en C# (JSON y columna iguales); sin migración.**
+  Rama `feature/coordinadora-deuda-json-rpc`, tarjeta https://trello.com/c/5VDAQu5n.
+- 2026-12-17 — Mergeado a `develop`, sin push: **el cliente de guías de Coordinadora pasa de SOAP a JSON-RPC 2.0 (el servidor nunca hablaba SOAP: `fault_0`); el mensaje de rechazo llega a `errorDetail` y el log no lleva datos del destinatario; sin migración.**
+  Rama `feature/coordinadora-json-rpc`, tarjeta https://trello.com/c/OW8ROKHy, deuda https://trello.com/c/5VDAQu5n.
+- 2026-12-17 — Mergeado a `develop`, sin push: **`regional` de `lookup` y `approve` públicos pasa a no nulo: la rama `regional is null` no se alcanzaba (la fila del tenant se exige antes) y se quitó en vez de probarla con un doble; el JSON no cambia; sin migración.**
+  Rama `feature/projects-regional-non-null`, tarjeta https://trello.com/c/njvN6QpF (decisión del owner «A»).
+- 2026-12-17 — Mergeado a `develop`, sin push: **`POST …/public/projects/{slug}/quotation/preview` da el total con las fases opcionales marcadas sin escribir; `lookup` y `approve` públicos traen `regional` y el detalle `customerEmail`; sin migración.**
+  Rama `feature/projects-quotation-public-total`, tarjeta https://trello.com/c/nrUIgDcH.
 - 2026-12-17 — Mergeado a `develop`, sin push: **aprobar y previsualizar la aprobación de una cotización de proyecto recorren un solo `ProjectApprovalApplication`; las respuestas no cambian; sin migración.** Rama `feature/projects-approval-shared-step`, tarjeta 528.
 - 2026-12-17 — Mergeado a `develop`, sin push: **la fachada de llamadas fallidas de Siigo recibe un solo `SiigoCallFailureFilter` en vez de seis textos sueltos; `/siigo/call-failures` responde igual; sin migración.**
   Rama `feature/siigo-call-failure-filters`, tarjeta https://trello.com/c/dwgcP3Zp.

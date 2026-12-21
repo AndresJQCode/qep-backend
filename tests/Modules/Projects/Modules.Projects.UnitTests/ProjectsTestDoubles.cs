@@ -6,6 +6,19 @@ using Modules.Tenancy.Domain;
 
 namespace Modules.Projects.UnitTests;
 
+/// <summary>La membresía activa del sujeto: siempre la misma, para el actor que <see cref="ProjectsCaller"/> atribuye a la actividad.</summary>
+internal sealed class FakeMembershipDirectory(Guid? memberId = null) : IMembershipDirectory
+{
+    public Task<IReadOnlyCollection<string>?> FindActiveRolesAsync(Guid userId, Guid tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyCollection<string>?>([]);
+
+    public Task<Guid?> FindActiveMembershipIdAsync(Guid userId, Guid tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult(memberId);
+
+    public Task<IReadOnlyList<Guid>> ListMembershipIdsByUserAsync(Guid userId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<Guid>>(memberId is { } id ? [id] : []);
+}
+
 internal sealed class FakeExecutionContext(Guid tenantId, params string[] permissions) : IExecutionContext
 {
     public Guid SubjectId { get; } = Guid.CreateVersion7();
@@ -74,9 +87,14 @@ internal sealed class FakeProjectsUnitOfWork : IProjectsUnitOfWork
 
     public int Commits { get; private set; }
 
+    /// <summary>Lo que pasa en la base al guardar, si la prueba lo pide: simula el borde (por ejemplo, el índice único que responde con
+    /// un 409), nunca el handler.</summary>
+    public Action? OnSave { get; set; }
+
     public Task SaveChangesAsync(CancellationToken cancellationToken)
     {
         Saves++;
+        OnSave?.Invoke();
         return Task.CompletedTask;
     }
 
@@ -168,6 +186,9 @@ internal sealed class FakeProjectsAuditPublisher : IProjectsAuditPublisher
 {
     public List<(Guid TenantId, string Action, string ResourceType, string ResourceId, string Outcome)> Entries { get; } = [];
 
+    /// <summary>Los campos que cada entrada declaró, en el mismo orden que <see cref="Entries"/>.</summary>
+    public List<string[]> ChangedFields { get; } = [];
+
     public void Publish(
         Guid tenantId,
         Guid actorId,
@@ -176,6 +197,236 @@ internal sealed class FakeProjectsAuditPublisher : IProjectsAuditPublisher
         string resourceId,
         string outcome,
         IReadOnlyCollection<string> changedFields,
-        DateTimeOffset occurredAt) =>
+        DateTimeOffset occurredAt)
+    {
         Entries.Add((tenantId, action, resourceType, resourceId, outcome));
+        ChangedFields.Add(changedFields.ToArray());
+    }
+}
+
+/// <summary>Los proyectos guardados en memoria. La lista y las búsquedas de verdad son SQL y se prueban contra Postgres.</summary>
+internal sealed class FakeProjectRepository : IProjectRepository
+{
+    public List<Project> Stored { get; } = [];
+
+    public Task<IReadOnlyList<ProjectListRow>> ListAsync(
+        Guid tenantId, ProjectStatus? status, string? search, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<ProjectListRow> rows = Stored
+            .Where(project => project.TenantId == tenantId && (status is null || project.Status == status))
+            .Select(project => new ProjectListRow(
+                project.Id,
+                project.Name,
+                project.CustomerName,
+                project.QuotationId,
+                project.QuotationNumber,
+                project.ResponsibleMemberId,
+                project.Status,
+                project.Stories.Count(story => story.Column == StoryColumn.Done),
+                project.Stories.Count,
+                project.Epics.Count))
+            .ToList();
+        return Task.FromResult(rows);
+    }
+
+    public Task<Project?> FindAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
+        Task.FromResult(Stored.FirstOrDefault(project => project.TenantId == tenantId && project.Id == id));
+
+    public List<ProjectStoryActivity> Activity { get; } = [];
+
+    public Task<IReadOnlyList<ProjectStoryActivity>> ListActivityAsync(
+        Guid tenantId, Guid storyId, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<ProjectStoryActivity> rows = Activity
+            .Where(row => row.TenantId == tenantId && row.StoryId == storyId)
+            .OrderByDescending(row => row.Ordinal)
+            .ToList();
+        return Task.FromResult(rows);
+    }
+
+    public Task<Guid?> FindIdForQuotationAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken) =>
+        Task.FromResult(Stored
+            .Where(project => project.TenantId == tenantId && project.QuotationId == quotationId)
+            .Select(project => (Guid?)project.Id)
+            .FirstOrDefault());
+
+    public Task<IReadOnlySet<Guid>> ListQuotationIdsWithProjectAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        IReadOnlySet<Guid> ids = Stored
+            .Where(project => project.TenantId == tenantId && project.QuotationId is not null)
+            .Select(project => project.QuotationId!.Value)
+            .ToHashSet();
+        return Task.FromResult(ids);
+    }
+
+    public void Add(Project project) => Stored.Add(project);
+}
+
+/// <summary>La cotización que Projects lee por su puerto: es el borde hacia Quotations (el adaptador real pasa por el repositorio de
+/// cotizaciones y se prueba contra Postgres).</summary>
+internal sealed class FakeProjectsQuotationSource : IProjectsQuotationSource
+{
+    public Dictionary<Guid, ProjectsQuotationFacts> Facts { get; } = [];
+
+    public List<ProjectsApprovedQuotation> Approved { get; } = [];
+
+    public Task<ProjectsQuotationFacts?> FindAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken) =>
+        Task.FromResult(Facts.GetValueOrDefault(quotationId));
+
+    public Task<IReadOnlyList<ProjectsApprovedQuotation>> ListApprovedAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ProjectsApprovedQuotation>>(Approved);
+}
+
+/// <summary>Los miembros de la empresa vistos desde Projects: borde hacia Tenancy y Authorization.</summary>
+internal sealed class FakeProjectsMemberDirectory : IProjectsMemberDirectory
+{
+    public List<ProjectsMember> Eligible { get; } = [];
+
+    public Dictionary<Guid, string> Names { get; } = [];
+
+    public Task<IReadOnlyList<ProjectsMember>> ListEligibleAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ProjectsMember>>(Eligible);
+
+    public Task<bool> IsEligibleAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
+        Task.FromResult(Eligible.Any(member => member.MemberId == memberId));
+
+    public Task<IReadOnlyDictionary<Guid, string>> FindNamesAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken)
+    {
+        IReadOnlyDictionary<Guid, string> found = memberIds.Where(Names.ContainsKey).Distinct().ToDictionary(id => id, id => Names[id]);
+        return Task.FromResult(found);
+    }
+}
+
+/// <summary>El puerto de tiempo de las historias: las que están en <see cref="WithTime"/> tienen registros. La consulta real llega con la
+/// rebanada del registro de tiempo; mientras, el handler sólo tiene que preguntarle al puerto.</summary>
+internal sealed class FakeProjectStoryTimeProbe : IProjectStoryTimeProbe
+{
+    public HashSet<Guid> WithTime { get; } = [];
+
+    public int Calls { get; private set; }
+
+    public Task<bool> HasTimeAsync(Guid tenantId, Guid storyId, CancellationToken cancellationToken)
+    {
+        Calls++;
+        return Task.FromResult(WithTime.Contains(storyId));
+    }
+}
+
+/// <summary>Los registros de tiempo guardados en memoria. La suma agrupada y el orden de la lista de verdad son SQL y se prueban contra Postgres
+/// (<c>ProjectTimePersistenceTests</c>); acá se reproducen con la misma regla para que los handlers vean lo que verían.</summary>
+internal sealed class FakeTimeEntryRepository : ITimeEntryRepository
+{
+    public List<TimeEntry> Stored { get; } = [];
+
+    public List<TimeEntry> Added { get; } = [];
+
+    public List<TimeEntry> Removed { get; } = [];
+
+    public Task<TimeEntry?> FindAsync(Guid tenantId, Guid storyId, Guid entryId, CancellationToken cancellationToken) =>
+        Task.FromResult(Stored.FirstOrDefault(entry => entry.TenantId == tenantId && entry.StoryId == storyId && entry.Id == entryId));
+
+    public Task<IReadOnlyList<TimeEntry>> ListByStoryAsync(Guid tenantId, Guid storyId, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<TimeEntry> rows = Stored
+            .Where(entry => entry.TenantId == tenantId && entry.StoryId == storyId)
+            .OrderByDescending(entry => entry.Date)
+            .ThenByDescending(entry => entry.CreatedAt)
+            .ThenBy(entry => entry.Id)
+            .ToList();
+        return Task.FromResult(rows);
+    }
+
+    public Task<IReadOnlyDictionary<Guid, int>> SumMinutesByStoryAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
+    {
+        IReadOnlyDictionary<Guid, int> sums = Stored
+            .Where(entry => entry.TenantId == tenantId && entry.ProjectId == projectId)
+            .GroupBy(entry => entry.StoryId)
+            .ToDictionary(group => group.Key, group => group.Sum(entry => entry.Minutes));
+        return Task.FromResult(sums);
+    }
+
+    public void Add(TimeEntry entry)
+    {
+        Added.Add(entry);
+        Stored.Add(entry);
+    }
+
+    public void Remove(TimeEntry entry)
+    {
+        Removed.Add(entry);
+        Stored.Remove(entry);
+    }
+}
+
+/// <summary>Los cronómetros corriendo en memoria. La fila de <c>GET /projects/timer</c> se arma con los proyectos del doble; la proyección de
+/// verdad es una consulta y se prueba contra Postgres.</summary>
+internal sealed class FakeStoryTimerRepository(FakeProjectRepository? projects = null) : IStoryTimerRepository
+{
+    public List<StoryTimer> Stored { get; } = [];
+
+    public List<StoryTimer> Added { get; } = [];
+
+    public List<StoryTimer> Removed { get; } = [];
+
+    public Task<StoryTimer?> FindRunningAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
+        Task.FromResult(Stored.FirstOrDefault(timer => timer.TenantId == tenantId && timer.MemberId == memberId));
+
+    public Task<RunningTimerRow?> FindRunningRowAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken)
+    {
+        var timer = Stored.FirstOrDefault(candidate => candidate.TenantId == tenantId && candidate.MemberId == memberId);
+        var project = timer is null ? null : projects?.Stored.FirstOrDefault(candidate => candidate.Id == timer.ProjectId);
+        var story = project?.Stories.FirstOrDefault(candidate => candidate.Id == timer!.StoryId);
+        RunningTimerRow? row = timer is null || project is null || story is null
+            ? null
+            : new RunningTimerRow(project.Id, project.Name, story.Id, story.Number, story.Title, timer.StartedAt);
+        return Task.FromResult(row);
+    }
+
+    public void Add(StoryTimer timer)
+    {
+        Added.Add(timer);
+        Stored.Add(timer);
+    }
+
+    public void Remove(StoryTimer timer)
+    {
+        Removed.Add(timer);
+        Stored.Remove(timer);
+    }
+}
+
+/// <summary>El reloj del tenant fijo: el instante de «ahora» y su zona (Bogotá por defecto, UTC−5 sin horario de verano).</summary>
+internal sealed class FakeTenantClock(DateTimeOffset utcNow, string timeZone = "America/Bogota") : ITenantClock
+{
+    public Task<TenantCalendar> GetAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult(new TenantCalendar(utcNow, TimeZoneInfo.FindSystemTimeZoneById(timeZone)));
+}
+
+/// <summary>Los clientes que Projects lee por su puerto: es el borde hacia Customers (el adaptador real se prueba contra Postgres). No
+/// decide nada: que un inactivo cuente como no encontrado lo decide el caso de uso.</summary>
+internal sealed class FakeProjectsCustomerLookup : IProjectsCustomerLookup
+{
+    public Dictionary<Guid, ProjectsCustomerFacts> Customers { get; } = [];
+
+    public Task<ProjectsCustomerFacts?> FindAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken) =>
+        Task.FromResult(Customers.GetValueOrDefault(customerId));
+}
+
+/// <summary>El compositor del tablero con dobles vacíos de tiempo (sin registros ni cronómetro) y sin membresía: lo que las pruebas que sólo
+/// miran otra cosa del tablero necesitan sin repetir el constructor. Las que miran las horas o el cronómetro pasan sus dobles.</summary>
+internal static class TestBoardComposer
+{
+    public static ProjectBoardComposer Create(
+        IExecutionContext context,
+        IProjectsMemberDirectory members,
+        ITimeEntryRepository? entries = null,
+        IStoryTimerRepository? timers = null,
+        Guid? memberId = null) =>
+        new(
+            context,
+            members,
+            entries ?? new FakeTimeEntryRepository(),
+            timers ?? new FakeStoryTimerRepository(),
+            new ProjectsCaller(new FakeMembershipDirectory(memberId), context));
 }

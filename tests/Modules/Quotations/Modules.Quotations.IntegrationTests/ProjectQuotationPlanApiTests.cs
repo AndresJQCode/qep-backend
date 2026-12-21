@@ -44,7 +44,7 @@ public sealed class ProjectQuotationPlanApiTests(SharedQuotationsHost sharedHost
         await EnableModuleAsync(factory, tenantId, TenantModuleKeys.Projects);
         var clientId = await CreateActiveCustomerAsync(manager, tenantId);
         var leadId = await ExternalOrderServiceTests.OwnerMembershipIdAsync(factory, tenantId, ownerUserId);
-        var (estimatorId, estimatorUserId) = await SeedMemberAsync(factory, tenantId, "Estela Estimadora");
+        var (estimatorId, estimatorUserId) = await SeedProjectMemberAsync(factory, tenantId, "Estela Estimadora");
         var (development, design) = await SaveProjectRolesAsync(manager, tenantId);
         return new Setup(factory, manager, tenantId, leadId, clientId, estimatorId, estimatorUserId, development, design);
     }
@@ -181,12 +181,136 @@ public sealed class ProjectQuotationPlanApiTests(SharedQuotationsHost sharedHost
     }
 
     [Fact]
+    public async Task ALeadOrEstimatorOutsideProjectMembersIs422()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        // Activo, pero con el rol advisor: sin projects.work ni projects.manage no es miembro elegible de Proyectos.
+        var (advisorId, _) = await SeedMemberAsync(setup.Factory, setup.TenantId, "Ada Asesora");
+
+        using var asEstimator = await SendAsync(
+            setup.Manager,
+            HttpMethod.Post,
+            QuotationsOf(setup.TenantId),
+            CreateBody(setup, estimatorId: advisorId),
+            "projects_quotation_member_not_eligible.json");
+        using var asLead = await SendAsync(
+            setup.Manager, HttpMethod.Post, QuotationsOf(setup.TenantId), CreateBody(setup, leadId: advisorId));
+
+        var estimatorProblem = await ProblemAsync(asEstimator, HttpStatusCode.UnprocessableEntity, "quotation.project.member_invalid");
+        Assert.Equal(["estimatorMemberId"], estimatorProblem.GetProperty("errors").EnumerateObject().Select(field => field.Name));
+        var leadProblem = await ProblemAsync(asLead, HttpStatusCode.UnprocessableEntity, "quotation.project.member_invalid");
+        Assert.Equal(["leadMemberId"], leadProblem.GetProperty("errors").EnumerateObject().Select(field => field.Name));
+
+        var (workerId, _) = await SeedProjectMemberAsync(setup.Factory, setup.TenantId, "Walter Trabajador");
+        var created = await CreateAsync(setup.Manager, setup.TenantId, CreateBody(setup, estimatorId: workerId));
+        using var updated = await SendAsync(
+            setup.Manager,
+            HttpMethod.Put,
+            $"{QuotationsOf(setup.TenantId)}/{created.Id}",
+            new
+            {
+                name = "Portal de pacientes",
+                clientRequest = "Un portal para que los pacientes agenden y consulten sus citas.",
+                leadMemberId = advisorId,
+                estimatorMemberId = workerId,
+                promisedOn = "2027-02-01",
+            },
+            ifMatch: created.Version.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        var updateProblem = await ProblemAsync(updated, HttpStatusCode.UnprocessableEntity, "quotation.project.member_invalid");
+        Assert.Equal(["leadMemberId"], updateProblem.GetProperty("errors").EnumerateObject().Select(field => field.Name));
+        using var after = await SendAsync(setup.Manager, HttpMethod.Get, $"{QuotationsOf(setup.TenantId)}/{created.Id}");
+        Assert.Equal(created.Version, (await ReadAsync(after, HttpStatusCode.OK)).Version);
+    }
+
+    // Una cotización ya guardada cuyo líder o estimador dejó de ser elegible (se le quitó el permiso al rol, o lo asignó Soporte)
+    // sigue siendo editable mientras la edición no toque esos campos: sólo se valida el id que cambia.
+    [Fact]
+    public async Task SavingWithTheSameLeadAndEstimatorStillWorksWhenTheyStoppedBeingEligible()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        var (leadId, _) = await SeedProjectMemberAsync(setup.Factory, setup.TenantId, "Lina Líder");
+        var (estimatorId, _) = await SeedProjectMemberAsync(setup.Factory, setup.TenantId, "Walter Trabajador");
+        var created = await CreateAsync(setup.Manager, setup.TenantId, CreateBody(setup, estimatorId: estimatorId, leadId: leadId));
+        await ExecuteSqlAsync(
+            setup.Factory,
+            $"UPDATE tenancy.memberships SET roles = ARRAY['advisor']::text[] WHERE id IN ('{leadId}', '{estimatorId}')");
+
+        using var updated = await SendAsync(
+            setup.Manager,
+            HttpMethod.Put,
+            $"{QuotationsOf(setup.TenantId)}/{created.Id}",
+            new
+            {
+                name = "Portal de pacientes v2",
+                clientRequest = "Un portal para que los pacientes agenden y consulten sus citas.",
+                leadMemberId = leadId,
+                estimatorMemberId = estimatorId,
+                promisedOn = "2027-02-01",
+            },
+            ifMatch: created.Version.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+        var detail = await ReadAsync(updated, HttpStatusCode.OK);
+        Assert.Equal((leadId, "Portal de pacientes v2"), (detail.LeadMemberId, detail.Name));
+        Assert.Equal(created.Version + 1, detail.Version);
+    }
+
+    [Fact]
+    public async Task ChangingTheEstimatorToANonEligibleMemberIs422EvenIfTheCurrentOneIsNotEligible()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        var (estimatorId, _) = await SeedProjectMemberAsync(setup.Factory, setup.TenantId, "Walter Trabajador");
+        var (advisorId, _) = await SeedMemberAsync(setup.Factory, setup.TenantId, "Ada Asesora");
+        var created = await CreateAsync(setup.Manager, setup.TenantId, CreateBody(setup, estimatorId: estimatorId));
+        await ExecuteSqlAsync(
+            setup.Factory, $"UPDATE tenancy.memberships SET roles = ARRAY['advisor']::text[] WHERE id = '{estimatorId}'");
+
+        using var updated = await SendAsync(
+            setup.Manager,
+            HttpMethod.Put,
+            $"{QuotationsOf(setup.TenantId)}/{created.Id}",
+            new
+            {
+                name = "Portal de pacientes",
+                clientRequest = "Un portal para que los pacientes agenden y consulten sus citas.",
+                leadMemberId = setup.LeadId,
+                estimatorMemberId = advisorId,
+                promisedOn = "2027-02-01",
+            },
+            ifMatch: created.Version.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+        var problem = await ProblemAsync(updated, HttpStatusCode.UnprocessableEntity, "quotation.project.member_invalid");
+        Assert.Equal(["estimatorMemberId"], problem.GetProperty("errors").EnumerateObject().Select(field => field.Name));
+    }
+
+    [Fact]
+    public async Task AMemberWithProjectsWorkCanLeadAndEstimate()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        var (leadId, _) = await SeedProjectMemberAsync(setup.Factory, setup.TenantId, "Lina Líder");
+        var (estimatorId, _) = await SeedProjectMemberAsync(setup.Factory, setup.TenantId, "Walter Trabajador");
+
+        var created = await CreateAsync(setup.Manager, setup.TenantId, CreateBody(setup, estimatorId: estimatorId, leadId: leadId));
+
+        Assert.Equal(leadId, created.LeadMemberId);
+        using var members = await SendAsync(setup.Manager, HttpMethod.Get, $"{ProjectsUrl(setup.TenantId)}/members");
+        var text = await members.Content.ReadAsStringAsync(Ct);
+        Assert.True(members.IsSuccessStatusCode, text);
+        var listed = JsonDocument.Parse(text).RootElement.EnumerateArray().Select(row => row.GetProperty("memberId").GetGuid()).ToList();
+        Assert.Contains(leadId, listed);
+        Assert.Contains(estimatorId, listed);
+    }
+
+    [Fact]
     public async Task UpdatingTheHeaderNeedsTheCurrentVersion()
     {
         var setup = await SetUpAsync();
         using var _ = setup.Manager;
         var created = await CreateAsync(setup.Manager, setup.TenantId, CreateBody(setup));
-        var (otherLeadId, _) = await SeedMemberAsync(setup.Factory, setup.TenantId, "Lina Líder");
+        var (otherLeadId, _) = await SeedProjectMemberAsync(setup.Factory, setup.TenantId, "Lina Líder");
         var url = $"{QuotationsOf(setup.TenantId)}/{created.Id}";
         var update = new
         {
@@ -294,7 +418,7 @@ public sealed class ProjectQuotationPlanApiTests(SharedQuotationsHost sharedHost
     {
         var setup = await SetUpAsync();
         using var _ = setup.Manager;
-        var (otherLeadId, _) = await SeedMemberAsync(setup.Factory, setup.TenantId, "Lina Líder");
+        var (otherLeadId, _) = await SeedProjectMemberAsync(setup.Factory, setup.TenantId, "Lina Líder");
         object Body(string name, Guid? lead = null) => new
         {
             clientId = setup.ClientId,

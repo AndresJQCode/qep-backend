@@ -15,7 +15,7 @@ public sealed record CoordinadoraSettingsInput(
     int PackagingType,
     decimal DeclaredValueMinimum,
     bool CollectOnDelivery,
-    string? LabelFormat);
+    string? LabelId);
 
 /// <summary>
 /// Spec 2026-11-21 §5.2: la configuración de la conexión de Coordinadora, una fila por conexión (PK <see cref="ConnectionId"/>): el
@@ -29,12 +29,27 @@ public sealed class CoordinadoraSettings
     public const int AddressMaxLength = 200;
     public const int PhoneMaxLength = 30;
     public const int CodeMaxLength = 20;
-    public const int LabelFormatMaxLength = 50;
-    public const int ServiceLevelMax = 99;
+    public const int LabelIdMaxLength = 50;
+
+    /// <summary>
+    /// La lista cerrada de niveles de servicio (<c>nivel_servicio</c>) que acepta el <c>PUT</c>: <c>1</c>, <c>22</c> y <c>26</c>.
+    /// Salen del desplegable que el owner pegó el 2026-12-17, no de la documentación de Coordinadora; los nombres
+    /// los pone el frontend y el backend no los devuelve. Es la única fuente: el dominio (<see cref="Update"/>) y el validador la comparten.
+    /// </summary>
+    public static readonly IReadOnlyList<int> AllowedServiceLevels = [1, 22, 26];
+
+    /// <summary>El mensaje del 422 por un nivel fuera de <see cref="AllowedServiceLevels"/>. Es el mismo texto en el dominio y en el validador:
+    /// la lista y su forma de mostrarse viven aquí y en ningún otro lado.</summary>
+    public static string ServiceLevelNotAllowedMessage { get; } =
+        $"'serviceLevel' must be one of {string.Join(", ", AllowedServiceLevels)}.";
 
     /// <summary><c>ubl</c>: <c>0</c> automática, <c>1</c> mercancía (spec §3).</summary>
     public const int PackagingAutomatic = 0;
     public const int PackagingGoods = 1;
+
+    /// <summary>El único <c>codigo_producto</c> que Coordinadora acepta con <c>ubl</c> automática («El codigo de producto para la ubl cero
+    /// debe de ser cero», 2026-12-17). Exacto: <c>"00"</c> no cuenta mientras no se verifique con Coordinadora.</summary>
+    public const string AutomaticPackagingProductCode = "0";
 
     private CoordinadoraSettings()
     {
@@ -84,8 +99,10 @@ public sealed class CoordinadoraSettings
     /// obligación financiera y no hay cuenta de pruebas.</summary>
     public bool CollectOnDelivery { get; private set; }
 
-    /// <summary><c>formato_impresion</c>, opcional.</summary>
-    public string? LabelFormat { get; private set; }
+    /// <summary>El <c>id_rotulo</c> de <c>Guias.imprimirRotulos</c> (texto numérico): depende de la cuenta de Coordinadora y no tiene valor por defecto.
+    /// Opcional para generar la guía; hace falta para imprimir el rótulo en vivo (spec 2026-12-17). Antes se llamó <c>LabelFormat</c> (cuando era el
+    /// <c>formato_impresion</c> del SOAP): la columna <c>label_format</c> y el JSON <c>labelFormat</c> conservan ese nombre (spec 2026-12-17 deuda, D-3).</summary>
+    public string? LabelId { get; private set; }
 
     /// <summary>Concurrencia optimista e <c>If-Match</c>. Una configuración nueva vale 0; cada escritura sube uno.</summary>
     public long Version { get; private set; }
@@ -118,9 +135,9 @@ public sealed class CoordinadoraSettings
         SenderCityId = input.SenderCityId;
         AccountCode = Text(input.AccountCode, CodeMaxLength, "accountCode");
         ProductCode = Text(input.ProductCode, CodeMaxLength, "productCode");
-        if (input.ServiceLevel is { } level && level is < 0 or > ServiceLevelMax)
+        if (!IsAllowedServiceLevel(input.ServiceLevel))
         {
-            throw Invalid("serviceLevel", $"must be between 0 and {ServiceLevelMax}");
+            throw new CoordinadoraDomainException(CoordinadoraErrorCodes.SettingsServiceLevelNotAllowed, ServiceLevelNotAllowedMessage);
         }
 
         ServiceLevel = input.ServiceLevel;
@@ -141,6 +158,13 @@ public sealed class CoordinadoraSettings
             throw Invalid("packagingType", "must be 0 (automatic) or 1 (goods)");
         }
 
+        if (!ProductCodeFitsPackaging(input.PackagingType, input.ProductCode))
+        {
+            throw new CoordinadoraDomainException(
+                CoordinadoraErrorCodes.SettingsProductCodeMustBeZero,
+                $"The Coordinadora setting 'productCode' must be '{AutomaticPackagingProductCode}' when 'packagingType' is {PackagingAutomatic} (automatic).");
+        }
+
         PackagingType = input.PackagingType;
         if (input.DeclaredValueMinimum < 0 || input.DeclaredValueMinimum != decimal.Truncate(input.DeclaredValueMinimum))
         {
@@ -149,8 +173,21 @@ public sealed class CoordinadoraSettings
 
         DeclaredValueMinimum = input.DeclaredValueMinimum;
         CollectOnDelivery = input.CollectOnDelivery;
-        LabelFormat = Text(input.LabelFormat, LabelFormatMaxLength, "labelFormat");
+        LabelId = Text(input.LabelId, LabelIdMaxLength, "labelFormat");
         Version++;
+    }
+
+    /// <summary>
+    /// El <c>id_rotulo</c> para imprimir: sólo dígitos. Un valor vacío, o uno que no es el número del rótulo (p. ej. <c>PDF</c>, de cuando el campo era
+    /// el <c>formato_impresion</c>), es <c>coordinadora.settings.value_invalid</c> y no se llama a Coordinadora. El valor guardado no se reescribe ni
+    /// se devuelve en el mensaje. El «sólo dígitos» sale de la única evidencia del contrato (<c>"58"</c>): si aparece un <c>id_rotulo</c> con letras, se ensancha.
+    /// </summary>
+    public string LabelIdForPrinting()
+    {
+        var id = LabelId?.Trim();
+        return !string.IsNullOrEmpty(id) && id.All(char.IsAsciiDigit)
+            ? id
+            : throw Invalid("labelFormat", "must be the number of the label (id_rotulo) of the Coordinadora account to print the label");
     }
 
     /// <summary>Los códigos de lo que falta para generar una guía (spec §5.3): <c>sender_incomplete</c> (algún campo del remitente o de la
@@ -176,6 +213,24 @@ public sealed class CoordinadoraSettings
         }
 
         return missing;
+    }
+
+    /// <summary>La regla del nivel de servicio, compartida por el dominio y el validador: sin nivel (nulo, la configuración queda incompleta) o uno de
+    /// <see cref="AllowedServiceLevels"/>. Sólo se aplica al guardar: una fila anterior con otro nivel se lee y se manda tal cual.</summary>
+    public static bool IsAllowedServiceLevel(int? serviceLevel) => serviceLevel is null || AllowedServiceLevels.Contains(serviceLevel.Value);
+
+    /// <summary>La regla de la combinación, compartida por el dominio y el validador. Con <see cref="PackagingAutomatic"/> un código de producto
+    /// presente (no nulo ni en blanco) tiene que ser <see cref="AutomaticPackagingProductCode"/> tras recortarlo. Con cualquier otro tipo de
+    /// empaque (incluido uno inválido, que ya rechaza su propia regla) o sin código, no hay restricción.</summary>
+    public static bool ProductCodeFitsPackaging(int packagingType, string? productCode)
+    {
+        if (packagingType != PackagingAutomatic)
+        {
+            return true;
+        }
+
+        var trimmed = productCode?.Trim();
+        return string.IsNullOrEmpty(trimmed) || string.Equals(trimmed, AutomaticPackagingProductCode, StringComparison.Ordinal);
     }
 
     private static string? Text(string? value, int maxLength, string field)

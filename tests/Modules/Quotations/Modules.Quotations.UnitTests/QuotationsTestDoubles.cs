@@ -555,6 +555,9 @@ internal sealed class StubQuotationRepository(Quotation quotation) : IQuotationR
     public Task<IReadOnlyDictionary<Guid, int>> CountProjectPlansByRoleAsync(Guid tenantId, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyDictionary<Guid, int>>(new Dictionary<Guid, int>());
 
+    public Task<IReadOnlyList<Quotation>> ListApprovedProjectPlansAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<Quotation>>([]);
+
     public Task<IReadOnlyList<Quotation>> ListForExportAsync(
         Guid tenantId,
         Guid? clientId,
@@ -837,6 +840,9 @@ internal sealed class StubQuotationListRepository(params Quotation[] quotations)
 
     public Task<IReadOnlyDictionary<Guid, int>> CountProjectPlansByRoleAsync(Guid tenantId, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyDictionary<Guid, int>>(new Dictionary<Guid, int>());
+
+    public Task<IReadOnlyList<Quotation>> ListApprovedProjectPlansAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<Quotation>>([]);
 
     /// <summary>Cuantas veces se leyo para exportar. Una exportacion rechazada (sin permiso, rango
     /// invalido) no debe llegar a leer nada, y el conteo es la asercion.</summary>
@@ -2249,13 +2255,13 @@ internal sealed class RecordingOrderVariantCostLookup(IReadOnlyDictionary<Guid, 
     }
 }
 
-/// <summary>Las membresías activas del tenant (spec 2026-12-15 §2): devuelve sólo las pedidas que están sembradas, como el adaptador
-/// real, que deja fuera a la suspendida, a la de otro tenant y a la que no existe.</summary>
-internal sealed class StubQuotationActiveMembers(params Guid[] active) : IQuotationActiveMembers
+/// <summary>Los miembros elegibles de Proyectos (spec 2026-12-19): devuelve sólo los pedidos que están sembrados, como el adaptador
+/// real, que deja fuera a la suspendida, a la de otro tenant, a la que no existe y a la que no puede trabajar en proyectos.</summary>
+internal sealed class StubQuotationProjectMembers(params Guid[] eligible) : IQuotationProjectMembers
 {
-    public Task<IReadOnlySet<Guid>> FindActiveAsync(
+    public Task<IReadOnlySet<Guid>> FindEligibleAsync(
         Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlySet<Guid>>(memberIds.Where(active.Contains).ToHashSet());
+        Task.FromResult<IReadOnlySet<Guid>>(memberIds.Where(eligible.Contains).ToHashSet());
 }
 
 /// <summary>Los roles y tarifas de la configuración de Proyectos, en el orden dado (su posición).</summary>
@@ -2263,6 +2269,13 @@ internal sealed class StubProjectRoleDirectory(params ProjectRoleFacts[] roles) 
 {
     public Task<IReadOnlyList<ProjectRoleFacts>> ListAsync(Guid tenantId, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<ProjectRoleFacts>>(roles);
+}
+
+/// <summary>El proyecto que nació de cada cotización (tarjeta 575, D-3), por cotización; vacío = ninguna tiene proyecto.</summary>
+internal sealed class StubQuotationProjectLookup(params (Guid QuotationId, Guid ProjectId)[] projects) : IQuotationProjectLookup
+{
+    public Task<Guid?> FindProjectIdAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken) =>
+        Task.FromResult(projects.Where(entry => entry.QuotationId == quotationId).Select(entry => (Guid?)entry.ProjectId).FirstOrDefault());
 }
 
 /// <summary>Los tipos de servicio de la configuración de Proyectos (spec 2026-12-15 de precio), archivados incluidos.</summary>

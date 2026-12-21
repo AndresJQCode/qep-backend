@@ -179,7 +179,7 @@ public sealed class TenantDeletionMessagingApiTests
         MessagingTenantDataPurgerTests.Arrange(
             connectionString,
             OperatorTenantId,
-            services => services.Remove(services.Single(descriptor => descriptor.ImplementationType == typeof(TenantDeletionWorker))));
+            TenantDeletionTestSupport.RemoveTenantDeletionWorker);
 
     /// <summary>
     /// Una empresa con lo de esta rebanada, cada cosa por la entrada de su módulo: las dos conversaciones de

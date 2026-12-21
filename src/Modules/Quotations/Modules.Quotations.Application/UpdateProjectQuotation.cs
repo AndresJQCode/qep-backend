@@ -16,7 +16,7 @@ public sealed class UpdateProjectQuotationHandler(
     IQuotationRepository repository,
     IQuotationsUnitOfWork unitOfWork,
     IQuotationAuditPublisher auditPublisher,
-    IQuotationActiveMembers activeMembers,
+    IQuotationProjectMembers projectMembers,
     IMembershipDirectory membershipDirectory,
     IExecutionContext executionContext,
     IClock clock,
@@ -57,8 +57,15 @@ public sealed class UpdateProjectQuotationHandler(
                     "Cambia el responsable de la tarea de estimación en Tareas.")]);
         }
 
-        await ProjectPlanMembers.EnsureActiveAsync(
-            activeMembers, command.TenantId, leadId, estimatorId, cancellationToken);
+        // Sólo el id que cambia: quien ya estaba guardado y dejó de ser elegible no impide guardar el resto de la cabecera.
+        await ProjectPlanMembers.EnsureEligibleAsync(
+            projectMembers,
+            command.TenantId,
+            leadId,
+            estimatorId,
+            cancellationToken,
+            checkLead: leadId != quotation.AdvisorId.Value,
+            checkEstimator: estimatorId != quotation.ProjectPlan!.EstimatorMemberId);
         var updatedBy = await QuotationAdvisorResolver.ResolveAsync(
             membershipDirectory, executionContext, command.TenantId, cancellationToken);
         var now = clock.UtcNow;

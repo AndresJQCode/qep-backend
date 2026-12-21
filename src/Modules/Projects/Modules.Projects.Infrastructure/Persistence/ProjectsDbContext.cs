@@ -20,21 +20,77 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
 
     internal const string ServiceTypeDefaultIndex = "IX_service_types_tenant_default";
 
+    /// <summary>El índice único parcial de «una cotización, un proyecto»: la red de la carrera entre dos creaciones.</summary>
+    internal const string ProjectQuotationIndex = "IX_projects_tenant_quotation";
+
+    /// <summary>El índice único del orden de la actividad de una historia: la red de la carrera entre dos escrituras de la misma historia.</summary>
+    internal const string StoryActivityOrdinalIndex = "IX_project_story_activities_story_ordinal";
+
+    /// <summary>El índice único de la clave de una historia en su proyecto: la red de la carrera entre dos altas.</summary>
+    internal const string ProjectStoryNumberIndex = "IX_project_stories_project_number";
+
+    /// <summary>El índice único de la posición de una épica en su proyecto: la red de la carrera entre dos altas de épica.</summary>
+    internal const string ProjectEpicPositionIndex = "IX_project_epics_project_position";
+
+    /// <summary>El índice único de «un cronómetro por persona»: la red de la carrera entre dos arranques de la misma persona. Completo y no
+    /// parcial, porque la tabla sólo guarda cronómetros corriendo.</summary>
+    internal const string StoryTimerMemberIndex = "IX_project_story_timers_tenant_member";
+
     public DbSet<ProjectRole> Roles => Set<ProjectRole>();
 
     public DbSet<ServiceType> ServiceTypes => Set<ServiceType>();
 
     public DbSet<ScopeTemplate> ScopeTemplates => Set<ScopeTemplate>();
 
+    public DbSet<Project> Projects => Set<Project>();
+
+    public DbSet<ProjectEpic> ProjectEpics => Set<ProjectEpic>();
+
+    public DbSet<ProjectStory> ProjectStories => Set<ProjectStory>();
+
+    public DbSet<AcceptanceCriterion> StoryCriteria => Set<AcceptanceCriterion>();
+
+    public DbSet<ProjectStoryActivity> StoryActivities => Set<ProjectStoryActivity>();
+
+    public DbSet<TimeEntry> TimeEntries => Set<TimeEntry>();
+
+    public DbSet<StoryTimer> StoryTimers => Set<StoryTimer>();
+
     // Proyección de escritura de audit.entries (ExcludeFromMigrations): el módulo Audit es dueño de la tabla.
     internal DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
+
+    // Proyección de escritura de platform.outbox_messages (ExcludeFromMigrations): Tenancy es dueño de la tabla. Spec 2026-12-20 (rebanada 8).
+    internal DbSet<ProjectsOutboxMessage> Outbox => Set<ProjectsOutboxMessage>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         AuditDbContext.ConfigureEntry(modelBuilder, ownsTable: false);
+        ConfigureOutboxProjection(modelBuilder);
         ConfigureRole(modelBuilder);
         ConfigureServiceType(modelBuilder);
         ConfigureScopeTemplate(modelBuilder);
+        ConfigureProject(modelBuilder);
+        ConfigureEpic(modelBuilder);
+        ConfigureStory(modelBuilder);
+        ConfigureCriterion(modelBuilder);
+        ConfigureStoryActivity(modelBuilder);
+        ConfigureTimeEntry(modelBuilder);
+        ConfigureStoryTimer(modelBuilder);
+    }
+
+    private static void ConfigureOutboxProjection(ModelBuilder modelBuilder)
+    {
+        var outbox = modelBuilder.Entity<ProjectsOutboxMessage>();
+        outbox.ToTable("outbox_messages", "platform", table => table.ExcludeFromMigrations());
+        outbox.HasKey(value => value.Id);
+        outbox.Property(value => value.Id).HasColumnName("id");
+        outbox.Property(value => value.EventName).HasColumnName("event_name").HasMaxLength(200);
+        outbox.Property(value => value.PayloadJson).HasColumnName("payload").HasColumnType("jsonb");
+        outbox.Property(value => value.CorrelationId).HasColumnName("correlation_id").HasMaxLength(100);
+        outbox.Property(value => value.OccurredAt).HasColumnName("occurred_at");
+        outbox.Property(value => value.ProcessedAt).HasColumnName("processed_at");
+        outbox.Property(value => value.Attempts).HasColumnName("attempts");
+        outbox.Property(value => value.LastError).HasColumnName("last_error");
     }
 
     // Sin índice único sobre el nombre: el PUT reemplaza la lista entera, y intercambiar dos nombres en un guardado chocaría a mitad
@@ -116,5 +172,199 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         template.Property(value => value.CreatedAt).HasColumnName("created_at");
         template.Property(value => value.UpdatedAt).HasColumnName("updated_at");
         template.HasIndex(value => value.TenantId).HasDatabaseName("IX_scope_templates_tenant");
+    }
+
+    // Sin CHECK sobre status ni column: agregar un valor después sería una migración de contrato. La cotización y el cliente son
+    // referencias blandas (otros esquemas) y el cliente además se guarda como foto de texto. El alcance cotizado es jsonb: una foto
+    // inmutable que nunca se consulta por campo (calco de ConfigureScopeTemplate). Las épicas y las historias son filas porque las
+    // rebanadas siguientes las mueven, asignan y cuentan una por una.
+    private static void ConfigureProject(ModelBuilder modelBuilder)
+    {
+        var json = QuotedScope.JsonOptions;
+        var project = modelBuilder.Entity<Project>();
+        project.ToTable("projects", Schema);
+        project.HasKey(value => value.Id);
+        project.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        project.Property(value => value.TenantId).HasColumnName("tenant_id");
+        project.Property(value => value.Name).HasColumnName("name").HasMaxLength(Project.NameMaxLength);
+        project.Property(value => value.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(16);
+        project.Property(value => value.CustomerId).HasColumnName("customer_id");
+        project.Property(value => value.CustomerName).HasColumnName("customer_name").HasMaxLength(Project.CustomerNameMaxLength);
+        project.Property(value => value.QuotationId).HasColumnName("quotation_id");
+        project.Property(value => value.QuotationNumber).HasColumnName("quotation_number").HasMaxLength(20);
+        project.Property(value => value.ResponsibleMemberId).HasColumnName("responsible_member_id");
+        project.Property(value => value.PausedAt).HasColumnName("paused_at");
+        project.Property(value => value.PausedByMemberId).HasColumnName("paused_by_member_id");
+        project.Property(value => value.QuotedScope)
+            .HasColumnName("quoted_scope")
+            .HasColumnType("jsonb")
+            .HasConversion(
+                new ValueConverter<QuotedScope?, string?>(
+                    value => value == null ? null : JsonSerializer.Serialize(value, json),
+                    text => text == null ? null : JsonSerializer.Deserialize<QuotedScope>(text, json)),
+                new ValueComparer<QuotedScope?>(
+                    (left, right) => JsonSerializer.Serialize(left, json) == JsonSerializer.Serialize(right, json),
+                    value => JsonSerializer.Serialize(value, json).GetHashCode(StringComparison.Ordinal),
+                    value => value == null ? null : JsonSerializer.Deserialize<QuotedScope>(JsonSerializer.Serialize(value, json), json)));
+        project.Property(value => value.LastStoryNumber).HasColumnName("last_story_number").HasDefaultValue(0);
+        project.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
+        project.Property(value => value.CreatedAt).HasColumnName("created_at");
+        project.Property(value => value.UpdatedAt).HasColumnName("updated_at");
+        project.Ignore(value => value.OutOfScopeCount);
+        project.Ignore(value => value.StoriesDone);
+        project.Ignore(value => value.AvailableOptionalPhases);
+        project.HasIndex(value => new { value.TenantId, value.QuotationId })
+            .IsUnique()
+            .HasFilter("quotation_id IS NOT NULL")
+            .HasDatabaseName(ProjectQuotationIndex);
+        project.HasIndex(value => new { value.TenantId, value.Status }).HasDatabaseName("IX_projects_tenant_status");
+        project.HasMany(value => value.Epics)
+            .WithOne()
+            .HasForeignKey(epic => epic.ProjectId)
+            .OnDelete(DeleteBehavior.Cascade);
+        project.Navigation(value => value.Epics).UsePropertyAccessMode(PropertyAccessMode.Field);
+        project.HasMany(value => value.Stories)
+            .WithOne()
+            .HasForeignKey(story => story.ProjectId)
+            .OnDelete(DeleteBehavior.Cascade);
+        project.Navigation(value => value.Stories).UsePropertyAccessMode(PropertyAccessMode.Field);
+    }
+
+    private static void ConfigureEpic(ModelBuilder modelBuilder)
+    {
+        var epic = modelBuilder.Entity<ProjectEpic>();
+        epic.ToTable("project_epics", Schema);
+        epic.HasKey(value => value.Id);
+        epic.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        epic.Property(value => value.TenantId).HasColumnName("tenant_id");
+        epic.Property(value => value.ProjectId).HasColumnName("project_id");
+        epic.Property(value => value.Name).HasColumnName("name").HasMaxLength(ProjectEpic.NameMaxLength);
+        epic.Property(value => value.Position).HasColumnName("position");
+        epic.Property(value => value.SourcePhaseId).HasColumnName("source_phase_id");
+        epic.HasIndex(value => new { value.ProjectId, value.Position })
+            .IsUnique()
+            .HasDatabaseName(ProjectEpicPositionIndex);
+    }
+
+    // La FK a la épica es NoAction: la rebanada que quita épicas decide qué pasa con sus historias. La clave HU-n no se mapea: sale del número.
+    private static void ConfigureStory(ModelBuilder modelBuilder)
+    {
+        var story = modelBuilder.Entity<ProjectStory>();
+        story.ToTable("project_stories", Schema);
+        story.HasKey(value => value.Id);
+        story.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        story.Property(value => value.TenantId).HasColumnName("tenant_id");
+        story.Property(value => value.ProjectId).HasColumnName("project_id");
+        story.Property(value => value.EpicId).HasColumnName("epic_id");
+        story.Property(value => value.Number).HasColumnName("number");
+        story.Property(value => value.Title).HasColumnName("title").HasMaxLength(ProjectStory.TitleMaxLength);
+        story.Property(value => value.Column).HasColumnName("column").HasConversion<string>().HasMaxLength(16);
+        story.Property(value => value.AssigneeMemberId).HasColumnName("assignee_member_id");
+        story.Property(value => value.SourceItemId).HasColumnName("source_item_id");
+        story.Property(value => value.ServiceTypeId).HasColumnName("service_type_id");
+        story.Property(value => value.OutOfScope).HasColumnName("out_of_scope");
+        story.Property(value => value.Description).HasColumnName("description").HasMaxLength(ProjectStory.DescriptionMaxLength);
+        story.Property(value => value.DueDate).HasColumnName("due_date").HasColumnType("date");
+        story.Property(value => value.ActivityCount).HasColumnName("activity_count").HasDefaultValue(0);
+        story.Property(value => value.CreatedAt).HasColumnName("created_at");
+        story.Property(value => value.UpdatedAt).HasColumnName("updated_at");
+        story.Ignore(value => value.Key);
+        story.HasOne<ProjectEpic>().WithMany().HasForeignKey(value => value.EpicId).OnDelete(DeleteBehavior.NoAction);
+        story.HasIndex(value => new { value.ProjectId, value.Number })
+            .IsUnique()
+            .HasDatabaseName(ProjectStoryNumberIndex);
+        story.HasIndex(value => new { value.TenantId, value.ProjectId }).HasDatabaseName("IX_project_stories_tenant_project");
+        // Un criterio no existe sin su historia: quitarlo del arreglo lo borra por huérfano.
+        story.HasMany(value => value.Criteria)
+            .WithOne()
+            .HasForeignKey(criterion => criterion.StoryId)
+            .OnDelete(DeleteBehavior.Cascade);
+        story.Navigation(value => value.Criteria).UsePropertyAccessMode(PropertyAccessMode.Field);
+    }
+
+    // Sin índice único sobre (story_id, position): reordenar en un PUT chocaría a mitad del UPDATE fila por fila (el mismo motivo que
+    // ConfigureRole); el orden lo garantiza el dominio.
+    private static void ConfigureCriterion(ModelBuilder modelBuilder)
+    {
+        var criterion = modelBuilder.Entity<AcceptanceCriterion>();
+        criterion.ToTable("project_story_criteria", Schema);
+        criterion.HasKey(value => value.Id);
+        criterion.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        criterion.Property(value => value.TenantId).HasColumnName("tenant_id");
+        criterion.Property(value => value.StoryId).HasColumnName("story_id");
+        criterion.Property(value => value.Position).HasColumnName("position");
+        criterion.Property(value => value.Text).HasColumnName("text").HasMaxLength(AcceptanceCriterion.TextMaxLength);
+        criterion.Property(value => value.Done).HasColumnName("done");
+        criterion.HasIndex(value => value.StoryId).HasDatabaseName("IX_project_story_criteria_story");
+    }
+
+    // Append-only (calco de ConfigureHistory de Pipeline). La FK a la historia es NoAction y sin navegación: la rebanada que quita historias
+    // decide qué pasa con su actividad (mismo criterio que la FK de la épica). Sin CHECK sobre kind ni las columnas: un valor nuevo
+    // sería una migración de contrato.
+    private static void ConfigureStoryActivity(ModelBuilder modelBuilder)
+    {
+        var activity = modelBuilder.Entity<ProjectStoryActivity>();
+        activity.ToTable("project_story_activities", Schema);
+        activity.HasKey(value => value.Id);
+        activity.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        activity.Property(value => value.TenantId).HasColumnName("tenant_id");
+        activity.Property(value => value.ProjectId).HasColumnName("project_id");
+        activity.Property(value => value.StoryId).HasColumnName("story_id");
+        activity.Property(value => value.Ordinal).HasColumnName("ordinal");
+        activity.Property(value => value.Kind).HasColumnName("kind").HasConversion<string>().HasMaxLength(16);
+        activity.Property(value => value.OccurredAt).HasColumnName("occurred_at");
+        activity.Property(value => value.ActorMemberId).HasColumnName("actor_member_id");
+        activity.Property(value => value.FromColumn).HasColumnName("from_column").HasConversion<string>().HasMaxLength(16);
+        activity.Property(value => value.ToColumn).HasColumnName("to_column").HasConversion<string>().HasMaxLength(16);
+        activity.Property(value => value.FromMemberId).HasColumnName("from_member_id");
+        activity.Property(value => value.ToMemberId).HasColumnName("to_member_id");
+        activity.HasOne<ProjectStory>().WithMany().HasForeignKey(value => value.StoryId).OnDelete(DeleteBehavior.NoAction);
+        activity.HasIndex(value => new { value.StoryId, value.Ordinal }).IsUnique().HasDatabaseName(StoryActivityOrdinalIndex);
+        activity.HasIndex(value => new { value.TenantId, value.StoryId }).HasDatabaseName("IX_project_story_activities_tenant_story");
+    }
+
+    // El registro de tiempo vive fuera del agregado (calco de ConfigureStoryActivity): FK a la historia sin navegación y sin cascada, así
+    // que borrar una historia con registros choca con la base y no los pierde en silencio. El CHECK repite lo que el dominio ya valida,
+    // para que la base no dependa de quien escribe (calco de CK_roles_hourly_rate).
+    private static void ConfigureTimeEntry(ModelBuilder modelBuilder)
+    {
+        var entry = modelBuilder.Entity<TimeEntry>();
+        entry.ToTable("project_time_entries", Schema, table =>
+            table.HasCheckConstraint("CK_project_time_entries_minutes", "minutes >= 1"));
+        entry.HasKey(value => value.Id);
+        entry.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        entry.Property(value => value.TenantId).HasColumnName("tenant_id");
+        entry.Property(value => value.ProjectId).HasColumnName("project_id");
+        entry.Property(value => value.StoryId).HasColumnName("story_id");
+        entry.Property(value => value.MemberId).HasColumnName("member_id");
+        entry.Property(value => value.Date).HasColumnName("date").HasColumnType("date");
+        entry.Property(value => value.Minutes).HasColumnName("minutes").HasColumnType("integer");
+        entry.Property(value => value.Note).HasColumnName("note").HasMaxLength(TimeEntry.NoteMaxLength);
+        entry.Property(value => value.Source).HasColumnName("source").HasConversion<string>().HasMaxLength(16);
+        entry.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
+        entry.Property(value => value.CreatedAt).HasColumnName("created_at");
+        entry.Property(value => value.UpdatedAt).HasColumnName("updated_at");
+        entry.HasOne<ProjectStory>().WithMany().HasForeignKey(value => value.StoryId).OnDelete(DeleteBehavior.NoAction);
+        entry.HasIndex(value => new { value.TenantId, value.StoryId }).HasDatabaseName("IX_project_time_entries_tenant_story");
+        entry.HasIndex(value => new { value.TenantId, value.ProjectId }).HasDatabaseName("IX_project_time_entries_tenant_project");
+    }
+
+    // La fila sólo existe mientras el cronómetro corre: detenerlo la borra y crea el registro. Por eso el índice único de la persona es
+    // completo y no parcial, y «un cronómetro por persona» lo garantiza la base.
+    private static void ConfigureStoryTimer(ModelBuilder modelBuilder)
+    {
+        var timer = modelBuilder.Entity<StoryTimer>();
+        timer.ToTable("project_story_timers", Schema);
+        timer.HasKey(value => value.Id);
+        timer.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        timer.Property(value => value.TenantId).HasColumnName("tenant_id");
+        timer.Property(value => value.ProjectId).HasColumnName("project_id");
+        timer.Property(value => value.StoryId).HasColumnName("story_id");
+        timer.Property(value => value.MemberId).HasColumnName("member_id");
+        timer.Property(value => value.StartedAt).HasColumnName("started_at");
+        // Sin índice: la tabla guarda a lo sumo un cronómetro por persona. Sólo la escribe el UPDATE condicional del job (TimerRunningLongStore).
+        timer.Property(value => value.RunningLongNotifiedAt).HasColumnName("running_long_notified_at").HasColumnType("timestamptz");
+        timer.HasOne<ProjectStory>().WithMany().HasForeignKey(value => value.StoryId).OnDelete(DeleteBehavior.NoAction);
+        timer.HasIndex(value => new { value.TenantId, value.MemberId }).IsUnique().HasDatabaseName(StoryTimerMemberIndex);
     }
 }

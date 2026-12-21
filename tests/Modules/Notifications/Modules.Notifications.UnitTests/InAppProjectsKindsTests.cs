@@ -36,6 +36,34 @@ public sealed class InAppProjectsKindsTests
         Assert.False(data.TryGetProperty("lineCosts", out _));
     }
 
+    [Fact]
+    public async Task TimerRunningLongServesOnlyItsFourKeys()
+    {
+        var projectId = Guid.CreateVersion7();
+        var storyId = Guid.CreateVersion7();
+        var startedAt = new DateTimeOffset(2026, 12, 20, 15, 0, 0, TimeSpan.Zero);
+        var stored = JsonSerializer.Serialize(new
+        {
+            projectId,
+            storyId,
+            storyKey = "HU-7",
+            startedAt,
+            storyTitle = "secret",
+        });
+        var entry = InAppNotification.Create(
+            Tenant, Guid.CreateVersion7(), InAppNotificationKind.ProjectTimerRunningLong, storyId, stored, "k", null, DateTimeOffset.UtcNow);
+
+        var dtos = await InAppNotificationMapper.ToDtosAsync(
+            [entry], Tenant, new NoNames(), DateTimeOffset.UtcNow, TestContext.Current.CancellationToken);
+        var data = dtos[0].Data;
+
+        Assert.Equal(
+            ["projectId", "startedAt", "storyId", "storyKey"],
+            data.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
+        Assert.Equal("HU-7", data.GetProperty("storyKey").GetString());
+        Assert.False(data.TryGetProperty("storyTitle", out _));
+    }
+
     private sealed class NoNames : IInAppNotificationNames
     {
         public Task<IReadOnlyDictionary<Guid, string>> MemberNamesAsync(

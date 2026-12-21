@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Modules.Audit.UnitTests" />
+    <InternalsVisibleTo Include="Modules.Audit.IntegrationTests" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Modules.Audit.Application\Modules.Audit.Application.csproj" />

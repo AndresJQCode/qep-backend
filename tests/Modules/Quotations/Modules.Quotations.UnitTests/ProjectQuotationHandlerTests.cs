@@ -38,7 +38,10 @@ public sealed class ProjectQuotationHandlerTests
         new(new QuotationCustomerRef(ClientId, TenantId, "CUC-1", true, "Ferretería El Tornillo", null, null, false, false));
 
     private static ProjectQuotationComposer NewComposer(
-        IExecutionContext context, ITenantModules? modules = null, IQuotationAdvisorLookup? advisors = null) =>
+        IExecutionContext context,
+        ITenantModules? modules = null,
+        IQuotationAdvisorLookup? advisors = null,
+        IQuotationProjectLookup? projects = null) =>
         new(
             Customer(),
             advisors ?? new StubQuotationAdvisorLookup("lider@example.com", "Líder Uno"),
@@ -46,7 +49,28 @@ public sealed class ProjectQuotationHandlerTests
             modules ?? FixedTenantModules.Simulated,
             new StubMembershipDirectory(Lead.Value),
             context,
-            new StubQuotationCompanyLookup(new Dictionary<Guid, QuotationCompanyRef>()));
+            new StubQuotationCompanyLookup(new Dictionary<Guid, QuotationCompanyRef>()),
+            projects ?? new StubQuotationProjectLookup());
+
+    [Fact]
+    public async Task TheDetailCarriesTheProjectIdOfItsProjectOrNull()
+    {
+        var quotation = NewPlan();
+        var projectId = Guid.CreateVersion7();
+        var context = new StubExecutionContext(SubjectId, TenantId);
+
+        async Task<ProjectQuotationDto> DetailAsync(IQuotationProjectLookup projects) =>
+            await new GetProjectQuotationHandler(
+                new StubQuotationRepository(quotation), context, FixedTenantModules.Simulated,
+                NewComposer(context, projects: projects))
+                .HandleAsync(new GetProjectQuotationQuery(TenantId, quotation.Id.Value), TestContext.Current.CancellationToken);
+
+        var without = await DetailAsync(new StubQuotationProjectLookup());
+        var with = await DetailAsync(new StubQuotationProjectLookup((quotation.Id.Value, projectId)));
+
+        Assert.Null(without.ProjectId);
+        Assert.Equal(projectId, with.ProjectId);
+    }
 
     [Fact]
     public async Task AnInactiveLeadOrEstimatorIsMemberInvalid()
@@ -64,7 +88,7 @@ public sealed class ProjectQuotationHandlerTests
             new SequentialQuotationNumberGenerator(),
             new DefaultNumberingFormats(),
             // El líder está activo; el estimador no aparece (suspendido, de otro tenant o inexistente).
-            new StubQuotationActiveMembers(Lead.Value),
+            new StubQuotationProjectMembers(Lead.Value),
             new StubMembershipDirectory(Lead.Value),
             context,
             new FixedTenantClock(Now),
@@ -93,7 +117,7 @@ public sealed class ProjectQuotationHandlerTests
         var handler = new CreateProjectQuotationHandler(
             new StubQuotationRepository(NewPlan()), unitOfWork, new RecordingQuotationAuditPublisher(), Customer(),
             new FixedTenantDefaultCurrency(), new StubQuotationWithholdingLookup(), new SequentialQuotationNumberGenerator(),
-            new DefaultNumberingFormats(), new StubQuotationActiveMembers(Lead.Value, Estimator.Value),
+            new DefaultNumberingFormats(), new StubQuotationProjectMembers(Lead.Value, Estimator.Value),
             new StubMembershipDirectory(Lead.Value), context, new FixedTenantClock(Now), FixedTenantModules.Simulated,
             new CreateProjectQuotationValidator(), NewComposer(context));
 
@@ -201,7 +225,8 @@ public sealed class ProjectQuotationHandlerTests
                 FixedTenantModules.Simulated,
                 new StubMembershipDirectory(callerMembershipId),
                 context,
-                new StubQuotationCompanyLookup(new Dictionary<Guid, QuotationCompanyRef>())));
+                new StubQuotationCompanyLookup(new Dictionary<Guid, QuotationCompanyRef>()),
+                new StubQuotationProjectLookup()));
 
     [Fact]
     public async Task AnotherReaderCannotEditTheScope()
@@ -574,7 +599,7 @@ public sealed class ProjectQuotationHandlerTests
         var other = Guid.CreateVersion7();
         var handler = new UpdateProjectQuotationHandler(
             new StubQuotationRepository(quotation), unitOfWork, new RecordingQuotationAuditPublisher(),
-            new StubQuotationActiveMembers(Lead.Value, Estimator.Value, other), new StubMembershipDirectory(Lead.Value), context,
+            new StubQuotationProjectMembers(Lead.Value, Estimator.Value, other), new StubMembershipDirectory(Lead.Value), context,
             new FixedClock(Now), FixedTenantModules.Simulated, new UpdateProjectQuotationValidator(), NewComposer(context));
 
         var error = await Assert.ThrowsAsync<ValidationException>(() => handler.HandleAsync(
@@ -597,7 +622,7 @@ public sealed class ProjectQuotationHandlerTests
         var other = Guid.CreateVersion7();
         var handler = new UpdateProjectQuotationHandler(
             new StubQuotationRepository(quotation), unitOfWork, new RecordingQuotationAuditPublisher(),
-            new StubQuotationActiveMembers(Lead.Value, Estimator.Value, other), new StubMembershipDirectory(Lead.Value), context,
+            new StubQuotationProjectMembers(Lead.Value, Estimator.Value, other), new StubMembershipDirectory(Lead.Value), context,
             new FixedClock(Now), FixedTenantModules.WithoutSupport, new UpdateProjectQuotationValidator(),
             NewComposer(context, FixedTenantModules.WithoutSupport));
 

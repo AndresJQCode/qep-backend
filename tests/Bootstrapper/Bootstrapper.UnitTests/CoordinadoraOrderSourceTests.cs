@@ -17,7 +17,6 @@ public sealed class CoordinadoraOrderSourceTests
         var order = new ExternalShippingOrder(
             orderId,
             "PED-2026-0042",
-            new DateOnly(2026, 11, 21),
             IsCancelled: false,
             IsStorePickup: false,
             RequiresShipping: true,
@@ -32,7 +31,7 @@ public sealed class CoordinadoraOrderSourceTests
 
         var input = CoordinadoraOrderSource.Translate(order);
 
-        Assert.Equal((orderId, "PED-2026-0042", new DateOnly(2026, 11, 21), 7L), (input.OrderId, input.OrderNumber, input.Today, input.Version));
+        Assert.Equal((orderId, "PED-2026-0042", 7L), (input.OrderId, input.OrderNumber, input.Version));
         Assert.Equal((false, false, true, "Coordinadora", true), (input.IsCancelled, input.IsStorePickup, input.RequiresShipping, input.CarrierName, input.CashOnDelivery));
         Assert.Equal((89900m, 85000m, "Entregar en portería"), (input.ProductsTotal, input.NetTotal, input.Notes));
         var line = Assert.Single(input.Lines);

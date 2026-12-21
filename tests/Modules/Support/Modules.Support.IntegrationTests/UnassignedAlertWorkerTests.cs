@@ -5,6 +5,7 @@ using Modules.Support.Domain;
 using Modules.Support.Infrastructure;
 using Modules.Support.Infrastructure.Persistence;
 using Modules.Support.Infrastructure.Persistence.Migrations;
+using Qep.Testing;
 using Testcontainers.PostgreSql;
 using static Modules.Support.IntegrationTests.SupportApiHarness;
 using static Modules.Support.IntegrationTests.SupportMessagingSeed;
@@ -75,7 +76,7 @@ public sealed class UnassignedAlertWorkerTests : IAsyncLifetime
     {
         var (tenant, _) = await ArmedTenantAsync(hours: 4, schedule: null);
         var ticket = await UnassignedTicketAsync(tenant, T0);
-        await RequestTenantDeletionAsync(Factory, tenant);
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(Factory.Services, tenant);
 
         Assert.Equal(0, await RunAsync(T0.AddHours(5)));
 

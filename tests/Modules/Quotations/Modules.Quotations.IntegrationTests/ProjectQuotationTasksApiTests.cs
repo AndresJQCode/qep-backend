@@ -55,7 +55,8 @@ public sealed class ProjectQuotationTasksApiTests(SharedQuotationsHost sharedHos
         var clientId = await CreateActiveCustomerAsync(manager, tenantId);
         var leadId = await ExternalOrderServiceTests.OwnerMembershipIdAsync(factory, tenantId, ownerUserId);
         await SeedCustomRoleAsync(
-            factory, tenantId, "task-reader", "Tareas y proyectos", SupportPermissions.TaskUse, QuotationsPermissions.ProjectRead);
+            factory, tenantId, "task-reader", "Tareas y proyectos", SupportPermissions.TaskUse, QuotationsPermissions.ProjectRead,
+            Modules.Projects.Application.ProjectsPermissions.Work);
         var (tomasId, tomasUserId) = await SeedMemberAsync(factory, tenantId, "Tomás Rueda", roles: ["task-reader"]);
         var (camilaId, camilaUserId) = await SeedMemberAsync(factory, tenantId, "Camila Ortiz", roles: ["task-reader"]);
         var (development, _) = await SaveProjectRolesAsync(manager, tenantId);

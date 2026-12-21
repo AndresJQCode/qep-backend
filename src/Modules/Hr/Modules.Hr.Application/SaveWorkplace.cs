@@ -67,7 +67,7 @@ public sealed class UpdateWorkplaceHandler(
     {
         await HrAuthorization.EnsureAsync(
             executionContext, tenantModules, command.TenantId, cancellationToken, HrPermissions.EmployeeRead, HrPermissions.SettingsManage);
-        var expectedVersion = HrIfMatch.Require(command.IfMatch);
+        var expectedVersion = HrPreconditions.RequireVersion(command.IfMatch);
         await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
 
         var request = command.Request;

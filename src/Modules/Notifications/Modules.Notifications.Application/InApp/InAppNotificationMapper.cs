@@ -143,6 +143,8 @@ internal static class InAppNotificationMapper
         // Sólo el nombre del proyecto y quién pasó el alcance a precio: nunca costos ni líneas del alcance.
         InAppNotificationKind.ProjectQuotationScopeSubmitted =>
             ["name", "quotationId", "quotationNumber", "submittedByMemberId"],
+        // Sin título de la historia ni nombre del proyecto: la campana no guarda nombres (contrato).
+        InAppNotificationKind.ProjectTimerRunningLong => ["projectId", "storyId", "storyKey", "startedAt"],
         _ => [],
     };
 

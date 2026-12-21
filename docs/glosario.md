@@ -3,6 +3,9 @@
 **Alcance** (`ProjectPlanScope`):
 Fases, ítems, supuestos y exclusiones de una cotización de proyecto.
 
+**Alcance cotizado** (`QuotedScope`):
+Copia inmutable, sin precios, del alcance aprobado al crear el proyecto.
+
 **Archivo plano** (`PayrollBankFile`):
 Archivo de texto con el que el banco dispersa los pagos de una quincena.
 
@@ -22,6 +25,9 @@ Color de marca y Color de acción que un **Espacio de trabajo** define para su b
 **Colores personalizados** (`customColors`):
 Color de marca y Color de acción que un usuario elige para sí en un **Espacio de trabajo**, en lugar de los Colores de la empresa.
 
+**Columna** (`StoryColumn`):
+Por hacer, En progreso, En revisión o Hecho: el estado de una historia en el tablero.
+
 **Complemento de incapacidad**:
 Lo que la empresa paga por encima del auxilio legal de incapacidad.
 _Evitar:_ bono de incapacidad.
@@ -32,6 +38,12 @@ Método de pago en que se paga al recibir; sólo con envío a domicilio. Es un m
 **Cotización de proyecto** (`Quotation` con `ProjectPlan`):
 Propuesta por fases e ítems estimada en horas.
 _Evitar:_ ticket de cotización.
+
+**Criterio de aceptación** (`AcceptanceCriterion`):
+Condición con casilla que una **Historia** debe cumplir.
+
+**Cronómetro** (`Timer`; en código `StoryTimer`):
+Medición en curso del tiempo de una persona en una historia; uno por persona.
 
 **Cuenta pagadora** (`PayingAccount`):
 Cuenta de la **Empresa** de la que sale el dinero.
@@ -52,6 +64,9 @@ Método de envío en que el pedido va a la dirección del comprador y cobra el *
 **Enlace de aprobación** (`ProjectApprovalLink`):
 Dirección secreta con que el cliente lee y aprueba la versión que se le envió.
 
+**Épica** (`ProjectEpic`):
+Grupo de historias del tablero; nace de una fase o se crea en el proyecto.
+
 **Espacio de trabajo** (`Tenant`):
 Cuenta de QEP con sus propios datos y usuarios.
 
@@ -71,6 +86,13 @@ Etapa del alcance y cada trabajo que contiene.
 **Fase opcional** (`Optional`):
 La que el cliente puede aceptar o no; no suma al total.
 
+**Fuera del alcance cotizado** (`OutOfScope`):
+Marca de una historia agregada después en un proyecto que nació de una cotización.
+
+**Historia** (`ProjectStory`):
+Trabajo concreto del tablero, con clave HU-n por proyecto; nace de un ítem o se agrega.
+_Evitar:_ tarea (es de Soporte).
+
 **Líder** (`Lead`):
 Quien responde por una cotización de proyecto y le pone precio.
 
@@ -86,6 +108,9 @@ Cómo paga el comprador un pedido de la tienda: **Contra entrega**, **Transferen
 **Pago en tienda** (`PayInStore`):
 Método de pago en que se paga al recoger; sólo con recoger en tienda.
 
+**Pausado** (`Paused`):
+Estado del proyecto en que no se mueven historias ni se registra tiempo.
+
 **Plan de pagos** e **Hito** (`ProjectMilestone`):
 Cobros acordados de un proyecto y cada uno de ellos.
 
@@ -99,11 +124,23 @@ Valor por moneda de la tienda que suma el envío a domicilio, IVA incluido con l
 Servicio externo con el que una **Empresa** emite sus facturas.
 _Evitar:_ proveedor, a secas.
 
+**Proyecto** (`Project`):
+Trabajo que ejecuta el alcance cotizado de una cotización de proyecto aprobada, o uno en blanco.
+
+**Proyecto en blanco** (`Project` con `QuotationId` nulo):
+Proyecto sin cotización detrás, para trabajos que no pasaron por una cotización de proyecto; su cliente es obligatorio.
+
 **Punto de recogida** (`pickupPoint`):
 Lugar de la tienda donde se recoge un pedido (nombre, dirección, ciudad, horario, activo). El pedido guarda una copia. No es una sede de Agenda, un centro de trabajo de RR. HH. ni una bodega de WMS.
 
 **Recoger en tienda** (`StorePickup`, `IsStorePickup`):
 Método de envío en que el comprador recoge en un **Punto de recogida**, sin flete.
+
+**Registro de tiempo** (`TimeEntry`):
+Minutos trabajados por una persona en una historia en una fecha.
+
+**Responsable del proyecto** (`ResponsibleMemberId`):
+Miembro que responde por el proyecto.
 
 **Rol** (`ProjectRole`):
 Perfil que trabaja en un proyecto, con su tarifa por hora.

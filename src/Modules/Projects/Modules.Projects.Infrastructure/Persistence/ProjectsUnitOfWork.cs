@@ -1,4 +1,5 @@
 using BuildingBlocks.Application;
+using BuildingBlocks.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Modules.Projects.Application;
@@ -11,6 +12,24 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
 {
     // Se discrimina por nombre de índice y no sólo por SqlState: 23505 dice que se violó algún índice único, no cuál.
     private const string RolePrimaryKey = "PK_roles";
+    private const string StoryActivityStoryForeignKey = "FK_project_story_activities_project_stories_story_id";
+    private const string TimeEntryStoryForeignKey = "FK_project_time_entries_project_stories_story_id";
+    private const string StoryTimerStoryForeignKey = "FK_project_story_timers_project_stories_story_id";
+
+    // Borrar clientes (spec 2026-11-10, P1/P2): guardar un proyecto es escribir una referencia a customers.customers, que no tiene FK. Un
+    // proyecto en blanco no tiene cotización detrás que proteja al cliente, así que el alta (en blanco o desde cotización) toma el
+    // candado compartido de cada cliente y, ya con él, comprueba que la fila exista, todo en la transacción que guarda: si el borrado
+    // ganó la carrera, el candado espera a su commit y la comprobación ve el cliente ya borrado. Collect sólo junta proyectos nuevos o con
+    // CustomerId modificado: mover, editar, agregar o borrar historias y épicas no lo toman. Calco de LoansUnitOfWork.
+    private static readonly CustomerReferenceSource ProjectCustomer =
+        new(typeof(Project), nameof(Project.CustomerId), ProjectsErrorCodes.CustomerNotFound);
+
+    private Task<int> SaveHoldingCustomerReferencesAsync(CancellationToken cancellationToken) =>
+        CustomerReferenceWrites.SaveHoldingAsync(
+            dbContext,
+            CustomerReferenceWrites.Collect(dbContext.ChangeTracker, ProjectCustomer),
+            _ => ProjectWriteRules.CustomerNotFound(),
+            cancellationToken);
 
     // Copia de SuppliersUnitOfWork.BeginTransactionAsync: el Dispose sin Commit deshace todo.
     public async Task<IProjectsTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
@@ -18,9 +37,32 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
 
     public async Task SaveChangesAsync(CancellationToken cancellationToken)
     {
+        // La actividad pendiente de cada proyecto rastreado entra en el mismo SaveChanges que el cambio (calco de PipelineUnitOfWork).
+        foreach (var entry in dbContext.ChangeTracker.Entries<Project>().ToArray())
+        {
+            dbContext.StoryActivities.AddRange(entry.Entity.PullActivity());
+        }
+
+        // La actividad de una historia quitada se va con ella, en el mismo SaveChanges: la FK es NoAction y no la borra la base. EF ordena
+        // los DELETE de la actividad antes del de la historia porque la relación está modelada.
+        foreach (var entry in dbContext.ChangeTracker.Entries<Project>().ToArray())
+        {
+            var removed = entry.Entity.PullRemovedStoryIds();
+            if (removed.Count == 0)
+            {
+                continue;
+            }
+
+            var tenantId = entry.Entity.TenantId;
+            dbContext.StoryActivities.RemoveRange(
+                await dbContext.StoryActivities
+                    .Where(activity => activity.TenantId == tenantId && removed.Contains(activity.StoryId))
+                    .ToListAsync(cancellationToken));
+        }
+
         try
         {
-            await dbContext.SaveChangesAsync(cancellationToken);
+            await SaveHoldingCustomerReferencesAsync(cancellationToken);
         }
         // Va antes que las ramas de DbUpdateException porque DbUpdateConcurrencyException hereda de ella: al revés, saldría 500 y no 412.
         catch (DbUpdateConcurrencyException exception)
@@ -28,6 +70,62 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
             throw new RequestConcurrencyException(
                 "concurrency.conflict",
                 "The projects configuration changed while the update was being committed.",
+                exception);
+        }
+        // La misma carrera vista desde la actividad: otra escritura ya usó este ordinal de la historia.
+        catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.StoryActivityOrdinalIndex))
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict",
+                "The story changed while the operation was being committed.",
+                exception);
+        }
+        // Dos arranques a la vez de la misma persona: la comprobación previa del handler no los separa, el índice único sí (un cronómetro
+        // por persona). El segundo reintenta y ve el cronómetro que dejó el primero.
+        catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.StoryTimerMemberIndex))
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict",
+                "Another timer of this person was started while this one was being saved.",
+                exception);
+        }
+        // Borrar una historia mientras alguien le registra tiempo o le arranca un cronómetro (la FK es NoAction): 23503, o 23001 si la
+        // restricción se evalúa de inmediato. La misma carrera de la actividad, no un 500. Sólo estas dos FK, no cualquier otra.
+        catch (DbUpdateException exception) when (
+            IsForeignKeyViolationOf(exception, TimeEntryStoryForeignKey) ||
+            IsForeignKeyViolationOf(exception, StoryTimerStoryForeignKey))
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict",
+                "The story changed while time was being recorded on it.",
+                exception);
+        }
+        // Dos altas a la vez sobre el mismo proyecto: EF puede mandar el INSERT de la historia o de la épica antes del UPDATE que revisa la
+        // versión, y entonces la carrera asoma como un índice único y no como DbUpdateConcurrencyException.
+        // Borrar una historia mientras otra petición le agrega actividad (la movió o la editó) entre la lectura y el DELETE: la FK es NoAction
+        // y responde 23503, o 23001 si la restricción se evalúa de inmediato. Es la misma carrera, no un 500. Sólo esa FK, no cualquier otra.
+        catch (DbUpdateException exception) when (IsForeignKeyViolationOf(exception, StoryActivityStoryForeignKey))
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict",
+                "The story changed while it was being deleted.",
+                exception);
+        }
+        catch (DbUpdateException exception) when (
+            IsUniqueViolationOf(exception, ProjectsDbContext.ProjectStoryNumberIndex) ||
+            IsUniqueViolationOf(exception, ProjectsDbContext.ProjectEpicPositionIndex))
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict",
+                "The project changed while the operation was being committed.",
+                exception);
+        }
+        catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.ProjectQuotationIndex))
+        {
+            // Dos creaciones a la vez sobre la misma cotización: la comprobación previa de Application no las separa, el índice único sí.
+            throw new ResourceConflictException(
+                ProjectsErrorCodes.QuotationHasProject,
+                "That quotation already has a project.",
                 exception);
         }
         catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.ServiceTypeNameIndex))
@@ -65,6 +163,11 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
         exception.InnerException is PostgresException postgres &&
         postgres.SqlState == PostgresErrorCodes.UniqueViolation &&
         string.Equals(postgres.ConstraintName, indexName, StringComparison.Ordinal);
+
+    private static bool IsForeignKeyViolationOf(DbUpdateException exception, string constraintName) =>
+        exception.InnerException is PostgresException postgres &&
+        postgres.SqlState is PostgresErrorCodes.ForeignKeyViolation or PostgresErrorCodes.RestrictViolation &&
+        string.Equals(postgres.ConstraintName, constraintName, StringComparison.Ordinal);
 
     private sealed class ProjectsTransaction(IDbContextTransaction transaction) : IProjectsTransaction
     {

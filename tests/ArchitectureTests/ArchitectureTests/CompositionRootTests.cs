@@ -482,9 +482,10 @@ public sealed class CompositionRootTests
         // + el de las solicitudes propias del empleado (payroll.request.own, spec 2026-12-13).
         // + el de gestionar el saldo y las solicitudes de los empleados (payroll.request.manage, spec 2026-12-13).
         // + los dos de Proyectos (projects.read, projects.manage, spec 2026-12-15, rebanada 1).
+        // + el de trabajar el tablero de Proyectos (projects.work, spec 2026-12-19, rebanada 1 de la entrega 2).
         // + los tres de Facturación electrónica (invoicing.settings.manage, invoicing.invoice.issue, invoicing.calls.read, spec 2026-12-15, rebanada 1).
         // Los tres equivalentes de SiigoPermissions repiten esos códigos y .Distinct no los cuenta dos veces.
-        Assert.Equal(153, PermissionConstants().Length);
+        Assert.Equal(154, PermissionConstants().Length);
     }
 
     /// <summary>Spec 2026-10-26 §6: categoría <c>Operator</c> y de núcleo, como las tres <c>operator.*</c> de la consola. Las lleva
@@ -946,9 +947,9 @@ public sealed class CompositionRootTests
     {
         using var provider = BuildPlatformServices().BuildServiceProvider();
         var catalog = provider.GetRequiredService<IRoleCatalog>();
-        string[] projectsPermissions = [ProjectsPermissions.Read, ProjectsPermissions.Manage];
+        string[] projectsPermissions = [ProjectsPermissions.Read, ProjectsPermissions.Manage, ProjectsPermissions.Work];
 
-        Assert.Equal(["projects.read", "projects.manage"], projectsPermissions);
+        Assert.Equal(["projects.read", "projects.manage", "projects.work"], projectsPermissions);
         Assert.All(projectsPermissions, permission => Assert.Contains(permission, FactoryPermissions(provider, "admin")));
         foreach (var role in new[]
         {
@@ -962,7 +963,10 @@ public sealed class CompositionRootTests
         var definitions = catalog.ListPermissions()
             .Where(definition => projectsPermissions.Contains(definition.Permission))
             .ToArray();
-        Assert.Equal(2, definitions.Length);
+        Assert.Equal(3, definitions.Length);
+        var work = Assert.Single(definitions, definition => definition.Permission == ProjectsPermissions.Work);
+        Assert.Equal("Trabajar el tablero", work.DisplayName);
+        Assert.Equal("work", work.Shape!.Action);
         Assert.All(definitions, definition =>
         {
             Assert.Equal("Proyectos", definition.Category);
@@ -978,7 +982,7 @@ public sealed class CompositionRootTests
         using var provider = BuildPlatformServices().BuildServiceProvider();
         var policies = provider.GetRequiredService<Microsoft.AspNetCore.Authorization.IAuthorizationPolicyProvider>();
 
-        foreach (var permission in new[] { ProjectsPermissions.Read, ProjectsPermissions.Manage })
+        foreach (var permission in new[] { ProjectsPermissions.Read, ProjectsPermissions.Manage, ProjectsPermissions.Work })
         {
             Assert.NotNull(await policies.GetPolicyAsync(permission));
         }
@@ -1006,6 +1010,7 @@ public sealed class CompositionRootTests
     [InlineData("ai.copilot.manage", "copilot")]
     [InlineData("projects.read", "projects")]
     [InlineData("projects.manage", "projects")]
+    [InlineData("projects.work", "projects")]
     public void TheCorePermissionsOfACapabilityAreOfferedOnlyWithIt(string permission, string capability)
     {
         var definition = RegisteredPermissionDefinitions().Single(item => item.Permission == permission);

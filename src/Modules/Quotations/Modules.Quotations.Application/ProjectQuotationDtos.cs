@@ -100,6 +100,12 @@ public sealed record PreviewProjectApprovalRequest(IReadOnlyList<Guid>? Accepted
 /// la aprobación por enlace y si la membresía ya no está en la empresa. En una aprobada,
 /// <c>Pricing.Milestones</c> y <c>Pricing.Support.Milestone</c> son los montos <b>congelados</b> al aprobar (el hito de cada fase
 /// opcional aceptada va al final) y <c>Pricing.Totals</c> es el del documento aprobado: la pantalla no recalcula nada.</item>
+/// <item><c>CustomerEmail</c> es el correo de la ficha del cliente, el mismo al que saldrá el envío, o <c>null</c> si no tiene (también si
+/// es sólo espacios, la regla con la que enviar responde <c>quotation.project.customer_email_required</c>); nunca omitido ni vacío. La
+/// consola lo muestra antes de «Enviar» y avisa si falta, en vez de enterarse por el 422. Viaja a todo lector del detalle, como
+/// <c>ClientName</c>.</item>
+/// <item><c>ProjectId</c> es el proyecto que nació de la cotización, o <c>null</c> si todavía no tiene; nunca omitido. Viaja a todo
+/// lector del detalle para que la pantalla elija entre «Crear proyecto» y «Ver proyecto» sin pedir la lista de proyectos.</item>
 /// </list>
 /// </summary>
 public sealed record ProjectQuotationDto(
@@ -127,7 +133,9 @@ public sealed record ProjectQuotationDto(
     long Version,
     Guid? EstimationTaskId = null,
     ProjectQuotationApprovalDto? Approval = null,
-    DateTimeOffset? SentAt = null);
+    DateTimeOffset? SentAt = null,
+    string? CustomerEmail = null,
+    Guid? ProjectId = null);
 
 /// <summary>La aprobación a mano: qué día dijo que sí el cliente, por dónde (<c>Channel</c> por nombre), quién la registró (id y nombre)
 /// y las fases opcionales que aceptó, en el orden del alcance. Sin montos: los lectores sin <c>projects.manage</c> no los ven.</summary>

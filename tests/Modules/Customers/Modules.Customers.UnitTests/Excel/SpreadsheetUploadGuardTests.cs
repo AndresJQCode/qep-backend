@@ -38,6 +38,15 @@ public sealed class SpreadsheetUploadGuardTests
         return SpreadsheetUploadGuard.EnsureWithinUncompressedLimit(content, MaxUncompressed, MaxEntries, Ct);
     }
 
+    // Diez filas de hoja por cada fila con datos del tope, sin contar el encabezado.
+    [Fact]
+    public void ASheetSpanningMoreThanTenRowsPerDataRowIsTooLong()
+    {
+        Assert.True(SpreadsheetUploadGuard.SpansTooManyRows(lastRowUsed: 22, maxRows: 2));
+        Assert.False(SpreadsheetUploadGuard.SpansTooManyRows(21, 2));
+        Assert.True(SpreadsheetUploadGuard.SpansTooManyRows(1_048_576, 1000));
+    }
+
     // El zip declara (y tiene) más de lo que cabe descomprimido: comprime a unos pocos KB.
     [Fact]
     public void AZipThatInflatesPastTheLimitIsTooLarge() =>

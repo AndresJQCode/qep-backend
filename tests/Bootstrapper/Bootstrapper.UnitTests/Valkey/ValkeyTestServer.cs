@@ -36,15 +36,146 @@ internal static class ValkeyTestServer
     /// sigue en segundo plano; con la máquina cargada el multiplexer queda sin instalar y el gateway responde <c>NotConnected</c>
     /// (un <c>null</c> en una lectura, un respaldo contado). Los harness esperan acá a que esté conectado antes de operar.
     /// </summary>
-    internal static async Task WaitConnectedAsync(ValkeyConnection connection, CancellationToken ct)
+    /// <remarks>
+    /// Si no conecta en 30 s la falla trae un diagnóstico (<see cref="DiagnoseAsync"/>), una línea por punto, para saber cuál de
+    /// tres causas fue (hipótesis del 2026-12-19, sin confirmar): <b>H1</b>, el contenedor murió o se detuvo después de arrancar
+    /// (la línea «contenedor» dice un estado distinto de <c>Running</c> y el código de salida; 137 = matado); <b>H2</b>, Valkey
+    /// vivo por dentro pero el puerto publicado no llega desde el host (la línea «ping interno» responde PONG y la línea «desde
+    /// el host» dice que no respondió); <b>H3</b>, el cliente quedó trabado en el proceso de pruebas con el contenedor y el
+    /// puerto sanos (las dos líneas anteriores bien, y la línea «cliente» con un estado del multiplexer que no conecta o con el
+    /// thread pool ahogado). El tope de 30 s no se sube: el contenedor estuvo inalcanzable unos 5 minutos seguidos, así que
+    /// esperar más sólo habría tardado más.
+    /// </remarks>
+    internal static Task WaitConnectedAsync(ValkeyConnection connection, IContainer container, CancellationToken ct) =>
+        WaitConnectedAsync(
+            isConnected: () => connection.Multiplexer is { IsConnected: true },
+            diagnose: () => DiagnoseAsync(container, connection, ct),
+            TimeSpan.FromSeconds(30),
+            ct);
+
+    private static readonly TimeSpan DiagnosisBudget = TimeSpan.FromSeconds(10);
+
+    /// <summary>El núcleo, sin Docker: sondea cada 50 ms y, si vence el tope, falla con el diagnóstico (una sola llamada).</summary>
+    internal static async Task WaitConnectedAsync(
+        Func<bool> isConnected, Func<Task<string>> diagnose, TimeSpan timeout, CancellationToken ct)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(30);
-        while (connection.Multiplexer is not { IsConnected: true } && DateTime.UtcNow < deadline)
+        var deadline = DateTime.UtcNow + timeout;
+        while (!isConnected() && DateTime.UtcNow < deadline)
         {
             await Task.Delay(50, ct);
         }
 
-        Assert.True(connection.Multiplexer is { IsConnected: true }, "Valkey de prueba no conectó en 30 s.");
+        if (isConnected())
+        {
+            return;
+        }
+
+        string diagnosis;
+        try
+        {
+            diagnosis = await diagnose();
+        }
+        catch (Exception ex)
+        {
+            diagnosis = $"(no se pudo diagnosticar: {ex.Message})";
+        }
+
+        Assert.Fail($"Valkey de prueba no conectó en {timeout.TotalSeconds:0.#} s.\n{diagnosis}");
+    }
+
+    /// <summary>
+    /// Lo que se sabe del contenedor y del cliente cuando no conectó, en cinco puntos y en este orden: estado del contenedor
+    /// (H1), <c>valkey-cli ping</c> interno, <c>PING</c> desde el host (H2), estado del cliente con el thread pool (H3) y el log
+    /// del contenedor. Cada punto se lee por su cuenta: uno que falle no tapa a los demás. No imprime la cadena de conexión.
+    /// </summary>
+    private static async Task<string> DiagnoseAsync(IContainer container, ValkeyConnection connection, CancellationToken ct)
+    {
+        // Un diagnóstico que se cuelga (Docker no responde) no puede colgar la prueba: tope de 10 s para todo.
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        budget.CancelAfter(DiagnosisBudget);
+        var token = budget.Token;
+        var report = new StringBuilder();
+
+        // 1. El contenedor (H1).
+        try
+        {
+            var state = container.State;
+            report.Append("contenedor: ").Append(state);
+            if (state != TestcontainersStates.Running)
+            {
+                report.Append(", código de salida ").Append(await container.GetExitCodeAsync(token));
+            }
+        }
+        catch (Exception ex)
+        {
+            report.Append("contenedor: (no se pudo leer: ").Append(ex.Message).Append(')');
+        }
+
+        report.AppendLine();
+
+        // 2. El ping interno, sólo si corre.
+        try
+        {
+            if (container.State == TestcontainersStates.Running)
+            {
+                var result = await container.ExecAsync(ValkeyStartup.InternalPingCommand, token);
+                report.Append("ping interno: código ").Append(result.ExitCode).Append(", salida «")
+                    .Append((result.Stdout + result.Stderr).Trim()).Append('»');
+            }
+            else
+            {
+                report.Append("ping interno: (el contenedor no corre)");
+            }
+        }
+        catch (Exception ex)
+        {
+            report.Append("ping interno: (no se pudo ejecutar: ").Append(ex.Message).Append(')');
+        }
+
+        report.AppendLine();
+
+        // 3. El PING desde el host (H2), con tope corto.
+        try
+        {
+            await ValkeyStartup.WaitHostReadyAsync(
+                container.Hostname, container.GetMappedPublicPort(ValkeyStartup.Port), TimeSpan.FromSeconds(2), token);
+            report.Append("desde el host: responde");
+        }
+        catch (Exception ex)
+        {
+            report.Append("desde el host: no respondió (").Append(ex.Message).Append(')');
+        }
+
+        report.AppendLine();
+
+        // 4. El cliente y el thread pool (H3).
+        try
+        {
+            report.Append("cliente: ").Append(
+                connection.Multiplexer is null
+                    ? "el connect no terminó (Multiplexer sin instalar)"
+                    : connection.Multiplexer.GetStatus());
+        }
+        catch (Exception ex)
+        {
+            report.Append("cliente: (no se pudo leer: ").Append(ex.Message).Append(')');
+        }
+
+        report.Append("; thread pool: ").Append(ThreadPool.ThreadCount).Append(" hilos, ")
+            .Append(ThreadPool.PendingWorkItemCount).Append(" pendientes").AppendLine();
+
+        // 5. El log del contenedor.
+        try
+        {
+            var (stdout, stderr) = await container.GetLogsAsync(ct: token);
+            report.Append("log del contenedor:\nstdout:\n").Append(stdout).Append("\nstderr:\n").Append(stderr);
+        }
+        catch (Exception ex)
+        {
+            report.Append("log del contenedor: (no se pudo leer: ").Append(ex.Message).Append(')');
+        }
+
+        return report.ToString();
     }
 
     // Valor de prueba, no es un secreto: sólo existe dentro del contenedor efímero.

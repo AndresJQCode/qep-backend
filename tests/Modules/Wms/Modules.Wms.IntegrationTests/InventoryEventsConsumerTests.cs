@@ -4,10 +4,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using Modules.Tenancy.Application;
 using Modules.Wms.Application;
 using Modules.Wms.Infrastructure;
 using Modules.Wms.Infrastructure.Messaging;
+using Qep.Testing;
 using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 
@@ -300,12 +300,7 @@ public sealed class InventoryEventsConsumerTests
         using var _f = factory;
         var witness = Guid.Parse(OtherTenantId);
         await SeedTenantAsync(factory, OtherTenantId);
-        await using (var scope = factory.Services.CreateAsyncScope())
-        {
-            scope.ServiceProvider.GetRequiredService<ITenantDeletionRepository>().Add(Modules.Tenancy.Domain.TenantDeletion.Request(
-                new Modules.Tenancy.Domain.TenantId(Tenant), "wms-api-tests", "Wms API Tests", null, Guid.CreateVersion7(), DateTimeOffset.UtcNow));
-            await scope.ServiceProvider.GetRequiredService<ITenancyUnitOfWork>().SaveChangesAsync(Ct);
-        }
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, Tenant);
 
         var deleted = await PublishAsync(database, Guid.CreateVersion7(), 1, Recent());
         var other = await PublishAsync(database, Guid.CreateVersion7(), 1, Recent(1), tenantId: witness);

@@ -34,6 +34,9 @@ public static class CatalogInfrastructureExtensions
         services.AddScoped<IPriceListRepository, PriceListRepository>();
         services.AddScoped<IOptionLibraryProvisioner, OptionLibraryProvisioner>();
         services.AddScoped<IProductExportWorkbookBuilder, ClosedXmlProductExportBuilder>();
+        // Tarjeta 549: la importación de productos desde Excel.
+        services.AddScoped<IExcelProductImporter, ClosedXmlProductImporter>();
+        services.AddScoped<IProductImportTemplateBuilder, ClosedXmlProductImportTemplateBuilder>();
         services.AddScoped<IProductExportEventPublisher, ProductExportEventPublisher>();
         services.AddScoped<IProductImageReleasePublisher, ProductImageReleasePublisher>();
         services.AddScoped<ICatalogUnitOfWork, CatalogUnitOfWork>();

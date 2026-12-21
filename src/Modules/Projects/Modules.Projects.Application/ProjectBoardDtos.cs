@@ -1,0 +1,186 @@
+namespace Modules.Projects.Application;
+
+// Las APIs de este módulo son backend for frontend: la forma de cada respuesta es la que la pantalla dibuja, y el motivo de cada decisión
+// discutible va en el DTO, porque desde acá no se ve la pantalla que la obligó. Ningún DTO de este archivo trae un campo de precio, valor
+// o tarifa: el proyecto copia el alcance aprobado sin precios, y quien lee el tablero no tiene por qué verlos.
+
+/// <summary>
+/// El cuerpo de <c>POST /from-quotation</c> tal como llega por el cable: todo anulable para que un campo ausente responda 422
+/// <c>validation.failed</c> con su clave en <c>errors</c> (<c>name</c>, <c>quotationId</c>, <c>responsibleMemberId</c>), el único 422 que
+/// el formulario sabe leer para marcar el input, y no un 400 del binding.
+/// </summary>
+public sealed record CreateProjectFromQuotationRequest(Guid? QuotationId, string? Name, Guid? ResponsibleMemberId);
+
+/// <summary>
+/// La pantalla de proyectos: la lista y, en la misma respuesta, las cotizaciones aprobadas que esperan su proyecto.
+/// <c>QuotationsWithoutProject</c> viaja <c>null</c> (no se omite ni va vacío) sin <c>projects.manage</c>: así la pantalla esconde el
+/// bloque sin conocer el permiso. Es la misma respuesta porque la pantalla los pinta juntos y un segundo viaje sólo la haría parpadear.
+/// </summary>
+public sealed record ProjectListDto(
+    IReadOnlyList<ProjectListItemDto> Items,
+    IReadOnlyList<QuotationWithoutProjectDto>? QuotationsWithoutProject);
+
+/// <summary>
+/// Una fila de la lista. <c>Status</c> viaja por nombre (<c>Active</c>, <c>Paused</c>): el diccionario lo tiene el frontend. Los conteos
+/// <c>StoriesDone</c>, <c>StoriesTotal</c> y <c>EpicsTotal</c> los calcula el servidor porque la lista no trae las historias, y la barra
+/// de avance no se puede armar sin ellas. <c>ResponsibleName</c> viene resuelto para que la pantalla no cruce ids.
+/// </summary>
+public sealed record ProjectListItemDto(
+    Guid Id,
+    string Name,
+    string CustomerName,
+    Guid? QuotationId,
+    string? QuotationNumber,
+    string ResponsibleName,
+    string Status,
+    int StoriesDone,
+    int StoriesTotal,
+    int EpicsTotal);
+
+/// <summary>Una cotización de proyecto aprobada que todavía no tiene proyecto. El nombre del cliente viene resuelto (no se cruza en la pantalla).</summary>
+/// <param name="Name">El nombre del plan de la cotización, obligatorio en Quotations. Si faltara, el adaptador
+/// (<c>ProjectsQuotationSource.ListApprovedAsync</c>) manda el número de la cotización: es una red defensiva y no un caso de la pantalla,
+/// porque el filtro de cotizaciones con plan ya excluye las que no lo tienen.</param>
+public sealed record QuotationWithoutProjectDto(Guid Id, string Number, string Name, string CustomerName);
+
+/// <summary>
+/// Lo que la pantalla de crear muestra antes de confirmar: las épicas y las historias que nacerán y las fases opcionales que el cliente no
+/// aceptó (no son épica). <c>LeadMemberId</c> es el líder de la cotización sólo si puede ser responsable (<c>projects.work</c> o
+/// <c>projects.manage</c>), para preseleccionarlo; <c>null</c> si no, y la pantalla deja el selector vacío. Los ítems sueltos (fuera de
+/// toda fase) no se muestran acá: el contrato no tiene dónde, pero sí nacen como historias sin épica.
+/// </summary>
+/// <param name="Name">El nombre del plan de la cotización, que Quotations exige. Sin nombre de plan la vista previa usa el número de la
+/// cotización (<c>facts.Name ?? facts.Number</c>): es una red defensiva y no un caso de la pantalla, porque la compuerta
+/// (<c>ProjectQuotationGate</c>, 422 sin plan) y el filtro de cotizaciones con plan ya excluyen una cotización sin plan.</param>
+public sealed record ProjectPreviewDto(
+    string QuotationNumber,
+    string Name,
+    string CustomerName,
+    Guid? LeadMemberId,
+    IReadOnlyList<ProjectPreviewEpicDto> Epics,
+    IReadOnlyList<ProjectPreviewPhaseDto> ExcludedOptionalPhases);
+
+public sealed record ProjectPreviewEpicDto(Guid PhaseId, string Name, IReadOnlyList<ProjectPreviewStoryDto> Stories);
+
+public sealed record ProjectPreviewStoryDto(Guid ItemId, string Title);
+
+public sealed record ProjectPreviewPhaseDto(Guid PhaseId, string Name);
+
+/// <summary>
+/// El tablero de un proyecto, entero: las épicas por <c>Position</c> y las historias por <c>Number</c>, que es el orden en que la pantalla
+/// las dibuja. <c>Status</c> y <c>Column</c> viajan por nombre. <c>ResponsibleName</c> y <c>AssigneeName</c> vienen resueltos para que la
+/// pantalla no cruce ids; <c>AssigneeName</c> es <c>null</c> sin asignado. <c>LoggedMinutes</c> son los minutos registrados en la historia, sumados por el servidor en
+/// una sola consulta agrupada: el tablero no trae los registros, y pedirlos por historia sería una lectura por cada una (N+1). <c>MyRunningTimer</c> es el cronómetro de quien lee el
+/// tablero y viaja siempre (<c>null</c> sin cronómetro, nunca se omite): sólo si corre en una historia de <b>este</b> proyecto, para que la
+/// tarjeta lo pinte corriendo; uno que corre en otro proyecto no tiene sentido sobre este tablero y lo da <c>GET /projects/timer</c>.
+/// <c>AllowedActions</c> dice qué puede hacer quien lo pide, para que la pantalla no replique la regla de permisos: <c>MoveStory</c>,
+/// <c>EditStory</c> y <c>LogTime</c> (arrancar el cronómetro o registrar a mano) con <c>projects.work</c>, más <c>CreateStory</c>, <c>CreateEpic</c>, <c>RenameEpic</c> y <c>AddOptionalPhase</c> con
+/// <c>projects.manage</c>, en ese orden; vacía sin ninguno. Borrar una historia (<c>DeleteStory</c>) se decide por historia y viaja en su detalle. Borrar una historia y
+/// crear o renombrar una épica devuelven este mismo tablero entero: la pantalla que escribe es el tablero, y con él recibe la versión nueva
+/// (<c>Version</c>, que la SPA lee del cuerpo porque CORS no expone el <c>ETag</c>), el <c>OutOfScopeCount</c> recalculado y las épicas en
+/// orden, que es lo que repinta, sin un segundo viaje. <c>StoriesDone</c> y <c>StoriesTotal</c> los cuenta el servidor para la línea «N de M
+/// historias hechas», con la misma regla que la lista (columna Hecha), para que la pantalla no repita cuál columna cuenta como hecha; los dos
+/// viajan siempre, en cero si el proyecto no tiene historias. En un proyecto en blanco (sin cotización detrás) <c>QuotationId</c> y
+/// <c>QuotationNumber</c> viajan <c>null</c>: la pantalla decide si muestra «Ver alcance cotizado» por <c>QuotationId</c>, porque no hay una
+/// acción en <c>AllowedActions</c> para eso y así no replica la regla de cómo nació el proyecto. <c>AvailableOptionalPhases</c> son las fases
+/// opcionales de la cotización que todavía no están en el proyecto, para el bloque «agregar una fase»: viaja siempre, vacía (<c>[]</c>, nunca
+/// <c>null</c> ni omitida) en un proyecto en blanco o cuando no queda ninguna, para que la pantalla esconda el bloque por la lista sin conocer
+/// cómo nació el proyecto; viaja también a quien sólo lee (<c>quoted-scope</c> ya muestra esas fases a <c>projects.read</c>) y qué puede hacer
+/// cada quien lo dice <c>AllowedActions</c>. Agregar una fase opcional, pausar y reanudar devuelven este mismo tablero entero.
+/// <c>PausedAt</c> y <c>PausedByName</c> viajan siempre (nunca se omiten): <c>null</c> con el proyecto <c>Active</c>; con <c>Paused</c>, la fecha de
+/// la pausa y el nombre visible de quien pausó, para que la pantalla dibuje «Pausado por X el …» sin cruzar ids (BFF). <c>PausedByName</c> es
+/// <c>null</c> si se pausó sin membresía (o, desde la entrega 3, por el sistema) y «Sin nombre» si la membresía ya no tiene nombre, como el
+/// responsable: así la pantalla distingue «sin quién» de «ya no está». <c>PausedActions</c> viaja siempre, vacía (<c>[]</c>, nunca <c>null</c> ni
+/// omitida) con el proyecto <c>Active</c>; con <c>Paused</c> trae lo que <c>AllowedActions</c> ofrecería con el proyecto activo, sin <c>Pause</c>,
+/// con los mismos nombres y según los permisos de quien lo pide. La pantalla dibuja esos controles apagados con su motivo en vez de esconderlos, y
+/// sin esta lista tendría que copiar la regla de permisos en el cliente (BFF); <c>AllowedActions</c> sigue diciendo qué se puede hacer ahora.
+/// </summary>
+/// <param name="AllowedActions">El estado manda sobre el permiso: con el proyecto pausado sólo trae <c>Resume</c> (con <c>projects.manage</c>), sin
+/// ninguna escritura de historias, épicas ni fases (lo que se podría hacer al reanudar viaja en <c>PausedActions</c>). Activo: vacía sin <c>projects.work</c> ni <c>projects.manage</c>; <c>Pause</c> va al final, con
+/// <c>projects.manage</c>. Nació en el contrato que el owner aprobó el
+/// 2026-12-18 en la necesidad https://trello.com/c/Xz3nDjlk: <c>MoveStory</c> y <c>EditStory</c> con <c>projects.work</c>; <c>CreateStory</c>,
+/// <c>CreateEpic</c> y <c>RenameEpic</c> con <c>projects.manage</c> (nombres que el contrato no fija y la pantalla necesita); <c>LogTime</c>
+/// (después de <c>EditStory</c>, con <c>projects.work</c>) no está en el contrato: la pantalla pinta el botón del cronómetro y el de registrar
+/// por esta acción, sin replicar el permiso ni la pausa; <c>AddOptionalPhase</c>
+/// con <c>projects.manage</c> sale siempre con el permiso, haya o no fases por agregar (la lista de arriba dice si las hay), con el mismo motivo.</param>
+public sealed record ProjectBoardDto(
+    Guid Id,
+    string Name,
+    string Status,
+    long Version,
+    Guid CustomerId,
+    string CustomerName,
+    Guid? QuotationId,
+    string? QuotationNumber,
+    Guid ResponsibleMemberId,
+    string ResponsibleName,
+    IReadOnlyList<ProjectEpicDto> Epics,
+    IReadOnlyList<ProjectStoryDto> Stories,
+    int OutOfScopeCount,
+    int StoriesDone,
+    int StoriesTotal,
+    DateTimeOffset? PausedAt,
+    string? PausedByName,
+    MyRunningTimerDto? MyRunningTimer,
+    IReadOnlyList<AvailableOptionalPhaseDto> AvailableOptionalPhases,
+    IReadOnlyList<string> AllowedActions,
+    IReadOnlyList<string> PausedActions);
+
+/// <summary>Una fase opcional de la cotización que todavía no está en el proyecto: la pantalla la ofrece para agregarla. <c>ItemsCount</c>
+/// lo cuenta el servidor para el texto «N historias» sin mandar los ítems (BFF).</summary>
+public sealed record AvailableOptionalPhaseDto(Guid PhaseId, string Name, int ItemsCount);
+
+public sealed record ProjectEpicDto(Guid Id, string Name, int Position, Guid? SourcePhaseId);
+
+/// <param name="LoggedMinutes">Los minutos registrados en la historia, de todas las personas, y 0 si no tiene registros. Lo suma el servidor
+/// (contrato que el owner aprobó el 2026-12-18 en la necesidad https://trello.com/c/Xz3nDjlk): el tablero no trae los registros de tiempo y pedirlos por
+/// historia sería una lectura por cada una (N+1), así que el servidor suma los minutos de todo el proyecto en una consulta agrupada. No incluye el cronómetro que sigue corriendo.</param>
+public sealed record ProjectStoryDto(
+    Guid Id,
+    string Key,
+    Guid? EpicId,
+    string Title,
+    string Column,
+    Guid? AssigneeMemberId,
+    string? AssigneeName,
+    int LoggedMinutes,
+    bool OutOfScope);
+
+/// <summary>
+/// El alcance tal como se aprobó, sin precios ni tarifas. Trae también las fases opcionales que todavía no están en el proyecto
+/// (<c>Accepted = false</c>: el cliente no las aceptó al aprobar y nadie las agregó después) para que la pantalla las muestre tachadas sin
+/// pedir la cotización; una vez agregada, la fase pasa a <c>Accepted = true</c>. <c>ServiceTypeName</c> y <c>RoleName</c>
+/// vienen resueltos (archivados incluidos) para que la pantalla no cruce ids; son <c>null</c> si el tipo o el rol ya no existen. Las horas
+/// no son precio: la tarifa del rol no viaja.
+/// </summary>
+public sealed record QuotedScopeDto(
+    Guid QuotationId,
+    string QuotationNumber,
+    IReadOnlyList<QuotedPhaseDto> Phases,
+    IReadOnlyList<QuotedItemDto> Items,
+    string Assumptions,
+    string Exclusions);
+
+public sealed record QuotedPhaseDto(Guid PhaseId, string Name, bool Optional, bool Accepted, IReadOnlyList<QuotedItemDto> Items);
+
+public sealed record QuotedItemDto(
+    Guid ItemId,
+    string Text,
+    string? Detail,
+    Guid? ServiceTypeId,
+    string? ServiceTypeName,
+    IReadOnlyList<QuotedEstimateDto> Estimates);
+
+public sealed record QuotedEstimateDto(Guid RoleId, string? RoleName, decimal Hours);
+
+/// <summary>Un miembro que puede ser responsable de un proyecto o trabajar su tablero: el selector de la pantalla. <c>Email</c> es
+/// <c>null</c> si la cuenta no tiene correo; el nombre es el visible de la consola (nombre o correo).</summary>
+public sealed record ProjectMemberDto(Guid MemberId, string Name, string? Email);
+
+/// <summary>
+/// El cuerpo de <c>POST /projects</c> (proyecto en blanco) tal como llega por el cable: todo anulable para que un campo ausente responda
+/// 422 con su clave en <c>errors</c> (<c>name</c>, <c>customerId</c>, <c>responsibleMemberId</c>), el único 422 que el formulario sabe
+/// leer para marcar el input, y no un 400 del binding. Sin cliente el 422 es <c>projects.project.customer_required</c>, no
+/// <c>validation.failed</c>: la pantalla distingue «falta elegirlo» de «ese ya no existe».
+/// </summary>
+public sealed record CreateBlankProjectRequest(string? Name, Guid? CustomerId, Guid? ResponsibleMemberId);

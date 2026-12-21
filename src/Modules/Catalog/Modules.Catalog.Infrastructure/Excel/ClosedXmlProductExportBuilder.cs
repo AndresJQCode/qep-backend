@@ -29,26 +29,13 @@ namespace Modules.Catalog.Infrastructure.Excel;
 /// </summary>
 internal sealed class ClosedXmlProductExportBuilder : IProductExportWorkbookBuilder
 {
-    private const string SheetName = "Productos";
-
     // `AdjustToContents()` ajusta al ancho exacto del texto, sin margen. Mismo piso que la
     // plantilla de importacion de clientes, por el mismo motivo: la cabecera queda pegada al
     // borde de la celda siguiente y es incomoda de leer.
     private const double MinimumColumnWidth = 14;
 
-    private const string DiscountNumberFormat = "0.##";
-
-    private static readonly string[] FixedHeaders =
-    [
-        "Código",
-        "Código de barras",
-        "Producto",
-        "Variante",
-        "Descripción",
-        "Estado",
-        "Tasa de impuesto",
-        "Maneja inventario",
-    ];
+    // Los encabezados y el nombre de la hoja salen de ProductSheetColumns, que también lee la importación (tarjeta 549).
+    private static IReadOnlyList<string> FixedHeaders => ProductSheetColumns.FixedHeaders;
 
     public byte[] Build(IReadOnlyList<ProductExportRow> rows, IReadOnlyList<CurrencyInfo> currencies)
     {
@@ -63,14 +50,14 @@ internal sealed class ClosedXmlProductExportBuilder : IProductExportWorkbookBuil
             .ToList();
 
         using var workbook = new XLWorkbook();
-        var sheet = workbook.Worksheets.Add(SheetName);
+        var sheet = workbook.Worksheets.Add(ProductSheetColumns.DataSheetName);
 
         var headers = new List<string>(FixedHeaders);
-        headers.AddRange(currencies.Select(currency => $"Precio base {currency.Code}"));
+        headers.AddRange(currencies.Select(currency => ProductSheetColumns.BasePrice(currency.Code)));
         foreach (var (fromUnit, toUnit) in scaleColumns)
         {
-            headers.Add($"Descuento {fromUnit}-{toUnit} (%)");
-            headers.AddRange(currencies.Select(currency => $"Final {fromUnit}-{toUnit} {currency.Code}"));
+            headers.Add(ProductSheetColumns.Discount(fromUnit, toUnit));
+            headers.AddRange(currencies.Select(currency => ProductSheetColumns.Final(fromUnit, toUnit, currency.Code)));
         }
 
         for (var index = 0; index < headers.Count; index++)
@@ -90,11 +77,11 @@ internal sealed class ClosedXmlProductExportBuilder : IProductExportWorkbookBuil
             sheet.Cell(row, 3).Value = variant.ProductName;
             sheet.Cell(row, 4).Value = variant.VariantName ?? string.Empty;
             sheet.Cell(row, 5).Value = variant.Description ?? string.Empty;
-            sheet.Cell(row, 6).Value = variant.IsActive ? "Activo" : "Inactivo";
+            sheet.Cell(row, 6).Value = variant.IsActive ? ProductSheetColumns.Active : ProductSheetColumns.Inactive;
             sheet.Cell(row, 7).Value = variant.TaxRateName ?? string.Empty;
-            sheet.Cell(row, 8).Value = variant.TracksInventory ? "Sí" : "No";
+            sheet.Cell(row, 8).Value = variant.TracksInventory ? ProductSheetColumns.Yes : ProductSheetColumns.No;
 
-            var column = FixedHeaders.Length + 1;
+            var column = FixedHeaders.Count + 1;
             foreach (var currency in currencies)
             {
                 SetMoney(sheet.Cell(row, column++), PriceOf(variant, currency), currency);
@@ -115,7 +102,7 @@ internal sealed class ClosedXmlProductExportBuilder : IProductExportWorkbookBuil
                 if (hasScale)
                 {
                     sheet.Cell(row, column).Value = discount;
-                    sheet.Cell(row, column).Style.NumberFormat.Format = DiscountNumberFormat;
+                    sheet.Cell(row, column).Style.NumberFormat.Format = ProductSheetColumns.DiscountNumberFormat;
                 }
 
                 column++;

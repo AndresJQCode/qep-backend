@@ -10,7 +10,9 @@ public sealed record CreatePurchaseOrderCommand(
     Guid SupplierId,
     string Currency,
     string? Notes,
-    IReadOnlyList<PurchaseOrderLineInput> Lines)
+    IReadOnlyList<PurchaseOrderLineInput> Lines,
+    PurchaseOrderFreightInput? Freight = null,
+    IReadOnlyList<PurchaseOrderWithholdingInput>? Withholdings = null)
     : ICommand<PurchaseOrderDetailDto>, IPurchaseOrderWriteCommand;
 
 /// <summary>
@@ -31,7 +33,7 @@ public sealed class CreatePurchaseOrderHandler(
     IValidator<CreatePurchaseOrderCommand> validator)
     : ICommandHandler<CreatePurchaseOrderCommand, PurchaseOrderDetailDto>
 {
-    internal static readonly string[] WrittenFields = ["supplierId", "currency", "notes", "lines"];
+    internal static readonly string[] WrittenFields = ["supplierId", "currency", "notes", "lines", "freight", "withholdings"];
 
     public async Task<PurchaseOrderDetailDto> HandleAsync(CreatePurchaseOrderCommand command, CancellationToken cancellationToken)
     {
@@ -56,7 +58,8 @@ public sealed class CreatePurchaseOrderHandler(
                 build.Lines,
                 memberId,
                 now,
-                build.ShowPrices);
+                build.ShowPrices,
+                PurchaseOrderWriteRules.ChargesOf(command));
             orders.Add(order);
             auditPublisher.Publish(
                 command.TenantId,

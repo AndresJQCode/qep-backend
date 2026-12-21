@@ -17,14 +17,17 @@ public sealed class ProjectQuotationComposer(
     ITenantModules tenantModules,
     IMembershipDirectory membershipDirectory,
     IExecutionContext executionContext,
-    IQuotationCompanyLookup companies)
+    IQuotationCompanyLookup companies,
+    IQuotationProjectLookup projects)
 {
     public async Task<ProjectQuotationDto> ComposeAsync(
         Guid tenantId, Quotation quotation, CancellationToken cancellationToken)
     {
         var plan = quotation.ProjectPlan
             ?? throw new InvalidOperationException("Only a quotation with a project plan can be composed.");
-        var clientNames = await customers.FindNamesAsync(tenantId, [quotation.ClientId], cancellationToken);
+        // Una sola consulta al cliente: el nombre es el mismo que da FindNamesAsync (customer.Name) y el correo es al que saldrá el envío,
+        // nulo si no hay o es sólo espacios, la misma condición de SendProjectQuotationHandler.
+        var customer = await customers.FindAsync(tenantId, quotation.ClientId, cancellationToken);
         Guid[] recordedBy = quotation.ProjectApproval?.RecordedBy is { } recorder ? [recorder] : [];
         var people = await advisors.FindAsync(
             tenantId,
@@ -38,13 +41,15 @@ public sealed class ProjectQuotationComposer(
         var company = canManage && quotation.BillingAccount is { } account
             ? await companies.FindAsync(tenantId, account.CompanyId, cancellationToken)
             : null;
+        // El proyecto es un hecho de Projects: se pregunta siempre, sin mirar el estado de la cotización, para que el enlace siga si éste cambia.
+        var projectId = await projects.FindProjectIdAsync(tenantId, quotation.Id.Value, cancellationToken);
 
         return new ProjectQuotationDto(
             quotation.Id.Value,
             quotation.QuotationNumber,
             plan.Name,
             quotation.ClientId,
-            clientNames.GetValueOrDefault(quotation.ClientId),
+            customer?.Name,
             plan.ClientRequest,
             quotation.AdvisorId.Value,
             people.GetValueOrDefault(quotation.AdvisorId.Value)?.Label,
@@ -64,7 +69,9 @@ public sealed class ProjectQuotationComposer(
             quotation.Version,
             tasksAvailable ? plan.EstimationTaskId : null,
             ApprovalOf(quotation, people),
-            quotation.SentAt);
+            quotation.SentAt,
+            customer?.DeliveryEmail,
+            projectId);
     }
 
     // La aprobación viaja a todo lector y sin montos (los congelados van en pricing, sólo para quien gestiona).

@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Support.Application;
 using Modules.Support.Domain;
 using Modules.Tenancy.Application;
+using Qep.Testing;
 using Testcontainers.PostgreSql;
 using static Modules.Support.IntegrationTests.SupportApiHarness;
 using static Modules.Support.IntegrationTests.SupportMessagingSeed;
@@ -89,7 +90,7 @@ public sealed class SupportAutoCloseApiTests : IAsyncLifetime
     {
         var rig = await ResolvedTicketAsync();
         var closeOn = await AutoCloseOnAsync(rig);
-        await RequestTenantDeletionAsync(Factory, rig.TenantId);
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(Factory.Services, rig.TenantId);
 
         await TickAtAsync(closeOn.AddDays(1));
 

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -202,6 +203,35 @@ public sealed class SendProjectQuotationApiTests(SharedQuotationsHost sharedHost
         using var retried = await PostSendAsync(setup, ready);
         Assert.Equal("Sent", (await ReadAsync(retried, HttpStatusCode.OK)).Status);
         Assert.Single(setup.Factory.Email.SentTo(address));
+    }
+
+    // Tarjeta 529, CA-7: el detalle dice a qué correo saldrá el envío (el de la ficha del cliente), o null si no hay; lo lee todo lector.
+    [Fact]
+    public async Task TheDetailCarriesTheCustomerEmailOrNull()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        var address = await SetClientEmailAsync(setup);
+        var ready = await ReadyAsync(setup);
+        var url = $"{QuotationsOf(setup.TenantId)}/{ready.Id}";
+
+        using var withEmail = await SendAsync(
+            setup.Manager, HttpMethod.Get, url, evidence: "projects_quotation_detail_customer_email.json");
+        using var asEstimator = await SendAsync(setup.Estimator, HttpMethod.Get, url);
+
+        Assert.Equal(address, (await ReadAsync(withEmail, HttpStatusCode.OK)).CustomerEmail);
+        Assert.Equal(address, (await ReadAsync(asEstimator, HttpStatusCode.OK)).CustomerEmail);
+
+        // Sin correo, o con sólo espacios (la misma regla del envío), es null y la clave sigue en la respuesta.
+        await SetClientEmailAsync(setup, withEmail: false);
+        using var withoutEmail = await SendAsync(setup.Manager, HttpMethod.Get, url);
+        var withoutBody = await JsonOfAsync(withoutEmail, HttpStatusCode.OK);
+        Assert.Equal(JsonValueKind.Null, withoutBody.GetProperty("customerEmail").ValueKind);
+        Assert.Equal(
+            1, await ExecuteSqlAsync(setup.Factory, $"UPDATE customers.customers SET email = '   ' WHERE id = '{setup.ClientId}'"));
+        using var blankEmail = await SendAsync(setup.Manager, HttpMethod.Get, url);
+        Assert.Null((await ReadAsync(blankEmail, HttpStatusCode.OK)).CustomerEmail);
     }
 
     // CA-3: el proveedor rechaza el correo: la cotización vuelve a su estado, el enlace que alcanzó a salir queda revocado y se reintenta.

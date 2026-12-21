@@ -27,7 +27,7 @@ public sealed record CoordinadoraQuoteRequest(string Json)
     public override string ToString() => "CoordinadoraQuoteRequest { }";
 }
 
-/// <summary>El cuerpo <c>p</c> de <c>Guias_generarGuia</c>, ya serializado y sin credenciales (el cliente agrega <c>id_cliente</c>, <c>usuario</c> y
+/// <summary>El cuerpo <c>p</c> de <c>Guias.generarGuia</c>, ya serializado y sin credenciales (el cliente agrega <c>id_cliente</c>, <c>usuario</c> y
 /// <c>clave</c>). Lleva datos del destinatario: nunca sale a un log.</summary>
 public sealed record CoordinadoraGuideRequest(string Json)
 {
@@ -52,7 +52,7 @@ public abstract record CoordinadoraQuoteOutcome
     public sealed record Transient(string Reason) : CoordinadoraQuoteOutcome;
 }
 
-/// <summary>El resultado de <c>Guias_generarGuia</c>.</summary>
+/// <summary>El resultado de <c>Guias.generarGuia</c>.</summary>
 public abstract record CoordinadoraGuideOutcome
 {
     private CoordinadoraGuideOutcome()
@@ -62,14 +62,14 @@ public abstract record CoordinadoraGuideOutcome
     /// <summary>Coordinadora creó la guía. <paramref name="LabelPdf"/> sólo viene si la respuesta trajo el PDF (V-2).</summary>
     public sealed record Created(string GuideNumber, byte[]? LabelPdf) : CoordinadoraGuideOutcome;
 
-    /// <summary>Coordinadora la rechazó (SOAP Fault o un resultado con error): no la creó.</summary>
+    /// <summary>Coordinadora la rechazó (un <c>error</c> de JSON-RPC o un <c>result.error</c>, con su mensaje): no la creó.</summary>
     public sealed record Rejected(string Code, string Message) : CoordinadoraGuideOutcome;
 
     /// <summary>5xx, timeout, red o una respuesta ilegible: no se sabe si la creó.</summary>
     public sealed record Transient(string Reason) : CoordinadoraGuideOutcome;
 }
 
-/// <summary>El resultado de <c>Guias_anularGuia</c>.</summary>
+/// <summary>El resultado de <c>Guias.anularGuia</c>: sin contrato verificado (V-5), devuelve <c>Transient("contract_pending")</c> sin llamar.</summary>
 public abstract record CoordinadoraCancelOutcome
 {
     private CoordinadoraCancelOutcome()
@@ -83,7 +83,7 @@ public abstract record CoordinadoraCancelOutcome
     public sealed record Transient(string Reason) : CoordinadoraCancelOutcome;
 }
 
-/// <summary>Lo que dio <c>Guias_rastreoSimple</c> (V-5): el estado y su descripción si vienen con ese nombre, y si no el texto del resultado.</summary>
+/// <summary>Lo que dio <c>Guias.rastreoSimple</c> (V-5, sin contrato verificado: no se llama): el estado y su descripción si vienen con ese nombre, y si no el texto del resultado.</summary>
 public sealed record CoordinadoraTracking(string? Status, string? Detail);
 
 /// <summary>
@@ -99,17 +99,18 @@ public interface ICoordinadoraApi
     Task<CoordinadoraQuoteOutcome> QuoteAsync(
         CoordinadoraCredentials credentials, CoordinadoraQuoteRequest request, CancellationToken cancellationToken);
 
-    /// <summary><c>Guias_generarGuia</c> por SOAP 1.2 al servidor de guías, con <c>id_cliente</c>, <c>usuario</c> y <c>clave</c> (SHA-256) dentro de <c>p</c>.</summary>
+    /// <summary><c>Guias.generarGuia</c> por JSON-RPC 2.0 al servidor de guías, con <c>id_cliente</c> (número), <c>usuario</c> y <c>clave</c> (SHA-256) dentro de <c>params</c>.</summary>
     Task<CoordinadoraGuideOutcome> CreateGuideAsync(
         CoordinadoraCredentials credentials, CoordinadoraGuideRequest request, CancellationToken cancellationToken);
 
-    /// <summary><c>Guias_imprimirRotulos</c>: el PDF del rótulo, ya decodificado. Nunca se cachea.</summary>
-    Task<byte[]> PrintLabelAsync(CoordinadoraCredentials credentials, string guideNumber, CancellationToken cancellationToken);
+    /// <summary><c>Guias.imprimirRotulos</c>: el PDF del rótulo, ya decodificado. <paramref name="labelId"/> es el <c>id_rotulo</c> de la
+    /// configuración de la conexión. Nunca se cachea.</summary>
+    Task<byte[]> PrintLabelAsync(CoordinadoraCredentials credentials, string labelId, string guideNumber, CancellationToken cancellationToken);
 
-    /// <summary><c>Guias_rastreoSimple</c>: el estado de la guía.</summary>
+    /// <summary><c>Guias.rastreoSimple</c>: sin contrato JSON-RPC verificado (V-5), lanza <c>coordinadora.unavailable</c> sin llamar.</summary>
     Task<CoordinadoraTracking> TrackAsync(CoordinadoraCredentials credentials, string guideNumber, CancellationToken cancellationToken);
 
-    /// <summary><c>Guias_anularGuia</c>.</summary>
+    /// <summary><c>Guias.anularGuia</c>: sin contrato verificado (V-5), devuelve <c>Transient("contract_pending")</c> sin llamar.</summary>
     Task<CoordinadoraCancelOutcome> CancelGuideAsync(
         CoordinadoraCredentials credentials, string guideNumber, CancellationToken cancellationToken);
 }

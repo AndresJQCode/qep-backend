@@ -25,7 +25,8 @@ public sealed record LinkedLineSnapshot(
 
 /// <summary>
 /// Una línea del pedido que aprobó el mayorista, con el costo ya sin IVA. <see cref="SourceLineId"/> es el id de la línea
-/// de la orden de la que salió; nulo si el mayorista la agregó al editar el pedido.
+/// de la orden de la que salió; nulo si el mayorista la agregó al editar el pedido. <see cref="UnitPrice"/> es el precio con
+/// IVA del pedido (spec 2026-12-17): con él la línea confirmada vale lo mismo que en el pedido.
 /// </summary>
 public sealed record WholesalerFinalLine(
     Guid? SourceLineId,
@@ -34,4 +35,5 @@ public sealed record WholesalerFinalLine(
     string Name,
     decimal Quantity,
     decimal UnitCost,
-    decimal TaxRatePercent);
+    decimal TaxRatePercent,
+    decimal? UnitPrice = null);

@@ -5,6 +5,9 @@
     <ProjectReference Include="..\Modules.Catalog.Application\Modules.Catalog.Application.csproj" />
     <ProjectReference Include="..\Modules.Catalog.Domain\Modules.Catalog.Domain.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\BuildingBlocks.Application\BuildingBlocks.Application.csproj" />
+    <!-- SpreadsheetUploadGuard y ExcelCell: la guardia de tamaño y la lectura de celdas que comparten los importadores de Excel
+         (tarjeta 549, importación de productos). -->
+    <ProjectReference Include="..\..\..\BuildingBlocks\BuildingBlocks.Infrastructure\BuildingBlocks.Infrastructure.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore" />

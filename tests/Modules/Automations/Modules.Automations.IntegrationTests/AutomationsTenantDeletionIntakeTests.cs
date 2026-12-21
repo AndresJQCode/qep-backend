@@ -1,8 +1,6 @@
 using System.Net;
 using BuildingBlocks.Application;
 using Microsoft.Extensions.DependencyInjection;
-using Modules.Tenancy.Application;
-using Modules.Tenancy.Domain;
 using Qep.Testing;
 using static Modules.Automations.IntegrationTests.AutomationsApiHarness;
 
@@ -54,7 +52,7 @@ public sealed class AutomationsTenantDeletionIntakeTests
         await DrainDeliveriesAsync(factory);
         Assert.Equal(1L, await CountAsync(
             connectionString, "SELECT count(*) FROM messaging.automation_inbox WHERE tenant_id = @t AND processed_at IS NULL", ("t", tenant.TenantId)));
-        await RequestDeletionAsync(factory, tenant.TenantId);
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, tenant.TenantId);
         var before = await FingerprintAsync(factory, connectionString, tenant.TenantId);
 
         await DrainAutomationsAsync(factory);
@@ -75,15 +73,6 @@ public sealed class AutomationsTenantDeletionIntakeTests
             factory.MetaHandler.Requests,
             request => request.Uri?.AbsolutePath.EndsWith($"/{PhoneNumberId}/messages", StringComparison.Ordinal) == true
                 && !IsReadReceipt(request.Body));
-    }
-
-    /// <summary>La eliminación pedida por el agregado y la unidad de trabajo de Tenancy del host.</summary>
-    private static async Task RequestDeletionAsync(QepApiFactory factory, Guid tenantId)
-    {
-        using var scope = factory.Services.CreateScope();
-        scope.ServiceProvider.GetRequiredService<ITenantDeletionRepository>().Add(TenantDeletion.Request(
-            new TenantId(tenantId), "empresa-eliminada", "Empresa eliminada", null, Guid.CreateVersion7(), DateTimeOffset.UtcNow));
-        await scope.ServiceProvider.GetRequiredService<ITenancyUnitOfWork>().SaveChangesAsync(Ct);
     }
 
     /// <summary>Las filas de la empresa en todas las columnas de todos los purgadores del host.</summary>

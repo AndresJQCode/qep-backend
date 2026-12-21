@@ -144,7 +144,7 @@ public static class SupportEndpoints
         CancellationToken cancellationToken)
     {
         var result = await dispatcher.SendAsync(
-            SendTicketReplyCommand.From(tenantId, ticketId, request, RequireVersion(httpContext, "ticket")), cancellationToken);
+            SendTicketReplyCommand.From(tenantId, ticketId, request, RequireVersion(httpContext, "ticket", IfMatchZero.Rejected)), cancellationToken);
         return Results.Created($"/api/v1/tenants/{tenantId}/support/tickets/{ticketId}", result);
     }
 
@@ -217,7 +217,7 @@ public static class SupportEndpoints
         IRequestDispatcher dispatcher,
         CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(
-            new PinTicketMessageCommand(tenantId, ticketId, messageId, RequireVersion(httpContext, "ticket")), cancellationToken));
+            new PinTicketMessageCommand(tenantId, ticketId, messageId, RequireVersion(httpContext, "ticket", IfMatchZero.Rejected)), cancellationToken));
 
     private static async Task<IResult> ReleaseMessageAsync(
         Guid tenantId,
@@ -227,7 +227,7 @@ public static class SupportEndpoints
         IRequestDispatcher dispatcher,
         CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(
-            new ReleaseTicketMessageCommand(tenantId, ticketId, messageId, RequireVersion(httpContext, "ticket")), cancellationToken));
+            new ReleaseTicketMessageCommand(tenantId, ticketId, messageId, RequireVersion(httpContext, "ticket", IfMatchZero.Rejected)), cancellationToken));
 
     private static async Task<IResult> SetFollowThreadAsync(
         Guid tenantId,
@@ -237,7 +237,7 @@ public static class SupportEndpoints
         IRequestDispatcher dispatcher,
         CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(
-            SetTicketFollowThreadCommand.From(tenantId, ticketId, request, RequireVersion(httpContext, "ticket")), cancellationToken));
+            SetTicketFollowThreadCommand.From(tenantId, ticketId, request, RequireVersion(httpContext, "ticket", IfMatchZero.Rejected)), cancellationToken));
 
     private static async Task<IResult> ListUnclassifiedAsync(
         Guid tenantId, Guid conversationId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
@@ -529,7 +529,7 @@ public static class SupportEndpoints
         IRequestDispatcher dispatcher,
         CancellationToken cancellationToken)
     {
-        var expectedVersion = RequireVersion(httpContext, "public form", allowZero: true);
+        var expectedVersion = RequireVersion(httpContext, "public form", IfMatchZero.Accepted);
         var form = await dispatcher.SendAsync(UpdateFormSettingsCommand.From(tenantId, request, expectedVersion), cancellationToken);
         SetETag(httpContext, form.Version);
         return Results.Ok(form);
@@ -555,7 +555,7 @@ public static class SupportEndpoints
         IRequestDispatcher dispatcher,
         CancellationToken cancellationToken)
     {
-        var expectedVersion = RequireVersion(httpContext, "legal document", allowZero: true);
+        var expectedVersion = RequireVersion(httpContext, "legal document", IfMatchZero.Accepted);
         var document = await dispatcher.SendAsync(
             PublishLegalDocumentCommand.From(tenantId, kind, request, expectedVersion), cancellationToken);
         SetETag(httpContext, document.Version);
@@ -627,7 +627,7 @@ public static class SupportEndpoints
         IRequestDispatcher dispatcher,
         CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(
-            ChangeTicketStatusCommand.From(tenantId, ticketId, request, RequireVersion(httpContext, "ticket")), cancellationToken));
+            ChangeTicketStatusCommand.From(tenantId, ticketId, request, RequireVersion(httpContext, "ticket", IfMatchZero.Rejected)), cancellationToken));
 
     private static async Task<IResult> AssignAsync(
         Guid tenantId,
@@ -637,18 +637,18 @@ public static class SupportEndpoints
         IRequestDispatcher dispatcher,
         CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(
-            AssignTicketCommand.From(tenantId, ticketId, request, RequireVersion(httpContext, "ticket")), cancellationToken));
+            AssignTicketCommand.From(tenantId, ticketId, request, RequireVersion(httpContext, "ticket", IfMatchZero.Rejected)), cancellationToken));
 
     private static async Task<IResult> TakeAsync(
         Guid tenantId, Guid ticketId, HttpContext httpContext, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(
-            new TakeTicketCommand(tenantId, ticketId, RequireVersion(httpContext, "ticket")), cancellationToken));
+            new TakeTicketCommand(tenantId, ticketId, RequireVersion(httpContext, "ticket", IfMatchZero.Rejected)), cancellationToken));
 
     private static async Task<IResult> ReissuePinAsync(
         Guid tenantId, Guid ticketId, HttpContext httpContext, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
     {
         var ticket = await dispatcher.SendAsync(
-            new ReissueTicketPinCommand(tenantId, ticketId, RequireVersion(httpContext, "ticket")), cancellationToken);
+            new ReissueTicketPinCommand(tenantId, ticketId, RequireVersion(httpContext, "ticket", IfMatchZero.Rejected)), cancellationToken);
         NoStoreWhenPinIssued(httpContext, ticket);
         return Results.Ok(ticket);
     }
@@ -670,7 +670,7 @@ public static class SupportEndpoints
         IRequestDispatcher dispatcher,
         CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(
-            ExtendTicketCommand.From(tenantId, ticketId, request, RequireVersion(httpContext, "ticket")), cancellationToken));
+            ExtendTicketCommand.From(tenantId, ticketId, request, RequireVersion(httpContext, "ticket", IfMatchZero.Rejected)), cancellationToken));
 
     private static async Task<IResult> ChangeTypeAsync(
         Guid tenantId,
@@ -680,7 +680,7 @@ public static class SupportEndpoints
         IRequestDispatcher dispatcher,
         CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(
-            ChangeTicketTypeCommand.From(tenantId, ticketId, request, RequireVersion(httpContext, "ticket")), cancellationToken));
+            ChangeTicketTypeCommand.From(tenantId, ticketId, request, RequireVersion(httpContext, "ticket", IfMatchZero.Rejected)), cancellationToken));
 
     private static async Task<IResult> LinkCustomerAsync(
         Guid tenantId,
@@ -690,7 +690,7 @@ public static class SupportEndpoints
         IRequestDispatcher dispatcher,
         CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(
-            LinkTicketCustomerCommand.From(tenantId, ticketId, request, RequireVersion(httpContext, "ticket")), cancellationToken));
+            LinkTicketCustomerCommand.From(tenantId, ticketId, request, RequireVersion(httpContext, "ticket", IfMatchZero.Rejected)), cancellationToken));
 
     private static async Task<IResult> ChangePriorityAsync(
         Guid tenantId,
@@ -700,7 +700,7 @@ public static class SupportEndpoints
         IRequestDispatcher dispatcher,
         CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(
-            ChangeTicketPriorityCommand.From(tenantId, ticketId, request, RequireVersion(httpContext, "ticket")), cancellationToken));
+            ChangeTicketPriorityCommand.From(tenantId, ticketId, request, RequireVersion(httpContext, "ticket", IfMatchZero.Rejected)), cancellationToken));
 
     private static async Task<IResult> ChangeDueDateAsync(
         Guid tenantId,
@@ -710,7 +710,7 @@ public static class SupportEndpoints
         IRequestDispatcher dispatcher,
         CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(
-            ChangeTicketDueDateCommand.From(tenantId, ticketId, request, RequireVersion(httpContext, "ticket")), cancellationToken));
+            ChangeTicketDueDateCommand.From(tenantId, ticketId, request, RequireVersion(httpContext, "ticket", IfMatchZero.Rejected)), cancellationToken));
 
     private static async Task<IResult> ListAssigneesAsync(
         Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
@@ -739,13 +739,13 @@ public static class SupportEndpoints
         IRequestDispatcher dispatcher,
         CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(
-            UpdateTicketTypeCommand.From(tenantId, typeId, request, RequireVersion(httpContext, "ticket type")), cancellationToken));
+            UpdateTicketTypeCommand.From(tenantId, typeId, request, RequireVersion(httpContext, "ticket type", IfMatchZero.Rejected)), cancellationToken));
 
     private static async Task<IResult> DeleteTicketTypeAsync(
         Guid tenantId, Guid typeId, HttpContext httpContext, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
     {
         await dispatcher.SendAsync(
-            new DeleteTicketTypeCommand(tenantId, typeId, RequireVersion(httpContext, "ticket type")), cancellationToken);
+            new DeleteTicketTypeCommand(tenantId, typeId, RequireVersion(httpContext, "ticket type", IfMatchZero.Rejected)), cancellationToken);
         return Results.NoContent();
     }
 
@@ -767,7 +767,7 @@ public static class SupportEndpoints
         WithETag(
             httpContext,
             await dispatcher.SendAsync(
-                UpdateSupportSettingsCommand.From(tenantId, request, RequireVersion(httpContext, "support settings")), cancellationToken));
+                UpdateSupportSettingsCommand.From(tenantId, request, RequireVersion(httpContext, "support settings", IfMatchZero.Rejected)), cancellationToken));
 
     private static IResult WithETag(HttpContext httpContext, SupportSettingsDto settings)
     {
@@ -775,31 +775,11 @@ public static class SupportEndpoints
         return Results.Ok(settings);
     }
 
-    // Copia de LoansEndpoints.RequireVersion (Support no referencia ese módulo): sin If-Match 428; la versión vieja es 412 en el
-    // handler. allowZero: el recurso versionado insert-only (formulario, textos legales), cuya versión 0 es «todavía no hay ninguna».
-    private static long RequireVersion(HttpContext httpContext, string resource, bool allowZero = false) =>
-        TryParseVersion(httpContext.Request.Headers.IfMatch, out var version) && (allowZero || version > 0)
-            ? version
-            : throw new PreconditionRequiredException(
-                "precondition.if_match_required",
-                $"A valid If-Match header containing the loaded {resource} version is required.");
-
-    // Cualquier entero no negativo; RequireVersion decide si el 0 vale.
-    private static bool TryParseVersion(string? etag, out long version)
-    {
-        version = 0;
-        if (string.IsNullOrWhiteSpace(etag))
-        {
-            return false;
-        }
-
-        var normalized = etag.Trim();
-        if (normalized.StartsWith("W/", StringComparison.OrdinalIgnoreCase))
-        {
-            normalized = normalized[2..].Trim();
-        }
-
-        normalized = normalized.Trim('"');
-        return long.TryParse(normalized, out version) && version >= 0;
-    }
+    // Sin If-Match válido, 428 con el mensaje del recurso; la versión vieja es 412 en el handler. La regla del cero va en cada llamada:
+    // Accepted en el recurso versionado insert-only (formulario, textos legales), cuya versión 0 es «todavía no hay ninguna».
+    private static long RequireVersion(HttpContext httpContext, string resource, IfMatchZero zero) =>
+        IfMatchPrecondition.RequireVersion(
+            httpContext.Request.Headers.IfMatch,
+            zero,
+            $"A valid If-Match header containing the loaded {resource} version is required.");
 }

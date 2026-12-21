@@ -96,6 +96,50 @@ public sealed class PurchaseOrderComposerTests
         Assert.Equal((1_190_000m, true), (summary.Total, summary.ShowPrices));
     }
 
+    // Spec 2026-12-17 rama 1 (R7): el detalle trae, como campos opcionales, el envío, el excedente, las retenciones con su
+    // desglose y el neto a pagar de la orden aprobada. El total sigue siendo lo facturado.
+    [Fact]
+    public async Task AnApprovedLinkedOrderCarriesFreightWithholdingsAndTheNetTotalInTheDetail()
+    {
+        _suppliers.Add(PurchaseOrderTestData.SupplierId, "Mayorista Central");
+        var order = PurchaseOrderTestData.SentLinkedOrder([PurchaseOrderTestData.LinkedLine(quantity: 7m, unitCost: 8403.36m, taxRatePercent: 19m, unitPrice: 10000m)]);
+        order.ApplyWholesalerApproval(
+            [PurchaseOrderTestData.FinalOf(order.Lines[0], 7m, 8403.36m)],
+            PurchaseOrderTestData.Now,
+            new WholesalerApprovalHeader(
+                8403.36m, 1596.64m, false, 1470.59m,
+                [new WholesalerWithholding("Retefuente", 2.5m, 58823.53m, 1470.59m)]));
+
+        var detail = await Composer(PurchasesPermissions.OrderRead).DetailAsync(order, CancellationToken.None);
+
+        var totals = detail.Totals!;
+        Assert.Equal((58823.53m, 11176.47m, 80000.00m), (totals.Subtotal, totals.Tax, totals.Total));
+        Assert.Equal((8403.36m, 1596.64m, false), (totals.FreightSubtotal, totals.FreightTax, totals.VatSurplus));
+        Assert.Equal((1470.59m, 78529.41m), (totals.RetentionAmount, totals.NetTotal));
+        var withholding = Assert.Single(totals.Withholdings!);
+        Assert.Equal(("Retefuente", 2.5m, 58823.53m, 1470.59m), (withholding.Name, withholding.RatePercent, withholding.Base, withholding.Amount));
+        // El listado sigue mostrando el total facturado.
+        var summary = Assert.Single(await Composer(PurchasesPermissions.OrderRead)
+            .SummariesAsync(order.TenantId, [order], CancellationToken.None));
+        Assert.Equal(80000.00m, summary.Total);
+    }
+
+    // R6: una orden aprobada antes del cambio no trae los campos nuevos: el detalle sale como hoy.
+    [Fact]
+    public async Task AnOrderApprovedWithoutThePhotoLeavesTheOptionalTotalsFieldsOut()
+    {
+        _suppliers.Add(PurchaseOrderTestData.SupplierId, "Mayorista Central");
+        var order = PurchaseOrderTestData.SentLinkedOrder();
+        order.ApplyWholesalerApproval([PurchaseOrderTestData.FinalOf(order.Lines[0])], PurchaseOrderTestData.Now);
+
+        var detail = await Composer(PurchasesPermissions.OrderRead).DetailAsync(order, CancellationToken.None);
+
+        var totals = detail.Totals!;
+        Assert.Null(totals.FreightSubtotal);
+        Assert.Null(totals.NetTotal);
+        Assert.Null(totals.Withholdings);
+    }
+
     [Fact]
     public async Task APricedOrderAndAnExternalOneSayShowPricesTrue()
     {

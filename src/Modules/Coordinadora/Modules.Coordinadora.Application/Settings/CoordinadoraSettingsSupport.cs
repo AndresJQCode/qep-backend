@@ -88,7 +88,7 @@ internal static class CoordinadoraSettingsSupport
             settings.PackagingType,
             settings.DeclaredValueMinimum,
             settings.CollectOnDelivery,
-            settings.LabelFormat,
+            settings.LabelId,
             settings.Version,
             new CoordinadoraReadinessDto(missing.Count == 0, missing));
     }

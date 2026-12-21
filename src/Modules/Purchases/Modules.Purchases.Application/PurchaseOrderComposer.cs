@@ -56,7 +56,7 @@ public sealed class PurchaseOrderComposer(
             new PurchaseOrderMemberDto(order.CreatedByMemberId, NameOf(names, order.CreatedByMemberId)),
             order.CreatedAt,
             order.Lines.Select(line => ToLine(line, images)).ToList(),
-            totals is null ? null : ToTotals(totals),
+            totals is null ? null : ToDetailTotals(totals),
             order.RequestedTotals()?.Total,
             order.History
                 .OrderBy(entry => entry.Sequence)
@@ -78,7 +78,15 @@ public sealed class PurchaseOrderComposer(
                 order.LastEmailTo,
                 order.LastEmailAt,
                 supplierMap.TryGetValue(order.SupplierId, out var emailSupplier) ? emailSupplier.Email : null),
-            order.HasPrices);
+            order.HasPrices,
+            // Spec 2026-12-18 R6: lo escrito a mano en una externa, para repintar el formulario. Nada si no se escribió nada.
+            order.IsLinked || (order.FreightSubtotal == 0m && order.FreightTaxAmount == 0m)
+                ? null
+                : new PurchaseOrderFreightDto(order.FreightSubtotal, order.FreightTaxAmount),
+            order.IsLinked || order.Withholdings.Count == 0
+                ? null
+                : [.. order.Withholdings.Select(withholding => new PurchaseOrderWithholdingDto(
+                    withholding.Name, withholding.TaxRatePercent, withholding.Base, withholding.Amount))]);
     }
 
     public async Task<IReadOnlyList<PurchaseOrderSummaryDto>> SummariesAsync(
@@ -114,6 +122,25 @@ public sealed class PurchaseOrderComposer(
 
     internal static PurchaseOrderTotalsDto ToTotals(PurchaseOrderTotals totals) =>
         new(totals.Subtotal, totals.Tax, totals.Total);
+
+    // Spec 2026-12-17 rama 1 (R6/R7): la foto del mayorista sólo viaja si la aprobación trajo algo. Una orden externa o aprobada
+    // antes del cambio no la tiene, y el detalle sale como hasta ahora (los campos opcionales, ausentes).
+    // DECISIÓN: «no trae nada» = sin envío, sin retenciones, sin desglose y sin excedente; así no hay un segundo marcador.
+    internal static PurchaseOrderTotalsDto ToDetailTotals(PurchaseOrderTotals totals) =>
+        totals.FreightSubtotal == 0m && totals.FreightTax == 0m && totals.RetentionAmount == 0m
+            && !totals.VatSurplus && totals.Withholdings.Count == 0
+            ? ToTotals(totals)
+            : new PurchaseOrderTotalsDto(
+                totals.Subtotal,
+                totals.Tax,
+                totals.Total,
+                totals.FreightSubtotal,
+                totals.FreightTax,
+                totals.VatSurplus,
+                totals.RetentionAmount,
+                totals.NetTotal,
+                [.. totals.Withholdings.Select(withholding => new PurchaseOrderWithholdingDto(
+                    withholding.Name, withholding.TaxRatePercent, withholding.Base, withholding.Amount))]);
 
     /// <summary>Reenviar el correo no es una transición del dominio: se suma al final cuando la orden ya salió y no está cancelada.</summary>
     public const string ResendEmailAction = "resend_email";
@@ -199,7 +226,9 @@ public sealed class PurchaseOrderComposer(
             : null,
         line.CreatedInCatalog,
         images.GetValueOrDefault(line.Id)?.ImageUrl,
-        images.GetValueOrDefault(line.Id)?.ThumbnailUrl);
+        images.GetValueOrDefault(line.Id)?.ThumbnailUrl,
+        line.Amounts is not null ? line.GrossUnitPrice : null,
+        line.GrossUnitPrice is not null ? line.Amounts?.Total : null);
 
     private static string ModeOf(PurchaseOrder order) =>
         order.IsLinked ? PurchaseOrderModes.Linked : PurchaseOrderModes.External;

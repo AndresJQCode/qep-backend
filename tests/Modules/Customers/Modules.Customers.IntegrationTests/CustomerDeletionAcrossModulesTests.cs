@@ -317,6 +317,8 @@ public sealed class CustomerDeletionAcrossModulesTests(CustomerDeletionDatabase 
         { "loan+supportTicket", [CustomerDeletionBlockReasons.Loans, CustomerDeletionBlockReasons.SupportTickets] },
         { "appointment", [CustomerDeletionBlockReasons.SchedulingAppointments] },
         { "supportTicket+appointment", [CustomerDeletionBlockReasons.SupportTickets, CustomerDeletionBlockReasons.SchedulingAppointments] },
+        { "project", [CustomerDeletionBlockReasons.Projects] },
+        { "quotation+project", [CustomerDeletionBlockReasons.Quotations, CustomerDeletionBlockReasons.Projects] },
     };
 
     // PD-6 (plan de la Agenda): una cita en cualquier estado bloquea el borrado, también la cancelada o la que ya pasó. Para limpiar
@@ -1136,6 +1138,17 @@ public sealed class CustomerDeletionAcrossModulesTests(CustomerDeletionDatabase 
                 break;
             case "appointment":
                 await SeedAppointmentAsync(tenant, customer, "Cancelled");
+                break;
+            case "project":
+                // Un proyecto en blanco (sin cotización detrás): cualquier proyecto, en cualquier estado, bloquea el borrado.
+                await SeedAsync(
+                    """
+                    INSERT INTO projects.projects (id, tenant_id, name, status, customer_id, customer_name, quotation_id, quotation_number,
+                        responsible_member_id, quoted_scope, version, created_at, updated_at)
+                    VALUES (gen_random_uuid(), @tenant, 'Mantenimiento del portal', 'Active', @customer, 'Cliente de seed', NULL, NULL,
+                        @member, NULL, 1, now(), now());
+                    """,
+                    ("tenant", tenant), ("customer", customer), ("member", member));
                 break;
             case "blockedConversation":
                 await InsertConversationAsync(tenant, customer, blocked: true);

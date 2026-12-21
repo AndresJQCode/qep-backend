@@ -37,7 +37,7 @@ public sealed class ProjectPlanNovemberRoutesApiTests(SharedQuotationsHost share
         await EnableModuleAsync(factory, tenantId, TenantModuleKeys.Projects);
         var clientId = await CreateActiveCustomerAsync(manager, tenantId);
         var leadId = await ExternalOrderServiceTests.OwnerMembershipIdAsync(factory, tenantId, ownerUserId);
-        var (estimatorId, _) = await SeedMemberAsync(factory, tenantId, "Estela Estimadora");
+        var (estimatorId, _) = await SeedProjectMemberAsync(factory, tenantId, "Estela Estimadora");
         var (development, _) = await SaveProjectRolesAsync(manager, tenantId);
         var plan = await ProjectQuotationPlanApiTests.CreateAsync(
             manager,

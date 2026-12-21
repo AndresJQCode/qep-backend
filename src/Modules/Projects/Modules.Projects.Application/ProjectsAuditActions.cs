@@ -19,6 +19,36 @@ internal static class ProjectsAuditActions
 
     public const string ScopeTemplateDeleted = "projects.scope_template.deleted";
 
+    public const string ProjectCreated = "projects.project.created";
+
+    public const string ProjectPaused = "projects.project.paused";
+
+    public const string ProjectResumed = "projects.project.resumed";
+
+    public const string OptionalPhaseAdded = "projects.project.optional_phase_added";
+
+    public const string StoryUpdated = "projects.story.updated";
+
+    public const string StoryMoved = "projects.story.moved";
+
+    public const string StoryCreated = "projects.story.created";
+
+    public const string StoryDeleted = "projects.story.deleted";
+
+    public const string EpicCreated = "projects.epic.created";
+
+    public const string EpicRenamed = "projects.epic.renamed";
+
+    public const string TimerStarted = "projects.timer.started";
+
+    public const string TimerStopped = "projects.timer.stopped";
+
+    public const string TimeEntryCreated = "projects.time_entry.created";
+
+    public const string TimeEntryUpdated = "projects.time_entry.updated";
+
+    public const string TimeEntryDeleted = "projects.time_entry.deleted";
+
     public static class Resources
     {
         // La lista de roles es un solo recurso por tenant: el resourceId es el tenant.
@@ -27,5 +57,15 @@ internal static class ProjectsAuditActions
         public const string ServiceType = "service_type";
 
         public const string ScopeTemplate = "scope_template";
+
+        public const string Project = "project";
+
+        public const string Story = "story";
+
+        public const string Epic = "epic";
+
+        public const string Timer = "timer";
+
+        public const string TimeEntry = "time_entry";
     }
 }

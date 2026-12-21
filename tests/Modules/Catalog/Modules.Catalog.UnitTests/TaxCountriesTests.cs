@@ -55,7 +55,7 @@ public sealed class TaxCountriesTests
         var defaults = TaxCountries.Colombia.VatDefaults!;
 
         Assert.Equal(
-            [new TaxDefaultRate("IVA 19 %", 19m), new("IVA 5 %", 5m), new("Exento", 0m)], defaults.Rates);
+            [new TaxDefaultRate("IVA general", 19m), new("IVA reducido", 5m), new("Exento", 0m)], defaults.Rates);
         Assert.Equal(19m, defaults.GeneralPercentage);
     }
 
@@ -65,7 +65,10 @@ public sealed class TaxCountriesTests
         var defaults = TaxCountries.Spain.VatDefaults!;
 
         Assert.Equal(
-            [new TaxDefaultRate("IVA 21 %", 21m), new("IVA 10 %", 10m), new("IVA 4 %", 4m), new("Exento", 0m)],
+            [
+                new TaxDefaultRate("IVA general", 21m), new("IVA reducido", 10m), new("IVA superreducido", 4m),
+                new("Exento", 0m),
+            ],
             defaults.Rates);
         Assert.Equal(21m, defaults.GeneralPercentage);
     }
@@ -83,6 +86,16 @@ public sealed class TaxCountriesTests
         Assert.Equal(TaxBehavior.Adds, TaxCountries.FindType(country, TaxCountries.IvaType)!.Behavior);
         Assert.All(defaults.Rates, rate => Assert.Equal(decimal.Truncate(rate.Percentage), rate.Percentage));
         Assert.Equal(defaults.Rates.Count, defaults.Rates.Select(rate => rate.Name).Distinct().Count());
+        // El porcentaje ya es su propio campo: el nombre no lo repite.
+        Assert.All(defaults.Rates, rate =>
+        {
+            Assert.DoesNotContain("%", rate.Name);
+            if (rate.Percentage != 0m)
+            {
+                Assert.DoesNotContain(
+                    rate.Percentage.ToString(System.Globalization.CultureInfo.InvariantCulture), rate.Name);
+            }
+        });
     }
 
     // Spec 2026-12-07 §2.1: el IVA se discrimina en la moneda del país de la empresa facturadora; sin país conocido vale

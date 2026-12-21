@@ -2,6 +2,7 @@ using System.Globalization;
 using BuildingBlocks.Application;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Modules.Hr.Application;
 using Modules.Tenancy.Domain;
@@ -17,6 +18,9 @@ public static class LegalParameterOperatorEndpoints
 {
     private const int DefaultPageSize = 50;
     private const string ExcelContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+    // Refleja el límite del handler (LegalParameterImportColumns: 1 MB) + 1 MB de margen del formulario; el binder bufferiza el cuerpo antes del chequeo del handler.
+    private const long ImportBodyMaxBytes = LegalParameterImportColumns.MaxSizeInBytes + (1024 * 1024);
 
     public static IEndpointRouteBuilder MapLegalParameterOperatorEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -78,6 +82,7 @@ public static class LegalParameterOperatorEndpoints
             .Produces<LegalParameterImportPreviewDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .WithMetadata(new RequestSizeLimitAttribute(ImportBodyMaxBytes))
             .DisableAntiforgery();
 
         group.MapPost("/import", ImportAsync)
@@ -86,6 +91,7 @@ public static class LegalParameterOperatorEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .WithMetadata(new RequestSizeLimitAttribute(ImportBodyMaxBytes))
             .DisableAntiforgery();
 
         return endpoints;

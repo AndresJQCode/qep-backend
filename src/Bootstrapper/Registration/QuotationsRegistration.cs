@@ -295,6 +295,10 @@ internal static class QuotationsRegistration
         services.AddScoped<
             ICommandHandler<ApprovePublicProjectQuotationCommand, PublicProjectQuotationDto>,
             ApprovePublicProjectQuotationHandler>();
+        // El total que ve el cliente al marcar fases opcionales, sin escribir (tarjeta 529).
+        services.AddScoped<
+            IQueryHandler<PreviewPublicProjectQuotationQuery, PublicProjectQuotationPreviewDto>,
+            PreviewPublicProjectQuotationHandler>();
         // Lo que ve el cliente y su PDF (spec 2026-12-15 de precio).
         services.AddScoped<
             IQueryHandler<GetProjectClientViewQuery, ProjectClientViewDto>,
@@ -363,16 +367,21 @@ internal static class QuotationsRegistration
         // lo impide a proposito — y el composition root cablea los puertos que declara
         // `quotations` contra los repositorios que ya registraron AddCustomersInfrastructure y
         // AddCatalogInfrastructure.
+        // El cliente y la empresa que leen los adaptadores de abajo se memoizan por request en un solo lugar: sin él, la
+        // misma fila viaja una vez por adaptador.
+        services.AddScoped<QuotationRequestMemo>();
         services.AddScoped<IQuotationCustomerLookup, QuotationCustomerLookup>();
         services.AddScoped<IQuotationAdvisorLookup, QuotationAdvisorLookup>();
         // Spec 2026-12-15 §2: los roles y las tarifas de Proyectos para estimar y sugerir (Quotations no referencia Projects), y la regla
-        // «membresía activa del tenant» de Pipeline para el líder y el estimador: un adaptador para dos puertos.
+        // «miembro elegible de Proyectos» (spec 2026-12-19) para el líder y el estimador, en `QuotationProjectMembers`.
         services.AddScoped<IProjectRoleDirectory, ProjectRoleDirectory>();
+        // Tarjeta 575, D-3: el proyecto que nació de la cotización, para el detalle (Quotations no referencia Projects).
+        services.AddScoped<IQuotationProjectLookup, QuotationProjectLookup>();
         // Spec 2026-12-15 de precio: los tipos de servicio de Proyectos para facturar cada ítem (Quotations no referencia Projects).
         services.AddScoped<IProjectServiceTypeDirectory, ProjectServiceTypeDirectory>();
         // Spec 2026-12-15 §2: las tareas de una cotización de proyecto sobre el motor de Soporte (Quotations no referencia Support).
         services.AddScoped<IProjectQuotationTasks, ProjectQuotationTasks>();
-        services.AddScoped<IQuotationActiveMembers, PipelineActiveMembers>();
+        services.AddScoped<IQuotationProjectMembers, QuotationProjectMembers>();
         // Spec 2026-12-15 §2: los adjuntos de los comentarios de una cotización de proyecto sobre la subida sin miembro de Storage
         // (Quotations no referencia Storage). El dueño del archivo es la cotización.
         services.AddScoped<IProjectCommentAttachmentStorage, ProjectCommentAttachmentStorage>();

@@ -10,6 +10,10 @@ namespace Modules.Purchases.Api;
 public static class PurchaseOrderEndpoints
 {
     private const string Resource = "purchase order";
+    private const string IfMatchRequired = $"A valid If-Match header containing the loaded {Resource} version is required.";
+
+    private static long RequireVersion(HttpContext httpContext) =>
+        IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, IfMatchRequired);
 
     public static IEndpointRouteBuilder MapPurchaseOrderEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -240,7 +244,8 @@ public static class PurchaseOrderEndpoints
         CancellationToken cancellationToken)
     {
         var order = await dispatcher.SendAsync(
-            new CreatePurchaseOrderCommand(tenantId, request.SupplierId, request.Currency, request.Notes, request.Lines),
+            new CreatePurchaseOrderCommand(
+                tenantId, request.SupplierId, request.Currency, request.Notes, request.Lines, request.Freight, request.Withholdings),
             cancellationToken);
 
         return Results.Created($"/api/v1/tenants/{tenantId}/purchases/orders/{order.Id}", order);
@@ -253,7 +258,8 @@ public static class PurchaseOrderEndpoints
         CancellationToken cancellationToken)
     {
         var preview = await dispatcher.SendAsync(
-            new PreviewPurchaseOrderCommand(tenantId, request.SupplierId, request.Currency, request.Notes, request.Lines),
+            new PreviewPurchaseOrderCommand(
+                tenantId, request.SupplierId, request.Currency, request.Notes, request.Lines, request.Freight, request.Withholdings),
             cancellationToken);
 
         return Results.Ok(preview);
@@ -267,10 +273,11 @@ public static class PurchaseOrderEndpoints
         IRequestDispatcher dispatcher,
         CancellationToken cancellationToken)
     {
-        var version = PurchasesIfMatch.RequireVersion(httpContext, Resource);
+        var version = RequireVersion(httpContext);
         var order = await dispatcher.SendAsync(
             new UpdatePurchaseOrderCommand(
-                tenantId, orderId, version, request.SupplierId, request.Currency, request.Notes, request.Lines),
+                tenantId, orderId, version, request.SupplierId, request.Currency, request.Notes, request.Lines, request.Freight,
+                request.Withholdings),
             cancellationToken);
 
         return Results.Ok(order);
@@ -283,7 +290,7 @@ public static class PurchaseOrderEndpoints
         IRequestDispatcher dispatcher,
         CancellationToken cancellationToken)
     {
-        var version = PurchasesIfMatch.RequireVersion(httpContext, Resource);
+        var version = RequireVersion(httpContext);
         await dispatcher.SendAsync(new DeletePurchaseOrderCommand(tenantId, orderId, version), cancellationToken);
 
         return Results.NoContent();
@@ -297,7 +304,7 @@ public static class PurchaseOrderEndpoints
         IRequestDispatcher dispatcher,
         CancellationToken cancellationToken)
     {
-        var version = PurchasesIfMatch.RequireVersion(httpContext, Resource);
+        var version = RequireVersion(httpContext);
         var order = await dispatcher.SendAsync(
             new ConfirmPurchaseOrderCommand(tenantId, orderId, version, request.Lines), cancellationToken);
 
@@ -319,7 +326,7 @@ public static class PurchaseOrderEndpoints
         IRequestDispatcher dispatcher,
         CancellationToken cancellationToken)
     {
-        var version = PurchasesIfMatch.RequireVersion(httpContext, Resource);
+        var version = RequireVersion(httpContext);
         var order = await dispatcher.SendAsync(
             new TransitionPurchaseOrderCommand(tenantId, orderId, version, action), cancellationToken);
 

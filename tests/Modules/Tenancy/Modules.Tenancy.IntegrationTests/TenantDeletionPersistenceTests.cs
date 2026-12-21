@@ -6,6 +6,7 @@ using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 using Modules.Tenancy.Infrastructure;
 using Modules.Tenancy.Infrastructure.Persistence;
+using Qep.Testing;
 using static Modules.Tenancy.IntegrationTests.TenancyTestDatabase;
 
 namespace Modules.Tenancy.IntegrationTests;
@@ -207,8 +208,7 @@ public sealed class TenantDeletionPersistenceTests
         await using var database = await StartDatabaseAsync();
         using var factory = new TenantModulesApiTests.QepApiFactory(
             database.GetConnectionString(),
-            testServices: services => services.Remove(
-                services.Single(descriptor => descriptor.ImplementationType == typeof(TenantDeletionWorker))));
+            testServices: TenantDeletionTestSupport.RemoveTenantDeletionWorker);
         var (running, _) = await TenantModulesApiTests.RegisterAsync(factory);
         var (failed, _) = await TenantModulesApiTests.RegisterAsync(factory);
         var (untouched, _) = await TenantModulesApiTests.RegisterAsync(factory);
