@@ -64,6 +64,10 @@ public static class AdvisoryLockNamespaces
     /// no se pase leyendo el saldo a la vez. Sigue la serie que no es fecha.</summary>
     public const int PayrollCompensationRequest = 20261134;
 
+    /// <summary>Alta del sistema de la lista de precios base (Catalog, <c>PriceListProvisioningLock</c>): segunda clave
+    /// <c>hashtext(tenantId)</c>. Sigue la serie que no es fecha.</summary>
+    public const int PriceListProvisioning = 20261135;
+
     /// <summary>Bodegas (Wms, <c>WmsUnitOfWork</c>): la numeración de ajustes la comparte con su propio candado bloqueante.</summary>
     public const int Wms = 7401;
 }

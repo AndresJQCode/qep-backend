@@ -16,6 +16,15 @@ public interface IBasePriceListProvisioning
     Task<Guid?> EnsureBaseListAsync(Guid tenantId, CancellationToken cancellationToken);
 }
 
+/// <summary>
+/// La clave de dos partes del candado del alta de la lista base (los candados de dos claves comparten espacio: ver
+/// <see cref="BuildingBlocks.Application.AdvisoryLockNamespaces"/>).
+/// </summary>
+public static class PriceListProvisioningLock
+{
+    public const int Namespace = BuildingBlocks.Application.AdvisoryLockNamespaces.PriceListProvisioning;
+}
+
 public sealed class BasePriceListProvisioning(
     IPriceListRepository priceLists,
     ICatalogUnitOfWork unitOfWork,
@@ -30,7 +39,9 @@ public sealed class BasePriceListProvisioning(
     public async Task<Guid?> EnsureBaseListAsync(Guid tenantId, CancellationToken cancellationToken)
     {
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        await unitOfWork.LockPriceListProvisioningAsync(tenantId, cancellationToken);
 
+        // Con el candado ya tomado, para que dos activaciones a la vez no lean las dos «no tiene ninguna».
         if ((await priceLists.ListAsync(tenantId, cancellationToken)).Count > 0)
         {
             return null;
