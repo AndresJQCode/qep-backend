@@ -3,7 +3,9 @@ using Modules.Projects.Application;
 using Modules.Quotations.Domain;
 using Modules.Quotations.Infrastructure.Persistence;
 using ProjectsBillingMode = Modules.Projects.Domain.ProjectBillingMode;
+using ProjectsMilestoneTrigger = Modules.Projects.Domain.ProjectMilestoneTrigger;
 using QuotationsBillingMode = Modules.Quotations.Domain.ProjectBillingMode;
+using QuotationsMilestoneTrigger = Modules.Quotations.Domain.ProjectMilestoneTrigger;
 
 namespace Bootstrapper;
 
@@ -46,10 +48,21 @@ internal sealed class ProjectsBillingPlanSource(QuotationsDbContext quotations) 
         _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "Unknown billing mode."),
     };
 
+    // Por nombre, nunca por ToString, Enum.Parse ni número. Un renombre en Quotations no compila hasta que se ajuste aquí (y el JSON no cambia);
+    // un valor nuevo cae en el último brazo y lanza en ejecución: no se inventa un disparador. Internal para probarlo sin base de datos.
+    internal static ProjectsMilestoneTrigger TriggerOf(QuotationsMilestoneTrigger trigger) => trigger switch
+    {
+        QuotationsMilestoneTrigger.Approval => ProjectsMilestoneTrigger.Approval,
+        QuotationsMilestoneTrigger.PhaseDelivery => ProjectsMilestoneTrigger.PhaseDelivery,
+        QuotationsMilestoneTrigger.Closing => ProjectsMilestoneTrigger.Closing,
+        QuotationsMilestoneTrigger.Date => ProjectsMilestoneTrigger.Date,
+        _ => throw new ArgumentOutOfRangeException(nameof(trigger), trigger, "Unknown milestone trigger."),
+    };
+
     private static ProjectsBillingMilestone MilestoneOf(ProjectApprovedMilestone milestone) => new(
         milestone.Id,
         milestone.Name,
-        milestone.Trigger.ToString(),
+        TriggerOf(milestone.Trigger),
         milestone.PhaseId,
         milestone.Date,
         milestone.Unit == ProjectMilestoneUnit.Percent ? milestone.Amount : null,
