@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Modules.Projects.Infrastructure;
 using Npgsql;
 using static Modules.Projects.IntegrationTests.ProjectBillingApiTests;
@@ -45,6 +46,98 @@ public sealed class ProjectsMilestoneDueWorkerTests
         }
 
         return events;
+    }
+
+    /// <summary>Lo que el worker registra, para afirmar que ninguna réplica perdió contra el índice único: el candado del consecutivo ordena la
+    /// carrera, y quien llega segundo sale sin error. Sin ese orden el índice también deja un solo cobro, pero a costa de un fallo registrado.</summary>
+    private sealed class CapturingLogger<T> : ILogger<T>
+    {
+        public List<string> Errors { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel >= LogLevel.Error)
+            {
+                Errors.Add(formatter(state, exception));
+            }
+        }
+    }
+
+    private static async Task<int> CountBlockedOnTheCounterAsync(QepApiFactory factory)
+    {
+        var connectionString = factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = new NpgsqlCommand(
+            """
+            SELECT count(*) FROM pg_stat_activity
+            WHERE wait_event_type = 'Lock' AND query ILIKE '%UPDATE projects.project_charge_number_counters%'
+            """,
+            connection);
+        return (int)(long)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+    }
+
+    [Fact]
+    public async Task TwoReplicasAtOnceLeaveOneChargeAndOneEvent()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, QuotationBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        using var biller = CreateBillingClient(factory);
+        // Marcar otro hito a mano crea la fila del contador de la empresa: es la que la prueba retiene.
+        await ChargeAsync(biller, projectId, AdvanceMilestone);
+        var connectionString = factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
+        await using var holder = new NpgsqlConnection(connectionString);
+        await holder.OpenAsync(TestContext.Current.CancellationToken);
+        var holding = await holder.BeginTransactionAsync(TestContext.Current.CancellationToken);
+        await using (var hold = new NpgsqlCommand(
+            "SELECT 1 FROM projects.project_charge_number_counters WHERE tenant_id = @tenant FOR UPDATE", holder, holding))
+        {
+            hold.Parameters.AddWithValue("tenant", Guid.Parse(TenantId));
+            await hold.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }
+
+        var replicas = new[] { new CapturingLogger<ProjectsMilestoneDueWorker>(), new CapturingLogger<ProjectsMilestoneDueWorker>() };
+        var runs = replicas
+            .Select(logger => Task.Run(
+                () => ActivatorUtilities.CreateInstance<ProjectsMilestoneDueWorker>(factory.Services, logger)
+                    .RunOnceAsync(Midnight, TestContext.Current.CancellationToken),
+                TestContext.Current.CancellationToken))
+            .ToList();
+
+        // Las dos réplicas tienen que estar esperando el candado antes de soltarlo: sin esta espera una podría terminar antes de que la otra
+        // lea, y la prueba pasaría sin candado.
+        var deadline = DateTime.UtcNow.AddSeconds(60);
+        while (await CountBlockedOnTheCounterAsync(factory) < 2)
+        {
+            if (DateTime.UtcNow > deadline)
+            {
+                await holding.RollbackAsync(TestContext.Current.CancellationToken);
+                Assert.Fail("The two replicas never both waited for the number counter.");
+            }
+
+            await Task.Delay(100, TestContext.Current.CancellationToken);
+        }
+
+        await holding.CommitAsync(TestContext.Current.CancellationToken);
+        var created = await Task.WhenAll(runs);
+
+        Assert.Equal(1, created.Sum());
+        Assert.Empty(replicas.SelectMany(logger => logger.Errors));
+        var message = Assert.Single(await EventsAsync(factory));
+        var billing = await GetBillingAsync(biller, projectId);
+        var charges = billing.GetProperty("charges").EnumerateArray().ToList();
+        // El cobro a mano es el 1 y el del proceso el 2, sin hueco: el número que tomó la réplica que perdió volvió.
+        Assert.Equal([2L, 1L], charges.Select(charge => charge.GetProperty("number").GetInt64()));
+        Assert.Equal(message.GetProperty("chargeId").GetGuid(), charges[0].GetProperty("id").GetGuid());
+        Assert.Equal("Cierre", charges[0].GetProperty("concept").GetString());
     }
 
     [Fact]
