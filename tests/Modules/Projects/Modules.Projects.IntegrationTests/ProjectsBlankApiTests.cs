@@ -320,7 +320,7 @@ public sealed class ProjectsBlankApiTests
     }
 
     [Fact]
-    public async Task ANewStoryInABlankProjectCreatedByTheRouteHasNoMark()
+    public async Task ANewStoryInABlankProjectCreatedByTheRouteKeepsItsServiceTypeWithoutTheMark()
     {
         var (database, factory) = await OpenAsync();
         await using var _ = database;
@@ -331,18 +331,19 @@ public sealed class ProjectsBlankApiTests
             manager,
             new { name = BlankName, customerId = seeded.CustomerId, responsibleMemberId = seeded.Members.Worker.MembershipId });
         var blankId = (await JsonOfAsync(created, HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        var serviceType = await SeedServiceTypeAsync(factory, "Desarrollo", "Desarrollo a la medida", "SRV-DEV");
         using var lina = CreateManagerMemberClient(factory, seeded.Members.Lead);
 
         using var response = await SendAsync(
             lina,
             HttpMethod.Post,
             $"{ProjectsUrl()}/{blankId}/stories",
-            new { title = "Ajustar el formulario de citas", serviceTypeId = Guid.CreateVersion7() },
+            new { title = "Ajustar el formulario de citas", serviceTypeId = serviceType },
             ifMatch: "\"1\"");
 
         var story = await JsonOfAsync(response, HttpStatusCode.Created);
         Assert.Equal("HU-1", story.GetProperty("key").GetString());
         Assert.False(story.GetProperty("outOfScope").GetBoolean());
-        Assert.Equal(JsonValueKind.Null, story.GetProperty("serviceTypeId").ValueKind);
+        Assert.Equal(serviceType, story.GetProperty("serviceTypeId").GetGuid());
     }
 }

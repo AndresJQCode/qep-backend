@@ -114,8 +114,8 @@ public sealed record ProjectStoryResult(ProjectStoryDetailDto Story, long Versio
 
 /// <summary>
 /// El detalle de una historia tal como el panel lo dibuja, compartido por leer, editar, mover y crear: lee la actividad de la historia y hace una sola llamada a
-/// <c>FindNamesAsync</c> con el responsable, los actores y los miembros de las asignaciones; los tipos de servicio sólo si el ítem
-/// cotizado trae uno. El ítem cotizado sale de la foto inmutable del alcance (<see cref="QuotedScope"/>), nunca de la historia: editarla
+/// <c>FindNamesAsync</c> con el responsable, los actores y los miembros de las asignaciones; los tipos de servicio sólo cuando hay uno que nombrar: el del ítem
+/// cotizado o el propio de la historia. El ítem cotizado sale de la foto inmutable del alcance (<see cref="QuotedScope"/>), nunca de la historia: editarla
 /// no lo cambia.
 /// </summary>
 public sealed class ProjectStoryDetailComposer(
@@ -163,9 +163,10 @@ public sealed class ProjectStoryDetailComposer(
             quotedItem = new StoryQuotedItemDto(found.Item.Text, found.Item.Detail, found.Phase?.Name, serviceTypeName);
         }
 
-        // El tipo de servicio de una historia agregada; el de una del alcance sigue en quotedItem.
-        Guid? addedServiceTypeId = story.SourceItemId is null ? story.ServiceTypeId : null;
-        var addedServiceTypeName = addedServiceTypeId is { } addedTypeId ? await ServiceTypeNameAsync(addedTypeId) : null;
+        // El tipo de servicio de la historia, salvo que ya venga en el ítem cotizado (ahí sigue, sin duplicarlo). Una cotizada cuyo ítem no
+        // lo traía lo muestra aquí una vez completado (tarjeta 643); quotedItem es la foto del alcance aprobado y no cambia.
+        Guid? ownServiceTypeId = located?.Item.ServiceTypeId is null ? story.ServiceTypeId : null;
+        var ownServiceTypeName = ownServiceTypeId is { } ownTypeId ? await ServiceTypeNameAsync(ownTypeId) : null;
 
         var actions = await ProjectBoardActions.ForStoryAsync(
             executionContext, project.Status, () => CanDeleteAsync(tenantId, project, story, cancellationToken));
@@ -181,8 +182,8 @@ public sealed class ProjectStoryDetailComposer(
             story.AssigneeMemberId is { } assignee ? names.GetValueOrDefault(assignee) : null,
             story.DueDate,
             story.OutOfScope,
-            addedServiceTypeId,
-            addedServiceTypeName,
+            ownServiceTypeId,
+            ownServiceTypeName,
             quotedItem,
             story.Criteria.Select(criterion => new AcceptanceCriterionDto(criterion.Id, criterion.Text, criterion.Done)).ToList(),
             activity
@@ -235,9 +236,11 @@ public sealed record UpdateProjectStoryCommand(
     Guid TenantId, Guid ProjectId, Guid StoryId, long ExpectedVersion, UpdateProjectStoryRequest Request) : ICommand<ProjectStoryResult>;
 
 /// <summary>
-/// Edita una historia (spec 2026-12-19): título, descripción, responsable, épica, fecha y la lista entera de criterios. El orden es el
-/// del contrato: validador, membresía de quien llama, proyecto 404, historia 404, versión 412, 422 <c>paused</c>, responsable elegible (sólo si cambia: quien
-/// perdió el permiso no bloquea corregir la descripción; quitarlo siempre se puede) y el agregado, que valida la épica y deja la
+/// Edita una historia (spec 2026-12-19): título, descripción, responsable, épica, fecha y la lista entera de criterios; y, desde la tarjeta 643,
+/// el tipo de servicio (sólo completa o cambia). El orden es el del contrato: validador, membresía de quien llama, proyecto 404, historia 404,
+/// versión 412, 422 <c>paused</c>, responsable elegible (sólo si cambia: quien perdió el permiso no bloquea corregir la descripción; quitarlo
+/// siempre se puede), 422 <c>from_quoted_scope</c> si la historia es del alcance cotizado y ya tiene otro tipo, 422 <c>service_type_not_found</c>
+/// (sólo si el tipo cambia) y el agregado, que valida la épica y deja la
 /// actividad. Un guardado sin cambios no sube la versión, ni audita, ni guarda. La auditoría se publica por
 /// <see cref="IProjectsAuditPublisher"/> y la actividad la guarda la unidad de trabajo, las dos en el mismo <c>SaveChanges</c>.
 /// </summary>
@@ -247,6 +250,7 @@ public sealed class UpdateProjectStoryHandler(
     IClock clock,
     IProjectRepository projects,
     IProjectsMemberDirectory members,
+    IServiceTypeRepository serviceTypes,
     IProjectsUnitOfWork unitOfWork,
     IProjectsAuditPublisher auditPublisher,
     IValidator<UpdateProjectStoryRequest> validator,
@@ -278,13 +282,22 @@ public sealed class UpdateProjectStoryHandler(
                 });
         }
 
+        // El alcance cotizado se anticipa antes de buscar el tipo: una historia cotizada que ya lo tiene responde from_quoted_scope aunque el
+        // id enviado no exista. El tipo sólo se busca si cambia: uno ya guardado y después archivado no impide guardar el resto.
+        project.EnsureStoryAcceptsServiceType(story.Id, request.ServiceTypeId);
+        if (request.ServiceTypeId is { } serviceTypeId && serviceTypeId != story.ServiceTypeId)
+        {
+            await ProjectStoryServiceTypes.EnsureUsableAsync(serviceTypes, command.TenantId, serviceTypeId, cancellationToken);
+        }
+
         // El validador ya garantizó que título, lista y textos de criterio no son nulos.
         var edit = new StoryEdit(
             request.Title!,
             request.Description,
             request.EpicId,
             request.DueDate,
-            request.Criteria!.Select(criterion => new AcceptanceCriterionInput(criterion!.Id, criterion.Text!, criterion.Done)).ToList());
+            request.Criteria!.Select(criterion => new AcceptanceCriterionInput(criterion!.Id, criterion.Text!, criterion.Done)).ToList(),
+            request.ServiceTypeId);
         var now = clock.UtcNow;
         var changed = project.EditStory(story.Id, request.AssigneeMemberId, edit, actorMemberId, now);
         if (changed.Count > 0)
@@ -382,6 +395,7 @@ internal static class ProjectStoryEditFields
             StoryEditField.Epic => "epicId",
             StoryEditField.DueDate => "dueDate",
             StoryEditField.Criteria => "criteria",
+            StoryEditField.ServiceType => "serviceTypeId",
             _ => throw new ArgumentOutOfRangeException(nameof(fields), field, "The field has no contract name."),
         }).ToList();
 }
@@ -431,6 +445,9 @@ public sealed class UpdateProjectStoryValidator : AbstractValidator<UpdateProjec
         RuleFor(request => request.EpicId)
             .NotEqual(Guid.Empty)
             .When(request => request.EpicId is not null);
+        RuleFor(request => request.ServiceTypeId)
+            .NotEqual(Guid.Empty)
+            .When(request => request.ServiceTypeId is not null);
         RuleFor(request => request.Criteria)
             .Cascade(CascadeMode.Stop)
             .NotNull().WithMessage("Envía la lista de criterios, aunque esté vacía.")

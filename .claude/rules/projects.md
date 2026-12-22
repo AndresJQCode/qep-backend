@@ -88,3 +88,11 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   el `milestoneId` (los ids de hito se repiten entre cotizaciones). `data` lleva nombres y ninguna cifra: el permiso se revisa al crear el aviso, no al leerlo. El aviso no
   se resuelve solo. Una prueba de destinatarios no usa un doble del puerto (seguiría en verde con el adaptador roto) y la de otra empresa necesita que esa empresa tenga a
   alguien con el permiso.
+
+- **El tipo de servicio de una historia es obligatorio al crearla en todo proyecto, y `null` en el `PUT` no completa ni borra** (spec `2026-12-22-blank-story-service-type-643-design.md`, tarjeta 643).
+  `POST /stories` busca el tipo enviado en cualquier proyecto (`ProjectStoryServiceTypes.EnsureUsableAsync`, con `tenantId`: uno de otra empresa es `service_type_not_found`, no 403);
+  sin él, **sólo un proyecto en blanco** toma el de por defecto (`FindDefaultAsync`) y uno con cotización sigue en `service_type_required`; el agregado exige el tipo en un solo sitio y
+  Application decide el valor porque lo lee de un puerto. Nunca se elige «el primero» ni «el único» si no hay por defecto. En el `PUT`, `serviceTypeId` ausente o `null` es «no cambia»
+  (a diferencia de `epicId` y `dueDate`, donde `null` borra): un tipo se completa o se cambia, no se quita, y el frontend viejo sigue editando. La regla de una historia del alcance
+  cotizado (`SourceItemId`) vive en `Project.EnsureStoryAcceptsServiceType`, que el handler anticipa antes de buscar el tipo para que responda `from_quoted_scope` y no `service_type_not_found`.
+  Hay historias cotizadas sin tipo y son normales (el ítem lo puede traer vacío si la cotización tiene `DefaultServiceTypeId`): se completan una vez.

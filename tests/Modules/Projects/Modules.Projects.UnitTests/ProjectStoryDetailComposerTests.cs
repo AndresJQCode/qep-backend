@@ -16,13 +16,81 @@ public sealed class ProjectStoryDetailComposerTests
     private readonly FakeProjectRepository _projects = new();
     private readonly FakeProjectsMemberDirectory _members = new();
 
+    private readonly FakeServiceTypeRepository _types = new();
+
     private ProjectStoryDetailComposer Composer() =>
         new(
             new FakeExecutionContext(Tenant, ProjectsPermissions.Read, ProjectsPermissions.Work),
             _projects,
             _members,
-            new FakeServiceTypeRepository(),
+            _types,
             new FakeProjectStoryTimeProbe());
+
+    // «Talleres» trae tipo en el ítem; «Capacitación» no.
+    private Project QuotedProject(Guid workshopsType)
+    {
+        var scope = new QuotedScope(
+            [],
+            [
+                new QuotedItem(Guid.CreateVersion7(), "Talleres", null, workshopsType, [new QuotedEstimate(Guid.CreateVersion7(), 8m)]),
+                new QuotedItem(Guid.CreateVersion7(), "Capacitación", null, null, [new QuotedEstimate(Guid.CreateVersion7(), 8m)]),
+            ],
+            string.Empty,
+            string.Empty);
+        var project = Project.CreateFromQuotation(
+            Tenant,
+            "Portal de pacientes",
+            Responsible,
+            new ProjectQuotationOrigin(Guid.CreateVersion7(), "COT-0001", Guid.CreateVersion7(), "Verde Esencial S.A.S."),
+            scope,
+            Lina,
+            Now);
+        _projects.Add(project);
+        return project;
+    }
+
+    [Fact]
+    public async Task ACompletedQuotedStoryShowsItsServiceType()
+    {
+        var project = QuotedProject(_types.Seed(Tenant, "Desarrollo").Id);
+        var story = project.Stories.Single(candidate => candidate.Title == "Capacitación");
+        var support = _types.Seed(Tenant, "Soporte");
+        project.EditStory(
+            story.Id, null, new StoryEdit(story.Title, null, story.EpicId, null, [], support.Id), Lina, Now.AddMinutes(1));
+
+        var result = await Composer().ComposeAsync(Tenant, project, story, CancellationToken.None);
+
+        Assert.Equal(support.Id, result.Story.ServiceTypeId);
+        Assert.Equal("Soporte", result.Story.ServiceTypeName);
+        Assert.NotNull(result.Story.QuotedItem);
+        Assert.Null(result.Story.QuotedItem.ServiceTypeName);
+    }
+
+    [Fact]
+    public async Task AQuotedStoryWithItsOwnServiceTypeKeepsItInTheQuotedItem()
+    {
+        var project = QuotedProject(_types.Seed(Tenant, "Desarrollo").Id);
+        var story = project.Stories.Single(candidate => candidate.Title == "Talleres");
+
+        var result = await Composer().ComposeAsync(Tenant, project, story, CancellationToken.None);
+
+        Assert.Null(result.Story.ServiceTypeId);
+        Assert.Null(result.Story.ServiceTypeName);
+        Assert.Equal("Desarrollo", result.Story.QuotedItem!.ServiceTypeName);
+    }
+
+    [Fact]
+    public async Task AStoryWithoutServiceTypeStillOpens()
+    {
+        var project = QuotedProject(_types.Seed(Tenant, "Desarrollo").Id);
+        var story = project.Stories.Single(candidate => candidate.Title == "Capacitación");
+
+        var result = await Composer().ComposeAsync(Tenant, project, story, CancellationToken.None);
+
+        Assert.Null(result.Story.ServiceTypeId);
+        Assert.Null(result.Story.ServiceTypeName);
+        Assert.Null(result.Story.QuotedItem!.ServiceTypeName);
+    }
 
     [Fact]
     public async Task TheActivityShowsColumnsForAMoveNamesForAnAssignmentAndNothingForCreatedOrEdited()

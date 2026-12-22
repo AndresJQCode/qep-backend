@@ -1186,6 +1186,7 @@ Modules.Projects.Application.UpdateProjectStoryValidator | . | criteria
 Modules.Projects.Application.UpdateProjectStoryValidator | . | criteria[]
 Modules.Projects.Application.UpdateProjectStoryValidator | . | description
 Modules.Projects.Application.UpdateProjectStoryValidator | . | epicId
+Modules.Projects.Application.UpdateProjectStoryValidator | . | serviceTypeId
 Modules.Projects.Application.UpdateProjectStoryValidator | . | title
 Modules.Projects.Application.UpdateProjectStoryValidator | criteria[] ChildRules | id
 Modules.Projects.Application.UpdateProjectStoryValidator | criteria[] ChildRules | text

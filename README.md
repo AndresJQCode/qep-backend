@@ -7426,16 +7426,18 @@ del tablero). El equipo lee el detalle de una historia, la edita y la mueve entr
 
 | Método y ruta | Política | Qué hace |
 | --- | --- | --- |
-| `GET /{id}/stories/{storyId}` | `projects.read` | `ProjectStoryDetailDto`: `{ id, key, title, description?, column, epicId?, assigneeMemberId?, assigneeName?, dueDate?, outOfScope, quotedItem? { text, detail?, phaseName?, serviceTypeName? }, criteria[{ id, text, done }], activity[{ at, actorName, kind, from?, to? }], allowedActions[], pausedActions: string[] }`, con `ETag` (la versión del proyecto). `pausedActions` viaja siempre: `[]` con el proyecto activo y, pausado, lo que la persona podría hacer al reanudar. `quotedItem` es `null` en una historia sin ítem cotizado y sale de la foto `QuotedScope`; `phaseName` es `null` en un ítem suelto. La actividad llega de la más nueva a la más vieja |
-| `PUT /{id}/stories/{storyId}` `{ title, description?, assigneeMemberId?, epicId?, dueDate?, criteria[{ id?, text, done }] }` | `projects.work` | Reemplaza los criterios (id ausente = nuevo, omitido = se quita). Responde el detalle con `ETag`. Sin cambios no deja actividad, no sube la versión ni audita |
+| `GET /{id}/stories/{storyId}` | `projects.read` | `ProjectStoryDetailDto`: `{ id, key, title, description?, column, epicId?, assigneeMemberId?, assigneeName?, dueDate?, outOfScope, serviceTypeId?, serviceTypeName?, quotedItem? { text, detail?, phaseName?, serviceTypeName? }, criteria[{ id, text, done }], activity[{ at, actorName, kind, from?, to? }], allowedActions[], pausedActions: string[] }`, con `ETag` (la versión del proyecto). `pausedActions` viaja siempre: `[]` con el proyecto activo y, pausado, lo que la persona podría hacer al reanudar. `quotedItem` es `null` en una historia sin ítem cotizado y sale de la foto `QuotedScope`; `phaseName` es `null` en un ítem suelto. `serviceTypeId` y `serviceTypeName` llevan el tipo de la historia salvo que ya venga en `quotedItem.serviceTypeName`; son `null` en una historia vieja sin tipo. La actividad llega de la más nueva a la más vieja |
+| `PUT /{id}/stories/{storyId}` `{ title, description?, assigneeMemberId?, epicId?, dueDate?, criteria[{ id?, text, done }], serviceTypeId? }` | `projects.work` | Reemplaza los criterios (id ausente = nuevo, omitido = se quita). `serviceTypeId` completa o cambia el tipo de servicio de la historia; ausente o `null` es «no cambia» (nunca lo quita). Responde el detalle con `ETag`. Sin cambios no deja actividad, no sube la versión ni audita |
 | `POST /{id}/stories/{storyId}/move` `{ column }` | `projects.work` | `column` por nombre (`ToDo`, `InProgress`, `InReview`, `Done`, sin distinguir mayúsculas); cualquier columna, también hacia atrás. Responde el detalle con `ETag` |
 
 **Concurrencia:** `PUT` y `move` exigen `If-Match` con la versión del proyecto (`Project.Version`, la que trae el tablero y el `ETag`): sin él,
 `428 precondition.if_match_required`; vieja, `412 concurrency.conflict`. Dos personas que mueven historias distintas a la vez chocan: la segunda relee.
 
 **Errores:** `422 projects.story.assignee_not_eligible` (`errors.assigneeMemberId`; sólo se valida si el responsable cambia, y quitarlo siempre se
-permite), `422 projects.story.epic_not_found` (`errors.epicId`), `422 validation.failed` (`title` obligatorio y hasta 2000, `description` hasta
-4000, `criteria` hasta 50, `criteria[n].text` obligatorio y hasta 500, `criteria[n].id` repetido o ajeno a la historia, `column` desconocida) y
+permite), `422 projects.story.epic_not_found` (`errors.epicId`), `422 projects.story.from_quoted_scope` (`errors.serviceTypeId`: una historia del
+alcance cotizado que ya tiene tipo no lo cambia; reenviar el mismo no es un cambio), `422 projects.story.service_type_not_found` (`errors.serviceTypeId`;
+sólo si el tipo cambia: uno ya guardado y archivado no impide guardar el resto; de otra empresa o inexistente es igual), `422 validation.failed` (`title` obligatorio y hasta 2000, `description` hasta
+4000, `serviceTypeId` sin `Guid.Empty`, `criteria` hasta 50, `criteria[n].text` obligatorio y hasta 500, `criteria[n].id` repetido o ajeno a la historia, `column` desconocida) y
 `403` sin `projects.work` (también sin membresía activa de quien llama).
 
 **`allowedActions`:** `MoveStory` y `EditStory` con `projects.work`, vacía sin él; el tablero (`GET /{id}`) y el detalle usan el mismo cálculo
@@ -7476,8 +7478,10 @@ Las cuatro exigen `If-Match` con la versión del proyecto (la del tablero, `vers
 
 **Historia nueva.** En un proyecto con `quotationId` nace `outOfScope: true` y `serviceTypeId` es obligatorio (la pantalla siembra el de la épica; el
 backend no pone un tipo por defecto); `quotedItem` es `null`, `outOfScopeCount` sube y la actividad trae una `Created`. En un proyecto en blanco
-nace `outOfScope: false` y `serviceTypeId` **se ignora** (P9): ni se valida ni se guarda. El tipo de servicio viaja en el detalle como
-`serviceTypeId` y `serviceTypeName` (`null` en una historia del alcance, cuyo tipo sigue en `quotedItem`).
+nace `outOfScope: false` y también guarda el tipo (tarjeta 643): el enviado, que se valida igual (de otra empresa, inexistente o archivado es
+`service_type_not_found`), o, si no se envía, el tipo de servicio por defecto de la configuración; sin ninguno de los dos, `service_type_required`. Un
+proyecto con cotización nunca toma el de por defecto. El tipo de servicio viaja en el detalle como `serviceTypeId` y `serviceTypeName` (`null` en una
+historia del alcance cuyo ítem ya trae tipo, que sigue en `quotedItem`; una historia vieja sin tipo se completa con el `PUT` de una historia).
 
 **Borrar una historia (P14).** Sólo una historia agregada (`outOfScope`) sin registros de tiempo; en un proyecto en blanco, cualquiera sin tiempo.
 El tiempo lo responde la costura `IProjectStoryTimeProbe` (`ProjectStoryTimeProbe` responde siempre `false` hasta la rebanada 7, que la reemplaza

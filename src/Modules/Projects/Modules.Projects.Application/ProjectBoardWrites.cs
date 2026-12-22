@@ -159,8 +159,8 @@ public sealed record CreateProjectStoryCommand(
 
 /// <summary>
 /// Agrega una historia al tablero (spec 2026-12-19, rebanada 3). El orden es el del contrato: permiso de gestionar, validador, membresía
-/// de quien llama (la creación deja una fila <c>Created</c> con su actor), proyecto 404, versión 412, 422 <c>paused</c>, tipo de servicio (sólo en un
-/// proyecto con cotización y con id; archivado cuenta como no encontrado) y el agregado, que valida la épica y el tipo requerido y
+/// de quien llama (la creación deja una fila <c>Created</c> con su actor), proyecto 404, versión 412, 422 <c>paused</c>, tipo de servicio (el enviado, en todo
+/// proyecto; sin él, uno en blanco toma el de por defecto; archivado cuenta como no encontrado) y el agregado, que valida la épica y el tipo requerido y
 /// numera la historia. La auditoría se publica por <see cref="IProjectsAuditPublisher"/> y la actividad la guarda la unidad de trabajo,
 /// las dos en el mismo <c>SaveChanges</c>.
 /// </summary>
@@ -189,32 +189,28 @@ public sealed class CreateProjectStoryHandler(
         ProjectBoardWriteGate.Ensure(project, command.ExpectedVersion);
 
         var request = command.Request;
-        // En un proyecto en blanco el tipo se ignora y no se busca: sólo cuenta cuando la historia nace fuera del alcance cotizado.
-        if (project.QuotationId is not null && request.ServiceTypeId is { } serviceTypeId)
+        // El tipo enviado se busca en todo proyecto. Sin él, sólo uno en blanco toma el de por defecto de la configuración; si no hay
+        // ninguno, el agregado responde service_type_required. Un proyecto con cotización nunca lo toma: ahí el tipo es una decisión.
+        var serviceTypeId = request.ServiceTypeId;
+        if (serviceTypeId is { } sent)
         {
-            var type = await serviceTypes.FindAsync(command.TenantId, serviceTypeId, cancellationToken);
-            if (type is null || type.IsArchived)
-            {
-                throw new ProjectsDomainException(
-                    ProjectsErrorCodes.StoryServiceTypeNotFound,
-                    "The service type does not exist or is archived.",
-                    new Dictionary<string, string[]>(StringComparer.Ordinal)
-                    {
-                        ["ServiceTypeId"] = ["Ese tipo de servicio ya no está disponible; elige otro."],
-                    });
-            }
+            await ProjectStoryServiceTypes.EnsureUsableAsync(serviceTypes, command.TenantId, sent, cancellationToken);
+        }
+        else if (project.QuotationId is null)
+        {
+            serviceTypeId = (await serviceTypes.FindDefaultAsync(command.TenantId, cancellationToken))?.Id;
         }
 
         var now = clock.UtcNow;
         // El validador ya garantizó que el título no es nulo.
-        var story = project.AddStory(request.Title!, request.EpicId, request.ServiceTypeId, actorMemberId, now);
+        var story = project.AddStory(request.Title!, request.EpicId, serviceTypeId, actorMemberId, now);
         var changed = new List<string> { "title" };
         if (request.EpicId is not null)
         {
             changed.Add("epicId");
         }
 
-        // Lo que se guardó, no lo que se envió: en un proyecto en blanco el dominio descarta el tipo.
+        // Lo que se guardó, no lo que se envió: incluye el tipo por defecto que tomó un proyecto en blanco.
         if (story.ServiceTypeId is not null)
         {
             changed.Add("serviceTypeId");
