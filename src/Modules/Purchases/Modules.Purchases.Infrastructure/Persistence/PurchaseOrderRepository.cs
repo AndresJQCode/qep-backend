@@ -125,35 +125,47 @@ internal sealed class PurchaseOrderRepository(PurchasesDbContext dbContext) : IP
         ];
     }
 
-    // Una sola sentencia agrupada sobre las tablas del módulo (tarjeta 619). El WHERE deja fuera las compras normales (con vínculo hacia
-    // la misma variante, o pendiente), así que el resultado es chico y no crece con las compras nuevas. Los datos de la línea comprada
-    // más reciente salen de un array_agg ordenado con el mismo FILTER del HAVING; la fecha y «lo creó» miran todas las líneas.
+    // Una sola sentencia sobre las tablas del módulo (tarjeta 619; tres CTE desde la 686). `matched` deja una fila por línea, sin las
+    // compras normales (con vínculo hacia la misma variante, o pendiente): el resultado es chico y no crece con las compras nuevas.
+    // `latest_purchase` es la última línea comprada de cada origen (orden Confirmed o Received, con cantidad confirmada): la condición de
+    // «comprada» se escribe y se evalúa **una sola vez**, y el JOIN con ella deja fuera a los orígenes sin ninguna compra. `origins` agrupa
+    // todas las líneas, también las canceladas, para «lo creó» y la fecha de la primera orden. El vínculo es único por tenant, proveedor
+    // y producto del proveedor, así que cada origen trae un solo `link_variant_id` y el JOIN no multiplica filas.
     public async Task<IReadOnlyList<UnlinkedSource>> ListUnlinkedSourcesAsync(
         Guid tenantId, Guid? variantId, CancellationToken cancellationToken)
     {
         var rows = await dbContext.Database
             .SqlQuery<UnlinkedSourceRow>(
                 $"""
-                 SELECT l.variant_id AS "VariantId", o.supplier_id AS "SupplierId", l.supplier_variant_id AS "SupplierVariantId",
-                        p.variant_id AS "LinkVariantId", bool_or(l.created_in_catalog) AS "Created",
-                        min(o.created_at) AS "FirstOrderedAt",
-                        (array_agg(l.code ORDER BY o.created_at DESC, o.id DESC, l.ordinal DESC)
-                            FILTER (WHERE o.status IN ('Confirmed', 'Received') AND l.confirmed_quantity > 0))[1] AS "Code",
-                        (array_agg(l.name ORDER BY o.created_at DESC, o.id DESC, l.ordinal DESC)
-                            FILTER (WHERE o.status IN ('Confirmed', 'Received') AND l.confirmed_quantity > 0))[1] AS "Name",
-                        (array_agg(o.currency::text ORDER BY o.created_at DESC, o.id DESC, l.ordinal DESC)
-                            FILTER (WHERE o.status IN ('Confirmed', 'Received') AND l.confirmed_quantity > 0))[1] AS "Currency",
-                        (array_agg(l.confirmed_unit_cost ORDER BY o.created_at DESC, o.id DESC, l.ordinal DESC)
-                            FILTER (WHERE o.status IN ('Confirmed', 'Received') AND l.confirmed_quantity > 0))[1] AS "UnitCost"
-                 FROM purchases.purchase_order_lines l
-                 JOIN purchases.purchase_orders o ON o.id = l.order_id
-                 LEFT JOIN purchases.supplier_products p
-                   ON p.tenant_id = o.tenant_id AND p.supplier_id = o.supplier_id AND p.supplier_variant_id = l.supplier_variant_id
-                 WHERE o.tenant_id = {tenantId} AND l.variant_id IS NOT NULL AND l.supplier_variant_id IS NOT NULL
-                   AND (p.id IS NULL OR (p.variant_id IS NOT NULL AND p.variant_id <> l.variant_id))
-                   AND ({variantId}::uuid IS NULL OR l.variant_id = {variantId}::uuid)
-                 GROUP BY l.variant_id, o.supplier_id, l.supplier_variant_id, p.variant_id
-                 HAVING bool_or(o.status IN ('Confirmed', 'Received') AND l.confirmed_quantity > 0)
+                 WITH matched AS (
+                     SELECT l.variant_id, o.supplier_id, l.supplier_variant_id, p.variant_id AS link_variant_id, l.created_in_catalog,
+                            o.created_at, o.id AS order_id, l.ordinal, o.status, l.confirmed_quantity,
+                            l.code, l.name, o.currency::text AS currency, l.confirmed_unit_cost
+                     FROM purchases.purchase_order_lines l
+                     JOIN purchases.purchase_orders o ON o.id = l.order_id
+                     LEFT JOIN purchases.supplier_products p
+                       ON p.tenant_id = o.tenant_id AND p.supplier_id = o.supplier_id AND p.supplier_variant_id = l.supplier_variant_id
+                     WHERE o.tenant_id = {tenantId} AND l.variant_id IS NOT NULL AND l.supplier_variant_id IS NOT NULL
+                       AND (p.id IS NULL OR (p.variant_id IS NOT NULL AND p.variant_id <> l.variant_id))
+                       AND ({variantId}::uuid IS NULL OR l.variant_id = {variantId}::uuid)),
+                 latest_purchase AS (
+                     SELECT DISTINCT ON (variant_id, supplier_id, supplier_variant_id)
+                            variant_id, supplier_id, supplier_variant_id, code, name, currency, confirmed_unit_cost
+                     FROM matched
+                     WHERE status IN ('Confirmed', 'Received') AND confirmed_quantity > 0
+                     ORDER BY variant_id, supplier_id, supplier_variant_id, created_at DESC, order_id DESC, ordinal DESC),
+                 origins AS (
+                     SELECT variant_id, supplier_id, supplier_variant_id, link_variant_id,
+                            bool_or(created_in_catalog) AS created, min(created_at) AS first_ordered_at
+                     FROM matched
+                     GROUP BY variant_id, supplier_id, supplier_variant_id, link_variant_id)
+                 SELECT origins.variant_id AS "VariantId", origins.supplier_id AS "SupplierId",
+                        origins.supplier_variant_id AS "SupplierVariantId", origins.link_variant_id AS "LinkVariantId",
+                        origins.created AS "Created", origins.first_ordered_at AS "FirstOrderedAt",
+                        latest_purchase.code AS "Code", latest_purchase.name AS "Name", latest_purchase.currency AS "Currency",
+                        latest_purchase.confirmed_unit_cost AS "UnitCost"
+                 FROM origins
+                 JOIN latest_purchase USING (variant_id, supplier_id, supplier_variant_id)
                  """)
             .ToListAsync(cancellationToken);
 

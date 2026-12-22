@@ -27,6 +27,9 @@ internal static class ProjectsAuditActions
 
     public const string OptionalPhaseAdded = "projects.project.optional_phase_added";
 
+    // Tarjeta 638. No se llama como el código de error projects.project.advance_not_pending; el motivo no viaja: queda en project_advance_waivers.
+    public const string ProjectAdvanceWaived = "projects.project.advance_waived";
+
     public const string StoryUpdated = "projects.story.updated";
 
     public const string StoryMoved = "projects.story.moved";

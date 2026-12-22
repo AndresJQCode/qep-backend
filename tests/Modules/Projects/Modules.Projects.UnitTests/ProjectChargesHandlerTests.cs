@@ -77,6 +77,7 @@ public sealed class ProjectChargesHandlerTests
         _plans.Plans[QuotationId] = new ProjectsBillingPlan(
             ProjectBillingMode.Fixed,
             "USD",
+            false,
             [
                 new ProjectsBillingMilestone(
                     AdvanceId, "Anticipo", ProjectMilestoneTrigger.Approval, null, null, 40m, new ProjectsBillingAmounts(4000000m, 3000000m, 1000000m, 570000m)),

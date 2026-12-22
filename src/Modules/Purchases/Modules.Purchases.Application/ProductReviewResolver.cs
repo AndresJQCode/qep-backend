@@ -246,17 +246,12 @@ public sealed class ProductReviewResolver(
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        try
-        {
-            return await catalogWriter.CreateVariantAsync(
-                new PurchasesCatalogDraft(tenantId, product.Code!.Trim(), product.Name!.Trim(), source.Currency, source.UnitCost, now),
-                cancellationToken);
-        }
-        catch (BuildingBlocks.Domain.DomainException exception) when (exception.Code == PurchasesErrorCodes.OwnCodeTaken)
-        {
-            // Otra persona tomó el código entre la consulta y el alta.
-            throw new OwnCodeTakenException(CodeFieldOf(index), exception);
-        }
+        // Si otra persona tomó el código entre la consulta y el alta, OwnProductCreation lo vuelve el 409 del campo de este movimiento.
+        return await OwnProductCreation.CreateAsync(
+            catalogWriter,
+            new PurchasesCatalogDraft(tenantId, product.Code!.Trim(), product.Name!.Trim(), source.Currency, source.UnitCost, now),
+            CodeFieldOf(index),
+            cancellationToken);
     }
 
     // Sólo un mayorista que sigue vinculado deja foto que copiar.

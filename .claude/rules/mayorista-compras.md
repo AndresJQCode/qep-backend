@@ -423,7 +423,14 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   preferido de varios vínculos que se guardan juntos lo decide `SupplierProductPreference.MarkFirstAsync` (el primero de cada variante
   sin otro vínculo): llamar `MarkIfFirstAsync` en un ciclo marca varios, porque lee de la base y no ve lo que aún no se guarda. Si otra
   persona vinculó un origen por otra ruta, choca `IX_supplier_products_tenant_supplier_variant`: el resolutor lo atrapa **fuera** de la
-  transacción y responde el mismo 409 de «ya resuelto».
+  transacción y responde el mismo 409 de «ya resuelto». **`moves` de `split` tiene tope: 200** (`SplitProductReviewCommand.MaxMoves`,
+  tarjeta 686): con más, 422 `validation.failed` en `errors["moves"]` y **ninguna otra regla del cuerpo se evalúa** (un `When` en el
+  validador; `Cascade(Stop)` sólo detiene las de su propia regla), así que una lista enorme no se recorre. Los repetidos se buscan en una
+  sola pasada con un `HashSet`, no con `Take(index).Any`. **`OwnProductCreation.CreateAsync` es el único lugar que traduce el
+  `catalog.product.code_taken` del alta (`DomainException`) a `OwnCodeTakenException`** con el campo que marca el formulario
+  (`newProduct.code` al vincular una línea, `moves[i].newProduct.code` al separar): no copies el `catch` en un tercer sitio. No
+  entran `WholesaleOrderEventApplier` (atrapa el mismo código para **reintentar** con uno libre) ni `PurchasesUnitOfWork` (traduce el
+  índice, en Infrastructure).
 - **Separar corrige las órdenes confirmadas sin mover stock** (tarjeta 619, CA-4 y CA-5). `IPurchaseOrderRepository
   .ListConfirmedByVariantForUpdateAsync` bloquea `FOR UPDATE OF o`, en orden de id, las órdenes `Confirmed` con una línea de mayorista
   en esa variante **(vinculadas o no: si el mayorista se eliminó, `SupplierTenantId` queda en `null` pero la orden conserva estado y

@@ -275,15 +275,11 @@ public sealed class LinkPurchaseOrderLineHandler(
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        try
-        {
-            return await catalogWriter.CreateVariantAsync(
-                new PurchasesCatalogDraft(tenantId, code, name, order.Currency, line.ConfirmedUnitCost, now), cancellationToken);
-        }
-        catch (BuildingBlocks.Domain.DomainException exception) when (exception.Code == PurchasesErrorCodes.OwnCodeTaken)
-        {
-            throw new OwnCodeTakenException(exception);
-        }
+        return await OwnProductCreation.CreateAsync(
+            catalogWriter,
+            new PurchasesCatalogDraft(tenantId, code, name, order.Currency, line.ConfirmedUnitCost, now),
+            OwnCodeTakenException.CodeField,
+            cancellationToken);
     }
 
     private static Guid SupplierVariantOf(PurchaseOrderLine line) =>

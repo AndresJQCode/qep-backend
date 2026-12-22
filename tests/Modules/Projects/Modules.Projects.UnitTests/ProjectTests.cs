@@ -473,8 +473,8 @@ public sealed class ProjectTests
 
         var writes = new Action[]
         {
-            () => project.MoveStory(first.Id, StoryColumn.InProgress, Responsible, later),
-            () => project.MoveStory(first.Id, first.Column, Responsible, later),
+            () => project.MoveStory(first.Id, StoryColumn.InProgress, false, Responsible, later),
+            () => project.MoveStory(first.Id, first.Column, false, Responsible, later),
             () => project.EditStory(first.Id, null, new StoryEdit("Otro título", null, null, null, []), Responsible, later),
             () => project.AddStory("Soporte posterior", null, ServiceTypeA, Responsible, later),
             () => project.RemoveStory(added.Id, false, later),
@@ -507,7 +507,7 @@ public sealed class ProjectTests
         var later = Now.AddDays(3);
         var first = project.Stories[0];
 
-        project.MoveStory(first.Id, StoryColumn.InProgress, Responsible, later);
+        project.MoveStory(first.Id, StoryColumn.InProgress, false, Responsible, later);
         project.EditStory(first.Id, null, new StoryEdit("Otro título", null, null, null, []), Responsible, later);
         project.AddStory("Soporte posterior", null, ServiceTypeA, Responsible, later);
         project.RemoveStory(added.Id, false, later);
