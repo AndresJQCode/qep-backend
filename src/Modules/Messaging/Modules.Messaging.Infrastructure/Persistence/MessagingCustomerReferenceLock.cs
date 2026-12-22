@@ -60,7 +60,7 @@ internal sealed class MessagingCustomerReferenceLock(MessagingDbContext dbContex
         return new HeldThreadCustomer(survivor, resolved);
     }
 
-    /// <summary>Owner: el cliente que la conversación ya tenía. Resolved: el resuelto afuera. Los dos, ya cambiados por el que queda.</summary>
+    /// <summary>Owner: el cliente que la conversación ya tenía. Resolved: el resuelto afuera. Cambia sólo el que se sostuvo: el dueño, o el resuelto si no hay dueño.</summary>
     internal readonly record struct HeldThreadCustomer(Guid? Owner, Guid? Resolved)
     {
         /// <summary>El cliente cuyo candado quedó tomado: el que se le pasa a <see cref="EnsureAttachedIsHeld"/>.</summary>

@@ -49,7 +49,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **Quien escribe `customer_id` usa el id que devuelve el candado, no el que pidió** (tarjeta 602). `IMessagingCustomerReferenceLock.HoldAsync`
   devuelve el cliente sostenido: el mismo, o el que queda si lo fusionaron mientras esperaba (`null` si se borró). El webhook entra por
   una sola función, `MessagingCustomerReferenceLock.HoldForThreadAsync` (la ingesta en vivo y la de coexistencia): sostiene al dueño de la
-  conversación o, si no hay, al resuelto afuera, y devuelve los dos ya cambiados por el que queda (`CustomerVanishedException` si se borró);
+  conversación o, si no hay, al resuelto afuera, y devuelve los dos, y cambia sólo el que se sostuvo: el dueño, o el resuelto si no hay dueño (`CustomerVanishedException` si se borró);
   una conversación que ya era del fusionado se repunta ahí mismo, antes de que se resuelva, porque la adopción de una fila vieja compara
   `customer_id`. No copies ese protocolo en otra ingesta: llama al ayudante. El abridor, `LinkCustomerAsync` y el cambio de cliente de la
   conversación escriben con el id que devuelve `HoldAsync`. No exijas `is_active` ni rechaces al
