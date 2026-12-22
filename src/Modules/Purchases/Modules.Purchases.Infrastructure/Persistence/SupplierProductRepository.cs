@@ -16,6 +16,8 @@ internal sealed class SupplierProductRepository(PurchasesDbContext dbContext) : 
             .ToListAsync(cancellationToken);
     }
 
+    // Los alias de las cuatro lecturas FromSql: FromSql lee las columnas del mapeo por defecto de EF, y ahí el costo (tipo complejo)
+    // se llama Cost_UnitCost y Cost_Currency, no unit_cost ni currency; sin ellos falla con «required column not present».
     // FOR UPDATE, ordenado por id: dos transacciones que piden los mismos vínculos los toman en el mismo orden y no se
     // abrazan. Sin fila no hay qué bloquear: el alta concurrente la frena el índice único (PurchasesUnitOfWork).
     public async Task<IReadOnlyList<SupplierProduct>> FindManyForUpdateAsync(
@@ -25,7 +27,7 @@ internal sealed class SupplierProductRepository(PurchasesDbContext dbContext) : 
         return await dbContext.SupplierProducts
             .FromSql(
                 $"""
-                 SELECT * FROM purchases.supplier_products
+                 SELECT *, unit_cost AS "Cost_UnitCost", currency AS "Cost_Currency" FROM purchases.supplier_products
                  WHERE tenant_id = {tenantId} AND supplier_id = {supplierId} AND supplier_variant_id = ANY({ids})
                  ORDER BY id
                  FOR UPDATE
@@ -68,7 +70,7 @@ internal sealed class SupplierProductRepository(PurchasesDbContext dbContext) : 
         return (await dbContext.SupplierProducts
             .FromSql(
                 $"""
-                 SELECT * FROM purchases.supplier_products
+                 SELECT *, unit_cost AS "Cost_UnitCost", currency AS "Cost_Currency" FROM purchases.supplier_products
                  WHERE tenant_id = {tenantId} AND id = {value}
                  FOR UPDATE
                  """)
@@ -81,7 +83,7 @@ internal sealed class SupplierProductRepository(PurchasesDbContext dbContext) : 
         await dbContext.SupplierProducts
             .FromSql(
                 $"""
-                 SELECT * FROM purchases.supplier_products
+                 SELECT *, unit_cost AS "Cost_UnitCost", currency AS "Cost_Currency" FROM purchases.supplier_products
                  WHERE tenant_id = {tenantId} AND variant_id = {variantId}
                  ORDER BY id
                  FOR UPDATE
@@ -96,7 +98,7 @@ internal sealed class SupplierProductRepository(PurchasesDbContext dbContext) : 
         return await dbContext.SupplierProducts
             .FromSql(
                 $"""
-                 SELECT * FROM purchases.supplier_products
+                 SELECT *, unit_cost AS "Cost_UnitCost", currency AS "Cost_Currency" FROM purchases.supplier_products
                  WHERE tenant_id = {tenantId} AND supplier_id = {supplierId} AND variant_id = ANY({ids})
                  ORDER BY id
                  FOR UPDATE

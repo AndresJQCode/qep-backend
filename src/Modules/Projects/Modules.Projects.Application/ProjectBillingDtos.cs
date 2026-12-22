@@ -28,35 +28,85 @@ public sealed record ProjectBillingDto(
     int Version);
 
 /// <summary>
-/// Un hito del plan de pagos con sus montos congelados al aprobar la cotización: no se recalculan aunque el precio guardado cambie.
-/// <c>Percent</c> es <c>null</c> si el hito se acordó por monto (incluido el de una fase opcional aceptada): no se deriva un porcentaje que
-/// nadie acordó. <c>Total</c> es <c>Base + TaxAmount</c>, calculado acá para que la pantalla no sume. <c>ChargeId</c> es el cobro más reciente del hito
-/// (el de número mayor), también si está anulado: así la pantalla sabe que el hito está anulado sin buscar en la lista. Es <c>null</c> si nadie
-/// lo ha tocado, y sólo eso cuenta como «por cobrar».
+/// Los montos de lo que se cobra del plan (un hito o el soporte), congelados al aprobar la cotización: no se recalculan aunque el precio guardado
+/// cambie. Es un solo tipo para el hito y el soporte (tarjeta 681) y <c>System.Text.Json</c> escribe sus propiedades planas, después de las
+/// propias del hito: el JSON es el mismo de antes. No es un record posicional a propósito: los parámetros del constructor no deben volverse
+/// propiedades, o saldrían en el JSON. <c>Total</c> es <c>Base + TaxAmount</c>, calculado acá, en el único sitio, para que la pantalla no sume.
+/// <c>ChargeId</c> es el cobro más reciente del hito o del soporte (el de número mayor), también si está anulado: así la pantalla sabe que
+/// está anulado sin buscar en la lista. Es <c>null</c> si nadie lo ha tocado, y sólo eso cuenta como «por cobrar».
 /// </summary>
-public sealed record ProjectBillingMilestoneDto(
-    Guid Id,
-    string Name,
-    string Trigger,
-    Guid? PhaseId,
-    DateOnly? Date,
-    decimal? Percent,
-    decimal Base,
-    decimal TaxableBase,
-    decimal ExemptBase,
-    decimal TaxAmount,
-    decimal Total,
-    Guid? ChargeId);
+public abstract record ProjectBillingAmountsDto
+{
+    protected ProjectBillingAmountsDto(ProjectsBillingAmounts amounts, Guid? chargeId)
+    {
+        ArgumentNullException.ThrowIfNull(amounts);
+        Base = amounts.Base;
+        TaxableBase = amounts.TaxableBase;
+        ExemptBase = amounts.ExemptBase;
+        TaxAmount = amounts.TaxAmount;
+        Total = amounts.Base + amounts.TaxAmount;
+        ChargeId = chargeId;
+    }
+
+    public decimal Base { get; }
+
+    public decimal TaxableBase { get; }
+
+    public decimal ExemptBase { get; }
+
+    public decimal TaxAmount { get; }
+
+    public decimal Total { get; }
+
+    public Guid? ChargeId { get; }
+}
+
+/// <summary>
+/// Un hito del plan de pagos. <c>Percent</c> es <c>null</c> si el hito se acordó por monto (incluido el de una fase opcional aceptada): no se
+/// deriva un porcentaje que nadie acordó. <c>Trigger</c> viaja por nombre (<c>Approval</c>, <c>PhaseDelivery</c>, <c>Closing</c>, <c>Date</c>).
+/// Los montos y <c>ChargeId</c> están en <see cref="ProjectBillingAmountsDto"/>.
+/// </summary>
+public sealed record ProjectBillingMilestoneDto : ProjectBillingAmountsDto
+{
+    public ProjectBillingMilestoneDto(ProjectsBillingMilestone milestone, Guid? chargeId)
+        : base(AmountsOf(milestone), chargeId)
+    {
+        Id = milestone.Id;
+        Name = milestone.Name;
+        Trigger = milestone.Trigger.ToString();
+        PhaseId = milestone.PhaseId;
+        Date = milestone.Date;
+        Percent = milestone.Percent;
+    }
+
+    private static ProjectsBillingAmounts AmountsOf(ProjectsBillingMilestone milestone)
+    {
+        ArgumentNullException.ThrowIfNull(milestone);
+        return milestone.Amounts;
+    }
+
+    public Guid Id { get; }
+
+    public string Name { get; }
+
+    public string Trigger { get; }
+
+    public Guid? PhaseId { get; }
+
+    public DateOnly? Date { get; }
+
+    public decimal? Percent { get; }
+}
 
 /// <summary>El soporte posterior con precio, con los montos congelados y los mismos nombres que un hito (se cobra al cierre). Los días de
-/// soporte no viajan. <c>null</c> en <c>ProjectBillingDto</c> si no hay soporte con precio. <c>ChargeId</c> sigue la misma regla que el de un hito.</summary>
-public sealed record ProjectBillingSupportDto(
-    decimal Base,
-    decimal TaxableBase,
-    decimal ExemptBase,
-    decimal TaxAmount,
-    decimal Total,
-    Guid? ChargeId);
+/// soporte no viajan. <c>null</c> en <c>ProjectBillingDto</c> si no hay soporte con precio.</summary>
+public sealed record ProjectBillingSupportDto : ProjectBillingAmountsDto
+{
+    public ProjectBillingSupportDto(ProjectsBillingAmounts amounts, Guid? chargeId)
+        : base(amounts, chargeId)
+    {
+    }
+}
 
 /// <summary>
 /// Un cobro (<c>ProjectCharge</c>), tal como la pestaña Cobros lo dibuja (spec 2026-12-22, tarjeta 633). <c>Kind</c> (<c>Milestone</c>,

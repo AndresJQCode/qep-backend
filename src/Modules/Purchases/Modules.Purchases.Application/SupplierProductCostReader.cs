@@ -2,9 +2,6 @@ using Modules.Purchases.Domain;
 
 namespace Modules.Purchases.Application;
 
-/// <summary>El costo sin IVA de un vínculo y su moneda; ambos nulos si no hay precio visible.</summary>
-public sealed record SupplierCost(decimal? UnitCost, string? Currency);
-
 /// <summary>
 /// El único lugar que decide cuánto cuesta un vínculo de proveedor (tarjetas 615 y 617), para que la ficha del producto y la
 /// comparación de proveedores no lo calculen distinto. Todo sin IVA.
@@ -18,10 +15,20 @@ public sealed record SupplierCost(decimal? UnitCost, string? Currency);
 public sealed class SupplierProductCostReader(IWholesaleCatalog wholesaleCatalog)
 {
     /// <summary>
-    /// El costo y la moneda de cada vínculo, por id de vínculo; todos los vínculos pedidos vienen. Un vínculo de lista sin precio
-    /// visible queda con costo nulo y nunca cae al guardado.
+    /// La condición de <b>costo de lista</b>, escrita una vez: el vínculo tiene variante del proveedor <b>y</b> su proveedor está hoy
+    /// vinculado a un mayorista. Un proveedor que ya no está en el directorio (<c>null</c>) no cuenta como vinculado.
     /// </summary>
-    public async Task<IReadOnlyDictionary<Guid, SupplierCost>> ReadAsync(
+    public static bool IsListCost(SupplierProduct link, PurchasesSupplierRef? supplier)
+    {
+        ArgumentNullException.ThrowIfNull(link);
+        return link.SupplierVariantId is not null && supplier?.LinkedTenantId is not null;
+    }
+
+    /// <summary>
+    /// El costo de cada vínculo, por id de vínculo; todos los vínculos pedidos vienen. <c>null</c> es «sin precio visible» (un vínculo de
+    /// lista que la lista oculta nunca cae al guardado) o «sin costo guardado».
+    /// </summary>
+    public async Task<IReadOnlyDictionary<Guid, SupplierCost?>> ReadAsync(
         Guid tenantId,
         IReadOnlyList<SupplierProduct> links,
         IReadOnlyDictionary<Guid, PurchasesSupplierRef> supplierMap,
@@ -29,11 +36,9 @@ public sealed class SupplierProductCostReader(IWholesaleCatalog wholesaleCatalog
     {
         ArgumentNullException.ThrowIfNull(links);
         ArgumentNullException.ThrowIfNull(supplierMap);
-        var costs = links.ToDictionary(link => link.Id.Value, link => new SupplierCost(link.UnitCost, link.Currency));
+        var costs = links.ToDictionary(link => link.Id.Value, link => link.Cost);
         var byWholesaler = links
-            .Where(link => link.SupplierVariantId is not null
-                && supplierMap.TryGetValue(link.SupplierId, out var supplier)
-                && supplier.LinkedTenantId is not null)
+            .Where(link => IsListCost(link, supplierMap.GetValueOrDefault(link.SupplierId)))
             .GroupBy(link => supplierMap[link.SupplierId].LinkedTenantId!.Value);
 
         foreach (var wholesaler in byWholesaler)
@@ -44,8 +49,8 @@ public sealed class SupplierProductCostReader(IWholesaleCatalog wholesaleCatalog
             foreach (var link in wholesaler)
             {
                 costs[link.Id.Value] = items.TryGetValue(link.SupplierVariantId!.Value, out var item)
-                    ? new SupplierCost(PurchaseOrderMath.NetOfVat(item.ListPrice, item.TaxRatePercent), currency)
-                    : new SupplierCost(null, null);
+                    ? SupplierCost.From(PurchaseOrderMath.NetOfVat(item.ListPrice, item.TaxRatePercent), currency)
+                    : null;
             }
         }
 

@@ -23,7 +23,9 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   tarjeta 631). Los hitos y el soporte se leen de `ProjectApproval`, que `Quotation.ApproveProject` congeló; nunca de `ProjectPricing.Milestones` ni
   de `ProjectMilestoneAllocation.Allocate`, que no garantizan lo congelado. No sumes montos a `IProjectsQuotationSource`, a
   `ProjectsQuotationFacts` ni al tablero (`ProjectBoardDto`): el tablero no muestra dinero y lo fija `TheBoardRoutesStillCarryNoMoney`. La ruta pide
-  `projects.billing.manage`, no `projects.manage`. El adaptador no calcula ni decide: las sumas y las reglas de cobro van en el handler.
+  `projects.billing.manage`, no `projects.manage`. El adaptador no calcula ni decide: las sumas y las reglas de cobro van en el handler. El disparador de un hito (`ProjectsBillingMilestone.Trigger`)
+  cruza el puerto como enum y se traduce **por nombre** en `ProjectsBillingPlanSource.TriggerOf`; el nombre que viaja por HTTP es el de
+  `Modules.Projects.Domain.ProjectMilestoneTrigger`, y no se compara como texto (tarjeta 681).
 - **Marcar un hito toma el candado del consecutivo ANTES de leer el cobro del hito** (spec `2026-12-22-project-charge-milestone-633-design.md`,
   tarjeta 633). `ProjectChargeWriter` abre la transacción, pide el número (`ProjectChargeNumberGenerator`, cuyo `UPDATE … RETURNING` deja bloqueada la
   fila del contador de la empresa hasta el commit) y sólo entonces lee el cobro más reciente del hito: así dos clics a la vez dejan uno solo y el

@@ -1,6 +1,5 @@
 using System.Linq.Expressions;
 using FluentValidation;
-using FluentValidation.Results;
 using Modules.Purchases.Domain;
 using Modules.Tenancy.Application;
 
@@ -43,31 +42,8 @@ internal static class SupplierProductCostRules
     {
         ArgumentNullException.ThrowIfNull(validator);
 
-        validator.RuleFor(cost).NotNull();
-        validator.RuleFor(currency).NotEmpty();
-    }
-
-    /// <summary>
-    /// La misma exigencia cuando recién se sabe, ya con el vínculo en la mano (la edición: el costo es obligatorio sólo si no sale de
-    /// una lista). Lanza el mismo 422 <c>validation.failed</c> con <c>unitCost</c> y <c>currency</c> en <c>errors</c>.
-    /// </summary>
-    public static void EnsureCostPresent(decimal? unitCost, string? currency)
-    {
-        List<ValidationFailure> failures = [];
-        if (unitCost is null)
-        {
-            failures.Add(new ValidationFailure("UnitCost", "The unit cost is required."));
-        }
-
-        if (string.IsNullOrWhiteSpace(currency))
-        {
-            failures.Add(new ValidationFailure("Currency", "The currency is required."));
-        }
-
-        if (failures.Count > 0)
-        {
-            throw new ValidationException(failures);
-        }
+        validator.RuleFor(cost).NotNull().WithMessage("The unit cost is required.");
+        validator.RuleFor(currency).NotEmpty().WithMessage("The currency is required.");
     }
 
     /// <summary>422 <c>cost_from_wholesaler</c>: el costo de un mayorista vinculado sale de su lista, aunque el valor sea igual.</summary>
