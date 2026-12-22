@@ -1,5 +1,6 @@
 using BuildingBlocks.Application;
 using Modules.Ai.Domain;
+using Modules.Tenancy.Application;
 
 namespace Modules.Ai.Application;
 
@@ -23,6 +24,7 @@ public sealed class AiSessionSweeper(
     IAiConversations conversations,
     IAiModuleStatus modules,
     IAiDelegationSweep delegations,
+    ITenantDeletionState deletions,
     AiSessionTimings timings,
     IClock clock)
 {
@@ -33,6 +35,13 @@ public sealed class AiSessionSweeper(
         var closed = 0;
         foreach (var candidate in await sessions.ListIdleAsync(clock.UtcNow, timings.IdleAfter, BatchSize, cancellationToken))
         {
+            // Una empresa con la eliminación pedida no cambia: la sesión se queda Live hasta que el purgador la borre. Se pregunta antes de
+            // abrir la transacción y de tomar el candado de la conversación.
+            if (await deletions.IsDeletionRequestedAsync(candidate.TenantId, cancellationToken))
+            {
+                continue;
+            }
+
             closed += await CloseAsync(candidate, idle: true, cancellationToken) ? 1 : 0;
         }
 
@@ -45,6 +54,12 @@ public sealed class AiSessionSweeper(
         foreach (var tenantId in await sessions.ListTenantsWithLiveSessionsAsync(cancellationToken))
         {
             if (await modules.IsEnabledAsync(tenantId, cancellationToken))
+            {
+                continue;
+            }
+
+            // Una empresa con la eliminación pedida no cambia: sus sesiones vivas quedan como están hasta que el purgador las borre.
+            if (await deletions.IsDeletionRequestedAsync(tenantId, cancellationToken))
             {
                 continue;
             }
