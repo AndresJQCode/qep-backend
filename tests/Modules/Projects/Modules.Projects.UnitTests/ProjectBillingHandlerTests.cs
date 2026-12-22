@@ -176,6 +176,23 @@ public sealed class ProjectBillingHandlerTests
     }
 
     [Fact]
+    public async Task TheMilestoneAndSupportJsonKeepTheirShape()
+    {
+        // Caracterización (tarjeta 681): los montos son planos y en este orden. Los literales son los del contrato aprobado, no se calculan.
+        SeedFixedPlan();
+
+        var billing = await BillingOfAsync(ProjectFromQuotation());
+
+        var options = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
+        Assert.Equal(
+            """{"id":"01900000-0000-7000-8000-000000000b01","name":"Anticipo","trigger":"Approval","phaseId":null,"date":null,"percent":40,"base":4000000,"taxableBase":3000000,"exemptBase":1000000,"taxAmount":570000,"total":4570000,"chargeId":null}""",
+            System.Text.Json.JsonSerializer.Serialize(billing.Milestones[0], options));
+        Assert.Equal(
+            """{"base":500000,"taxableBase":500000,"exemptBase":0,"taxAmount":95000,"total":595000,"chargeId":null}""",
+            System.Text.Json.JsonSerializer.Serialize(billing.Support, options));
+    }
+
+    [Fact]
     public async Task AnExecutedProjectKeepsItsAdvanceAndHasNoAgreedTotal()
     {
         _plans.Plans[QuotationId] = new ProjectsBillingPlan(
