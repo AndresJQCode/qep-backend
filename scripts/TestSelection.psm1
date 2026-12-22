@@ -200,6 +200,15 @@ function Get-ThreadArguments {
     return @("--", "xUnit.MaxParallelThreads=$MaxThreads")
 }
 
+# Los argumentos de `dotnet test` de un proyecto de la suite. Todo lo que empieza en «--» (los hilos de xUnit) va al
+# final: `dotnet test` pasa lo que sigue a «--» al ejecutor de pruebas y descarta un `-e DOCKER_HOST=...` que llegue
+# después, y Testcontainers cae a Docker Desktop sin avisar.
+function Get-SuiteTestArguments {
+    param([string[]]$Base, [string[]]$Hang = @(), [string[]]$Threads = @(), $Containers)
+
+    return @($Base) + @($Hang) + @($Containers.TestArguments) + @($Threads)
+}
+
 # Sólo la API que corre desde los bin de este checkout bloquea su compilación. La de otro worktree tiene sus propios
 # bin y no estorba. Cubre Api.exe (dotnet run, perfil de launchSettings) y dotnet.exe con Api.dll (debugger de VS Code).
 # Un Api.exe cuya ruta no se puede leer se cuenta como bloqueante: así se comportaba el gate antes.
@@ -404,4 +413,4 @@ function Test-EngineResponds {
     }
 }
 
-Export-ModuleMember -Function Get-TestPlan, Read-TrxResult, Test-StepPassed, Get-ThreadArguments, Get-GitStamp, Get-BlockingApiProcess, Get-LiveProcesses, Split-TestSteps, Get-ParallelLimit, Invoke-ParallelRuns, Get-ContainerEngine, Test-EngineResponds
+Export-ModuleMember -Function Get-TestPlan, Read-TrxResult, Test-StepPassed, Get-ThreadArguments, Get-SuiteTestArguments, Get-GitStamp, Get-BlockingApiProcess, Get-LiveProcesses, Split-TestSteps, Get-ParallelLimit, Invoke-ParallelRuns, Get-ContainerEngine, Test-EngineResponds
