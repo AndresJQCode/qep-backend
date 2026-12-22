@@ -57,7 +57,6 @@ public sealed class PeriodicWorkerLoopTests
         "src/Bootstrapper/Valkey/Presence/AppPresenceHeartbeatWorker.cs",
         "src/Bootstrapper/Valkey/Presence/PresenceHeartbeatWorker.cs",
         "src/Modules/ApiAccess/Modules.ApiAccess.Infrastructure/ApiKeyRequestPurgeWorker.cs",
-        "src/Modules/Automations/Modules.Automations.Infrastructure/Engine/AutomationInboxWorker.cs",
         "src/Modules/Buyers/Modules.Buyers.Infrastructure/BuyerHousekeepingWorker.cs",
         "src/Modules/Integrations/Modules.Integrations.Infrastructure/Meta/InstagramTokenRefreshWorker.cs",
         "src/Modules/Integrations/Modules.Integrations.Infrastructure/SecretProtection/ConnectionSecretRekeyWorker.cs",
