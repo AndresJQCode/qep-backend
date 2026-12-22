@@ -262,16 +262,7 @@ public sealed class ProjectStoryAddDeleteApiTests
         var members = await SeedMembersAsync(factory);
         var projectId = await InsertBlankProjectAsync(factory, members.Worker.MembershipId);
         await SeedServiceTypeAsync(factory, "Soporte", "Soporte mensual", "SRV-SOP", isDefault: true);
-        await SeedTenantAsync(factory, OtherTenantId);
-        using var outsider = CreateClient(
-            factory, OtherSubjectId, OtherTenantId,
-            ProjectsPermissions.Read, ProjectsPermissions.Manage, "catalog.product.read", "catalog.product.manage");
-        var otherProduct = await CreateCatalogProductAsync(outsider, "Desarrollo ajeno", "SRV-AJE", "Service", tenantId: OtherTenantId);
-        using var otherType = await SendAsync(
-            outsider, HttpMethod.Post, $"{ProjectsUrl(OtherTenantId)}/service-types",
-            new { name = "Ajeno", variantId = otherProduct.Variants[0].Id, isDefault = false });
-        Assert.Equal(HttpStatusCode.Created, otherType.StatusCode);
-        var foreignId = JsonDocument.Parse(await BodyAsync(otherType)).RootElement.GetProperty("id").GetGuid();
+        var foreignId = await SeedForeignServiceTypeAsync(factory);
         using var lina = CreateManagerMemberClient(factory, members.Lead);
 
         // Hay un tipo por defecto en la empresa, pero el que se envió no es suyo: no se cae a él.

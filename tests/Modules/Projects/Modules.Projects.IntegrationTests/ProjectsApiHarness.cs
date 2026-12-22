@@ -251,6 +251,22 @@ internal static class ProjectsApiHarness
         return System.Text.Json.JsonDocument.Parse(await BodyAsync(type)).RootElement.GetProperty("id").GetGuid();
     }
 
+    /// <summary>Un tipo de servicio de OTRA empresa (<see cref="OtherTenantId"/>), creado por la API con su propio catálogo; devuelve su id. Sirve
+    /// para probar que un tipo ajeno es <c>service_type_not_found</c> y no confirma que exista.</summary>
+    public static async Task<Guid> SeedForeignServiceTypeAsync(QepApiFactory factory)
+    {
+        await SeedTenantAsync(factory, OtherTenantId);
+        using var outsider = CreateClient(
+            factory, OtherSubjectId, OtherTenantId,
+            ProjectsPermissions.Read, ProjectsPermissions.Manage, "catalog.product.read", "catalog.product.manage");
+        var product = await CreateCatalogProductAsync(outsider, "Desarrollo ajeno", "SRV-AJE", "Service", tenantId: OtherTenantId);
+        using var type = await SendAsync(
+            outsider, HttpMethod.Post, $"{ProjectsUrl(OtherTenantId)}/service-types",
+            new { name = "Ajeno", variantId = product.Variants[0].Id, isDefault = false });
+        Assert.Equal(System.Net.HttpStatusCode.Created, type.StatusCode);
+        return System.Text.Json.JsonDocument.Parse(await BodyAsync(type)).RootElement.GetProperty("id").GetGuid();
+    }
+
     /// <summary>Un cliente por SQL en <c>customers.customers</c> (calco de <c>LoansApiHarness.SeedCustomerAsync</c>): lo mínimo para que
     /// exista, en el tenant dado y activo o no. Proyectos lo lee por su puerto, así que no hace falta pasar por el módulo Clientes.</summary>
     public static async Task<Guid> SeedCustomerAsync(QepApiFactory factory, Guid tenantId, string name, bool active = true)

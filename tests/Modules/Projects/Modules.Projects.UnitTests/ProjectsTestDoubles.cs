@@ -133,6 +133,27 @@ internal sealed class FakeServiceTypeRepository : IServiceTypeRepository
         Task.FromResult(Stored.FirstOrDefault(type => type.TenantId == tenantId && type.IsDefault));
 
     public void Add(ServiceType type) => Stored.Add(type);
+
+    /// <summary>Guarda un tipo de servicio real del dominio (para las pruebas de historias, tarjeta 643): del tenant dado, con el nombre dado, y por
+    /// defecto o archivado si se pide. El único armador de tipos de esas pruebas.</summary>
+    public ServiceType Seed(Guid tenantId, string name = "Desarrollo móvil", bool isDefault = false, bool archived = false)
+    {
+        var at = new DateTimeOffset(2026, 12, 19, 10, 0, 0, TimeSpan.Zero);
+        var type = ServiceType.Create(
+            tenantId, name, new ServiceVariantSnapshot(Guid.CreateVersion7(), Guid.CreateVersion7(), name, "SRV-001"), at);
+        if (isDefault)
+        {
+            type.MarkDefault(at);
+        }
+
+        if (archived)
+        {
+            type.Archive(at);
+        }
+
+        Stored.Add(type);
+        return type;
+    }
 }
 
 internal sealed class FakeCatalogLookup : IProjectsCatalogLookup

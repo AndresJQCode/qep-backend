@@ -35,38 +35,12 @@ public sealed class ProjectBoardWritesHandlerTests
         return project;
     }
 
-    private ServiceType StoredType(bool archived)
-    {
-        var type = ServiceType.Create(
-            Tenant, "Desarrollo móvil", new ServiceVariantSnapshot(Guid.CreateVersion7(), Guid.CreateVersion7(), "Desarrollo", "SRV-001"), Now);
-        if (archived)
-        {
-            type.Archive(Now);
-        }
-
-        _types.Add(type);
-        return type;
-    }
-
     private Project StoredBlankProject()
     {
         var project = Project.CreateBlank(Tenant, "Soporte mensual", Responsible, Guid.CreateVersion7(), "Verde Esencial S.A.S.", Now);
         project.PullActivity();
         _projects.Add(project);
         return project;
-    }
-
-    private ServiceType StoredTypeOf(Guid tenantId, string name, bool isDefault = false)
-    {
-        var type = ServiceType.Create(
-            tenantId, name, new ServiceVariantSnapshot(Guid.CreateVersion7(), Guid.CreateVersion7(), name, "SRV-001"), Now);
-        if (isDefault)
-        {
-            type.MarkDefault(Now);
-        }
-
-        _types.Add(type);
-        return type;
     }
 
     private Task<ProjectStoryResult> CreateStoryAsync(Project project, Guid? serviceTypeId) => CreateHandler().HandleAsync(
@@ -78,8 +52,8 @@ public sealed class ProjectBoardWritesHandlerTests
     public async Task ABlankProjectTakesTheDefaultServiceTypeWhenNoneIsSent()
     {
         var project = StoredBlankProject();
-        StoredTypeOf(Tenant, "Desarrollo");
-        var support = StoredTypeOf(Tenant, "Soporte", isDefault: true);
+        _types.Seed(Tenant, "Desarrollo");
+        var support = _types.Seed(Tenant, "Soporte", isDefault: true);
 
         await CreateStoryAsync(project, null);
 
@@ -92,7 +66,7 @@ public sealed class ProjectBoardWritesHandlerTests
     public async Task ABlankProjectWithoutADefaultServiceTypeIsServiceTypeRequired()
     {
         var project = StoredBlankProject();
-        StoredTypeOf(Tenant, "Desarrollo");
+        _types.Seed(Tenant, "Desarrollo");
 
         var exception = await Assert.ThrowsAsync<ProjectsDomainException>(() => CreateStoryAsync(project, null));
 
@@ -109,11 +83,11 @@ public sealed class ProjectBoardWritesHandlerTests
     public async Task ABlankProjectRejectsAnUnusableServiceType(string kind)
     {
         var project = StoredBlankProject();
-        StoredTypeOf(Tenant, "Soporte", isDefault: true);
+        _types.Seed(Tenant, "Soporte", isDefault: true);
         var unusable = kind switch
         {
-            "archived" => StoredType(archived: true).Id,
-            "other-tenant" => StoredTypeOf(Guid.CreateVersion7(), "Ajeno").Id,
+            "archived" => _types.Seed(Tenant, archived: true).Id,
+            "other-tenant" => _types.Seed(Guid.CreateVersion7(), "Ajeno").Id,
             _ => Guid.CreateVersion7(),
         };
 
@@ -129,7 +103,7 @@ public sealed class ProjectBoardWritesHandlerTests
     public async Task AQuotationProjectDoesNotTakeTheDefaultServiceType()
     {
         var project = StoredProject();
-        StoredTypeOf(Tenant, "Soporte", isDefault: true);
+        _types.Seed(Tenant, "Soporte", isDefault: true);
 
         var exception = await Assert.ThrowsAsync<ProjectsDomainException>(() => CreateStoryAsync(project, null));
 
@@ -157,7 +131,7 @@ public sealed class ProjectBoardWritesHandlerTests
     public async Task AnArchivedServiceTypeIsServiceTypeNotFound()
     {
         var project = StoredProject();
-        var archived = StoredType(archived: true);
+        var archived = _types.Seed(Tenant, archived: true);
 
         var exception = await Assert.ThrowsAsync<ProjectsDomainException>(() => CreateHandler().HandleAsync(
             new CreateProjectStoryCommand(
@@ -277,7 +251,7 @@ public sealed class ProjectBoardWritesHandlerTests
     public async Task CreatingAStoryOnAPausedProjectIs422PausedBeforeTheServiceTypeLookup()
     {
         var project = PausedProject();
-        var archived = StoredType(archived: true);
+        var archived = _types.Seed(Tenant, archived: true);
 
         var exception = await Assert.ThrowsAsync<ProjectsDomainException>(() => CreateHandler().HandleAsync(
             new CreateProjectStoryCommand(

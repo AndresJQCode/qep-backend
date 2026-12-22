@@ -42,19 +42,6 @@ public sealed class ProjectStoriesHandlerTests
         return project;
     }
 
-    private ServiceType StoredType(bool archived, Guid? tenantId = null)
-    {
-        var type = ServiceType.Create(
-            tenantId ?? Tenant, "Desarrollo móvil", new ServiceVariantSnapshot(Guid.CreateVersion7(), Guid.CreateVersion7(), "Desarrollo", "SRV-001"), Now);
-        if (archived)
-        {
-            type.Archive(Now);
-        }
-
-        _types.Add(type);
-        return type;
-    }
-
     private Task<ProjectStoryResult> UpdateTypeAsync(Project project, ProjectStory story, Guid serviceTypeId, string title = "Capacitación") =>
         UpdateHandler().HandleAsync(
             new UpdateProjectStoryCommand(
@@ -142,7 +129,7 @@ public sealed class ProjectStoriesHandlerTests
                     otherEpic,
                     new DateOnly(2027, 3, 15),
                     [new AcceptanceCriterionRequest(null, "Entrega el manual", false)],
-                    StoredType(archived: false).Id)),
+                    _types.Seed(Tenant).Id)),
             CancellationToken.None);
 
         Assert.Equal(
@@ -159,8 +146,8 @@ public sealed class ProjectStoriesHandlerTests
         var project = StoredProject();
         var unusable = kind switch
         {
-            "archived" => StoredType(archived: true).Id,
-            "other-tenant" => StoredType(archived: false, tenantId: Guid.CreateVersion7()).Id,
+            "archived" => _types.Seed(Tenant, archived: true).Id,
+            "other-tenant" => _types.Seed(Guid.CreateVersion7()).Id,
             _ => Guid.CreateVersion7(),
         };
 
@@ -177,7 +164,7 @@ public sealed class ProjectStoriesHandlerTests
     {
         var project = StoredProject();
         var story = project.Stories[0];
-        await UpdateTypeAsync(project, story, StoredType(archived: false).Id);
+        await UpdateTypeAsync(project, story, _types.Seed(Tenant).Id);
         _audit.Entries.Clear();
         _audit.ChangedFields.Clear();
         var saves = _unitOfWork.Saves;
@@ -196,7 +183,7 @@ public sealed class ProjectStoriesHandlerTests
     {
         var project = StoredProject();
         var story = project.Stories[0];
-        var saved = StoredType(archived: false);
+        var saved = _types.Seed(Tenant);
         await UpdateTypeAsync(project, story, saved.Id);
         saved.Archive(Now);
         _audit.Entries.Clear();

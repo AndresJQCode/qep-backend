@@ -26,14 +26,6 @@ public sealed class ProjectStoryDetailComposerTests
             _types,
             new FakeProjectStoryTimeProbe());
 
-    private ServiceType StoredType(string name)
-    {
-        var type = ServiceType.Create(
-            Tenant, name, new ServiceVariantSnapshot(Guid.CreateVersion7(), Guid.CreateVersion7(), name, "SRV-001"), Now);
-        _types.Add(type);
-        return type;
-    }
-
     // «Talleres» trae tipo en el ítem; «Capacitación» no.
     private Project QuotedProject(Guid workshopsType)
     {
@@ -60,9 +52,9 @@ public sealed class ProjectStoryDetailComposerTests
     [Fact]
     public async Task ACompletedQuotedStoryShowsItsServiceType()
     {
-        var project = QuotedProject(StoredType("Desarrollo").Id);
+        var project = QuotedProject(_types.Seed(Tenant, "Desarrollo").Id);
         var story = project.Stories.Single(candidate => candidate.Title == "Capacitación");
-        var support = StoredType("Soporte");
+        var support = _types.Seed(Tenant, "Soporte");
         project.EditStory(
             story.Id, null, new StoryEdit(story.Title, null, story.EpicId, null, [], support.Id), Lina, Now.AddMinutes(1));
 
@@ -77,7 +69,7 @@ public sealed class ProjectStoryDetailComposerTests
     [Fact]
     public async Task AQuotedStoryWithItsOwnServiceTypeKeepsItInTheQuotedItem()
     {
-        var project = QuotedProject(StoredType("Desarrollo").Id);
+        var project = QuotedProject(_types.Seed(Tenant, "Desarrollo").Id);
         var story = project.Stories.Single(candidate => candidate.Title == "Talleres");
 
         var result = await Composer().ComposeAsync(Tenant, project, story, CancellationToken.None);
@@ -90,7 +82,7 @@ public sealed class ProjectStoryDetailComposerTests
     [Fact]
     public async Task AStoryWithoutServiceTypeStillOpens()
     {
-        var project = QuotedProject(StoredType("Desarrollo").Id);
+        var project = QuotedProject(_types.Seed(Tenant, "Desarrollo").Id);
         var story = project.Stories.Single(candidate => candidate.Title == "Capacitación");
 
         var result = await Composer().ComposeAsync(Tenant, project, story, CancellationToken.None);
