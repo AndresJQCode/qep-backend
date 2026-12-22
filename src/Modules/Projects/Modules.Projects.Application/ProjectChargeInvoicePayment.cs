@@ -98,10 +98,7 @@ public sealed class SetProjectChargeInvoiceHandler(
 
         // El validador ya garantizó que el número y la fecha no son nulos.
         return await writer.SetInvoiceAsync(
-            command.TenantId,
-            project,
-            command.ChargeId,
-            command.ExpectedVersion,
+            new ProjectChargeReference(command.TenantId, project, command.ChargeId, command.ExpectedVersion),
             command.Request.Number!,
             command.Request.IssuedOn!.Value,
             cancellationToken);
@@ -132,7 +129,9 @@ public sealed class RemoveProjectChargeInvoiceHandler(
             ?? throw ProjectsNotFound.Project(command.ProjectId);
 
         return await writer.RemoveInvoiceAsync(
-            command.TenantId, project, command.ChargeId, command.ExpectedVersion, command.Request.Reason!, cancellationToken);
+            new ProjectChargeReference(command.TenantId, project, command.ChargeId, command.ExpectedVersion),
+            command.Request.Reason!,
+            cancellationToken);
     }
 }
 
@@ -164,10 +163,7 @@ public sealed class SetProjectChargePaymentHandler(
 
         // El validador ya garantizó que la fecha no es nula.
         return await writer.SetPaymentAsync(
-            command.TenantId,
-            project,
-            command.ChargeId,
-            command.ExpectedVersion,
+            new ProjectChargeReference(command.TenantId, project, command.ChargeId, command.ExpectedVersion),
             command.Request.PaidOn!.Value,
             command.Request.Note,
             calendar.Today,
@@ -195,6 +191,7 @@ public sealed class RemoveProjectChargePaymentHandler(
         var project = await projects.FindAsync(command.TenantId, command.ProjectId, cancellationToken)
             ?? throw ProjectsNotFound.Project(command.ProjectId);
 
-        return await writer.RemovePaymentAsync(command.TenantId, project, command.ChargeId, command.ExpectedVersion, cancellationToken);
+        return await writer.RemovePaymentAsync(
+            new ProjectChargeReference(command.TenantId, project, command.ChargeId, command.ExpectedVersion), cancellationToken);
     }
 }
