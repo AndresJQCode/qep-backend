@@ -113,6 +113,16 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // Quitar la exigencia del anticipo (tarjeta 638): sin If-Match y sin subir la versión del tablero (cobrar no choca con quien mueve
+        // historias); el motivo va en el cuerpo y se guarda en Proyectos. Responde 204: el resultado es siempre el mismo.
+        group.MapPost("/{id:guid}/advance-requirement/waive", WaiveAdvanceAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Accepts<WaiveProjectAdvanceRequest>("application/json")
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         group.MapPost("/{id:guid}/charges/{chargeId:guid}/void", VoidChargeAsync)
             .RequireAuthorization(ProjectsPermissions.BillingManage)
             .Accepts<VoidProjectChargeRequest>("application/json")
@@ -484,6 +494,15 @@ public static class ProjectsEndpoints
     private static async Task<IResult> VoidMilestoneAsync(
         Guid tenantId, Guid id, Guid milestoneId, VoidProjectChargeRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(new VoidProjectMilestoneCommand(tenantId, id, milestoneId, request), cancellationToken));
+
+    /// <summary>Quita la exigencia del anticipo con su motivo y responde 204 sin cuerpo: devolver el tablero se lo mostraría a quien cobra y no tiene
+    /// <c>projects.read</c>.</summary>
+    private static async Task<IResult> WaiveAdvanceAsync(
+        Guid tenantId, Guid id, WaiveProjectAdvanceRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        await dispatcher.SendAsync(new WaiveProjectAdvanceCommand(tenantId, id, request), cancellationToken);
+        return Results.NoContent();
+    }
 
     /// <summary>Anula un cobro con el <c>If-Match</c> de su versión (428 sin él, antes del handler) y devuelve el cobro anulado con 200.</summary>
     private static async Task<IResult> VoidChargeAsync(

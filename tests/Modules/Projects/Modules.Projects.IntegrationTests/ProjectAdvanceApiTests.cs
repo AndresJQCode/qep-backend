@@ -77,6 +77,155 @@ public sealed class ProjectAdvanceApiTests
     private static Task<HttpResponseMessage> UnpayAdvanceAsync(HttpClient biller, Guid projectId, Guid chargeId) =>
         SendAsync(biller, HttpMethod.Delete, PaymentUrl(projectId, chargeId), ifMatch: "\"3\"");
 
+    private static string WaiveUrl(Guid projectId, string tenantId = TenantId) =>
+        $"{ProjectsUrl(tenantId)}/{projectId}/advance-requirement/waive";
+
+    private static readonly object WaiveBody = new { reason = "El cliente paga contra la primera entrega" };
+
+    [Fact]
+    public async Task WaivingTheRequirementUnblocksTheBoard()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenAdvanceAsync(factory);
+        // Quien quita la exigencia tiene sólo projects.billing.manage: no necesita leer ni gestionar proyectos.
+        using var biller = CreateBiller(factory, opened.Setup);
+        using var walter = CreateWorkerClient(factory, opened.Setup.Members.Worker);
+        using var reader = CreateReader(factory);
+        var version = await BoardVersionAsync(factory, opened.ProjectId);
+
+        using var waived = await SendAsync(
+            biller, HttpMethod.Post, WaiveUrl(opened.ProjectId), WaiveBody, "project_advance_waived.json");
+        var board = await GetBoardAsync(reader, opened.ProjectId);
+        using var moved = await MoveAsync(factory, walter, opened, "HU-1", "InProgress");
+        using var again = await SendAsync(
+            biller, HttpMethod.Post, WaiveUrl(opened.ProjectId), WaiveBody, "project_advance_waive_not_pending.json");
+
+        Assert.Equal(HttpStatusCode.NoContent, waived.StatusCode);
+        Assert.Equal(string.Empty, await BodyAsync(waived));
+        Assert.Equal(JsonValueKind.Null, board.GetProperty("advanceHold").ValueKind);
+        // Quitar la exigencia no sube la versión del tablero: cobrar no choca con quien mueve historias.
+        Assert.Equal(version, board.GetProperty("version").GetInt64());
+        Assert.Equal(HttpStatusCode.OK, moved.StatusCode);
+        Assert.Equal(1, await CountAuditEntriesAsync(factory, "projects.project.advance_waived", opened.ProjectId.ToString()));
+        // Un segundo intento ya no encuentra nada pendiente, ni deja otra fila.
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, again.StatusCode);
+        var (code, errors) = await ProblemOfAsync(again);
+        Assert.Equal("projects.project.advance_not_pending", code);
+        Assert.Empty(errors);
+        Assert.Equal(1, await CountAuditEntriesAsync(factory, "projects.project.advance_waived", opened.ProjectId.ToString()));
+    }
+
+    [Fact]
+    public async Task WaivingWithoutAReasonIs422InReason()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenAdvanceAsync(factory);
+        using var biller = CreateBiller(factory, opened.Setup);
+        using var walter = CreateWorkerClient(factory, opened.Setup.Members.Worker);
+
+        using var blank = await SendAsync(
+            biller, HttpMethod.Post, WaiveUrl(opened.ProjectId), new { reason = "  " }, "project_advance_waive_reason_required.json");
+        using var missing = await SendAsync(biller, HttpMethod.Post, WaiveUrl(opened.ProjectId), new { });
+
+        foreach (var response in new[] { blank, missing })
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+            var (code, errors) = await ProblemOfAsync(response);
+            Assert.Equal("validation.failed", code);
+            Assert.True(errors.ContainsKey("reason"), "errors.reason is missing");
+        }
+
+        // Sigue bloqueado y sin auditoría.
+        using var stillBlocked = await MoveAsync(factory, walter, opened, "HU-1", "InProgress");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, stillBlocked.StatusCode);
+        Assert.Equal("projects.project.advance_unpaid", (await ProblemOfAsync(stillBlocked)).Code);
+        Assert.Equal(0, await CountAuditEntriesAsync(factory, "projects.project.advance_waived", opened.ProjectId.ToString()));
+    }
+
+    [Fact]
+    public async Task TwoWaivesAtOnceLeaveOne()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenAdvanceAsync(factory);
+        using var biller = CreateBiller(factory, opened.Setup);
+
+        var responses = await Task.WhenAll(
+            SendAsync(biller, HttpMethod.Post, WaiveUrl(opened.ProjectId), WaiveBody),
+            SendAsync(biller, HttpMethod.Post, WaiveUrl(opened.ProjectId), WaiveBody));
+        try
+        {
+            Assert.Equal(
+                [HttpStatusCode.NoContent, HttpStatusCode.UnprocessableEntity],
+                responses.Select(response => response.StatusCode).Order());
+            var loser = responses.Single(response => response.StatusCode == HttpStatusCode.UnprocessableEntity);
+            Assert.Equal("projects.project.advance_not_pending", (await ProblemOfAsync(loser)).Code);
+            Assert.Equal(1, await CountAuditEntriesAsync(factory, "projects.project.advance_waived", opened.ProjectId.ToString()));
+        }
+        finally
+        {
+            foreach (var response in responses)
+            {
+                response.Dispose();
+            }
+        }
+    }
+
+    [Fact]
+    public async Task WithoutBillingManageWaivingIs403()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenAdvanceAsync(factory);
+        // Con todo lo demás de Proyectos, pero sin el permiso del dinero.
+        using var client = CreateClient(
+            factory, SubjectId, TenantId, ProjectsPermissions.Read, ProjectsPermissions.Manage, ProjectsPermissions.Work);
+
+        using var response = await SendAsync(
+            client, HttpMethod.Post, WaiveUrl(opened.ProjectId), WaiveBody, "project_advance_waive_forbidden.json");
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(0, await CountAuditEntriesAsync(factory, "projects.project.advance_waived", opened.ProjectId.ToString()));
+    }
+
+    [Fact]
+    public async Task AnotherTenantInTheRouteIs403Never404()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        await SeedTenantAsync(factory, OtherTenantId);
+        // Quien opera en el otro tenant, con el permiso, y apunta a la ruta de éste: 403, nunca 404.
+        using var outsider = CreateClient(factory, OtherSubjectId, OtherTenantId, ProjectsPermissions.BillingManage);
+
+        using var response = await SendAsync(
+            outsider, HttpMethod.Post, WaiveUrl(Guid.CreateVersion7()), WaiveBody, "project_advance_waive_other_tenant_forbidden.json");
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal("authorization.denied", (await ProblemOfAsync(response)).Code);
+    }
+
+    [Fact]
+    public async Task AnUnknownProjectIs404()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var biller = CreateBillingClient(factory);
+
+        using var response = await SendAsync(
+            biller, HttpMethod.Post, WaiveUrl(Guid.CreateVersion7()), WaiveBody, "project_advance_waive_project_not_found.json");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal("projects.project.not_found", (await ProblemOfAsync(response)).Code);
+    }
+
     [Fact]
     public async Task TimeIsLoggedWhileTheProjectWaits()
     {
