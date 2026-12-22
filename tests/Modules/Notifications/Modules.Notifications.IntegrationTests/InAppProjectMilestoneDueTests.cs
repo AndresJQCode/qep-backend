@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Modules.Notifications.Domain;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Notifications.IntegrationTests.InAppTestSupport;
 using static Modules.Notifications.IntegrationTests.NotificationsDeliveryHarness;
 
@@ -168,6 +169,46 @@ public sealed class InAppProjectMilestoneDueTests
         Assert.Equal(
             new[] { $"project-milestone-due:{first:D}", $"project-milestone-due:{second:D}" }.Order(StringComparer.Ordinal),
             entries.Select(entry => entry.DedupeKey).Order(StringComparer.Ordinal));
+    }
+
+    // CA-3: the recipients are asked by the tenant of the event. The other tenant also has an owner with admin: it must still get nothing.
+    [Fact]
+    public async Task AnotherTenantGetsNothing()
+    {
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        var publisher = new RecordingMemberPublisher();
+        using var factory = NewFactory(connectionString, publisher);
+        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var owner = await MemberIdOfAsync(connectionString, tenantId, ownerUserId);
+        var (otherTenantId, otherOwnerUserId, _) = await RegisterOwnerAsync(factory);
+        var otherOwner = await MemberIdOfAsync(connectionString, otherTenantId, otherOwnerUserId);
+        await InsertOutboxAsync(connectionString, DueEvent, DuePayload(tenantId, Guid.CreateVersion7()));
+
+        await DrainAsync(factory, Consumer);
+
+        Assert.Equal(owner, Assert.Single(await EntriesAsync(connectionString, tenantId)).MemberId);
+        Assert.Empty(await EntriesAsync(connectionString, otherTenantId));
+        Assert.DoesNotContain(publisher.Published, notice => notice.TenantId == otherTenantId || notice.MemberId == otherOwner);
+    }
+
+    // Spec 2026-12-09 §2.6 (Q8): the guard is already in the base class; this fixes it for this event.
+    [Fact]
+    public async Task ATenantBeingDeletedGetsNothing()
+    {
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        var publisher = new RecordingMemberPublisher();
+        using var factory = NewFactory(connectionString, publisher);
+        var (tenantId, _, _) = await RegisterOwnerAsync(factory);
+        var messageId = await InsertOutboxAsync(connectionString, DueEvent, DuePayload(tenantId, Guid.CreateVersion7()));
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, tenantId);
+
+        await DrainAsync(factory, Consumer);
+
+        Assert.Empty(await EntriesAsync(connectionString, tenantId));
+        Assert.Empty(publisher.Published);
+        Assert.NotNull((await FindInboxAsync(connectionString, Consumer, messageId))!.ProcessedAt);
     }
 
     [Fact]
