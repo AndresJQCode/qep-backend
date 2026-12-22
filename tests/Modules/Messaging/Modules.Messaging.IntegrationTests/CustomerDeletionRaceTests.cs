@@ -7,6 +7,7 @@ using BuildingBlocks.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Messaging.Application;
 using Npgsql;
+using static Modules.Messaging.IntegrationTests.CustomerReferenceRaceRig;
 using static Modules.Messaging.IntegrationTests.MessagingApiHarness;
 
 namespace Modules.Messaging.IntegrationTests;
@@ -19,45 +20,6 @@ namespace Modules.Messaging.IntegrationTests;
 /// </summary>
 public sealed class CustomerDeletionRaceTests
 {
-    private const string PhoneNumberId = "111";
-    private const string WaId = "573001112233";
-    private const string WarmUpWaId = "573009998877";
-    private static readonly TimeSpan NoAnswerWindow = TimeSpan.FromMilliseconds(500);
-
-    private static CancellationToken Ct => TestContext.Current.CancellationToken;
-
-    private sealed record Fixture(QepApiFactory Factory, string ConnectionString, RegisteredTenant Tenant, Guid ConnectionId, HttpClient Webhook)
-        : IDisposable
-    {
-        public void Dispose()
-        {
-            Webhook.Dispose();
-            Factory.Dispose();
-        }
-    }
-
-    private static async Task<Fixture> ArrangeAsync(TestDatabase database)
-    {
-        var connectionString = database.GetConnectionString();
-        var factory = FactoryFor(connectionString);
-        var tenant = await RegisterTenantAsync(factory);
-        await EnableMessagingAsync(connectionString, tenant.TenantId);
-        var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", PhoneNumberId, "222");
-        return new Fixture(factory, connectionString, tenant, connectionId, factory.CreateClient());
-    }
-
-    private static async Task<(NpgsqlConnection Connection, NpgsqlTransaction Transaction)> HoldExclusiveAsync(
-        string connectionString, Guid tenantId, Guid customerId)
-    {
-        var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(Ct);
-        var transaction = await connection.BeginTransactionAsync(Ct);
-        await using var command = new NpgsqlCommand("SELECT pg_advisory_xact_lock(hashtextextended(@key, 0))", connection, transaction);
-        command.Parameters.AddWithValue("key", CustomerReferenceLock.KeyFor(tenantId, customerId));
-        await command.ExecuteNonQueryAsync(Ct);
-        return (connection, transaction);
-    }
-
     /// <summary>Lo que hace el borrado con el cliente y su conversación (D-5), en la transacción que tiene el candado exclusivo.</summary>
     private static async Task DeleteAndCommitAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, Guid customerId, Guid? conversationId)
@@ -79,19 +41,6 @@ public sealed class CustomerDeletionRaceTests
         }
 
         await transaction.CommitAsync(Ct);
-    }
-
-    private static async Task PostAndDrainAsync(Fixture f, string json)
-    {
-        Assert.Equal(HttpStatusCode.OK, (await PostWebhookAsync(f.Webhook, json)).StatusCode);
-        await DrainDeliveriesAsync(f.Factory);
-    }
-
-    /// <summary>Lo que quedó para reintento vuelve a estar disponible ya, sin esperar el lease.</summary>
-    private static async Task RetryNowAsync(Fixture f)
-    {
-        await ExecuteAsync(f.ConnectionString, "UPDATE messaging.webhook_deliveries SET claimed_until = NULL WHERE processed_at IS NULL");
-        await DrainDeliveriesAsync(f.Factory);
     }
 
     private static async Task AssertLandedOnANewCustomerAsync(Fixture f, string wamid, Guid deleted)
@@ -338,13 +287,6 @@ public sealed class CustomerDeletionRaceTests
             f.Tenant.TenantId, conversationId, customerId, created: false, DateTimeOffset.UtcNow, Ct);
     }
 
-    private const string CampaignCatalog = """
-        {"data":[
-          {"id":"1","name":"promo","language":"es","status":"APPROVED","category":"MARKETING",
-           "components":[{"type":"BODY","text":"Hola {{1}}"}]}
-        ]}
-        """;
-
     /// <summary>P4: el cliente de un destinatario se borra mientras la campaña le abre la conversación. El destinatario termina
     /// <c>Skipped</c>/<c>unreachable</c>, como uno que ya no tiene cliente, y no queda conversación.</summary>
     [Fact]
@@ -354,23 +296,7 @@ public sealed class CustomerDeletionRaceTests
         var database = lease.Database;
         using var f = await ArrangeAsync(database);
         var customerId = await CreateCustomerAsync(f.Factory, f.Tenant, "LAURA GÓMEZ", "300 111 2233");
-        f.Factory.MetaHandler.Respond("/222/message_templates", HttpStatusCode.OK, CampaignCatalog);
-        using var client = CreateClient(f.Factory, f.Tenant.OwnerUserId, f.Tenant.TenantId, CampaignPermissions);
-        var url = $"/api/v1/tenants/{f.Tenant.TenantId}/messaging/campaigns";
-        var created = await SendAsync(client, HttpMethod.Post, url, new
-        {
-            name = "Promo",
-            connectionId = f.ConnectionId,
-            template = new { name = "promo", language = "es" },
-            parameters = new Dictionary<string, object> { ["1"] = new { source = "customerName" } },
-            audience = new { tagIds = Array.Empty<Guid>(), customerIds = new[] { customerId } },
-            scheduledAt = (string?)null,
-        });
-        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
-        var campaignId = (await created.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
-        Assert.Equal(HttpStatusCode.OK, (await SendAsync(client, HttpMethod.Post, $"{url}/{campaignId}/launch", new { expectedVersion = 1 })).StatusCode);
-        // La audiencia queda congelada a mano con el único destinatario, para que el worker no la vuelva a congelar.
-        await ExecuteAsync(f.ConnectionString, "UPDATE messaging.campaigns SET audience_frozen_at = now() WHERE id = @id", ("id", campaignId));
+        var campaignId = await LaunchCampaignAsync(f, customerId);
         await ExecuteAsync(f.ConnectionString,
             """
             INSERT INTO messaging.campaign_recipients (id, campaign_id, tenant_id, customer_id, customer_name, wa_id, status, attempts, next_attempt_at)
@@ -406,22 +332,7 @@ public sealed class CustomerDeletionRaceTests
         var conversationId = await SeedConversationAsync(f.Factory, f.Tenant.TenantId, f.ConnectionId, WaId);
         await ExecuteAsync(f.ConnectionString, "UPDATE messaging.conversations SET customer_id = @customerId WHERE id = @id",
             ("customerId", customerId), ("id", conversationId));
-        f.Factory.MetaHandler.Respond("/222/message_templates", HttpStatusCode.OK, CampaignCatalog);
-        using var client = CreateClient(f.Factory, f.Tenant.OwnerUserId, f.Tenant.TenantId, CampaignPermissions);
-        var url = $"/api/v1/tenants/{f.Tenant.TenantId}/messaging/campaigns";
-        var created = await SendAsync(client, HttpMethod.Post, url, new
-        {
-            name = "Promo",
-            connectionId = f.ConnectionId,
-            template = new { name = "promo", language = "es" },
-            parameters = new Dictionary<string, object> { ["1"] = new { source = "customerName" } },
-            audience = new { tagIds = Array.Empty<Guid>(), customerIds = new[] { customerId } },
-            scheduledAt = (string?)null,
-        });
-        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
-        var campaignId = (await created.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
-        Assert.Equal(HttpStatusCode.OK, (await SendAsync(client, HttpMethod.Post, $"{url}/{campaignId}/launch", new { expectedVersion = 1 })).StatusCode);
-        await ExecuteAsync(f.ConnectionString, "UPDATE messaging.campaigns SET audience_frozen_at = now() WHERE id = @id", ("id", campaignId));
+        var campaignId = await LaunchCampaignAsync(f, customerId);
         // El primer intento ya dejó su mensaje (Failed, sin confirmar) en la conversación, y el destinatario volvió a Pending.
         var recipientId = Guid.CreateVersion7();
         var messageId = Guid.CreateVersion7();

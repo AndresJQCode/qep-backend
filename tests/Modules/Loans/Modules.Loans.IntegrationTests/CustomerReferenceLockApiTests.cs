@@ -89,15 +89,20 @@ public sealed class CustomerReferenceLockApiTests
         ["note"] = null,
     };
 
-    [Fact]
-    public async Task CreatingALoanWaitsForTheDeletionAndThenFails()
+    /// <summary>La carrera de un préstamo contra lo que le pase a su cliente: el alta espera el candado exclusivo que tiene
+    /// <paramref name="finish"/> (borrar o fusionar al cliente y confirmar) y, al despertar, no puede apuntar a él. Recibe la conexión y
+    /// la transacción que tienen el candado, el cliente del préstamo y otro cliente que queda, sembrado también. El 422 es el mismo para
+    /// los dos: el candado sólo dice sí o no.</summary>
+    private static async Task AssertCreatingALoanFailsAfterAsync(
+        Func<NpgsqlConnection, NpgsqlTransaction, Guid, Guid, Task> finish)
     {
         var (database, factory) = await OpenAsync();
         await using var _d = database;
         using var _f = factory;
         var connectionString = database.GetConnectionString();
         using var manager = CreateManager(factory);
-        var customerId = await SeedCustomerAsync(factory, Tenant, "Novasteel SAS", "+573001112233", "pagos@novasteel.test");
+        var customerId = await SeedCustomerAsync(factory, Tenant, "Novasteel", "+573001112233", "pagos@novasteel.test");
+        var otherId = await SeedCustomerAsync(factory, Tenant, "Novasteel SAS");
         // Calentamiento: la primera petición de una fábrica nueva tarda más que la ventana de espera, y sin él la prueba
         // pasaría aunque el candado no existiera (la escritura "esperaría" por arranque en frío, no por el candado).
         (await manager.GetAsync(LoansUrl(), TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
@@ -108,7 +113,7 @@ public sealed class CustomerReferenceLockApiTests
         var post = manager.PostAsJsonAsync(LoansUrl(), LoanBody(customerId), TestContext.Current.CancellationToken);
 
         Assert.NotSame(post, await Task.WhenAny(post, Task.Delay(NoAnswerWindow, TestContext.Current.CancellationToken)));
-        await DeleteCustomerAndCommitAsync(connection, transaction, customerId);
+        await finish(connection, transaction, customerId, otherId);
 
         var response = await post;
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
@@ -118,31 +123,14 @@ public sealed class CustomerReferenceLockApiTests
     }
 
     [Fact]
-    public async Task CreatingALoanWaitsForTheMergeAndThenFails()
-    {
-        var (database, factory) = await OpenAsync();
-        await using var _d = database;
-        using var _f = factory;
-        var connectionString = database.GetConnectionString();
-        using var manager = CreateManager(factory);
-        var survivorId = await SeedCustomerAsync(factory, Tenant, "Novasteel SAS");
-        var mergedId = await SeedCustomerAsync(factory, Tenant, "Novasteel");
-        // Calentamiento: el mismo motivo que en la carrera con el borrado.
-        (await manager.GetAsync(LoansUrl(), TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
-        var (connection, transaction) = await HoldExclusiveAsync(connectionString, Tenant, mergedId);
-        await using var _c = connection;
-        await using var _t = transaction;
+    public Task CreatingALoanWaitsForTheDeletionAndThenFails() =>
+        AssertCreatingALoanFailsAfterAsync((connection, transaction, customerId, _) =>
+            DeleteCustomerAndCommitAsync(connection, transaction, customerId));
 
-        var post = manager.PostAsJsonAsync(LoansUrl(), LoanBody(mergedId), TestContext.Current.CancellationToken);
-
-        Assert.NotSame(post, await Task.WhenAny(post, Task.Delay(NoAnswerWindow, TestContext.Current.CancellationToken)));
-        await MergeCustomerAndCommitAsync(connection, transaction, mergedId, survivorId);
-
-        var response = await post;
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Equal(LoansErrorCodes.CustomerNotFound, await CodeOfAsync(response));
-        Assert.Equal(0, await CountAsync(connectionString, "SELECT count(*) FROM loans.loans WHERE customer_id = @id", mergedId));
-    }
+    [Fact]
+    public Task CreatingALoanWaitsForTheMergeAndThenFails() =>
+        AssertCreatingALoanFailsAfterAsync((connection, transaction, mergedId, survivorId) =>
+            MergeCustomerAndCommitAsync(connection, transaction, mergedId, survivorId));
 
     [Fact]
     public async Task WithoutADeletionNothingChanges()

@@ -59,9 +59,9 @@ internal static class SupportTicketRules
 
     /// <summary>
     /// Plan D14: vincular un cliente exige el módulo <c>customers</c> (403 <c>tenancy.module_not_enabled</c>) y un cliente activo del
-    /// tenant (422 <c>customer_not_found</c> / <c>customer_inactive</c>; un fusionado está inactivo). La existencia se vuelve a
-    /// comprobar al guardar, con el candado del cliente (<c>CustomerReferenceWrites</c>): un borrado que gane la carrera sale como
-    /// <c>customer_not_found</c>. Devuelve el cliente: el alta toma de ahí el contacto de respaldo.
+    /// tenant (422 <c>customer_not_found</c> / <c>customer_inactive</c>; un fusionado está inactivo). La existencia y que siga activo se
+    /// vuelven a comprobar al guardar, con el candado del cliente (<c>CustomerReferenceWrites</c>): un borrado o una fusión que gane la
+    /// carrera sale como <c>customer_not_found</c>. Devuelve el cliente: el alta toma de ahí el contacto de respaldo.
     /// </summary>
     public static async Task<SupportCustomerContact> EnsureCustomerAsync(
         ITenantModules tenantModules, ISupportCustomerLookup customers, Guid tenantId, Guid customerId, CancellationToken cancellationToken)

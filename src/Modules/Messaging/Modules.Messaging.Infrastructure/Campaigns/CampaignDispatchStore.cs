@@ -252,7 +252,7 @@ internal sealed class CampaignDispatchStore(MessagingDbContext dbContext, IConve
             // fila y después se vuelve a buscar el cliente. Si el borrado ganó, la conversación y el mensaje ya no existen: el destinatario
             // queda inalcanzable, sin volver a apuntarlos y sin llamar a Meta.
             if (recipient.CustomerId is not { } reusedCustomer
-                || !await MessagingCustomerReferenceLock.HoldAsync(dbContext, recipient.TenantId, reusedCustomer, cancellationToken))
+                || await MessagingCustomerReferenceLock.HoldAsync(dbContext, recipient.TenantId, reusedCustomer, cancellationToken) is null)
             {
                 await reuse.RollbackAsync(cancellationToken);
                 await SkipAsync(recipient, CampaignFailureCodes.Unreachable, cancellationToken);

@@ -53,21 +53,27 @@ public sealed class SupportCustomerReferenceLockApiTests
         await transaction.CommitAsync(Ct);
     }
 
-    // La fusión no borra al fusionado: lo deja inactivo y apuntando al que queda.
-    private static async Task MergeCustomerAndCommitAsync(
-        NpgsqlConnection connection, NpgsqlTransaction transaction, Guid merged, Guid survivor)
+    // La fusión es la real (POST …/merge), no un UPDATE: toma el candado exclusivo del fusionado y mueve las referencias. Se pone en cola
+    // detrás del exclusivo tomado a mano (1) y, detrás de ella, la escritura que se prueba (2).
+    private static Task<Task<HttpResponseMessage>> QueueMergeAsync(
+        QepApiFactory factory, string connectionString, Guid tenantId, Guid survivor, Guid merged, out HttpClient customers)
     {
-        await using (var update = new NpgsqlCommand(
-            "UPDATE customers.customers SET is_active = false, merged_into_id = @survivor, merged_at = now() WHERE id = @id",
-            connection,
-            transaction))
-        {
-            update.Parameters.AddWithValue("id", merged);
-            update.Parameters.AddWithValue("survivor", survivor);
-            await update.ExecuteNonQueryAsync(Ct);
-        }
+        customers = CreateClient(factory, SubjectId, tenantId.ToString(), "customers.customer.read", "customers.customer.merge");
+        return QueueMergeCoreAsync(customers, connectionString, tenantId, survivor, merged);
+    }
 
-        await transaction.CommitAsync(Ct);
+    private static async Task<Task<HttpResponseMessage>> QueueMergeCoreAsync(
+        HttpClient customers, string connectionString, Guid tenantId, Guid survivor, Guid merged)
+    {
+        var merge = await CustomerMergeRequest.SendAsync(customers, tenantId, survivor, merged);
+        await AdvisoryLockQueue.WaitAsync(connectionString, CustomerReferenceLock.KeyFor(tenantId, merged), 1, merge);
+        return merge;
+    }
+
+    private static async Task AssertMergedAsync(Task<HttpResponseMessage> merge)
+    {
+        using var response = await merge;
+        Assert.True(response.StatusCode == HttpStatusCode.OK, $"{(int)response.StatusCode}: {await BodyAsync(response)}");
     }
 
     private static async Task<long> CountAsync(string connectionString, string sql, Guid id)
@@ -185,10 +191,13 @@ public sealed class SupportCustomerReferenceLockApiTests
         await using var _c = connection;
         await using var _t = transaction;
 
+        var merge = await QueueMergeAsync(factory, connectionString, tenantId, survivorId, mergedId, out var customers);
+        using var _m = customers;
         var post = PostJsonAsync(visitor, PublicUrl(slug, "/tickets"), body);
-        await AdvisoryLockQueue.WaitAsync(connectionString, CustomerReferenceLock.KeyFor(tenantId, mergedId), 1, post);
-        await MergeCustomerAndCommitAsync(connection, transaction, mergedId, survivorId);
+        await AdvisoryLockQueue.WaitAsync(connectionString, CustomerReferenceLock.KeyFor(tenantId, mergedId), 2, post);
+        await transaction.CommitAsync(Ct);
 
+        await AssertMergedAsync(merge);
         var response = await post;
         Assert.True(response.StatusCode == HttpStatusCode.Created, await BodyAsync(response));
         Assert.Equal("SOP-000001", (await JsonAsync(response)).GetProperty("number").GetString());
@@ -218,10 +227,13 @@ public sealed class SupportCustomerReferenceLockApiTests
         await using var _c = connection;
         await using var _t = transaction;
 
+        var merge = await QueueMergeAsync(factory, connectionString, scenario.TenantId, survivorId, mergedId, out var customers);
+        using var _m = customers;
         var post = scenario.Client.PostAsJsonAsync($"{scenario.Url}/conversations/{conversation}/tickets", body, Ct);
-        await AdvisoryLockQueue.WaitAsync(connectionString, CustomerReferenceLock.KeyFor(scenario.TenantId, mergedId), 1, post);
-        await MergeCustomerAndCommitAsync(connection, transaction, mergedId, survivorId);
+        await AdvisoryLockQueue.WaitAsync(connectionString, CustomerReferenceLock.KeyFor(scenario.TenantId, mergedId), 2, post);
+        await transaction.CommitAsync(Ct);
 
+        await AssertMergedAsync(merge);
         var response = await post;
         Assert.True(response.StatusCode == HttpStatusCode.Created, await BodyAsync(response));
         var ticket = await JsonAsync(response);
@@ -251,10 +263,13 @@ public sealed class SupportCustomerReferenceLockApiTests
         await using var _c = connection;
         await using var _t = transaction;
 
+        var merge = await QueueMergeAsync(factory, connectionString, scenario.TenantId, survivorId, mergedId, out var customers);
+        using var _m = customers;
         var post = scenario.Client.PostAsJsonAsync($"{scenario.Url}/conversations/{conversation}/tickets", body, Ct);
-        await AdvisoryLockQueue.WaitAsync(connectionString, CustomerReferenceLock.KeyFor(scenario.TenantId, mergedId), 1, post);
-        await MergeCustomerAndCommitAsync(connection, transaction, mergedId, survivorId);
+        await AdvisoryLockQueue.WaitAsync(connectionString, CustomerReferenceLock.KeyFor(scenario.TenantId, mergedId), 2, post);
+        await transaction.CommitAsync(Ct);
 
+        await AssertMergedAsync(merge);
         var response = await post;
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("support.ticket.requester_required", await CodeOfAsync(response));
