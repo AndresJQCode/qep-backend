@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -17,7 +18,9 @@ namespace Modules.Notifications.Infrastructure.TaskNotices;
 /// again, and that wait gives back the claimed attempt, so staying connected never uses them up. A failure to ask the presence counts
 /// as «not connected»: a notice that goes out twice is a nuisance, one that never goes out defeats the feature.</para>
 ///
-/// <para>A row of a tenant with a requested deletion (<see cref="ITenantDeletionState"/>, no cache) is dropped without effect before anything else.</para>
+/// <para>A row of a tenant with a requested deletion (<see cref="ITenantDeletionState"/>, no cache) is left untouched, before anything else, and
+/// its tenant is left out of the claim for the rest of the pass so it cannot fill the batches of the others (<see cref="LeasedClaimLoop"/>, which
+/// also takes a fresh lease on every lap).</para>
 ///
 /// <para>Each row is isolated: one that throws is logged, keeps its claim (so it is retried after the lease, up to
 /// <see cref="MaxAttempts"/>) and never stops the others. The WhatsApp send is idempotent by <c>ClientId</c> (the escalation id), so a
@@ -27,6 +30,7 @@ namespace Modules.Notifications.Infrastructure.TaskNotices;
 internal sealed partial class TaskNoticeEscalationProcessor(
     NotificationsDbContext dbContext,
     ITenantDeletionState deletionState,
+    IClock clock,
     ITaskNoticeState state,
     ITaskNoticeRecipients recipients,
     ITaskNoticePresence presence,
@@ -58,48 +62,38 @@ internal sealed partial class TaskNoticeEscalationProcessor(
     [LoggerMessage(EventId = 4, Level = LogLevel.Warning, Message = "Task notice {EscalationId} WhatsApp send threw; falling back to email.")]
     private static partial void LogWhatsAppFailed(ILogger logger, Guid escalationId, Exception exception);
 
-    /// <returns>How many rows this pass claimed. Internal for the tests.</returns>
+    /// <returns>How many rows the last claim of this pass took; a full batch means there may be more. Internal for the tests.</returns>
     internal async Task<int> RunAsync(DateTimeOffset now, CancellationToken cancellationToken)
     {
-        // The lease end doubles as this pass's ownership token: a replica that takes a row over after the lease expired writes its own
-        // value, and the token check before sending sees it. Truncated to microseconds, the precision Postgres stores, so it compares.
-        var leaseEnd = ToMicroseconds((now + Lease).ToUniversalTime());
-        var claimed = await ClaimAsync(now, leaseEnd, cancellationToken);
-        foreach (var id in claimed)
-        {
-            try
-            {
-                await ProcessAsync(id, now, leaseEnd, cancellationToken);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception exception)
-            {
-                LogRowFailed(logger, id, exception);
-            }
-            finally
-            {
-                dbContext.ChangeTracker.Clear();
-            }
-        }
-
-        return claimed.Count;
+        // The pass's clock only measures how long it has taken (see LeasedClaimLoop): `now` is the caller's.
+        var startedAt = clock.UtcNow;
+        return await LeasedClaimLoop.RunAsync(
+            deletionState,
+            BatchSize,
+            now,
+            () => clock.UtcNow - startedAt,
+            Lease,
+            (lapNow, leaseEnd, excluded, token) => ClaimAsync(lapNow, leaseEnd, excluded, token),
+            ProcessAsync,
+            (id, exception) => LogRowFailed(logger, id, exception),
+            dbContext.ChangeTracker.Clear,
+            cancellationToken);
     }
 
     // The attempt is counted at claim time, so a row that crashes the worker every time cannot loop forever.
-    private async Task<IReadOnlyList<Guid>> ClaimAsync(DateTimeOffset now, DateTimeOffset leaseEnd, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<LeasedClaimLoop.ClaimedRow>> ClaimAsync(
+        DateTimeOffset now, DateTimeOffset leaseEnd, Guid[] excludedTenants, CancellationToken cancellationToken)
     {
         var utcNow = now.ToUniversalTime();
         return await dbContext.Database
-            .SqlQuery<Guid>(
+            .SqlQuery<LeasedClaimLoop.ClaimedRow>(
                 $"""
                 UPDATE notifications.task_notice_escalations SET claimed_until = {leaseEnd}, attempts = attempts + 1
                 WHERE id IN (SELECT id FROM notifications.task_notice_escalations
                              WHERE status = 'Pending' AND due_at <= {utcNow} AND (claimed_until IS NULL OR claimed_until < {utcNow})
+                               AND tenant_id <> ALL({excludedTenants})
                              ORDER BY due_at LIMIT {BatchSize} FOR UPDATE SKIP LOCKED)
-                RETURNING id AS "Value"
+                RETURNING id AS "Id", tenant_id AS "TenantId"
                 """)
             .ToListAsync(cancellationToken);
     }
@@ -110,14 +104,6 @@ internal sealed partial class TaskNoticeEscalationProcessor(
         // A batch is processed one row at a time; by the time this row's turn comes its lease may have expired and another replica may
         // have taken it (or finished it). Whatever this pass would write then would overwrite that replica's work.
         if (escalation.Status != TaskNoticeEscalationStatus.Pending || escalation.ClaimedUntil != leaseEnd)
-        {
-            return;
-        }
-
-        // Deletion guard (rule "La guarda de eliminación", in tenancy-y-servicios.md): writes nothing, not even Defer(), which would move
-        // DueAt and Attempts. The row keeps its lease until the purger deletes it. It goes before the attempts check, or the row would
-        // end Failed on its fourth claim.
-        if (await deletionState.IsDeletionRequestedAsync(escalation.TenantId, cancellationToken))
         {
             return;
         }
@@ -191,9 +177,6 @@ internal sealed partial class TaskNoticeEscalationProcessor(
             cancellationToken);
         return affected == 1;
     }
-
-    private static DateTimeOffset ToMicroseconds(DateTimeOffset value) =>
-        new(value.UtcTicks - (value.UtcTicks % 10), TimeSpan.Zero);
 
     private async Task<bool> IsConnectedAsync(TaskNoticeEscalation escalation, CancellationToken cancellationToken)
     {
