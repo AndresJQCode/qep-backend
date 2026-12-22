@@ -98,14 +98,21 @@ internal static class CustomerReferenceRaceRig
     /// <summary>Un destinatario en reintento: su conversación y su mensaje.</summary>
     public sealed record RetriedRecipient(Guid RecipientId, Guid ConversationId, Guid MessageId);
 
+    /// <summary>Una conversación del teléfono de <see cref="WaId"/> que ya es del cliente dado (la que una carrera vieja dejó en él).</summary>
+    public static async Task<Guid> SeedConversationOfAsync(Fixture f, Guid customerId)
+    {
+        var conversationId = await SeedConversationAsync(f.Factory, f.Tenant.TenantId, f.ConnectionId, WaId);
+        await ExecuteAsync(f.ConnectionString, "UPDATE messaging.conversations SET customer_id = @customerId WHERE id = @id",
+            ("customerId", customerId), ("id", conversationId));
+        return conversationId;
+    }
+
     /// <summary>Un destinatario de campaña que ya tiene su mensaje y su conversación (Meta no lo entregó la primera vez) y está <c>Pending</c> otra
     /// vez, para que el despacho lo reenvíe por el camino que reusa los dos. La conversación es del cliente y el mensaje quedó <c>Failed</c>, sin
     /// confirmar.</summary>
     public static async Task<RetriedRecipient> SeedRetriedRecipientAsync(Fixture f, Guid customerId)
     {
-        var conversationId = await SeedConversationAsync(f.Factory, f.Tenant.TenantId, f.ConnectionId, WaId);
-        await ExecuteAsync(f.ConnectionString, "UPDATE messaging.conversations SET customer_id = @customerId WHERE id = @id",
-            ("customerId", customerId), ("id", conversationId));
+        var conversationId = await SeedConversationOfAsync(f, customerId);
         var campaignId = await LaunchCampaignAsync(f, customerId);
         var recipientId = Guid.CreateVersion7();
         var messageId = Guid.CreateVersion7();

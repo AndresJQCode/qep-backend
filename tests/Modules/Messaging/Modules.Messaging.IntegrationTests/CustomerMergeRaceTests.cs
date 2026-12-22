@@ -30,7 +30,7 @@ public sealed class CustomerMergeRaceTests
         }
     }
 
-    /// <summary>Un cliente que queda, uno que se fusiona (con el teléfono de <see cref="WaId"/>) y uno ajeno a la fusión.</summary>
+    /// <summary>Un cliente que queda, uno que se fusiona (con el teléfono de <see cref="WaId"/>) y un tercero, que no entra en la primera fusión (la prueba de cadena lo usa como el que queda en la segunda).</summary>
     private static async Task<Merge> ArrangeMergeAsync(TestDatabase database)
     {
         var f = await ArrangeAsync(database);
@@ -39,10 +39,8 @@ public sealed class CustomerMergeRaceTests
         return new Merge(f, customers[0], customers[1], customers[2], client);
     }
 
-    private static Task<Task<HttpResponseMessage>> SendMergeAsync(Merge m, Guid survivor, Guid merged) =>
-        CustomerMergeRequest.SendAsync(m.Customers, m.F.Tenant.TenantId, survivor, merged);
-
-    private static Task<Task<HttpResponseMessage>> SendMergeAsync(Merge m) => SendMergeAsync(m, m.Survivor, m.Merged);
+    private static Task<Task<HttpResponseMessage>> SendMergeAsync(Merge m) =>
+        CustomerMergeRequest.SendAsync(m.Customers, m.F.Tenant.TenantId, m.Survivor, m.Merged);
 
     private static async Task AssertMergedAsync(Task<HttpResponseMessage> merge)
     {
@@ -67,18 +65,18 @@ public sealed class CustomerMergeRaceTests
         Assert.Equal(0L, await CountAsync(m.F.ConnectionString, "SELECT count(*) FROM messaging.webhook_deliveries WHERE processed_at IS NULL"));
     }
 
-    /// <summary>Pone en cola la fusión de <paramref name="merged"/> en <paramref name="survivor"/> y, detrás de ella, la escritura de Mensajería
-    /// (<paramref name="write"/>); suelta el candado exclusivo de <paramref name="merged"/> y espera las dos. Devuelve la escritura, ya
+    /// <summary>Pone en cola la fusión de <c>m.Merged</c> en <c>m.Survivor</c> y, detrás de ella, la escritura de Mensajería
+    /// (<paramref name="write"/>); suelta el candado exclusivo de <c>m.Merged</c> y espera las dos. Devuelve la escritura, ya
     /// terminada.</summary>
-    private static async Task<TTask> RaceCoreAsync<TTask>(Merge m, Guid survivor, Guid merged, Func<TTask> write)
+    private static async Task<TTask> RaceCoreAsync<TTask>(Merge m, Func<TTask> write)
         where TTask : Task
     {
-        var (connection, transaction) = await HoldExclusiveAsync(m.F.ConnectionString, m.F.Tenant.TenantId, merged);
+        var (connection, transaction) = await HoldExclusiveAsync(m.F.ConnectionString, m.F.Tenant.TenantId, m.Merged);
         await using var _c = connection;
         await using var _t = transaction;
-        var key = CustomerReferenceLock.KeyFor(m.F.Tenant.TenantId, merged);
+        var key = CustomerReferenceLock.KeyFor(m.F.Tenant.TenantId, m.Merged);
 
-        var merge = await SendMergeAsync(m, survivor, merged);
+        var merge = await SendMergeAsync(m);
         await AdvisoryLockQueue.WaitAsync(m.F.ConnectionString, key, 1, merge);
         var task = write();
         await AdvisoryLockQueue.WaitAsync(m.F.ConnectionString, key, 2, task);
@@ -89,9 +87,9 @@ public sealed class CustomerMergeRaceTests
         return task;
     }
 
-    private static async Task RaceAsync(Merge m, Func<Task> write) => await RaceCoreAsync(m, m.Survivor, m.Merged, write);
+    private static async Task RaceAsync(Merge m, Func<Task> write) => await RaceCoreAsync(m, write);
 
-    private static async Task<T> RaceAsync<T>(Merge m, Func<Task<T>> write) => await await RaceCoreAsync(m, m.Survivor, m.Merged, write);
+    private static async Task<T> RaceAsync<T>(Merge m, Func<Task<T>> write) => await await RaceCoreAsync(m, write);
 
     private static string Inbound(string waId, string wamid, long at) =>
         MetaPayloads.Inbound(PhoneNumberId, MetaPayloads.UserIdFor(waId), waId, wamid, at, "¿Siguen abiertos?");
@@ -194,9 +192,7 @@ public sealed class CustomerMergeRaceTests
     {
         await using var lease = await RentAsync();
         using var m = await ArrangeMergeAsync(lease.Database);
-        var conversationId = await SeedConversationAsync(m.F.Factory, m.F.Tenant.TenantId, m.F.ConnectionId, WaId);
-        await ExecuteAsync(m.F.ConnectionString, "UPDATE messaging.conversations SET customer_id = @customerId WHERE id = @id",
-            ("customerId", m.Merged), ("id", conversationId));
+        var conversationId = await SeedConversationOfAsync(m.F, m.Merged);
 
         await PostEchoAndDrainDuringTheMergeAsync(m, "wamid.echo.race");
 
@@ -305,6 +301,14 @@ public sealed class CustomerMergeRaceTests
             """, ("id", conversationId)));
     }
 
+    /// <summary>Lo que hace el envío de la cotización: abre por teléfono con <c>m.Merged</c> como cliente.</summary>
+    private static async Task<OpenedConversation> OpenByPhoneAsync(Merge m)
+    {
+        await using var scope = m.F.Factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<IConversationOpener>().OpenByPhoneAsync(
+            m.F.Tenant.TenantId, m.F.ConnectionId, WaId, m.Merged, "Laura", DateTimeOffset.UtcNow, Ct);
+    }
+
     /// <summary>El envío de la cotización abre por teléfono con el cliente de la cotización, y lo fusionan en medio.</summary>
     [Fact]
     public async Task OpeningByPhoneForACustomerBeingMergedAttachesTheSurvivor()
@@ -312,12 +316,7 @@ public sealed class CustomerMergeRaceTests
         await using var lease = await RentAsync();
         using var m = await ArrangeMergeAsync(lease.Database);
 
-        var opened = await RaceAsync(m, async () =>
-        {
-            await using var scope = m.F.Factory.Services.CreateAsyncScope();
-            return await scope.ServiceProvider.GetRequiredService<IConversationOpener>().OpenByPhoneAsync(
-                m.F.Tenant.TenantId, m.F.ConnectionId, WaId, m.Merged, "Laura", DateTimeOffset.UtcNow, Ct);
-        });
+        var opened = await RaceAsync(m, () => OpenByPhoneAsync(m));
 
         Assert.True(opened.Created);
         Assert.Equal(m.Survivor.ToString(), await ConversationCustomerOfAsync(m, opened.ConversationId));
@@ -335,12 +334,8 @@ public sealed class CustomerMergeRaceTests
         using var m = await ArrangeMergeAsync(lease.Database);
         await MergeNowAsync(m);
 
-        var opened = await await RaceCoreAsync(m, survivor: m.Other, merged: m.Survivor, async () =>
-        {
-            await using var scope = m.F.Factory.Services.CreateAsyncScope();
-            return await scope.ServiceProvider.GetRequiredService<IConversationOpener>().OpenByPhoneAsync(
-                m.F.Tenant.TenantId, m.F.ConnectionId, WaId, m.Merged, "Laura", DateTimeOffset.UtcNow, Ct);
-        });
+        // La segunda fusión: Survivor (que ya recibió a Merged) se fusiona en Other.
+        var opened = await await RaceCoreAsync(m with { Survivor = m.Other, Merged = m.Survivor }, () => OpenByPhoneAsync(m));
 
         Assert.True(opened.Created);
         Assert.Equal(m.Other.ToString(), await ConversationCustomerOfAsync(m, opened.ConversationId));
@@ -402,6 +397,20 @@ public sealed class CustomerMergeRaceTests
         Assert.DoesNotContain(m.F.Factory.MetaHandler.Requests, request => request.Uri!.AbsolutePath.EndsWith("/messages", StringComparison.Ordinal));
     }
 
+    /// <summary>El destinatario sale <c>Sent</c> conservando el id del fusionado, su conversación es del que queda y no queda ninguna del fusionado.</summary>
+    private static async Task AssertSentOnTheSurvivorAsync(Merge m, Guid recipientId)
+    {
+        Assert.Equal("Sent|" + m.Merged, await ScalarAsync<string>(m.F.ConnectionString,
+            "SELECT status || '|' || customer_id FROM messaging.campaign_recipients WHERE id = @id", ("id", recipientId)));
+        Assert.Equal(m.Survivor, await ScalarAsync<Guid>(m.F.ConnectionString,
+            """
+            SELECT c.customer_id FROM messaging.campaign_recipients r JOIN messaging.conversations c ON c.id = r.conversation_id
+             WHERE r.id = @id
+            """, ("id", recipientId)));
+        Assert.Equal(0L, await CountAsync(m.F.ConnectionString,
+            "SELECT count(*) FROM messaging.conversations WHERE customer_id = @id", ("id", m.Merged)));
+    }
+
     /// <summary>Sin carrera, con una plantilla de UTILITY (que no se salta por inactivo): el destinatario pendiente conserva el id del
     /// fusionado y llega al abridor, que abre la conversación del que queda; no queda ninguna del fusionado.</summary>
     [Fact]
@@ -415,15 +424,7 @@ public sealed class CustomerMergeRaceTests
 
         await DrainCampaignsAsync(m.F.Factory);
 
-        Assert.Equal("Sent|" + m.Merged, await ScalarAsync<string>(m.F.ConnectionString,
-            "SELECT status || '|' || customer_id FROM messaging.campaign_recipients WHERE id = @id", ("id", recipientId)));
-        Assert.Equal(m.Survivor, await ScalarAsync<Guid>(m.F.ConnectionString,
-            """
-            SELECT c.customer_id FROM messaging.campaign_recipients r JOIN messaging.conversations c ON c.id = r.conversation_id
-             WHERE r.id = @id
-            """, ("id", recipientId)));
-        Assert.Equal(0L, await CountAsync(m.F.ConnectionString,
-            "SELECT count(*) FROM messaging.conversations WHERE customer_id = @id", ("id", m.Merged)));
+        await AssertSentOnTheSurvivorAsync(m, recipientId);
     }
 
     /// <summary>Con una plantilla de UTILITY y la fusión en vuelo: el despacho ya reclamó al destinatario (activo, con el id del fusionado) y
@@ -439,15 +440,7 @@ public sealed class CustomerMergeRaceTests
 
         await RaceAsync(m, () => DrainCampaignsAsync(m.F.Factory));
 
-        Assert.Equal("Sent|" + m.Merged, await ScalarAsync<string>(m.F.ConnectionString,
-            "SELECT status || '|' || customer_id FROM messaging.campaign_recipients WHERE id = @id", ("id", recipientId)));
-        Assert.Equal(m.Survivor, await ScalarAsync<Guid>(m.F.ConnectionString,
-            """
-            SELECT c.customer_id FROM messaging.campaign_recipients r JOIN messaging.conversations c ON c.id = r.conversation_id
-             WHERE r.id = @id
-            """, ("id", recipientId)));
-        Assert.Equal(0L, await CountAsync(m.F.ConnectionString,
-            "SELECT count(*) FROM messaging.conversations WHERE customer_id = @id", ("id", m.Merged)));
+        await AssertSentOnTheSurvivorAsync(m, recipientId);
     }
 
     /// <summary>El reintento de un destinatario que ya tiene su mensaje y su conversación (la del fusionado) es el único candado que
