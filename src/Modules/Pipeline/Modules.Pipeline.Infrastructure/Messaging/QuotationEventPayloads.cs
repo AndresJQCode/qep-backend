@@ -41,6 +41,24 @@ internal static class QuotationEventPayloads
         }
     }
 
+    /// <summary>Tarjeta 604: <c>quotations.quotation.deleted.v1</c> trae sólo <c>tenantId</c>, <c>quotationId</c> y <c>occurredAt</c>. Un
+    /// payload roto se lee como inválido, como los demás.</summary>
+    public static bool TryReadQuotationDeleted(string json, [NotNullWhen(true)] out QuotationDeletedFact? fact)
+    {
+        fact = null;
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            fact = new QuotationDeletedFact(root.GetProperty("tenantId").GetGuid(), root.GetProperty("quotationId").GetGuid());
+            return true;
+        }
+        catch (Exception exception) when (exception is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Spec 2026-10-15 §7: <c>quotationId</c> es <c>null</c> en un pedido manual o de una integración.</summary>
     public static bool TryReadOrderCreated(string json, [NotNullWhen(true)] out OrderFact? fact)
     {

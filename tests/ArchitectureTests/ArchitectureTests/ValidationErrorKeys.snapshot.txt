@@ -1203,6 +1203,24 @@ Modules.Purchases.Application.CreatePurchaseOrderValidator | <sin nombre> Purcha
 Modules.Purchases.Application.CreatePurchaseOrderValidator | <sin nombre> PurchaseOrderWriteRules | lines[]
 Modules.Purchases.Application.CreatePurchaseOrderValidator | <sin nombre> PurchaseOrderWriteRules | notes
 Modules.Purchases.Application.CreatePurchaseOrderValidator | <sin nombre> PurchaseOrderWriteRules | withholdings[]
+Modules.Purchases.Application.LinkPurchaseOrderLineValidator | . | newProduct.code
+Modules.Purchases.Application.LinkPurchaseOrderLineValidator | . | newProduct.name
+Modules.Purchases.Application.LinkPurchaseOrderLineValidator | . | variantId
+Modules.Purchases.Application.LinkPurchaseOrderLineValidator | . | variantId
+Modules.Purchases.Application.LinkSupplierProductValidator | . | currency
+Modules.Purchases.Application.LinkSupplierProductValidator | . | currency
+Modules.Purchases.Application.LinkSupplierProductValidator | . | newProduct
+Modules.Purchases.Application.LinkSupplierProductValidator | . | newProduct.code
+Modules.Purchases.Application.LinkSupplierProductValidator | . | newProduct.name
+Modules.Purchases.Application.LinkSupplierProductValidator | . | supplierCode
+Modules.Purchases.Application.LinkSupplierProductValidator | . | supplierCode
+Modules.Purchases.Application.LinkSupplierProductValidator | . | supplierId
+Modules.Purchases.Application.LinkSupplierProductValidator | . | supplierVariantId
+Modules.Purchases.Application.LinkSupplierProductValidator | . | unitCost
+Modules.Purchases.Application.LinkSupplierProductValidator | . | unitCost
+Modules.Purchases.Application.LinkSupplierProductValidator | . | variantId
+Modules.Purchases.Application.LinkSupplierProductValidator | . | variantId
+Modules.Purchases.Application.LinkSupplierProductValidator | . | variantId
 Modules.Purchases.Application.ListPurchaseOrdersValidator | . | status
 Modules.Purchases.Application.PreviewPurchaseOrderValidator | . | <sin nombre>
 Modules.Purchases.Application.PreviewPurchaseOrderValidator | <sin nombre> PurchaseOrderWriteRules > freight ChildRules | subtotal
@@ -1237,6 +1255,9 @@ Modules.Purchases.Application.UpdatePurchaseOrderValidator | <sin nombre> Purcha
 Modules.Purchases.Application.UpdatePurchaseOrderValidator | <sin nombre> PurchaseOrderWriteRules | notes
 Modules.Purchases.Application.UpdatePurchaseOrderValidator | <sin nombre> PurchaseOrderWriteRules | withholdings[]
 Modules.Purchases.Application.UpdatePurchasesSettingsValidator | . | version
+Modules.Purchases.Application.UpdateSupplierProductValidator | . | currency
+Modules.Purchases.Application.UpdateSupplierProductValidator | . | supplierCode
+Modules.Purchases.Application.UpdateSupplierProductValidator | . | unitCost
 Modules.Quotations.Application.AddOrderItemsValidator | . | toAdd
 Modules.Quotations.Application.AddOrderItemsValidator | . | toAdd[]
 Modules.Quotations.Application.AddOrderItemsValidator | toAdd[] ChildRules | quantity
@@ -1528,7 +1549,9 @@ Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules |
 Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules | name
 Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules | optional
 Modules.Quotations.Application.ProjectPricingValidator | . | <sin nombre>
+Modules.Quotations.Application.ProjectPricingValidator | . | advanceRequired
 Modules.Quotations.Application.ProjectPricingValidator | . | billingMode
+Modules.Quotations.Application.ProjectPricingValidator | . | cutDay
 Modules.Quotations.Application.ProjectPricingValidator | . | globalPrice
 Modules.Quotations.Application.ProjectPricingValidator | . | items
 Modules.Quotations.Application.ProjectPricingValidator | . | items[]

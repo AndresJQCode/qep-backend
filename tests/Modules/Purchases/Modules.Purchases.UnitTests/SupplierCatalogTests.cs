@@ -12,12 +12,14 @@ public sealed class SupplierCatalogTests
 
     private readonly FakeSupplierLookup _suppliers = new();
     private readonly FakeWholesaleCatalog _wholesale = new();
+    private readonly FakeSupplierProductRepository _links = new();
+    private readonly FakeCatalogLookup _ownCatalog = new();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private ListSupplierCatalogHandler Handler(params string[] permissions) =>
         new(new FakeExecutionContext(TenantId, permissions.Length == 0 ? [PurchasesPermissions.OrderManage] : permissions),
-            _suppliers, _wholesale);
+            _suppliers, _wholesale, _links, new OwnProductResolver(_ownCatalog));
 
     [Fact]
     public async Task CatalogOfANonLinkedSupplierIs422()
@@ -119,6 +121,66 @@ public sealed class SupplierCatalogTests
                 [(string?)"https://cdn.example.co/m-t.webp", null],
                 page.Items.Select(item => item.ThumbnailUrl));
         }
+    }
+
+    // Tarjeta 611: cada ítem dice a qué producto propio corresponde (nulo = sin vincular).
+    [Fact]
+    public async Task ALinkedItemCarriesTheOwnProduct()
+    {
+        _suppliers.Add(PurchaseOrderTestData.SupplierId, "Mayorista Central", linkedTenantId: Wholesaler);
+        var item = _wholesale.Add("001", 14000m, 15m, 11900m, 19m);
+        var own = _ownCatalog.Add("SEG-008", "Guante nitrilo M (par)", 19m);
+        _links.Seed(SupplierProduct.LinkedTo(
+            TenantId, PurchaseOrderTestData.SupplierId, item.VariantId, "001", own.VariantId, PurchaseOrderTestData.Now));
+
+        var page = await Handler().HandleAsync(
+            new ListSupplierCatalogQuery(TenantId, PurchaseOrderTestData.SupplierId, null, 1, 50), Ct);
+
+        Assert.Equal(
+            new OwnProductDto(own.VariantId, "SEG-008", "Guante nitrilo M (par)", false),
+            Assert.Single(page.Items).OwnProduct);
+    }
+
+    [Fact]
+    public async Task APendingItemHasNoVariantAndIsPending()
+    {
+        _suppliers.Add(PurchaseOrderTestData.SupplierId, "Mayorista Central", linkedTenantId: Wholesaler);
+        var item = _wholesale.Add("001", 14000m, 15m, 11900m, 19m);
+        _links.Seed(SupplierProduct.ForNewProduct(
+            TenantId, PurchaseOrderTestData.SupplierId, item.VariantId, "001", "Guante nuevo", "001-2", PurchaseOrderTestData.Now));
+
+        var page = await Handler().HandleAsync(
+            new ListSupplierCatalogQuery(TenantId, PurchaseOrderTestData.SupplierId, null, 1, 50), Ct);
+
+        Assert.Equal(new OwnProductDto(null, "001-2", "Guante nuevo", true), Assert.Single(page.Items).OwnProduct);
+    }
+
+    [Fact]
+    public async Task AnUnlinkedItemHasNullOwnProduct()
+    {
+        _suppliers.Add(PurchaseOrderTestData.SupplierId, "Mayorista Central", linkedTenantId: Wholesaler);
+        _wholesale.Add("001", 14000m, 15m, 11900m, 19m);
+
+        var page = await Handler().HandleAsync(
+            new ListSupplierCatalogQuery(TenantId, PurchaseOrderTestData.SupplierId, null, 1, 50), Ct);
+
+        Assert.Null(Assert.Single(page.Items).OwnProduct);
+    }
+
+    // Un PUT de producto o la sincronización de Shopify pueden borrar una variante sin pasar por la limpieza: el vínculo queda
+    // huérfano y se lee como «sin vincular», no como un producto que ya no existe.
+    [Fact]
+    public async Task ALinkToAVariantThatNoLongerExistsReadsAsUnlinked()
+    {
+        _suppliers.Add(PurchaseOrderTestData.SupplierId, "Mayorista Central", linkedTenantId: Wholesaler);
+        var item = _wholesale.Add("001", 14000m, 15m, 11900m, 19m);
+        _links.Seed(SupplierProduct.LinkedTo(
+            TenantId, PurchaseOrderTestData.SupplierId, item.VariantId, "001", Guid.CreateVersion7(), PurchaseOrderTestData.Now));
+
+        var page = await Handler().HandleAsync(
+            new ListSupplierCatalogQuery(TenantId, PurchaseOrderTestData.SupplierId, null, 1, 50), Ct);
+
+        Assert.Null(Assert.Single(page.Items).OwnProduct);
     }
 
     [Fact]

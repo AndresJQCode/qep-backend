@@ -17,6 +17,8 @@ public sealed class TransitionPurchaseOrderAutoConfirmTests
     private readonly FakePurchasesUnitOfWork _unitOfWork = new();
     private readonly FakePurchasesAudit _audit = new();
     private readonly FakePurchasesSettingsRepository _settings = new();
+    private readonly FakeSupplierProductRepository _links = new();
+    private readonly FakeCatalogLookup _catalog = new();
 
     public TransitionPurchaseOrderAutoConfirmTests()
     {
@@ -39,7 +41,9 @@ public sealed class TransitionPurchaseOrderAutoConfirmTests
         new FakeWholesaleOrderIntake(),
         new PurchaseOrderEmailDelivery(new FakePurchaseOrderEmail(), new FakePurchaseOrderDocumentBuilder(), _unitOfWork, _audit),
         new FakeReceivingModeReader(),
-        _settings);
+        _settings,
+        _catalog,
+        new SupplierCostRecorder(_links, _catalog, new SupplierProductPreference(_links)));
 
     private Task<PurchaseOrderDetailDto> Transition(PurchaseOrder order, PurchaseOrderAction action) =>
         Handler().HandleAsync(new TransitionPurchaseOrderCommand(TenantId, order.Id.Value, order.Version, action), Ct);
@@ -59,6 +63,37 @@ public sealed class TransitionPurchaseOrderAutoConfirmTests
         Assert.Equal(1, _unitOfWork.Saves);
         var audit = Assert.Single(_audit.Entries);
         Assert.Equal(PurchasesAuditActions.Sent, audit.Action);
+    }
+
+    // Tarjeta 615, CA-3: el otro camino que confirma una orden externa. El costo confirmado va al vínculo en la misma transacción.
+    [Fact]
+    public async Task ConfirmingOnSendAlsoRecordsTheCost()
+    {
+        SwitchOn();
+        var variant = _catalog.Add("SEG-008", "Guante", 19m);
+        var order = _orders.Seed(PurchaseOrderTestData.Order([PurchaseOrderTestData.Line(2m, 150m, variantId: variant.VariantId)]));
+
+        await Transition(order, PurchaseOrderAction.Send);
+
+        Assert.Equal(PurchaseOrderStatus.Confirmed, order.Status);
+        var link = Assert.Single(_links.Links);
+        Assert.Equal((SupplierId: PurchaseOrderTestData.SupplierId, variant.VariantId, 150m, "COP", true), (link.SupplierId, link.VariantId!.Value, link.UnitCost!.Value, link.Currency, link.IsPreferred));
+        Assert.Equal(1, _unitOfWork.Saves);
+        Assert.Equal(1, _unitOfWork.Transactions);
+    }
+
+    // Sin el ajuste, enviar no confirma ni toca los vínculos, y no abre transacción.
+    [Fact]
+    public async Task SendingWithoutTheSwitchRecordsNothing()
+    {
+        var variant = _catalog.Add("SEG-008", "Guante", 19m);
+        var order = _orders.Seed(PurchaseOrderTestData.Order([PurchaseOrderTestData.Line(2m, 150m, variantId: variant.VariantId)]));
+
+        await Transition(order, PurchaseOrderAction.Send);
+
+        Assert.Equal(PurchaseOrderStatus.Sent, order.Status);
+        Assert.Empty(_links.Links);
+        Assert.Equal(0, _unitOfWork.Transactions);
     }
 
     [Fact]

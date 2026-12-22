@@ -160,6 +160,31 @@ public sealed class CustomerMergeReferencesTests
         Assert.Equal(new CustomerMergeReferenceCounts(Quotations: 2, Orders: 1, Conversations: 3, PosSales: 0, Deals: 1), counts);
     }
 
+    // Tarjeta 604: la vista previa no cuenta una cotización eliminada, pero la fusión sí la mueve: ninguna fila queda apuntando a un
+    // cliente fusionado.
+    [Fact]
+    public async Task DeletedQuotationsMoveButAreNotCounted()
+    {
+        await using var database = await StartDatabaseAsync();
+        await CreateReplicaTablesAsync(database);
+        var (survivor, merged) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        await AddRowAsync(database, "quotations.quotations", "client_id", TenantId, merged);
+        await AddRowAsync(database, "quotations.quotations", "client_id", TenantId, merged);
+        await ExecuteAsync(
+            database,
+            "UPDATE quotations.quotations SET deleted_at = now() WHERE ctid = (SELECT ctid FROM quotations.quotations LIMIT 1)");
+
+        await using var customers = CustomersFor(database);
+        var references = new CustomerMergeReferences(customers);
+        var counts = await references.CountAsync(TenantId, [merged], TestContext.Current.CancellationToken);
+        await references.MoveAsync(TenantId, survivor, [merged], TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, counts.Quotations);
+        Assert.Equal(
+            [survivor, survivor],
+            await CustomerIdsAsync(database, "quotations.quotations", "client_id", TenantId));
+    }
+
     // §4: el adaptador corre en la conexión y la transacción del CustomersDbContext; deshacerla deshace también lo movido.
     [Fact]
     public async Task TheMoveRunsInsideTheCustomersTransaction()
@@ -368,7 +393,7 @@ public sealed class CustomerMergeReferencesTests
             CREATE TABLE billing.charges (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id uuid NOT NULL, customer_id uuid NOT NULL);
             CREATE TABLE billing.customer_profiles (tenant_id uuid NOT NULL, customer_id uuid NOT NULL, assignee_member_id uuid NOT NULL,
                 updated_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (tenant_id, customer_id));
-            CREATE TABLE quotations.quotations (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id uuid NOT NULL, client_id uuid NOT NULL);
+            CREATE TABLE quotations.quotations (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id uuid NOT NULL, client_id uuid NOT NULL, deleted_at timestamptz);
             CREATE TABLE quotations.orders (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id uuid NOT NULL, client_id uuid);
             CREATE TABLE pos.sales (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id uuid NOT NULL, customer_id uuid NOT NULL,
                 customer_name text NOT NULL DEFAULT 'Foto de la venta');

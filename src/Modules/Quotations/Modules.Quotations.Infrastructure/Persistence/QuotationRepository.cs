@@ -7,6 +7,11 @@ namespace Modules.Quotations.Infrastructure.Persistence;
 
 internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuotationRepository
 {
+    // Tarjeta 604 (spec 2026-12-22 §2.5): las cotizaciones eliminadas (borrado lógico) no existen para ningún lector del
+    // repositorio. Toda consulta parte de aquí, salvo FindByExternalKeyAsync (la idempotencia de un agente de IA tiene que
+    // verlas: si no, el reintento chocaría con IX_quotations_tenant_external_key y caería en un 500) y los escritores.
+    private IQueryable<Quotation> Live => dbContext.Quotations.Where(quotation => quotation.DeletedAt == null);
+
     // Con tracking a proposito: los llamadores mutan el agregado y dependen de la unidad de
     // trabajo para persistirlo. El Include es obligatorio por dos razones, no solo una: sin el,
     // Items llega vacio en cada lectura, y sin las lineas viejas en el change tracker un
@@ -20,7 +25,7 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
     // calla el warning 20504 de EF (MultipleCollectionIncludeWarning).
     public Task<Quotation?> FindAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
-        dbContext.Quotations
+        Live
             .Include(quotation => quotation.Items)
             .Include(quotation => quotation.Parties)
             .AsSingleQuery()
@@ -32,7 +37,7 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
     // usa líneas ni partes.
     public Task<Quotation?> FindByEstimationTaskAsync(
         Guid tenantId, Guid taskId, CancellationToken cancellationToken) =>
-        dbContext.Quotations.SingleOrDefaultAsync(
+        Live.SingleOrDefaultAsync(
             quotation => quotation.TenantId == tenantId && quotation.ProjectEstimationTaskId == taskId,
             cancellationToken);
 
@@ -41,7 +46,7 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
     // en FindAsync.
     public Task<Quotation?> FindUntrackedAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
-        dbContext.Quotations
+        Live
             .AsNoTracking()
             .Include(quotation => quotation.Items)
             .Include(quotation => quotation.Parties)
@@ -52,7 +57,7 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
 
     public Task<QuotationHeader?> FindHeaderAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
-        dbContext.Quotations
+        Live
             .AsNoTracking()
             .Where(quotation => quotation.TenantId == tenantId && quotation.Id == quotationId)
             .Select(quotation => new QuotationHeader(quotation.Kind, quotation.ProjectStage != null))
@@ -114,7 +119,7 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
         int pageSize,
         CancellationToken cancellationToken)
     {
-        var query = dbContext.Quotations
+        var query = Live
             .AsNoTracking()
             .Where(quotation => quotation.TenantId == tenantId && quotation.ProjectStage != null);
 
@@ -180,7 +185,7 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
     }
 
     public async Task<IReadOnlyList<Quotation>> ListApprovedProjectPlansAsync(Guid tenantId, CancellationToken cancellationToken) =>
-        await dbContext.Quotations
+        await Live
             .AsNoTracking()
             .Where(quotation =>
                 quotation.TenantId == tenantId
@@ -274,7 +279,7 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
     {
         // Spec 2026-12-15 §2: una cotización con plan no está en la lista, ni en el histórico del cliente, ni en el Excel: los tres
         // salen de este filtro. Las ve la lista de Proyectos.
-        var query = dbContext.Quotations
+        var query = Live
             .AsNoTracking()
             .Where(quotation => quotation.TenantId == tenantId && quotation.ProjectStage == null);
 
@@ -342,7 +347,7 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
         }
 
         var ids = quotationIds.ToArray();
-        var found = await dbContext.Quotations
+        var found = await Live
             .AsNoTracking()
             .Where(quotation => quotation.TenantId == tenantId
                 && ids.Contains(quotation.Id)
@@ -366,7 +371,7 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
         }
 
         var ids = quotationIds.ToArray();
-        var found = await dbContext.Quotations
+        var found = await Live
             .AsNoTracking()
             .Where(quotation => quotation.TenantId == tenantId
                 && ids.Contains(quotation.Id)
@@ -389,7 +394,7 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
         }
 
         var ids = quotationIds.ToArray();
-        var rows = await dbContext.Quotations
+        var rows = await Live
             .AsNoTracking()
             .Where(quotation => quotation.TenantId == tenantId && ids.Contains(quotation.Id))
             .Select(quotation => new { quotation.Id, quotation.QuotationNumber })
@@ -434,7 +439,7 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
         await dbContext.QuotationHistoryEntries
             .AsNoTracking()
             .Where(entry => entry.QuotationId == quotationId
-                && dbContext.Quotations.Any(quotation =>
+                && Live.Any(quotation =>
                     quotation.Id == quotationId && quotation.TenantId == tenantId))
             .OrderByDescending(entry => entry.EventAt)
             .ThenByDescending(entry => entry.CreatedAt)

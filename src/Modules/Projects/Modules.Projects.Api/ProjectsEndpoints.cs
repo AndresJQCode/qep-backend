@@ -76,6 +76,13 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        // Spec 2026-12-22 (tarjeta 631): el plan de cobro. Es dinero, así que lleva su propio permiso y no projects.read ni projects.manage.
+        group.MapGet("/{id:guid}/billing", GetBillingAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Produces<ProjectBillingDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         group.MapPost("/{id:guid}/stories", CreateStoryAsync)
             .RequireAuthorization(ProjectsPermissions.Manage)
             .Accepts<CreateProjectStoryRequest>("application/json")
@@ -360,6 +367,10 @@ public static class ProjectsEndpoints
     private static async Task<IResult> GetProjectAsync(
         Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(new GetProjectQuery(tenantId, id), cancellationToken));
+
+    private static async Task<IResult> GetBillingAsync(
+        Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetProjectBillingQuery(tenantId, id), cancellationToken));
 
     private static async Task<IResult> GetStoryAsync(
         Guid tenantId, Guid id, Guid storyId, IRequestDispatcher dispatcher, HttpContext httpContext, CancellationToken cancellationToken) =>

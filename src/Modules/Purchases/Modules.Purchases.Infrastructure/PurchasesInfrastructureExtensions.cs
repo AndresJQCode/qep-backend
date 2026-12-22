@@ -31,6 +31,7 @@ public static class PurchasesInfrastructureExtensions
         services.AddScoped<IPurchaseOrderRepository, PurchaseOrderRepository>();
         services.AddScoped<IPurchaseOrderNumberGenerator, PurchaseOrderNumberGenerator>();
         services.AddScoped<IPurchasesSettingsRepository, PurchasesSettingsRepository>();
+        services.AddScoped<ISupplierProductRepository, SupplierProductRepository>();
         services.AddScoped<IPurchasesUnitOfWork, PurchasesUnitOfWork>();
         services.AddScoped<IPurchasesAuditPublisher, PurchasesAuditPublisher>();
         // Spec 2026-12-09: eliminar una empresa (y soltar las órdenes de otras que dependían de ella como mayorista).

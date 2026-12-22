@@ -169,8 +169,24 @@ public sealed class ProjectPricingValidator : AbstractValidator<SaveProjectPrici
             .Must(mode => Enum.TryParse<ProjectPricingMode>(mode, ignoreCase: true, out _) && !int.TryParse(mode, out _))
             .WithMessage("Elige cómo se precia el proyecto: por fase o un precio global.");
         RuleFor(request => request.BillingMode)
-            .Must(mode => Enum.TryParse<ProjectBillingMode>(mode, ignoreCase: true, out _) && !int.TryParse(mode, out _))
+            .Must(mode => TryBillingMode(mode, out _))
             .WithMessage("Elige cómo se cobra el proyecto: fijo o por lo ejecutado.");
+        // Tarjeta 637: ausente o null pasan (conservar o el último día del mes). Un valor que no es un entero de 1 a 28 se marca en
+        // cutDay; uno válido con un cobro que no es «por lo ejecutado» también. Si el cobro no se lee, sólo se marca billingMode.
+        RuleFor(request => request.CutDay)
+            .Cascade(CascadeMode.Stop)
+            .Must(cutDay => ProjectCutDayChoice.TryRead(cutDay, out var choice)
+                && choice.Day is >= ProjectPricingLimits.MinCutDay and <= ProjectPricingLimits.MaxCutDay)
+            .WithMessage(
+                $"El día de corte va de {ProjectPricingLimits.MinCutDay} a {ProjectPricingLimits.MaxCutDay}; déjalo vacío para cortar el último día del mes.")
+            .Must((request, cutDay) => !(TryBillingMode(request.BillingMode, out var mode) && !ProjectBillingTerms.AdmitsCutDay(mode)))
+            .WithMessage("El día de corte sólo aplica cuando se cobra por lo ejecutado.")
+            .When(request => request.CutDay.ValueKind is not (System.Text.Json.JsonValueKind.Undefined or System.Text.Json.JsonValueKind.Null));
+        RuleFor(request => request.AdvanceRequired)
+            .Must((request, _) => request.Milestones?.Any(milestone => milestone is not null
+                && IsTrigger(milestone.Trigger, ProjectMilestoneTrigger.Approval)) == true)
+            .When(request => request.AdvanceRequired == true)
+            .WithMessage("Para exigir el anticipo, agrega un hito que se cobre al aprobar.");
         RuleFor(request => request.GlobalPrice)
             .Must(IsPrice).When(request => request.GlobalPrice is not null).WithMessage(PriceMessage);
         RuleFor(request => request.PricesCurrency)
@@ -278,6 +294,9 @@ public sealed class ProjectPricingValidator : AbstractValidator<SaveProjectPrici
 
     private static bool IsPrice(decimal? price) =>
         price is { } value && value >= 0m && value <= ProjectPricingLimits.MaxPrice && decimal.Round(value, 2) == value;
+
+    private static bool TryBillingMode(string? value, out ProjectBillingMode mode) =>
+        Enum.TryParse(value, ignoreCase: true, out mode) && !int.TryParse(value, out _);
 
     private static bool IsTrigger(string? trigger, ProjectMilestoneTrigger expected) =>
         Enum.TryParse<ProjectMilestoneTrigger>(trigger, ignoreCase: true, out var parsed) && parsed == expected;

@@ -5,6 +5,26 @@ Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más r
 
 - 2026-12-22 — **Una factura electrónica ya puede tener como origen un cobro de proyecto en vez de un pedido (la base exige exactamente uno); se despliega antes que la rebanada que emite, porque un servidor viejo no la sabe leer.**
   Migración aditiva, sin rutas; rama `feature/invoicing-project-charge-source-675`, tarjeta https://trello.com/c/W6oTry22, deuda `mHYhGySV`.
+- 2026-12-22 — **El precio de una cotización de proyecto guarda el día de corte del cobro por horas (`cutDay`) y si el trabajo espera el anticipo (`advanceRequired`) en `PUT …/pricing`, su vista previa y el detalle.**
+  Sin migración (jsonb `project_plan_pricing`); rama `feature/project-quotation-cut-advance-637`, tarjeta https://trello.com/c/cYJqbQol.
+- 2026-12-22 — **Proyectos muestra el plan de cobro: `GET /projects/{id}/billing` con el permiso nuevo `projects.billing.manage` (de fábrica sólo `admin`), con los hitos y el soporte congelados al aprobar la cotización; sin tabla ni migración.**
+  Rama `feature/projects-billing-plan-631`, tarjeta https://trello.com/c/zWdaZkuD (rebanada 1 de 21).
+- 2026-12-22 — **Compras guarda por producto a quién se le compra: `GET /purchases/products/{productId}/suppliers` y `PUT`/`DELETE`/`preferred` sobre `/supplier-products/{id}`, proveedores externos con costo, un solo preferido por variante, costo confirmado al confirmar una orden externa y total recibido del ledger del WMS.**
+  Migración `AddProductSuppliers` (el `Up` no borra); rama `feature/purchases-product-suppliers-615`, tarjeta https://trello.com/c/GcHx3wUp.
+- 2026-12-22 — **Cierra la deuda de la 613: `link` con versión vieja responde siempre 412 (salvo que otro gane el vínculo), la foto del mayorista no se copia si el comprador ya no la ve, y se unifican las reglas del destino y las lecturas de códigos.**
+  Sin contrato HTTP nuevo ni migración; rama `chore/purchases-link-debt-628`, tarjeta https://trello.com/c/mcBxfcBQ.
+- 2026-12-22 — **Compras sólo recibe una orden con todas sus líneas vinculadas: la confirmación del mayorista deja de emparejar por código, el detalle dice cuáles faltan y `POST /orders/{orderId}/lines/{lineId}/link` vincula una línea y resuelve sus hermanas; recibir con líneas por vincular responde 422 `lines_unlinked`.**
+  Sin migración; rama `feature/purchases-receive-linked-613`, tarjeta https://trello.com/c/uOE6cKxa (deuda en https://trello.com/c/mcBxfcBQ).
+- 2026-12-22 — **Limpieza sin cambio de comportamiento del vínculo de productos del proveedor: `AddOrRelink` en el handler, `PurchasesCatalogDraft` como un solo valor y ayudantes de pruebas compartidos; los vínculos automáticos al confirmar siguen sin auditarse, ahora escrito en la regla.**
+  Rama `refactor/supplier-product-link-cleanup-627`, tarjeta https://trello.com/c/rkQ7mUlk (deuda de https://trello.com/c/hjOWWB4h).
+- 2026-12-22 — **Compras guarda a qué producto propio corresponde cada producto del proveedor (`purchases.supplier_products`); la confirmación del mayorista usa ese vínculo antes que el código, para que dos productos con el mismo código no compartan stock.**
+  Migración sólo aditiva con siembra de vínculos seguros; rutas `link-candidates` y `POST /supplier-products`; rama `feature/purchases-supplier-product-link-611`, tarjeta https://trello.com/c/hjOWWB4h.
+- 2026-12-22 — **El consumidor de Pipeline de `quotations.quotation.deleted.v1` queda documentado como red de seguridad: hoy ningún camino real lo recorre (`CanBeDeleted` excluye lo que genera foto).**
+  Sólo comentario y regla `quotations-pos-catalog.md`, sin cambio de código; rama `chore/quotation-deleted-consumer-626`, tarjeta https://trello.com/c/DY3aEnOj.
+- 2026-12-22 — **Se puede eliminar una cotización en borrador (borrado lógico `deleted_at`); Pipeline recibe `quotations.quotation.deleted.v1` y quita su vínculo y su foto.**
+  Migración sólo aditiva; referencia nueva Quotations → Audit; rama `feature/quotation-delete-604`, tarjeta https://trello.com/c/vq9JopIA.
+- 2026-12-22 — **`ValkeyStartupHostReadyTests.APortWithNobodyListeningIsNotReady` vuelve a pasar en Windows: el último error de la sonda ahí es `TimeoutException`, no `SocketException`.**
+  Sólo prueba, sin código de producción; rama `chore/valkey-startup-test-625`, tarjeta https://trello.com/c/bVhqDwkT.
 - 2026-12-22 — **Los 45 workers periódicos corren en un ciclo común (`PeriodicLoop`) y 5 recorren los tenants con `TenantSweep`, que siempre pregunta eliminación pedida y módulo apagado; una prueba de arquitectura rompe si alguien escribe su propio ciclo.**
   Sin migración ni contrato; desviaciones de comportamiento en el spec §2.4; rama `chore/periodic-workers-common-594`, tarjeta https://trello.com/c/KHQFD2qE, deuda `CGTXq0f5`.
 - 2026-12-22 — **Las dos ingestas de Mensajería comparten un solo ayudante para sostener al cliente de un hilo (`HoldForThreadAsync`), `HoldSurvivorAsync` corta un ciclo de fusiones y hay carreras en vivo de coexistencia, UTILITY y reintento de campaña.**

@@ -430,3 +430,19 @@ internal static class TestBoardComposer
             timers ?? new FakeStoryTimerRepository(),
             new ProjectsCaller(new FakeMembershipDirectory(memberId), context));
 }
+
+/// <summary>El plan de cobro congelado que Projects lee por su puerto: es el borde hacia Quotations (el adaptador real se prueba contra
+/// Postgres). No calcula nada: devuelve lo que la prueba le puso.</summary>
+internal sealed class FakeProjectsBillingPlanSource : IProjectsBillingPlanSource
+{
+    public Dictionary<Guid, ProjectsBillingPlan> Plans { get; } = [];
+
+    public Task<ProjectsBillingPlan?> FindAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken) =>
+        Task.FromResult(Plans.GetValueOrDefault(quotationId));
+}
+
+/// <summary>La moneda por defecto de la empresa, fija por prueba.</summary>
+internal sealed class FakeTenantDefaultCurrency(string currency = "COP") : ITenantDefaultCurrency
+{
+    public Task<string> GetAsync(Guid tenantId, CancellationToken cancellationToken) => Task.FromResult(currency);
+}

@@ -13,11 +13,48 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **`CustomerMergeReferences` también escribe en `loans.loans`** (`customer_id`, sin subir versión; las cuotas no guardan cliente). Es
   una sentencia más antes de la de Shopify, que sigue siendo la última. Renombrar esa columna compila y rompe la fusión en
   ejecución; la amarran `CustomerMergeReferencesTests` y `CustomerMergeAcrossModulesApiTests.TheRealAdapterRunsAgainstTheMigratedSchema`.
-- **`WmsCatalogReader.SearchVariantsAsync` lee `catalog.product_variants` y `catalog.products` por nombre** (`name`, `code`,
-  `barcode`, `is_active`, `position`, `tenant_id`, `v.id`; brechas de la consola G-1/G-2, spec 2026-11-28 bloques 2-3). Es SQL crudo en
-  Bootstrapper, con ILIKE escapado (`\`, `%`, `_`) y los dos `tenant_id` filtrados. Renombrar una columna compila y deja
-  `GET /wms/variants`, `/wms/variant-profiles/list` y `layout/products` en 500; lo amarran `VariantSearchApiTests` y
-  `WarehouseLayoutProductsApiTests`, que corren contra el esquema migrado.
+- **`CatalogVariantSearch` lee `catalog.product_variants` y `catalog.products` por nombre** (`name`, `code`,
+  `barcode`, `is_active`, `position`, `tenant_id`, `v.id`; brechas de la consola G-1/G-2, spec 2026-11-28 bloques 2-3; extraído de
+  `WmsCatalogReader.SearchVariantsAsync` en la tarjeta 611). Es SQL crudo en Bootstrapper, con ILIKE escapado (`\`, `%`, `_`) y los dos
+  `tenant_id` filtrados, y lo usan **dos** lectores: `WmsCatalogReader` (selector del WMS) y `PurchasesCatalogLookup.SearchVariantsAsync`
+  (candidatos de Compras, en cualquier estado). Renombrar una columna compila y deja `GET /wms/variants`, `/wms/variant-profiles/list`,
+  `layout/products` y `link-candidates` en 500; lo amarran `VariantSearchApiTests` y `WarehouseLayoutProductsApiTests`, que corren
+  contra el esquema migrado, y `SupplierProductApiTests.CandidatesMarkTheSameCodeAndSuggestAFreeOne` para la de Compras.
+- **`PurchasesCatalogLookup.FindExistingCodesAsync` lee `catalog.product_variants (tenant_id, code)` por nombre** (tarjeta 611,
+  `= ANY(...)` exacto y con mayúsculas, como el índice único de Catalog). Es SQL crudo en Bootstrapper sobre la conexión del
+  `CatalogDbContext`: lo usan `OwnCodeSuggester` (código sugerido y reintento al confirmar) y el alta del vínculo (409
+  `catalog.product.code_taken`). Renombrar una de esas columnas compila y deja `link-candidates` y `POST /supplier-products` en 500
+  (`42703`); lo amarran `SupplierProductApiTests.CandidatesMarkTheSameCodeAndSuggestAFreeOne` y `ACodeInUseIs409OnNewProductCode`.
+- **`PurchasesStockReader` lee `wms.v_stock_summary (tenant_id, variant_id, owner_id, on_hand)` y `wms.owners (id, tenant_id, kind)` por
+  nombre** (tarjeta 611). Es SQL crudo en Bootstrapper sobre la conexión del `PurchasesDbContext`: el existente de cada variante
+  propia es la suma entre bodegas del dueño `kind = 'Self'`, y con el módulo `wms` apagado devuelve `null` (no consulta). Renombrar
+  una de esas columnas, o el valor `'Self'`, compila y deja `link-candidates` en 500 (`42703`) con `wms` prendido, o el stock en 0 sin
+  error; lo amarran `SupplierProductApiTests.CandidatesMarkTheSameCodeAndSuggestAFreeOne` (WMS real, ajuste contabilizado) y
+  `SupplierProductConfirmationTests.TwoWholesalersWithTheSameCodeEndInTwoVariantsAndSeparateStocks` (recepción real).
+- **`PurchasesReceiptsReader` lee `wms.stock_movements (tenant_id, variant_id, reason, quantity, document_type, document_id)`,
+  `wms.receipts (id, tenant_id, inbound_document_id)`, `wms.inbound_documents (id, tenant_id, source_type, source_id)` y
+  `purchases.purchase_orders (id, tenant_id, supplier_id)` por nombre** (tarjeta 615, `receivedQuantity` de «Proveedores del
+  producto»). Es SQL crudo en Bootstrapper sobre la conexión del `PurchasesDbContext`, en una sola consulta para todas las variantes, y
+  **no va por contrato de servicio** porque Compras no referencia al WMS ni el WMS a Compras (`WmsLayerTests`) y el dato cruza los dos
+  esquemas en una suma. El ledger guarda la orden de **dos formas y las dos cuentan**: el inventario básico
+  (`document_type = 'PurchaseOrder'`, `document_id` = la orden) y la recepción del WMS (`'InboundDocument'`, `document_id` =
+  `wms.receipts.id`, que llega a la orden por `inbound_documents.source_id`). `reason = 'Receipt'` suma y `'ReturnToSupplier'` resta; lo
+  dañado o dado de baja no resta (entró, y el WMS ya lo cuenta como llegado). Una sola de las dos formas daría 0 o la mitad sin error.
+  Con el módulo `wms` apagado devuelve `null` y el lector de la lista cae a lo confirmado en las órdenes recibidas. Renombrar una de
+  esas columnas, el valor `'Receipt'`/`'ReturnToSupplier'` o un `document_type` compila y deja `GET …/products/{id}/suppliers` en 500
+  (`42703`) o el total en 0; lo amarra `PurchasesReceiptsReaderTests` del WMS (recepción real, devolución real, inventario básico por el
+  ledger, otro tenant y el módulo apagado).
+- **`CatalogProductDeletionCleanup` y `SupplierDeletionCleanup` borran `purchases.supplier_products` por nombre** (tarjeta 611): el
+  primero por `(tenant_id, variant_id)` en la transacción de Catalog, el segundo por `(tenant_id, supplier_id)` sobre la conexión del
+  `SuppliersDbContext`, ya con el candado exclusivo del proveedor. Renombrar una de esas columnas compila y deja el `DELETE` del
+  producto o del proveedor en 500 (`42703`); los amarran `SupplierProductCleanupTests` (esquema migrado). `supplier_products` también
+  está en `PurchasesTenantDataPurger` (`TenantDeletionCoverageTests`). Los dos borran por `(tenant_id, variant_id)` y por
+  `(tenant_id, supplier_id)`, así que alcanzan también a los vínculos de un proveedor **externo** (`supplier_variant_id` nulo; tarjeta
+  615): una columna nula no los deja fuera, y `SupplierProductCleanupTests` los siembra por el `POST` real.
+- **La migración `AddSupplierProducts` (Purchases) lee `catalog.product_variants (tenant_id, id)` por nombre** (tarjeta 611), con
+  guarda `to_regclass` (Catalog migra antes en `Program.cs`) y sólo en un `INSERT … SELECT`: el `Up` no tiene `DELETE`, `UPDATE`,
+  `DROP` ni `ALTER` sobre datos. Ya aplicada no vuelve a correr; renombrar las columnas sólo rompe una base nueva que la aplique
+  después. La amarra `SupplierProductsMigrationTests`, con una réplica a mano de `catalog.product_variants`.
 - **`WmsOperatorReachability` lee `notifications.push_devices (tenant_id, member_id)` por nombre** (spec WMS 2026-11-30 §5.2.4, R3), en SQL
   crudo sobre la conexión del `NotificationsDbContext` y sólo con `Notifications:Push:Provider = fcm`. Renombrar esas columnas compila y deja
   a todo operario sin hub como «no alcanzable» (con R4, sin ofertas), sin error: lo amarra
@@ -226,6 +263,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **La migración `AddBasePriceListsForWholesaleTenants` (Catalog) lee `tenancy.tenant_modules (tenant_id, module_key, status)` y
   `tenancy.tenant_deletions (tenant_id)` por nombre** (spec 2026-12-18, maestros por defecto), con guardas `to_regclass`. La amarra
   `BasePriceListBackfillMigrationTests`, que crea réplicas a mano de las dos tablas.
+- **Cuatro lectores leen también `quotations.quotations.deleted_at`** (tarjeta 604, borrado lógico de cotizaciones): `CatalogVariantUsageChecker` (la línea de una eliminada no cuenta como uso de la variante), `CompanyUsageChecker` (no hace usada a su compañía), `CustomerDeletionReferences` (no bloquea borrar su cliente) y `CustomerMergeReferences.CountAsync` (la vista previa de la fusión no la cuenta; `MoveAsync` sí la mueve, para que ninguna fila apunte a un cliente fusionado). Renombrar la columna compila y rompe en ejecución con `42703`. Las réplicas a mano de `CatalogVariantUsageCheckerTests`, `CompanyUsageCheckerTests` y `CustomerMergeReferencesTests` la declaran, y las gemelas contra el esquema migrado (`CompanyDeletionApiTests.TheRealUsageCheckerRunsAgainstTheMigratedSchema`, `CustomerMergeAcrossModulesApiTests.TheRealAdapterRunsAgainstTheMigratedSchema`, `VariantLinesMigrationTests.TheCatalogUsageQueryFindsTheBackfilledVariant`) las amarran. `QuotationsReportSource` la lee por LINQ y la ata el compilador.
 - **`AiDelegationSweep` lee `tenancy.tenant_deletions (tenant_id)` por nombre** (tarjeta 600): el `SELECT` de las delegaciones huérfanas
   suma `NOT EXISTS` sobre esa tabla (cualquier fila, en cualquier estado, como `TenantDeletionStateReader`) antes del `LIMIT`, para no
   interrumpir ni encolar `ReleaseRun` de una empresa con la eliminación pedida (la señal sale de la misma sentencia `FROM interrupted`,

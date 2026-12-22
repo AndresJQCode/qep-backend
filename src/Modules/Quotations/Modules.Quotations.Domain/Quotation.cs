@@ -314,6 +314,9 @@ public sealed class Quotation
     /// <summary>Cuándo se marcó como enviada (US-12). Null hasta ese momento.</summary>
     public DateTimeOffset? SentAt { get; private set; }
 
+    /// <summary>Tarjeta 604: borrado lógico. Null mientras la cotización esté viva; las lecturas excluyen las que lo traen.</summary>
+    public DateTimeOffset? DeletedAt { get; private set; }
+
     /// <summary>Referencia blanda al archivo PDF en el módulo Storage — el mismo mecanismo que
     /// <c>Product.ImageFileId</c>. Sin FK a propósito: ningún módulo de negocio referencia las
     /// tablas de otro. Que el archivo exista, sea del tenant y ya haya terminado de subir lo
@@ -828,6 +831,7 @@ public sealed class Quotation
         var plan = EnsureProjectPricingStageCore();
         // Antes de asignar nada: un precio rechazado no puede quedar aplicado a medias.
         var scope = ProjectPlanPricer.Price(plan.Scope, edit);
+        ProjectBillingTerms.Ensure(edit);
         var known = serviceTypes.Select(type => type.Id).ToHashSet();
         var referenced = edit.Items.Select(item => item.ServiceTypeId)
             .Append(edit.DefaultServiceTypeId)
@@ -852,7 +856,9 @@ public sealed class Quotation
             [.. serviceTypes],
             edit.Support,
             [.. edit.Milestones],
-            (ProjectPricing ?? Domain.ProjectPricing.Initial).ClientView);
+            (ProjectPricing ?? Domain.ProjectPricing.Initial).ClientView,
+            edit.CutDay,
+            edit.AdvanceRequired);
         var priced = plan with { Scope = scope };
         ProjectPricing = pricing;
         AssignProjectPlan(priced);
@@ -1894,6 +1900,27 @@ public sealed class Quotation
 
         Status = QuotationStatus.Voided;
         UpdatedBy = voidedBy;
+        UpdatedAt = occurredAt;
+        Version++;
+    }
+
+    /// <summary>Tarjeta 604: sólo se elimina un borrador que nunca salió (sin <see cref="SentAt"/>), sin plan de proyecto
+    /// y que no se eliminó ya. El pedido derivado no lo ve el agregado: lo pregunta quien elimina (el handler).</summary>
+    public bool CanBeDeleted =>
+        Status == QuotationStatus.Draft && SentAt is null && !HasProjectPlan && DeletedAt is null;
+
+    /// <summary>Tarjeta 604: borrado lógico. Deja la fila, marca <see cref="DeletedAt"/> y sube la versión; el estado
+    /// sigue en <see cref="QuotationStatus.Draft"/> para que ningún lector de estados conozca un valor nuevo. Si no se
+    /// cumple <see cref="CanBeDeleted"/> lanza: es la red del agregado, el handler ya respondió 409.</summary>
+    public void Delete(MemberId deletedBy, DateTimeOffset occurredAt)
+    {
+        if (!CanBeDeleted)
+        {
+            throw new InvalidOperationException("This quotation cannot be deleted.");
+        }
+
+        DeletedAt = occurredAt;
+        UpdatedBy = deletedBy;
         UpdatedAt = occurredAt;
         Version++;
     }

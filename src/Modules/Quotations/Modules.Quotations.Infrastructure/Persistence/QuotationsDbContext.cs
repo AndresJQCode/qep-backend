@@ -7,6 +7,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using Modules.Audit.Domain;
+using Modules.Audit.Infrastructure.Persistence;
 using Modules.Quotations.Domain;
 
 namespace Modules.Quotations.Infrastructure.Persistence;
@@ -44,6 +46,9 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
 
     internal DbSet<QuotationPdf> QuotationPdfs => Set<QuotationPdf>();
 
+    // Proyección de escritura de audit.entries (ExcludeFromMigrations): el módulo Audit es dueño de la tabla. Tarjeta 604, D-2.
+    internal DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
+
     internal DbSet<QuotationsOutboxMessage> Outbox => Set<QuotationsOutboxMessage>();
 
     internal DbSet<QuotationsInboxMessage> Inbox => Set<QuotationsInboxMessage>();
@@ -68,6 +73,7 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        AuditDbContext.ConfigureEntry(modelBuilder, ownsTable: false);
         ConfigureQuotation(modelBuilder);
         ConfigureQuotationItem(modelBuilder);
         ConfigureQuotationParty(modelBuilder);
@@ -214,6 +220,7 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
                 value => value.HasValue ? new MemberId(value.Value) : null);
         quotation.Property(value => value.UpdatedAt).HasColumnName("updated_at");
         quotation.Property(value => value.SentAt).HasColumnName("sent_at");
+        quotation.Property(value => value.DeletedAt).HasColumnName("deleted_at");
         quotation.Property(value => value.PdfFileId).HasColumnName("pdf_file_id");
         quotation.Property(value => value.Version)
             .HasColumnName("version")

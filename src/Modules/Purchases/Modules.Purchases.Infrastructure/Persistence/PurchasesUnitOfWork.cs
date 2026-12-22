@@ -38,6 +38,30 @@ internal sealed class PurchasesUnitOfWork(PurchasesDbContext dbContext) : IPurch
             throw new RequestConcurrencyException(
                 "concurrency.conflict", "The purchases settings were created by another request.", exception);
         }
+        // Tarjeta 611, CA-3: dos altas a la vez del mismo producto del proveedor (sin fila que bloquear, las dos insertan) y el
+        // índice único decide. Por nombre de índice: hay dos únicos en la tabla y devolver el código equivocado manda a corregir
+        // el campo equivocado.
+        catch (DbUpdateException exception) when (IsUniqueViolation(exception, PurchasesDbContext.SupplierProductLinkIndex))
+        {
+            throw new SupplierProductLinkConflictException(exception);
+        }
+        // Tarjeta 615: un proveedor externo tiene un solo vínculo por variante propia. Choca igual que el del mayorista: 409.
+        catch (DbUpdateException exception) when (IsUniqueViolation(exception, PurchasesDbContext.SupplierProductExternalIndex))
+        {
+            throw new SupplierProductLinkConflictException(exception);
+        }
+        // Tarjeta 615, CA-2: dos preferidos de la misma variante (el candado de la variante lo evita; el índice es la última red).
+        // Es la misma respuesta que una versión vieja: quien recibe el 412 relee la lista y elige otra vez, nunca un 500.
+        catch (DbUpdateException exception) when (IsUniqueViolation(exception, PurchasesDbContext.SupplierProductPreferredIndex))
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict", "Another supplier was marked as the preferred one at the same time.", exception);
+        }
+        // El código propio que eligió otro vínculo pendiente: se marca en el campo del código.
+        catch (DbUpdateException exception) when (IsUniqueViolation(exception, PurchasesDbContext.SupplierProductNewCodeIndex))
+        {
+            throw new OwnCodeTakenException(exception);
+        }
     }
 
     // Spec 2026-12-08: el lado del escritor de SupplierReferenceLock. Una orden nueva, o que cambia de proveedor, toma el
@@ -46,10 +70,15 @@ internal sealed class PurchasesUnitOfWork(PurchasesDbContext dbContext) : IPurch
     private static readonly ReferenceSource OrderSupplier =
         new(typeof(PurchaseOrder), nameof(PurchaseOrder.SupplierId), PurchasesConflicts.SupplierNotFoundCode);
 
+    // Tarjeta 611: el producto del proveedor también escribe supplier_id. Un vínculo nuevo, o que cambia de proveedor, toma el mismo
+    // compartido: sin él, el borrado del proveedor podría ganar la carrera y dejar el vínculo colgando (mayorista-compras.md).
+    private static readonly ReferenceSource LinkSupplier =
+        new(typeof(SupplierProduct), nameof(SupplierProduct.SupplierId), PurchasesConflicts.SupplierNotFoundCode);
+
     private Task<int> SaveHoldingSupplierReferencesAsync(CancellationToken cancellationToken) =>
         SupplierReferenceLock.Protocol.SaveHoldingAsync(
             dbContext,
-            ReferenceLock.Collect(dbContext.ChangeTracker, OrderSupplier),
+            ReferenceLock.Collect(dbContext.ChangeTracker, OrderSupplier, LinkSupplier),
             reference => PurchasesConflicts.SupplierNotFound(reference.Id),
             cancellationToken);
 

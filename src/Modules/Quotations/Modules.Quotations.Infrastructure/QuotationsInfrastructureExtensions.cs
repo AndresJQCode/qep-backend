@@ -52,6 +52,8 @@ public static class QuotationsInfrastructureExtensions
         // los DbContextOptions que registro AddDbContext. Ver IQuotationSendFailureLog.
         services.AddScoped<IQuotationSendFailureLog, QuotationSendFailureLog>();
         services.AddScoped<IQuotationAuditPublisher, QuotationAuditPublisher>();
+        // Tarjeta 604, D-2: auditoría atómica propia (nunca el IAuditRecorder de Tenancy: su DbContext no lo guarda este módulo).
+        services.AddScoped<IQuotationAuditRecorder, QuotationAuditRecorder>();
         // La cola de exportaciones (spec 2026-09-12): la tabla, la toma con SKIP LOCKED y los dos
         // eventos para Notifications. El runner que los usa se registra en Bootstrapper.
         services.AddScoped<IExportJobQueue, ExportJobQueue>();
