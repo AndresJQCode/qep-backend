@@ -5,8 +5,7 @@ using Modules.Projects.Domain;
 namespace Modules.Projects.UnitTests;
 
 /// <summary>Spec 2026-12-19 (historia nueva fuera del alcance, borrar y épicas), pasos 4 y 5: el orden de los handlers de crear y borrar
-/// una historia con los puertos como dobles. El proyecto en blanco no tiene factoría de dominio hasta la rebanada 4: lo cubre la prueba
-/// de integración.</summary>
+/// una historia con los puertos como dobles. El proyecto en blanco también se prueba aquí (tarjeta 643): toma el tipo por defecto.</summary>
 public sealed class ProjectBoardWritesHandlerTests
 {
     private static readonly Guid Tenant = Guid.Parse("01900000-0000-7000-8000-0000000000c1");
@@ -47,6 +46,95 @@ public sealed class ProjectBoardWritesHandlerTests
 
         _types.Add(type);
         return type;
+    }
+
+    private Project StoredBlankProject()
+    {
+        var project = Project.CreateBlank(Tenant, "Soporte mensual", Responsible, Guid.CreateVersion7(), "Verde Esencial S.A.S.", Now);
+        project.PullActivity();
+        _projects.Add(project);
+        return project;
+    }
+
+    private ServiceType StoredTypeOf(Guid tenantId, string name, bool isDefault = false)
+    {
+        var type = ServiceType.Create(
+            tenantId, name, new ServiceVariantSnapshot(Guid.CreateVersion7(), Guid.CreateVersion7(), name, "SRV-001"), Now);
+        if (isDefault)
+        {
+            type.MarkDefault(Now);
+        }
+
+        _types.Add(type);
+        return type;
+    }
+
+    private Task<ProjectStoryResult> CreateStoryAsync(Project project, Guid? serviceTypeId) => CreateHandler().HandleAsync(
+        new CreateProjectStoryCommand(
+            Tenant, project.Id, project.Version, new CreateProjectStoryRequest("Integración con la pasarela de pagos", null, serviceTypeId)),
+        CancellationToken.None);
+
+    [Fact]
+    public async Task ABlankProjectTakesTheDefaultServiceTypeWhenNoneIsSent()
+    {
+        var project = StoredBlankProject();
+        StoredTypeOf(Tenant, "Desarrollo");
+        var support = StoredTypeOf(Tenant, "Soporte", isDefault: true);
+
+        await CreateStoryAsync(project, null);
+
+        Assert.Equal(support.Id, project.Stories.Single().ServiceTypeId);
+        Assert.Equal(["title", "serviceTypeId"], _audit.ChangedFields.Single());
+        Assert.Equal(1, _unitOfWork.Saves);
+    }
+
+    [Fact]
+    public async Task ABlankProjectWithoutADefaultServiceTypeIsServiceTypeRequired()
+    {
+        var project = StoredBlankProject();
+        StoredTypeOf(Tenant, "Desarrollo");
+
+        var exception = await Assert.ThrowsAsync<ProjectsDomainException>(() => CreateStoryAsync(project, null));
+
+        Assert.Equal("projects.story.service_type_required", exception.Code);
+        Assert.Equal(["ServiceTypeId"], exception.FieldErrors.Keys);
+        AssertNothingSavedOrAudited();
+        Assert.Empty(project.Stories);
+    }
+
+    [Theory]
+    [InlineData("unknown")]
+    [InlineData("archived")]
+    [InlineData("other-tenant")]
+    public async Task ABlankProjectRejectsAnUnusableServiceType(string kind)
+    {
+        var project = StoredBlankProject();
+        StoredTypeOf(Tenant, "Soporte", isDefault: true);
+        var unusable = kind switch
+        {
+            "archived" => StoredType(archived: true).Id,
+            "other-tenant" => StoredTypeOf(Guid.CreateVersion7(), "Ajeno").Id,
+            _ => Guid.CreateVersion7(),
+        };
+
+        var exception = await Assert.ThrowsAsync<ProjectsDomainException>(() => CreateStoryAsync(project, unusable));
+
+        Assert.Equal("projects.story.service_type_not_found", exception.Code);
+        Assert.Equal(["ServiceTypeId"], exception.FieldErrors.Keys);
+        AssertNothingSavedOrAudited();
+        Assert.Empty(project.Stories);
+    }
+
+    [Fact]
+    public async Task AQuotationProjectDoesNotTakeTheDefaultServiceType()
+    {
+        var project = StoredProject();
+        StoredTypeOf(Tenant, "Soporte", isDefault: true);
+
+        var exception = await Assert.ThrowsAsync<ProjectsDomainException>(() => CreateStoryAsync(project, null));
+
+        Assert.Equal("projects.story.service_type_required", exception.Code);
+        AssertNothingSavedOrAudited();
     }
 
     private CreateProjectStoryHandler CreateHandler()
