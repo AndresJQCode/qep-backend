@@ -217,14 +217,19 @@ public sealed class ProjectBillingApiTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        // Con el anticipo exigido (tarjeta 638): el tablero trae el aviso, pero sin dinero para quien no tiene projects.billing.manage.
-        using var setup = await SetUpApprovedWithBillingAsync(factory, ProjectBillingMode.Fixed, advanceRequired: true);
+        // Con el anticipo exigido (tarjeta 638): el tablero trae el aviso, pero sin dinero para quien no tiene projects.billing.manage. La
+        // cotización congela además una tarifa trampa por rol (tarjeta 645): sólo sale por GET …/team y nunca por el tablero.
+        using var setup = await SetUpApprovedWithBillingAsync(
+            factory,
+            ProjectBillingMode.Fixed,
+            advanceRequired: true,
+            rates: [new ProjectRoleRate(DevelopmentRole, "Desarrollo", TrapRate)]);
         var projectId = await CreateProjectAsync(factory, setup);
         using var manager = CreateManager(factory);
         decimal[] amounts =
         [
             4000000m, 3000000m, 1000000m, 570000m, 4570000m, 5000000m, 950000m, 5950000m, 2000000m, 380000m, 2380000m, 500000m, 95000m,
-            595000m, 12500000m, TrapMilestoneAmount,
+            595000m, 12500000m, TrapMilestoneAmount, TrapRate,
         ];
 
         foreach (var url in new[] { ProjectsUrl(), $"{ProjectsUrl()}/{projectId}", $"{ProjectsUrl()}/{projectId}/quoted-scope" })
@@ -242,6 +247,9 @@ public sealed class ProjectBillingApiTests
         Assert.Equal(JsonValueKind.Null, hold.GetProperty("amount").ValueKind);
         Assert.False(hold.GetProperty("waivable").GetBoolean());
     }
+
+    // Una tarifa por hora que nada más trae: si el tablero la copiara de la cotización, esta prueba la vería.
+    private const decimal TrapRate = 8765432m;
 
     private static readonly string[] MoneyProperties = ["milestones", "totals", "currency"];
 
