@@ -23,7 +23,8 @@ namespace Bootstrapper;
 /// misma sentencia <c>FROM interrupted</c>, así que ese filtro cubre el cambio y la señal. La prueba
 /// <c>AiSessionSweeperTenantDeletionTests.AnOrphanDelegationOfATenantBeingDeletedIsNotInterrupted</c> comprueba que la delegación de esa
 /// empresa sigue <c>Live</c> y que no se encola su <c>ReleaseRun</c> (con una conversación real de la empresa que no la apunta, y la otra
-/// empresa como control: su delegación sí pasa a <c>Interrupted</c> con una señal).
+/// empresa como control: su delegación sí pasa a <c>Interrupted</c> con una señal). La prueba
+/// <c>ManyOrphanDelegationsOfATenantBeingDeletedDoNotHoldBackTheOthers</c> comprueba que un lote lleno de esa empresa no retrasa a la otra.
 /// </para>
 /// </summary>
 internal sealed class AiDelegationSweep(MessagingDbContext messaging) : IAiDelegationSweep

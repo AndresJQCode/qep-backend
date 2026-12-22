@@ -97,6 +97,38 @@ public sealed class AiSessionSweeperTenantDeletionTests
         Assert.Equal("Live", await DelegationStatusAsync(connectionString, deleted));
     }
 
+    /// <summary>
+    /// Una pasada del barrido toma una sola tanda (<c>BatchSize</c>) por la más vieja: si las delegaciones de la empresa en eliminación
+    /// ocuparan la tanda, la de la otra no volvería a interrumpirse. Un solo barrido, a propósito: varias esconderían ese retraso.
+    /// </summary>
+    [Fact]
+    public async Task ManyOrphanDelegationsOfATenantBeingDeletedDoNotHoldBackTheOthers()
+    {
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        using var factory = await OpenHostAsync(connectionString, TenantModuleKeys.All);
+        var oldest = DateTimeOffset.UtcNow - TimeSpan.FromDays(2);
+        var stuck = new List<(Guid Delegation, Guid Conversation)>();
+        for (var i = 0; i < AiSessionSweeper.BatchSize; i++)
+        {
+            stuck.Add(await SeedOrphanDelegationAsync(connectionString, Deleted, oldest.AddMinutes(i)));
+        }
+
+        var (kept, keptConversation) = await SeedOrphanDelegationAsync(connectionString, Kept, DateTimeOffset.UtcNow - TimeSpan.FromHours(1));
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, Deleted);
+
+        await SweepAsync(factory, sweeper => sweeper.SweepOrphanDelegationsAsync(Ct));
+
+        Assert.Equal("Interrupted", await DelegationStatusAsync(connectionString, kept));
+        Assert.Equal(1L, await ReleaseRunSignalsAsync(connectionString, Kept, keptConversation));
+        Assert.Equal(
+            0L,
+            await ScalarAsync<long>(connectionString, "SELECT count(*) FROM messaging.automation_inbox WHERE tenant_id = @tenant", ("tenant", Deleted)));
+        Assert.Equal(
+            (long)AiSessionSweeper.BatchSize,
+            await ScalarAsync<long>(connectionString, "SELECT count(*) FROM messaging.bot_delegations WHERE tenant_id = @tenant AND status = 'Live'", ("tenant", Deleted)));
+    }
+
     private static async Task<(Guid Delegation, Guid Conversation)> SeedOrphanDelegationAsync(
         string connectionString, Guid tenantId, DateTimeOffset? startedAt = null)
     {
