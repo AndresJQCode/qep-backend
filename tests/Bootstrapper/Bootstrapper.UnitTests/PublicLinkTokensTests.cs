@@ -1,4 +1,5 @@
 using BuildingBlocks.Application;
+using Qep.Testing;
 
 namespace Bootstrapper.UnitTests;
 
@@ -22,16 +23,15 @@ public sealed class PublicLinkTokensTests
             Convert.ToHexStringLower(PublicLinkTokens.HashOf("abc")));
     }
 
-    // Token de formato actual (bytes 0xE0..0xFF, con `-` y `_`) y su SHA-256, calculados fuera de QEP: los enlaces ya enviados siguen abriendo.
+    // Token de formato actual (bytes 0xE0..0xFF, con `-` y `_`) y su SHA-256, calculados fuera de QEP (IssuedPublicLinkToken, una sola
+    // copia con las pruebas de Cotizaciones y de Soporte): los enlaces ya enviados siguen abriendo.
     [Fact]
     public void AnAlreadyIssuedTokenKeepsItsShapeAndHash()
     {
-        const string token = "4OHi4-Tl5ufo6err7O3u7_Dx8vP09fb3-Pn6-_z9_v8";
-
-        Assert.True(PublicLinkTokens.IsWellFormed(token));
+        Assert.True(PublicLinkTokens.IsWellFormed(IssuedPublicLinkToken.Token));
         Assert.Equal(
-            "d90bad97384181273203dd0f8cc30e16a817bef7a51b026eb6bf0a7fcba3312a",
-            Convert.ToHexStringLower(PublicLinkTokens.HashOf(token)));
+            IssuedPublicLinkToken.TokenSha256,
+            Convert.ToHexStringLower(PublicLinkTokens.HashOf(IssuedPublicLinkToken.Token)));
     }
 
     [Theory]

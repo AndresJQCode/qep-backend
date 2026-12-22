@@ -228,7 +228,7 @@ public sealed class SupportSurveySender(
         var tenantId = new TenantId(ticket.TenantId);
         var slug = await tenantDirectory.GetSlugAsync(tenantId, cancellationToken)
             ?? throw new InvalidOperationException($"Tenant '{ticket.TenantId}' has no slug for the rating link.");
-        var token = SupportSurveyTokens.NewToken();
+        var token = PublicLinkTokens.NewToken();
         var result = await email.SendAsync(
             new SupportSurveyEmail(
                 address,
@@ -242,7 +242,7 @@ public sealed class SupportSurveySender(
         {
             case SupportChannelSendResult.Sent:
                 // H19: sólo el hash. Un reintento emite otro token: el del correo que falló nunca sirvió.
-                survey.MarkSent(SupportSurveyChannel.Email, null, SupportSurveyTokens.HashOf(token), now);
+                survey.MarkSent(SupportSurveyChannel.Email, null, PublicLinkTokens.HashOf(token), now);
                 break;
             case SupportChannelSendResult.Failed failed:
                 survey.Retry(failed.Code, now);
