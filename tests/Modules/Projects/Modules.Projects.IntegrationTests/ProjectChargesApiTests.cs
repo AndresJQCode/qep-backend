@@ -277,14 +277,7 @@ public sealed class ProjectChargesApiTests
 
         var responses = await SendFourChargeRequestsAsync(outsider, projectId, chargeId, TenantId, "projects_charge_other_tenant_forbidden.json");
 
-        foreach (var response in responses)
-        {
-            using (response)
-            {
-                Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-                Assert.Equal("authorization.denied", (await ProblemOfAsync(response)).Code);
-            }
-        }
+        await AssertAllAsync(responses, HttpStatusCode.Forbidden, "authorization.denied");
 
         await AssertChargeUntouchedAsync(biller, projectId);
     }
@@ -305,16 +298,25 @@ public sealed class ProjectChargesApiTests
         // Por su propia ruta, el proyecto ajeno es lo mismo que un id que no existe (D-13 del spec 631): no confirma que existe en otra empresa.
         var responses = await SendFourChargeRequestsAsync(outsider, projectId, chargeId, OtherTenantId, evidenceFile: null);
 
-        foreach (var response in responses)
-        {
-            using (response)
-            {
-                Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-                Assert.Equal("projects.project.not_found", (await ProblemOfAsync(response)).Code);
-            }
-        }
+        await AssertAllAsync(responses, HttpStatusCode.NotFound, "projects.project.not_found");
 
         await AssertChargeUntouchedAsync(biller, projectId);
+    }
+
+    /// <summary>Las respuestas de <see cref="SendFourChargeRequestsAsync"/>, en su orden: nombre de la ruta para el mensaje.</summary>
+    private static readonly string[] FourChargeRouteNames = ["MarkMilestone", "MarkSupport", "VoidMilestone", "VoidCharge"];
+
+    /// <summary>Todas las respuestas llevan el mismo status y código de error; si una falla, el mensaje nombra la ruta.</summary>
+    private static async Task AssertAllAsync(HttpResponseMessage[] responses, HttpStatusCode status, string code)
+    {
+        for (var index = 0; index < responses.Length; index++)
+        {
+            using var response = responses[index];
+            var route = FourChargeRouteNames[index];
+            Assert.True(response.StatusCode == status, $"{route}: expected {(int)status}, got {(int)response.StatusCode}");
+            var actual = (await ProblemOfAsync(response)).Code;
+            Assert.True(actual == code, $"{route}: expected code {code}, got {actual}");
+        }
     }
 
     /// <summary>Marcar un hito, marcar el soporte, anular un hito y anular un cobro: las cuatro rutas de cobros, sobre la ruta del tenant dado.</summary>
@@ -495,20 +497,22 @@ public sealed class ProjectChargesApiTests
 
         var first = VoidChargeAsync(biller, projectId, chargeId, new { reason = "Primer motivo" }, "\"1\"");
         var second = VoidChargeAsync(biller, projectId, chargeId, new { reason = "Segundo motivo" }, "\"1\"");
-        var both = Task.WhenAll(first, second);
-        await WaitForBlockedChargeUpdatesAsync(connectionString, expected: 2, both);
+        await WaitForBlockedChargeUpdatesAsync(connectionString, expected: 2, first, second);
         await hold.RollbackAsync(ct);
-        var responses = await both;
+        var responses = await Task.WhenAll(first, second);
         using var one = responses[0];
         using var two = responses[1];
 
         // La que pierde es siempre 412: la versión se compara antes de la regla del agregado, así que no puede salir already_voided.
         Assert.Equal([HttpStatusCode.OK, HttpStatusCode.PreconditionFailed], responses.Select(response => response.StatusCode).Order());
-        var winner = responses.Single(response => response.StatusCode == HttpStatusCode.OK);
-        var loser = responses.Single(response => response.StatusCode == HttpStatusCode.PreconditionFailed);
+        var winnerIndex = responses[0].StatusCode == HttpStatusCode.OK ? 0 : 1;
+        var winner = responses[winnerIndex];
+        var loser = responses[1 - winnerIndex];
         Assert.Equal("concurrency.conflict", (await ProblemOfAsync(loser)).Code);
+        // El motivo que quedó es el de la petición que ganó, no el de la otra.
+        var sentReason = winnerIndex == 0 ? "Primer motivo" : "Segundo motivo";
         var winnerReason = (await JsonOfAsync(winner, HttpStatusCode.OK)).GetProperty("voidReason").GetString();
-        Assert.True(winnerReason is "Primer motivo" or "Segundo motivo", $"Unexpected reason: {winnerReason}");
+        Assert.Equal(sentReason, winnerReason);
         var billing = await GetBillingAsync(biller, projectId);
         var listed = Assert.Single(billing.GetProperty("charges").EnumerateArray());
         Assert.Equal("Voided", listed.GetProperty("status").GetString());
@@ -517,17 +521,20 @@ public sealed class ProjectChargesApiTests
         Assert.Equal(1, await CountAuditEntriesAsync(factory, "projects.charge.voided", chargeId.ToString()));
     }
 
-    // Espera a que las dos anulaciones estén esperando su UPDATE sobre la fila retenida; si alguna termina antes (no llegó al UPDATE),
-    // la prueba falla acá y no se cuelga.
-    private static async Task WaitForBlockedChargeUpdatesAsync(string connectionString, int expected, Task work)
+    // Espera a que las anulaciones estén esperando su UPDATE sobre la fila retenida; en cuanto una de las peticiones termine
+    // (no llegó al UPDATE), la prueba falla acá con su status y cuerpo, y no se cuelga.
+    private static async Task WaitForBlockedChargeUpdatesAsync(
+        string connectionString, int expected, params Task<HttpResponseMessage>[] requests)
     {
         var deadline = DateTimeOffset.UtcNow.AddSeconds(30);
         while (DateTimeOffset.UtcNow < deadline)
         {
-            if (work.IsCompleted)
+            var early = requests.FirstOrDefault(request => request.IsCompleted);
+            if (early is not null)
             {
-                await work;
-                Assert.Fail("A void finished before reaching its UPDATE.");
+                var response = await early;
+                Assert.Fail($"A void answered before reaching its UPDATE: {(int)response.StatusCode} " +
+                    await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
             }
 
             await using var connection = new NpgsqlConnection(connectionString);
