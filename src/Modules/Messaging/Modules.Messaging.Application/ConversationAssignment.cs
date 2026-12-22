@@ -212,14 +212,13 @@ public sealed class ChangeConversationCustomerHandler(
         // candado compartido se toma en la transacción que guarda y, ya con él, se vuelve a comprobar el cliente: si el borrado ganó,
         // el mismo 422 de un cliente que no existe, y la conversación se queda con el que tenía.
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
-        if (await customerReferences.HoldAsync(command.TenantId, customerId, cancellationToken) is null)
-        {
-            throw new MessagingDomainException(MessagingErrorCodes.ConversationCustomerNotFound, "That customer does not exist in this tenant.");
-        }
+        // Fusionar clientes (tarjeta 602): si lo fusionaron mientras esto esperaba el candado, la conversación pasa al que queda.
+        var held = await customerReferences.HoldAsync(command.TenantId, customerId, cancellationToken)
+            ?? throw new MessagingDomainException(MessagingErrorCodes.ConversationCustomerNotFound, "That customer does not exist in this tenant.");
 
         ConversationConcurrency.EnsureVersion(conversation, command.ExpectedVersion);
         var now = steps.Now;
-        var summary = await steps.CommitAsync(command.TenantId, conversation, conversation.ChangeCustomer(customerId, member, now), now, cancellationToken);
+        var summary = await steps.CommitAsync(command.TenantId, conversation, conversation.ChangeCustomer(held, member, now), now, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return summary;
     }

@@ -68,12 +68,6 @@ public static class CustomerReferenceWrites
 
     private const string SurvivorSavepoint = "customer_reference_survivor";
 
-    /// <summary>El mismo candado, pero <c>true</c> también si el cliente está inactivo
-    /// (<see cref="CustomerReferenceLock.ExistenceOnly"/>). Sólo para Mensajería.</summary>
-    public static Task<bool> HoldExistingAsync(
-        DatabaseFacade database, Guid tenantId, Guid customerId, CancellationToken cancellationToken) =>
-        CustomerReferenceLock.ExistenceOnly.HoldAsync(database, tenantId, customerId, cancellationToken);
-
     /// <summary><see cref="ReferenceLock.Collect"/> sobre referencias a clientes.</summary>
     public static IReadOnlyList<CustomerReferenceToHold> Collect(ChangeTracker changeTracker, params CustomerReferenceSource[] sources) =>
         ReferenceLock.Collect(

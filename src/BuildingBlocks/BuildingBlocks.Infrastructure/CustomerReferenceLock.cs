@@ -8,8 +8,9 @@ namespace BuildingBlocks.Infrastructure;
 ///
 /// Las dos instancias comparten el prefijo de clave, así que toman el mismo candado y se excluyen con el borrado y la fusión; sólo
 /// cambia la consulta. <see cref="Protocol"/> exige además que el cliente esté activo: la fusión no borra al fusionado, lo deja
-/// inactivo, y quien escribe un registro nuevo no puede quedar apuntando a él. <see cref="ExistenceOnly"/> es la excepción de
-/// Mensajería, que recibe entrantes de clientes desactivados a mano y no puede perderlos.
+/// inactivo, y quien escribe un registro nuevo no puede quedar apuntando a él. <see cref="NotMerged"/> es la excepción de
+/// Mensajería, que recibe entrantes de clientes desactivados a mano y no puede perderlos: sólo rechaza al fusionado, y su escritor sigue
+/// <see cref="MergedInto"/> hasta el cliente que queda.
 /// </summary>
 public static class CustomerReferenceLock
 {
@@ -20,12 +21,6 @@ public static class CustomerReferenceLock
         KeyPrefix,
         (tenantId, customerId) =>
             $"SELECT EXISTS (SELECT 1 FROM customers.customers WHERE tenant_id = {tenantId} AND id = {customerId} AND is_active) AS \"Value\"");
-
-    public static readonly ReferenceLock ExistenceOnly = new(
-        "customer",
-        KeyPrefix,
-        (tenantId, customerId) =>
-            $"SELECT EXISTS (SELECT 1 FROM customers.customers WHERE tenant_id = {tenantId} AND id = {customerId}) AS \"Value\"");
 
     /// <summary>
     /// Para Mensajería: el cliente existe y no está fusionado (<c>merged_into_id IS NULL</c>), esté activo o no. Un desactivado a mano
