@@ -240,7 +240,8 @@ internal static class ProjectsQuotationSeed
         Assert.Equal(1, updated);
     }
 
-    /// <summary>La aprobación por SQL: estado <c>Approved</c> y <c>project_approval</c> con «App móvil» como única fase opcional aceptada.</summary>
+    /// <summary>La aprobación por SQL: estado <c>Approved</c>, <c>project_approval</c> con «App móvil» como única fase opcional aceptada y, desde la
+    /// tarjeta 638, un precio <c>Fixed</c> sin hitos ni exigencia del anticipo: una cotización aprobada siempre tiene precio y el tablero lo lee.</summary>
     public static async Task ApproveAsync(QepApiFactory factory, Guid quotationId)
     {
         var approval = new ProjectApproval(
@@ -252,8 +253,23 @@ internal static class ProjectsQuotationSeed
             [],
             null);
         var json = JsonSerializer.Serialize(approval, QuotationsJson);
+        var pricing = new ProjectPricing(
+            ProjectPricingMode.PerPhase,
+            null,
+            null,
+            ProjectBillingMode.Fixed,
+            [],
+            [],
+            new ProjectSupport(0, null, null),
+            [],
+            ProjectClientViewSettings.Default);
+        var pricingJson = JsonSerializer.Serialize(pricing, QuotationsJson);
         var updated = await ExecuteAsync(factory, context => context.Database.ExecuteSqlAsync(
-            $"UPDATE quotations.quotations SET status = 'Approved', project_approval = {json}::jsonb WHERE id = {quotationId}",
+            $"""
+            UPDATE quotations.quotations
+            SET status = 'Approved', project_plan_pricing = {pricingJson}::jsonb, project_approval = {json}::jsonb
+            WHERE id = {quotationId}
+            """,
             TestContext.Current.CancellationToken));
         Assert.Equal(1, updated);
     }
@@ -274,7 +290,11 @@ internal static class ProjectsQuotationSeed
     /// 2027-03-31 de la 631; con <see cref="ProjectMilestoneTrigger.Closing"/> el hito no lleva fecha.
     /// </summary>
     public static async Task ApproveWithBillingAsync(
-        QepApiFactory factory, Guid quotationId, ProjectBillingMode mode, ProjectMilestoneTrigger closingTrigger = ProjectMilestoneTrigger.Date)
+        QepApiFactory factory,
+        Guid quotationId,
+        ProjectBillingMode mode,
+        ProjectMilestoneTrigger closingTrigger = ProjectMilestoneTrigger.Date,
+        bool advanceRequired = false)
     {
         var fixedMode = mode == ProjectBillingMode.Fixed;
         var trapMilestones = new[] { AdvanceMilestone, DiscoveryDeliveryMilestone, ClosingMilestone }
@@ -290,7 +310,9 @@ internal static class ProjectsQuotationSeed
             [],
             new ProjectSupport(0, null, null),
             trapMilestones,
-            ProjectClientViewSettings.Default);
+            ProjectClientViewSettings.Default,
+            null,
+            advanceRequired);
         List<ProjectApprovedMilestone> milestones =
         [
             new(AdvanceMilestone, "Anticipo", ProjectMilestoneTrigger.Approval, null, null,
@@ -333,13 +355,16 @@ internal static class ProjectsQuotationSeed
 
     /// <summary>Como <see cref="SetUpApprovedAsync"/>, pero con la aprobación de <see cref="ApproveWithBillingAsync"/>.</summary>
     public static async Task<Setup> SetUpApprovedWithBillingAsync(
-        QepApiFactory factory, ProjectBillingMode mode, ProjectMilestoneTrigger closingTrigger = ProjectMilestoneTrigger.Date)
+        QepApiFactory factory,
+        ProjectBillingMode mode,
+        ProjectMilestoneTrigger closingTrigger = ProjectMilestoneTrigger.Date,
+        bool advanceRequired = false)
     {
         var members = await SeedMembersAsync(factory);
         var lead = CreateLeadClient(factory, members);
         var customerId = await CreateCustomerAsync(lead);
         var quotation = await CreateQuotationWithPlanAsync(factory, lead, members, customerId);
-        await ApproveWithBillingAsync(factory, quotation.Id, mode, closingTrigger);
+        await ApproveWithBillingAsync(factory, quotation.Id, mode, closingTrigger, advanceRequired);
         return new Setup(members, lead, customerId, quotation);
     }
 
