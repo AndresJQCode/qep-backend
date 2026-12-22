@@ -3,6 +3,7 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-22 — **Cobros de proyecto: pruebas de dos anulaciones simultáneas (200 y 412) y de otro tenant con datos reales (403 en las cuatro rutas, 404 en la propia), y `ProjectChargeTarget` pasa a `internal`.** Sólo pruebas y visibilidad, sin contrato ni migración; rama `chore/charges-test-debt-685`, tarjeta https://trello.com/c/oMzculFP.
 - 2026-12-22 — **Proyectos bloquea «En progreso» mientras no se pague el anticipo (638): 422 `projects.project.advance_unpaid` al mover, `advanceHold` en el tablero, `waitingAdvance` en la lista y `POST …/advance-requirement/waive` para quitar la exigencia con motivo.**
   El estado se calcula al leer; migración aditiva `AddProjectAdvanceWaivers`; rama `feature/project-advance-block-638`, tarjeta https://trello.com/c/3CKOJYZ7.
 - 2026-12-22 — **Projects traduce el interbloqueo (`40P01`) y el fallo de serialización (`40001`) al guardar: 412 `concurrency.conflict`, o 409 `quotation_has_project` con el `projectId` si ya hay ganador, en vez de 500.** Causa del 500 intermitente original sin confirmar; sin migración; rama `fix/two-creations-409-682`, tarjeta https://trello.com/c/47bOcMKv.

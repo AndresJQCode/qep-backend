@@ -28,7 +28,7 @@ public sealed class VoidProjectChargeValidator : AbstractValidator<VoidProjectCh
 
 /// <summary>Lo que se cobra: el hito o el soporte del plan congelado, con sus montos tal como la cotización los guardó. Nunca viene del cuerpo
 /// de la petición ni se recalcula.</summary>
-public sealed record ProjectChargeTarget(
+internal sealed record ProjectChargeTarget(
     ProjectChargeKind Kind, string Concept, string Currency, ProjectChargeAmounts Amounts, Guid? MilestoneId)
 {
     public const string SupportConcept = "Soporte";
@@ -189,7 +189,7 @@ public sealed class ProjectChargeWriter(
     // Los campos que cambian al marcar el pago y al quitarlo son los mismos.
     private static readonly string[] PaymentFields = ["status", "paidOn", "paymentNote"];
 
-    public Task<ProjectChargeDto> MarkAsync(
+    internal Task<ProjectChargeDto> MarkAsync(
         Guid tenantId, Project project, ProjectChargeTarget target, CancellationToken cancellationToken) =>
         CreateUnderLockAsync(
             tenantId,
@@ -206,7 +206,7 @@ public sealed class ProjectChargeWriter(
 
     /// <summary>Anula un hito pendiente, con el mismo candado del consecutivo que marcar (también ordena anular y marcar a la vez). Sólo se anula
     /// un hito que nadie ha tocado: con un cobro vivo es 409 (ya no está pendiente) y con uno ya anulado, 422.</summary>
-    public Task<ProjectChargeDto> VoidMilestoneAsync(
+    internal Task<ProjectChargeDto> VoidMilestoneAsync(
         Guid tenantId, Project project, ProjectChargeTarget target, string reason, CancellationToken cancellationToken)
     {
         var milestoneId = target.MilestoneId ?? throw new ArgumentException("Only a milestone can be voided without a charge.", nameof(target));
