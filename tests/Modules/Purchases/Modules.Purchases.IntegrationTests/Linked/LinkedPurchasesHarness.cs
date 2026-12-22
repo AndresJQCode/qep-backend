@@ -12,6 +12,7 @@ using Modules.Quotations.Application;
 using Modules.Tenancy.Domain;
 using Modules.Tenancy.Infrastructure.Persistence;
 using Modules.Wholesale.Application;
+using Qep.Testing;
 
 namespace Modules.Purchases.IntegrationTests.Linked;
 
@@ -198,6 +199,25 @@ internal static class LinkedPurchasesHarness
                 $"{(int)response.StatusCode} {response.RequestMessage?.RequestUri}: {await PurchasesApiHarness.BodyAsync(response)}");
         }
     }
+
+    /// <summary>POST del vínculo de un producto del proveedor; con <paramref name="evidence"/> deja la evidencia de la llamada.</summary>
+    public static async Task<HttpResponseMessage> PostLinkAsync(HttpClient client, Guid tenantId, object body, string? evidence = null)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/tenants/{tenantId}/purchases/supplier-products")
+        {
+            Content = JsonContent.Create(body),
+        };
+        var response = await client.SendAsync(request, Ct);
+        if (evidence is not null)
+        {
+            await ApiEvidence.WriteAsync(evidence, request, body, response);
+        }
+
+        return response;
+    }
+
+    public static async Task EnsureCreatedAsync(HttpResponseMessage response) =>
+        Assert.True(response.StatusCode == System.Net.HttpStatusCode.Created, await PurchasesApiHarness.BodyAsync(response));
 
     private static async Task<string> LatestTokenAsync(PurchasesApiHarness.QepApiFactory factory, Guid distributorId)
     {
