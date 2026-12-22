@@ -55,8 +55,10 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   cerrado, otra orden u otro tenant, y que abrir el documento espera mientras el candado está tomado).
 - **`CatalogProductDeletionCleanup` y `SupplierDeletionCleanup` borran `purchases.supplier_products` por nombre** (tarjeta 611): el
   primero por `(tenant_id, variant_id)` en la transacción de Catalog, el segundo por `(tenant_id, supplier_id)` sobre la conexión del
-  `SuppliersDbContext`, ya con el candado exclusivo del proveedor. Renombrar una de esas columnas compila y deja el `DELETE` del
-  producto o del proveedor en 500 (`42703`); los amarran `SupplierProductCleanupTests` (esquema migrado). `supplier_products` también
+  `SuppliersDbContext`, ya con el candado exclusivo del proveedor. `SupplierDeletionCleanup` además **lee `variant_id` por nombre**
+  (`SELECT DISTINCT variant_id … WHERE tenant_id, supplier_id AND variant_id IS NOT NULL`, tarjeta 690) para tomar el candado de cada
+  variante con `SupplierProductVariantLock.TakeAsync` antes del `DELETE`: la clave no se escribe en Bootstrapper. Renombrar una de esas
+  columnas compila y deja el `DELETE` del producto o del proveedor en 500 (`42703`); los amarran `SupplierProductCleanupTests` (esquema migrado). `supplier_products` también
   está en `PurchasesTenantDataPurger` (`TenantDeletionCoverageTests`). Los dos borran por `(tenant_id, variant_id)` y por
   `(tenant_id, supplier_id)`, así que alcanzan también a los vínculos de un proveedor **externo** (`supplier_variant_id` nulo; tarjeta
   615): una columna nula no los deja fuera, y `SupplierProductCleanupTests` los siembra por el `POST` real.

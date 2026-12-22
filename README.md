@@ -3168,7 +3168,9 @@ purchases.order.wholesaler_rejected` (el código interno queda en el log).
   externo para un mayorista vinculado (el `POST` lo rechazaría con 422); la confirmación no falla y el costo queda en la línea. **El preferido lo decide un solo lugar** (`SupplierProductPreference`): el primer vínculo de una variante, bajo el candado
   `pg_advisory_xact_lock(20261136, hashtext(tenant:variante))`; cambiarlo (`PUT …/preferred`) desmarca el anterior y marca el nuevo en dos
   guardados de una sola transacción, y quitar el preferido no promueve a otro; el `DELETE` del vínculo toma el mismo candado de la variante
-  antes de bloquear la fila (tarjeta 680), así que se turna con el alta y con el cambio de preferido de esa variante. `receivedQuantity` sale de las **entradas reales** del
+  antes de bloquear la fila (tarjeta 680), así que se turna con el alta y con el cambio de preferido de esa variante; **eliminar un
+  proveedor** toma antes (tarjeta 690) el de las variantes a las que apuntan sus vínculos, y todos los que bloquean una variante y sus
+  vínculos lo hacen en el mismo orden (variante, fila, y el proveedor al guardar). `receivedQuantity` sale de las **entradas reales** del
   ledger del WMS (`PurchasesReceiptsReader`, por SQL por nombre: inventario básico y recepción del WMS, restando lo devuelto al
   proveedor) y, sin inventario activo o con un producto que no lo maneja, de lo confirmado en las órdenes recibidas.
 - **Comparar proveedores de un producto y llevarlo al borrador de otro** (tarjeta 617, spec
