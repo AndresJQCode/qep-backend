@@ -74,11 +74,6 @@ public sealed class BasePriceListOnWholesaleActivationTests(OwnTenancyHost host)
 
     private RoleTemplatesFactory Factory() => host.Factory(connectionString => new RoleTemplatesFactory(connectionString));
 
-    private static async Task<IReadOnlyList<PriceListSummaryDto>> ListsAsync(RoleTemplatesFactory factory, Registered tenant)
-    {
-        using var client = StubClient(factory, Guid.CreateVersion7(), tenant.TenantId, PriceListPermissions);
-        var lists = await client.GetFromJsonAsync<PriceListsResponse>(
-            $"/api/v1/tenants/{tenant.TenantId}/catalog/price-lists", Ct);
-        return lists!.Items;
-    }
+    private static Task<IReadOnlyList<PriceListSummaryDto>> ListsAsync(RoleTemplatesFactory factory, Registered tenant) =>
+        ListPriceListsAsync(factory, tenant.TenantId);
 }

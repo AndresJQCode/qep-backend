@@ -84,6 +84,9 @@ public sealed class WholesaleBasePriceListActivationTests
             Calls.Add(tenantId);
             return Task.FromResult<Guid?>(Guid.CreateVersion7());
         }
+
+        public Task<Guid?> SeedBaseListOnceAsync(Guid tenantId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 
     private sealed class CapturingLogger : ILogger<WholesaleBasePriceListActivation>

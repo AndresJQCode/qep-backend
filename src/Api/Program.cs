@@ -691,6 +691,10 @@ await app.Services.RunUnderStartupLockAsync(async (services, cancellationToken) 
     // Spec 2026-11-25 (roles por tenant): después de la semilla, que crea tenants. Siembra los roles de las plantillas en todo
     // tenant sin la marca; si falla, el arranque falla.
     await services.SeedTenantRolesAsync(cancellationToken);
+
+    // Spec 2026-12-22 (tarjeta 596): «Lista base» de los tenants con `wholesale` y sin marca, también los de la semilla. Después de
+    // la semilla, que crea tenants; un fallo de un tenant se registra y no tumba el arranque.
+    await services.SeedBasePriceListsAsync(cancellationToken);
 }, app.Lifetime.ApplicationStopping);
 
 await app.RunAsync();
