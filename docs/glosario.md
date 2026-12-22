@@ -120,6 +120,14 @@ Fases, ítems y horas reutilizables, sin precios.
 **Precio fijo del envío** (`shippingPrice`):
 Valor por moneda de la tienda que suma el envío a domicilio, IVA incluido con la tasa de IVA del flete del **Espacio de trabajo**; 0 es envío gratis.
 
+**Producto del proveedor** (`SupplierProduct`):
+Vínculo entre un producto propio y el que vende un **Proveedor**, con su código y su costo.
+_Evitar:_ equivalencia, homologación.
+
+**Proveedor** (`Supplier`):
+A quien se le compra, sea un mayorista en QEP o externo.
+_Evitar:_ vendedor.
+
 **Proveedor de facturación** (`InvoicingProvider`):
 Servicio externo con el que una **Empresa** emite sus facturas.
 _Evitar:_ proveedor, a secas.

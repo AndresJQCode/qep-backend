@@ -49,4 +49,13 @@ public static class PurchasesErrorCodes
 
     /// <summary>422: el tenant recibe con el WMS (<c>receiving_enabled</c>), así que la orden no se recibe a mano (spec T3a §5.6.1).</summary>
     public const string ReceiveByWms = "purchases.order.receive_by_wms";
+
+    /// <summary>409: el producto del proveedor ya tiene un vínculo en el tenant (tarjeta 611, CA-3).</summary>
+    public const string SupplierProductAlreadyLinked = "purchases.supplier_product.already_linked";
+
+    /// <summary>
+    /// 409: el código propio que se eligió para el producto nuevo ya lo usa una variante propia u otro vínculo pendiente. Es el
+    /// código de Catalog, no uno de Compras: la pantalla ya lo conoce (en Catalog el mismo código responde 422).
+    /// </summary>
+    public const string OwnCodeTaken = "catalog.product.code_taken";
 }

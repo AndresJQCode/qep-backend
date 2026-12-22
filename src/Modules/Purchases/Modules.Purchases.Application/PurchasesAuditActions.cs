@@ -27,8 +27,13 @@ public static class PurchasesAuditActions
     /// (<see cref="Guid.Empty"/>).</summary>
     public const string SupplierTenantReleased = "purchases.order.supplier_tenant_released";
 
+    /// <summary>Tarjeta 611: se vinculó un producto del proveedor con uno propio (existente o por crear).</summary>
+    public const string SupplierProductLinked = "purchases.supplier_product.linked";
+
     public static class Resources
     {
+        public const string SupplierProduct = "supplier_product";
+
         public const string PurchaseOrder = "purchase_order";
 
         public const string PurchasesSettings = "purchases_settings";

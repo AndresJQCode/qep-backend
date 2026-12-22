@@ -86,10 +86,22 @@ internal sealed class FakePurchasesUnitOfWork : IPurchasesUnitOfWork
 
     public int Transactions { get; private set; }
 
+    /// <summary>Corre antes de guardar: una prueba lo usa para que «otra petición» gane la carrera justo antes del guardado.</summary>
+    public Action? OnSave { get; set; }
+
+    /// <summary>Con valor, el guardado lanza esto (el choque de un índice único que traduce el unit of work real).</summary>
+    public Exception? SaveFailure { get; set; }
+
     public Task SaveChangesAsync(CancellationToken cancellationToken)
     {
         // Como EF: con el token ya cancelado no guarda nada.
         cancellationToken.ThrowIfCancellationRequested();
+        OnSave?.Invoke();
+        if (SaveFailure is { } failure)
+        {
+            throw failure;
+        }
+
         Saves++;
         return Task.CompletedTask;
     }
@@ -302,7 +314,34 @@ internal sealed class FakePurchasesCatalogWriter : IPurchasesCatalogWriter
         Existing[code] = created;
         return Task.FromResult(new PurchasesCatalogEntry(created, Created: true, ProductId: created));
     }
+
+    /// <summary>Cada alta de un producto de vínculo pendiente (nunca reutiliza), en el orden en que llegó.</summary>
+    public List<(string Code, string Name, string Currency, decimal? UnitCost)> CreateCalls { get; } = [];
+
+    // Como el real: un código que ya usa un producto es catalog.product.code_taken, nunca una variante reutilizada.
+    public Task<PurchasesCatalogEntry> CreateVariantAsync(
+        Guid tenantId, string code, string name, string currency, decimal? unitCost, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        CreateCalls.Add((code, name, currency, unitCost));
+        if (Failing.Contains(code))
+        {
+            throw new InvalidOperationException($"Could not create '{code}'.");
+        }
+
+        if (Existing.ContainsKey(code))
+        {
+            throw new FakeCodeTakenException();
+        }
+
+        var created = Guid.CreateVersion7();
+        Existing[code] = created;
+        return Task.FromResult(new PurchasesCatalogEntry(created, Created: true, ProductId: created));
+    }
 }
+
+/// <summary>El 422 <c>catalog.product.code_taken</c> de Catalog, que Compras reconoce por su código y no por su tipo.</summary>
+internal sealed class FakeCodeTakenException()
+    : BuildingBlocks.Domain.DomainException(PurchasesErrorCodes.OwnCodeTaken, "Another product already uses that code.");
 
 /// <summary>El copiador de imágenes del mayorista: anota lo pedido, o falla si se le indica.</summary>
 internal sealed class FakePurchasesProductImages : IPurchasesProductImages

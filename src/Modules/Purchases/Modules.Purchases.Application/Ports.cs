@@ -131,8 +131,11 @@ public interface IPurchasesSupplierLookup
     Task<IReadOnlyList<Guid>> SearchIdsAsync(Guid tenantId, string search, int take, CancellationToken cancellationToken);
 }
 
-/// <summary>Una variante del catálogo con lo que la línea copia: código, nombre visible y tasa de IVA actual (0 sin tasa).</summary>
-public sealed record PurchasesVariantRef(Guid VariantId, string Code, string Name, decimal TaxRatePercent);
+/// <summary>
+/// Una variante del catálogo con lo que la línea copia: código, nombre visible y tasa de IVA actual (0 sin tasa).
+/// <c>TracksInventory</c> es si el producto maneja inventario (tarjeta 611: el stock propio sólo se muestra a quien lo maneja).
+/// </summary>
+public sealed record PurchasesVariantRef(Guid VariantId, string Code, string Name, decimal TaxRatePercent, bool TracksInventory = true);
 
 /// <summary>La foto de una línea ya resuelta: la URL pública y la de la miniatura del mismo archivo; <c>null</c> sin foto.</summary>
 public sealed record PurchasesLineImage(string? ImageUrl, string? ThumbnailUrl);
@@ -148,6 +151,35 @@ public interface IPurchasesCatalogLookup
     /// existe o cuya foto no se resuelve no viene o viene con nulos: nunca falla por una foto.
     /// </summary>
     Task<IReadOnlyDictionary<Guid, PurchasesLineImage>> FindImagesAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Cuáles de esos códigos ya los usa una variante propia (de cualquier estado). Igualdad exacta, con mayúsculas: es la del índice
+    /// único <c>(tenant_id, code)</c> de Catalog, así que «abc» y «ABC» son dos códigos libres entre sí.
+    /// </summary>
+    Task<IReadOnlySet<string>> FindExistingCodesAsync(
+        Guid tenantId, IReadOnlyCollection<string> codes, CancellationToken cancellationToken);
+
+    /// <summary>La variante propia con ese código exacto, o <c>null</c>.</summary>
+    Task<PurchasesVariantRef?> FindVariantByCodeAsync(Guid tenantId, string code, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Hasta <paramref name="take"/> variantes propias en cualquier estado (D-6), por nombre del producto. <paramref name="search"/>
+    /// busca en nombre, código y código de barras exacto; sin texto trae las primeras. Es la misma búsqueda del selector de
+    /// variantes del WMS (<c>CatalogVariantSearch</c>).
+    /// </summary>
+    Task<IReadOnlyList<PurchasesVariantRef>> SearchVariantsAsync(
+        Guid tenantId, string? search, int take, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// El existente propio de cada variante (tarjeta 611): <c>on_hand</c> del dueño propio sumado entre bodegas; adaptador en
+/// Bootstrapper sobre el WMS. Devuelve <c>null</c> con el módulo <c>wms</c> apagado (no hay inventario que mostrar). Una variante
+/// sin saldo no viene en el diccionario: quien llama decide si es 0 o «sin inventario».
+/// </summary>
+public interface IPurchasesStockReader
+{
+    Task<IReadOnlyDictionary<Guid, decimal>?> FindOnHandAsync(
         Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken);
 }
 
@@ -165,6 +197,34 @@ public interface IPurchasesMemberDirectory
 public interface IReceivingModeReader
 {
     Task<bool> IsReceivingEnabledAsync(Guid tenantId, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Los productos del proveedor (tarjeta 611, <c>purchases.supplier_products</c>): a qué producto propio corresponde cada producto
+/// de un proveedor. Todo acotado al tenant.
+/// </summary>
+public interface ISupplierProductRepository
+{
+    /// <summary>Los vínculos del proveedor para esas variantes suyas, sin rastreo.</summary>
+    Task<IReadOnlyList<SupplierProduct>> FindManyAsync(
+        Guid tenantId, Guid supplierId, IReadOnlyCollection<Guid> supplierVariantIds, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Igual, con rastreo y <c>FOR UPDATE</c>, <b>ordenado por id</b> para que dos transacciones tomen los candados en el mismo
+    /// orden. Sin fila no hay qué bloquear: el alta concurrente la frena el índice único (<c>PurchasesUnitOfWork</c>).
+    /// </summary>
+    Task<IReadOnlyList<SupplierProduct>> FindManyForUpdateAsync(
+        Guid tenantId, Guid supplierId, IReadOnlyCollection<Guid> supplierVariantIds, CancellationToken cancellationToken);
+
+    /// <summary>Los vínculos que apuntan a esas variantes propias (de cualquier proveedor), sin rastreo.</summary>
+    Task<IReadOnlyList<SupplierProduct>> ListByVariantsAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken);
+
+    /// <summary>Cuáles de esos códigos ya eligió un vínculo pendiente del tenant.</summary>
+    Task<IReadOnlySet<string>> FindPendingCodesAsync(
+        Guid tenantId, IReadOnlyCollection<string> codes, CancellationToken cancellationToken);
+
+    void Add(SupplierProduct link);
 }
 
 /// <summary>

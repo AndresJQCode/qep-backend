@@ -57,9 +57,9 @@ internal sealed class FakeCatalogLookup : IPurchasesCatalogLookup
 {
     public Dictionary<Guid, PurchasesVariantRef> Variants { get; } = [];
 
-    public PurchasesVariantRef Add(string code, string name, decimal taxRatePercent)
+    public PurchasesVariantRef Add(string code, string name, decimal taxRatePercent, bool tracksInventory = true)
     {
-        var variant = new PurchasesVariantRef(Guid.CreateVersion7(), code, name, taxRatePercent);
+        var variant = new PurchasesVariantRef(Guid.CreateVersion7(), code, name, taxRatePercent, tracksInventory);
         Variants[variant.VariantId] = variant;
         return variant;
     }
@@ -73,6 +73,38 @@ internal sealed class FakeCatalogLookup : IPurchasesCatalogLookup
             .ToDictionary(id => id, id => Variants[id]);
         return Task.FromResult(found);
     }
+
+    // Igualdad ordinal, como el índice único de Catalog (tenant_id, code).
+    public Task<IReadOnlySet<string>> FindExistingCodesAsync(
+        Guid tenantId, IReadOnlyCollection<string> codes, CancellationToken cancellationToken)
+    {
+        IReadOnlySet<string> found = Variants.Values
+            .Select(variant => variant.Code)
+            .Where(code => codes.Contains(code))
+            .ToHashSet(StringComparer.Ordinal);
+        return Task.FromResult(found);
+    }
+
+    /// <summary>Cada búsqueda de variantes propias: el texto y el tope que llegaron.</summary>
+    public List<(string? Search, int Take)> SearchRequests { get; } = [];
+
+    // Por nombre, como el adaptador; sin texto trae las primeras.
+    public Task<IReadOnlyList<PurchasesVariantRef>> SearchVariantsAsync(
+        Guid tenantId, string? search, int take, CancellationToken cancellationToken)
+    {
+        SearchRequests.Add((search, take));
+        IReadOnlyList<PurchasesVariantRef> found = Variants.Values
+            .Where(variant => search is null
+                || variant.Name.Contains(search, StringComparison.OrdinalIgnoreCase)
+                || variant.Code.Contains(search, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(variant => variant.Name, StringComparer.Ordinal)
+            .Take(take)
+            .ToList();
+        return Task.FromResult(found);
+    }
+
+    public Task<PurchasesVariantRef?> FindVariantByCodeAsync(Guid tenantId, string code, CancellationToken cancellationToken) =>
+        Task.FromResult(Variants.Values.FirstOrDefault(variant => string.Equals(variant.Code, code, StringComparison.Ordinal)));
 
     public Dictionary<Guid, PurchasesLineImage> Images { get; } = [];
 
@@ -126,4 +158,72 @@ internal sealed class FakePurchasesSettingsRepository : IPurchasesSettingsReposi
         Task.FromResult(Rows.GetValueOrDefault(tenantId));
 
     public void Add(PurchasesSettings settings) => Rows[settings.TenantId] = settings;
+}
+
+/// <summary>Los productos del proveedor en memoria, acotados al tenant como el repositorio real (tarjeta 611).</summary>
+internal sealed class FakeSupplierProductRepository : ISupplierProductRepository
+{
+    public List<SupplierProduct> Links { get; } = [];
+
+    /// <summary>Corre justo después de tomar el candado, antes de que el llamador siga: otra petición confirma ahí.</summary>
+    public Action? AfterLock { get; set; }
+
+    public SupplierProduct Seed(SupplierProduct link)
+    {
+        Links.Add(link);
+        return link;
+    }
+
+    public Task<IReadOnlyList<SupplierProduct>> FindManyAsync(
+        Guid tenantId, Guid supplierId, IReadOnlyCollection<Guid> supplierVariantIds, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<SupplierProduct>>(
+            Links
+                .Where(link => link.TenantId == tenantId && link.SupplierId == supplierId
+                    && supplierVariantIds.Contains(link.SupplierVariantId))
+                .ToList());
+
+    public async Task<IReadOnlyList<SupplierProduct>> FindManyForUpdateAsync(
+        Guid tenantId, Guid supplierId, IReadOnlyCollection<Guid> supplierVariantIds, CancellationToken cancellationToken)
+    {
+        var found = await FindManyAsync(tenantId, supplierId, supplierVariantIds, cancellationToken);
+        AfterLock?.Invoke();
+        return found;
+    }
+
+    public Task<IReadOnlyList<SupplierProduct>> ListByVariantsAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<SupplierProduct>>(
+            Links.Where(link => link.TenantId == tenantId && link.VariantId is { } id && variantIds.Contains(id)).ToList());
+
+    public Task<IReadOnlySet<string>> FindPendingCodesAsync(
+        Guid tenantId, IReadOnlyCollection<string> codes, CancellationToken cancellationToken)
+    {
+        IReadOnlySet<string> found = Links
+            .Where(link => link.TenantId == tenantId && link.NewProductCode is { } code && codes.Contains(code))
+            .Select(link => link.NewProductCode!)
+            .ToHashSet(StringComparer.Ordinal);
+        return Task.FromResult(found);
+    }
+
+    public void Add(SupplierProduct link) => Links.Add(link);
+}
+
+/// <summary>
+/// El existente propio por variante (tarjeta 611). <see cref="WmsOn"/> apagado es el módulo <c>wms</c> apagado: el puerto devuelve
+/// <c>null</c>. Una variante sin saldo no viene, como la consulta real.
+/// </summary>
+internal sealed class FakeStockReader : IPurchasesStockReader
+{
+    public bool WmsOn { get; set; } = true;
+
+    public Dictionary<Guid, decimal> OnHand { get; } = [];
+
+    public Task<IReadOnlyDictionary<Guid, decimal>?> FindOnHandAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken)
+    {
+        IReadOnlyDictionary<Guid, decimal>? found = WmsOn
+            ? variantIds.Where(OnHand.ContainsKey).Distinct().ToDictionary(id => id, id => OnHand[id])
+            : null;
+        return Task.FromResult(found);
+    }
 }

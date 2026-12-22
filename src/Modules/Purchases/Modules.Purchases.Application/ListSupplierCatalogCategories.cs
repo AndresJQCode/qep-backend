@@ -27,11 +27,8 @@ public sealed class ListSupplierCatalogCategoriesHandler(
         ListSupplierCatalogCategoriesQuery query, CancellationToken cancellationToken)
     {
         PurchasesAuthorization.EnsureAuthorized(executionContext, query.TenantId, PurchasesPermissions.OrderManage);
-        var supplier = await suppliers.FindAsync(query.TenantId, query.SupplierId, cancellationToken)
-            ?? throw PurchasesConflicts.SupplierNotFound(query.SupplierId);
-        var wholesalerTenantId = supplier.LinkedTenantId
-            ?? throw new PurchasesDomainException(
-                PurchasesErrorCodes.SupplierNotLinked, "The supplier is not a wholesaler in QEP.");
+        var wholesalerTenantId = await LinkedSupplierGuard.RequireAsync(
+            suppliers, query.TenantId, query.SupplierId, cancellationToken);
 
         var categories = await wholesaleCatalog.ListCategoriesAsync(query.TenantId, wholesalerTenantId, cancellationToken);
         return new SupplierCatalogCategoriesDto(
