@@ -122,7 +122,7 @@ public sealed class LinkSupplierProductHandler(
         }
     }
 
-    // Without a row it creates one; with an orphan it changes its target: the unique index does not allow a second row.
+    // Sin fila crea una; con una huérfana le cambia el destino: el índice único no admite una segunda.
     private SupplierProduct AddOrRelink(
         SupplierProduct? existing, Func<SupplierProduct> create, Action<SupplierProduct> relink)
     {
