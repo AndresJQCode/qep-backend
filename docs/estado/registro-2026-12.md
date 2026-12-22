@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-22 — **El consumidor de Pipeline de `quotations.quotation.deleted.v1` queda documentado como red de seguridad: hoy ningún camino real lo recorre (`CanBeDeleted` excluye lo que genera foto).**
+  Sólo comentario y regla `quotations-pos-catalog.md`, sin cambio de código; rama `chore/quotation-deleted-consumer-626`, tarjeta https://trello.com/c/DY3aEnOj.
 - 2026-12-22 — **Se puede eliminar una cotización en borrador (borrado lógico `deleted_at`); Pipeline recibe `quotations.quotation.deleted.v1` y quita su vínculo y su foto.**
   Migración sólo aditiva; referencia nueva Quotations → Audit; rama `feature/quotation-delete-604`, tarjeta https://trello.com/c/vq9JopIA.
 - 2026-12-22 — **`ValkeyStartupHostReadyTests.APortWithNobodyListeningIsNotReady` vuelve a pasar en Windows: el último error de la sonda ahí es `TimeoutException`, no `SocketException`.**
