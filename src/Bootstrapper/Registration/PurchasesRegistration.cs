@@ -73,6 +73,7 @@ internal static class PurchasesRegistration
             Modules.Purchases.Application.ListSupplierCatalogCategoriesHandler>();
         // Tarjeta 611: el `ownProduct` de un vínculo se decide en un solo lugar (catálogo del mayorista, alta del vínculo).
         services.AddScoped<Modules.Purchases.Application.OwnProductResolver>();
+        services.AddScoped<Modules.Purchases.Application.OwnCodeSuggester>();
         services.AddScoped<Modules.Purchases.Application.WholesaleOrderEventApplier>();
         services.AddScoped<Modules.Purchases.Application.WmsInboundClosedApplier>();
         services.AddValidatorsFromAssemblyContaining<Modules.Purchases.Application.CreatePurchaseOrderValidator>();

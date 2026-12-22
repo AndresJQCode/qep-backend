@@ -131,8 +131,11 @@ public interface IPurchasesSupplierLookup
     Task<IReadOnlyList<Guid>> SearchIdsAsync(Guid tenantId, string search, int take, CancellationToken cancellationToken);
 }
 
-/// <summary>Una variante del catálogo con lo que la línea copia: código, nombre visible y tasa de IVA actual (0 sin tasa).</summary>
-public sealed record PurchasesVariantRef(Guid VariantId, string Code, string Name, decimal TaxRatePercent);
+/// <summary>
+/// Una variante del catálogo con lo que la línea copia: código, nombre visible y tasa de IVA actual (0 sin tasa).
+/// <c>TracksInventory</c> es si el producto maneja inventario (tarjeta 611: el stock propio sólo se muestra a quien lo maneja).
+/// </summary>
+public sealed record PurchasesVariantRef(Guid VariantId, string Code, string Name, decimal TaxRatePercent, bool TracksInventory = true);
 
 /// <summary>La foto de una línea ya resuelta: la URL pública y la de la miniatura del mismo archivo; <c>null</c> sin foto.</summary>
 public sealed record PurchasesLineImage(string? ImageUrl, string? ThumbnailUrl);
@@ -149,6 +152,16 @@ public interface IPurchasesCatalogLookup
     /// </summary>
     Task<IReadOnlyDictionary<Guid, PurchasesLineImage>> FindImagesAsync(
         Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Cuáles de esos códigos ya los usa una variante propia (de cualquier estado). Igualdad exacta, con mayúsculas: es la del índice
+    /// único <c>(tenant_id, code)</c> de Catalog, así que «abc» y «ABC» son dos códigos libres entre sí.
+    /// </summary>
+    Task<IReadOnlySet<string>> FindExistingCodesAsync(
+        Guid tenantId, IReadOnlyCollection<string> codes, CancellationToken cancellationToken);
+
+    /// <summary>La variante propia con ese código exacto, o <c>null</c>.</summary>
+    Task<PurchasesVariantRef?> FindVariantByCodeAsync(Guid tenantId, string code, CancellationToken cancellationToken);
 }
 
 /// <summary>Nombres visibles de membresías del tenant, en cualquier estado; adaptador en Bootstrapper sobre Tenancy.</summary>

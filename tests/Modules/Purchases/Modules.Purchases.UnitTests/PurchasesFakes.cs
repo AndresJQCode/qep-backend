@@ -74,6 +74,24 @@ internal sealed class FakeCatalogLookup : IPurchasesCatalogLookup
         return Task.FromResult(found);
     }
 
+    /// <summary>Los códigos de cada consulta de códigos en uso, una entrada por llamada al puerto.</summary>
+    public List<IReadOnlyCollection<string>> CodeRequests { get; } = [];
+
+    // Igualdad ordinal, como el índice único de Catalog (tenant_id, code).
+    public Task<IReadOnlySet<string>> FindExistingCodesAsync(
+        Guid tenantId, IReadOnlyCollection<string> codes, CancellationToken cancellationToken)
+    {
+        CodeRequests.Add(codes.ToArray());
+        IReadOnlySet<string> found = Variants.Values
+            .Select(variant => variant.Code)
+            .Where(code => codes.Contains(code))
+            .ToHashSet(StringComparer.Ordinal);
+        return Task.FromResult(found);
+    }
+
+    public Task<PurchasesVariantRef?> FindVariantByCodeAsync(Guid tenantId, string code, CancellationToken cancellationToken) =>
+        Task.FromResult(Variants.Values.FirstOrDefault(variant => string.Equals(variant.Code, code, StringComparison.Ordinal)));
+
     public Dictionary<Guid, PurchasesLineImage> Images { get; } = [];
 
     /// <summary>Los ids de cada lectura de fotos, una entrada por llamada al puerto.</summary>
