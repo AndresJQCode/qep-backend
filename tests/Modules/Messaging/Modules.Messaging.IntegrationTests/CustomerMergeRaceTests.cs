@@ -166,14 +166,40 @@ public sealed class CustomerMergeRaceTests
     {
         await using var lease = await RentAsync();
         using var m = await ArrangeMergeAsync(lease.Database);
-        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        await PostAndDrainAsync(m.F, MetaPayloads.SmbEchoes(PhoneNumberId, WarmUpWaId, "wamid.echo.warmup", "Hola", now - 120));
-        Assert.Equal(HttpStatusCode.OK, (await PostWebhookAsync(
-            m.F.Webhook, MetaPayloads.SmbEchoes(PhoneNumberId, WaId, "wamid.echo.race", "Respondido desde el celular", now - 60))).StatusCode);
 
-        await RaceAsync(m, () => DrainDeliveriesAsync(m.F.Factory));
+        await PostEchoAndDrainDuringTheMergeAsync(m, "wamid.echo.race");
 
         await AssertStoredOnTheSurvivorAsync(m, "wamid.echo.race");
+    }
+
+    /// <summary>El eco de la app del negocio que llega a mitad de la fusión: el webhook contesta 200 y el procesador lo ingiere detrás de ella.</summary>
+    private static async Task PostEchoAndDrainDuringTheMergeAsync(Merge m, string wamid)
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        // Calentamiento del host: sin él la primera ingesta tardaría más que la cola y la espera sería por el arranque en frío.
+        await PostAndDrainAsync(m.F, MetaPayloads.SmbEchoes(PhoneNumberId, WarmUpWaId, "wamid.echo.warmup", "Hola", now - 120));
+        Assert.Equal(HttpStatusCode.OK, (await PostWebhookAsync(
+            m.F.Webhook, MetaPayloads.SmbEchoes(PhoneNumberId, WaId, wamid, "Respondido desde el celular", now - 60))).StatusCode);
+
+        await RaceAsync(m, () => DrainDeliveriesAsync(m.F.Factory));
+    }
+
+    /// <summary>La conversación ya era del fusionado y la fusión la mueve mientras el eco espera el candado (el dueño se leyó antes, y era el
+    /// fusionado): no es un borrado ni un reintento, el mensaje entra en la misma conversación, ya del que queda.</summary>
+    [Fact]
+    public async Task ACoexistenceEchoDuringTheMergeOfItsConversationCustomerIsStoredWithoutARetry()
+    {
+        await using var lease = await RentAsync();
+        using var m = await ArrangeMergeAsync(lease.Database);
+        var conversationId = await SeedConversationAsync(m.F.Factory, m.F.Tenant.TenantId, m.F.ConnectionId, WaId);
+        await ExecuteAsync(m.F.ConnectionString, "UPDATE messaging.conversations SET customer_id = @customerId WHERE id = @id",
+            ("customerId", m.Merged), ("id", conversationId));
+
+        await PostEchoAndDrainDuringTheMergeAsync(m, "wamid.echo.race");
+
+        await AssertStoredOnTheSurvivorAsync(m, "wamid.echo.race");
+        Assert.Equal(conversationId, await ScalarAsync<Guid>(m.F.ConnectionString,
+            "SELECT conversation_id FROM messaging.messages WHERE wamid = 'wamid.echo.race'"));
     }
 
     /// <summary>Una conversación que una carrera vieja dejó en el fusionado: el próximo eco de la app del negocio, sobre esa misma conversación,
