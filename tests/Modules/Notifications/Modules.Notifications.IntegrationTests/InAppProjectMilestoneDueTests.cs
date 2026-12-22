@@ -1,8 +1,8 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using Modules.Notifications.Domain;
-using Npgsql;
 using Qep.Testing;
+using static Modules.Notifications.IntegrationTests.HrBirthdayTestSupport;
 using static Modules.Notifications.IntegrationTests.InAppTestSupport;
 using static Modules.Notifications.IntegrationTests.NotificationsDeliveryHarness;
 
@@ -19,15 +19,14 @@ public sealed class InAppProjectMilestoneDueTests
     private const string Consumer = "notifications.in-app.projects";
     private const string DueEvent = "projects.milestone.due.v1";
 
-    private static string DuePayload(
-        Guid tenantId, Guid chargeId, Guid? projectId = null, Guid? milestoneId = null, string milestoneName = "Cierre") =>
+    private static string DuePayload(Guid tenantId, Guid chargeId, Guid? projectId = null, Guid? milestoneId = null) =>
         JsonSerializer.Serialize(new
         {
             tenantId,
             projectId = projectId ?? Guid.CreateVersion7(),
             projectName = "Portal de pacientes",
             milestoneId = milestoneId ?? Guid.CreateVersion7(),
-            milestoneName,
+            milestoneName = "Cierre",
             chargeId,
             dueOn = "2027-03-31",
             occurredAt = DateTimeOffset.UtcNow,
@@ -42,34 +41,19 @@ public sealed class InAppProjectMilestoneDueTests
             INSERT INTO "authorization".roles (id, tenant_id, key, display_name, description, version, created_at, updated_at, permissions)
             VALUES (@id, @tenant, @key, @key, 'Rol de la prueba', 1, now(), now(), @permissions)
             """,
-            command =>
-            {
-                command.Parameters.AddWithValue("id", Guid.CreateVersion7());
-                command.Parameters.AddWithValue("tenant", tenantId);
-                command.Parameters.AddWithValue("key", key);
-                command.Parameters.AddWithValue("permissions", permissions);
-            });
+            ("id", Guid.CreateVersion7()),
+            ("tenant", tenantId),
+            ("key", key),
+            ("permissions", permissions));
     }
 
     private static Task SetMembershipAsync(string connectionString, Guid memberId, string role, string state) =>
         ExecuteAsync(
             connectionString,
             "UPDATE tenancy.memberships SET roles = ARRAY[@role]::text[], state = @state WHERE id = @id",
-            command =>
-            {
-                command.Parameters.AddWithValue("id", memberId);
-                command.Parameters.AddWithValue("role", role);
-                command.Parameters.AddWithValue("state", state);
-            });
-
-    private static async Task ExecuteAsync(string connectionString, string sql, Action<NpgsqlCommand> bind)
-    {
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(TestContext.Current.CancellationToken);
-        await using var command = new NpgsqlCommand(sql, connection);
-        bind(command);
-        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
-    }
+            ("id", memberId),
+            ("role", role),
+            ("state", state));
 
     // CA-1: the owner (admin) and a member whose own role grants projects.billing.manage; not an advisor, not a suspended or removed
     // membership even with the admin role.
