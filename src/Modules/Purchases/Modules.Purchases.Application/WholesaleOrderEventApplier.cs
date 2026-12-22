@@ -256,10 +256,11 @@ public sealed partial class WholesaleOrderEventApplier(
         PurchaseOrder order, SupplierProduct link, PurchaseOrderLine first, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var chosen = link.NewProductCode!;
+        var draft = new PurchasesCatalogDraft(
+            order.TenantId, chosen, link.NewProductName!, order.Currency, first.ConfirmedUnitCost, now);
         try
         {
-            return await catalogWriter.CreateVariantAsync(
-                order.TenantId, chosen, link.NewProductName!, order.Currency, first.ConfirmedUnitCost, now, cancellationToken);
+            return await catalogWriter.CreateVariantAsync(draft, cancellationToken);
         }
         catch (DomainException exception) when (exception.Code == PurchasesErrorCodes.OwnCodeTaken)
         {
@@ -274,8 +275,7 @@ public sealed partial class WholesaleOrderEventApplier(
         try
         {
             var free = await codes.SuggestAsync(order.TenantId, chosen, cancellationToken);
-            var entry = await catalogWriter.CreateVariantAsync(
-                order.TenantId, free, link.NewProductName!, order.Currency, first.ConfirmedUnitCost, now, cancellationToken);
+            var entry = await catalogWriter.CreateVariantAsync(draft with { Code = free }, cancellationToken);
             LogCreatedWithFreeCode(logger, order.TenantId, order.Id.Value, chosen, free);
             return entry;
         }
@@ -311,7 +311,9 @@ public sealed partial class WholesaleOrderEventApplier(
             try
             {
                 entry = await catalogWriter.EnsureVariantAsync(
-                    order.TenantId, group.Key, first.Name, order.Currency, first.ConfirmedUnitCost, now, cancellationToken);
+                    new PurchasesCatalogDraft(
+                        order.TenantId, group.Key, first.Name, order.Currency, first.ConfirmedUnitCost, now),
+                    cancellationToken);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {

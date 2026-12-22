@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-22 — **Limpieza sin cambio de comportamiento del vínculo de productos del proveedor: `AddOrRelink` en el handler, `PurchasesCatalogDraft` como un solo valor y ayudantes de pruebas compartidos; los vínculos automáticos al confirmar siguen sin auditarse, ahora escrito en la regla.**
+  Rama `refactor/supplier-product-link-cleanup-627`, tarjeta https://trello.com/c/rkQ7mUlk (deuda de https://trello.com/c/hjOWWB4h).
 - 2026-12-22 — **Compras guarda a qué producto propio corresponde cada producto del proveedor (`purchases.supplier_products`); la confirmación del mayorista usa ese vínculo antes que el código, para que dos productos con el mismo código no compartan stock.**
   Migración sólo aditiva con siembra de vínculos seguros; rutas `link-candidates` y `POST /supplier-products`; rama `feature/purchases-supplier-product-link-611`, tarjeta https://trello.com/c/hjOWWB4h.
 - 2026-12-22 — **El consumidor de Pipeline de `quotations.quotation.deleted.v1` queda documentado como red de seguridad: hoy ningún camino real lo recorre (`CanBeDeleted` excluye lo que genera foto).**

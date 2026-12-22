@@ -70,7 +70,7 @@ public sealed class SupplierProductApiTests(SharedPurchasesHost host) : IClassFi
         var own = await CreateVariantAsync(world.Buyer, world.BuyerTenant.TenantId, "SEG-008", "Guante nitrilo M (par)", null);
         var body = new { supplierId = world.SupplierId, supplierVariantId = world.VariantA, variantId = own };
 
-        var response = await PostLinkAsync(world.Buyer, world.BuyerTenant.TenantId, body, "SupplierProduct_vincular_producto_propio_201.json");
+        var response = await LinkedPurchasesHarness.PostLinkAsync(world.Buyer, world.BuyerTenant.TenantId, body, "SupplierProduct_vincular_producto_propio_201.json");
 
         Assert.True(response.StatusCode == HttpStatusCode.Created, await BodyAsync(response));
         Assert.Null(response.Headers.Location);
@@ -99,7 +99,7 @@ public sealed class SupplierProductApiTests(SharedPurchasesHost host) : IClassFi
         var buyerTenant = world.BuyerTenant.TenantId;
         var body = new { supplierId = world.SupplierId, supplierVariantId = world.VariantA, newProduct = new { name = "Aceite nuevo", code = "ACE-1-2" } };
 
-        var response = await PostLinkAsync(world.Buyer, buyerTenant, body, "SupplierProduct_vincular_producto_nuevo_201.json");
+        var response = await LinkedPurchasesHarness.PostLinkAsync(world.Buyer, buyerTenant, body, "SupplierProduct_vincular_producto_nuevo_201.json");
 
         Assert.True(response.StatusCode == HttpStatusCode.Created, await BodyAsync(response));
         var created = (await response.Content.ReadFromJsonAsync<SupplierProductDto>(Ct))!;
@@ -121,10 +121,10 @@ public sealed class SupplierProductApiTests(SharedPurchasesHost host) : IClassFi
         var buyerTenant = world.BuyerTenant.TenantId;
         var first = await CreateVariantAsync(world.Buyer, buyerTenant, "SEG-008", "Guante nitrilo M (par)", null);
         var second = await CreateVariantAsync(world.Buyer, buyerTenant, "SEG-009", "Guante nitrilo L (par)", null);
-        await EnsureCreatedAsync(await PostLinkAsync(
+        await LinkedPurchasesHarness.EnsureCreatedAsync(await LinkedPurchasesHarness.PostLinkAsync(
             world.Buyer, buyerTenant, new { supplierId = world.SupplierId, supplierVariantId = world.VariantA, variantId = first }));
 
-        var response = await PostLinkAsync(
+        var response = await LinkedPurchasesHarness.PostLinkAsync(
             world.Buyer,
             buyerTenant,
             new { supplierId = world.SupplierId, supplierVariantId = world.VariantA, variantId = second },
@@ -144,7 +144,7 @@ public sealed class SupplierProductApiTests(SharedPurchasesHost host) : IClassFi
         var buyerTenant = world.BuyerTenant.TenantId;
         await CreateVariantAsync(world.Buyer, buyerTenant, "ACE-1", "Aceite de cocina propio", null);
 
-        var response = await PostLinkAsync(
+        var response = await LinkedPurchasesHarness.PostLinkAsync(
             world.Buyer,
             buyerTenant,
             new { supplierId = world.SupplierId, supplierVariantId = world.VariantA, newProduct = new { name = "Aceite nuevo", code = "ACE-1" } },
@@ -167,9 +167,9 @@ public sealed class SupplierProductApiTests(SharedPurchasesHost host) : IClassFi
         var second = await CreateVariantAsync(world.Buyer, buyerTenant, "SEG-009", "Guante nitrilo L (par)", null);
 
         var responses = await Task.WhenAll(
-            Task.Run(() => PostLinkAsync(
+            Task.Run(() => LinkedPurchasesHarness.PostLinkAsync(
                 world.Buyer, buyerTenant, new { supplierId = world.SupplierId, supplierVariantId = world.VariantA, variantId = first }), Ct),
-            Task.Run(() => PostLinkAsync(
+            Task.Run(() => LinkedPurchasesHarness.PostLinkAsync(
                 world.Buyer, buyerTenant, new { supplierId = world.SupplierId, supplierVariantId = world.VariantA, variantId = second }), Ct));
 
         Assert.Equal(
@@ -194,8 +194,8 @@ public sealed class SupplierProductApiTests(SharedPurchasesHost host) : IClassFi
         var body = new { supplierId = world.SupplierId, supplierVariantId = world.VariantA, newProduct = new { name = "Aceite nuevo", code = "ACE-1-2" } };
 
         var responses = await Task.WhenAll(
-            Task.Run(() => PostLinkAsync(world.Buyer, buyerTenant, body), Ct),
-            Task.Run(() => PostLinkAsync(world.Buyer, buyerTenant, body), Ct));
+            Task.Run(() => LinkedPurchasesHarness.PostLinkAsync(world.Buyer, buyerTenant, body), Ct),
+            Task.Run(() => LinkedPurchasesHarness.PostLinkAsync(world.Buyer, buyerTenant, body), Ct));
 
         Assert.Equal(
             [HttpStatusCode.Created, HttpStatusCode.Conflict],
@@ -219,36 +219,18 @@ public sealed class SupplierProductApiTests(SharedPurchasesHost host) : IClassFi
         using var reader = CreateReader(Factory, world.BuyerTenant);
         var body = new { supplierId = world.SupplierId, supplierVariantId = world.VariantA, variantId = own };
 
-        var evidence = await PostLinkAsync(otherTenant, buyerTenant, body, "SupplierProduct_otro_tenant_403.json");
+        var evidence = await LinkedPurchasesHarness.PostLinkAsync(otherTenant, buyerTenant, body, "SupplierProduct_otro_tenant_403.json");
 
         Assert.Equal(HttpStatusCode.Forbidden, evidence.StatusCode);
         foreach (var client in new[] { otherTenant, reader })
         {
-            Assert.Equal(HttpStatusCode.Forbidden, (await PostLinkAsync(client, buyerTenant, body)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await LinkedPurchasesHarness.PostLinkAsync(client, buyerTenant, body)).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(CandidatesUrl(world, world.VariantA), Ct)).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(world.CatalogUrl(), Ct)).StatusCode);
         }
 
         Assert.Equal(0, await LinkCountAsync(buyerTenant, world.SupplierId));
     }
-
-    private static async Task<HttpResponseMessage> PostLinkAsync(HttpClient client, Guid tenantId, object body, string? evidence = null)
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/tenants/{tenantId}/purchases/supplier-products")
-        {
-            Content = JsonContent.Create(body),
-        };
-        var response = await client.SendAsync(request, Ct);
-        if (evidence is not null)
-        {
-            await ApiEvidence.WriteAsync(evidence, request, body, response);
-        }
-
-        return response;
-    }
-
-    private static async Task EnsureCreatedAsync(HttpResponseMessage response) =>
-        Assert.True(response.StatusCode == HttpStatusCode.Created, await BodyAsync(response));
 
     private Task<int> LinkCountAsync(Guid tenantId, Guid supplierId) =>
         ScalarAsync<int>(
