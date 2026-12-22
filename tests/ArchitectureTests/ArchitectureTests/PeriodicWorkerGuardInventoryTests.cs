@@ -23,12 +23,10 @@ public sealed class PeriodicWorkerGuardInventoryTests
             .SelectMany(pattern => Directory.GetFiles(AppContext.BaseDirectory, pattern))
             .Select(Assembly.LoadFrom)]);
 
-    // Un periódico empieza su ciclo creando un PeriodicTimer o llamando al ciclo común (PeriodicLoop) o al de Wms (WorkerLoop, mientras exista).
+    // Un periódico empieza su ciclo llamando al ciclo común (PeriodicLoop) o, si escribe el suyo, creando un PeriodicTimer.
     private static bool StartsALoop(MethodBase callee) =>
         callee is ConstructorInfo { DeclaringType.FullName: "System.Threading.PeriodicTimer" }
-        || (callee.Name == "RunAsync"
-            && (callee.DeclaringType?.FullName == "BuildingBlocks.Application.PeriodicLoop"
-                || callee.DeclaringType?.FullName?.EndsWith(".WorkerLoop", StringComparison.Ordinal) == true));
+        || (callee.Name == "RunAsync" && callee.DeclaringType?.FullName == "BuildingBlocks.Application.PeriodicLoop");
 
     [Fact]
     public void EveryPeriodicWorkerDeclaresItsGuards()

@@ -92,6 +92,11 @@ public sealed class PeriodicWorkerLoopTests
         Assert.Equal(allowed, found);
     }
 
+    // La migración terminó (tarjeta 594): ningún archivo espera su turno. La lista sigue existiendo, vacía, para que quien escriba su propio
+    // ciclo no pueda «dejarlo para después» sin romper esta prueba.
+    [Fact]
+    public void NoFileIsPendingMigration() => Assert.Empty(PendingMigration);
+
     // Un archivo no está en las dos partes a la vez, y cada permanente dice por qué: pasar uno a «permanentes» para no migrarlo es el atajo.
     [Fact]
     public void EveryPermanentFileSaysWhyAndNoneIsAlsoPending()

@@ -164,6 +164,13 @@ tenancy.membership.role_unavailable`, y el catálogo lo marca `assignable: false
   `…TenantBeingDeleted…` junto a las pruebas de cada worker). Queda abierta la carrera de milisegundos entre la pregunta y la
   escritura (R1 del spec). Un barrido por lotes sin lease (`AiSessionSweeper.SweepIdleAsync`, `AiDelegationSweep`) excluye a la
   empresa **antes del `LIMIT`**: sus filas saltadas seguirían siendo las más viejas y, ocupando el lote, frenarían a las demás.
+  **Un worker periódico nuevo** (tarjeta 594) no escribe su propio ciclo: usa `PeriodicLoop.RunAsync` con un `PeriodicSchedule` que
+  elige el primer tick (`Immediately`, `AfterInterval` o `AfterDelay`) y un `onFailure` con su `LoggerMessage`;
+  `PeriodicWorkerLoopTests` rompe si aparece un `new PeriodicTimer(` o un `Task.Delay(` de ciclo fuera de ese archivo. Si recorre
+  tenants uno a uno, usa `TenantSweep` con `TenantSweepGuards.ForModule(clave)`, que pregunta la eliminación pedida y el módulo
+  prendido de cada tenant y aísla su fallo; una guarda que no aplica se exime con su motivo, nunca en blanco. Y declara sus dos guardas
+  (eliminación y módulo) en `PeriodicWorkerGuardInventory`: `Sweep`, `AppliedBy` (otro tipo la pregunta, y la prueba lo busca en el IL),
+  `NotNeeded` con motivo o `Gap` con su tarjeta. Un periódico sin entrada rompe `PeriodicWorkerGuardInventoryTests`.
   **La baja ante los proveedores** (spec 2026-12-10): antes del primer purgador, `TenantDeletionProcessor` corre cada
   `ITenantProviderOffboarding` (hoy sólo `IntegrationsTenantProviderOffboarding`: WABA, Instagram y Shopify), anota el resultado en
   `tenancy.tenant_deletions.provider_offboarding` (jsonb; `null` = el paso no corrió, `[]` = nada que dar de baja) y lo commitea
