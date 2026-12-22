@@ -22,9 +22,9 @@ public sealed class SupplierOffersReaderTests
     private SupplierOffersReader Reader(string tenantCurrency = "COP") =>
         new(_links, _suppliers, new SupplierProductCostReader(_wholesale), new FakeTenantDefaultCurrency(tenantCurrency));
 
-    private Guid AddExternal(string name, decimal? cost, string currency = "COP", bool preferred = false)
+    private Guid AddExternal(string name, decimal? cost, string currency = "COP", bool preferred = false, Guid? supplierId = null)
     {
-        var id = Guid.CreateVersion7();
+        var id = supplierId ?? Guid.CreateVersion7();
         _suppliers.Add(id, name);
         var link = _links.Seed(SupplierProduct.ForExternal(TenantId, id, _variantId, "X-" + name, cost ?? 1m, currency, Now));
         if (preferred)
@@ -169,6 +169,19 @@ public sealed class SupplierOffersReaderTests
         var offers = await ListAsync();
 
         Assert.Equal([alfa, beta], offers.Select(offer => offer.Supplier.Id));
+    }
+
+    [Fact]
+    public async Task ATiedCostAndNameBreaksBySupplierId()
+    {
+        var lower = new Guid("00000000-0000-7000-8000-000000000001");
+        var higher = new Guid("00000000-0000-7000-8000-000000000002");
+        AddExternal("Alfa", 6000m, supplierId: higher);
+        AddExternal("Alfa", 6000m, supplierId: lower);
+
+        var offers = await ListAsync();
+
+        Assert.Equal([lower, higher], offers.Select(offer => offer.Supplier.Id));
     }
 
     [Fact]

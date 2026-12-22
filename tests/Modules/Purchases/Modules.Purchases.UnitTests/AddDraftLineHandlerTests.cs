@@ -55,7 +55,7 @@ public sealed class AddDraftLineHandlerTests
     private PurchasesSupplierRef ExternalSupplier(string name = "Textiles Andinos") =>
         _suppliers.Add(_supplierId, name);
 
-    private PurchasesSupplierRef Wholesaler_(string name = "Mayorista Central") =>
+    private PurchasesSupplierRef LinkedSupplier(string name = "Mayorista Central") =>
         _suppliers.Add(_supplierId, name, linkedTenantId: Wholesaler);
 
     private SupplierProduct ExternalLink(PurchasesVariantRef variant, decimal cost = 12500m, string currency = "COP") =>
@@ -139,7 +139,7 @@ public sealed class AddDraftLineHandlerTests
     [Fact]
     public async Task AWholesalerLineCarriesItsOwnVariantAndListPrice()
     {
-        Wholesaler_();
+        LinkedSupplier();
         var variant = OwnVariant();
         var item = LinkedItem(variant);
 
@@ -265,7 +265,7 @@ public sealed class AddDraftLineHandlerTests
     [Fact]
     public async Task AnExternalLinkOfAWholesalerIsNotVisible()
     {
-        Wholesaler_();
+        LinkedSupplier();
         var variant = OwnVariant();
         ExternalLink(variant, 12500m);
 
