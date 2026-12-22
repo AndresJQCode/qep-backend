@@ -483,6 +483,9 @@ con todos los módulos del catálogo y una membresía `admin` para `Seed:Operato
 desplegado durante el desarrollo, donde la base se borra y se vuelve a crear: después
 de un borrado no hay ningún paso manual, alcanza con que la aplicación reinicie.
 
+Los tenants sembrados con `wholesale` reciben «Lista base» (ajuste 0 %) en ese mismo arranque, por el reparador de
+`WholesaleBasePriceListStartupSeeding`: la lista nace una sola vez por tenant, y si la borra no vuelve.
+
 | Clave                          | Por defecto | Qué hace                                                                                                         |
 | ------------------------------ | ----------- | ---------------------------------------------------------------------------------------------------------------- |
 | `Seed__Enabled`                | `false`     | Interruptor de la semilla de arranque. Apagado, no se siembra nada                                               |
