@@ -252,6 +252,29 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("exempt_base");
 
+                    b.Property<DateOnly?>("InvoiceIssuedOn")
+                        .HasColumnType("date")
+                        .HasColumnName("invoice_issued_on");
+
+                    b.Property<string>("InvoiceNumber")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("invoice_number");
+
+                    b.Property<DateTimeOffset?>("InvoiceRemovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("invoice_removed_at");
+
+                    b.Property<string>("InvoiceRemovedReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("invoice_removed_reason");
+
+                    b.Property<string>("InvoiceSource")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("invoice_source");
+
                     b.Property<string>("Kind")
                         .IsRequired()
                         .HasMaxLength(16)
@@ -265,6 +288,15 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                     b.Property<long>("Number")
                         .HasColumnType("bigint")
                         .HasColumnName("number");
+
+                    b.Property<DateOnly?>("PaidOn")
+                        .HasColumnType("date")
+                        .HasColumnName("paid_on");
+
+                    b.Property<string>("PaymentNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("payment_note");
 
                     b.Property<Guid>("ProjectId")
                         .HasColumnType("uuid")

@@ -319,12 +319,57 @@ public sealed class ProjectBillingHandlerTests
         Assert.Equal(["ChargeMilestone", "VoidMilestone", "ChargeSupport"], nothingTouched.AllowedActions);
         Assert.Empty(touched.AllowedActions);
         string[] ActionsOf(ProjectCharge charge) => touched.Charges.Single(listed => listed.Id == charge.Id).AllowedActions.ToArray();
-        Assert.Equal(["Void"], ActionsOf(advance));
+        // Spec 2026-12-22 (tarjeta 635): un cobro Confirmed también se factura.
+        Assert.Equal(["Void", "Invoice"], ActionsOf(advance));
         Assert.Equal(["Charge"], ActionsOf(delivery));
         Assert.Empty(ActionsOf(closingFirst));
-        Assert.Equal(["Void"], ActionsOf(closingSecond));
+        Assert.Equal(["Void", "Invoice"], ActionsOf(closingSecond));
         Assert.Equal(["Charge"], ActionsOf(mobile));
-        Assert.Equal(["Void"], ActionsOf(support));
+        Assert.Equal(["Void", "Invoice"], ActionsOf(support));
+
+        // Facturado a mano: corregir o quitar la factura, o marcar el pago. Pagado: corregir o quitar el pago, y la factura no se toca.
+        var other = ProjectFromQuotation();
+        var invoiced = Marked(other, 7, AdvanceId, AdvanceAmounts);
+        invoiced.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), voidedAt);
+        var paid = Marked(other, 8, DiscoveryDeliveryId, new ProjectsBillingAmounts(5000000m, 5000000m, 0m, 950000m), "Entrega de Descubrimiento");
+        paid.SetInvoice("FV-1025", new DateOnly(2026, 12, 20), voidedAt);
+        paid.SetPayment(new DateOnly(2026, 12, 21), null, new DateOnly(2026, 12, 22), voidedAt);
+        var billing = await BillingOfAsync(other);
+        string[] ActionsOfOther(ProjectCharge charge) => billing.Charges.Single(listed => listed.Id == charge.Id).AllowedActions.ToArray();
+        Assert.Equal(["EditInvoice", "RemoveInvoice", "MarkPaid"], ActionsOfOther(invoiced));
+        Assert.Equal(["EditPayment", "RemovePayment"], ActionsOfOther(paid));
+    }
+
+    [Fact]
+    public async Task APaidChargeCountsAsPaidAndKeepsPending()
+    {
+        // Pasa sin tocar el cálculo, que es de la 633: fija la regla con las transiciones reales de facturar y pagar (D-15).
+        SeedFixedPlan();
+        var project = ProjectFromQuotation();
+        var advance = Marked(project, 1, AdvanceId, AdvanceAmounts);
+        var delivery = Marked(project, 2, DiscoveryDeliveryId, new ProjectsBillingAmounts(5000000m, 5000000m, 0m, 950000m), "Entrega de Descubrimiento");
+        var today = new DateOnly(2026, 12, 22);
+        var at = new DateTimeOffset(2026, 12, 22, 16, 0, 0, TimeSpan.Zero);
+        advance.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), at);
+        advance.SetPayment(new DateOnly(2026, 12, 21), null, today, at);
+        delivery.SetInvoice("FV-1025", new DateOnly(2026, 12, 20), at);
+
+        var paid = await BillingOfAsync(project);
+
+        Assert.Equal(12500000m, paid.Totals.Agreed);
+        Assert.Equal(9000000m, paid.Totals.Charged);
+        Assert.Equal(4000000m, paid.Totals.Paid);
+        Assert.Equal(3500000m, paid.Totals.Pending);
+        Assert.Equal("Paid", paid.Charges.Single(listed => listed.Id == advance.Id).Status);
+        Assert.Equal("Invoiced", paid.Charges.Single(listed => listed.Id == delivery.Id).Status);
+
+        advance.RemovePayment(at.AddMinutes(1));
+        var unpaid = await BillingOfAsync(project);
+
+        Assert.Equal(0m, unpaid.Totals.Paid);
+        Assert.Equal(9000000m, unpaid.Totals.Charged);
+        Assert.Equal(3500000m, unpaid.Totals.Pending);
+        Assert.Equal(12500000m, unpaid.Totals.Agreed);
     }
 
     [Fact]

@@ -2,11 +2,18 @@ using Modules.Projects.Domain;
 
 namespace Modules.Projects.Application;
 
-/// <summary>Lo que se puede hacer con un cobro. Viaja por nombre: el frontend tiene el diccionario.</summary>
+/// <summary>Lo que se puede hacer con un cobro. Viaja por nombre: el frontend tiene el diccionario. <see cref="Invoice"/> y
+/// <see cref="MarkPaid"/> marcan; <see cref="EditInvoice"/> y <see cref="EditPayment"/> corrigen, para que corregir no se confunda con marcar.</summary>
 public enum ProjectChargeAction
 {
     Void,
     Charge,
+    Invoice,
+    EditInvoice,
+    RemoveInvoice,
+    MarkPaid,
+    EditPayment,
+    RemovePayment,
 }
 
 /// <summary>Los cobros de un proyecto, del más nuevo al más viejo, en su forma de dominio y como la pantalla los dibuja. Quien lee el plan usa
@@ -63,8 +70,8 @@ public sealed class ProjectChargeComposer(IProjectChargeRepository charges, IPro
             charge.MilestoneId,
             null,
             null,
-            null,
-            null,
+            charge.InvoiceNumber is { } number && charge.InvoiceIssuedOn is { } issuedOn ? new ProjectChargeInvoiceDto(number, issuedOn) : null,
+            charge.PaidOn is { } paidOn ? new ProjectChargePaymentDto(paidOn, charge.PaymentNote) : null,
             charge.VoidReason,
             charge.VoidedAt,
             charge.CreatedAt,
@@ -72,14 +79,23 @@ public sealed class ProjectChargeComposer(IProjectChargeRepository charges, IPro
             actions,
             charge.Version);
 
-    /// <summary>Un cobro <c>Confirmed</c> se anula (<c>Void</c>). Uno anulado se vuelve a marcar (<c>Charge</c>, por la ruta de su hito o del
-    /// soporte) sólo si es el más reciente de lo suyo: uno que ya se reemplazó no ofrece nada, ni los cobros que ninguna ruta de esta rebanada
-    /// vuelve a marcar.</summary>
+    /// <summary>Un cobro <c>Confirmed</c> se anula o se factura (<c>Void</c>, <c>Invoice</c>). Uno <c>Invoiced</c> a mano se corrige, pierde su
+    /// factura o se paga (<c>EditInvoice</c>, <c>RemoveInvoice</c>, <c>MarkPaid</c>), y uno de factura electrónica sólo se paga: no se toca a mano.
+    /// Uno <c>Paid</c> corrige o quita su pago (<c>EditPayment</c>, <c>RemovePayment</c>) y su factura no se toca hasta quitar el pago. Uno
+    /// anulado se vuelve a marcar (<c>Charge</c>, por la ruta de su hito o del soporte) sólo si es el más reciente de lo suyo: uno que ya se
+    /// reemplazó no ofrece nada, ni los cobros que ninguna ruta vuelve a marcar.</summary>
     private static IReadOnlyList<string> ActionsOf(ProjectCharge charge, ProjectChargeSet all)
     {
-        if (charge.Status == ProjectChargeStatus.Confirmed)
+        switch (charge.Status)
         {
-            return [nameof(ProjectChargeAction.Void)];
+            case ProjectChargeStatus.Confirmed:
+                return [nameof(ProjectChargeAction.Void), nameof(ProjectChargeAction.Invoice)];
+            case ProjectChargeStatus.Invoiced:
+                return charge.InvoiceSource == ProjectInvoiceSource.Electronic
+                    ? [nameof(ProjectChargeAction.MarkPaid)]
+                    : [nameof(ProjectChargeAction.EditInvoice), nameof(ProjectChargeAction.RemoveInvoice), nameof(ProjectChargeAction.MarkPaid)];
+            case ProjectChargeStatus.Paid:
+                return [nameof(ProjectChargeAction.EditPayment), nameof(ProjectChargeAction.RemovePayment)];
         }
 
         if (charge.Status != ProjectChargeStatus.Voided)

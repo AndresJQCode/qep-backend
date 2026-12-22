@@ -55,6 +55,15 @@ internal static class ProjectsAuditActions
 
     public const string MilestoneVoided = "projects.milestone.voided";
 
+    // No se llaman projects.charge.invoiced ni projects.charge.paid: esos textos ya son códigos de error.
+    public const string ChargeInvoiceSet = "projects.charge.invoice_set";
+
+    public const string ChargeInvoiceRemoved = "projects.charge.invoice_removed";
+
+    public const string ChargePaymentSet = "projects.charge.payment_set";
+
+    public const string ChargePaymentRemoved = "projects.charge.payment_removed";
+
     public static class Resources
     {
         // La lista de roles es un solo recurso por tenant: el resourceId es el tenant.
