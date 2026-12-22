@@ -1,3 +1,5 @@
+using BuildingBlocks.Application;
+using BuildingBlocks.Infrastructure.Workers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -6,6 +8,7 @@ using Microsoft.Extensions.Options;
 using Modules.Loans.Application;
 using Modules.Loans.Domain;
 using Modules.Loans.Infrastructure.Persistence;
+using Modules.Tenancy.Domain;
 
 namespace Modules.Loans.Infrastructure.Generation;
 
@@ -25,27 +28,29 @@ internal sealed partial class LoansGenerationWorker(
     [LoggerMessage(Level = LogLevel.Error, Message = "Loan generation run failed for tenant {TenantId}.")]
     private static partial void LogTenantFailed(ILogger logger, Exception exception, Guid tenantId);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    // Tarjeta 594: el ciclo es el común (PeriodicLoop) y el recorrido por tenant, el común (TenantSweep).
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        PeriodicLoop.RunAsync(
+            PeriodicSchedule.AfterInterval(nameof(LoansGenerationWorker), TimeSpan.FromMinutes(options.Value.SweepMinutes)),
+            RunOnceAsync,
+            exception => LogTickFailed(logger, exception),
+            stoppingToken);
+
+    /// <summary>Una pasada por cada tenant con préstamos. Interna para que las pruebas la llamen sin el temporizador.</summary>
+    internal async Task RunOnceAsync(CancellationToken cancellationToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(options.Value.SweepMinutes));
-        while (await timer.WaitForNextTickAsync(stoppingToken))
-        {
-            try
-            {
-                foreach (var tenantId in await ListTenantsAsync(stoppingToken))
-                {
-                    await ProcessTenantAsync(tenantId, stoppingToken);
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                break;
-            }
-            catch (Exception exception)
-            {
-                LogTickFailed(logger, exception);
-            }
-        }
+        var tenantIds = await ListTenantsAsync(cancellationToken);
+
+        // Las dos guardas son las del recorrido común, sin caché. El procesador conserva su revisión de Active y de módulo, que es más
+        // estricta (un conjunto de módulos null bloquea) y que sus pruebas llaman directo.
+        await TenantSweep.RunAsync(
+            scopeFactory,
+            tenantIds,
+            tenantId => tenantId,
+            TenantSweepGuards.ForModule(TenantModuleKeys.Loans.Value),
+            ProcessTenantAsync,
+            (tenantId, exception) => LogTenantFailed(logger, exception, tenantId),
+            cancellationToken);
     }
 
     /// <summary>
@@ -63,16 +68,9 @@ internal sealed partial class LoansGenerationWorker(
             .ToListAsync(cancellationToken);
     }
 
-    private async Task ProcessTenantAsync(Guid tenantId, CancellationToken cancellationToken)
+    private static async Task<int> ProcessTenantAsync(IServiceProvider services, Guid tenantId, CancellationToken cancellationToken)
     {
-        try
-        {
-            await using var scope = scopeFactory.CreateAsyncScope();
-            await scope.ServiceProvider.GetRequiredService<ILoansGenerationProcessor>().ProcessTenantAsync(tenantId, cancellationToken);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            LogTenantFailed(logger, exception, tenantId);
-        }
+        await services.GetRequiredService<ILoansGenerationProcessor>().ProcessTenantAsync(tenantId, cancellationToken);
+        return 1;
     }
 }

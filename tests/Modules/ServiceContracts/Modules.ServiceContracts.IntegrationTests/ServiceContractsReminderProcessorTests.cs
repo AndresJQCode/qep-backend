@@ -3,6 +3,8 @@ using System.Net;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Modules.ServiceContracts.Application;
 using Modules.ServiceContracts.Domain;
 using Modules.ServiceContracts.Infrastructure.Persistence;
@@ -1050,6 +1052,63 @@ public sealed class ServiceContractsReminderProcessorTests : IAsyncLifetime
         return (long)(await command.ExecuteScalarAsync(Ct))!;
     }
 
+    /// <summary>
+    /// Tarjeta 594: una cancelación que no viene del apagado (un timeout HTTP que llega como <see cref="TaskCanceledException"/>) corta la
+    /// corrida de un tenant, no la pasada. Antes terminaba el worker en silencio hasta reiniciar el pod.
+    /// </summary>
+    [Fact]
+    public async Task ACancelledTenantDoesNotStopTheOthers()
+    {
+        var other = Guid.Parse(ServiceContractsApiHarness.OtherTenantId);
+        await SeedServiceAsync(Guid.NewGuid(), Today, Today);
+        await SeedServiceAsync(Guid.NewGuid(), Today, Today, tenantId: other);
+        var processor = new CancellingProcessor();
+        var worker = new ServiceContractsReminderWorker(
+            new OverridingScopeFactory(
+                factory.Services.GetRequiredService<IServiceScopeFactory>(), typeof(IServiceContractsReminderProcessor), processor),
+            Options.Create(new ServiceContractsOptions()),
+            NullLogger<ServiceContractsReminderWorker>.Instance);
+
+        await worker.RunOnceAsync(Ct);
+
+        Assert.Equal(new[] { Tenant, other }.Order(), processor.Attempts.Order());
+    }
+
+    private sealed class CancellingProcessor : IServiceContractsReminderProcessor
+    {
+        private int calls;
+
+        public ConcurrentQueue<Guid> Attempts { get; } = new();
+
+        public Task ProcessTenantAsync(Guid tenantId, CancellationToken cancellationToken)
+        {
+            Attempts.Enqueue(tenantId);
+            return Interlocked.Increment(ref calls) == 1
+                ? throw new TaskCanceledException("Simulated HTTP timeout, not a shutdown.")
+                : Task.CompletedTask;
+        }
+    }
+
+    /// <summary>Un scope de verdad con un servicio reemplazado: el recorrido y las guardas usan el resto tal cual.</summary>
+    private sealed class OverridingScopeFactory(IServiceScopeFactory inner, Type serviceType, object instance) : IServiceScopeFactory
+    {
+        public IServiceScope CreateScope() => new Scope(inner.CreateScope(), serviceType, instance);
+
+        private sealed class Scope(IServiceScope inner, Type serviceType, object instance) : IServiceScope, IAsyncDisposable
+        {
+            public IServiceProvider ServiceProvider { get; } = new Provider(inner.ServiceProvider, serviceType, instance);
+
+            public void Dispose() => inner.Dispose();
+
+            public ValueTask DisposeAsync() => inner is IAsyncDisposable disposable ? disposable.DisposeAsync() : ValueTask.CompletedTask;
+        }
+
+        private sealed class Provider(IServiceProvider inner, Type serviceType, object instance) : IServiceProvider
+        {
+            public object? GetService(Type type) => type == serviceType ? instance : inner.GetService(type);
+        }
+    }
+
     private async Task ProcessAsync()
     {
         await using var scope = factory.Services.CreateAsyncScope();
@@ -1116,11 +1175,12 @@ public sealed class ServiceContractsReminderProcessorTests : IAsyncLifetime
         string name = "Hosting",
         AdjustmentMode mode = AdjustmentMode.Manual,
         DateOnly? reviewDate = null,
-        DateOnly? heldOn = null) =>
+        DateOnly? heldOn = null,
+        Guid? tenantId = null) =>
         WithDbAsync(async db =>
         {
             var service = ServiceContract.Create(
-                ServiceContractId.New(), Tenant, customerId, name, price, currency, BillingCycle.Monthly, firstDueDate, NineLocal);
+                ServiceContractId.New(), tenantId ?? Tenant, customerId, name, price, currency, BillingCycle.Monthly, firstDueDate, NineLocal);
             service.MarkGenerated(lastGenerated);
             if (reviewDate is { } review)
             {

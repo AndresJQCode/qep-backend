@@ -49,7 +49,6 @@ public static class PeriodicWorkerGuardInventory
 {
     private const string Deletion = "ITenantDeletionState.IsDeletionRequestedAsync";
     private const string Modules = "ITenantModules.FindAsync";
-    private const string TenantStatus = "ITenantDirectory.GetStatusAsync";
 
     private const string Retention =
         "Retención: un DELETE o UPDATE por fecha sobre filas viejas; correr sobre una empresa con la eliminación pedida no escribe nada nuevo de ella.";
@@ -92,23 +91,12 @@ public static class PeriodicWorkerGuardInventory
         new("Modules.Buyers.Infrastructure.BuyerHousekeepingWorker", GuardAnswer.NotNeeded(Retention), GuardAnswer.NotNeeded(Retention)),
 
         // --- Hr, Loans, ServiceContracts, Projects y Support ---
-        // Los tres primeros preguntan por el estado de la empresa (Active), no por la solicitud: Tenant.RequestDeletion exige Suspended, así
-        // que una empresa con la eliminación pedida nunca está Active (spec 2026-12-10 tenant-deletion-payroll-wms). Pasan a TenantSweep.
-        new("Modules.Hr.Infrastructure.Reminders.HrMedicalExamsReminderWorker",
-            GuardAnswer.AppliedBy(
-                TenantStatus,
-                "Modules.Hr.Infrastructure.Reminders.HrMedicalExamsReminderProcessor",
-                "Modules.Hr.Infrastructure.Reminders.HrBirthdayNoticesProcessor"),
-            GuardAnswer.AppliedBy(
-                Modules,
-                "Modules.Hr.Infrastructure.Reminders.HrMedicalExamsReminderProcessor",
-                "Modules.Hr.Infrastructure.Reminders.HrBirthdayNoticesProcessor")),
-        new("Modules.Loans.Infrastructure.Generation.LoansGenerationWorker",
-            GuardAnswer.AppliedBy(TenantStatus, "Modules.Loans.Infrastructure.Generation.LoansGenerationProcessor"),
-            GuardAnswer.AppliedBy(Modules, "Modules.Loans.Infrastructure.Generation.LoansGenerationProcessor")),
-        new("Modules.ServiceContracts.Infrastructure.Reminders.ServiceContractsReminderWorker",
-            GuardAnswer.AppliedBy(TenantStatus, "Modules.ServiceContracts.Infrastructure.Reminders.ServiceContractsReminderProcessor"),
-            GuardAnswer.AppliedBy(Modules, "Modules.ServiceContracts.Infrastructure.Reminders.ServiceContractsReminderProcessor")),
+        // Los tres primeros preguntan por el estado de la empresa (Active) en sus procesadores, y el recorrido común (TenantSweep) pregunta
+        // además por la solicitud de eliminación y por el módulo: Tenant.RequestDeletion exige Suspended, así que una empresa con la
+        // eliminación pedida nunca está Active (spec 2026-12-10 tenant-deletion-payroll-wms). Los procesadores conservan su revisión.
+        new("Modules.Hr.Infrastructure.Reminders.HrMedicalExamsReminderWorker", GuardAnswer.Sweep, GuardAnswer.Sweep),
+        new("Modules.Loans.Infrastructure.Generation.LoansGenerationWorker", GuardAnswer.Sweep, GuardAnswer.Sweep),
+        new("Modules.ServiceContracts.Infrastructure.Reminders.ServiceContractsReminderWorker", GuardAnswer.Sweep, GuardAnswer.Sweep),
         new("Modules.Projects.Infrastructure.ProjectsTimerRunningLongWorker", GuardAnswer.Sweep, GuardAnswer.Sweep),
         new("Modules.Support.Infrastructure.SupportUnassignedAlertWorker", GuardAnswer.Sweep, GuardAnswer.Sweep),
         new("Modules.Support.Infrastructure.SupportAutoCloseWorker",
