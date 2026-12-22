@@ -6,7 +6,7 @@ namespace Modules.Purchases.Infrastructure.Persistence;
 /// <summary>
 /// La clave de dos partes del candado de una variante propia en los productos del proveedor (tarjeta 615; los namespaces de dos claves
 /// están en <see cref="BuildingBlocks.Application.AdvisoryLockNamespaces"/>). Serializa a quienes deciden el proveedor preferido de la
-/// variante: el primer vínculo, cambiar el preferido, quitar un vínculo, guardar el costo confirmado, resolver una revisión (tarjeta 680)
+/// variante: el primer vínculo, cambiar el preferido, quitar un vínculo, guardar el costo confirmado, resolver una revisión
 /// y eliminar un proveedor (tarjeta 690). Va antes que las filas de los vínculos y que el candado del proveedor (<c>V → F → P</c>; el
 /// borrado del proveedor, <c>V → P → F</c>): en un solo orden no hay abrazos. Público para que Bootstrapper lo tome desde la conexión de
 /// Proveedores (<see cref="TakeAsync"/>) sin copiar la clave, como <c>InboundSourceLock</c> de WMS.
