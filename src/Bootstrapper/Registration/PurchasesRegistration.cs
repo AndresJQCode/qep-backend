@@ -92,6 +92,22 @@ internal static class PurchasesRegistration
             Modules.Purchases.Application.ListLinkCandidatesHandler>();
         // Tarjeta 615: los proveedores de un producto. El lector los arma para el GET y también para las respuestas de las escrituras.
         services.AddScoped<Modules.Purchases.Application.ProductSuppliersReader>();
+        // Tarjeta 619: lo recibido de cada proveedor se decide en un solo lugar; la ficha del producto y la revisión lo usan.
+        services.AddScoped<Modules.Purchases.Application.ReceivedQuantityReader>();
+        // Tarjeta 619: qué producto propio hay que revisar se decide en un solo lugar; la lista, `confirm` y `split` lo usan.
+        services.AddScoped<Modules.Purchases.Application.ProductReviewReader>();
+        services.AddScoped<
+            IQueryHandler<Modules.Purchases.Application.ListProductReviewsQuery, Modules.Purchases.Application.ProductReviewsResponse>,
+            Modules.Purchases.Application.ListProductReviewsHandler>();
+        // La transacción que comparten `confirm` y `split`: el único lugar que resuelve una revisión.
+        services.AddScoped<Modules.Purchases.Application.ProductReviewResolver>();
+        services.AddScoped<
+            ICommandHandler<Modules.Purchases.Application.ConfirmProductReviewCommand, bool>,
+            Modules.Purchases.Application.ConfirmProductReviewHandler>();
+        // El validador de `split` entra con AddValidatorsFromAssemblyContaining.
+        services.AddScoped<
+            ICommandHandler<Modules.Purchases.Application.SplitProductReviewCommand, bool>,
+            Modules.Purchases.Application.SplitProductReviewHandler>();
         // Tarjeta 617: el costo de cada vínculo se decide en un solo lugar; la ficha del producto y la comparación lo usan.
         services.AddScoped<Modules.Purchases.Application.SupplierProductCostReader>();
         // Tarjetas 611 y 617: quién ve el existente propio se decide en un solo lugar; `link-candidates` y `offers` lo usan.
@@ -140,6 +156,8 @@ internal static class PurchasesRegistration
         services.AddScoped<Modules.Purchases.Application.IPurchasesStockReader, PurchasesStockReader>();
         // Tarjeta 615: lo que entró de cada proveedor, leído del ledger del WMS por nombre (sql-entre-modulos).
         services.AddScoped<Modules.Purchases.Application.IPurchasesReceiptsReader, PurchasesReceiptsReader>();
+        // Tarjeta 619: qué órdenes ya empezaron su recepción en el WMS (tienen documento de entrada), con el candado de abrirlo.
+        services.AddScoped<Modules.Purchases.Application.IStartedReceptions, PurchasesStartedReceptions>();
         // Mayorista fase 3: el catálogo del mayorista, su motor de pedidos (por un scope propio por llamada) y el catálogo propio
         // para la confirmación, enrolado en la transacción del inbox de Compras.
         services.AddScoped<Modules.Purchases.Application.IWholesaleCatalog, PurchasesWholesaleCatalog>();

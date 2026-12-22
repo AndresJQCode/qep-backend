@@ -474,6 +474,43 @@ public sealed class PurchaseOrder
     }
 
     /// <summary>
+    /// Tarjeta 619: separar productos emparejados sólo por código (CA-5). Pasa a otra variante propia las líneas que son de
+    /// <paramref name="fromVariantId"/> <b>y</b> de uno de los productos del proveedor de <paramref name="targets"/> (producto del
+    /// proveedor → variante propia nueva), y las deja como no creadas por la orden. Sólo en una orden <c>Confirmed</c> (vinculada o con el mayorista ya
+    /// eliminado, que conserva sus líneas): en una recibida el stock ya entró con esa variante y no se mueve. No toca cantidades, costos ni las demás líneas. Sube
+    /// <see cref="Version"/> una vez; devuelve <c>false</c> y no cambia nada si no hay una línea que coincida.
+    /// </summary>
+    public bool MoveLinesToVariants(Guid fromVariantId, IReadOnlyDictionary<Guid, Guid> targets, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(targets);
+        // No exige IsLinked: si el mayorista se eliminó (ReleaseSupplierTenant) la orden conserva estado y líneas con su
+        // SupplierVariantId, y se identifica la línea por ese campo.
+        if (Status != PurchaseOrderStatus.Confirmed)
+        {
+            return false;
+        }
+
+        var changed = false;
+        foreach (var line in _lines)
+        {
+            if (line.VariantId == fromVariantId
+                && line.SupplierVariantId is { } supplierVariantId
+                && targets.TryGetValue(supplierVariantId, out var target))
+            {
+                line.LinkToCatalog(target, created: false);
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            Touch(now);
+        }
+
+        return changed;
+    }
+
+    /// <summary>
     /// Recibir a mano. Última red de la tarjeta 613: una orden con líneas sin variante propia no se recibe (el handler ya respondió
     /// antes, con la comprobación completa contra el catálogo).
     /// </summary>

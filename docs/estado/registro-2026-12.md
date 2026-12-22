@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-22 — **Compras lista los productos emparejados sólo por código y deja confirmarlos o separarlos (`GET /product-reviews`, `POST …/confirm`, `POST …/split`) sin mover stock, corrigiendo las órdenes confirmadas sin recepción iniciada.**
+  Sin migración; rama `feature/purchases-review-matched-products-619`, tarjeta https://trello.com/c/0b5jLtLJ.
 - 2026-12-22 — **Proyectos registra la factura hecha por fuera y el pago de un cobro: `PUT` y `DELETE …/charges/{id}/invoice` y `…/payment` con `If-Match`; el pago sólo con el cobro facturado, y `totals` y la auditoría los reflejan.**
   Migración `AddProjectChargeInvoiceAndPayment` (sólo agrega 7 columnas); merge `392a9824d`, rama `feature/projects-invoice-payment-635`, tarjeta https://trello.com/c/sLAKhgi9.
 - 2026-12-22 — **Proyectos marca un hito o el soporte como cobro y anula hitos pendientes o cobros con motivo: `POST …/milestones/{id}/charge`, `…/support/charge`, `…/milestones/{id}/void` y `…/charges/{id}/void`, con tablas propias de cobros y un consecutivo por empresa; dos clics dejan un solo cobro.**

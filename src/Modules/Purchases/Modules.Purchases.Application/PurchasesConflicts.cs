@@ -37,6 +37,10 @@ internal static class PurchasesConflicts
     public static ResourceNotFoundException SupplierProductNotFound(Guid supplierId, Guid variantId) =>
         new(PurchasesErrorCodes.SupplierProductNotFound, $"Supplier '{supplierId}' has no supplier product for variant '{variantId}'.");
 
+    /// <summary>409: la revisión del producto ya no está pendiente (tarjeta 619, D-6): la resolvió otra persona, nunca existió o un origen ya no está en ella.</summary>
+    public static ResourceConflictException ProductReviewResolved() =>
+        new(PurchasesErrorCodes.ProductReviewResolved, "The product has no pending review: it may have been resolved already.");
+
     /// <summary>412: el vínculo cambió después de que la pantalla lo leyó (tarjeta 615).</summary>
     public static RequestConcurrencyException SupplierProductStale() =>
         new("concurrency.conflict", "The supplier product changed after it was loaded.");

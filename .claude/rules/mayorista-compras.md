@@ -371,3 +371,36 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   vínculo (es un error llamarlo). Las lecturas entre tenants que usan los purgadores (`ListByWholesaleBuyerAsync`,
   `ListBySupplierTenantAsync`, `ListByLinkedTenantAsync`, `ListTenantsLinkedToAsync`) no las expone ningún handler. Lo amarran
   `TenantDeletionLinkedApiTests` y las pruebas de cada purgador.
+- **Qué producto se revisa y cómo se resuelve lo decide un solo lugar** (tarjeta 619, spec
+  `2026-12-22-purchases-product-review-619-design.md`). *Origen pendiente* de un producto propio: alguna línea comprada de ese origen
+  (`(supplierId, supplierVariantId)`: cantidad confirmada > 0, orden `Confirmed` o `Received`) llegó a él y no tiene vínculo; uno
+  **huérfano** cuenta como sin vínculo y uno pendiente de crear (`IsPending`) como vínculo. *Emparejado por código*: ninguna línea de
+  ese origen con ese producto, de una orden de cualquier estado, tiene `created_in_catalog`. El producto entra si existe y alguno de sus
+  orígenes pendientes se emparejó por código; `sources` trae todos, el que lo creó de primero. **Esa regla vive sólo en
+  `ProductReviewReader`** (la lista, `confirm` y `split` la usan; sobre `IPurchaseOrderRepository.ListUnlinkedSourcesAsync`, una consulta
+  agrupada que no crece con las compras nuevas): no la repitas en un handler. Hoy nadie empareja por código (tarjeta 613), así que la
+  lista son filas viejas y se siembran en pruebas con `MatchLineByCodeAsync`. **Resolver es `ProductReviewResolver`, una sola
+  transacción** (`confirm` es un `split` sin movimientos): filas de los vínculos `FOR UPDATE` por proveedor en orden de id → candado de
+  las variantes (la revisada y las elegidas, **en una sola llamada** de `LockVariantsAsync`, que las ordena) → **releer la revisión con
+  los candados tomados** (aquí pierde la segunda persona, 409 `purchases.product_review.resolved`; sin la relectura las dos crearían sus
+  productos) → recién entonces el 422 de `moves[i].variantId` y el 409 `code_taken` de `moves[i].newProduct.code` (antes, quien pierde la
+  carrera recibiría `code_taken` por el producto que acaba de crear quien ganó) → crear productos → vincular → preferido → corregir
+  órdenes → auditar y guardar. **No crees el producto en otra transacción ni antes de saber que la revisión sigue pendiente.** El
+  preferido de varios vínculos que se guardan juntos lo decide `SupplierProductPreference.MarkFirstAsync` (el primero de cada variante
+  sin otro vínculo): llamar `MarkIfFirstAsync` en un ciclo marca varios, porque lee de la base y no ve lo que aún no se guarda. Si otra
+  persona vinculó un origen por otra ruta, choca `IX_supplier_products_tenant_supplier_variant`: el resolutor lo atrapa **fuera** de la
+  transacción y responde el mismo 409 de «ya resuelto».
+- **Separar corrige las órdenes confirmadas sin mover stock** (tarjeta 619, CA-4 y CA-5). `IPurchaseOrderRepository
+  .ListConfirmedByVariantForUpdateAsync` bloquea `FOR UPDATE OF o`, en orden de id, las órdenes `Confirmed` con una línea de mayorista
+  en esa variante **(vinculadas o no: si el mayorista se eliminó, `SupplierTenantId` queda en `null` pero la orden conserva estado y
+  líneas con `SupplierVariantId`, y la línea se identifica por ese campo; no pidas `IsLinked` ni `supplier_tenant_id IS NOT NULL`)** y
+  las carga **en otra sentencia** (si la recepción ganó, la orden ya no es `Confirmed` y no sale: `split` no responde
+  412). `PurchaseOrder.MoveLinesToVariants` cambia sólo `VariantId` de las líneas de ese origen en esa variante, las deja como no creadas
+  y sube `Version` una vez; **una orden `Received` no se toca** (su stock ya entró con esa variante) y Compras **nunca escribe en `wms`**
+  ni publica un evento de inventario para «repartir» el stock: se hace con un ajuste en Bodega. «La recepción empezó» es que la orden
+  tiene un documento de entrada en el WMS, abierto o cerrado, aunque nadie haya contado (ahí quedó copiada la variante;
+  `InboundDocument.RefreshVariants` sólo llena las nulas): `IStartedReceptions.LockAndFindAsync` toma antes el candado que toma
+  `OpenInboundDocumentHandler` (`InboundSourceLock.KeyFor`, **la única fuente del texto de la clave**: no la escribas a mano en
+  Bootstrapper) y después lee. Una orden con documento no se corrige (ver `sql-entre-modulos.md`). Orden de candados: filas de vínculos,
+  variantes, filas de órdenes, `inbound-source` del WMS y, al guardar, el proveedor (el mismo de vincular una línea y confirmar una
+  orden).

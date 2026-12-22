@@ -86,6 +86,37 @@ internal sealed class FakePurchaseOrderRepository : IPurchaseOrderRepository
             Summaries.Where(summary => variantIds.Contains(summary.VariantId)).ToList());
     }
 
+    /// <summary>Los orígenes sin vínculo que devuelve <see cref="ListUnlinkedSourcesAsync"/> (tarjeta 619).</summary>
+    public List<UnlinkedSource> UnlinkedSources { get; } = [];
+
+    /// <summary>Cada lectura de orígenes, con la variante pedida: una por llamada.</summary>
+    public List<Guid?> UnlinkedSourceRequests { get; } = [];
+
+    public Task<IReadOnlyList<UnlinkedSource>> ListUnlinkedSourcesAsync(
+        Guid tenantId, Guid? variantId, CancellationToken cancellationToken)
+    {
+        UnlinkedSourceRequests.Add(variantId);
+        return Task.FromResult<IReadOnlyList<UnlinkedSource>>(
+            UnlinkedSources.Where(source => variantId is null || source.VariantId == variantId).ToList());
+    }
+
+    /// <summary>Cada bloqueo de órdenes confirmadas por variante (tarjeta 619), con la variante pedida.</summary>
+    public List<Guid> ConfirmedByVariantRequests { get; } = [];
+
+    // Las mismas reglas que la consulta real: Confirmed (vinculada o no) y con una línea de mayorista en esa variante, en orden de id.
+    public Task<IReadOnlyList<PurchaseOrder>> ListConfirmedByVariantForUpdateAsync(
+        Guid tenantId, Guid variantId, CancellationToken cancellationToken)
+    {
+        ConfirmedByVariantRequests.Add(variantId);
+        return Task.FromResult<IReadOnlyList<PurchaseOrder>>(
+            Orders
+                .Where(order => order.TenantId == tenantId
+                    && order.Status == PurchaseOrderStatus.Confirmed
+                    && order.Lines.Any(line => line.VariantId == variantId && line.SupplierVariantId is not null))
+                .OrderBy(order => order.Id.Value)
+                .ToList());
+    }
+
     /// <summary>Cada búsqueda del borrador (tarjeta 617): quién, de qué proveedor, de qué modo y en qué moneda.</summary>
     public List<(Guid TenantId, Guid MemberId, Guid SupplierId, Guid? SupplierTenantId, string Currency)> DraftRequests { get; } = [];
 
@@ -128,6 +159,9 @@ internal sealed class FakePurchasesUnitOfWork : IPurchasesUnitOfWork
 
     public int Transactions { get; private set; }
 
+    /// <summary>Cuántas transacciones se confirmaron (tarjeta 619: la foto se copia después de la confirmación).</summary>
+    public int Commits { get; private set; }
+
     /// <summary>Corre antes de guardar: una prueba lo usa para que «otra petición» gane la carrera justo antes del guardado.</summary>
     public Action? OnSave { get; set; }
 
@@ -151,12 +185,16 @@ internal sealed class FakePurchasesUnitOfWork : IPurchasesUnitOfWork
     public Task<IPurchasesTransaction> BeginTransactionAsync(CancellationToken cancellationToken)
     {
         Transactions++;
-        return Task.FromResult<IPurchasesTransaction>(new FakeTransaction());
+        return Task.FromResult<IPurchasesTransaction>(new FakeTransaction(this));
     }
 
-    private sealed class FakeTransaction : IPurchasesTransaction
+    private sealed class FakeTransaction(FakePurchasesUnitOfWork owner) : IPurchasesTransaction
     {
-        public Task CommitAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task CommitAsync(CancellationToken cancellationToken)
+        {
+            owner.Commits++;
+            return Task.CompletedTask;
+        }
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
@@ -426,4 +464,23 @@ internal sealed class FakePurchasesProductImages : IPurchasesProductImages
 internal sealed class FakeTenantDefaultCurrency(string currency = "COP") : ITenantDefaultCurrency
 {
     public Task<string> GetAsync(Guid tenantId, CancellationToken cancellationToken) => Task.FromResult(currency);
+}
+
+/// <summary>
+/// Las órdenes que ya empezaron su recepción en el WMS (tarjeta 619): las que se siembran en <see cref="Started"/>. Anota cada lectura,
+/// con las órdenes pedidas, para comprobar que se lee una sola vez y con todas.
+/// </summary>
+internal sealed class FakeStartedReceptions : IStartedReceptions
+{
+    public HashSet<Guid> Started { get; } = [];
+
+    public List<IReadOnlyCollection<Guid>> Requests { get; } = [];
+
+    public Task<IReadOnlySet<Guid>> LockAndFindAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken)
+    {
+        Requests.Add(orderIds.ToArray());
+        IReadOnlySet<Guid> found = orderIds.Where(Started.Contains).ToHashSet();
+        return Task.FromResult(found);
+    }
 }
