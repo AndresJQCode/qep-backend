@@ -34,6 +34,7 @@ public static class CatalogInfrastructureExtensions
         services.AddScoped<IPriceListRepository, PriceListRepository>();
         // Spec 2026-12-18: la lista base que el sistema crea al prender Mayorista.
         services.AddScoped<IBasePriceListProvisioning, BasePriceListProvisioning>();
+        services.AddScoped<IBasePriceListSeedStore, BasePriceListSeedStore>();
         services.AddScoped<IOptionLibraryProvisioner, OptionLibraryProvisioner>();
         services.AddScoped<IProductExportWorkbookBuilder, ClosedXmlProductExportBuilder>();
         // Tarjeta 549: la importación de productos desde Excel.

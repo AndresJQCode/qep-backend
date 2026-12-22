@@ -6,6 +6,8 @@ using Modules.Support.Infrastructure;
 using Modules.Support.Infrastructure.Persistence;
 using Modules.Support.Infrastructure.Persistence.Migrations;
 using Qep.Testing;
+using TenantModuleKey = Modules.Tenancy.Domain.TenantModuleKey;
+using TenantModuleKeys = Modules.Tenancy.Domain.TenantModuleKeys;
 using Testcontainers.PostgreSql;
 using static Modules.Support.IntegrationTests.SupportApiHarness;
 using static Modules.Support.IntegrationTests.SupportMessagingSeed;
@@ -82,6 +84,63 @@ public sealed class UnassignedAlertWorkerTests : IAsyncLifetime
 
         Assert.Equal(0, await EventCountAsync(ticket));
         Assert.Equal(0L, await ScalarAsync(Factory, "SELECT count(*) FROM support.unassigned_alerts WHERE tenant_id = @t", ("t", tenant)));
+    }
+
+    // Card 599: with the Support module off the tenant gets neither the claim nor the event, so the alert is still pending when it is
+    // turned on. The other tenant, with the module on, is alerted in the same pass.
+    [Fact]
+    public async Task ATenantWithSupportOffGetsNoAlertUntilItIsTurnedOn()
+    {
+        var (off, _) = await ArmedTenantAsync(hours: 4, schedule: null, modules: AllButSupport);
+        var (on, _) = await ArmedTenantAsync(hours: 4, schedule: null);
+        var silenced = await UnassignedTicketAsync(off, T0);
+        var alerted = await UnassignedTicketAsync(on, T0);
+
+        await RunAsync(T0.AddHours(5));
+
+        Assert.Equal(1, await EventCountAsync(alerted));
+        Assert.Equal(0, await EventCountAsync(silenced));
+        Assert.Equal(0L, await ScalarAsync(Factory, "SELECT count(*) FROM support.unassigned_alerts WHERE tenant_id = @t", ("t", off)));
+
+        await SeedTenantAsync(Factory, off.ToString(), [TenantModuleKeys.Support]);
+        await RunAsync(T0.AddHours(6));
+
+        Assert.Equal(1, await EventCountAsync(silenced));
+        Assert.Equal(1, await EventCountAsync(alerted));
+    }
+
+    // Card 599: the heal is a write on the tenant's tickets, so it does not run either with the Support module off, in any of its two ways.
+    [Fact]
+    public async Task ATenantWithSupportOffKeepsItsUnassignedMarksAsTheyAre()
+    {
+        var (tenant, _) = await ArmedTenantAsync(hours: 4, schedule: null, modules: AllButSupport);
+        var unmarked = await UnassignedTicketAsync(tenant, T0);
+        var stale = await UnassignedTicketAsync(tenant, T0);
+        await UpdateTicketAsync(Factory, tenant, stale.Id, value => value.Assign(Guid.CreateVersion7(), Guid.CreateVersion7(), T0.AddHours(1)));
+        await ExecuteAsync(Factory, "UPDATE support.tickets SET unassigned_since = NULL WHERE id = @id", ("id", unmarked.Id.Value));
+        await ExecuteAsync(
+            Factory, "UPDATE support.tickets SET unassigned_since = @since WHERE id = @id",
+            ("since", T0.UtcDateTime), ("id", stale.Id.Value));
+
+        await RunAsync(T0.AddHours(2));
+
+        Assert.False(await HasUnassignedSinceAsync(unmarked));
+        Assert.True(await HasUnassignedSinceAsync(stale));
+    }
+
+    // Card 599: a tenant with no row in tenancy.tenants (only the dev stub) has no module set, and that does not block: the worker still
+    // processes it (here, the heal marks the unmarked ticket), same as TenantModuleGuard.
+    [Fact]
+    public async Task ATenantWithoutAModuleSetIsStillProcessed()
+    {
+        var tenant = Guid.Parse(NewTenantId());
+        await EnableAlertAsync(tenant, hours: 4, schedule: null, [Guid.CreateVersion7()], T0.AddDays(-7));
+        var ticket = await UnassignedTicketAsync(tenant, T0);
+        await ExecuteAsync(Factory, "UPDATE support.tickets SET unassigned_since = NULL WHERE id = @id", ("id", ticket.Id.Value));
+
+        await RunAsync(T0.AddHours(2));
+
+        Assert.True(await HasUnassignedSinceAsync(ticket));
     }
 
     [Fact]
@@ -353,10 +412,12 @@ public sealed class UnassignedAlertWorkerTests : IAsyncLifetime
         }
     }
 
-    private async Task<Guid> NewTenantAsync()
+    private static IEnumerable<TenantModuleKey> AllButSupport => TenantModuleKeys.All.Where(key => key != TenantModuleKeys.Support);
+
+    private async Task<Guid> NewTenantAsync(IEnumerable<TenantModuleKey>? modules = null)
     {
         var tenant = NewTenantId();
-        await SeedTenantAsync(Factory, tenant);
+        await SeedTenantAsync(Factory, tenant, modules);
         return Guid.Parse(tenant);
     }
 
@@ -364,9 +425,10 @@ public sealed class UnassignedAlertWorkerTests : IAsyncLifetime
         SeedMemberAsync(Factory, $"{name.ToLowerInvariant()}-{Guid.NewGuid():N}@example.com", name, "admin", tenantId: tenant.ToString());
 
     /// <summary>A tenant with the alert on, one manager as recipient, and the alert enabled long before the tickets of the test.</summary>
-    private async Task<(Guid Tenant, Guid Recipient)> ArmedTenantAsync(int hours, Guid? schedule, DateTimeOffset? enabledAt = null)
+    private async Task<(Guid Tenant, Guid Recipient)> ArmedTenantAsync(
+        int hours, Guid? schedule, DateTimeOffset? enabledAt = null, IEnumerable<TenantModuleKey>? modules = null)
     {
-        var tenant = await NewTenantAsync();
+        var tenant = await NewTenantAsync(modules);
         var recipient = await SeedManagerAsync(tenant, "Ana");
         await EnableAlertAsync(tenant, hours, schedule, [recipient], enabledAt ?? T0.AddDays(-7));
         return (tenant, recipient);

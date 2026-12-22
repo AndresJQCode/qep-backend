@@ -29,7 +29,7 @@ public sealed class ProjectTimePersistenceTests
     private static async Task LogAsync(QepApiFactory factory, Project project, int storyIndex, DateOnly date, int minutes)
     {
         await using var scope = factory.Services.CreateAsyncScope();
-        var entry = project.LogTime(project.Stories[storyIndex].Id, Walter, date, minutes, null, Today, DateTimeOffset.UtcNow);
+        var entry = project.LogTime(project.Stories[storyIndex].Id, Walter, new TimeEntryValues(date, minutes, null), Today, DateTimeOffset.UtcNow);
         scope.ServiceProvider.GetRequiredService<ITimeEntryRepository>().Add(entry);
         await scope.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
     }
@@ -172,7 +172,7 @@ public sealed class ProjectTimePersistenceTests
         {
             var other = await LoadAsync(writer, saved.Id);
             writer.ServiceProvider.GetRequiredService<ITimeEntryRepository>()
-                .Add(other.LogTime(addedId, Walter, Today, 30, null, Today, DateTimeOffset.UtcNow));
+                .Add(other.LogTime(addedId, Walter, new TimeEntryValues(Today, 30, null), Today, DateTimeOffset.UtcNow));
             await writer.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 

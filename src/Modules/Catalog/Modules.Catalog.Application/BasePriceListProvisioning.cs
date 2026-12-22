@@ -12,8 +12,14 @@ namespace Modules.Catalog.Application;
 public interface IBasePriceListProvisioning
 {
     /// <summary>Crea «Lista base» si el tenant no tiene ninguna lista. Devuelve el id de la creada, o <c>null</c> si ya tenía
-    /// alguna y no se escribió nada.</summary>
+    /// alguna (en ese caso sólo se escribe la marca del tenant, si faltaba).</summary>
     Task<Guid?> EnsureBaseListAsync(Guid tenantId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// La del arranque (spec 2026-12-22, tarjeta 596): crea «Lista base» sólo si el tenant no tiene listas <b>ni marca</b>. Con
+    /// marca y sin listas no hace nada, porque el tenant la borró a propósito. Devuelve el id de la creada, o <c>null</c>.
+    /// </summary>
+    Task<Guid?> SeedBaseListOnceAsync(Guid tenantId, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -27,6 +33,7 @@ public static class PriceListProvisioningLock
 
 public sealed class BasePriceListProvisioning(
     IPriceListRepository priceLists,
+    IBasePriceListSeedStore seeds,
     ICatalogUnitOfWork unitOfWork,
     ICatalogAuditPublisher auditPublisher,
     IClock clock)
@@ -36,26 +43,49 @@ public sealed class BasePriceListProvisioning(
 
     private static readonly Guid SystemActorId = Guid.Empty;
 
-    public async Task<Guid?> EnsureBaseListAsync(Guid tenantId, CancellationToken cancellationToken)
+    // Prender el módulo es una acción explícita del operador: un tenant sin listas vuelve a recibir una, aunque tenga marca.
+    public Task<Guid?> EnsureBaseListAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        ProvisionAsync(tenantId, reviveWhenMarked: true, cancellationToken);
+
+    public Task<Guid?> SeedBaseListOnceAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        ProvisionAsync(tenantId, reviveWhenMarked: false, cancellationToken);
+
+    private async Task<Guid?> ProvisionAsync(Guid tenantId, bool reviveWhenMarked, CancellationToken cancellationToken)
     {
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         await unitOfWork.LockPriceListProvisioningAsync(tenantId, cancellationToken);
 
         // Con el candado ya tomado, para que dos activaciones a la vez no lean las dos «no tiene ninguna».
-        if ((await priceLists.ListAsync(tenantId, cancellationToken)).Count > 0)
+        var hasLists = (await priceLists.ListAsync(tenantId, cancellationToken)).Count > 0;
+        var marked = await seeds.IsSeededAsync(tenantId, cancellationToken);
+        var now = clock.UtcNow;
+        Guid? created = null;
+
+        if (!hasLists && (reviveWhenMarked || !marked))
         {
-            return null;
+            var list = PriceList.Create(tenantId, BaseListName, 0m, PriceListVisibility.AllActive, [], now);
+            priceLists.Add(list);
+            auditPublisher.PublishResource(
+                tenantId, SystemActorId, PriceListAuditActions.Created, PriceListAuditActions.PriceListResource,
+                list.Id.ToString(), PriceListTerms.WrittenFields, now);
+            created = list.Id.Value;
         }
 
-        var now = clock.UtcNow;
-        var list = PriceList.Create(tenantId, BaseListName, 0m, PriceListVisibility.AllActive, [], now);
-        priceLists.Add(list);
-        auditPublisher.PublishResource(
-            tenantId, SystemActorId, PriceListAuditActions.Created, PriceListAuditActions.PriceListResource,
-            list.Id.ToString(), PriceListTerms.WrittenFields, now);
+        if (marked)
+        {
+            if (created is null)
+            {
+                return null;
+            }
+        }
+        else
+        {
+            seeds.Add(tenantId, now);
+        }
+
         await unitOfWork.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
-        return list.Id.Value;
+        return created;
     }
 }
