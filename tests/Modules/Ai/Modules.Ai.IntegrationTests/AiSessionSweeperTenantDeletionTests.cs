@@ -50,6 +50,40 @@ public sealed class AiSessionSweeperTenantDeletionTests
         Assert.Equal("Live", await SessionStatusAsync(connectionString, deleted));
     }
 
+    [Fact]
+    public async Task AnOrphanDelegationOfATenantBeingDeletedIsNotInterrupted()
+    {
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        using var factory = await OpenHostAsync(connectionString, TenantModuleKeys.All);
+        var kept = await SeedOrphanDelegationAsync(connectionString, Kept);
+        var deleted = await SeedOrphanDelegationAsync(connectionString, Deleted);
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, Deleted);
+
+        await SweepAsync(factory, sweeper => sweeper.SweepOrphanDelegationsAsync(Ct));
+
+        Assert.Equal("Interrupted", await DelegationStatusAsync(connectionString, kept));
+        Assert.Equal("Live", await DelegationStatusAsync(connectionString, deleted));
+    }
+
+    private static async Task<Guid> SeedOrphanDelegationAsync(string connectionString, Guid tenantId)
+    {
+        var id = Guid.CreateVersion7();
+        await ExecuteAsync(
+            connectionString,
+            """
+            INSERT INTO messaging.bot_delegations (id, tenant_id, conversation_id, connection_id, chatbot_id, run_id, node_id, agent_id, brief,
+                status, started_at)
+            VALUES (@id, @tenant, gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'ai-agent-1', gen_random_uuid(),
+                    '{"objective":"x"}', 'Live', now())
+            """,
+            ("id", id), ("tenant", tenantId));
+        return id;
+    }
+
+    private static Task<string?> DelegationStatusAsync(string connectionString, Guid id) =>
+        ScalarAsync<string>(connectionString, "SELECT status FROM messaging.bot_delegations WHERE id = @id", ("id", id));
+
     private static async Task<QepApiFactory> OpenHostAsync(string connectionString, IEnumerable<TenantModuleKey> modules)
     {
         var factory = new QepApiFactory(
