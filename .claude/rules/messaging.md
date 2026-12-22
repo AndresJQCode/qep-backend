@@ -47,10 +47,12 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   Una carrera así se prueba con el orden forzado, no con carga: la otra pasada escribe en una transacción abierta, se espera a que
   el worker quede en `wait_event_type = 'Lock'` y recién entonces se commitea (`RaceAgainstRivalAsync`).
 - **Quien escribe `customer_id` usa el id que devuelve el candado, no el que pidió** (tarjeta 602). `IMessagingCustomerReferenceLock.HoldAsync`
-  y `HoldOrVanishAsync` devuelven el cliente sostenido: el mismo, o el que queda si lo fusionaron mientras esperaba (`null`, o
-  `CustomerVanishedException` en el webhook, si se borró). La ingesta en vivo, la de coexistencia, el abridor, `LinkCustomerAsync` y el
-  cambio de cliente de la conversación escriben con ese id; una conversación que ya era del fusionado se repunta con
-  `RepointMergedAsync` antes de resolverla, porque la adopción de una fila vieja compara `customer_id`. No exijas `is_active` ni rechaces al
+  devuelve el cliente sostenido: el mismo, o el que queda si lo fusionaron mientras esperaba (`null` si se borró). El webhook entra por
+  una sola función, `MessagingCustomerReferenceLock.HoldForThreadAsync` (la ingesta en vivo y la de coexistencia): sostiene al dueño de la
+  conversación o, si no hay, al resuelto afuera, y devuelve los dos ya cambiados por el que queda (`CustomerVanishedException` si se borró);
+  una conversación que ya era del fusionado se repunta ahí mismo, antes de que se resuelva, porque la adopción de una fila vieja compara
+  `customer_id`. No copies ese protocolo en otra ingesta: llama al ayudante. El abridor, `LinkCustomerAsync` y el cambio de cliente de la
+  conversación escriben con el id que devuelve `HoldAsync`. No exijas `is_active` ni rechaces al
   fusionado: se pierde su entrante. Una carrera con la fusión se prueba con la fusión real por HTTP puesta en cola detrás del exclusivo
   tomado a mano (`CustomerMergeRaceTests`), nunca con un `UPDATE` que la simule.
 - **El push de un entrante sale de `messaging.message.received.v1`, que la ingesta escribe en su propia transacción** (spec 2026-12-04,
