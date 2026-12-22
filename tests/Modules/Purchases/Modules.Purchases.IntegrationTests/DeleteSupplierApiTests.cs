@@ -71,7 +71,7 @@ public sealed class DeleteSupplierApiTests(SharedPurchasesHost host) : IClassFix
 
         var post = scenario.Manager.PostAsJsonAsync(
             OrderUrl(scenario.TenantId), OrderBody(scenario.SupplierId, (scenario.VariantA, 1, 1_000)), Ct);
-        await WaitUntilWaitingAsync(Factory, post, SupplierLockIsWaitedFor(scenario, scenario.SupplierId), "the supplier lock");
+        await WaitUntilSupplierLockWaitsAsync(Factory, post, scenario.TenantId, scenario.SupplierId);
         await deletion.CommitAsync(Ct);
         var response = await post;
 
@@ -97,7 +97,7 @@ public sealed class DeleteSupplierApiTests(SharedPurchasesHost host) : IClassFix
             $"UPDATE purchases.purchase_orders SET supplier_id = {scenario.SupplierId} WHERE id = {draft.Id}", Ct);
 
         var delete = scenario.Manager.DeleteAsync(SupplierUrl(scenario, scenario.SupplierId), Ct);
-        await WaitUntilWaitingAsync(Factory, delete, SupplierLockIsWaitedFor(scenario, scenario.SupplierId), "the supplier lock");
+        await WaitUntilSupplierLockWaitsAsync(Factory, delete, scenario.TenantId, scenario.SupplierId);
         await writing.CommitAsync(Ct);
         var response = await delete;
 
@@ -145,14 +145,4 @@ public sealed class DeleteSupplierApiTests(SharedPurchasesHost host) : IClassFix
         return detail.GetProperty("canDelete").GetBoolean();
     }
 
-    // La consulta de esta clase: hay una sentencia detenida en el candado consultivo del proveedor, mirando pg_locks (como PosSaleApiTests).
-    private static FormattableString SupplierLockIsWaitedFor(PurchasesScenario scenario, Guid supplierId)
-    {
-        var key = SupplierReferenceLock.Protocol.KeyFor(scenario.TenantId, supplierId);
-        return $"""
-            SELECT count(*)::int AS "Value" FROM pg_locks
-            WHERE locktype = 'advisory' AND objsubid = 1 AND NOT granted
-              AND ((classid::bigint << 32) | objid::bigint) = hashtextextended({key}, 0)
-            """;
-    }
 }

@@ -70,7 +70,9 @@ public static class AdvisoryLockNamespaces
 
     /// <summary>Variante propia de un producto del proveedor (Purchases, <c>SupplierProductVariantLock</c>): segunda clave
     /// <c>hashtext(tenantId:variantId)</c>. Serializa quién queda como proveedor preferido de la variante (tarjeta 615): sin él, dos
-    /// primeros vínculos a la vez se creen los dos el primero. Sigue la serie que no es fecha.</summary>
+    /// primeros vínculos a la vez se creen los dos el primero. Lo toman el primer vínculo, cambiar el preferido, quitar un vínculo,
+    /// guardar el costo confirmado, resolver una revisión y eliminar un proveedor (tarjeta 690), siempre antes que las filas de los
+    /// vínculos y que el candado del proveedor. Sigue la serie que no es fecha.</summary>
     public const int SupplierProductVariant = 20261136;
 
     /// <summary>Borrador de una orden de compra de una persona para un proveedor (Purchases, <c>PurchaseOrderDraftLock</c>): segunda clave

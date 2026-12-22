@@ -1,9 +1,12 @@
 using Qep.Testing;
 using System.Net.Http.Json;
+using BuildingBlocks.Infrastructure;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
@@ -422,6 +425,57 @@ internal static class PurchasesApiHarness
               AND objid::bigint = (hashtext({key})::bigint & 4294967295)
             """,
             "the lock of the variant");
+    }
+
+    /// <summary>
+    /// «Otra transacción» de una prueba de carrera: abre una transacción propia (su conexión, aparte de la de la petición) para que
+    /// tenga una fila o un candado mientras la petición espera. Se suelta con <see cref="LockHolder.CommitAsync"/> o al liberarla.
+    /// </summary>
+    public static async Task<LockHolder> OpenLockHolderAsync(QepApiFactory factory)
+    {
+        var scope = factory.Services.CreateAsyncScope();
+        var transaction = await scope.ServiceProvider.GetRequiredService<TenancyDbContext>().Database.BeginTransactionAsync(Ct);
+        return new LockHolder(scope, transaction);
+    }
+
+    public sealed class LockHolder(AsyncServiceScope scope, IDbContextTransaction transaction) : IAsyncDisposable
+    {
+        private readonly DatabaseFacade _database = scope.ServiceProvider.GetRequiredService<TenancyDbContext>().Database;
+
+        public Task ExecuteAsync(FormattableString sql) => _database.ExecuteSqlAsync(sql, Ct);
+
+        /// <summary>Toma el candado de la variante como lo hace <c>SupplierProductVariantLock</c>, en el SQL de la clave.</summary>
+        public Task HoldVariantLockAsync(Guid tenantId, Guid variantId)
+        {
+            var key = SupplierProductVariantLock.Key(tenantId, variantId);
+            return ExecuteAsync($"SELECT pg_advisory_xact_lock({SupplierProductVariantLock.Namespace}, hashtext({key}))");
+        }
+
+        public Task HoldRowAsync(Guid linkId) =>
+            ExecuteAsync($"SELECT 1 FROM purchases.supplier_products WHERE id = {linkId} FOR UPDATE");
+
+        public Task CommitAsync() => transaction.CommitAsync(Ct);
+
+        public async ValueTask DisposeAsync()
+        {
+            await transaction.DisposeAsync();
+            await scope.DisposeAsync();
+        }
+    }
+
+    /// <summary>Lo mismo con el candado consultivo del proveedor (<c>SupplierReferenceLock</c>), mirando <c>pg_locks</c> (como <c>PosSaleApiTests</c>).</summary>
+    public static Task WaitUntilSupplierLockWaitsAsync(QepApiFactory factory, Task request, Guid tenantId, Guid supplierId)
+    {
+        var key = SupplierReferenceLock.Protocol.KeyFor(tenantId, supplierId);
+        return WaitUntilWaitingAsync(
+            factory,
+            request,
+            $"""
+            SELECT count(*)::int AS "Value" FROM pg_locks
+            WHERE locktype = 'advisory' AND objsubid = 1 AND NOT granted
+              AND ((classid::bigint << 32) | objid::bigint) = hashtextextended({key}, 0)
+            """,
+            "the supplier lock");
     }
 
     public static async Task<string> BodyAsync(HttpResponseMessage response) =>
