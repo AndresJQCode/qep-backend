@@ -130,6 +130,7 @@ public sealed class TimeEntryTests
     [Theory]
     [InlineData(true, 1501)]
     [InlineData(false, 1441)]
+    [InlineData(false, 0)]
     public void EditingTheMinutesOutsideOneTo1440IsValidationFailedOnMinutes(bool timer, int minutes)
     {
         var project = Create();

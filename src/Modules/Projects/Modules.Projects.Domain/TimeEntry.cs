@@ -35,7 +35,7 @@ public sealed class TimeEntry
     public const int MaxManualMinutes = 1440;
 
     /// <summary>El mensaje del 422 de minutos fuera de 1 a <see cref="MaxManualMinutes"/>; lo comparten el validador de Application y el dominio.</summary>
-    public const string MinutesRangeMessage = "Registra entre 1 y 1440 minutos.";
+    public static readonly string MinutesRangeMessage = $"Registra entre 1 y {MaxManualMinutes} minutos.";
 
     public const int NoteMaxLength = 500;
 
@@ -85,7 +85,7 @@ public sealed class TimeEntry
             StoryId = story.Id,
             MemberId = memberId,
             Date = values.Date,
-            Minutes = RequireManualMinutes(values.Minutes),
+            Minutes = RequireMinutes(values.Minutes),
             Note = NormalizeNote(values.Note),
             Source = TimeEntrySource.Manual,
             Version = 1,
@@ -126,7 +126,7 @@ public sealed class TimeEntry
     {
         ArgumentNullException.ThrowIfNull(values);
         EnsureNotFuture(values.Date, today);
-        var newMinutes = values.Minutes == Minutes ? Minutes : RequireEditedMinutes(values.Minutes);
+        var newMinutes = values.Minutes == Minutes ? Minutes : RequireMinutes(values.Minutes);
         var newNote = NormalizeNote(values.Note);
         var changed = new List<TimeEntryField>();
         if (Date != values.Date)
@@ -168,25 +168,15 @@ public sealed class TimeEntry
         }
     }
 
-    /// <summary>La red del dominio: el 422 con campo lo da antes el validador de Application.</summary>
-    private static int RequireManualMinutes(int minutes)
-    {
-        if (minutes is < 1 or > MaxManualMinutes)
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(minutes), minutes, $"A manual time entry has 1 to {MaxManualMinutes} minutes.");
-        }
-
-        return minutes;
-    }
-
-    private static int RequireEditedMinutes(int minutes)
+    /// <summary>Los minutos que una persona escribe: de 1 a <see cref="MaxManualMinutes"/>, o 422 <c>validation.failed</c> en <c>minutes</c>. En
+    /// <c>POST</c> el validador de Application responde antes con el mismo mensaje.</summary>
+    private static int RequireMinutes(int minutes)
     {
         if (minutes is < 1 or > MaxManualMinutes)
         {
             throw new ProjectsDomainException(
                 ProjectsErrorCodes.ValidationFailed,
-                $"An edited time entry has 1 to {MaxManualMinutes} minutes.",
+                $"A time entry written by a person has 1 to {MaxManualMinutes} minutes.",
                 new Dictionary<string, string[]>(StringComparer.Ordinal) { ["Minutes"] = [MinutesRangeMessage] });
         }
 

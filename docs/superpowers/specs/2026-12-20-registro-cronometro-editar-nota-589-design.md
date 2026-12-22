@@ -163,7 +163,10 @@ una nota, y la pantalla tendría que explicarlo o bloquear la edición de esos r
 - **Meter `today` y `now` en `TimeEntryValues`, o normalizar la nota en el record.** Lo primero mezcla el reloj con lo que se escribe; lo
   segundo cambia dónde se lanza cada error y rompe «sin cambio de comportamiento». El record es un portador, como `StoryEdit`.
 
-### Decisiones abiertas
+### Decisiones abiertas (cerradas)
+
+**Decisión del owner, 2026-12-21 («aprobado»):** rama A, y **no** se puede bajar un registro `Timer` a un valor sobre 1440 sin llegar al
+tope (1500 → 1460 sigue 422). Además se agrupan fecha, minutos y nota en `TimeEntryValues`. Lo que sigue es el análisis previo.
 
 1. **Pendiente 1: rama A o rama B.** Decisión de producto del owner. **Recomiendo A**: cumple la necesidad sin obligar a falsear el dato
    medido, deja el tope intacto para todo valor escrito a mano, mantiene el código y el campo del 422 y no deja deuda en la pantalla (que
