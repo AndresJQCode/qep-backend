@@ -164,11 +164,11 @@ public static class MultiReplicaInventory
         // Un solo hosted drena en secuencia los trece consumidores de correo (spec 2026-11-13, D-7); cada uno reclama igual que antes. Desde el
         // spec WMS 2026-11-28 §4.6 también drena las entregas de push (PushDeliveryProcessor), reclamadas con SKIP LOCKED.
         new("Modules.Notifications.Infrastructure.Messaging.NotificationsDeliveryWorker", WorkerClassification.Claimed,
-            OutboxDelivery + "; las entregas de push: Modules/Notifications/Modules.Notifications.Infrastructure/Push/PushDeliveryProcessor.cs:158-163 — FOR UPDATE SKIP LOCKED + claimed_until de 2 min (renovado justo antes de enviar), intento contado al reclamar"),
+            OutboxDelivery + "; las entregas de push: Modules/Notifications/Modules.Notifications.Infrastructure/Push/PushDeliveryProcessor.cs:112-117 — FOR UPDATE SKIP LOCKED + claimed_until de 2 min (renovado justo antes de enviar), intento contado al reclamar"),
         new("Modules.Notifications.Infrastructure.TaskNotices.TaskNoticeEscalationWorker", WorkerClassification.Claimed,
-            "Modules/Notifications/Modules.Notifications.Infrastructure/TaskNotices/TaskNoticeEscalationProcessor.cs:135-140 — FOR UPDATE SKIP LOCKED + claimed_until de 2 min; el WhatsApp es idempotente por ClientId (el id de la escalada)"),
+            "Modules/Notifications/Modules.Notifications.Infrastructure/TaskNotices/TaskNoticeEscalationProcessor.cs:91-96 — FOR UPDATE SKIP LOCKED + claimed_until de 2 min; el WhatsApp es idempotente por ClientId (el id de la escalada)"),
         new("Modules.Notifications.Infrastructure.HrBirthdays.HrBirthdayDeliveryWorker", WorkerClassification.Claimed,
-            "Modules/Notifications/Modules.Notifications.Infrastructure/HrBirthdays/HrBirthdayDeliveryProcessor.cs:127-132 — FOR UPDATE SKIP LOCKED + claimed_until de 2 min; el WhatsApp es idempotente por ClientId (el id de la entrega)"),
+            "Modules/Notifications/Modules.Notifications.Infrastructure/HrBirthdays/HrBirthdayDeliveryProcessor.cs:81-86 — FOR UPDATE SKIP LOCKED + claimed_until de 2 min; el WhatsApp es idempotente por ClientId (el id de la entrega)"),
 
         // --- AdvisoryLock. ---
         new("Modules.Integrations.Infrastructure.Shopify.ShopifyTokenRefreshWorker", WorkerClassification.AdvisoryLock,
@@ -307,7 +307,7 @@ public static class MultiReplicaInventory
         new("Modules.Ai.Infrastructure.AiModuleStatus", StateClassification.PerPodByDesign,
             "Modules/Ai/Modules.Ai.Infrastructure/AiInboxWorker.cs:15-29 — IMemoryCache de 60 s, como AutomationsModuleStatus; el retraso de un minuto ya existe con un pod"),
         new("Modules.Ai.Infrastructure.AiInboxWorker", StateClassification.PerPodByDesign,
-            "Modules/Ai/Modules.Ai.Infrastructure/AiInboxWorker.cs:43-44 — la hora del próximo barrido de cada pod; dos pods barren dos veces y el segundo no cierra nada (AiSessionSweeper.cs:99-136)"),
+            "Modules/Ai/Modules.Ai.Infrastructure/AiInboxWorker.cs:43-45 — la hora del próximo barrido de cada pod; dos pods barren dos veces y el segundo no cierra nada (AiSessionSweeper.cs:99-136)"),
         new("Modules.Authorization.Application.ModuleEntitlementMask", StateClassification.PerPodByDesign,
             "Modules/Authorization/Modules.Authorization.Application/ModuleEntitlementMask.cs:21-22 — tablas inmutables armadas de los permisos registrados; igual en cada pod"),
         new("Modules.Authorization.Application.RoleCatalog", StateClassification.PerPodByDesign,

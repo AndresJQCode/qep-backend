@@ -1,4 +1,5 @@
 using System.Text.Json;
+using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -16,7 +17,7 @@ namespace Modules.Notifications.Infrastructure.HrBirthdays;
 ///
 /// <para>Unlike a task notice there is no presence deferral, no read check and no fallback between channels: the owner wants both channels
 /// regardless of the bell, and one failing never blocks the other (they are different rows). The checks, in order: a row whose attempts ran out
-/// is <c>Failed attempts_exhausted</c> (but before that, a row of a tenant with a requested deletion is left untouched, <see cref="ITenantDeletionState"/>, no cache); one past its <c>expires_at</c> (the end of the run date in the tenant's time zone) is <c>Skipped stale</c>,
+/// is <c>Failed attempts_exhausted</c> (but before that, a row of a tenant with a requested deletion is left untouched, <see cref="ITenantDeletionState"/>, no cache, and its tenant is left out of the claim for the rest of the pass so it cannot fill the batches of the others: <see cref="LeasedClaimLoop"/>, which also takes a fresh lease on every lap); one past its <c>expires_at</c> (the end of the run date in the tenant's time zone) is <c>Skipped stale</c>,
 /// because a «Hoy» sent the next day would be wrong; the recipient is resolved only then (a call into another module) and an inactive or missing
 /// member is <c>Skipped member_inactive</c>; a manager who lost <c>hr.employee.read</c> is <c>Skipped access_revoked</c>; WhatsApp needs a phone and email needs an address, else <c>Skipped no_phone</c> / <c>no_email</c>.</para>
 ///
@@ -28,6 +29,7 @@ namespace Modules.Notifications.Infrastructure.HrBirthdays;
 internal sealed partial class HrBirthdayDeliveryProcessor(
     NotificationsDbContext dbContext,
     ITenantDeletionState deletionState,
+    IClock clock,
     ITaskNoticeRecipients recipients,
     IHrBirthdayAccess access,
     IHrBirthdayWhatsApp whatsApp,
@@ -50,79 +52,31 @@ internal sealed partial class HrBirthdayDeliveryProcessor(
     [LoggerMessage(EventId = 3, Level = LogLevel.Warning, Message = "Birthday delivery {DeliveryId} email send threw; it is retried or recorded as failed.")]
     private static partial void LogEmailFailed(ILogger logger, Guid deliveryId, Exception exception);
 
-    /// <returns>How many rows this pass claimed. Internal for the tests.</returns>
+    /// <returns>How many rows the last claim of this pass took; a full batch means there may be more. Internal for the tests.</returns>
     internal async Task<int> RunAsync(DateTimeOffset now, CancellationToken cancellationToken)
     {
-        // The lease end doubles as this pass's ownership token: a replica that takes a row over after the lease expired writes its own
-        // value, and the token check before sending sees it. Truncated to microseconds, the precision Postgres stores, so it compares.
-        var leaseEnd = ToMicroseconds((now + Lease).ToUniversalTime());
-        // Tenants with a requested deletion found in this pass: their rows stay pending until the purger deletes them, and being the
-        // oldest they would fill every batch (the claim orders by created_at) and starve the other tenants. They are left out of the claim,
-        // before the LIMIT. Not kept between passes: it is asked again each time, without cache.
-        var excluded = new HashSet<Guid>();
-        while (true)
-        {
-            var claimed = await ClaimAsync(now, leaseEnd, [.. excluded], cancellationToken);
-            var grew = false;
-            foreach (var (id, tenantId) in claimed)
-            {
-                try
-                {
-                    if (excluded.Contains(tenantId))
-                    {
-                        continue;
-                    }
-
-                    // Deletion guard (rule "La guarda de eliminación", in tenancy-y-servicios.md): it writes nothing, not even
-                    // Release(). The row keeps its lease until the purger deletes it. It goes before the attempts check (in ProcessAsync), or
-                    // the row would end Failed on its fourth claim.
-                    if (await deletionState.IsDeletionRequestedAsync(tenantId, cancellationToken))
-                    {
-                        grew |= excluded.Add(tenantId);
-                        continue;
-                    }
-
-                    await ProcessAsync(id, now, leaseEnd, cancellationToken);
-                }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                {
-                    throw;
-                }
-                catch (Exception exception)
-                {
-                    LogRowFailed(logger, id, exception);
-                }
-                finally
-                {
-                    dbContext.ChangeTracker.Clear();
-                }
-            }
-
-            // A full batch with a new tenant to leave out may hide rows of the others behind it: claim again. It ends because every lap
-            // needs one more tenant in the list. The count is the last claim's, which is the one that says whether there is more work.
-            if (!grew || claimed.Count < BatchSize)
-            {
-                return claimed.Count;
-            }
-        }
-    }
-
-    private sealed class ClaimedRow
-    {
-        public Guid Id { get; set; }
-
-        public Guid TenantId { get; set; }
-
-        public void Deconstruct(out Guid id, out Guid tenantId) => (id, tenantId) = (Id, TenantId);
+        // The pass's clock only measures how long it has taken (see LeasedClaimLoop): `now` is the caller's.
+        var startedAt = clock.UtcNow;
+        return await LeasedClaimLoop.RunAsync(
+            deletionState,
+            BatchSize,
+            now,
+            () => clock.UtcNow - startedAt,
+            Lease,
+            (lapNow, leaseEnd, excluded, token) => ClaimAsync(lapNow, leaseEnd, excluded, token),
+            ProcessAsync,
+            (id, exception) => LogRowFailed(logger, id, exception),
+            dbContext.ChangeTracker.Clear,
+            cancellationToken);
     }
 
     // The attempt is counted at claim time, so a row that crashes the worker every time cannot loop forever.
-    private async Task<IReadOnlyList<ClaimedRow>> ClaimAsync(
+    private async Task<IReadOnlyList<LeasedClaimLoop.ClaimedRow>> ClaimAsync(
         DateTimeOffset now, DateTimeOffset leaseEnd, Guid[] excludedTenants, CancellationToken cancellationToken)
     {
         var utcNow = now.ToUniversalTime();
         return await dbContext.Database
-            .SqlQuery<ClaimedRow>(
+            .SqlQuery<LeasedClaimLoop.ClaimedRow>(
                 $"""
                 UPDATE notifications.hr_birthday_deliveries SET claimed_until = {leaseEnd}, attempts = attempts + 1
                 WHERE id IN (SELECT id FROM notifications.hr_birthday_deliveries
@@ -222,9 +176,6 @@ internal sealed partial class HrBirthdayDeliveryProcessor(
             cancellationToken);
         return affected == 1;
     }
-
-    private static DateTimeOffset ToMicroseconds(DateTimeOffset value) =>
-        new(value.UtcTicks - (value.UtcTicks % 10), TimeSpan.Zero);
 
     // A transient failure (the send threw, Meta or the provider answered with an error, the email channel threw) keeps the row Pending with its
     // lease dropped, so the next pass tries again; the attempt was counted at claim time, so it ends at MaxAttempts. A permanent one (template not

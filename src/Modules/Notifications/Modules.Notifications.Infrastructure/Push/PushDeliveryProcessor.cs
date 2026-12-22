@@ -21,7 +21,8 @@ namespace Modules.Notifications.Infrastructure.Push;
 /// send and the save can repeat a push; the app absorbs it (same tag), and FCM does not dedupe.
 ///
 /// <para>A row of a tenant with a requested deletion (<see cref="ITenantDeletionState"/>, no cache) is left untouched, before anything else, and
-/// its tenant is left out of the claim for the rest of the pass so it cannot fill the batches of the others.</para>
+/// its tenant is left out of the claim for the rest of the pass so it cannot fill the batches of the others (<see cref="LeasedClaimLoop"/>, which
+/// also takes a fresh lease on every lap).</para>
 ///
 /// <para>A row that throws is logged, keeps its claim (retried after the lease, up to <see cref="MaxAttempts"/>) and never stops the
 /// others. With <c>Provider = off</c> no row is ever written and this does nothing.</para>
@@ -63,7 +64,7 @@ internal partial class PushDeliveryProcessor(IServiceScopeFactory scopeFactory, 
         return await RunAsync(scope.ServiceProvider, now, cancellationToken) == BatchSize;
     }
 
-    /// <returns>How many rows this pass claimed. Internal for the tests, which pass their own clock.</returns>
+    /// <returns>How many rows the last claim of this pass took; a full batch means there may be more. Internal for the tests, which pass their own clock.</returns>
     internal async Task<int> RunAsync(DateTimeOffset now, CancellationToken cancellationToken)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
@@ -81,70 +82,23 @@ internal partial class PushDeliveryProcessor(IServiceScopeFactory scopeFactory, 
         }
 
         var dbContext = services.GetRequiredService<NotificationsDbContext>();
-        // The lease end doubles as this pass's ownership token (see TaskNoticeEscalationProcessor): truncated to the microseconds Postgres stores.
-        var leaseEnd = ToMicroseconds((now + Lease).ToUniversalTime());
-        var deletionState = services.GetRequiredService<ITenantDeletionState>();
-        // Tenants with a requested deletion found in this pass: their rows stay pending until the purger deletes them, and being the oldest
-        // they would fill every batch (the claim orders by created_at) and starve the other tenants. They are left out of the claim, before
-        // the LIMIT. Not kept between passes: it is asked again each time, without cache.
-        var excluded = new HashSet<Guid>();
-        while (true)
-        {
-            var claimed = await ClaimAsync(dbContext, now, leaseEnd, [.. excluded], cancellationToken);
-            var grew = false;
-            foreach (var (id, tenantId) in claimed)
-            {
-                try
-                {
-                    if (excluded.Contains(tenantId))
-                    {
-                        continue;
-                    }
-
-                    // Deletion guard (rule "La guarda de eliminación", in tenancy-y-servicios.md): a row of a tenant with a requested
-                    // deletion writes nothing, not even Skip(): the row keeps its lease until the purger deletes it. It goes before the
-                    // attempts check (inside ProcessAsync), or the row would end Failed on its fourth claim. Only «true» is acted on.
-                    if (await deletionState.IsDeletionRequestedAsync(tenantId, cancellationToken))
-                    {
-                        grew |= excluded.Add(tenantId);
-                        continue;
-                    }
-
-                    await ProcessAsync(services, dbContext, id, now, leaseEnd, cancellationToken);
-                }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                {
-                    throw;
-                }
-                catch (Exception exception)
-                {
-                    LogRowFailed(logger, id, exception);
-                }
-                finally
-                {
-                    dbContext.ChangeTracker.Clear();
-                }
-            }
-
-            // A full batch with a new tenant to leave out may hide rows of the others behind it: claim again. It ends because every lap
-            // needs one more tenant in the list. The count is the last claim's, which is the one that says whether there is more work.
-            if (!grew || claimed.Count < BatchSize)
-            {
-                return claimed.Count;
-            }
-        }
+        // The pass's clock only measures how long it has taken (see LeasedClaimLoop): `now` is the caller's.
+        var clock = services.GetRequiredService<IClock>();
+        var startedAt = clock.UtcNow;
+        return await LeasedClaimLoop.RunAsync(
+            services.GetRequiredService<ITenantDeletionState>(),
+            BatchSize,
+            now,
+            () => clock.UtcNow - startedAt,
+            Lease,
+            (lapNow, leaseEnd, excluded, token) => ClaimAsync(dbContext, lapNow, leaseEnd, excluded, token),
+            (id, lapNow, leaseEnd, token) => ProcessAsync(services, dbContext, id, lapNow, leaseEnd, token),
+            (id, exception) => LogRowFailed(logger, id, exception),
+            dbContext.ChangeTracker.Clear,
+            cancellationToken);
     }
 
-    private sealed class ClaimedRow
-    {
-        public Guid Id { get; set; }
-
-        public Guid TenantId { get; set; }
-
-        public void Deconstruct(out Guid id, out Guid tenantId) => (id, tenantId) = (Id, TenantId);
-    }
-
-    private static async Task<IReadOnlyList<ClaimedRow>> ClaimAsync(
+    private static async Task<IReadOnlyList<LeasedClaimLoop.ClaimedRow>> ClaimAsync(
         NotificationsDbContext dbContext,
         DateTimeOffset now,
         DateTimeOffset leaseEnd,
@@ -153,7 +107,7 @@ internal partial class PushDeliveryProcessor(IServiceScopeFactory scopeFactory, 
     {
         var utcNow = now.ToUniversalTime();
         return await dbContext.Database
-            .SqlQuery<ClaimedRow>(
+            .SqlQuery<LeasedClaimLoop.ClaimedRow>(
                 $"""
                 UPDATE notifications.push_deliveries SET claimed_until = {leaseEnd}, attempts = attempts + 1
                 WHERE id IN (SELECT id FROM notifications.push_deliveries
@@ -331,9 +285,6 @@ internal partial class PushDeliveryProcessor(IServiceScopeFactory scopeFactory, 
             cancellationToken);
         return affected == 1;
     }
-
-    private static DateTimeOffset ToMicroseconds(DateTimeOffset value) =>
-        new(value.UtcTicks - (value.UtcTicks % 10), TimeSpan.Zero);
 
     // A push without a title is worth more than none (same criterion as presence): a failed lookup is logged and the push goes without
     // the name. A conversation without a name, or of another tenant, is not in the result: the app then says «un contacto».
