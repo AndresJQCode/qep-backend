@@ -177,8 +177,9 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   `CompanyUsageChecker`, `CustomerDeletionReferences`, `CustomerMergeReferences.CountAsync`) y `QuotationsReportSource` filtran
   `deleted_at IS NULL`. Quedan sin filtro, a propósito: `FindByExternalKeyAsync` (la idempotencia de un agente de IA tiene que ver la
   eliminada, o su reintento chocaría con `IX_quotations_tenant_external_key` en un 500), `CustomerMergeReferences.MoveAsync` (ninguna fila
-  queda apuntando al cliente fusionado), la purga de la empresa, `QuotationUserReferenceProbe` (retención) y `CountProjectPlansByRoleAsync`
-  (las de plan no se eliminan). `Quotation.CanBeDeleted` es `Draft` sin `SentAt`, sin plan y sin eliminar; el pedido derivado lo pregunta el
+  queda apuntando al cliente fusionado), la purga de la empresa, `QuotationUserReferenceProbe` (retención) , `CountProjectPlansByRoleAsync`
+  (las de plan no se eliminan), `OrdersReportSource` (busca el número por id de un pedido, y una cotización con pedido no se elimina) y el
+  `UPDATE` de congelar líneas de `DeletedVariantLineStore` (excluye los borradores estándar; los de proyecto eliminados sí los toca, y es inofensivo). `Quotation.CanBeDeleted` es `Draft` sin `SentAt`, sin plan y sin eliminar; el pedido derivado lo pregunta el
   handler. La auditoría va por `IQuotationAuditRecorder` (atómica, en `QuotationsDbContext`): el `IAuditRecorder` de Tenancy no sirve acá
   porque su `DbContext` no lo guarda la unidad de trabajo de este módulo y la entrada se perdería sin error. `DELETE` no llama
   `ProjectPlanGuard.EnsureNone`: el plan de proyecto es 409 `quotations.quotation.not_deletable` y no 422.
