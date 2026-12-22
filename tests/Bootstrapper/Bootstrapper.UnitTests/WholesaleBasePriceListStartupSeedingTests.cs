@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Modules.Authorization.Application;
 using Modules.Catalog.Application;
+using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 
 namespace Bootstrapper.UnitTests;
@@ -52,14 +53,55 @@ public sealed class WholesaleBasePriceListStartupSeedingTests
             Run(provisioning, new CapturingLoggerFactory(), tenants: [First, Second], seeded: [], source.Token));
     }
 
+    [Fact]
+    public async Task ATenantWhoseDeletionWasRequestedAfterTheListingIsSkipped()
+    {
+        var provisioning = new RecordingProvisioning();
+        var loggers = new CapturingLoggerFactory();
+
+        await Run(
+            provisioning,
+            loggers,
+            tenants: [First, Second],
+            seeded: [],
+            TestContext.Current.CancellationToken,
+            new FakeTenantDeletionState(First));
+
+        Assert.Equal(Second, Assert.Single(provisioning.Calls));
+        Assert.DoesNotContain(loggers.Entries, entry => entry.Level == LogLevel.Error);
+    }
+
+    [Fact]
+    public async Task AFailingDeletionCheckIsLoggedAndTheTenantIsNotProvisioned()
+    {
+        var failure = new InvalidOperationException("The database is gone.");
+        var provisioning = new RecordingProvisioning();
+        var loggers = new CapturingLoggerFactory();
+
+        await Run(
+            provisioning,
+            loggers,
+            tenants: [First, Second],
+            seeded: [],
+            TestContext.Current.CancellationToken,
+            new ThrowingTenantDeletionState(First, failure));
+
+        Assert.Equal(Second, Assert.Single(provisioning.Calls));
+        var entry = Assert.Single(loggers.Entries, entry => entry.Level == LogLevel.Error);
+        Assert.Contains(First.ToString(), entry.Message, StringComparison.Ordinal);
+        Assert.Same(failure, entry.Exception);
+    }
+
     private static Task Run(
         RecordingProvisioning provisioning,
         CapturingLoggerFactory loggers,
         Guid[] tenants,
         Guid[] seeded,
-        CancellationToken cancellationToken) =>
+        CancellationToken cancellationToken,
+        ITenantDeletionState? deletionState = null) =>
         new ServiceCollection()
             .AddSingleton<IStartupSeedTenantSource>(new FakeTenants(tenants))
+            .AddSingleton(deletionState ?? new FakeTenantDeletionState(null))
             .AddSingleton<IBasePriceListSeedStore>(new FakeSeedStore(seeded))
             .AddScoped<IBasePriceListProvisioning>(_ => provisioning)
             .AddSingleton<ILoggerFactory>(loggers)
@@ -74,6 +116,12 @@ public sealed class WholesaleBasePriceListStartupSeedingTests
         public Task<IReadOnlyCollection<Guid>> ListTenantIdsWithModuleAsync(
             TenantModuleKey moduleKey, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyCollection<Guid>>(moduleKey == TenantModuleKeys.Wholesale ? ids : []);
+    }
+
+    private sealed class ThrowingTenantDeletionState(Guid failing, Exception failure) : ITenantDeletionState
+    {
+        public Task<bool> IsDeletionRequestedAsync(Guid tenantId, CancellationToken cancellationToken) =>
+            tenantId == failing ? Task.FromException<bool>(failure) : Task.FromResult(false);
     }
 
     private sealed class FakeSeedStore(Guid[] seeded) : IBasePriceListSeedStore
