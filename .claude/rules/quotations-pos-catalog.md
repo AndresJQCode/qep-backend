@@ -291,7 +291,7 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   (`ALinkOpensOnlyTheSentVersionItWasIssuedFor`, `EditingVoidingOrExpiringClosesTheOpenPage`). La vigencia se mira aparte: una `Sent`
   con `ValidUntil` anterior a «hoy» de la empresa es `closed` aunque el barrido no la haya marcado `Expired`
   (`AnExpiredValidityClosesThePageBeforeTheSweep`); la aprobación a mano no lo mira. Sólo reenviar y el correo rechazado revocan. La base
-  guarda **sólo el SHA-256** del token (`ProjectApprovalTokens`): el token viaja en el correo y en el cuerpo de las rutas públicas, nunca en
+  guarda **sólo el SHA-256** del token (`PublicLinkTokens`, en `BuildingBlocks.Application`, tarjeta 657: formato y hash fijos, porque los enlaces ya enviados se buscan por ese hash): el token viaja en el correo y en el cuerpo de las rutas públicas, nunca en
   una ruta, la respuesta de `send`, un evento, la auditoría, el historial o un log (`TheTokenIsNowhereButInTheEmail`,
   `AChannelFailureIsFailedAndLogsOnlyTheExceptionType`). En el enlace del correo el token viaja en el fragmento `#token=`, nunca en la query: el
   fragmento no llega al servidor de la SPA ni a su log de acceso (`TheLinkOfTheApprovalIsBuiltEscapedFromTheAppBaseUrl`). **El orden del envío** (`SendProjectQuotationHandler`): guardado A (enviada y enlace),

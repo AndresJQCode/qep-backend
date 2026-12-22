@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using BuildingBlocks.Application;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
 using Qep.Testing;
@@ -103,7 +104,7 @@ public sealed class PublicProjectQuotationPreviewApiTests(SharedQuotationsHost s
         var cases = new (string Slug, string? Token)[]
         {
             (own.Slug, own.Token[..42]),
-            (own.Slug, ProjectApprovalTokens.NewToken()),
+            (own.Slug, PublicLinkTokens.NewToken()),
             (own.Slug, null),
             (own.Slug, other.Token),
             (other.Slug, own.Token),
@@ -271,7 +272,7 @@ public sealed class PublicProjectQuotationPreviewApiTests(SharedQuotationsHost s
         var factory = await sharedHost.StartTestAsync();
         using var visitor = PublicClient(factory);
         using var other = PublicClient(factory);
-        var token = ProjectApprovalTokens.NewToken();
+        var token = PublicLinkTokens.NewToken();
 
         for (var attempt = 0; attempt < 60; attempt++)
         {
