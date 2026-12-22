@@ -58,5 +58,14 @@ public static class ProjectsErrorCodes
 
     public const string ChargeAlreadyVoided = "projects.charge.already_voided";
 
+    /// <summary>Facturar un cobro que no está <c>Confirmed</c> (en borrador o anulado).</summary>
+    public const string ChargeNotConfirmed = "projects.charge.not_confirmed";
+
+    /// <summary>Pagar o quitar la factura de un cobro que no está facturado.</summary>
+    public const string ChargeNotInvoiced = "projects.charge.not_invoiced";
+
+    /// <summary>Tocar a mano una factura que vino de la factura electrónica de QEP.</summary>
+    public const string ChargeInvoiceElectronic = "projects.charge.invoice_electronic";
+
     public const string ValidationFailed = "validation.failed";
 }

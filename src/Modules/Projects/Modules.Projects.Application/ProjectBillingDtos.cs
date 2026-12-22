@@ -63,13 +63,18 @@ public sealed record ProjectBillingSupportDto(
 /// <c>Support</c>, <c>Executed</c>, <c>OutOfScope</c>) y <c>Status</c> (<c>Draft</c>, <c>Confirmed</c>, <c>Invoiced</c>, <c>Paid</c>,
 /// <c>Voided</c>) viajan por nombre: el diccionario lo tiene el frontend. <c>Total</c> es <c>Base + TaxAmount</c>, calculado acá para que la
 /// pantalla no sume; la moneda no viaja porque ya está en la raíz de <see cref="ProjectBillingDto"/>. Los montos son los congelados al
-/// aprobar la cotización. <c>MilestoneId</c> es <c>null</c> en el soporte. Cada <c>null</c> significa «no aplica todavía»: <c>Invoice</c> y
-/// <c>Payment</c> salen siempre <c>null</c> y <c>PeriodFrom</c> y <c>PeriodTo</c> también, porque sus columnas llegan con la rebanada que
-/// los escribe (la factura y el pago, y los cobros por horas), y se declaran ya para que la pantalla no cambie de forma después.
+/// aprobar la cotización. <c>MilestoneId</c> es <c>null</c> en el soporte. Cada <c>null</c> significa «no aplica todavía»: <c>Invoice</c> es
+/// <c>null</c> hasta que el cobro se factura y <c>Payment</c> hasta que se paga (tarjeta 635), y <c>PeriodFrom</c> y <c>PeriodTo</c> salen
+/// siempre <c>null</c>, porque sus columnas llegan con la rebanada de los cobros por horas y se declaran ya para que la pantalla no cambie de
+/// forma después. <c>Invoice</c> no dice de dónde salió la factura (a mano o electrónica): la pantalla decide con <c>AllowedActions</c>, que ya
+/// separa corregir (<c>EditInvoice</c>, <c>EditPayment</c>) de marcar (<c>Invoice</c>, <c>MarkPaid</c>), y así no conoce el enum del servidor.
 /// <c>VoidReason</c> y <c>VoidedAt</c> sólo existen en un cobro anulado, que sigue en la lista como historial. <c>CreatedByName</c> es quien
-/// marcó, o <c>null</c> si no tenía membresía activa; quién anuló queda en la auditoría. <c>AllowedActions</c> (<c>Void</c>, <c>Charge</c>)
-/// sale ya decidido del servidor: <c>Void</c> en uno <c>Confirmed</c>, y <c>Charge</c> (volver a marcar) en uno <c>Voided</c> sólo si es el más
-/// reciente de su hito o del soporte. <c>Version</c> es el token de concurrencia de este cobro y es lo que va en el <c>If-Match</c> de anularlo.
+/// marcó, o <c>null</c> si no tenía membresía activa; quién anuló, facturó o registró el pago queda en la auditoría. <c>AllowedActions</c>
+/// sale ya decidido del servidor: en uno <c>Confirmed</c>, <c>Void</c> e <c>Invoice</c>; en uno <c>Invoiced</c> a mano, <c>EditInvoice</c>,
+/// <c>RemoveInvoice</c> y <c>MarkPaid</c>, y si la factura es electrónica sólo <c>MarkPaid</c>; en uno <c>Paid</c>, <c>EditPayment</c> y
+/// <c>RemovePayment</c> (la factura de un cobro pagado no se toca: primero se quita el pago); y <c>Charge</c> (volver a marcar) en uno
+/// <c>Voided</c> sólo si es el más reciente de su hito o del soporte. <c>Version</c> es el token de concurrencia de este cobro y es lo que va
+/// en el <c>If-Match</c> de anularlo, facturarlo, pagarlo y quitarlos.
 /// </summary>
 public sealed record ProjectChargeDto(
     Guid Id,
@@ -85,14 +90,20 @@ public sealed record ProjectChargeDto(
     Guid? MilestoneId,
     DateOnly? PeriodFrom,
     DateOnly? PeriodTo,
-    object? Invoice,
-    object? Payment,
+    ProjectChargeInvoiceDto? Invoice,
+    ProjectChargePaymentDto? Payment,
     string? VoidReason,
     DateTimeOffset? VoidedAt,
     DateTimeOffset CreatedAt,
     string? CreatedByName,
     IReadOnlyList<string> AllowedActions,
     long Version);
+
+/// <summary>La factura de un cobro: el número y la fecha que se escribieron, con los mismos nombres del cuerpo que los escribe (tarjeta 635).</summary>
+public sealed record ProjectChargeInvoiceDto(string Number, DateOnly IssuedOn);
+
+/// <summary>El pago de un cobro: la fecha y la nota (<c>null</c> si no se escribió), con los mismos nombres del cuerpo que los escribe.</summary>
+public sealed record ProjectChargePaymentDto(DateOnly PaidOn, string? Note);
 
 /// <summary>
 /// Los totales, antes de IVA. <c>Agreed</c> es la suma de la base de los hitos y del soporte, y es <c>null</c> en <c>Executed</c> (no hay nada

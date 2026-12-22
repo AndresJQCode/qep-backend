@@ -7717,21 +7717,23 @@ Errores: `403 authorization.denied` (nunca 404 para otro tenant) y `403 tenancy.
 `projects.charge.not_found` (la búsqueda va por empresa, proyecto e id); `409 projects.charge.milestone_already_charged` (el hito o el soporte ya
 tiene un cobro vivo, también al anular un hito que ya se cobró); `412 concurrency.conflict`; `428 precondition.if_match_required`; `422
 validation.failed` con `errors.reason` (el motivo es obligatorio y de hasta 500 caracteres, recortado) y `422 projects.charge.already_voided`,
-`projects.charge.invoiced` y `projects.charge.paid` (un cobro facturado o pagado no se anula; los escribe la rebanada de factura y pago).
+`projects.charge.invoiced` y `projects.charge.paid` (un cobro facturado o pagado no se anula; se llega a esos estados por
+[Factura a mano y pago](#factura-a-mano-y-pago-tarjeta-635)).
 
 **El cobro** (`ProjectChargeDto`): `id`, `number` (consecutivo de la empresa, sin prefijo), `kind` (`Milestone`, `Support`, `Executed`,
 `OutOfScope`), `status` (`Draft`, `Confirmed`, `Invoiced`, `Paid`, `Voided`; marcar deja `Confirmed`), `concept` (el nombre congelado del hito, o
 «Soporte»), `base`, `taxableBase`, `exemptBase`, `taxAmount`, `total`, `milestoneId`, `periodFrom`, `periodTo`, `invoice`, `payment`, `voidReason`,
 `voidedAt`, `createdAt`, `createdByName`, `allowedActions[]` y `version`. Los montos son los **congelados al aprobar la cotización**: nunca vienen
-del cuerpo ni se recalculan. `invoice`, `payment`, `periodFrom` y `periodTo` salen siempre `null` hasta la rebanada que los escribe; la moneda ya
-está en la raíz del plan.
+del cuerpo ni se recalculan. `invoice` y `payment` salen `null` hasta que el cobro se factura y se paga
+([Factura a mano y pago](#factura-a-mano-y-pago-tarjeta-635)); `periodFrom` y `periodTo` salen siempre `null` hasta la rebanada de los cobros por
+horas; la moneda ya está en la raíz del plan.
 
 **Cómo se lee con cobros.** `chargeId` de un hito o del soporte es su cobro más reciente, **también si está anulado**: `null` sólo es lo que
 nadie ha tocado, y sólo eso cuenta como «por cobrar» (`totals.pending`). `totals.charged` suma la base de los cobros `Confirmed`, `Invoiced` y
 `Paid`; `totals.paid`, la de los `Paid`; un cobro anulado no cuenta en ninguno, y al marcar el hito de nuevo se crea **otro** cobro (el anulado no
 se toca). Anular un hito pendiente crea un cobro que nace `Voided`, con su motivo, para que quede en `charges[]`. `allowedActions` de la raíz
-(`ChargeMilestone`, `VoidMilestone`, `ChargeSupport`) sale de lo que nadie ha tocado; el de un cobro, `Void` en un `Confirmed` y `Charge` (volver a
-marcar) en un `Voided` que es el más reciente de su hito o del soporte. El soporte pendiente no se anula sin cobrarlo antes (no hay esa ruta).
+(`ChargeMilestone`, `VoidMilestone`, `ChargeSupport`) sale de lo que nadie ha tocado; el de un cobro, `Void` (y `Invoice`) en un `Confirmed`, `Charge` (volver a
+marcar) en un `Voided` que es el más reciente de su hito o del soporte, y las de factura y pago en un `Invoiced` o un `Paid` (ver «Factura a mano y pago»). El soporte pendiente no se anula sin cobrarlo antes (no hay esa ruta).
 Se puede marcar y anular con el proyecto pausado. Un cobro no sube la versión del proyecto.
 
 **Dos clics a la vez dejan un solo cobro.** Marcar toma primero el candado de la fila del contador de la empresa
@@ -7746,6 +7748,61 @@ montos ni el motivo.
 índices y la llave al proyecto. No toca ni borra nada. Un pod viejo no las lee ni las escribe y sigue respondiendo `charges: []`; su purgador no
 conoce la tabla y la llave le impediría borrar una empresa que ya tenga cobros, algo que pasa sólo durante el rollout. El backend se despliega antes
 que el frontend. `created_by_member_id` retiene al usuario (`ProjectsUserReferenceProbe`) y las dos tablas entran al purgador de la empresa.
+
+#### Factura a mano y pago (tarjeta 635)
+
+Rebanada 3 de 21 (spec `docs/superpowers/specs/2026-12-22-projects-charge-invoice-payment-635-design.md`). Con esto un proyecto por hitos se
+cobra de principio a fin: se registra el número de la factura hecha **por fuera** y se marca el cobro como pagado. Mismo permiso,
+`projects.billing.manage`, sin permiso nuevo. El ciclo de un cobro es `Confirmed` → `Invoiced` → `Paid`, y hacia atrás de a un paso. Las facturas
+de pedidos no cambian.
+
+| Método y ruta                                      | Política                  | Qué hace                                                                                      |
+| -------------------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------- |
+| `PUT /projects/{id}/charges/{chargeId}/invoice`    | `projects.billing.manage` | Escribe o corrige la factura, `{ "number", "issuedOn" }` con `If-Match` (`200` con el cobro)  |
+| `DELETE /projects/{id}/charges/{chargeId}/invoice` | `projects.billing.manage` | Quita la factura, `{ "reason" }` en el cuerpo y `If-Match` (`200`)                            |
+| `PUT /projects/{id}/charges/{chargeId}/payment`    | `projects.billing.manage` | Marca o corrige el pago, `{ "paidOn", "note" }` con `If-Match` (`200`)                        |
+| `DELETE /projects/{id}/charges/{chargeId}/payment` | `projects.billing.manage` | Quita el pago, sin cuerpo y con `If-Match` (`200`)                                            |
+
+El `If-Match` lleva la `version` **del cobro** (la de su cuerpo, no la del tablero). Las cuatro responden `200` con el cobro entero, también las de
+quitar, para que la pantalla repinte sin otro viaje. `DELETE …/invoice` lleva cuerpo y es el primero del repo: el parámetro lleva `[FromBody]`
+explícito porque las minimal APIs no infieren el cuerpo de un `DELETE`.
+
+Errores: `403 authorization.denied` (nunca 404 para otro tenant) y `403 tenancy.module_not_enabled`; `404 projects.project.not_found` y
+`projects.charge.not_found`; `412 concurrency.conflict`; `428 precondition.if_match_required`; `422 validation.failed` con `errors.number` (vacío o de
+más de 40 caracteres, recortado), `errors.issuedOn` (falta), `errors.reason` (obligatorio, hasta 500), `errors.paidOn` (falta, o **posterior a hoy en
+la zona de la empresa**: se compara con `ITenantClock`, nunca con la fecha de la máquina) o `errors.note` (hasta 500); y `422`
+`projects.charge.not_confirmed` (facturar uno en borrador o anulado), `projects.charge.not_invoiced` (pagar, o quitar la factura, de uno sin factura,
+también el del anticipo), `projects.charge.paid` (tocar la factura de un cobro pagado: primero se quita el pago) y
+`projects.charge.invoice_electronic` (corregir o quitar a mano una factura de la factura electrónica de QEP). El estado se mira antes que la fecha.
+
+**Qué hace cada ruta con un cobro ya tocado.** `PUT …/invoice` sobre una factura escrita a mano la **reemplaza** (corregir un número mal digitado
+no pide motivo); `PUT …/payment` sobre uno pagado corrige la fecha o la nota. Con los mismos valores responden `200` sin subir la versión ni
+auditar. `DELETE …/payment` sobre uno facturado y sin pago responde `200` sin cambios por lo mismo (no hay un código «sin pago»). Quitar la factura
+deja el cobro `Confirmed`, otra vez cobrable y anulable, y **guarda el motivo** en el cobro (`invoice_removed_reason` e
+`invoice_removed_at`; sólo el de la última vez, y no viaja en el DTO) porque la auditoría únicamente lleva nombres de campos. Quitar el pago deja
+el cobro `Invoiced` con la misma factura. Dos cobros pueden llevar el mismo número de factura: una factura hecha por fuera puede cubrir varios, y
+tampoco se comparan `issuedOn` y `paidOn` (un anticipo puede recibirse antes de facturarlo). Se factura y se paga con el proyecto pausado, y no sube
+la versión del proyecto.
+
+**El cobro con factura y pago.** `invoice` es `{ number, issuedOn }` y `payment` es `{ paidOn, note }`, con los nombres del cuerpo que los escribe;
+`null` es «no aplica todavía». De dónde salió la factura (`invoice_source`: `Manual` o `Electronic`) no viaja: la pantalla decide con
+`allowedActions`, que separa corregir de marcar. `Confirmed`: `Void`, `Invoice`. `Invoiced` a mano: `EditInvoice`, `RemoveInvoice`, `MarkPaid`
+(electrónica: sólo `MarkPaid`). `Paid`: `EditPayment`, `RemovePayment`. `Voided` y `Draft` no cambian. Esta rebanada sólo escribe `Manual`;
+`Electronic` se declara para que la rebanada de la factura electrónica no tenga que migrar el enum.
+
+**Totales.** La regla es la de la 633: `totals.paid` suma la base de los `Paid` y `totals.charged`, la de `Confirmed`, `Invoiced` y `Paid`; facturar no
+mueve ningún total y pagar mueve sólo `paid`. No hay un total «facturado sin pagar», que el contrato no trae.
+
+**Auditoría** (`IProjectsAuditPublisher`, recurso `charge`, en el mismo `SaveChanges`): `projects.charge.invoice_set`,
+`projects.charge.invoice_removed`, `projects.charge.payment_set` y `projects.charge.payment_removed`. Sólo nombres de campos: nunca el número, las
+fechas, la nota ni el motivo. No se llaman `invoiced` ni `paid` porque esos textos ya son códigos de error. Quién facturó o pagó queda en la
+auditoría, no en columnas. No toma el candado del consecutivo (aquí no nace ningún cobro): dos escrituras a la vez las separa el token de
+concurrencia de `version`, y la segunda es 412.
+
+**Migración `AddProjectChargeInvoiceAndPayment`:** aditiva, su `Up` sólo agrega siete columnas que admiten nulo a `projects.project_charges`
+(`invoice_number`, `invoice_issued_on`, `invoice_source`, `invoice_removed_reason`, `invoice_removed_at`, `paid_on`, `payment_note`), sin valor por
+defecto, sin SQL y sin índices. Un pod viejo no las conoce, pero sí los estados `Invoiced` y `Paid`: lista el cobro con `invoice` y `payment` en
+`null` y no deja anularlo. El backend se despliega antes que el frontend.
 
 ### Soporte
 
