@@ -3,6 +3,7 @@ using BuildingBlocks.Application;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Purchases.Application;
+using Npgsql;
 using Qep.Testing;
 using static Modules.Purchases.IntegrationTests.PurchasesApiHarness;
 
@@ -31,7 +32,10 @@ public sealed class PurchasesTenantDataPurgerTests(SharedPurchasesHost host) : I
         var witnessBefore = await TenantDataPurgerRows.OfAsync(connectionString, purger, witness.TenantId, keyWithColumn: true);
         var before = await TenantDataPurgerRows.OfAsync(connectionString, purger, scenario.TenantId, keyWithColumn: true);
         // Sin esto la prueba afirmaría ceros sobre tablas que nunca tuvieron filas.
-        foreach (var seeded in new[] { "order_number_counters.tenant_id", "purchase_orders.tenant_id", "settings.tenant_id" })
+        foreach (var seeded in new[]
+                 {
+                     "order_number_counters.tenant_id", "purchase_orders.tenant_id", "settings.tenant_id", "supplier_products.tenant_id",
+                 })
         {
             Assert.True(before[seeded] > 0, $"{seeded} was not seeded");
         }
@@ -58,6 +62,23 @@ public sealed class PurchasesTenantDataPurgerTests(SharedPurchasesHost host) : I
         var saved = await settings.PutAsJsonAsync(
             $"/api/v1/tenants/{scenario.TenantId}/purchases/settings", new { autoConfirmOnSend = true, version = 0 }, Ct);
         saved.EnsureSuccessStatusCode();
+
+        // El vínculo del producto del proveedor (tarjeta 611): todavía no hay ruta que lo cree en esta rama de la prueba, así que
+        // va por SQL, con las columnas que lee el purgador.
+        var connectionString = Factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(
+            """
+            INSERT INTO purchases.supplier_products
+                (id, tenant_id, supplier_id, supplier_variant_id, supplier_code, variant_id, created_at, updated_at)
+            VALUES (gen_random_uuid(), @tenant, @supplier, gen_random_uuid(), 'SP-001', @variant, now(), now())
+            """,
+            connection);
+        command.Parameters.AddWithValue("tenant", scenario.TenantId);
+        command.Parameters.AddWithValue("supplier", scenario.SupplierId);
+        command.Parameters.AddWithValue("variant", scenario.VariantA);
+        await command.ExecuteNonQueryAsync(Ct);
     }
 
 }

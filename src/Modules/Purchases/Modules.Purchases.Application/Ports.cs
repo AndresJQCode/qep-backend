@@ -168,6 +168,34 @@ public interface IReceivingModeReader
 }
 
 /// <summary>
+/// Los productos del proveedor (tarjeta 611, <c>purchases.supplier_products</c>): a qué producto propio corresponde cada producto
+/// de un proveedor. Todo acotado al tenant.
+/// </summary>
+public interface ISupplierProductRepository
+{
+    /// <summary>Los vínculos del proveedor para esas variantes suyas, sin rastreo.</summary>
+    Task<IReadOnlyList<SupplierProduct>> FindManyAsync(
+        Guid tenantId, Guid supplierId, IReadOnlyCollection<Guid> supplierVariantIds, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Igual, con rastreo y <c>FOR UPDATE</c>, <b>ordenado por id</b> para que dos transacciones tomen los candados en el mismo
+    /// orden. Sin fila no hay qué bloquear: el alta concurrente la frena el índice único (<c>PurchasesUnitOfWork</c>).
+    /// </summary>
+    Task<IReadOnlyList<SupplierProduct>> FindManyForUpdateAsync(
+        Guid tenantId, Guid supplierId, IReadOnlyCollection<Guid> supplierVariantIds, CancellationToken cancellationToken);
+
+    /// <summary>Los vínculos que apuntan a esas variantes propias (de cualquier proveedor), sin rastreo.</summary>
+    Task<IReadOnlyList<SupplierProduct>> ListByVariantsAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken);
+
+    /// <summary>Cuáles de esos códigos ya eligió un vínculo pendiente del tenant.</summary>
+    Task<IReadOnlySet<string>> FindPendingCodesAsync(
+        Guid tenantId, IReadOnlyCollection<string> codes, CancellationToken cancellationToken);
+
+    void Add(SupplierProduct link);
+}
+
+/// <summary>
 /// Los ajustes de Compras por tenant (<c>purchases.settings</c>, spec 2026-12-03): una fila por tenant y, sin fila, todo en su
 /// valor por defecto. <see cref="FindForUpdateAsync"/> toma la fila con bloqueo dentro de la transacción del llamador.
 /// </summary>

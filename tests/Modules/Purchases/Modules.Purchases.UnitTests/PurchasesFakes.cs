@@ -127,3 +127,48 @@ internal sealed class FakePurchasesSettingsRepository : IPurchasesSettingsReposi
 
     public void Add(PurchasesSettings settings) => Rows[settings.TenantId] = settings;
 }
+
+/// <summary>Los productos del proveedor en memoria, acotados al tenant como el repositorio real (tarjeta 611).</summary>
+internal sealed class FakeSupplierProductRepository : ISupplierProductRepository
+{
+    public List<SupplierProduct> Links { get; } = [];
+
+    /// <summary>Los códigos propios de los vínculos pendientes que consultó el sugeridor o el alta.</summary>
+    public List<IReadOnlyCollection<string>> PendingCodeRequests { get; } = [];
+
+    public SupplierProduct Seed(SupplierProduct link)
+    {
+        Links.Add(link);
+        return link;
+    }
+
+    public Task<IReadOnlyList<SupplierProduct>> FindManyAsync(
+        Guid tenantId, Guid supplierId, IReadOnlyCollection<Guid> supplierVariantIds, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<SupplierProduct>>(
+            Links
+                .Where(link => link.TenantId == tenantId && link.SupplierId == supplierId
+                    && supplierVariantIds.Contains(link.SupplierVariantId))
+                .ToList());
+
+    public Task<IReadOnlyList<SupplierProduct>> FindManyForUpdateAsync(
+        Guid tenantId, Guid supplierId, IReadOnlyCollection<Guid> supplierVariantIds, CancellationToken cancellationToken) =>
+        FindManyAsync(tenantId, supplierId, supplierVariantIds, cancellationToken);
+
+    public Task<IReadOnlyList<SupplierProduct>> ListByVariantsAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<SupplierProduct>>(
+            Links.Where(link => link.TenantId == tenantId && link.VariantId is { } id && variantIds.Contains(id)).ToList());
+
+    public Task<IReadOnlySet<string>> FindPendingCodesAsync(
+        Guid tenantId, IReadOnlyCollection<string> codes, CancellationToken cancellationToken)
+    {
+        PendingCodeRequests.Add(codes.ToArray());
+        IReadOnlySet<string> found = Links
+            .Where(link => link.TenantId == tenantId && link.NewProductCode is { } code && codes.Contains(code))
+            .Select(link => link.NewProductCode!)
+            .ToHashSet(StringComparer.Ordinal);
+        return Task.FromResult(found);
+    }
+
+    public void Add(SupplierProduct link) => Links.Add(link);
+}
