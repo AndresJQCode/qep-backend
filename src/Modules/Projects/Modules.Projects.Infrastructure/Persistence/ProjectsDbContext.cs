@@ -36,6 +36,16 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
     /// parcial, porque la tabla sólo guarda cronómetros corriendo.</summary>
     internal const string StoryTimerMemberIndex = "IX_project_story_timers_tenant_member";
 
+    /// <summary>El índice único parcial de «un hito, un cobro vivo»: (<c>project_id</c>, <c>milestone_id</c>) sin contar los anulados. Es la red de
+    /// la carrera entre dos marcas; la primera defensa es el candado del consecutivo (spec 2026-12-22, tarjeta 633).</summary>
+    internal const string LiveChargeMilestoneIndex = "IX_project_charges_live_milestone";
+
+    /// <summary>El índice único parcial de «un soporte, un cobro vivo» por proyecto.</summary>
+    internal const string LiveChargeSupportIndex = "IX_project_charges_live_support";
+
+    /// <summary>El índice único del consecutivo de la empresa: la red de la carrera entre dos números iguales.</summary>
+    internal const string ChargeNumberIndex = "IX_project_charges_tenant_number";
+
     public DbSet<ProjectRole> Roles => Set<ProjectRole>();
 
     public DbSet<ServiceType> ServiceTypes => Set<ServiceType>();
@@ -55,6 +65,10 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
     public DbSet<TimeEntry> TimeEntries => Set<TimeEntry>();
 
     public DbSet<StoryTimer> StoryTimers => Set<StoryTimer>();
+
+    public DbSet<ProjectCharge> Charges => Set<ProjectCharge>();
+
+    internal DbSet<ProjectChargeNumberCounter> ChargeNumberCounters => Set<ProjectChargeNumberCounter>();
 
     // Proyección de escritura de audit.entries (ExcludeFromMigrations): el módulo Audit es dueño de la tabla.
     internal DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
@@ -76,6 +90,8 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         ConfigureStoryActivity(modelBuilder);
         ConfigureTimeEntry(modelBuilder);
         ConfigureStoryTimer(modelBuilder);
+        ConfigureCharge(modelBuilder);
+        ConfigureChargeNumberCounter(modelBuilder);
     }
 
     private static void ConfigureOutboxProjection(ModelBuilder modelBuilder)
@@ -366,5 +382,57 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         timer.Property(value => value.RunningLongNotifiedAt).HasColumnName("running_long_notified_at").HasColumnType("timestamptz");
         timer.HasOne<ProjectStory>().WithMany().HasForeignKey(value => value.StoryId).OnDelete(DeleteBehavior.NoAction);
         timer.HasIndex(value => new { value.TenantId, value.MemberId }).IsUnique().HasDatabaseName(StoryTimerMemberIndex);
+    }
+
+    // El cobro vive fuera del agregado Project (calco de ConfigureTimeEntry): FK al proyecto sin navegación y sin cascada, así que la
+    // eliminación de la empresa borra los cobros antes que los proyectos. kind y status por nombre y sin CHECK: un valor nuevo sería una
+    // migración de contrato. El hito es una referencia blanda al plan congelado en la cotización (otro esquema), sin FK. Total no se
+    // guarda: es base + IVA. Los dos índices sobre project_id llevan nombre propio con la sobrecarga de HasIndex que lo recibe: sin ella EF
+    // los trata como uno solo.
+    private static void ConfigureCharge(ModelBuilder modelBuilder)
+    {
+        var charge = modelBuilder.Entity<ProjectCharge>();
+        charge.ToTable("project_charges", Schema);
+        charge.HasKey(value => value.Id);
+        charge.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        charge.Property(value => value.TenantId).HasColumnName("tenant_id");
+        charge.Property(value => value.ProjectId).HasColumnName("project_id");
+        charge.Property(value => value.Number).HasColumnName("number").HasColumnType("bigint");
+        charge.Property(value => value.Kind).HasColumnName("kind").HasConversion<string>().HasMaxLength(16);
+        charge.Property(value => value.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(16);
+        charge.Property(value => value.Concept).HasColumnName("concept").HasMaxLength(ProjectCharge.ConceptMaxLength);
+        charge.Property(value => value.Currency).HasColumnName("currency").HasMaxLength(3);
+        charge.Property(value => value.Base).HasColumnName("base").HasPrecision(18, 2);
+        charge.Property(value => value.TaxableBase).HasColumnName("taxable_base").HasPrecision(18, 2);
+        charge.Property(value => value.ExemptBase).HasColumnName("exempt_base").HasPrecision(18, 2);
+        charge.Property(value => value.TaxAmount).HasColumnName("tax_amount").HasPrecision(18, 2);
+        charge.Property(value => value.MilestoneId).HasColumnName("milestone_id");
+        charge.Property(value => value.VoidReason).HasColumnName("void_reason").HasMaxLength(ProjectCharge.ReasonMaxLength);
+        charge.Property(value => value.VoidedAt).HasColumnName("voided_at");
+        charge.Property(value => value.CreatedByMemberId).HasColumnName("created_by_member_id");
+        charge.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
+        charge.Property(value => value.CreatedAt).HasColumnName("created_at");
+        charge.Property(value => value.UpdatedAt).HasColumnName("updated_at");
+        charge.Ignore(value => value.Total);
+        charge.HasOne<Project>().WithMany().HasForeignKey(value => value.ProjectId).OnDelete(DeleteBehavior.NoAction);
+        charge.HasIndex(value => new { value.ProjectId, value.MilestoneId })
+            .IsUnique()
+            .HasFilter("milestone_id IS NOT NULL AND status <> 'Voided'")
+            .HasDatabaseName(LiveChargeMilestoneIndex);
+        charge.HasIndex(value => value.ProjectId)
+            .IsUnique()
+            .HasFilter("kind = 'Support' AND status <> 'Voided'")
+            .HasDatabaseName(LiveChargeSupportIndex);
+        charge.HasIndex(value => new { value.TenantId, value.Number }).IsUnique().HasDatabaseName(ChargeNumberIndex);
+        charge.HasIndex(value => new { value.TenantId, value.ProjectId }).HasDatabaseName("IX_project_charges_tenant_project");
+    }
+
+    private static void ConfigureChargeNumberCounter(ModelBuilder modelBuilder)
+    {
+        var counter = modelBuilder.Entity<ProjectChargeNumberCounter>();
+        counter.ToTable("project_charge_number_counters", Schema);
+        counter.HasKey(value => value.TenantId);
+        counter.Property(value => value.TenantId).HasColumnName("tenant_id").ValueGeneratedNever();
+        counter.Property(value => value.NextValue).HasColumnName("next_value").HasColumnType("bigint");
     }
 }

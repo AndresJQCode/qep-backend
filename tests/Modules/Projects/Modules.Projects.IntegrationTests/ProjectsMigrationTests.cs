@@ -134,6 +134,35 @@ public sealed class ProjectsMigrationTests
             operation => operation is DropTableOperation or DropColumnOperation or AlterColumnOperation or CreateTableOperation or SqlOperation);
     }
 
+    /// <summary>La migración <c>AddProjectCharges</c> (spec 2026-12-22, tarjeta 633): su <c>Up</c> sólo crea las dos tablas nuevas de los cobros
+    /// con sus índices y su llave. Ni toca ni borra nada de lo que ya existía, y no corre SQL.</summary>
+    [Fact]
+    public void TheProjectChargesUpOnlyCreatesTheTwoChargeTables()
+    {
+        string[] newTables = ["project_charges", "project_charge_number_counters"];
+
+        var operations = new AddProjectCharges().UpOperations;
+
+        Assert.NotEmpty(operations);
+        foreach (var operation in operations)
+        {
+            var table = operation switch
+            {
+                CreateTableOperation create => create.Name,
+                CreateIndexOperation index => index.Table,
+                AddForeignKeyOperation foreignKey => foreignKey.Table,
+                _ => null,
+            };
+            Assert.True(table is not null, $"Unexpected operation in the Up: {operation.GetType().Name}");
+            Assert.Contains(table, newTables);
+        }
+
+        Assert.Equal(newTables.Order(), operations.OfType<CreateTableOperation>().Select(create => create.Name).Order());
+        Assert.DoesNotContain(
+            operations,
+            operation => operation is DropTableOperation or DropColumnOperation or DropIndexOperation or AlterColumnOperation or AddColumnOperation or SqlOperation);
+    }
+
     /// <summary>Las columnas que asigna el <c>SET</c> del <c>UPDATE</c>, sin el prefijo del alias.</summary>
     private static string[] SetColumns(string sql)
     {

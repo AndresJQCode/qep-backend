@@ -30,6 +30,7 @@ public static class ProjectsInfrastructureExtensions
         services.AddScoped<IProjectRepository, ProjectRepository>();
         services.AddScoped<ITimeEntryRepository, TimeEntryRepository>();
         services.AddScoped<IStoryTimerRepository, StoryTimerRepository>();
+        services.AddScoped<IProjectChargeRepository, ProjectChargeRepository>();
         services.AddScoped<IProjectsUnitOfWork, ProjectsUnitOfWork>();
         services.AddScoped<IProjectsAuditPublisher, ProjectsAuditPublisher>();
         services.AddScoped<IProjectStoryTimeProbe, ProjectStoryTimeProbe>();
