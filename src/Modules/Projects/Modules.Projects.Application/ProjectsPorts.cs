@@ -255,3 +255,40 @@ public interface IProjectsCustomerLookup
     /// <summary><c>null</c> si no existe en el tenant (uno de otro tenant no se alcanza).</summary>
     Task<ProjectsCustomerFacts?> FindAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken);
 }
+
+/// <summary>
+/// Los montos congelados de un hito o del soporte, tal como la aprobación de la cotización los guardó (spec 2026-12-22, tarjeta 631): la
+/// base antes de IVA, partida en gravada y exenta, y el IVA. Proyectos no calcula nada de esto: lo lee.
+/// </summary>
+public sealed record ProjectsBillingAmounts(decimal Base, decimal TaxableBase, decimal ExemptBase, decimal TaxAmount);
+
+/// <summary>Un hito del plan de pagos congelado. <c>Trigger</c> es el nombre del disparador (<c>Approval</c>, <c>PhaseDelivery</c>,
+/// <c>Closing</c>, <c>Date</c>). <c>Percent</c> es el porcentaje acordado si el hito se acordó en porcentaje y <c>null</c> si se acordó por
+/// monto: no se deriva uno que nadie acordó.</summary>
+public sealed record ProjectsBillingMilestone(
+    Guid Id,
+    string Name,
+    string Trigger,
+    Guid? PhaseId,
+    DateOnly? Date,
+    decimal? Percent,
+    ProjectsBillingAmounts Amounts);
+
+/// <summary>Lo que Proyectos lee del cobro de una cotización aprobada: la forma de cobro y la moneda, y los hitos y el soporte congelados al
+/// aprobar. <c>Support</c> es <c>null</c> sin soporte con precio.</summary>
+public sealed record ProjectsBillingPlan(
+    ProjectBillingMode BillingMode,
+    string Currency,
+    IReadOnlyList<ProjectsBillingMilestone> Milestones,
+    ProjectsBillingAmounts? Support);
+
+/// <summary>
+/// El plan de cobro de una cotización aprobada visto desde Proyectos. Declarado acá y no como referencia a <c>Modules.Quotations.*</c>:
+/// ningún módulo de negocio referencia a otro (<c>ProjectsLayerTests</c>) y el adaptador vive en Bootstrapper. Va aparte de
+/// <see cref="IProjectsQuotationSource"/>, que no tiene dónde guardar un precio. <b>No calcula montos</b>: sólo proyecta lo congelado.
+/// </summary>
+public interface IProjectsBillingPlanSource
+{
+    /// <summary><c>null</c> si la cotización no existe en el tenant o no tiene precio ni aprobación.</summary>
+    Task<ProjectsBillingPlan?> FindAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken);
+}

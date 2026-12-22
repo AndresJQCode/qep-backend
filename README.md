@@ -7263,6 +7263,17 @@ cliente. Todo es de `projects.manage` (la política de la ruta más `ProjectQuot
   `milestones[]`); una fase opcional aceptada agrega el suyo sin mover los demás. En `Executed` sólo cabe un anticipo `Approval`.
 - **Las tarifas se congelan en el primer `PUT /pricing`** (`pricing.rates`); antes de eso el detalle muestra las de la configuración. Cambiar
   la tarifa de un rol no mueve una cotización con precio guardado.
+- **El corte y el anticipo** (tarjeta 637): `PUT /pricing` suma `cutDay` y `advanceRequired`, y los dos salen en `pricing` del detalle y de
+  `POST /pricing/preview`. `cutDay` es del 1 al 28 y sólo vale con `billingMode: Executed`; `null` es el último día del mes y **ausente
+  conserva** el guardado (el frontend anterior no lo manda y no lo borra), por eso es un `JsonElement` y no un `int?`
+  (`ProjectCutDayChoice`). `advanceRequired: true` exige un hito `Approval`; `false` pasa siempre y ausente o `null` conserva. Los fallos son
+  `422 validation.failed` en `cutDay` o en `advanceRequired`, y un `cutDay` que no es entero también. Si el `PUT` no manda un campo y lo
+  conservado ya no aplica (pasa a `Fixed`, o quita el hito de aprobación), queda en `null` o `false` sin error; mandarlo explícito sí es 422
+  (D-2 del spec). Se guardan dentro de la foto `jsonb` `project_plan_pricing` (`ProjectPricing.CutDay` y `AdvanceRequired`), **sin migración**:
+  una cotización anterior no trae las claves y vale `null` y `false`. Durante un despliegue, un pod anterior que reescriba el precio de un
+  borrador perdería los dos campos (y `PUT /client-view`, que guarda en el mismo objeto, también los perdería en un pod anterior): el
+  backend sale antes que el frontend, que es el único que los manda (D-1). Una aprobada no los cambia
+  (el `PUT` responde `quotation.project.stage_invalid`). No cambian los precios, el plan de pagos, el PDF ni el enlace público.
 - `totals.totalWithOptional` es antes de IVA con las fases opcionales (77.500.000 del prototipo); `totals.total`, con IVA y sin ellas.
 
 **Lo que ve el cliente** (`ProjectClientView`, pantalla 5 y PDF): fases (precio sólo con `showPhasePrices`, salvo las opcionales, que lo traen
@@ -7656,6 +7667,35 @@ cronómetro corriendo igual avisa a su dueño (decisión de producto pendiente d
 
 **Migración `AddTimerRunningLongNotice`:** aditiva, su `Up` sólo agrega la columna anulable `running_long_notified_at` (`timestamptz`) a
 `projects.project_story_timers`; no toca filas. Un pod viejo no la lee ni la escribe.
+
+### Proyectos (plan de cobro)
+
+Rebanada 1 de 21 del cobro de proyectos (spec `docs/superpowers/specs/2026-12-22-project-billing-plan-631-design.md`, tarjeta 631 del tablero).
+Una sola ruta, de lectura, bajo `/api/v1/tenants/{tenantId}`. **Sin migración**, sin tablas, eventos ni códigos de error nuevos.
+
+**Permiso nuevo:** `projects.billing.manage` («Gestionar cobros de proyectos», categoría «Proyectos», forma `projects.billing`/`manage`, riesgo
+`medium`), de núcleo (`RequiredModules: []`, `OfferedWith: [projects]`) y de fábrica sólo en `admin`. Cubre cobros, costos y rentabilidad;
+`projects.manage` conserva lo que ya ve de la cotización. Un rol propio ya creado no lo recibe solo: lo marca el administrador.
+
+| Método y ruta                 | Política                   | Qué hace                                    |
+| ----------------------------- | -------------------------- | ------------------------------------------- |
+| `GET /projects/{id}/billing`  | `projects.billing.manage`  | El plan de cobro del proyecto (`200`, `403`, `404`) |
+
+Errores: `403 authorization.denied` (sin el permiso o con otro tenant en la ruta; el handler lo revalida y devuelve 403, nunca 404),
+`403 tenancy.module_not_enabled` y `404 projects.project.not_found`.
+
+**Respuesta** (`ProjectBillingDto`). Dinero antes de IVA, salvo `taxAmount` y `total`. `billingMode` (`Fixed` «Por cotización», `Executed` «Por
+lo ejecutado»), `currency`, `cutDay` (1 a 28; hoy siempre `null`, que significa último día), `nextCutOn` (`null` en `Fixed`; en `Executed` es el
+último día del mes en curso, en la zona de la empresa), `milestones[]` (`id`, `name`, `trigger`, `phaseId`, `date`, `percent`, `base`,
+`taxableBase`, `exemptBase`, `taxAmount`, `total`, `chargeId`), `support` (`null` sin soporte con precio), `charges[]` (hoy vacía), `totals`
+(`agreed`, `charged`, `paid`, `pending`; `agreed` es `null` en `Executed`), `allowedActions[]` (hoy vacía) y `version` (hoy 0). `percent` es `null`
+en un hito acordado por monto, también el de una fase opcional aceptada.
+
+**De dónde sale.** Un proyecto en blanco es `Executed`, en la moneda de la empresa y sin hitos. Uno nacido de una cotización lee los hitos y el
+soporte **congelados al aprobarla** (`ProjectApproval`), por el puerto `IProjectsBillingPlanSource` (adaptador `ProjectsBillingPlanSource` en
+Bootstrapper, proyección tipada de `QuotationsDbContext`); nunca recalcula ni lee `ProjectPricing.Milestones`. La forma de cobro es lo único que
+sale de `ProjectPricing`. Una cotización sin plan congelado es un error (500), no un proyecto en blanco. Una fase opcional agregada después al
+proyecto no sale en el plan.
 
 ### Soporte
 

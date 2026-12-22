@@ -6,11 +6,19 @@ Fases, ítems, supuestos y exclusiones de una cotización de proyecto.
 **Alcance cotizado** (`QuotedScope`):
 Copia inmutable, sin precios, del alcance aprobado al crear el proyecto.
 
+**Anticipo** (`Advance`):
+**Hito** que se cobra al aprobar la cotización; en **Por lo ejecutado** se descuenta de los cobros siguientes.
+_Evitar:_ abono, cuota inicial.
+
 **Archivo plano** (`PayrollBankFile`):
 Archivo de texto con el que el banco dispersa los pagos de una quincena.
 
 **Catálogo de bancos** (`BankCatalog`):
 Lista de bancos con su código de compensación.
+
+**Cobro** (`ProjectCharge`):
+Lo que se le cobra al cliente de un **Proyecto** en un momento dado, antes y después de facturarlo.
+_Evitar:_ cuenta de cobro.
 
 **Color de acción** (`actionColor`):
 Color de los botones principales, los enlaces y los elementos activos del backoffice.
@@ -34,6 +42,9 @@ _Evitar:_ bono de incapacidad.
 
 **Contra entrega** (`CashOnDelivery`):
 Método de pago en que se paga al recibir; sólo con envío a domicilio. Es un método de pago, no de envío.
+
+**Corte** (`BillingCut`):
+Día del mes en que las horas sin cobrar pasan a un **Cobro** en borrador.
 
 **Cotización de proyecto** (`Quotation` con `ProjectPlan`):
 Propuesta por fases e ítems estimada en horas.
@@ -116,6 +127,13 @@ Cobros acordados de un proyecto y cada uno de ellos.
 
 **Plantilla de alcance** (`ScopeTemplate`):
 Fases, ítems y horas reutilizables, sin precios.
+
+**Por cotización** (`Fixed`):
+Forma de cobro que sigue el **Plan de pagos**.
+
+**Por lo ejecutado** (`Executed`):
+Forma de cobro por las horas trabajadas.
+_Evitar:_ por ejecutado.
 
 **Precio fijo del envío** (`shippingPrice`):
 Valor por moneda de la tienda que suma el envío a domicilio, IVA incluido con la tasa de IVA del flete del **Espacio de trabajo**; 0 es envío gratis.
