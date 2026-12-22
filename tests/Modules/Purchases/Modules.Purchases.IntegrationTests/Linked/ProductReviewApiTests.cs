@@ -24,17 +24,15 @@ public sealed class ProductReviewApiTests(SharedPurchasesHost host) : IClassFixt
         $"/api/v1/tenants/{tenantId}/purchases/product-reviews{query}";
 
     /// <summary>
-    /// Dos mayoristas del mismo distribuidor y dos productos por revisar: «Guante nitrilo M» lo creó Mayorista Central y la línea de
-    /// Mayorista Andina se emparejó con él por código; «Guante vinilo» ya existía y una línea de Central se emparejó con él.
+    /// Dos mayoristas del mismo distribuidor y un producto por revisar: «Guante nitrilo M» lo creó Mayorista Central y la línea de
+    /// Mayorista Andina se emparejó con él por código. Resolverlo deja la lista en 0 (tarjeta 686).
     /// </summary>
-    private sealed record Seeded(
+    private sealed record SharedSeed(
         LinkedPurchasesHarness.LinkedWorld Central,
         LinkedPurchasesHarness.LinkedWorld Andina,
         Guid SharedVariantId,
-        Guid ExistingVariantId,
         PurchaseOrderDetailDto CentralOrder,
-        PurchaseOrderDetailDto AndinaOrder,
-        PurchaseOrderDetailDto ExistingOrder) : IDisposable
+        PurchaseOrderDetailDto AndinaOrder) : IDisposable
     {
         public Guid TenantId => Central.BuyerTenant.TenantId;
 
@@ -45,11 +43,31 @@ public sealed class ProductReviewApiTests(SharedPurchasesHost host) : IClassFixt
         }
     }
 
-    private async Task<Seeded> SeedAsync()
+    /// <summary>
+    /// Lo de <see cref="SharedSeed"/> y un segundo producto por revisar: «Guante vinilo» ya existía y una línea de Central se emparejó
+    /// con él.
+    /// </summary>
+    private sealed record Seeded(SharedSeed Shared, Guid ExistingVariantId, PurchaseOrderDetailDto ExistingOrder) : IDisposable
+    {
+        public LinkedPurchasesHarness.LinkedWorld Central => Shared.Central;
+
+        public LinkedPurchasesHarness.LinkedWorld Andina => Shared.Andina;
+
+        public Guid SharedVariantId => Shared.SharedVariantId;
+
+        public PurchaseOrderDetailDto CentralOrder => Shared.CentralOrder;
+
+        public PurchaseOrderDetailDto AndinaOrder => Shared.AndinaOrder;
+
+        public Guid TenantId => Shared.TenantId;
+
+        public void Dispose() => Shared.Dispose();
+    }
+
+    private async Task<SharedSeed> SeedSharedAsync()
     {
         var central = await LinkedPurchasesHarness.NewWorldAsync(Factory);
         var andina = await LinkedPurchasesHarness.AddWholesalerAsync(Factory, central);
-        var tenantId = central.BuyerTenant.TenantId;
         await central.LinkNewProductAsync(central.VariantA, "Guante nitrilo M", "001");
         var centralOrder = await central.ConfirmedOrderAsync((central.VariantA, 2m));
         var shared = centralOrder.Lines.Single().VariantId!.Value;
@@ -58,11 +76,17 @@ public sealed class ProductReviewApiTests(SharedPurchasesHost host) : IClassFixt
 
         var andinaOrder = await andina.ConfirmedOrderAsync((andina.VariantA, 1m));
         await andina.MatchLineByCodeAsync(andinaOrder.Id, andina.VariantA, shared);
+        return new SharedSeed(central, andina, shared, centralOrder, andinaOrder);
+    }
 
-        var existing = await CreateVariantAsync(central.Buyer, tenantId, "002", "Guante vinilo", null);
+    private async Task<Seeded> SeedAsync()
+    {
+        var shared = await SeedSharedAsync();
+        var central = shared.Central;
+        var existing = await CreateVariantAsync(central.Buyer, shared.TenantId, "002", "Guante vinilo", null);
         var existingOrder = await central.ConfirmedOrderAsync((central.VariantB, 3m));
         await central.MatchLineByCodeAsync(existingOrder.Id, central.VariantB, existing);
-        return new Seeded(central, andina, shared, existing, centralOrder, andinaOrder, existingOrder);
+        return new Seeded(shared, existing, existingOrder);
     }
 
     private static async Task<(HttpResponseMessage Response, ProductReviewsResponse? Body)> ListAsync(
@@ -480,6 +504,56 @@ public sealed class ProductReviewApiTests(SharedPurchasesHost host) : IClassFixt
         var documentAfter = await GetOrderAsync(seeded.Andina.Buyer, tenant, withDocument.Id);
         Assert.Equal(
             (seeded.SharedVariantId, withDocument.Version), (Assert.Single(documentAfter.Lines).VariantId!.Value, documentAfter.Version));
+    }
+
+    // CA-1 de la tarjeta 686: más de 200 movimientos es un 422 del campo `moves` y nada más; no se evalúa ninguna otra regla del cuerpo.
+    // Los 201 son nuevos productos de proveedores inventados: el 422 sale antes de buscar el producto o los orígenes.
+    [Fact]
+    public async Task TooManyMovesAre422OnTheList()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        var moves = Enumerable.Range(0, SplitProductReviewCommand.MaxMoves + 1)
+            .Select(index => NewProductMove(Guid.CreateVersion7(), Guid.CreateVersion7(), $"Producto {index}", $"P-{index}"))
+            .ToArray();
+
+        var response = await SplitAsync(
+            world.Buyer, world.BuyerTenant.TenantId, world.VariantA, new { moves }, "ProductReviews_separar_tope_422.json");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("validation.failed", await CodeOfAsync(response));
+        Assert.Equal(["moves"], await ErrorKeysAsync(response));
+    }
+
+    // CA-5 de la tarjeta 686: con un solo producto pendiente, resolverlo deja la lista en 0 (no «queda el otro»).
+    [Fact]
+    public async Task ConfirmingTheOnlyPendingProductLeavesTheListEmpty()
+    {
+        using var seeded = await SeedSharedAsync();
+        var (_, before) = await ListAsync(seeded.Central.Buyer, seeded.TenantId);
+        Assert.Equal(1, before!.Total);
+
+        var response = await ConfirmAsync(seeded.Central.Buyer, seeded.TenantId, seeded.SharedVariantId);
+
+        Assert.True(response.StatusCode == HttpStatusCode.NoContent, await BodyAsync(response));
+        var (_, after) = await ListAsync(seeded.Central.Buyer, seeded.TenantId);
+        Assert.Equal(0, after!.Total);
+        Assert.Empty(after.Items);
+    }
+
+    [Fact]
+    public async Task SplittingTheOnlyPendingProductLeavesTheListEmpty()
+    {
+        using var seeded = await SeedSharedAsync();
+        var (_, before) = await ListAsync(seeded.Central.Buyer, seeded.TenantId);
+        Assert.Equal(1, before!.Total);
+        var body = new { moves = new[] { NewProductMove(seeded.Andina.SupplierId, seeded.Andina.VariantA, "Guante nitrilo L", "001-2") } };
+
+        var response = await SplitAsync(seeded.Central.Buyer, seeded.TenantId, seeded.SharedVariantId, body);
+
+        Assert.True(response.StatusCode == HttpStatusCode.NoContent, await BodyAsync(response));
+        var (_, after) = await ListAsync(seeded.Central.Buyer, seeded.TenantId);
+        Assert.Equal(0, after!.Total);
+        Assert.Empty(after.Items);
     }
 
     [Fact]
