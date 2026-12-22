@@ -186,9 +186,8 @@ public sealed class ProjectChargeWriter(
     private static readonly string[] InvoiceRemovedFields =
         ["status", "invoiceNumber", "invoiceIssuedOn", "invoiceSource", "invoiceRemovedReason", "invoiceRemovedAt"];
 
-    private static readonly string[] PaymentSetFields = ["status", "paidOn", "paymentNote"];
-
-    private static readonly string[] PaymentRemovedFields = ["status", "paidOn", "paymentNote"];
+    // Los campos que cambian al marcar el pago y al quitarlo son los mismos.
+    private static readonly string[] PaymentFields = ["status", "paidOn", "paymentNote"];
 
     public Task<ProjectChargeDto> MarkAsync(
         Guid tenantId, Project project, ProjectChargeTarget target, CancellationToken cancellationToken) =>
@@ -341,7 +340,7 @@ public sealed class ProjectChargeWriter(
             expectedVersion,
             (charge, now) => charge.SetPayment(paidOn, note, today, now),
             ProjectsAuditActions.ChargePaymentSet,
-            PaymentSetFields,
+            PaymentFields,
             cancellationToken);
 
     /// <summary>Quita el pago; si el cobro ya estaba facturado y sin pago no cambia nada y no audita.</summary>
@@ -354,7 +353,7 @@ public sealed class ProjectChargeWriter(
             expectedVersion,
             (charge, now) => charge.RemovePayment(now),
             ProjectsAuditActions.ChargePaymentRemoved,
-            PaymentRemovedFields,
+            PaymentFields,
             cancellationToken);
 
     /// <summary>

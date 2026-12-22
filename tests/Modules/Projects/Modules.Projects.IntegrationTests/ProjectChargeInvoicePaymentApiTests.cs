@@ -271,6 +271,13 @@ public sealed class ProjectChargeInvoicePaymentApiTests
         Assert.Equal("Paid", paid.GetProperty("status").GetString());
         Assert.Equal(["EditPayment", "RemovePayment"], ActionsOf(paid));
         Assert.Equal("FV-1024", paid.GetProperty("invoice").GetProperty("number").GetString());
+        // Pagado, el estado manda sobre el origen: tocar la factura da `paid`, también con una factura electrónica.
+        using var editPaid = await SendAsync(opened.Biller, HttpMethod.Put, invoiceUrl, Invoice(number: "FV-1025"), ifMatch: IfMatch(3));
+        using var removePaid = await SendAsync(opened.Biller, HttpMethod.Delete, invoiceUrl, new { reason = "Número mal digitado" }, ifMatch: IfMatch(3));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, editPaid.StatusCode);
+        Assert.Equal("projects.charge.paid", (await ProblemOfAsync(editPaid)).Code);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, removePaid.StatusCode);
+        Assert.Equal("projects.charge.paid", (await ProblemOfAsync(removePaid)).Code);
     }
 
     /// <summary>Las cuatro rutas de la tarjeta, con un cuerpo válido cada una: lo que toda prueba de acceso y de concurrencia recorre.</summary>

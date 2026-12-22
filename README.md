@@ -7732,8 +7732,8 @@ horas; la moneda ya está en la raíz del plan.
 nadie ha tocado, y sólo eso cuenta como «por cobrar» (`totals.pending`). `totals.charged` suma la base de los cobros `Confirmed`, `Invoiced` y
 `Paid`; `totals.paid`, la de los `Paid`; un cobro anulado no cuenta en ninguno, y al marcar el hito de nuevo se crea **otro** cobro (el anulado no
 se toca). Anular un hito pendiente crea un cobro que nace `Voided`, con su motivo, para que quede en `charges[]`. `allowedActions` de la raíz
-(`ChargeMilestone`, `VoidMilestone`, `ChargeSupport`) sale de lo que nadie ha tocado; el de un cobro, `Void` en un `Confirmed` y `Charge` (volver a
-marcar) en un `Voided` que es el más reciente de su hito o del soporte. El soporte pendiente no se anula sin cobrarlo antes (no hay esa ruta).
+(`ChargeMilestone`, `VoidMilestone`, `ChargeSupport`) sale de lo que nadie ha tocado; el de un cobro, `Void` (y `Invoice`) en un `Confirmed`, `Charge` (volver a
+marcar) en un `Voided` que es el más reciente de su hito o del soporte, y las de factura y pago en un `Invoiced` o un `Paid` (ver «Factura a mano y pago»). El soporte pendiente no se anula sin cobrarlo antes (no hay esa ruta).
 Se puede marcar y anular con el proyecto pausado. Un cobro no sube la versión del proyecto.
 
 **Dos clics a la vez dejan un solo cobro.** Marcar toma primero el candado de la fila del contador de la empresa

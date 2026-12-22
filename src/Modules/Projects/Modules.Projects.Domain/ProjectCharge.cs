@@ -193,8 +193,7 @@ public sealed class ProjectCharge
         Status = ProjectChargeStatus.Voided;
         VoidReason = normalized;
         VoidedAt = now;
-        Version++;
-        UpdatedAt = now;
+        Touch(now);
     }
 
     /// <summary>
