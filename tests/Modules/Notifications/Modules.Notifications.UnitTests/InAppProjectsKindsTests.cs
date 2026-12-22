@@ -64,6 +64,37 @@ public sealed class InAppProjectsKindsTests
         Assert.False(data.TryGetProperty("storyTitle", out _));
     }
 
+    [Fact]
+    public async Task MilestoneDueServesOnlyItsSixKeys()
+    {
+        var projectId = Guid.CreateVersion7();
+        var milestoneId = Guid.CreateVersion7();
+        var chargeId = Guid.CreateVersion7();
+        var stored = JsonSerializer.Serialize(new
+        {
+            projectId,
+            projectName = "Portal de pacientes",
+            milestoneId,
+            milestoneName = "Cierre",
+            chargeId,
+            dueOn = "2027-03-31",
+            amount = 1500000,
+        });
+        var entry = InAppNotification.Create(
+            Tenant, Guid.CreateVersion7(), InAppNotificationKind.ProjectMilestoneDue, chargeId, stored, "k", null, DateTimeOffset.UtcNow);
+
+        var dtos = await InAppNotificationMapper.ToDtosAsync(
+            [entry], Tenant, new NoNames(), DateTimeOffset.UtcNow, TestContext.Current.CancellationToken);
+        var data = dtos[0].Data;
+
+        Assert.Equal(
+            ["chargeId", "dueOn", "milestoneId", "milestoneName", "projectId", "projectName"],
+            data.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
+        Assert.Equal("2027-03-31", data.GetProperty("dueOn").GetString());
+        Assert.Equal("Cierre", data.GetProperty("milestoneName").GetString());
+        Assert.False(data.TryGetProperty("amount", out _));
+    }
+
     private sealed class NoNames : IInAppNotificationNames
     {
         public Task<IReadOnlyDictionary<Guid, string>> MemberNamesAsync(

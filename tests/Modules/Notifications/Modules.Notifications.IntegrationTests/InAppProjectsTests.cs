@@ -29,9 +29,6 @@ public sealed class InAppProjectsTests
             occurredAt = DateTimeOffset.UtcNow,
         });
 
-    private static IEnumerable<string> KeysOf(JsonElement data) =>
-        data.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal);
-
     [Fact]
     public async Task ScopeSubmittedCreatesOneEntryForTheLead()
     {

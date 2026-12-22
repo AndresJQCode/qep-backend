@@ -66,31 +66,7 @@ internal sealed class WmsMemberDirectory(TenancyDbContext tenancy, IUserDirector
         return membership is not null && await permissions.AnyGrantsAsync(tenant, membership.Roles, permission, ct);
     }
 
-    public async Task<IReadOnlyList<Guid>> ListWithPermissionAsync(Guid tenantId, string permission, CancellationToken ct)
-    {
-        var tenant = new TenantId(tenantId);
-        var active = await tenancy.Memberships.AsNoTracking()
-            .Where(candidate => candidate.TenantId == tenant && candidate.State == MembershipState.Active)
-            .ToListAsync(ct);
-
-        // Las personas de una bodega comparten pocas combinaciones de roles: cada una se consulta una vez.
-        var granted = new Dictionary<string, bool>(StringComparer.Ordinal);
-        var members = new List<Guid>();
-        foreach (var membership in active)
-        {
-            var roles = string.Join('\n', membership.Roles.Order(StringComparer.Ordinal));
-            if (!granted.TryGetValue(roles, out var grants))
-            {
-                grants = await permissions.AnyGrantsAsync(tenant, membership.Roles, permission, ct);
-                granted[roles] = grants;
-            }
-
-            if (grants)
-            {
-                members.Add(membership.Id.Value);
-            }
-        }
-
-        return members;
-    }
+    // Las personas de una bodega comparten pocas combinaciones de roles: el algoritmo compartido consulta cada una una vez.
+    public Task<IReadOnlyList<Guid>> ListWithPermissionAsync(Guid tenantId, string permission, CancellationToken ct) =>
+        ActiveMembersWithPermission.ListAsync(tenancy, permissions, tenantId, permission, ct);
 }

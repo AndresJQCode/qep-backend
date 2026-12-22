@@ -60,6 +60,8 @@ internal static class NotificationsRegistration
         services.AddScoped<Modules.Notifications.Application.IHrBirthdayWhatsApp, HrBirthdayWhatsAppSender>();
         // The digest names employees: the worker re-checks the manager still holds hr.employee.read right before sending.
         services.AddScoped<Modules.Notifications.Application.IHrBirthdayAccess, HrBirthdayAccess>();
+        // Spec 2026-12-22 (tarjeta 641): the bell notice of a milestone by date asks who administers billing (projects.billing.manage).
+        services.AddScoped<Modules.Notifications.Application.IProjectBillingNoticeRecipients, ProjectBillingNoticeRecipients>();
         return services;
     }
 }

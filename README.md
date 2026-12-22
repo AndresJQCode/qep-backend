@@ -7913,8 +7913,25 @@ el cobro, la auditoría y el evento en un mismo `SaveChanges`. La segunda répli
 **Auditoría y evento.** `projects.charge.created` sobre `charge`, con los mismos campos que a mano, actor `Guid.Empty` y `AuditActorType.System`
 (`IProjectsAuditPublisher.PublishSystem`). El evento `projects.milestone.due.v1` (`ProjectsEventNames.MilestoneDue`) viaja por el outbox de la
 plataforma con `correlation_id` igual al id del cobro y un cuerpo `{ tenantId, projectId, projectName, milestoneId, milestoneName, chargeId, dueOn,
-occurredAt }`; `dueOn` es la fecha del hito (`yyyy-MM-dd`), no el día en que corrió. No lleva montos ni destinatarios. Nadie lo consume todavía: la
-campana es de la tarjeta 641.
+occurredAt }`; `dueOn` es la fecha del hito (`yyyy-MM-dd`), no el día en que corrió. No lleva montos ni destinatarios.
+
+**El aviso de la campana (tarjeta 641).** `ProjectsInAppConsumer` (`notifications.in-app.projects`) lee ese evento y crea un aviso
+`ProjectMilestoneDue` (último valor del enum, sin migración: `kind` es `varchar(64)` sin `CHECK`) para **cada miembro activo con
+`projects.billing.manage`**, sin tope. Los destinatarios salen del puerto `IProjectBillingNoticeRecipients`, que adapta Bootstrapper
+(`ProjectBillingNoticeRecipients`) con el algoritmo compartido `ActiveMembersWithPermission` (membresías `Active` del tenant del evento más
+`IRolePermissionChecker`): cubre al dueño (`admin`) y a cualquier rol de la empresa que conceda el permiso, nunca por nombre de rol. El
+consumidor los pide en un scope propio por mensaje; si la lectura falla, lanza y el mensaje se reintenta. Nadie con el permiso: mensaje
+procesado y sin aviso. `data` lleva seis claves, en camelCase y nunca nulas: `projectId`, `projectName`, `milestoneId`, `milestoneName`,
+`chargeId` y `dueOn` (`yyyy-MM-dd`, la fecha del hito, no la del aviso). Los nombres se guardan (el proyecto no se renombra y el hito sale
+de lo congelado al aprobar) y **no hay montos**: el permiso se revisa al crear el aviso y no al leerlo. La clave es el **cobro**
+(`project-milestone-due:{chargeId}`, por miembro), nunca el mensaje ni sólo el `milestoneId`, que se repite entre cotizaciones: un evento
+republicado no duplica y uno borrado no revive. El aviso no se resuelve solo (facturar, pagar o anular el cobro no lo cierra) y no tiene
+push, correo ni WhatsApp. `POST …/notifications/read-by-resource` lo acepta sin cambios. Evidencia:
+`TestResults/evidencia/InAppProjects_milestone_due_notice.json`.
+
+*Rollout:* un pod anterior no reclama el evento, pero tampoco sabe leer una fila con el `kind` nuevo: la lista de la campana de ese miembro
+falla en ese pod hasta que se retire (la misma ventana de cada `kind` anterior; también en un rollback posterior al primer aviso). La
+primera corrida de la 640 cobra todos los hitos ya vencidos sin tocar, así que cada destinatario recibe un aviso por hito de una vez.
 
 ### Soporte
 
