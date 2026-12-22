@@ -444,12 +444,9 @@ internal static class PurchasesApiHarness
 
         public Task ExecuteAsync(FormattableString sql) => _database.ExecuteSqlAsync(sql, Ct);
 
-        /// <summary>Toma el candado de la variante como lo hace <c>SupplierProductVariantLock</c>, en el SQL de la clave.</summary>
-        public Task HoldVariantLockAsync(Guid tenantId, Guid variantId)
-        {
-            var key = SupplierProductVariantLock.Key(tenantId, variantId);
-            return ExecuteAsync($"SELECT pg_advisory_xact_lock({SupplierProductVariantLock.Namespace}, hashtext({key}))");
-        }
+        /// <summary>Toma el candado de la variante en la transacción de este holder, con la misma clase que usa la producción.</summary>
+        public Task HoldVariantLockAsync(Guid tenantId, Guid variantId) =>
+            SupplierProductVariantLock.TakeAsync(_database, tenantId, [variantId], Ct);
 
         public Task HoldRowAsync(Guid linkId) =>
             ExecuteAsync($"SELECT 1 FROM purchases.supplier_products WHERE id = {linkId} FOR UPDATE");
@@ -470,17 +467,24 @@ internal static class PurchasesApiHarness
     public static async Task<Guid> InsertOrphanLinkAsync(QepApiFactory factory, Guid tenantId, Guid supplierId, Guid supplierVariantId)
     {
         var id = Guid.CreateVersion7();
-        await ExecuteAsync(
-            factory,
-            $"""
-            INSERT INTO purchases.supplier_products
-                (id, tenant_id, supplier_id, supplier_variant_id, supplier_code, variant_id, created_at, updated_at)
-            VALUES ({id}, {tenantId}, {supplierId}, {supplierVariantId}, 'ORPHAN-1', {Guid.NewGuid()}, now(), now())
-            """);
+        await ExecuteAsync(factory, InsertLinkSql(id, tenantId, supplierId, supplierVariantId, "ORPHAN-1", Guid.NewGuid()));
         return id;
     }
 
-    /// <summary>Lo mismo con el candado consultivo del proveedor (<c>SupplierReferenceLock</c>), mirando <c>pg_locks</c> (como <c>PosSaleApiTests</c>).</summary>
+    /// <summary>
+    /// El <c>INSERT</c> de un vínculo de mayorista por SQL, sólo con las columnas que lee quien lo reutiliza: el sembrado no depende de las
+    /// reglas del alta. Se devuelve el SQL para correrlo por la fábrica (<see cref="ExecuteAsync"/>) o dentro de la transacción de un
+    /// <see cref="LockHolder"/>.
+    /// </summary>
+    public static FormattableString InsertLinkSql(
+        Guid id, Guid tenantId, Guid supplierId, Guid supplierVariantId, string supplierCode, Guid variantId) =>
+        $"""
+        INSERT INTO purchases.supplier_products
+            (id, tenant_id, supplier_id, supplier_variant_id, supplier_code, variant_id, created_at, updated_at)
+        VALUES ({id}, {tenantId}, {supplierId}, {supplierVariantId}, {supplierCode}, {variantId}, now(), now())
+        """;
+
+    /// <summary>Lo mismo que <see cref="WaitUntilVariantLockWaitsAsync"/> con el candado consultivo del proveedor (<c>SupplierReferenceLock</c>), mirando <c>pg_locks</c> (como <c>PosSaleApiTests</c>).</summary>
     public static Task WaitUntilSupplierLockWaitsAsync(QepApiFactory factory, Task request, Guid tenantId, Guid supplierId)
     {
         var key = SupplierReferenceLock.Protocol.KeyFor(tenantId, supplierId);

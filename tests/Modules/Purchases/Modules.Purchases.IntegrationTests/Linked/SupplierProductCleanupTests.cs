@@ -188,12 +188,7 @@ public sealed class SupplierProductCleanupTests(SharedPurchasesHost host) : ICla
         await WaitUntilSupplierLockWaitsAsync(Factory, delete, scenario.TenantId, scenario.SupplierId);
         // El alta que estaba guardando confirma su vínculo hacia la variante B y suelta el proveedor.
         await writer.ExecuteAsync(
-            $"""
-            INSERT INTO purchases.supplier_products
-                (id, tenant_id, supplier_id, supplier_variant_id, supplier_code, variant_id, created_at, updated_at)
-            VALUES ({Guid.CreateVersion7()}, {scenario.TenantId}, {scenario.SupplierId}, {Guid.NewGuid()}, 'SP-001',
-                    {scenario.VariantB}, now(), now())
-            """);
+            InsertLinkSql(Guid.CreateVersion7(), scenario.TenantId, scenario.SupplierId, Guid.NewGuid(), "SP-001", scenario.VariantB));
         await writer.CommitAsync();
         await WaitUntilVariantLockWaitsAsync(Factory, delete, scenario.TenantId, scenario.VariantB);
         await variantHolder.CommitAsync();
@@ -210,13 +205,7 @@ public sealed class SupplierProductCleanupTests(SharedPurchasesHost host) : ICla
 
     // Por SQL, sólo con las columnas que lee la limpieza: el sembrado no depende de las reglas del alta.
     private Task InsertLinkAsync(Guid tenantId, Guid supplierId, Guid variantId) =>
-        ExecuteAsync(
-            Factory,
-            $"""
-            INSERT INTO purchases.supplier_products
-                (id, tenant_id, supplier_id, supplier_variant_id, supplier_code, variant_id, created_at, updated_at)
-            VALUES ({Guid.CreateVersion7()}, {tenantId}, {supplierId}, {Guid.NewGuid()}, 'SP-001', {variantId}, now(), now())
-            """);
+        ExecuteAsync(Factory, InsertLinkSql(Guid.CreateVersion7(), tenantId, supplierId, Guid.NewGuid(), "SP-001", variantId));
 
     private Task<int> LinksToAsync(Guid tenantId, Guid variantId) =>
         ScalarAsync<int>(
