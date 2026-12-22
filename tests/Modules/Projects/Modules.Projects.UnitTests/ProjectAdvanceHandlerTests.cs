@@ -193,6 +193,141 @@ public sealed class ProjectAdvanceHandlerTests
         Assert.Equal(0, _charges.PaidMilestoneCalls);
     }
 
+    private const string Reason = "El cliente paga contra la primera entrega";
+
+    private WaiveProjectAdvanceHandler WaiveHandler(FakeExecutionContext? context = null) =>
+        new(
+            context ?? Context(permissions: ProjectsPermissions.BillingManage),
+            new FakeTenantModules(),
+            new FakeClock(Now),
+            _projects,
+            Advances(),
+            _waivers,
+            _unitOfWork,
+            _audit,
+            new WaiveProjectAdvanceValidator());
+
+    private Task<bool> WaiveAsync(Guid projectId, string? reason = Reason, FakeExecutionContext? context = null, Guid? tenant = null) =>
+        WaiveHandler(context).HandleAsync(
+            new WaiveProjectAdvanceCommand(tenant ?? Tenant, projectId, new WaiveProjectAdvanceRequest(reason)), CancellationToken.None);
+
+    [Fact]
+    public async Task WaivingTheRequirementIsAuditedAndUnblocks()
+    {
+        SeedPlan();
+        var project = ProjectFromQuotation();
+        var version = project.Version;
+
+        await WaiveAsync(project.Id);
+
+        var waiver = Assert.Single(_waivers.Stored);
+        Assert.Equal(project.Id, waiver.ProjectId);
+        Assert.Equal(Tenant, waiver.TenantId);
+        Assert.Equal(Reason, waiver.Reason);
+        Assert.Equal(Now, waiver.WaivedAt);
+        var entry = Assert.Single(_audit.Entries);
+        Assert.Equal("projects.project.advance_waived", entry.Action);
+        Assert.Equal("project", entry.ResourceType);
+        Assert.Equal(project.Id.ToString(), entry.ResourceId);
+        Assert.Equal(["advanceRequirement", "advanceWaivedReason"], Assert.Single(_audit.ChangedFields));
+        Assert.Equal(1, _unitOfWork.Saves);
+        Assert.Equal(version, project.Version);
+
+        await MoveToInProgressAsync(project, project.Stories[0]);
+        Assert.Equal(StoryColumn.InProgress, project.Stories[0].Column);
+    }
+
+    [Fact]
+    public async Task WaivingWhatIsNotPendingFails()
+    {
+        SeedPlan();
+        var blank = BlankProject();
+        var withoutRequirement = ProjectFromQuotation();
+        var paid = ProjectFromQuotation();
+        PayAdvance(paid);
+        var waived = ProjectFromQuotation();
+        await WaiveAsync(waived.Id);
+        _audit.Entries.Clear();
+        _audit.ChangedFields.Clear();
+        var savesBefore = _unitOfWork.Saves;
+
+        var failures = new List<ProjectsDomainException>
+        {
+            await Assert.ThrowsAsync<ProjectsDomainException>(() => WaiveAsync(blank.Id)),
+            await Assert.ThrowsAsync<ProjectsDomainException>(() => WaiveAsync(paid.Id)),
+            await Assert.ThrowsAsync<ProjectsDomainException>(() => WaiveAsync(waived.Id)),
+        };
+        // Ahora la cotización deja de exigir el anticipo: lo que no se exige tampoco se puede quitar.
+        SeedPlan(advanceRequired: false);
+        failures.Add(await Assert.ThrowsAsync<ProjectsDomainException>(() => WaiveAsync(withoutRequirement.Id)));
+
+        Assert.All(failures, failure =>
+        {
+            Assert.Equal("projects.project.advance_not_pending", failure.Code);
+            Assert.Empty(failure.FieldErrors);
+        });
+        Assert.Empty(_audit.Entries);
+        Assert.Equal(savesBefore, _unitOfWork.Saves);
+        Assert.Single(_waivers.Stored);
+    }
+
+    [Fact]
+    public async Task AWaivedRequirementDoesNotComeBackWithThePaymentRemoved()
+    {
+        SeedPlan();
+        var project = ProjectFromQuotation();
+        await WaiveAsync(project.Id);
+        var charge = PayAdvance(project);
+        charge.RemovePayment(Now.AddMinutes(1));
+
+        await MoveToInProgressAsync(project, project.Stories[0]);
+
+        Assert.Equal(StoryColumn.InProgress, project.Stories[0].Column);
+    }
+
+    [Fact]
+    public async Task APausedProjectCanWaiveItsAdvance()
+    {
+        SeedPlan();
+        var project = ProjectFromQuotation();
+        project.Pause(Lina, Now);
+
+        await WaiveAsync(project.Id);
+
+        Assert.Single(_waivers.Stored);
+        Assert.Equal(ProjectStatus.Paused, project.Status);
+        // Pausado, mover da «paused» primero; el anticipo ya no cuenta.
+        var exception = await Assert.ThrowsAsync<ProjectsDomainException>(() => MoveToInProgressAsync(project, project.Stories[0]));
+        Assert.Equal("projects.project.paused", exception.Code);
+    }
+
+    [Fact]
+    public async Task WaivingNeedsBillingManageInThatTenant()
+    {
+        SeedPlan();
+        var project = ProjectFromQuotation();
+
+        var withoutPermission = await Assert.ThrowsAsync<RequestForbiddenException>(
+            () => WaiveAsync(project.Id, context: Context(permissions: [ProjectsPermissions.Read, ProjectsPermissions.Manage, ProjectsPermissions.Work])));
+        var otherTenant = await Assert.ThrowsAsync<RequestForbiddenException>(
+            () => WaiveAsync(project.Id, context: Context(OtherTenant, ProjectsPermissions.BillingManage)));
+
+        Assert.Equal("authorization.denied", withoutPermission.Code);
+        Assert.Equal("authorization.denied", otherTenant.Code);
+        Assert.Empty(_waivers.Stored);
+        Assert.Empty(_audit.Entries);
+    }
+
+    [Fact]
+    public async Task AnUnknownProjectIsNotFound()
+    {
+        SeedPlan();
+
+        var exception = await Assert.ThrowsAsync<ResourceNotFoundException>(() => WaiveAsync(Guid.CreateVersion7()));
+
+        Assert.Equal("projects.project.not_found", exception.Code);
+    }
+
     [Fact]
     public async Task AStaleVersionIsAConflictBeforeTheAdvance()
     {
