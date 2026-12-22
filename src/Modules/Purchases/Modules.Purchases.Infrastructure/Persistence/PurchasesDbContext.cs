@@ -22,6 +22,12 @@ public sealed class PurchasesDbContext(DbContextOptions<PurchasesDbContext> opti
     /// <summary>Clave primaria de <c>purchases.settings</c>: dos altas a la vez del ajuste del mismo tenant chocan acá.</summary>
     public const string SettingsPrimaryKey = "PK_settings";
 
+    /// <summary>Único del producto del proveedor por tenant: dos altas a la vez del mismo vínculo chocan acá (409).</summary>
+    public const string SupplierProductLinkIndex = "IX_supplier_products_tenant_supplier_variant";
+
+    /// <summary>Único del código propio que eligió un vínculo pendiente: dos pendientes no eligen el mismo código.</summary>
+    public const string SupplierProductNewCodeIndex = "IX_supplier_products_tenant_new_code";
+
     private const string OrderIdColumn = "OrderId";
 
     public DbSet<PurchaseOrder> PurchaseOrders => Set<PurchaseOrder>();
@@ -29,6 +35,8 @@ public sealed class PurchasesDbContext(DbContextOptions<PurchasesDbContext> opti
     internal DbSet<PurchaseOrderNumberCounter> OrderNumberCounters => Set<PurchaseOrderNumberCounter>();
 
     internal DbSet<PurchasesSettings> Settings => Set<PurchasesSettings>();
+
+    internal DbSet<SupplierProduct> SupplierProducts => Set<SupplierProduct>();
 
     // Proyección de escritura de audit.entries (ExcludeFromMigrations): el módulo Audit es dueño de la tabla.
     internal DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
@@ -58,6 +66,7 @@ public sealed class PurchasesDbContext(DbContextOptions<PurchasesDbContext> opti
         ConfigureLine(modelBuilder);
         ConfigureCounter(modelBuilder);
         ConfigureSettings(modelBuilder);
+        ConfigureSupplierProducts(modelBuilder);
         ConfigureInbox(modelBuilder);
         ConfigureOutboxProjection(modelBuilder);
     }
@@ -260,6 +269,47 @@ public sealed class PurchasesDbContext(DbContextOptions<PurchasesDbContext> opti
             .HasDefaultValueSql("false");
         settings.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint");
         settings.Property(value => value.UpdatedAt).HasColumnName("updated_at");
+    }
+
+    // Tarjeta 611: a qué producto propio corresponde cada producto de un proveedor. Proveedor y variante propia son referencias
+    // blandas (otros esquemas, sin FK). Vinculado (variant_id) o pendiente (nombre y código propios), nunca una mezcla.
+    private static void ConfigureSupplierProducts(ModelBuilder modelBuilder)
+    {
+        var link = modelBuilder.Entity<SupplierProduct>();
+        link.ToTable(
+            "supplier_products",
+            Schema,
+            table => table.HasCheckConstraint(
+                "CK_supplier_products_target",
+                "(variant_id IS NOT NULL AND new_product_name IS NULL AND new_product_code IS NULL) "
+                + "OR (variant_id IS NULL AND new_product_name IS NOT NULL AND new_product_code IS NOT NULL)"));
+        link.HasKey(value => value.Id);
+        link.Property(value => value.Id)
+            .HasColumnName("id")
+            .HasConversion(id => id.Value, value => new SupplierProductId(value))
+            .ValueGeneratedNever();
+        link.Property(value => value.TenantId).HasColumnName("tenant_id");
+        link.Property(value => value.SupplierId).HasColumnName("supplier_id");
+        link.Property(value => value.SupplierVariantId).HasColumnName("supplier_variant_id");
+        link.Property(value => value.SupplierCode).HasColumnName("supplier_code").HasMaxLength(SupplierProduct.SupplierCodeMaxLength);
+        link.Property(value => value.VariantId).HasColumnName("variant_id");
+        link.Property(value => value.NewProductName).HasColumnName("new_product_name").HasMaxLength(SupplierProduct.NewProductNameMaxLength);
+        link.Property(value => value.NewProductCode).HasColumnName("new_product_code").HasMaxLength(SupplierProduct.NewProductCodeMaxLength);
+        link.Property(value => value.CreatedAt).HasColumnName("created_at");
+        link.Property(value => value.UpdatedAt).HasColumnName("updated_at");
+        link.Ignore(value => value.IsPending);
+
+        // CA-3: un producto del proveedor tiene un solo vínculo por tenant. Lleva el proveedor porque un mayorista eliminado e
+        // invitado de nuevo es otro proveedor y su vínculo no debe chocar con el del anterior.
+        link.HasIndex(value => new { value.TenantId, value.SupplierId, value.SupplierVariantId })
+            .IsUnique()
+            .HasDatabaseName(SupplierProductLinkIndex);
+        link.HasIndex(value => new { value.TenantId, value.NewProductCode })
+            .IsUnique()
+            .HasFilter("variant_id IS NULL")
+            .HasDatabaseName(SupplierProductNewCodeIndex);
+        // A quién se le compra cada producto propio, y la limpieza al borrar el producto.
+        link.HasIndex(value => new { value.TenantId, value.VariantId }).HasDatabaseName("IX_supplier_products_tenant_variant");
     }
 
     private static void ConfigureCounter(ModelBuilder modelBuilder)
