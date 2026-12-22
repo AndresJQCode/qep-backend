@@ -7,7 +7,8 @@ namespace Modules.Tenancy.Infrastructure;
 /// <summary>
 /// Las guardas de los workers periódicos (tarjeta 594) sobre los puertos que ya existen: la eliminación pedida
 /// (<see cref="ITenantDeletionState"/>, spec 2026-12-09 §2.5) y los módulos efectivos (<see cref="ITenantModules"/>). Cada pregunta va a la
-/// base: ninguna se guarda en memoria, porque una caché es justo la ventana en que el worker escribiría. Un tenant sin fila (<c>null</c>, el
+/// base, sin caché entre scopes (<see cref="ITenantModules"/> memoiza dentro de un mismo scope, que dura lo que una pregunta del recorrido):
+/// una caché que sobreviva al scope es justo la ventana en que el worker escribiría. Un tenant sin fila (<c>null</c>, el
 /// del stub de desarrollo) no bloquea, igual que <see cref="TenantModuleGuard"/>.
 /// </summary>
 internal sealed class TenantWorkGuard(ITenantDeletionState deletionState, ITenantModules modules) : ITenantWorkGuard

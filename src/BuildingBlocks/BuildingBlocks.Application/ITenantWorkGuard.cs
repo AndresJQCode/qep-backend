@@ -3,8 +3,8 @@ namespace BuildingBlocks.Application;
 /// <summary>
 /// Las dos preguntas que un worker periódico hace antes de trabajar con la empresa de un tenant (tarjeta 594): si tiene la eliminación
 /// pedida y si el módulo del worker está prendido. Es un puerto de BuildingBlocks para que <c>TenantSweep</c> las aplique sin referenciar
-/// a Tenancy; lo implementa <c>Modules.Tenancy.Infrastructure</c> sobre <c>ITenantDeletionState</c> e <c>ITenantModules</c>. Sin caché:
-/// cada pregunta va a la base.
+/// a Tenancy; lo implementa <c>Modules.Tenancy.Infrastructure</c> sobre <c>ITenantDeletionState</c> e <c>ITenantModules</c>. Sin caché
+/// entre scopes: cada scope nuevo vuelve a preguntar a la base.
 /// </summary>
 public interface ITenantWorkGuard
 {
