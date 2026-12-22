@@ -258,3 +258,25 @@ ServiceContracts se llama directo. El implementador corre sólo sus pruebas filt
 - Cómo reutilizar entre las pruebas de Projects el ayudante que espera en `pg_locks` y el que manda la fusión.
 - Si el `catch` nuevo va como filtro aparte o dentro del `try` que ya existe.
 - El orden de los pasos dentro de cada bloque, si cada commit compila y pasa.
+
+## Correcciones de la revisión
+
+Exigir `is_active` bajo el candado abría dos carreras contra la fusión en caminos donde la persona no eligió al cliente.
+
+- **G1, Soporte.** En el formulario público y en el alta desde conversación, si el candado responde `support.ticket.customer_not_found`
+  (sólo ese código), el ticket se crea sin cliente, igual que con uno inactivo: desde conversación, con la foto de la conversación y las
+  mismas reglas de solicitante. El alta manual sigue respondiendo 422.
+- **G2, Tienda.** Si el motor rechaza el pedido porque el cliente resuelto ya no sirve (`order.order.client_not_found` o
+  `order.order.client_inactive`), `SubmitOrderRequestHandler` vuelve a resolverlo y reintenta una vez. La señal es
+  `StoreDomainException.CustomerUnavailable`, que no sale por el cable. Sin códigos, contratos ni referencias nuevas; un segundo rechazo
+  responde como hoy (`store.order_request.line_unavailable`).
+
+Archivos añadidos a la sección 5:
+
+- `src/Modules/Support/Modules.Support.Application/Tickets/SupportTicketRules.cs`, `Public/FilePublicTicket.cs` y
+  `Conversations/CreateTicketFromConversation.cs`.
+- `src/Modules/Store/Modules.Store.Domain/StoreDomainException.cs`, `src/Modules/Store/Modules.Store.Application/SubmitOrderRequest.cs` y
+  `src/Bootstrapper/StoreOrdersAdapter.cs`.
+- `tests/Modules/Support/.../SupportCustomerReferenceLockApiTests.cs`, `tests/Modules/Store/.../PublicOrderRequestApiTests.cs`,
+  `CheckoutRig.cs`, `SubmitOrderRequestHandlerTests.cs`, `tests/Bootstrapper/.../StoreOrdersAdapterTests.cs`,
+  `tests/Shared/AdvisoryLockQueue.cs` y `tests/Directory.Build.props`.

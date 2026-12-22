@@ -72,3 +72,6 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   un caso de uso que escribe una referencia **nueva** comprueba antes `IsActive` para dar el código correcto. Editar, pagar o mover un registro
   de un cliente inactivo sigue funcionando: `Collect` sólo junta entidades nuevas o con la referencia cambiada. Queda pendiente la carrera de
   Mensajería con la fusión.
+  **Cuando la persona no eligió al cliente, la carrera no se le devuelve:** el formulario público de Soporte y el alta de ticket desde
+  conversación siguen sin cliente (`SupportTicketRules.TryHoldCustomerAsync`), y la Tienda vuelve a resolverlo y reintenta una vez
+  (`StoreDomainException.CustomerUnavailable`).
