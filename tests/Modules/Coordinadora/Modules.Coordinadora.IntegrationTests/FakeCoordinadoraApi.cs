@@ -13,6 +13,7 @@ namespace Modules.Coordinadora.IntegrationTests;
 /// </summary>
 internal sealed class FakeCoordinadoraApi
 {
+    public const string Quote = "Cotizador.cotizar";
     public const string CreateGuide = "Guias.generarGuia";
     public const string PrintLabels = "Guias.imprimirRotulos";
     public const string CancelGuide = "Guias.anularGuia";

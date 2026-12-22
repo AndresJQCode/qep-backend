@@ -128,7 +128,7 @@ ya tomado y el commit va después de guardar. Un rechazo o una falla salen sin c
   primero terminó en rechazo o sin respuesta, la fila sigue `Created` y el segundo sí llama. El costo: una conexión de base retenida mientras
   Coordinadora contesta (30 s como mucho), y un «Generar guía» del mismo pedido espera ese mismo tiempo.
 - **El texto de un rechazo no sale de QEP.** El mensaje de la excepción llega al log y a `platform.request_failures`, así que el `detail` del
-  422 de anular y del rótulo lleva sólo el código seguro (`qep-frontend` decide por `code`, nunca por `detail`).
+  422 de anular, del rótulo y de la cotización lleva sólo el código seguro (`qep-frontend` decide por `code`, nunca por `detail`).
 - **No se audita el rechazo ni la falla**, como hoy: la fila no cambia. Queda el `Warning` del cliente.
 
 ### 2.5 Contrato HTTP y arquitectura

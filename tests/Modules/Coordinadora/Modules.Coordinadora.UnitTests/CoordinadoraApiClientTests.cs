@@ -79,6 +79,20 @@ public sealed class CoordinadoraApiClientTests : IDisposable
         Assert.Equal(("-32000", "apikey invalida"), (rejected.Code, rejected.Message));
     }
 
+    // El AGS podría repetir los parámetros que recibió: ni el código ni el mensaje pueden salir del cliente con una credencial.
+    [Theory]
+    [InlineData("""{"error":{"code":"Ana Gomez","message":"clave coordinadora-clave-SENTINEL y apikey coordinadora-apikey-SENTINEL no validos"}}""")]
+    [InlineData("""{"result":{"error":{"code":"Ana Gomez","message":"clave coordinadora-clave-SENTINEL y apikey coordinadora-apikey-SENTINEL no validos"}}}""")]
+    public async Task AQuoteRejectionComesWithASafeCodeAndAMessageWithoutCredentials(string answer)
+    {
+        _api.On("/ags/1.5/server.php", HttpStatusCode.OK, answer);
+
+        var outcome = await _client.QuoteAsync(Credentials, new CoordinadoraQuoteRequest("{}"), TestContext.Current.CancellationToken);
+
+        var rejected = Assert.IsType<CoordinadoraQuoteOutcome.Rejected>(outcome);
+        Assert.Equal(("error", "clave *** y apikey *** no validos"), (rejected.Code, rejected.Message));
+    }
+
     // Un error sin message no se vuelca: su data podría ecoar los parámetros, apikey y clave incluidas, y el mensaje llega al 422.
     [Fact]
     public async Task AJsonRpcErrorWithoutMessageNeverEchoesTheRequest()

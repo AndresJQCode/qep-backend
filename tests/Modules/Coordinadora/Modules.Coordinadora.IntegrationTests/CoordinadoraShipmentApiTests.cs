@@ -183,6 +183,28 @@ public sealed class CoordinadoraShipmentApiTests
             await world.ShipmentRowsAsync());
     }
 
+    [Fact]
+    public async Task ARejectedQuoteKeepsCoordinadorasTextAndTheCredentialsOutOfTheFailureLog()
+    {
+        await using var world = await CoordinadoraShipmentWorld.ArrangeAsync();
+        var ct = TestContext.Current.CancellationToken;
+        world.Coordinadora.On(
+            FakeCoordinadoraApi.Quote,
+            _ => Task.FromResult(FakeCoordinadoraApi.JsonRpcError(13, $"{RecipientText}: coordinadora-apikey-sentinel")));
+
+        var response = await world.Client.PostAsync($"{world.ShipmentRoute}/quote", null, ct);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal(CoordinadoraErrorCodes.CarrierRejected, await CodeOfAsync(response));
+        var logged = await ScalarAsync<string>(
+            world.ConnectionString,
+            "SELECT coalesce(string_agg(message || ' ' || detail, ' '), '') FROM platform.request_failures WHERE error_code = @code",
+            ("code", CoordinadoraErrorCodes.CarrierRejected));
+        Assert.Contains("rejected the quote (13)", logged, StringComparison.Ordinal);
+        Assert.DoesNotContain(RecipientText, logged, StringComparison.Ordinal);
+        Assert.DoesNotContain("coordinadora-apikey-sentinel", logged, StringComparison.Ordinal);
+    }
+
     private const string RecipientText = "Ana Gomez 3001234567 no coincide";
 
     // El mensaje «Guia no anulable» es inventado: Coordinadora no ha entregado sus respuestas de rechazo para anular.

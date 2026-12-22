@@ -82,7 +82,7 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
             if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("error", out var error) && error.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
             {
                 // Sin message no se vuelca el objeto: podría ecoar los parámetros recibidos, apikey y clave incluidas.
-                return new CoordinadoraQuoteOutcome.Rejected(JsonText(error, "code") ?? "error", JsonText(error, "message") ?? "error");
+                return QuoteRefused(credentials, error);
             }
 
             if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("result", out var result) && result.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
@@ -91,7 +91,7 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
                 if (result.ValueKind == JsonValueKind.Object && result.TryGetProperty("error", out var resultError)
                     && resultError.ValueKind is not (JsonValueKind.Null or JsonValueKind.False or JsonValueKind.Undefined))
                 {
-                    return new CoordinadoraQuoteOutcome.Rejected(JsonText(resultError, "code") ?? "error", JsonText(resultError, "message") ?? "error");
+                    return QuoteRefused(credentials, resultError);
                 }
 
                 return new CoordinadoraQuoteOutcome.Quoted(result.GetRawText(), FreightTotalOf(result));
@@ -101,6 +101,13 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
                 ? new CoordinadoraQuoteOutcome.Transient("invalid_response")
                 : new CoordinadoraQuoteOutcome.Rejected($"http_{reply.Status}", string.Empty);
         }
+    }
+
+    // El rechazo del AGS es texto externo como el de guías y pasa por el mismo lugar: código seguro, mensaje sin credenciales y log sin él.
+    private CoordinadoraQuoteOutcome.Rejected QuoteRefused(CoordinadoraCredentials credentials, JsonElement error)
+    {
+        var refused = Refused(credentials, QuoteMethod, JsonText(error, "code"), JsonText(error, "message") ?? "error");
+        return new CoordinadoraQuoteOutcome.Rejected(refused.Code, refused.Message);
     }
 
     /// <summary>Un número que Coordinadora devuelve como texto (<c>"12345.00"</c>), con cultura invariante.</summary>

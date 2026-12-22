@@ -26,7 +26,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **Falta saber qué contesta Coordinadora al anular una guía ya anulada, o una que no se puede anular** (DP-1 del spec 2026-12-21). Hay un
   caso trabado: si Coordinadora anuló y la respuesta se perdió, la fila sigue `Created`; `/resolve` sólo acepta `Unknown`, así que, si al
   repetir `/cancel` contesta un error, **no hay salida manual** hasta tener ese contrato. No se inventa una ni se toma un error por «ya anulada».
-- **El texto libre de un rechazo no va en el mensaje de una excepción** (anular y rótulo): `ApiExceptionHandler` lo escribe en el log y
+- **El texto libre de un rechazo no va en el mensaje de una excepción** (anular, rótulo y cotización): `ApiExceptionHandler` lo escribe en el log y
   `platform.request_failures` lo guarda. El mensaje lleva sólo el `code` seguro.
 - **Con `ubl` automática (`packagingType = 0`) el código de producto es `"0"` exacto.** Coordinadora rechazó `Guias.generarGuia` el 2026-12-17
   (tenant QCode) con «El codigo de producto para la ubl cero debe de ser cero» (guía `Rejected`, `errorCode` `-1`) porque la configuración
