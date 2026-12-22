@@ -9,6 +9,7 @@ paths:
   - "src/Modules/Reporting/**"
   - "tests/Modules/Reporting/**"
   - "src/BuildingBlocks/**/SnapshotText.cs"
+  - "src/BuildingBlocks/**/PublicLinkTokens.cs"
   - "src/BuildingBlocks/**/RichText/**"
   - "src/Modules/Notifications/**/*Format*"
   - "src/Modules/Tenancy/**/*Format*"

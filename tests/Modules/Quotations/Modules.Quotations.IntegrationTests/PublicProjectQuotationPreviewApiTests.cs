@@ -3,7 +3,6 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using BuildingBlocks.Application;
-using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
 using Qep.Testing;
 using static Modules.Quotations.IntegrationTests.ProjectPricingSupport;
