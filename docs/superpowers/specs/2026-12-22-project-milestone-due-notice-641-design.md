@@ -298,6 +298,16 @@ Al final del bloque 2 se corren completas `InAppProjectMilestoneDueTests` e `InA
 El gate lo corre la sesión que cierra la rama. Al cerrar, las seis claves de `data` se comentan en la tarjeta 642
 (<https://trello.com/c/eVxTGItr>).
 
+### Desviaciones registradas al implementar
+
+- **Archivos de prueba fuera de «Archivos»** (`InAppTestSupport.cs`, `InAppProjectsTests.cs` e `InAppPayrollTests.cs`): la revisión pidió dejar
+  un solo `KeysOf` en vez de una tercera copia.
+- **Una prueba más,** `IfTheRecipientsCannotBeReadTheMessageIsRetriedAndNothingIsLost`: envuelve al adaptador real con un interruptor sólo
+  para provocar el fallo; el reintento usa el adaptador real.
+- **`ProjectsMemberDirectory.ListEligibleAsync` conserva su copia del ciclo:** acepta uno de dos permisos y devuelve membresías. Va en la
+  tarjeta <https://trello.com/c/KZvHAcOb>.
+- **Aviso del gate «Requiere autorización del owner»:** por `CompositionRootTests.cs`, que sólo suma la prueba del puerto (paso 3).
+
 ## 7. Atajos prohibidos
 
 Se aplica la regla de `docs/atajos.md` del plugin; esta tarjeta no trae ningún atajo aprobado. Los que tientan:

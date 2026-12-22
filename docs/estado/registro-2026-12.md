@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-22 — **Campana: cuando un hito por fecha queda listo para cobrar, cada miembro activo con `projects.billing.manage` recibe un aviso `ProjectMilestoneDue` (proyecto, hito, cobro y fecha, sin montos); un evento repetido no lo duplica.**
+  Sin ruta, permiso ni migración nuevos; rama `feature/milestone-due-notice-641`, tarjeta https://trello.com/c/0v6YPCLC.
 - 2026-12-22 — **La suite completa pasa el motor de contenedores a todos los proyectos (688): `-e DOCKER_HOST` quedaba después de `--`, `dotnet test` lo ignoraba y con Kiri caían 23 proyectos; la prueba del timbre del bot ya no depende de cuándo se suscribe el worker.**
   Sin cambios en `src/`; rama `fix/suite-engine-and-doorbell-688`, tarjeta https://trello.com/c/qy8acJ9I.
 - 2026-12-22 — **Proyectos: un proceso programado cobra solo los hitos por fecha cuyo día llegó en la zona de la empresa, con auditoría de sistema y el evento `projects.milestone.due.v1` para el aviso (641); nunca vuelve a marcar un hito con cualquier cobro, tampoco anulado.**
