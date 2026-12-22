@@ -72,6 +72,7 @@ public sealed class LinkPurchaseOrderLineHandler(
     IPurchasesUnitOfWork unitOfWork,
     IPurchasesAuditPublisher auditPublisher,
     OwnProductResolver ownProducts,
+    OwnCodeSuggester codes,
     CreatedProductImageCopier imageCopier,
     PurchaseOrderComposer composer,
     IValidator<LinkPurchaseOrderLineCommand> validator)
@@ -197,7 +198,12 @@ public sealed class LinkPurchaseOrderLineHandler(
             {
                 var newProduct = command.NewProduct!;
                 var code = newProduct.Code!.Trim();
-                await EnsureCodeIsFreeAsync(command.TenantId, code, existing, cancellationToken);
+                // El código que eligió el propio vínculo pendiente no cuenta como ocupado: es el que se va a crear.
+                if ((await codes.TakenAsync(command.TenantId, [code], existing, cancellationToken)).Contains(code))
+                {
+                    throw new OwnCodeTakenException();
+                }
+
                 var entry = await CreateProductAsync(command.TenantId, order, line, newProduct.Name!.Trim(), code, now, cancellationToken);
                 variantId = entry.VariantId;
                 created = true;
@@ -252,19 +258,6 @@ public sealed class LinkPurchaseOrderLineHandler(
         }
 
         return await composer.DetailAsync(order, cancellationToken);
-    }
-
-    // El código que eligió el propio vínculo pendiente no cuenta como ocupado: es el que se va a crear.
-    private async Task EnsureCodeIsFreeAsync(
-        Guid tenantId, string code, SupplierProduct? existing, CancellationToken cancellationToken)
-    {
-        var inCatalog = await catalog.FindExistingCodesAsync(tenantId, [code], cancellationToken);
-        var pending = await supplierProducts.FindPendingCodesAsync(tenantId, [code], cancellationToken);
-        var ownChoice = existing is { IsPending: true } && string.Equals(existing.NewProductCode, code, StringComparison.Ordinal);
-        if (inCatalog.Contains(code) || (pending.Contains(code) && !ownChoice))
-        {
-            throw new OwnCodeTakenException();
-        }
     }
 
     // Aquí no se busca un código libre: hay una persona que lo corrige. Catalog responde 422 si otro producto lo tomó entre la

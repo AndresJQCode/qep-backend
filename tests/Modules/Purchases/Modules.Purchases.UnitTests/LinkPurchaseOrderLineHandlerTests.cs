@@ -44,6 +44,7 @@ public sealed class LinkPurchaseOrderLineHandlerTests
         _unitOfWork,
         _audit,
         new OwnProductResolver(_catalog),
+        new OwnCodeSuggester(_catalog, _links),
         new CreatedProductImageCopier(_images, _wholesale, NullLogger<CreatedProductImageCopier>.Instance),
         new PurchaseOrderComposer(_context, _suppliers, new FakeMemberDirectory(), new FakeReceivingModeReader(), _catalog, _wholesale),
         new LinkPurchaseOrderLineValidator());

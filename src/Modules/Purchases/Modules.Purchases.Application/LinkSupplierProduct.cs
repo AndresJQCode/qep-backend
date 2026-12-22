@@ -166,7 +166,7 @@ public sealed class LinkSupplierProductHandler(
         {
             var newProduct = command.NewProduct!;
             var code = newProduct.Code!.Trim();
-            if ((await codes.TakenAsync(command.TenantId, [code], cancellationToken)).Contains(code))
+            if ((await codes.TakenAsync(command.TenantId, [code], except: null, cancellationToken)).Contains(code))
             {
                 throw new OwnCodeTakenException();
             }

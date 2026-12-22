@@ -44,6 +44,33 @@ public sealed class OwnCodeSuggesterTests
         Assert.Equal("001-2", await Suggester().SuggestAsync(TenantId, "001", Ct));
     }
 
+    // Tarjeta 628: al vincular una línea, el código que eligió el propio vínculo pendiente no cuenta como ocupado.
+    [Fact]
+    public async Task APendingLinkDoesNotTakeItsOwnChosenCode()
+    {
+        var pending = _links.Seed(SupplierProduct.ForNewProduct(
+            TenantId, PurchaseOrderTestData.SupplierId, Guid.CreateVersion7(), "SKU-1", "Guante nuevo", "001-2", PurchaseOrderTestData.Now));
+
+        var withExcept = await Suggester().TakenAsync(TenantId, ["001-2"], pending, Ct);
+        var withoutExcept = await Suggester().TakenAsync(TenantId, ["001-2"], null, Ct);
+
+        Assert.Empty(withExcept);
+        Assert.Equal(["001-2"], withoutExcept);
+    }
+
+    // El vínculo sólo se excluye de los códigos pendientes: si una variante propia ya usa el código, está tomado.
+    [Fact]
+    public async Task ACodeOfAnOwnVariantIsTakenEvenIfThePendingLinkChoseIt()
+    {
+        _catalog.Add("001-2", "Interruptor", 0m);
+        var pending = _links.Seed(SupplierProduct.ForNewProduct(
+            TenantId, PurchaseOrderTestData.SupplierId, Guid.CreateVersion7(), "SKU-1", "Guante nuevo", "001-2", PurchaseOrderTestData.Now));
+
+        var taken = await Suggester().TakenAsync(TenantId, ["001-2"], pending, Ct);
+
+        Assert.Equal(["001-2"], taken);
+    }
+
     [Fact]
     public async Task ACodeOfAnotherTenantIsNotInUse()
     {
