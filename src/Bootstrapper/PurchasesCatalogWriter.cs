@@ -31,46 +31,26 @@ internal sealed class PurchasesCatalogWriter(PurchasesDbContext purchases, IServ
     // La única variante del producto: la clave sólo empareja borrador y resultado.
     private const string VariantKey = "purchase-order-line";
 
-    public Task<PurchasesCatalogEntry> EnsureVariantAsync(
-        Guid tenantId,
-        string code,
-        string name,
-        string currency,
-        decimal? unitCost,
-        DateTimeOffset now,
-        CancellationToken cancellationToken) =>
-        RunAsync(tenantId, code, name, currency, unitCost, now, reuseByCode: true, cancellationToken);
+    public Task<PurchasesCatalogEntry> EnsureVariantAsync(PurchasesCatalogDraft draft, CancellationToken cancellationToken) =>
+        RunAsync(draft, reuseByCode: true, cancellationToken);
 
     // Tarjeta 611: sin la búsqueda por código. Un código en uso falla con catalog.product.code_taken (la regla del dominio o el
     // índice único) en vez de reutilizar ese producto, que es el cruce que el vínculo pendiente evita.
-    public Task<PurchasesCatalogEntry> CreateVariantAsync(
-        Guid tenantId,
-        string code,
-        string name,
-        string currency,
-        decimal? unitCost,
-        DateTimeOffset now,
-        CancellationToken cancellationToken) =>
-        RunAsync(tenantId, code, name, currency, unitCost, now, reuseByCode: false, cancellationToken);
+    public Task<PurchasesCatalogEntry> CreateVariantAsync(PurchasesCatalogDraft draft, CancellationToken cancellationToken) =>
+        RunAsync(draft, reuseByCode: false, cancellationToken);
 
     private async Task<PurchasesCatalogEntry> RunAsync(
-        Guid tenantId,
-        string code,
-        string name,
-        string currency,
-        decimal? unitCost,
-        DateTimeOffset now,
-        bool reuseByCode,
-        CancellationToken cancellationToken)
+        PurchasesCatalogDraft draft, bool reuseByCode, CancellationToken cancellationToken)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(code);
+        ArgumentNullException.ThrowIfNull(draft);
+        ArgumentException.ThrowIfNullOrWhiteSpace(draft.Code);
         var transaction = purchases.Database.CurrentTransaction
             ?? throw new InvalidOperationException("A purchases catalog write must run inside the purchases transaction.");
 
         await transaction.CreateSavepointAsync(Savepoint, cancellationToken);
         try
         {
-            var entry = await WriteAsync(transaction, tenantId, code.Trim(), name, currency, unitCost, now, reuseByCode, cancellationToken);
+            var entry = await WriteAsync(transaction, draft with { Code = draft.Code.Trim() }, reuseByCode, cancellationToken);
             await transaction.ReleaseSavepointAsync(Savepoint, cancellationToken);
             return entry;
         }
@@ -84,12 +64,7 @@ internal sealed class PurchasesCatalogWriter(PurchasesDbContext purchases, IServ
 
     private async Task<PurchasesCatalogEntry> WriteAsync(
         IDbContextTransaction transaction,
-        Guid tenantId,
-        string code,
-        string name,
-        string currency,
-        decimal? unitCost,
-        DateTimeOffset now,
+        PurchasesCatalogDraft draft,
         bool reuseByCode,
         CancellationToken cancellationToken)
     {
@@ -99,12 +74,12 @@ internal sealed class PurchasesCatalogWriter(PurchasesDbContext purchases, IServ
         await catalog.Database.UseTransactionAsync(transaction.GetDbTransaction(), cancellationToken);
         var writer = scope.ServiceProvider.GetRequiredService<IExternalProductWriter>();
 
-        if (reuseByCode && await writer.FindVariantIdByCodeAsync(tenantId, code, cancellationToken) is { } existing)
+        if (reuseByCode && await writer.FindVariantIdByCodeAsync(draft.TenantId, draft.Code, cancellationToken) is { } existing)
         {
             return new PurchasesCatalogEntry(existing, Created: false, ProductId: null);
         }
 
-        var productName = string.IsNullOrWhiteSpace(name) ? code : name.Trim();
+        var productName = string.IsNullOrWhiteSpace(draft.Name) ? draft.Code : draft.Name.Trim();
         if (productName.Length > Product.NameMaxLength)
         {
             productName = productName[..Product.NameMaxLength].TrimEnd();
@@ -112,16 +87,17 @@ internal sealed class PurchasesCatalogWriter(PurchasesDbContext purchases, IServ
 
         var result = await writer.CreateAsync(
             new ExternalProductDraft(
-                tenantId,
+                draft.TenantId,
                 Source: null,
                 productName,
                 IsActive: true,
                 TaxRateId: null,
-                currency,
+                draft.Currency,
                 Options: [],
-                [new ExternalVariantDraft(VariantKey, code, Barcode: null, OptionValues: [], Price: null, Cost: unitCost > 0m ? unitCost : null)],
+                [new ExternalVariantDraft(
+                    VariantKey, draft.Code, Barcode: null, OptionValues: [], Price: null, Cost: draft.UnitCost > 0m ? draft.UnitCost : null)],
                 ActorId: Guid.Empty,
-                now),
+                draft.OccurredAt),
             cancellationToken);
         return new PurchasesCatalogEntry(result.VariantIdsByKey[VariantKey], Created: true, result.ProductId);
     }

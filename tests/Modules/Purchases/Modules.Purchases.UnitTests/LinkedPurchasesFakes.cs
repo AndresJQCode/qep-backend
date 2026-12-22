@@ -296,22 +296,21 @@ internal sealed class FakePurchasesCatalogWriter : IPurchasesCatalogWriter
     /// <summary>Los códigos cuyo alta falla (índice único, nombre largo…).</summary>
     public HashSet<string> Failing { get; } = new(StringComparer.Ordinal);
 
-    public Task<PurchasesCatalogEntry> EnsureVariantAsync(
-        Guid tenantId, string code, string name, string currency, decimal? unitCost, DateTimeOffset now, CancellationToken cancellationToken)
+    public Task<PurchasesCatalogEntry> EnsureVariantAsync(PurchasesCatalogDraft draft, CancellationToken cancellationToken)
     {
-        Calls.Add((code, name, currency, unitCost));
-        if (Failing.Contains(code))
+        Calls.Add((draft.Code, draft.Name, draft.Currency, draft.UnitCost));
+        if (Failing.Contains(draft.Code))
         {
-            throw new InvalidOperationException($"Could not create '{code}'.");
+            throw new InvalidOperationException($"Could not create '{draft.Code}'.");
         }
 
-        if (Existing.TryGetValue(code, out var existing))
+        if (Existing.TryGetValue(draft.Code, out var existing))
         {
             return Task.FromResult(new PurchasesCatalogEntry(existing, Created: false, ProductId: existing));
         }
 
         var created = Guid.CreateVersion7();
-        Existing[code] = created;
+        Existing[draft.Code] = created;
         return Task.FromResult(new PurchasesCatalogEntry(created, Created: true, ProductId: created));
     }
 
@@ -319,22 +318,21 @@ internal sealed class FakePurchasesCatalogWriter : IPurchasesCatalogWriter
     public List<(string Code, string Name, string Currency, decimal? UnitCost)> CreateCalls { get; } = [];
 
     // Como el real: un código que ya usa un producto es catalog.product.code_taken, nunca una variante reutilizada.
-    public Task<PurchasesCatalogEntry> CreateVariantAsync(
-        Guid tenantId, string code, string name, string currency, decimal? unitCost, DateTimeOffset now, CancellationToken cancellationToken)
+    public Task<PurchasesCatalogEntry> CreateVariantAsync(PurchasesCatalogDraft draft, CancellationToken cancellationToken)
     {
-        CreateCalls.Add((code, name, currency, unitCost));
-        if (Failing.Contains(code))
+        CreateCalls.Add((draft.Code, draft.Name, draft.Currency, draft.UnitCost));
+        if (Failing.Contains(draft.Code))
         {
-            throw new InvalidOperationException($"Could not create '{code}'.");
+            throw new InvalidOperationException($"Could not create '{draft.Code}'.");
         }
 
-        if (Existing.ContainsKey(code))
+        if (Existing.ContainsKey(draft.Code))
         {
             throw new FakeCodeTakenException();
         }
 
         var created = Guid.CreateVersion7();
-        Existing[code] = created;
+        Existing[draft.Code] = created;
         return Task.FromResult(new PurchasesCatalogEntry(created, Created: true, ProductId: created));
     }
 }

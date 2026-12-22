@@ -155,23 +155,28 @@ public interface IPurchasesProductImages
 }
 
 /// <summary>
+/// El producto que la confirmación del mayorista pide crear en el catálogo del comprador (tarjeta 627): lo que viaja junto desde el
+/// aplicador hasta el adaptador. Lleva el tenant y la fecha porque así se traduce al borrador de Catalog.
+/// </summary>
+public sealed record PurchasesCatalogDraft(
+    Guid TenantId,
+    string Code,
+    string Name,
+    string Currency,
+    decimal? UnitCost,
+    DateTimeOffset OccurredAt);
+
+/// <summary>
 /// El catálogo del comprador para la confirmación del mayorista (D-18); adaptador en Bootstrapper sobre Catalog. Busca por
-/// <paramref name="code"/> exacto (ya recortado) en variantes de cualquier estado y, si no está, crea el producto sin precio
-/// de venta, sin categoría ni tasa, con costo <paramref name="unitCost"/> sin IVA sólo si es mayor que 0.
+/// <see cref="PurchasesCatalogDraft.Code"/> exacto (ya recortado) en variantes de cualquier estado y, si no está, crea el producto sin precio
+/// de venta, sin categoría ni tasa, con costo <see cref="PurchasesCatalogDraft.UnitCost"/> sin IVA sólo si es mayor que 0.
 /// <para>Exige la transacción de Compras abierta (la abre el procesador del inbox, Task 7). Una falla (índice único en carrera,
 /// nombre o código largo) lanza: quien llama la registra y sigue (ruling X2), así que el adaptador no puede dejar la
 /// transacción abortada ni la entidad fallida en el rastreador (punto de guardado por llamada).</para>
 /// </summary>
 public interface IPurchasesCatalogWriter
 {
-    Task<PurchasesCatalogEntry> EnsureVariantAsync(
-        Guid tenantId,
-        string code,
-        string name,
-        string currency,
-        decimal? unitCost,
-        DateTimeOffset now,
-        CancellationToken cancellationToken);
+    Task<PurchasesCatalogEntry> EnsureVariantAsync(PurchasesCatalogDraft draft, CancellationToken cancellationToken);
 
     /// <summary>
     /// Tarjeta 611: crea el producto de un vínculo pendiente con el código elegido, <b>sin buscar antes por código</b>: un código que
@@ -179,14 +184,7 @@ public interface IPurchasesCatalogWriter
     /// cruce que el vínculo evita. Mismas reglas de transacción, punto de guardado y producto creado que
     /// <see cref="EnsureVariantAsync"/>; <c>Created</c> es siempre <c>true</c>.
     /// </summary>
-    Task<PurchasesCatalogEntry> CreateVariantAsync(
-        Guid tenantId,
-        string code,
-        string name,
-        string currency,
-        decimal? unitCost,
-        DateTimeOffset now,
-        CancellationToken cancellationToken);
+    Task<PurchasesCatalogEntry> CreateVariantAsync(PurchasesCatalogDraft draft, CancellationToken cancellationToken);
 }
 
 /// <summary>
