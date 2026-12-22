@@ -313,3 +313,19 @@ Se aplica la regla de `docs/atajos.md` del plugin; en esta tarjeta no hay ningú
 - El orden en que se crean los cobros dentro de una página; se sugiere por fecha del hito.
 - Los textos y niveles de los `LoggerMessage`, y los ayudantes de las pruebas.
 - Cómo se provoca el fallo en `AFailingMilestoneDoesNotStopTheOthers`, por un borde y sin simular clases propias.
+
+## Desviaciones registradas al implementar
+
+- **Paso 6 (guardas).** El RED relajó la guarda del escritor y la del lector (`ListTouchedMilestonesAsync`) a la vez: con una sola relajada, la otra
+  sigue defendiendo y la prueba no se pone en rojo.
+- **Paso 5 (dos réplicas).** `TwoReplicasAtOnceLeaveOneChargeAndOneEvent` afirma además que ninguna réplica registró un error, con un `CapturingLogger`:
+  el índice único y `TenantSweep` ocultan la carrera en el resultado observable (un solo cobro, un solo evento) y sólo el error registrado la delata.
+- **Paso 7 (empresa suspendida).** La API responde 403 a una empresa suspendida, así que la prueba afirma 0 cobros y 0 eventos mientras está
+  suspendida, y el cobro (y su evento) después de reactivarla.
+- **Paso 7 (fallo de un hito).** El fallo de un hito se provoca con un disparador de Postgres `BEFORE INSERT` sobre `projects.project_charges`: es un
+  borde real y no un doble.
+- **Visibilidad tras traer `develop`.** La tarjeta 685 dejó `ProjectChargeTarget` como `internal`, así que `ProjectDueMilestone`,
+  `ProjectDueMilestoneReader.ListDueAsync` y `ProjectChargeWriter.ChargeDueMilestoneAsync` son `internal`, y `Modules.Projects.Application` da
+  `InternalsVisibleTo` a `Modules.Projects.Infrastructure` y a `Modules.Projects.IntegrationTests`. El csproj de Application no estaba en `Archivos`.
+- **Tamaño de página del worker.** `ProjectsMilestoneDueWorker.PageSize` pasó de constante a propiedad `internal` (por defecto
+  `DefaultPageSize = 200`) para que `EveryProjectOfTheCompanyIsChargedAcrossPages` recorra varias páginas sin sembrar cientos de proyectos.

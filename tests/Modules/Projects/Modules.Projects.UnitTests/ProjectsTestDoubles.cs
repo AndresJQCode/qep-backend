@@ -203,24 +203,23 @@ internal sealed class FakeProjectsAuditPublisher : IProjectsAuditPublisher
         ChangedFields.Add(changedFields.ToArray());
     }
 
-    /// <summary>Las entradas sin una persona detrás (tarjeta 640), con el mismo resultado de siempre.</summary>
-    public List<(Guid TenantId, string Action, string ResourceType, string ResourceId)> SystemEntries { get; } = [];
-
+    /// <summary>Las entradas sin una persona detrás (tarjeta 640): ninguna prueba unitaria las lee; la auditoría del proceso se afirma contra
+    /// Postgres en <c>ProjectsMilestoneDueWorkerTests</c>.</summary>
     public void PublishSystem(
         Guid tenantId,
         string action,
         string resourceType,
         string resourceId,
         IReadOnlyCollection<string> changedFields,
-        DateTimeOffset occurredAt) =>
-        SystemEntries.Add((tenantId, action, resourceType, resourceId));
+        DateTimeOffset occurredAt)
+    {
+    }
 }
 
-/// <summary>El evento de un cobro es un borde: lo que el escritor publica se afirma acá, en su doble (tarjeta 640).</summary>
+/// <summary>El evento de un cobro es un borde: aquí no se guarda nada; lo que el escritor publica se afirma contra el outbox, en la integración
+/// (<c>ProjectsMilestoneDueWorkerTests</c>, tarjeta 640).</summary>
 internal sealed class FakeProjectChargeEventPublisher : IProjectChargeEventPublisher
 {
-    public List<(Guid TenantId, Guid ProjectId, Guid MilestoneId, Guid ChargeId, DateOnly DueOn)> MilestoneDue { get; } = [];
-
     public void PublishMilestoneDue(
         Guid tenantId,
         Guid projectId,
@@ -229,8 +228,9 @@ internal sealed class FakeProjectChargeEventPublisher : IProjectChargeEventPubli
         string milestoneName,
         Guid chargeId,
         DateOnly dueOn,
-        DateTimeOffset occurredAt) =>
-        MilestoneDue.Add((tenantId, projectId, milestoneId, chargeId, dueOn));
+        DateTimeOffset occurredAt)
+    {
+    }
 }
 
 /// <summary>Los proyectos guardados en memoria. La lista y las búsquedas de verdad son SQL y se prueban contra Postgres.</summary>

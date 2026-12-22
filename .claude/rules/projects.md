@@ -65,7 +65,7 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   se traduce; si es una falla de conexión, un 500 es lo correcto. No traduzcas toda excepción transitoria a 409.
 - **El proceso de los hitos por fecha no vuelve a marcar un hito con CUALQUIER cobro, y por eso difiere de marcar a mano** (spec
   `2026-12-22-project-milestone-auto-charge-640-design.md`, tarjeta 640). `ProjectChargeWriter.ChargeDueMilestoneAsync` devuelve `false` si el hito
-  tiene un cobro en el estado que sea, también `Voided`; marcar a mano (`Status is not Voided`) deja volver a marcar uno anulado. Reusar la condición de
+  tiene un cobro en el estado que sea, también `Voided`; marcar a mano (`latest is { CanChargeAgain: false }` en `CreateUnderLockAsync`, y `CanChargeAgain` es `Status == Voided`) deja volver a marcar uno anulado. Reusar la condición de
   la mano vuelve a cobrar lo que una persona anuló. La guarda está dos veces a propósito: `ListTouchedMilestonesAsync` (cualquier estado) evita
   trabajo, y la lectura bajo el candado del consecutivo es la defensa; para ver `AVoidedMilestoneOrChargeIsNotMarkedAgain` en rojo hay que
   relajar las dos. Esa lectura va **después** del `NextAsync` (como en `TwoClicksAtOnceLeaveOneCharge`): si va antes, con dos réplicas el índice
