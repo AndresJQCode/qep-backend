@@ -7723,8 +7723,9 @@ lo ejecutado»), `currency`, `cutDay` (1 a 28; hoy siempre `null`, que significa
 último día del mes en curso, en la zona de la empresa), `milestones[]` (`id`, `name`, `trigger`, `phaseId`, `date`, `percent`, `base`,
 `taxableBase`, `exemptBase`, `taxAmount`, `total`, `chargeId`), `support` (`null` sin soporte con precio), `charges[]` (todos los cobros, también
 los anulados, del más nuevo al más viejo; ver [Marcar y anular cobros](#marcar-y-anular-cobros-tarjeta-633)), `totals` (`agreed`, `charged`,
-`paid`, `pending`; `agreed` es `null` en `Executed`), `allowedActions[]` (lo que se puede hacer con lo que nadie ha tocado) y `version` (hoy 0, la
-de los ajustes de cobro). `percent` es `null` en un hito acordado por monto, también el de una fase opcional aceptada.
+`paid`, `pending`; `agreed` es `null` en `Executed`), `allowedActions[]` (lo que se puede hacer con lo que nadie ha tocado) y `version` (la de los
+ajustes de cobro: 0 mientras el proyecto no tiene fila, y desde la tarjeta 645 sube cada vez que se guarda su equipo; ver
+[Equipo con rol y tarifa](#equipo-con-rol-y-tarifa-tarjeta-645)). `percent` es `null` en un hito acordado por monto, también el de una fase opcional aceptada.
 
 **De dónde sale.** Un proyecto en blanco es `Executed`, en la moneda de la empresa y sin hitos. Uno nacido de una cotización lee los hitos y el
 soporte **congelados al aprobarla** (`ProjectApproval`), por el puerto `IProjectsBillingPlanSource` (adaptador `ProjectsBillingPlanSource` en
@@ -7936,6 +7937,60 @@ push, correo ni WhatsApp. `POST …/notifications/read-by-resource` lo acepta si
 *Rollout:* un pod anterior no reclama el evento, pero tampoco sabe leer una fila con el `kind` nuevo: la lista de la campana de ese miembro
 falla en ese pod hasta que se retire (la misma ventana de cada `kind` anterior; también en un rollback posterior al primer aviso). La
 primera corrida de la 640 cobra todos los hitos ya vencidos sin tocar, así que cada destinatario recibe un aviso por hito de una vez.
+
+#### Equipo con rol y tarifa (tarjeta 645)
+
+Rebanada 7 de 21 (spec `docs/superpowers/specs/2026-12-22-project-team-645-design.md`). Para valorar una hora hay que saber qué rol cumple esa
+persona en el proyecto: el rol fija la tarifa. **Sin permiso nuevo.** Una migración aditiva (`AddProjectBillingSettings`, sólo dos `CreateTable`) y
+dos rutas bajo `/api/v1/tenants/{tenantId}`:
+
+| Método y ruta                | Política                  | Qué hace                                                                          |
+| ---------------------------- | ------------------------- | --------------------------------------------------------------------------------- |
+| `GET /projects/{id}/team`    | `projects.read`           | El equipo con la tarifa de cada rol (`200`, `403`, `404`)                         |
+| `PUT /projects/{id}/team`    | `projects.billing.manage` | Reemplaza la lista entera, con `If-Match` (`200`, `403`, `404`, `412`, `422`, `428`) |
+
+**Respuesta** de las dos rutas (`ProjectTeamDto`): `{ members[{ memberId, name, roleId, roleName, hourlyRate, rateSource }], version }`. Salen las
+personas con rol guardado y las que registraron tiempo en el proyecto (un cronómetro corriendo todavía no es un registro), por nombre sin distinguir
+mayúsculas y luego por `memberId`; sin nombre, «Sin nombre». Una persona elegible sin rol y sin tiempo no sale: el selector la toma de
+`GET /projects/members`. `roleId`, `roleName`, `hourlyRate` y `rateSource` son `null` juntos si la persona registró tiempo y todavía no tiene rol.
+`roleName` es el nombre actual del rol; **sólo la tarifa se congela**. `hourlyRate` es `null` sin `projects.billing.manage` (aunque se tenga
+`projects.manage`); `rateSource` viaja siempre, porque no es una cifra. La moneda no viaja: es la `currency` de `GET …/billing`.
+
+**`version` es un agregado al contrato.** Es el mismo número que `version` de `GET …/billing` (la de los ajustes de cobro del proyecto, 0 sin fila), el
+que pide `If-Match`. Va en el cuerpo y no como `ETag` porque `GET …/billing` tampoco lo pone y CORS no lo expone a la SPA; sin ella, la pantalla que lee
+el equipo y luego el plan mandaría una versión más nueva que el equipo que muestra y pisaría en silencio lo que guardó otra persona.
+
+**De dónde sale la tarifa** (`ProjectRateCard`, regla pura calculada al leer). Un rol que se cotizó usa la tarifa **congelada en la cotización**
+(`rateSource` `Quoted`), aunque después cambie la configuración; uno que no se cotizó, y todo proyecto en blanco, usa la de la **configuración**, al
+leer (`Settings`). La cotización congela una tarifa por rol para todo el alcance, fases opcionales incluidas, así que un rol que sólo estaba en una fase
+opcional no aceptada también es `Quoted`. Un rol con horas pero sin tarifa congelada cae a `Settings`. Las tarifas congeladas llegan por
+`ProjectsBillingPlan.RoleRates` (`IProjectsBillingPlanSource`); la tarifa **no se copia** en la fila del equipo. El tablero sigue sin ver dinero.
+
+**Qué se guarda.** `ProjectBillingSettings` (`projects.project_billing_settings`: `project_id` como llave primaria y foránea a `projects.projects` con
+`CASCADE`, `tenant_id`, `version`, `created_at`, `updated_at`) con su equipo (`projects.project_team_members`: `project_id` y `member_id` como llave
+primaria, `tenant_id`, `role_id`). `member_id` y `role_id` son referencias blandas, sin llave foránea: el purgador borra los roles primero y los roles nunca
+se borran, sólo se archivan. Guardar el equipo **no toca `Project.Version`**: no choca con quien mueve historias. Sin fila la versión vale 0; el primer
+guardado la deja en 1 y cada guardado que cambia algo la sube una vez.
+
+**`PUT`.** Cuerpo `{ members[{ memberId, roleId }] }`. Orden: `If-Match` (sin él, `428 precondition.if_match_required`; el `0` vale), permiso (`403
+authorization.denied` o `tenancy.module_not_enabled`), validador (`422 validation.failed` con `errors`), proyecto (`404
+projects.project.not_found`), versión (`412 concurrency.conflict`), personas (`422 projects.team.member_not_eligible`, todas las filas malas en
+`members[i].memberId`) y roles (`422 projects.team.role_invalid`, todas las filas malas en `members[i].roleId`). Sin cambios no hay auditoría, guardado
+ni versión nueva; con cambios, la auditoría `projects.team.replaced` (recurso `project`, campos `["team"]`, sin tarifas ni nombres) y los datos van en el
+mismo `SaveChanges`. `members` vacío es válido y quita todos los roles; `roleId` `null` o ausente vale «sin rol» y no se guarda; una persona omitida
+pierde el rol (si registró tiempo, sigue saliendo con `roleId` `null`). Se puede con el proyecto pausado.
+
+*Persona elegible:* membresía activa con `projects.work` o `projects.manage` (la regla de `GET /projects/members`), o ya en el equipo guardado, o con
+tiempo registrado en este proyecto: las dos últimas evitan que un equipo quede imposible de guardar cuando alguien se va o pierde el permiso. *Rol
+válido:* existe en la empresa y no está archivado, o se cotizó en este proyecto, o es el que esa persona ya tenía. Un rol inexistente, de otra empresa o
+archivado nuevo sin cotizar dan el mismo código y no se distinguen.
+
+**Dos a la vez.** Con fila, el token de `version` da `412`. En el primer guardado las dos peticiones traen `If-Match: "0"` e insertan: la segunda choca
+con una de las dos llaves primarias y `ProjectsUnitOfWork` la traduce **por nombre de índice** a `412 concurrency.conflict`.
+
+*Rollout:* durante el despliegue un pod anterior responde `version: 0` en `GET …/billing`; el peor caso es un `412` que pide recargar. Pendiente para las
+rebanadas 8 y 9: la tarifa de la configuración no tiene moneda, así que en un proyecto cotizado en dólares un rol no cotizado tomaría una cifra pensada
+en la moneda de la empresa. Evidencia: `TestResults/evidencia/projects_team_*.json`.
 
 ### Soporte
 

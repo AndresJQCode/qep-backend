@@ -78,6 +78,9 @@ Dirección secreta con que el cliente lee y aprueba la versión que se le envió
 **Épica** (`ProjectEpic`):
 Grupo de historias del tablero; nace de una fase o se crea en el proyecto.
 
+**Equipo del proyecto** (`ProjectTeam`):
+Personas de un **Proyecto** con el **Rol** que cumplen en él.
+
 **Espacio de trabajo** (`Tenant`):
 Cuenta de QEP con sus propios datos y usuarios.
 
@@ -195,7 +198,7 @@ Grupo de pedidos que se mandan a facturar juntos.
 Tarea interna cuyo responsable es el estimador de la cotización.
 
 **Tarifa** (`HourlyRate`):
-Valor de una hora de un **Rol**.
+Valor de venta de una hora de un **Rol**; se distingue del **Costo por hora**.
 
 **Tipo de servicio** (`ServiceType`):
 Nombre con que se cobra un ítem, apoyado en una variante de servicio del catálogo.
