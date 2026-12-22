@@ -15,7 +15,7 @@ public sealed record LinkSupplierProductCommand(
     Guid SupplierId,
     Guid SupplierVariantId,
     Guid? VariantId,
-    NewSupplierProductRequest? NewProduct) : ICommand<SupplierProductDto>
+    NewSupplierProductRequest? NewProduct) : ICommand<SupplierProductDto>, ISupplierProductTarget
 {
     public static LinkSupplierProductCommand From(Guid tenantId, LinkSupplierProductRequest request)
     {
@@ -36,13 +36,7 @@ public sealed class LinkSupplierProductValidator : AbstractValidator<LinkSupplie
     {
         RuleFor(command => command.SupplierId).NotEqual(Guid.Empty);
         RuleFor(command => command.SupplierVariantId).NotEqual(Guid.Empty);
-        RuleFor(command => command.VariantId)
-            .Must((command, variantId) => variantId is not null != (command.NewProduct is not null))
-            .WithMessage("Exactly one of variantId or newProduct is required.");
-        RuleFor(command => command.VariantId).NotEqual(Guid.Empty).When(command => command.VariantId is not null);
-        When(
-            command => command.NewProduct is not null,
-            () => SupplierProductTargetRules.AddTo(this, command => command.NewProduct!.Name, command => command.NewProduct!.Code));
+        SupplierProductTargetRules.AddTo(this);
     }
 }
 
@@ -166,7 +160,7 @@ public sealed class LinkSupplierProductHandler(
         {
             var newProduct = command.NewProduct!;
             var code = newProduct.Code!.Trim();
-            if ((await codes.TakenAsync(command.TenantId, [code], cancellationToken)).Contains(code))
+            if ((await codes.TakenAsync(command.TenantId, [code], except: null, cancellationToken)).Contains(code))
             {
                 throw new OwnCodeTakenException();
             }

@@ -86,6 +86,6 @@ internal sealed class PurchasesCatalogWriter(PurchasesDbContext purchases, IServ
                 ActorId: Guid.Empty,
                 draft.OccurredAt),
             cancellationToken);
-        return new PurchasesCatalogEntry(result.VariantIdsByKey[VariantKey], Created: true, result.ProductId);
+        return new PurchasesCatalogEntry(result.VariantIdsByKey[VariantKey], result.ProductId);
     }
 }
