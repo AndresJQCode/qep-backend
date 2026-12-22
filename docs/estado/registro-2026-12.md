@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-22 — **Editar sólo la nota de un registro del cronómetro de más de 1440 min ya responde 200 (los minutos sin cambio pasan; cambiarlos a más de 1440 sigue en 422, ahora desde el dominio y después de `not_owner`, 404, `paused` y `future_date`); `date`, `minutes` y `note` se agrupan en `TimeEntryValues`.**
+  Sin migración ni ruta nueva; rama `chore/timer-entry-edit-589`, tarjeta https://trello.com/c/2mA6CmsL. La regla va a la tarjeta `[frontend]` https://trello.com/c/ZMimDWrk.
 - 2026-12-22 — **Escalamiento de avisos de tareas, felicitaciones de cumpleaños y barrido de sesiones de IA (con delegaciones huérfanas) ya no envían ni cambian nada de una empresa con la eliminación pedida.**
   Sin contrato ni migración; rama `fix/workers-tenant-deletion-600`, tarjeta https://trello.com/c/R02BLmdN, deuda `bXP8IkUK`.
 - 2026-12-22 — **El aviso de tickets sin asignar ya no sana marcas, reclama ni publica en un tenant con Soporte apagado; al prenderlo, el aviso pendiente sale en la pasada siguiente.**

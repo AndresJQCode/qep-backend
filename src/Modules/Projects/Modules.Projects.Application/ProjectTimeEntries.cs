@@ -18,7 +18,10 @@ public sealed record DeleteTimeEntryCommand(Guid TenantId, Guid ProjectId, Guid 
 /// <summary>
 /// Texto libre (<c>note</c>) ⇒ validador, aunque el dominio valide (CLAUDE.md): el dominio da un código, el validador da el campo. Las
 /// claves quedan <c>date</c>, <c>minutes</c> y <c>note</c>. La fecha futura <b>no</b> va acá: depende del «hoy» del tenant (zona horaria,
-/// con I/O) y la da el dominio con su código <c>projects.time_entry.future_date</c>.
+/// con I/O) y la da el dominio con su código <c>projects.time_entry.future_date</c>. Los minutos van de 1 a
+/// <see cref="TimeEntry.MaxManualMinutes"/>, <b>salvo en modo edición</b> (<see cref="TimeEntryWriteValidation.ValidateEditingAsync"/>): ahí sólo
+/// aplica el mínimo, porque unos minutos sin cambios de un registro del cronómetro pueden pasar del tope y el dominio (<c>TimeEntry.Edit</c>) es quien
+/// decide, con el mismo 422 y campo, si los que cambian caben.
 /// </summary>
 public sealed class TimeEntryWriteValidator : AbstractValidator<TimeEntryWriteRequest>
 {
@@ -29,11 +32,29 @@ public sealed class TimeEntryWriteValidator : AbstractValidator<TimeEntryWriteRe
         RuleFor(request => request.Minutes)
             .Cascade(CascadeMode.Stop)
             .NotNull().WithMessage("Escribe los minutos.")
-            .InclusiveBetween(1, TimeEntry.MaxManualMinutes).WithMessage($"Registra entre 1 y {TimeEntry.MaxManualMinutes} minutos.");
+            .GreaterThanOrEqualTo(1).WithMessage(TimeEntry.MinutesRangeMessage)
+            .LessThanOrEqualTo(TimeEntry.MaxManualMinutes)
+            .When((_, context) => !context.RootContextData.ContainsKey(TimeEntryWriteValidation.EditingKey), ApplyConditionTo.CurrentValidator)
+            .WithMessage(TimeEntry.MinutesRangeMessage);
         RuleFor(request => request.Note)
             .Must(note => note!.Trim().Length <= TimeEntry.NoteMaxLength)
             .When(request => request.Note is not null)
             .WithMessage($"La nota admite hasta {TimeEntry.NoteMaxLength} caracteres.");
+    }
+}
+
+/// <summary>Corre el validador del cuerpo en modo edición (calco de <c>OrderEditsValidation</c> de Quotations): sin el tope superior de los
+/// minutos, que en una edición decide el dominio porque es el único que conoce los minutos guardados.</summary>
+internal static class TimeEntryWriteValidation
+{
+    public const string EditingKey = "TimeEntryEditing";
+
+    public static async Task ValidateEditingAsync(
+        IValidator<TimeEntryWriteRequest> validator, TimeEntryWriteRequest request, CancellationToken cancellationToken)
+    {
+        var context = ValidationContext<TimeEntryWriteRequest>.CreateWithOptions(request, options => options.ThrowOnFailures());
+        context.RootContextData[EditingKey] = true;
+        await validator.ValidateAsync(context, cancellationToken);
     }
 }
 
@@ -131,7 +152,7 @@ public sealed class LogTimeEntryHandler(
         // El validador ya garantizó que la fecha y los minutos no son nulos.
         var request = command.Request;
         var entry = project.LogTime(
-            story.Id, memberId, request.Date!.Value, request.Minutes!.Value, request.Note, calendar.Today, calendar.UtcNow);
+            story.Id, memberId, new TimeEntryValues(request.Date!.Value, request.Minutes!.Value, request.Note), calendar.Today, calendar.UtcNow);
         timeEntries.Add(entry);
         auditPublisher.Publish(
             command.TenantId,
@@ -152,7 +173,9 @@ public sealed class LogTimeEntryHandler(
 /// Edita un registro de tiempo (spec 2026-12-20): sólo el autor o quien gestiona. Orden: permiso de trabajar o gestionar (403), validador
 /// (422), membresía (puede faltar: un gestor sin membresía edita el de otra persona), proyecto 404, historia 404, registro 404 (la búsqueda
 /// va por tenant, historia e id), <b>dueño</b> (403 <c>projects.time_entry.not_owner</c>, nunca 404: el registro existe) y el agregado (422
-/// <c>paused</c> y después <c>future_date</c>). Sin cambios no audita ni guarda. La auditoría lleva los nombres del contrato de los campos
+/// <c>paused</c> y después <c>future_date</c>). El validador va en modo edición (sin el tope de 1440 minutos): unos minutos iguales a los
+/// guardados pasan, y los que cambian a más de 1440 dan 422 <c>validation.failed</c> en <c>minutes</c> desde el dominio, <b>después</b> del 403 de
+/// dueño, de los 404 y de <c>paused</c> y <c>future_date</c>. Sin cambios no audita ni guarda. La auditoría lleva los nombres del contrato de los campos
 /// que cambiaron.
 /// </summary>
 public sealed class UpdateTimeEntryHandler(
@@ -171,7 +194,7 @@ public sealed class UpdateTimeEntryHandler(
     public async Task<TimeEntryListDto> HandleAsync(UpdateTimeEntryCommand command, CancellationToken cancellationToken)
     {
         await ProjectsAuthorization.EnsureCanWriteTimeEntryAsync(executionContext, tenantModules, command.TenantId, cancellationToken);
-        await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
+        await TimeEntryWriteValidation.ValidateEditingAsync(validator, command.Request, cancellationToken);
 
         var (project, story, entry) = await TimeEntryAccess.LoadAsync(
             executionContext, projects, timeEntries, caller, command.TenantId, command.ProjectId, command.StoryId, command.EntryId, cancellationToken);
@@ -179,7 +202,7 @@ public sealed class UpdateTimeEntryHandler(
 
         var request = command.Request;
         var changed = project.EditTimeEntry(
-            entry, request.Date!.Value, request.Minutes!.Value, request.Note, calendar.Today, calendar.UtcNow);
+            entry, new TimeEntryValues(request.Date!.Value, request.Minutes!.Value, request.Note), calendar.Today, calendar.UtcNow);
         if (changed.Count > 0)
         {
             auditPublisher.Publish(
