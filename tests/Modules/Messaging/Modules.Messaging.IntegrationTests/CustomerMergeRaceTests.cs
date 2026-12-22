@@ -425,4 +425,28 @@ public sealed class CustomerMergeRaceTests
         Assert.Equal(0L, await CountAsync(m.F.ConnectionString,
             "SELECT count(*) FROM messaging.conversations WHERE customer_id = @id", ("id", m.Merged)));
     }
+
+    /// <summary>Con una plantilla de UTILITY y la fusión en vuelo: el despacho ya reclamó al destinatario (activo, con el id del fusionado) y
+    /// espera el candado dentro del abridor cuando la fusión confirma. Sale <c>Sent</c> conservando el id del fusionado en el destinatario, la
+    /// conversación es del que queda y no queda ninguna del fusionado.</summary>
+    [Fact]
+    public async Task AUtilityCampaignRecipientMergedWhileOpeningOpensOnTheSurvivor()
+    {
+        await using var lease = await RentAsync();
+        using var m = await ArrangeMergeAsync(lease.Database);
+        var recipientId = await SeedPendingRecipientAsync(m, "UTILITY");
+        m.F.Factory.MetaHandler.Respond("/111/messages", HttpStatusCode.OK, """{"messaging_product":"whatsapp","messages":[{"id":"wamid.utility.live"}]}""");
+
+        await RaceAsync(m, () => DrainCampaignsAsync(m.F.Factory));
+
+        Assert.Equal("Sent|" + m.Merged, await ScalarAsync<string>(m.F.ConnectionString,
+            "SELECT status || '|' || customer_id FROM messaging.campaign_recipients WHERE id = @id", ("id", recipientId)));
+        Assert.Equal(m.Survivor, await ScalarAsync<Guid>(m.F.ConnectionString,
+            """
+            SELECT c.customer_id FROM messaging.campaign_recipients r JOIN messaging.conversations c ON c.id = r.conversation_id
+             WHERE r.id = @id
+            """, ("id", recipientId)));
+        Assert.Equal(0L, await CountAsync(m.F.ConnectionString,
+            "SELECT count(*) FROM messaging.conversations WHERE customer_id = @id", ("id", m.Merged)));
+    }
 }
