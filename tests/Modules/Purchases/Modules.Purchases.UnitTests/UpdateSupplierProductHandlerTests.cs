@@ -196,6 +196,21 @@ public sealed class UpdateSupplierProductHandlerTests
         Assert.Equal(0, _unitOfWork.Saves);
     }
 
+    // Tarjeta 680, CA-3: la red de la regla compartida de «costo y moneda obligatorios»; nace en verde porque el texto ya era éste.
+    [Fact]
+    public async Task AnExternalEditWithoutCostAndCurrencySaysBothAreRequired()
+    {
+        var link = SeedExternal();
+
+        var error = await Assert.ThrowsAsync<ValidationException>(() =>
+            Handler().HandleAsync(Command(link, cost: null, currency: null), Ct));
+
+        Assert.Equal(
+            [("UnitCost", "The unit cost is required."), ("Currency", "The currency is required.")],
+            error.Errors.Select(failure => (failure.PropertyName, failure.ErrorMessage)));
+        Assert.Equal(0, _unitOfWork.Saves);
+    }
+
     // Orden de las guardas: 403, 404, 412, 422.
     [Fact]
     public async Task TheGuardsComeInOrderForbiddenNotFoundStaleInvalid()

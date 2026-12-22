@@ -46,6 +46,10 @@ public sealed class UpdateSupplierProductHandler(
     IValidator<UpdateSupplierProductCommand> validator)
     : ICommandHandler<UpdateSupplierProductCommand, ProductSuppliersDto>
 {
+    // La misma regla de «costo y moneda obligatorios» del alta (SupplierProductCostRules.AddRequiredTo). No va en el validador del
+    // comando porque que sea obligatorio depende del vínculo leído (con costo de lista no lo es); da el mismo 422 con el mapa errors.
+    private static readonly InlineValidator<UpdateSupplierProductCommand> RequiredCost = BuildRequiredCost();
+
     public async Task<ProductSuppliersDto> HandleAsync(UpdateSupplierProductCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
@@ -81,7 +85,7 @@ public sealed class UpdateSupplierProductHandler(
         }
         else
         {
-            SupplierProductCostRules.EnsureCostPresent(command.UnitCost, command.Currency);
+            RequiredCost.ValidateAndThrow(command);
             cost = SupplierCost.From(command.UnitCost!.Value, Currencies.Normalize(command.Currency));
         }
 
@@ -120,6 +124,13 @@ public sealed class UpdateSupplierProductHandler(
         await transaction.CommitAsync(cancellationToken);
         return await reader.ReadAsync(command.TenantId, productId, cancellationToken)
             ?? throw PurchasesConflicts.ProductNotFound(productId);
+    }
+
+    private static InlineValidator<UpdateSupplierProductCommand> BuildRequiredCost()
+    {
+        var required = new InlineValidator<UpdateSupplierProductCommand>();
+        SupplierProductCostRules.AddRequiredTo(required, command => command.UnitCost, command => command.Currency);
+        return required;
     }
 
     // El producto de la variante propia del vínculo, o nulo si es pendiente (sin variante) o huérfano (su variante ya no existe).

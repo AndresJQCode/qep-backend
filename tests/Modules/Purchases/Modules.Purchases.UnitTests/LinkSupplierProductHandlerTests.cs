@@ -394,6 +394,22 @@ public sealed class LinkSupplierProductHandlerTests
         Assert.Empty(_links.Links);
     }
 
+    // Tarjeta 680, CA-3: «costo y moneda obligatorios» se escribe una vez (AddRequiredTo) y la edición dice lo mismo.
+    [Fact]
+    public async Task AnExternalWithoutCostAndCurrencySaysBothAreRequired()
+    {
+        var own = _catalog.Add("SEG-008", "Guante nitrilo M (par)", 19m);
+        var supplierId = AddExternalSupplier();
+
+        var error = await Assert.ThrowsAsync<ValidationException>(() =>
+            Handler().HandleAsync(ExternalCommand(supplierId, own.VariantId, cost: null, currency: null), Ct));
+
+        Assert.Equal(
+            [("UnitCost", "The unit cost is required."), ("Currency", "The currency is required.")],
+            error.Errors.Select(failure => (failure.PropertyName, failure.ErrorMessage)));
+        Assert.Empty(_links.Links);
+    }
+
     [Fact]
     public async Task AnExternalCannotCreateANewProduct()
     {
