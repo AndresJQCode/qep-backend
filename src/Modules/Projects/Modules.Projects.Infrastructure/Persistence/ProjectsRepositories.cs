@@ -156,40 +156,6 @@ internal sealed class TimeEntryRepository(ProjectsDbContext dbContext) : ITimeEn
     public void Remove(TimeEntry entry) => dbContext.TimeEntries.Remove(entry);
 }
 
-internal sealed class ProjectChargeRepository(ProjectsDbContext dbContext) : IProjectChargeRepository
-{
-    // Con seguimiento: anular un cobro trabaja sobre lo que lee. La búsqueda va por tenant, proyecto e id: un cobro de otro proyecto es
-    // «no encontrado».
-    public Task<ProjectCharge?> FindAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken) =>
-        dbContext.Charges.FirstOrDefaultAsync(
-            charge => charge.TenantId == tenantId && charge.ProjectId == projectId && charge.Id == chargeId, cancellationToken);
-
-    public async Task<IReadOnlyList<ProjectCharge>> ListByProjectAsync(
-        Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
-        await dbContext.Charges
-            .AsNoTracking()
-            .Where(charge => charge.TenantId == tenantId && charge.ProjectId == projectId)
-            .OrderByDescending(charge => charge.Number)
-            .ToListAsync(cancellationToken);
-
-    public Task<ProjectCharge?> FindLatestOfMilestoneAsync(
-        Guid tenantId, Guid projectId, Guid milestoneId, CancellationToken cancellationToken) =>
-        dbContext.Charges
-            .AsNoTracking()
-            .Where(charge => charge.TenantId == tenantId && charge.ProjectId == projectId && charge.MilestoneId == milestoneId)
-            .OrderByDescending(charge => charge.Number)
-            .FirstOrDefaultAsync(cancellationToken);
-
-    public Task<ProjectCharge?> FindLatestOfSupportAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
-        dbContext.Charges
-            .AsNoTracking()
-            .Where(charge => charge.TenantId == tenantId && charge.ProjectId == projectId && charge.Kind == ProjectChargeKind.Support)
-            .OrderByDescending(charge => charge.Number)
-            .FirstOrDefaultAsync(cancellationToken);
-
-    public void Add(ProjectCharge charge) => dbContext.Charges.Add(charge);
-}
-
 internal sealed class StoryTimerRepository(ProjectsDbContext dbContext) : IStoryTimerRepository
 {
     // Con seguimiento: detener lo quita y arrancar en otra historia lo cambia por uno nuevo.
