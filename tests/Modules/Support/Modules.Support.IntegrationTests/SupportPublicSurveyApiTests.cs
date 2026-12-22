@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using BuildingBlocks.Application;
 using Modules.Support.Application;
 using Modules.Support.Domain;
 using Qep.Testing;
@@ -84,7 +85,7 @@ public sealed class SupportPublicSurveyApiTests(SupportPublicLoggedHost host) : 
     {
         var rig = await RigAsync();
 
-        var unknown = await PostAsync(rig, "/surveys/lookup", new { token = SupportSurveyTokens.NewToken() });
+        var unknown = await PostAsync(rig, "/surveys/lookup", new { token = PublicLinkTokens.NewToken() });
         var malformed = await PostAsync(rig, "/surveys/lookup", new { token = "no-es-un-token" });
         var missing = await PostAsync(rig, "/surveys/answer", new { rating = "Good" });
 
@@ -270,8 +271,8 @@ public sealed class SupportPublicSurveyApiTests(SupportPublicLoggedHost host) : 
     private static async Task<string> ResolveWithEmailSurveyAsync(Rig rig, string number)
     {
         var ticketId = await ResolveAsync(rig, number);
-        var token = SupportSurveyTokens.NewToken();
-        await MarkSurveySentAsync(rig, ticketId, "Email", SupportSurveyTokens.HashOf(token));
+        var token = PublicLinkTokens.NewToken();
+        await MarkSurveySentAsync(rig, ticketId, "Email", PublicLinkTokens.HashOf(token));
         return token;
     }
 

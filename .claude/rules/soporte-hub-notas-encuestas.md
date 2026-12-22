@@ -73,7 +73,9 @@ support.reply.formal_signer_required`. `ticket_reply_documents.signer_member_id`
   conversación, y un tick repetido recibe de Mensajería el mismo mensaje. Sin reintento ni recordatorio: un fallo queda en
   `prompt_failure_code`. No lo «arregles» reintentando.
 - **El token del enlace de calificación viaja en el cuerpo, nunca en una ruta**, y sólo se guarda su SHA-256 (`UX_ticket_surveys_token`).
-  Lo amarra `TheSurveyTokenNeverReachesLogsAuditOrEvents` (host en `Trace`).
+  Lo amarra `TheSurveyTokenNeverReachesLogsAuditOrEvents` (host en `Trace`). El formato y el hash son los de `PublicLinkTokens`
+  (`BuildingBlocks.Application`), sin copia en Soporte, y no cambian: los enlaces ya enviados se buscan por ese hash
+  (`ALinkIssuedBeforeTheSharedCodeStillOpensAndAnswers`, con el par literal de `tests/Shared/IssuedPublicLinkToken.cs`).
 - **El cierre automático cuenta sólo las respuestas del cliente cuyo vínculo es `Linked` o `Pinned` ahora** (owner 2026-11-16, Q-4).
   Soltar una devuelve la fecha; el toque y el comentario de **cualquier** encuesta del tenant nunca cuentan, no sólo los de la del ticket:
   el seguimiento del hilo vincula cada entrante a todos los tickets abiertos de la conversación. `clock.autoCloseOn` se recalcula en cada lectura y

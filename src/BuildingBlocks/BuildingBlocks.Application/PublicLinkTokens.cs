@@ -6,9 +6,10 @@ namespace BuildingBlocks.Application;
 
 /// <summary>
 /// El token de un enlace público que un módulo manda por correo y el cliente abre sin sesión (hoy el enlace de aprobación de una cotización
-/// de proyecto, spec 2026-12-15 de envío, D-1; tarjeta 657): 32 bytes aleatorios en base64url (43 caracteres, sin relleno); sólo su SHA-256
+/// de proyecto, spec 2026-12-15 de envío, D-1; tarjeta 657, y el enlace de calificación de una encuesta de Soporte, tarjeta 684): 32 bytes
+/// aleatorios en base64url (43 caracteres, sin relleno); sólo su SHA-256
 /// se guarda. El token viaja una vez en el correo y vuelve en el cuerpo de la API pública, nunca en una ruta, un log, un evento ni la
-/// auditoría. Mismo formato que <c>SupportSurveyTokens</c>: 256 bits de azar no se adivinan, así que un hash rápido basta. Es común para que
+/// auditoría. 256 bits de azar no se adivinan, así que un hash rápido basta. Es común para que
 /// los módulos que emiten enlaces así no se referencien entre sí ni copien el código: el formato y el hash no cambian, porque los enlaces ya
 /// enviados se buscan por ese hash.
 /// </summary>
