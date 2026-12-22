@@ -40,7 +40,7 @@ public sealed record ProductReviewSourceDto(
 /// que no se nombra se queda con el producto revisado. <c>moves</c> va en el orden en que la pantalla los muestra; el índice es el que
 /// nombran los errores de campo (<c>moves[1].newProduct.code</c>).
 /// </summary>
-public sealed record SplitProductReviewRequest(IReadOnlyList<ProductReviewMove?>? Moves);
+public sealed record SplitProductReviewRequest(IReadOnlyList<ProductReviewMove>? Moves);
 
 /// <summary>
 /// Un origen que se separa: a un producto propio que ya existe (<c>VariantId</c>) o a uno nuevo que se crea en el mismo guardado

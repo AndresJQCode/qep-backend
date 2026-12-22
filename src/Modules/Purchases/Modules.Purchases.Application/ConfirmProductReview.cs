@@ -20,7 +20,7 @@ public sealed class ConfirmProductReviewHandler(IExecutionContext executionConte
         ArgumentNullException.ThrowIfNull(command);
         PurchasesAuthorization.EnsureAuthorized(executionContext, command.TenantId, PurchasesPermissions.OrderManage);
 
-        await resolver.ResolveAsync(command.TenantId, command.VariantId, cancellationToken);
+        await resolver.ResolveAsync(command.TenantId, command.VariantId, [], cancellationToken);
         return true;
     }
 }

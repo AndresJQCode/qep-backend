@@ -104,6 +104,10 @@ internal static class PurchasesRegistration
         services.AddScoped<
             ICommandHandler<Modules.Purchases.Application.ConfirmProductReviewCommand, bool>,
             Modules.Purchases.Application.ConfirmProductReviewHandler>();
+        // El validador de `split` entra con AddValidatorsFromAssemblyContaining.
+        services.AddScoped<
+            ICommandHandler<Modules.Purchases.Application.SplitProductReviewCommand, bool>,
+            Modules.Purchases.Application.SplitProductReviewHandler>();
         // Tarjeta 617: el costo de cada vínculo se decide en un solo lugar; la ficha del producto y la comparación lo usan.
         services.AddScoped<Modules.Purchases.Application.SupplierProductCostReader>();
         // Tarjetas 611 y 617: quién ve el existente propio se decide en un solo lugar; `link-candidates` y `offers` lo usan.

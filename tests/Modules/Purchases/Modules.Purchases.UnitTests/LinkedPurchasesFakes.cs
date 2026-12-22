@@ -160,6 +160,9 @@ internal sealed class FakePurchasesUnitOfWork : IPurchasesUnitOfWork
 
     public int Transactions { get; private set; }
 
+    /// <summary>Cuántas transacciones se confirmaron (tarjeta 619: la foto se copia después de la confirmación).</summary>
+    public int Commits { get; private set; }
+
     /// <summary>Corre antes de guardar: una prueba lo usa para que «otra petición» gane la carrera justo antes del guardado.</summary>
     public Action? OnSave { get; set; }
 
@@ -183,12 +186,16 @@ internal sealed class FakePurchasesUnitOfWork : IPurchasesUnitOfWork
     public Task<IPurchasesTransaction> BeginTransactionAsync(CancellationToken cancellationToken)
     {
         Transactions++;
-        return Task.FromResult<IPurchasesTransaction>(new FakeTransaction());
+        return Task.FromResult<IPurchasesTransaction>(new FakeTransaction(this));
     }
 
-    private sealed class FakeTransaction : IPurchasesTransaction
+    private sealed class FakeTransaction(FakePurchasesUnitOfWork owner) : IPurchasesTransaction
     {
-        public Task CommitAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task CommitAsync(CancellationToken cancellationToken)
+        {
+            owner.Commits++;
+            return Task.CompletedTask;
+        }
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }

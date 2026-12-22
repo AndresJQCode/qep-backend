@@ -1,4 +1,5 @@
 using BuildingBlocks.Application;
+using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Purchases.Application;
 using Modules.Purchases.Domain;
 
@@ -18,6 +19,9 @@ public sealed class ConfirmProductReviewHandlerTests
     private readonly FakePurchaseOrderRepository _orders = new();
     private readonly FakePurchasesUnitOfWork _unitOfWork = new();
     private readonly FakePurchasesAudit _audit = new();
+    private readonly FakePurchasesCatalogWriter _writer = new();
+    private readonly FakeStartedReceptions _started = new();
+    private readonly FakeSupplierLookup _suppliers = new();
 
     private static readonly string[] LinkedFields = ["supplierId", "supplierVariantId", "variantId"];
 
@@ -42,7 +46,14 @@ public sealed class ConfirmProductReviewHandlerTests
             _links,
             _unitOfWork,
             _audit,
-            new SupplierProductPreference(_links));
+            new SupplierProductPreference(_links),
+            _orders,
+            _started,
+            _writer,
+            new OwnCodeSuggester(_catalog, _links),
+            _suppliers,
+            new CreatedProductImageCopier(
+                new FakePurchasesProductImages(), new FakeWholesaleCatalog(), NullLogger<CreatedProductImageCopier>.Instance));
 
     private Task<bool> RunAsync(Guid variantId, Guid? tenantId = null, params string[] permissions) =>
         Handler(tenantId, permissions).HandleAsync(new ConfirmProductReviewCommand(TenantId, variantId), Ct);

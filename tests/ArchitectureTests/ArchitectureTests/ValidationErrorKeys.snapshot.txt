@@ -1241,6 +1241,17 @@ Modules.Purchases.Application.PreviewPurchaseOrderValidator | <sin nombre> Purch
 Modules.Purchases.Application.PreviewPurchaseOrderValidator | <sin nombre> PurchaseOrderWriteRules | lines[]
 Modules.Purchases.Application.PreviewPurchaseOrderValidator | <sin nombre> PurchaseOrderWriteRules | notes
 Modules.Purchases.Application.PreviewPurchaseOrderValidator | <sin nombre> PurchaseOrderWriteRules | withholdings[]
+Modules.Purchases.Application.SplitProductReviewValidator | . | moves
+Modules.Purchases.Application.SplitProductReviewValidator | . | moves[]
+Modules.Purchases.Application.SplitProductReviewValidator | . | moves[]
+Modules.Purchases.Application.SplitProductReviewValidator | . | moves[]
+Modules.Purchases.Application.SplitProductReviewValidator | moves[] ProductReviewMoveValidator | newProduct.code
+Modules.Purchases.Application.SplitProductReviewValidator | moves[] ProductReviewMoveValidator | newProduct.name
+Modules.Purchases.Application.SplitProductReviewValidator | moves[] ProductReviewMoveValidator | supplierId
+Modules.Purchases.Application.SplitProductReviewValidator | moves[] ProductReviewMoveValidator | supplierVariantId
+Modules.Purchases.Application.SplitProductReviewValidator | moves[] ProductReviewMoveValidator | variantId
+Modules.Purchases.Application.SplitProductReviewValidator | moves[] ProductReviewMoveValidator | variantId
+Modules.Purchases.Application.SplitProductReviewValidator | moves[] ProductReviewMoveValidator | variantId
 Modules.Purchases.Application.UpdatePurchaseOrderValidator | . | <sin nombre>
 Modules.Purchases.Application.UpdatePurchaseOrderValidator | <sin nombre> PurchaseOrderWriteRules > freight ChildRules | subtotal
 Modules.Purchases.Application.UpdatePurchaseOrderValidator | <sin nombre> PurchaseOrderWriteRules > freight ChildRules | tax
