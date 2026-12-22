@@ -33,6 +33,15 @@ public static class PurchasesAuditActions
     /// </summary>
     public const string SupplierProductLinked = "purchases.supplier_product.linked";
 
+    /// <summary>Tarjeta 615: una persona cambió el código o el costo de un vínculo (los campos cambiados, sin valores).</summary>
+    public const string SupplierProductUpdated = "purchases.supplier_product.updated";
+
+    /// <summary>Tarjeta 615: una persona quitó un vínculo. No toca stock ni órdenes.</summary>
+    public const string SupplierProductDeleted = "purchases.supplier_product.deleted";
+
+    /// <summary>Tarjeta 615: una persona cambió el proveedor preferido de una variante; el recurso es el vínculo que queda marcado.</summary>
+    public const string SupplierProductPreferredChanged = "purchases.supplier_product.preferred_changed";
+
     /// <summary>Tarjeta 613: se vinculó una línea de una orden confirmada con un producto propio (resuelve también sus hermanas).</summary>
     public const string OrderLineLinked = "purchases.order.line_linked";
 

@@ -14,6 +14,12 @@ namespace Modules.Purchases.Api;
 /// </summary>
 public static class SupplierProductEndpoints
 {
+    private const string Resource = "supplier product";
+    private const string IfMatchRequired = $"A valid If-Match header containing the loaded {Resource} version is required.";
+
+    private static long RequireVersion(HttpContext httpContext) =>
+        IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, IfMatchRequired);
+
     public static IEndpointRouteBuilder MapSupplierProductEndpoints(this IEndpointRouteBuilder endpoints)
     {
         // Los productos propios que se pueden elegir para un producto del mayorista, y el código sugerido si se crea uno nuevo.
@@ -42,6 +48,38 @@ public static class SupplierProductEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // Tarjeta 615: editar, preferir y quitar un vínculo. Las tres con If-Match (428 sin él, 412 con una versión vieja); el 404 es del
+        // vínculo (un pendiente o huérfano no pertenece a ningún producto). PUT y preferred devuelven toda la lista del producto.
+        var supplierProducts = endpoints
+            .MapGroup("/api/v1/tenants/{tenantId:guid}/purchases/supplier-products")
+            .WithTags("Purchases");
+
+        supplierProducts.MapPut("/{id:guid}", UpdateAsync)
+            .RequireAuthorization(PurchasesPermissions.OrderManage)
+            .Accepts<UpdateSupplierProductRequest>("application/json")
+            .Produces<ProductSuppliersDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        supplierProducts.MapPut("/{id:guid}/preferred", SetPreferredAsync)
+            .RequireAuthorization(PurchasesPermissions.OrderManage)
+            .Produces<ProductSuppliersDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        supplierProducts.MapDelete("/{id:guid}", DeleteAsync)
+            .RequireAuthorization(PurchasesPermissions.OrderManage)
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
         // Tarjeta 615: los proveedores de un producto propio. Lo lee quien ve órdenes; 404 si el producto no es del tenant. El costo de
         // un mayorista viaja nulo (no falla) si ocultó los precios o la relación no está activa.
         endpoints
@@ -54,6 +92,36 @@ public static class SupplierProductEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         return endpoints;
+    }
+
+    private static async Task<IResult> UpdateAsync(
+        Guid tenantId,
+        Guid id,
+        UpdateSupplierProductRequest request,
+        HttpContext httpContext,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken)
+    {
+        var version = RequireVersion(httpContext);
+        return Results.Ok(await dispatcher.SendAsync(
+            new UpdateSupplierProductCommand(tenantId, id, version, request.SupplierCode, request.UnitCost, request.Currency),
+            cancellationToken));
+    }
+
+    private static async Task<IResult> SetPreferredAsync(
+        Guid tenantId, Guid id, HttpContext httpContext, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var version = RequireVersion(httpContext);
+        return Results.Ok(await dispatcher.SendAsync(
+            new SetPreferredSupplierProductCommand(tenantId, id, version), cancellationToken));
+    }
+
+    private static async Task<IResult> DeleteAsync(
+        Guid tenantId, Guid id, HttpContext httpContext, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var version = RequireVersion(httpContext);
+        await dispatcher.SendAsync(new DeleteSupplierProductCommand(tenantId, id, version), cancellationToken);
+        return Results.NoContent();
     }
 
     private static async Task<IResult> ListProductSuppliersAsync(

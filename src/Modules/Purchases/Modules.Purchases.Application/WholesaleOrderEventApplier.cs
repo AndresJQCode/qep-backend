@@ -25,6 +25,7 @@ public sealed partial class WholesaleOrderEventApplier(
     ISupplierProductRepository supplierProducts,
     IPurchasesCatalogLookup catalog,
     OwnCodeSuggester codes,
+    SupplierProductPreference preference,
     IPurchasesAuditPublisher auditPublisher,
     IPurchasesUnitOfWork unitOfWork,
     ILogger<WholesaleOrderEventApplier> logger)
@@ -217,6 +218,9 @@ public sealed partial class WholesaleOrderEventApplier(
             }
 
             link.LinkTo(entry.VariantId, now);
+            // Tarjeta 615: al completar el pendiente, el primer vínculo de la variante nueva es el preferido. El procesador ya abrió la
+            // transacción, así que el candado de la variante se toma acá.
+            await preference.MarkIfFirstAsync(link, now, cancellationToken);
             foreach (var line in group)
             {
                 order.LinkLineToCatalog(line.Id, entry.VariantId, entry.Created && line.Id == first.Id);

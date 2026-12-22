@@ -70,6 +70,7 @@ public sealed class LinkPurchaseOrderLineHandler(
     IPurchasesUnitOfWork unitOfWork,
     IPurchasesAuditPublisher auditPublisher,
     OwnProductResolver ownProducts,
+    SupplierProductPreference preference,
     CreatedProductImageCopier imageCopier,
     PurchaseOrderComposer composer,
     IValidator<LinkPurchaseOrderLineCommand> validator)
@@ -213,6 +214,8 @@ public sealed class LinkPurchaseOrderLineHandler(
         order.LinkSupplierProduct(line.Id, variantId, created, ownVariantIds, now);
         if (linkChanged)
         {
+            // Tarjeta 615: si es el primer vínculo de esa variante propia, queda como el preferido (el candado de la variante va primero).
+            await preference.MarkIfFirstAsync(link, now, cancellationToken);
             auditPublisher.Publish(
                 command.TenantId,
                 executionContext.SubjectId,

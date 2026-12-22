@@ -33,6 +33,7 @@ public sealed class WholesaleOrderEventApplierTests
             _links,
             _catalog,
             new OwnCodeSuggester(_catalog, _links),
+            new SupplierProductPreference(_links),
             _audit,
             _unitOfWork,
             NullLogger<WholesaleOrderEventApplier>.Instance);
@@ -131,6 +132,22 @@ public sealed class WholesaleOrderEventApplierTests
         Assert.Equal(
             (TenantId, Wholesaler, line.SupplierVariantId.Value, created),
             (copy.BuyerTenantId, copy.SupplierTenantId, copy.SupplierVariantId, copy.ProductId));
+    }
+
+    // Tarjeta 615, CA-2: al completar un vínculo pendiente, la variante nueva es del primer vínculo y éste queda preferido.
+    [Fact]
+    public async Task CompletingAPendingLinkMakesItPreferred()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
+        var line = order.Lines[0];
+        var link = _links.Seed(SupplierProduct.ForNewProduct(
+            TenantId, order.SupplierId, line.SupplierVariantId!.Value, "SKU-1", "Guante nitrilo M", "001-2", Later));
+
+        await Applier().ApplyApprovedAsync(Approval(order, Final(line, 2m)), Later, Ct);
+
+        Assert.False(link.IsPending);
+        Assert.True(link.IsPreferred);
+        Assert.Equal([link.VariantId!.Value], _links.LockedVariants);
     }
 
     [Fact]
