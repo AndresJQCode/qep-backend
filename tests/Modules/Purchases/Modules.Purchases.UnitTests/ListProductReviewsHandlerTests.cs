@@ -96,7 +96,7 @@ public sealed class ListProductReviewsHandlerTests
     {
         var supplier = Wholesaler("Mayorista Andina");
         var tracked = Pending("001", "A rastreado", supplier);
-        var untracked = Pending("002", "B servicio", supplier, tracks: false);
+        Pending("002", "B servicio", supplier, tracks: false);
         _stock.OnHand[tracked.VariantId] = 14m;
 
         var withAll = (await RunAsync()).Items;
@@ -108,7 +108,6 @@ public sealed class ListProductReviewsHandlerTests
         _stock.WmsOn = false;
         var withoutModule = (await RunAsync()).Items;
         Assert.Equal([null, null], withoutModule.Select(item => item.Stock).ToArray());
-        Assert.NotNull(untracked);
     }
 
     [Fact]
