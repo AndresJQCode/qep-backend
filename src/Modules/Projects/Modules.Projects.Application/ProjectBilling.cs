@@ -44,7 +44,7 @@ public sealed class GetProjectBillingHandler(
         return Compose(plan.BillingMode, plan.Currency, plan.Milestones, plan.Support, charges, calendar.Today);
     }
 
-    // Nada acá calcula un monto de la cotización: sólo suma lo congelado para los totales; el total de cada hito (base + IVA) lo arma <see cref="ProjectBillingAmountsDto"/>.
+    // Nada acá calcula un monto de la cotización: sólo suma lo congelado para los totales; el total de cada hito y del soporte (base + IVA) lo arma ProjectBillingAmountsDto.
     private static ProjectBillingDto Compose(
         ProjectBillingMode mode,
         string currency,
