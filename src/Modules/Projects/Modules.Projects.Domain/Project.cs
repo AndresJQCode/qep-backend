@@ -217,7 +217,7 @@ public sealed class Project
     }
 
     /// <summary>Edita la historia y devuelve los campos que cambiaron (vacía si no cambió nada: no sube la versión ni deja fila), en el orden de <see cref="StoryEditField"/>. Un
-    /// <c>EpicId</c> que no es de este proyecto falla antes de tocar nada. Si cambia el responsable deja <c>Assigned</c>; si cambia algo
+    /// <c>EpicId</c> que no es de este proyecto, o un tipo de servicio que una historia cotizada no admite, falla antes de tocar nada. Si cambia el responsable deja <c>Assigned</c>; si cambia algo
     /// más, <c>Edited</c>, en ese orden.</summary>
     public IReadOnlyList<StoryEditField> EditStory(
         Guid storyId, Guid? assigneeMemberId, StoryEdit edit, Guid actorMemberId, DateTimeOffset now)
@@ -233,6 +233,7 @@ public sealed class Project
                 new Dictionary<string, string[]>(StringComparer.Ordinal) { ["EpicId"] = ["Esa épica ya no está en el proyecto."] });
         }
 
+        EnsureStoryAcceptsServiceType(storyId, edit.ServiceTypeId);
         var previousAssignee = story.AssigneeMemberId;
         var changed = story.Edit(edit, now);
         var assigneeChanged = story.Assign(assigneeMemberId, now);
@@ -255,6 +256,29 @@ public sealed class Project
         // El orden es el del enum, que es el del contrato.
         changed.Sort();
         return changed;
+    }
+
+    /// <summary>Una historia del alcance cotizado (con ítem de origen) que ya tiene tipo de servicio no lo cambia: otro distinto es 422
+    /// <c>from_quoted_scope</c> en <c>ServiceTypeId</c>. Reenviar el mismo, o no enviar ninguno, no es un cambio; completar el de una que no lo
+    /// traía sí se permite, una vez. Una agregada fuera del alcance, o de un proyecto en blanco, sí lo cambia. Application la llama antes de
+    /// buscar el tipo (como <see cref="EnsureNotPaused"/>) para que una cotizada responda este código y no <c>service_type_not_found</c>;
+    /// <see cref="EditStory"/> la repite porque la regla es del agregado.</summary>
+    public void EnsureStoryAcceptsServiceType(Guid storyId, Guid? serviceTypeId)
+    {
+        var story = RequireStory(storyId);
+        if (story.SourceItemId is not null
+            && story.ServiceTypeId is not null
+            && serviceTypeId is { } requested
+            && requested != story.ServiceTypeId)
+        {
+            throw new ProjectsDomainException(
+                ProjectsErrorCodes.StoryFromQuotedScope,
+                "The service type of a story of the quoted scope cannot be changed.",
+                new Dictionary<string, string[]>(StringComparer.Ordinal)
+                {
+                    ["ServiceTypeId"] = ["El tipo de servicio de una historia cotizada no se cambia."],
+                });
+        }
     }
 
     /// <summary>Los ids de las historias que el agregado quitó, una sola vez: la unidad de trabajo borra su actividad en el mismo
