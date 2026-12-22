@@ -12,6 +12,7 @@ using Modules.Identity.Domain;
 using Modules.Identity.Infrastructure.Persistence;
 using Modules.Purchases.Application;
 using Modules.Purchases.Infrastructure.Messaging;
+using Modules.Purchases.Infrastructure.Persistence;
 using Modules.Quotations.Application;
 using Modules.Suppliers.Application;
 using Modules.Tenancy.Application;
@@ -383,6 +384,44 @@ internal static class PurchasesApiHarness
         await using var scope = factory.Services.CreateAsyncScope();
         var tenancy = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
         await tenancy.Database.ExecuteSqlInterpolatedAsync(sql, Ct);
+    }
+
+    /// <summary>
+    /// Espera, sondeando la base y sin una pausa fija (cada 50 ms, con tope de 30 s), a que <paramref name="probe"/> dé más de 0: a que la
+    /// petición esté detenida en lo que esa consulta mira. Si la petición termina antes, espera su resultado (para que salga su
+    /// excepción) y falla diciendo que no esperó a <paramref name="what"/>: una prueba de carrera no tolera una petición que no esperó.
+    /// </summary>
+    public static async Task WaitUntilWaitingAsync(QepApiFactory factory, Task request, FormattableString probe, string what)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        while (await ScalarAsync<int>(factory, probe) == 0)
+        {
+            if (request.IsCompleted)
+            {
+                await request;
+                Assert.Fail($"The request finished without waiting for {what}.");
+            }
+
+            Assert.False(timeout.IsCancellationRequested, $"Timed out waiting for the request to block on {what}.");
+            await Task.Delay(TimeSpan.FromMilliseconds(50), Ct);
+        }
+    }
+
+    /// <summary>Lo anterior con el candado consultivo de la variante (<c>SupplierProductVariantLock</c>) como lo que se espera.</summary>
+    public static Task WaitUntilVariantLockWaitsAsync(
+        QepApiFactory factory, Task request, Guid tenantId, Guid variantId)
+    {
+        var key = SupplierProductVariantLock.Key(tenantId, variantId);
+        return WaitUntilWaitingAsync(
+            factory,
+            request,
+            $"""
+            SELECT count(*)::int AS "Value" FROM pg_locks
+            WHERE locktype = 'advisory' AND NOT granted AND classid::bigint = {SupplierProductVariantLock.Namespace}
+              AND objid::bigint = (hashtext({key})::bigint & 4294967295)
+            """,
+            "the lock of the variant");
     }
 
     public static async Task<string> BodyAsync(HttpResponseMessage response) =>
