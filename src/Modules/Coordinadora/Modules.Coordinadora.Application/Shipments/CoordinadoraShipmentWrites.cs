@@ -34,11 +34,14 @@ public sealed class TrackCoordinadoraShipmentHandler(
     }
 }
 
-/// <summary><c>POST …/orders/{orderId}/coordinadora-shipment/cancel</c>: <c>Guias.anularGuia</c> de la guía viva: sin contrato verificado (V-5), responde 503 sin llamar y la fila no cambia.</summary>
+/// <summary><c>POST …/orders/{orderId}/coordinadora-shipment/cancel</c>: <c>Guias.anularGuia</c> de la guía viva.</summary>
 public sealed record CancelCoordinadoraShipmentCommand(Guid TenantId, Guid OrderId) : ICommand<CoordinadoraShipmentDto>;
 
 /// <summary>Spec 2026-11-21 §5.5: la fila pasa a <c>Cancelled</c> y el pedido queda libre para otra guía. Un rechazo de Coordinadora es 422
-/// <c>cancel_rejected</c> y la fila no cambia; sin respuesta, 503 y tampoco.</summary>
+/// <c>cancel_rejected</c> y la fila no cambia; sin respuesta, 503 y tampoco.
+/// <para>La llamada corre dentro del candado del pedido, a propósito: anular no tiene un reclamo persistido, así que lo único que evita llamar
+/// dos veces es que el segundo <c>/cancel</c>, al tomar el candado, ya no vea una guía viva (404). El costo es una conexión de base retenida
+/// mientras Coordinadora contesta (30 s como mucho), y lo que pida ese mismo candado (generar la guía del pedido) espera igual.</para></summary>
 public sealed class CancelCoordinadoraShipmentHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
@@ -56,29 +59,32 @@ public sealed class CancelCoordinadoraShipmentHandler(
         await CoordinadoraShipmentSupport.AuthorizeAsync(executionContext, tenantModules, command.TenantId, cancellationToken);
         var memberId = await memberships.FindActiveMembershipIdAsync(executionContext.SubjectId, command.TenantId, cancellationToken)
             ?? throw CoordinadoraAuthorization.Denied();
+        // Candado y lectura dentro de él: un rechazo o una falla sale sin commit, y la transacción se deshace sin haber escrito nada.
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        await unitOfWork.LockOrderAsync(command.OrderId, cancellationToken);
         var rows = await shipments.ListByOrderAsync(command.TenantId, command.OrderId, cancellationToken);
         var shipment = CoordinadoraShipmentSupport.LiveOrThrow(rows, command.OrderId);
         shipment.EnsureCreated("Only a guide created in Coordinadora can be cancelled.");
 
         var credentials = await CoordinadoraShipmentSupport.CredentialsAsync(connections, command.TenantId, shipment.ConnectionId, cancellationToken);
-        var outcome = await api.CancelGuideAsync(credentials, shipment.GuideNumber!, cancellationToken);
+        // Anular es irreversible afuera: desde aquí se ignora la cancelación del request, o una pantalla cerrada dejaría la guía anulada en
+        // Coordinadora y Created en QEP. El tope lo pone el timeout del cliente HTTP.
+        var outcome = await api.CancelGuideAsync(credentials, shipment.GuideNumber!, CancellationToken.None);
         switch (outcome)
         {
             case CoordinadoraCancelOutcome.Cancelled:
                 var now = clock.UtcNow;
                 shipment.MarkCancelled(memberId, now);
                 CoordinadoraShipmentSupport.Audit(auditRecorder, executionContext, shipment, CoordinadoraAuditActions.ShipmentCancelled, now);
-                await unitOfWork.SaveChangesAsync(cancellationToken);
+                await unitOfWork.SaveChangesAsync(CancellationToken.None);
+                await transaction.CommitAsync(CancellationToken.None);
                 return CoordinadoraShipmentDto.From(shipment);
             case CoordinadoraCancelOutcome.Rejected rejected:
+                // Sólo el código: el mensaje de la excepción llega al log y a platform.request_failures, y el texto de Coordinadora puede
+                // repetir datos del destinatario.
                 throw new CoordinadoraDomainException(
                     CoordinadoraErrorCodes.ShipmentCancelRejected,
-                    $"Coordinadora did not accept cancelling the guide ({rejected.Code}): {rejected.Message}");
-            case CoordinadoraCancelOutcome.Transient { Reason: "contract_pending" }:
-                // Sin contrato JSON-RPC verificado (V-5) no se llamó a Coordinadora: no se dice que no contestó.
-                throw new ServiceUnavailableException(
-                    CoordinadoraErrorCodes.Unavailable,
-                    "Coordinadora cancelling (Guias.anularGuia) has no verified JSON-RPC contract yet (V-5): nothing was sent and the guide stays created.");
+                    $"Coordinadora did not accept cancelling the guide ({rejected.Code}).");
             case CoordinadoraCancelOutcome.Transient transient:
                 throw new ServiceUnavailableException(
                     CoordinadoraErrorCodes.Unavailable, $"Coordinadora did not answer the cancellation ({transient.Reason}).");

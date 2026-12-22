@@ -69,7 +69,8 @@ public abstract record CoordinadoraGuideOutcome
     public sealed record Transient(string Reason) : CoordinadoraGuideOutcome;
 }
 
-/// <summary>El resultado de <c>Guias.anularGuia</c>: sin contrato verificado (V-5), devuelve <c>Transient("contract_pending")</c> sin llamar.</summary>
+/// <summary>El resultado de <c>Guias.anularGuia</c>. Una unión cerrada: <see cref="Cancelled"/> sólo con <c>result: true</c> y 2xx;
+/// <see cref="Rejected"/> si Coordinadora contestó un error; <see cref="Transient"/> si no hubo respuesta utilizable (no se sabe si la anuló).</summary>
 public abstract record CoordinadoraCancelOutcome
 {
     private CoordinadoraCancelOutcome()
@@ -110,7 +111,9 @@ public interface ICoordinadoraApi
     /// <summary><c>Guias.rastreoSimple</c>: sin contrato JSON-RPC verificado (V-5), lanza <c>coordinadora.unavailable</c> sin llamar.</summary>
     Task<CoordinadoraTracking> TrackAsync(CoordinadoraCredentials credentials, string guideNumber, CancellationToken cancellationToken);
 
-    /// <summary><c>Guias.anularGuia</c>: sin contrato verificado (V-5), devuelve <c>Transient("contract_pending")</c> sin llamar.</summary>
+    /// <summary><c>Guias.anularGuia</c> por JSON-RPC 2.0 al servidor de guías, con <c>id</c> = <c>id_cliente</c> (número) y sólo
+    /// <c>codigo_remision</c>, <c>usuario</c> y <c>clave</c> (SHA-256) en <c>params</c>. Sin un <c>id_cliente</c> numérico no llama y lanza
+    /// <c>ResourceConflictException</c> <c>coordinadora.connection_unavailable</c>. No se reintenta sola.</summary>
     Task<CoordinadoraCancelOutcome> CancelGuideAsync(
         CoordinadoraCredentials credentials, string guideNumber, CancellationToken cancellationToken);
 }
