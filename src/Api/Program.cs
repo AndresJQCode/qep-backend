@@ -485,6 +485,8 @@ app.MapAiEndpoints();
 app.MapSupplierEndpoints();
 // Spec 2026-11-17: órdenes de compra a proveedores.
 app.MapPurchaseOrderEndpoints();
+// Tarjeta 611: vincular el producto de un proveedor con uno propio.
+app.MapSupplierProductEndpoints();
 // Spec 2026-11-17: mayorista (listas de precios, distribuidores y la invitación desde el link).
 app.MapWholesaleEndpoints();
 app.MapWholesaleInvitationEndpoints();

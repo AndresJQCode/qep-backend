@@ -57,9 +57,9 @@ internal sealed class FakeCatalogLookup : IPurchasesCatalogLookup
 {
     public Dictionary<Guid, PurchasesVariantRef> Variants { get; } = [];
 
-    public PurchasesVariantRef Add(string code, string name, decimal taxRatePercent)
+    public PurchasesVariantRef Add(string code, string name, decimal taxRatePercent, bool tracksInventory = true)
     {
-        var variant = new PurchasesVariantRef(Guid.CreateVersion7(), code, name, taxRatePercent);
+        var variant = new PurchasesVariantRef(Guid.CreateVersion7(), code, name, taxRatePercent, tracksInventory);
         Variants[variant.VariantId] = variant;
         return variant;
     }
@@ -86,6 +86,24 @@ internal sealed class FakeCatalogLookup : IPurchasesCatalogLookup
             .Select(variant => variant.Code)
             .Where(code => codes.Contains(code))
             .ToHashSet(StringComparer.Ordinal);
+        return Task.FromResult(found);
+    }
+
+    /// <summary>Cada búsqueda de variantes propias: el texto y el tope que llegaron.</summary>
+    public List<(string? Search, int Take)> SearchRequests { get; } = [];
+
+    // Por nombre, como el adaptador; sin texto trae las primeras.
+    public Task<IReadOnlyList<PurchasesVariantRef>> SearchVariantsAsync(
+        Guid tenantId, string? search, int take, CancellationToken cancellationToken)
+    {
+        SearchRequests.Add((search, take));
+        IReadOnlyList<PurchasesVariantRef> found = Variants.Values
+            .Where(variant => search is null
+                || variant.Name.Contains(search, StringComparison.OrdinalIgnoreCase)
+                || variant.Code.Contains(search, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(variant => variant.Name, StringComparer.Ordinal)
+            .Take(take)
+            .ToList();
         return Task.FromResult(found);
     }
 
@@ -189,4 +207,24 @@ internal sealed class FakeSupplierProductRepository : ISupplierProductRepository
     }
 
     public void Add(SupplierProduct link) => Links.Add(link);
+}
+
+/// <summary>
+/// El existente propio por variante (tarjeta 611). <see cref="WmsOn"/> apagado es el módulo <c>wms</c> apagado: el puerto devuelve
+/// <c>null</c>. Una variante sin saldo no viene, como la consulta real.
+/// </summary>
+internal sealed class FakeStockReader : IPurchasesStockReader
+{
+    public bool WmsOn { get; set; } = true;
+
+    public Dictionary<Guid, decimal> OnHand { get; } = [];
+
+    public Task<IReadOnlyDictionary<Guid, decimal>?> FindOnHandAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken)
+    {
+        IReadOnlyDictionary<Guid, decimal>? found = WmsOn
+            ? variantIds.Where(OnHand.ContainsKey).Distinct().ToDictionary(id => id, id => OnHand[id])
+            : null;
+        return Task.FromResult(found);
+    }
 }

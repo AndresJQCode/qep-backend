@@ -84,6 +84,22 @@ internal sealed class PurchasesCatalogLookup(
         return existing.ToHashSet(StringComparer.Ordinal);
     }
 
+    // La búsqueda del selector de variantes del WMS (CatalogVariantSearch), en cualquier estado (D-6) y sin total: los candidatos
+    // sólo muestran las primeras. Los ids ya vienen por nombre; las referencias se reordenan como ellos.
+    public async Task<IReadOnlyList<PurchasesVariantRef>> SearchVariantsAsync(
+        Guid tenantId, string? search, int take, CancellationToken cancellationToken)
+    {
+        var ids = await CatalogVariantSearch.PageIdsAsync(
+            catalog, new CatalogVariantSearch.Criteria(tenantId, search, ActiveOnly: false, OnlyVariantIds: null), 1, take, cancellationToken);
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        var refs = await FindVariantsAsync(tenantId, ids, cancellationToken);
+        return [.. ids.Where(refs.ContainsKey).Select(id => refs[id])];
+    }
+
     public async Task<PurchasesVariantRef?> FindVariantByCodeAsync(
         Guid tenantId, string code, CancellationToken cancellationToken)
     {

@@ -162,6 +162,25 @@ public interface IPurchasesCatalogLookup
 
     /// <summary>La variante propia con ese código exacto, o <c>null</c>.</summary>
     Task<PurchasesVariantRef?> FindVariantByCodeAsync(Guid tenantId, string code, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Hasta <paramref name="take"/> variantes propias en cualquier estado (D-6), por nombre del producto. <paramref name="search"/>
+    /// busca en nombre, código y código de barras exacto; sin texto trae las primeras. Es la misma búsqueda del selector de
+    /// variantes del WMS (<c>CatalogVariantSearch</c>).
+    /// </summary>
+    Task<IReadOnlyList<PurchasesVariantRef>> SearchVariantsAsync(
+        Guid tenantId, string? search, int take, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// El existente propio de cada variante (tarjeta 611): <c>on_hand</c> del dueño propio sumado entre bodegas; adaptador en
+/// Bootstrapper sobre el WMS. Devuelve <c>null</c> con el módulo <c>wms</c> apagado (no hay inventario que mostrar). Una variante
+/// sin saldo no viene en el diccionario: quien llama decide si es 0 o «sin inventario».
+/// </summary>
+public interface IPurchasesStockReader
+{
+    Task<IReadOnlyDictionary<Guid, decimal>?> FindOnHandAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken);
 }
 
 /// <summary>Nombres visibles de membresías del tenant, en cualquier estado; adaptador en Bootstrapper sobre Tenancy.</summary>

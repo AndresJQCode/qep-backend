@@ -74,6 +74,9 @@ internal static class PurchasesRegistration
         // Tarjeta 611: el `ownProduct` de un vínculo se decide en un solo lugar (catálogo del mayorista, alta del vínculo).
         services.AddScoped<Modules.Purchases.Application.OwnProductResolver>();
         services.AddScoped<Modules.Purchases.Application.OwnCodeSuggester>();
+        services.AddScoped<
+            IQueryHandler<Modules.Purchases.Application.ListLinkCandidatesQuery, Modules.Purchases.Application.LinkCandidatesDto>,
+            Modules.Purchases.Application.ListLinkCandidatesHandler>();
         services.AddScoped<Modules.Purchases.Application.WholesaleOrderEventApplier>();
         services.AddScoped<Modules.Purchases.Application.WmsInboundClosedApplier>();
         services.AddValidatorsFromAssemblyContaining<Modules.Purchases.Application.CreatePurchaseOrderValidator>();
@@ -91,6 +94,8 @@ internal static class PurchasesRegistration
         services.AddScoped<Modules.Purchases.Application.IPurchasesMemberDirectory, PurchasesMemberDirectory>();
         // Spec WMS T3a §5.6.1: Compras sabe si el tenant recibe con el WMS leyendo wms.settings por nombre (sql-entre-modulos).
         services.AddScoped<Modules.Purchases.Application.IReceivingModeReader, PurchasesReceivingModeReader>();
+        // Tarjeta 611: el existente propio de los candidatos para vincular, leído del WMS por nombre (sql-entre-modulos).
+        services.AddScoped<Modules.Purchases.Application.IPurchasesStockReader, PurchasesStockReader>();
         // Mayorista fase 3: el catálogo del mayorista, su motor de pedidos (por un scope propio por llamada) y el catálogo propio
         // para la confirmación, enrolado en la transacción del inbox de Compras.
         services.AddScoped<Modules.Purchases.Application.IWholesaleCatalog, PurchasesWholesaleCatalog>();
