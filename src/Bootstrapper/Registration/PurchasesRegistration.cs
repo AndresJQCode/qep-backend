@@ -88,6 +88,11 @@ internal static class PurchasesRegistration
         services.AddScoped<Modules.Purchases.Application.ProductSuppliersReader>();
         // Tarjeta 617: el costo de cada vínculo se decide en un solo lugar; la ficha del producto y la comparación lo usan.
         services.AddScoped<Modules.Purchases.Application.SupplierProductCostReader>();
+        // Tarjeta 617: el único que elige el vínculo de un proveedor para una variante y ordena las ofertas; `offers` y `draft-lines` lo usan.
+        services.AddScoped<Modules.Purchases.Application.SupplierOffersReader>();
+        services.AddScoped<
+            IQueryHandler<Modules.Purchases.Application.ListVariantOffersQuery, Modules.Purchases.Application.VariantOffersDto>,
+            Modules.Purchases.Application.ListVariantOffersHandler>();
         // El único que decide el preferido automático (el primer vínculo de una variante): el alta, vincular una línea, completar un
         // pendiente al confirmar y el costo confirmado de una orden externa lo llaman.
         services.AddScoped<Modules.Purchases.Application.SupplierProductPreference>();
