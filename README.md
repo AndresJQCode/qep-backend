@@ -7621,6 +7621,35 @@ cronómetro corriendo igual avisa a su dueño (decisión de producto pendiente d
 **Migración `AddTimerRunningLongNotice`:** aditiva, su `Up` sólo agrega la columna anulable `running_long_notified_at` (`timestamptz`) a
 `projects.project_story_timers`; no toca filas. Un pod viejo no la lee ni la escribe.
 
+### Proyectos (plan de cobro)
+
+Rebanada 1 de 21 del cobro de proyectos (spec `docs/superpowers/specs/2026-12-22-project-billing-plan-631-design.md`, tarjeta 631 del tablero).
+Una sola ruta, de lectura, bajo `/api/v1/tenants/{tenantId}`. **Sin migración**, sin tablas, eventos ni códigos de error nuevos.
+
+**Permiso nuevo:** `projects.billing.manage` («Gestionar cobros de proyectos», categoría «Proyectos», forma `projects.billing`/`manage`, riesgo
+`medium`), de núcleo (`RequiredModules: []`, `OfferedWith: [projects]`) y de fábrica sólo en `admin`. Cubre cobros, costos y rentabilidad;
+`projects.manage` conserva lo que ya ve de la cotización. Un rol propio ya creado no lo recibe solo: lo marca el administrador.
+
+| Método y ruta                 | Política                   | Qué hace                                    |
+| ----------------------------- | -------------------------- | ------------------------------------------- |
+| `GET /projects/{id}/billing`  | `projects.billing.manage`  | El plan de cobro del proyecto (`200`, `403`, `404`) |
+
+Errores: `403 authorization.denied` (sin el permiso o con otro tenant en la ruta; el handler lo revalida y devuelve 403, nunca 404),
+`403 tenancy.module_not_enabled` y `404 projects.project.not_found`.
+
+**Respuesta** (`ProjectBillingDto`). Dinero antes de IVA, salvo `taxAmount` y `total`. `billingMode` (`Fixed` «Por cotización», `Executed` «Por
+lo ejecutado»), `currency`, `cutDay` (1 a 28; hoy siempre `null`, que significa último día), `nextCutOn` (`null` en `Fixed`; en `Executed` es el
+último día del mes en curso, en la zona de la empresa), `milestones[]` (`id`, `name`, `trigger`, `phaseId`, `date`, `percent`, `base`,
+`taxableBase`, `exemptBase`, `taxAmount`, `total`, `chargeId`), `support` (`null` sin soporte con precio), `charges[]` (hoy vacía), `totals`
+(`agreed`, `charged`, `paid`, `pending`; `agreed` es `null` en `Executed`), `allowedActions[]` (hoy vacía) y `version` (hoy 0). `percent` es `null`
+en un hito acordado por monto, también el de una fase opcional aceptada.
+
+**De dónde sale.** Un proyecto en blanco es `Executed`, en la moneda de la empresa y sin hitos. Uno nacido de una cotización lee los hitos y el
+soporte **congelados al aprobarla** (`ProjectApproval`), por el puerto `IProjectsBillingPlanSource` (adaptador `ProjectsBillingPlanSource` en
+Bootstrapper, proyección tipada de `QuotationsDbContext`); nunca recalcula ni lee `ProjectPricing.Milestones`. La forma de cobro es lo único que
+sale de `ProjectPricing`. Una cotización sin plan congelado es un error (500), no un proyecto en blanco. Una fase opcional agregada después al
+proyecto no sale en el plan.
+
 ### Soporte
 
 Módulo `Modules.Support.{Domain,Application,Infrastructure,Api}`, esquema `support`, clave de módulo `support` (sin dependencias,
