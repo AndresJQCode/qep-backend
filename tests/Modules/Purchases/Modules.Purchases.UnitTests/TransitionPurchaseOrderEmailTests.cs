@@ -47,7 +47,7 @@ public sealed class TransitionPurchaseOrderEmailTests
     private static SupplierCostRecorder NoCostRecorder()
     {
         var links = new FakeSupplierProductRepository();
-        return new SupplierCostRecorder(links, new FakeCatalogLookup(), new SupplierProductPreference(links));
+        return new SupplierCostRecorder(links, new FakeSupplierLookup(), new FakeCatalogLookup(), new SupplierProductPreference(links));
     }
 
     private Task<PurchaseOrderDetailDto> Transition(PurchaseOrder order, PurchaseOrderAction action) =>

@@ -72,22 +72,39 @@ public sealed class SupplierProductTests
     [Fact]
     public void AnExternalLinkKeepsItsCodeCostAndCurrency()
     {
-        var link = SupplierProduct.ForExternal(TenantId, SupplierId, VariantId, "  TA-10 ", 12500m, "COP", Now);
+        var link = SupplierProduct.ForExternal(TenantId, SupplierId, VariantId, "  TA-10 ", SupplierCost.From(12500m, "COP"), Now);
 
         Assert.Equal((TenantId, SupplierId, VariantId), (link.TenantId, link.SupplierId, link.VariantId));
         Assert.Null(link.SupplierVariantId);
         Assert.Equal("TA-10", link.SupplierCode);
-        Assert.Equal((12500m, "COP"), (link.UnitCost, link.Currency));
+        Assert.Equal((12500m, "COP"), (link.Cost?.UnitCost, link.Cost?.Currency));
         Assert.False(link.IsPreferred);
         Assert.False(link.IsPending);
         Assert.Equal(1, link.Version);
         Assert.Equal((Now, Now), (link.CreatedAt, link.UpdatedAt));
     }
 
+    // Tarjeta 680, CA-4: el costo y su moneda son un solo valor, con la moneda normalizada.
+    [Fact]
+    public void ACostKeepsItsAmountAndNormalizesItsCurrency()
+    {
+        var cost = SupplierCost.From(12500m, " cop ");
+
+        Assert.Equal((12500m, "COP"), (cost.UnitCost, cost.Currency));
+    }
+
+    [Fact]
+    public void AWholesalerLinkIsBornWithoutACost()
+    {
+        var link = SupplierProduct.LinkedTo(TenantId, SupplierId, SupplierVariantId, "001", VariantId, Now);
+
+        Assert.Null(link.Cost);
+    }
+
     [Fact]
     public void AnExternalLinkWithoutCodeKeepsItNull()
     {
-        var link = SupplierProduct.ForExternal(TenantId, SupplierId, VariantId, "  ", 100m, "COP", Now);
+        var link = SupplierProduct.ForExternal(TenantId, SupplierId, VariantId, "  ", SupplierCost.From(100m, "COP"), Now);
 
         Assert.Null(link.SupplierCode);
     }
@@ -99,16 +116,16 @@ public sealed class SupplierProductTests
 
         Assert.Equal(1, link.Version);
         Assert.False(link.IsPreferred);
-        Assert.Null(link.UnitCost);
-        Assert.Null(link.Currency);
+        Assert.Null(link.Cost?.UnitCost);
+        Assert.Null(link.Cost?.Currency);
     }
 
     [Fact]
     public void EditingWithTheSameValuesChangesNothing()
     {
-        var link = SupplierProduct.ForExternal(TenantId, SupplierId, VariantId, "TA-10", 12500m, "COP", Now);
+        var link = SupplierProduct.ForExternal(TenantId, SupplierId, VariantId, "TA-10", SupplierCost.From(12500m, "COP"), Now);
 
-        var changed = link.Edit(" TA-10 ", 12500m, "COP", Now.AddHours(1));
+        var changed = link.Edit(" TA-10 ", SupplierCost.From(12500m, "COP"), Now.AddHours(1));
 
         Assert.False(changed);
         Assert.Equal(1, link.Version);
@@ -118,13 +135,13 @@ public sealed class SupplierProductTests
     [Fact]
     public void EditingRaisesTheVersion()
     {
-        var link = SupplierProduct.ForExternal(TenantId, SupplierId, VariantId, "TA-10", 12500m, "COP", Now);
+        var link = SupplierProduct.ForExternal(TenantId, SupplierId, VariantId, "TA-10", SupplierCost.From(12500m, "COP"), Now);
         var later = Now.AddHours(1);
 
-        var changed = link.Edit("TA-11", 13000m, "USD", later);
+        var changed = link.Edit("TA-11", SupplierCost.From(13000m, "USD"), later);
 
         Assert.True(changed);
-        Assert.Equal(("TA-11", 13000m, "USD"), (link.SupplierCode, link.UnitCost, link.Currency));
+        Assert.Equal(("TA-11", 13000m, "USD"), (link.SupplierCode, link.Cost?.UnitCost, link.Cost?.Currency));
         Assert.Equal(2, link.Version);
         Assert.Equal(later, link.UpdatedAt);
         Assert.Equal(Now, link.CreatedAt);
@@ -133,9 +150,9 @@ public sealed class SupplierProductTests
     [Fact]
     public void AnEmptyCodeOnEditLeavesItNull()
     {
-        var link = SupplierProduct.ForExternal(TenantId, SupplierId, VariantId, "TA-10", 12500m, "COP", Now);
+        var link = SupplierProduct.ForExternal(TenantId, SupplierId, VariantId, "TA-10", SupplierCost.From(12500m, "COP"), Now);
 
-        Assert.True(link.Edit("", 12500m, "COP", Now.AddHours(1)));
+        Assert.True(link.Edit("", SupplierCost.From(12500m, "COP"), Now.AddHours(1)));
 
         Assert.Null(link.SupplierCode);
     }
@@ -143,14 +160,14 @@ public sealed class SupplierProductTests
     [Fact]
     public void RecordingACostReplacesTheCostAndKeepsTheSupplierCode()
     {
-        var link = SupplierProduct.ForExternal(TenantId, SupplierId, VariantId, "TA-10", 12500m, "COP", Now);
+        var link = SupplierProduct.ForExternal(TenantId, SupplierId, VariantId, "TA-10", SupplierCost.From(12500m, "COP"), Now);
 
-        var changed = link.RecordCost(13000m, "COP", Now.AddHours(1));
-        var repeated = link.RecordCost(13000m, "COP", Now.AddHours(2));
+        var changed = link.RecordCost(SupplierCost.From(13000m, "COP"), Now.AddHours(1));
+        var repeated = link.RecordCost(SupplierCost.From(13000m, "COP"), Now.AddHours(2));
 
         Assert.True(changed);
         Assert.False(repeated);
-        Assert.Equal(("TA-10", 13000m, "COP"), (link.SupplierCode, link.UnitCost, link.Currency));
+        Assert.Equal(("TA-10", 13000m, "COP"), (link.SupplierCode, link.Cost?.UnitCost, link.Cost?.Currency));
         Assert.Equal(2, link.Version);
         Assert.Equal(Now.AddHours(1), link.UpdatedAt);
     }
@@ -158,7 +175,7 @@ public sealed class SupplierProductTests
     [Fact]
     public void SettingThePreferenceRaisesTheVersionOnlyWhenItChanges()
     {
-        var link = SupplierProduct.ForExternal(TenantId, SupplierId, VariantId, "TA-10", 12500m, "COP", Now);
+        var link = SupplierProduct.ForExternal(TenantId, SupplierId, VariantId, "TA-10", SupplierCost.From(12500m, "COP"), Now);
 
         Assert.True(link.SetPreferred(true, Now.AddHours(1)));
         Assert.False(link.SetPreferred(true, Now.AddHours(2)));

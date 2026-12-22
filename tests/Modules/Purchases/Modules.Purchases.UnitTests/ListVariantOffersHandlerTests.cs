@@ -40,7 +40,7 @@ public sealed class ListVariantOffersHandlerTests
     {
         var id = Guid.CreateVersion7();
         _suppliers.Add(id, name);
-        _links.Seed(SupplierProduct.ForExternal(TenantId, id, variant.VariantId, "X-" + name, cost, "COP", Now));
+        _links.Seed(SupplierProduct.ForExternal(TenantId, id, variant.VariantId, "X-" + name, SupplierCost.From(cost, "COP"), Now));
         return id;
     }
 

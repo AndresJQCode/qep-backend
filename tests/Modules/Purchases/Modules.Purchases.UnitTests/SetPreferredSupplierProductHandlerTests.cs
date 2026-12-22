@@ -43,7 +43,7 @@ public sealed class SetPreferredSupplierProductHandlerTests
     {
         var supplierId = Guid.CreateVersion7();
         _suppliers.Add(supplierId, name);
-        var link = _links.Seed(SupplierProduct.ForExternal(TenantId, supplierId, variant ?? _variant.VariantId, "C", 100m, "COP", Now));
+        var link = _links.Seed(SupplierProduct.ForExternal(TenantId, supplierId, variant ?? _variant.VariantId, "C", SupplierCost.From(100m, "COP"), Now));
         if (preferred)
         {
             link.SetPreferred(true, Now);
@@ -136,7 +136,7 @@ public sealed class SetPreferredSupplierProductHandlerTests
     {
         var previous = Seed("Anterior", preferred: true);
         var chosen = Seed("Elegido");
-        chosen.Edit("C", 200m, "COP", Now.AddHours(1));
+        chosen.Edit("C", SupplierCost.From(200m, "COP"), Now.AddHours(1));
 
         await Assert.ThrowsAsync<RequestConcurrencyException>(() => Handler().HandleAsync(Command(chosen, version: 1), Ct));
 
