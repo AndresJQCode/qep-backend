@@ -48,6 +48,16 @@ internal sealed class PurchasesWholesaleCatalog(WholesaleOffers offers) : IWhole
         (await offers.ImagesVisibleAsync(wholesalerTenantId, buyerTenantId, variantIds, cancellationToken))
             .ToDictionary(pair => pair.Key, pair => new PurchasesLineImage(pair.Value.ImageUrl, pair.Value.ThumbnailUrl));
 
+    public async Task<(string Currency, IReadOnlyDictionary<Guid, WholesaleCatalogItem> Items)> FindVisiblePricesAsync(
+        Guid buyerTenantId,
+        Guid wholesalerTenantId,
+        IReadOnlyCollection<Guid> variantIds,
+        CancellationToken cancellationToken)
+    {
+        var (currency, visible) = await offers.PricesVisibleAsync(wholesalerTenantId, buyerTenantId, variantIds, cancellationToken);
+        return (currency, visible.ToDictionary(pair => pair.Key, pair => ToItem(pair.Value)));
+    }
+
     private static WholesaleCatalogItem ToItem(WholesaleOffer offer) =>
         new(offer.VariantId, offer.Code, offer.Name, offer.BasePrice, offer.DiscountPercent, offer.ListPrice, offer.TaxRatePercent,
             offer.ProductId, offer.ProductName, offer.ImageUrl, offer.ThumbnailUrl);

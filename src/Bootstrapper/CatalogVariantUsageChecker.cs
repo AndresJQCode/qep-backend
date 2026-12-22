@@ -68,7 +68,7 @@ internal sealed class CatalogVariantUsageChecker(CatalogDbContext catalog) : IVa
         SELECT qi.variant_id AS "Value"
         FROM quotations.quotation_items qi
         JOIN quotations.quotations q ON q.id = qi.quotation_id
-        WHERE q.tenant_id = @tenant_id AND qi.variant_id = ANY(@variant_ids)
+        WHERE q.tenant_id = @tenant_id AND q.deleted_at IS NULL AND qi.variant_id = ANY(@variant_ids)
         UNION
         SELECT oi.variant_id
         FROM quotations.order_items oi

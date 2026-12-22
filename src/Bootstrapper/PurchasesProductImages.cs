@@ -11,7 +11,7 @@ namespace Bootstrapper;
 
 /// <summary>
 /// Catalog → Purchases (spec 2026-11-21): la foto del producto que Compras creó al confirmar la orden sale de la variante del
-/// mayorista. Corre después del commit del evento (<see cref="WholesaleOrderEventApplier.CopyPendingImagesAsync"/>), con un scope
+/// mayorista. Corre después del commit del evento (<see cref="CreatedProductImageCopier"/>), con un scope
 /// por paso, como <see cref="ShopifyProductImageStore"/>:
 /// <list type="number">
 /// <item>Lee la variante en el catálogo del **mayorista** y toma su foto (la de la variante o la portada). El archivo tiene que ser

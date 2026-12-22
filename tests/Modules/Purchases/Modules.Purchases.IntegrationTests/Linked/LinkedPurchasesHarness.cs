@@ -12,6 +12,7 @@ using Modules.Quotations.Application;
 using Modules.Tenancy.Domain;
 using Modules.Tenancy.Infrastructure.Persistence;
 using Modules.Wholesale.Application;
+using Qep.Testing;
 
 namespace Modules.Purchases.IntegrationTests.Linked;
 
@@ -114,8 +115,23 @@ internal static class LinkedPurchasesHarness
     /// </summary>
     public static async Task<LinkedWorld> NewWorldAsync(PurchasesApiHarness.QepApiFactory factory)
     {
-        var wholesalerTenant = await NewTenantAsync(factory, "mayorista", "Mayorista Central");
         var buyerTenant = await NewTenantAsync(factory, "distribuidor", BuyerName);
+        return await BuildWorldAsync(factory, buyerTenant, "mayorista", "Mayorista Central");
+    }
+
+    /// <summary>
+    /// Tarjeta 611: un segundo mayorista para <b>el mismo distribuidor</b> de <paramref name="first"/>: su propio tenant, catálogo
+    /// (los mismos tres códigos que el primero), lista, empresa e invitación aceptada vinculando el tenant del distribuidor, y el
+    /// proveedor vinculado que esa aceptación le deja. Sirve para dos productos con el mismo código en dos mayoristas. El mundo
+    /// devuelto trae su propio cliente del distribuidor: se libera por separado.
+    /// </summary>
+    public static Task<LinkedWorld> AddWholesalerAsync(PurchasesApiHarness.QepApiFactory factory, LinkedWorld first) =>
+        BuildWorldAsync(factory, first.BuyerTenant, "mayorista-andina", "Mayorista Andina");
+
+    private static async Task<LinkedWorld> BuildWorldAsync(
+        PurchasesApiHarness.QepApiFactory factory, PurchasesTestTenant buyerTenant, string wholesalerLabel, string wholesalerName)
+    {
+        var wholesalerTenant = await NewTenantAsync(factory, wholesalerLabel, wholesalerName);
         var wholesaler = CreateWholesaler(factory, wholesalerTenant);
         var buyer = CreateBuyer(factory, buyerTenant);
 
@@ -184,6 +200,25 @@ internal static class LinkedPurchasesHarness
         }
     }
 
+    /// <summary>POST del vínculo de un producto del proveedor; con <paramref name="evidence"/> deja la evidencia de la llamada.</summary>
+    public static async Task<HttpResponseMessage> PostLinkAsync(HttpClient client, Guid tenantId, object body, string? evidence = null)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/tenants/{tenantId}/purchases/supplier-products")
+        {
+            Content = JsonContent.Create(body),
+        };
+        var response = await client.SendAsync(request, Ct);
+        if (evidence is not null)
+        {
+            await ApiEvidence.WriteAsync(evidence, request, body, response);
+        }
+
+        return response;
+    }
+
+    public static async Task EnsureCreatedAsync(HttpResponseMessage response) =>
+        Assert.True(response.StatusCode == System.Net.HttpStatusCode.Created, await PurchasesApiHarness.BodyAsync(response));
+
     private static async Task<string> LatestTokenAsync(PurchasesApiHarness.QepApiFactory factory, Guid distributorId)
     {
         var payloads = await PurchasesApiHarness.RowsAsync<string>(
@@ -206,7 +241,8 @@ internal static class LinkedPurchasesHarness
             {
                 name = "Mayorista Central SAS",
                 bankAccounts = new[] { new { bankName = "Bancolombia", accountNumber = "123456789", currency = "COP" } },
-                taxId = "900111222",
+                // Distinto en cada mayorista: el proveedor vinculado que recibe el distribuidor es único por documento en su tenant.
+                taxId = $"9{Random.Shared.NextInt64(100_000_000, 999_999_999)}",
                 country = "CO",
                 documentType = "NIT",
                 phone = "3001234567",
@@ -511,6 +547,23 @@ internal static class LinkedPurchasesHarness
             using var document = JsonDocument.Parse(await PurchasesApiHarness.BodyAsync(response));
             return document.RootElement.GetProperty("linkedRelationshipStatus").GetString();
         }
+
+        /// <summary>
+        /// Tarjeta 613: vincula un producto del mayorista con uno propio nuevo (se crea cuando el mayorista confirma o al vincular una
+        /// línea). Antes de confirmar es el camino para que la orden llegue ya vinculada.
+        /// </summary>
+        public async Task LinkNewProductAsync(Guid supplierVariantId, string name, string code) =>
+            await EnsureSuccessAsync(await buyer.PostAsJsonAsync(
+                $"/api/v1/tenants/{buyerTenant.TenantId}/purchases/supplier-products",
+                new { supplierId, supplierVariantId, newProduct = new { name, code } },
+                Ct));
+
+        /// <summary>Tarjeta 613: vincula un producto del mayorista con un producto propio que ya existe.</summary>
+        public async Task LinkOwnProductAsync(Guid supplierVariantId, Guid variantId) =>
+            await EnsureSuccessAsync(await buyer.PostAsJsonAsync(
+                $"/api/v1/tenants/{buyerTenant.TenantId}/purchases/supplier-products",
+                new { supplierId, supplierVariantId, variantId },
+                Ct));
 
         public void Dispose()
         {

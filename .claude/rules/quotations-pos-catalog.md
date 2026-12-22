@@ -34,7 +34,8 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   prueba de integración que retiene el envío usa el freno de `RecordingWhatsAppSender` (`HoldSends` / `ReleaseSends`) con su
   propio préstamo (`RentAsync`): el pool lo suelta al devolver el par.
 - **El payload de los eventos de Quotations es contrato con Pipeline** (spec 2026-10-13 §4.5).
-  `QuotationLifecycleEventPublisher` escribe `quotations.quotation.sent.v1`, `…converted.v1` y
+  `QuotationLifecycleEventPublisher` escribe `quotations.quotation.sent.v1`, `…converted.v1`, `…deleted.v1` (tarjeta 604: sólo
+  `tenantId`, `quotationId` y `occurredAt`; Pipeline quita el vínculo) y
   `quotations.order.cancelled.v1` con campos camelCase, y `QuotationEventPayloads` los lee por nombre: renombrar
   un campo compila, pasa las pruebas de Quotations y deja los mensajes marcados como procesados sin efecto. Se
   cambia en los dos lados, y en `QuotationEventPayloadsTests`. Pipeline lee las conversaciones de Messaging por
@@ -171,6 +172,23 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   producción corre con `Seed__Enabled: "true"`, así que borrar la fila del tenant sembrado y reiniciar el pod lo recrea desde
   `QuotationsSeeder.OrdersExportColumns`, **perdiendo lo editado a mano**; el borrado va **después** de desplegar la imagen con
   el seeder nuevo, o se recrea con el viejo (2026-10-03, «Valor Unit» pasó a neto).
+- **Eliminar una cotización es un borrado lógico (`deleted_at`, tarjeta 604) y todo lector nuevo de `quotations.quotations` lo excluye.**
+  El repositorio parte de la consulta privada `Live` (`DeletedAt == null`); los lectores en SQL crudo (`CatalogVariantUsageChecker`,
+  `CompanyUsageChecker`, `CustomerDeletionReferences`, `CustomerMergeReferences.CountAsync`) y `QuotationsReportSource` filtran
+  `deleted_at IS NULL`. Quedan sin filtro, a propósito: `FindByExternalKeyAsync` (la idempotencia de un agente de IA tiene que ver la
+  eliminada, o su reintento chocaría con `IX_quotations_tenant_external_key` en un 500), `CustomerMergeReferences.MoveAsync` (ninguna fila
+  queda apuntando al cliente fusionado), la purga de la empresa, `QuotationUserReferenceProbe` (retención) , `CountProjectPlansByRoleAsync`
+  (las de plan no se eliminan), `OrdersReportSource` (busca el número por id de un pedido, y una cotización con pedido no se elimina) y el
+  `UPDATE` de congelar líneas de `DeletedVariantLineStore` (excluye los borradores estándar; los de proyecto eliminados sí los toca, y es inofensivo). `Quotation.CanBeDeleted` es `Draft` sin `SentAt`, sin plan y sin eliminar; el pedido derivado lo pregunta el
+  handler. La auditoría va por `IQuotationAuditRecorder` (atómica, en `QuotationsDbContext`): el `IAuditRecorder` de Tenancy no sirve acá
+  porque su `DbContext` no lo guarda la unidad de trabajo de este módulo y la entrada se perdería sin error. `DELETE` no llama
+  `ProjectPlanGuard.EnsureNone`: el plan de proyecto es 409 `quotations.quotation.not_deletable` y no 422.
+  **El consumidor de Pipeline de `…deleted.v1` (`QuotationEventApplier.ApplyDeletedAsync`) es una red de seguridad, no un camino que hoy
+  se recorra** (tarjeta 626, verificado en el código): la foto `DealQuotation` sólo nace con `sent`, `converted` o `approved`, y las tres
+  dejan `SentAt` puesto o un plan de proyecto, que es justo lo que `CanBeDeleted` rechaza. El único `SentAt = null` que existe es
+  `RevertProjectSend` (correo de proyecto rechazado), y es de una cotización con plan, tampoco eliminable. Se deja porque el evento es
+  contrato aprobado de la 604 y porque cubre una cotización que llegue a ser eliminable después de tener foto; su salida por
+  `snapshot is null` es el camino normal. No lo «limpies» sin cambiar `CanBeDeleted` y el contrato del evento a la vez.
 - **Un handler nuevo de `/quotations/{id}` llama `ProjectPlanGuard.EnsureNone` justo después de `ProjectModuleGuard`, y un lector nuevo de
   la lista, el histórico o el Excel filtra `project_stage IS NULL` en `QuotationRepository.FilteredQuery`** (spec 2026-12-15, CA-2
   y CA-6). Una cotización con plan (`Kind = Project`, `ProjectScope = null`, `project_stage` no nulo) guarda las tarifas, el sugerido

@@ -186,10 +186,100 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **Un producto creado por Compras no tiene precio de venta (`AllowsNoPrice`) ni origen externo** (D-16, D-17). Nace sin
   `ExternalSource` para que el distribuidor lo edite como cualquier otro, sin precio, y con costo sólo si es mayor que 0. No sale
   en tienda, POS ni cotizaciones hasta que alguien le ponga precio; guardar el producto desde el formulario exige precio.
+- **El vínculo del producto del proveedor (`purchases.supplier_products`) va antes que el código al confirmar** (tarjeta 611, spec
+  `2026-12-22-purchases-supplier-product-link-611-design.md`). `WholesaleOrderEventApplier.LinkCatalogAsync` carga los vínculos de las
+  líneas con `FindManyForUpdateAsync` (ordenados por `id` para tomar los candados igual; dos órdenes confirmadas a la vez no crean dos
+  veces el mismo producto pendiente), descarta los **huérfanos** (variante propia que ya no existe: un `PUT` de producto o Shopify
+  borraron la variante sin pasar por la limpieza; se leen como «sin vincular» y la próxima alta o `link` reutiliza la fila; la confirmación no toca los huérfanos) y
+  crea el producto de los pendientes; las líneas sin vínculo vigente (sin vínculo, huérfano o agregadas por el mayorista) **no se
+  emparejan por código: quedan por vincular** (tarjeta 613, regla de abajo). **No vuelvas a buscar por código, ni cambies
+  `CreateVariantAsync` para que reutilice un producto por código**: ese cruce (dos mayoristas con `001` en una sola variante y
+  un solo stock) es lo que la tarjeta evita; un código en uso es `catalog.product.code_taken` y se reintenta una vez con el siguiente
+  libre de `OwnCodeSuggester`, dejado en el log. Un `POST /supplier-products` que inserta el mismo vínculo mientras se confirma hace fallar el
+  guardado por el índice único (`purchases.supplier_product.already_linked` en `PurchasesUnitOfWork`, por nombre de índice): la
+  transacción se deshace y el procesador reintenta con su curva; **no atrapes ese choque** en el aplicador. Mientras quede un pod viejo
+  consumiendo eventos, confirma por código e ignora los vínculos: el frontend (612) sale cuando no quede ninguno. Lo amarran
+  `WholesaleOrderEventApplierTests` y `SupplierProductConfirmationTests` (dos mayoristas con `001`, stocks separados).
+- **El costo de un vínculo es de lista o guardado, y nunca se mezclan** (tarjeta 615, spec
+  `2026-12-22-purchases-product-suppliers-615-design.md`). *Costo de lista*: el vínculo tiene `SupplierVariantId` **y** su proveedor está
+  hoy vinculado (`LinkedTenantId` con valor); se lee de la lista vigente del mayorista, sin IVA (`ProductSuppliersReader`, **una llamada
+  por mayorista** a `IWholesaleCatalog.FindVisiblePricesAsync`, que **no lanza**), y **nunca de la fila**: si la lista lo oculta, la
+  relación no está activa o el producto ya no es visible, el costo llega `null` y la lectura sigue. *Costo guardado*: cualquier otro (un
+  externo, o un mayorista que se desvinculó); es `UnitCost`/`Currency` de la fila, y uno recién desvinculado llega `null` hasta que
+  alguien lo edite o confirme una orden. **No sustituyas la lectura por `PriceAsync` atrapando su 403 y su 422** (un solo producto oculto
+  dejaría sin costo a los demás de ese mayorista y el `catch` taparía errores reales), **ni guardes en la fila el costo del mayorista**
+  (quedaría viejo al cambiar la lista), **ni devuelvas el guardado cuando la lista está oculta**. Escribir `unitCost` o `currency` en un
+  costo de lista es 422 `purchases.supplier_product.cost_from_wholesaler` aunque el valor sea igual; con costo guardado los dos son
+  obligatorios y vienen juntos (`CK_supplier_products_cost`).
+- **El proveedor preferido de una variante lo decide un solo lugar: `SupplierProductPreference`** (tarjeta 615, CA-2). A lo sumo uno por
+  variante propia (`IX_supplier_products_tenant_preferred`, único parcial) y el primer vínculo lo es solo. `MarkIfFirstAsync` toma
+  `LockVariantsAsync` (`pg_advisory_xact_lock(20261136, hashtext(tenant:variante))`, en orden de id) **antes** de contar los demás
+  vínculos y de bloquear sus filas, y lo llaman todos los que dejan un vínculo con variante: el alta (las dos formas),
+  `LinkPurchaseOrderLineHandler`, `WholesaleOrderEventApplier` (al completar un pendiente) y `SupplierCostRecorder`. **No decidas el
+  preferido en otro sitio ni sin el candado**, ni atrapes el choque del índice para reintentar a ciegas: `PurchasesUnitOfWork` lo
+  traduce a 412 y es la última red, no el camino. Cambiarlo (`SetPreferredSupplierProductHandler`) desmarca el anterior y guarda, marca el
+  nuevo y guarda: **son dos `SaveChangesAsync` dentro de una transacción** porque el índice parcial se comprueba fila a fila y EF no sabe
+  ordenar esos dos `UPDATE` (un índice diferible no existe en PostgreSQL para uno parcial). `LinkTo` y `LinkToNewProduct` apagan la
+  preferencia (era de la otra variante). Quitar el preferido **no** promueve a otro.
+- **Confirmar una orden externa deja el costo en el vínculo por los dos caminos** (tarjeta 615, CA-3). `SupplierCostRecorder` corre dentro
+  de la transacción de `ConfirmPurchaseOrderHandler` **y** de `TransitionPurchaseOrderHandler` cuando enviar la confirma al enviar
+  (`AutoConfirmOnSend`, sólo si `SendAutoConfirmed` devolvió `true`): llamarlo desde uno solo deja sin costo a los tenants del otro.
+  Toma el candado de las variantes, carga con `FOR UPDATE` los vínculos de `(supplierId, variantIds)` y registra el costo de cada línea
+  con cantidad confirmada > 0 (una rechazada no cuenta; una variante que ya no existe no deja un huérfano); sin vínculo lo crea sin
+  código (la línea guarda el propio, no el del proveedor) y lo marca preferido si es el primero. **No toca Catalog** (ni
+  `product_variant_costs` ni el margen) y no emite una auditoría propia del vínculo (decisión de la 627: esa acción registra sólo lo que
+  hace una persona; la cubre `purchases.order.confirmed`). Una orden vinculada no lo usa: su costo sale de la lista.
+- **`receivedQuantity` es del proveedor y de la variante, no del vínculo** (tarjeta 615, CA-4). Sale de las entradas reales del ledger
+  (`PurchasesReceiptsReader`, ver `sql-entre-modulos.md`) si el módulo `wms` está prendido **y** la variante maneja inventario; si no, de
+  lo confirmado en las órdenes `Received` (`IPurchaseOrderRepository.SummarizePurchasesAsync`). No lo calcules siempre desde las órdenes
+  con el inventario activo (el WMS recibe con faltantes y sobrantes) ni sumes `inbound_document_lines.received_qty` (pierde el
+  inventario básico y lo aceptado que no venía en la orden). Si dos productos del mismo mayorista apuntan a la misma variante propia, las
+  dos filas repiten el número; con `wms` prendido lo recibido antes de prenderlo no cuenta (no hay entrada en el ledger); y no exige
+  `wms.stock.read` (es lo comprado, no la existencia). `lastPurchasedAt` es la fecha de confirmación más reciente, no la de recepción.
+- **Recibir una orden vinculada exige todas sus líneas vinculadas** (tarjeta 613, spec
+  `2026-12-22-purchases-receive-linked-613-design.md`). *Línea por vincular* se define en **un solo lugar**, `PurchaseOrder.UnlinkedLines
+  (ownVariantIds)` (confirmada, con cantidad > 0 y sin variante propia viva); el detalle (`PurchaseOrderComposer`), recibir
+  (`TransitionPurchaseOrderHandler`) y vincular (`LinkPurchaseOrderLineHandler`) la usan, con **una** lectura de las variantes propias
+  (`PurchaseOrderComposer.OwnVariantsAsync`): no repitas la condición ni leas el catálogo por línea. Recibir a mano responde
+  `422 lines_unlinked` después del 409 de estado y del `422 receive_by_wms`; `receive` se quita de `allowedActions` en el composer y no en
+  `PurchaseOrder.AllowedActions()`, o recibir respondería 409 en vez del 422 del contrato. `PurchaseOrder.Receive` conserva una última
+  red con `LinesNeedingCatalog()`.
+- **El cierre del WMS no pasa por esa guarda** (tarjeta 613, CA-5). `WmsInboundClosedApplier` llama `ReceiveFromWarehouse`, no `Receive`:
+  la mercancía ya se contó, y si lanzara por una línea por vincular el evento se reintentaría sin fin. El WMS ya no deja contar una línea
+  sin variante (`wms.inbound.line_without_variant`) y el inventario básico aparta las de `variantId` nulo: una línea sin vincular no suma
+  stock y no hace falta tocar el WMS. Límite conocido: el WMS toma la variante de una línea al **empezar** la recepción; vincular con el
+  conteo ya abierto no llega a ese conteo.
+- **En `POST /orders/{id}/lines/{lineId}/link` el 409 `already_linked` va antes que el 412** (tarjeta 613). La mesa «ya vinculado» es
+  «otra persona la vinculó hace un momento», y esa persona subió la versión de la orden: con el 412 primero nunca se vería el producto ya
+  vinculado. El 412 va después del 409 y antes de escribir. Un vínculo **pendiente o huérfano no responde 409** (si lo hiciera y su código
+  ya lo usa otro producto, la línea no se podría resolver nunca). La relación activa con el mayorista no se exige (la orden está
+  confirmada). Dos personas a la vez: la versión de la orden y el índice único del vínculo deciden; el handler atrapa
+  `RequestConcurrencyException`, `SupplierProductLinkConflictException` y `OwnCodeTakenException` **fuera** de la transacción y relee el
+  vínculo (409 con su producto si es otro del pedido, 412 si es el mismo). **La línea con producto propio vivo se resuelve antes de la
+  transacción** (tarjeta 628): su 409 o su 412 no pasan por esa relectura, y meterla de nuevo en el `try` convierte la versión vieja de
+  una línea con X y un vínculo en Y en un 409 con un producto ajeno.
+- **Los vínculos que completa la confirmación (sólo los pendientes) no emiten `purchases.supplier_product.linked`** (tarjeta 627, decisión: esa acción
+  registra sólo los que hace una persona). La confirmación ya audita `purchases.order.confirmed` y crear el producto audita
+  `catalog.product.created`, las dos firmadas por el sistema, así que otra entrada no dice quién decidió; el vínculo pendiente que se
+  completa ya se auditó cuando la persona lo eligió, y su rastro queda en `purchases.supplier_products` (`created_at`, `updated_at`) y
+  en la línea (`created_in_catalog`). **No la agregues al aplicador:** emitirla cambia el contrato de auditoría y lo decide el owner.
+- **`stock` de `link-candidates` es `null` sin `wms.stock.read`, con `wms` apagado o si el producto no maneja inventario** (tarjeta 611):
+  `null` ya no distingue «sin inventario» de «sin permiso», así que la pantalla no debe leerlo como «no maneja inventario». Con
+  inventario y sin saldo es `0`. El permiso se repite como literal (`ListLinkCandidatesHandler.StockReadPermission`) porque Compras no
+  ve el WMS; una prueba de Bootstrapper lo amarra a `WmsPermissions.StockRead`.
+- **Un vínculo no impide borrar el producto ni el proveedor: se borra con ellos** (tarjeta 611). `CatalogProductDeletionCleanup` borra
+  los de las variantes del producto en la transacción de Catalog y `DeleteSupplierHandler` llama a `ISupplierDeletionCleanup` ya con el
+  candado exclusivo y antes de `Remove` (un proveedor sin vínculo con mayorista y sin órdenes sí se borra, y dejaría sus vínculos
+  colgando). `supplier_products` no entra en `SupplierPurchaseOrders`: eso frenaría el borrado. Sí entra su `supplier_id` en las fuentes
+  de `SupplierReferenceLock` de `PurchasesUnitOfWork`, y la tabla en `PurchasesTenantDataPurger` (los vínculos de otros tenants con un
+  mayorista eliminado se conservan: son del distribuidor).
 - **La foto del producto creado por Compras se copia después del commit, nunca dentro de él** (spec 2026-11-21). El evento de
-  aprobación no lleva imagen: `WholesaleOrderEventApplier` anota un `PendingProductImage` por producto **creado** (no por uno hallado
-  por código) con el `SupplierVariantId` de la línea y el `SupplierTenantId` de la orden, y el procesador llama
-  `CopyPendingImagesAsync` ya confirmado. `PurchasesProductImages` (Bootstrapper) busca la foto en el catálogo del **mayorista**, baja
+  aprobación no lleva imagen: `WholesaleOrderEventApplier` anota un `PendingProductImage` por producto **creado** con el
+  `SupplierVariantId` de la línea y el `SupplierTenantId` de la orden, y el procesador llama `CopyPendingImagesAsync` ya confirmado
+  (`CreatedProductImageCopier`, que nunca lanza; el handler de vincular una línea lo usa igual, tarjeta 613). **La foto se copia sólo
+  si `IWholesaleCatalog.FindVisibleImagesAsync` trae la variante** (tarjeta 628), al vincular y al confirmar: con la relación bloqueada,
+  el producto oculto por la lista o la lectura fallando, el producto queda sin imagen y ni el vínculo ni la confirmación se frenan; la
+  regla de «visible» vive en esa lectura y no se repite en Compras. `PurchasesProductImages` (Bootstrapper) busca la foto en el catálogo del **mayorista**, baja
   los bytes y los sube como archivo propio del distribuidor: no guardes la URL del mayorista. No lo muevas a la transacción del
   inbox: el archivo de Storage no se deshace con ella y un reintento dejaría archivos `Available` sin dueño. Una falla de la foto
   se registra y el producto queda sin imagen; no frena la confirmación ni se reintenta. **El adaptador no tiene prueba automática**

@@ -61,6 +61,8 @@ internal static class SuppliersRegistration
         services.AddScoped<ISupplierRelationshipLookup, SuppliersWholesaleRelationshipLookup>();
         // Spec 2026-12-08: si el proveedor tiene órdenes de compra, para eliminarlo y para el canDelete de su detalle.
         services.AddScoped<ISupplierPurchaseOrders, SupplierPurchaseOrders>();
+        // Tarjeta 611: los vínculos del proveedor con productos propios se borran con él.
+        services.AddScoped<ISupplierDeletionCleanup, SupplierDeletionCleanup>();
         return services;
     }
 

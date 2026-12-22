@@ -256,6 +256,7 @@ internal static class AuthorizationRegistration
                 ProjectsPermissions.Read,
                 ProjectsPermissions.Manage,
                 ProjectsPermissions.Work,
+                ProjectsPermissions.BillingManage,
                 // Spec 2026-11-20 (RRHH fase 1): empleados y contratos los administra quien administra la empresa; ningún otro rol de
                 // sistema los lleva (el salario y los datos bancarios son sensibles).
                 HrPermissions.EmployeeRead,

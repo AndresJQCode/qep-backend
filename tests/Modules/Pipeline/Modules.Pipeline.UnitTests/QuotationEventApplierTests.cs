@@ -615,4 +615,88 @@ public sealed class QuotationEventApplierTests
         var order = Assert.Single(bed.Orders.Items);
         Assert.Equal((survivor, (Guid?)deal.Id), (order.CustomerId, order.DealId));
     }
+
+    // ---- Tarjeta 604: quotations.quotation.deleted.v1 quita el vínculo, una sola vez ----
+
+    [Fact]
+    public async Task ADeletedPrimaryQuotationLeavesItsDealWithoutIt()
+    {
+        var bed = new ApplierBed();
+        var clientId = Guid.CreateVersion7();
+        var quotationId = Guid.CreateVersion7();
+        await bed.Applier.ApplySentAsync(bed.Fact(clientId, quotationId, 1_000m), Later, Ct);
+        var deal = Assert.Single(bed.Deals.Items);
+        var stage = deal.StageId;
+        bed.Audit.Entries.Clear();
+
+        Assert.True(await bed.Applier.ApplyDeletedAsync(new QuotationDeletedFact(bed.TenantId, quotationId), Later.AddHours(1), Ct));
+
+        Assert.Null(deal.PrimaryQuotationId);
+        Assert.Equal(((decimal?)1_000m, stage), (deal.Amount, deal.StageId));
+        Assert.Empty(bed.Quotations.Items);
+        Assert.Equal(
+            [(PipelineAuditActions.QuotationUnlinked, deal.Id, true)],
+            bed.Audit.Entries);
+    }
+
+    [Fact]
+    public async Task ADeletedSecondaryQuotationKeepsThePrimary()
+    {
+        var bed = new ApplierBed();
+        var clientId = Guid.CreateVersion7();
+        var primary = Guid.CreateVersion7();
+        var secondary = Guid.CreateVersion7();
+        await bed.Applier.ApplySentAsync(bed.Fact(clientId, primary, 1_000m), Later, Ct);
+        await bed.Applier.ApplySentAsync(bed.Fact(clientId, secondary, 2_000m), Later.AddMinutes(1), Ct);
+        var deal = Assert.Single(bed.Deals.Items);
+        Assert.Equal(2, bed.Quotations.Items.Count);
+
+        await bed.Applier.ApplyDeletedAsync(new QuotationDeletedFact(bed.TenantId, secondary), Later.AddHours(1), Ct);
+
+        Assert.Equal((Guid?)primary, deal.PrimaryQuotationId);
+        Assert.Equal((decimal?)1_000m, deal.Amount);
+        Assert.Equal(primary, Assert.Single(bed.Quotations.Items).QuotationId);
+    }
+
+    [Fact]
+    public async Task ARepeatedDeletionChangesNothing()
+    {
+        var bed = new ApplierBed();
+        var quotationId = Guid.CreateVersion7();
+        await bed.Applier.ApplySentAsync(bed.Fact(Guid.CreateVersion7(), quotationId), Later, Ct);
+        var fact = new QuotationDeletedFact(bed.TenantId, quotationId);
+        await bed.Applier.ApplyDeletedAsync(fact, Later.AddHours(1), Ct);
+        var auditAfterFirst = bed.Audit.Entries.Count;
+
+        Assert.True(await bed.Applier.ApplyDeletedAsync(fact, Later.AddHours(2), Ct));
+
+        Assert.Equal(auditAfterFirst, bed.Audit.Entries.Count);
+        Assert.Empty(bed.Quotations.Items);
+    }
+
+    [Fact]
+    public async Task ADeletionWithoutASnapshotDoesNothing()
+    {
+        var bed = new ApplierBed();
+
+        Assert.True(await bed.Applier.ApplyDeletedAsync(
+            new QuotationDeletedFact(bed.TenantId, Guid.CreateVersion7()), Later, Ct));
+
+        Assert.Empty(bed.Audit.Entries);
+        Assert.Empty(bed.Deals.Items);
+    }
+
+    [Fact]
+    public async Task ADeletionInATenantWithoutPipelineHasNoEffect()
+    {
+        var bed = new ApplierBed();
+        var quotationId = Guid.CreateVersion7();
+        await bed.Applier.ApplySentAsync(bed.Fact(Guid.CreateVersion7(), quotationId), Later, Ct);
+        bed.Modules.PipelineEnabled = false;
+
+        Assert.False(await bed.Applier.ApplyDeletedAsync(new QuotationDeletedFact(bed.TenantId, quotationId), Later.AddHours(1), Ct));
+
+        Assert.Single(bed.Quotations.Items);
+        Assert.Equal((Guid?)quotationId, Assert.Single(bed.Deals.Items).PrimaryQuotationId);
+    }
 }

@@ -116,23 +116,6 @@ public sealed class ExternalProductWriterTests
     }
 
     [Fact]
-    public async Task FindVariantIdByCodeTrimsAndMatchesInactiveVariants()
-    {
-        var inactive = PricedProduct("ABC-1", active: false);
-        _products.Seed(inactive);
-
-        var found = await Writer().FindVariantIdByCodeAsync(TenantId, " ABC-1 ", CancellationToken.None);
-        var lowercase = await Writer().FindVariantIdByCodeAsync(TenantId, "abc-1", CancellationToken.None);
-        var otherTenant = await Writer().FindVariantIdByCodeAsync(Guid.CreateVersion7(), "ABC-1", CancellationToken.None);
-        var blank = await Writer().FindVariantIdByCodeAsync(TenantId, "   ", CancellationToken.None);
-
-        Assert.Equal(inactive.Variants.Single().Id.Value, found);
-        Assert.Null(lowercase);
-        Assert.Null(otherTenant);
-        Assert.Null(blank);
-    }
-
-    [Fact]
     public async Task CreatedProductHasNoTaxRate()
     {
         await Writer().CreateAsync(Draft(price: null), CancellationToken.None);

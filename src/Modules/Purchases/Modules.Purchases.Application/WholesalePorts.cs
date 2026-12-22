@@ -69,10 +69,24 @@ public interface IWholesaleCatalog
 
     /// <summary>
     /// La foto de cada variante del mayorista que el distribuidor puede ver, por id de variante. Es la única lectura de este
-    /// puerto que <b>no lanza</b>: sin relación que deje ver el catálogo viene vacía, y una variante no visible no viene. La usa
-    /// el detalle de una orden que ya existe, que no puede fallar porque una foto dejó de estar disponible.
+    /// puerto que <b>no lanza</b>: sin relación que deje ver el catálogo viene vacía, y una variante no visible no viene. La usan
+    /// el detalle de una orden que ya existe y <c>CreatedProductImageCopier</c> (al vincular una línea y al confirmar el mayorista):
+    /// ninguno puede fallar porque una foto dejó de estar disponible.
     /// </summary>
     Task<IReadOnlyDictionary<Guid, PurchasesLineImage>> FindVisibleImagesAsync(
+        Guid buyerTenantId,
+        Guid wholesalerTenantId,
+        IReadOnlyCollection<Guid> variantIds,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// El precio de lista (con IVA, <see cref="WholesaleCatalogItem.ListPrice"/>) de cada variante del mayorista que el distribuidor
+    /// puede ver hoy, con la moneda del mayorista (tarjeta 615). Como <see cref="FindVisibleImagesAsync"/>, <b>no lanza</b>: sin
+    /// relación activa, con los precios ocultos (<c>ShowPrices = false</c>) o con una variante fuera de la visibilidad, esa no viene
+    /// y las demás sí. Una sola llamada por mayorista; nunca una por vínculo, ni <see cref="PriceAsync"/> atrapando su 403 y su 422:
+    /// un solo producto oculto dejaría sin costo a los demás de ese mayorista.
+    /// </summary>
+    Task<(string Currency, IReadOnlyDictionary<Guid, WholesaleCatalogItem> Items)> FindVisiblePricesAsync(
         Guid buyerTenantId,
         Guid wholesalerTenantId,
         IReadOnlyCollection<Guid> variantIds,
@@ -133,9 +147,9 @@ public interface IWholesaleOrderIntake
         CancellationToken cancellationToken);
 }
 
-/// <summary>La variante del catálogo propio que se encontró por código o se creó (D-18). <c>ProductId</c> viene sólo si se
-/// creó: una variante hallada por código no se vuelve a leer y nadie lo necesita.</summary>
-public sealed record PurchasesCatalogEntry(Guid VariantId, bool Created, Guid? ProductId);
+/// <summary>La variante del catálogo propio que se creó (D-18) y su producto, el que recibe la foto del mayorista. Siempre es un
+/// producto nuevo: el puerto nunca reutiliza una variante por código (tarjeta 613).</summary>
+public sealed record PurchasesCatalogEntry(Guid VariantId, Guid ProductId);
 
 /// <summary>
 /// La foto de un producto que Compras acaba de crear y falta copiar del catálogo del mayorista (spec 2026-11-21): de qué
@@ -146,7 +160,7 @@ public sealed record PendingProductImage(Guid BuyerTenantId, Guid SupplierTenant
 /// <summary>
 /// Copia la foto de la variante del mayorista al producto nuevo del comprador; adaptador en Bootstrapper sobre Catalog y
 /// Storage. Corre **después** del commit del evento, fuera de la transacción del producto: la foto es un archivo de Storage y
-/// no puede deshacerse con ella. Una falla lanza y quien llama la registra (<c>CopyPendingImagesAsync</c>): lo ya confirmado
+/// no puede deshacerse con ella. Una falla lanza y quien llama la registra (<c>CreatedProductImageCopier</c>): lo ya confirmado
 /// no se deshace por una foto.
 /// </summary>
 public interface IPurchasesProductImages
@@ -155,23 +169,33 @@ public interface IPurchasesProductImages
 }
 
 /// <summary>
-/// El catálogo del comprador para la confirmación del mayorista (D-18); adaptador en Bootstrapper sobre Catalog. Busca por
-/// <paramref name="code"/> exacto (ya recortado) en variantes de cualquier estado y, si no está, crea el producto sin precio
-/// de venta, sin categoría ni tasa, con costo <paramref name="unitCost"/> sin IVA sólo si es mayor que 0.
-/// <para>Exige la transacción de Compras abierta (la abre el procesador del inbox, Task 7). Una falla (índice único en carrera,
-/// nombre o código largo) lanza: quien llama la registra y sigue (ruling X2), así que el adaptador no puede dejar la
-/// transacción abortada ni la entidad fallida en el rastreador (punto de guardado por llamada).</para>
+/// El producto que el vínculo de un producto del mayorista pide crear en el catálogo del comprador (tarjetas 613 y 627): lo que viaja
+/// junto desde el aplicador y el handler de vincular hasta el adaptador. Lleva el tenant y la fecha porque así se traduce al borrador
+/// de Catalog.
+/// </summary>
+public sealed record PurchasesCatalogDraft(
+    Guid TenantId,
+    string Code,
+    string Name,
+    string Currency,
+    decimal? UnitCost,
+    DateTimeOffset OccurredAt);
+
+/// <summary>
+/// El catálogo del comprador para el vínculo de un producto del mayorista (D-18, tarjetas 611 y 613); adaptador en Bootstrapper sobre
+/// Catalog. Crea el producto sin precio de venta, sin categoría ni tasa, con costo <see cref="PurchasesCatalogDraft.UnitCost"/> sin IVA
+/// sólo si es mayor que 0. <b>Nunca busca por código ni reutiliza un producto</b>: emparejar por código fue el cruce que el vínculo evita.
+/// <para>Exige la transacción de Compras abierta (la abre el procesador del inbox o el handler de vincular). Una falla (índice único
+/// en carrera, nombre o código largo) lanza: quien llama la registra y sigue (ruling X2) o la responde, así que el adaptador no puede
+/// dejar la transacción abortada ni la entidad fallida en el rastreador (punto de guardado por llamada).</para>
 /// </summary>
 public interface IPurchasesCatalogWriter
 {
-    Task<PurchasesCatalogEntry> EnsureVariantAsync(
-        Guid tenantId,
-        string code,
-        string name,
-        string currency,
-        decimal? unitCost,
-        DateTimeOffset now,
-        CancellationToken cancellationToken);
+    /// <summary>
+    /// Crea el producto de un vínculo con el código elegido, <b>sin buscar antes por código</b>: un código que ya usa otro producto
+    /// lanza <c>catalog.product.code_taken</c> (<c>DomainException</c>) en vez de reutilizarlo.
+    /// </summary>
+    Task<PurchasesCatalogEntry> CreateVariantAsync(PurchasesCatalogDraft draft, CancellationToken cancellationToken);
 }
 
 /// <summary>

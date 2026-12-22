@@ -20,6 +20,10 @@ public sealed record ListSupplierCatalogQuery(
 /// son chicas y la foto original pesa hasta 8 MB, así que la pantalla usa ésta y cae a <c>ImageUrl</c> si falta; la hoja de
 /// detalle sigue con <c>ImageUrl</c>. null si el archivo no tiene miniatura (nunca se sustituye por el original ni por la de
 /// otra foto). Viaja aun con la lista oculta: no es un monto.</param>
+/// <param name="OwnProduct">BFF (tarjeta 611): a qué producto propio corresponde este producto del proveedor. Siempre presente en
+/// el JSON y <c>null</c> = sin vincular (o con un vínculo cuya variante propia ya no existe): la fila de «Vincular» se pinta de una
+/// vez, sin que la pantalla pida los vínculos aparte. Con <c>Pending</c> el producto propio aún no se crea. Viaja aun con la lista
+/// oculta: no es un monto.</param>
 public sealed record SupplierCatalogItemDto(
     Guid VariantId,
     string Code,
@@ -31,7 +35,8 @@ public sealed record SupplierCatalogItemDto(
     decimal? UnitCost,
     string ProductName = "",
     string? ImageUrl = null,
-    string? ThumbnailUrl = null)
+    string? ThumbnailUrl = null,
+    OwnProductDto? OwnProduct = null)
 {
     // Propiedad y no parámetro del constructor, como UpdateTaxRateRequest.MinimumBase: con `Guid ProductId = default` el esquema de
     // OpenAPI (JsonSchemaExporter) intenta escribir ese valor por defecto y /openapi/v1.json entero responde 500.
@@ -63,7 +68,9 @@ public sealed record SupplierCatalogPageDto(
 public sealed class ListSupplierCatalogHandler(
     IExecutionContext executionContext,
     IPurchasesSupplierLookup suppliers,
-    IWholesaleCatalog wholesaleCatalog)
+    IWholesaleCatalog wholesaleCatalog,
+    ISupplierProductRepository supplierProducts,
+    OwnProductResolver ownProducts)
     : IQueryHandler<ListSupplierCatalogQuery, SupplierCatalogPageDto>
 {
     internal const int DefaultPageSize = 50;
@@ -73,17 +80,18 @@ public sealed class ListSupplierCatalogHandler(
     public async Task<SupplierCatalogPageDto> HandleAsync(ListSupplierCatalogQuery query, CancellationToken cancellationToken)
     {
         PurchasesAuthorization.EnsureAuthorized(executionContext, query.TenantId, PurchasesPermissions.OrderManage);
-        var supplier = await suppliers.FindAsync(query.TenantId, query.SupplierId, cancellationToken)
-            ?? throw PurchasesConflicts.SupplierNotFound(query.SupplierId);
-        var wholesalerTenantId = supplier.LinkedTenantId
-            ?? throw new PurchasesDomainException(
-                PurchasesErrorCodes.SupplierNotLinked, "The supplier is not a wholesaler in QEP.");
+        var wholesalerTenantId = await LinkedSupplierGuard.RequireAsync(
+            suppliers, query.TenantId, query.SupplierId, cancellationToken);
 
         var page = Math.Max(1, query.Page);
         var pageSize = query.PageSize < 1 ? DefaultPageSize : Math.Min(query.PageSize, MaxPageSize);
         var search = string.IsNullOrWhiteSpace(query.Search) ? null : query.Search.Trim();
         var result = await wholesaleCatalog.SearchAsync(
             query.TenantId, wholesalerTenantId, search, query.CategoryId, page, pageSize, cancellationToken);
+
+        var links = await supplierProducts.FindManyAsync(
+            query.TenantId, query.SupplierId, [.. result.Items.Select(item => item.VariantId).Distinct()], cancellationToken);
+        var own = await ownProducts.ResolveAsync(query.TenantId, links, cancellationToken);
 
         var show = result.ShowPrices;
         return new SupplierCatalogPageDto(
@@ -100,7 +108,8 @@ public sealed class ListSupplierCatalogHandler(
                     show ? PurchaseOrderMath.NetOfVat(item.ListPrice, item.TaxRatePercent) : null,
                     item.ProductName,
                     item.ImageUrl,
-                    item.ThumbnailUrl)
+                    item.ThumbnailUrl,
+                    own.GetValueOrDefault(item.VariantId))
                 {
                     ProductId = item.ProductId,
                 })

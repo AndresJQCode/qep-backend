@@ -137,6 +137,11 @@ internal static class ProjectsApiHarness
     public static HttpClient CreateManager(QepApiFactory factory) =>
         CreateClient(factory, SubjectId, TenantId, ProjectsPermissions.Read, ProjectsPermissions.Manage);
 
+    /// <summary>El cliente con <b>sólo</b> <c>projects.billing.manage</c> (tarjeta 631): lo que prueba que el plan de cobro no depende de
+    /// <c>projects.read</c> ni de <c>projects.manage</c>.</summary>
+    public static HttpClient CreateBillingClient(QepApiFactory factory) =>
+        CreateClient(factory, SubjectId, TenantId, ProjectsPermissions.BillingManage);
+
     public static HttpClient CreateReader(QepApiFactory factory) =>
         CreateClient(factory, SubjectId, TenantId, ProjectsPermissions.Read);
 

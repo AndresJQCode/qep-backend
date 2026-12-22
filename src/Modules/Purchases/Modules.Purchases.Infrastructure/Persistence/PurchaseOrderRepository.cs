@@ -85,6 +85,46 @@ internal sealed class PurchaseOrderRepository(PurchasesDbContext dbContext) : IP
         return rows.ToDictionary(row => row.Status, row => row.Count);
     }
 
+    // Una sola consulta por las líneas que cuentan (cantidad confirmada > 0, de una orden Confirmed o Received, de esas variantes);
+    // la suma por pareja y la fecha más reciente se arman acá porque son pocas filas y el estado decide qué suma.
+    public async Task<IReadOnlyList<PurchaseSummary>> SummarizePurchasesAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken)
+    {
+        if (variantIds.Count == 0)
+        {
+            return [];
+        }
+
+        var wanted = variantIds.Select(id => (Guid?)id).ToArray();
+        var rows = await (
+            from order in dbContext.PurchaseOrders.AsNoTracking()
+            where order.TenantId == tenantId
+                && (order.Status == PurchaseOrderStatus.Confirmed || order.Status == PurchaseOrderStatus.Received)
+            from line in order.Lines
+            where wanted.Contains(line.VariantId) && line.ConfirmedQuantity > 0m
+            select new
+            {
+                order.SupplierId,
+                VariantId = line.VariantId!.Value,
+                order.Status,
+                Quantity = line.ConfirmedQuantity!.Value,
+                ConfirmedAt = order.History
+                    .Where(entry => entry.Status == PurchaseOrderStatus.Confirmed)
+                    .Max(entry => (DateTimeOffset?)entry.OccurredAt),
+            }).ToListAsync(cancellationToken);
+
+        return
+        [
+            .. rows
+                .GroupBy(row => (row.SupplierId, row.VariantId))
+                .Select(group => new PurchaseSummary(
+                    group.Key.SupplierId,
+                    group.Key.VariantId,
+                    group.Where(row => row.Status == PurchaseOrderStatus.Received).Sum(row => row.Quantity),
+                    group.Max(row => row.ConfirmedAt))),
+        ];
+    }
+
     private IQueryable<PurchaseOrder> FilteredQuery(
         Guid tenantId,
         Guid? supplierId,

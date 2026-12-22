@@ -324,20 +324,6 @@ public sealed class ExternalProductWriter(
             candidates.FirstOrDefault(rate => rate.Percentage == 0m)?.Id.Value);
     }
 
-    public async Task<Guid?> FindVariantIdByCodeAsync(Guid tenantId, string code, CancellationToken cancellationToken)
-    {
-        var trimmed = code?.Trim();
-        if (string.IsNullOrEmpty(trimmed))
-        {
-            return null;
-        }
-
-        var product = await repository.FindVariantByCodeAsync(tenantId, trimmed, cancellationToken);
-        return product?.Variants
-            .FirstOrDefault(variant => string.Equals(variant.Code, trimmed, StringComparison.Ordinal))
-            ?.Id.Value;
-    }
-
     private sealed record ResolvedOptions(
         IReadOnlyList<Guid> OptionIds,
         IReadOnlyList<IReadOnlyList<Guid>> ValueIds,
