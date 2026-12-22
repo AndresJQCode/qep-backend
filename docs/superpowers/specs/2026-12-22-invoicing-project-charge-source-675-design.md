@@ -167,7 +167,6 @@ Bootstrapper (`src/Bootstrapper/`):
 
 | Archivo | Cambio |
 | --- | --- |
-| `InvoicingBatchItemInvoker.cs` | La marca se lee con el `orderId` del ítem, si hoy la lee de la fila. |
 | `InvoicingOpenInvoiceCheck.cs` | Sólo el comentario: una factura de un cobro no bloquea ningún pedido. |
 | `IntegrationsConnectionInvoiceUsage.cs` | Sólo el comentario: cuenta también las de cobros, y el índice nuevo lleva la misma lista. |
 
@@ -229,7 +228,7 @@ El compilador señala los demás usos. Se arreglan así, sin `!` ni `.Value` sin
 - `InvoiceOrderMark.IsMissingAsync` e `IsStillMarkedAfterAnnulmentAsync`: el patrón suma `OrderId: { } orderId`.
 - `InvoiceSavedRead.IsQueuedAsync`: `row.OrderId is { } orderId && await batches.FindOpenBatchIdAsync(row.TenantId, orderId, …) is not null`.
 - `ResolveInvoiceHandler.TryMarkAsync` y `ConfirmInvoiceAnnulmentHandler.TryUnmarkAsync` reciben el `command.OrderId`.
-- `InvoiceBatchWorker.IsOrderMarkedAsync` recibe el `orderId` de `RecoverAsync`; igual en `InvoicingBatchItemInvoker` si lee el de la fila.
+- `InvoiceBatchWorker.IsOrderMarkedAsync` recibe el `orderId` de `RecoverAsync`. `InvoicingBatchItemInvoker` ya usa el del ítem y no cambia.
 - `InvoiceRepository.ListFreightAsync`: `invoice.OrderId.HasValue && orderIds.Contains(invoice.OrderId.Value)`.
 - `InvoiceBatchViews.FreightsAsync`: ids con `.OfType<Guid>()`.
 - En las pruebas, los ayudantes que reusan `order.OrderId` pasan `order.OrderId!.Value` (son facturas de pedido).
