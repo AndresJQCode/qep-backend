@@ -6853,7 +6853,7 @@ mensaje: nunca el cuerpo, las credenciales, un PDF ni el texto libre de Coordina
 | V-2 | Resuelta: el PDF viene en `pdf_rotulo` (guía) y `rotulos` (rótulo); `pdf_guia` no se guarda | `CoordinadoraApiClient` |
 | V-3 | Resuelta: `recaudos` es un arreglo. Falta la forma de sus elementos | `CoordinadoraGuideBuilder` |
 | V-4 | `Cotizador.cotizar` por JSON-RPC con `params: {"p": …}` y la forma de su `result` | `CoordinadoraApiClient.QuoteAsync` |
-| V-5 (abierta) | El contrato JSON-RPC de `Guias.rastreoSimple`. Además, qué contesta `Guias.anularGuia` a una guía ya anulada o que no se puede anular | `CoordinadoraApiClient.TrackAsync`, `CancelGuideAsync` |
+| V-5 (abierta) | El contrato JSON-RPC de `Guias.rastreoSimple` | `CoordinadoraApiClient.TrackAsync` |
 
 ### Contratos de servicio (cobros recurrentes)
 

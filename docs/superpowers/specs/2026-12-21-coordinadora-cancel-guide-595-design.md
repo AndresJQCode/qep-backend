@@ -110,7 +110,8 @@ objeto con `error: true` (rechazo) → `!isUsable(result)` (sin respuesta, con e
 ### 2.3 Caso de uso (`Application`, `CancelCoordinadoraShipmentHandler`)
 
 Se conserva el flujo (autorización doble, miembro activo, fila viva, `EnsureCreated`, credenciales, llamada, `MarkCancelled`, auditoría en
-el mismo guardado). Cambian dos cosas:
+el mismo guardado). Desde el miembro activo en adelante corre dentro de una transacción con `LockOrderAsync`: la fila se lee con el candado
+ya tomado y el commit va después de guardar. Un rechazo o una falla salen sin commit. Cambian además dos cosas:
 
 1. **La llamada y el guardado corren con `CancellationToken.None`**, como en `CreateCoordinadoraShipmentHandler`: anular es irreversible
    afuera, y con el token del request una pestaña cerrada dejaría la guía anulada en Coordinadora y `Created` en QEP. El tope lo pone el
@@ -122,9 +123,12 @@ el mismo guardado). Cambian dos cosas:
 - **Una anulación sin respuesta pudo haberse hecho.** La fila sigue `Created` y la persona puede volver a intentar: repetir no genera otra
   guía. Si Coordinadora contesta `true` también a la segunda, se corrige sola. Si contesta un error, es un 422 y la fila queda `Created` sin
   camino a `Cancelled`, porque `/resolve` sólo sale de `Unknown`. Qué contesta no está verificado: ver DP-1.
-- **Dos `/cancel` simultáneos** pueden llamar dos veces. No se toma el candado del pedido durante la llamada (el repo nunca llama a
-  Coordinadora dentro de una transacción) ni se crea un reclamo: no se cobra nada y las dos escriben el mismo estado final en la misma fila.
-  El costo posible es una segunda entrada de auditoría o un 422 en la que perdió.
+- **Dos `/cancel` simultáneos llaman una sola vez.** La llamada corre dentro del candado del pedido, como el sellado de `Invoicing`: el
+  segundo espera, relee, no ve una guía viva y responde `404 coordinadora.shipment.not_found`, como cualquier `/cancel` posterior. Si el
+  primero terminó en rechazo o sin respuesta, la fila sigue `Created` y el segundo sí llama. El costo: una conexión de base retenida mientras
+  Coordinadora contesta (30 s como mucho), y un «Generar guía» del mismo pedido espera ese mismo tiempo.
+- **El texto de un rechazo no sale de QEP.** El mensaje de la excepción llega al log y a `platform.request_failures`, así que el `detail` del
+  422 de anular y del rótulo lleva sólo el código seguro (`qep-frontend` decide por `code`, nunca por `detail`).
 - **No se audita el rechazo ni la falla**, como hoy: la fila no cambia. Queda el `Warning` del cliente.
 
 ### 2.5 Contrato HTTP y arquitectura
