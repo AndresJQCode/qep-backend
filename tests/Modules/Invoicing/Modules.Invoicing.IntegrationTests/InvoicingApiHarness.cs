@@ -568,25 +568,52 @@ internal sealed class InvoicingWorld : IAsyncDisposable
         Guid connectionId, string status, Guid? tenantId = null, NpgsqlTransaction? within = null)
     {
         var orderId = Guid.CreateVersion7();
+        await InsertInvoiceAsync(connectionId, status, "siigo", "Order", orderId, projectChargeId: null, tenantId, within);
+        return orderId;
+    }
+
+    /// <summary>Como <see cref="SeedInvoiceAsync"/>, pero de un Cobro de proyecto inventado: sin pedido. Devuelve el id del cobro.</summary>
+    public async Task<Guid> SeedProjectChargeInvoiceAsync(Guid connectionId, string status, string providerKey = "siigo")
+    {
+        var chargeId = Guid.CreateVersion7();
+        await InsertInvoiceAsync(connectionId, status, providerKey, "ProjectCharge", orderId: null, chargeId, tenantId: null, within: null);
+        return chargeId;
+    }
+
+    private async Task InsertInvoiceAsync(
+        Guid connectionId,
+        string status,
+        string providerKey,
+        string kind,
+        Guid? orderId,
+        Guid? projectChargeId,
+        Guid? tenantId,
+        NpgsqlTransaction? within)
+    {
+        var sourceId = orderId ?? projectChargeId!.Value;
         const string Sql =
             """
             INSERT INTO invoicing.invoices (id, tenant_id, provider_key, connection_id, stale_after, send_lease, missing_resolution_delay,
-                order_id, kind, status, idempotency_key, request_json, error_code, attempts, order_version, order_changed, sending_since,
-                created_by, created_at, updated_at, provider_invoice_id, number)
-            VALUES (gen_random_uuid(), @tenant, 'siigo', @connection, interval '24 hours', interval '8 minutes', interval '10 minutes',
-                @order, 'Order', @status, @key, '{}', NULL,
+                order_id, project_charge_id, kind, status, idempotency_key, request_json, error_code, attempts, order_version, order_changed,
+                sending_since, created_by, created_at, updated_at, provider_invoice_id, number)
+            VALUES (gen_random_uuid(), @tenant, @provider, @connection, interval '24 hours', interval '8 minutes', interval '10 minutes',
+                @order, @charge, @kind, @status, @key, '{}', NULL,
                 1, 1, false, CASE WHEN @status = 'Pending' THEN now() - interval '5 minutes' END, gen_random_uuid(),
                 now() - interval '10 minutes', now() - interval '5 minutes',
-                CASE WHEN @status IN ('Created', 'Stamped', 'StampRejected', 'Annulled') THEN 'seed-' || @order::text END,
+                CASE WHEN @status IN ('Created', 'Stamped', 'StampRejected', 'Annulled') THEN 'seed-' || @source::text END,
                 CASE WHEN @status IN ('Created', 'Stamped', 'StampRejected', 'Annulled') THEN 'FV-1-123' END)
             """;
         (string Name, object Value)[] parameters =
         [
             ("tenant", tenantId ?? TenantId),
+            ("provider", providerKey),
             ("connection", connectionId),
-            ("order", orderId),
+            ("order", (object?)orderId ?? DBNull.Value),
+            ("charge", (object?)projectChargeId ?? DBNull.Value),
+            ("source", sourceId),
+            ("kind", kind),
             ("status", status),
-            ("key", $"seed-{orderId:N}"[..24]),
+            ("key", $"seed-{sourceId:N}"[..24]),
         ];
         if (within is null)
         {
@@ -602,8 +629,6 @@ internal sealed class InvoicingWorld : IAsyncDisposable
 
             await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
         }
-
-        return orderId;
     }
 
     /// <summary>Una falla sembrada a mano, sin llamar al proveedor, con datos inventados.</summary>
