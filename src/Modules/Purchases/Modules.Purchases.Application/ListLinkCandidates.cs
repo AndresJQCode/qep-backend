@@ -41,7 +41,7 @@ public sealed class ListLinkCandidatesHandler(
     {
         ArgumentNullException.ThrowIfNull(query);
         PurchasesAuthorization.EnsureAuthorized(executionContext, query.TenantId, PurchasesPermissions.OrderManage);
-        var (_, wholesalerTenantId) = await LinkedSupplierGuard.RequireAsync(
+        var wholesalerTenantId = await LinkedSupplierGuard.RequireAsync(
             suppliers, query.TenantId, query.SupplierId, cancellationToken);
 
         var priced = await wholesaleCatalog.PriceAsync(

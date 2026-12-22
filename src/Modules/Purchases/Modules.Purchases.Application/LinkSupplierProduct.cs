@@ -86,7 +86,7 @@ public sealed class LinkSupplierProductHandler(
         PurchasesAuthorization.EnsureAuthorized(executionContext, command.TenantId, PurchasesPermissions.OrderManage);
         await validator.ValidateAndThrowAsync(command, cancellationToken);
 
-        var (_, wholesalerTenantId) = await LinkedSupplierGuard.RequireAsync(
+        var wholesalerTenantId = await LinkedSupplierGuard.RequireAsync(
             suppliers, command.TenantId, command.SupplierId, cancellationToken);
         // Valida la relación activa y que el producto sea visible; de paso da el código del proveedor, que el vínculo guarda de foto.
         var priced = await wholesaleCatalog.PriceAsync(

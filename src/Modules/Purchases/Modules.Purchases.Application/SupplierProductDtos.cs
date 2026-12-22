@@ -12,8 +12,9 @@ public sealed record OwnProductDto(Guid? VariantId, string Code, string Name, bo
 /// <summary>Un producto propio que el comprador puede elegir al vincular.</summary>
 /// <remarks>BFF: <c>SameCode</c> sólo avisa que el código propio es igual al del proveedor; nunca viene elegido, porque dos
 /// productos distintos pueden compartir código y elegir por código fue justo el cruce que esta tarjeta evita. <c>Stock</c> es el
-/// existente propio sumado entre bodegas: <c>null</c> = sin inventario (el módulo apagado o el producto no lo maneja), 0 = lo
-/// maneja y no hay saldo; la pantalla no distingue más. <c>SupplierNames</c> son los proveedores que ya le venden este producto,
+/// existente propio sumado entre bodegas: <c>null</c> = sin dato de inventario (el módulo apagado, el producto no lo maneja o quien
+/// consulta no tiene <c>wms.stock.read</c>), 0 = lo maneja y no hay saldo. La pantalla no distingue entre esos motivos del
+/// <c>null</c> y sólo deja la celda vacía: le basta, y separarlos filtraría a quien no puede leer el WMS que el módulo está encendido. <c>SupplierNames</c> son los proveedores que ya le venden este producto,
 /// para que el comprador vea que el mismo producto propio ya tiene otro origen.</remarks>
 public sealed record LinkCandidateDto(
     Guid VariantId,

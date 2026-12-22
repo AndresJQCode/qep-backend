@@ -11,16 +11,15 @@ namespace Modules.Purchases.Application;
 /// </summary>
 public static class LinkedSupplierGuard
 {
-    public static async Task<(PurchasesSupplierRef Supplier, Guid WholesalerTenantId)> RequireAsync(
+    /// <summary>Devuelve el tenant del mayorista del proveedor.</summary>
+    public static async Task<Guid> RequireAsync(
         IPurchasesSupplierLookup suppliers, Guid tenantId, Guid supplierId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(suppliers);
         var supplier = await suppliers.FindAsync(tenantId, supplierId, cancellationToken)
             ?? throw PurchasesConflicts.SupplierNotFound(supplierId);
-        var wholesalerTenantId = supplier.LinkedTenantId
+        return supplier.LinkedTenantId
             ?? throw new PurchasesDomainException(
                 PurchasesErrorCodes.SupplierNotLinked, "The supplier is not a wholesaler in QEP.");
-
-        return (supplier, wholesalerTenantId);
     }
 }

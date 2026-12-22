@@ -80,7 +80,7 @@ public sealed class ListSupplierCatalogHandler(
     public async Task<SupplierCatalogPageDto> HandleAsync(ListSupplierCatalogQuery query, CancellationToken cancellationToken)
     {
         PurchasesAuthorization.EnsureAuthorized(executionContext, query.TenantId, PurchasesPermissions.OrderManage);
-        var (_, wholesalerTenantId) = await LinkedSupplierGuard.RequireAsync(
+        var wholesalerTenantId = await LinkedSupplierGuard.RequireAsync(
             suppliers, query.TenantId, query.SupplierId, cancellationToken);
 
         var page = Math.Max(1, query.Page);

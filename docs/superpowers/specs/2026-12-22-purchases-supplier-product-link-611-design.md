@@ -49,7 +49,7 @@ Agregado nuevo `SupplierProduct` en `Modules.Purchases.Domain`, con id `Supplier
 - **pendiente** (`IsPending`): `VariantId` nulo; nombre y código propios elegidos, para crear el producto cuando el mayorista confirme.
 
 Métodos: `Create(tenantId, supplierId, supplierVariantId, supplierCode, now)` privado, expuesto por `LinkedTo(..., variantId, now)` y
-`ForNewProduct(..., name, code, now)`; y `LinkTo(variantId, now)` / `LinkToNew(name, code, now)`, que cambian el destino. Recorta textos.
+`ForNewProduct(..., name, code, now)`; y `LinkTo(variantId, now)` / `LinkToNewProduct(name, code, now)`, que cambian el destino. Recorta textos.
 Constantes `NewProductNameMaxLength = 200` y `NewProductCodeMaxLength = 60`: las de `Product.NameMaxLength` y `Product.CodeMaxLength`, que
 Purchases no puede ver; las amarra una prueba en `Bootstrapper.UnitTests`.
 
@@ -120,8 +120,9 @@ es un monto, así que viaja también con la lista de precios oculta.
   `2-vincular` (busca «guante» y aparece «Interruptor sencillo blanco · Mismo código: revisa») y de ahí saca `2b` el nombre de quien usa el
   código. No hay ningún campo que la proponga como elegida (CA-4).
 - `sameCode`: igualdad exacta con mayúsculas, como el índice único de Catalog.
-- `stock`: `on_hand` del dueño propio (`wms.owners.kind = 'Self'`) sumado entre bodegas. Nulo si el módulo `wms` está apagado o el producto
-  no maneja inventario; **0** si maneja y no hay saldo.
+- `stock`: `on_hand` del dueño propio (`wms.owners.kind = 'Self'`) sumado entre bodegas. Nulo si el módulo `wms` está apagado, el producto
+  no maneja inventario **o quien consulta no tiene `wms.stock.read`** (desviación revisada: `purchases.order.manage` sola no abre lo que el WMS
+  protege, y la pantalla no distingue los motivos); **0** si maneja y no hay saldo.
 - `supplierNames`: proveedores con un `SupplierProduct` hacia esa variante, sin repetir y por nombre. Los externos aparecen con la rebanada 3.
 - `suggestedCode` (`OwnCodeSuggester`, Application): el del mayorista si está libre; si no, `001-2`, `001-3`… hasta el primero libre, recortando
   la base para no pasar de 60. Libre = no lo usa una variante propia ni otro vínculo pendiente. Prueba candidatos por lotes.

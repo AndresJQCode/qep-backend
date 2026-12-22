@@ -10,8 +10,8 @@ namespace Bootstrapper;
 /// Wms → Purchases (puerto <see cref="IPurchasesStockReader"/>, tarjeta 611), sólo lectura: el existente propio de cada variante
 /// para los candidatos de «Vincular». Compras no referencia al WMS, así que el composition root lee <c>wms.v_stock_summary
 /// (tenant_id, owner_id, variant_id, on_hand)</c> y <c>wms.owners (id, tenant_id, kind)</c> por nombre de columna sobre la
-/// conexión del <see cref="PurchasesDbContext"/>, como <see cref="PurchasesReceivingModeReader"/>: renombrarlas compila y deja los
-/// candidatos sin stock (lo amarra <c>SupplierProductApiTests.CandidatesMarkTheSameCodeAndSuggestAFreeOne</c>). Una sola consulta
+/// conexión del <see cref="PurchasesDbContext"/>, como <see cref="PurchasesReceivingModeReader"/>: renombrarlas compila y la consulta falla
+/// en ejecución (42703, un 500; lo amarra <c>SupplierProductApiTests.CandidatesMarkTheSameCodeAndSuggestAFreeOne</c>). Una sola consulta
 /// para todas las variantes. Suma entre bodegas el dueño propio (<c>kind = 'Self'</c>): el stock en consignación de un cliente no
 /// es del distribuidor. Devuelve <c>null</c> con el módulo <c>wms</c> del tenant apagado: una fila vieja no cuenta como inventario.
 /// </summary>
