@@ -626,6 +626,25 @@ internal sealed class FakeProjectAdvanceWaiverRepository : IProjectAdvanceWaiver
 
 /// <summary>La lectura del anticipo armada con los dobles de borde (el plan, los cobros y las exigencias quitadas): lo que las pruebas
 /// que no miran el anticipo necesitan sin repetir el constructor.</summary>
+/// <summary>Los ajustes de cobro en memoria (spec 2026-12-22, tarjeta 645). Con <c>Stored</c> el handler los encuentra y los cambia como la
+/// base seguiría el agregado con seguimiento; <c>Added</c> son los que un caso de uso crea. La carrera y el token de versión son de la base y
+/// se prueban contra Postgres (<c>ProjectTeamPersistenceTests</c>).</summary>
+internal sealed class FakeProjectBillingSettingsRepository : IProjectBillingSettingsRepository
+{
+    public List<ProjectBillingSettings> Stored { get; } = [];
+
+    public List<ProjectBillingSettings> Added { get; } = [];
+
+    public Task<ProjectBillingSettings?> FindAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
+        Task.FromResult(Stored.FirstOrDefault(settings => settings.TenantId == tenantId && settings.ProjectId == projectId));
+
+    public void Add(ProjectBillingSettings settings)
+    {
+        Added.Add(settings);
+        Stored.Add(settings);
+    }
+}
+
 internal static class TestAdvanceReader
 {
     public static ProjectAdvanceReader Create(
