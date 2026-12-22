@@ -261,10 +261,11 @@ public sealed class PurchaseOrderLinkApiTests(SharedPurchasesHost host) : IClass
         Assert.Equal(1, await VariantsWithCodeAsync(buyerTenant, "JAB-NUEVO"));
     }
 
-    // Tarjeta 628: la foto sólo se copia si el comprador la puede ver. La lectura corre fuera de una sesión (como la del procesador de
-    // eventos) y, con la relación bloqueada, no trae la variante; el vínculo con un producto nuevo se guarda igual.
+    // Tarjeta 628: la lectura de fotos visibles (la que filtra el copiador) corre fuera de una sesión, como en el procesador de eventos,
+    // y con la relación bloqueada no trae la variante; el vínculo con un producto nuevo se guarda igual. Que el copiador no copie lo
+    // cubren las pruebas unitarias: aquí no se mira Storage.
     [Fact]
-    public async Task ABlockedRelationshipHidesThePhotoButTheNewProductIsLinked()
+    public async Task ABlockedRelationshipHidesThePhotoFromTheReadAndTheNewProductIsLinked()
     {
         using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
         var buyerTenant = world.BuyerTenant.TenantId;

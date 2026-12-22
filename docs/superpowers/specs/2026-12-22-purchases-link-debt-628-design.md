@@ -263,10 +263,10 @@ Cada paso es un commit. PowerShell, desde el worktree. Los comandos usan las abr
 3. Otra prueba del aplicador: `AFailedVisibilityCheckSkipsThePhotoAndNeverThrows`. Con la lectura fallando, `CopyPendingImagesAsync` no lanza y no copia.
    Protege que la lectura quede dentro del `try`: se comprueba en rojo sacándola de ahí un momento.
 4. Verde: `dotnet test UNIT --filter "FullyQualifiedName~LinkPurchaseOrderLineHandlerTests|FullyQualifiedName~WholesaleOrderEventApplierTests"`.
-5. Integración, en `PurchaseOrderLinkApiTests`: `ABlockedRelationshipHidesThePhotoButTheNewProductIsLinked`. En un scope sin sesión (como el del
+5. Integración, en `PurchaseOrderLinkApiTests`: `ABlockedRelationshipHidesThePhotoFromTheReadAndTheNewProductIsLinked`. En un scope sin sesión (como el del
    procesador), `IWholesaleCatalog.FindVisibleImagesAsync` trae `world.VariantB`; tras `world.BlockRelationshipAsync()` no la trae, y vincular con
    `newProduct` responde 200. No nace en rojo: protege algo que el copiador callaría, una lectura que lanzara sin sesión dejaría a todos sin foto.
-   `dotnet test INT --filter "FullyQualifiedName~ABlockedRelationshipHidesThePhotoButTheNewProductIsLinked"`.
+   `dotnet test INT --filter "FullyQualifiedName~ABlockedRelationshipHidesThePhotoFromTheReadAndTheNewProductIsLinked"`.
 6. En la viñeta de la foto de la regla: la foto se copia sólo si `FindVisibleImagesAsync` trae la variante, al vincular y al confirmar; si no, o si la lectura
    falla, el producto queda sin imagen y ni el vínculo ni la confirmación se frenan.
 7. Commit: `fix(purchases): skip the wholesaler photo the buyer can no longer see (628)`.
