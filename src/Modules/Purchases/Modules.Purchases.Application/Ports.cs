@@ -151,7 +151,14 @@ public interface IPurchasesSupplierLookup
 /// Una variante del catálogo con lo que la línea copia: código, nombre visible y tasa de IVA actual (0 sin tasa).
 /// <c>TracksInventory</c> es si el producto maneja inventario (tarjeta 611: el stock propio sólo se muestra a quien lo maneja).
 /// </summary>
-public sealed record PurchasesVariantRef(Guid VariantId, string Code, string Name, decimal TaxRatePercent, bool TracksInventory = true);
+public sealed record PurchasesVariantRef(
+    Guid VariantId, string Code, string Name, decimal TaxRatePercent, bool TracksInventory = true, Guid ProductId = default);
+
+/// <summary>
+/// Una variante de un producto propio como la lista de proveedores la dibuja (tarjeta 615): <c>OptionsName</c> son los valores de
+/// opción unidos con « / » (<c>M / Azul</c>), nulo si el producto no tiene opciones.
+/// </summary>
+public sealed record PurchasesProductVariant(Guid VariantId, string? OptionsName, bool TracksInventory);
 
 /// <summary>La foto de una línea ya resuelta: la URL pública y la de la miniatura del mismo archivo; <c>null</c> sin foto.</summary>
 public sealed record PurchasesLineImage(string? ImageUrl, string? ThumbnailUrl);
@@ -180,6 +187,13 @@ public interface IPurchasesCatalogLookup
     Task<PurchasesVariantRef?> FindVariantByCodeAsync(Guid tenantId, string code, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Las variantes del producto, <b>por posición</b>, en una sola lectura (tarjeta 615), o <c>null</c> si el producto no es del
+    /// tenant: el handler lo responde 404 <c>catalog.product.not_found</c>.
+    /// </summary>
+    Task<IReadOnlyList<PurchasesProductVariant>?> FindProductVariantsAsync(
+        Guid tenantId, Guid productId, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Hasta <paramref name="take"/> variantes propias en cualquier estado (D-6), por nombre del producto. <paramref name="search"/>
     /// busca en nombre, código y código de barras exacto; sin texto trae las primeras. Es la misma búsqueda del selector de
     /// variantes del WMS (<c>CatalogVariantSearch</c>).
@@ -196,6 +210,18 @@ public interface IPurchasesCatalogLookup
 public interface IPurchasesStockReader
 {
     Task<IReadOnlyDictionary<Guid, decimal>?> FindOnHandAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Lo que el ledger del WMS dice que entró de cada proveedor (tarjeta 615): la suma de las entradas reales de inventario ligadas a
+/// órdenes de compra de ese proveedor, por <c>(supplierId, variantId)</c>. Adaptador en Bootstrapper por SQL por nombre sobre el
+/// esquema del WMS: Compras no lo referencia ni el WMS referencia a Compras. Devuelve <c>null</c> con el módulo <c>wms</c> apagado
+/// (no hay inventario que leer: quien llama cae a lo confirmado en las órdenes recibidas). Una pareja sin entradas no viene.
+/// </summary>
+public interface IPurchasesReceiptsReader
+{
+    Task<IReadOnlyDictionary<(Guid SupplierId, Guid VariantId), decimal>?> SumReceivedAsync(
         Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken);
 }
 
