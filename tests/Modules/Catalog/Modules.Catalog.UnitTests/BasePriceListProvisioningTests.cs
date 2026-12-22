@@ -15,10 +15,11 @@ public sealed class BasePriceListProvisioningTests
     private static readonly DateTimeOffset Now = new(2026, 12, 18, 12, 0, 0, TimeSpan.Zero);
 
     private readonly FakePriceLists _priceLists = new();
+    private readonly FakeSeedStore _seeds = new();
     private readonly RecordingUnitOfWork _unitOfWork = new();
     private readonly RecordingAudit _audit = new();
 
-    private BasePriceListProvisioning Provisioning() => new(_priceLists, _unitOfWork, _audit, new FixedClock());
+    private BasePriceListProvisioning Provisioning() => new(_priceLists, _seeds, _unitOfWork, _audit, new FixedClock());
 
     private static PriceList ListOf(Guid tenantId, string name) =>
         PriceList.Create(tenantId, name, 5m, PriceListVisibility.AllActive, [], Now);
@@ -57,7 +58,7 @@ public sealed class BasePriceListProvisioningTests
     }
 
     [Fact]
-    public async Task DoesNothingWhenTheTenantAlreadyHasAList()
+    public async Task ATenantWithAListOnlyGetsTheMark()
     {
         _priceLists.Items.Add(ListOf(TenantId, "Mayoristas"));
 
@@ -66,7 +67,62 @@ public sealed class BasePriceListProvisioningTests
         Assert.Null(id);
         Assert.Equal("Mayoristas", Assert.Single(_priceLists.Items).Name);
         Assert.Empty(_audit.Entries);
+        Assert.Equal(1, _unitOfWork.Saves);
+        Assert.Equal(TenantId, Assert.Single(_seeds.Marked));
+    }
+
+    [Fact]
+    public async Task SeedingOnceCreatesTheBaseListAndMarksTheTenant()
+    {
+        var id = await Provisioning().SeedBaseListOnceAsync(TenantId, TestContext.Current.CancellationToken);
+
+        var list = Assert.Single(_priceLists.Items);
+        Assert.Equal(id, list.Id.Value);
+        Assert.Equal("Lista base", list.Name);
+        Assert.Equal(0m, list.AdjustmentPercent);
+        Assert.Equal(list.Id.Value.ToString(), Assert.Single(_audit.Entries).ResourceId);
+        Assert.Equal(TenantId, Assert.Single(_seeds.Marked));
+        Assert.Equal(1, _unitOfWork.Saves);
+        Assert.Equal(1, _unitOfWork.Commits);
+    }
+
+    [Fact]
+    public async Task SeedingOnceDoesNotReviveADeletedList()
+    {
+        _seeds.Marked.Add(TenantId);
+
+        var id = await Provisioning().SeedBaseListOnceAsync(TenantId, TestContext.Current.CancellationToken);
+
+        Assert.Null(id);
+        Assert.Empty(_priceLists.Items);
+        Assert.Empty(_audit.Entries);
         Assert.Equal(0, _unitOfWork.Saves);
+    }
+
+    [Fact]
+    public async Task SeedingOnceMarksATenantThatAlreadyHasAList()
+    {
+        _priceLists.Items.Add(ListOf(TenantId, "Mayoristas"));
+
+        var id = await Provisioning().SeedBaseListOnceAsync(TenantId, TestContext.Current.CancellationToken);
+
+        Assert.Null(id);
+        Assert.Equal("Mayoristas", Assert.Single(_priceLists.Items).Name);
+        Assert.Empty(_audit.Entries);
+        Assert.Equal(TenantId, Assert.Single(_seeds.Marked));
+    }
+
+    [Fact]
+    public async Task TurningOnWholesaleAgainCreatesTheListEvenWhenMarked()
+    {
+        _seeds.Marked.Add(TenantId);
+
+        var id = await Provisioning().EnsureBaseListAsync(TenantId, TestContext.Current.CancellationToken);
+
+        Assert.NotNull(id);
+        Assert.Equal("Lista base", Assert.Single(_priceLists.Items).Name);
+        Assert.Single(_audit.Entries);
+        Assert.Equal(TenantId, Assert.Single(_seeds.Marked));
     }
 
     [Fact]
@@ -78,6 +134,19 @@ public sealed class BasePriceListProvisioningTests
 
         Assert.NotNull(id);
         Assert.Equal("Lista base", Assert.Single(_priceLists.Items, list => list.TenantId == TenantId).Name);
+    }
+
+    private sealed class FakeSeedStore : IBasePriceListSeedStore
+    {
+        public HashSet<Guid> Marked { get; } = [];
+
+        public Task<bool> IsSeededAsync(Guid tenantId, CancellationToken cancellationToken) =>
+            Task.FromResult(Marked.Contains(tenantId));
+
+        public Task<IReadOnlySet<Guid>> SeededTenantIdsAsync(CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlySet<Guid>>(Marked);
+
+        public void Add(Guid tenantId, DateTimeOffset seededAt) => Marked.Add(tenantId);
     }
 
     private sealed class FixedClock : IClock

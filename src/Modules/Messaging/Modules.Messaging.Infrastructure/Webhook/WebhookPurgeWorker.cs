@@ -24,27 +24,13 @@ internal sealed partial class WebhookPurgeWorker(
     [LoggerMessage(Level = LogLevel.Error, Message = "Webhook purge failed; it runs again on the next interval.")]
     private static partial void LogFailed(ILogger logger, Exception exception);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        using var timer = new PeriodicTimer(TimeSpan.FromHours(Math.Max(1, options.Value.PurgeIntervalHours)));
-        do
-        {
-            try
-            {
-                await Task.Yield();
-                await DrainAsync(stoppingToken);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception exception)
-            {
-                LogFailed(logger, exception);
-            }
-        }
-        while (await timer.WaitForNextTickAsync(stoppingToken));
-    }
+    // Card 594: the loop is the shared one (PeriodicLoop, which also yields before the first tick).
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        PeriodicLoop.RunAsync(
+            PeriodicSchedule.Immediately(nameof(WebhookPurgeWorker), TimeSpan.FromHours(Math.Max(1, options.Value.PurgeIntervalHours))),
+            DrainAsync,
+            exception => LogFailed(logger, exception),
+            stoppingToken);
 
     /// <summary>Una pasada completa, lote por lote hasta que un lote sale incompleto: internal para las pruebas (P10).</summary>
     internal async Task DrainAsync(CancellationToken cancellationToken)

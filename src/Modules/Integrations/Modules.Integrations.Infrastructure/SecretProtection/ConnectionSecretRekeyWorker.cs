@@ -59,33 +59,24 @@ internal sealed partial class ConnectionSecretRekeyWorker(
         Message = "Connection secret rekey failed; it runs again on the next interval.")]
     private static partial void LogFailed(ILogger logger, Exception exception);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        try
-        {
-            // StartAsync corre ExecuteAsync hasta el primer await: sin esto, una base lenta frenaría el
-            // arranque del host.
-            await Task.Yield();
-            try
+    // Card 594: the loop is the shared one (PeriodicLoop; it yields first, so a slow database does not hold back the host start).
+    // FirstRunCompletion completes in a finally of the tick, so it also does when the first run fails.
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        PeriodicLoop.RunAsync(
+            PeriodicSchedule.Immediately(nameof(ConnectionSecretRekeyWorker), Interval),
+            async cancellationToken =>
             {
-                await RunSafelyAsync(stoppingToken);
-            }
-            finally
-            {
-                _firstRun.TrySetResult();
-            }
-
-            using var timer = new PeriodicTimer(Interval);
-            while (await timer.WaitForNextTickAsync(stoppingToken))
-            {
-                await RunSafelyAsync(stoppingToken);
-            }
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-            // El host se apaga: no es una falla.
-        }
-    }
+                try
+                {
+                    await RunOnceAsync(cancellationToken);
+                }
+                finally
+                {
+                    _firstRun.TrySetResult();
+                }
+            },
+            exception => LogFailed(logger, exception),
+            stoppingToken);
 
     internal async Task<RekeyRunResult> RunOnceAsync(CancellationToken cancellationToken)
     {
@@ -136,18 +127,6 @@ internal sealed partial class ConnectionSecretRekeyWorker(
 
         LogFinished(logger, reencrypted, skipped);
         return new RekeyRunResult(reencrypted, skipped);
-    }
-
-    private async Task RunSafelyAsync(CancellationToken cancellationToken)
-    {
-        try
-        {
-            await RunOnceAsync(cancellationToken);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-        {
-            LogFailed(logger, exception);
-        }
     }
 
     /// <summary>

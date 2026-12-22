@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Authorization.Application;
+using Modules.Catalog.Application;
 using Modules.Tenancy.Domain;
 using Modules.Tenancy.Infrastructure.Persistence;
 using Npgsql;
@@ -75,6 +76,14 @@ internal static class RoleTemplateTestSupport
             $"/api/v1/tenants/{tenant.TenantId}/authorization/roles", Ct);
         Assert.NotNull(roles);
         return roles;
+    }
+
+    internal static async Task<IReadOnlyList<PriceListSummaryDto>> ListPriceListsAsync(
+        WebApplicationFactory<Program> factory, Guid tenantId)
+    {
+        using var client = StubClient(factory, Guid.CreateVersion7(), tenantId, "catalog.price_list.manage");
+        var lists = await client.GetFromJsonAsync<PriceListsResponse>($"/api/v1/tenants/{tenantId}/catalog/price-lists", Ct);
+        return lists!.Items;
     }
 
     // Saltea la vuelta de invitar-aceptar, como CachedAuthorizationTests: la aceptación tiene su propia prueba.

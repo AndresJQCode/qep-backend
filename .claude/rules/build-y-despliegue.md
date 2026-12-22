@@ -26,6 +26,9 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   lo detecta en el contenedor real y se pone en rojo si falta, o si queda una entrada que ya no está registrada. La
   clasificación lleva su evidencia (archivo, línea y mecanismo: `SKIP LOCKED`, lease, advisory lock, `DELETE` por corte…).
   `Unsafe` se puede listar, pero `MoreThanOneReplicaRequiresNoUnsafeEntry` bloquea `replicas > 1` mientras quede uno.
+  Junto a él va `PeriodicWorkerGuardInventory` (`tests/ArchitectureTests/ArchitectureTests/`, tarjeta 594): todo worker periódico
+  declara ahí qué hace con la guarda de eliminación y la de módulo, y `PeriodicWorkerGuardInventoryTests` lo detecta en el IL. Si una
+  evidencia de `MultiReplicaInventory` cita una línea de un worker que migraste a `PeriodicLoop`, actualízala en el mismo commit.
 - **Una inicialización nueva al arrancar va dentro del lambda de `RunUnderStartupLockAsync` en `Program.cs`, nunca
   después.** Fuera del candado de arranque (advisory lock `(20261113, 1)`, tomado sondeando con `pg_try_advisory_xact_lock`, `StartupLock.cs`), dos pods la corren a
   la vez. Lo que dicen los logs 4108, 4109 y 4110 está en el mismo § del README.

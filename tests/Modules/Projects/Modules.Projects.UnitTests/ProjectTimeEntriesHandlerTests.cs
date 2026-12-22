@@ -70,12 +70,21 @@ public sealed class ProjectTimeEntriesHandlerTests
             project.Resume(Now);
         }
 
-        var entry = project.LogTime(project.Stories[storyIndex].Id, memberId, date ?? Yesterday, minutes, "Taller", Today, Now);
+        var entry = project.LogTime(project.Stories[storyIndex].Id, memberId, new TimeEntryValues(date ?? Yesterday, minutes, "Taller"), Today, Now);
         if (wasPaused)
         {
             project.Pause(null, Now);
         }
 
+        _entries.Stored.Add(entry);
+        return entry;
+    }
+
+    /// <summary>Un registro del cronómetro de 1500 minutos (25 horas) de <paramref name="memberId"/>, fechado <c>Yesterday</c>.</summary>
+    private TimeEntry StoredTimerEntry(Project project, Guid memberId)
+    {
+        var timer = project.StartTimer(project.Stories[0].Id, memberId, Now.AddMinutes(-1500));
+        var entry = timer.Stop(Now, Yesterday);
         _entries.Stored.Add(entry);
         return entry;
     }
@@ -256,6 +265,44 @@ public sealed class ProjectTimeEntriesHandlerTests
 
         Assert.Single(_audit.Entries);
         Assert.Equal(1, _unitOfWork.Saves);
+    }
+
+    [Fact]
+    public async Task ATimerEntryOver1440EditsOnlyItsNote()
+    {
+        var project = StoredProject();
+        var entry = StoredTimerEntry(project, Walter);
+
+        var list = await UpdateHandler(Walter, Work).HandleAsync(
+            new UpdateTimeEntryCommand(
+                Tenant, project.Id, project.Stories[0].Id, entry.Id, new TimeEntryWriteRequest(Yesterday, 1500, "Taller largo")),
+            CancellationToken.None);
+
+        Assert.Equal(1500, Assert.Single(list.Items).Minutes);
+        Assert.Equal(1500, list.TotalMinutes);
+        Assert.Equal((Tenant, "projects.time_entry.updated", "time_entry", entry.Id.ToString(), "success"), Assert.Single(_audit.Entries));
+        Assert.Equal(["note"], Assert.Single(_audit.ChangedFields));
+        Assert.Equal(1, _unitOfWork.Saves);
+    }
+
+    [Fact]
+    public async Task ChangingATimerEntryToAnotherValueOver1440IsValidationFailedAfterTheOwnerCheck()
+    {
+        var project = StoredProject();
+        var entry = StoredTimerEntry(project, Walter);
+        var command = new UpdateTimeEntryCommand(
+            Tenant, project.Id, project.Stories[0].Id, entry.Id, new TimeEntryWriteRequest(Yesterday, 1501, "Taller largo"));
+
+        var notOwner = await Assert.ThrowsAsync<RequestForbiddenException>(
+            () => UpdateHandler(Ada, Work).HandleAsync(command, CancellationToken.None));
+        var invalid = await Assert.ThrowsAsync<ProjectsDomainException>(
+            () => UpdateHandler(Walter, Work).HandleAsync(command, CancellationToken.None));
+
+        Assert.Equal("projects.time_entry.not_owner", notOwner.Code);
+        Assert.Equal("validation.failed", invalid.Code);
+        Assert.Equal(["Registra entre 1 y 1440 minutos."], invalid.FieldErrors["Minutes"]);
+        Assert.Equal(1500, entry.Minutes);
+        AssertNothingHappened();
     }
 
     [Fact]

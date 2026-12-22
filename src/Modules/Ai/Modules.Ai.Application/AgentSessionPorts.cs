@@ -186,8 +186,10 @@ public interface IAgentSessionRepository
     Task<ModelJob?> FindPendingJobAsync(Guid sessionId, CancellationToken cancellationToken);
 
     /// <summary>D-A19 y spec 2026-11-17 D-B11: sesiones vivas sin moverse, de todos los tenants. El corte es por sesión: sus
-    /// <c>idle_minutes</c> si las tiene (bloque de chatbot), si no <paramref name="defaultIdle"/>.</summary>
-    Task<IReadOnlyList<AgentSessionRef>> ListIdleAsync(DateTimeOffset now, TimeSpan defaultIdle, int batch, CancellationToken cancellationToken);
+    /// <c>idle_minutes</c> si las tiene (bloque de chatbot), si no <paramref name="defaultIdle"/>. Las de
+    /// <paramref name="excludedTenants"/> (empresas con la eliminación pedida) no entran, y se excluyen antes del límite.</summary>
+    Task<IReadOnlyList<AgentSessionRef>> ListIdleAsync(
+        DateTimeOffset now, TimeSpan defaultIdle, IReadOnlyCollection<Guid> excludedTenants, int batch, CancellationToken cancellationToken);
 
     /// <summary>§6.8: las sesiones vivas de un tenant.</summary>
     Task<IReadOnlyList<AgentSessionRef>> ListLiveAsync(Guid tenantId, int batch, CancellationToken cancellationToken);

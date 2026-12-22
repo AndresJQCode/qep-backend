@@ -180,7 +180,8 @@ public sealed class PublicOrderRequestApiTests
     }
 
     // La fusión confirma entre que la tienda resuelve al cliente y Quotations guarda el pedido: el comprador no eligió cliente, así que se
-    // vuelve a resolver y el pedido entra. El exclusivo a mano hace de fusión; el segundo pedido queda en cola detrás.
+    // vuelve a resolver y el pedido entra. La fusión es la real, en cola detrás del exclusivo tomado a mano; el segundo pedido queda detrás
+    // de ella.
     [Fact]
     public async Task AnOrderWhoseCustomerIsMergedMidwayGoesOutOnAnotherCustomer()
     {
@@ -208,23 +209,24 @@ public sealed class PublicOrderRequestApiTests
             await hold.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
         }
 
+        using var customers = StoreApiHarness.CreateClient(
+            rig.Fixture.Settings.Factory, StoreApiHarness.SubjectId, StoreApiHarness.TenantId, "customers.customer.read", "customers.customer.merge");
+        var merge = await CustomerMergeRequest.SendAsync(customers, PublicStoreFixture.Tenant, survivorId, mergedId);
+        await AdvisoryLockQueue.WaitAsync(connectionString, key, 1, merge);
         var post = SubmitAsync(rig, Body(rig));
-        await AdvisoryLockQueue.WaitAsync(connectionString, key, 1, post);
-        await using (var merge = new NpgsqlCommand(
-            "UPDATE customers.customers SET is_active = false, merged_into_id = @survivor, merged_at = now() WHERE id = @id",
-            connection,
-            transaction))
-        {
-            merge.Parameters.AddWithValue("id", mergedId);
-            merge.Parameters.AddWithValue("survivor", survivorId);
-            await merge.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
-        }
-
+        await AdvisoryLockQueue.WaitAsync(connectionString, key, 2, post);
         await transaction.CommitAsync(TestContext.Current.CancellationToken);
 
+        using var mergeResponse = await merge;
+        Assert.True(
+            mergeResponse.StatusCode == HttpStatusCode.OK,
+            $"{(int)mergeResponse.StatusCode}: {await mergeResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)}");
         var receipt = await CreatedAsync(await post);
         var order = await LoadOrderAsync(rig, (Guid)receipt["id"]!);
         Assert.NotEqual(mergedId, order.ClientId);
+        // El fusionado completo conserva su documento, así que el pedido sale con un incompleto sin documento.
+        Assert.Equal("Incomplete", await rig.Fixture.ScalarAsync("SELECT completeness FROM customers.customers WHERE id = @id", order.ClientId));
+        Assert.Null(await rig.Fixture.ScalarAsync("SELECT identification_number FROM customers.customers WHERE id = @id", order.ClientId));
         Assert.Equal(3, await OrdersAsync(rig));
     }
 
