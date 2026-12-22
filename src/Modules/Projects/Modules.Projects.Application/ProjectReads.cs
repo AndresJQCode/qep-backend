@@ -194,7 +194,9 @@ public sealed class ProjectBoardComposer(
     IProjectsMemberDirectory members,
     ITimeEntryRepository timeEntries,
     IStoryTimerRepository timers,
-    ProjectsCaller caller)
+    ProjectsCaller caller,
+    ProjectBillingPlanReader plans,
+    ProjectAdvanceReader advances)
 {
     /// <summary>El texto que la pantalla muestra cuando no hay nombre que mostrar (el responsable ya no es miembro, la cotización no trae
     /// cliente). Una sola, para que la lista, el tablero y la vista previa digan lo mismo.</summary>
@@ -220,6 +222,8 @@ public sealed class ProjectBoardComposer(
         }
 
         var actions = ProjectBoardActions.ForBoard(executionContext, project.Status);
+        var plan = await plans.ReadAsync(tenantId, project, cancellationToken);
+        var pending = await advances.FindPendingAsync(tenantId, project.Id, plan, cancellationToken);
 
         return new ProjectBoardDto(
             project.Id,
@@ -259,6 +263,21 @@ public sealed class ProjectBoardComposer(
                 .Select(phase => new AvailableOptionalPhaseDto(phase.Id, phase.Name, phase.Items.Count))
                 .ToList(),
             actions.Allowed,
-            actions.Paused);
+            actions.Paused,
+            plan.BillingMode.ToString(),
+            HoldOf(pending));
+    }
+
+    // El dinero del anticipo sólo sale con projects.billing.manage (el tablero no muestra dinero a quien no cobra). El mismo permiso es el que
+    // deja quitar la exigencia: si el aviso viene, el anticipo está pendiente, así que es lo único que falta saber (D-5).
+    private ProjectAdvanceHoldDto? HoldOf(ProjectPendingAdvance? pending)
+    {
+        if (pending is null)
+        {
+            return null;
+        }
+
+        var canBill = executionContext.HasPermission(ProjectsPermissions.BillingManage);
+        return new ProjectAdvanceHoldDto(canBill ? pending.Percent : null, canBill ? pending.Amount : null, canBill);
     }
 }

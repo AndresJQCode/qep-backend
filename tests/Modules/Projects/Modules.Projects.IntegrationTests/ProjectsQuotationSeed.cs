@@ -240,7 +240,8 @@ internal static class ProjectsQuotationSeed
         Assert.Equal(1, updated);
     }
 
-    /// <summary>La aprobación por SQL: estado <c>Approved</c> y <c>project_approval</c> con «App móvil» como única fase opcional aceptada.</summary>
+    /// <summary>La aprobación por SQL: estado <c>Approved</c>, <c>project_approval</c> con «App móvil» como única fase opcional aceptada y, desde la
+    /// tarjeta 638, un precio <c>Fixed</c> sin hitos ni exigencia del anticipo: una cotización aprobada siempre tiene precio y el tablero lo lee.</summary>
     public static async Task ApproveAsync(QepApiFactory factory, Guid quotationId)
     {
         var approval = new ProjectApproval(
@@ -252,8 +253,23 @@ internal static class ProjectsQuotationSeed
             [],
             null);
         var json = JsonSerializer.Serialize(approval, QuotationsJson);
+        var pricing = new ProjectPricing(
+            ProjectPricingMode.PerPhase,
+            null,
+            null,
+            ProjectBillingMode.Fixed,
+            [],
+            [],
+            new ProjectSupport(0, null, null),
+            [],
+            ProjectClientViewSettings.Default);
+        var pricingJson = JsonSerializer.Serialize(pricing, QuotationsJson);
         var updated = await ExecuteAsync(factory, context => context.Database.ExecuteSqlAsync(
-            $"UPDATE quotations.quotations SET status = 'Approved', project_approval = {json}::jsonb WHERE id = {quotationId}",
+            $"""
+            UPDATE quotations.quotations
+            SET status = 'Approved', project_plan_pricing = {pricingJson}::jsonb, project_approval = {json}::jsonb
+            WHERE id = {quotationId}
+            """,
             TestContext.Current.CancellationToken));
         Assert.Equal(1, updated);
     }

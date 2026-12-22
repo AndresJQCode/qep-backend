@@ -428,7 +428,15 @@ internal static class TestBoardComposer
             members,
             entries ?? new FakeTimeEntryRepository(),
             timers ?? new FakeStoryTimerRepository(),
-            new ProjectsCaller(new FakeMembershipDirectory(memberId), context));
+            new ProjectsCaller(new FakeMembershipDirectory(memberId), context),
+            new ProjectBillingPlanReader(NoAdvancePlans, new FakeTenantDefaultCurrency()),
+            TestAdvanceReader.Create(NoAdvancePlans));
+
+    // Una cotización aprobada siempre tiene su plan: el tablero lo lee. Por defecto, uno Fixed sin hitos ni exigencia, que no bloquea nada.
+    private static readonly FakeProjectsBillingPlanSource NoAdvancePlans = new()
+    {
+        DefaultPlan = new ProjectsBillingPlan(ProjectBillingMode.Fixed, "USD", false, [], null),
+    };
 }
 
 /// <summary>El plan de cobro congelado que Projects lee por su puerto: es el borde hacia Quotations (el adaptador real se prueba contra
@@ -437,8 +445,11 @@ internal sealed class FakeProjectsBillingPlanSource : IProjectsBillingPlanSource
 {
     public Dictionary<Guid, ProjectsBillingPlan> Plans { get; } = [];
 
+    /// <summary>El plan de cualquier cotización que la prueba no puso en <see cref="Plans"/>; <c>null</c> (lo normal) la deja sin plan.</summary>
+    public ProjectsBillingPlan? DefaultPlan { get; init; }
+
     public Task<ProjectsBillingPlan?> FindAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken) =>
-        Task.FromResult(Plans.GetValueOrDefault(quotationId));
+        Task.FromResult(Plans.GetValueOrDefault(quotationId) ?? DefaultPlan);
 
     /// <summary>Las consultas que hizo el caso de uso: «sin consultas de más» se afirma con esto.</summary>
     public List<IReadOnlyCollection<Guid>> ManyCalls { get; } = [];
@@ -448,9 +459,9 @@ internal sealed class FakeProjectsBillingPlanSource : IProjectsBillingPlanSource
     {
         ManyCalls.Add(quotationIds);
         IReadOnlyDictionary<Guid, ProjectsBillingPlan> found = quotationIds
-            .Where(Plans.ContainsKey)
             .Distinct()
-            .ToDictionary(id => id, id => Plans[id]);
+            .Where(id => Plans.ContainsKey(id) || DefaultPlan is not null)
+            .ToDictionary(id => id, id => Plans.GetValueOrDefault(id) ?? DefaultPlan!);
         return Task.FromResult(found);
     }
 }

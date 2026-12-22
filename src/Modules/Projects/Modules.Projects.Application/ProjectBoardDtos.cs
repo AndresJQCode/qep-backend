@@ -2,7 +2,8 @@ namespace Modules.Projects.Application;
 
 // Las APIs de este módulo son backend for frontend: la forma de cada respuesta es la que la pantalla dibuja, y el motivo de cada decisión
 // discutible va en el DTO, porque desde acá no se ve la pantalla que la obligó. Ningún DTO de este archivo trae un campo de precio, valor
-// o tarifa: el proyecto copia el alcance aprobado sin precios, y quien lee el tablero no tiene por qué verlos.
+// o tarifa: el proyecto copia el alcance aprobado sin precios, y quien lee el tablero no tiene por qué verlos. Una sola excepción
+// (tarjeta 638): ProjectAdvanceHoldDto lleva el porcentaje y el monto del anticipo pendiente, y sólo con projects.billing.manage.
 
 /// <summary>
 /// El cuerpo de <c>POST /from-quotation</c> tal como llega por el cable: todo anulable para que un campo ausente responda 422
@@ -94,6 +95,10 @@ public sealed record ProjectPreviewPhaseDto(Guid PhaseId, string Name);
 /// omitida) con el proyecto <c>Active</c>; con <c>Paused</c> trae lo que <c>AllowedActions</c> ofrecería con el proyecto activo, sin <c>Pause</c>,
 /// con los mismos nombres y según los permisos de quien lo pide. La pantalla dibuja esos controles apagados con su motivo en vez de esconderlos, y
 /// sin esta lista tendría que copiar la regla de permisos en el cliente (BFF); <c>AllowedActions</c> sigue diciendo qué se puede hacer ahora.
+/// <c>BillingMode</c> (<c>Fixed</c> o <c>Executed</c>, por nombre; un proyecto en blanco es <c>Executed</c>) y <c>AdvanceHold</c> (tarjeta 638,
+/// <see cref="ProjectAdvanceHoldDto"/>) viajan siempre y los ve cualquiera con <c>projects.read</c>: la pantalla escribe «Por lo ejecutado» o
+/// «Precio fijo» y dibuja el aviso del anticipo sin pedir Cobros. Esperar el anticipo no pausa el proyecto ni cambia <c>AllowedActions</c>: mover
+/// a «En progreso» responde 422 <c>advance_unpaid</c> y el aviso explica por qué.
 /// </summary>
 /// <param name="AllowedActions">El estado manda sobre el permiso: con el proyecto pausado sólo trae <c>Resume</c> (con <c>projects.manage</c>), sin
 /// ninguna escritura de historias, épicas ni fases (lo que se podría hacer al reanudar viaja en <c>PausedActions</c>). Activo: vacía sin <c>projects.work</c> ni <c>projects.manage</c>; <c>Pause</c> va al final, con
@@ -124,7 +129,21 @@ public sealed record ProjectBoardDto(
     MyRunningTimerDto? MyRunningTimer,
     IReadOnlyList<AvailableOptionalPhaseDto> AvailableOptionalPhases,
     IReadOnlyList<string> AllowedActions,
-    IReadOnlyList<string> PausedActions);
+    IReadOnlyList<string> PausedActions,
+    string BillingMode,
+    ProjectAdvanceHoldDto? AdvanceHold);
+
+/// <summary>
+/// Que el proyecto espera el anticipo (tarjeta 638): mientras viaje, ninguna historia pasa a «En progreso». <c>ProjectBoardDto.AdvanceHold</c> es
+/// <c>null</c> (viaja siempre, nunca se omite) cuando nada bloquea: la cotización no exige el anticipo, ya está pagado, se quitó la exigencia o el
+/// proyecto es en blanco. Así la pantalla dibuja el aviso, el botón de mover y el de quitar la exigencia sin replicar la regla ni cruzar con
+/// Cobros (BFF); registrar tiempo y mover entre las demás columnas no se ven afectados. <c>Percent</c> y <c>Amount</c> (la suma de los hitos
+/// del anticipo antes de IVA, también los ya pagados) son dinero y sólo viajan con <c>projects.billing.manage</c>: sin él, <c>null</c>, y la
+/// pantalla dibuja el aviso sin cifras. <c>Percent</c> también es <c>null</c> con <c>Amount</c> lleno cuando el anticipo se acordó por monto: no se
+/// deriva un porcentaje que nadie acordó. <c>Waivable</c> es si quien lo pide puede quitar la exigencia (con ese mismo permiso): el estado «está
+/// pendiente» ya lo dice la presencia del objeto, así que el permiso es lo único que falta saber.
+/// </summary>
+public sealed record ProjectAdvanceHoldDto(decimal? Percent, decimal? Amount, bool Waivable);
 
 /// <summary>Una fase opcional de la cotización que todavía no está en el proyecto: la pantalla la ofrece para agregarla. <c>ItemsCount</c>
 /// lo cuenta el servidor para el texto «N historias» sin mandar los ítems (BFF).</summary>

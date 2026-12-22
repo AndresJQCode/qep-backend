@@ -328,6 +328,120 @@ public sealed class ProjectAdvanceHandlerTests
         Assert.Equal("projects.project.not_found", exception.Code);
     }
 
+    private Task<ProjectBoardDto> BoardAsync(Project project, params string[] permissions)
+    {
+        var context = Context(permissions: permissions);
+        var composer = new ProjectBoardComposer(
+            context,
+            _members,
+            new FakeTimeEntryRepository(),
+            new FakeStoryTimerRepository(),
+            new ProjectsCaller(new FakeMembershipDirectory(), context),
+            new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency()),
+            Advances());
+        return new GetProjectHandler(context, new FakeTenantModules(), _projects, composer)
+            .HandleAsync(new GetProjectQuery(Tenant, project.Id), CancellationToken.None);
+    }
+
+    private static ProjectsBillingMilestone Approval(Guid id, decimal? percent, decimal amount) =>
+        new(id, "Anticipo", "Approval", null, null, percent, new ProjectsBillingAmounts(amount, amount, 0m, 0m));
+
+    private void SeedMilestones(params ProjectsBillingMilestone[] milestones) =>
+        _plans.Plans[QuotationId] = new ProjectsBillingPlan(ProjectBillingMode.Fixed, "USD", true, milestones, null);
+
+    [Fact]
+    public async Task TheBoardShowsTheHoldWithItsAmountsToWhoBills()
+    {
+        SeedPlan();
+        var project = ProjectFromQuotation();
+
+        var board = await BoardAsync(project, ProjectsPermissions.Read, ProjectsPermissions.Work, ProjectsPermissions.BillingManage);
+
+        Assert.Equal("Fixed", board.BillingMode);
+        var hold = Assert.IsType<ProjectAdvanceHoldDto>(board.AdvanceHold);
+        Assert.Equal(40m, hold.Percent);
+        Assert.Equal(4000000m, hold.Amount);
+        Assert.True(hold.Waivable);
+        // Nunca hay pausa automática, y esperar el anticipo no quita acciones del tablero: mover a las demás columnas sigue permitido.
+        Assert.Equal("Active", board.Status);
+        Assert.Contains("MoveStory", board.AllowedActions);
+        Assert.Empty(board.PausedActions);
+
+        PayAdvance(project);
+        var paid = await BoardAsync(project, ProjectsPermissions.Read, ProjectsPermissions.Work, ProjectsPermissions.BillingManage);
+        Assert.Null(paid.AdvanceHold);
+        Assert.Equal(board.AllowedActions, paid.AllowedActions);
+    }
+
+    [Fact]
+    public async Task TheBoardShowsTheHoldWithoutAmountsToTheRest()
+    {
+        SeedPlan();
+        var project = ProjectFromQuotation();
+
+        var board = await BoardAsync(project, ProjectsPermissions.Read, ProjectsPermissions.Manage, ProjectsPermissions.Work);
+
+        var hold = Assert.IsType<ProjectAdvanceHoldDto>(board.AdvanceHold);
+        Assert.Null(hold.Percent);
+        Assert.Null(hold.Amount);
+        Assert.False(hold.Waivable);
+        Assert.Contains("MoveStory", board.AllowedActions);
+    }
+
+    [Fact]
+    public async Task AnAdvanceAgreedByAmountHasNoPercent()
+    {
+        SeedMilestones(Approval(AdvanceId, null, 3000000m));
+        var project = ProjectFromQuotation();
+
+        var board = await BoardAsync(project, ProjectsPermissions.Read, ProjectsPermissions.BillingManage);
+
+        var hold = Assert.IsType<ProjectAdvanceHoldDto>(board.AdvanceHold);
+        Assert.Null(hold.Percent);
+        Assert.Equal(3000000m, hold.Amount);
+    }
+
+    [Fact]
+    public async Task TwoApprovalMilestonesAddUp()
+    {
+        var second = Guid.Parse("01900000-0000-7000-8000-000000000b05");
+        SeedMilestones(Approval(AdvanceId, 30m, 3000000m), Approval(second, 10m, 1000000m));
+        var project = ProjectFromQuotation();
+
+        var board = await BoardAsync(project, ProjectsPermissions.Read, ProjectsPermissions.BillingManage);
+        var hold = Assert.IsType<ProjectAdvanceHoldDto>(board.AdvanceHold);
+        Assert.Equal(40m, hold.Percent);
+        Assert.Equal(4000000m, hold.Amount);
+
+        // Con uno ya pagado el anticipo sigue pendiente y suma los dos, también el pagado.
+        PayAdvance(project);
+        var partial = await BoardAsync(project, ProjectsPermissions.Read, ProjectsPermissions.BillingManage);
+        var partialHold = Assert.IsType<ProjectAdvanceHoldDto>(partial.AdvanceHold);
+        Assert.Equal(40m, partialHold.Percent);
+        Assert.Equal(4000000m, partialHold.Amount);
+    }
+
+    [Fact]
+    public async Task TheHoldIsNullWhenNothingBlocks()
+    {
+        SeedPlan();
+        var paid = ProjectFromQuotation();
+        PayAdvance(paid);
+        var waived = ProjectFromQuotation();
+        await WaiveAsync(waived.Id);
+        var blank = BlankProject();
+        string[] permissions = [ProjectsPermissions.Read, ProjectsPermissions.BillingManage];
+
+        Assert.Null((await BoardAsync(paid, permissions)).AdvanceHold);
+        Assert.Null((await BoardAsync(waived, permissions)).AdvanceHold);
+        var blankBoard = await BoardAsync(blank, permissions);
+        Assert.Null(blankBoard.AdvanceHold);
+        Assert.Equal("Executed", blankBoard.BillingMode);
+        SeedPlan(advanceRequired: false);
+        var withoutRequirement = ProjectFromQuotation();
+        Assert.Null((await BoardAsync(withoutRequirement, permissions)).AdvanceHold);
+    }
+
     [Fact]
     public async Task AStaleVersionIsAConflictBeforeTheAdvance()
     {
