@@ -270,6 +270,12 @@ public sealed record PurchaseOrderWriteRequest(
     PurchaseOrderFreightInput? Freight = null,
     IReadOnlyList<PurchaseOrderWithholdingInput>? Withholdings = null);
 
+/// <summary>
+/// El cuerpo de <c>POST /{orderId}/lines/{lineId}/link</c> (tarjeta 613): uno solo de <c>VariantId</c> (un producto propio) o
+/// <c>NewProduct</c> (uno que se crea en el momento).
+/// </summary>
+public sealed record LinkPurchaseOrderLineRequest(Guid? VariantId, NewSupplierProductRequest? NewProduct);
+
 /// <summary>Lo que el proveedor confirmó para una línea. Cantidad 0 la rechaza; el costo va igual (D-9).</summary>
 public sealed record PurchaseOrderLineConfirmationInput(Guid LineId, decimal ConfirmedQuantity, decimal ConfirmedUnitCost);
 

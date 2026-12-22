@@ -78,8 +78,7 @@ public sealed class TransitionPurchaseOrderHandler(
             var ownVariants = await PurchaseOrderComposer.OwnVariantsAsync(catalog, order, cancellationToken);
             if (order.UnlinkedLines(ownVariants.Keys.ToHashSet()).Count > 0)
             {
-                throw new PurchasesDomainException(
-                    PurchasesErrorCodes.LinesUnlinked, "La orden tiene líneas por vincular: vincúlalas antes de recibirla.");
+                throw PurchasesConflicts.LinesUnlinked();
             }
         }
 

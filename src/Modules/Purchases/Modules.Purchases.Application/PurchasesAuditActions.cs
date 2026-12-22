@@ -30,6 +30,9 @@ public static class PurchasesAuditActions
     /// <summary>Tarjeta 611: se vinculó un producto del proveedor con uno propio (existente o por crear).</summary>
     public const string SupplierProductLinked = "purchases.supplier_product.linked";
 
+    /// <summary>Tarjeta 613: se vinculó una línea de una orden confirmada con un producto propio (resuelve también sus hermanas).</summary>
+    public const string OrderLineLinked = "purchases.order.line_linked";
+
     public static class Resources
     {
         public const string SupplierProduct = "supplier_product";

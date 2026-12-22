@@ -18,6 +18,14 @@ internal static class PurchasesConflicts
     public static ResourceNotFoundException SupplierNotFound(Guid id) =>
         new(SupplierNotFoundCode, $"Supplier '{id}' was not found.");
 
+    /// <summary>404: la línea no es de la orden (tarjeta 613).</summary>
+    public static ResourceNotFoundException LineNotFound(Guid lineId) =>
+        new(PurchasesErrorCodes.LineNotFound, $"Purchase order line '{lineId}' was not found.");
+
+    /// <summary>422: la orden tiene líneas confirmadas sin producto propio; se vinculan antes de recibir (tarjeta 613).</summary>
+    public static PurchasesDomainException LinesUnlinked() =>
+        new(PurchasesErrorCodes.LinesUnlinked, "The purchase order has lines without an own product: link them before receiving.");
+
     public static ResourceConflictException NotDraft() =>
         new(PurchasesErrorCodes.NotDraft, "Only a draft purchase order can be edited or deleted.");
 
