@@ -73,9 +73,11 @@ public sealed class CancelCoordinadoraShipmentHandler(
                 await unitOfWork.SaveChangesAsync(CancellationToken.None);
                 return CoordinadoraShipmentDto.From(shipment);
             case CoordinadoraCancelOutcome.Rejected rejected:
+                // Sólo el código: el mensaje de la excepción llega al log y a platform.request_failures, y el texto de Coordinadora puede
+                // repetir datos del destinatario.
                 throw new CoordinadoraDomainException(
                     CoordinadoraErrorCodes.ShipmentCancelRejected,
-                    $"Coordinadora did not accept cancelling the guide ({rejected.Code}): {rejected.Message}");
+                    $"Coordinadora did not accept cancelling the guide ({rejected.Code}).");
             case CoordinadoraCancelOutcome.Transient transient:
                 throw new ServiceUnavailableException(
                     CoordinadoraErrorCodes.Unavailable, $"Coordinadora did not answer the cancellation ({transient.Reason}).");

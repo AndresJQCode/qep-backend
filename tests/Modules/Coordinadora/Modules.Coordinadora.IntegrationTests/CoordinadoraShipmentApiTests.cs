@@ -183,6 +183,8 @@ public sealed class CoordinadoraShipmentApiTests
             await world.ShipmentRowsAsync());
     }
 
+    private const string RecipientText = "Ana Gomez 3001234567 no coincide";
+
     // El mensaje «Guia no anulable» es inventado: Coordinadora no ha entregado sus respuestas de rechazo para anular.
     [Fact]
     public async Task ARejectedCancellationIs422AndTheGuideStaysCreated()
@@ -191,7 +193,7 @@ public sealed class CoordinadoraShipmentApiTests
         var ct = TestContext.Current.CancellationToken;
         var created = await ReadAsync(await world.Client.PostAsync(world.ShipmentRoute, null, ct));
         world.Coordinadora.On(
-            FakeCoordinadoraApi.CancelGuide, _ => Task.FromResult(FakeCoordinadoraApi.JsonRpcError(7, "Guia no anulable")));
+            FakeCoordinadoraApi.CancelGuide, _ => Task.FromResult(FakeCoordinadoraApi.JsonRpcError(7, $"Guia no anulable: {RecipientText}")));
 
         using var request = new HttpRequestMessage(HttpMethod.Post, $"{world.ShipmentRoute}/cancel");
         var response = await world.Client.SendAsync(request, ct);
@@ -201,6 +203,15 @@ public sealed class CoordinadoraShipmentApiTests
         Assert.Equal(CoordinadoraErrorCodes.ShipmentCancelRejected, await CodeOfAsync(response));
         Assert.Equal([("Created", (string?)FakeCoordinadoraApi.GuideNumber)], await world.ShipmentRowsAsync());
         Assert.Equal(0, await CancellationAuditsAsync(world, created.GetProperty("id").GetGuid()));
+
+        // El texto de un rechazo puede repetir datos del destinatario: no puede quedar en platform.request_failures, que guarda el mensaje
+        // y el ToString() de la excepción (lo mismo que imprime el log).
+        var logged = await ScalarAsync<string>(
+            world.ConnectionString,
+            "SELECT coalesce(string_agg(message || ' ' || detail, ' '), '') FROM platform.request_failures WHERE error_code = @code",
+            ("code", CoordinadoraErrorCodes.ShipmentCancelRejected));
+        Assert.Contains("Coordinadora", logged, StringComparison.Ordinal);
+        Assert.DoesNotContain(RecipientText, logged, StringComparison.Ordinal);
     }
 
     [Fact]

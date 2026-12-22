@@ -307,7 +307,8 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
             case GuideReply.NoAnswer noAnswer:
                 throw new ServiceUnavailableException(CoordinadoraErrorCodes.Unavailable, $"Coordinadora did not answer ({noAnswer.Reason}).");
             case GuideReply.Refused refused:
-                throw new CoordinadoraDomainException(CoordinadoraErrorCodes.CarrierRejected, $"Coordinadora rejected the label ({refused.Code}): {refused.Message}");
+                // Sólo el código: el mensaje de la excepción llega al log, y el texto de Coordinadora puede repetir datos del destinatario.
+                throw new CoordinadoraDomainException(CoordinadoraErrorCodes.CarrierRejected, $"Coordinadora rejected the label ({refused.Code}).");
             case GuideReply.Answered answered when DecodePdf(JsonText(answered.Result, "rotulos")) is { } pdf:
                 return pdf;
         }

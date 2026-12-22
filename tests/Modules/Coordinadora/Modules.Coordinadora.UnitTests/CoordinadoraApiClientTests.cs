@@ -566,7 +566,7 @@ public sealed class CoordinadoraApiClientTests : IDisposable
     [Theory]
     [InlineData("""{"jsonrpc":"2.0","result":{"error":true,"errorMessage":"Guia no existe"},"error":null,"id":777}""")]
     [InlineData("""{"jsonrpc":"2.0","error":{"code":4,"message":"Guia no existe"},"id":777}""")]
-    public async Task ALabelErrorIsCarrierRejectedWithItsMessage(string answer)
+    public async Task ALabelErrorIsCarrierRejectedAndItsTextStaysOutOfTheException(string answer)
     {
         _api.On(GuidesPath, HttpStatusCode.OK, answer);
 
@@ -574,7 +574,8 @@ public sealed class CoordinadoraApiClientTests : IDisposable
             () => _client.PrintLabelAsync(Credentials, "58", "1", TestContext.Current.CancellationToken));
 
         Assert.Equal(CoordinadoraErrorCodes.CarrierRejected, rejected.Code);
-        Assert.Contains("Guia no existe", rejected.Message, StringComparison.Ordinal);
+        // El mensaje de la excepción llega al log y a platform.request_failures: el texto libre de Coordinadora no va ahí.
+        Assert.DoesNotContain("Guia no existe", rejected.ToString(), StringComparison.Ordinal);
     }
 
     [Theory]

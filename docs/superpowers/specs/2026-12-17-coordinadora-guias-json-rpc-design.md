@@ -57,7 +57,7 @@ que ya existe. `coordinadora-missing.ts` lo pinta con su rama `default` (CA-11).
 - **CA-7 — el rótulo en vivo por imprimirRotulos.** `GET …/coordinadora-shipment/label` sin rótulo guardado llama
   `{"jsonrpc":"2.0","id":<id_cliente como número>,"method":"Guias.imprimirRotulos","params":{"id_rotulo":<labelFormat de la configuración, texto>,"codigos_remisiones":[<guía>],"usuario":…,"clave":…}}`.
   `result.rotulos` en base64 es el PDF. `result.error: true` o un `error` JSON-RPC es `422 coordinadora.carrier_rejected` con el
-  mensaje de Coordinadora; sin `rotulos` legible, `503 coordinadora.unavailable`. Si la configuración no tiene `labelFormat`, es
+  código de Coordinadora (sin su mensaje, que llegaba al log: tarjeta 595); sin `rotulos` legible, `503 coordinadora.unavailable`. Si la configuración no tiene `labelFormat`, es
   `422 coordinadora.settings.value_invalid`, que nombra el campo, y no se llama a Coordinadora. Con un `clientId` no numérico es
   `409 coordinadora.connection_unavailable`, también sin llamar. Con rótulo guardado no se llama a Coordinadora.
 - **CA-8 — rastreo y anulación sin contrato.** `TrackAsync` y `CancelGuideAsync` no llaman a Coordinadora: `POST …/track` y
@@ -144,7 +144,7 @@ mismo `HttpClient` nombrado `coordinadora`, sin loggers de `HttpClient` y sin re
   numérico como `id` del sobre. El elemento de `codigos_remisiones` va como **texto** [decisión del diseño]: el pedido dice
   «arreglo de números de guía» sin dar el tipo JSON, el número de guía del dominio es texto (`GuideNumber`, y `resolve` acepta
   `^[0-9A-Za-z-]+$`), y el tipo se confirma en la tarjeta 179. Lectura: `rotulos` en base64 → bytes; `result.error` verdadero o
-  `error` JSON-RPC → `CoordinadoraDomainException(CarrierRejected, …)` con el mensaje limpio; sin respuesta o sin PDF →
+  `error` JSON-RPC → `CoordinadoraDomainException(CarrierRejected, …)` sólo con el código seguro; sin respuesta o sin PDF →
   `ServiceUnavailableException(Unavailable, …)`, igual que hoy.
 - **Rastreo y anulación (decisión i):** sin contrato JSON-RPC y con el servidor que no responde SOAP, no hay un camino verdadero.
   Conservar el SOAP sólo para esas dos mantendría un código que ya se sabe que falla (`fault_0`) y obligaría a dejar
