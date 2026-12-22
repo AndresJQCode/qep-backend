@@ -97,10 +97,14 @@ internal sealed class FakeCatalogLookup : IPurchasesCatalogLookup
         return Task.FromResult(found);
     }
 
+    /// <summary>Cada consulta de códigos en uso, una entrada por llamada al puerto (tarjeta 619: por lotes, no una por candidato).</summary>
+    public List<IReadOnlyCollection<string>> ExistingCodeRequests { get; } = [];
+
     // Igualdad ordinal, como el índice único de Catalog (tenant_id, code).
     public Task<IReadOnlySet<string>> FindExistingCodesAsync(
         Guid tenantId, IReadOnlyCollection<string> codes, CancellationToken cancellationToken)
     {
+        ExistingCodeRequests.Add(codes.ToArray());
         IReadOnlySet<string> found = Variants.Values
             .Select(variant => variant.Code)
             .Where(code => codes.Contains(code))

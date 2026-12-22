@@ -91,6 +91,29 @@ public sealed class OwnCodeSuggesterTests
         Assert.Equal(new string('A', SupplierProduct.NewProductCodeMaxLength - 2) + "-2", suggested);
     }
 
+    // Tarjeta 619: dos orígenes con el mismo código en una página no pueden recibir la misma sugerencia.
+    [Fact]
+    public async Task TwoSourcesWithTheSameCodeGetDifferentSuggestions()
+    {
+        _catalog.Add("001", "Interruptor", 0m);
+
+        var suggestions = await Suggester().SuggestManyAsync(TenantId, ["001", "001"], Ct);
+
+        Assert.Equal(["001-2", "001-3"], suggestions);
+    }
+
+    // Una consulta de códigos por ronda de candidatos, no una por origen ni una por candidato.
+    [Fact]
+    public async Task ManySuggestionsAreReadInBatches()
+    {
+        _catalog.Add("001", "Interruptor", 0m);
+
+        var suggestions = await Suggester().SuggestManyAsync(TenantId, ["001", "001", "001", "ABC", "ABC"], Ct);
+
+        Assert.Equal(["001-2", "001-3", "001-4", "ABC", "ABC-2"], suggestions);
+        Assert.Single(_catalog.ExistingCodeRequests);
+    }
+
     // El sugeridor prueba los candidatos por lotes: pasado el primero sigue buscando en vez de rendirse.
     [Fact]
     public async Task ItKeepsLookingPastTheFirstBatchOfCandidates()
