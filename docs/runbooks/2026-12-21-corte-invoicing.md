@@ -30,7 +30,7 @@ El contexto tiene que ser el del clúster de QEP:
 kubectl config current-context
 ```
 
-Entra a la carpeta donde están los dos `.sql`:
+Entra a la carpeta donde están los dos `.sql` (los comandos les quitan los saltos de línea de Windows con `tr`):
 
 ```bash
 cd /mnt/c/Users/andre/OneDrive/Documentos2/repositories/QCode/templates/qep/qep-backend/docs/runbooks
@@ -63,7 +63,7 @@ kubectl -n prod-qep-backend get deployment/qep-backend -o jsonpath='{.spec.templ
 Avisa que no se facture y corre los conteos:
 
 ```bash
-kubectl -n database exec -i "$PG" -c postgres -- psql -U postgres -d "$DB" < 2026-12-21-corte-invoicing-conteos.sql
+tr -d '\r' < 2026-12-21-corte-invoicing-conteos.sql | kubectl -n database exec -i "$PG" -c postgres -- psql -U postgres -d "$DB"
 ```
 
 **Esperado:** «Facturas en el esquema siigo» y las dos líneas `guarda` en 0.
@@ -99,7 +99,7 @@ date -u +%Y-%m-%dT%H:%M:%SZ | tee ~/qep-corte.txt
 Repite los conteos y guárdalos:
 
 ```bash
-kubectl -n database exec -i "$PG" -c postgres -- psql -U postgres -d "$DB" < 2026-12-21-corte-invoicing-conteos.sql | tee ~/qep-conteos-antes.txt
+tr -d '\r' < 2026-12-21-corte-invoicing-conteos.sql | kubectl -n database exec -i "$PG" -c postgres -- psql -U postgres -d "$DB" | tee ~/qep-conteos-antes.txt
 ```
 
 **Si alguna `guarda` no da 0, no hagas push.** Vuelve a subir la versión vieja para que termine y empieza de nuevo en el paso 2:
@@ -154,7 +154,7 @@ kubectl -n prod-qep-backend logs deployment/qep-backend --previous --tail=200
 ## 7. Comprobar
 
 ```bash
-kubectl -n database exec -i "$PG" -c postgres -- psql -U postgres -d "$DB" < 2026-12-21-corte-invoicing-conteos.sql | tee ~/qep-conteos-despues.txt
+tr -d '\r' < 2026-12-21-corte-invoicing-conteos.sql | kubectl -n database exec -i "$PG" -c postgres -- psql -U postgres -d "$DB" | tee ~/qep-conteos-despues.txt
 ```
 
 ```bash
@@ -193,7 +193,7 @@ caso se corrige hacia adelante, porque el código viejo no lee esas tandas.
 2. Corre el script. Es una sola transacción: si falla, no cambia nada.
 
    ```bash
-   kubectl -n database exec -i "$PG" -c postgres -- psql -U postgres -d "$DB" -v corte="$(cat ~/qep-corte.txt)" < 2026-12-21-corte-invoicing-rollback.sql
+   tr -d '\r' < 2026-12-21-corte-invoicing-rollback.sql | kubectl -n database exec -i "$PG" -c postgres -- psql -U postgres -d "$DB" -v corte="$(cat ~/qep-corte.txt)"
    ```
 
    **Esperado:** `COMMIT` y `Rollback aplicado`. Si no aparecen, no sigas.
