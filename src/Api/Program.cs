@@ -487,6 +487,8 @@ app.MapSupplierEndpoints();
 app.MapPurchaseOrderEndpoints();
 // Tarjeta 611: vincular el producto de un proveedor con uno propio.
 app.MapSupplierProductEndpoints();
+// Tarjeta 619: revisar y separar los productos emparejados sólo por código.
+app.MapProductReviewEndpoints();
 // Spec 2026-11-17: mayorista (listas de precios, distribuidores y la invitación desde el link).
 app.MapWholesaleEndpoints();
 app.MapWholesaleInvitationEndpoints();

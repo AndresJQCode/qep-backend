@@ -565,6 +565,42 @@ internal static class LinkedPurchasesHarness
                 new { supplierId, supplierVariantId, variantId },
                 Ct));
 
+        /// <summary>
+        /// Tarjeta 619: una orden que el mayorista confirma tal como se pidió. Lo que no tenga vínculo vigente queda por vincular
+        /// (sin variante propia): hoy nadie empareja por código.
+        /// </summary>
+        public async Task<PurchaseOrderDetailDto> ConfirmedOrderAsync(params (Guid VariantId, decimal Quantity)[] lines)
+        {
+            var sent = await PurchasesApiHarness.TransitionAsync(buyer, buyerTenant.TenantId, await CreateDraftAsync(lines), "send");
+            await ApproveAsync(sent.Id);
+            await ProcessEventsAsync();
+            return await PurchasesApiHarness.GetOrderAsync(buyer, buyerTenant.TenantId, sent.Id);
+        }
+
+        /// <summary>
+        /// Tarjeta 619: siembra una línea emparejada por código, como la dejaban las compras anteriores a la 613. Ese camino ya no
+        /// existe, así que se simula con lo que dejaba: la variante propia en la línea y <c>created_in_catalog = false</c>, sin vínculo.
+        /// </summary>
+        public Task MatchLineByCodeAsync(Guid orderId, Guid supplierVariantId, Guid variantId) =>
+            PurchasesApiHarness.ExecuteAsync(
+                factory,
+                $"""
+                UPDATE purchases.purchase_order_lines SET variant_id = {variantId}, created_in_catalog = false
+                WHERE order_id = {orderId} AND supplier_variant_id = {supplierVariantId}
+                """);
+
+        /// <summary>
+        /// Tarjeta 619: quita el vínculo de un producto del mayorista. Las compras de antes de la 611 no lo tenían: la migración sólo
+        /// sembró los vínculos sin duda y dejó los dudosos sin vínculo, incluso el del mayorista que creó el producto.
+        /// </summary>
+        public Task ForgetLinkAsync(Guid supplierVariantId) =>
+            PurchasesApiHarness.ExecuteAsync(
+                factory,
+                $"""
+                DELETE FROM purchases.supplier_products
+                WHERE tenant_id = {buyerTenant.TenantId} AND supplier_id = {supplierId} AND supplier_variant_id = {supplierVariantId}
+                """);
+
         public void Dispose()
         {
             wholesaler.Dispose();
