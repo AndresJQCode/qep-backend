@@ -110,14 +110,6 @@ public sealed class BasePriceListStartupRepairTests
             "SELECT count(*) FROM platform.outbox_messages WHERE event_name = 'platform.audit.recorded.v1' "
             + $"AND payload::text LIKE '%{tenantId}%'");
 
-    private static async Task<long> CountAsync(string connectionString, string sql)
-    {
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(Ct);
-        await using var command = new NpgsqlCommand(sql, connection);
-        return (long)(await command.ExecuteScalarAsync(Ct))!;
-    }
-
     /// <summary>La fuente real; después de listar los tenants, corre lo que la prueba armó (la eliminación pedida a mitad).</summary>
     private sealed class AfterListingSource(IStartupSeedTenantSource inner, List<Func<Task>> afterListing) : IStartupSeedTenantSource
     {
