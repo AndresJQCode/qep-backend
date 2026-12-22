@@ -271,7 +271,7 @@ public sealed class InvoiceBatchItemViewTests
             Guid.CreateVersion7(),
             order.TenantId, InvoiceFixtures.Provider,
             order.ConnectionId,
-            order.OrderId,
+            order.OrderId!.Value,
             InvoiceKind.Freight,
             """{"a":1}""",
             7,

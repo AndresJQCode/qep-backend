@@ -115,7 +115,7 @@ public sealed partial class ResolveInvoiceHandler(
         // «exists» marca el pedido con ese número, quien la resolvió.
         if (row.Kind == InvoiceKind.Order && row.Status == InvoiceStatus.Created)
         {
-            await TryMarkAsync(row, memberId, cancellationToken);
+            await TryMarkAsync(row, command.OrderId, memberId, cancellationToken);
         }
 
         return await InvoiceSavedRead.ToDtoAsync(batches, orders, reader, row, now, logger, cancellationToken);
@@ -124,12 +124,12 @@ public sealed partial class ResolveInvoiceHandler(
     // La resolución ya está guardada y repetirla respondería 422 (la fila ya es Created): que el pedido no se pueda marcar (anulado,
     // marcado a mano, otra escritura que ganó, la base caída) no hace fallar la petición. La respuesta lee la marca y avisa con
     // orderMarkFailed, salvo que una tanda tenga el pedido; «Generar» reintenta sólo la marca. El log lleva sólo el tipo de la excepción.
-    private async Task TryMarkAsync(Invoice row, Guid memberId, CancellationToken cancellationToken)
+    private async Task TryMarkAsync(Invoice row, Guid orderId, Guid memberId, CancellationToken cancellationToken)
     {
         try
         {
             await orders.MarkInvoicedAsync(
-                row.TenantId, row.OrderId, row.ProviderKey, row.Number!, InvoiceSupport.ExternalIdOf(row), memberId, cancellationToken);
+                row.TenantId, orderId, row.ProviderKey, row.Number!, InvoiceSupport.ExternalIdOf(row), memberId, cancellationToken);
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {

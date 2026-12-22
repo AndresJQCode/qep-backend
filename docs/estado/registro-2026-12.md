@@ -23,6 +23,8 @@ Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más r
   Sin cambio de JSON, migración ni ruta; dos pruebas HTTP nuevas; rama `chore/project-billing-plan-debt-681`, tarjeta https://trello.com/c/7CA6aWNo.
 - 2026-12-22 — **Compras cierra la deuda de la 615: el costo externo mira el vínculo vigente del proveedor, el alta de mayorista responde `cost_from_wholesaler` antes de la forma del cuerpo, el `DELETE` de un vínculo toma el candado de la variante y `SupplierCost` agrupa costo y moneda.**
   Sin migración ni ruta nueva; rama `chore/supplier-debt-680`, tarjeta https://trello.com/c/LoMsluYd.
+- 2026-12-22 — **Una factura electrónica ya puede tener como origen un cobro de proyecto en vez de un pedido (la base exige exactamente uno); se despliega antes que la rebanada que emite, porque un servidor viejo no la sabe leer.**
+  Migración aditiva, sin rutas; rama `feature/invoicing-project-charge-source-675`, tarjeta https://trello.com/c/W6oTry22, deuda `mHYhGySV`.
 - 2026-12-22 — **Compras lista los productos emparejados sólo por código y deja confirmarlos o separarlos (`GET /product-reviews`, `POST …/confirm`, `POST …/split`) sin mover stock, corrigiendo las órdenes confirmadas sin recepción iniciada.**
   Sin migración; rama `feature/purchases-review-matched-products-619`, tarjeta https://trello.com/c/0b5jLtLJ.
 - 2026-12-22 — **Proyectos registra la factura hecha por fuera y el pago de un cobro: `PUT` y `DELETE …/charges/{id}/invoice` y `…/payment` con `If-Match`; el pago sólo con el cobro facturado, y `totals` y la auditoría los reflejan.**

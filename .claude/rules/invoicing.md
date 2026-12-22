@@ -73,6 +73,15 @@ proveedor concreto (cuerpo de la factura, retenciones, redondeo, cliente, ciudad
 - **`provider` y `operation` se validan contra lo declarado** desde el handler (422 con campo, nunca cero filas en silencio), y una fila de
   un proveedor que ya no está registrado se nombra con su clave.
 
+## Origen de una factura
+
+- **Una factura nace de un pedido o de un Cobro de proyecto, nunca de los dos ni de ninguno** (spec 2026-12-22, tarjeta 675):
+  `order_id` o `project_charge_id`, con `CK_invoices_source` en la base. La de un cobro es `InvoiceKind.ProjectCharge` y nace por
+  `Invoice.PendingForProjectCharge`; en ella `OrderVersion` guarda la versión del cobro. `Invoice.OrderId` es anulable: cada lector decide
+  qué hace una factura sin pedido (nada de `!` ni `.Value` sin comprobar). Las reglas que miran `Kind == InvoiceKind.Order` (marca del
+  pedido, anulación, recuperación de una tanda) la dejan por fuera a propósito, y las rutas de un pedido no aceptan ese `kind`
+  (`InvoiceSupport.IsKind`). Una abierta **sí frena** el cambio de Proveedor de facturación, y una vigente impide borrar su conexión.
+
 ## Registro legal y candados
 
 - **`invoicing.invoices` es el registro de un documento legal: su única purga es la eliminación de la empresa**
@@ -81,7 +90,8 @@ proveedor concreto (cuerpo de la factura, retenciones, redondeo, cliente, ciudad
   `Down` no se corre salvo el rollback manual de la ventana.
 - **Una factura viva bloquea la marca manual y la anulación del pedido** (`IExternalInvoiceStatus`): todo estado menos `Rejected`,
   `Failed` y `Annulled`. Es SQL crudo sobre `invoicing.invoices` en Bootstrapper (`InvoicingOpenInvoiceCheck`). La misma lista está en
-  el filtro del índice `IX_invoices_tenant_order_kind` y en `Invoice.IsLive`: un estado nuevo se decide en los tres. **Con `invoicing`
+  los filtros de los índices `IX_invoices_tenant_order_kind` e `IX_invoices_tenant_project_charge` y en `Invoice.IsLive`: un estado
+  nuevo se decide en todos. **Con `invoicing`
   y su alias `siigo` apagados no bloquea nada** (no hay pantalla para resolver); con cualquiera prendido sí. La equivalencia con
   Siigo (módulo y permisos) es transitoria hasta la rebanada 7 y se quita junta (`InvoicingAccess`, `InvoicingOpenInvoiceCheck`,
   `SiigoAuthorization`, `SiigoRegistration`, `ServiceTypeComposer`); mientras dure, `invoicing.settings.manage` habilita TODA la
@@ -108,8 +118,8 @@ proveedor concreto (cuerpo de la factura, retenciones, redondeo, cliente, ciudad
   `IntegrationsConnectionInvoiceUsage` en Bootstrapper, spec 2026-12-15 cambiar de proveedor). Antes de decidir toma, **exclusivo**,
   el candado de la asignación de la empresa que factura con la conexión, así que ve la factura de una emisión en curso; si la conexión
   cambió de empresa mientras esperaba es 412 `concurrency.conflict`, sin perseguir el otro candado. La lista de vigentes (todo menos
-  `Rejected`, `Failed` y `Annulled`) está ahora en **cuatro** lugares: `Invoice.IsLive`, `InvoicingOpenInvoiceCheck`, el índice y
-  este adaptador. No depende del módulo prendido. La eliminación de la empresa no pasa por esta guarda: el purgador de Integrations
+  `Rejected`, `Failed` y `Annulled`) está ahora en **cinco** lugares: `Invoice.IsLive`, `InvoicingOpenInvoiceCheck`, los dos índices
+  (del pedido y del cobro) y este adaptador. No depende del módulo prendido. La eliminación de la empresa no pasa por esta guarda: el purgador de Integrations
   borra las conexiones directo (`TheIntegrationsPurgeDeletesConnectionsThatHaveInvoices`).
   **Una conexión sin empresa** toma, **exclusivo**, `IntegrationConnectionReferenceLock` (el compartido lo toma `InvoicingUnitOfWork` al
   asignarla) y relee la empresa: si una asignación confirmó mientras esperaba, 412. **Orden sin ciclo:** quien asigna toma asignación →

@@ -14,7 +14,8 @@ public sealed class InvoicingDbContextMappingTests
 {
     private static readonly string[] InvoiceColumns =
     [
-        "id", "tenant_id", "provider_key", "connection_id", "stale_after", "send_lease", "missing_resolution_delay", "order_id", "kind",
+        "id", "tenant_id", "provider_key", "connection_id", "stale_after", "send_lease", "missing_resolution_delay", "order_id",
+        "project_charge_id", "kind",
         "status", "idempotency_key", "request_json", "provider_invoice_id", "number", "cufe", "provider_total",
         "expected_payments_total", "error_code", "error_detail", "attempts", "order_version", "order_changed", "sending_since",
         "unanswered_at", "last_unanswered_at", "created_by", "created_at", "updated_at",
@@ -57,6 +58,32 @@ public sealed class InvoicingDbContextMappingTests
         Assert.Equal("interval", invoice.FindProperty(nameof(Invoice.StaleAfter))!.GetColumnType());
         Assert.Equal("interval", invoice.FindProperty(nameof(Invoice.SendLease))!.GetColumnType());
         Assert.Equal("interval", invoice.FindProperty(nameof(Invoice.MissingResolutionDelay))!.GetColumnType());
+        Assert.True(invoice.FindProperty(nameof(Invoice.OrderId))!.IsNullable);
+        Assert.True(invoice.FindProperty(nameof(Invoice.ProjectChargeId))!.IsNullable);
+    }
+
+    [Fact]
+    public void AnInvoiceHasExactlyOneSourceInTheModel()
+    {
+        using var context = NewContext();
+
+        var invoice = context.GetService<IDesignTimeModel>().Model.FindEntityType(typeof(Invoice))!;
+
+        var check = Assert.Single(invoice.GetCheckConstraints(), value => value.Name == "CK_invoices_source");
+        Assert.Equal("(order_id IS NULL) <> (project_charge_id IS NULL)", check.Sql);
+    }
+
+    [Fact]
+    public void TheCurrentProjectChargeInvoiceIndexIsUniqueAndLeavesOutTheSameStates()
+    {
+        using var context = NewContext();
+
+        var invoice = context.Model.FindEntityType(typeof(Invoice))!;
+
+        var index = Assert.Single(invoice.GetIndexes(), value => value.GetDatabaseName() == "IX_invoices_tenant_project_charge");
+        Assert.True(index.IsUnique);
+        Assert.Equal(["TenantId", "ProjectChargeId"], index.Properties.Select(property => property.Name));
+        Assert.Equal("project_charge_id IS NOT NULL AND status NOT IN ('Rejected', 'Failed', 'Annulled')", index.GetFilter());
     }
 
     // Una anulada no es vigente, así que no ocupa el lugar de la factura nueva del pedido.

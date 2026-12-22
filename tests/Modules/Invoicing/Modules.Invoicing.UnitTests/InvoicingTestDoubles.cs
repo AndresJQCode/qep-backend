@@ -224,7 +224,7 @@ internal sealed class FakeInvoiceRepository : IInvoiceRepository
     public Task<IReadOnlyList<Invoice>> ListFreightAsync(
         Guid tenantId, IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<Invoice>>(
-            [.. Rows.Where(row => row.TenantId == tenantId && orderIds.Contains(row.OrderId) && row.Kind == InvoiceKind.Freight)]);
+            [.. Rows.Where(row => row.TenantId == tenantId && row.OrderId.HasValue && orderIds.Contains(row.OrderId.Value) && row.Kind == InvoiceKind.Freight)]);
 
     public Task<IReadOnlyList<Invoice>> ListOpenByConnectionAsync(
         Guid tenantId, Guid connectionId, CancellationToken cancellationToken) =>

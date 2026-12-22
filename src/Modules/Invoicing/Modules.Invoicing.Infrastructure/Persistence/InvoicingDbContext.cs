@@ -24,6 +24,9 @@ public sealed class InvoicingDbContext(DbContextOptions<InvoicingDbContext> opti
     /// <c>409 invoicing.invoice.already_exists</c>.</summary>
     public const string InvoicesTenantOrderKindIndex = "IX_invoices_tenant_order_kind";
 
+    /// <summary>Un Cobro de proyecto tiene a lo sumo una factura vigente (sin flete aparte, así que no lleva el tipo).</summary>
+    public const string InvoicesTenantProjectChargeIndex = "IX_invoices_tenant_project_charge";
+
     /// <summary>Un pedido está a lo sumo en un ítem sin terminar (<c>Pending</c> o <c>Sending</c>). El handler consulta antes para decir
     /// cuáles chocan; este índice cierra la carrera. <c>InvoicingUnitOfWork</c> lo traduce por nombre a
     /// <c>409 invoicing.batch.order_in_progress</c>.</summary>
@@ -83,7 +86,9 @@ public sealed class InvoicingDbContext(DbContextOptions<InvoicingDbContext> opti
     private static void ConfigureInvoice(ModelBuilder modelBuilder)
     {
         var invoice = modelBuilder.Entity<Invoice>();
-        invoice.ToTable("invoices", Schema);
+        // Un solo origen: un pedido o un Cobro de proyecto, nunca los dos ni ninguno.
+        invoice.ToTable("invoices", Schema, table =>
+            table.HasCheckConstraint("CK_invoices_source", "(order_id IS NULL) <> (project_charge_id IS NULL)"));
         invoice.HasKey(value => value.Id).HasName("PK_invoices");
         invoice.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
         invoice.Property(value => value.TenantId).HasColumnName("tenant_id");
@@ -93,6 +98,7 @@ public sealed class InvoicingDbContext(DbContextOptions<InvoicingDbContext> opti
         invoice.Property(value => value.SendLease).HasColumnName("send_lease");
         invoice.Property(value => value.MissingResolutionDelay).HasColumnName("missing_resolution_delay");
         invoice.Property(value => value.OrderId).HasColumnName("order_id");
+        invoice.Property(value => value.ProjectChargeId).HasColumnName("project_charge_id");
         invoice.Property(value => value.Kind).HasColumnName("kind").HasConversion<string>().HasMaxLength(16);
         invoice.Property(value => value.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(16);
         invoice.Property(value => value.IdempotencyKey).HasColumnName("idempotency_key").HasMaxLength(Invoice.KeyMaxLength);
@@ -118,6 +124,11 @@ public sealed class InvoicingDbContext(DbContextOptions<InvoicingDbContext> opti
             .IsUnique()
             .HasDatabaseName(InvoicesTenantOrderKindIndex)
             .HasFilter("status NOT IN ('Rejected', 'Failed', 'Annulled')");
+        // Una vigente por Cobro de proyecto, con la misma lista de estados. Parcial también por el cobro: las de pedido no entran.
+        invoice.HasIndex(value => new { value.TenantId, value.ProjectChargeId })
+            .IsUnique()
+            .HasDatabaseName(InvoicesTenantProjectChargeIndex)
+            .HasFilter("project_charge_id IS NOT NULL AND status NOT IN ('Rejected', 'Failed', 'Annulled')");
         // La consulta de «¿hay una abierta?» de la marca manual (Pending y Unknown), por pedido.
         invoice.HasIndex(value => new { value.TenantId, value.OrderId }).HasDatabaseName("IX_invoices_tenant_order");
         // Lo que frena cambiar el proveedor de una empresa: las abiertas (Pending y Unknown) de su conexión.

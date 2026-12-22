@@ -208,6 +208,47 @@ public sealed class InvoicingAssignmentsTests
             error.OpenInvoices.OrderBy(invoice => invoice.OrderNumber is null).ThenBy(invoice => invoice.OrderNumber));
     }
 
+    private Invoice OpenOfAProjectCharge(Guid chargeId, DateTimeOffset createdAt) =>
+        Invoice.PendingForProjectCharge(
+            Guid.CreateVersion7(), _tenant, "siigo", _connectionA, chargeId, "{}", 1, Guid.CreateVersion7(), createdAt,
+            InvoiceFixtures.Timings);
+
+    [Fact]
+    public async Task AnOpenProjectChargeInvoiceStopsTheMoveWithoutAnOrder()
+    {
+        var previous = RowWith(_companyX, _connectionA);
+        _invoices.Add(OpenOfAProjectCharge(Guid.CreateVersion7(), Now));
+
+        var error = await Assert.ThrowsAsync<InvoicingOpenInvoicesException>(() => MoveAsync(_connectionA, _companyY));
+
+        Assert.Equal([new InvoicingOpenInvoice(null, null, InvoicingOpenInvoiceStatus.Sending)], error.OpenInvoices);
+        Assert.Equal(_connectionA, previous.ConnectionId);
+        Assert.Equal(0, _unitOfWork.Saves);
+    }
+
+    [Fact]
+    public async Task EachProjectChargeInvoiceCountsOnItsOwnNextToTheOrders()
+    {
+        RowWith(_companyX, _connectionA);
+        var order = Guid.CreateVersion7();
+        var unknownCharge = OpenOfAProjectCharge(Guid.CreateVersion7(), Now.AddHours(-25));
+        Assert.True(unknownCharge.ExpireIfStale(Now));
+        _invoices.Add(Open(order, Now));
+        _invoices.Add(OpenOfAProjectCharge(Guid.CreateVersion7(), Now));
+        _invoices.Add(unknownCharge);
+        _orders.Labels[order] = new("PED-1001", "Café La Montaña");
+
+        var error = await Assert.ThrowsAsync<InvoicingOpenInvoicesException>(() => MoveAsync(_connectionA, _companyY));
+
+        Assert.Equal(
+            [
+                new InvoicingOpenInvoice(order, "PED-1001", InvoicingOpenInvoiceStatus.Sending),
+                new InvoicingOpenInvoice(null, null, InvoicingOpenInvoiceStatus.Sending),
+                new InvoicingOpenInvoice(null, null, InvoicingOpenInvoiceStatus.ToConfirm),
+            ],
+            error.OpenInvoices.OrderBy(invoice => invoice.OrderId is null).ThenBy(invoice => invoice.Status));
+    }
+
     private Invoice Open(Guid orderId, DateTimeOffset createdAt) =>
         Invoice.PendingFor(
             Guid.CreateVersion7(), _tenant, "siigo", _connectionA, orderId, InvoiceKind.Order, "{}", 1, Guid.CreateVersion7(), createdAt,
