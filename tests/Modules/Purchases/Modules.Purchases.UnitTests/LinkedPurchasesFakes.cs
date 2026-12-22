@@ -100,6 +100,24 @@ internal sealed class FakePurchaseOrderRepository : IPurchaseOrderRepository
             UnlinkedSources.Where(source => variantId is null || source.VariantId == variantId).ToList());
     }
 
+    /// <summary>Cada bloqueo de órdenes confirmadas por variante (tarjeta 619), con la variante pedida.</summary>
+    public List<Guid> ConfirmedByVariantRequests { get; } = [];
+
+    // Las mismas reglas que la consulta real: Confirmed, vinculada y con una línea de mayorista en esa variante, en orden de id.
+    public Task<IReadOnlyList<PurchaseOrder>> ListConfirmedByVariantForUpdateAsync(
+        Guid tenantId, Guid variantId, CancellationToken cancellationToken)
+    {
+        ConfirmedByVariantRequests.Add(variantId);
+        return Task.FromResult<IReadOnlyList<PurchaseOrder>>(
+            Orders
+                .Where(order => order.TenantId == tenantId
+                    && order.IsLinked
+                    && order.Status == PurchaseOrderStatus.Confirmed
+                    && order.Lines.Any(line => line.VariantId == variantId && line.SupplierVariantId is not null))
+                .OrderBy(order => order.Id.Value)
+                .ToList());
+    }
+
     /// <summary>Cada búsqueda del borrador (tarjeta 617): quién, de qué proveedor, de qué modo y en qué moneda.</summary>
     public List<(Guid TenantId, Guid MemberId, Guid SupplierId, Guid? SupplierTenantId, string Currency)> DraftRequests { get; } = [];
 

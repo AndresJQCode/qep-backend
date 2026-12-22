@@ -81,6 +81,16 @@ public interface IPurchaseOrderRepository
         Guid tenantId, Guid? variantId, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Tarjeta 619: las órdenes vinculadas <c>Confirmed</c> con una línea de mayorista en esa variante propia, con rastreo, las líneas
+    /// cargadas y las filas bloqueadas <c>FOR UPDATE</c> en orden de id. Exige una transacción abierta
+    /// (<see cref="IPurchasesUnitOfWork.BeginTransactionAsync"/>). Con la fila bloqueada, quien reciba o edite esa orden a la vez
+    /// espera; y si la recepción ganó, la orden ya no es <c>Confirmed</c> y no sale. Las líneas se cargan <b>en otra sentencia</b>,
+    /// después del candado: traerlas en la misma leería las de antes de la espera.
+    /// </summary>
+    Task<IReadOnlyList<PurchaseOrder>> ListConfirmedByVariantForUpdateAsync(
+        Guid tenantId, Guid variantId, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Tarjeta 617: el borrador más reciente (<c>created_at</c>, <c>id</c>) que creó <paramref name="memberId"/> para ese proveedor, con esa
     /// moneda y de ese modo (<paramref name="supplierTenantId"/> nulo es externo; uno externo con una línea sin variante propia no
     /// sirve), con rastreo, las líneas cargadas y la fila bloqueada <c>FOR UPDATE</c>; <c>null</c> si no hay ninguno. Nunca el de otra

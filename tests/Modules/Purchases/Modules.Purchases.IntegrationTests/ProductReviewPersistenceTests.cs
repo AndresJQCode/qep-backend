@@ -1,6 +1,8 @@
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Purchases.Application;
 using Modules.Purchases.Domain;
+using Npgsql;
 using static Modules.Purchases.IntegrationTests.PurchasesApiHarness;
 
 namespace Modules.Purchases.IntegrationTests;
@@ -13,6 +15,8 @@ namespace Modules.Purchases.IntegrationTests;
 public sealed class ProductReviewPersistenceTests(SharedPurchasesHost host) : IClassFixture<SharedPurchasesHost>
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 22, 15, 0, 0, TimeSpan.Zero);
+
+    private static readonly TimeSpan WaitTimeout = TimeSpan.FromSeconds(30);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -193,5 +197,142 @@ public sealed class ProductReviewPersistenceTests(SharedPurchasesHost host) : IC
         Assert.Empty(await ListAsync(scenario.TenantId));
         var foreignSources = await ListAsync(foreign.TenantId);
         Assert.Equal(foreign.VariantA, Assert.Single(foreignSources).VariantId);
+    }
+
+    // ----- Bloquear las órdenes confirmadas de una variante (CA-5) -----
+
+    private async Task<IReadOnlyList<PurchaseOrder>> LockedOrdersAsync(Guid tenantId, Guid variantId, Func<Task> whileLocked)
+    {
+        await using var scope = Factory.Services.CreateAsyncScope();
+        await using var transaction = await scope.ServiceProvider.GetRequiredService<IPurchasesUnitOfWork>().BeginTransactionAsync(Ct);
+        var orders = await scope.ServiceProvider.GetRequiredService<IPurchaseOrderRepository>()
+            .ListConfirmedByVariantForUpdateAsync(tenantId, variantId, Ct);
+        await whileLocked();
+        return orders;
+    }
+
+    // Una fila bloqueada por otra transacción hace fallar a un FOR UPDATE NOWAIT (55P03); una libre no.
+    private async Task<bool> IsLockedAsync(Guid orderId)
+    {
+        await using var connection = new NpgsqlConnection(Factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!);
+        await connection.OpenAsync(Ct);
+        await using var transaction = await connection.BeginTransactionAsync(Ct);
+        await using var command = new NpgsqlCommand(
+            "SELECT id FROM purchases.purchase_orders WHERE id = @id FOR UPDATE NOWAIT", connection, transaction);
+        command.Parameters.AddWithValue("id", orderId);
+        try
+        {
+            await command.ExecuteScalarAsync(Ct);
+            return false;
+        }
+        catch (PostgresException exception) when (exception.SqlState == PostgresErrorCodes.LockNotAvailable)
+        {
+            return true;
+        }
+    }
+
+    [Fact]
+    public async Task OnlyConfirmedOrdersWithThatVariantAreLocked()
+    {
+        using var scenario = await NewScenarioAsync(Factory);
+        using var foreign = await NewScenarioAsync(Factory);
+        var first = await SeedOrderAsync(
+            scenario.TenantId, scenario.SupplierId, Now, "Confirmed", "COP",
+            new SeedLine(Guid.CreateVersion7(), scenario.VariantA), new SeedLine(Guid.CreateVersion7(), scenario.VariantB));
+        var second = await SeedOrderAsync(
+            scenario.TenantId, scenario.SupplierId, Now.AddDays(1), "Confirmed", "COP", new SeedLine(Guid.CreateVersion7(), scenario.VariantA));
+        var received = await SeedOrderAsync(
+            scenario.TenantId, scenario.SupplierId, Now.AddDays(2), "Received", "COP", new SeedLine(Guid.CreateVersion7(), scenario.VariantA));
+        var otherVariant = await SeedOrderAsync(
+            scenario.TenantId, scenario.SupplierId, Now.AddDays(3), "Confirmed", "COP", new SeedLine(Guid.CreateVersion7(), scenario.VariantB));
+        var otherTenant = await SeedOrderAsync(
+            foreign.TenantId, foreign.SupplierId, Now, "Confirmed", "COP", new SeedLine(Guid.CreateVersion7(), foreign.VariantA));
+        var locked = new Dictionary<Guid, bool>();
+
+        var orders = await LockedOrdersAsync(
+            scenario.TenantId,
+            scenario.VariantA,
+            async () =>
+            {
+                foreach (var id in new[] { first, second, received, otherVariant, otherTenant })
+                {
+                    locked[id] = await IsLockedAsync(id);
+                }
+            });
+
+        // En orden de id, con las líneas cargadas; sólo las dos confirmadas con la variante; y sólo ésas quedan bloqueadas.
+        Assert.Equal(new[] { first, second }.Order(), orders.Select(order => order.Id.Value));
+        Assert.Equal(new[] { first, second }.Order(), locked.Where(pair => pair.Value).Select(pair => pair.Key).Order());
+        Assert.Equal(2, orders.Single(order => order.Id.Value == first).Lines.Count);
+    }
+
+    // Con la fila bloqueada por quien recibe, esta espera; cuando la recepción gana, la orden ya no es Confirmed y no sale.
+    [Fact]
+    public async Task AnOrderReceivedWhileWaitingIsLeftOut()
+    {
+        using var scenario = await NewScenarioAsync(Factory);
+        var stays = await SeedOrderAsync(
+            scenario.TenantId, scenario.SupplierId, Now, "Confirmed", "COP", new SeedLine(Guid.CreateVersion7(), scenario.VariantA));
+        var received = await SeedOrderAsync(
+            scenario.TenantId, scenario.SupplierId, Now.AddDays(1), "Confirmed", "COP", new SeedLine(Guid.CreateVersion7(), scenario.VariantA));
+        var connectionString = Factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
+        await using var holder = new NpgsqlConnection(connectionString);
+        await holder.OpenAsync(Ct);
+        await using var holderTransaction = await holder.BeginTransactionAsync(Ct);
+        await using (var take = new NpgsqlCommand(
+            "SELECT id FROM purchases.purchase_orders WHERE id = @id FOR UPDATE", holder, holderTransaction))
+        {
+            take.Parameters.AddWithValue("id", received);
+            await take.ExecuteNonQueryAsync(Ct);
+        }
+
+        var search = LockedOrdersAsync(scenario.TenantId, scenario.VariantA, () => Task.CompletedTask);
+        await WaitUntilSearchWaitsAsync(search);
+        await using (var receive = new NpgsqlCommand(
+            "UPDATE purchases.purchase_orders SET status = 'Received' WHERE id = @id", holder, holderTransaction))
+        {
+            receive.Parameters.AddWithValue("id", received);
+            await receive.ExecuteNonQueryAsync(Ct);
+        }
+
+        await holderTransaction.CommitAsync(Ct);
+
+        Assert.Equal([stays], (await search).Select(order => order.Id.Value));
+    }
+
+    [Fact]
+    public async Task WithoutATransactionItThrows()
+    {
+        using var scenario = await NewScenarioAsync(Factory);
+        await using var scope = Factory.Services.CreateAsyncScope();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            scope.ServiceProvider.GetRequiredService<IPurchaseOrderRepository>()
+                .ListConfirmedByVariantForUpdateAsync(scenario.TenantId, scenario.VariantA, Ct));
+    }
+
+    // Se espera sondeando pg_locks: hay una sentencia del bloqueo de órdenes con un candado que no se concede, sin una pausa fija.
+    private async Task WaitUntilSearchWaitsAsync(Task search)
+    {
+        var deadline = DateTimeOffset.UtcNow + WaitTimeout;
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            Assert.False(search.IsCompleted, "The search finished without waiting for the locked row.");
+            var waiting = await ScalarAsync<int>(
+                Factory,
+                $"""
+                SELECT count(*)::int AS "Value" FROM pg_stat_activity a
+                JOIN pg_locks l ON l.pid = a.pid AND NOT l.granted
+                WHERE a.query ILIKE '%FROM purchases.purchase_orders o%FOR UPDATE OF o%'
+                """);
+            if (waiting > 0)
+            {
+                return;
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(50), Ct);
+        }
+
+        Assert.Fail("The search never waited for the locked row.");
     }
 }
