@@ -6,9 +6,8 @@ namespace ArchitectureTests;
 /// Tarjeta 594: el ciclo de un worker periódico (primer tick, intervalo, parada, errores y métrica) se escribe una sola vez, en
 /// <c>BuildingBlocks.Application.PeriodicLoop</c>. Es un trinquete, como <see cref="IfMatchConsolidationTests"/>: la lista encontrada en
 /// <c>src/</c> (todo, salvo <c>PeriodicLoop.cs</c>) tiene que ser <b>igual</b> a la permitida, así que un archivo nuevo con su propio
-/// ciclo rompe <see cref="OnlyListedFilesWriteTheirOwnPeriodicLoop"/> y uno ya migrado también, hasta sacarlo de «por migrar».
-/// <para>La permitida tiene dos partes: <see cref="PendingMigration"/> (termina vacía; nada se pasa a la otra para no migrarlo) y
-/// <see cref="Permanent"/>, cada uno con su motivo.</para>
+/// ciclo rompe <see cref="OnlyListedFilesWriteTheirOwnPeriodicLoop"/>. La permitida es <see cref="Permanent"/>, cada archivo con su motivo:
+/// la migración terminó (tarjeta 594) y no queda una lista de «por migrar».
 /// </summary>
 public sealed class PeriodicWorkerLoopTests
 {
@@ -49,11 +48,6 @@ public sealed class PeriodicWorkerLoopTests
     // El único archivo que puede escribir el ciclo: el común, en BuildingBlocks.Application. Todo lo demás de src/ cuenta, BuildingBlocks incluido.
     private const string CommonLoop = "PeriodicLoop.cs";
 
-    // Por migrar: los archivos que hoy escriben su propio ciclo. Cada tanda de la migración saca los suyos, y termina vacía.
-    private static readonly string[] PendingMigration =
-    [
-    ];
-
     // Permanentes: archivos con un Task.Delay que no es el ciclo de un periódico. Cada uno dice por qué se queda.
     private static readonly Dictionary<string, string> Permanent = new(StringComparer.Ordinal)
     {
@@ -87,19 +81,14 @@ public sealed class PeriodicWorkerLoopTests
             .Order(StringComparer.Ordinal)
             .ToArray();
 
-        var allowed = PendingMigration.Concat(Permanent.Keys).Order(StringComparer.Ordinal).ToArray();
+        var allowed = Permanent.Keys.Order(StringComparer.Ordinal).ToArray();
 
         Assert.Equal(allowed, found);
     }
 
-    // La migración terminó (tarjeta 594): ningún archivo espera su turno. La lista sigue existiendo, vacía, para que quien escriba su propio
-    // ciclo no pueda «dejarlo para después» sin romper esta prueba.
+    // Cada permanente dice por qué: pasar un worker periódico a «permanentes» para no migrarlo es el atajo.
     [Fact]
-    public void NoFileIsPendingMigration() => Assert.Empty(PendingMigration);
-
-    // Un archivo no está en las dos partes a la vez, y cada permanente dice por qué: pasar uno a «permanentes» para no migrarlo es el atajo.
-    [Fact]
-    public void EveryPermanentFileSaysWhyAndNoneIsAlsoPending()
+    public void EveryPermanentFileSaysWhy()
     {
         var withoutReason = Permanent
             .Where(entry => string.IsNullOrWhiteSpace(entry.Value) || entry.Value.StartsWith("Pendiente", StringComparison.Ordinal))
@@ -108,7 +97,6 @@ public sealed class PeriodicWorkerLoopTests
             .ToArray();
 
         Assert.Empty(withoutReason);
-        Assert.Empty(PendingMigration.Intersect(Permanent.Keys, StringComparer.Ordinal));
     }
 
     private static bool IsBuildOutput(string path) =>

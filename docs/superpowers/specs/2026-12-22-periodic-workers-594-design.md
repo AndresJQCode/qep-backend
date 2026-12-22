@@ -103,7 +103,7 @@ public static Task<int> RunAsync<T>(
 - `guards` es obligatorio. `TenantSweepGuards.ForModule(clave)` aplica las dos y es la única forma: un worker que necesite eximir una
   guarda no usa `TenantSweep`, va al inventario como `NotNeeded` con su motivo (así una exención no puede esconderse en un `Sweep`).
 - Un conjunto de módulos `null` (el tenant del stub) no bloquea, igual que `TenantModuleGuard`.
-- Las guardas no usan caché: `ITenantDeletionState` se pregunta una vez por tenant y por pasada.
+- Las guardas no usan caché entre scopes: `ITenantDeletionState` se pregunta una vez por tenant y por pasada.
 
 Los procesadores de Hr, Loans y ServiceContracts **conservan** su revisión de `TenantStatus.Active` y de módulo. Es más estricta (un
 conjunto `null` bloquea) y las pruebas los llaman directo. La segunda lectura de módulos sale de la memoria del scope si se usa el mismo.
@@ -136,7 +136,7 @@ partirlo cambiaría la transacción. Queda como `AppliedBy`. `ShopifyReconcileWo
 La lista encontrada debe ser **igual** a la permitida, así que un archivo nuevo la rompe y uno ya migrado también, hasta sacarlo. Tiene
 dos partes:
 
-- **Por migrar:** los 42 archivos con `new PeriodicTimer(` de hoy (41 workers y `WorkerLoop.cs`). Termina vacía.
+- **Por migrar:** los 42 archivos con `new PeriodicTimer(` de hoy (41 workers y `WorkerLoop.cs`). Existió mientras duró la migración y se borró al cerrarla.
 - **Permanentes, con motivo:** `RealtimeEventsListener` y `MessagingEventsListener` (espera para reconectar), `CampaignDispatchWorker`
   (pausa entre lotes), y `WmsInventoryEventsWorker`, `OperatorSignalSweeper` y `WmsAssignmentWorker` (espera de arranque antes del
   timbre).
@@ -364,14 +364,15 @@ llega al sacar `WorkerLoop.cs`.
     `ExecuteTask` no termina con error. RED: hoy sale de `ExecuteAsync`. Además, el trinquete con los cuatro workers. Los dos latidos
     siguen pasando su `TimeProvider`. Verde: `QueueSamplerWorkerTests`, `RealtimePresenceSweeperTests`, `ValkeyPresenceTests` y
     `ValkeyAppMemberPresenceTests`.
-22. **Cierre (CA1, CA2, CA3).** Prueba nueva, `PeriodicWorkerLoopTests.NoFileIsPendingMigration`: «Por migrar» está vacía. Se simplifica
+22. **Cierre (CA1, CA2, CA3).** Se borra la lista «Por migrar» (la protección es `OnlyListedFilesWriteTheirOwnPeriodicLoop`: un archivo con su
+    propio ciclo que no esté en «Permanentes» rompe la prueba). Se simplifica
     la detección del inventario de guardas a `PeriodicLoop`, se actualizan las evidencias de `MultiReplicaInventory` y se escriben las dos
     reglas. Verde: el proyecto `ArchitectureTests` entero.
 
 ## 7. Atajos prohibidos
 
 - Dejar sin dientes la prueba del ciclo: comparar con «contiene» en vez de igualdad, excluir carpetas o listar un archivo sin motivo.
-- Dejar un worker en «Por migrar» al cerrar, o pasarlo a «Permanentes» para no migrarlo.
+- Pasar un worker a «Permanentes» para no migrarlo.
 - Cambiar un intervalo, un primer tick, un mínimo o un mensaje de log que no esté en la sección 2.4.
 - Tapar una brecha en esta rama, o anotarla como `NotNeeded`. Va como `Gap` y con su tarjeta.
 - Eximir una guarda con un motivo vacío o genérico («no aplica»).
