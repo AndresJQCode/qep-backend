@@ -17,7 +17,9 @@ public sealed record TransitionPurchaseOrderCommand(
 
 /// <summary>
 /// Un handler para enviar, recibir y cancelar. Enviar una orden externa con el ajuste <c>AutoConfirmOnSend</c> encendido la deja confirmada en el mismo guardado. Enviar vuelve a mirar el proveedor: si lo desactivaron (o ya no está) después del
-/// alta, 422 <c>supplier_inactive</c> y la orden sigue en borrador. Recibir y cancelar no tienen reglas extra.
+/// alta, 422 <c>supplier_inactive</c> y la orden sigue en borrador. Cancelar no tiene reglas extra. Recibir responde 422
+/// <c>receive_by_wms</c> con el WMS recibiendo y, tarjeta 613, 422 <c>lines_unlinked</c> si una orden vinculada tiene líneas por
+/// vincular (después del 409 de estado: sólo una orden <c>Confirmed</c> llega a mirar sus líneas).
 /// <para>Mayorista fase 3: una orden vinculada (el modo fijado al guardar, D-10) se envía creando el pedido en el mayorista
 /// (<see cref="IWholesaleOrderIntake"/>, idempotente, D-8) y adopta sus líneas; cancelarla en <c>Sent</c> anula primero el
 /// pedido (D-12): si el mayorista ya lo aprobó, el 409 sale de ahí y la orden no cambia. Cancelar un borrador vinculado anula
@@ -36,7 +38,8 @@ public sealed class TransitionPurchaseOrderHandler(
     IWholesaleOrderIntake wholesaleOrders,
     PurchaseOrderEmailDelivery emailDelivery,
     IReceivingModeReader receivingMode,
-    IPurchasesSettingsRepository settings)
+    IPurchasesSettingsRepository settings,
+    IPurchasesCatalogLookup catalog)
     : ICommandHandler<TransitionPurchaseOrderCommand, PurchaseOrderDetailDto>
 {
     private static readonly string[] StatusField = ["status"];
@@ -66,6 +69,18 @@ public sealed class TransitionPurchaseOrderHandler(
         {
             throw new PurchasesDomainException(
                 PurchasesErrorCodes.ReceiveByWms, "Este tenant recibe con el WMS: la orden se recibe contando en la bodega.");
+        }
+
+        // Tarjeta 613: una orden vinculada con líneas por vincular no se recibe a mano. Va después del 422 del WMS: con el WMS
+        // recibiendo la orden no se recibe aquí de ninguna forma, y vincular no la habilitaría. Nada se guarda ni se publica.
+        if (command.Action == PurchaseOrderAction.Receive && order.IsLinked)
+        {
+            var ownVariants = await PurchaseOrderComposer.OwnVariantsAsync(catalog, order, cancellationToken);
+            if (order.UnlinkedLines(ownVariants.Keys.ToHashSet()).Count > 0)
+            {
+                throw new PurchasesDomainException(
+                    PurchasesErrorCodes.LinesUnlinked, "La orden tiene líneas por vincular: vincúlalas antes de recibirla.");
+            }
         }
 
         PurchasesSupplierRef? supplier = null;

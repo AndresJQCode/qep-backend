@@ -39,7 +39,8 @@ public sealed class TransitionPurchaseOrderAutoConfirmTests
         new FakeWholesaleOrderIntake(),
         new PurchaseOrderEmailDelivery(new FakePurchaseOrderEmail(), new FakePurchaseOrderDocumentBuilder(), _unitOfWork, _audit),
         new FakeReceivingModeReader(),
-        _settings);
+        _settings,
+        new FakeCatalogLookup());
 
     private Task<PurchaseOrderDetailDto> Transition(PurchaseOrder order, PurchaseOrderAction action) =>
         Handler().HandleAsync(new TransitionPurchaseOrderCommand(TenantId, order.Id.Value, order.Version, action), Ct);

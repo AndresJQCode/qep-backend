@@ -48,7 +48,8 @@ public sealed class PurchaseOrderReceivedEventTests
         new FakeWholesaleOrderIntake(),
         new PurchaseOrderEmailDelivery(_email, new FakePurchaseOrderDocumentBuilder(), _unitOfWork, _audit),
         new FakeReceivingModeReader(),
-        new FakePurchasesSettingsRepository());
+        new FakePurchasesSettingsRepository(),
+        new FakeCatalogLookup());
 
     private Task<PurchaseOrderDetailDto> Transition(PurchaseOrder order, PurchaseOrderAction action) =>
         Handler().HandleAsync(new TransitionPurchaseOrderCommand(TenantId, order.Id.Value, order.Version, action), Ct);

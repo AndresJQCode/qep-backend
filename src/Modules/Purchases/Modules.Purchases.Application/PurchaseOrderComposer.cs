@@ -44,7 +44,7 @@ public sealed class PurchaseOrderComposer(
             && await receivingMode.IsReceivingEnabledAsync(order.TenantId, cancellationToken);
         var images = await LineImagesAsync(order, cancellationToken);
         // Tarjeta 613: una sola lectura de las variantes propias de las líneas; de ahí salen el producto de cada línea y cuáles faltan.
-        var ownProducts = await OwnProductsAsync(order, cancellationToken);
+        var ownProducts = await OwnVariantsAsync(catalog, order, cancellationToken);
         var unlinkedLineCount = order.UnlinkedLines(ownProducts.Keys.ToHashSet()).Count;
         var receiveBlocked = unlinkedLineCount > 0;
 
@@ -218,10 +218,11 @@ public sealed class PurchaseOrderComposer(
 
     /// <summary>
     /// Las variantes propias vivas de las líneas, por id, en una sola llamada al catálogo (ninguna si ninguna línea tiene variante).
-    /// Una variante que ya no existe no viene: esa línea está por vincular.
+    /// Una variante que ya no existe no viene: esa línea está por vincular. Es la única lectura que alimenta
+    /// <see cref="PurchaseOrder.UnlinkedLines"/>: el detalle, recibir y vincular la comparten.
     /// </summary>
-    private async Task<IReadOnlyDictionary<Guid, PurchasesVariantRef>> OwnProductsAsync(
-        PurchaseOrder order, CancellationToken cancellationToken)
+    internal static async Task<IReadOnlyDictionary<Guid, PurchasesVariantRef>> OwnVariantsAsync(
+        IPurchasesCatalogLookup catalog, PurchaseOrder order, CancellationToken cancellationToken)
     {
         var ownIds = order.Lines
             .Where(line => line.VariantId is not null)
