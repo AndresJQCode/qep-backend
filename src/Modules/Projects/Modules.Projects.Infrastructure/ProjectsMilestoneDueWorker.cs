@@ -23,8 +23,11 @@ internal sealed partial class ProjectsMilestoneDueWorker(
     IOptions<ProjectsWorkerOptions> options,
     ILogger<ProjectsMilestoneDueWorker> logger) : BackgroundService
 {
-    /// <summary>Proyectos que se leen por página; la siguiente página sigue después del último <c>Id</c>.</summary>
-    internal const int PageSize = 200;
+    /// <summary>Proyectos que se leen por página por defecto; la siguiente página sigue después del último <c>Id</c>.</summary>
+    internal const int DefaultPageSize = 200;
+
+    /// <summary>Proyectos por página. Es inyectable sólo para que una prueba recorra varias páginas sin sembrar cientos de proyectos.</summary>
+    internal int PageSize { get; set; } = DefaultPageSize;
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Projects milestone-due tick failed; it runs again on the next interval.")]
     private static partial void LogTickFailed(ILogger logger, Exception exception);

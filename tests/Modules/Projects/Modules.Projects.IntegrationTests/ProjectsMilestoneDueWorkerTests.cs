@@ -260,15 +260,6 @@ public sealed class ProjectsMilestoneDueWorkerTests
         return (await GetBillingAsync(biller, projectId)).GetProperty("charges").GetArrayLength();
     }
 
-    private static async Task ExecuteAsync(QepApiFactory factory, string sql)
-    {
-        var connectionString = factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(TestContext.Current.CancellationToken);
-        await using var command = new NpgsqlCommand(sql, connection);
-        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
-    }
-
     [Fact]
     public async Task ATenantBeingDeletedGetsNoCharge()
     {
@@ -293,7 +284,7 @@ public sealed class ProjectsMilestoneDueWorkerTests
         using var __ = factory;
         using var setup = await SetUpApprovedWithBillingAsync(factory, QuotationBillingMode.Fixed);
         var projectId = await CreateProjectAsync(factory, setup);
-        await ExecuteAsync(
+        await ExecuteSqlAsync(
             factory, $"DELETE FROM tenancy.tenant_modules WHERE tenant_id = '{TenantId}' AND module_key = 'projects'");
 
         // Con Proyectos apagado ni se cobra ni se marca nada.
@@ -369,7 +360,7 @@ public sealed class ProjectsMilestoneDueWorkerTests
         // El alta del que se cobra primero falla en la base: un disparador rechaza el cobro de ese proyecto. Es un borde, no un doble.
         var failing = new[] { first, secondId }.Min();
         var healthy = failing == first ? secondId : first;
-        await ExecuteAsync(
+        await ExecuteSqlAsync(
             factory,
             $"""
             CREATE FUNCTION projects.refuse_charge() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'charge refused'; END; $$;
@@ -392,10 +383,43 @@ public sealed class ProjectsMilestoneDueWorkerTests
         Assert.DoesNotContain("Portal de pacientes", error, StringComparison.Ordinal);
 
         // Se reintenta en el tick siguiente porque sigue sin cobro.
-        await ExecuteAsync(factory, "DROP TRIGGER refuse_charge ON projects.project_charges");
+        await ExecuteSqlAsync(factory, "DROP TRIGGER refuse_charge ON projects.project_charges");
         Assert.Equal(1, await RunAsync(factory, Midnight.AddMinutes(15)));
         Assert.Equal(1, await ChargeCountAsync(factory, failing));
         Assert.Equal(2, (await EventsAsync(factory)).Count);
+    }
+
+    [Fact]
+    public async Task EveryProjectOfTheCompanyIsChargedAcrossPages()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, QuotationBillingMode.Fixed);
+        var projectIds = new List<Guid> { await CreateProjectAsync(factory, setup) };
+        using var manager = CreateManager(factory);
+        for (var i = 0; i < 2; i++)
+        {
+            var quotation = await CreateQuotationWithPlanAsync(factory, setup.Lead, setup.Members, setup.CustomerId);
+            await ApproveWithBillingAsync(factory, quotation.Id, QuotationBillingMode.Fixed);
+            using var created = await SendAsync(
+                manager, HttpMethod.Post, $"{ProjectsUrl()}/from-quotation",
+                new { quotationId = quotation.Id, name = $"Proyecto {i}", responsibleMemberId = setup.Members.Worker.MembershipId });
+            projectIds.Add((await JsonOfAsync(created, HttpStatusCode.Created)).GetProperty("id").GetGuid());
+        }
+
+        // Una página de un solo proyecto: el recorrido tiene que pasar por tres páginas y por la vacía o corta del final.
+        var worker = ActivatorUtilities.CreateInstance<ProjectsMilestoneDueWorker>(factory.Services);
+        worker.PageSize = 1;
+
+        Assert.Equal(3, await worker.RunOnceAsync(Midnight, TestContext.Current.CancellationToken));
+
+        foreach (var projectId in projectIds)
+        {
+            Assert.Equal(1, await ChargeCountAsync(factory, projectId));
+        }
+
+        Assert.Equal(3, (await EventsAsync(factory)).Count);
     }
 
     [Fact]
