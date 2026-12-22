@@ -370,9 +370,8 @@ public sealed class ProductReviewApiTests(SharedPurchasesHost host) : IClassFixt
             PurchasesPermissions.OrderRead);
         using var reader = CreateClient(Factory, seeded.Central.BuyerTenant.SubjectId, seeded.TenantId, PurchasesPermissions.OrderRead);
 
-        var foreign = await ConfirmAsync(
-            otherTenant, seeded.TenantId, seeded.SharedVariantId, "ProductReviews_confirmar_sin_permiso_403.json");
-        var asReader = await ConfirmAsync(reader, seeded.TenantId, seeded.SharedVariantId);
+        var foreign = await ConfirmAsync(otherTenant, seeded.TenantId, seeded.SharedVariantId);
+        var asReader = await ConfirmAsync(reader, seeded.TenantId, seeded.SharedVariantId, "ProductReviews_confirmar_sin_permiso_403.json");
 
         Assert.Equal(HttpStatusCode.Forbidden, foreign.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, asReader.StatusCode);
