@@ -11,7 +11,8 @@ public sealed record DeleteSupplierProductCommand(Guid TenantId, Guid Id, long E
 /// órdenes abiertas y no promueve a otro proveedor como preferido. Después, el catálogo del mayorista trae <c>ownProduct: null</c> y la
 /// siguiente compra vuelve a preguntar. Un vínculo pendiente o huérfano también se puede quitar. Orden de las guardas: 403
 /// (<c>purchases.order.manage</c> en el tenant activo), 404 <c>purchases.supplier_product.not_found</c> y 412. Va en una transacción con
-/// la fila bloqueada, y la auditoría (<c>purchases.supplier_product.deleted</c>) en el mismo guardado.
+/// el candado de la variante propia primero y la fila bloqueada después (tarjeta 680: se turna con el alta y el cambio de preferido de
+/// esa variante), y la auditoría (<c>purchases.supplier_product.deleted</c>) en el mismo guardado.
 /// </summary>
 public sealed class DeleteSupplierProductHandler(
     IExecutionContext executionContext,
@@ -26,9 +27,23 @@ public sealed class DeleteSupplierProductHandler(
         ArgumentNullException.ThrowIfNull(command);
         PurchasesAuthorization.EnsureAuthorized(executionContext, command.TenantId, PurchasesPermissions.OrderManage);
 
+        // Sin la variante no se sabe qué candado tomar: se lee primero, sin rastreo y fuera de la transacción.
+        var id = new SupplierProductId(command.Id);
+        var found = await supplierProducts.FindAsync(command.TenantId, id, cancellationToken)
+            ?? throw PurchasesConflicts.SupplierProductNotFound(command.Id);
+
         // Sin confirmar la transacción, liberarla deshace todo: un 404 o un 412 no dejan nada a medias.
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
-        var link = await supplierProducts.FindForUpdateAsync(command.TenantId, new SupplierProductId(command.Id), cancellationToken)
+        // El candado de la variante va antes que la fila (el orden de SetPreferredSupplierProductHandler y SupplierCostRecorder): al
+        // revés se abrazaría con ellos. Así quitar el preferido se turna con el alta que decide quién queda preferido. Un pendiente no
+        // tiene variante y no toma nada.
+        if (found.VariantId is { } variantId)
+        {
+            await supplierProducts.LockVariantsAsync(command.TenantId, [variantId], cancellationToken);
+        }
+
+        // Se relee con la fila bloqueada: durante la espera pudo quitarse (404) o cambiar, incluso de variante, que sube la versión (412).
+        var link = await supplierProducts.FindForUpdateAsync(command.TenantId, id, cancellationToken)
             ?? throw PurchasesConflicts.SupplierProductNotFound(command.Id);
         if (link.Version != command.ExpectedVersion)
         {

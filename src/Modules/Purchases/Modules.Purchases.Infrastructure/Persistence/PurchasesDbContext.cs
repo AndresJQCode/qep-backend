@@ -323,8 +323,14 @@ public sealed class PurchasesDbContext(DbContextOptions<PurchasesDbContext> opti
         link.Property(value => value.NewProductCode).HasColumnName("new_product_code").HasMaxLength(SupplierProduct.NewProductCodeMaxLength);
         // Tarjeta 615: costo guardado (sin IVA, la precisión de purchase_order_lines.unit_cost), preferencia y versión. La migración
         // las agrega con default (expand/contract): una fila anterior queda sin costo, sin preferencia y en versión 1.
-        link.Property(value => value.UnitCost).HasColumnName("unit_cost").HasPrecision(14, 2);
-        link.Property(value => value.Currency).HasColumnName("currency").HasColumnType("char(3)");
+        // Tarjeta 680: el costo y su moneda son un valor opcional (nulo = las dos columnas nulas); las mismas columnas de siempre.
+        link.ComplexProperty(
+            value => value.Cost,
+            cost =>
+            {
+                cost.Property(value => value.UnitCost).HasColumnName("unit_cost").HasPrecision(14, 2);
+                cost.Property(value => value.Currency).HasColumnName("currency").HasColumnType("char(3)");
+            });
         link.Property(value => value.IsPreferred).HasColumnName("is_preferred").HasDefaultValueSql("false");
         link.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").HasDefaultValueSql("1");
         link.Property(value => value.CreatedAt).HasColumnName("created_at");

@@ -56,7 +56,7 @@ public sealed class LinkedPurchaseOrderHandlersTests
         _receivingMode, new FakePurchasesSettingsRepository(), _catalog, CostRecorder());
 
     // Una orden vinculada nunca registra costo: lo confirma el mayorista y su costo sale de su lista.
-    private SupplierCostRecorder CostRecorder() => new(_links, _catalog, new SupplierProductPreference(_links));
+    private SupplierCostRecorder CostRecorder() => new(_links, _suppliers, _catalog, new SupplierProductPreference(_links));
 
     private readonly FakeSupplierProductRepository _links = new();
 

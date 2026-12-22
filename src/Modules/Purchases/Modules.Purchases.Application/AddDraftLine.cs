@@ -140,7 +140,7 @@ public sealed class AddDraftLineHandler(
                 [new PurchaseOrderLineInput(offer.Link.SupplierVariantId ?? command.VariantId, command.Quantity, null)]);
         }
 
-        if (offer.UnitCost is not { } unitCost || offer.Currency is not { } currency)
+        if (offer.Cost is not { } cost)
         {
             throw new ValidationException(
                 [new ValidationFailure(nameof(AddDraftLineCommand.VariantId), "The supplier has no stored cost for this product.")]);
@@ -149,9 +149,9 @@ public sealed class AddDraftLineHandler(
         return new CreatePurchaseOrderCommand(
             command.TenantId,
             command.SupplierId,
-            currency,
+            cost.Currency,
             null,
-            [new PurchaseOrderLineInput(command.VariantId, command.Quantity, unitCost)]);
+            [new PurchaseOrderLineInput(command.VariantId, command.Quantity, cost.UnitCost)]);
     }
 
     // Dentro de la transacción y con el borrador bloqueado: ahí se sabe qué línea hay y cuántas. Lo que lanza acá deshace la
