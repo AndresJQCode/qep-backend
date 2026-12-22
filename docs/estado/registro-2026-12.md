@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-22 — **Los 45 workers periódicos corren en un ciclo común (`PeriodicLoop`) y 5 recorren los tenants con `TenantSweep`, que siempre pregunta eliminación pedida y módulo apagado; una prueba de arquitectura rompe si alguien escribe su propio ciclo.**
+  Sin migración ni contrato; desviaciones de comportamiento en el spec §2.4; rama `chore/periodic-workers-common-594`, tarjeta https://trello.com/c/KHQFD2qE, deuda `CGTXq0f5`.
 - 2026-12-22 — **Las dos ingestas de Mensajería comparten un solo ayudante para sostener al cliente de un hilo (`HoldForThreadAsync`), `HoldSurvivorAsync` corta un ciclo de fusiones y hay carreras en vivo de coexistencia, UTILITY y reintento de campaña.**
   Sin migración ni contrato; rama `chore/messaging-merge-race-leftovers-624`, tarjeta https://trello.com/c/128vEvla.
 - 2026-12-22 — **El envío de push, el escalamiento de avisos de tareas y las felicitaciones de cumpleaños ya no tocan una empresa con la eliminación pedida ni la dejan retrasar a las demás en el reclamo (`LeasedClaimLoop`, lease nuevo por vuelta); la prueba de delegaciones huérfanas afirma `ReleaseRun` y las citas de `MultiReplicaInventory` apuntan a las líneas reales.**
