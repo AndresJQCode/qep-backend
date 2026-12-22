@@ -83,9 +83,10 @@ ningún sitio alcanzable. Lo que sí está verificado, y es el contrato que este
       vacío), `referencia` y `url_terceros`; `error: null` si salió bien.
     - `Guias.imprimirRotulos` (`id` = `id_cliente`): `id_rotulo` (texto), `codigos_remisiones[]`, `usuario`, `clave`. Responde
       `result.error` (bool), `result.errorMessage`, `result.rotulos` (el PDF en base64) y `result.rotulosRd`.
-    - `Guias.rastreoSimple` y `Guias.anularGuia`: **sin contrato verificado** (V-5 sigue abierta); el cliente no las llama.
+    - `Guias.anularGuia`: contrato entregado el 2026-12-21, ver el [spec 2026-12-21](2026-12-21-coordinadora-cancel-guide-595-design.md).
+    - `Guias.rastreoSimple`: **sin contrato verificado** (V-5 sigue abierta); el cliente no la llama.
 - **Lo que no se sabe** y queda en §9 como verificación con la primera llamada real: la forma de la respuesta de
-  `Guias.rastreoSimple` y de `Guias.anularGuia` (V-5), la forma de un elemento de `recaudos[]`, y si el AGS acepta `Cotizador.cotizar` por
+  `Guias.rastreoSimple` (V-5), la forma de un elemento de `recaudos[]`, y si el AGS acepta `Cotizador.cotizar` por
   JSON-RPC con `params: {"p": {...}}` como acepta `Cotizador.ciudades`. El cliente HTTP se diseñó para que **cada una de esas
   dudas sea una constante o una opción** (`CoordinadoraOptions`), no una reescritura.
 - **No hay cuenta de pruebas en QEP**: el sandbox existe en Coordinadora pero sus credenciales las da Coordinadora al
@@ -246,8 +247,9 @@ coordinadora.shipment.already_exists`: el candado da la respuesta amable, el ín
   se llama). Sólo `Created`.
 - `POST …/coordinadora-shipment/track` → `Guias.rastreoSimple`: **sin contrato verificado (V-5)**, responde `503 coordinadora.unavailable`
   sin llamar y la fila no cambia. Sólo `Created`.
-- `POST …/coordinadora-shipment/cancel` → `Guias.anularGuia`: **sin contrato verificado (V-5)**, responde `503 coordinadora.unavailable` sin
-  llamar y la fila sigue `Created` (no pasa a `Cancelled` sin que Coordinadora haya anulado la guía). Sólo `Created`.
+- `POST …/coordinadora-shipment/cancel` → `Guias.anularGuia` ([spec 2026-12-21](2026-12-21-coordinadora-cancel-guide-595-design.md)): con
+  `result: true` la fila pasa a `Cancelled`; un rechazo es `422 coordinadora.shipment.cancel_rejected` y sin respuesta utilizable es
+  `503 coordinadora.unavailable`, y en los dos la fila sigue `Created`. Sólo `Created`.
 - `POST …/coordinadora-shipment/resolve` con `{ "outcome": "exists", "guideNumber": "…" }` o `{ "outcome": "missing" }`, sólo
   desde `Unknown`: la persona miró en Coordinadora. `exists` pasa a `Created` con ese número; `missing` pasa a `Failed` y
   libera el pedido.
@@ -317,8 +319,9 @@ absolutas y HTTPS. (Hasta el 2026-12-17 había una tercera, `GuidesNamespace`, e
   con el recaudo prendido el armador no arma la guía (`collect_on_delivery_unsupported`).
 - **V-4** Que el AGS acepte `Cotizador.cotizar` por JSON-RPC con `params: {"p": {...}}` y la forma de su `result`.
   Dónde: `CoordinadoraApiClient.QuoteAsync` y `CoordinadoraQuoteDto`.
-- **V-5 (sigue abierta)** El contrato JSON-RPC de `Guias.rastreoSimple` y `Guias.anularGuia`. Mientras no exista, el cliente no las
-  llama y `/track` y `/cancel` responden 503. Falta que el owner pase las respuestas de Postman (pendiente (a) del {L}).
+- **V-5 (sigue abierta)** El contrato JSON-RPC de `Guias.rastreoSimple`. Mientras no exista, el cliente no la llama y `/track` responde
+  503. Falta que el owner pase las respuestas de Postman (pendiente (a) del {L}). `Guias.anularGuia` ya tiene contrato
+  ([spec 2026-12-21](2026-12-21-coordinadora-cancel-guide-595-design.md)).
 
 ## 10. Frontend
 

@@ -79,6 +79,20 @@ public sealed class CoordinadoraApiClientTests : IDisposable
         Assert.Equal(("-32000", "apikey invalida"), (rejected.Code, rejected.Message));
     }
 
+    // El AGS podría repetir los parámetros que recibió: ni el código ni el mensaje pueden salir del cliente con una credencial.
+    [Theory]
+    [InlineData("""{"error":{"code":"Ana Gomez","message":"clave coordinadora-clave-SENTINEL y apikey coordinadora-apikey-SENTINEL no validos"}}""")]
+    [InlineData("""{"result":{"error":{"code":"Ana Gomez","message":"clave coordinadora-clave-SENTINEL y apikey coordinadora-apikey-SENTINEL no validos"}}}""")]
+    public async Task AQuoteRejectionComesWithASafeCodeAndAMessageWithoutCredentials(string answer)
+    {
+        _api.On("/ags/1.5/server.php", HttpStatusCode.OK, answer);
+
+        var outcome = await _client.QuoteAsync(Credentials, new CoordinadoraQuoteRequest("{}"), TestContext.Current.CancellationToken);
+
+        var rejected = Assert.IsType<CoordinadoraQuoteOutcome.Rejected>(outcome);
+        Assert.Equal(("error", "clave *** y apikey *** no validos"), (rejected.Code, rejected.Message));
+    }
+
     // Un error sin message no se vuelca: su data podría ecoar los parámetros, apikey y clave incluidas, y el mensaje llega al 422.
     [Fact]
     public async Task AJsonRpcErrorWithoutMessageNeverEchoesTheRequest()
@@ -566,7 +580,7 @@ public sealed class CoordinadoraApiClientTests : IDisposable
     [Theory]
     [InlineData("""{"jsonrpc":"2.0","result":{"error":true,"errorMessage":"Guia no existe"},"error":null,"id":777}""")]
     [InlineData("""{"jsonrpc":"2.0","error":{"code":4,"message":"Guia no existe"},"id":777}""")]
-    public async Task ALabelErrorIsCarrierRejectedWithItsMessage(string answer)
+    public async Task ALabelErrorIsCarrierRejectedAndItsTextStaysOutOfTheException(string answer)
     {
         _api.On(GuidesPath, HttpStatusCode.OK, answer);
 
@@ -574,7 +588,8 @@ public sealed class CoordinadoraApiClientTests : IDisposable
             () => _client.PrintLabelAsync(Credentials, "58", "1", TestContext.Current.CancellationToken));
 
         Assert.Equal(CoordinadoraErrorCodes.CarrierRejected, rejected.Code);
-        Assert.Contains("Guia no existe", rejected.Message, StringComparison.Ordinal);
+        // El mensaje de la excepción llega al log y a platform.request_failures: el texto libre de Coordinadora no va ahí.
+        Assert.DoesNotContain("Guia no existe", rejected.ToString(), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -625,13 +640,122 @@ public sealed class CoordinadoraApiClientTests : IDisposable
         Assert.Empty(_api.Requests);
     }
 
-    [Fact]
-    public async Task CancellingIsNotSentUntilItsContractExists()
-    {
-        var outcome = await _client.CancelGuideAsync(Credentials, "12345678901", TestContext.Current.CancellationToken);
+    // --- Anulación (contrato del owner, 2026-12-21): la única respuesta verificada es result: true ---
 
-        Assert.Equal("contract_pending", Assert.IsType<CoordinadoraCancelOutcome.Transient>(outcome).Reason);
+    [Fact]
+    public async Task TheCancellationGoesByJsonRpcWithTheContractBody()
+    {
+        _api.On(GuidesPath, HttpStatusCode.OK, """{"jsonrpc":2,"id":26200,"error":null,"result":true}""");
+
+        var outcome = await _client.CancelGuideAsync(Credentials, " 73940115716 ", TestContext.Current.CancellationToken);
+
+        Assert.IsType<CoordinadoraCancelOutcome.Cancelled>(outcome);
+        var sent = Assert.Single(_api.Requests);
+        Assert.Equal("https://guias.test/ws/guias/1.6/server.php", sent.Uri);
+        Assert.StartsWith("application/json", sent.ContentType, StringComparison.Ordinal);
+        using var body = JsonDocument.Parse(sent.Body!);
+        var root = body.RootElement;
+        Assert.Equal(("2.0", "Guias.anularGuia"), (root.GetProperty("jsonrpc").GetString(), root.GetProperty("method").GetString()));
+        Assert.Equal(JsonValueKind.Number, root.GetProperty("id").ValueKind);
+        Assert.Equal(777, root.GetProperty("id").GetInt64());
+        var p = root.GetProperty("params");
+        Assert.Equal(["clave", "codigo_remision", "usuario"], p.EnumerateObject().Select(property => property.Name).Order().ToList());
+        Assert.Equal(JsonValueKind.String, p.GetProperty("codigo_remision").ValueKind);
+        Assert.Equal("73940115716", p.GetProperty("codigo_remision").GetString());
+        Assert.Equal("usuario.guias", p.GetProperty("usuario").GetString());
+        // SHA-256 en minúscula de "secreto-guias", calculado fuera del cliente.
+        Assert.Equal("aa09ffe001b973f41266d1be07c966ece98e1fdffd603aff82770a6f2127808b", p.GetProperty("clave").GetString());
+        Assert.DoesNotContain(GuidesPassword, sent.Body, StringComparison.Ordinal);
+        Assert.DoesNotContain(ApiKey, sent.Body, StringComparison.Ordinal);
+        Assert.Empty(_log.Entries);
+    }
+
+    [Fact]
+    public async Task ACancellationWithANonNumericClientIdIsAConnectionConflictWithoutCalling()
+    {
+        var conflict = await Assert.ThrowsAsync<ResourceConflictException>(
+            () => _client.CancelGuideAsync(Credentials with { ClientId = "abc" }, "73940115716", TestContext.Current.CancellationToken));
+
+        Assert.Equal(CoordinadoraErrorCodes.ConnectionUnavailable, conflict.Code);
         Assert.Empty(_api.Requests);
+        var entry = Assert.Single(_log.Entries);
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Contains("Guias.anularGuia", entry.Text, StringComparison.Ordinal);
+        Assert.Contains("client_id_invalid", entry.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("abc", entry.Text, StringComparison.Ordinal);
+    }
+
+    // El mensaje «Guia no anulable» es inventado para la prueba: Coordinadora no ha entregado sus respuestas de rechazo para anular.
+    [Theory]
+    [InlineData(HttpStatusCode.OK, """{"jsonrpc":2,"error":{"code":7,"message":"Guia no anulable"},"id":777}""", "7")]
+    [InlineData(HttpStatusCode.BadRequest, """{"jsonrpc":2,"error":{"code":7,"message":"Guia no anulable"},"id":777}""", "7")]
+    [InlineData(HttpStatusCode.OK, """{"jsonrpc":2,"result":{"error":true,"errorMessage":"Guia no anulable"},"error":null,"id":777}""", "error")]
+    public async Task ACancellationErrorIsARejectionWithItsMessage(HttpStatusCode status, string answer, string code)
+    {
+        _api.On(GuidesPath, status, answer);
+
+        var outcome = await _client.CancelGuideAsync(Credentials, "73940115716", TestContext.Current.CancellationToken);
+
+        var rejected = Assert.IsType<CoordinadoraCancelOutcome.Rejected>(outcome);
+        Assert.Equal((code, "Guia no anulable"), (rejected.Code, rejected.Message));
+        Assert.Single(_api.Requests);
+    }
+
+    [Fact]
+    public async Task ACancellationRejectionIsLoggedWithoutSecretsNorItsMessage()
+    {
+        var hash = CoordinadoraApiClient.GuidesPasswordHash(GuidesPassword);
+        _api.On(GuidesPath, HttpStatusCode.OK, JsonSerializer.Serialize(new { jsonrpc = 2, error = new { code = 7, message = $"Guia no anulable para {GuidesPassword} y {hash}" }, id = 777 }));
+
+        var outcome = await _client.CancelGuideAsync(Credentials, "73940115716", TestContext.Current.CancellationToken);
+
+        Assert.Equal("Guia no anulable para *** y ***", Assert.IsType<CoordinadoraCancelOutcome.Rejected>(outcome).Message);
+        var entry = Assert.Single(_log.Entries);
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Contains("Guias.anularGuia", entry.Text, StringComparison.Ordinal);
+        Assert.Contains(Credentials.ConnectionId.ToString(), entry.Text, StringComparison.Ordinal);
+        Assert.Contains("code 7", entry.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Guia no anulable", entry.Text, StringComparison.Ordinal);
+        AssertNoSecrets(entry.Text);
+    }
+
+    // Todo lo que no es result: true con 2xx es «sin respuesta»: no se sabe si la guía quedó anulada, así que no se libera el pedido.
+    [Theory]
+    [InlineData("network", 0, "", "network")]
+    [InlineData("timeout", 0, "", "timeout")]
+    [InlineData("body", 500, """{"jsonrpc":2,"error":{"code":7,"message":"Internal error"},"id":777}""", "http_500")]
+    [InlineData("body", 502, "<html>bad gateway</html>", "http_502")]
+    [InlineData("body", 500, """{"jsonrpc":2,"error":null,"result":true}""", "http_500")]
+    [InlineData("body", 302, "", "http_302")]
+    [InlineData("body", 403, "Forbidden by policy", "http_403")]
+    [InlineData("body", 404, """{"jsonrpc":2,"error":null,"result":true}""", "http_404")]
+    [InlineData("body", 200, "<html>mantenimiento</html>", "invalid_response")]
+    [InlineData("body", 200, "[1,2]", "invalid_response")]
+    [InlineData("body", 200, """{"jsonrpc":2,"id":777}""", "invalid_response")]
+    [InlineData("body", 200, """{"jsonrpc":2,"error":null,"result":null}""", "invalid_response")]
+    [InlineData("body", 200, """{"jsonrpc":2,"error":null,"result":false}""", "invalid_response")]
+    [InlineData("body", 200, """{"jsonrpc":2,"error":null,"result":"true"}""", "invalid_response")]
+    [InlineData("body", 200, """{"jsonrpc":2,"error":null,"result":1}""", "invalid_response")]
+    [InlineData("body", 200, """{"jsonrpc":2,"error":null,"result":{}}""", "invalid_response")]
+    public async Task ACancellationWithoutAUsableAnswerIsTransientAndIsNotResent(string kind, int status, string body, string reason)
+    {
+        switch (kind)
+        {
+            case "network":
+                _api.Throw(GuidesPath, new HttpRequestException("refused"));
+                break;
+            case "timeout":
+                _api.Throw(GuidesPath, new TaskCanceledException("timed out", new TimeoutException()));
+                break;
+            default:
+                _api.On(GuidesPath, (HttpStatusCode)status, body);
+                break;
+        }
+
+        var outcome = await _client.CancelGuideAsync(Credentials, "73940115716", TestContext.Current.CancellationToken);
+
+        Assert.Equal(reason, Assert.IsType<CoordinadoraCancelOutcome.Transient>(outcome).Reason);
+        Assert.Single(_api.Requests);
     }
 
     // Un `error` que no es un objeto (false, "", 0) no es un rechazo: sólo un objeto lo es.
