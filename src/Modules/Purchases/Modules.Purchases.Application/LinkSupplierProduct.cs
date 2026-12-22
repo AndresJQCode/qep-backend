@@ -298,7 +298,12 @@ public sealed class LinkSupplierProductHandler(
 
         var now = clock.UtcNow;
         var link = SupplierProduct.ForExternal(
-            command.TenantId, command.SupplierId, variantId, command.SupplierCode, command.UnitCost!.Value, command.Currency!, now);
+            command.TenantId,
+            command.SupplierId,
+            variantId,
+            command.SupplierCode,
+            SupplierCost.From(command.UnitCost!.Value, command.Currency!),
+            now);
         supplierProducts.Add(link);
         await preference.MarkIfFirstAsync(link, now, cancellationToken);
 

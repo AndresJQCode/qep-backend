@@ -28,7 +28,7 @@ public sealed class DeleteSupplierProductHandlerTests
         _audit);
 
     private SupplierProduct Seed(Guid? variant = null) =>
-        _links.Seed(SupplierProduct.ForExternal(TenantId, Guid.CreateVersion7(), variant ?? _variantId, "TA-10", 12500m, "COP", Now));
+        _links.Seed(SupplierProduct.ForExternal(TenantId, Guid.CreateVersion7(), variant ?? _variantId, "TA-10", SupplierCost.From(12500m, "COP"), Now));
 
     [Fact]
     public async Task RemovingALinkDeletesOnlyThatLinkAndAudits()
@@ -99,7 +99,7 @@ public sealed class DeleteSupplierProductHandlerTests
     public async Task ALinkOfAnotherTenantIs404()
     {
         var foreign = _links.Seed(SupplierProduct.ForExternal(
-            Guid.CreateVersion7(), Guid.CreateVersion7(), _variantId, "X", 100m, "COP", Now));
+            Guid.CreateVersion7(), Guid.CreateVersion7(), _variantId, "X", SupplierCost.From(100m, "COP"), Now));
 
         await Assert.ThrowsAsync<ResourceNotFoundException>(() =>
             Handler().HandleAsync(new DeleteSupplierProductCommand(TenantId, foreign.Id.Value, 1), Ct));

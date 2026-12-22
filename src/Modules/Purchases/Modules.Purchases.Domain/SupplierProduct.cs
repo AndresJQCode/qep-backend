@@ -8,7 +8,7 @@ namespace Modules.Purchases.Domain;
 /// mayorista confirme) y <b>externo</b> (<see cref="SupplierVariantId"/> nulo: no hay catálogo del proveedor, el código y el costo
 /// los escribe una persona o los deja una orden confirmada).
 /// <para><b>Costo de lista o guardado:</b> con <see cref="SupplierVariantId"/> y un proveedor hoy vinculado, el costo sale de la lista
-/// del mayorista y nunca de esta fila; en cualquier otro caso es <see cref="UnitCost"/> con su <see cref="Currency"/>. Esta clase no
+/// del mayorista y nunca de esta fila; en cualquier otro caso es <see cref="Cost"/>. Esta clase no
 /// decide cuál aplica: lo decide la lectura (<c>ProductSuppliersReader</c>).</para>
 /// <para>Toda mutación con cambio sube <see cref="Version"/> y <see cref="UpdatedAt"/>; la que no cambia nada devuelve <c>false</c> y no
 /// toca nada (precedente <c>PurchasesSettings.SetAutoConfirmOnSend</c>).</para>
@@ -48,10 +48,8 @@ public sealed class SupplierProduct
 
     public string? NewProductCode { get; private set; }
 
-    /// <summary>El costo guardado, sin IVA. Nunca es el de la lista de un mayorista vinculado: ese se lee de su lista. Va junto con <see cref="Currency"/>.</summary>
-    public decimal? UnitCost { get; private set; }
-
-    public string? Currency { get; private set; }
+    /// <summary>El costo guardado, sin IVA, con su moneda; nulo si no hay. Nunca es el de la lista de un mayorista vinculado: ese se lee de su lista.</summary>
+    public SupplierCost? Cost { get; private set; }
 
     /// <summary>A lo sumo uno por variante propia (índice único parcial); sólo un vínculo con variante puede serlo.</summary>
     public bool IsPreferred { get; private set; }
@@ -88,14 +86,13 @@ public sealed class SupplierProduct
         Guid supplierId,
         Guid variantId,
         string? supplierCode,
-        decimal unitCost,
-        string currency,
+        SupplierCost cost,
         DateTimeOffset now)
     {
+        ArgumentNullException.ThrowIfNull(cost);
         var link = Create(tenantId, supplierId, supplierVariantId: null, supplierCode, now);
         link.VariantId = variantId;
-        link.UnitCost = unitCost;
-        link.Currency = NormalizeCurrency(currency);
+        link.Cost = cost;
         return link;
     }
 
@@ -126,35 +123,30 @@ public sealed class SupplierProduct
     /// El recurso editable completo (<c>PUT</c>): el código (vacío = nulo) y el costo con su moneda. Devuelve <c>false</c> y no toca
     /// nada si ninguno cambia. Con costo de lista quien llama pasa el costo guardado tal cual (no hay cuál reemplazar).
     /// </summary>
-    public bool Edit(string? supplierCode, decimal? unitCost, string? currency, DateTimeOffset now)
+    public bool Edit(string? supplierCode, SupplierCost? cost, DateTimeOffset now)
     {
         var code = NormalizeCode(supplierCode);
-        var normalizedCurrency = currency is null ? null : NormalizeCurrency(currency);
-        if (string.Equals(SupplierCode, code, StringComparison.Ordinal)
-            && UnitCost == unitCost
-            && string.Equals(Currency, normalizedCurrency, StringComparison.Ordinal))
+        if (string.Equals(SupplierCode, code, StringComparison.Ordinal) && Cost == cost)
         {
             return false;
         }
 
         SupplierCode = code;
-        UnitCost = unitCost;
-        Currency = normalizedCurrency;
+        Cost = cost;
         Touch(now);
         return true;
     }
 
     /// <summary>El costo confirmado en una orden de un proveedor externo; el código del proveedor no cambia. <c>false</c> si es el mismo.</summary>
-    public bool RecordCost(decimal unitCost, string currency, DateTimeOffset now)
+    public bool RecordCost(SupplierCost cost, DateTimeOffset now)
     {
-        var normalized = NormalizeCurrency(currency);
-        if (UnitCost == unitCost && string.Equals(Currency, normalized, StringComparison.Ordinal))
+        ArgumentNullException.ThrowIfNull(cost);
+        if (Cost == cost)
         {
             return false;
         }
 
-        UnitCost = unitCost;
-        Currency = normalized;
+        Cost = cost;
         Touch(now);
         return true;
     }
@@ -187,8 +179,6 @@ public sealed class SupplierProduct
     }
 
     private static string? NormalizeCode(string? code) => string.IsNullOrWhiteSpace(code) ? null : code.Trim();
-
-    private static string NormalizeCurrency(string currency) => currency.Trim().ToUpperInvariant();
 
     private static SupplierProduct Create(
         Guid tenantId, Guid supplierId, Guid? supplierVariantId, string? supplierCode, DateTimeOffset now) =>

@@ -339,7 +339,7 @@ public sealed class LinkSupplierProductHandlerTests
         Assert.Null(link.SupplierVariantId);
         Assert.Equal(
             (TenantId, supplierId, own.VariantId, "TA-10", 12500m, "COP", true),
-            (link.TenantId, link.SupplierId, link.VariantId!.Value, link.SupplierCode, link.UnitCost, link.Currency, link.IsPreferred));
+            (link.TenantId, link.SupplierId, link.VariantId!.Value, link.SupplierCode, link.Cost?.UnitCost, link.Cost?.Currency, link.IsPreferred));
         Assert.Equal(
             new SupplierProductDto(
                 link.Id.Value, supplierId, null, new OwnProductDto(own.VariantId, "SEG-008", "Guante nitrilo M (par)", false)),
@@ -446,7 +446,7 @@ public sealed class LinkSupplierProductHandlerTests
 
         Assert.Equal(new OwnProductDto(own.VariantId, "SEG-008", "Guante nitrilo M (par)", false), error.OwnProduct);
         Assert.Single(_links.Links);
-        Assert.Equal(12500m, _links.Links[0].UnitCost);
+        Assert.Equal(12500m, _links.Links[0].Cost?.UnitCost);
     }
 
     [Fact]
@@ -455,7 +455,7 @@ public sealed class LinkSupplierProductHandlerTests
         var own = _catalog.Add("SEG-008", "Guante nitrilo M (par)", 19m);
         var supplierId = AddExternalSupplier();
         _unitOfWork.OnSave = () => _links.Links.Add(
-            SupplierProduct.ForExternal(TenantId, supplierId, own.VariantId, "TA-10", 12500m, "COP", PurchaseOrderTestData.Now));
+            SupplierProduct.ForExternal(TenantId, supplierId, own.VariantId, "TA-10", SupplierCost.From(12500m, "COP"), PurchaseOrderTestData.Now));
         _unitOfWork.SaveFailure = new SupplierProductLinkConflictException(new InvalidOperationException("unique"));
 
         var error = await Assert.ThrowsAsync<SupplierProductAlreadyLinkedException>(() =>

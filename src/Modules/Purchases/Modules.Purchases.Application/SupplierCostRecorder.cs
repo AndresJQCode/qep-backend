@@ -57,13 +57,14 @@ public sealed class SupplierCostRecorder(
                 // Si el proveedor tiene varios vínculos hacia esa variante, todos reciben el costo.
                 foreach (var link in current)
                 {
-                    link.RecordCost(cost, order.Currency, now);
+                    link.RecordCost(SupplierCost.From(cost, order.Currency), now);
                 }
 
                 continue;
             }
 
-            var created = SupplierProduct.ForExternal(order.TenantId, order.SupplierId, variantId, null, cost, order.Currency, now);
+            var created = SupplierProduct.ForExternal(
+                order.TenantId, order.SupplierId, variantId, null, SupplierCost.From(cost, order.Currency), now);
             supplierProducts.Add(created);
             await preference.MarkIfFirstAsync(created, now, cancellationToken);
         }

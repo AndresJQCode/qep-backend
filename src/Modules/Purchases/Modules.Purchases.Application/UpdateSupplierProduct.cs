@@ -63,7 +63,7 @@ public sealed class UpdateSupplierProductHandler(
         }
 
         var supplier = await suppliers.FindAsync(command.TenantId, link.SupplierId, cancellationToken);
-        var costFromList = link.SupplierVariantId is not null && supplier?.LinkedTenantId is not null;
+        var costFromList = SupplierProductCostReader.IsListCost(link, supplier);
 
         // Spec §2.2: con costo de lista, un costo presente es siempre cost_from_wholesaler, antes que la forma del cuerpo.
         if (costFromList && (command.UnitCost is not null || command.Currency is not null))
@@ -73,22 +73,21 @@ public sealed class UpdateSupplierProductHandler(
 
         await validator.ValidateAndThrowAsync(command, cancellationToken);
 
-        decimal? unitCost;
-        string? currency;
+        SupplierCost? cost;
         if (costFromList)
         {
             // Sin costo que reemplazar: el de la fila (que en un mayorista vinculado es nulo) se conserva tal cual.
-            (unitCost, currency) = (link.UnitCost, link.Currency);
+            cost = link.Cost;
         }
         else
         {
             SupplierProductCostRules.EnsureCostPresent(command.UnitCost, command.Currency);
-            (unitCost, currency) = (command.UnitCost, Currencies.Normalize(command.Currency));
+            cost = SupplierCost.From(command.UnitCost!.Value, Currencies.Normalize(command.Currency));
         }
 
-        var before = (link.SupplierCode, link.UnitCost, link.Currency);
+        var before = (link.SupplierCode, link.Cost);
         var now = clock.UtcNow;
-        if (link.Edit(command.SupplierCode, unitCost, currency, now))
+        if (link.Edit(command.SupplierCode, cost, now))
         {
             List<string> changed = [];
             if (!string.Equals(before.SupplierCode, link.SupplierCode, StringComparison.Ordinal))
@@ -96,12 +95,12 @@ public sealed class UpdateSupplierProductHandler(
                 changed.Add("supplierCode");
             }
 
-            if (before.UnitCost != link.UnitCost)
+            if (before.Cost?.UnitCost != link.Cost?.UnitCost)
             {
                 changed.Add("unitCost");
             }
 
-            if (!string.Equals(before.Currency, link.Currency, StringComparison.Ordinal))
+            if (!string.Equals(before.Cost?.Currency, link.Cost?.Currency, StringComparison.Ordinal))
             {
                 changed.Add("currency");
             }

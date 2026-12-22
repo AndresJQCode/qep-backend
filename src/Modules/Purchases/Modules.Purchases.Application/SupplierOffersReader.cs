@@ -8,7 +8,7 @@ namespace Modules.Purchases.Application;
 /// <c>IsPreferred</c> es del <b>proveedor</b>: verdadero si cualquiera de sus vínculos a la variante lo es.
 /// </summary>
 public sealed record SupplierOffer(
-    PurchasesSupplierRef Supplier, SupplierProduct Link, decimal? UnitCost, string? Currency, bool IsPreferred);
+    PurchasesSupplierRef Supplier, SupplierProduct Link, SupplierCost? Cost, bool IsPreferred);
 
 /// <summary>
 /// El único lugar que elige el vínculo de un proveedor para una variante propia y ordena las ofertas (tarjeta 617, CA-1 y CA-2). Lo
@@ -52,7 +52,7 @@ public sealed class SupplierOffersReader(
                 .GroupBy(link => link.SupplierId)
                 .Select(group => Choose(supplierMap[group.Key], [.. group], costMap, reference))
                 .OrderByDescending(offer => offer.IsPreferred)
-                .ThenBy(offer => CostKey(offer.UnitCost, offer.Currency, reference))
+                .ThenBy(offer => CostKey(offer.Cost, reference))
                 .ThenBy(offer => offer.Supplier.Name, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(offer => offer.Supplier.Id),
         ];
@@ -80,29 +80,28 @@ public sealed class SupplierOffersReader(
     private static SupplierOffer Choose(
         PurchasesSupplierRef supplier,
         IReadOnlyList<SupplierProduct> links,
-        IReadOnlyDictionary<Guid, SupplierCost> costMap,
+        IReadOnlyDictionary<Guid, SupplierCost?> costMap,
         string reference)
     {
         var chosen = links
             .OrderByDescending(link => supplier.LinkedTenantId is not null && link.SupplierVariantId is not null)
             .ThenByDescending(link => link.IsPreferred)
-            .ThenBy(link => CostKey(costMap[link.Id.Value].UnitCost, costMap[link.Id.Value].Currency, reference))
+            .ThenBy(link => CostKey(costMap[link.Id.Value], reference))
             .ThenBy(link => link.Id.Value)
             .First();
-        var (unitCost, currency) = costMap[chosen.Id.Value];
-        return new SupplierOffer(supplier, chosen, unitCost, currency, links.Any(link => link.IsPreferred));
+        return new SupplierOffer(supplier, chosen, costMap[chosen.Id.Value], links.Any(link => link.IsPreferred));
     }
 
     // 0: costo en la moneda del tenant; 1: en otra, por moneda y costo; 2: sin precio. Nunca se compara un monto con otra moneda.
-    private static (int Bucket, string Currency, decimal Cost) CostKey(decimal? cost, string? currency, string reference)
+    private static (int Bucket, string Currency, decimal Cost) CostKey(SupplierCost? cost, string reference)
     {
-        if (cost is not { } value || currency is null)
+        if (cost is null)
         {
             return (2, string.Empty, 0m);
         }
 
-        return string.Equals(currency, reference, StringComparison.OrdinalIgnoreCase)
-            ? (0, string.Empty, value)
-            : (1, currency.ToUpperInvariant(), value);
+        return string.Equals(cost.Currency, reference, StringComparison.OrdinalIgnoreCase)
+            ? (0, string.Empty, cost.UnitCost)
+            : (1, cost.Currency.ToUpperInvariant(), cost.UnitCost);
     }
 }

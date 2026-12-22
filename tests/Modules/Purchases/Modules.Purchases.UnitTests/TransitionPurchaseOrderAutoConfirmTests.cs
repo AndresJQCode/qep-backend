@@ -77,7 +77,7 @@ public sealed class TransitionPurchaseOrderAutoConfirmTests
 
         Assert.Equal(PurchaseOrderStatus.Confirmed, order.Status);
         var link = Assert.Single(_links.Links);
-        Assert.Equal((SupplierId: PurchaseOrderTestData.SupplierId, variant.VariantId, 150m, "COP", true), (link.SupplierId, link.VariantId!.Value, link.UnitCost!.Value, link.Currency, link.IsPreferred));
+        Assert.Equal((SupplierId: PurchaseOrderTestData.SupplierId, variant.VariantId, 150m, "COP", true), (link.SupplierId, link.VariantId!.Value, link.Cost!.UnitCost, link.Cost?.Currency, link.IsPreferred));
         Assert.Equal(1, _unitOfWork.Saves);
         Assert.Equal(1, _unitOfWork.Transactions);
     }

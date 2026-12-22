@@ -49,7 +49,7 @@ public sealed class UpdateSupplierProductHandlerTests
         new UpdateSupplierProductValidator());
 
     private SupplierProduct SeedExternal() =>
-        _links.Seed(SupplierProduct.ForExternal(TenantId, _externalId, _variant.VariantId, "TA-10", 12500m, "COP", Now));
+        _links.Seed(SupplierProduct.ForExternal(TenantId, _externalId, _variant.VariantId, "TA-10", SupplierCost.From(12500m, "COP"), Now));
 
     private SupplierProduct SeedWholesaler()
     {
@@ -65,11 +65,11 @@ public sealed class UpdateSupplierProductHandlerTests
     public async Task EditingAnExternalSavesTheValuesAuditsAndReturnsTheWholeList()
     {
         var link = SeedExternal();
-        var other = _links.Seed(SupplierProduct.ForExternal(TenantId, Guid.CreateVersion7(), _variant.VariantId, "X", 100m, "COP", Now));
+        var other = _links.Seed(SupplierProduct.ForExternal(TenantId, Guid.CreateVersion7(), _variant.VariantId, "X", SupplierCost.From(100m, "COP"), Now));
 
         var result = await Handler().HandleAsync(Command(link, "TA-11", 13000.5m, "usd"), Ct);
 
-        Assert.Equal(("TA-11", 13000.5m, "USD", 2L, Later), (link.SupplierCode, link.UnitCost, link.Currency, link.Version, link.UpdatedAt));
+        Assert.Equal(("TA-11", 13000.5m, "USD", 2L, Later), (link.SupplierCode, link.Cost?.UnitCost, link.Cost?.Currency, link.Version, link.UpdatedAt));
         Assert.Equal(1, _unitOfWork.Saves);
         var entry = Assert.Single(_audit.Entries);
         Assert.Equal((TenantId, PurchasesAuditActions.SupplierProductUpdated), (entry.TenantId, entry.Action));
@@ -122,7 +122,7 @@ public sealed class UpdateSupplierProductHandlerTests
             Assert.Equal(PurchasesErrorCodes.SupplierProductCostFromWholesaler, error.Code);
         }
 
-        Assert.Equal((null, null, 1L), (link.UnitCost, link.Currency, link.Version));
+        Assert.Equal((null, null, 1L), (link.Cost?.UnitCost, link.Cost?.Currency, link.Version));
         Assert.Equal(0, _unitOfWork.Saves);
     }
 
@@ -153,7 +153,7 @@ public sealed class UpdateSupplierProductHandlerTests
 
         var result = await Handler().HandleAsync(Command(link, "OTRO-1", null, null), Ct);
 
-        Assert.Equal(("OTRO-1", null, null, 2L), (link.SupplierCode, link.UnitCost, link.Currency, link.Version));
+        Assert.Equal(("OTRO-1", null, null, 2L), (link.SupplierCode, link.Cost?.UnitCost, link.Cost?.Currency, link.Version));
         Assert.Equal(["supplierCode"], Assert.Single(_audit.Entries).ChangedFields);
         // El costo de la respuesta sigue siendo el de su lista, sin IVA.
         Assert.Equal(10000m, Assert.Single(result.Items).UnitCost);
@@ -169,7 +169,7 @@ public sealed class UpdateSupplierProductHandlerTests
 
         var result = await Handler().HandleAsync(Command(link, "001", 9000m, "COP"), Ct);
 
-        Assert.Equal((9000m, "COP"), (link.UnitCost, link.Currency));
+        Assert.Equal((9000m, "COP"), (link.Cost?.UnitCost, link.Cost?.Currency));
         Assert.Equal(9000m, Assert.Single(result.Items).UnitCost);
     }
 
@@ -192,7 +192,7 @@ public sealed class UpdateSupplierProductHandlerTests
         Assert.Equal(["UnitCost"], tooPrecise.Errors.Select(failure => failure.PropertyName).Distinct());
         Assert.Equal(["Currency"], badCurrency.Errors.Select(failure => failure.PropertyName).Distinct());
         Assert.Equal(["SupplierCode"], longCode.Errors.Select(failure => failure.PropertyName).Distinct());
-        Assert.Equal((12500m, 1L), (link.UnitCost, link.Version));
+        Assert.Equal((12500m, 1L), (link.Cost?.UnitCost, link.Version));
         Assert.Equal(0, _unitOfWork.Saves);
     }
 
@@ -250,7 +250,7 @@ public sealed class UpdateSupplierProductHandlerTests
     public async Task ALinkOfAnotherTenantIs404InsideThisTenantButTheOtherTenantIs403()
     {
         var link = _links.Seed(SupplierProduct.ForExternal(
-            Guid.CreateVersion7(), _externalId, _variant.VariantId, "X", 100m, "COP", Now));
+            Guid.CreateVersion7(), _externalId, _variant.VariantId, "X", SupplierCost.From(100m, "COP"), Now));
 
         var notFound = await Assert.ThrowsAsync<ResourceNotFoundException>(() =>
             Handler().HandleAsync(new UpdateSupplierProductCommand(TenantId, link.Id.Value, 1, "A", 1m, "COP"), Ct));
