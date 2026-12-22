@@ -349,6 +349,36 @@ public sealed class CustomerDeletionAcrossModulesTests(CustomerDeletionDatabase 
         Assert.Equal([CustomerDeletionBlockReasons.SchedulingAppointments], only.Value);
     }
 
+    // Tarjeta 604: una cotización eliminada ya no bloquea borrar a su cliente; con otra viva del mismo cliente sí bloquea.
+    [Fact]
+    public async Task ADeletedQuotationDoesNotBlockTheDeletion()
+    {
+        var tenant = Guid.CreateVersion7();
+        var onlyDeleted = await InsertCustomerAsync(tenant, Name, Phone);
+        var alsoLive = await InsertCustomerAsync(tenant, "Con una viva", null);
+        await SeedBlockerAsync(tenant, onlyDeleted, "quotation");
+        await SeedBlockerAsync(tenant, alsoLive, "quotation");
+        await SeedBlockerAsync(tenant, alsoLive, "quotation");
+        await SeedAsync(
+            """
+            UPDATE quotations.quotations SET deleted_at = now()
+            WHERE tenant_id = @tenant AND (client_id = @onlyDeleted
+                OR id = (SELECT id FROM quotations.quotations WHERE tenant_id = @tenant AND client_id = @alsoLive LIMIT 1));
+            """,
+            ("tenant", tenant), ("onlyDeleted", onlyDeleted), ("alsoLive", alsoLive));
+
+        await using var scope = fixture.Services.CreateAsyncScope();
+        var references = scope.ServiceProvider.GetRequiredService<ICustomerDeletionReferences>();
+        await using var transaction = await scope.ServiceProvider.GetRequiredService<ICustomersUnitOfWork>().BeginTransactionAsync(Ct);
+        await references.LockAsync(tenant, [onlyDeleted, alsoLive], Ct);
+
+        var blockers = await references.FindBlockersAsync(tenant, [onlyDeleted, alsoLive], Ct);
+
+        var only = Assert.Single(blockers);
+        Assert.Equal(alsoLive, only.Key);
+        Assert.Equal([CustomerDeletionBlockReasons.Quotations], only.Value);
+    }
+
     // §4.2: cada motivo, con el orden del contrato. El otro cliente del lote, con una conversación sin bloquear, no aparece.
     [Theory]
     [MemberData(nameof(Blockers))]

@@ -5477,10 +5477,12 @@ lo da el bloque `triage` del resumen del cliente. Cada decisión de triage guard
 `pipeline.triage.already_decided` y queda un solo negocio. Un mensaje nuevo del cliente permite decidir otra vez.
 
 **Eventos de Quotations.** Quotations escribe en `platform.outbox_messages`, en la misma transacción que el
-cambio, `quotations.quotation.sent.v1` (también al reenviar), `quotations.quotation.converted.v1` y
-`quotations.order.cancelled.v1`, con payload camelCase (`tenantId`, `quotationId`, `quotationNumber`,
+cambio, `quotations.quotation.sent.v1` (también al reenviar), `quotations.quotation.converted.v1`,
+`quotations.quotation.deleted.v1` y `quotations.order.cancelled.v1`, con payload camelCase (`tenantId`, `quotationId`, `quotationNumber`,
 `clientId`, `advisorMemberId`, `total`, `currency`, `occurredAt`; converted suma `orderId` y `orderNumber`;
-cancelled lleva `tenantId`, `orderId`, `quotationId`, `occurredAt`). El payload es contrato: cambiarlo
+cancelled lleva `tenantId`, `orderId`, `quotationId`, `occurredAt`; deleted lleva sólo `tenantId`, `quotationId` y
+`occurredAt`, y Pipeline quita la foto de esa cotización y, si era la principal del negocio, la principal, sin tocar el monto,
+la etapa ni el negocio). El payload es contrato: cambiarlo
 rompe a Pipeline sin error de compilación. `QuotationEventsWorker` los consume cada 3 s con reclamo e
 inbox propio (consumidor `pipeline.quotation-events`, reintentos a los 5 s, 30 s y cada 5 min). Un evento
 de un tenant sin `pipeline` se marca procesado sin efecto: prender el módulo después no rellena el pasado.
@@ -7083,7 +7085,9 @@ subidas que nunca se adjuntaron.
 y ninguna si quien pasa es el líder. Sin correo todavía.
 
 **Las rutas de noviembre no ven estas cotizaciones.** Los quince handlers por id de `/quotations/{id}` responden
-`422 quotation.project.plan_required` (`ProjectPlanGuard`, después de la guarda del módulo), y la lista, el histórico por cliente y el
+`422 quotation.project.plan_required` (`ProjectPlanGuard`, después de la guarda del módulo; la excepción es `DELETE /quotations/{id}`,
+tarjeta 604, que responde `409 quotations.quotation.not_deletable` porque su contrato lo pide así, y el 409 no lleva ningún dato de la
+cotización), y la lista, el histórico por cliente y el
 Excel las dejan fuera (`QuotationRepository.FilteredQuery`, `project_stage IS NULL`). Una cotización de proyecto de noviembre sigue
 con su precio con IVA y su paso a pedido (CA-6). El informe de cotizaciones **sí** cuenta las de plan.
 

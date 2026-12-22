@@ -20,6 +20,11 @@ public sealed record QuotationHeader(QuotationKind Kind, bool HasProjectPlan);
 // Las fechas de los filtros llegan como instantes: `createdFrom` inclusivo y `createdBefore`
 // exclusivo, ya cortados en el día del tenant por quien llama (spec 2026-09-17, punto 3). El
 // repositorio no decide husos.
+//
+// Cotizaciones eliminadas (tarjeta 604, spec §2.5): el borrado es lógico (<c>DeletedAt != null</c>) y todo lector de este puerto las
+// excluye, salvo lo que se dice aparte: <see cref="FindByExternalKeyAsync"/> las devuelve; <see cref="CountProjectPlansByRoleAsync"/>
+// y <see cref="FindPdfAsync"/> no filtran a propósito (una cotización con plan no se elimina, y el PDF se pide por una cotización
+// ya cargada).
 public interface IQuotationRepository
 {
     /// <summary>El tipo de la cotización y si tiene plan, sin cargarla; <c>null</c> si no existe en el tenant. Lo usa el historial
@@ -128,7 +133,8 @@ public interface IQuotationRepository
         CancellationToken cancellationToken);
 
     /// <summary>La cotización que creó una integración con esa clave (spec 2026-10-29 §8.3), sin rastreo, o <c>null</c>.
-    /// Sólo ve el tenant pedido.</summary>
+    /// Sólo ve el tenant pedido. <b>Devuelve también las eliminadas</b> (<c>DeletedAt != null</c>; spec 604 §2.5): la idempotencia de
+    /// la IA tiene que ver la eliminada, o su reintento chocaría con <c>IX_quotations_tenant_external_key</c> y saldría un 500.</summary>
     Task<Quotation?> FindByExternalKeyAsync(
         Guid tenantId, string externalKey, CancellationToken cancellationToken);
 
@@ -158,7 +164,8 @@ public interface IQuotationRepository
     /// <summary>
     /// Cuántas cotizaciones con plan <b>no anuladas</b> usan cada rol en alguna estimación, de una fase o suelta (spec 2026-12-15 §2,
     /// D-17): el diccionario es <c>roleId → cotizaciones</c> y un rol que ninguna usa no aparece. Cuenta cotizaciones y no estimaciones:
-    /// un rol en varios ítems de la misma cotización suma uno. Sólo las del tenant. Lo pide Projects por el puerto
+    /// un rol en varios ítems de la misma cotización suma uno. Sin filtro de eliminadas, a propósito (spec 604 §2.5): una cotización con plan no
+    /// se elimina. Sólo las del tenant. Lo pide Projects por el puerto
     /// <c>IProjectRoleQuotationCounts</c> para la columna «cotizaciones» de su tabla de roles.
     /// </summary>
     Task<IReadOnlyDictionary<Guid, int>> CountProjectPlansByRoleAsync(Guid tenantId, CancellationToken cancellationToken);
@@ -183,7 +190,8 @@ public interface IQuotationRepository
     /// <summary>
     /// El PDF ya generado de una cotización, si existe. Vive en este repositorio y no en uno
     /// propio por el mismo motivo que <see cref="AddHistoryEntry"/>: se escribe en la misma
-    /// unidad de trabajo que la operación que lo produjo -- exportar o enviar.
+    /// unidad de trabajo que la operación que lo produjo -- exportar o enviar. Sin filtro de eliminadas, a propósito (spec 604 §2.5):
+    /// el PDF se pide por una cotización que el llamador ya cargó.
     /// </summary>
     Task<QuotationPdf?> FindPdfAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken);

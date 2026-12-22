@@ -42,6 +42,17 @@ public sealed class QuotationEventPayloadsTests
         Assert.Equal((TenantId, OrderId, QuotationId), (fact!.TenantId, fact.OrderId, fact.QuotationId));
     }
 
+    // Tarjeta 604: el mismo JSON que afirma DeletingWritesTheAuditEntryAndTheDeletedEvent del lado de Quotations: tres campos, camelCase.
+    [Fact]
+    public void ADeletedPayloadIsReadByName()
+    {
+        var json = $$"""{"tenantId":"{{TenantId}}","quotationId":"{{QuotationId}}","occurredAt":"2026-12-22T15:00:00+00:00"}""";
+
+        Assert.True(QuotationEventPayloads.TryReadQuotationDeleted(json, out var fact));
+
+        Assert.Equal((TenantId, QuotationId), (fact!.TenantId, fact.QuotationId));
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("{}")]
@@ -51,6 +62,7 @@ public sealed class QuotationEventPayloadsTests
     {
         Assert.False(QuotationEventPayloads.TryReadQuotation(json, out _));
         Assert.False(QuotationEventPayloads.TryReadOrderCancelled(json, out _));
+        Assert.False(QuotationEventPayloads.TryReadQuotationDeleted(json, out _));
     }
 
     [Fact]

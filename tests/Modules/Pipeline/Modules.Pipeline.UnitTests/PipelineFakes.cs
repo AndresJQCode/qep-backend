@@ -155,6 +155,8 @@ internal sealed class InMemoryDealQuotations : IDealQuotationRepository
         Task.FromResult<IReadOnlyList<DealQuotation>>([.. Items.Where(quotation => quotation.CustomerId == customerId && quotation.DealId is null)]);
 
     public void Add(DealQuotation quotation) => Items.Add(quotation);
+
+    public void Remove(DealQuotation quotation) => Items.Remove(quotation);
 }
 
 internal sealed class InMemoryDealOrders : IDealOrderRepository

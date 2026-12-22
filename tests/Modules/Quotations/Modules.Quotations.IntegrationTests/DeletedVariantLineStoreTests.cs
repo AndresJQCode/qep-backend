@@ -167,6 +167,28 @@ public sealed class DeletedVariantLineStoreTests(SharedQuotationsHost sharedHost
             await SnapshotOfAsync(connectionString, "quotation_items", "quotation_id", otherSent.Id));
     }
 
+    // Tarjeta 604: un borrador eliminado no se reprecia al borrar una variante.
+    [Fact]
+    public async Task ListDraftsLeavesOutDeletedDrafts()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        var customerId = await CreateActiveCustomerAsync(client, tenantId);
+        var variantId = await CreateProductWithScalesAsync(client, tenantId);
+        var kept = await CreateQuotationAsync(client, tenantId, customerId);
+        await AddLineAsync(client, tenantId, kept.Id, variantId);
+        var gone = await CreateQuotationAsync(client, tenantId, customerId);
+        await AddLineAsync(client, tenantId, gone.Id, variantId);
+        await ExecuteSqlAsync(factory, $"UPDATE quotations.quotations SET deleted_at = now() WHERE id = '{gone.Id}'");
+
+        using var scope = factory.Services.CreateScope();
+        var drafts = await scope.ServiceProvider.GetRequiredService<IDeletedVariantLineStore>()
+            .ListDraftsWithVariantsAsync(tenantId, [variantId], TestContext.Current.CancellationToken);
+
+        Assert.Equal(kept.Id, Assert.Single(drafts).Id.Value);
+    }
+
     [Fact]
     public async Task ListDraftsReturnsOnlyTrackedDraftsOfTheTenantWithThoseVariants()
     {

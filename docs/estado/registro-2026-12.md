@@ -3,6 +3,12 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-22 — **El consumidor de Pipeline de `quotations.quotation.deleted.v1` queda documentado como red de seguridad: hoy ningún camino real lo recorre (`CanBeDeleted` excluye lo que genera foto).**
+  Sólo comentario y regla `quotations-pos-catalog.md`, sin cambio de código; rama `chore/quotation-deleted-consumer-626`, tarjeta https://trello.com/c/DY3aEnOj.
+- 2026-12-22 — **Se puede eliminar una cotización en borrador (borrado lógico `deleted_at`); Pipeline recibe `quotations.quotation.deleted.v1` y quita su vínculo y su foto.**
+  Migración sólo aditiva; referencia nueva Quotations → Audit; rama `feature/quotation-delete-604`, tarjeta https://trello.com/c/vq9JopIA.
+- 2026-12-22 — **`ValkeyStartupHostReadyTests.APortWithNobodyListeningIsNotReady` vuelve a pasar en Windows: el último error de la sonda ahí es `TimeoutException`, no `SocketException`.**
+  Sólo prueba, sin código de producción; rama `chore/valkey-startup-test-625`, tarjeta https://trello.com/c/bVhqDwkT.
 - 2026-12-22 — **El aviso de tickets sin asignar ya no sana marcas, reclama ni publica en un tenant con Soporte apagado; al prenderlo, el aviso pendiente sale en la pasada siguiente.**
   Sin migración ni contrato; rama `fix/support-unassigned-alert-module-599`, tarjeta https://trello.com/c/gFbLFBR3. Siguen sin guarda de módulo, sin verificar, `SupportAutoCloseWorker`, `SupportSurveyWorker` y `SupportThreadFollowWorker`.
 - 2026-12-21 — **El corte de `Invoicing` se detiene en la primera migración, sin cambiar nada, si quedó una factura o una tanda a medias; el runbook ya no usa SQL a mano.**
