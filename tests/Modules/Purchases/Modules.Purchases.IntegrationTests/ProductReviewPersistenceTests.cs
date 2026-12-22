@@ -115,6 +115,27 @@ public sealed class ProductReviewPersistenceTests(SharedPurchasesHost host) : IC
         Assert.Equal(otherSupplierVariant, Assert.Single(onlyB).SupplierVariantId);
     }
 
+    // Tarjeta 686: los datos del origen son los de la última línea comprada: la de mayor ordinal dentro de la orden más reciente que es una
+    // compra. Una orden cancelada, aunque sea posterior, no cuenta como compra y no le presta ni el código, ni el nombre, ni el costo.
+    [Fact]
+    public async Task TheDataComeFromTheLatestPurchasedLine()
+    {
+        using var scenario = await NewScenarioAsync(Factory);
+        var supplierVariant = Guid.CreateVersion7();
+        await SeedOrderAsync(
+            scenario.TenantId, scenario.SupplierId, Now, "Confirmed", "USD",
+            new SeedLine(supplierVariant, scenario.VariantA, Cost: 100m, Code: "A-1", Name: "Primera línea"),
+            new SeedLine(supplierVariant, scenario.VariantA, Cost: 175m, Code: "A-2", Name: "Segunda línea"));
+        await SeedOrderAsync(
+            scenario.TenantId, scenario.SupplierId, Now.AddDays(3), "Cancelled", "COP",
+            new SeedLine(supplierVariant, scenario.VariantA, Cost: 999m, Code: "CANCELADA", Name: "Línea cancelada"));
+
+        var source = Assert.Single(await ListAsync(scenario.TenantId));
+
+        Assert.Equal(("A-2", "Segunda línea", "USD", 175m), (source.Code, source.Name, source.Currency, source.UnitCost));
+        Assert.Equal(Now, source.FirstOrderedAt);
+    }
+
     [Fact]
     public async Task ALinkToTheSameProductOrAPendingLinkIsNotASource()
     {

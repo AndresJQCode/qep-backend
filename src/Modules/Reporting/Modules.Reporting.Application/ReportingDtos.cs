@@ -20,6 +20,13 @@ namespace Modules.Reporting.Application;
 /// <c>AdvisorId</c> el cajero, <c>Status</c> siempre <c>Completed</c>,
 /// <c>PaymentStatus</c> siempre <c>FullPaymentReceived</c> y el envío en cero.
 ///
+/// Desde la tarjeta 666 una fila también puede ser un **cobro facturado de un proyecto** (<c>Source = "Project"</c>):
+/// <c>OrderId</c> es el id del cobro y <c>OrderNumber</c> su consecutivo, sin prefijo; <c>ConvertedAt</c> son las 00:00 de la fecha de
+/// su factura en la zona de la empresa; <c>AdvisorId</c> es el responsable del proyecto; <c>Status</c> es <c>Invoiced</c> o <c>Paid</c>
+/// y <c>PaymentStatus</c> <c>PaymentPending</c> o <c>FullPaymentReceived</c>; el envío va en cero. **No lleva cotización**
+/// (<c>QuotationId</c> y <c>QuotationNumber</c> nulos): el informe de cotizaciones esconde las de plan a quien no tiene
+/// <c>projects.manage</c>, y mostrar aquí su número las revelaría con otro permiso.
+///
 /// <c>Status</c> nunca llega como <c>Cancelled</c> (pedido) ni como <c>Voided</c> (venta): el listado
 /// deja fuera lo anulado (spec 2026-12-08) para que la tabla del reporte cuente lo mismo que sus
 /// cards, que tampoco lo suman. No lo «completes» de vuelta: se ve en POS y en Pedidos.
