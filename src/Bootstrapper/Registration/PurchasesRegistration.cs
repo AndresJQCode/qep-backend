@@ -92,6 +92,8 @@ internal static class PurchasesRegistration
             Modules.Purchases.Application.ListLinkCandidatesHandler>();
         // Tarjeta 615: los proveedores de un producto. El lector los arma para el GET y también para las respuestas de las escrituras.
         services.AddScoped<Modules.Purchases.Application.ProductSuppliersReader>();
+        // Tarjeta 619: lo recibido de cada proveedor se decide en un solo lugar; la ficha del producto y la revisión lo usan.
+        services.AddScoped<Modules.Purchases.Application.ReceivedQuantityReader>();
         // Tarjeta 617: el costo de cada vínculo se decide en un solo lugar; la ficha del producto y la comparación lo usan.
         services.AddScoped<Modules.Purchases.Application.SupplierProductCostReader>();
         // Tarjetas 611 y 617: quién ve el existente propio se decide en un solo lugar; `link-candidates` y `offers` lo usan.

@@ -20,8 +20,7 @@ public sealed class ProductSuppliersReader(
     ISupplierProductRepository supplierProducts,
     IPurchasesSupplierLookup suppliers,
     SupplierProductCostReader costs,
-    IPurchaseOrderRepository orders,
-    IPurchasesReceiptsReader receipts)
+    ReceivedQuantityReader received)
 {
     /// <summary>Los proveedores del producto, o <c>null</c> si el producto no es del tenant (el handler responde 404).</summary>
     public async Task<ProductSuppliersDto?> ReadAsync(Guid tenantId, Guid productId, CancellationToken cancellationToken) =>
@@ -48,9 +47,8 @@ public sealed class ProductSuppliersReader(
         var supplierMap = await suppliers.FindManyAsync(
             tenantId, [.. links.Select(link => link.SupplierId).Distinct()], cancellationToken);
         var linkCosts = await costs.ReadAsync(tenantId, links, supplierMap, cancellationToken);
-        var purchases = (await orders.SummarizePurchasesAsync(tenantId, variantIds, cancellationToken))
-            .ToDictionary(summary => (summary.SupplierId, summary.VariantId));
-        var ledger = await receipts.SumReceivedAsync(tenantId, variantIds, cancellationToken);
+        var quantities = await received.ReadAsync(
+            tenantId, [.. variants.Select(variant => (variant.VariantId, variant.TracksInventory))], cancellationToken);
 
         var position = variants
             .Select((variant, index) => (variant, index))
@@ -63,7 +61,6 @@ public sealed class ProductSuppliersReader(
             .Select(link =>
             {
                 var variant = variants[position[link.VariantId!.Value]];
-                purchases.TryGetValue((link.SupplierId, variant.VariantId), out var purchase);
                 var cost = linkCosts[link.Id.Value];
                 return new ProductSupplierDto(
                     link.Id.Value,
@@ -74,10 +71,8 @@ public sealed class ProductSuppliersReader(
                     cost.UnitCost,
                     cost.Currency,
                     link.IsPreferred,
-                    ledger is not null && variant.TracksInventory
-                        ? ledger.GetValueOrDefault((link.SupplierId, variant.VariantId))
-                        : purchase?.ConfirmedReceivedQuantity ?? 0m,
-                    purchase?.LastPurchasedAt,
+                    quantities.QuantityOf(link.SupplierId, variant.VariantId),
+                    quantities.LastPurchasedAtOf(link.SupplierId, variant.VariantId),
                     link.Version);
             })
             .ToList();
