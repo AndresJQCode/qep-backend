@@ -214,6 +214,7 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
                 value => value.HasValue ? new MemberId(value.Value) : null);
         quotation.Property(value => value.UpdatedAt).HasColumnName("updated_at");
         quotation.Property(value => value.SentAt).HasColumnName("sent_at");
+        quotation.Property(value => value.DeletedAt).HasColumnName("deleted_at");
         quotation.Property(value => value.PdfFileId).HasColumnName("pdf_file_id");
         quotation.Property(value => value.Version)
             .HasColumnName("version")
