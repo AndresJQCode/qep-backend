@@ -155,8 +155,10 @@ Task<ProjectPendingAdvance?> FindPendingAsync(Guid tenantId, Guid projectId, Pro
 Task<IReadOnlySet<Guid>> ListWaitingAsync(Guid tenantId, IReadOnlyList<ProjectListRow> rows, CancellationToken ct);
 ```
 
-- **`AdvanceMilestones`** son los hitos del plan con `Trigger == ProjectsBillingPlan.ApprovalTrigger` (`"Approval"`). `Trigger` viaja como texto
-  porque Projects no referencia Quotations; una prueba de paridad en Bootstrapper lo amarra a `ProjectMilestoneTrigger.Approval`.
+- **`AdvanceMilestones`** son los hitos del plan con `Trigger == ProjectMilestoneTrigger.Approval`. **Desviación por la tarjeta 681 (mergeada
+  después de este spec):** el disparador ya cruza el puerto como enum, traducido por nombre en `ProjectsBillingPlanSource.TriggerOf`; por eso no
+  existe `ProjectsBillingPlan.ApprovalTrigger` ni `ProjectAdvanceTriggerParityTests` (la paridad la cubre `ProjectsBillingPlanSourceTests`).
+  Los pasos y archivos de abajo que los nombran quedan sustituidos por esta nota.
 - **`AdvanceRequired` no lleva valor por defecto** en `ProjectsBillingPlan`: quien arme un plan sin decirlo no compila.
 - **Los pagos se buscan por proyecto e hito, nunca sólo por hito.** Los ids de hito salen de la foto de la cotización y nada garantiza que no se
   repitan entre cotizaciones; en la siembra se repiten.

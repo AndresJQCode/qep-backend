@@ -7821,7 +7821,7 @@ funcionan como siempre.
 y algún hito del anticipo no tiene un cobro `Paid` (`ProjectAdvance.IsPending`). Por eso pagar desbloquea y quitar el pago vuelve a bloquear sin
 otro paso. Un cobro anulado no es un pago. Con dos hitos al aprobar, hay que pagar los dos. Un proyecto en blanco, o de una cotización sin la
 exigencia, nunca se bloquea. La exigencia se lee de la cotización por `IProjectsBillingPlanSource` (`ProjectsBillingPlan.AdvanceRequired` y
-`AdvanceMilestones`, que reconoce el disparador por el texto `Approval`: una prueba de paridad en Bootstrapper lo amarra al enum de Quotations) y
+`AdvanceMilestones`, que filtra por `ProjectMilestoneTrigger.Approval`: el disparador cruza el puerto como enum y `ProjectsBillingPlanSource.TriggerOf` lo traduce por nombre) y
 no se copia al proyecto. Mover, el tablero, la lista y quitar la exigencia usan la misma lectura (`ProjectAdvanceReader`), y los pagos se buscan
 por proyecto **e** hito, nunca sólo por hito: los ids de hito salen de la foto de cada cotización y la siembra los repite.
 

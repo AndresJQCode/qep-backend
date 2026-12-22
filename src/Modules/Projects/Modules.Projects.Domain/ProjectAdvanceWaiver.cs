@@ -8,7 +8,9 @@ namespace Modules.Projects.Domain;
 /// </summary>
 public sealed class ProjectAdvanceWaiver
 {
-    public const int ReasonMaxLength = 500;
+    /// <summary>El mismo tope que el motivo de un cobro: el validador (<c>ChargeReason</c>) mide con el de <see cref="ProjectCharge"/>, y una sola constante
+    /// evita que un motivo pase el validador y rompa en <see cref="Create"/> con un 500 en vez de dar el 422.</summary>
+    public const int ReasonMaxLength = ProjectCharge.ReasonMaxLength;
 
     private ProjectAdvanceWaiver()
     {
