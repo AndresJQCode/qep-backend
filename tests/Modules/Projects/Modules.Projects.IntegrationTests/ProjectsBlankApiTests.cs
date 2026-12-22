@@ -129,6 +129,26 @@ public sealed class ProjectsBlankApiTests
         Assert.Equal(0, await ProjectCountAsync(manager));
     }
 
+    // Spec 2026-12-21 (587), D-2 (CA-3): el alta en blanco exige sólo projects.manage. Quien no puede leer clientes crea el proyecto y ve el
+    // nombre del cliente de su tenant; exigir además el permiso de Clientes es una decisión que hoy está tomada en contra.
+    [Fact]
+    public async Task CreatingABlankProjectDoesNotNeedToReadCustomers()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var seeded = await Seeded.OpenAsync(factory);
+        using var manageOnly = CreateClient(factory, SubjectId, TenantId, Modules.Projects.Application.ProjectsPermissions.Manage);
+
+        using var response = await CreateBlankProjectAsync(
+            manageOnly,
+            new { name = BlankName, customerId = seeded.CustomerId, responsibleMemberId = seeded.Members.Worker.MembershipId },
+            "projects_create_blank_without_customer_read.json");
+
+        var board = await JsonOfAsync(response, HttpStatusCode.Created);
+        Assert.Equal("Verde Esencial S.A.S.", board.GetProperty("customerName").GetString());
+    }
+
     [Fact]
     public async Task WithoutCustomerItIsCustomerRequired()
     {
