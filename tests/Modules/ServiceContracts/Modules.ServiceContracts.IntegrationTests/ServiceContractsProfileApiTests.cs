@@ -197,30 +197,8 @@ public sealed class ServiceContractsProfileApiTests
         Assert.Equal("billing.customer.not_found", await CodeOfAsync(other));
     }
 
-    // Spec 2026-12-21 (587), paso 5: bajo el candado del cliente se exige que esté activo, así que crear un perfil para un inactivo se
-    // rechaza con su código propio; «no existe» sería falso.
-    [Fact]
-    public async Task PutForAnInactiveCustomerWithoutProfileAnswers422CustomerInactive()
-    {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
-        var customerId = await SeedCustomerAsync(factory, Tenant, "Panadería La Esquina", "+573001234567", "pan@example.com");
-        var admin = await SeedMemberAsync(factory, "ana@example.com", "Ana Admin", "admin");
-        using var manager = CreateManager(factory);
-        await DeactivateCustomerAsync(factory, customerId);
-        var body = Body("WhatsApp", admin);
-
-        using var request = new HttpRequestMessage(HttpMethod.Put, ProfileUrl(customerId)) { Content = JsonContent.Create(body) };
-        using var put = await manager.SendAsync(request, Ct);
-        await ApiEvidence.WriteAsync("billing_profile_customer_inactive.json", request, body, put);
-
-        Assert.True(put.StatusCode == HttpStatusCode.UnprocessableEntity, $"{(int)put.StatusCode}: {await BodyAsync(put)}");
-        Assert.Equal("billing.customer.inactive", await CodeOfAsync(put));
-        using var get = await manager.GetAsync(ProfileUrl(customerId), Ct);
-        Assert.Equal("billing.profile.not_found", await CodeOfAsync(get));
-    }
-
+    // La guarda de «un cliente inactivo no recibe un perfil nuevo» (billing.customer.inactive) es del handler y se prueba sin host en
+    // UpsertCustomerProfileHandlerTests (Modules.ServiceContracts.UnitTests). Esta prueba ejercita el candado real.
     [Fact]
     public async Task PutOnTheExistingProfileOfAnInactiveCustomerStillWorks()
     {
