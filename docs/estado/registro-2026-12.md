@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-22 — **Compras lista los productos emparejados sólo por código y deja confirmarlos o separarlos (`GET /product-reviews`, `POST …/confirm`, `POST …/split`) sin mover stock, corrigiendo las órdenes confirmadas sin recepción iniciada.**
+  Sin migración; rama `feature/purchases-review-matched-products-619`, tarjeta https://trello.com/c/0b5jLtLJ.
 - 2026-12-22 — **Proyectos marca un hito o el soporte como cobro y anula hitos pendientes o cobros con motivo: `POST …/milestones/{id}/charge`, `…/support/charge`, `…/milestones/{id}/void` y `…/charges/{id}/void`, con tablas propias de cobros y un consecutivo por empresa; dos clics dejan un solo cobro.**
   Migración `AddProjectCharges` (sólo agrega); rama `feature/projects-charge-milestone-633`, tarjeta https://trello.com/c/5pW028SW.
 - 2026-12-22 — **El código del token del enlace público pasa de Cotizaciones a `BuildingBlocks.Application.PublicLinkTokens`, con el mismo formato y hash: los enlaces ya enviados siguen abriendo y la prefactura podrá usarlo sin referenciar Cotizaciones.**
