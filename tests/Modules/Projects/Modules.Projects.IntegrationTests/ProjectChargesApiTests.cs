@@ -95,7 +95,7 @@ public sealed class ProjectChargesApiTests
         }
 
         Assert.Equal("Lina Líder", charge.GetProperty("createdByName").GetString());
-        Assert.Equal(["Void"], charge.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()));
+        Assert.Equal(["Void", "Invoice"], charge.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()));
         Assert.Equal(1, charge.GetProperty("version").GetInt64());
         Assert.NotEqual(default, charge.GetProperty("createdAt").GetDateTimeOffset());
         var chargeId = charge.GetProperty("id").GetGuid();

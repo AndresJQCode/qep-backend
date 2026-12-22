@@ -137,7 +137,7 @@ public sealed class ProjectChargesHandlerTests
         Assert.Equal(1, charge.Number);
         Assert.Equal(1, charge.Version);
         Assert.Equal("Lina Líder", charge.CreatedByName);
-        Assert.Equal(["Void"], charge.AllowedActions);
+        Assert.Equal(["Void", "Invoice"], charge.AllowedActions);
         Assert.Null(charge.VoidReason);
         Assert.Null(charge.VoidedAt);
         Assert.Equal(Now, charge.CreatedAt);
