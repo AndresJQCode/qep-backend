@@ -160,6 +160,26 @@ public sealed record SupplierCost(decimal UnitCost, string Currency)
 `numeric(14,2)` y `char(3)`, nulas. En el repo lo vigila `PurchasesDbContextMappingTests`. **Si esa prueba se pone roja, no se genera una migración: se
 para y se reporta.** `PurchasesDbContextModelSnapshot.cs` no se toca: describe el mismo esquema y la próxima migración del módulo lo reescribe.
 
+**Las cuatro lecturas con `FOR UPDATE` nombran las columnas del costo.** `SupplierProductRepository` lee la entidad con
+`FromSql("SELECT * … FOR UPDATE")` en `FindManyForUpdateAsync`, `FindForUpdateAsync`, `ListByVariantForUpdateAsync` y
+`FindBySupplierVariantsForUpdateAsync`. Con `Cost` como `ComplexProperty` las cuatro fallan: «The required column 'Cost_Currency' was not
+present in the results of a 'FromSql' operation».
+
+- **Causa.** `FromSql` no busca las columnas de la tabla, sino las del mapeo por defecto de EF. Ahí una propiedad escalar conserva su
+  `HasColumnName`, pero la de un tipo complejo se llama `<Propiedad>_<Campo>` y lo ignora. Se comprobó en un proyecto suelto con EF Core 10.0.16
+  y Npgsql 10.0.3, sin base (un interceptor entrega las filas): `GetColumnName()` da `currency` y el mapeo por defecto, `Cost_Currency`; `SELECT *`
+  falla y con los alias se lee el costo, también nulo. Las consultas LINQ y los guardados usan la tabla y no fallan.
+- **Efecto.** Se caen todos los que cargan el vínculo bloqueado: editar, quitar, preferir, vincular y confirmar. Ni el build ni los unitarios
+  lo ven, porque sus dobles no pasan por EF.
+- **Cambio.** En las cuatro sentencias, `SELECT *` pasa a `SELECT *, unit_cost AS "Cost_UnitCost", currency AS "Cost_Currency"`. Filtro, orden y
+  `FOR UPDATE` no cambian, y el mapeo tampoco. Un comentario, una sola vez y sobre la primera, dice por qué.
+- **Por qué el alias repetido y no una constante.** `FromSql` recibe un texto interpolado y convierte cada hueco en parámetro: una constante de
+  columnas llegaría como valor, no como SQL. Compartirla obliga a pasar a `FromSqlRaw` con parámetros por posición, y las lecturas con candado del
+  repo usan `FromSql`. La red de que las cuatro sigan completas es la prueba de A1b.
+- **Alcance, revisado en todo `src/`.** No hay otro `FromSql` sobre `supplier_products`. `PurchaseOrderRepository` la lee con `SqlQuery` a una fila propia
+  y Bootstrapper sólo borra en ella: no pasan por el mapeo. Las otras entidades con `ComplexProperty` (Identity, Suppliers, Support, Tenancy y Wms) no
+  se leen con `FromSql`; por eso el precedente `CustomColors` no mostraba el problema.
+
 **Lo que se queda plano, con su evidencia:**
 
 - `LinkSupplierProductRequest`, `UpdateSupplierProductRequest`, `ProductSupplierDto` y el DTO de `offers`: son el JSON aprobado en la 615 y la 617
@@ -200,6 +220,9 @@ variante queda sin preferido. Es el resultado correcto de ese orden, no la carre
   evitarlo.
 - **4, un `Money` en BuildingBlocks:** patrón transversal nuevo, que nadie pidió.
 - **4, dejar `UnitCost` y `Currency` como atajos calculados en la entidad:** dos formas de leer lo mismo.
+- **4, camino corto: volver a `UnitCost` y `Currency` planos para que `SELECT *` sirva.** Deshace CA-4 por un detalle de lectura.
+- **4, renombrar las columnas a `Cost_UnitCost` y `Cost_Currency`:** pide una migración y rompe el SQL que las lee por nombre.
+- **4, bloquear los ids y leer después por LINQ** (como `PurchaseOrderRepository`): dos sentencias donde basta una; allá hace falta por las líneas.
 - **5, camino corto: dejarlo.** El índice único evita dos preferidos, pero no evita quedar en cero.
 - **5, promover a otro al borrar:** contradice la 615, CA-2.
 - **5, bloquear la fila y después la variante:** interbloqueo con `preferred`.
@@ -221,6 +244,7 @@ variante queda sin preferido. Es el resultado correcto de ese orden, no la carre
 |---|---|
 | `SupplierCost` con `From`, y `null` como «no hay» | `src/Modules/Identity/Modules.Identity.Domain/` (`CustomColors`) |
 | `ComplexProperty` opcional sobre dos columnas nulas | `src/Modules/Identity/Modules.Identity.Infrastructure/Persistence/IdentityDbContext.cs` (`CustomColors`) |
+| `FOR UPDATE` con `FromSql` interpolado (sin precedente de los alias) | `P/Infrastructure/Persistence/SupplierProductRepository.cs` |
 | `InlineValidator` estático dentro del caso de uso | `src/Modules/Support/Modules.Support.Application/Tickets/CreateTicket.cs` (`EmailFormat`) |
 | `cost_from_wholesaler` antes de la forma, y su prueba | `P/Application/UpdateSupplierProduct.cs`; `ACostOnAWholesalerIsCostFromWholesalerEvenIfItsShapeIsInvalid` |
 | Leer, candado de la variante, fila, versión | `P/Application/SetPreferredSupplierProduct.cs` |
@@ -241,6 +265,7 @@ variante queda sin preferido. Es el resultado correcto de ese orden, no la carre
   - el costo es de lista o guardado y nunca se mezclan; el de lista no se guarda en la fila;
   - el preferido lo decide sólo `SupplierProductPreference`, con el candado antes de contar y antes de las filas;
   - confirmar deja el costo por los **dos** caminos, no toca Catalog y no emite auditoría propia del vínculo;
+  - las filas de los vínculos se bloquean con `FOR UPDATE` en orden de id: los alias no tocan ni el orden ni el candado;
   - `SupplierOffersReader` es el único que elige el vínculo de una oferta: su orden no cambia.
 - `.claude/rules/sql-entre-modulos.md`: `supplier_products` se lee y se borra por nombre de columna desde Bootstrapper; ningún nombre cambia.
 - `.claude/rules/build-y-despliegue.md` y `.claude/rules/pruebas-y-entorno-local.md`: Kiri como motor en Windows; lo que no toca base ni HTTP va en
@@ -262,6 +287,7 @@ variante queda sin preferido. Es el resultado correcto de ese orden, no la carre
 |---|---|
 | `P/Domain/SupplierProduct.cs` | `Cost` y las tres firmas |
 | `P/Infrastructure/Persistence/PurchasesDbContext.cs` | `ComplexProperty` |
+| `P/Infrastructure/Persistence/SupplierProductRepository.cs` | Alias del costo en los cuatro `FromSql` y su comentario |
 | `P/Application/SupplierProductCostReader.cs` | Sin el record viejo, `SupplierCost?` e `IsListCost` |
 | `P/Application/ProductSuppliersReader.cs` | Lee `SupplierCost?` y aplana en el DTO |
 | `P/Application/SupplierOffersReader.cs` | `SupplierOffer.Cost` y `CostKey` |
@@ -272,7 +298,7 @@ variante queda sin preferido. Es el resultado correcto de ese orden, no la carre
 | `P/Application/SupplierCostRecorder.cs` | Vínculo vigente del proveedor |
 | `P/Application/DeleteSupplierProduct.cs` | Candado de la variante y comentario |
 | `README.md` | Módulo Compras: confirmar con el proveedor ya vinculado, y el turno del `DELETE` |
-| `.claude/rules/mayorista-compras.md` | Las mismas dos reglas, `IsListCost` y `SupplierCost` |
+| `.claude/rules/mayorista-compras.md` | Las mismas dos reglas, `IsListCost`, `SupplierCost` y los alias que pide un `FromSql` sobre `supplier_products` |
 
 `PurchasesRegistration.cs` no cambia: `SupplierCostRecorder` se registra por tipo y `IPurchasesSupplierLookup` ya está registrado.
 
@@ -289,7 +315,7 @@ variante queda sin preferido. Es el resultado correcto de ese orden, no la carre
 | `TU/TransitionPurchaseOrderAutoConfirmTests.cs` | El otro camino con proveedor vinculado; constructor |
 | `TU/LinkedPurchaseOrderHandlersTests.cs`, `TU/PurchaseOrderReceivedEventTests.cs`, `TU/TransitionPurchaseOrderEmailTests.cs` | Sólo el constructor de `SupplierCostRecorder` |
 | `TU/AddDraftLineHandlerTests.cs`, `TU/ListVariantOffersHandlerTests.cs`, `TU/ProductSuppliersReaderTests.cs`, `TU/SetPreferredSupplierProductHandlerTests.cs`, `TU/SupplierCatalogTests.cs`, `TU/SupplierOffersReaderTests.cs` | Sólo firmas y acceso a `Cost` |
-| `TI/SupplierProductPersistenceTests.cs` | Ida y vuelta del costo nulo; firmas |
+| `TI/SupplierProductPersistenceTests.cs` | Ida y vuelta del costo nulo; el costo en las cuatro lecturas con `FOR UPDATE`; firmas |
 | `TI/Linked/ProductSuppliersApiTests.cs` | La confirmación con el proveedor ya vinculado y la carrera del `DELETE` |
 
 `TU/PurchasesDbContextMappingTests.cs` no se modifica: es la red de «sin migración».
@@ -310,8 +336,22 @@ compilación, la evidencia es la salida del build y no se levantan contenedores.
   COP, guarda y, en otro scope, lo lee con ese costo y versión 2.
 
 Cambio: `SupplierCost`, `SupplierProduct`, el mapeo, los lectores, las ofertas y sus llamadores. Las pruebas que ya existen cambian de firma y de
-acceso, **no de valores esperados**. En verde al final: los unitarios de Purchases, con `TheModelHasNoChangesPendingAMigration`, y las dos pruebas de
-costo de `SupplierProductPersistenceTests` (ésta y `AnExternalLinkRoundTripsItsCostAndCode`).
+acceso, **no de valores esperados**. En verde al final: los unitarios de Purchases, con `TheModelHasNoChangesPendingAMigration`, y
+`AnExternalLinkRoundTripsItsCostAndCode` de `SupplierProductPersistenceTests`. `ALinkWithoutCostRoundTripsAsNullAndLaterTakesOne` lee con
+`FindForUpdateAsync` y queda en verde en A1b.
+
+**A1b. Las lecturas con `FOR UPDATE` traen el costo (CA-4).** Se agregó con la rama ya implementada: es un commit nuevo encima, sin reescribir los
+anteriores. Primero, en `SupplierProductPersistenceTests`, la teoría `EveryReadForUpdateBringsTheCost`, con un caso por método
+(`FindManyForUpdateAsync`, `FindForUpdateAsync`, `ListByVariantForUpdateAsync` y `FindBySupplierVariantsForUpdateAsync`):
+
+- guarda un `LinkedTo` con 9.000 COP registrados, que las cuatro consultas encuentran;
+- en otro scope y dentro de una transacción lo lee con el método del caso, y afirma una sola fila con ese costo.
+
+RED real, de ejecución y contra el código actual: se corre filtrada por su nombre y los cuatro casos fallan con «The required column
+'Cost_Currency' was not present…». Un fallo de compilación o de contenedor no vale como RED.
+
+Cambio: los alias en las cuatro sentencias, el comentario y la línea de `.claude/rules/mayorista-compras.md`. En verde al final, filtradas por nombre: los
+cuatro casos, `ALinkWithoutCostRoundTripsAsNullAndLaterTakesOne` y `TheRowsForUpdateComeTrackedInIdOrderAndSaveTheirChanges`.
 
 **A2. Una sola regla de obligatorios (CA-3).** Primero:
 
@@ -377,12 +417,17 @@ Cambio: `DeleteSupplierProductHandler`. `RemovingThePreferredDoesNotPromoteAnoth
 Al cerrar el bloque: una vez las clases `SupplierProductPersistenceTests` y `ProductSuppliersApiTests` completas, mirando antes si otra sesión corre
 integración, y `.\scripts\test-feature.ps1 -DryRun` para leer los avisos. El gate lo corre la sesión que cierra.
 
-Cobertura: pendiente 1 → B1 · 2 → B2 · 3 → A2 · 4 → A1 · 5 → B3.
+Cobertura: pendiente 1 → B1 · 2 → B2 · 3 → A2 · 4 → A1 y A1b · 5 → B3.
+Por criterio: CA-1 → B1 · CA-2 → B2 · CA-3 → A2 · CA-4 → A1 y A1b · CA-5 → B3.
 
 ## 7. Atajos prohibidos
 
 - Generar una migración, o editar el snapshot de EF, para poner en verde `TheModelHasNoChangesPendingAMigration`.
 - Dejar `UnitCost` y `Currency` en la entidad junto a `Cost`, o volver nulos los campos de `SupplierCost`.
+- Quitar el `ComplexProperty`, o cambiar el nombre de las columnas, para que `SELECT *` vuelva a servir.
+- Poner los alias sólo en la lectura que falló primero, o meter las columnas en un hueco de `FromSql` (llegan como parámetro).
+- Quitar el `FOR UPDATE` o el `ORDER BY id`, o pasar esas lecturas a LINQ sin candado.
+- Dar por probado A1b con los unitarios: sus dobles no pasan por EF.
 - Anidar el costo en un cuerpo o en una respuesta HTTP, o en los comandos.
 - Copiar la condición de costo de lista en el registrador en vez de usar `IsListCost`.
 - Mirar el proveedor sólo en uno de los dos caminos que confirman, o hacerlo en los handlers y no en `SupplierCostRecorder`.
@@ -400,8 +445,9 @@ Cobertura: pendiente 1 → B1 · 2 → B2 · 3 → A2 · 4 → A1 · 5 → B3.
 - Nombres privados y del gancho del doble, y cómo se parte el ciclo de `SupplierCostRecorder`.
 - Un ayudante de pruebas para construir vínculos externos sin repetir `SupplierCost.From`, si acorta los cambios de firma.
 - El SQL de las dos esperas de B3 y su tope.
+- Cómo elige la teoría de A1b el método de cada caso, y la redacción del comentario de los alias.
 - Dónde queda el `InlineValidator` dentro de `UpdateSupplierProduct.cs`.
 - La redacción del README y de la regla.
 
 No queda a su criterio: cuándo se registra o se crea el vínculo (tabla de 2.1), el orden de las guardas y de los candados, los mensajes de 2.3, las
-columnas, ni qué se queda plano.
+columnas y sus alias, ni qué se queda plano.
