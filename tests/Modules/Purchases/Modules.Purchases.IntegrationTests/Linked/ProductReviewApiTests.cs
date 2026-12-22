@@ -376,19 +376,19 @@ public sealed class ProductReviewApiTests(SharedPurchasesHost host) : IClassFixt
     public async Task ResolvingAReviewDoesNotHoldTheLinkWhileItWaitsForTheVariant()
     {
         using var seeded = await SeedAsync();
-        var orphan = await InsertOrphanLinkAsync(Factory, seeded.TenantId, seeded.Central.SupplierId, seeded.Central.VariantA);
+        var orphan = await InsertOrphanLinkAsync(Factory, seeded.Shared.TenantId, seeded.Shared.Central.SupplierId, seeded.Shared.Central.VariantA);
         await using var holder = await OpenLockHolderAsync(Factory);
-        await holder.HoldVariantLockAsync(seeded.TenantId, seeded.SharedVariantId);
+        await holder.HoldVariantLockAsync(seeded.Shared.TenantId, seeded.Shared.SharedVariantId);
 
-        var confirm = ConfirmAsync(seeded.Central.Buyer, seeded.TenantId, seeded.SharedVariantId);
-        await WaitUntilVariantLockWaitsAsync(Factory, confirm, seeded.TenantId, seeded.SharedVariantId);
+        var confirm = ConfirmAsync(seeded.Shared.Central.Buyer, seeded.Shared.TenantId, seeded.Shared.SharedVariantId);
+        await WaitUntilVariantLockWaitsAsync(Factory, confirm, seeded.Shared.TenantId, seeded.Shared.SharedVariantId);
         await holder.HoldRowAsync(orphan);
         await holder.CommitAsync();
 
         var response = await confirm;
         Assert.True(response.StatusCode == HttpStatusCode.NoContent, await BodyAsync(response));
         Assert.Equal(
-            seeded.SharedVariantId,
+            seeded.Shared.SharedVariantId,
             await ScalarAsync<Guid>(Factory, $"""SELECT variant_id AS "Value" FROM purchases.supplier_products WHERE id = {orphan}"""));
     }
 
