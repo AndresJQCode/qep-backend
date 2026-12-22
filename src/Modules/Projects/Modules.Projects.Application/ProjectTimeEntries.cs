@@ -18,7 +18,10 @@ public sealed record DeleteTimeEntryCommand(Guid TenantId, Guid ProjectId, Guid 
 /// <summary>
 /// Texto libre (<c>note</c>) ⇒ validador, aunque el dominio valide (CLAUDE.md): el dominio da un código, el validador da el campo. Las
 /// claves quedan <c>date</c>, <c>minutes</c> y <c>note</c>. La fecha futura <b>no</b> va acá: depende del «hoy» del tenant (zona horaria,
-/// con I/O) y la da el dominio con su código <c>projects.time_entry.future_date</c>.
+/// con I/O) y la da el dominio con su código <c>projects.time_entry.future_date</c>. Los minutos van de 1 a
+/// <see cref="TimeEntry.MaxManualMinutes"/>, <b>salvo en modo edición</b> (<see cref="TimeEntryWriteValidation.ValidateEditingAsync"/>): ahí sólo
+/// aplica el mínimo, porque unos minutos sin cambios de un registro del cronómetro pueden pasar del tope y el dominio (<c>TimeEntry.Edit</c>) es quien
+/// decide, con el mismo 422 y campo, si los que cambian caben.
 /// </summary>
 public sealed class TimeEntryWriteValidator : AbstractValidator<TimeEntryWriteRequest>
 {
@@ -29,11 +32,29 @@ public sealed class TimeEntryWriteValidator : AbstractValidator<TimeEntryWriteRe
         RuleFor(request => request.Minutes)
             .Cascade(CascadeMode.Stop)
             .NotNull().WithMessage("Escribe los minutos.")
-            .InclusiveBetween(1, TimeEntry.MaxManualMinutes).WithMessage($"Registra entre 1 y {TimeEntry.MaxManualMinutes} minutos.");
+            .GreaterThanOrEqualTo(1).WithMessage(TimeEntry.MinutesRangeMessage)
+            .LessThanOrEqualTo(TimeEntry.MaxManualMinutes)
+            .When((_, context) => !context.RootContextData.ContainsKey(TimeEntryWriteValidation.EditingKey), ApplyConditionTo.CurrentValidator)
+            .WithMessage(TimeEntry.MinutesRangeMessage);
         RuleFor(request => request.Note)
             .Must(note => note!.Trim().Length <= TimeEntry.NoteMaxLength)
             .When(request => request.Note is not null)
             .WithMessage($"La nota admite hasta {TimeEntry.NoteMaxLength} caracteres.");
+    }
+}
+
+/// <summary>Corre el validador del cuerpo en modo edición (calco de <c>OrderEditsValidation</c> de Quotations): sin el tope superior de los
+/// minutos, que en una edición decide el dominio porque es el único que conoce los minutos guardados.</summary>
+public static class TimeEntryWriteValidation
+{
+    public const string EditingKey = "TimeEntryEditing";
+
+    public static async Task ValidateEditingAsync(
+        IValidator<TimeEntryWriteRequest> validator, TimeEntryWriteRequest request, CancellationToken cancellationToken)
+    {
+        var context = ValidationContext<TimeEntryWriteRequest>.CreateWithOptions(request, options => options.ThrowOnFailures());
+        context.RootContextData[EditingKey] = true;
+        await validator.ValidateAsync(context, cancellationToken);
     }
 }
 
