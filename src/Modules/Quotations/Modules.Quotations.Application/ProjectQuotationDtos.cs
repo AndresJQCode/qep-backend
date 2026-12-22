@@ -192,6 +192,11 @@ public sealed record ProjectPlanGapDto(string Code, Guid? PhaseId, int Count);
 /// de la cotización y viajan aquí porque el formulario de precio los edita.</item>
 /// <item><c>PricingMode</c> y <c>BillingMode</c> son <c>null</c> mientras la cotización no tenga <c>ProjectPricing</c>; pero ese objeto nace también al guardar sólo la vista del cliente (<c>PUT /client-view</c>) antes de cualquier precio, con <c>PerPhase</c> y <c>Fixed</c> por defecto: la vista del cliente vive en él y no se pierde. Entonces salen esos dos valores sin que el líder haya elegido nada; lo que dice si hay precio es <c>missing[]</c> (<c>PriceMissing</c>) y los totales en cero. <c>Items[].Hours</c> y
 /// <c>Items[].Suggested</c> le ahorran a la pantalla cruzar el alcance con las tarifas.</item>
+/// <item><c>CutDay</c> y <c>AdvanceRequired</c> (tarjeta 637) son las dos condiciones que se acuerdan en el precio: el día del mes
+/// (1 a 28) en que se corta el cobro por horas, que sólo existe con <c>BillingMode</c> <c>Executed</c> y es <c>null</c> para «el último
+/// día del mes» (no hay otro valor para distinguirlo: la pantalla lo dibuja como «último día»), y si el trabajo espera el anticipo, el
+/// hito que se cobra al aprobar. Viajan siempre, aunque no haya precio guardado o la cotización sea anterior (<c>null</c> y
+/// <c>false</c>): un booleano que desaparece obligaría a la pantalla a distinguir «sin dato» de «no exige».</item>
 /// </list>
 /// </summary>
 public sealed record ProjectPlanPricingDto(
@@ -203,6 +208,8 @@ public sealed record ProjectPlanPricingDto(
     decimal? GlobalPrice,
     Guid? DefaultServiceTypeId,
     string? BillingMode,
+    int? CutDay,
+    bool AdvanceRequired,
     ProjectSupportPricingDto Support,
     IReadOnlyList<ProjectMilestonePricingDto> Milestones,
     QuotationBillingResponse? BillingAccount,

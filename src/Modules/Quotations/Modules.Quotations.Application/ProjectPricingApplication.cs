@@ -48,7 +48,7 @@ internal static class ProjectPricingApplication
         }
 
         // 3. La forma del cuerpo contra el alcance.
-        var edit = ToEdit(request);
+        var edit = ToEdit(request, quotation.ProjectPricing);
         ShapeAgainstScope(plan.Scope, edit);
 
         // 4. Los tipos de servicio y 5. las tarifas.
@@ -97,13 +97,28 @@ internal static class ProjectPricingApplication
         await TaxUnitRefresh.RefreshAsync(quotation, withholdingLookup, withholdings.DocumentDate, cancellationToken);
     }
 
-    // El validador ya garantizó que nada es nulo donde importa; el agregado es la red.
-    private static ProjectPricingEdit ToEdit(SaveProjectPricingRequest request) =>
+    // El validador ya garantizó que nada es nulo donde importa; el agregado es la red. Lo que el cuerpo no manda del corte y del
+    // anticipo se resuelve con lo guardado (tarjeta 637): ausente conserva, y un valor conservado que ya no aplica a la forma de
+    // cobro o al plan de pagos que queda se limpia. Vive aquí y no en el handler para que la vista previa dé lo mismo.
+    private static ProjectPricingEdit ToEdit(SaveProjectPricingRequest request, ProjectPricing? saved)
+    {
+        var billingMode = Enum.Parse<ProjectBillingMode>(request.BillingMode!, ignoreCase: true);
+        var edit = ToBodyEdit(request, billingMode);
+        // El validador ya garantizó que un cutDay presente se lee; ProjectBillingTerms.Ensure es la red del agregado.
+        ProjectCutDayChoice.TryRead(request.CutDay, out var cutDay);
+        return edit with
+        {
+            CutDay = cutDay.Keeps ? ProjectBillingTerms.KeptCutDay(saved, billingMode) : cutDay.Day,
+            AdvanceRequired = request.AdvanceRequired ?? ProjectBillingTerms.KeptAdvanceRequired(saved, edit.Milestones)
+        };
+    }
+
+    private static ProjectPricingEdit ToBodyEdit(SaveProjectPricingRequest request, ProjectBillingMode billingMode) =>
         new(
             Enum.Parse<ProjectPricingMode>(request.PricingMode!, ignoreCase: true),
             request.GlobalPrice,
             request.DefaultServiceTypeId,
-            Enum.Parse<ProjectBillingMode>(request.BillingMode!, ignoreCase: true),
+            billingMode,
             [.. request.Rates!.Select(rate => new ProjectRoleRate(rate!.RoleId!.Value, string.Empty, rate.HourlyRate!.Value))],
             [.. request.Phases!.Select(phase => new ProjectPhasePriceEdit(phase!.Id!.Value, phase.Optional!.Value, phase.Price))],
             [.. request.Items!.Select(item => new ProjectItemPriceEdit(item!.Id!.Value, item.ServiceTypeId, item.Value))],
