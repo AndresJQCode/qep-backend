@@ -86,6 +86,23 @@ public sealed class ProjectAdvanceTests
     }
 
     [Fact]
+    public void TheWaiverKeepsItsTrimmedReason()
+    {
+        var projectId = Guid.CreateVersion7();
+
+        var waiver = ProjectAdvanceWaiver.Create(TenantId, projectId, "  El cliente paga contra la primera entrega  ", Later);
+
+        Assert.Equal(TenantId, waiver.TenantId);
+        Assert.Equal(projectId, waiver.ProjectId);
+        Assert.Equal("El cliente paga contra la primera entrega", waiver.Reason);
+        Assert.Equal(Later, waiver.WaivedAt);
+        Assert.Equal(500, ProjectAdvanceWaiver.ReasonMaxLength);
+        Assert.Equal(500, ProjectAdvanceWaiver.Create(TenantId, projectId, new string('a', 500), Later).Reason.Length);
+        Assert.Throws<ArgumentException>(() => ProjectAdvanceWaiver.Create(TenantId, projectId, "   ", Later));
+        Assert.ThrowsAny<ArgumentException>(() => ProjectAdvanceWaiver.Create(TenantId, projectId, new string('a', 501), Later));
+    }
+
+    [Fact]
     public void APausedProjectAnswersPausedBeforeTheAdvance()
     {
         var project = Create();

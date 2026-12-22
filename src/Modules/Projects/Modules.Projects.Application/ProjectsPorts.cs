@@ -313,6 +313,15 @@ public interface IProjectChargeRepository
     void Add(ProjectCharge charge);
 }
 
+/// <summary>Las exigencias del anticipo quitadas (spec 2026-12-22, tarjeta 638). Todo método recibe <c>tenantId</c>.</summary>
+public interface IProjectAdvanceWaiverRepository
+{
+    /// <summary>Sin seguimiento. De los proyectos pedidos, los que tienen la exigencia quitada. Una sola consulta para toda la lista.</summary>
+    Task<IReadOnlySet<Guid>> ListProjectIdsAsync(Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken);
+
+    void Add(ProjectAdvanceWaiver waiver);
+}
+
 /// <summary>El consecutivo del cobro, por empresa. Copia de <c>IPurchaseOrderNumberGenerator</c>.</summary>
 public interface IProjectChargeNumberGenerator
 {

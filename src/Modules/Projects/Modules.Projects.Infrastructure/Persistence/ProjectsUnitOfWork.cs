@@ -141,6 +141,15 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
                 "The charge number was taken while the charge was being saved.",
                 exception);
         }
+        // Dos quitas de la exigencia del anticipo a la vez sobre el mismo proyecto: la comprobación previa del handler no las separa, la llave
+        // primaria sí. La segunda ya no encuentra nada pendiente.
+        catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.AdvanceWaiverPrimaryKey))
+        {
+            throw new ProjectsDomainException(
+                ProjectsErrorCodes.AdvanceNotPending,
+                "The advance requirement of this project was already waived.",
+                exception);
+        }
         catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.ProjectQuotationIndex))
         {
             // Dos creaciones a la vez sobre la misma cotización: la comprobación previa de Application no las separa, el índice único sí.

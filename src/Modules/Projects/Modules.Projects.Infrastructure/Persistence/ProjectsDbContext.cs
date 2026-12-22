@@ -46,6 +46,9 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
     /// <summary>El índice único del consecutivo de la empresa: la red de la carrera entre dos números iguales.</summary>
     internal const string ChargeNumberIndex = "IX_project_charges_tenant_number";
 
+    /// <summary>La llave primaria de la exigencia quitada: dos quitas a la vez del mismo proyecto chocan aquí y es 422 <c>advance_not_pending</c>.</summary>
+    internal const string AdvanceWaiverPrimaryKey = "PK_project_advance_waivers";
+
     public DbSet<ProjectRole> Roles => Set<ProjectRole>();
 
     public DbSet<ServiceType> ServiceTypes => Set<ServiceType>();
@@ -70,6 +73,8 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
 
     internal DbSet<ProjectChargeNumberCounter> ChargeNumberCounters => Set<ProjectChargeNumberCounter>();
 
+    public DbSet<ProjectAdvanceWaiver> AdvanceWaivers => Set<ProjectAdvanceWaiver>();
+
     // Proyección de escritura de audit.entries (ExcludeFromMigrations): el módulo Audit es dueño de la tabla.
     internal DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
 
@@ -92,6 +97,7 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         ConfigureStoryTimer(modelBuilder);
         ConfigureCharge(modelBuilder);
         ConfigureChargeNumberCounter(modelBuilder);
+        ConfigureAdvanceWaiver(modelBuilder);
     }
 
     private static void ConfigureOutboxProjection(ModelBuilder modelBuilder)
@@ -433,6 +439,21 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
             .HasDatabaseName(LiveChargeSupportIndex);
         charge.HasIndex(value => new { value.TenantId, value.Number }).IsUnique().HasDatabaseName(ChargeNumberIndex);
         charge.HasIndex(value => new { value.TenantId, value.ProjectId }).HasDatabaseName("IX_project_charges_tenant_project");
+    }
+
+    // La exigencia quitada vive fuera del agregado (tarjeta 638). La llave primaria es el proyecto: a lo sumo una por proyecto, y dos quitas a
+    // la vez las separa la base (PK_project_advance_waivers). CASCADE porque la fila no significa nada sin su proyecto y porque el purgador de
+    // un pod viejo no conoce la tabla y borra los proyectos. No guarda quién: queda en la auditoría.
+    private static void ConfigureAdvanceWaiver(ModelBuilder modelBuilder)
+    {
+        var waiver = modelBuilder.Entity<ProjectAdvanceWaiver>();
+        waiver.ToTable("project_advance_waivers", Schema);
+        waiver.HasKey(value => value.ProjectId).HasName(AdvanceWaiverPrimaryKey);
+        waiver.Property(value => value.ProjectId).HasColumnName("project_id").ValueGeneratedNever();
+        waiver.Property(value => value.TenantId).HasColumnName("tenant_id");
+        waiver.Property(value => value.Reason).HasColumnName("reason").HasMaxLength(ProjectAdvanceWaiver.ReasonMaxLength);
+        waiver.Property(value => value.WaivedAt).HasColumnName("waived_at");
+        waiver.HasOne<Project>().WithMany().HasForeignKey(value => value.ProjectId).OnDelete(DeleteBehavior.Cascade);
     }
 
     private static void ConfigureChargeNumberCounter(ModelBuilder modelBuilder)
