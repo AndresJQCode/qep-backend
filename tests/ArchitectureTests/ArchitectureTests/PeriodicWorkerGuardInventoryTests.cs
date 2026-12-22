@@ -25,8 +25,10 @@ public sealed class PeriodicWorkerGuardInventoryTests
 
     // Un periódico empieza su ciclo llamando al ciclo común (PeriodicLoop) o, si escribe el suyo, creando un PeriodicTimer.
     private static bool StartsALoop(MethodBase callee) =>
-        callee is ConstructorInfo { DeclaringType.FullName: "System.Threading.PeriodicTimer" }
-        || (callee.Name == "RunAsync" && callee.DeclaringType?.FullName == "BuildingBlocks.Application.PeriodicLoop");
+        callee is ConstructorInfo { DeclaringType.FullName: "System.Threading.PeriodicTimer" } || CallsThePeriodicLoop(callee);
+
+    private static bool CallsThePeriodicLoop(MethodBase callee) =>
+        callee.Name == "RunAsync" && callee.DeclaringType?.FullName == "BuildingBlocks.Application.PeriodicLoop";
 
     [Fact]
     public void EveryPeriodicWorkerDeclaresItsGuards()
@@ -47,6 +49,24 @@ public sealed class PeriodicWorkerGuardInventoryTests
 
         // Falta una entrada: un periódico nuevo tiene que decir qué hace con las dos guardas. Sobra una: el worker se fue o dejó de ser periódico.
         Assert.Equal(declared, periodic);
+    }
+
+    [Fact]
+    public void OnlyBackgroundServicesCallThePeriodicLoop()
+    {
+        var callers = Assemblies.Value.SelectMany(assembly => IlScanner.CallersOf(assembly, CallsThePeriodicLoop));
+
+        // Un tipo que no es un worker (un helper, un servicio de otra clase) que arme su ciclo con PeriodicLoop no pasaría por el inventario.
+        Assert.Empty(NotConcreteBackgroundServices(callers));
+    }
+
+    // La prueba de la prueba: un tipo que no es un BackgroundService y llama al ciclo común tiene que aparecer.
+    [Fact]
+    public void ACallerThatIsNotABackgroundServiceIsDetected()
+    {
+        var callers = new[] { typeof(FakeLoopCaller).GetMethod(nameof(FakeLoopCaller.Start))!, typeof(FakeLoopCaller.Nested).GetMethod("Call")! };
+
+        Assert.Equal([typeof(FakeLoopCaller).FullName!], NotConcreteBackgroundServices(callers));
     }
 
     [Fact]
@@ -143,6 +163,14 @@ public sealed class PeriodicWorkerGuardInventoryTests
         Assert.Equal(PeriodicWorkerGuardInventory.FrozenGaps.Order(StringComparer.Ordinal).ToArray(), gaps);
     }
 
+    private static string[] NotConcreteBackgroundServices(IEnumerable<MethodBase> callers) =>
+        [.. callers
+            .Select(method => TopLevel(method.DeclaringType!))
+            .Where(type => !typeof(BackgroundService).IsAssignableFrom(type) || type.IsAbstract)
+            .Select(type => type.FullName!)
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)];
+
     private static IEnumerable<(string Worker, string Which, GuardAnswer Answer)> Answers() =>
         PeriodicWorkerGuardInventory.Workers.SelectMany(entry => new[]
         {
@@ -177,6 +205,21 @@ public sealed class PeriodicWorkerGuardInventoryTests
         foreach (var nested in type.GetNestedTypes(BindingFlags.Public | BindingFlags.NonPublic).SelectMany(WithNested))
         {
             yield return nested;
+        }
+    }
+}
+
+/// <summary>Un tipo de mentira que no es un <c>BackgroundService</c>: sus métodos hacen de «quien llama a <c>PeriodicLoop.RunAsync</c>».</summary>
+internal sealed class FakeLoopCaller
+{
+    public static void Start()
+    {
+    }
+
+    internal sealed class Nested
+    {
+        public static void Call()
+        {
         }
     }
 }
