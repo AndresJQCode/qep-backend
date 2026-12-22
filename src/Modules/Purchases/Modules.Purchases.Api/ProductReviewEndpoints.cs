@@ -27,7 +27,22 @@ public static class ProductReviewEndpoints
             .Produces<ProductReviewsResponse>()
             .ProducesProblem(StatusCodes.Status403Forbidden);
 
+        // «Son el mismo producto»: vincula todos los orígenes con el producto revisado. 204; el producto sale de la lista.
+        reviews.MapPost("/{variantId:guid}/confirm", ConfirmAsync)
+            .RequireAuthorization(PurchasesPermissions.OrderManage)
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
         return endpoints;
+    }
+
+    private static async Task<IResult> ConfirmAsync(
+        Guid tenantId, Guid variantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        await dispatcher.SendAsync(new ConfirmProductReviewCommand(tenantId, variantId), cancellationToken);
+        return Results.NoContent();
     }
 
     private static async Task<IResult> ListAsync(

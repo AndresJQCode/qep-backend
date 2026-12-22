@@ -76,6 +76,34 @@ public sealed class ProductReviewApiTests(SharedPurchasesHost host) : IClassFixt
         return (response, response.IsSuccessStatusCode ? await response.Content.ReadFromJsonAsync<ProductReviewsResponse>(Ct) : null);
     }
 
+    private static string ResolveUrl(Guid tenantId, Guid variantId, string action) =>
+        $"{ReviewsUrl(tenantId)}/{variantId}/{action}";
+
+    private static async Task<HttpResponseMessage> ConfirmAsync(
+        HttpClient client, Guid tenantId, Guid variantId, string? evidence = null)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, ResolveUrl(tenantId, variantId, "confirm"));
+        var response = await client.SendAsync(request, Ct);
+        if (evidence is not null)
+        {
+            await ApiEvidence.WriteAsync(evidence, request, null, response);
+        }
+
+        return response;
+    }
+
+    private Task<int> LinkCountAsync(Guid tenantId, Guid variantId) =>
+        ScalarAsync<int>(
+            Factory,
+            $"""
+            SELECT count(*)::int AS "Value" FROM purchases.supplier_products
+            WHERE tenant_id = {tenantId} AND variant_id = {variantId}
+            """);
+
+    private Task<Guid> ProductIdOfAsync(Guid variantId) =>
+        ScalarAsync<Guid>(
+            Factory, $"""SELECT product_id AS "Value" FROM catalog.product_variants WHERE id = {variantId}""");
+
     // CA-1: el producto que dos mayoristas compraron (el que lo creó va de primero) y el que ya existía y se emparejó con uno solo.
     [Fact]
     public async Task TheListShowsTheProductsMatchedByCode()
@@ -149,5 +177,81 @@ public sealed class ProductReviewApiTests(SharedPurchasesHost host) : IClassFixt
 
         Assert.Equal(HttpStatusCode.Forbidden, foreign.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+    }
+
+    // ----- confirm: «son el mismo producto» -----
+
+    // CA-2: todos los orígenes quedan vinculados con el producto, uno solo preferido, y el producto sale de la lista.
+    [Fact]
+    public async Task ConfirmingLinksEverySourceAndLeavesTheList()
+    {
+        using var seeded = await SeedAsync();
+
+        var response = await ConfirmAsync(
+            seeded.Central.Buyer, seeded.TenantId, seeded.SharedVariantId, "ProductReviews_confirmar_204.json");
+
+        Assert.True(response.StatusCode == HttpStatusCode.NoContent, await BodyAsync(response));
+        var suppliers = await seeded.Central.Buyer.GetFromJsonAsync<ProductSuppliersDto>(
+            $"/api/v1/tenants/{seeded.TenantId}/purchases/products/{await ProductIdOfAsync(seeded.SharedVariantId)}/suppliers", Ct);
+        Assert.Equal(
+            [seeded.Central.SupplierId, seeded.Andina.SupplierId],
+            suppliers!.Items.Select(item => item.Supplier.Id).Order());
+        Assert.Equal(1, suppliers.Items.Count(item => item.IsPreferred));
+        var (_, list) = await ListAsync(seeded.Central.Buyer, seeded.TenantId);
+        Assert.Equal(seeded.ExistingVariantId, Assert.Single(list!.Items).VariantId);
+        Assert.Equal(1, list.Total);
+    }
+
+    [Fact]
+    public async Task ConfirmingTwiceIs409()
+    {
+        using var seeded = await SeedAsync();
+        await ConfirmAsync(seeded.Central.Buyer, seeded.TenantId, seeded.SharedVariantId);
+
+        var second = await ConfirmAsync(
+            seeded.Central.Buyer, seeded.TenantId, seeded.SharedVariantId, "ProductReviews_ya_revisado_409.json");
+
+        Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
+        Assert.Equal(PurchasesErrorCodes.ProductReviewResolved, await CodeOfAsync(second));
+        Assert.Equal(2, await LinkCountAsync(seeded.TenantId, seeded.SharedVariantId));
+    }
+
+    // CA-6: dos personas a la vez: una lo resuelve y la otra recibe 409, con los vínculos de una sola decisión.
+    [Fact]
+    public async Task TwoPeopleAtTheSameTimeResolveItOnce()
+    {
+        using var seeded = await SeedAsync();
+        using var other = CreateManager(Factory, seeded.Central.BuyerTenant);
+
+        var responses = await Task.WhenAll(
+            ConfirmAsync(seeded.Central.Buyer, seeded.TenantId, seeded.SharedVariantId),
+            ConfirmAsync(other, seeded.TenantId, seeded.SharedVariantId));
+
+        Assert.Equal(
+            [HttpStatusCode.NoContent, HttpStatusCode.Conflict],
+            responses.Select(response => response.StatusCode).Order());
+        Assert.Equal(2, await LinkCountAsync(seeded.TenantId, seeded.SharedVariantId));
+    }
+
+    // CA-7: otro tenant o quien sólo lee órdenes: 403, nunca 404, y no se vincula nada.
+    [Fact]
+    public async Task AnotherTenantOrAReaderCannotResolve()
+    {
+        using var seeded = await SeedAsync();
+        using var otherTenant = CreateClient(
+            Factory,
+            seeded.Central.WholesalerTenant.SubjectId,
+            seeded.Central.WholesalerTenant.TenantId,
+            PurchasesPermissions.OrderManage,
+            PurchasesPermissions.OrderRead);
+        using var reader = CreateClient(Factory, seeded.Central.BuyerTenant.SubjectId, seeded.TenantId, PurchasesPermissions.OrderRead);
+
+        var foreign = await ConfirmAsync(
+            otherTenant, seeded.TenantId, seeded.SharedVariantId, "ProductReviews_confirmar_sin_permiso_403.json");
+        var asReader = await ConfirmAsync(reader, seeded.TenantId, seeded.SharedVariantId);
+
+        Assert.Equal(HttpStatusCode.Forbidden, foreign.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, asReader.StatusCode);
+        Assert.Equal(0, await LinkCountAsync(seeded.TenantId, seeded.SharedVariantId));
     }
 }
