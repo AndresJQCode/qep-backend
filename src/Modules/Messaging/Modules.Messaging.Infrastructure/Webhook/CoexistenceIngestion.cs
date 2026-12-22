@@ -67,7 +67,7 @@ internal static class CoexistenceIngestion
                 held = survivor;
                 if (owner is not null)
                 {
-                    await MessagingCustomerReferenceLock.RepointMergedAsync(dbContext, existing!.Value, heldId, survivor, cancellationToken);
+                    await MessagingCustomerReferenceLock.RepointMergedAsync(dbContext, tenantId, existing!.Value, heldId, survivor, cancellationToken);
                 }
                 else
                 {

@@ -36,9 +36,9 @@ internal sealed class MessagingCustomerReferenceLock(MessagingDbContext dbContex
     /// conversación, porque la adopción de una fila vieja compara <c>customer_id</c>. Cero filas es normal: la fusión ya la movió.
     /// </summary>
     internal static Task<int> RepointMergedAsync(
-        MessagingDbContext dbContext, Guid conversationId, Guid mergedId, Guid survivorId, CancellationToken cancellationToken) =>
+        MessagingDbContext dbContext, Guid tenantId, Guid conversationId, Guid mergedId, Guid survivorId, CancellationToken cancellationToken) =>
         dbContext.Database.ExecuteSqlAsync(
-            $"UPDATE messaging.conversations SET customer_id = {survivorId} WHERE id = {conversationId} AND customer_id = {mergedId}",
+            $"UPDATE messaging.conversations SET customer_id = {survivorId} WHERE id = {conversationId} AND tenant_id = {tenantId} AND customer_id = {mergedId}",
             cancellationToken);
 
     /// <summary>

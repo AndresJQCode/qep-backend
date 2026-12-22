@@ -372,7 +372,7 @@ internal static class InboundIngestion
                 held = survivor;
                 if (candidate?.CustomerId is not null)
                 {
-                    await MessagingCustomerReferenceLock.RepointMergedAsync(dbContext, candidate.Id, customerId, survivor, cancellationToken);
+                    await MessagingCustomerReferenceLock.RepointMergedAsync(dbContext, tenantId, candidate.Id, customerId, survivor, cancellationToken);
                     candidate = candidate with { CustomerId = survivor };
                 }
                 else
