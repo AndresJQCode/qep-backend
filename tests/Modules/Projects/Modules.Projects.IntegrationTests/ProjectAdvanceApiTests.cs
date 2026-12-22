@@ -64,6 +64,90 @@ public sealed class ProjectAdvanceApiTests
         board.GetProperty("stories").EnumerateArray()
             .Single(story => story.GetProperty("key").GetString() == key).GetProperty("column").GetString()!;
 
+    private static readonly DateTimeOffset Today = new(2026, 12, 22, 15, 0, 0, TimeSpan.Zero);
+
+    private static string InvoiceUrl(Guid projectId, Guid chargeId) => $"{ProjectsUrl()}/{projectId}/charges/{chargeId}/invoice";
+
+    private static string PaymentUrl(Guid projectId, Guid chargeId) => $"{ProjectsUrl()}/{projectId}/charges/{chargeId}/payment";
+
+    private static Task<HttpResponseMessage> PayAdvanceAsync(HttpClient biller, Guid projectId, Guid chargeId) =>
+        SendAsync(
+            biller, HttpMethod.Put, PaymentUrl(projectId, chargeId), new { paidOn = "2026-12-21", note = "Transferencia" }, ifMatch: "\"2\"");
+
+    private static Task<HttpResponseMessage> UnpayAdvanceAsync(HttpClient biller, Guid projectId, Guid chargeId) =>
+        SendAsync(biller, HttpMethod.Delete, PaymentUrl(projectId, chargeId), ifMatch: "\"3\"");
+
+    [Fact]
+    public async Task TimeIsLoggedWhileTheProjectWaits()
+    {
+        var clock = new MutableTenantClock(Today);
+        var (database, factory) = await OpenAsync(configureServices: clock.Replace());
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenAdvanceAsync(factory);
+        using var walter = CreateWorkerClient(factory, opened.Setup.Members.Worker);
+        using var reader = CreateReader(factory);
+
+        using var started = await SendAsync(
+            walter, HttpMethod.Post, StartTimerUrl(opened, "HU-1"), evidenceFile: "project_timer_start_while_waiting_advance.json");
+        clock.UtcNow = Today.AddMinutes(10);
+        using var stopped = await SendAsync(walter, HttpMethod.Post, StopTimerUrl);
+        using var logged = await LogTimeAsync(
+            walter, opened, "HU-2", new { date = "2026-12-21", minutes = 30, note = "Taller con el cliente" },
+            "project_time_entry_while_waiting_advance.json");
+
+        Assert.Equal(HttpStatusCode.OK, started.StatusCode);
+        Assert.Equal(10, (await OpenedBoard.JsonOfAsync(stopped)).GetProperty("minutes").GetInt32());
+        var list = await OpenedBoard.JsonOfAsync(logged, HttpStatusCode.Created);
+        Assert.Equal(30, Assert.Single(list.GetProperty("items").EnumerateArray()).GetProperty("minutes").GetInt32());
+        // Mientras tanto el proyecto sigue esperando el anticipo y no se pausó.
+        var board = await GetBoardAsync(reader, opened.ProjectId);
+        Assert.Equal("Active", board.GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Object, board.GetProperty("advanceHold").ValueKind);
+    }
+
+    [Fact]
+    public async Task PayingTheAdvanceUnblocksAndRemovingThePaymentBlocksAgain()
+    {
+        var clock = new MutableTenantClock(Today);
+        var (database, factory) = await OpenAsync(configureServices: clock.Replace());
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenAdvanceAsync(factory);
+        using var walter = CreateWorkerClient(factory, opened.Setup.Members.Worker);
+        using var biller = CreateBiller(factory, opened.Setup);
+        using var billReader = CreateBillingReader(factory, opened.Setup);
+
+        // Marcar el hito y facturarlo no desbloquea: sólo el pago.
+        var chargeId = (await ChargeAsync(biller, opened.ProjectId, AdvanceMilestone)).GetProperty("id").GetGuid();
+        using var whenMarked = await MoveAsync(factory, walter, opened, "HU-1", "InProgress");
+        using var invoiced = await SendAsync(
+            biller, HttpMethod.Put, InvoiceUrl(opened.ProjectId, chargeId), new { number = "FV-1024", issuedOn = "2026-12-20" }, ifMatch: "\"1\"");
+        using var whenInvoiced = await MoveAsync(factory, walter, opened, "HU-1", "InProgress");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, whenMarked.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, invoiced.StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, whenInvoiced.StatusCode);
+
+        // Pagar quita el bloqueo sin otro paso.
+        using var paid = await PayAdvanceAsync(biller, opened.ProjectId, chargeId);
+        Assert.Equal(HttpStatusCode.OK, paid.StatusCode);
+        var unblocked = await GetBoardAsync(billReader, opened.ProjectId, "project_board_advance_paid.json");
+        using var moved = await MoveAsync(factory, walter, opened, "HU-1", "InProgress", "project_story_move_after_advance_paid.json");
+        Assert.Equal(JsonValueKind.Null, unblocked.GetProperty("advanceHold").ValueKind);
+        Assert.Equal("InProgress", (await OpenedBoard.JsonOfAsync(moved)).GetProperty("column").GetString());
+
+        // Quitar el pago lo vuelve a bloquear; la historia que ya estaba en «En progreso» se queda ahí y el proyecto sigue activo.
+        using var unpaid = await UnpayAdvanceAsync(biller, opened.ProjectId, chargeId);
+        Assert.Equal(HttpStatusCode.OK, unpaid.StatusCode);
+        var blockedAgain = await GetBoardAsync(billReader, opened.ProjectId, "project_board_advance_payment_removed.json");
+        using var second = await MoveAsync(factory, walter, opened, "HU-2", "InProgress");
+        Assert.Equal(4000000m, blockedAgain.GetProperty("advanceHold").GetProperty("amount").GetDecimal());
+        Assert.Equal("InProgress", ColumnOf(blockedAgain, "HU-1"));
+        Assert.Equal("Active", blockedAgain.GetProperty("status").GetString());
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, second.StatusCode);
+        Assert.Equal("projects.project.advance_unpaid", (await ProblemOfAsync(second)).Code);
+    }
+
     [Fact]
     public async Task TheBoardShowsTheAdvanceHold()
     {
