@@ -47,22 +47,13 @@ public sealed class ProjectAdvanceReader(
         Guid tenantId, Guid projectId, ProjectsBillingPlan plan, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(plan);
+        var waiting = await WaitingAsync(tenantId, [(projectId, plan)], cancellationToken);
+        if (!waiting.Contains(projectId))
+        {
+            return null;
+        }
+
         var milestones = plan.AdvanceMilestones;
-        if (!plan.AdvanceRequired || milestones.Count == 0)
-        {
-            return null;
-        }
-
-        var waived = (await waivers.ListProjectIdsAsync(tenantId, [projectId], cancellationToken)).Contains(projectId);
-        var paid = (await charges.ListPaidMilestonesAsync(tenantId, [projectId], cancellationToken))
-            .Where(row => row.ProjectId == projectId)
-            .Select(row => row.MilestoneId)
-            .ToHashSet();
-        if (!ProjectAdvance.IsPending(plan.AdvanceRequired, waived, milestones.Select(milestone => milestone.Id).ToList(), paid))
-        {
-            return null;
-        }
-
         return new ProjectPendingAdvance(
             milestones.Any(milestone => milestone.Percent is null) ? null : milestones.Sum(milestone => milestone.Percent!.Value),
             milestones.Sum(milestone => milestone.Amounts.Base),
@@ -83,33 +74,39 @@ public sealed class ProjectAdvanceReader(
         }
 
         var found = await plans.FindManyAsync(tenantId, quotationIds, cancellationToken);
-        var candidates = rows
-            .Where(row => row.QuotationId is { } quotationId
-                && found.TryGetValue(quotationId, out var plan)
-                && plan.AdvanceRequired
-                && plan.AdvanceMilestones.Count > 0)
+        var withPlan = rows
+            .Where(row => row.QuotationId is { } quotationId && found.ContainsKey(quotationId))
+            .Select(row => (row.Id, found[row.QuotationId!.Value]))
+            .ToList();
+        return await WaitingAsync(tenantId, withPlan, cancellationToken);
+    }
+
+    /// <summary>La única lectura del anticipo pendiente, para uno o para toda la lista (tarjeta 694): aplica la guarda (la cotización lo exige y
+    /// tiene algún hito de anticipo), lee una vez las exigencias quitadas y una vez los pagos de los candidatos, y deja la decisión a
+    /// <see cref="ProjectAdvance.IsPending"/>. Sin candidatos no hay consultas de exigencias quitadas ni de pagos.</summary>
+    private async Task<IReadOnlySet<Guid>> WaitingAsync(
+        Guid tenantId, IReadOnlyList<(Guid ProjectId, ProjectsBillingPlan Plan)> projectPlans, CancellationToken cancellationToken)
+    {
+        var candidates = projectPlans
+            .Where(candidate => candidate.Plan.AdvanceRequired && candidate.Plan.AdvanceMilestones.Count > 0)
             .ToList();
         if (candidates.Count == 0)
         {
             return new HashSet<Guid>();
         }
 
-        var projectIds = candidates.Select(row => row.Id).ToList();
+        var projectIds = candidates.Select(candidate => candidate.ProjectId).ToList();
         var waived = await waivers.ListProjectIdsAsync(tenantId, projectIds, cancellationToken);
         var paid = (await charges.ListPaidMilestonesAsync(tenantId, projectIds, cancellationToken))
             .GroupBy(row => row.ProjectId)
             .ToDictionary(group => group.Key, group => group.Select(row => row.MilestoneId).ToHashSet());
         return candidates
-            .Where(row =>
-            {
-                var plan = found[row.QuotationId!.Value];
-                return ProjectAdvance.IsPending(
-                    plan.AdvanceRequired,
-                    waived.Contains(row.Id),
-                    plan.AdvanceMilestones.Select(milestone => milestone.Id).ToList(),
-                    paid.GetValueOrDefault(row.Id) ?? []);
-            })
-            .Select(row => row.Id)
+            .Where(candidate => ProjectAdvance.IsPending(
+                candidate.Plan.AdvanceRequired,
+                waived.Contains(candidate.ProjectId),
+                candidate.Plan.AdvanceMilestones.Select(milestone => milestone.Id).ToList(),
+                paid.GetValueOrDefault(candidate.ProjectId) ?? []))
+            .Select(candidate => candidate.ProjectId)
             .ToHashSet();
     }
 }
