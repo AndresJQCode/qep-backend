@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -12,7 +13,8 @@ namespace Modules.Projects.IntegrationTests;
 
 /// <summary>Spec 2026-12-19 (proyecto en blanco), paso 7: un proyecto en blanco guarda una referencia al cliente que nadie más protege, así que
 /// guardar un proyecto toma el candado compartido del cliente (como Préstamos y Agenda) y el borrado de clientes lo cuenta como motivo
-/// <c>projects</c>. El borrado se simula con el candado exclusivo tomado a mano. Los esperados son literales del seed («Clínica Norte»,
+/// <c>projects</c>. El borrado se simula con el candado exclusivo tomado a mano; la fusión (spec 2026-12-21) corre por su ruta real, puesta en
+/// cola detrás de ese candado. Los esperados son literales del seed («Clínica Norte»,
 /// <c>["projects"]</c>), no lo que calcula el código.</summary>
 public sealed class ProjectsCustomerReferencesApiTests
 {
@@ -90,6 +92,83 @@ public sealed class ProjectsCustomerReferencesApiTests
         Assert.Equal("projects.project.customer_not_found", code);
         Assert.Equal(["customerId"], errors.Keys);
         Assert.Equal(0, await ProjectsOfCustomerAsync(connectionString, customerId));
+    }
+
+    /// <summary>Manda la fusión real (<c>POST …/customers/{id}/merge</c>) con la versión de su vista previa.</summary>
+    private static async Task<Task<HttpResponseMessage>> SendMergeAsync(HttpClient client, Guid survivor, Guid merged)
+    {
+        var customersUrl = $"/api/v1/tenants/{TenantId}/customers/{survivor}";
+        using var preview = await SendAsync(client, HttpMethod.Get, $"{customersUrl}/merge-preview?mergedCustomerIds={merged}");
+        Assert.True(preview.StatusCode == HttpStatusCode.OK, $"{(int)preview.StatusCode}: {await BodyAsync(preview)}");
+        var version = JsonDocument.Parse(await BodyAsync(preview)).RootElement.GetProperty("survivor").GetProperty("version").GetInt64();
+        return SendAsync(
+            client, HttpMethod.Post, $"{customersUrl}/merge", new { mergedCustomerIds = new[] { merged } }, ifMatch: $"\"{version}\"");
+    }
+
+    /// <summary>Espera a que <paramref name="count"/> transacciones estén en cola por el candado del cliente: así el orden de la carrera no
+    /// depende de cuánto tarde cada petición. Si <paramref name="request"/> contesta antes de encolarse, la prueba falla con su respuesta.</summary>
+    private static async Task WaitForQueueAsync(
+        string connectionString, Guid tenantId, Guid customerId, long count, Task<HttpResponseMessage> request)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = new NpgsqlCommand(
+            """
+            SELECT count(*) FROM pg_locks
+             WHERE locktype = 'advisory' AND NOT granted AND objsubid = 1
+               AND ((classid::bigint << 32) | objid::bigint) = hashtextextended(@key, 0)
+            """,
+            connection);
+        command.Parameters.AddWithValue("key", CustomerReferenceLock.KeyFor(tenantId, customerId));
+        var clock = Stopwatch.StartNew();
+        while ((long)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))! < count)
+        {
+            if (request.IsCompleted)
+            {
+                using var early = await request;
+                Assert.Fail($"The request answered before queueing: {(int)early.StatusCode} {await BodyAsync(early)}");
+            }
+
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(30), "The request never queued on the customer lock.");
+            await Task.Delay(50, TestContext.Current.CancellationToken);
+        }
+    }
+
+    // La fusión no borra al fusionado: lo deja inactivo. El alta pasó su comprobación previa con el cliente todavía activo y espera detrás de
+    // la fusión; al despertar tiene que ver que ya no puede apuntar a él (CA-1).
+    [Fact]
+    public async Task CreatingABlankProjectWhileItsCustomerIsMergedFails()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _d = database;
+        using var _f = factory;
+        var connectionString = database.GetConnectionString();
+        var members = await SeedMembersAsync(factory);
+        using var manager = CreateManager(factory);
+        using var customers = CreateClient(
+            factory, SubjectId, TenantId, CustomersPermissions.CustomerRead, CustomersPermissions.CustomerMerge);
+        var survivorId = await SeedCustomerAsync(factory, Tenant, "Clínica Norte");
+        var mergedId = await SeedCustomerAsync(factory, Tenant, "Clinica del Norte");
+        var (connection, transaction) = await HoldExclusiveAsync(connectionString, Tenant, mergedId);
+        await using var _c = connection;
+        await using var _t = transaction;
+
+        var merge = await SendMergeAsync(customers, survivorId, mergedId);
+        await WaitForQueueAsync(connectionString, Tenant, mergedId, 1, merge);
+        var post = CreateBlankProjectAsync(
+            manager, BlankBody(mergedId, members.Worker.MembershipId), "projects_create_blank_customer_merged.json");
+        await WaitForQueueAsync(connectionString, Tenant, mergedId, 2, post);
+        await transaction.CommitAsync(TestContext.Current.CancellationToken);
+
+        using var mergeResponse = await merge;
+        Assert.True(mergeResponse.StatusCode == HttpStatusCode.OK, $"{(int)mergeResponse.StatusCode}: {await BodyAsync(mergeResponse)}");
+        using var response = await post;
+        Assert.True(response.StatusCode == HttpStatusCode.UnprocessableEntity, $"{(int)response.StatusCode}: {await BodyAsync(response)}");
+        var (code, errors) = await ProblemOfAsync(response);
+        Assert.Equal("projects.project.customer_not_found", code);
+        Assert.Equal(["customerId"], errors.Keys);
+        Assert.Equal(0, await ProjectsOfCustomerAsync(connectionString, mergedId));
+        Assert.Equal(0, await ProjectsOfCustomerAsync(connectionString, survivorId));
     }
 
     [Fact]
