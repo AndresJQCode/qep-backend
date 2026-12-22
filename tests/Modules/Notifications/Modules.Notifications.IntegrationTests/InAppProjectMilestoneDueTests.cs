@@ -19,9 +19,6 @@ public sealed class InAppProjectMilestoneDueTests
     private const string Consumer = "notifications.in-app.projects";
     private const string DueEvent = "projects.milestone.due.v1";
 
-    private static IEnumerable<string> KeysOf(JsonElement data) =>
-        data.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal);
-
     private static string DuePayload(
         Guid tenantId, Guid chargeId, Guid? projectId = null, Guid? milestoneId = null, string milestoneName = "Cierre") =>
         JsonSerializer.Serialize(new
