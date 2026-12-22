@@ -64,6 +64,12 @@ internal sealed class FakeOrders(CallLog log) : IStoreOrders
 
     public Exception? CreateThrows { get; set; }
 
+    /// <summary>Lo que lanzan los primeros intentos de crear, uno por intento.</summary>
+    public Queue<Exception> CreateFailures { get; } = new();
+
+    /// <summary>Se corre antes de cada fallo de <see cref="CreateFailures"/>: lo que cambió entretanto.</summary>
+    public Action? BeforeCreateFailure { get; set; }
+
     public List<StoreOrderDraft> Drafts { get; } = [];
 
     public Task<StoreQuoteView> QuoteAsync(
@@ -94,6 +100,12 @@ internal sealed class FakeOrders(CallLog log) : IStoreOrders
         if (CreateThrows is not null)
         {
             throw CreateThrows;
+        }
+
+        if (CreateFailures.TryDequeue(out var failure))
+        {
+            BeforeCreateFailure?.Invoke();
+            throw failure;
         }
 
         Drafts.Add(draft);

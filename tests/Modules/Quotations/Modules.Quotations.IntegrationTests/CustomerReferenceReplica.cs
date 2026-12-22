@@ -7,7 +7,7 @@ namespace Modules.Quotations.IntegrationTests;
 /// <summary>
 /// Las pruebas de persistencia que migran sólo el esquema de Quotations no tienen <c>customers.customers</c>, y desde borrar
 /// clientes (spec 2026-11-10, P1/P2) <see cref="QuotationsUnitOfWork"/> comprueba que el cliente de cada cotización o pedido
-/// nuevo exista antes de guardarlo (<c>CustomerReferenceWrites</c>). Esta réplica arma la tabla con las dos columnas que esa
+/// nuevo exista antes de guardarlo (<c>CustomerReferenceWrites</c>). Esta réplica arma la tabla con las columnas que esa
 /// comprobación lee y da de alta a los clientes de lo que se va a insertar, y después guarda por el UoW real.
 /// Lo mismo con <c>companies.companies</c> y la empresa de la cuenta de cobro (<c>CompanyReferenceLock</c>, 2026-12-11): sin esa fila el
 /// guardado responde que la empresa no existe en el tenant.
@@ -42,7 +42,7 @@ internal static class CustomerReferenceReplica
 
         await context.Database.ExecuteSqlRawAsync(
             "CREATE SCHEMA IF NOT EXISTS customers; "
-            + "CREATE TABLE IF NOT EXISTS customers.customers (id uuid PRIMARY KEY, tenant_id uuid NOT NULL); "
+            + "CREATE TABLE IF NOT EXISTS customers.customers (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, is_active boolean NOT NULL DEFAULT true); "
             + "CREATE SCHEMA IF NOT EXISTS companies; "
             + "CREATE TABLE IF NOT EXISTS companies.companies (id uuid PRIMARY KEY, tenant_id uuid NOT NULL);",
             TestContext.Current.CancellationToken);

@@ -181,6 +181,11 @@ public sealed class CreateProjectFromQuotationHandler(
 
             throw;
         }
+        catch (ProjectsDomainException missing) when (missing.Code == ProjectsErrorCodes.CustomerNotFound)
+        {
+            // La unidad de trabajo no sabe qué formulario la llamó y marca el cliente; este caso de uso no tiene ese campo (D-1).
+            throw ProjectWriteRules.QuotationCustomerNotFound();
+        }
 
         return await composer.ComposeAsync(command.TenantId, project, cancellationToken);
     }

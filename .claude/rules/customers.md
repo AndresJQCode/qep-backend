@@ -62,3 +62,16 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   protocolo; no cambies un prefijo de clave: en un rollout las réplicas viejas dejarían de excluirse. `ReferenceLock` también recoge
   referencias que viven en una dependiente (`OwnedReferenceSource`) y guarda con los candados de varios protocolos a la vez
   (`ReferenceLock.SaveHoldingAsync` con `ReferenceGroup`): lo usa `QuotationsUnitOfWork`, que sostiene cliente y compañía.
+- **Bajo el candado compartido se exige que el cliente esté activo, menos en Mensajería** (tarjeta 587). La fusión no borra al fusionado: lo
+  deja con `is_active = false`, así que comprobar sólo que la fila exista deja escribir una referencia al fusionado.
+  `CustomerReferenceLock` tiene dos instancias con el **mismo** prefijo (el mismo candado): `Protocol` suma `AND is_active` (lo usan
+  `SaveHoldingAsync` y `HoldAsync` de `CustomerReferenceWrites`, y `QuotationsUnitOfWork`), y `ExistenceOnly` sólo comprueba la fila
+  (`CustomerReferenceWrites.HoldExistingAsync`, sólo en `MessagingCustomerReferenceLock`). Mensajería es la excepción porque un cliente
+  desactivado a mano conserva su conversación: con la regla estricta, su entrante se reintentaría y se perdería. No pases otro escritor a
+  `ExistenceOnly`. En la carrera cada módulo responde su `…_not_found`, no su código de inactivo (el candado sólo dice sí o no); por eso
+  un caso de uso que escribe una referencia **nueva** comprueba antes `IsActive` para dar el código correcto. Editar, pagar o mover un registro
+  de un cliente inactivo sigue funcionando: `Collect` sólo junta entidades nuevas o con la referencia cambiada. Queda pendiente la carrera de
+  Mensajería con la fusión.
+  **Cuando la persona no eligió al cliente, la carrera no se le devuelve:** el formulario público de Soporte y el alta de ticket desde
+  conversación siguen sin cliente (`SupportTicketRules.TryHoldCustomerAsync`), y la Tienda vuelve a resolverlo y reintenta una vez
+  (`StoreDomainException.CustomerUnavailable`).

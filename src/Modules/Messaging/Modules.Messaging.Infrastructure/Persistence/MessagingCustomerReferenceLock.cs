@@ -8,6 +8,10 @@ namespace Modules.Messaging.Infrastructure.Persistence;
 /// El candado de <see cref="CustomerReferenceLock"/> sobre la conexión de <see cref="MessagingDbContext"/> (A-12 y P4). Primero el
 /// candado y después la lectura (P1), en sentencias aparte y en READ COMMITTED: al revés se vería un cliente a punto de
 /// desaparecer. Las ingestas del webhook son estáticas y reciben el contexto, así que usan las variantes estáticas de aquí.
+///
+/// Sólo exige que el cliente exista, no que esté activo (<see cref="CustomerReferenceWrites.HoldExistingAsync"/>): un cliente
+/// desactivado a mano conserva su conversación, y con la regla de los demás módulos sus entrantes se reintentarían hasta agotar los
+/// intentos y se perderían.
 /// </summary>
 internal sealed class MessagingCustomerReferenceLock(MessagingDbContext dbContext) : IMessagingCustomerReferenceLock
 {
@@ -17,7 +21,7 @@ internal sealed class MessagingCustomerReferenceLock(MessagingDbContext dbContex
     // Sin transacción (o fuera de READ COMMITTED) CustomerReferenceWrites lanza: el candado no protegería nada.
     internal static Task<bool> HoldAsync(
         MessagingDbContext dbContext, Guid tenantId, Guid customerId, CancellationToken cancellationToken) =>
-        CustomerReferenceWrites.HoldAsync(dbContext.Database, tenantId, customerId, cancellationToken);
+        CustomerReferenceWrites.HoldExistingAsync(dbContext.Database, tenantId, customerId, cancellationToken);
 
     /// <summary>Para el webhook: si el cliente ya no existe, <see cref="CustomerVanishedException"/>, que deshace la transacción de la
     /// ingesta y el procesador traduce a reintento.</summary>

@@ -25,4 +25,8 @@ public sealed class StoreDomainException : DomainException, IHasFieldErrors
         FieldErrors = NoFieldErrors;
 
     public IReadOnlyDictionary<string, string[]> FieldErrors { get; }
+
+    /// <summary>El motor rechazó el pedido porque el cliente que la tienda resolvió ya no sirve (una fusión en medio). No sale por el
+    /// cable: el checkout lo usa para volver a resolverlo, porque el comprador no eligió cliente.</summary>
+    public bool CustomerUnavailable { get; init; }
 }

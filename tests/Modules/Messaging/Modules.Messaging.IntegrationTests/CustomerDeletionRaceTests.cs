@@ -146,6 +146,31 @@ public sealed class CustomerDeletionRaceTests
         Assert.Equal(0L, await CountAsync(f.ConnectionString, "SELECT count(*) FROM messaging.webhook_deliveries WHERE processed_at IS NULL"));
     }
 
+    /// <summary>Spec 2026-12-21: el candado de Mensajería sólo exige que el cliente exista. Uno desactivado a mano conserva su conversación y
+    /// sus entrantes se guardan en ella, sin reintentos.</summary>
+    [Fact]
+    public async Task AnInboundFromAnInactiveCustomerIsStoredInItsConversation()
+    {
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var f = await ArrangeAsync(database);
+        var customerId = await CreateCustomerAsync(f.Factory, f.Tenant, "LAURA GÓMEZ", "300 111 2233");
+        var conversationId = await SeedBsuidConversationAsync(
+            f.Factory, f.ConnectionString, f.Tenant.TenantId, f.ConnectionId, MetaPayloads.UserIdFor(WaId), WaId);
+        await ExecuteAsync(f.ConnectionString, "UPDATE messaging.conversations SET customer_id = @customerId WHERE id = @id",
+            ("customerId", customerId), ("id", conversationId));
+        await ExecuteAsync(f.ConnectionString, "UPDATE customers.customers SET is_active = false WHERE id = @id", ("id", customerId));
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+        await PostAndDrainAsync(f, MetaPayloads.Inbound(PhoneNumberId, MetaPayloads.UserIdFor(WaId), WaId, "wamid.inactive", now - 60, "Hola"));
+
+        Assert.Equal(conversationId, await ScalarAsync<Guid>(f.ConnectionString,
+            "SELECT conversation_id FROM messaging.messages WHERE wamid = 'wamid.inactive'"));
+        Assert.Equal(customerId, await ScalarAsync<Guid>(f.ConnectionString,
+            "SELECT customer_id FROM messaging.conversations WHERE id = @id", ("id", conversationId)));
+        Assert.Equal(0L, await CountAsync(f.ConnectionString, "SELECT count(*) FROM messaging.webhook_deliveries WHERE processed_at IS NULL"));
+    }
+
     [Fact]
     public async Task ACoexistenceEchoDuringDeletionLandsOnANewCustomer()
     {

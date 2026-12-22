@@ -5,6 +5,7 @@ using BuildingBlocks.Infrastructure;
 using Modules.Customers.Application;
 using Modules.Projects.Application;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
 using static Modules.Projects.IntegrationTests.ProjectsQuotationSeed;
 
@@ -12,7 +13,8 @@ namespace Modules.Projects.IntegrationTests;
 
 /// <summary>Spec 2026-12-19 (proyecto en blanco), paso 7: un proyecto en blanco guarda una referencia al cliente que nadie más protege, así que
 /// guardar un proyecto toma el candado compartido del cliente (como Préstamos y Agenda) y el borrado de clientes lo cuenta como motivo
-/// <c>projects</c>. El borrado se simula con el candado exclusivo tomado a mano. Los esperados son literales del seed («Clínica Norte»,
+/// <c>projects</c>. El borrado se simula con el candado exclusivo tomado a mano; la fusión (spec 2026-12-21) corre por su ruta real, puesta en
+/// cola detrás de ese candado. Los esperados son literales del seed («Clínica Norte»,
 /// <c>["projects"]</c>), no lo que calcula el código.</summary>
 public sealed class ProjectsCustomerReferencesApiTests
 {
@@ -90,6 +92,93 @@ public sealed class ProjectsCustomerReferencesApiTests
         Assert.Equal("projects.project.customer_not_found", code);
         Assert.Equal(["customerId"], errors.Keys);
         Assert.Equal(0, await ProjectsOfCustomerAsync(connectionString, customerId));
+    }
+
+    /// <summary>Manda la fusión real (<c>POST …/customers/{id}/merge</c>) con la versión de su vista previa.</summary>
+    private static async Task<Task<HttpResponseMessage>> SendMergeAsync(HttpClient client, Guid survivor, Guid merged)
+    {
+        var customersUrl = $"/api/v1/tenants/{TenantId}/customers/{survivor}";
+        using var preview = await SendAsync(client, HttpMethod.Get, $"{customersUrl}/merge-preview?mergedCustomerIds={merged}");
+        Assert.True(preview.StatusCode == HttpStatusCode.OK, $"{(int)preview.StatusCode}: {await BodyAsync(preview)}");
+        var version = JsonDocument.Parse(await BodyAsync(preview)).RootElement.GetProperty("survivor").GetProperty("version").GetInt64();
+        return SendAsync(
+            client, HttpMethod.Post, $"{customersUrl}/merge", new { mergedCustomerIds = new[] { merged } }, ifMatch: $"\"{version}\"");
+    }
+
+    // La fusión no borra al fusionado: lo deja inactivo. El alta pasó su comprobación previa con el cliente todavía activo y espera detrás de
+    // la fusión; al despertar tiene que ver que ya no puede apuntar a él (CA-1).
+    [Fact]
+    public async Task CreatingABlankProjectWhileItsCustomerIsMergedFails()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _d = database;
+        using var _f = factory;
+        var connectionString = database.GetConnectionString();
+        var members = await SeedMembersAsync(factory);
+        using var manager = CreateManager(factory);
+        using var customers = CreateClient(
+            factory, SubjectId, TenantId, CustomersPermissions.CustomerRead, CustomersPermissions.CustomerMerge);
+        var survivorId = await SeedCustomerAsync(factory, Tenant, "Clínica Norte");
+        var mergedId = await SeedCustomerAsync(factory, Tenant, "Clinica del Norte");
+        var (connection, transaction) = await HoldExclusiveAsync(connectionString, Tenant, mergedId);
+        await using var _c = connection;
+        await using var _t = transaction;
+
+        var merge = await SendMergeAsync(customers, survivorId, mergedId);
+        await AdvisoryLockQueue.WaitAsync(connectionString, CustomerReferenceLock.KeyFor(Tenant, mergedId), 1, merge);
+        var post = CreateBlankProjectAsync(
+            manager, BlankBody(mergedId, members.Worker.MembershipId), "projects_create_blank_customer_merged.json");
+        await AdvisoryLockQueue.WaitAsync(connectionString, CustomerReferenceLock.KeyFor(Tenant, mergedId), 2, post);
+        await transaction.CommitAsync(TestContext.Current.CancellationToken);
+
+        using var mergeResponse = await merge;
+        Assert.True(mergeResponse.StatusCode == HttpStatusCode.OK, $"{(int)mergeResponse.StatusCode}: {await BodyAsync(mergeResponse)}");
+        using var response = await post;
+        Assert.True(response.StatusCode == HttpStatusCode.UnprocessableEntity, $"{(int)response.StatusCode}: {await BodyAsync(response)}");
+        var (code, errors) = await ProblemOfAsync(response);
+        Assert.Equal("projects.project.customer_not_found", code);
+        Assert.Equal(["customerId"], errors.Keys);
+        Assert.Equal(0, await ProjectsOfCustomerAsync(connectionString, mergedId));
+        Assert.Equal(0, await ProjectsOfCustomerAsync(connectionString, survivorId));
+    }
+
+    // La cotización aprobada no tiene campo de cliente: el primer intento pierde contra la fusión, y como la fusión ya movió la cotización al
+    // cliente que queda, reintentar crea el proyecto con él.
+    [Fact]
+    public async Task AQuotationWhoseCustomerWasMergedMidwayWorksOnRetry()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _d = database;
+        using var _f = factory;
+        var connectionString = database.GetConnectionString();
+        using var setup = await SetUpApprovedAsync(factory);
+        using var manager = CreateManager(factory);
+        using var customers = CreateClient(
+            factory, SubjectId, TenantId, CustomersPermissions.CustomerRead, CustomersPermissions.CustomerMerge);
+        // La fusión exige que el que queda sea una ficha completa si el fusionado lo es: los dos se crean por la API de clientes.
+        var survivorId = await CreateCustomerAsync(setup.Lead);
+        var body = new { quotationId = setup.Quotation.Id, name = "Portal de pacientes", responsibleMemberId = setup.Members.Worker.MembershipId };
+        var (connection, transaction) = await HoldExclusiveAsync(connectionString, Tenant, setup.CustomerId);
+        await using var _c = connection;
+        await using var _t = transaction;
+
+        var merge = await SendMergeAsync(customers, survivorId, setup.CustomerId);
+        await AdvisoryLockQueue.WaitAsync(connectionString, CustomerReferenceLock.KeyFor(Tenant, setup.CustomerId), 1, merge);
+        var post = SendAsync(manager, HttpMethod.Post, $"{ProjectsUrl()}/from-quotation", body);
+        await AdvisoryLockQueue.WaitAsync(connectionString, CustomerReferenceLock.KeyFor(Tenant, setup.CustomerId), 2, post);
+        await transaction.CommitAsync(TestContext.Current.CancellationToken);
+
+        using var mergeResponse = await merge;
+        Assert.True(mergeResponse.StatusCode == HttpStatusCode.OK, $"{(int)mergeResponse.StatusCode}: {await BodyAsync(mergeResponse)}");
+        using var first = await post;
+        Assert.True(first.StatusCode == HttpStatusCode.UnprocessableEntity, $"{(int)first.StatusCode}: {await BodyAsync(first)}");
+        var (code, errors) = await ProblemOfAsync(first);
+        Assert.Equal("projects.project.customer_not_found", code);
+        Assert.Equal(["quotationId"], errors.Keys);
+
+        using var retry = await SendAsync(manager, HttpMethod.Post, $"{ProjectsUrl()}/from-quotation", body);
+        Assert.True(retry.StatusCode == HttpStatusCode.Created, $"{(int)retry.StatusCode}: {await BodyAsync(retry)}");
+        Assert.Equal(survivorId, JsonDocument.Parse(await BodyAsync(retry)).RootElement.GetProperty("customerId").GetGuid());
     }
 
     [Fact]
