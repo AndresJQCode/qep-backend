@@ -17,7 +17,10 @@ namespace Bootstrapper;
 /// <b>Acoplamiento por nombre</b>: escribe <c>messaging.bot_delegations</c> (<c>status</c>, <c>ended_at</c>) y
 /// <c>messaging.automation_inbox</c> (la fila de <c>AutomationInbox.NewReleaseRun</c>), y lee
 /// <c>messaging.conversations.automation_delegation_id</c> con SQL. <c>DelegateToAgent</c> escribe las dos primeras en la misma transacción,
-/// así que una delegación recién creada nunca se ve huérfana.
+/// así que una delegación recién creada nunca se ve huérfana. Además lee <c>tenancy.tenant_deletions (tenant_id)</c>: una empresa con la
+/// eliminación pedida (cualquier fila, en cualquier estado, como <c>TenantDeletionStateReader</c>) no cambia nada ni encola señal, y se
+/// excluye en el <c>SELECT</c> antes del <c>LIMIT</c> para que sus filas no ocupen el lote. Lo amarra
+/// <c>AiSessionSweeperTenantDeletionTests.AnOrphanDelegationOfATenantBeingDeletedIsNotInterrupted</c>.
 /// </para>
 /// </summary>
 internal sealed class AiDelegationSweep(MessagingDbContext messaging) : IAiDelegationSweep
@@ -38,6 +41,7 @@ internal sealed class AiDelegationSweep(MessagingDbContext messaging) : IAiDeleg
                           AND NOT EXISTS (
                               SELECT 1 FROM messaging.conversations c
                                WHERE c.id = d.conversation_id AND c.automation_delegation_id = d.id)
+                          AND NOT EXISTS (SELECT 1 FROM tenancy.tenant_deletions t WHERE t.tenant_id = d.tenant_id)
                         ORDER BY d.started_at
                         LIMIT {batch}
                           FOR UPDATE SKIP LOCKED)
