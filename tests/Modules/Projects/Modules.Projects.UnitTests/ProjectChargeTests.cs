@@ -46,6 +46,39 @@ public sealed class ProjectChargeTests
         Assert.Equal(Now, charge.UpdatedAt);
     }
 
+    /// <summary>Tarjeta 687: qué permite el cobro lo dice el cobro, y de ahí lo leen sus métodos y el composer. Los esperados son literales por
+    /// estado (orden: anular, facturar, corregir factura, quitar factura, marcar pago, corregir pago, quitar pago, cobrar de nuevo). El borrador y
+    /// la factura electrónica no se pueden crear todavía con el agregado: esta última la cubre por HTTP <c>AnElectronicInvoiceIsNotTouchedByHand</c>.</summary>
+    [Fact]
+    public void TheChargeSaysWhatItAllowsInEachState()
+    {
+        var confirmed = Marked();
+        var invoiced = Marked();
+        invoiced.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), Later);
+        var paid = Marked();
+        paid.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), Later);
+        paid.SetPayment(new DateOnly(2026, 12, 21), null, new DateOnly(2026, 12, 22), Later);
+        var voided = Marked();
+        voided.Void("Cobro duplicado", Later);
+
+        Assert.Equal([true, true, false, false, false, false, false, false], Allowed(confirmed));
+        Assert.Equal([false, false, true, true, true, false, false, false], Allowed(invoiced));
+        Assert.Equal([false, false, false, false, false, true, true, false], Allowed(paid));
+        Assert.Equal([false, false, false, false, false, false, false, true], Allowed(voided));
+    }
+
+    private static bool[] Allowed(ProjectCharge charge) =>
+    [
+        charge.CanVoid,
+        charge.CanInvoice,
+        charge.CanEditInvoice,
+        charge.CanRemoveInvoice,
+        charge.CanMarkPaid,
+        charge.CanEditPayment,
+        charge.CanRemovePayment,
+        charge.CanChargeAgain,
+    ];
+
     [Fact]
     public void AVoidedMilestoneIsBornVoidedWithItsReason()
     {

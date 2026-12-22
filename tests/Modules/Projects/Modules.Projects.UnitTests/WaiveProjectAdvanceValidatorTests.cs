@@ -27,4 +27,13 @@ public sealed class WaiveProjectAdvanceValidatorTests
         Assert.True(Validator.Validate(new WaiveProjectAdvanceRequest("  " + new string('a', 500) + "  ")).IsValid);
         Assert.True(Validator.Validate(new WaiveProjectAdvanceRequest("El cliente paga contra la primera entrega")).IsValid);
     }
+
+    [Fact]
+    public void ANullCharacterFailsInReason()
+    {
+        var error = Assert.Single(Validator.Validate(new WaiveProjectAdvanceRequest("El cliente\u0000paga contra entrega")).Errors);
+
+        Assert.Equal("Reason", error.PropertyName);
+        Assert.Equal("El motivo tiene un carácter no permitido.", error.ErrorMessage);
+    }
 }

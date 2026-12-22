@@ -5,6 +5,10 @@ Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más r
 
 - 2026-12-22 — **Compras y Proveedores: eliminar un proveedor toma el candado de las variantes antes que el del proveedor, y vincular y resolver una revisión toman variante → fila (un solo orden, sin `40P01` entre ellos); `SupplierCost` sólo se construye por `From`.**
   Sin ruta, permiso ni migración nuevos; rama `chore/supplier-debt-690`, tarjeta https://trello.com/c/Cj1vE7Bb.
+- 2026-12-22 — **Cobros de proyecto: el número de factura, la nota del pago y el motivo rechazan el carácter NUL con 422 `validation.failed` (antes 500), `ProjectCharge` expone qué permite (`CanVoid`, `CanInvoice`…) y el composer sólo lo nombra, y el writer agrupa los datos comunes en `ProjectChargeReference`.**
+  Sin ruta, clave ni migración nuevas; rama `chore/project-charge-debt-687`, tarjeta https://trello.com/c/YiAPTDdx.
+- 2026-12-22 — **Informe de ventas: los cobros de proyecto facturados o pagados entran a `GET /reports/orders` y `/summary` como tercera fuente (`source=Project`), en la fecha de su factura y al responsable del proyecto; `bySource` pasa de 6 a 7 entradas y margen sigue respondiendo 422 a `Project`.**
+  Sin ruta, permiso ni migración nuevos; rama `feature/project-sales-report-666`, merge `48cd6e9ef`, tarjeta https://trello.com/c/KqAoXU8M.
 - 2026-12-22 — **Compras, revisión de productos: `split` rechaza más de 200 `moves` con 422 `validation.failed` sin recorrer la lista, la consulta de orígenes sin vincular evalúa la línea comprada una sola vez (CTE) y un solo `OwnProductCreation` traduce `OwnCodeTaken`.**
   Sin ruta, permiso ni migración nuevos; rama `chore/review-debt-686`, tarjeta https://trello.com/c/6jpVY1QZ.
 - 2026-12-22 — **Cobros de proyecto: pruebas de dos anulaciones simultáneas (200 y 412) y de otro tenant con datos reales (403 en las cuatro rutas, 404 en la propia), y `ProjectChargeTarget` pasa a `internal`.** Sólo pruebas y visibilidad, sin contrato ni migración; rama `chore/charges-test-debt-685`, tarjeta https://trello.com/c/oMzculFP.

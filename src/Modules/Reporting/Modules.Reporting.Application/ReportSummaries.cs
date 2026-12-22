@@ -20,6 +20,9 @@ namespace Modules.Reporting.Application;
 /// nombre <c>OrderCount</c> se mantiene porque es el contrato con el frontend; léase «ventas del
 /// periodo». <c>BySource</c> dice cuánto aporta cada origen, y <c>WithoutClient</c> explica lo que
 /// <c>ByClient</c> no cubre.</para>
+/// <para>**Desde la tarjeta 666 cuenta también los cobros facturados de proyectos** (<c>Source = "Project"</c>): un cobro
+/// <c>Invoiced</c> o <c>Paid</c> es una venta, una sola vez, en la fecha de su factura, y se cuenta al responsable del proyecto.
+/// Entra en todos los agregados por la misma base del listado, así que el resumen y la tabla cuadran.</para>
 /// <para>Subtotals, TaxAmounts and Totals carry one amount per currency with orders in the
 /// window (spec, Reports). The counts stay single numbers: an order is one order in any
 /// currency.</para>
@@ -43,11 +46,11 @@ public sealed record OrdersReportSummaryDto(
     ReportComparisonDto? Previous);
 
 /// <summary>
-/// Un origen del reporte de pedidos (<c>Quotation</c>, <c>Manual</c>, <c>Shopify</c> o <c>Pos</c>)
-/// con su conteo y su total por moneda, sin lo anulado.
+/// Un origen del reporte de pedidos (<c>Quotation</c>, <c>Manual</c>, <c>Shopify</c>, <c>Pos</c>, <c>Store</c>,
+/// <c>Wholesale</c> o <c>Project</c>) con su conteo y su total por moneda, sin lo anulado.
 ///
-/// **Vienen las cuatro siempre, en ese orden fijo, incluso en cero** —también con el filtro
-/// <c>source</c> puesto, donde las otras tres vienen en cero—: un origen que desaparece obliga a
+/// **Vienen las siete siempre, en ese orden fijo (<c>Project</c> de última), incluso en cero** —también con el filtro
+/// <c>source</c> puesto, donde las otras vienen en cero—: un origen que desaparece obliga a
 /// la pantalla a conocer el enum del backend para dibujar el que falta (mismo criterio que
 /// <see cref="ReportStatusSliceDto"/>). El nombre viaja como el del enum; la etiqueta la pone el
 /// frontend.
@@ -70,10 +73,10 @@ public sealed record ReportWithoutClientDto(int Count, IReadOnlyList<ReportMoney
 /// Un mes de la serie, con su año: sin el año, doce puntos de un rango de dos años se pisan de a
 /// pares y la serie miente.
 ///
-/// <c>Count</c> y <c>Totals</c> son de pedidos y ventas POS del mes del tenant, sin lo anulado
-/// (spec 2026-10-23 §3): la venta de las 23:00 del último día en Bogotá es de ese mes.
+/// <c>Count</c> y <c>Totals</c> son de pedidos, ventas POS y Cobros de proyecto (facturados o pagados) del mes del
+/// tenant, sin lo anulado (spec 2026-10-23 §3): la venta de las 23:00 del último día en Bogotá es de ese mes.
 ///
-/// **Sólo vienen los meses con pedidos o ventas.** Rellenar los vacíos con cero es una decisión de
+/// **Sólo vienen los meses con pedidos, ventas o Cobros.** Rellenar los vacíos con cero es una decisión de
 /// presentación —depende del rango que el eje dibuje— y se toma en el frontend, no acá.
 /// </summary>
 public sealed record ReportMonthlyPointDto(int Year, int Month, int Count, IReadOnlyList<ReportMoneyDto> Totals);

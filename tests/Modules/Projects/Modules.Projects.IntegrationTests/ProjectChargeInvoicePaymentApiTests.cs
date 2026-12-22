@@ -142,6 +142,52 @@ public sealed class ProjectChargeInvoicePaymentApiTests
         Assert.Equal(HttpStatusCode.OK, today.StatusCode);
     }
 
+    /// <summary>Tarjeta 687: PostgreSQL no guarda el carácter NUL en un texto; antes de la regla cada petición llegaba al guardado y daba 500.</summary>
+    [Fact]
+    public async Task ANullCharacterIs422InItsField()
+    {
+        var (database, factory, _) = await OpenWithClockAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenChargeAsync(factory);
+        var invoiceUrl = InvoiceUrl(opened.ProjectId, opened.ChargeId);
+        var paymentUrl = PaymentUrl(opened.ProjectId, opened.ChargeId);
+
+        using var voidReason = await VoidChargeAsync(
+            opened.Biller, opened.ProjectId, opened.ChargeId, new { reason = "Se marcó\u0000por error" }, IfMatch(1),
+            "projects_charge_void_reason_null_character.json");
+        using var invoiceNumber = await SendAsync(
+            opened.Biller, HttpMethod.Put, invoiceUrl, Invoice(number: "FV-\u00001024"),
+            "projects_charge_invoice_number_null_character.json", IfMatch(1));
+        using var invoiced = await SendAsync(opened.Biller, HttpMethod.Put, invoiceUrl, Invoice(), ifMatch: IfMatch(1));
+        using var removeReason = await SendAsync(
+            opened.Biller, HttpMethod.Delete, invoiceUrl, new { reason = "Número\u0000mal digitado" },
+            "projects_charge_invoice_remove_reason_null_character.json", IfMatch(2));
+        using var paymentNote = await SendAsync(
+            opened.Biller, HttpMethod.Put, paymentUrl, Payment(note: "Transfe\u0000rencia"),
+            "projects_charge_payment_note_null_character.json", IfMatch(2));
+
+        foreach (var (response, field) in new[]
+                 {
+                     (voidReason, "reason"), (invoiceNumber, "number"), (removeReason, "reason"), (paymentNote, "note"),
+                 })
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+            var (code, errors) = await ProblemOfAsync(response);
+            Assert.Equal("validation.failed", code);
+            Assert.True(errors.ContainsKey(field), $"errors.{field} is missing");
+        }
+
+        Assert.Equal(HttpStatusCode.OK, invoiced.StatusCode);
+        // Nada se guardó: el cobro sigue facturado, en la versión 2, con su factura y sin pago.
+        var billing = await GetBillingAsync(opened.Biller, opened.ProjectId);
+        var charge = billing.GetProperty("charges")[0];
+        Assert.Equal("Invoiced", charge.GetProperty("status").GetString());
+        Assert.Equal(2, charge.GetProperty("version").GetInt64());
+        Assert.Equal("FV-1024", charge.GetProperty("invoice").GetProperty("number").GetString());
+        Assert.Equal(JsonValueKind.Null, charge.GetProperty("payment").ValueKind);
+    }
+
     [Fact]
     public async Task TheInvoiceOfAPaidChargeIsRemovedAfterItsPayment()
     {
