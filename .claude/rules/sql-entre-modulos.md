@@ -221,3 +221,6 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **La migración `MoveCallFailuresFromSiigo` mueve `siigo.call_failures` a `invoicing` por nombre y renombra `siigo_invoice_id` a
   `provider_invoice_id`** (spec 2026-12-16), después de las migraciones de Siigo y con guardas que abortan sin cambiar nada. La amarra
   `CallFailureMoveMigrationTests`.
+- **La migración `AddBasePriceListsForWholesaleTenants` (Catalog) lee `tenancy.tenant_modules (tenant_id, module_key, status)` y
+  `tenancy.tenant_deletions (tenant_id)` por nombre** (spec 2026-12-18, maestros por defecto), con guardas `to_regclass`. La amarra
+  `BasePriceListBackfillMigrationTests`, que crea réplicas a mano de las dos tablas.
