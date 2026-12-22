@@ -73,7 +73,6 @@ public sealed class PeriodicWorkerLoopTests
         "src/Modules/Notifications/Modules.Notifications.Infrastructure/HrBirthdays/HrBirthdayDeliveryWorker.cs",
         "src/Modules/Notifications/Modules.Notifications.Infrastructure/InApp/InAppNotificationRetentionWorker.cs",
         "src/Modules/Notifications/Modules.Notifications.Infrastructure/TaskNotices/TaskNoticeEscalationWorker.cs",
-        "src/Modules/Platform/Modules.Platform.Infrastructure/Retention/RequestFailurePurgeWorker.cs",
         "src/Modules/Quotations/Modules.Quotations.Infrastructure/Expiration/QuotationExpirationWorker.cs",
         "src/Modules/Quotations/Modules.Quotations.Infrastructure/Retention/OrderBrowserIpPurgeWorker.cs",
         "src/Modules/Scheduling/Modules.Scheduling.Infrastructure/Reminders/AppointmentReminderWorker.cs",

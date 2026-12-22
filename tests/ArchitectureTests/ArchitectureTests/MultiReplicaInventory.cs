@@ -200,7 +200,7 @@ public static class MultiReplicaInventory
         new("Modules.ApiAccess.Infrastructure.ApiKeyRequestPurgeWorker", WorkerClassification.Idempotent,
             "Modules/ApiAccess/Modules.ApiAccess.Infrastructure/ApiKeyRequestPurgeWorker.cs:61 — DELETE por corte"),
         new("Modules.Platform.Infrastructure.Retention.RequestFailurePurgeWorker", WorkerClassification.Idempotent,
-            "Modules/Platform/Modules.Platform.Infrastructure/Retention/RequestFailurePurgeWorker.cs:66 — DELETE por corte en lotes; con dos pods el segundo encuentra las filas ya borradas y su bucle termina antes"),
+            "Modules/Platform/Modules.Platform.Infrastructure/Retention/RequestFailurePurgeWorker.cs:52 — DELETE por corte en lotes; con dos pods el segundo encuentra las filas ya borradas y su bucle termina antes"),
         new("Modules.Projects.Infrastructure.ProjectsTimerRunningLongWorker", WorkerClassification.Idempotent,
             "Modules/Projects/Modules.Projects.Infrastructure/Persistence/TimerRunningLongStore.cs:44 (TryMarkAsync) — UPDATE … SET running_long_notified_at WHERE … IS NULL en la misma transacción que el evento del outbox: dos réplicas sobre el mismo cronómetro, la segunda actualiza cero filas y no publica"),
         new("Modules.Support.Infrastructure.SupportUnassignedAlertWorker", WorkerClassification.Idempotent,
