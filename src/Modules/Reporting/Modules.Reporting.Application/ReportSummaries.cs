@@ -20,6 +20,9 @@ namespace Modules.Reporting.Application;
 /// nombre <c>OrderCount</c> se mantiene porque es el contrato con el frontend; léase «ventas del
 /// periodo». <c>BySource</c> dice cuánto aporta cada origen, y <c>WithoutClient</c> explica lo que
 /// <c>ByClient</c> no cubre.</para>
+/// <para>**Desde la tarjeta 666 cuenta también los cobros facturados de proyectos** (<c>Source = "Project"</c>): un cobro
+/// <c>Invoiced</c> o <c>Paid</c> es una venta, una sola vez, en la fecha de su factura, y se cuenta al responsable del proyecto.
+/// Entra en todos los agregados por la misma base del listado, así que el resumen y la tabla cuadran.</para>
 /// <para>Subtotals, TaxAmounts and Totals carry one amount per currency with orders in the
 /// window (spec, Reports). The counts stay single numbers: an order is one order in any
 /// currency.</para>
@@ -43,11 +46,11 @@ public sealed record OrdersReportSummaryDto(
     ReportComparisonDto? Previous);
 
 /// <summary>
-/// Un origen del reporte de pedidos (<c>Quotation</c>, <c>Manual</c>, <c>Shopify</c> o <c>Pos</c>)
-/// con su conteo y su total por moneda, sin lo anulado.
+/// Un origen del reporte de pedidos (<c>Quotation</c>, <c>Manual</c>, <c>Shopify</c>, <c>Pos</c>, <c>Store</c>,
+/// <c>Wholesale</c> o <c>Project</c>) con su conteo y su total por moneda, sin lo anulado.
 ///
-/// **Vienen las cuatro siempre, en ese orden fijo, incluso en cero** —también con el filtro
-/// <c>source</c> puesto, donde las otras tres vienen en cero—: un origen que desaparece obliga a
+/// **Vienen las siete siempre, en ese orden fijo (<c>Project</c> de última), incluso en cero** —también con el filtro
+/// <c>source</c> puesto, donde las otras vienen en cero—: un origen que desaparece obliga a
 /// la pantalla a conocer el enum del backend para dibujar el que falta (mismo criterio que
 /// <see cref="ReportStatusSliceDto"/>). El nombre viaja como el del enum; la etiqueta la pone el
 /// frontend.

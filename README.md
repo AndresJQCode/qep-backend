@@ -2271,17 +2271,17 @@ pasos 4 y 5 de `AddOrderOwnData` acotado a `client_id IS NULL` y se restauran lo
 
 `GET /api/v1/tenants/{tenantId}/reports/margin` y `GET …/reports/margin/summary` (permiso `reporting.margin.read`) leen el costo **congelado** en cada línea vendida (`unit_cost`), de `quotations.order_items` y `pos.sale_lines`, por producto y variante. Una línea sin costo no suma al margen y se informa aparte. `MarginReportSource` (Bootstrapper) es SQL crudo, como `OrdersReportSource`.
 
-### Reporte de pedidos: pedidos y ventas POS
+### Reporte de pedidos: pedidos, ventas POS y cobros de proyectos
 
 `GET /api/v1/tenants/{tenantId}/reports/orders` y `GET …/reports/orders/summary` leen **la unión** de
 `quotations.orders` y `pos.sales` (spec 2026-10-23): una venta POS es una fila más, con `source = "Pos"`.
 `OrdersReportSource` (Bootstrapper) la arma con SQL crudo y un `UNION ALL`, porque las dos tablas son de
 `DbContext` distintos; todo se filtra, pagina y agrega en la base.
 
-- **Filtro `source`**, en el listado y en el resumen: `Quotation`, `Manual`, `Shopify` o `Pos`. Sin él vienen
-  los cuatro. Un valor desconocido (también `pos` en minúscula) es `422 validation.failed` con `errors.source`.
-- **`bySource`** en el resumen: una entrada por origen, siempre las cuatro y en ese orden, con conteo y total por
-  moneda, en cero si no hay (con `source` puesto, las otras tres vienen en cero).
+- **Filtro `source`**, en el listado y en el resumen: `Quotation`, `Manual`, `Shopify`, `Pos`, `Store`, `Wholesale` o
+  `Project`. Sin él vienen todos. Un valor desconocido (también `pos` en minúscula) es `422 validation.failed` con `errors.source`.
+- **`bySource`** en el resumen: una entrada por origen, siempre las siete y en ese orden (`Project` de última), con
+  conteo y total por moneda, en cero si no hay (con `source` puesto, las otras vienen en cero).
 - **`withoutClient`** en el resumen: las ventas POS a consumidor final, que no tienen ficha de cliente. No entran
   a `byClient` ni a su fila «Otros», así que `byClient` + `withoutClient` = `totals`. En el listado esas filas
   traen `clientId = null`, `clientName = "Consumidor final"` y `clientCuc = null`.
@@ -2294,6 +2294,16 @@ pasos 4 y 5 de `AddOrderOwnData` acotado a `client_id IS NULL` y se restauran lo
   dos. No cambia ningún permiso.
 - Una venta POS no tiene envío (`freightSubtotal` y `freightTaxAmount` en 0) ni cotización (`quotationId` nulo), y
   su fecha (`convertedAt`) es la de creación.
+
+**Cobros de proyectos** (tarjeta 666): un cobro `Invoiced` o `Paid` es una fila más, con `source = "Project"` (tercera
+rama del `UNION ALL`, de `projects.project_charges` unida a `projects.projects`). Suma **una vez**, en la fecha de su factura
+(`invoice_issued_on`, a las 00:00 de la empresa en `convertedAt`); pagarlo no mueve la fecha ni agrega otra fila. Uno `Draft`,
+`Confirmed` (por ejemplo, tras quitarle la factura) o `Voided` no aparece. El vendedor es el responsable del proyecto, así que
+`advisorId`, el ranking y el alcance de quien no tiene `reporting.all_advisors.read` valen sin cambios. `orderNumber` es el
+consecutivo del cobro, sin prefijo; no trae cotización (`quotationId` y `quotationNumber` nulos, para no revelar las de plan a
+quien no tiene `projects.manage`) ni envío; los montos y la moneda son los congelados del cobro. `paymentStatus` es
+`FullPaymentReceived` si está pagado y `PaymentPending` si sólo facturado; con `PartialPaymentReceived` o `PendingVerification`
+no sale ninguno. El informe de margen **no** acepta `source=Project` (`422 validation.failed` con `errors.source`).
 
 ### Enviar el pedido por WhatsApp
 
