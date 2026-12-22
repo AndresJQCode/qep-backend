@@ -22,7 +22,8 @@ namespace Bootstrapper;
 /// excluye en el <c>SELECT</c> antes del <c>LIMIT</c> para que sus filas no ocupen el lote. La señal sale de la
 /// misma sentencia <c>FROM interrupted</c>, así que ese filtro cubre el cambio y la señal. La prueba
 /// <c>AiSessionSweeperTenantDeletionTests.AnOrphanDelegationOfATenantBeingDeletedIsNotInterrupted</c> comprueba que la delegación de esa
-/// empresa no pasa a <c>Interrupted</c>.
+/// empresa sigue <c>Live</c> y que no se encola su <c>ReleaseRun</c> (con una conversación real de la empresa que no la apunta, y la otra
+/// empresa como control: su delegación sí pasa a <c>Interrupted</c> con una señal).
 /// </para>
 /// </summary>
 internal sealed class AiDelegationSweep(MessagingDbContext messaging) : IAiDelegationSweep
