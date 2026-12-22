@@ -407,9 +407,11 @@ public sealed class Distributor
         return true;
     }
 
-    /// <summary>Si el correo de la sesión es el de la invitación, sin importar mayúsculas ni espacios alrededor.</summary>
+    /// <summary>Si el correo de la sesión es el de la invitación, sin importar mayúsculas ni espacios alrededor. Se normaliza
+    /// como lo guarda Identity (recortar y minúsculas) y se compara carácter a carácter: decide un acceso, y comparar sin
+    /// mayúsculas daría por iguales direcciones que allá son cuentas distintas.</summary>
     public bool InvitedEmailMatches(string? email) =>
-        !string.IsNullOrWhiteSpace(email) && string.Equals(email.Trim(), Email, StringComparison.OrdinalIgnoreCase);
+        !string.IsNullOrWhiteSpace(email) && NormalizeEmail(email) == Email;
 
     /// <summary>
     /// Spec 2026-11-24: si quien acepta demuestra que controla el buzón invitado. Sólo mientras está invitada, con la prueba

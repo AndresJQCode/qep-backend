@@ -576,6 +576,14 @@ public sealed class DistributorTests
         Assert.Equal(("ana@distri.co", "ana@distri.co"), (active.Email, blocked.Email));
     }
 
+    // Spec 598: InvitedEmailMatches decide un acceso, así que compara como Identity (recortar y minúsculas, carácter a
+    // carácter): la sigma final, y la mu griega frente al signo micro (U+03BC y U+00B5), son cuentas distintas allá.
+    [Theory]
+    [InlineData("nikosσ@x.com", "nikosς@x.com")]
+    [InlineData("\u03bc@x.com", "\u00b5@x.com")]
+    public void InvitedEmailMatchesRejectsALookalikeThatIdentityKeepsApart(string invited, string typed) =>
+        Assert.False(Invite(email: invited).InvitedEmailMatches(typed));
+
     // Spec 2026-11-19 §1: «Copiar» rota token y vigencia (72 h desde ahora), aunque la invitación ya haya vencido, y no toca
     // el aviso por WhatsApp: no reenvía nada.
     [Fact]
