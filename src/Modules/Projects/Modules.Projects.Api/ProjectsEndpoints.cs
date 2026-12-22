@@ -83,6 +83,22 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        // Spec 2026-12-22 (tarjeta 633): marcar un hito o el soporte como cobrable. Dinero: mismo permiso que el plan de cobro. Sin cuerpo y sin
+        // If-Match: no crean nada del tablero y la carrera la cierran el candado del consecutivo y los índices únicos.
+        group.MapPost("/{id:guid}/milestones/{milestoneId:guid}/charge", ChargeMilestoneAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Produces<ProjectChargeDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        group.MapPost("/{id:guid}/support/charge", ChargeSupportAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Produces<ProjectChargeDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
         group.MapPost("/{id:guid}/stories", CreateStoryAsync)
             .RequireAuthorization(ProjectsPermissions.Manage)
             .Accepts<CreateProjectStoryRequest>("application/json")
@@ -371,6 +387,23 @@ public static class ProjectsEndpoints
     private static async Task<IResult> GetBillingAsync(
         Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(new GetProjectBillingQuery(tenantId, id), cancellationToken));
+
+    /// <summary>Marca un hito (cualquier disparador) y devuelve su cobro con 201. El <c>Location</c> es el plan de cobro (<c>GET …/billing</c>), que ya
+    /// lista el cobro nuevo: <c>GET …/charges/{chargeId}</c> llega en otra rebanada (D-14).</summary>
+    private static async Task<IResult> ChargeMilestoneAsync(
+        Guid tenantId, Guid id, Guid milestoneId, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var charge = await dispatcher.SendAsync(new ChargeProjectMilestoneCommand(tenantId, id, milestoneId), cancellationToken);
+        return Results.Created($"/api/v1/tenants/{tenantId}/projects/{id}/billing", charge);
+    }
+
+    /// <summary>Marca el soporte posterior y devuelve su cobro con 201, igual que un hito.</summary>
+    private static async Task<IResult> ChargeSupportAsync(
+        Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var charge = await dispatcher.SendAsync(new ChargeProjectSupportCommand(tenantId, id), cancellationToken);
+        return Results.Created($"/api/v1/tenants/{tenantId}/projects/{id}/billing", charge);
+    }
 
     private static async Task<IResult> GetStoryAsync(
         Guid tenantId, Guid id, Guid storyId, IRequestDispatcher dispatcher, HttpContext httpContext, CancellationToken cancellationToken) =>

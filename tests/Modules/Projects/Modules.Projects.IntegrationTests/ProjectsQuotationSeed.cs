@@ -270,9 +270,11 @@ internal static class ProjectsQuotationSeed
     /// La aprobación con precio y plan de pagos (tarjeta 631), por SQL: <c>status</c>, <c>currency</c> (USD, distinta de la COP de la empresa para
     /// que se note de dónde sale), <c>project_plan_pricing</c> y <c>project_approval</c>. <c>Fixed</c> siembra los cuatro hitos y el soporte de la
     /// tabla del spec; <c>Executed</c>, sólo el anticipo del 20 %. En <c>project_plan_pricing</c> los mismos ids llevan nombres y montos trampa.
-    /// <see cref="ApproveAsync"/> no cambia.
+    /// <see cref="ApproveAsync"/> no cambia. <paramref name="closingTrigger"/> (tarjeta 633) es el disparador de «Cierre»: por defecto la fecha
+    /// 2027-03-31 de la 631; con <see cref="ProjectMilestoneTrigger.Closing"/> el hito no lleva fecha.
     /// </summary>
-    public static async Task ApproveWithBillingAsync(QepApiFactory factory, Guid quotationId, ProjectBillingMode mode)
+    public static async Task ApproveWithBillingAsync(
+        QepApiFactory factory, Guid quotationId, ProjectBillingMode mode, ProjectMilestoneTrigger closingTrigger = ProjectMilestoneTrigger.Date)
     {
         var fixedMode = mode == ProjectBillingMode.Fixed;
         var trapMilestones = new[] { AdvanceMilestone, DiscoveryDeliveryMilestone, ClosingMilestone }
@@ -301,7 +303,8 @@ internal static class ProjectsQuotationSeed
                 DiscoveryDeliveryMilestone, "Entrega de Descubrimiento", ProjectMilestoneTrigger.PhaseDelivery, DiscoveryPhase, null,
                 ProjectMilestoneUnit.Amount, 5000000m, 5000000m, 5000000m, 0m, 950000m));
             milestones.Add(new(
-                ClosingMilestone, "Cierre", ProjectMilestoneTrigger.Date, null, new DateOnly(2027, 3, 31),
+                ClosingMilestone, "Cierre", closingTrigger, null,
+                closingTrigger == ProjectMilestoneTrigger.Date ? new DateOnly(2027, 3, 31) : null,
                 ProjectMilestoneUnit.Percent, 10m, 1000000m, 0m, 1000000m, 0m));
             milestones.Add(new(
                 MobilePhase, "App móvil", ProjectMilestoneTrigger.PhaseDelivery, MobilePhase, null,
@@ -329,13 +332,14 @@ internal static class ProjectsQuotationSeed
     }
 
     /// <summary>Como <see cref="SetUpApprovedAsync"/>, pero con la aprobación de <see cref="ApproveWithBillingAsync"/>.</summary>
-    public static async Task<Setup> SetUpApprovedWithBillingAsync(QepApiFactory factory, ProjectBillingMode mode)
+    public static async Task<Setup> SetUpApprovedWithBillingAsync(
+        QepApiFactory factory, ProjectBillingMode mode, ProjectMilestoneTrigger closingTrigger = ProjectMilestoneTrigger.Date)
     {
         var members = await SeedMembersAsync(factory);
         var lead = CreateLeadClient(factory, members);
         var customerId = await CreateCustomerAsync(lead);
         var quotation = await CreateQuotationWithPlanAsync(factory, lead, members, customerId);
-        await ApproveWithBillingAsync(factory, quotation.Id, mode);
+        await ApproveWithBillingAsync(factory, quotation.Id, mode, closingTrigger);
         return new Setup(members, lead, customerId, quotation);
     }
 
