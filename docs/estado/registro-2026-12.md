@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-22 — **Proyectos cierra la deuda del plan de cobro (631): hito y soporte comparten `ProjectBillingAmountsDto` y el disparador cruza el puerto como el enum `ProjectMilestoneTrigger`, traducido por nombre en `ProjectsBillingPlanSource.TriggerOf`.**
+  Sin cambio de JSON, migración ni ruta; dos pruebas HTTP nuevas; rama `chore/project-billing-plan-debt-681`, tarjeta https://trello.com/c/7CA6aWNo.
 - 2026-12-22 — **Compras cierra la deuda de la 615: el costo externo mira el vínculo vigente del proveedor, el alta de mayorista responde `cost_from_wholesaler` antes de la forma del cuerpo, el `DELETE` de un vínculo toma el candado de la variante y `SupplierCost` agrupa costo y moneda.**
   Sin migración ni ruta nueva; rama `chore/supplier-debt-680`, tarjeta https://trello.com/c/LoMsluYd.
 - 2026-12-22 — **Compras lista los productos emparejados sólo por código y deja confirmarlos o separarlos (`GET /product-reviews`, `POST …/confirm`, `POST …/split`) sin mover stock, corrigiendo las órdenes confirmadas sin recepción iniciada.**
