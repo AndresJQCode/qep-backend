@@ -7255,7 +7255,8 @@ cliente. Todo es de `projects.manage` (la política de la ruta más `ProjectQuot
   conservado ya no aplica (pasa a `Fixed`, o quita el hito de aprobación), queda en `null` o `false` sin error; mandarlo explícito sí es 422
   (D-2 del spec). Se guardan dentro de la foto `jsonb` `project_plan_pricing` (`ProjectPricing.CutDay` y `AdvanceRequired`), **sin migración**:
   una cotización anterior no trae las claves y vale `null` y `false`. Durante un despliegue, un pod anterior que reescriba el precio de un
-  borrador perdería los dos campos: el backend sale antes que el frontend, que es el único que los manda (D-1). Una aprobada no los cambia
+  borrador perdería los dos campos (y `PUT /client-view`, que guarda en el mismo objeto, también los perdería en un pod anterior): el
+  backend sale antes que el frontend, que es el único que los manda (D-1). Una aprobada no los cambia
   (el `PUT` responde `quotation.project.stage_invalid`). No cambian los precios, el plan de pagos, el PDF ni el enlace público.
 - `totals.totalWithOptional` es antes de IVA con las fases opcionales (77.500.000 del prototipo); `totals.total`, con IVA y sin ellas.
 
