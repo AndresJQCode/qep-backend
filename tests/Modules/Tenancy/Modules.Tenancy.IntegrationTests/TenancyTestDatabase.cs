@@ -207,6 +207,15 @@ internal static class TenancyTestDatabase
         await command.ExecuteNonQueryAsync(CancellationToken.None);
     }
 
+    /// <summary>Corre una consulta escalar que devuelve un conteo (<c>SELECT count(*) ...</c>) contra esa base.</summary>
+    internal static async Task<long> CountAsync(string connectionString, string sql)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = new NpgsqlCommand(sql, connection);
+        return (long)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+    }
+
     /// <summary>La base de una prueba en el servidor compartido.</summary>
     public sealed class TestDatabase(PostgreSqlContainer server, string name) : IAsyncDisposable
     {

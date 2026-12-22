@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-22 — **El reparador de «Lista base» omite al tenant cuya eliminación se pidió después de leer la lista, y el puerto `IRoleSeedTenantSource` pasa a `IStartupSeedTenantSource`; el fallo transitorio de activación queda como riesgo aceptado en la regla de Mayorista.**
+  Sin migración ni contrato; rama `chore/base-price-list-repair-leftovers-622`, tarjeta https://trello.com/c/9WfIJSdo.
 - 2026-12-22 — **Los tenants de semilla con `wholesale` y los prendidos por un pod viejo reciben «Lista base» en el arranque, sin revivir la que el tenant borró (marca por tenant).**
   Migración sólo aditiva (`AddBasePriceListSeeds`), sin contrato; rama `fix/wholesale-base-price-list-seed-596`, tarjeta https://trello.com/c/Mc7gSXTi, deuda `9WfIJSdo`.
 - 2026-12-22 — **Editar sólo la nota de un registro del cronómetro de más de 1440 min ya responde 200 (los minutos sin cambio pasan; cambiarlos a más de 1440 sigue en 422, ahora desde el dominio y después de `not_owner`, 404, `paused` y `future_date`); `date`, `minutes` y `note` se agrupan en `TimeEntryValues`.**

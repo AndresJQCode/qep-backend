@@ -203,7 +203,7 @@ public sealed class TenantDeletionPersistenceTests
 
     // Si un arranque cae entre el purgador de Authorization y el cierre, la siembra no puede volver a crear roles.
     [Fact]
-    public async Task TheRoleSeedSourceSkipsATenantBeingDeleted()
+    public async Task TheStartupSeedSourceSkipsATenantBeingDeleted()
     {
         await using var database = await StartDatabaseAsync();
         using var factory = new TenantModulesApiTests.QepApiFactory(
@@ -225,7 +225,7 @@ public sealed class TenantDeletionPersistenceTests
         broken.Fail("boom");
         repository.Add(broken);
         await SaveAsync(scope);
-        var source = scope.ServiceProvider.GetRequiredService<IRoleSeedTenantSource>();
+        var source = scope.ServiceProvider.GetRequiredService<IStartupSeedTenantSource>();
 
         var all = await source.ListTenantIdsAsync(TestContext.Current.CancellationToken);
         var withModule = await source.ListTenantIdsWithModuleAsync(module, TestContext.Current.CancellationToken);
