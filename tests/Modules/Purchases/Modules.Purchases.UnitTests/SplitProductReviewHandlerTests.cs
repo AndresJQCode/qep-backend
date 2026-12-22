@@ -76,13 +76,22 @@ public sealed class SplitProductReviewHandlerTests
     private static IReadOnlyList<string> KeysOf(ValidationException exception) =>
         [.. exception.Errors.Select(error => error.PropertyName).Order(StringComparer.Ordinal)];
 
-    // Una orden vinculada confirmada con una línea de ese origen en ese producto (la que llegó por código).
-    private PurchaseOrder ConfirmedOrderWith(Guid variantId, Guid supplierVariantId)
+    // Una orden vinculada confirmada de ese proveedor con una línea de ese origen en ese producto (la que llegó por código).
+    private PurchaseOrder ConfirmedOrderWith(Guid variantId, Guid supplierVariantId, Guid supplierId)
     {
-        var order = PurchaseOrderTestData.SentLinkedOrder([
-            new PurchaseOrderLineDraft(
-                null, "SKU-1", "Camiseta", 2m, 10000m, 19m, new LinkedLinePrice(supplierVariantId, 12500m, 4.8m, 11900m)),
-        ]);
+        var order = PurchaseOrder.Create(
+            TenantId,
+            "OC-0007",
+            supplierId,
+            PurchaseOrderTestData.SupplierTenantId,
+            "COP",
+            null,
+            [new PurchaseOrderLineDraft(
+                null, "SKU-1", "Camiseta", 2m, 10000m, 19m, new LinkedLinePrice(supplierVariantId, 12500m, 4.8m, 11900m))],
+            PurchaseOrderTestData.MemberId,
+            Now);
+        order.SendToWholesaler(
+            PurchaseOrderTestData.LinkedOrderId, "PED-0042", PurchaseOrderTestData.SnapshotOf(order), PurchaseOrderTestData.MemberId, Now);
         order.ApplyWholesalerApproval([PurchaseOrderTestData.FinalOf(order.Lines[0])], Now);
         Assert.True(order.LinkLineToCatalog(order.Lines[0].Id, variantId, created: false));
         return _orders.Seed(order);
@@ -121,8 +130,8 @@ public sealed class SplitProductReviewHandlerTests
         var staysSource = PendingSource(product, created: true);
         var moved = PendingSource(product, days: 1);
         // Dos órdenes con el mismo origen en el mismo producto: una confirmada y otra ya recibida.
-        var confirmed = ConfirmedOrderWith(product.VariantId, moved.SupplierVariantId);
-        var received = ConfirmedOrderWith(product.VariantId, moved.SupplierVariantId);
+        var confirmed = ConfirmedOrderWith(product.VariantId, moved.SupplierVariantId, moved.SupplierId);
+        var received = ConfirmedOrderWith(product.VariantId, moved.SupplierVariantId, moved.SupplierId);
         received.Receive(PurchaseOrderTestData.MemberId, Now.AddHours(1));
         var (version, receivedVersion) = (confirmed.Version, received.Version);
 
@@ -139,13 +148,34 @@ public sealed class SplitProductReviewHandlerTests
         Assert.Contains(staysSource.SupplierVariantId, _links.Links.Select(link => link.SupplierVariantId!.Value));
     }
 
+    // Dos proveedores con el mismo supplierVariantId (el id es del mayorista de cada uno): cada orden se corrige sólo con el movimiento
+    // de su proveedor, y la clave repetida no hace fallar nada.
+    [Fact]
+    public async Task EachOrderIsMovedOnlyByTheMoveOfItsSupplier()
+    {
+        var product = _catalog.Add("001", "Guante nitrilo M", 0m);
+        var existing = _catalog.Add("002", "Guante vinilo", 0m);
+        var first = PendingSource(product, created: true);
+        var second = new UnlinkedSource(
+            product.VariantId, Guid.CreateVersion7(), first.SupplierVariantId, null, false, Now.AddDays(1), "001", "Producto 001", "COP", 100m);
+        _orders.UnlinkedSources.Add(second);
+        var ofFirst = ConfirmedOrderWith(product.VariantId, first.SupplierVariantId, first.SupplierId);
+        var ofSecond = ConfirmedOrderWith(product.VariantId, second.SupplierVariantId, second.SupplierId);
+
+        await RunAsync(product.VariantId, [MoveToNew(first, "Guante nitrilo L", "001-2"), MoveTo(second, existing.VariantId)]);
+
+        var created = Assert.Single(_writer.Existing).Value;
+        Assert.Equal(created, ofFirst.Lines[0].VariantId!.Value);
+        Assert.Equal(existing.VariantId, ofSecond.Lines[0].VariantId!.Value);
+    }
+
     [Fact]
     public async Task AnOrderWithAStartedReceptionIsNotTouched()
     {
         var product = _catalog.Add("001", "Guante nitrilo M", 0m);
         PendingSource(product, created: true);
         var moved = PendingSource(product, days: 1);
-        var order = ConfirmedOrderWith(product.VariantId, moved.SupplierVariantId);
+        var order = ConfirmedOrderWith(product.VariantId, moved.SupplierVariantId, moved.SupplierId);
         _started.Started.Add(order.Id.Value);
         var version = order.Version;
 

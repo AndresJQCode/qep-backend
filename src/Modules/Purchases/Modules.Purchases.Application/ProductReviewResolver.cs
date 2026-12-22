@@ -283,8 +283,9 @@ public sealed class ProductReviewResolver(
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
+        // El supplierVariantId es del mayorista de cada proveedor: dos proveedores pueden repetirlo, así que la clave es (proveedor, id).
         var targets = moves.ToDictionary(
-            move => move.SupplierVariantId, move => destinations[(move.SupplierId, move.SupplierVariantId)].VariantId);
+            move => (move.SupplierId, move.SupplierVariantId), move => destinations[(move.SupplierId, move.SupplierVariantId)].VariantId);
         var confirmed = await orders.ListConfirmedByVariantForUpdateAsync(tenantId, variantId, cancellationToken);
         if (confirmed.Count == 0)
         {
@@ -295,7 +296,10 @@ public sealed class ProductReviewResolver(
             tenantId, [.. confirmed.Select(order => order.Id.Value).Order()], cancellationToken);
         foreach (var order in confirmed.Where(order => !started.Contains(order.Id.Value)))
         {
-            if (!order.MoveLinesToVariants(variantId, targets, now))
+            var ofSupplier = targets
+                .Where(pair => pair.Key.SupplierId == order.SupplierId)
+                .ToDictionary(pair => pair.Key.SupplierVariantId, pair => pair.Value);
+            if (!order.MoveLinesToVariants(variantId, ofSupplier, now))
             {
                 continue;
             }
