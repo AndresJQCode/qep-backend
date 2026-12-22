@@ -121,6 +121,55 @@ public sealed class InAppProjectMilestoneDueTests
         Assert.All(publisher.Published, notice => Assert.Equal((tenantId, "notificationsChanged"), (notice.TenantId, notice.Kind)));
     }
 
+    // CA-2: the key is the charge. The same body in two messages with different ids leaves one entry per member and one live notice each.
+    [Fact]
+    public async Task ARepublishedEventAddsNoSecondEntry()
+    {
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        var publisher = new RecordingMemberPublisher();
+        using var factory = NewFactory(connectionString, publisher);
+        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var owner = await MemberIdOfAsync(connectionString, tenantId, ownerUserId);
+        await SeedRoleAsync(connectionString, tenantId, "cobranza", "projects.billing.manage");
+        var (billing, _) = await SeedMemberAsync(connectionString, tenantId, "Cobranza");
+        await SetMembershipAsync(connectionString, billing, "cobranza", "Active");
+        var payload = DuePayload(tenantId, Guid.CreateVersion7());
+        await InsertOutboxAsync(connectionString, DueEvent, payload);
+        await DrainAsync(factory, Consumer);
+
+        var again = await InsertOutboxAsync(connectionString, DueEvent, payload);
+        await DrainAsync(factory, Consumer);
+
+        Assert.Equal(new[] { owner, billing }.Order(), (await EntriesAsync(connectionString, tenantId)).Select(entry => entry.MemberId).Order());
+        Assert.Equal(2, publisher.Published.Count);
+        Assert.NotNull((await FindInboxAsync(connectionString, Consumer, again))!.ProcessedAt);
+    }
+
+    // The milestone ids repeat between quotations: another charge of another project with the same milestone id is another notice.
+    [Fact]
+    public async Task TheSameMilestoneIdInAnotherProjectNotifiesToo()
+    {
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        using var factory = NewFactory(connectionString, new RecordingMemberPublisher());
+        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var owner = await MemberIdOfAsync(connectionString, tenantId, ownerUserId);
+        var milestoneId = Guid.CreateVersion7();
+        var first = Guid.CreateVersion7();
+        var second = Guid.CreateVersion7();
+        await InsertOutboxAsync(connectionString, DueEvent, DuePayload(tenantId, first, Guid.CreateVersion7(), milestoneId));
+        await InsertOutboxAsync(connectionString, DueEvent, DuePayload(tenantId, second, Guid.CreateVersion7(), milestoneId));
+
+        await DrainAsync(factory, Consumer);
+
+        var entries = await EntriesAsync(connectionString, tenantId);
+        Assert.All(entries, entry => Assert.Equal(owner, entry.MemberId));
+        Assert.Equal(
+            new[] { $"project-milestone-due:{first:D}", $"project-milestone-due:{second:D}" }.Order(StringComparer.Ordinal),
+            entries.Select(entry => entry.DedupeKey).Order(StringComparer.Ordinal));
+    }
+
     [Fact]
     public async Task WithNobodyToTellTheMessageIsProcessedWithNoEntry()
     {
