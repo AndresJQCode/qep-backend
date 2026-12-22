@@ -84,6 +84,11 @@ internal static class PurchasesRegistration
         services.AddScoped<
             IQueryHandler<Modules.Purchases.Application.ListLinkCandidatesQuery, Modules.Purchases.Application.LinkCandidatesDto>,
             Modules.Purchases.Application.ListLinkCandidatesHandler>();
+        // Tarjeta 615: los proveedores de un producto. El lector los arma para el GET y, más adelante, para las escrituras.
+        services.AddScoped<Modules.Purchases.Application.ProductSuppliersReader>();
+        services.AddScoped<
+            IQueryHandler<Modules.Purchases.Application.ListProductSuppliersQuery, Modules.Purchases.Application.ProductSuppliersDto>,
+            Modules.Purchases.Application.ListProductSuppliersHandler>();
         services.AddScoped<Modules.Purchases.Application.CreatedProductImageCopier>();
         services.AddScoped<Modules.Purchases.Application.WholesaleOrderEventApplier>();
         services.AddScoped<Modules.Purchases.Application.WmsInboundClosedApplier>();
@@ -104,6 +109,8 @@ internal static class PurchasesRegistration
         services.AddScoped<Modules.Purchases.Application.IReceivingModeReader, PurchasesReceivingModeReader>();
         // Tarjeta 611: el existente propio de los candidatos para vincular, leído del WMS por nombre (sql-entre-modulos).
         services.AddScoped<Modules.Purchases.Application.IPurchasesStockReader, PurchasesStockReader>();
+        // Tarjeta 615: lo que entró de cada proveedor, leído del ledger del WMS por nombre (sql-entre-modulos).
+        services.AddScoped<Modules.Purchases.Application.IPurchasesReceiptsReader, PurchasesReceiptsReader>();
         // Mayorista fase 3: el catálogo del mayorista, su motor de pedidos (por un scope propio por llamada) y el catálogo propio
         // para la confirmación, enrolado en la transacción del inbox de Compras.
         services.AddScoped<Modules.Purchases.Application.IWholesaleCatalog, PurchasesWholesaleCatalog>();

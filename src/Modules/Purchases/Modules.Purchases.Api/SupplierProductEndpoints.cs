@@ -42,8 +42,23 @@ public static class SupplierProductEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // Tarjeta 615: los proveedores de un producto propio. Lo lee quien ve órdenes; 404 si el producto no es del tenant. El costo de
+        // un mayorista viaja nulo (no falla) si ocultó los precios o la relación no está activa.
+        endpoints
+            .MapGroup("/api/v1/tenants/{tenantId:guid}/purchases/products")
+            .WithTags("Purchases")
+            .MapGet("/{productId:guid}/suppliers", ListProductSuppliersAsync)
+            .RequireAuthorization(PurchasesPermissions.OrderRead)
+            .Produces<ProductSuppliersDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         return endpoints;
     }
+
+    private static async Task<IResult> ListProductSuppliersAsync(
+        Guid tenantId, Guid productId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new ListProductSuppliersQuery(tenantId, productId), cancellationToken));
 
     private static async Task<IResult> LinkAsync(
         Guid tenantId, LinkSupplierProductRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
