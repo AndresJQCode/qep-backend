@@ -289,6 +289,26 @@ public sealed class SplitProductReviewHandlerTests
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
+    // Otra persona toma el código entre la consulta y el alta: el catálogo no lo ve al consultar, pero el alta lo rechaza. Es el mismo 409,
+    // en el campo de su movimiento, y no se guarda nada (el producto del primer movimiento se deshace con la transacción).
+    [Fact]
+    public async Task ACodeTakenBetweenTheCheckAndTheCreationIs409OnItsMove()
+    {
+        var product = _fixture.Catalog.Add("001", "Guante nitrilo M", 0m);
+        var first = PendingSource(product, created: true);
+        var second = PendingSource(product, days: 1);
+        _fixture.Writer.Existing["001-3"] = Guid.CreateVersion7();
+
+        var taken = await Assert.ThrowsAsync<OwnCodeTakenException>(() => RunAsync(
+            product.VariantId, [MoveToNew(first, "A", "001-2"), MoveToNew(second, "B", "001-3")]));
+
+        Assert.Equal(PurchasesErrorCodes.OwnCodeTaken, taken.Code);
+        Assert.Equal(["moves[1].newProduct.code"], taken.FieldErrors.Keys.ToArray());
+        Assert.IsAssignableFrom<BuildingBlocks.Domain.DomainException>(taken.InnerException);
+        Assert.Equal(0, _fixture.UnitOfWork.Saves);
+        Assert.Empty(_fixture.Links.Links);
+    }
+
     [Fact]
     public async Task AMoveOfASourceThatIsNotPendingIs409()
     {
