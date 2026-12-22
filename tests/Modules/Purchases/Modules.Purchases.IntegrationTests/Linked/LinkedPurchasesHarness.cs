@@ -114,8 +114,23 @@ internal static class LinkedPurchasesHarness
     /// </summary>
     public static async Task<LinkedWorld> NewWorldAsync(PurchasesApiHarness.QepApiFactory factory)
     {
-        var wholesalerTenant = await NewTenantAsync(factory, "mayorista", "Mayorista Central");
         var buyerTenant = await NewTenantAsync(factory, "distribuidor", BuyerName);
+        return await BuildWorldAsync(factory, buyerTenant, "mayorista", "Mayorista Central");
+    }
+
+    /// <summary>
+    /// Tarjeta 611: un segundo mayorista para <b>el mismo distribuidor</b> de <paramref name="first"/>: su propio tenant, catálogo
+    /// (los mismos tres códigos que el primero), lista, empresa e invitación aceptada vinculando el tenant del distribuidor, y el
+    /// proveedor vinculado que esa aceptación le deja. Sirve para dos productos con el mismo código en dos mayoristas. El mundo
+    /// devuelto trae su propio cliente del distribuidor: se libera por separado.
+    /// </summary>
+    public static Task<LinkedWorld> AddWholesalerAsync(PurchasesApiHarness.QepApiFactory factory, LinkedWorld first) =>
+        BuildWorldAsync(factory, first.BuyerTenant, "mayorista-andina", "Mayorista Andina");
+
+    private static async Task<LinkedWorld> BuildWorldAsync(
+        PurchasesApiHarness.QepApiFactory factory, PurchasesTestTenant buyerTenant, string wholesalerLabel, string wholesalerName)
+    {
+        var wholesalerTenant = await NewTenantAsync(factory, wholesalerLabel, wholesalerName);
         var wholesaler = CreateWholesaler(factory, wholesalerTenant);
         var buyer = CreateBuyer(factory, buyerTenant);
 
@@ -206,7 +221,8 @@ internal static class LinkedPurchasesHarness
             {
                 name = "Mayorista Central SAS",
                 bankAccounts = new[] { new { bankName = "Bancolombia", accountNumber = "123456789", currency = "COP" } },
-                taxId = "900111222",
+                // Distinto en cada mayorista: el proveedor vinculado que recibe el distribuidor es único por documento en su tenant.
+                taxId = $"9{Random.Shared.NextInt64(100_000_000, 999_999_999)}",
                 country = "CO",
                 documentType = "NIT",
                 phone = "3001234567",
