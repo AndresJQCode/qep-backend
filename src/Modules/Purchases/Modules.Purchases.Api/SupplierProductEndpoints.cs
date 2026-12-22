@@ -27,8 +27,29 @@ public static class SupplierProductEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // El alta: con un producto propio (variantId) o con uno nuevo que se crea cuando el mayorista confirme (newProduct). 201 sin
+        // Location: no hay GET del recurso, el vínculo se lee en el catálogo del mayorista. 409 si ya está vinculado (con su ownProduct)
+        // o si el código propio está en uso.
+        endpoints
+            .MapGroup("/api/v1/tenants/{tenantId:guid}/purchases/supplier-products")
+            .WithTags("Purchases")
+            .MapPost("/", LinkAsync)
+            .RequireAuthorization(PurchasesPermissions.OrderManage)
+            .Accepts<LinkSupplierProductRequest>("application/json")
+            .Produces<SupplierProductDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         return endpoints;
     }
+
+    private static async Task<IResult> LinkAsync(
+        Guid tenantId, LinkSupplierProductRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Json(
+            await dispatcher.SendAsync(LinkSupplierProductCommand.From(tenantId, request), cancellationToken),
+            statusCode: StatusCodes.Status201Created);
 
     private static async Task<IResult> ListLinkCandidatesAsync(
         Guid tenantId,

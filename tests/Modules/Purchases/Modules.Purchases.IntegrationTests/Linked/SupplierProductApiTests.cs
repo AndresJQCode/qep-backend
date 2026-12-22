@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Modules.Purchases.Application;
+using Modules.Purchases.Domain;
 using Modules.Wms.Application;
 using Qep.Testing;
 using static Modules.Purchases.IntegrationTests.PurchasesApiHarness;
@@ -61,6 +62,175 @@ public sealed class SupplierProductApiTests(SharedPurchasesHost host) : IClassFi
         var withoutStock = (await world.Buyer.GetFromJsonAsync<LinkCandidatesDto>(CandidatesUrl(world, world.VariantA, "guante"), Ct))!;
         Assert.All(withoutStock.Items, item => Assert.Null(item.Stock));
     }
+
+    [Fact]
+    public async Task LinkingToAnOwnProductShowsItInTheCatalog()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        var own = await CreateVariantAsync(world.Buyer, world.BuyerTenant.TenantId, "SEG-008", "Guante nitrilo M (par)", null);
+        var body = new { supplierId = world.SupplierId, supplierVariantId = world.VariantA, variantId = own };
+
+        var response = await PostLinkAsync(world.Buyer, world.BuyerTenant.TenantId, body, "SupplierProduct_vincular_producto_propio_201.json");
+
+        Assert.True(response.StatusCode == HttpStatusCode.Created, await BodyAsync(response));
+        Assert.Null(response.Headers.Location);
+        var created = (await response.Content.ReadFromJsonAsync<SupplierProductDto>(Ct))!;
+        Assert.Equal((world.SupplierId, world.VariantA), (created.SupplierId, created.SupplierVariantId));
+        Assert.Equal(new OwnProductDto(own, "SEG-008", "Guante nitrilo M (par)", false), created.OwnProduct);
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, world.CatalogUrl());
+        var catalogResponse = await world.Buyer.SendAsync(request, Ct);
+        await ApiEvidence.WriteAsync("SupplierProduct_catalogo_con_producto_propio_200.json", request, null, catalogResponse);
+        var page = (await catalogResponse.Content.ReadFromJsonAsync<SupplierCatalogPageDto>(Ct))!;
+        Assert.Equal(created.OwnProduct, page.Items.Single(item => item.VariantId == world.VariantA).OwnProduct);
+        Assert.All(page.Items.Where(item => item.VariantId != world.VariantA), item => Assert.Null(item.OwnProduct));
+        // El null viaja explícito: la pantalla distingue «sin vincular» de «campo que no existe».
+        using var document = JsonDocument.Parse(await catalogResponse.Content.ReadAsStringAsync(Ct));
+        Assert.All(
+            document.RootElement.GetProperty("items").EnumerateArray().Where(item => item.GetProperty("variantId").GetGuid() != world.VariantA),
+            item => Assert.Equal(JsonValueKind.Null, item.GetProperty("ownProduct").ValueKind));
+    }
+
+    // CA-2: un producto nuevo no se crea en el alta, queda pendiente hasta que el mayorista confirme.
+    [Fact]
+    public async Task ANewProductIsPendingUntilTheWholesalerConfirms()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        var buyerTenant = world.BuyerTenant.TenantId;
+        var body = new { supplierId = world.SupplierId, supplierVariantId = world.VariantA, newProduct = new { name = "Aceite nuevo", code = "ACE-1-2" } };
+
+        var response = await PostLinkAsync(world.Buyer, buyerTenant, body, "SupplierProduct_vincular_producto_nuevo_201.json");
+
+        Assert.True(response.StatusCode == HttpStatusCode.Created, await BodyAsync(response));
+        var created = (await response.Content.ReadFromJsonAsync<SupplierProductDto>(Ct))!;
+        Assert.Equal(new OwnProductDto(null, "ACE-1-2", "Aceite nuevo", true), created.OwnProduct);
+        Assert.Equal(
+            0,
+            await ScalarAsync<int>(
+                Factory,
+                $"""SELECT count(*)::int AS "Value" FROM catalog.product_variants WHERE tenant_id = {buyerTenant} AND code = 'ACE-1-2'"""));
+        // El catálogo lo dibuja pendiente, con el código y el nombre elegidos.
+        var page = (await world.Buyer.GetFromJsonAsync<SupplierCatalogPageDto>(world.CatalogUrl(), Ct))!;
+        Assert.Equal(created.OwnProduct, page.Items.Single(item => item.VariantId == world.VariantA).OwnProduct);
+    }
+
+    [Fact]
+    public async Task LinkingTwiceIs409WithTheLinkedProduct()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        var buyerTenant = world.BuyerTenant.TenantId;
+        var first = await CreateVariantAsync(world.Buyer, buyerTenant, "SEG-008", "Guante nitrilo M (par)", null);
+        var second = await CreateVariantAsync(world.Buyer, buyerTenant, "SEG-009", "Guante nitrilo L (par)", null);
+        await EnsureCreatedAsync(await PostLinkAsync(
+            world.Buyer, buyerTenant, new { supplierId = world.SupplierId, supplierVariantId = world.VariantA, variantId = first }));
+
+        var response = await PostLinkAsync(
+            world.Buyer,
+            buyerTenant,
+            new { supplierId = world.SupplierId, supplierVariantId = world.VariantA, variantId = second },
+            "SupplierProduct_ya_vinculado_409.json");
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        using var problem = JsonDocument.Parse(await BodyAsync(response));
+        Assert.Equal(PurchasesErrorCodes.SupplierProductAlreadyLinked, problem.RootElement.GetProperty("code").GetString());
+        var own = problem.RootElement.GetProperty("ownProduct");
+        Assert.Equal((first, "SEG-008", false), (own.GetProperty("variantId").GetGuid(), own.GetProperty("code").GetString(), own.GetProperty("pending").GetBoolean()));
+    }
+
+    [Fact]
+    public async Task ACodeInUseIs409OnNewProductCode()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        var buyerTenant = world.BuyerTenant.TenantId;
+        await CreateVariantAsync(world.Buyer, buyerTenant, "ACE-1", "Aceite de cocina propio", null);
+
+        var response = await PostLinkAsync(
+            world.Buyer,
+            buyerTenant,
+            new { supplierId = world.SupplierId, supplierVariantId = world.VariantA, newProduct = new { name = "Aceite nuevo", code = "ACE-1" } },
+            "SupplierProduct_codigo_en_uso_409.json");
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        using var problem = JsonDocument.Parse(await BodyAsync(response));
+        Assert.Equal(PurchasesErrorCodes.OwnCodeTaken, problem.RootElement.GetProperty("code").GetString());
+        Assert.True(problem.RootElement.GetProperty("errors").TryGetProperty("newProduct.code", out _));
+        Assert.Equal(0, await LinkCountAsync(buyerTenant, world.SupplierId));
+    }
+
+    // CA-3: dos altas a la vez del mismo producto del proveedor dejan una fila; la otra responde 409 con el ganador.
+    [Fact]
+    public async Task TwoLinksAtTheSameTimeLeaveOneAndTheOtherIs409()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        var buyerTenant = world.BuyerTenant.TenantId;
+        var first = await CreateVariantAsync(world.Buyer, buyerTenant, "SEG-008", "Guante nitrilo M (par)", null);
+        var second = await CreateVariantAsync(world.Buyer, buyerTenant, "SEG-009", "Guante nitrilo L (par)", null);
+
+        var responses = await Task.WhenAll(
+            Task.Run(() => PostLinkAsync(
+                world.Buyer, buyerTenant, new { supplierId = world.SupplierId, supplierVariantId = world.VariantA, variantId = first }), Ct),
+            Task.Run(() => PostLinkAsync(
+                world.Buyer, buyerTenant, new { supplierId = world.SupplierId, supplierVariantId = world.VariantA, variantId = second }), Ct));
+
+        Assert.Equal(
+            [HttpStatusCode.Created, HttpStatusCode.Conflict],
+            responses.Select(response => response.StatusCode).Order());
+        Assert.Equal(1, await LinkCountAsync(buyerTenant, world.SupplierId));
+        var winner = await ScalarAsync<Guid>(
+            Factory,
+            $"""SELECT variant_id AS "Value" FROM purchases.supplier_products WHERE tenant_id = {buyerTenant} AND supplier_id = {world.SupplierId}""");
+        using var problem = JsonDocument.Parse(await BodyAsync(responses.Single(response => response.StatusCode == HttpStatusCode.Conflict)));
+        Assert.Equal(PurchasesErrorCodes.SupplierProductAlreadyLinked, problem.RootElement.GetProperty("code").GetString());
+        Assert.Equal(winner, problem.RootElement.GetProperty("ownProduct").GetProperty("variantId").GetGuid());
+    }
+
+    // CA-7: otro tenant (con el permiso en el suyo) o quien sólo lee: 403 en las tres rutas, nunca 404.
+    [Fact]
+    public async Task AnotherTenantOrAReaderIs403()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        var buyerTenant = world.BuyerTenant.TenantId;
+        var own = await CreateVariantAsync(world.Buyer, buyerTenant, "SEG-008", "Guante nitrilo M (par)", null);
+        using var otherTenant = CreateClient(
+            Factory, world.WholesalerTenant.SubjectId, world.WholesalerTenant.TenantId, PurchasesPermissions.OrderManage, PurchasesPermissions.OrderRead);
+        using var reader = CreateReader(Factory, world.BuyerTenant);
+        var body = new { supplierId = world.SupplierId, supplierVariantId = world.VariantA, variantId = own };
+
+        var evidence = await PostLinkAsync(otherTenant, buyerTenant, body, "SupplierProduct_otro_tenant_403.json");
+
+        Assert.Equal(HttpStatusCode.Forbidden, evidence.StatusCode);
+        foreach (var client in new[] { otherTenant, reader })
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, (await PostLinkAsync(client, buyerTenant, body)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(CandidatesUrl(world, world.VariantA), Ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(world.CatalogUrl(), Ct)).StatusCode);
+        }
+
+        Assert.Equal(0, await LinkCountAsync(buyerTenant, world.SupplierId));
+    }
+
+    private static async Task<HttpResponseMessage> PostLinkAsync(HttpClient client, Guid tenantId, object body, string? evidence = null)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/tenants/{tenantId}/purchases/supplier-products")
+        {
+            Content = JsonContent.Create(body),
+        };
+        var response = await client.SendAsync(request, Ct);
+        if (evidence is not null)
+        {
+            await ApiEvidence.WriteAsync(evidence, request, body, response);
+        }
+
+        return response;
+    }
+
+    private static async Task EnsureCreatedAsync(HttpResponseMessage response) =>
+        Assert.True(response.StatusCode == HttpStatusCode.Created, await BodyAsync(response));
+
+    private Task<int> LinkCountAsync(Guid tenantId, Guid supplierId) =>
+        ScalarAsync<int>(
+            Factory,
+            $"""SELECT count(*)::int AS "Value" FROM purchases.supplier_products WHERE tenant_id = {tenantId} AND supplier_id = {supplierId}""");
 
     private Task InsertLinkAsync(
         Guid tenantId, Guid supplierId, Guid supplierVariantId, string supplierCode, Guid? variantId = null, string? newName = null,

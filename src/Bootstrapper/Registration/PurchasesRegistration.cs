@@ -75,6 +75,9 @@ internal static class PurchasesRegistration
         services.AddScoped<Modules.Purchases.Application.OwnProductResolver>();
         services.AddScoped<Modules.Purchases.Application.OwnCodeSuggester>();
         services.AddScoped<
+            ICommandHandler<Modules.Purchases.Application.LinkSupplierProductCommand, Modules.Purchases.Application.SupplierProductDto>,
+            Modules.Purchases.Application.LinkSupplierProductHandler>();
+        services.AddScoped<
             IQueryHandler<Modules.Purchases.Application.ListLinkCandidatesQuery, Modules.Purchases.Application.LinkCandidatesDto>,
             Modules.Purchases.Application.ListLinkCandidatesHandler>();
         services.AddScoped<Modules.Purchases.Application.WholesaleOrderEventApplier>();

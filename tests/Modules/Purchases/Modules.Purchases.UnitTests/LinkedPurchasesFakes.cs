@@ -86,10 +86,22 @@ internal sealed class FakePurchasesUnitOfWork : IPurchasesUnitOfWork
 
     public int Transactions { get; private set; }
 
+    /// <summary>Corre antes de guardar: una prueba lo usa para que «otra petición» gane la carrera justo antes del guardado.</summary>
+    public Action? OnSave { get; set; }
+
+    /// <summary>Con valor, el guardado lanza esto (el choque de un índice único que traduce el unit of work real).</summary>
+    public Exception? SaveFailure { get; set; }
+
     public Task SaveChangesAsync(CancellationToken cancellationToken)
     {
         // Como EF: con el token ya cancelado no guarda nada.
         cancellationToken.ThrowIfCancellationRequested();
+        OnSave?.Invoke();
+        if (SaveFailure is { } failure)
+        {
+            throw failure;
+        }
+
         Saves++;
         return Task.CompletedTask;
     }

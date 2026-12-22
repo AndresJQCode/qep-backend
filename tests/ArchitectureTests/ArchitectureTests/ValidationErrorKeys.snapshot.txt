@@ -1203,6 +1203,12 @@ Modules.Purchases.Application.CreatePurchaseOrderValidator | <sin nombre> Purcha
 Modules.Purchases.Application.CreatePurchaseOrderValidator | <sin nombre> PurchaseOrderWriteRules | lines[]
 Modules.Purchases.Application.CreatePurchaseOrderValidator | <sin nombre> PurchaseOrderWriteRules | notes
 Modules.Purchases.Application.CreatePurchaseOrderValidator | <sin nombre> PurchaseOrderWriteRules | withholdings[]
+Modules.Purchases.Application.LinkSupplierProductValidator | . | newProduct.code
+Modules.Purchases.Application.LinkSupplierProductValidator | . | newProduct.name
+Modules.Purchases.Application.LinkSupplierProductValidator | . | supplierId
+Modules.Purchases.Application.LinkSupplierProductValidator | . | supplierVariantId
+Modules.Purchases.Application.LinkSupplierProductValidator | . | variantId
+Modules.Purchases.Application.LinkSupplierProductValidator | . | variantId
 Modules.Purchases.Application.ListPurchaseOrdersValidator | . | status
 Modules.Purchases.Application.PreviewPurchaseOrderValidator | . | <sin nombre>
 Modules.Purchases.Application.PreviewPurchaseOrderValidator | <sin nombre> PurchaseOrderWriteRules > freight ChildRules | subtotal

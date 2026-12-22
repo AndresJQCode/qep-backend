@@ -33,3 +33,22 @@ public sealed class OwnCodeTakenException : ResourceConflictException, IHasField
 
     public IReadOnlyDictionary<string, string[]> FieldErrors { get; }
 }
+
+/// <summary>
+/// 409 <c>purchases.supplier_product.already_linked</c>: el producto del proveedor ya tiene un vínculo en el tenant. Lleva el
+/// <c>ownProduct</c> del vínculo ganador para que la pantalla lo muestre sin otra consulta (BFF): es el mismo cuerpo cuando el
+/// vínculo ya estaba y cuando otra alta a la vez lo ganó en el índice único.
+/// </summary>
+public sealed class SupplierProductAlreadyLinkedException : ResourceConflictException, IHasProblemExtensions
+{
+    public SupplierProductAlreadyLinkedException(OwnProductDto ownProduct)
+        : base(PurchasesErrorCodes.SupplierProductAlreadyLinked, "The supplier product is already linked.")
+    {
+        OwnProduct = ownProduct;
+        ProblemExtensions = new Dictionary<string, object?> { ["ownProduct"] = ownProduct };
+    }
+
+    public OwnProductDto OwnProduct { get; }
+
+    public IReadOnlyDictionary<string, object?> ProblemExtensions { get; }
+}
