@@ -25,10 +25,6 @@ public sealed class SplitProductReviewHandlerTests
     private Task<bool> RunAsync(Guid variantId, IReadOnlyList<ProductReviewMove>? moves, Guid? tenantId = null, params string[] permissions) =>
         Handler(tenantId, permissions).HandleAsync(new SplitProductReviewCommand(_fixture.TenantId, variantId, moves), Ct);
 
-    private UnlinkedSource PendingSource(
-        PurchasesVariantRef product, string code = "001", int days = 0, bool created = false, decimal cost = 100m, string currency = "COP") =>
-        _fixture.PendingSource(product, code, days, created, cost, currency);
-
     private static ProductReviewMove MoveTo(UnlinkedSource source, Guid variantId) =>
         new(source.SupplierId, source.SupplierVariantId, variantId, null);
 
@@ -64,9 +60,9 @@ public sealed class SplitProductReviewHandlerTests
     {
         var product = _fixture.Catalog.Add("001", "Guante nitrilo M", 0m);
         var existing = _fixture.Catalog.Add("002", "Guante vinilo", 0m);
-        var stays = PendingSource(product, created: true);
-        var toExisting = PendingSource(product, days: 1);
-        var toNew = PendingSource(product, days: 2, cost: 250m, currency: "USD");
+        var stays = _fixture.PendingSource(product, created: true);
+        var toExisting = _fixture.PendingSource(product, days: 1);
+        var toNew = _fixture.PendingSource(product, days: 2, cost: 250m, currency: "USD");
 
         await RunAsync(product.VariantId, [MoveTo(toExisting, existing.VariantId), MoveToNew(toNew, " Guante nitrilo L ", " 001-2 ")]);
 
@@ -88,8 +84,8 @@ public sealed class SplitProductReviewHandlerTests
     public async Task ConfirmedOrdersNotYetReceivedAreCorrectedAndAudited()
     {
         var product = _fixture.Catalog.Add("001", "Guante nitrilo M", 0m);
-        var staysSource = PendingSource(product, created: true);
-        var moved = PendingSource(product, days: 1);
+        var staysSource = _fixture.PendingSource(product, created: true);
+        var moved = _fixture.PendingSource(product, days: 1);
         // Dos órdenes con el mismo origen en el mismo producto: una confirmada y otra ya recibida.
         var confirmed = ConfirmedOrderWith(product.VariantId, moved.SupplierVariantId, moved.SupplierId);
         var received = ConfirmedOrderWith(product.VariantId, moved.SupplierVariantId, moved.SupplierId);
@@ -116,7 +112,7 @@ public sealed class SplitProductReviewHandlerTests
     {
         var product = _fixture.Catalog.Add("001", "Guante nitrilo M", 0m);
         var existing = _fixture.Catalog.Add("002", "Guante vinilo", 0m);
-        var first = PendingSource(product, created: true);
+        var first = _fixture.PendingSource(product, created: true);
         var second = new UnlinkedSource(
             product.VariantId, Guid.CreateVersion7(), first.SupplierVariantId, null, false, _fixture.Now.AddDays(1), "001", "Producto 001", "COP", 100m);
         _fixture.Orders.UnlinkedSources.Add(second);
@@ -134,8 +130,8 @@ public sealed class SplitProductReviewHandlerTests
     public async Task AnOrderWithAStartedReceptionIsNotTouched()
     {
         var product = _fixture.Catalog.Add("001", "Guante nitrilo M", 0m);
-        PendingSource(product, created: true);
-        var moved = PendingSource(product, days: 1);
+        _fixture.PendingSource(product, created: true);
+        var moved = _fixture.PendingSource(product, days: 1);
         var order = ConfirmedOrderWith(product.VariantId, moved.SupplierVariantId, moved.SupplierId);
         _fixture.Started.Started.Add(order.Id.Value);
         var version = order.Version;
@@ -152,7 +148,7 @@ public sealed class SplitProductReviewHandlerTests
     public async Task ExactlyOneTargetPerMove()
     {
         var product = _fixture.Catalog.Add("001", "Guante nitrilo M", 0m);
-        var source = PendingSource(product);
+        var source = _fixture.PendingSource(product);
         var both = new ProductReviewMove(source.SupplierId, source.SupplierVariantId, Guid.CreateVersion7(), new NewSupplierProductRequest("A", "B"));
         var neither = new ProductReviewMove(source.SupplierId, source.SupplierVariantId, null, null);
 
@@ -169,7 +165,7 @@ public sealed class SplitProductReviewHandlerTests
     {
         var product = _fixture.Catalog.Add("001", "Guante nitrilo M", 0m);
         var other = _fixture.Catalog.Add("002", "Guante vinilo", 0m);
-        var source = PendingSource(product);
+        var source = _fixture.PendingSource(product);
         var move = MoveTo(source, other.VariantId);
 
         var empty = await Assert.ThrowsAsync<ValidationException>(() => RunAsync(product.VariantId, []));
@@ -193,8 +189,8 @@ public sealed class SplitProductReviewHandlerTests
     public async Task AVariantOfAnotherTenantIsAFieldErrorOfItsMove()
     {
         var product = _fixture.Catalog.Add("001", "Guante nitrilo M", 0m);
-        var first = PendingSource(product, created: true);
-        var second = PendingSource(product, days: 1);
+        var first = _fixture.PendingSource(product, created: true);
+        var second = _fixture.PendingSource(product, days: 1);
 
         var failure = await Assert.ThrowsAsync<ValidationException>(() => RunAsync(
             product.VariantId, [MoveToNew(first, "Nuevo", "001-2"), MoveTo(second, Guid.CreateVersion7())]));
@@ -210,9 +206,9 @@ public sealed class SplitProductReviewHandlerTests
     {
         var product = _fixture.Catalog.Add("001", "Guante nitrilo M", 0m);
         _fixture.Catalog.Add("001-2", "Ya existe", 0m);
-        var first = PendingSource(product, created: true);
-        var second = PendingSource(product, days: 1);
-        var third = PendingSource(product, days: 2);
+        var first = _fixture.PendingSource(product, created: true);
+        var second = _fixture.PendingSource(product, days: 1);
+        var third = _fixture.PendingSource(product, days: 2);
 
         // El primero cae en un código en uso del catálogo; en el segundo caso, dos nuevos con el mismo código libre: el segundo lo recibe.
         var inUse = await Assert.ThrowsAsync<OwnCodeTakenException>(() => RunAsync(
@@ -233,7 +229,7 @@ public sealed class SplitProductReviewHandlerTests
     {
         var product = _fixture.Catalog.Add("001", "Guante nitrilo M", 0m);
         var other = _fixture.Catalog.Add("002", "Guante vinilo", 0m);
-        var source = PendingSource(product);
+        var source = _fixture.PendingSource(product);
         var moves = new CountingMoves([.. Enumerable.Repeat(MoveTo(source, other.VariantId), 201)]);
 
         var failure = await Assert.ThrowsAsync<ValidationException>(() => RunAsync(product.VariantId, moves));
@@ -251,7 +247,7 @@ public sealed class SplitProductReviewHandlerTests
     {
         var product = _fixture.Catalog.Add("001", "Guante nitrilo M", 0m);
         var other = _fixture.Catalog.Add("002", "Guante vinilo", 0m);
-        PendingSource(product);
+        _fixture.PendingSource(product);
         var moves = Enumerable.Range(0, 200)
             .Select(_ => new ProductReviewMove(Guid.CreateVersion7(), Guid.CreateVersion7(), other.VariantId, null))
             .ToList();
@@ -295,8 +291,8 @@ public sealed class SplitProductReviewHandlerTests
     public async Task ACodeTakenBetweenTheCheckAndTheCreationIs409OnItsMove()
     {
         var product = _fixture.Catalog.Add("001", "Guante nitrilo M", 0m);
-        var first = PendingSource(product, created: true);
-        var second = PendingSource(product, days: 1);
+        var first = _fixture.PendingSource(product, created: true);
+        var second = _fixture.PendingSource(product, days: 1);
         _fixture.Writer.Existing["001-3"] = Guid.CreateVersion7();
 
         var taken = await Assert.ThrowsAsync<OwnCodeTakenException>(() => RunAsync(
@@ -314,7 +310,7 @@ public sealed class SplitProductReviewHandlerTests
     {
         var product = _fixture.Catalog.Add("001", "Guante nitrilo M", 0m);
         var other = _fixture.Catalog.Add("002", "Guante vinilo", 0m);
-        var pending = PendingSource(product);
+        var pending = _fixture.PendingSource(product);
         var stranger = new ProductReviewMove(Guid.CreateVersion7(), Guid.CreateVersion7(), other.VariantId, null);
 
         var conflict = await Assert.ThrowsAsync<ResourceConflictException>(
@@ -332,7 +328,7 @@ public sealed class SplitProductReviewHandlerTests
         var product = _fixture.Catalog.Add("001", "Guante nitrilo M", 0m);
         var source = new UnlinkedSource(product.VariantId, supplierId, Guid.CreateVersion7(), null, false, _fixture.Now, "001", "Guante", "COP", 100m);
         _fixture.Orders.UnlinkedSources.Add(source);
-        PendingSource(product, created: true);
+        _fixture.PendingSource(product, created: true);
         _fixture.Wholesale.Images[source.SupplierVariantId] = new PurchasesLineImage(null, null);
         var copiedAfterCommit = new List<int>();
         var images = new CommitAwareImages(_fixture.UnitOfWork, copiedAfterCommit, fails: true);
@@ -354,7 +350,7 @@ public sealed class SplitProductReviewHandlerTests
     {
         var product = _fixture.Catalog.Add("001", "Guante nitrilo M", 0m);
         var other = _fixture.Catalog.Add("002", "Guante vinilo", 0m);
-        var source = PendingSource(product);
+        var source = _fixture.PendingSource(product);
 
         await Assert.ThrowsAsync<RequestForbiddenException>(
             () => RunAsync(product.VariantId, [MoveTo(source, other.VariantId)], tenantId: Guid.CreateVersion7()));

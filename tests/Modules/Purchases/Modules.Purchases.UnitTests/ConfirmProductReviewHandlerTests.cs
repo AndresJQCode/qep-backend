@@ -25,15 +25,12 @@ public sealed class ConfirmProductReviewHandlerTests
     private Task<bool> RunAsync(Guid variantId, Guid? tenantId = null, params string[] permissions) =>
         Handler(tenantId, permissions).HandleAsync(new ConfirmProductReviewCommand(_fixture.TenantId, variantId), Ct);
 
-    private UnlinkedSource PendingSource(PurchasesVariantRef product, string code = "001", int days = 0, bool created = false) =>
-        _fixture.PendingSource(product, code, days, created);
-
     [Fact]
     public async Task EverySourceIsLinkedToTheProductAndAudited()
     {
         var product = _fixture.Catalog.Add("001", "Guante nitrilo M", 0m);
-        var creator = PendingSource(product, created: true);
-        var matched = PendingSource(product, days: 1);
+        var creator = _fixture.PendingSource(product, created: true);
+        var matched = _fixture.PendingSource(product, days: 1);
 
         await RunAsync(product.VariantId);
 
@@ -57,7 +54,7 @@ public sealed class ConfirmProductReviewHandlerTests
     public async Task AnOrphanLinkIsReused()
     {
         var product = _fixture.Catalog.Add("001", "Guante nitrilo M", 0m);
-        var source = PendingSource(product);
+        var source = _fixture.PendingSource(product);
         // El vínculo huérfano: apunta a una variante propia que ya no existe. Se completa en vez de crear otro.
         var orphan = _fixture.Links.Seed(SupplierProduct.LinkedTo(
             _fixture.TenantId, source.SupplierId, source.SupplierVariantId, "VIEJO", Guid.CreateVersion7(), _fixture.Now.AddDays(-30)));
@@ -94,7 +91,7 @@ public sealed class ConfirmProductReviewHandlerTests
     public async Task AReviewResolvedWhileWaitingIs409AndSavesNothing()
     {
         var product = _fixture.Catalog.Add("001", "Guante nitrilo M", 0m);
-        PendingSource(product);
+        _fixture.PendingSource(product);
         _fixture.Links.AfterLock = () => _fixture.Orders.UnlinkedSources.Clear();
 
         var conflict = await Assert.ThrowsAsync<ResourceConflictException>(() => RunAsync(product.VariantId));
@@ -110,7 +107,7 @@ public sealed class ConfirmProductReviewHandlerTests
     public async Task ASourceLinkedByAnotherRouteIs409Resolved()
     {
         var product = _fixture.Catalog.Add("001", "Guante nitrilo M", 0m);
-        PendingSource(product);
+        _fixture.PendingSource(product);
         _fixture.UnitOfWork.SaveFailure = new SupplierProductLinkConflictException(new InvalidOperationException("23505"));
 
         var conflict = await Assert.ThrowsAsync<ResourceConflictException>(() => RunAsync(product.VariantId));
@@ -122,7 +119,7 @@ public sealed class ConfirmProductReviewHandlerTests
     public async Task ConfirmingNeedsOrderManageInTheActiveTenant()
     {
         var product = _fixture.Catalog.Add("001", "Guante nitrilo M", 0m);
-        PendingSource(product);
+        _fixture.PendingSource(product);
 
         await Assert.ThrowsAsync<RequestForbiddenException>(() => RunAsync(product.VariantId, tenantId: Guid.CreateVersion7()));
         await Assert.ThrowsAsync<RequestForbiddenException>(
