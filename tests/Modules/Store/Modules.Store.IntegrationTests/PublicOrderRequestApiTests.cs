@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using BuildingBlocks.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -176,6 +177,55 @@ public sealed class PublicOrderRequestApiTests
         rig.Captcha.Passes = true;
         var receipt = await CreatedAsync(await SubmitAsync(rig, Body(rig)));
         Assert.EndsWith("0001", (string)receipt["number"]!, StringComparison.Ordinal);
+    }
+
+    // La fusión confirma entre que la tienda resuelve al cliente y Quotations guarda el pedido: el comprador no eligió cliente, así que se
+    // vuelve a resolver y el pedido entra. El exclusivo a mano hace de fusión; el segundo pedido queda en cola detrás.
+    [Fact]
+    public async Task AnOrderWhoseCustomerIsMergedMidwayGoesOutOnAnotherCustomer()
+    {
+        await using var rig = await OpenRigAsync();
+        var first = await CreatedAsync(await SubmitAsync(rig, Body(rig)));
+        var mergedId = (await LoadOrderAsync(rig, (Guid)first["id"]!)).ClientId;
+        var survivor = await CreatedAsync(await SubmitAsync(rig, Body(rig, body => body["billing"] = Billing(rig, billing =>
+        {
+            billing["identificationNumber"] = "654321";
+            billing["email"] = "otra@test.co";
+            billing["phone"] = "3009998877";
+        }))));
+        var survivorId = (await LoadOrderAsync(rig, (Guid)survivor["id"]!)).ClientId;
+        var connectionString = rig.Fixture.Settings.Factory.Services
+            .GetRequiredService<IConfiguration>()
+            .GetConnectionString("QepDatabase")!;
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(TestContext.Current.CancellationToken);
+        var key = CustomerReferenceLock.KeyFor(PublicStoreFixture.Tenant, mergedId);
+        await using (var hold = new NpgsqlCommand(
+            "SELECT pg_advisory_xact_lock(hashtextextended(@key, 0))", connection, transaction))
+        {
+            hold.Parameters.AddWithValue("key", key);
+            await hold.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }
+
+        var post = SubmitAsync(rig, Body(rig));
+        await AdvisoryLockQueue.WaitAsync(connectionString, key, 1, post);
+        await using (var merge = new NpgsqlCommand(
+            "UPDATE customers.customers SET is_active = false, merged_into_id = @survivor, merged_at = now() WHERE id = @id",
+            connection,
+            transaction))
+        {
+            merge.Parameters.AddWithValue("id", mergedId);
+            merge.Parameters.AddWithValue("survivor", survivorId);
+            await merge.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }
+
+        await transaction.CommitAsync(TestContext.Current.CancellationToken);
+
+        var receipt = await CreatedAsync(await post);
+        var order = await LoadOrderAsync(rig, (Guid)receipt["id"]!);
+        Assert.NotEqual(mergedId, order.ClientId);
+        Assert.Equal(3, await OrdersAsync(rig));
     }
 
     [Fact]

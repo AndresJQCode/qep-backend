@@ -11,7 +11,8 @@ namespace Modules.Loans.IntegrationTests;
 /// <summary>
 /// Borrar clientes (P1/P2): quien escribe una referencia a un cliente toma el candado compartido y comprueba que el
 /// cliente exista dentro de su transacción. Aquí el borrado se simula con el candado exclusivo tomado a mano: la
-/// escritura tiene que esperar, y al despertar ver el cliente ya borrado.
+/// escritura tiene que esperar, y al despertar ver el cliente ya borrado. Igual con la fusión (spec 2026-12-21), que no borra al fusionado sino
+/// que lo deja inactivo.
 /// </summary>
 public sealed class CustomerReferenceLockApiTests
 {
@@ -40,6 +41,21 @@ public sealed class CustomerReferenceLockApiTests
         {
             delete.Parameters.AddWithValue("id", customerId);
             await delete.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }
+
+        await transaction.CommitAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Lo que la fusión le hace al fusionado, en la transacción que tiene el candado exclusivo.</summary>
+    private static async Task MergeCustomerAndCommitAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, Guid customerId, Guid survivorId)
+    {
+        await using (var merge = new NpgsqlCommand(
+            "UPDATE customers.customers SET is_active = false, merged_into_id = @survivor WHERE id = @id", connection, transaction))
+        {
+            merge.Parameters.AddWithValue("id", customerId);
+            merge.Parameters.AddWithValue("survivor", survivorId);
+            Assert.Equal(1, await merge.ExecuteNonQueryAsync(TestContext.Current.CancellationToken));
         }
 
         await transaction.CommitAsync(TestContext.Current.CancellationToken);
@@ -99,6 +115,33 @@ public sealed class CustomerReferenceLockApiTests
         Assert.Equal(LoansErrorCodes.CustomerNotFound, await CodeOfAsync(response));
         Assert.Equal(0, await CountAsync(
             connectionString, "SELECT count(*) FROM loans.loans WHERE customer_id = @id", customerId));
+    }
+
+    [Fact]
+    public async Task CreatingALoanWaitsForTheMergeAndThenFails()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _d = database;
+        using var _f = factory;
+        var connectionString = database.GetConnectionString();
+        using var manager = CreateManager(factory);
+        var survivorId = await SeedCustomerAsync(factory, Tenant, "Novasteel SAS");
+        var mergedId = await SeedCustomerAsync(factory, Tenant, "Novasteel");
+        // Calentamiento: el mismo motivo que en la carrera con el borrado.
+        (await manager.GetAsync(LoansUrl(), TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
+        var (connection, transaction) = await HoldExclusiveAsync(connectionString, Tenant, mergedId);
+        await using var _c = connection;
+        await using var _t = transaction;
+
+        var post = manager.PostAsJsonAsync(LoansUrl(), LoanBody(mergedId), TestContext.Current.CancellationToken);
+
+        Assert.NotSame(post, await Task.WhenAny(post, Task.Delay(NoAnswerWindow, TestContext.Current.CancellationToken)));
+        await MergeCustomerAndCommitAsync(connection, transaction, mergedId, survivorId);
+
+        var response = await post;
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal(LoansErrorCodes.CustomerNotFound, await CodeOfAsync(response));
+        Assert.Equal(0, await CountAsync(connectionString, "SELECT count(*) FROM loans.loans WHERE customer_id = @id", mergedId));
     }
 
     [Fact]

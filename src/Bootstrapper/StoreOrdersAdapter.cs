@@ -114,7 +114,11 @@ internal sealed partial class StoreOrdersAdapter(IServiceScopeFactory scopes, IL
         {
             LogCreateRejected(logger, draft.TenantId, draft.BillingAccount.Currency, exception.Code);
             throw new StoreDomainException(
-                StoreErrorCodes.LineUnavailable, "A line of the order cannot be sold.", exception);
+                StoreErrorCodes.LineUnavailable, "A line of the order cannot be sold.", exception)
+            {
+                // El no encontrado del candado y el inactivo de la comprobación previa del motor: las dos caras de la misma carrera.
+                CustomerUnavailable = exception.Code is "order.order.client_not_found" or "order.order.client_inactive",
+            };
         }
     }
 

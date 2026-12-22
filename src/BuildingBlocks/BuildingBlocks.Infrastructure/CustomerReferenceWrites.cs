@@ -15,7 +15,7 @@ public sealed record CustomerReferenceSource(
     int Priority = 0,
     string TenantProperty = "TenantId");
 
-/// <summary>Un cliente al que el guardado pendiente escribe una referencia, con el código de error si ya no existe.</summary>
+/// <summary>Un cliente al que el guardado pendiente escribe una referencia, con el código de error si ya no existe o está inactivo.</summary>
 public sealed record CustomerReferenceToHold(Guid TenantId, Guid CustomerId, string NotFoundCode);
 
 /// <summary>
@@ -24,10 +24,16 @@ public sealed record CustomerReferenceToHold(Guid TenantId, Guid CustomerId, str
 /// </summary>
 public static class CustomerReferenceWrites
 {
-    /// <summary><see cref="ReferenceLock.HoldAsync"/> sobre un cliente.</summary>
+    /// <summary><see cref="ReferenceLock.HoldAsync"/> sobre un cliente: <c>false</c> si no existe o está inactivo.</summary>
     public static Task<bool> HoldAsync(
         DatabaseFacade database, Guid tenantId, Guid customerId, CancellationToken cancellationToken) =>
         CustomerReferenceLock.Protocol.HoldAsync(database, tenantId, customerId, cancellationToken);
+
+    /// <summary>El mismo candado, pero <c>true</c> también si el cliente está inactivo
+    /// (<see cref="CustomerReferenceLock.ExistenceOnly"/>). Sólo para Mensajería.</summary>
+    public static Task<bool> HoldExistingAsync(
+        DatabaseFacade database, Guid tenantId, Guid customerId, CancellationToken cancellationToken) =>
+        CustomerReferenceLock.ExistenceOnly.HoldAsync(database, tenantId, customerId, cancellationToken);
 
     /// <summary><see cref="ReferenceLock.Collect"/> sobre referencias a clientes.</summary>
     public static IReadOnlyList<CustomerReferenceToHold> Collect(ChangeTracker changeTracker, params CustomerReferenceSource[] sources) =>

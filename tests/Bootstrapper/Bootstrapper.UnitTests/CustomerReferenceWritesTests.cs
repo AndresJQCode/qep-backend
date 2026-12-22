@@ -49,7 +49,7 @@ public sealed class CustomerReferenceWritesTests
         await using var context = TrackingContext.For(database.GetConnectionString());
         var seed = $"""
             CREATE SCHEMA customers;
-            CREATE TABLE customers.customers (id uuid PRIMARY KEY, tenant_id uuid NOT NULL);
+            CREATE TABLE customers.customers (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, is_active boolean NOT NULL DEFAULT true);
             INSERT INTO customers.customers (id, tenant_id) VALUES ('{customer}', '{TenantId}');
             """;
         await context.Database.ExecuteSqlRawAsync(seed, Ct);
@@ -57,6 +57,28 @@ public sealed class CustomerReferenceWritesTests
 
         Assert.True(await CustomerReferenceWrites.HoldAsync(context.Database, TenantId, customer, Ct));
         Assert.False(await CustomerReferenceWrites.HoldAsync(context.Database, TenantId, Guid.CreateVersion7(), Ct));
+    }
+
+    // Quien escribe un registro nuevo exige el cliente activo; Mensajería, que recibe de un desactivado, sólo que exista (spec 2026-12-21).
+    [Fact]
+    public async Task HoldingAnInactiveCustomerIsRefusedUnlessOnlyExistenceIsAsked()
+    {
+        await using var database = await StartDatabaseAsync();
+        var customer = Guid.CreateVersion7();
+        await using var context = TrackingContext.For(database.GetConnectionString());
+        var seed = $"""
+            CREATE SCHEMA customers;
+            CREATE TABLE customers.customers (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, is_active boolean NOT NULL DEFAULT true);
+            INSERT INTO customers.customers (id, tenant_id, is_active) VALUES ('{customer}', '{TenantId}', false);
+            """;
+        await context.Database.ExecuteSqlRawAsync(seed, Ct);
+        await using var transaction = await context.Database.BeginTransactionAsync(Ct);
+
+        Assert.False(await CustomerReferenceWrites.HoldAsync(context.Database, TenantId, customer, Ct));
+        Assert.True(await CustomerReferenceWrites.HoldExistingAsync(context.Database, TenantId, customer, Ct));
+        var missing = Guid.CreateVersion7();
+        Assert.False(await CustomerReferenceWrites.HoldAsync(context.Database, TenantId, missing, Ct));
+        Assert.False(await CustomerReferenceWrites.HoldExistingAsync(context.Database, TenantId, missing, Ct));
     }
 
     // La prioridad reemplaza el olfateo de prefijos de código: si el mismo cliente sale en dos fuentes, gana la de prioridad más alta.
