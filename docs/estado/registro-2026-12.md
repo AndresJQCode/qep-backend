@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-21 — **El corte de `Invoicing` se detiene en la primera migración, sin cambiar nada, si quedó una factura o una tanda a medias; el runbook ya no usa SQL a mano.**
+  Sin contrato nuevo; falta el ensayo con datos reales y la suite completa; rama `feature/invoicing-early-guard`.
 - 2026-12-21 — **Runbook del despliegue con corte de `develop` a `main` (módulo `Invoicing`): `docs/runbooks/2026-12-21-corte-invoicing.md`.**
   Falta ensayar el rollback con una copia de los datos y la suite completa; rama `docs/runbook-corte-invoicing`.
 - 2026-12-21 — **El candado del cliente exige cliente activo (salvo Mensajería), así que nada nuevo queda apuntando a un fusionado; desde cotización el 422 va en `quotationId` y el perfil de cobro nuevo de un inactivo se rechaza.**

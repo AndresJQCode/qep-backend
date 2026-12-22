@@ -7,9 +7,46 @@ namespace Modules.Tenancy.Infrastructure.Persistence.Migrations
     /// <inheritdoc />
     public partial class AddInvoicingModuleKey : Migration
     {
+        /// <summary>
+        /// Las mismas guardas de <c>MoveInvoicesFromSiigo</c> (Invoicing), adelantadas. Tenancy migra primero: si una factura o una tanda
+        /// quedó a medias, el despliegue aborta aquí sin haber cambiado nada y la versión anterior vuelve a subir sin rollback. Más tarde
+        /// ya existirían las filas <c>invoicing</c>, que esa versión no sabe leer. Sólo lee; sin las tablas de Siigo no hace nada, y sin
+        /// <c>unanswered_at</c> tampoco mira las facturas (esa columna la crea y la rellena Siigo, que migra después).
+        /// </summary>
+        private const string UnfinishedInvoicingGuardSql = """
+            DO $$
+            DECLARE
+                open_items bigint;
+                unrecorded bigint;
+            BEGIN
+                IF to_regclass('siigo.invoice_batch_items') IS NOT NULL THEN
+                    SELECT count(*) INTO open_items FROM siigo.invoice_batch_items WHERE status IN ('Pending', 'Sending');
+                    IF open_items > 0 THEN
+                        RAISE EXCEPTION 'Hay % pedidos de tandas de facturación sin terminar (Pending o Sending). No se cambió nada: vuelve a subir la versión anterior para que terminen.', open_items;
+                    END IF;
+                END IF;
+
+                IF EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = 'siigo' AND table_name = 'invoices' AND column_name = 'unanswered_at') THEN
+                    SELECT count(*) INTO unrecorded FROM siigo.invoices
+                    WHERE status = 'Pending'
+                      AND unanswered_at IS NULL
+                      AND error_code IN ('siigo.invoice.timeout', 'siigo.invoice.network', 'siigo.invoice.rate_limited', 'siigo.invoice.siigo_service');
+                    IF unrecorded > 0 THEN
+                        RAISE EXCEPTION 'Hay % facturas Pending de un envío sin registrar. No se cambió nada: vuelve a subir la versión anterior y revísalas.', unrecorded;
+                    END IF;
+                END IF;
+            END
+            $$;
+            """;
+
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            // Va primero: si aborta, no se cambió nada.
+            migrationBuilder.Sql(UnfinishedInvoicingGuardSql);
+
             migrationBuilder.DropCheckConstraint(
                 name: "CK_tenant_modules_module_key",
                 schema: "tenancy",
