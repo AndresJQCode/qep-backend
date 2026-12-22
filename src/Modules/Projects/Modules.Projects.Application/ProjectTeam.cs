@@ -1,10 +1,49 @@
 using BuildingBlocks.Application;
+using FluentValidation;
 using Modules.Projects.Domain;
 using Modules.Tenancy.Application;
 
 namespace Modules.Projects.Application;
 
 public sealed record GetProjectTeamQuery(Guid TenantId, Guid ProjectId) : IQuery<ProjectTeamDto>;
+
+/// <summary>
+/// La forma del cuerpo de <c>PUT …/team</c> (spec 2026-12-22, tarjeta 645). Valida el cuerpo y no el comando para que la ruta del error sea
+/// <c>Members[i].Campo</c>. Sólo mira lo que cualquiera puede comprobar sin la base: <c>members</c> presente (vacío vale), cada fila con persona,
+/// la persona sin repetir (el 422 marca la fila repetida, no la primera) y un <c>roleId</c> que, si viene, no sea vacío. <c>roleId</c>
+/// <c>null</c> es «sin rol». Quién puede estar en el equipo y qué roles valen lo decide el handler: depende de la empresa y del proyecto.
+/// </summary>
+public sealed class ReplaceProjectTeamValidator : AbstractValidator<ReplaceProjectTeamRequest>
+{
+    public ReplaceProjectTeamValidator()
+    {
+        RuleFor(request => request.Members).NotNull();
+        RuleForEach(request => request.Members)
+            .NotNull()
+            .ChildRules(row =>
+            {
+                row.RuleFor(item => item!.MemberId)
+                    .NotNull()
+                    .NotEqual(Guid.Empty);
+                row.RuleFor(item => item!.RoleId)
+                    .NotEqual(Guid.Empty);
+            })
+            .Custom((row, context) =>
+            {
+                // La primera fila de cada persona vale; las siguientes se marcan. Se compara por referencia: dos filas iguales siguen siendo dos.
+                if (row?.MemberId is not { } memberId || memberId == Guid.Empty)
+                {
+                    return;
+                }
+
+                var first = context.InstanceToValidate.Members!.First(item => item?.MemberId == memberId);
+                if (!ReferenceEquals(first, row))
+                {
+                    context.AddFailure("MemberId", "Esta persona ya está en la lista.");
+                }
+            });
+    }
+}
 
 /// <summary>
 /// El equipo de un proyecto con la tarifa de cada rol (spec 2026-12-22, tarjeta 645). Pide <c>projects.read</c>; las tarifas sólo viajan con
