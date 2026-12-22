@@ -44,7 +44,7 @@ public sealed class LinkPurchaseOrderLineHandlerTests
         _unitOfWork,
         _audit,
         new OwnProductResolver(_catalog),
-        new CreatedProductImageCopier(_images, NullLogger<CreatedProductImageCopier>.Instance),
+        new CreatedProductImageCopier(_images, _wholesale, NullLogger<CreatedProductImageCopier>.Instance),
         new PurchaseOrderComposer(_context, _suppliers, new FakeMemberDirectory(), new FakeReceivingModeReader(), _catalog, _wholesale),
         new LinkPurchaseOrderLineValidator());
 
@@ -65,6 +65,10 @@ public sealed class LinkPurchaseOrderLineHandlerTests
         _orders.Seed(order);
         return (order, first, order.Lines[2], other);
     }
+
+    // La foto del producto del mayorista de esa línea, visible para el comprador: sin ella el copiador no copia nada.
+    private void SeedVisiblePhoto(PurchaseOrderLine line) =>
+        _wholesale.Images[line.SupplierVariantId!.Value] = new PurchasesLineImage(null, null);
 
     private static LinkPurchaseOrderLineCommand Command(
         PurchaseOrder order, PurchaseOrderLine line, Guid? variantId = null, string? name = null, string? code = null, long? version = null) =>
@@ -104,6 +108,7 @@ public sealed class LinkPurchaseOrderLineHandlerTests
     public async Task ANewProductIsCreatedNowWithTheConfirmedCostAndItsPhotoIsCopiedAfterTheCommit()
     {
         var (order, first, sibling, _) = SeedOrder();
+        SeedVisiblePhoto(first);
         var copiesWhenSaving = -1;
         _unitOfWork.OnSave = () => copiesWhenSaving = _images.Copies.Count;
 
@@ -122,10 +127,29 @@ public sealed class LinkPurchaseOrderLineHandlerTests
             (copy.BuyerTenantId, copy.SupplierTenantId, copy.SupplierVariantId, copy.ProductId));
     }
 
+    // La foto sólo se copia si el comprador la puede ver (relación bloqueada u oculta por la lista): el vínculo se guarda igual.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task APhotoTheBuyerCanNoLongerSeeIsNotCopiedAndTheLinkIsSaved(bool relationshipBlocked)
+    {
+        var (order, first, _, _) = SeedOrder();
+        _wholesale.Forbidden = relationshipBlocked;
+
+        await Handler().HandleAsync(Command(order, first, name: "Guante nuevo", code: "001-2"), Ct);
+
+        Assert.Empty(_images.Copies);
+        Assert.Equal(1, _unitOfWork.Saves);
+        var link = Assert.Single(_links.Links);
+        Assert.Equal(_writer.Existing["001-2"], link.VariantId);
+        Assert.Equal(_writer.Existing["001-2"], first.VariantId);
+    }
+
     [Fact]
     public async Task AFailedPhotoDoesNotFailTheLink()
     {
         var (order, first, _, _) = SeedOrder();
+        SeedVisiblePhoto(first);
         _images.Fails = true;
 
         await Handler().HandleAsync(Command(order, first, name: "Guante nuevo", code: "001-2"), Ct);
@@ -141,6 +165,7 @@ public sealed class LinkPurchaseOrderLineHandlerTests
     public async Task AStorageTimeoutAfterTheCommitDoesNotFailTheLink()
     {
         var (order, first, _, _) = SeedOrder();
+        SeedVisiblePhoto(first);
         _images.TimesOut = true;
 
         var detail = await Handler().HandleAsync(Command(order, first, name: "Guante nuevo", code: "001-2"), Ct);

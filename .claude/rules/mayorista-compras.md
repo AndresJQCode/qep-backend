@@ -240,7 +240,10 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **La foto del producto creado por Compras se copia después del commit, nunca dentro de él** (spec 2026-11-21). El evento de
   aprobación no lleva imagen: `WholesaleOrderEventApplier` anota un `PendingProductImage` por producto **creado** con el
   `SupplierVariantId` de la línea y el `SupplierTenantId` de la orden, y el procesador llama `CopyPendingImagesAsync` ya confirmado
-  (`CreatedProductImageCopier`, que nunca lanza; el handler de vincular una línea lo usa igual, tarjeta 613). `PurchasesProductImages` (Bootstrapper) busca la foto en el catálogo del **mayorista**, baja
+  (`CreatedProductImageCopier`, que nunca lanza; el handler de vincular una línea lo usa igual, tarjeta 613). **La foto se copia sólo
+  si `IWholesaleCatalog.FindVisibleImagesAsync` trae la variante** (tarjeta 628), al vincular y al confirmar: con la relación bloqueada,
+  el producto oculto por la lista o la lectura fallando, el producto queda sin imagen y ni el vínculo ni la confirmación se frenan; la
+  regla de «visible» vive en esa lectura y no se repite en Compras. `PurchasesProductImages` (Bootstrapper) busca la foto en el catálogo del **mayorista**, baja
   los bytes y los sube como archivo propio del distribuidor: no guardes la URL del mayorista. No lo muevas a la transacción del
   inbox: el archivo de Storage no se deshace con ella y un reintento dejaría archivos `Available` sin dueño. Una falla de la foto
   se registra y el producto queda sin imagen; no frena la confirmación ni se reintenta. **El adaptador no tiene prueba automática**

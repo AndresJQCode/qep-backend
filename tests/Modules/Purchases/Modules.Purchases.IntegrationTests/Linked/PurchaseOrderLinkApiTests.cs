@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Purchases.Application;
 using Modules.Purchases.Domain;
 using Qep.Testing;
@@ -258,6 +259,33 @@ public sealed class PurchaseOrderLinkApiTests(SharedPurchasesHost host) : IClass
         var read = await GetOrderAsync(world.Buyer, buyerTenant, confirmed.Id);
         Assert.Equal((1, confirmed.Version), (read.UnlinkedLineCount, read.Version));
         Assert.Equal(1, await VariantsWithCodeAsync(buyerTenant, "JAB-NUEVO"));
+    }
+
+    // Tarjeta 628: la foto sólo se copia si el comprador la puede ver. La lectura corre fuera de una sesión (como la del procesador de
+    // eventos) y, con la relación bloqueada, no trae la variante; el vínculo con un producto nuevo se guarda igual.
+    [Fact]
+    public async Task ABlockedRelationshipHidesThePhotoButTheNewProductIsLinked()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        var buyerTenant = world.BuyerTenant.TenantId;
+        var confirmed = await ConfirmedWithAnUnlinkedLineAsync(world);
+        Assert.Contains(world.VariantB, await VisibleImagesAsync(world));
+
+        await world.BlockRelationshipAsync();
+
+        Assert.DoesNotContain(world.VariantB, await VisibleImagesAsync(world));
+        var linked = await ReadDetailAsync(await PostLinkAsync(
+            world.Buyer, buyerTenant, confirmed, new { newProduct = new { name = "Jabón nuevo", code = "JAB-NUEVO" } }, confirmed.Version));
+        Assert.Equal((0, "JAB-NUEVO"), (linked.UnlinkedLineCount, linked.Lines.Single(line => line.Code == "JAB-2").OwnProduct!.Code));
+    }
+
+    private async Task<IReadOnlyCollection<Guid>> VisibleImagesAsync(LinkedPurchasesHarness.LinkedWorld world)
+    {
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var wholesale = scope.ServiceProvider.GetRequiredService<IWholesaleCatalog>();
+        var visible = await wholesale.FindVisibleImagesAsync(
+            world.BuyerTenant.TenantId, world.WholesalerTenant.TenantId, [world.VariantA, world.VariantB], Ct);
+        return visible.Keys.ToList();
     }
 
     // Dos personas a la vez con un producto nuevo cada una: gana una (200) y la otra recibe el 409 con el producto del ganador. Queda un
