@@ -168,6 +168,8 @@ internal static class ProjectsRegistration
         services.AddScoped<Modules.Projects.Application.IProjectsQuotationSource, ProjectsQuotationSource>();
         // Spec 2026-12-19 (proyecto en blanco): el cliente del proyecto se lee por un puerto propio; el adaptador no decide nada.
         services.AddScoped<Modules.Projects.Application.IProjectsCustomerLookup, ProjectsCustomerLookup>();
+        // Spec 2026-12-22 (tarjeta 631): el plan de cobro congelado se lee por un puerto propio; el adaptador no calcula ni decide nada.
+        services.AddScoped<Modules.Projects.Application.IProjectsBillingPlanSource, ProjectsBillingPlanSource>();
         return services;
     }
 

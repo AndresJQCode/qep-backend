@@ -1,0 +1,295 @@
+using System.Net;
+using System.Text.Json;
+using Modules.Projects.Application;
+using Modules.Quotations.Domain;
+using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
+using static Modules.Projects.IntegrationTests.ProjectsQuotationSeed;
+
+namespace Modules.Projects.IntegrationTests;
+
+/// <summary>Spec 2026-12-22 (tarjeta 631), pasos 6 a 8: <c>GET /projects/{id}/billing</c> contra Postgres. Los esperados son los literales de la
+/// siembra de <see cref="ProjectsQuotationSeed.ApproveWithBillingAsync"/>, no lo que calcula el código.</summary>
+public sealed class ProjectBillingApiTests
+{
+    private static string BillingUrl(Guid projectId, string tenantId = TenantId) => $"{ProjectsUrl(tenantId)}/{projectId}/billing";
+
+    private static async Task<JsonElement> JsonOfAsync(HttpResponseMessage response, HttpStatusCode expected)
+    {
+        var text = await BodyAsync(response);
+        Assert.True(response.StatusCode == expected, $"{(int)response.StatusCode}: {text}");
+        return JsonDocument.Parse(text).RootElement.Clone();
+    }
+
+    /// <summary>El proyecto de la cotización sembrada, creado por <c>POST /from-quotation</c> con quien gestiona proyectos.</summary>
+    private static async Task<Guid> CreateProjectAsync(QepApiFactory factory, Setup setup)
+    {
+        using var manager = CreateManager(factory);
+        using var response = await SendAsync(
+            manager, HttpMethod.Post, $"{ProjectsUrl()}/from-quotation",
+            new { quotationId = setup.Quotation.Id, name = "Portal de pacientes", responsibleMemberId = setup.Members.Worker.MembershipId });
+        return (await JsonOfAsync(response, HttpStatusCode.Created)).GetProperty("id").GetGuid();
+    }
+
+    [Fact]
+    public async Task WithoutBillingManageTheBillingIs403()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        // Con todo lo demás de Proyectos, pero sin el permiso del dinero: frena la política de la ruta y el cuerpo viene vacío (como en las
+        // demás rutas), así que se afirma el status; el código lo afirma la prueba del handler.
+        using var client = CreateClient(
+            factory, SubjectId, TenantId, ProjectsPermissions.Read, ProjectsPermissions.Manage, ProjectsPermissions.Work);
+
+        using var response = await SendAsync(
+            client, HttpMethod.Get, BillingUrl(Guid.CreateVersion7()), evidenceFile: "projects_billing_forbidden.json");
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task AnotherTenantInTheRouteIs403Never404()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        await SeedTenantAsync(factory, OtherTenantId);
+        // Quien opera en el otro tenant, con el permiso, y apunta a la ruta de éste: 403, nunca 404.
+        using var outsider = CreateClient(factory, OtherSubjectId, OtherTenantId, ProjectsPermissions.BillingManage);
+
+        using var response = await SendAsync(
+            outsider, HttpMethod.Get, BillingUrl(Guid.CreateVersion7()),
+            evidenceFile: "projects_billing_other_tenant_forbidden.json");
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal("authorization.denied", (await ProblemOfAsync(response)).Code);
+    }
+
+    [Fact]
+    public async Task AnUnknownProjectIs404()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var client = CreateBillingClient(factory);
+
+        using var response = await SendAsync(
+            client, HttpMethod.Get, BillingUrl(Guid.CreateVersion7()), evidenceFile: "projects_billing_not_found.json");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal("projects.project.not_found", (await ProblemOfAsync(response)).Code);
+    }
+
+    [Fact]
+    public async Task TheMilestonesAreTheOnesFrozenAtApproval()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, ProjectBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        // Sólo projects.billing.manage: el plan de cobro no depende de projects.read ni de projects.manage.
+        using var client = CreateBillingClient(factory);
+
+        using var response = await SendAsync(
+            client, HttpMethod.Get, BillingUrl(projectId), evidenceFile: "projects_billing_fixed.json");
+
+        var body = await JsonOfAsync(response, HttpStatusCode.OK);
+        Assert.Equal("Fixed", body.GetProperty("billingMode").GetString());
+        Assert.Equal("USD", body.GetProperty("currency").GetString());
+        Assert.Equal(JsonValueKind.Null, body.GetProperty("cutDay").ValueKind);
+        Assert.Equal(JsonValueKind.Null, body.GetProperty("nextCutOn").ValueKind);
+        var milestones = body.GetProperty("milestones").EnumerateArray().ToList();
+        Assert.Equal(
+            [AdvanceMilestone, DiscoveryDeliveryMilestone, ClosingMilestone, MobilePhase],
+            milestones.Select(milestone => milestone.GetProperty("id").GetGuid()));
+        Assert.Equal(
+            ["Anticipo", "Entrega de Descubrimiento", "Cierre", "App móvil"],
+            milestones.Select(milestone => milestone.GetProperty("name").GetString()));
+        Assert.Equal(
+            ["Approval", "PhaseDelivery", "Date", "PhaseDelivery"],
+            milestones.Select(milestone => milestone.GetProperty("trigger").GetString()));
+        Assert.Equal(
+            [null, DiscoveryPhase, null, MobilePhase],
+            milestones.Select(milestone => milestone.GetProperty("phaseId").ValueKind == JsonValueKind.Null
+                ? (Guid?)null
+                : milestone.GetProperty("phaseId").GetGuid()));
+        Assert.Equal(
+            [null, null, "2027-03-31", null], milestones.Select(milestone => milestone.GetProperty("date").GetString()));
+        Assert.Equal(
+            [40m, null, 10m, null],
+            milestones.Select(milestone => milestone.GetProperty("percent").ValueKind == JsonValueKind.Null
+                ? (decimal?)null
+                : milestone.GetProperty("percent").GetDecimal()));
+        Assert.Equal([4000000m, 5000000m, 1000000m, 2000000m], Decimals(milestones, "base"));
+        Assert.Equal([3000000m, 5000000m, 0m, 2000000m], Decimals(milestones, "taxableBase"));
+        Assert.Equal([1000000m, 0m, 1000000m, 0m], Decimals(milestones, "exemptBase"));
+        Assert.Equal([570000m, 950000m, 0m, 380000m], Decimals(milestones, "taxAmount"));
+        Assert.Equal([4570000m, 5950000m, 1000000m, 2380000m], Decimals(milestones, "total"));
+        Assert.All(milestones, milestone => Assert.Equal(JsonValueKind.Null, milestone.GetProperty("chargeId").ValueKind));
+        var support = body.GetProperty("support");
+        Assert.Equal(500000m, support.GetProperty("base").GetDecimal());
+        Assert.Equal(500000m, support.GetProperty("taxableBase").GetDecimal());
+        Assert.Equal(0m, support.GetProperty("exemptBase").GetDecimal());
+        Assert.Equal(95000m, support.GetProperty("taxAmount").GetDecimal());
+        Assert.Equal(595000m, support.GetProperty("total").GetDecimal());
+        Assert.Equal(JsonValueKind.Null, support.GetProperty("chargeId").ValueKind);
+        Assert.Equal(0, body.GetProperty("charges").GetArrayLength());
+        var totals = body.GetProperty("totals");
+        Assert.Equal(12500000m, totals.GetProperty("agreed").GetDecimal());
+        Assert.Equal(0m, totals.GetProperty("charged").GetDecimal());
+        Assert.Equal(0m, totals.GetProperty("paid").GetDecimal());
+        Assert.Equal(12500000m, totals.GetProperty("pending").GetDecimal());
+        Assert.Equal(0, body.GetProperty("allowedActions").GetArrayLength());
+        Assert.Equal(0, body.GetProperty("version").GetInt32());
+        // Ningún nombre ni monto trampa de project_plan_pricing sale.
+        var text = await BodyAsync(response);
+        Assert.DoesNotContain("Hito trampa", text, StringComparison.Ordinal);
+        Assert.DoesNotContain(TrapMilestoneAmount.ToString(System.Globalization.CultureInfo.InvariantCulture), text, StringComparison.Ordinal);
+    }
+
+    private static IEnumerable<decimal> Decimals(IEnumerable<JsonElement> items, string property) =>
+        items.Select(item => item.GetProperty(property).GetDecimal());
+
+    [Fact]
+    public async Task ChangingTheStoredPricingDoesNotMoveTheFrozenAmounts()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, ProjectBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        using var client = CreateBillingClient(factory);
+        using var before = await SendAsync(client, HttpMethod.Get, BillingUrl(projectId));
+        var original = await BodyAsync(before);
+
+        // El precio guardado se mueve (otros hitos, otros montos): lo congelado al aprobar no.
+        await ExecuteSqlAsync(
+            factory,
+            $"""
+            UPDATE quotations.quotations
+            SET project_plan_pricing = jsonb_set(project_plan_pricing, ARRAY['milestones'], '[]'::jsonb)
+            WHERE id = '{setup.Quotation.Id}'
+            """);
+
+        using var after = await SendAsync(client, HttpMethod.Get, BillingUrl(projectId));
+        Assert.Equal(HttpStatusCode.OK, after.StatusCode);
+        Assert.Equal(original, await BodyAsync(after));
+    }
+
+    [Fact]
+    public async Task AnExecutedQuotationShowsOnlyItsAdvance()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, ProjectBillingMode.Executed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        using var client = CreateBillingClient(factory);
+
+        using var response = await SendAsync(
+            client, HttpMethod.Get, BillingUrl(projectId), evidenceFile: "projects_billing_executed_advance.json");
+
+        var body = await JsonOfAsync(response, HttpStatusCode.OK);
+        Assert.Equal("Executed", body.GetProperty("billingMode").GetString());
+        Assert.Equal("USD", body.GetProperty("currency").GetString());
+        var advance = Assert.Single(body.GetProperty("milestones").EnumerateArray());
+        Assert.Equal(AdvanceMilestone, advance.GetProperty("id").GetGuid());
+        Assert.Equal(20m, advance.GetProperty("percent").GetDecimal());
+        Assert.Equal(2000000m, advance.GetProperty("base").GetDecimal());
+        Assert.Equal(2000000m, advance.GetProperty("taxableBase").GetDecimal());
+        Assert.Equal(0m, advance.GetProperty("exemptBase").GetDecimal());
+        Assert.Equal(380000m, advance.GetProperty("taxAmount").GetDecimal());
+        Assert.Equal(2380000m, advance.GetProperty("total").GetDecimal());
+        Assert.Equal(JsonValueKind.Null, body.GetProperty("support").ValueKind);
+        var totals = body.GetProperty("totals");
+        Assert.Equal(JsonValueKind.Null, totals.GetProperty("agreed").ValueKind);
+        Assert.Equal(2000000m, totals.GetProperty("pending").GetDecimal());
+        AssertLastDayOfAMonth(body.GetProperty("nextCutOn"));
+    }
+
+    [Fact]
+    public async Task TheBoardRoutesStillCarryNoMoney()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, ProjectBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        using var manager = CreateManager(factory);
+        decimal[] amounts =
+        [
+            4000000m, 3000000m, 1000000m, 570000m, 4570000m, 5000000m, 950000m, 5950000m, 2000000m, 380000m, 2380000m, 500000m, 95000m,
+            595000m, 12500000m, TrapMilestoneAmount,
+        ];
+
+        foreach (var url in new[] { ProjectsUrl(), $"{ProjectsUrl()}/{projectId}", $"{ProjectsUrl()}/{projectId}/quoted-scope" })
+        {
+            using var response = await SendAsync(manager, HttpMethod.Get, url);
+            var body = await JsonOfAsync(response, HttpStatusCode.OK);
+            AssertNoMoney(body, amounts, url);
+        }
+    }
+
+    private static readonly string[] MoneyProperties = ["milestones", "totals", "currency"];
+
+    private static void AssertNoMoney(JsonElement element, decimal[] amounts, string where)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Object:
+                foreach (var property in element.EnumerateObject())
+                {
+                    Assert.DoesNotContain(property.Name, MoneyProperties);
+                    AssertNoMoney(property.Value, amounts, where);
+                }
+
+                break;
+            case JsonValueKind.Array:
+                foreach (var item in element.EnumerateArray())
+                {
+                    AssertNoMoney(item, amounts, where);
+                }
+
+                break;
+            case JsonValueKind.Number:
+                Assert.True(!amounts.Contains(element.GetDecimal()), $"{where} trae el monto {element.GetRawText()}.");
+                break;
+        }
+    }
+
+    [Fact]
+    public async Task ABlankProjectIsExecutedWithoutMilestones()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var members = await SeedMembersAsync(factory);
+        using var lead = CreateLeadClient(factory, members);
+        var customerId = await CreateCustomerAsync(lead);
+        using var manager = CreateManager(factory);
+        using var created = await CreateBlankProjectAsync(
+            manager, new { name = "Mantenimiento del portal", customerId, responsibleMemberId = members.Worker.MembershipId });
+        var projectId = (await JsonOfAsync(created, HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        using var client = CreateBillingClient(factory);
+
+        using var response = await SendAsync(
+            client, HttpMethod.Get, BillingUrl(projectId), evidenceFile: "projects_billing_blank.json");
+
+        var body = await JsonOfAsync(response, HttpStatusCode.OK);
+        Assert.Equal("Executed", body.GetProperty("billingMode").GetString());
+        Assert.Equal("COP", body.GetProperty("currency").GetString());
+        Assert.Equal(0, body.GetProperty("milestones").GetArrayLength());
+        Assert.Equal(JsonValueKind.Null, body.GetProperty("support").ValueKind);
+        Assert.Equal(0, body.GetProperty("charges").GetArrayLength());
+        Assert.Equal(JsonValueKind.Null, body.GetProperty("totals").GetProperty("agreed").ValueKind);
+        Assert.Equal(0m, body.GetProperty("totals").GetProperty("pending").GetDecimal());
+        AssertLastDayOfAMonth(body.GetProperty("nextCutOn"));
+    }
+
+    private static void AssertLastDayOfAMonth(JsonElement nextCutOn)
+    {
+        var date = DateOnly.Parse(nextCutOn.GetString()!, System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Equal(1, date.AddDays(1).Day);
+    }
+}

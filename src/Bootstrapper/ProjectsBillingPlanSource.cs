@@ -1,0 +1,62 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Projects.Application;
+using Modules.Quotations.Domain;
+using Modules.Quotations.Infrastructure.Persistence;
+using ProjectsBillingMode = Modules.Projects.Domain.ProjectBillingMode;
+using QuotationsBillingMode = Modules.Quotations.Domain.ProjectBillingMode;
+
+namespace Bootstrapper;
+
+/// <summary>
+/// El plan de cobro congelado de una cotización de proyecto, visto desde Projects (spec 2026-12-22, tarjeta 631). Vive acá y no en ninguno
+/// de los dos módulos, mismo criterio que <see cref="ProjectsCustomerLookup"/>: Projects no referencia Quotations y el composition root
+/// es el único lugar donde ese cruce es legítimo. Es una proyección tipada de <c>QuotationsDbContext</c> (LINQ sobre el modelo, no SQL por
+/// nombre de columna: si se renombra la columna, no compila) y sin rastreo.
+///
+/// <b>No calcula montos.</b> Los hitos y el soporte salen de <c>ProjectApproval</c>, que <c>Quotation.ApproveProject</c> congeló al aprobar;
+/// nunca de <c>ProjectPricing.Milestones</c> ni de <c>ProjectMilestoneAllocation.Allocate</c>, que no garantizan lo congelado. De
+/// <c>ProjectPricing</c> sólo sale la forma de cobro, que la aprobación no guarda. No carga las líneas ni las partes de la cotización.
+/// </summary>
+internal sealed class ProjectsBillingPlanSource(QuotationsDbContext quotations) : IProjectsBillingPlanSource
+{
+    public async Task<ProjectsBillingPlan?> FindAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken)
+    {
+        var id = new QuotationId(quotationId);
+        var row = await quotations.Quotations.AsNoTracking()
+            .Where(quotation => quotation.TenantId == tenantId && quotation.Id == id && quotation.DeletedAt == null)
+            .Select(quotation => new Row(quotation.Currency, quotation.ProjectPricing, quotation.ProjectApproval))
+            .SingleOrDefaultAsync(cancellationToken);
+        if (row is not { Pricing: { } pricing, Approval: { } approval })
+        {
+            return null;
+        }
+
+        return new ProjectsBillingPlan(
+            ModeOf(pricing.BillingMode),
+            row.Currency,
+            approval.Milestones.Select(MilestoneOf).ToList(),
+            approval.Support is null ? null : AmountsOf(approval.Support.Base, approval.Support.TaxableBase, approval.Support.ExemptBase, approval.Support.TaxAmount));
+    }
+
+    // Exhaustivo y por nombre, nunca por número: un valor nuevo en cualquiera de los dos enums no compila hasta que se traduzca.
+    private static ProjectsBillingMode ModeOf(QuotationsBillingMode mode) => mode switch
+    {
+        QuotationsBillingMode.Fixed => ProjectsBillingMode.Fixed,
+        QuotationsBillingMode.Executed => ProjectsBillingMode.Executed,
+        _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "Unknown billing mode."),
+    };
+
+    private static ProjectsBillingMilestone MilestoneOf(ProjectApprovedMilestone milestone) => new(
+        milestone.Id,
+        milestone.Name,
+        milestone.Trigger.ToString(),
+        milestone.PhaseId,
+        milestone.Date,
+        milestone.Unit == ProjectMilestoneUnit.Percent ? milestone.Amount : null,
+        AmountsOf(milestone.Base, milestone.TaxableBase, milestone.ExemptBase, milestone.TaxAmount));
+
+    private static ProjectsBillingAmounts AmountsOf(decimal amount, decimal taxableBase, decimal exemptBase, decimal taxAmount) =>
+        new(amount, taxableBase, exemptBase, taxAmount);
+
+    private sealed record Row(string Currency, ProjectPricing? Pricing, ProjectApproval? Approval);
+}
