@@ -266,8 +266,8 @@ public sealed class Project
         return removed;
     }
 
-    /// <summary>Agrega una historia en <c>ToDo</c> con la clave siguiente. En un proyecto con cotización nace fuera del alcance cotizado y
-    /// pide tipo de servicio; en uno en blanco no lleva marca y el tipo se ignora. Una épica ajena o un tipo faltante fallan antes de tocar nada.</summary>
+    /// <summary>Agrega una historia en <c>ToDo</c> con la clave siguiente. En un proyecto con cotización nace fuera del alcance cotizado
+    /// y en uno en blanco no lleva marca; en los dos exige el tipo de servicio y lo guarda. Una épica ajena o un tipo faltante fallan antes de tocar nada.</summary>
     public ProjectStory AddStory(string title, Guid? epicId, Guid? serviceTypeId, Guid actorMemberId, DateTimeOffset now)
     {
         EnsureNotPaused();
@@ -280,11 +280,11 @@ public sealed class Project
         }
 
         var fromQuotation = QuotationId is not null;
-        if (fromQuotation && serviceTypeId is null)
+        if (serviceTypeId is null)
         {
             throw new ProjectsDomainException(
                 ProjectsErrorCodes.StoryServiceTypeRequired,
-                "A story added to a quotation project needs a service type.",
+                "A story needs a service type.",
                 new Dictionary<string, string[]>(StringComparer.Ordinal)
                 {
                     ["ServiceTypeId"] = ["Elige el tipo de servicio de la historia."],
@@ -293,7 +293,7 @@ public sealed class Project
 
         var number = NextStoryNumber();
         var story = ProjectStory.Added(
-            TenantId, Id, epicId, number, title, fromQuotation, fromQuotation ? serviceTypeId : null, now);
+            TenantId, Id, epicId, number, title, fromQuotation, serviceTypeId, now);
         LastStoryNumber = number;
         AppendStory(story, actorMemberId, now);
         Touch(now);

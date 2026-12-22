@@ -89,7 +89,7 @@ public sealed class ProjectAdvanceHandlerTests
     private Project BlankProject()
     {
         var project = Project.CreateBlank(Tenant, "Soporte mensual", Responsible, Guid.CreateVersion7(), "Verde Esencial S.A.S.", Now);
-        project.AddStory("Primera historia", null, null, Lina, Now);
+        project.AddStory("Primera historia", null, Guid.CreateVersion7(), Lina, Now);
         project.PullActivity();
         _projects.Add(project);
         return project;

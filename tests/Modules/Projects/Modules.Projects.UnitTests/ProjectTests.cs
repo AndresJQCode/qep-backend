@@ -220,7 +220,7 @@ public sealed class ProjectTests
     }
 
     [Fact]
-    public void TheFirstStoryOfABlankProjectIsHU1WithoutMarkNorServiceType()
+    public void TheFirstStoryOfABlankProjectIsHU1WithoutMarkAndKeepsItsServiceType()
     {
         var project = Project.CreateBlank(TenantId, "Mantenimiento del portal", Responsible, CustomerId, "Verde Esencial S.A.S.", Now);
 
@@ -228,7 +228,7 @@ public sealed class ProjectTests
 
         Assert.Equal("HU-1", story.Key);
         Assert.False(story.OutOfScope);
-        Assert.Null(story.ServiceTypeId);
+        Assert.Equal(ServiceTypeA, story.ServiceTypeId);
         Assert.Equal(2, project.Version);
     }
 

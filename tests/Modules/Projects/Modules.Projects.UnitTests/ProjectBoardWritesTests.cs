@@ -99,6 +99,41 @@ public sealed class ProjectBoardWritesTests
         Assert.Empty(project.PullActivity());
     }
 
+    private static Project CreateBlankProject()
+    {
+        var project = Project.CreateBlank(TenantId, "Soporte mensual", Responsible, Guid.CreateVersion7(), "Verde Esencial S.A.S.", Now);
+        project.PullActivity();
+        return project;
+    }
+
+    [Fact]
+    public void ANewStoryInABlankProjectKeepsItsServiceTypeWithoutTheMark()
+    {
+        var project = CreateBlankProject();
+
+        var story = project.AddStory(NewStoryTitle, null, ServiceTypeA, Lina, Later);
+
+        Assert.Equal("HU-1", story.Key);
+        Assert.Equal(ServiceTypeA, story.ServiceTypeId);
+        Assert.False(story.OutOfScope);
+        Assert.Equal(0, project.OutOfScopeCount);
+    }
+
+    [Fact]
+    public void ANewStoryInABlankProjectWithoutServiceTypeIsServiceTypeRequired()
+    {
+        var project = CreateBlankProject();
+
+        var failure = Assert.Throws<ProjectsDomainException>(
+            () => project.AddStory(NewStoryTitle, null, null, Lina, Later));
+
+        AssertFieldError(failure, "projects.story.service_type_required", "ServiceTypeId");
+        Assert.Equal(1, project.Version);
+        Assert.Empty(project.Stories);
+        Assert.Equal(0, project.LastStoryNumber);
+        Assert.Empty(project.PullActivity());
+    }
+
     [Fact]
     public void AnEpicOfAnotherProjectIsEpicNotFoundWhenAdding()
     {
