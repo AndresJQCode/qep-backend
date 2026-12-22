@@ -31,11 +31,26 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   una de esas columnas, o el valor `'Self'`, compila y deja `link-candidates` en 500 (`42703`) con `wms` prendido, o el stock en 0 sin
   error; lo amarran `SupplierProductApiTests.CandidatesMarkTheSameCodeAndSuggestAFreeOne` (WMS real, ajuste contabilizado) y
   `SupplierProductConfirmationTests.TwoWholesalersWithTheSameCodeEndInTwoVariantsAndSeparateStocks` (recepción real).
+- **`PurchasesReceiptsReader` lee `wms.stock_movements (tenant_id, variant_id, reason, quantity, document_type, document_id)`,
+  `wms.receipts (id, tenant_id, inbound_document_id)`, `wms.inbound_documents (id, tenant_id, source_type, source_id)` y
+  `purchases.purchase_orders (id, tenant_id, supplier_id)` por nombre** (tarjeta 615, `receivedQuantity` de «Proveedores del
+  producto»). Es SQL crudo en Bootstrapper sobre la conexión del `PurchasesDbContext`, en una sola consulta para todas las variantes, y
+  **no va por contrato de servicio** porque Compras no referencia al WMS ni el WMS a Compras (`WmsLayerTests`) y el dato cruza los dos
+  esquemas en una suma. El ledger guarda la orden de **dos formas y las dos cuentan**: el inventario básico
+  (`document_type = 'PurchaseOrder'`, `document_id` = la orden) y la recepción del WMS (`'InboundDocument'`, `document_id` =
+  `wms.receipts.id`, que llega a la orden por `inbound_documents.source_id`). `reason = 'Receipt'` suma y `'ReturnToSupplier'` resta; lo
+  dañado o dado de baja no resta (entró, y el WMS ya lo cuenta como llegado). Una sola de las dos formas daría 0 o la mitad sin error.
+  Con el módulo `wms` apagado devuelve `null` y el lector de la lista cae a lo confirmado en las órdenes recibidas. Renombrar una de
+  esas columnas, el valor `'Receipt'`/`'ReturnToSupplier'` o un `document_type` compila y deja `GET …/products/{id}/suppliers` en 500
+  (`42703`) o el total en 0; lo amarra `PurchasesReceiptsReaderTests` del WMS (recepción real, devolución real, inventario básico por el
+  ledger, otro tenant y el módulo apagado).
 - **`CatalogProductDeletionCleanup` y `SupplierDeletionCleanup` borran `purchases.supplier_products` por nombre** (tarjeta 611): el
   primero por `(tenant_id, variant_id)` en la transacción de Catalog, el segundo por `(tenant_id, supplier_id)` sobre la conexión del
   `SuppliersDbContext`, ya con el candado exclusivo del proveedor. Renombrar una de esas columnas compila y deja el `DELETE` del
   producto o del proveedor en 500 (`42703`); los amarran `SupplierProductCleanupTests` (esquema migrado). `supplier_products` también
-  está en `PurchasesTenantDataPurger` (`TenantDeletionCoverageTests`).
+  está en `PurchasesTenantDataPurger` (`TenantDeletionCoverageTests`). Los dos borran por `(tenant_id, variant_id)` y por
+  `(tenant_id, supplier_id)`, así que alcanzan también a los vínculos de un proveedor **externo** (`supplier_variant_id` nulo; tarjeta
+  615): una columna nula no los deja fuera, y `SupplierProductCleanupTests` los siembra por el `POST` real.
 - **La migración `AddSupplierProducts` (Purchases) lee `catalog.product_variants (tenant_id, id)` por nombre** (tarjeta 611), con
   guarda `to_regclass` (Catalog migra antes en `Program.cs`) y sólo en un `INSERT … SELECT`: el `Up` no tiene `DELETE`, `UPDATE`,
   `DROP` ni `ALTER` sobre datos. Ya aplicada no vuelve a correr; renombrar las columnas sólo rompe una base nueva que la aplique

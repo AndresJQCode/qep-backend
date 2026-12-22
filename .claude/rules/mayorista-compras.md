@@ -200,6 +200,42 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   transacción se deshace y el procesador reintenta con su curva; **no atrapes ese choque** en el aplicador. Mientras quede un pod viejo
   consumiendo eventos, confirma por código e ignora los vínculos: el frontend (612) sale cuando no quede ninguno. Lo amarran
   `WholesaleOrderEventApplierTests` y `SupplierProductConfirmationTests` (dos mayoristas con `001`, stocks separados).
+- **El costo de un vínculo es de lista o guardado, y nunca se mezclan** (tarjeta 615, spec
+  `2026-12-22-purchases-product-suppliers-615-design.md`). *Costo de lista*: el vínculo tiene `SupplierVariantId` **y** su proveedor está
+  hoy vinculado (`LinkedTenantId` con valor); se lee de la lista vigente del mayorista, sin IVA (`ProductSuppliersReader`, **una llamada
+  por mayorista** a `IWholesaleCatalog.FindVisiblePricesAsync`, que **no lanza**), y **nunca de la fila**: si la lista lo oculta, la
+  relación no está activa o el producto ya no es visible, el costo llega `null` y la lectura sigue. *Costo guardado*: cualquier otro (un
+  externo, o un mayorista que se desvinculó); es `UnitCost`/`Currency` de la fila, y uno recién desvinculado llega `null` hasta que
+  alguien lo edite o confirme una orden. **No sustituyas la lectura por `PriceAsync` atrapando su 403 y su 422** (un solo producto oculto
+  dejaría sin costo a los demás de ese mayorista y el `catch` taparía errores reales), **ni guardes en la fila el costo del mayorista**
+  (quedaría viejo al cambiar la lista), **ni devuelvas el guardado cuando la lista está oculta**. Escribir `unitCost` o `currency` en un
+  costo de lista es 422 `purchases.supplier_product.cost_from_wholesaler` aunque el valor sea igual; con costo guardado los dos son
+  obligatorios y vienen juntos (`CK_supplier_products_cost`).
+- **El proveedor preferido de una variante lo decide un solo lugar: `SupplierProductPreference`** (tarjeta 615, CA-2). A lo sumo uno por
+  variante propia (`IX_supplier_products_tenant_preferred`, único parcial) y el primer vínculo lo es solo. `MarkIfFirstAsync` toma
+  `LockVariantsAsync` (`pg_advisory_xact_lock(20261136, hashtext(tenant:variante))`, en orden de id) **antes** de contar los demás
+  vínculos y de bloquear sus filas, y lo llaman todos los que dejan un vínculo con variante: el alta (las dos formas),
+  `LinkPurchaseOrderLineHandler`, `WholesaleOrderEventApplier` (al completar un pendiente) y `SupplierCostRecorder`. **No decidas el
+  preferido en otro sitio ni sin el candado**, ni atrapes el choque del índice para reintentar a ciegas: `PurchasesUnitOfWork` lo
+  traduce a 412 y es la última red, no el camino. Cambiarlo (`SetPreferredSupplierProductHandler`) desmarca el anterior y guarda, marca el
+  nuevo y guarda: **son dos `SaveChangesAsync` dentro de una transacción** porque el índice parcial se comprueba fila a fila y EF no sabe
+  ordenar esos dos `UPDATE` (un índice diferible no existe en PostgreSQL para uno parcial). `LinkTo` y `LinkToNewProduct` apagan la
+  preferencia (era de la otra variante). Quitar el preferido **no** promueve a otro.
+- **Confirmar una orden externa deja el costo en el vínculo por los dos caminos** (tarjeta 615, CA-3). `SupplierCostRecorder` corre dentro
+  de la transacción de `ConfirmPurchaseOrderHandler` **y** de `TransitionPurchaseOrderHandler` cuando enviar la confirma al enviar
+  (`AutoConfirmOnSend`, sólo si `SendAutoConfirmed` devolvió `true`): llamarlo desde uno solo deja sin costo a los tenants del otro.
+  Toma el candado de las variantes, carga con `FOR UPDATE` los vínculos de `(supplierId, variantIds)` y registra el costo de cada línea
+  con cantidad confirmada > 0 (una rechazada no cuenta; una variante que ya no existe no deja un huérfano); sin vínculo lo crea sin
+  código (la línea guarda el propio, no el del proveedor) y lo marca preferido si es el primero. **No toca Catalog** (ni
+  `product_variant_costs` ni el margen) y no emite una auditoría propia del vínculo (decisión de la 627: esa acción registra sólo lo que
+  hace una persona; la cubre `purchases.order.confirmed`). Una orden vinculada no lo usa: su costo sale de la lista.
+- **`receivedQuantity` es del proveedor y de la variante, no del vínculo** (tarjeta 615, CA-4). Sale de las entradas reales del ledger
+  (`PurchasesReceiptsReader`, ver `sql-entre-modulos.md`) si el módulo `wms` está prendido **y** la variante maneja inventario; si no, de
+  lo confirmado en las órdenes `Received` (`IPurchaseOrderRepository.SummarizePurchasesAsync`). No lo calcules siempre desde las órdenes
+  con el inventario activo (el WMS recibe con faltantes y sobrantes) ni sumes `inbound_document_lines.received_qty` (pierde el
+  inventario básico y lo aceptado que no venía en la orden). Si dos productos del mismo mayorista apuntan a la misma variante propia, las
+  dos filas repiten el número; con `wms` prendido lo recibido antes de prenderlo no cuenta (no hay entrada en el ledger); y no exige
+  `wms.stock.read` (es lo comprado, no la existencia). `lastPurchasedAt` es la fecha de confirmación más reciente, no la de recepción.
 - **Recibir una orden vinculada exige todas sus líneas vinculadas** (tarjeta 613, spec
   `2026-12-22-purchases-receive-linked-613-design.md`). *Línea por vincular* se define en **un solo lugar**, `PurchaseOrder.UnlinkedLines
   (ownVariantIds)` (confirmada, con cantidad > 0 y sin variante propia viva); el detalle (`PurchaseOrderComposer`), recibir
