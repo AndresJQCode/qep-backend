@@ -9,30 +9,37 @@ namespace Modules.Messaging.Infrastructure.Persistence;
 /// candado y después la lectura (P1), en sentencias aparte y en READ COMMITTED: al revés se vería un cliente a punto de
 /// desaparecer. Las ingestas del webhook son estáticas y reciben el contexto, así que usan las variantes estáticas de aquí.
 ///
-/// Sólo exige que el cliente exista, no que esté activo (<see cref="CustomerReferenceWrites.HoldExistingAsync"/>): un cliente
-/// desactivado a mano conserva su conversación, y con la regla de los demás módulos sus entrantes se reintentarían hasta agotar los
-/// intentos y se perderían.
+/// No exige que el cliente esté activo: un desactivado a mano conserva su conversación, y con la regla de los demás módulos sus
+/// entrantes se reintentarían hasta agotar los intentos y se perderían. Si lo fusionaron, sí lo sigue: sostiene al cliente que queda
+/// (<see cref="CustomerReferenceWrites.HoldSurvivorAsync"/>) y quien escribe usa ese id, nunca el que pidió.
 /// </summary>
 internal sealed class MessagingCustomerReferenceLock(MessagingDbContext dbContext) : IMessagingCustomerReferenceLock
 {
-    public Task<bool> HoldAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken) =>
+    public Task<Guid?> HoldAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken) =>
         HoldAsync(dbContext, tenantId, customerId, cancellationToken);
 
     // Sin transacción (o fuera de READ COMMITTED) CustomerReferenceWrites lanza: el candado no protegería nada.
-    internal static Task<bool> HoldAsync(
+    internal static Task<Guid?> HoldAsync(
         MessagingDbContext dbContext, Guid tenantId, Guid customerId, CancellationToken cancellationToken) =>
-        CustomerReferenceWrites.HoldExistingAsync(dbContext.Database, tenantId, customerId, cancellationToken);
+        CustomerReferenceWrites.HoldSurvivorAsync(dbContext.Database, tenantId, customerId, cancellationToken);
 
-    /// <summary>Para el webhook: si el cliente ya no existe, <see cref="CustomerVanishedException"/>, que deshace la transacción de la
-    /// ingesta y el procesador traduce a reintento.</summary>
-    internal static async Task HoldOrVanishAsync(
-        MessagingDbContext dbContext, Guid tenantId, Guid customerId, CancellationToken cancellationToken)
-    {
-        if (!await HoldAsync(dbContext, tenantId, customerId, cancellationToken))
-        {
-            throw new CustomerVanishedException($"Customer '{customerId}' was deleted while a webhook delivery was attaching a conversation to it.");
-        }
-    }
+    /// <summary>Para el webhook: el cliente que queda sostenido (el pedido, o el que queda si lo fusionaron). Si ya no existe,
+    /// <see cref="CustomerVanishedException"/>, que deshace la transacción de la ingesta y el procesador traduce a reintento.</summary>
+    internal static async Task<Guid> HoldOrVanishAsync(
+        MessagingDbContext dbContext, Guid tenantId, Guid customerId, CancellationToken cancellationToken) =>
+        await HoldAsync(dbContext, tenantId, customerId, cancellationToken)
+            ?? throw new CustomerVanishedException($"Customer '{customerId}' was deleted while a webhook delivery was attaching a conversation to it.");
+
+    /// <summary>
+    /// La conversación que el webhook iba a escribir era del cliente que se fusionó: pasa al que queda. Lo mismo que hace la fusión
+    /// (<c>CustomerMergeReferences</c>), que tampoco sube la versión ni deja evento. Va después del candado y antes de resolver la
+    /// conversación, porque la adopción de una fila vieja compara <c>customer_id</c>. Cero filas es normal: la fusión ya la movió.
+    /// </summary>
+    internal static Task<int> RepointMergedAsync(
+        MessagingDbContext dbContext, Guid conversationId, Guid mergedId, Guid survivorId, CancellationToken cancellationToken) =>
+        dbContext.Database.ExecuteSqlAsync(
+            $"UPDATE messaging.conversations SET customer_id = {survivorId} WHERE id = {conversationId} AND customer_id = {mergedId}",
+            cancellationToken);
 
     /// <summary>
     /// Para el webhook: el cliente de una conversación, leído sin candado. Si la fila ya no está (el borrado se la llevó entre la búsqueda

@@ -212,7 +212,7 @@ public sealed class ChangeConversationCustomerHandler(
         // candado compartido se toma en la transacción que guarda y, ya con él, se vuelve a comprobar el cliente: si el borrado ganó,
         // el mismo 422 de un cliente que no existe, y la conversación se queda con el que tenía.
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
-        if (!await customerReferences.HoldAsync(command.TenantId, customerId, cancellationToken))
+        if (await customerReferences.HoldAsync(command.TenantId, customerId, cancellationToken) is null)
         {
             throw new MessagingDomainException(MessagingErrorCodes.ConversationCustomerNotFound, "That customer does not exist in this tenant.");
         }

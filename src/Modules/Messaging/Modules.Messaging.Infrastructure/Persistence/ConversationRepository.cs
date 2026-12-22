@@ -30,7 +30,7 @@ internal sealed class ConversationRepository(MessagingDbContext dbContext, IMess
         // lo único que la frena es el candado compartido del cliente, antes de tocar la fila. Si el borrado ganó, la excepción
         // reintenta la unidad del motor y el reintento crea un cliente nuevo (D-4). Devolver null haría que el bot saliera por
         // «No acepto» sin preguntar. Sin ciclo: el runner tiene el candado de esta conversación, que el borrado no pide.
-        if (!await MessagingCustomerReferenceLock.HoldAsync(dbContext, tenantId, customerId, cancellationToken))
+        if (await MessagingCustomerReferenceLock.HoldAsync(dbContext, tenantId, customerId, cancellationToken) is null)
         {
             throw new RequestConcurrencyException(
                 "concurrency.conflict", $"Customer '{customerId}' was deleted while a conversation was being linked to it.");

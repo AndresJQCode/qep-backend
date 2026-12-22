@@ -153,7 +153,7 @@ internal sealed class ConversationOpener(
     /// que responde iniciar una conversación con un cliente que no existe (<c>StartConversationHandler</c>).</summary>
     private async Task HoldOrNotFoundAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken)
     {
-        if (!await customerReferences.HoldAsync(tenantId, customerId, cancellationToken))
+        if (await customerReferences.HoldAsync(tenantId, customerId, cancellationToken) is null)
         {
             throw new ResourceNotFoundException(MessagingErrorCodes.CustomerNotFound, $"Customer '{customerId}' was not found.");
         }
