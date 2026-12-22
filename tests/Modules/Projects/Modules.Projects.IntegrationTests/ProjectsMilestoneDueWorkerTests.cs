@@ -199,6 +199,61 @@ public sealed class ProjectsMilestoneDueWorkerTests
     }
 
     [Fact]
+    public async Task AMilestoneMarkedByHandIsNotChargedAgain()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, QuotationBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        using var biller = CreateBiller(factory, setup);
+        // Una persona lo marca antes de su fecha, por la ruta de siempre.
+        var marked = await ChargeAsync(biller, projectId, ClosingMilestone);
+
+        Assert.Equal(0, await RunAsync(factory, Midnight));
+
+        var billing = await GetBillingAsync(biller, projectId);
+        var charge = Assert.Single(billing.GetProperty("charges").EnumerateArray());
+        Assert.Equal(marked.GetProperty("id").GetGuid(), charge.GetProperty("id").GetGuid());
+        Assert.Empty(await EventsAsync(factory));
+    }
+
+    public static TheoryData<string> VoidedWays => new() { "Milestone", "Charge" };
+
+    [Theory]
+    [MemberData(nameof(VoidedWays))]
+    public async Task AVoidedMilestoneOrChargeIsNotMarkedAgain(string way)
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, QuotationBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        using var biller = CreateBiller(factory, setup);
+        if (way == "Milestone")
+        {
+            // Anular el hito pendiente crea un cobro que nace anulado.
+            using var voided = await SendAsync(
+                biller, HttpMethod.Post, $"{ProjectsUrl()}/{projectId}/milestones/{ClosingMilestone}/void", Reason);
+            Assert.Equal(HttpStatusCode.OK, voided.StatusCode);
+        }
+        else
+        {
+            var marked = await ChargeAsync(biller, projectId, ClosingMilestone);
+            using var voided = await VoidChargeAsync(
+                biller, projectId, marked.GetProperty("id").GetGuid(), Reason, $"\"{marked.GetProperty("version").GetInt64()}\"");
+            Assert.Equal(HttpStatusCode.OK, voided.StatusCode);
+        }
+
+        Assert.Equal(0, await RunAsync(factory, Midnight));
+
+        var billing = await GetBillingAsync(biller, projectId);
+        var charge = Assert.Single(billing.GetProperty("charges").EnumerateArray());
+        Assert.Equal("Voided", charge.GetProperty("status").GetString());
+        Assert.Empty(await EventsAsync(factory));
+    }
+
+    [Fact]
     public async Task APausedProjectIsChargedToo()
     {
         var (database, factory) = await OpenAsync();
