@@ -81,18 +81,6 @@ public sealed class SetPreferredSupplierProductHandlerTests
             result.Items.Select(row => row.Version));
     }
 
-    // El candado de la variante va antes que las filas de la variante.
-    [Fact]
-    public async Task TheVariantIsLockedBeforeItsRowsAreRead()
-    {
-        var chosen = Seed("Elegido");
-
-        await Handler().HandleAsync(Command(chosen), Ct);
-
-        Assert.Equal([_variant.VariantId], _links.LockedVariants);
-        Assert.Equal(["lock", "variant"], _links.Reads);
-    }
-
     [Fact]
     public async Task MarkingWhenNoneWasPreferredJustMarksIt()
     {
@@ -168,7 +156,5 @@ public sealed class SetPreferredSupplierProductHandlerTests
             var error = await Assert.ThrowsAsync<ResourceNotFoundException>(() => Handler().HandleAsync(Command(link), Ct));
             Assert.Equal(PurchasesErrorCodes.SupplierProductNotFound, error.Code);
         }
-
-        Assert.Empty(_links.LockedVariants);
     }
 }

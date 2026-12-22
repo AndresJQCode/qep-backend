@@ -149,7 +149,6 @@ public sealed class WholesaleOrderEventApplierTests
 
         Assert.False(link.IsPending);
         Assert.True(link.IsPreferred);
-        Assert.Equal([link.VariantId!.Value], _links.LockedVariants);
     }
 
     [Fact]

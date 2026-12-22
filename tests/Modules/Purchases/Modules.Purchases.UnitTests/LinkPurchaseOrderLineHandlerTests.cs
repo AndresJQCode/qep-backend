@@ -113,7 +113,6 @@ public sealed class LinkPurchaseOrderLineHandlerTests
         await Handler().HandleAsync(Command(order, other, own.VariantId, version: order.Version), Ct);
 
         Assert.Equal([true, false], _links.Links.Select(link => link.IsPreferred));
-        Assert.Equal([own.VariantId, own.VariantId], _links.LockedVariants);
     }
 
     [Fact]

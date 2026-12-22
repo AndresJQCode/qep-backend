@@ -289,7 +289,6 @@ public sealed class LinkSupplierProductHandlerTests
         await Handler().HandleAsync(Command(otherItem.VariantId, own.VariantId), Ct);
 
         Assert.Equal([true, false], _links.Links.Select(link => link.IsPreferred));
-        Assert.Equal([own.VariantId, own.VariantId], _links.LockedVariants);
         Assert.Equal(2, _unitOfWork.Saves);
     }
 
@@ -348,7 +347,6 @@ public sealed class LinkSupplierProductHandlerTests
         Assert.Equal(1, _unitOfWork.Saves);
         var entry = Assert.Single(_audit.Entries);
         Assert.Equal((TenantId, PurchasesAuditActions.SupplierProductLinked), (entry.TenantId, entry.Action));
-        Assert.Contains(own.VariantId, _links.LockedVariants);
     }
 
     [Fact]

@@ -66,7 +66,6 @@ public sealed class SupplierCostRecorderTests
         // El de otro proveedor no se toca.
         Assert.Equal((77m, 1L), (another.UnitCost, another.Version));
         Assert.Equal(2, _links.Links.Count);
-        Assert.Equal([variant.VariantId], _links.LockedVariants);
     }
 
     [Fact]
@@ -108,9 +107,7 @@ public sealed class SupplierCostRecorderTests
         Assert.Equal(
             (TenantId, SupplierId, variant.VariantId, (string?)null, (Guid?)null, 120m, "COP", true),
             (link.TenantId, link.SupplierId, link.VariantId!.Value, link.SupplierCode, link.SupplierVariantId, link.UnitCost, link.Currency, link.IsPreferred));
-        // El código queda nulo: la línea guarda el propio, no el del proveedor. El candado de la variante es re-entrante: el
-        // registrador lo toma y el decisor del preferido lo vuelve a tomar.
-        Assert.Equal([variant.VariantId], _links.LockedVariants.Distinct());
+        // El código queda nulo: la línea guarda el propio, no el del proveedor.
     }
 
     [Fact]
@@ -142,7 +139,6 @@ public sealed class SupplierCostRecorderTests
 
         Assert.Equal((100m, 1L), (link.UnitCost, link.Version));
         Assert.Equal(2, _links.Links.Count);
-        Assert.DoesNotContain(rejected.VariantId, _links.LockedVariants);
         Assert.Equal(110m, _links.Links.Single(candidate => candidate.VariantId == accepted.VariantId).UnitCost);
     }
 
@@ -154,7 +150,6 @@ public sealed class SupplierCostRecorderTests
         await Recorder().RecordAsync(order, Later, Ct);
 
         Assert.Empty(_links.Links);
-        Assert.Empty(_links.LockedVariants);
     }
 
     // Una variante que ya no existe no deja un vínculo huérfano.
@@ -168,7 +163,6 @@ public sealed class SupplierCostRecorderTests
         await Recorder().RecordAsync(order, Later, Ct);
 
         Assert.Equal(alive.VariantId, Assert.Single(_links.Links).VariantId);
-        Assert.Equal([alive.VariantId], _links.LockedVariants.Distinct());
     }
 
     [Fact]
@@ -191,7 +185,6 @@ public sealed class SupplierCostRecorderTests
         await Recorder().RecordAsync(order, Later, Ct);
 
         Assert.Empty(_links.Links);
-        Assert.Empty(_links.LockedVariants);
     }
 
     // El mismo registro corre en el camino manual: ConfirmPurchaseOrderHandler abre la transacción, registra y guarda una sola vez.

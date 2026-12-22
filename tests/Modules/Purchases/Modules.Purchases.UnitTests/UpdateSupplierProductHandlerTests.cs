@@ -126,6 +126,26 @@ public sealed class UpdateSupplierProductHandlerTests
         Assert.Equal(0, _unitOfWork.Saves);
     }
 
+    // Spec §2.2: con costo presente sobre un mayorista vinculado la respuesta es siempre cost_from_wholesaler, no validation.failed.
+    [Fact]
+    public async Task ACostOnAWholesalerIsCostFromWholesalerEvenIfItsShapeIsInvalid()
+    {
+        var link = SeedWholesaler();
+
+        foreach (var command in new[]
+        {
+            Command(link, "001", 0m, "COP"),
+            Command(link, "001", 10.123m, "COP"),
+            Command(link, "001", 100m, "XXX"),
+        })
+        {
+            var error = await Assert.ThrowsAsync<PurchasesDomainException>(() => Handler().HandleAsync(command, Ct));
+            Assert.Equal(PurchasesErrorCodes.SupplierProductCostFromWholesaler, error.Code);
+        }
+
+        Assert.Equal(0, _unitOfWork.Saves);
+    }
+
     [Fact]
     public async Task OnlyTheCodeOfAWholesalerIsEditableAndItsStoredCostStaysNull()
     {
