@@ -335,7 +335,8 @@ public sealed class Project
     }
 
     /// <summary>Pausa el proyecto: congela el tablero hasta <see cref="Resume"/>. Ya pausado es 422 <c>already_paused</c> y no toca nada. La
-    /// membresía puede ser <c>null</c> (sin membresía activa, o la pausa automática del sistema).</summary>
+    /// membresía puede ser <c>null</c> (quien pausó no tiene una activa). Nada pausa solo el proyecto: esperar el anticipo (tarjeta 638) bloquea
+    /// la entrada a «En progreso», no pausa.</summary>
     public void Pause(Guid? actorMemberId, DateTimeOffset now)
     {
         if (Status == ProjectStatus.Paused)

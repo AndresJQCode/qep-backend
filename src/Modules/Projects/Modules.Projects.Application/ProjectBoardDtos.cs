@@ -94,7 +94,7 @@ public sealed record ProjectPreviewPhaseDto(Guid PhaseId, string Name);
 /// cada quien lo dice <c>AllowedActions</c>. Agregar una fase opcional, pausar y reanudar devuelven este mismo tablero entero.
 /// <c>PausedAt</c> y <c>PausedByName</c> viajan siempre (nunca se omiten): <c>null</c> con el proyecto <c>Active</c>; con <c>Paused</c>, la fecha de
 /// la pausa y el nombre visible de quien pausó, para que la pantalla dibuje «Pausado por X el …» sin cruzar ids (BFF). <c>PausedByName</c> es
-/// <c>null</c> si se pausó sin membresía (o, desde la entrega 3, por el sistema) y «Sin nombre» si la membresía ya no tiene nombre, como el
+/// <c>null</c> si se pausó sin membresía y «Sin nombre» si la membresía ya no tiene nombre, como el
 /// responsable: así la pantalla distingue «sin quién» de «ya no está». <c>PausedActions</c> viaja siempre, vacía (<c>[]</c>, nunca <c>null</c> ni
 /// omitida) con el proyecto <c>Active</c>; con <c>Paused</c> trae lo que <c>AllowedActions</c> ofrecería con el proyecto activo, sin <c>Pause</c>,
 /// con los mismos nombres y según los permisos de quien lo pide. La pantalla dibuja esos controles apagados con su motivo en vez de esconderlos, y
