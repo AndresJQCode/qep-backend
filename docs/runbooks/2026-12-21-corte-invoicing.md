@@ -21,6 +21,8 @@ No sigas si falta alguno:
 
 ## 1. Guardar la imagen actual (WSL)
 
+Sólo en el primer intento. En un reintento el Deployment puede tener ya la imagen nueva, y este paso pisaría la buena.
+
 El contexto tiene que ser el del clúster de QEP:
 
 ```bash
@@ -86,7 +88,14 @@ kubectl -n prod-qep-backend scale deployment/qep-backend --replicas=1
 
 ## 5. Vigilar el arranque
 
-**La pipeline en verde no prueba que el pod arrancó:** no lo espera.
+Espera a que termine la etapa Deploy. Antes de eso `rollout status` responde éxito sobre el Deployment viejo, que está en cero.
+**La pipeline en verde tampoco prueba que el pod arrancó:** no lo espera.
+
+La imagen tiene que ser distinta de la del paso 1. Queda guardada por si hay que reintentar:
+
+```bash
+kubectl -n prod-qep-backend get deployment/qep-backend -o jsonpath='{.spec.template.spec.containers[0].image}' | tee ~/qep-imagen-nueva.txt
+```
 
 ```bash
 kubectl -n prod-qep-backend rollout status deployment/qep-backend --timeout=10m
@@ -137,13 +146,42 @@ En los dos casos, `main` sigue con el código nuevo: **no hagas otro push a `mai
 
 ### Caso A: la guarda abortó
 
-La base no cambió. Basta con la imagen anterior:
+La base no cambió y basta con la imagen anterior. **Baja a cero primero:** si los dos pods conviven, el nuevo puede reiniciarse justo
+cuando el viejo termina la tanda, pasar la guarda y migrar con el viejo ya atendiendo.
+
+```bash
+kubectl -n prod-qep-backend scale deployment/qep-backend --replicas=0
+```
+
+Repite hasta que responda `No resources found`:
+
+```bash
+kubectl -n prod-qep-backend get pods -l app=qep-backend
+```
 
 ```bash
 kubectl -n prod-qep-backend set image deployment/qep-backend qep-backend="$(cat ~/qep-imagen-anterior.txt)"
 ```
 
-Cuando terminen las tandas, o revises las facturas que nombra el error, empieza de nuevo en el paso 2.
+```bash
+kubectl -n prod-qep-backend scale deployment/qep-backend --replicas=1
+```
+
+Con la versión anterior arriba:
+
+- **Tandas a medias:** espera a que terminen. Si el apagado cortó un envío, el worker lo retoma sólo después de 12 minutos.
+- **Facturas de un envío sin registrar:** el error sólo dice cuántas son. No reintentes hasta identificarlas y resolverlas.
+
+**Reintentar sin otro push** (`main` ya tiene el código, así que la pipeline no se dispara sola): repite los pasos 2 y 3, pon la imagen
+nueva y sigue en el paso 5.
+
+```bash
+kubectl -n prod-qep-backend set image deployment/qep-backend qep-backend="$(cat ~/qep-imagen-nueva.txt)"
+```
+
+```bash
+kubectl -n prod-qep-backend scale deployment/qep-backend --replicas=1
+```
 
 ### Caso B: la migración ya pasó y hay que volver
 
@@ -166,7 +204,15 @@ Se usan los `Down` de las migraciones, desde este checkout en el mismo commit qu
    ```powershell
    $env:ConnectionStrings__QepDatabase = "Host=localhost;Port=55432;Database=<base_de_qep>;Username=<usuario>;Password=" + [Net.NetworkCredential]::new("", $s).Password
    ```
-4. Revierte **en este orden**. Si el primero falla, no corras el segundo:
+4. Mira hasta dónde llegó Invoicing:
+
+   ```powershell
+   dotnet ef migrations list --project src/Modules/Invoicing/Modules.Invoicing.Infrastructure --context InvoicingDbContext
+   ```
+
+   Si `InitialInvoicing` sale como `(Pending)`, falló un módulo anterior: **salta el primer comando del paso siguiente**, porque la
+   aplicaría en vez de revertir.
+5. Revierte **en este orden**. Si el primero falla, no corras el segundo:
 
    ```powershell
    dotnet ef database update InitialInvoicing --project src/Modules/Invoicing/Modules.Invoicing.Infrastructure --context InvoicingDbContext
@@ -175,12 +221,12 @@ Se usan los `Down` de las migraciones, desde este checkout en el mismo commit qu
    ```powershell
    dotnet ef database update AddTenantCompanyColors --project src/Modules/Tenancy/Modules.Tenancy.Infrastructure --context TenancyDbContext
    ```
-5. Quita la conexión de la terminal y cierra el túnel:
+6. Quita la conexión de la terminal y cierra el túnel:
 
    ```powershell
    Remove-Item Env:ConnectionStrings__QepDatabase; Remove-Variable s
    ```
-6. Vuelve a la imagen anterior y súbela:
+7. Vuelve a la imagen anterior y súbela:
 
    ```bash
    kubectl -n prod-qep-backend set image deployment/qep-backend qep-backend="$(cat ~/qep-imagen-anterior.txt)"
@@ -189,11 +235,11 @@ Se usan los `Down` de las migraciones, desde este checkout en el mismo commit qu
    ```bash
    kubectl -n prod-qep-backend scale deployment/qep-backend --replicas=1
    ```
-7. Si ya habías desplegado el frontend nuevo, vuelve también al anterior.
+8. Si ya habías desplegado el frontend nuevo, vuelve también al anterior.
 
-Quedan las tablas y columnas aditivas, los permisos `invoicing.*` y `invoicing.company_providers`, que la versión vieja no usa. Si
-antes del siguiente intento alguien cambia la empresa o la conexión de Siigo, hay que revisar `company_providers`: esa siembra no
-se repite.
+Quedan las tablas y columnas aditivas, los permisos `invoicing.*` y `invoicing.company_providers`, que la versión vieja no usa. Esas
+dos siembras **no se repiten** en el siguiente intento. Si entre tanto alguien cambia la empresa o la conexión de Siigo, o crea o
+edita un rol con permisos de Siigo, hay que revisar la asignación de esa empresa y los permisos de ese rol.
 
 **Último recurso, el respaldo.** Restaurarlo pierde todo lo escrito después del corte. Se restaura en una base **nueva**, nunca
 encima de la actual.
