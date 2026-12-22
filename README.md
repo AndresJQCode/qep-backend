@@ -6872,7 +6872,7 @@ el código `tenancy.module_not_enabled` (decisión del owner, 2026-10-29: nunca 
 
 | Método         | Ruta                                                     | Permiso       | Qué hace                                                                                                                                                                                                                                                                                                                                                                                 |
 | -------------- | -------------------------------------------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET` / `PUT`  | `/customers/{customerId}/profile`                        | read / manage | Perfil de cobro: canal (`WhatsApp` o `Email`) y encargado. Sin `If-Match`: la última escritura gana                                                                                                                                                                                                                                                                                      |
+| `GET` / `PUT`  | `/customers/{customerId}/profile`                        | read / manage | Perfil de cobro: canal (`WhatsApp` o `Email`) y encargado. Sin `If-Match`: la última escritura gana. Crear el perfil de un cliente inactivo es 422 `billing.customer.inactive`; editar el que ya tiene sigue permitido                                                                                                                                                                   |
 | `GET`          | `/assignees`                                             | manage        | Miembros activos que pueden ser encargados                                                                                                                                                                                                                                                                                                                                               |
 | `GET` / `POST` | `/services`                                              | read / manage | Lista paginada con resumen por moneda / crea el servicio (y su perfil si el cliente no tiene). `description` es opcional: se recorta, en blanco es `null`, tope 1000 (422 `billing.service.description_too_long`)                                                                                                                                                                        |
 | `GET`          | `/services/preview-charges`                              | manage        | Cuántos cobros nacerían con esa fecha y ciclo, sin escribir                                                                                                                                                                                                                                                                                                                              |
@@ -7275,7 +7275,10 @@ no existe: `404 projects.project.not_found`):
 Errores: `404 projects.quotation.not_found`; `422 projects.project.quotation_not_approved` (sin plan o no `Approved`);
 `409 projects.project.quotation_has_project` (también la carrera de dos creaciones: lo traduce `ProjectsUnitOfWork` desde el índice único
 `IX_projects_tenant_quotation`, no la comprobación previa); `422 projects.project.responsible_not_eligible` (con `errors.responsibleMemberId`);
-`422 validation.failed` con `errors.name`, `errors.quotationId` o `errors.responsibleMemberId`.
+`422 validation.failed` con `errors.name`, `errors.quotationId` o `errors.responsibleMemberId`; y `422 projects.project.customer_not_found` con
+`errors.quotationId` si el cliente de la cotización ya no existe o está inactivo, también si lo borran o lo fusionan mientras se crea (tarjeta
+587). La clave es la cotización porque ese formulario no tiene campo de cliente. Tras una fusión, reintentar funciona: la fusión ya movió la
+cotización al cliente que queda. La vista previa no cambia.
 
 **Migración:** `Projects` `AddProjects` (tablas `projects`, `project_epics` y `project_stories`), aditiva: el `Up` sólo crea.
 **Eliminar una empresa:** las tres tablas nuevas van en `ProjectsTenantDataPurger`.
@@ -7390,13 +7393,16 @@ cotizado»: la pantalla decide ese botón por `quotationId`).
 empresa o está inactivo) y `projects.project.responsible_not_eligible` (`errors.responsibleMemberId`). No se pueden juntar: `ValidationException`
 siempre responde `validation.failed` y el contrato pide su propio código para el cliente.
 
+**Permiso.** `POST /` exige sólo `projects.manage`, no `customers.customer.read` (decisión del owner, 2026-12-21): la respuesta muestra
+`customerName`, un nombre de la propia empresa y sólo de un id que ya se conoce; un cliente de otra empresa es 422.
+
 **Cliente.** Projects lee el cliente por un puerto propio (`IProjectsCustomerLookup`, adaptador `ProjectsCustomerLookup` en Bootstrapper: proyección
 tipada de `CustomersDbContext` sobre `Id`, `Name` e `IsActive`, que no decide nada; que un inactivo cuente como no encontrado lo decide el caso de uso).
 
 **Integridad con Clientes.** Un proyecto en blanco es la primera fila de Proyectos cuya referencia al cliente no protege nadie más:
-- *Escritor:* `ProjectsUnitOfWork` guarda con `CustomerReferenceWrites` (candado compartido del cliente y comprobación de existencia en la misma
-  transacción) en **toda** alta de proyecto, en blanco o desde cotización. Si el borrado gana la carrera, el alta responde
-  `422 projects.project.customer_not_found` sin guardar nada.
+- *Escritor:* `ProjectsUnitOfWork` guarda con `CustomerReferenceWrites` (candado compartido del cliente y, ya con él, comprobación de que
+  existe y está activo, en la misma transacción) en **toda** alta de proyecto, en blanco o desde cotización. Si el borrado o la fusión ganan la
+  carrera, el alta responde `422 projects.project.customer_not_found` sin guardar nada.
 - *Borrado:* `POST /customers/bulk-delete` bloquea a un cliente con cualquier proyecto, en cualquier estado, con el motivo nuevo `projects` en
   `blocked[].reasons` (`CustomerDeletionBlockReasons.Projects`, entre `schedulingAppointments` y `blockedContact`); el de una cotización trae
   `["quotations", "projects"]`. La etiqueta de pantalla («tiene proyectos») la pone el frontend.
