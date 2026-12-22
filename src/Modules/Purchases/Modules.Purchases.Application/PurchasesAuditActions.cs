@@ -27,7 +27,10 @@ public static class PurchasesAuditActions
     /// (<see cref="Guid.Empty"/>).</summary>
     public const string SupplierTenantReleased = "purchases.order.supplier_tenant_released";
 
-    /// <summary>Tarjeta 611: se vinculó un producto del proveedor con uno propio (existente o por crear).</summary>
+    /// <summary>
+    /// Tarjeta 611: una persona vinculó un producto del proveedor con uno propio (existente o por crear). Los vínculos que deja o
+    /// completa la confirmación del mayorista no la emiten (tarjeta 627): los cubre <c>purchases.order.confirmed</c>.
+    /// </summary>
     public const string SupplierProductLinked = "purchases.supplier_product.linked";
 
     public static class Resources
