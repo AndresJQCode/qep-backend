@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-22 — **Proyectos: un proceso programado cobra solo los hitos por fecha cuyo día llegó en la zona de la empresa, con auditoría de sistema y el evento `projects.milestone.due.v1` para el aviso (641); nunca vuelve a marcar un hito con cualquier cobro, tampoco anulado.**
+  Sin ruta, permiso ni migración nuevos; rama `feature/milestone-auto-640`, tarjeta https://trello.com/c/W0I7ZaLB.
 - 2026-12-22 — **Compras y Proveedores: eliminar un proveedor toma el candado de las variantes antes que el del proveedor, y vincular y resolver una revisión toman variante → fila (un solo orden, sin `40P01` entre ellos); `SupplierCost` sólo se construye por `From`.**
   Sin ruta, permiso ni migración nuevos; rama `chore/supplier-debt-690`, tarjeta https://trello.com/c/Cj1vE7Bb.
 - 2026-12-22 — **Cobros de proyecto: el número de factura, la nota del pago y el motivo rechazan el carácter NUL con 422 `validation.failed` (antes 500), `ProjectCharge` expone qué permite (`CanVoid`, `CanInvoice`…) y el composer sólo lo nombra, y el writer agrupa los datos comunes en `ProjectChargeReference`.**
