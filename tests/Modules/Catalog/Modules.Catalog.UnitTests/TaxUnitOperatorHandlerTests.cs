@@ -157,6 +157,8 @@ public sealed class TaxUnitOperatorHandlerTests
     {
         public int Saves { get; private set; }
 
+        public Task LockPriceListProvisioningAsync(Guid tenantId, CancellationToken cancellationToken) => Task.CompletedTask;
+
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken)
         {
             Saves++;
