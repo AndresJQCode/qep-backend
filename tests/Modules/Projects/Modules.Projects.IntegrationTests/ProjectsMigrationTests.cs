@@ -203,6 +203,35 @@ public sealed class ProjectsMigrationTests
         Assert.Equal("project_advance_waivers", create.Name);
     }
 
+    /// <summary>La migración <c>AddProjectBillingSettings</c> (spec 2026-12-22, tarjeta 645): su <c>Up</c> sólo crea las dos tablas nuevas (los
+    /// ajustes de cobro y el equipo) con sus llaves e índices. No agrega columnas a lo que ya existía, no corre SQL y no borra nada.</summary>
+    [Fact]
+    public void AddProjectBillingSettingsOnlyCreatesItsTables()
+    {
+        string[] newTables = ["project_billing_settings", "project_team_members"];
+
+        var operations = new AddProjectBillingSettings().UpOperations;
+
+        Assert.NotEmpty(operations);
+        foreach (var operation in operations)
+        {
+            var table = operation switch
+            {
+                CreateTableOperation create => create.Name,
+                CreateIndexOperation index => index.Table,
+                AddForeignKeyOperation foreignKey => foreignKey.Table,
+                _ => null,
+            };
+            Assert.True(table is not null, $"Unexpected operation in the Up: {operation.GetType().Name}");
+            Assert.Contains(table, newTables);
+        }
+
+        Assert.Equal(newTables.Order(), operations.OfType<CreateTableOperation>().Select(create => create.Name).Order());
+        Assert.DoesNotContain(
+            operations,
+            operation => operation is DropTableOperation or DropColumnOperation or DropIndexOperation or AlterColumnOperation or AddColumnOperation or SqlOperation);
+    }
+
     /// <summary>Las columnas que asigna el <c>SET</c> del <c>UPDATE</c>, sin el prefijo del alias.</summary>
     private static string[] SetColumns(string sql)
     {

@@ -153,6 +153,30 @@ public sealed class ProjectsUserReferenceProbeTests
     }
 
     [Fact]
+    public async Task SomeoneWhoIsOnlyOnATeamIsRetained()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var member = await SeedMemberAsync(factory, "Walter Trabajador", "walter.trabajador@example.com", "Active", "advisor");
+        var bystander = await SeedMemberAsync(factory, "Ada Asesora", "ada.asesora@example.com", "Active", "advisor");
+        var project = await InsertBlankProjectAsync(factory, Guid.CreateVersion7());
+        Assert.False(await RetainsAsync(factory, member.UserId));
+
+        await ExecuteSqlAsync(
+            factory,
+            $"""
+            INSERT INTO projects.project_billing_settings (project_id, tenant_id, version, created_at, updated_at)
+            VALUES ('{project}', '{TenantId}', 1, now(), now());
+            INSERT INTO projects.project_team_members (project_id, member_id, tenant_id, role_id)
+            VALUES ('{project}', '{member.MembershipId}', '{TenantId}', '{Guid.CreateVersion7()}')
+            """);
+
+        Assert.True(await RetainsAsync(factory, member.UserId));
+        Assert.False(await RetainsAsync(factory, bystander.UserId));
+    }
+
+    [Fact]
     public async Task WhoMarkedAChargeIsRetained()
     {
         var (database, factory) = await OpenAsync();

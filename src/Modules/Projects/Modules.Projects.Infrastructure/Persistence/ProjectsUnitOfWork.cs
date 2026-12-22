@@ -150,6 +150,18 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
                 "The advance requirement of this project was already waived.",
                 exception);
         }
+        // Dos primeros guardados a la vez del equipo del mismo proyecto (tarjeta 645, ambos con If-Match "0"): sin fila todavía no hay token de
+        // versión que los separe, así que lo hace la llave primaria. Van las dos porque EF puede mandar la fila hija antes que la de los ajustes y
+        // el choque asoma en cualquiera. Con la fila ya creada, lo separa el token de concurrencia (DbUpdateConcurrencyException, arriba).
+        catch (DbUpdateException exception) when (
+            IsUniqueViolationOf(exception, ProjectsDbContext.BillingSettingsPrimaryKey) ||
+            IsUniqueViolationOf(exception, ProjectsDbContext.TeamMemberPrimaryKey))
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict",
+                "The billing settings of the project changed while the team was being saved.",
+                exception);
+        }
         catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.ProjectQuotationIndex))
         {
             // Dos creaciones a la vez sobre la misma cotización: la comprobación previa de Application no las separa, el índice único sí.

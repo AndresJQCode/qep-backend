@@ -396,6 +396,16 @@ internal sealed class FakeTimeEntryRepository : ITimeEntryRepository
         return Task.FromResult(sums);
     }
 
+    public Task<IReadOnlyList<Guid>> ListMemberIdsByProjectAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<Guid> members = Stored
+            .Where(entry => entry.TenantId == tenantId && entry.ProjectId == projectId)
+            .Select(entry => entry.MemberId)
+            .Distinct()
+            .ToList();
+        return Task.FromResult(members);
+    }
+
     public void Add(TimeEntry entry)
     {
         Added.Add(entry);

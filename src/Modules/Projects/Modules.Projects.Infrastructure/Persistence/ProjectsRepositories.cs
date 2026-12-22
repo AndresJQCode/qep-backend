@@ -151,6 +151,16 @@ internal sealed class TimeEntryRepository(ProjectsDbContext dbContext) : ITimeEn
             .ToListAsync(cancellationToken))
         .ToDictionary(row => row.StoryId, row => row.Minutes);
 
+    // Una sola consulta con DISTINCT por tenant y proyecto (tarjeta 645); sin orden: quien la usa ordena por nombre.
+    public async Task<IReadOnlyList<Guid>> ListMemberIdsByProjectAsync(
+        Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
+        await dbContext.TimeEntries
+            .AsNoTracking()
+            .Where(entry => entry.TenantId == tenantId && entry.ProjectId == projectId)
+            .Select(entry => entry.MemberId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
     public void Add(TimeEntry entry) => dbContext.TimeEntries.Add(entry);
 
     public void Remove(TimeEntry entry) => dbContext.TimeEntries.Remove(entry);

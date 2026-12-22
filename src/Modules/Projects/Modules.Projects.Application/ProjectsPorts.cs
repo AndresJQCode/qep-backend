@@ -172,6 +172,10 @@ public interface ITimeEntryRepository
     /// aparece.</summary>
     Task<IReadOnlyDictionary<Guid, int>> SumMinutesByStoryAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
 
+    /// <summary>Una sola consulta (tarjeta 645): quién registró tiempo en el proyecto, sin repetir a nadie. Un cronómetro corriendo todavía no es un
+    /// registro y no cuenta. Es el «quién trabajó» del equipo, no la suma de nadie.</summary>
+    Task<IReadOnlyList<Guid>> ListMemberIdsByProjectAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+
     void Add(TimeEntry entry);
 
     void Remove(TimeEntry entry);
@@ -370,6 +374,16 @@ public interface IProjectAdvanceWaiverRepository
     Task<IReadOnlySet<Guid>> ListProjectIdsAsync(Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken);
 
     void Add(ProjectAdvanceWaiver waiver);
+}
+
+/// <summary>Los ajustes de cobro de los proyectos (spec 2026-12-22, tarjeta 645). Todo método recibe <c>tenantId</c>: unos ajustes de otra empresa
+/// no se alcanzan ni por error.</summary>
+public interface IProjectBillingSettingsRepository
+{
+    /// <summary>Con seguimiento y con su equipo. <c>null</c> si el proyecto de esa empresa no tiene fila (versión 0, sin equipo).</summary>
+    Task<ProjectBillingSettings?> FindAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+
+    void Add(ProjectBillingSettings settings);
 }
 
 /// <summary>El consecutivo del cobro, por empresa. Copia de <c>IPurchaseOrderNumberGenerator</c>.</summary>
