@@ -19,7 +19,7 @@ public sealed class ProductSuppliersReader(
     IPurchasesCatalogLookup catalog,
     ISupplierProductRepository supplierProducts,
     IPurchasesSupplierLookup suppliers,
-    IWholesaleCatalog wholesaleCatalog,
+    SupplierProductCostReader costs,
     IPurchaseOrderRepository orders,
     IPurchasesReceiptsReader receipts)
 {
@@ -47,7 +47,7 @@ public sealed class ProductSuppliersReader(
 
         var supplierMap = await suppliers.FindManyAsync(
             tenantId, [.. links.Select(link => link.SupplierId).Distinct()], cancellationToken);
-        var listCosts = await ListCostsAsync(tenantId, links, supplierMap, cancellationToken);
+        var linkCosts = await costs.ReadAsync(tenantId, links, supplierMap, cancellationToken);
         var purchases = (await orders.SummarizePurchasesAsync(tenantId, variantIds, cancellationToken))
             .ToDictionary(summary => (summary.SupplierId, summary.VariantId));
         var ledger = await receipts.SumReceivedAsync(tenantId, variantIds, cancellationToken);
@@ -64,7 +64,7 @@ public sealed class ProductSuppliersReader(
             {
                 var variant = variants[position[link.VariantId!.Value]];
                 purchases.TryGetValue((link.SupplierId, variant.VariantId), out var purchase);
-                var cost = listCosts.TryGetValue(link.Id.Value, out var fromList) ? fromList : StoredCost(link);
+                var cost = linkCosts[link.Id.Value];
                 return new ProductSupplierDto(
                     link.Id.Value,
                     variant.VariantId,
@@ -83,39 +83,6 @@ public sealed class ProductSuppliersReader(
             .ToList();
 
         return new ProductSuppliersDto(items);
-    }
-
-    private static (decimal? UnitCost, string? Currency) StoredCost(SupplierProduct link) => (link.UnitCost, link.Currency);
-
-    // El costo de lista de cada vínculo de un mayorista hoy vinculado, por id de vínculo: una llamada por mayorista con todos sus
-    // productos juntos. Un vínculo sin precio visible queda con costo nulo (nunca cae al guardado).
-    private async Task<Dictionary<Guid, (decimal? UnitCost, string? Currency)>> ListCostsAsync(
-        Guid tenantId,
-        IReadOnlyList<SupplierProduct> links,
-        IReadOnlyDictionary<Guid, PurchasesSupplierRef> supplierMap,
-        CancellationToken cancellationToken)
-    {
-        var costs = new Dictionary<Guid, (decimal? UnitCost, string? Currency)>();
-        var byWholesaler = links
-            .Where(link => link.SupplierVariantId is not null
-                && supplierMap.TryGetValue(link.SupplierId, out var supplier)
-                && supplier.LinkedTenantId is not null)
-            .GroupBy(link => supplierMap[link.SupplierId].LinkedTenantId!.Value);
-
-        foreach (var wholesaler in byWholesaler)
-        {
-            var supplierVariantIds = wholesaler.Select(link => link.SupplierVariantId!.Value).Distinct().ToArray();
-            var (currency, items) = await wholesaleCatalog.FindVisiblePricesAsync(
-                tenantId, wholesaler.Key, supplierVariantIds, cancellationToken);
-            foreach (var link in wholesaler)
-            {
-                costs[link.Id.Value] = items.TryGetValue(link.SupplierVariantId!.Value, out var item)
-                    ? (PurchaseOrderMath.NetOfVat(item.ListPrice, item.TaxRatePercent), currency)
-                    : (null, null);
-            }
-        }
-
-        return costs;
     }
 
     // Un proveedor que no está en el directorio es una referencia blanda rota: se muestra sin nombre y como inactivo antes que tumbar

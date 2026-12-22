@@ -86,6 +86,8 @@ internal static class PurchasesRegistration
             Modules.Purchases.Application.ListLinkCandidatesHandler>();
         // Tarjeta 615: los proveedores de un producto. El lector los arma para el GET y también para las respuestas de las escrituras.
         services.AddScoped<Modules.Purchases.Application.ProductSuppliersReader>();
+        // Tarjeta 617: el costo de cada vínculo se decide en un solo lugar; la ficha del producto y la comparación lo usan.
+        services.AddScoped<Modules.Purchases.Application.SupplierProductCostReader>();
         // El único que decide el preferido automático (el primer vínculo de una variante): el alta, vincular una línea, completar un
         // pendiente al confirmar y el costo confirmado de una orden externa lo llaman.
         services.AddScoped<Modules.Purchases.Application.SupplierProductPreference>();
