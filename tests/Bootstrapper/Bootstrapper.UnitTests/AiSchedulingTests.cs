@@ -41,7 +41,9 @@ public sealed class AiSchedulingTests
         ConversationId, TenantId, Guid.CreateVersion7(), userId, "573001234567", null, "Laura", customerId, null,
         ConversationStatus.Open, 0, Now, null, null, null, null, null, null, Now, 1);
 
-    private AiScheduling Adapter(Guid? ensuredCustomer = null)
+    private int _notices;
+
+    private AiScheduling Adapter(Guid? ensuredCustomer = null, Guid? linkedCustomer = null)
     {
         var conversations = Stub<IConversationQueries>((method, _) => method.Name == nameof(IConversationQueries.FindAsync)
             ? Task.FromResult(_row)
@@ -50,7 +52,7 @@ public sealed class AiSchedulingTests
         {
             _resolverCalls.Add(method.Name);
             return method.Name == nameof(IConversationRepository.LinkCustomerAsync)
-                ? Task.FromResult<Guid?>(ensuredCustomer)
+                ? Task.FromResult<Guid?>(linkedCustomer ?? ensuredCustomer)
                 : throw new NotSupportedException(method.Name);
         });
         var directory = Stub<IMessagingCustomerDirectory>((method, _) =>
@@ -60,9 +62,16 @@ public sealed class AiSchedulingTests
                 ? Task.FromResult(new MessagingEnsuredCustomer(ensuredCustomer ?? Guid.CreateVersion7(), true))
                 : throw new NotSupportedException(method.Name);
         });
-        var notifier = Stub<IMessagingNotifier>((method, _) => method.Name == nameof(IMessagingNotifier.ConversationChangedAsync)
-            ? Task.CompletedTask
-            : throw new NotSupportedException(method.Name));
+        var notifier = Stub<IMessagingNotifier>((method, _) =>
+        {
+            if (method.Name != nameof(IMessagingNotifier.ConversationChangedAsync))
+            {
+                throw new NotSupportedException(method.Name);
+            }
+
+            _notices++;
+            return Task.CompletedTask;
+        });
         var clock = Stub<IClock>((_, _) => Now);
         var resolver = new ConversationCustomerResolver(repository, directory, notifier, clock, NullLogger<ConversationCustomerResolver>.Instance);
         return new AiScheduling(_channel, conversations, resolver);
@@ -133,6 +142,20 @@ public sealed class AiSchedulingTests
         Assert.Equal(
             [nameof(IMessagingCustomerDirectory.EnsureAsync), nameof(IConversationRepository.LinkCustomerAsync)], _resolverCalls);
         Assert.Equal(created, _channel.LastBooking?.CustomerId);
+    }
+
+    // Tarjeta 602: si fusionaron al cliente creado mientras se vinculaba, la conversación queda con el que queda y la bandeja se entera igual.
+    [Fact]
+    public async Task AConversationLinkedToTheSurvivorIsAnnounced()
+    {
+        _row = Row(customerId: null);
+        var survivor = Guid.CreateVersion7();
+
+        var result = await Adapter(Guid.CreateVersion7(), linkedCustomer: survivor).BookAsync(Caller(ConversationId), ServiceId, Start, null, null, "ai:k", Ct);
+
+        Assert.NotNull(result.Value);
+        Assert.Equal(survivor, _channel.LastBooking?.CustomerId);
+        Assert.Equal(1, _notices);
     }
 
     [Fact]

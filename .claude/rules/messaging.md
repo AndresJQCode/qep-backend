@@ -46,6 +46,13 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   aparte (READ COMMITTED ve lo commiteado) y usa esa fila; `EnsureAttachedIsHeld` sigue cuidando que el cliente sea el del candado.
   Una carrera así se prueba con el orden forzado, no con carga: la otra pasada escribe en una transacción abierta, se espera a que
   el worker quede en `wait_event_type = 'Lock'` y recién entonces se commitea (`RaceAgainstRivalAsync`).
+- **Quien escribe `customer_id` usa el id que devuelve el candado, no el que pidió** (tarjeta 602). `IMessagingCustomerReferenceLock.HoldAsync`
+  y `HoldOrVanishAsync` devuelven el cliente sostenido: el mismo, o el que queda si lo fusionaron mientras esperaba (`null`, o
+  `CustomerVanishedException` en el webhook, si se borró). La ingesta en vivo, la de coexistencia, el abridor, `LinkCustomerAsync` y el
+  cambio de cliente de la conversación escriben con ese id; una conversación que ya era del fusionado se repunta con
+  `RepointMergedAsync` antes de resolverla, porque la adopción de una fila vieja compara `customer_id`. No exijas `is_active` ni rechaces al
+  fusionado: se pierde su entrante. Una carrera con la fusión se prueba con la fusión real por HTTP puesta en cola detrás del exclusivo
+  tomado a mano (`CustomerMergeRaceTests`), nunca con un `UPDATE` que la simule.
 - **El push de un entrante sale de `messaging.message.received.v1`, que la ingesta escribe en su propia transacción** (spec 2026-12-04,
   push de mensaje entrante). `IngestOnceAsync` lo inserta en `platform.outbox_messages` con `InboundMessageOutbox.InsertAsync` sólo si el
   mensaje se insertó (un reenvío de Meta no escribe evento), con ids y banderas (`assignedMemberId` después de reabrir, `automationQueued`),
