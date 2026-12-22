@@ -27,11 +27,25 @@ public static class CustomerReferenceLock
         (tenantId, customerId) =>
             $"SELECT EXISTS (SELECT 1 FROM customers.customers WHERE tenant_id = {tenantId} AND id = {customerId}) AS \"Value\"");
 
+    /// <summary>
+    /// Para Mensajería: el cliente existe y no está fusionado (<c>merged_into_id IS NULL</c>), esté activo o no. Un desactivado a mano
+    /// conserva su conversación; un fusionado no, porque su conversación pasa al que queda (<see cref="MergedInto"/>).
+    /// </summary>
+    public static readonly ReferenceLock NotMerged = new(
+        "customer",
+        KeyPrefix,
+        (tenantId, customerId) =>
+            $"SELECT EXISTS (SELECT 1 FROM customers.customers WHERE tenant_id = {tenantId} AND id = {customerId} AND merged_into_id IS NULL) AS \"Value\"");
+
     public static string KeyFor(Guid tenantId, Guid customerId) => Protocol.KeyFor(tenantId, customerId);
 
     public static FormattableString Exclusive(Guid tenantId, Guid customerId) => Protocol.Exclusive(tenantId, customerId);
 
     public static FormattableString Shared(Guid tenantId, Guid customerId) => Protocol.Shared(tenantId, customerId);
+
+    // Para SqlQuery<Guid?>: la columna se llama "Value". Sin fila no devuelve nada; sin fusión, un NULL.
+    public static FormattableString MergedInto(Guid tenantId, Guid customerId) =>
+        $"SELECT merged_into_id AS \"Value\" FROM customers.customers WHERE tenant_id = {tenantId} AND id = {customerId}";
 
     public static FormattableString Exists(Guid tenantId, Guid customerId) => Protocol.Exists(tenantId, customerId);
 }
