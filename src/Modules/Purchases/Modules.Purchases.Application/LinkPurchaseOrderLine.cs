@@ -236,10 +236,11 @@ public sealed class LinkPurchaseOrderLineHandler(
         await unitOfWork.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
-        // La foto es un archivo de Storage: se copia después del commit y una falla no cambia la respuesta.
+        // La foto es un archivo de Storage: se copia después del commit y una falla no cambia la respuesta. Con CancellationToken.None
+        // porque el vínculo ya está confirmado: una petición abortada ahora no debe dejar la copia a medias ni terminar en 500.
         if (image is not null)
         {
-            await imageCopier.CopyAsync([image], now, cancellationToken);
+            await imageCopier.CopyAsync([image], now, CancellationToken.None);
         }
 
         return await composer.DetailAsync(order, cancellationToken);

@@ -19,7 +19,7 @@ public sealed partial class CreatedProductImageCopier(IPurchasesProductImages pr
             {
                 await productImages.CopyAsync(image, now, cancellationToken);
             }
-            catch (Exception exception) when (exception is not OperationCanceledException)
+            catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
             {
                 LogImageCopyFailed(logger, exception, image.BuyerTenantId, image.ProductId);
             }

@@ -135,6 +135,22 @@ public sealed class LinkPurchaseOrderLineHandlerTests
         Assert.Single(_images.Copies);
     }
 
+    // Un timeout de R2 llega como TaskCanceledException (es OperationCanceledException) con el token de la petición sin cancelar:
+    // el vínculo ya está confirmado y no puede terminar en 500.
+    [Fact]
+    public async Task AStorageTimeoutAfterTheCommitDoesNotFailTheLink()
+    {
+        var (order, first, _, _) = SeedOrder();
+        _images.TimesOut = true;
+
+        var detail = await Handler().HandleAsync(Command(order, first, name: "Guante nuevo", code: "001-2"), Ct);
+
+        Assert.NotNull(first.VariantId);
+        Assert.NotNull(detail);
+        Assert.Equal(1, _unitOfWork.Saves);
+        Assert.Single(_images.Copies);
+    }
+
     // El 409 va antes que el 412: la mesa «ya vinculado» es justo «otra persona la vinculó hace un momento», y esa persona subió la
     // versión; con el 412 primero nunca se vería el producto ya vinculado.
     [Fact]

@@ -329,9 +329,17 @@ internal sealed class FakePurchasesProductImages : IPurchasesProductImages
 
     public bool Fails { get; set; }
 
+    /// <summary>Un timeout del almacén: llega como <see cref="TaskCanceledException"/> aunque nadie canceló la petición.</summary>
+    public bool TimesOut { get; set; }
+
     public Task CopyAsync(PendingProductImage image, DateTimeOffset now, CancellationToken cancellationToken)
     {
         Copies.Add(image);
+        if (TimesOut)
+        {
+            throw new TaskCanceledException("Storage timed out.");
+        }
+
         return Fails ? throw new InvalidOperationException("Storage is down.") : Task.CompletedTask;
     }
 }
