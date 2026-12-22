@@ -274,7 +274,11 @@ internal static class ProjectsQuotationSeed
     /// 2027-03-31 de la 631; con <see cref="ProjectMilestoneTrigger.Closing"/> el hito no lleva fecha.
     /// </summary>
     public static async Task ApproveWithBillingAsync(
-        QepApiFactory factory, Guid quotationId, ProjectBillingMode mode, ProjectMilestoneTrigger closingTrigger = ProjectMilestoneTrigger.Date)
+        QepApiFactory factory,
+        Guid quotationId,
+        ProjectBillingMode mode,
+        ProjectMilestoneTrigger closingTrigger = ProjectMilestoneTrigger.Date,
+        bool advanceRequired = false)
     {
         var fixedMode = mode == ProjectBillingMode.Fixed;
         var trapMilestones = new[] { AdvanceMilestone, DiscoveryDeliveryMilestone, ClosingMilestone }
@@ -290,7 +294,9 @@ internal static class ProjectsQuotationSeed
             [],
             new ProjectSupport(0, null, null),
             trapMilestones,
-            ProjectClientViewSettings.Default);
+            ProjectClientViewSettings.Default,
+            null,
+            advanceRequired);
         List<ProjectApprovedMilestone> milestones =
         [
             new(AdvanceMilestone, "Anticipo", ProjectMilestoneTrigger.Approval, null, null,
@@ -333,13 +339,16 @@ internal static class ProjectsQuotationSeed
 
     /// <summary>Como <see cref="SetUpApprovedAsync"/>, pero con la aprobación de <see cref="ApproveWithBillingAsync"/>.</summary>
     public static async Task<Setup> SetUpApprovedWithBillingAsync(
-        QepApiFactory factory, ProjectBillingMode mode, ProjectMilestoneTrigger closingTrigger = ProjectMilestoneTrigger.Date)
+        QepApiFactory factory,
+        ProjectBillingMode mode,
+        ProjectMilestoneTrigger closingTrigger = ProjectMilestoneTrigger.Date,
+        bool advanceRequired = false)
     {
         var members = await SeedMembersAsync(factory);
         var lead = CreateLeadClient(factory, members);
         var customerId = await CreateCustomerAsync(lead);
         var quotation = await CreateQuotationWithPlanAsync(factory, lead, members, customerId);
-        await ApproveWithBillingAsync(factory, quotation.Id, mode, closingTrigger);
+        await ApproveWithBillingAsync(factory, quotation.Id, mode, closingTrigger, advanceRequired);
         return new Setup(members, lead, customerId, quotation);
     }
 

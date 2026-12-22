@@ -439,6 +439,20 @@ internal sealed class FakeProjectsBillingPlanSource : IProjectsBillingPlanSource
 
     public Task<ProjectsBillingPlan?> FindAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken) =>
         Task.FromResult(Plans.GetValueOrDefault(quotationId));
+
+    /// <summary>Las consultas que hizo el caso de uso: «sin consultas de más» se afirma con esto.</summary>
+    public List<IReadOnlyCollection<Guid>> ManyCalls { get; } = [];
+
+    public Task<IReadOnlyDictionary<Guid, ProjectsBillingPlan>> FindManyAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> quotationIds, CancellationToken cancellationToken)
+    {
+        ManyCalls.Add(quotationIds);
+        IReadOnlyDictionary<Guid, ProjectsBillingPlan> found = quotationIds
+            .Where(Plans.ContainsKey)
+            .Distinct()
+            .ToDictionary(id => id, id => Plans[id]);
+        return Task.FromResult(found);
+    }
 }
 
 /// <summary>Los cobros guardados en memoria (spec 2026-12-22, tarjeta 633). «El más reciente» es el de número mayor, como en la consulta de
@@ -470,6 +484,24 @@ internal sealed class FakeProjectChargeRepository : IProjectChargeRepository
         Task.FromResult(Stored
             .Where(charge => charge.TenantId == tenantId && charge.ProjectId == projectId && charge.Kind == ProjectChargeKind.Support)
             .MaxBy(charge => charge.Number));
+
+    /// <summary>Cuántas veces se preguntó por los pagos: sin la exigencia no se pregunta.</summary>
+    public int PaidMilestoneCalls { get; private set; }
+
+    public Task<IReadOnlyList<ProjectPaidMilestone>> ListPaidMilestonesAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken)
+    {
+        PaidMilestoneCalls++;
+        IReadOnlyList<ProjectPaidMilestone> rows = Stored
+            .Where(charge => charge.TenantId == tenantId
+                && projectIds.Contains(charge.ProjectId)
+                && charge.Status == ProjectChargeStatus.Paid
+                && charge.MilestoneId is not null)
+            .Select(charge => new ProjectPaidMilestone(charge.ProjectId, charge.MilestoneId!.Value))
+            .Distinct()
+            .ToList();
+        return Task.FromResult(rows);
+    }
 
     public void Add(ProjectCharge charge) => Stored.Add(charge);
 }

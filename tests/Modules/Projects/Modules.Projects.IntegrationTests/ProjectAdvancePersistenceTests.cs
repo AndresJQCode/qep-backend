@@ -54,6 +54,110 @@ public sealed class ProjectAdvancePersistenceTests
         Assert.Equal(waivedAt, stored.WaivedAt);
     }
 
+    private static readonly Guid Milestone1 = Guid.Parse("01900000-0000-7000-8000-000000000b01");
+    private static readonly Guid Milestone2 = Guid.Parse("01900000-0000-7000-8000-000000000b02");
+    private static readonly Guid Milestone3 = Guid.Parse("01900000-0000-7000-8000-000000000b03");
+    private static readonly Guid Milestone4 = Guid.Parse("01900000-0000-7000-8000-000000000b04");
+
+    private static ProjectCharge NewCharge(Guid tenant, Guid projectId, long number, Guid milestoneId) =>
+        ProjectCharge.Mark(
+            tenant, projectId, number, ProjectChargeKind.Milestone, "Anticipo", "USD",
+            new ProjectChargeAmounts(4000000m, 3000000m, 1000000m, 570000m), milestoneId, null, DateTimeOffset.UtcNow);
+
+    private static ProjectCharge Invoiced(ProjectCharge charge)
+    {
+        charge.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), DateTimeOffset.UtcNow);
+        return charge;
+    }
+
+    private static ProjectCharge Paid(ProjectCharge charge)
+    {
+        Invoiced(charge).SetPayment(new DateOnly(2026, 12, 21), null, new DateOnly(2026, 12, 22), DateTimeOffset.UtcNow);
+        return charge;
+    }
+
+    private static async Task SaveChargesAsync(QepApiFactory factory, params ProjectCharge[] charges)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var repository = scope.ServiceProvider.GetRequiredService<IProjectChargeRepository>();
+        foreach (var charge in charges)
+        {
+            repository.Add(charge);
+        }
+
+        await scope.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task OnlyPaidMilestonesOfThoseProjectsAreListed()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        await SeedTenantAsync(factory, OtherTenantId);
+        var other = Guid.Parse(OtherTenantId);
+        var projectA = await SaveNewProjectAsync(factory);
+        var projectB = await SaveNewProjectAsync(factory);
+        var foreign = ProjectPersistenceTests.NewProject(
+            other, Guid.CreateVersion7(), await SeedCustomerAsync(factory, other, "Verde Esencial S.A.S."));
+        await ProjectPersistenceTests.SaveAsync(factory.Services, foreign);
+        var voided = NewCharge(Tenant, projectA.Id, 4, Milestone4);
+        voided.Void("Se marcó por error", DateTimeOffset.UtcNow);
+        // Los mismos ids de hito en dos proyectos (como en la siembra): el pago de uno no cuenta para el otro.
+        await SaveChargesAsync(
+            factory,
+            Paid(NewCharge(Tenant, projectA.Id, 1, Milestone1)),
+            NewCharge(Tenant, projectA.Id, 2, Milestone2),
+            Invoiced(NewCharge(Tenant, projectA.Id, 3, Milestone3)),
+            voided,
+            NewCharge(Tenant, projectB.Id, 5, Milestone1),
+            Paid(NewCharge(other, foreign.Id, 1, Milestone1)));
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var charges = scope.ServiceProvider.GetRequiredService<IProjectChargeRepository>();
+        var ct = TestContext.Current.CancellationToken;
+
+        var paid = await charges.ListPaidMilestonesAsync(Tenant, [projectA.Id, projectB.Id, foreign.Id], ct);
+
+        var only = Assert.Single(paid);
+        Assert.Equal(projectA.Id, only.ProjectId);
+        Assert.Equal(Milestone1, only.MilestoneId);
+        Assert.Empty(await charges.ListPaidMilestonesAsync(Tenant, [projectB.Id], ct));
+    }
+
+    [Fact]
+    public async Task ThePlansOfSeveralQuotationsAreReadAtOnce()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await ProjectsQuotationSeed.SetUpApprovedWithBillingAsync(
+            factory, Modules.Quotations.Domain.ProjectBillingMode.Fixed, advanceRequired: true);
+        var second = await ProjectsQuotationSeed.CreateQuotationWithPlanAsync(
+            factory, setup.Lead, setup.Members, setup.CustomerId);
+        await ProjectsQuotationSeed.ApproveWithBillingAsync(
+            factory, second.Id, Modules.Quotations.Domain.ProjectBillingMode.Executed);
+        var unknown = Guid.CreateVersion7();
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var plans = await scope.ServiceProvider.GetRequiredService<IProjectsBillingPlanSource>()
+            .FindManyAsync(Tenant, [setup.Quotation.Id, second.Id, unknown], TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, plans.Count);
+        Assert.DoesNotContain(unknown, plans.Keys);
+        var fixedPlan = plans[setup.Quotation.Id];
+        Assert.True(fixedPlan.AdvanceRequired);
+        var advance = Assert.Single(fixedPlan.AdvanceMilestones);
+        Assert.Equal(ProjectsQuotationSeed.AdvanceMilestone, advance.Id);
+        Assert.Equal("Anticipo", advance.Name);
+        Assert.Equal(40m, advance.Percent);
+        Assert.Equal(4000000m, advance.Amounts.Base);
+        var executedPlan = plans[second.Id];
+        Assert.False(executedPlan.AdvanceRequired);
+        Assert.Equal(Modules.Projects.Domain.ProjectBillingMode.Executed, executedPlan.BillingMode);
+        Assert.Equal(2000000m, Assert.Single(executedPlan.AdvanceMilestones).Amounts.Base);
+    }
+
     [Fact]
     public async Task ASecondWaiverOfTheSameProjectIsNotPending()
     {
