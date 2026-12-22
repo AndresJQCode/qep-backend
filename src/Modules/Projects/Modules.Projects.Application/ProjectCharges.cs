@@ -252,27 +252,59 @@ public sealed class ProjectChargeWriter(
         var memberId = await caller.FindAsync(tenantId, cancellationToken);
         var now = clock.UtcNow;
 
+        var charge = await CreateUnderNumberLockAsync(
+            tenantId,
+            token => FindLatestAsync(tenantId, project.Id, target, token),
+            (number, latest) =>
+            {
+                if (latest is { CanChargeAgain: false })
+                {
+                    throw AlreadyCharged();
+                }
+
+                if (latest is not null && whenLatestIsVoided is not null)
+                {
+                    throw whenLatestIsVoided();
+                }
+
+                return create(number, memberId, now);
+            },
+            created => auditPublisher.Publish(
+                tenantId, executionContext.SubjectId, auditAction, auditResource, auditResourceId(created), "success", auditFields, now),
+            cancellationToken);
+
+        // Sin transacción: el commit ya ocurrió y el cobro se arma ya guardado. decide nunca devuelve null en este camino.
+        return await composer.ComposeOneAsync(tenantId, project.Id, charge!.Id, cancellationToken);
+    }
+
+    /// <summary>
+    /// El único sitio donde vive el orden del candado de los cobros (tarjeta 697; el porqué, en <c>.claude/rules/projects.md</c>): abrir la
+    /// transacción, <b>tomar el consecutivo</b> (deja bloqueada la fila del contador de la empresa), leer el cobro más reciente <b>ya con el
+    /// candado</b>, decidir, agregar el cobro, dejar lo que publica (auditoría y evento), guardar y confirmar. Lo que cambia entre marcar a mano y el
+    /// proceso por fecha entra como argumento: <paramref name="readLatest"/> (cómo se lee el más reciente), <paramref name="decide"/> (decide y crea;
+    /// lanza para fallar o devuelve <c>null</c> para salir sin confirmar, y el número vuelve) y <paramref name="publish"/> (qué se publica).
+    /// </summary>
+    private async Task<ProjectCharge?> CreateUnderNumberLockAsync(
+        Guid tenantId,
+        Func<CancellationToken, Task<ProjectCharge?>> readLatest,
+        Func<long, ProjectCharge?, ProjectCharge?> decide,
+        Action<ProjectCharge> publish,
+        CancellationToken cancellationToken)
+    {
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         var number = await numbers.NextAsync(tenantId, cancellationToken);
-        var latest = await FindLatestAsync(tenantId, project.Id, target, cancellationToken);
-        if (latest is { CanChargeAgain: false })
+        var latest = await readLatest(cancellationToken);
+        var charge = decide(number, latest);
+        if (charge is null)
         {
-            throw AlreadyCharged();
+            return null;
         }
 
-        if (latest is not null && whenLatestIsVoided is not null)
-        {
-            throw whenLatestIsVoided();
-        }
-
-        var charge = create(number, memberId, now);
         charges.Add(charge);
-        auditPublisher.Publish(
-            tenantId, executionContext.SubjectId, auditAction, auditResource, auditResourceId(charge), "success", auditFields, now);
+        publish(charge);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-
-        return await composer.ComposeOneAsync(tenantId, project.Id, charge.Id, cancellationToken);
+        return charge;
     }
 
     /// <summary>
@@ -293,23 +325,23 @@ public sealed class ProjectChargeWriter(
         var target = due.Target;
         var milestoneId = target.MilestoneId ?? throw new ArgumentException("Only a milestone can be charged by date.", nameof(due));
 
-        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
-        var number = await numbers.NextAsync(tenantId, cancellationToken);
-        if (await charges.FindLatestOfMilestoneAsync(tenantId, due.ProjectId, milestoneId, cancellationToken) is not null)
-        {
-            return false;
-        }
-
-        var charge = ProjectCharge.Mark(
-            tenantId, due.ProjectId, number, target.Kind, target.Concept, target.Currency, target.Amounts, milestoneId, null, now);
-        charges.Add(charge);
-        auditPublisher.PublishSystem(
-            tenantId, ProjectsAuditActions.ChargeCreated, ProjectsAuditActions.Resources.Charge, charge.Id.ToString(), CreatedFields, now);
-        events.PublishMilestoneDue(
-            tenantId, due.ProjectId, due.ProjectName, milestoneId, target.Concept, charge.Id, due.DueOn, now);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        return true;
+        var charge = await CreateUnderNumberLockAsync(
+            tenantId,
+            token => charges.FindLatestOfMilestoneAsync(tenantId, due.ProjectId, milestoneId, token),
+            // Cualquier cobro del hito, también anulado, lo deja como está: lo que una persona anuló no se vuelve a marcar solo.
+            (number, latest) => latest is not null
+                ? null
+                : ProjectCharge.Mark(
+                    tenantId, due.ProjectId, number, target.Kind, target.Concept, target.Currency, target.Amounts, milestoneId, null, now),
+            created =>
+            {
+                auditPublisher.PublishSystem(
+                    tenantId, ProjectsAuditActions.ChargeCreated, ProjectsAuditActions.Resources.Charge, created.Id.ToString(), CreatedFields, now);
+                events.PublishMilestoneDue(
+                    tenantId, due.ProjectId, due.ProjectName, milestoneId, target.Concept, created.Id, due.DueOn, now);
+            },
+            cancellationToken);
+        return charge is not null;
     }
 
     /// <summary>Anula un cobro: 404 si no es de ese proyecto, 412 si la versión que el cliente leyó ya no es la suya y, después, la regla del
