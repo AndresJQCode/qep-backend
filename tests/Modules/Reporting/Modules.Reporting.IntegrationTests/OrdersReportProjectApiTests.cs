@@ -228,6 +228,198 @@ public sealed class OrdersReportProjectApiTests
         Assert.Equal([new MoneyAmount("COP", 4_570_000m)], scopedSummary.Totals);
     }
 
+    private static async Task<OrdersReportSummary> SummaryAsync(ProjectWorld world, string query = "")
+    {
+        var summary = await world.Client.GetFromJsonAsync<OrdersReportSummary>(
+            $"{ReportsUrl(world.TenantId)}/orders/summary?{query}", TestContext.Current.CancellationToken);
+        Assert.NotNull(summary);
+        return summary;
+    }
+
+    private static async Task<string> RawAsync(ProjectWorld world, string path) =>
+        await world.Client.GetStringAsync($"{ReportsUrl(world.TenantId)}/{path}", TestContext.Current.CancellationToken);
+
+    /// <summary>El resumen y el listado cuentan lo mismo (CA-6): con un pedido, una venta y dos cobros, las filas leídas en páginas de dos
+    /// suman lo que dicen los totales, y cada desglose cierra contra el conteo.</summary>
+    [Fact]
+    public async Task TheSummaryAndTheListAgreeWithProjectCharges()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString(), NewYearsEveInBogota);
+        using var world = await ArrangeWorldAsync(factory, database);
+        var order = await world.Pos.CreateQuotationOrderAsync(factory);
+        var sale = await CreatePosSaleAsync(world.Client, world.TenantId, world.Pos.SessionId, world.Pos.PosProductId, PosPrice);
+        var a = await world.SeedChargeAsync(1, AmountsOfA);
+        var b = await world.SeedChargeAsync(2, AmountsOfB);
+        await world.InvoiceAsync(a, version: 1);
+        await world.InvoiceAsync(b, version: 1, number: "FV-1025");
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"{ReportsUrl(world.TenantId)}/orders/summary");
+        using var response = await world.Client.SendAsync(request, TestContext.Current.CancellationToken);
+        await ApiEvidence.WriteAsync("reports_orders_summary_with_project_charge.json", request, null, response);
+        var summary = await response.Content.ReadFromJsonAsync<OrdersReportSummary>(TestContext.Current.CancellationToken);
+        Assert.NotNull(summary);
+
+        var rows = new List<OrdersReportItem>();
+        var total = 0;
+        for (var pageNumber = 1; pageNumber <= 2; pageNumber++)
+        {
+            var page = await ListAsync(world, $"page={pageNumber}&pageSize=2");
+            total = page.Total;
+            rows.AddRange(page.Items);
+        }
+
+        Assert.Equal(4, summary.OrderCount);
+        Assert.Equal(summary.OrderCount, total);
+        Assert.Equal(new[] { order.Id, sale.Id, a.ChargeId, b.ChargeId }.Order(), rows.Select(row => row.OrderId).Order());
+        Assert.Equal([new MoneyAmount("COP", rows.Sum(row => row.Subtotal))], summary.Subtotals);
+        Assert.Equal([new MoneyAmount("COP", rows.Sum(row => row.TaxAmount))], summary.TaxAmounts);
+        Assert.Equal([new MoneyAmount("COP", rows.Sum(row => row.Total))], summary.Totals);
+        Assert.Equal(["Quotation", "Manual", "Shopify", "Pos", "Store", "Wholesale", "Project"], summary.BySource.Select(slice => slice.Source));
+        var projects = summary.BySource[^1];
+        Assert.Equal(2, projects.Count);
+        Assert.Equal([new MoneyAmount("COP", 10_520_000m)], projects.Totals);
+        var month = Assert.Single(summary.Monthly);
+        Assert.Equal((2026, 12, 4), (month.Year, month.Month, month.Count));
+        Assert.Equal(4, Assert.Single(summary.ByAdvisor).Count);
+        Assert.Equal(1, summary.WithoutClient.Count);
+        Assert.Equal(summary.OrderCount, summary.ByClient.Sum(entry => entry.Count) + summary.WithoutClient.Count);
+
+        var next = await SummaryAsync(world, "from=2027-01-01&to=2027-01-31");
+        Assert.Equal(0, next.OrderCount);
+        Assert.NotNull(next.Previous);
+        Assert.Equal(4, next.Previous.Count);
+    }
+
+    /// <summary>CA-4: con los mismos datos, lo que ya existía no se mueve. El cuerpo crudo del listado y del resumen de pedidos y de POS es el
+    /// mismo antes y después de facturar un cobro, y el total general sube exactamente lo que vale el cobro.</summary>
+    [Fact]
+    public async Task ProjectChargesDoNotChangeTheFiguresOfOrdersAndPos()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString(), NewYearsEveInBogota);
+        using var world = await ArrangeWorldAsync(factory, database);
+        var order = await world.Pos.CreateQuotationOrderAsync(factory);
+        var sale = await CreatePosSaleAsync(world.Client, world.TenantId, world.Pos.SessionId, world.Pos.PosProductId, PosPrice);
+        var a = await world.SeedChargeAsync(1, AmountsOfA);
+        string[] paths = ["orders?source=Quotation", "orders/summary?source=Quotation", "orders?source=Pos", "orders/summary?source=Pos"];
+        var before = new List<string>();
+        foreach (var path in paths)
+        {
+            before.Add(await RawAsync(world, path));
+        }
+
+        var summaryBefore = await SummaryAsync(world);
+        await world.InvoiceAsync(a, version: 1);
+
+        for (var index = 0; index < paths.Length; index++)
+        {
+            Assert.Equal(before[index], await RawAsync(world, paths[index]));
+        }
+
+        var summaryAfter = await SummaryAsync(world);
+        foreach (var index in new[] { 0, 3 })
+        {
+            Assert.Equal(summaryBefore.BySource[index].Count, summaryAfter.BySource[index].Count);
+            Assert.Equal(summaryBefore.BySource[index].Totals, summaryAfter.BySource[index].Totals);
+        }
+
+        Assert.Equal(1, summaryAfter.BySource[0].Count);
+        Assert.Equal([new MoneyAmount("COP", order.Total)], summaryAfter.BySource[0].Totals);
+        Assert.Equal(1, summaryAfter.BySource[3].Count);
+        Assert.Equal([new MoneyAmount("COP", sale.Total)], summaryAfter.BySource[3].Totals);
+        Assert.Equal(summaryBefore.OrderCount + 1, summaryAfter.OrderCount);
+        Assert.Equal(
+            [new MoneyAmount("COP", summaryBefore.Totals.Single().Amount + 4_570_000m)], summaryAfter.Totals);
+    }
+
+    [Fact]
+    public async Task ProjectChargesInTwoCurrenciesAreNeverAdded()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString(), NewYearsEveInBogota);
+        using var world = await ArrangeWorldAsync(factory, database);
+        var cop = await world.SeedChargeAsync(1, AmountsOfA);
+        var usd = await world.SeedChargeAsync(2, AmountsOfB, currency: "USD");
+        await world.InvoiceAsync(cop, version: 1);
+        await world.InvoiceAsync(usd, version: 1, number: "FV-1025");
+
+        var summary = await SummaryAsync(world);
+
+        Assert.Equal(2, summary.OrderCount);
+        Assert.Equal(
+            [new MoneyAmount("COP", 4_570_000m), new MoneyAmount("USD", 5_950_000m)],
+            summary.Totals.OrderBy(amount => amount.Currency));
+        Assert.Equal(
+            [new MoneyAmount("COP", 4_570_000m), new MoneyAmount("USD", 5_950_000m)],
+            summary.BySource[^1].Totals.OrderBy(amount => amount.Currency));
+    }
+
+    /// <summary>CA-2: quitar la factura o anular el cobro lo saca del informe, y facturarlo de nuevo lo devuelve una sola vez, en la fecha nueva.</summary>
+    [Fact]
+    public async Task RemovingTheInvoiceOrVoidingTakesTheChargeOut()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString(), NewYearsEveInBogota);
+        using var world = await ArrangeWorldAsync(factory, database);
+        var a = await world.SeedChargeAsync(1, AmountsOfA);
+        var b = await world.SeedChargeAsync(2, AmountsOfB);
+        var c = await world.SeedChargeAsync(3, AmountsOfA);
+        var aVersion = await world.InvoiceAsync(a, version: 1);
+        var bVersion = await world.InvoiceAsync(b, version: 1, number: "FV-1025");
+
+        aVersion = await world.RemoveInvoiceAsync(a, aVersion);
+        var afterRemoving = await SummaryAsync(world);
+        await world.VoidAsync(a, aVersion);
+        var afterVoiding = await SummaryAsync(world);
+
+        Assert.Equal(1, afterRemoving.OrderCount);
+        Assert.Equal([new MoneyAmount("COP", 5_950_000m)], afterRemoving.Totals);
+        Assert.Equal(afterRemoving.Totals, afterVoiding.Totals);
+        Assert.Equal(b.ChargeId, Assert.Single((await ListAsync(world)).Items).OrderId);
+
+        bVersion = await world.RemoveInvoiceAsync(b, bVersion);
+        await world.VoidAsync(b, bVersion);
+        var empty = await SummaryAsync(world);
+        Assert.Equal(0, (await ListAsync(world)).Total);
+        Assert.Equal(0, empty.OrderCount);
+        Assert.Empty(empty.Totals);
+        Assert.Equal(7, empty.BySource.Count);
+        Assert.All(empty.BySource, slice => Assert.Equal((0, 0), (slice.Count, slice.Totals.Count)));
+
+        var cVersion = await world.InvoiceAsync(c, version: 1, issuedOn: "2026-12-10");
+        cVersion = await world.RemoveInvoiceAsync(c, cVersion);
+        await world.InvoiceAsync(c, cVersion, issuedOn: "2026-12-12", number: "FV-2000");
+        var again = Assert.Single((await ListAsync(world)).Items);
+        Assert.Equal(c.ChargeId, again.OrderId);
+        Assert.Equal(new DateTimeOffset(2026, 12, 12, 5, 0, 0, TimeSpan.Zero), again.ConvertedAt);
+        Assert.Equal(1, (await SummaryAsync(world)).OrderCount);
+    }
+
+    /// <summary>D-9: margen comparte el enum de origen y sigue rechazando <c>Project</c>, en el listado y en el resumen.</summary>
+    [Fact]
+    public async Task TheMarginReportStillRejectsTheProjectSource()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        var tenant = await RegisterTenantAsync(factory, MarginPermissions);
+        using var client = tenant.Client;
+
+        using var listRequest = new HttpRequestMessage(HttpMethod.Get, $"{ReportsUrl(tenant.TenantId)}/margin?source=Project");
+        using var list = await client.SendAsync(listRequest, TestContext.Current.CancellationToken);
+        await ApiEvidence.WriteAsync("reports_margin_source_project_rejected.json", listRequest, null, list);
+        using var summary = await client.GetAsync(
+            $"{ReportsUrl(tenant.TenantId)}/margin/summary?source=Project", TestContext.Current.CancellationToken);
+
+        foreach (var response in new[] { list, summary })
+        {
+            Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, response.StatusCode);
+            using var body = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+            Assert.Equal("validation.failed", body.RootElement.GetProperty("code").GetString());
+            Assert.Contains(body.RootElement.GetProperty("errors").EnumerateObject(), error => string.Equals(error.Name, "source", StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
     [Fact]
     public async Task ChargesOfAnotherTenantAreNeverListed()
     {
