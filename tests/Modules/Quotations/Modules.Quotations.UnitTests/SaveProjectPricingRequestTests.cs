@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Schema;
 using System.Text.Json.Serialization.Metadata;
+using Modules.Quotations.Domain;
 using Modules.Quotations.Application;
 
 namespace Modules.Quotations.UnitTests;
@@ -51,13 +52,36 @@ public sealed class SaveProjectPricingRequestTests
     }
 
     [Fact]
-    public void ABodyWithoutTheTermsIsNotWrittenWithThem()
+    public void ABodyWithoutTheTermsIsNotWrittenWithAValueForThem()
     {
         var request = JsonSerializer.Deserialize<SaveProjectPricingRequest>(Body, Web)!;
 
         var written = JsonSerializer.Serialize(request, Web);
 
-        Assert.DoesNotContain("\"cutDay\"", written, StringComparison.Ordinal);
+        // cutDay ausente no se escribe (si se escribiera como null, pasaría de «conserva» a «último día del mes»). advanceRequired
+        // es un bool?: sin valor se escribe null, que el servidor lee igual que ausente (conserva).
+        var node = System.Text.Json.Nodes.JsonNode.Parse(written)!.AsObject();
+        Assert.False(node.ContainsKey("cutDay"));
+        Assert.Null(node["advanceRequired"]);
+    }
+
+    [Theory]
+    [InlineData("""{"x":"15"}""")]
+    [InlineData("""{"x":15.5}""")]
+    [InlineData("""{"x":true}""")]
+    public void ACutDayThatIsNotAnIntegerIsNotSilentlyDropped(string body)
+    {
+        var value = JsonDocument.Parse(body).RootElement.GetProperty("x");
+
+        Assert.Throws<QuotationsDomainException>(() => ProjectCutDayChoice.Read(value));
+    }
+
+    [Fact]
+    public void ReadingAnAbsentCutDayKeepsTheSavedOne()
+    {
+        var choice = ProjectCutDayChoice.Read(default);
+
+        Assert.Equal((true, (int?)null), (choice.Keeps, choice.Day));
     }
 
     [Theory]

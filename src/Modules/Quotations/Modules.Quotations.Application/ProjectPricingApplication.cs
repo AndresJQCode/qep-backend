@@ -104,8 +104,8 @@ internal static class ProjectPricingApplication
     {
         var billingMode = Enum.Parse<ProjectBillingMode>(request.BillingMode!, ignoreCase: true);
         var edit = ToBodyEdit(request, billingMode);
-        // El validador ya garantizó que un cutDay presente se lee; ProjectBillingTerms.Ensure es la red del agregado.
-        ProjectCutDayChoice.TryRead(request.CutDay, out var cutDay);
+        // El validador ya garantizó que un cutDay presente se lee; si no se leyera, Read lanza en vez de borrar en silencio el corte guardado.
+        var cutDay = ProjectCutDayChoice.Read(request.CutDay);
         return edit with
         {
             CutDay = cutDay.Keeps ? ProjectBillingTerms.KeptCutDay(saved, billingMode) : cutDay.Day,

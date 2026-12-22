@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Modules.Quotations.Domain;
 
 namespace Modules.Quotations.Application;
 
@@ -10,6 +11,15 @@ namespace Modules.Quotations.Application;
 /// </summary>
 internal readonly record struct ProjectCutDayChoice(bool Keeps, int? Day)
 {
+    /// <summary>Como <see cref="TryRead"/>, pero un valor que no se lee lanza: así el corte guardado nunca se borra en silencio
+    /// si algún día esto se llama sin que el validador lo haya marcado antes.</summary>
+    public static ProjectCutDayChoice Read(JsonElement value) =>
+        TryRead(value, out var choice)
+            ? choice
+            : throw new QuotationsDomainException(
+                "quotation.project.cut_day_invalid",
+                "The cut day must be an integer or null.");
+
     public static bool TryRead(JsonElement value, out ProjectCutDayChoice choice)
     {
         switch (value.ValueKind)
