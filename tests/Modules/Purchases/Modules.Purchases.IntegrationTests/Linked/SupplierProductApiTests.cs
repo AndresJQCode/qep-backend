@@ -207,6 +207,32 @@ public sealed class SupplierProductApiTests(SharedPurchasesHost host) : IClassFi
         Assert.Equal(("ACE-1-2", true), (own.GetProperty("code").GetString(), own.GetProperty("pending").GetBoolean()));
     }
 
+    // Tarjeta 690, CA-3: el alta de un mayorista toma la variante elegida antes que la fila del vínculo (variante → fila), como quien quita o
+    // prefiere un vínculo. Otra transacción tiene la variante y, mientras el alta espera, pide la fila huérfana del producto del mayorista:
+    // si el alta ya tuviera la fila, las dos se abrazarían (40P01).
+    [Fact]
+    public async Task LinkingAWholesalerProductDoesNotHoldTheLinkWhileItWaitsForTheVariant()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        var buyerTenant = world.BuyerTenant.TenantId;
+        var own = await CreateVariantAsync(world.Buyer, buyerTenant, "SEG-008", "Guante nitrilo M (par)", null);
+        var orphan = await InsertOrphanLinkAsync(Factory, buyerTenant, world.SupplierId, world.VariantA);
+        await using var holder = await OpenLockHolderAsync(Factory);
+        await holder.HoldVariantLockAsync(buyerTenant, own);
+
+        var request = LinkedPurchasesHarness.PostLinkAsync(
+            world.Buyer, buyerTenant, new { supplierId = world.SupplierId, supplierVariantId = world.VariantA, variantId = own });
+        await WaitUntilVariantLockWaitsAsync(Factory, request, buyerTenant, own);
+        await holder.HoldRowAsync(orphan);
+        await holder.CommitAsync();
+
+        var response = await request;
+        Assert.True(response.StatusCode == HttpStatusCode.Created, await BodyAsync(response));
+        Assert.Equal(
+            own,
+            await ScalarAsync<Guid>(Factory, $"""SELECT variant_id AS "Value" FROM purchases.supplier_products WHERE id = {orphan}"""));
+    }
+
     // CA-7: otro tenant (con el permiso en el suyo) o quien sólo lee: 403 en las tres rutas, nunca 404.
     [Fact]
     public async Task AnotherTenantOrAReaderIs403()

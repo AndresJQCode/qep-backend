@@ -463,6 +463,23 @@ internal static class PurchasesApiHarness
         }
     }
 
+    /// <summary>
+    /// Un vínculo huérfano del mayorista (su variante propia ya no existe) sembrado por SQL, sólo con las columnas que lee quien lo
+    /// reutiliza: es la fila que las tres rutas de vincular bloquean <c>FOR UPDATE</c> antes de decidir. Devuelve su id.
+    /// </summary>
+    public static async Task<Guid> InsertOrphanLinkAsync(QepApiFactory factory, Guid tenantId, Guid supplierId, Guid supplierVariantId)
+    {
+        var id = Guid.CreateVersion7();
+        await ExecuteAsync(
+            factory,
+            $"""
+            INSERT INTO purchases.supplier_products
+                (id, tenant_id, supplier_id, supplier_variant_id, supplier_code, variant_id, created_at, updated_at)
+            VALUES ({id}, {tenantId}, {supplierId}, {supplierVariantId}, 'ORPHAN-1', {Guid.NewGuid()}, now(), now())
+            """);
+        return id;
+    }
+
     /// <summary>Lo mismo con el candado consultivo del proveedor (<c>SupplierReferenceLock</c>), mirando <c>pg_locks</c> (como <c>PosSaleApiTests</c>).</summary>
     public static Task WaitUntilSupplierLockWaitsAsync(QepApiFactory factory, Task request, Guid tenantId, Guid supplierId)
     {
