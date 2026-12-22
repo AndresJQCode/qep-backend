@@ -8,10 +8,12 @@ namespace Modules.Projects.Application;
 /// <c>Currency</c> es la de la cotización, o la de la empresa en un proyecto en blanco. <c>CutDay</c> (1 a 28) es siempre <c>null</c> por
 /// ahora, porque nada lo guarda todavía, y <c>null</c> ya significa «último día del mes». <c>NextCutOn</c> sólo existe en
 /// <c>Executed</c> (el último día del mes en curso, en la zona de la empresa); en <c>Fixed</c> no hay corte y es <c>null</c>.
-/// <c>Milestones</c>, <c>Charges</c> y <c>AllowedActions</c> viajan completas, también vacías. <c>Charges</c> sale vacía hasta que algo escriba
-/// un cobro y <c>AllowedActions</c> sale vacía: no se anuncia una acción cuya ruta no existe. <c>Version</c> es la de los ajustes de cobro,
-/// que todavía no tienen fila, así que es 0 (convención <c>IfMatchZero</c>); no es la versión del tablero, para que cobrar no choque con
-/// mover historias.
+/// <c>Milestones</c>, <c>Charges</c> y <c>AllowedActions</c> viajan completas, también vacías. <c>Charges</c> trae todos los cobros del
+/// proyecto, también los anulados, del más nuevo al más viejo: lo anulado es historial, con su motivo. <c>AllowedActions</c> (<c>ChargeMilestone</c>,
+/// <c>VoidMilestone</c>, <c>ChargeSupport</c>) es lo que se puede hacer con lo que nadie ha tocado todavía (<c>ChargeId</c> en <c>null</c>), y
+/// sale vacía si no queda nada así; las acciones de un cobro viajan en el cobro. <c>Version</c> es la de los ajustes de cobro, que todavía no
+/// tienen fila, así que es 0 (convención <c>IfMatchZero</c>); no es la versión del tablero ni la de un cobro (esa va en cada cobro), para que
+/// cobrar no choque con mover historias.
 /// </summary>
 public sealed record ProjectBillingDto(
     string BillingMode,
@@ -28,8 +30,9 @@ public sealed record ProjectBillingDto(
 /// <summary>
 /// Un hito del plan de pagos con sus montos congelados al aprobar la cotización: no se recalculan aunque el precio guardado cambie.
 /// <c>Percent</c> es <c>null</c> si el hito se acordó por monto (incluido el de una fase opcional aceptada): no se deriva un porcentaje que
-/// nadie acordó. <c>Total</c> es <c>Base + TaxAmount</c>, calculado acá para que la pantalla no sume. <c>ChargeId</c> es el cobro del hito, o
-/// <c>null</c> si todavía no se cobra.
+/// nadie acordó. <c>Total</c> es <c>Base + TaxAmount</c>, calculado acá para que la pantalla no sume. <c>ChargeId</c> es el cobro más reciente del hito
+/// (el de número mayor), también si está anulado: así la pantalla sabe que el hito está anulado sin buscar en la lista. Es <c>null</c> si nadie
+/// lo ha tocado, y sólo eso cuenta como «por cobrar».
 /// </summary>
 public sealed record ProjectBillingMilestoneDto(
     Guid Id,
@@ -46,7 +49,7 @@ public sealed record ProjectBillingMilestoneDto(
     Guid? ChargeId);
 
 /// <summary>El soporte posterior con precio, con los montos congelados y los mismos nombres que un hito (se cobra al cierre). Los días de
-/// soporte no viajan. <c>null</c> en <c>ProjectBillingDto</c> si no hay soporte con precio.</summary>
+/// soporte no viajan. <c>null</c> en <c>ProjectBillingDto</c> si no hay soporte con precio. <c>ChargeId</c> sigue la misma regla que el de un hito.</summary>
 public sealed record ProjectBillingSupportDto(
     decimal Base,
     decimal TaxableBase,
@@ -93,7 +96,9 @@ public sealed record ProjectChargeDto(
 
 /// <summary>
 /// Los totales, antes de IVA. <c>Agreed</c> es la suma de la base de los hitos y del soporte, y es <c>null</c> en <c>Executed</c> (no hay nada
-/// acordado de antemano). <c>Charged</c> y <c>Paid</c> son 0 hasta que algo escriba un cobro. <c>Pending</c> es la suma de la base de los
-/// hitos y del soporte que no tienen cobro; las horas por cobrar no entran todavía.
+/// acordado de antemano). <c>Charged</c> suma la base de los cobros <c>Confirmed</c>, <c>Invoiced</c> y <c>Paid</c>, y <c>Paid</c> la de los
+/// <c>Paid</c>: un cobro anulado no cuenta en ninguno. <c>Pending</c> es la suma de la base de los hitos y del soporte que nadie ha tocado
+/// (<c>ChargeId</c> en <c>null</c>): lo anulado no vuelve a esa suma, y al marcarlo de nuevo pasa a <c>Charged</c>. Las horas por cobrar no
+/// entran todavía.
 /// </summary>
 public sealed record ProjectBillingTotalsDto(decimal? Agreed, decimal Charged, decimal Paid, decimal Pending);

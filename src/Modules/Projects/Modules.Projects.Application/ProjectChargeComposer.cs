@@ -9,24 +9,46 @@ public enum ProjectChargeAction
     Charge,
 }
 
+/// <summary>Los cobros de un proyecto, del más nuevo al más viejo, en su forma de dominio y como la pantalla los dibuja. Quien lee el plan usa
+/// los primeros para decidir a qué cobro apunta cada hito y cuánto suman; los segundos viajan tal cual.</summary>
+public sealed class ProjectChargeSet(IReadOnlyList<ProjectCharge> charges, IReadOnlyList<ProjectChargeDto> dtos)
+{
+    public IReadOnlyList<ProjectCharge> Charges { get; } = charges;
+
+    public IReadOnlyList<ProjectChargeDto> Dtos { get; } = dtos;
+
+    /// <summary>El más reciente (el de número mayor) de ese hito, también si está anulado; <c>null</c> si nadie lo ha tocado.</summary>
+    public ProjectCharge? LatestOfMilestone(Guid milestoneId) =>
+        Charges.Where(charge => charge.MilestoneId == milestoneId).MaxBy(charge => charge.Number);
+
+    /// <summary>El más reciente del soporte, con la misma regla que <see cref="LatestOfMilestone"/>.</summary>
+    public ProjectCharge? LatestOfSupport() =>
+        Charges.Where(charge => charge.Kind == ProjectChargeKind.Support).MaxBy(charge => charge.Number);
+}
+
 /// <summary>
 /// El cobro tal como la pestaña Cobros lo dibuja, compartido por marcar, anular y leer el plan (calco de <see cref="TimeEntryListComposer"/>):
 /// una consulta de los cobros del proyecto y <b>una</b> llamada a <c>FindNamesAsync</c> con quienes marcaron, sin una consulta por fila.
 /// </summary>
 public sealed class ProjectChargeComposer(IProjectChargeRepository charges, IProjectsMemberDirectory members)
 {
-    /// <summary>El cobro <paramref name="chargeId"/> ya guardado, con su nombre y sus acciones permitidas.</summary>
-    public async Task<ProjectChargeDto> ComposeOneAsync(
-        Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken)
+    /// <summary>Todos los cobros del proyecto, también los anulados, del más nuevo al más viejo.</summary>
+    public async Task<ProjectChargeSet> LoadAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
     {
         var all = await charges.ListByProjectAsync(tenantId, projectId, cancellationToken);
-        var charge = all.Single(candidate => candidate.Id == chargeId);
         var names = await members.FindNamesAsync(
-            tenantId, charge.CreatedByMemberId is { } member ? [member] : [], cancellationToken);
-        return ToDto(charge, names);
+            tenantId, all.Where(charge => charge.CreatedByMemberId is not null).Select(charge => charge.CreatedByMemberId!.Value).Distinct().ToList(),
+            cancellationToken);
+        var set = new ProjectChargeSet(all, [.. all.Select(charge => ToDto(charge, names, ActionsOf(charge, all)))]);
+        return set;
     }
 
-    private static ProjectChargeDto ToDto(ProjectCharge charge, IReadOnlyDictionary<Guid, string> names) =>
+    /// <summary>El cobro <paramref name="chargeId"/> ya guardado, con su nombre y sus acciones permitidas.</summary>
+    public async Task<ProjectChargeDto> ComposeOneAsync(
+        Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken) =>
+        (await LoadAsync(tenantId, projectId, cancellationToken)).Dtos.Single(dto => dto.Id == chargeId);
+
+    private static ProjectChargeDto ToDto(ProjectCharge charge, IReadOnlyDictionary<Guid, string> names, IReadOnlyList<string> actions) =>
         new(
             charge.Id,
             charge.Number,
@@ -47,9 +69,33 @@ public sealed class ProjectChargeComposer(IProjectChargeRepository charges, IPro
             charge.VoidedAt,
             charge.CreatedAt,
             charge.CreatedByMemberId is { } member ? names.GetValueOrDefault(member) ?? ProjectBoardComposer.NoName : null,
-            ActionsOf(charge),
+            actions,
             charge.Version);
 
-    private static IReadOnlyList<string> ActionsOf(ProjectCharge charge) =>
-        charge.Status == ProjectChargeStatus.Confirmed ? [nameof(ProjectChargeAction.Void)] : [];
+    /// <summary>Un cobro <c>Confirmed</c> se anula (<c>Void</c>). Uno anulado se vuelve a marcar (<c>Charge</c>, por la ruta de su hito o del
+    /// soporte) sólo si es el más reciente de lo suyo: uno que ya se reemplazó no ofrece nada, ni los cobros que ninguna ruta de esta rebanada
+    /// vuelve a marcar.</summary>
+    private static IReadOnlyList<string> ActionsOf(ProjectCharge charge, IReadOnlyList<ProjectCharge> all)
+    {
+        if (charge.Status == ProjectChargeStatus.Confirmed)
+        {
+            return [nameof(ProjectChargeAction.Void)];
+        }
+
+        if (charge.Status != ProjectChargeStatus.Voided)
+        {
+            return [];
+        }
+
+        var sameTarget = charge.Kind switch
+        {
+            ProjectChargeKind.Milestone when charge.MilestoneId is { } milestoneId =>
+                all.Where(other => other.MilestoneId == milestoneId),
+            ProjectChargeKind.Support => all.Where(other => other.Kind == ProjectChargeKind.Support),
+            _ => null,
+        };
+        return sameTarget is not null && sameTarget.Max(other => other.Number) == charge.Number
+            ? [nameof(ProjectChargeAction.Charge)]
+            : [];
+    }
 }

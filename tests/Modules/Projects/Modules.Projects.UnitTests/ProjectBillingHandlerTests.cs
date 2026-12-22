@@ -15,6 +15,8 @@ public sealed class ProjectBillingHandlerTests
 
     private readonly FakeProjectRepository _projects = new();
     private readonly FakeProjectsBillingPlanSource _plans = new();
+    private readonly FakeProjectChargeRepository _charges = new();
+    private readonly FakeProjectsMemberDirectory _members = new();
 
     private GetProjectBillingHandler Handler(
         Guid tenant, FakeTenantModules? modules = null, DateTimeOffset? now = null, params string[] permissions) => new(
@@ -22,6 +24,7 @@ public sealed class ProjectBillingHandlerTests
         modules ?? new FakeTenantModules(),
         _projects,
         new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP")),
+        new ProjectChargeComposer(_charges, _members),
         new FakeTenantClock(now ?? new DateTimeOffset(2026, 12, 22, 15, 0, 0, TimeSpan.Zero)));
 
     private Project BlankProject()
@@ -183,7 +186,8 @@ public sealed class ProjectBillingHandlerTests
         Assert.Equal(0m, billing.Totals.Charged);
         Assert.Equal(0m, billing.Totals.Paid);
         Assert.Equal(12500000m, billing.Totals.Pending);
-        Assert.Empty(billing.AllowedActions);
+        // Con todo pendiente, la raíz ofrece marcar o anular un hito y marcar el soporte (tarjeta 633, D-6).
+        Assert.Equal(["ChargeMilestone", "VoidMilestone", "ChargeSupport"], billing.AllowedActions);
         Assert.Equal(0, billing.Version);
     }
 
@@ -209,6 +213,134 @@ public sealed class ProjectBillingHandlerTests
         Assert.Null(billing.Totals.Agreed);
         Assert.Equal(2000000m, billing.Totals.Pending);
         Assert.Equal(new DateOnly(2026, 12, 31), billing.NextCutOn);
+        // Sin soporte, no se ofrece marcarlo.
+        Assert.Equal(["ChargeMilestone", "VoidMilestone"], billing.AllowedActions);
+    }
+
+    // Spec 2026-12-22 (tarjeta 633), paso 7: el plan con cobros. Los mismos montos congelados de la siembra de la 631.
+    private static readonly ProjectsBillingAmounts AdvanceAmounts = new(4000000m, 3000000m, 1000000m, 570000m);
+
+    private void SeedFixedPlan() =>
+        _plans.Plans[QuotationId] = new ProjectsBillingPlan(
+            ProjectBillingMode.Fixed,
+            "USD",
+            [
+                new ProjectsBillingMilestone(AdvanceId, "Anticipo", "Approval", null, null, 40m, AdvanceAmounts),
+                new ProjectsBillingMilestone(
+                    DiscoveryDeliveryId, "Entrega de Descubrimiento", "PhaseDelivery", DiscoveryPhase, null, null,
+                    new ProjectsBillingAmounts(5000000m, 5000000m, 0m, 950000m)),
+                new ProjectsBillingMilestone(
+                    ClosingId, "Cierre", "Date", null, new DateOnly(2027, 3, 31), 10m, new ProjectsBillingAmounts(1000000m, 0m, 1000000m, 0m)),
+                new ProjectsBillingMilestone(
+                    MobilePhase, "App móvil", "PhaseDelivery", MobilePhase, null, null,
+                    new ProjectsBillingAmounts(2000000m, 2000000m, 0m, 380000m)),
+            ],
+            new ProjectsBillingAmounts(500000m, 500000m, 0m, 95000m));
+
+    private ProjectCharge Marked(Project project, long number, Guid? milestoneId, ProjectsBillingAmounts amounts, string concept = "Anticipo")
+    {
+        var charge = ProjectCharge.Mark(
+            Tenant, project.Id, number, milestoneId is null ? ProjectChargeKind.Support : ProjectChargeKind.Milestone, concept, "USD",
+            new ProjectChargeAmounts(amounts.Base, amounts.TaxableBase, amounts.ExemptBase, amounts.TaxAmount), milestoneId, MemberId,
+            new DateTimeOffset(2026, 12, 22, 15, 0, 0, TimeSpan.Zero).AddMinutes(number));
+        _charges.Add(charge);
+        return charge;
+    }
+
+    [Fact]
+    public async Task AChargedMilestoneLeavesPendingAndCountsAsCharged()
+    {
+        SeedFixedPlan();
+        _members.Names[MemberId] = "Lina Líder";
+        var project = ProjectFromQuotation();
+        var charge = Marked(project, 1, AdvanceId, AdvanceAmounts);
+
+        var billing = await BillingOfAsync(project);
+
+        Assert.Equal(charge.Id, billing.Milestones[0].ChargeId);
+        Assert.All(billing.Milestones.Skip(1), milestone => Assert.Null(milestone.ChargeId));
+        Assert.Equal(12500000m, billing.Totals.Agreed);
+        Assert.Equal(4000000m, billing.Totals.Charged);
+        Assert.Equal(0m, billing.Totals.Paid);
+        Assert.Equal(8500000m, billing.Totals.Pending);
+        var listed = Assert.Single(billing.Charges);
+        Assert.Equal(charge.Id, listed.Id);
+        Assert.Equal(1, listed.Number);
+        Assert.Equal("Milestone", listed.Kind);
+        Assert.Equal("Confirmed", listed.Status);
+        Assert.Equal(4570000m, listed.Total);
+        Assert.Equal("Lina Líder", listed.CreatedByName);
+    }
+
+    [Fact]
+    public async Task AVoidedChargeCountsNowhereAndStaysInTheHistory()
+    {
+        SeedFixedPlan();
+        var project = ProjectFromQuotation();
+        var charge = Marked(project, 1, AdvanceId, AdvanceAmounts);
+        charge.Void("Se marcó por error", new DateTimeOffset(2026, 12, 23, 9, 0, 0, TimeSpan.Zero));
+
+        var billing = await BillingOfAsync(project);
+
+        // Lo anulado no cuenta como cobrado ni vuelve a «por cobrar» al anularse (D-3): el hito apunta a su cobro anulado.
+        Assert.Equal(0m, billing.Totals.Charged);
+        Assert.Equal(0m, billing.Totals.Paid);
+        Assert.Equal(8500000m, billing.Totals.Pending);
+        Assert.Equal(charge.Id, billing.Milestones[0].ChargeId);
+        var listed = Assert.Single(billing.Charges);
+        Assert.Equal("Voided", listed.Status);
+        Assert.Equal("Se marcó por error", listed.VoidReason);
+        Assert.Equal(new DateTimeOffset(2026, 12, 23, 9, 0, 0, TimeSpan.Zero), listed.VoidedAt);
+    }
+
+    [Fact]
+    public async Task TheMilestonePointsToItsLatestCharge()
+    {
+        SeedFixedPlan();
+        var project = ProjectFromQuotation();
+        var first = Marked(project, 1, AdvanceId, AdvanceAmounts);
+        first.Void("Se marcó por error", new DateTimeOffset(2026, 12, 23, 9, 0, 0, TimeSpan.Zero));
+        var second = Marked(project, 2, AdvanceId, AdvanceAmounts);
+
+        var billing = await BillingOfAsync(project);
+
+        Assert.Equal(second.Id, billing.Milestones[0].ChargeId);
+        Assert.Equal([second.Id, first.Id], billing.Charges.Select(charge => charge.Id));
+        Assert.Equal(4000000m, billing.Totals.Charged);
+        Assert.Equal(8500000m, billing.Totals.Pending);
+    }
+
+    [Fact]
+    public async Task TheAllowedActionsFollowEachState()
+    {
+        SeedFixedPlan();
+        var project = ProjectFromQuotation();
+        var voidedAt = new DateTimeOffset(2026, 12, 23, 9, 0, 0, TimeSpan.Zero);
+        var nothingTouched = await BillingOfAsync(project);
+
+        // Anticipo: cobrado. Entrega: anulada y sin reemplazo. Cierre: anulada y vuelta a marcar. App móvil: anulada al nacer. Soporte: cobrado.
+        var advance = Marked(project, 1, AdvanceId, AdvanceAmounts);
+        var delivery = Marked(project, 2, DiscoveryDeliveryId, new ProjectsBillingAmounts(5000000m, 5000000m, 0m, 950000m), "Entrega de Descubrimiento");
+        delivery.Void("Se marcó por error", voidedAt);
+        var closingFirst = Marked(project, 3, ClosingId, new ProjectsBillingAmounts(1000000m, 0m, 1000000m, 0m), "Cierre");
+        closingFirst.Void("Se marcó por error", voidedAt);
+        var closingSecond = Marked(project, 4, ClosingId, new ProjectsBillingAmounts(1000000m, 0m, 1000000m, 0m), "Cierre");
+        var mobile = ProjectCharge.BornVoided(
+            Tenant, project.Id, 5, "App móvil", "USD", new ProjectChargeAmounts(2000000m, 2000000m, 0m, 380000m), MobilePhase, MemberId,
+            "Aún no se acuerda", voidedAt);
+        _charges.Add(mobile);
+        var support = Marked(project, 6, null, new ProjectsBillingAmounts(500000m, 500000m, 0m, 95000m), "Soporte");
+        var touched = await BillingOfAsync(project);
+
+        Assert.Equal(["ChargeMilestone", "VoidMilestone", "ChargeSupport"], nothingTouched.AllowedActions);
+        Assert.Empty(touched.AllowedActions);
+        string[] ActionsOf(ProjectCharge charge) => touched.Charges.Single(listed => listed.Id == charge.Id).AllowedActions.ToArray();
+        Assert.Equal(["Void"], ActionsOf(advance));
+        Assert.Equal(["Charge"], ActionsOf(delivery));
+        Assert.Empty(ActionsOf(closingFirst));
+        Assert.Equal(["Void"], ActionsOf(closingSecond));
+        Assert.Equal(["Charge"], ActionsOf(mobile));
+        Assert.Equal(["Void"], ActionsOf(support));
     }
 
     [Fact]
