@@ -174,13 +174,57 @@ internal sealed class FakeSupplierProductRepository : ISupplierProductRepository
         return link;
     }
 
+    /// <summary>Las variantes propias cuyo candado se tomó, en el orden en que se pidieron (tarjeta 615).</summary>
+    public List<Guid> LockedVariants { get; } = [];
+
+    /// <summary>Cuántas veces se leyó con <c>FOR UPDATE</c> (por id, por variante o por proveedor y variantes): el candado va antes.</summary>
+    public List<string> Reads { get; } = [];
+
     public Task<IReadOnlyList<SupplierProduct>> FindManyAsync(
         Guid tenantId, Guid supplierId, IReadOnlyCollection<Guid> supplierVariantIds, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<SupplierProduct>>(
             Links
                 .Where(link => link.TenantId == tenantId && link.SupplierId == supplierId
-                    && supplierVariantIds.Contains(link.SupplierVariantId))
+                    && link.SupplierVariantId is { } id && supplierVariantIds.Contains(id))
                 .ToList());
+
+    public Task<SupplierProduct?> FindAsync(Guid tenantId, SupplierProductId id, CancellationToken cancellationToken) =>
+        Task.FromResult(Links.FirstOrDefault(link => link.TenantId == tenantId && link.Id == id));
+
+    public Task<SupplierProduct?> FindForUpdateAsync(Guid tenantId, SupplierProductId id, CancellationToken cancellationToken)
+    {
+        Reads.Add("id");
+        return FindAsync(tenantId, id, cancellationToken);
+    }
+
+    public Task<IReadOnlyList<SupplierProduct>> ListByVariantForUpdateAsync(
+        Guid tenantId, Guid variantId, CancellationToken cancellationToken)
+    {
+        Reads.Add("variant");
+        return Task.FromResult<IReadOnlyList<SupplierProduct>>(
+            Links.Where(link => link.TenantId == tenantId && link.VariantId == variantId).OrderBy(link => link.Id.Value).ToList());
+    }
+
+    public Task<IReadOnlyList<SupplierProduct>> FindBySupplierVariantsForUpdateAsync(
+        Guid tenantId, Guid supplierId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken)
+    {
+        Reads.Add("supplier-variants");
+        return Task.FromResult<IReadOnlyList<SupplierProduct>>(
+            Links
+                .Where(link => link.TenantId == tenantId && link.SupplierId == supplierId
+                    && link.VariantId is { } id && variantIds.Contains(id))
+                .OrderBy(link => link.Id.Value)
+                .ToList());
+    }
+
+    public Task LockVariantsAsync(Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken)
+    {
+        LockedVariants.AddRange(variantIds.Distinct().Order());
+        Reads.Add("lock");
+        return Task.CompletedTask;
+    }
+
+    public void Remove(SupplierProduct link) => Links.Remove(link);
 
     public async Task<IReadOnlyList<SupplierProduct>> FindManyForUpdateAsync(
         Guid tenantId, Guid supplierId, IReadOnlyCollection<Guid> supplierVariantIds, CancellationToken cancellationToken)

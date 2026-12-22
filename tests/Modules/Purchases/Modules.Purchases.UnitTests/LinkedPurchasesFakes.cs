@@ -71,6 +71,20 @@ internal sealed class FakePurchaseOrderRepository : IPurchaseOrderRepository
         IReadOnlyCollection<Guid>? supplierIdsMatchingSearch,
         CancellationToken cancellationToken) =>
         throw new NotSupportedException();
+
+    /// <summary>Lo comprado por proveedor y variante que devuelve <see cref="SummarizePurchasesAsync"/> (tarjeta 615).</summary>
+    public List<PurchaseSummary> Summaries { get; } = [];
+
+    /// <summary>Cada lectura del resumen, con las variantes pedidas: una por llamada, nunca una por variante.</summary>
+    public List<IReadOnlyCollection<Guid>> SummaryRequests { get; } = [];
+
+    public Task<IReadOnlyList<PurchaseSummary>> SummarizePurchasesAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken)
+    {
+        SummaryRequests.Add(variantIds.ToArray());
+        return Task.FromResult<IReadOnlyList<PurchaseSummary>>(
+            Summaries.Where(summary => variantIds.Contains(summary.VariantId)).ToList());
+    }
 }
 
 internal sealed class FakePurchaseOrderNumbers : IPurchaseOrderNumberGenerator

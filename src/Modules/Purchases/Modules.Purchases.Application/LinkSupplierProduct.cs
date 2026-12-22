@@ -13,7 +13,7 @@ namespace Modules.Purchases.Application;
 public sealed record LinkSupplierProductCommand(
     Guid TenantId,
     Guid SupplierId,
-    Guid SupplierVariantId,
+    Guid? SupplierVariantId,
     Guid? VariantId,
     NewSupplierProductRequest? NewProduct) : ICommand<SupplierProductDto>
 {
@@ -82,8 +82,8 @@ public sealed class LinkSupplierProductHandler(
             suppliers, command.TenantId, command.SupplierId, cancellationToken);
         // Valida la relación activa y que el producto sea visible; de paso da el código del proveedor, que el vínculo guarda de foto.
         var priced = await wholesaleCatalog.PriceAsync(
-            command.TenantId, wholesalerTenantId, [command.SupplierVariantId], cancellationToken);
-        var supplierCode = priced.Items[command.SupplierVariantId].Code;
+            command.TenantId, wholesalerTenantId, [command.SupplierVariantId!.Value], cancellationToken);
+        var supplierCode = priced.Items[command.SupplierVariantId!.Value].Code;
 
         try
         {
@@ -107,7 +107,7 @@ public sealed class LinkSupplierProductHandler(
     private async Task ThrowIfWonByAnotherAsync(LinkSupplierProductCommand command, CancellationToken cancellationToken)
     {
         var winner = (await supplierProducts.FindManyAsync(
-            command.TenantId, command.SupplierId, [command.SupplierVariantId], cancellationToken)).SingleOrDefault();
+            command.TenantId, command.SupplierId, [command.SupplierVariantId!.Value], cancellationToken)).SingleOrDefault();
         if (winner is not null && await ownProducts.ResolveAsync(command.TenantId, winner, cancellationToken) is { } own)
         {
             throw new SupplierProductAlreadyLinkedException(own);
@@ -135,7 +135,7 @@ public sealed class LinkSupplierProductHandler(
         // Sin confirmar la transacción, liberarla deshace todo: un 409 no deja nada a medias.
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         var existing = (await supplierProducts.FindManyForUpdateAsync(
-            command.TenantId, command.SupplierId, [command.SupplierVariantId], cancellationToken)).SingleOrDefault();
+            command.TenantId, command.SupplierId, [command.SupplierVariantId!.Value], cancellationToken)).SingleOrDefault();
         if (existing is not null
             && await ownProducts.ResolveAsync(command.TenantId, existing, cancellationToken) is { } current)
         {
@@ -158,7 +158,7 @@ public sealed class LinkSupplierProductHandler(
             link = AddOrRelink(
                 existing,
                 () => SupplierProduct.LinkedTo(
-                    command.TenantId, command.SupplierId, command.SupplierVariantId, supplierCode, variantId, now),
+                    command.TenantId, command.SupplierId, command.SupplierVariantId!.Value, supplierCode, variantId, now),
                 row => row.LinkTo(variantId, now));
             changed = "variantId";
         }
@@ -174,7 +174,7 @@ public sealed class LinkSupplierProductHandler(
             link = AddOrRelink(
                 existing,
                 () => SupplierProduct.ForNewProduct(
-                    command.TenantId, command.SupplierId, command.SupplierVariantId, supplierCode, newProduct.Name!, code, now),
+                    command.TenantId, command.SupplierId, command.SupplierVariantId!.Value, supplierCode, newProduct.Name!, code, now),
                 row => row.LinkToNewProduct(newProduct.Name!, code, now));
             changed = "newProduct";
         }

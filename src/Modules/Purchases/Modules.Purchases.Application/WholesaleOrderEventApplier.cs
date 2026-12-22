@@ -181,9 +181,10 @@ public sealed partial class WholesaleOrderEventApplier(
             ? new Dictionary<Guid, PurchasesVariantRef>()
             : (await catalog.FindVariantsAsync(order.TenantId, variantIds, cancellationToken)).ToDictionary(pair => pair.Key, pair => pair.Value);
 
+        // Sólo los vínculos de mayorista traen variante del proveedor: FindManyForUpdateAsync filtra por ella.
         return links
             .Where(link => link.IsPending || existing.ContainsKey(link.VariantId!.Value))
-            .ToDictionary(link => link.SupplierVariantId);
+            .ToDictionary(link => link.SupplierVariantId!.Value);
     }
 
     // Una variante propia por producto del proveedor. Un vínculo ya vinculado no mira el código; uno pendiente crea el producto con
