@@ -180,7 +180,7 @@ public static class MultiReplicaInventory
 
         // --- Idempotent: el segundo pod no encuentra nada que hacer. ---
         new("Modules.Integrations.Infrastructure.SecretProtection.ConnectionSecretRekeyWorker", WorkerClassification.Idempotent,
-            "Modules/Integrations/Modules.Integrations.Infrastructure/SecretProtection/ConnectionSecretRekeyWorker.cs:249,297 — recifrar dos veces da lo mismo; el lote que choca por versión se salta"),
+            "Modules/Integrations/Modules.Integrations.Infrastructure/SecretProtection/ConnectionSecretRekeyWorker.cs:228,276 — recifrar dos veces da lo mismo; el lote que choca por versión se salta"),
         new("Modules.Customers.Infrastructure.Phones.CustomerPhoneBackfillWorker", WorkerClassification.Idempotent,
             "Modules/Customers/Modules.Customers.Infrastructure/Phones/CustomerPhoneBackfillWorker.cs:11-13 — recalcula phone_e164 donde es NULL; el resultado es determinista"),
         new("Modules.Storage.Infrastructure.ObjectStorage.StagingCleanupWorker", WorkerClassification.Idempotent,
@@ -194,7 +194,7 @@ public static class MultiReplicaInventory
         new("Modules.Buyers.Infrastructure.BuyerHousekeepingWorker", WorkerClassification.Idempotent,
             "Modules/Buyers/Modules.Buyers.Infrastructure/BuyerHousekeepingWorker.cs:134-180 — DELETE por corte"),
         new("Modules.Integrations.Infrastructure.Shopify.ShopifyInstallSweeper", WorkerClassification.Idempotent,
-            "Modules/Integrations/Modules.Integrations.Infrastructure/Shopify/ShopifyInstallSweeper.cs:86 — DELETE por corte"),
+            "Modules/Integrations/Modules.Integrations.Infrastructure/Shopify/ShopifyInstallSweeper.cs:78 — DELETE por corte"),
         new("Modules.Notifications.Infrastructure.InApp.InAppNotificationRetentionWorker", WorkerClassification.Idempotent,
             "Modules/Notifications/Modules.Notifications.Infrastructure/InApp/InAppNotificationRetentionWorker.cs:123-147 (PurgeAsync) — DELETE por corte en lotes y UPDATE que sólo toca las filas que aún guardan el enlace; repetirlos no encuentra nada"),
         new("Modules.ApiAccess.Infrastructure.ApiKeyRequestPurgeWorker", WorkerClassification.Idempotent,
