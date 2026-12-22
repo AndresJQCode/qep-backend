@@ -27,7 +27,7 @@ public sealed class UpdateSupplierProductValidator : AbstractValidator<UpdateSup
 /// <summary>
 /// Cambia el código, el costo y la moneda de un vínculo y devuelve <b>toda la lista del producto</b> (la pantalla la repinta entera).
 /// Orden de las guardas: 403 (<c>purchases.order.manage</c> en el tenant activo), 404 <c>purchases.supplier_product.not_found</c> (un
-/// vínculo pendiente o huérfano no pertenece a ningún producto y también es 404), 412 <c>concurrency.conflict</c> y 422. Va en una
+/// vínculo pendiente o huérfano no pertenece a ningún producto y también es 404), 412 <c>concurrency.conflict</c>, 422 <c>cost_from_wholesaler</c> y 422 de forma. Va en una
 /// transacción con la fila bloqueada (<c>FOR UPDATE</c>), así que la versión se compara con la fila que nadie más está cambiando.
 /// <para>CA-1: con <b>costo de lista</b> (el vínculo tiene variante del proveedor y su proveedor está hoy vinculado) <c>unitCost</c> o
 /// <c>currency</c> presentes son 422 <c>cost_from_wholesaler</c>, aunque el valor sea igual al de la lista; con costo guardado los dos
@@ -62,19 +62,21 @@ public sealed class UpdateSupplierProductHandler(
             throw PurchasesConflicts.SupplierProductStale();
         }
 
-        await validator.ValidateAndThrowAsync(command, cancellationToken);
-
         var supplier = await suppliers.FindAsync(command.TenantId, link.SupplierId, cancellationToken);
         var costFromList = link.SupplierVariantId is not null && supplier?.LinkedTenantId is not null;
+
+        // Spec §2.2: con costo de lista, un costo presente es siempre cost_from_wholesaler, antes que la forma del cuerpo.
+        if (costFromList && (command.UnitCost is not null || command.Currency is not null))
+        {
+            throw SupplierProductCostRules.CostFromWholesaler();
+        }
+
+        await validator.ValidateAndThrowAsync(command, cancellationToken);
+
         decimal? unitCost;
         string? currency;
         if (costFromList)
         {
-            if (command.UnitCost is not null || command.Currency is not null)
-            {
-                throw SupplierProductCostRules.CostFromWholesaler();
-            }
-
             // Sin costo que reemplazar: el de la fila (que en un mayorista vinculado es nulo) se conserva tal cual.
             (unitCost, currency) = (link.UnitCost, link.Currency);
         }
