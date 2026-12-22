@@ -162,7 +162,8 @@ tenancy.membership.role_unavailable`, y el catálogo lo marca `assignable: false
   nuevo que escriba filas de una empresa lleva la guarda y su prueba con la eliminación pedida por el agregado `TenantDeletion`
   (`TenantDeletionIntakeTests`, `ShopifyTenantDeletionIntakeTests`, `AutomationsTenantDeletionIntakeTests` y los casos
   `…TenantBeingDeleted…` junto a las pruebas de cada worker). Queda abierta la carrera de milisegundos entre la pregunta y la
-  escritura (R1 del spec).
+  escritura (R1 del spec). Un barrido por lotes sin lease (`AiSessionSweeper.SweepIdleAsync`, `AiDelegationSweep`) excluye a la
+  empresa **antes del `LIMIT`**: sus filas saltadas seguirían siendo las más viejas y, ocupando el lote, frenarían a las demás.
   **La baja ante los proveedores** (spec 2026-12-10): antes del primer purgador, `TenantDeletionProcessor` corre cada
   `ITenantProviderOffboarding` (hoy sólo `IntegrationsTenantProviderOffboarding`: WABA, Instagram y Shopify), anota el resultado en
   `tenancy.tenant_deletions.provider_offboarding` (jsonb; `null` = el paso no corrió, `[]` = nada que dar de baja) y lo commitea
