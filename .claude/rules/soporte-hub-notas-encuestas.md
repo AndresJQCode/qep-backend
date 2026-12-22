@@ -21,7 +21,8 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   responsable, `Assign(null)`, un `ChangeStatus` hacia un estado que cuenta, incluido el que hace `ReopenIfWaiting`) y se borra al asignarse o al salir;
   entre dos estados que cuentan no cambia. Por eso un ticket que esperó días al cliente y vuelve a `Open` empieza de cero y no avisa en el acto. Un
   `UPDATE` o un alta por SQL crudo que no pase por el dominio deja `unassigned_since` en null: el worker (`SupportUnassignedAlertWorker`) lo sana con
-  un `UPDATE` que no toca `version`. El reloj arranca en `max(unassigned_since, unassigned_alert_enabled_at)`, así que prender el aviso no dispara
+  un `UPDATE` que no toca `version`. Con el módulo Soporte apagado en el tenant el worker no sana, no reclama ni avisa (tarjeta 599): el aviso
+  pendiente sale en la pasada siguiente a prenderlo; un conjunto de módulos null no bloquea. El reloj arranca en `max(unassigned_since, unassigned_alert_enabled_at)`, así que prender el aviso no dispara
   por tickets viejos; las horas las cuenta `IBusinessHoursProvider` (contrato de BuildingBlocks que implementa Mensajería, no un puerto `ISupport*`:
   desvío deliberado, D-14). El reclamo es `INSERT … ON CONFLICT DO NOTHING` sobre `support.unassigned_alerts (ticket_id, unassigned_since)` en la misma
   transacción que el evento: un aviso por ticket y por tramo, y una fila con `recipient_count = 0` es «no había a quién avisar» y no se reintenta.
