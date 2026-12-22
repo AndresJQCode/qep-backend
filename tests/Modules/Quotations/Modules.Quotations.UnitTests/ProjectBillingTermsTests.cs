@@ -94,6 +94,36 @@ public sealed class ProjectBillingTermsTests
     }
 
     [Fact]
+    public void TheHashCodeIncludesTheCutDayAndTheAdvance()
+    {
+        var pricing = ProjectPricing.Initial;
+        var advance = pricing with { AdvanceRequired = true };
+        var cut = pricing with { CutDay = 15 };
+
+        Assert.Equal(pricing.GetHashCode(), (pricing with { }).GetHashCode());
+        Assert.NotEqual(pricing, advance);
+        // El hash esperado, armado a mano con los diez campos que entran en Equals/GetHashCode: determinista, sin depender de una colisión.
+        Assert.Equal(Expected(advance), advance.GetHashCode());
+        Assert.Equal(Expected(cut), cut.GetHashCode());
+        Assert.NotEqual(Expected(pricing), Expected(advance));
+
+        static int Expected(ProjectPricing p)
+        {
+            var hash = new HashCode();
+            hash.Add(p.Mode);
+            hash.Add(p.GlobalPrice);
+            hash.Add(p.DefaultServiceTypeId);
+            hash.Add(p.BillingMode);
+            hash.Add(p.Support);
+            hash.Add(p.Rates.Count);
+            hash.Add(p.Milestones.Count);
+            hash.Add(p.CutDay);
+            hash.Add(p.AdvanceRequired);
+            return hash.ToHashCode();
+        }
+    }
+
+    [Fact]
     public void ChangingTheClientViewKeepsTheTerms()
     {
         var quotation = _prices.UnpricedQuotation();

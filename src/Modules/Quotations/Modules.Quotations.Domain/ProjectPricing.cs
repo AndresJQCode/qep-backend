@@ -149,8 +149,21 @@ public sealed record ProjectPricing(
         && ServiceTypes.SequenceEqual(other.ServiceTypes)
         && Milestones.SequenceEqual(other.Milestones);
 
-    public override int GetHashCode() =>
-        HashCode.Combine(Mode, GlobalPrice, DefaultServiceTypeId, BillingMode, Support, Rates.Count, Milestones.Count, CutDay);
+    public override int GetHashCode()
+    {
+        // HashCode.Combine llega a 8 argumentos: el corte y el anticipo entran con Add (tarjeta 637).
+        var hash = new HashCode();
+        hash.Add(Mode);
+        hash.Add(GlobalPrice);
+        hash.Add(DefaultServiceTypeId);
+        hash.Add(BillingMode);
+        hash.Add(Support);
+        hash.Add(Rates.Count);
+        hash.Add(Milestones.Count);
+        hash.Add(CutDay);
+        hash.Add(AdvanceRequired);
+        return hash.ToHashCode();
+    }
 }
 
 /// <summary>El precio de una fase tal como lo manda el líder: si es opcional y cuánto vale (nulo en <see cref="ProjectPricingMode.Global"/>).</summary>
