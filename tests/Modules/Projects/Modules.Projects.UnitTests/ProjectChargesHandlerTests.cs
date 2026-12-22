@@ -44,6 +44,7 @@ public sealed class ProjectChargesHandlerTests
         _charges,
         _numbers,
         _audit,
+        new FakeProjectChargeEventPublisher(),
         new ProjectsCaller(new FakeMembershipDirectory(MemberId), context),
         new ProjectChargeComposer(_charges, _members));
 

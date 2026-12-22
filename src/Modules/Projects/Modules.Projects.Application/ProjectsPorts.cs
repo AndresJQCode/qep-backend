@@ -137,6 +137,16 @@ public interface IProjectsAuditPublisher
         string outcome,
         IReadOnlyCollection<string> changedFields,
         DateTimeOffset occurredAt);
+
+    /// <summary>La misma entrada, sin una persona detrás (tarjeta 640): el actor es <c>Guid.Empty</c> de tipo <c>System</c> y el resultado,
+    /// siempre <c>success</c>. Calco de <c>ISupportAuditPublisher.PublishSystem</c>.</summary>
+    void PublishSystem(
+        Guid tenantId,
+        string action,
+        string resourceType,
+        string resourceId,
+        IReadOnlyCollection<string> changedFields,
+        DateTimeOffset occurredAt);
 }
 
 /// <summary>
