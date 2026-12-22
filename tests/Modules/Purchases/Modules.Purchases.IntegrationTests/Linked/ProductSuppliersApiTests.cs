@@ -24,6 +24,9 @@ public sealed class ProductSuppliersApiTests(SharedPurchasesHost host) : IClassF
 
     private static readonly string[] ColorValues = ["Azul"];
 
+    // Dos personas cambian el preferido a la vez: quien llega segundo gana o recibe 412, nunca un 500.
+    private static readonly HttpStatusCode[] OkOrStale = [HttpStatusCode.OK, HttpStatusCode.PreconditionFailed];
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private QepApiFactory Factory => host.Factory;
@@ -67,9 +70,10 @@ public sealed class ProductSuppliersApiTests(SharedPurchasesHost host) : IClassF
     {
         var buyerTenant = world.BuyerTenant.TenantId;
         var variantId = await CreateVariantAsync(world.Buyer, buyerTenant, "SEG-008", "Guante nitrilo M (par)", null);
-        await world.LinkOwnProductAsync(world.VariantA, variantId);
         var externalId = await CreateSupplierAsync(world.Buyer, buyerTenant, "Textiles Andinos");
+        // El externo va primero: el primer vínculo de una variante queda preferido, y el del mayorista llega como segundo.
         await InsertExternalAsync(buyerTenant, externalId, variantId, "TA-10", 12500m, "COP", externalIsPreferred);
+        await world.LinkOwnProductAsync(world.VariantA, variantId);
         return (await ProductOfAsync(variantId), variantId, externalId);
     }
 
@@ -236,6 +240,460 @@ public sealed class ProductSuppliersApiTests(SharedPurchasesHost host) : IClassF
         Assert.Equal(HttpStatusCode.Forbidden, evidence.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await GetAsync(noPermission, buyerTenant, productId)).Response.StatusCode);
     }
+
+    // ----- Mantener: alta de un externo, editar, preferir y quitar -----
+
+    private static string LinkUrl(Guid tenantId, Guid id, string? suffix = null) =>
+        $"/api/v1/tenants/{tenantId}/purchases/supplier-products/{id}{suffix}";
+
+    private static async Task<HttpResponseMessage> SendAsync(
+        HttpClient client, HttpMethod method, string url, long? version, object? body = null, string? evidence = null)
+    {
+        using var request = new HttpRequestMessage(method, url);
+        if (body is not null)
+        {
+            request.Content = JsonContent.Create(body);
+        }
+
+        if (version is { } value)
+        {
+            WithIfMatch(request, value);
+        }
+
+        var response = await client.SendAsync(request, Ct);
+        if (evidence is not null)
+        {
+            await ApiEvidence.WriteAsync(evidence, request, body, response);
+        }
+
+        return response;
+    }
+
+    private static object ExternalBody(Guid supplierId, Guid variantId, string? code = "TA-10", decimal cost = 12500m) =>
+        new { supplierId, variantId, supplierCode = code, unitCost = cost, currency = "COP" };
+
+    private static async Task<ProductSuppliersDto> ListAsync(HttpClient client, Guid tenantId, Guid productId) =>
+        (await GetAsync(client, tenantId, productId)).Body!;
+
+    // CA-2 y CA-7: el alta de un proveedor externo, que queda como el preferido por ser el primero de la variante.
+    [Fact]
+    public async Task AnExternalSupplierIsAdded()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        var buyerTenant = world.BuyerTenant.TenantId;
+        var variantId = await CreateVariantAsync(world.Buyer, buyerTenant, "SEG-008", "Guante nitrilo M (par)", null);
+        var supplierId = await CreateSupplierAsync(world.Buyer, buyerTenant, "Textiles Andinos");
+
+        var response = await LinkedPurchasesHarness.PostLinkAsync(
+            world.Buyer, buyerTenant, ExternalBody(supplierId, variantId), "SupplierProduct_externo_201.json");
+
+        Assert.True(response.StatusCode == HttpStatusCode.Created, await BodyAsync(response));
+        var created = (await response.Content.ReadFromJsonAsync<SupplierProductDto>(Ct))!;
+        Assert.Equal((supplierId, (Guid?)null), (created.SupplierId, created.SupplierVariantId));
+        Assert.Equal(new OwnProductDto(variantId, "SEG-008", "Guante nitrilo M (par)", false), created.OwnProduct);
+        using var document = JsonDocument.Parse(await BodyAsync(response));
+        Assert.Equal(JsonValueKind.Null, document.RootElement.GetProperty("supplierVariantId").ValueKind);
+        var row = Assert.Single((await ListAsync(world.Buyer, buyerTenant, await ProductOfAsync(variantId))).Items);
+        Assert.Equal((created.Id, "TA-10", 12500m, "COP", true), (row.Id, row.SupplierCode, row.UnitCost, row.Currency, row.IsPreferred));
+    }
+
+    [Fact]
+    public async Task AWholesalerCannotBeLinkedWithoutItsCatalogProductNorWithACost()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        var buyerTenant = world.BuyerTenant.TenantId;
+        var variantId = await CreateVariantAsync(world.Buyer, buyerTenant, "SEG-008", "Guante nitrilo M (par)", null);
+
+        var withoutCatalog = await LinkedPurchasesHarness.PostLinkAsync(
+            world.Buyer, buyerTenant, ExternalBody(world.SupplierId, variantId));
+        var withCost = await LinkedPurchasesHarness.PostLinkAsync(
+            world.Buyer,
+            buyerTenant,
+            new { supplierId = world.SupplierId, supplierVariantId = world.VariantA, variantId, unitCost = 8500m, currency = "COP" });
+        var withCode = await LinkedPurchasesHarness.PostLinkAsync(
+            world.Buyer,
+            buyerTenant,
+            new { supplierId = world.SupplierId, supplierVariantId = world.VariantA, variantId, supplierCode = "OTRO" });
+
+        Assert.Equal((HttpStatusCode)422, withoutCatalog.StatusCode);
+        Assert.Equal(["supplierVariantId"], await ErrorKeysAsync(withoutCatalog));
+        Assert.Equal((HttpStatusCode)422, withCost.StatusCode);
+        Assert.Equal(PurchasesErrorCodes.SupplierProductCostFromWholesaler, await CodeOfAsync(withCost));
+        Assert.Equal((HttpStatusCode)422, withCode.StatusCode);
+        Assert.Equal(["supplierCode"], await ErrorKeysAsync(withCode));
+        Assert.Equal(0, await ScalarAsync<int>(
+            Factory, $"""SELECT count(*)::int AS "Value" FROM purchases.supplier_products WHERE tenant_id = {buyerTenant}"""));
+    }
+
+    [Fact]
+    public async Task AnExternalWithoutCostIsAFieldError()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        var buyerTenant = world.BuyerTenant.TenantId;
+        var variantId = await CreateVariantAsync(world.Buyer, buyerTenant, "SEG-008", "Guante nitrilo M (par)", null);
+        var supplierId = await CreateSupplierAsync(world.Buyer, buyerTenant, "Textiles Andinos");
+
+        var response = await LinkedPurchasesHarness.PostLinkAsync(
+            world.Buyer, buyerTenant, new { supplierId, variantId, supplierCode = "TA-10" });
+
+        Assert.Equal((HttpStatusCode)422, response.StatusCode);
+        Assert.Equal(["currency", "unitCost"], (await ErrorKeysAsync(response)).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task TheSameExternalSupplierTwiceIs409()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        var buyerTenant = world.BuyerTenant.TenantId;
+        var variantId = await CreateVariantAsync(world.Buyer, buyerTenant, "SEG-008", "Guante nitrilo M (par)", null);
+        var supplierId = await CreateSupplierAsync(world.Buyer, buyerTenant, "Textiles Andinos");
+        await LinkedPurchasesHarness.EnsureCreatedAsync(
+            await LinkedPurchasesHarness.PostLinkAsync(world.Buyer, buyerTenant, ExternalBody(supplierId, variantId)));
+
+        var response = await LinkedPurchasesHarness.PostLinkAsync(
+            world.Buyer, buyerTenant, ExternalBody(supplierId, variantId, "TA-99", 99m), "SupplierProduct_externo_repetido_409.json");
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        using var problem = JsonDocument.Parse(await BodyAsync(response));
+        Assert.Equal(PurchasesErrorCodes.SupplierProductAlreadyLinked, problem.RootElement.GetProperty("code").GetString());
+        var own = problem.RootElement.GetProperty("ownProduct");
+        Assert.Equal((variantId, "SEG-008", false), (own.GetProperty("variantId").GetGuid(), own.GetProperty("code").GetString(), own.GetProperty("pending").GetBoolean()));
+        Assert.Equal(12500m, Assert.Single((await ListAsync(world.Buyer, buyerTenant, await ProductOfAsync(variantId))).Items).UnitCost);
+    }
+
+    // CA-2: dos primeros vínculos de la misma variante a la vez, de proveedores distintos: los dos se crean y sólo uno queda preferido.
+    [Fact]
+    public async Task TwoFirstLinksAtTheSameTimeLeaveOnePreferred()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        var buyerTenant = world.BuyerTenant.TenantId;
+        var variantId = await CreateVariantAsync(world.Buyer, buyerTenant, "SEG-008", "Guante nitrilo M (par)", null);
+        var first = await CreateSupplierAsync(world.Buyer, buyerTenant, "Textiles Andinos");
+        var second = await CreateSupplierAsync(world.Buyer, buyerTenant, "Hilos del Sur");
+
+        var responses = await Task.WhenAll(
+            Task.Run(() => LinkedPurchasesHarness.PostLinkAsync(world.Buyer, buyerTenant, ExternalBody(first, variantId)), Ct),
+            Task.Run(() => LinkedPurchasesHarness.PostLinkAsync(world.Buyer, buyerTenant, ExternalBody(second, variantId)), Ct));
+
+        Assert.All(responses, response => Assert.Equal(HttpStatusCode.Created, response.StatusCode));
+        var rows = (await ListAsync(world.Buyer, buyerTenant, await ProductOfAsync(variantId))).Items;
+        Assert.Equal(2, rows.Count);
+        Assert.Equal(1, rows.Count(row => row.IsPreferred));
+    }
+
+    [Fact]
+    public async Task EditingAnExternalReturnsTheWholeList()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        var buyerTenant = world.BuyerTenant.TenantId;
+        var (productId, _, externalId) = await SeedAsync(world);
+        var before = (await ListAsync(world.Buyer, buyerTenant, productId)).Items.Single(row => row.Supplier.Id == externalId);
+
+        var response = await SendAsync(
+            world.Buyer,
+            HttpMethod.Put,
+            LinkUrl(buyerTenant, before.Id),
+            before.Version,
+            new { supplierCode = "TA-11", unitCost = 13000.5m, currency = "USD" },
+            "SupplierProduct_editar_200.json");
+
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await BodyAsync(response));
+        var list = (await response.Content.ReadFromJsonAsync<ProductSuppliersDto>(Ct))!;
+        // Toda la lista del producto (el mayorista también), con la fila editada en la versión nueva.
+        Assert.Equal(2, list.Items.Count);
+        var edited = list.Items.Single(row => row.Id == before.Id);
+        Assert.Equal(("TA-11", 13000.5m, "USD", before.Version + 1), (edited.SupplierCode, edited.UnitCost, edited.Currency, edited.Version));
+        // Sin cambios: 200 y la misma versión.
+        var repeated = await SendAsync(
+            world.Buyer, HttpMethod.Put, LinkUrl(buyerTenant, before.Id), edited.Version,
+            new { supplierCode = "TA-11", unitCost = 13000.5m, currency = "USD" });
+        Assert.Equal(HttpStatusCode.OK, repeated.StatusCode);
+        Assert.Equal(
+            edited.Version,
+            (await repeated.Content.ReadFromJsonAsync<ProductSuppliersDto>(Ct))!.Items.Single(row => row.Id == before.Id).Version);
+        // Un código vacío queda nulo.
+        var cleared = await SendAsync(
+            world.Buyer, HttpMethod.Put, LinkUrl(buyerTenant, before.Id), edited.Version,
+            new { supplierCode = "", unitCost = 13000.5m, currency = "USD" });
+        Assert.Null((await cleared.Content.ReadFromJsonAsync<ProductSuppliersDto>(Ct))!.Items.Single(row => row.Id == before.Id).SupplierCode);
+    }
+
+    // CA-1: el costo de un mayorista sale de su lista; escribirlo es 422 aunque el valor sea el mismo, y la fila no cambia.
+    [Fact]
+    public async Task EditingTheCostOfAWholesalerIs422()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        var buyerTenant = world.BuyerTenant.TenantId;
+        var (productId, _, _) = await SeedAsync(world);
+        var wholesaler = (await ListAsync(world.Buyer, buyerTenant, productId)).Items.Single(row => row.Supplier.Id == world.SupplierId);
+
+        var response = await SendAsync(
+            world.Buyer,
+            HttpMethod.Put,
+            LinkUrl(buyerTenant, wholesaler.Id),
+            wholesaler.Version,
+            new { supplierCode = "ACE-1", unitCost = wholesaler.UnitCost, currency = wholesaler.Currency },
+            "SupplierProduct_costo_mayorista_422.json");
+
+        Assert.Equal((HttpStatusCode)422, response.StatusCode);
+        Assert.Equal(PurchasesErrorCodes.SupplierProductCostFromWholesaler, await CodeOfAsync(response));
+        Assert.Equal(
+            (1L, 0),
+            (
+                await ScalarAsync<long>(Factory, $"""SELECT version AS "Value" FROM purchases.supplier_products WHERE id = {wholesaler.Id}"""),
+                await ScalarAsync<int>(
+                    Factory,
+                    $"""SELECT count(*)::int AS "Value" FROM purchases.supplier_products WHERE id = {wholesaler.Id} AND unit_cost IS NOT NULL""")));
+        // Sólo con el código es 200, y el costo de la respuesta sigue siendo el de la lista.
+        var onlyCode = await SendAsync(
+            world.Buyer, HttpMethod.Put, LinkUrl(buyerTenant, wholesaler.Id), wholesaler.Version, new { supplierCode = "ACE-1B" });
+        Assert.Equal(HttpStatusCode.OK, onlyCode.StatusCode);
+        var edited = (await onlyCode.Content.ReadFromJsonAsync<ProductSuppliersDto>(Ct))!.Items.Single(row => row.Id == wholesaler.Id);
+        Assert.Equal(("ACE-1B", wholesaler.UnitCost, wholesaler.Version + 1), (edited.SupplierCode, edited.UnitCost, edited.Version));
+    }
+
+    [Fact]
+    public async Task ChangingThePreferredUnmarksThePrevious()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        var buyerTenant = world.BuyerTenant.TenantId;
+        var (productId, _, externalId) = await SeedAsync(world);
+        var before = (await ListAsync(world.Buyer, buyerTenant, productId)).Items;
+        var previous = before.Single(row => row.Supplier.Id == externalId);
+        var chosen = before.Single(row => row.Supplier.Id == world.SupplierId);
+        Assert.True(previous.IsPreferred);
+
+        var response = await SendAsync(
+            world.Buyer,
+            HttpMethod.Put,
+            LinkUrl(buyerTenant, chosen.Id, "/preferred"),
+            chosen.Version,
+            evidence: "SupplierProduct_preferido_200.json");
+
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await BodyAsync(response));
+        var after = (await response.Content.ReadFromJsonAsync<ProductSuppliersDto>(Ct))!.Items;
+        Assert.Equal([chosen.Id], after.Where(row => row.IsPreferred).Select(row => row.Id));
+        // Las dos versiones cambian: por eso la respuesta es toda la lista.
+        Assert.Equal(previous.Version + 1, after.Single(row => row.Id == previous.Id).Version);
+        Assert.Equal(chosen.Version + 1, after.Single(row => row.Id == chosen.Id).Version);
+        // El preferido sale primero.
+        Assert.Equal(chosen.Id, after[0].Id);
+        // Marcar el que ya lo es: 200 sin subir la versión.
+        var again = await SendAsync(world.Buyer, HttpMethod.Put, LinkUrl(buyerTenant, chosen.Id, "/preferred"), chosen.Version + 1);
+        Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+        Assert.Equal(
+            chosen.Version + 1,
+            (await again.Content.ReadFromJsonAsync<ProductSuppliersDto>(Ct))!.Items.Single(row => row.Id == chosen.Id).Version);
+    }
+
+    // Dos personas cambian el preferido a la vez: nunca un 500 y queda uno solo marcado.
+    [Fact]
+    public async Task TwoPreferredAtTheSameTimeLeaveOne()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        var buyerTenant = world.BuyerTenant.TenantId;
+        var variantId = await CreateVariantAsync(world.Buyer, buyerTenant, "SEG-008", "Guante nitrilo M (par)", null);
+        var names = new[] { "Textiles Andinos", "Hilos del Sur", "Cintas del Valle" };
+        foreach (var name in names)
+        {
+            var supplierId = await CreateSupplierAsync(world.Buyer, buyerTenant, name);
+            await LinkedPurchasesHarness.EnsureCreatedAsync(
+                await LinkedPurchasesHarness.PostLinkAsync(world.Buyer, buyerTenant, ExternalBody(supplierId, variantId)));
+        }
+
+        var productId = await ProductOfAsync(variantId);
+        var rows = (await ListAsync(world.Buyer, buyerTenant, productId)).Items;
+        var contenders = rows.Where(row => !row.IsPreferred).ToList();
+
+        var responses = await Task.WhenAll(contenders.Select(row => Task.Run(
+            () => SendAsync(world.Buyer, HttpMethod.Put, LinkUrl(buyerTenant, row.Id, "/preferred"), row.Version), Ct)));
+
+        Assert.All(responses, response => Assert.Contains(response.StatusCode, OkOrStale));
+        Assert.Equal(1, (await ListAsync(world.Buyer, buyerTenant, productId)).Items.Count(row => row.IsPreferred));
+        Assert.Equal(
+            1,
+            await ScalarAsync<int>(
+                Factory,
+                $"""SELECT count(*)::int AS "Value" FROM purchases.supplier_products WHERE variant_id = {variantId} AND is_preferred"""));
+    }
+
+    [Fact]
+    public async Task AStaleVersionIs412AndAMissingOneIs428()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        var buyerTenant = world.BuyerTenant.TenantId;
+        var (productId, _, externalId) = await SeedAsync(world);
+        var external = (await ListAsync(world.Buyer, buyerTenant, productId)).Items.Single(row => row.Supplier.Id == externalId);
+        var url = LinkUrl(buyerTenant, external.Id);
+        var update = new { supplierCode = "NUEVO", unitCost = 1m, currency = "COP" };
+
+        var stalePut = await SendAsync(world.Buyer, HttpMethod.Put, url, external.Version + 5, update, "SupplierProduct_version_vieja_412.json");
+        var stalePreferred = await SendAsync(world.Buyer, HttpMethod.Put, LinkUrl(buyerTenant, external.Id, "/preferred"), external.Version + 5);
+        var staleDelete = await SendAsync(world.Buyer, HttpMethod.Delete, url, external.Version + 5);
+        var noPut = await SendAsync(world.Buyer, HttpMethod.Put, url, null, update);
+        var noPreferred = await SendAsync(world.Buyer, HttpMethod.Put, LinkUrl(buyerTenant, external.Id, "/preferred"), null);
+        var noDelete = await SendAsync(world.Buyer, HttpMethod.Delete, url, null);
+
+        foreach (var response in new[] { stalePut, stalePreferred, staleDelete })
+        {
+            Assert.Equal(HttpStatusCode.PreconditionFailed, response.StatusCode);
+            Assert.Equal("concurrency.conflict", await CodeOfAsync(response));
+        }
+
+        foreach (var response in new[] { noPut, noPreferred, noDelete })
+        {
+            Assert.Equal(HttpStatusCode.PreconditionRequired, response.StatusCode);
+        }
+
+        // Nada cambió.
+        var after = (await ListAsync(world.Buyer, buyerTenant, productId)).Items.Single(row => row.Id == external.Id);
+        Assert.Equal((external.Version, external.SupplierCode, external.UnitCost), (after.Version, after.SupplierCode, after.UnitCost));
+    }
+
+    [Fact]
+    public async Task AnUnknownLinkIs404InTheThreeRoutes()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        var buyerTenant = world.BuyerTenant.TenantId;
+        var unknown = Guid.CreateVersion7();
+
+        var put = await SendAsync(world.Buyer, HttpMethod.Put, LinkUrl(buyerTenant, unknown), 1, new { supplierCode = "A", unitCost = 1m, currency = "COP" });
+        var preferred = await SendAsync(world.Buyer, HttpMethod.Put, LinkUrl(buyerTenant, unknown, "/preferred"), 1);
+        var delete = await SendAsync(world.Buyer, HttpMethod.Delete, LinkUrl(buyerTenant, unknown), 1);
+
+        foreach (var response in new[] { put, preferred, delete })
+        {
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+            Assert.Equal(PurchasesErrorCodes.SupplierProductNotFound, await CodeOfAsync(response));
+        }
+    }
+
+    // Un vínculo pendiente (sin variante) no aparece en ninguna lista: PUT y preferred responden 404, pero DELETE sí lo quita.
+    [Fact]
+    public async Task APendingLinkIs404ToEditAndPreferButCanBeRemoved()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        var buyerTenant = world.BuyerTenant.TenantId;
+        await world.LinkNewProductAsync(world.VariantB, "Jabón nuevo", "JAB-2-2");
+        var id = await ScalarAsync<Guid>(
+            Factory, $"""SELECT id AS "Value" FROM purchases.supplier_products WHERE tenant_id = {buyerTenant} AND new_product_code = 'JAB-2-2'""");
+
+        var put = await SendAsync(world.Buyer, HttpMethod.Put, LinkUrl(buyerTenant, id), 1, new { supplierCode = "A" });
+        var preferred = await SendAsync(world.Buyer, HttpMethod.Put, LinkUrl(buyerTenant, id, "/preferred"), 1);
+        var delete = await SendAsync(world.Buyer, HttpMethod.Delete, LinkUrl(buyerTenant, id), 1);
+
+        Assert.Equal((HttpStatusCode.NotFound, HttpStatusCode.NotFound), (put.StatusCode, preferred.StatusCode));
+        Assert.Equal(HttpStatusCode.NoContent, delete.StatusCode);
+        Assert.Equal(
+            0,
+            await ScalarAsync<int>(Factory, $"""SELECT count(*)::int AS "Value" FROM purchases.supplier_products WHERE id = {id}"""));
+    }
+
+    // CA-5: quitar un vínculo no toca la orden ni sus líneas ni el WMS, y el catálogo del mayorista vuelve a traer «sin vincular».
+    [Fact]
+    public async Task RemovingALinkKeepsOrdersAndStock()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        var buyerTenant = world.BuyerTenant.TenantId;
+        var own = await CreateVariantAsync(world.Buyer, buyerTenant, "SEG-008", "Guante nitrilo M (par)", null);
+        await world.LinkOwnProductAsync(world.VariantA, own);
+        var order = await SendAndApproveAsync(world, (world.VariantA, 5m));
+        Assert.Equal(own, Assert.Single(order.Lines).VariantId);
+        var link = (await ListAsync(world.Buyer, buyerTenant, await ProductOfAsync(own))).Items.Single();
+        var orderBefore = await FingerprintAsync("purchases.purchase_orders", $"tenant_id = '{buyerTenant}'");
+        var linesBefore = await FingerprintAsync("purchases.purchase_order_lines", $"order_id = '{order.Id}'");
+        var stockBefore = await FingerprintAsync("wms.stock_movements", $"tenant_id = '{buyerTenant}'");
+
+        var response = await SendAsync(
+            world.Buyer, HttpMethod.Delete, LinkUrl(buyerTenant, link.Id), link.Version, evidence: "SupplierProduct_quitar_204.json");
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal(orderBefore, await FingerprintAsync("purchases.purchase_orders", $"tenant_id = '{buyerTenant}'"));
+        Assert.Equal(linesBefore, await FingerprintAsync("purchases.purchase_order_lines", $"order_id = '{order.Id}'"));
+        Assert.Equal(stockBefore, await FingerprintAsync("wms.stock_movements", $"tenant_id = '{buyerTenant}'"));
+        Assert.Empty((await ListAsync(world.Buyer, buyerTenant, await ProductOfAsync(own))).Items);
+        var page = (await world.Buyer.GetFromJsonAsync<SupplierCatalogPageDto>(world.CatalogUrl(), Ct))!;
+        Assert.Null(page.Items.Single(item => item.VariantId == world.VariantA).OwnProduct);
+        // La orden sigue confirmada con su producto propio.
+        Assert.Equal(own, Assert.Single((await GetOrderAsync(world.Buyer, buyerTenant, order.Id)).Lines).VariantId);
+    }
+
+    [Fact]
+    public async Task AfterRemovingTheNextPurchaseAsksAgain()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        var buyerTenant = world.BuyerTenant.TenantId;
+        var own = await CreateVariantAsync(world.Buyer, buyerTenant, "SEG-008", "Guante nitrilo M (par)", null);
+        await world.LinkOwnProductAsync(world.VariantA, own);
+        var link = (await ListAsync(world.Buyer, buyerTenant, await ProductOfAsync(own))).Items.Single();
+        var removed = await SendAsync(world.Buyer, HttpMethod.Delete, LinkUrl(buyerTenant, link.Id), link.Version);
+        Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
+
+        var order = await SendAndApproveAsync(world, (world.VariantA, 5m));
+
+        // Sin vínculo no se empareja por código: la línea queda por vincular y la orden no se puede recibir.
+        var line = Assert.Single(order.Lines);
+        Assert.Null(line.VariantId);
+        Assert.Equal(1, order.UnlinkedLineCount);
+    }
+
+    // CA-7: otro tenant (con el permiso en el suyo) o quien sólo lee: 403 en el alta, la edición, preferir y quitar; nunca 404.
+    [Fact]
+    public async Task AnotherTenantOrAReaderCannotWrite()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        var buyerTenant = world.BuyerTenant.TenantId;
+        var (productId, variantId, externalId) = await SeedAsync(world);
+        var link = (await ListAsync(world.Buyer, buyerTenant, productId)).Items.Single(row => row.Supplier.Id == externalId);
+        using var otherTenant = CreateClient(
+            Factory, world.WholesalerTenant.SubjectId, world.WholesalerTenant.TenantId, PurchasesPermissions.OrderManage, PurchasesPermissions.OrderRead);
+        using var reader = CreateReader(Factory, world.BuyerTenant);
+        var update = new { supplierCode = "A", unitCost = 1m, currency = "COP" };
+
+        var evidence = await SendAsync(
+            otherTenant, HttpMethod.Put, LinkUrl(buyerTenant, link.Id), link.Version, update, "SupplierProduct_escribir_otro_tenant_403.json");
+        Assert.Equal(HttpStatusCode.Forbidden, evidence.StatusCode);
+        foreach (var client in new[] { otherTenant, reader })
+        {
+            Assert.Equal(
+                HttpStatusCode.Forbidden,
+                (await LinkedPurchasesHarness.PostLinkAsync(client, buyerTenant, ExternalBody(externalId, variantId))).StatusCode);
+            Assert.Equal(
+                HttpStatusCode.Forbidden,
+                (await SendAsync(client, HttpMethod.Put, LinkUrl(buyerTenant, link.Id), link.Version, update)).StatusCode);
+            Assert.Equal(
+                HttpStatusCode.Forbidden,
+                (await SendAsync(client, HttpMethod.Put, LinkUrl(buyerTenant, link.Id, "/preferred"), link.Version)).StatusCode);
+            Assert.Equal(
+                HttpStatusCode.Forbidden,
+                (await SendAsync(client, HttpMethod.Delete, LinkUrl(buyerTenant, link.Id), link.Version)).StatusCode);
+        }
+
+        var after = (await ListAsync(world.Buyer, buyerTenant, productId)).Items.Single(row => row.Id == link.Id);
+        Assert.Equal((link.Version, link.UnitCost), (after.Version, after.UnitCost));
+    }
+
+    // Aprueba una orden del mayorista y deja que Compras procese el evento: la orden queda confirmada.
+    private static async Task<PurchaseOrderDetailDto> SendAndApproveAsync(
+        LinkedPurchasesHarness.LinkedWorld world, params (Guid VariantId, decimal Quantity)[] lines)
+    {
+        var buyerTenant = world.BuyerTenant.TenantId;
+        var draft = await world.CreateDraftAsync(lines);
+        await TransitionAsync(world.Buyer, buyerTenant, draft, "send");
+        await world.ApproveAsync(draft.Id);
+        await world.ProcessEventsAsync();
+        return await GetOrderAsync(world.Buyer, buyerTenant, draft.Id);
+    }
+
+    // Una huella de las filas de una tabla (cuántas y su contenido), para comparar antes y después sin listar columnas.
+    private async Task<string> FingerprintAsync(string table, string where) =>
+        await ScalarAsync<string>(
+            Factory,
+            System.Runtime.CompilerServices.FormattableStringFactory.Create(
+                $"""
+                SELECT count(*)::text || ':' || coalesce(md5(string_agg(row_data::text, '|' ORDER BY row_data::text)), '') AS "Value"
+                FROM {table} row_data WHERE {where}
+                """));
 
     // Un producto con las opciones «Talla» y «Color» y dos variantes (M / Azul y L / Azul), como en Cotizaciones.
     private static async Task<(Guid ProductId, Guid Medium, Guid Large)> CreateShirtAsync(HttpClient client, Guid tenantId)
