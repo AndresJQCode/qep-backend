@@ -235,4 +235,294 @@ public sealed class ProjectTeamHandlerTests
 
         Assert.Equal("projects.project.not_found", error.Code);
     }
+
+    // ---- Paso 7: guardar el equipo ----
+
+    private static readonly Guid Sara = Guid.Parse("01900000-0000-7000-8000-0000000000f6");
+    private static readonly Guid ArchivedRole = Guid.Parse("01900000-0000-7000-8000-0000000000a3");
+
+    private readonly FakeProjectsUnitOfWork _unitOfWork = new();
+    private readonly FakeProjectsAuditPublisher _audit = new();
+
+    private ReplaceProjectTeamHandler Saver(Guid tenant, FakeTenantModules? modules = null, params string[] permissions)
+    {
+        var context = new FakeExecutionContext(tenant, permissions);
+        return new ReplaceProjectTeamHandler(
+            context,
+            modules ?? new FakeTenantModules(),
+            new FakeClock(Now),
+            _projects,
+            _settings,
+            _roles,
+            _entries,
+            _members,
+            new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP")),
+            Composer(context),
+            _unitOfWork,
+            _audit,
+            new ReplaceProjectTeamValidator());
+    }
+
+    private Task<ProjectTeamDto> SaveAsync(
+        Project project, long expectedVersion, ProjectTeamMemberRequest?[] members, params string[] permissions) =>
+        Saver(Tenant, permissions: permissions.Length == 0 ? [ProjectsPermissions.BillingManage] : permissions)
+            .HandleAsync(
+                new ReplaceProjectTeamCommand(Tenant, project.Id, expectedVersion, new ReplaceProjectTeamRequest(members)),
+                CancellationToken.None);
+
+    private static ProjectTeamMemberRequest Row(Guid member, Guid? role) => new(member, role);
+
+    private void Eligible(params (Guid Id, string Name)[] people)
+    {
+        foreach (var (id, name) in people)
+        {
+            _members.Eligible.Add(new ProjectsMember(id, name, null));
+        }
+    }
+
+    [Fact]
+    public async Task SavingReplacesTheTeamAuditsAndReturnsIt()
+    {
+        var project = QuotedProject();
+        Eligible((Lina, "Lina Líder"), (Walter, "Walter Trabajador"));
+
+        var team = await SaveAsync(project, 0, [Row(Lina, Developer), Row(Walter, Designer)]);
+
+        Assert.Equal(1, team.Version);
+        Assert.Equal([Lina, Walter], team.Members.Select(member => member.MemberId));
+        Assert.Equal([95_000m, 80_000m], team.Members.Select(member => member.HourlyRate));
+        Assert.Equal(["Quoted", "Settings"], team.Members.Select(member => member.RateSource));
+        var saved = Assert.Single(_settings.Added);
+        Assert.Equal(2, saved.Team.Count);
+        Assert.Equal(1, _unitOfWork.Saves);
+        var entry = Assert.Single(_audit.Entries);
+        Assert.Equal((Tenant, "projects.team.replaced", "project", project.Id.ToString(), "success"), entry);
+        Assert.Equal(["team"], Assert.Single(_audit.ChangedFields));
+    }
+
+    [Fact]
+    public async Task SavingTheSameTeamWritesNothing()
+    {
+        var project = QuotedProject();
+        Eligible((Lina, "Lina Líder"));
+        StoredTeam(project, (Lina, Developer));
+
+        var team = await SaveAsync(project, 1, [Row(Lina, Developer)]);
+
+        Assert.Equal(1, team.Version);
+        Assert.Empty(_audit.Entries);
+        Assert.Equal(0, _unitOfWork.Saves);
+    }
+
+    [Fact]
+    public async Task AnEmptyListWithoutSettingsWritesNothing()
+    {
+        var project = QuotedProject();
+
+        var team = await SaveAsync(project, 0, []);
+
+        Assert.Empty(team.Members);
+        Assert.Equal(0, team.Version);
+        Assert.Empty(_settings.Added);
+        Assert.Empty(_audit.Entries);
+        Assert.Equal(0, _unitOfWork.Saves);
+    }
+
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 1)]
+    public async Task AStaleVersionIsConflict(bool withSettings, long expected)
+    {
+        var project = QuotedProject();
+        Eligible((Lina, "Lina Líder"));
+        if (withSettings)
+        {
+            StoredTeam(project, (Lina, Developer));
+        }
+
+        var error = await Assert.ThrowsAsync<RequestConcurrencyException>(() =>
+            SaveAsync(project, expected, [Row(Lina, Designer)]));
+
+        Assert.Equal("concurrency.conflict", error.Code);
+        Assert.Equal(0, _unitOfWork.Saves);
+        Assert.Empty(_audit.Entries);
+    }
+
+    [Fact]
+    public async Task TheVersionIsCheckedBeforeThePeople()
+    {
+        var project = QuotedProject();
+        StoredTeam(project, (Lina, Developer));
+
+        var error = await Assert.ThrowsAsync<RequestConcurrencyException>(() =>
+            SaveAsync(project, 0, [Row(Guid.CreateVersion7(), Developer)]));
+
+        Assert.Equal("concurrency.conflict", error.Code);
+    }
+
+    [Fact]
+    public async Task AMemberWhoCannotBeOnTheTeamIsMarked()
+    {
+        var project = QuotedProject();
+        Eligible((Lina, "Lina Líder"));
+        var invented = Guid.CreateVersion7();
+
+        var error = await Assert.ThrowsAsync<ProjectsDomainException>(() =>
+            SaveAsync(project, 0, [Row(Ada, Developer), Row(Lina, Developer), Row(invented, Designer)]));
+
+        Assert.Equal("projects.team.member_not_eligible", error.Code);
+        Assert.Equal(["Members[0].MemberId", "Members[2].MemberId"], error.FieldErrors.Keys.Order());
+        Assert.Equal(0, _unitOfWork.Saves);
+        Assert.Empty(_settings.Added);
+    }
+
+    [Theory]
+    [InlineData("team")]
+    [InlineData("time")]
+    public async Task WhoIsAlreadyOnTheTeamOrLoggedTimeCanStillBeSaved(string why)
+    {
+        // Sara ya no está activa ni puede trabajar en proyectos: sus horas todavía hay que valorarlas y su rol se puede cambiar.
+        var project = QuotedProject();
+        if (why == "team")
+        {
+            StoredTeam(project, (Sara, Developer));
+        }
+        else
+        {
+            LogTime(project, Sara);
+        }
+
+        var team = await SaveAsync(project, why == "team" ? 1 : 0, [Row(Sara, Designer)]);
+
+        var sara = Assert.Single(team.Members);
+        Assert.Equal(Designer, sara.RoleId);
+        Assert.Equal(1, _unitOfWork.Saves);
+    }
+
+    [Theory]
+    [InlineData("unknown")]
+    [InlineData("another tenant")]
+    [InlineData("archived and not quoted")]
+    public async Task AnInvalidRoleIsMarked(string scenario)
+    {
+        var project = QuotedProject();
+        Eligible((Lina, "Lina Líder"), (Walter, "Walter Trabajador"));
+        var roleId = Guid.CreateVersion7();
+        if (scenario == "another tenant")
+        {
+            _roles.Stored.Add(ProjectRole.Create(OtherTenant, roleId, "Ajeno", 10m, false, 1, Now));
+        }
+        else if (scenario == "archived and not quoted")
+        {
+            roleId = ArchivedRole;
+            _roles.Stored.Add(ProjectRole.Create(Tenant, ArchivedRole, "Antiguo", 50_000m, true, 3, Now));
+        }
+
+        var error = await Assert.ThrowsAsync<ProjectsDomainException>(() =>
+            SaveAsync(project, 0, [Row(Lina, Developer), Row(Walter, roleId)]));
+
+        Assert.Equal("projects.team.role_invalid", error.Code);
+        Assert.Equal("Members[1].RoleId", Assert.Single(error.FieldErrors.Keys));
+        Assert.Equal(0, _unitOfWork.Saves);
+    }
+
+    [Fact]
+    public async Task AnArchivedRoleIsAcceptedIfQuotedOrAlreadyHeld()
+    {
+        var project = QuotedProject();
+        Eligible((Lina, "Lina Líder"), (Walter, "Walter Trabajador"), (Ada, "Ada Asesora"));
+        // Desarrollo se archiva después de cotizarse; Antiguo no se cotizó pero Lina ya lo tenía.
+        _roles.Stored.RemoveAll(role => role.Id == Developer);
+        _roles.Stored.Add(ProjectRole.Create(Tenant, Developer, "Desarrollo", 120_000m, true, 1, Now));
+        _roles.Stored.Add(ProjectRole.Create(Tenant, ArchivedRole, "Antiguo", 50_000m, true, 3, Now));
+        StoredTeam(project, (Lina, ArchivedRole));
+
+        var team = await SaveAsync(project, 1, [Row(Lina, ArchivedRole), Row(Walter, Developer)]);
+
+        Assert.Equal(1, team.Members.Count(member => member.RoleId == ArchivedRole));
+        Assert.Equal("Quoted", team.Members.Single(member => member.MemberId == Walter).RateSource);
+
+        // El mismo rol archivado, sin cotizar, para otra persona que no lo tenía: no vale.
+        var error = await Assert.ThrowsAsync<ProjectsDomainException>(() =>
+            SaveAsync(project, team.Version, [Row(Lina, ArchivedRole), Row(Ada, ArchivedRole)]));
+        Assert.Equal("projects.team.role_invalid", error.Code);
+        Assert.Equal("Members[1].RoleId", Assert.Single(error.FieldErrors.Keys));
+    }
+
+    [Fact]
+    public async Task ANullRoleRemovesTheMemberFromTheTeam()
+    {
+        var project = QuotedProject();
+        Eligible((Lina, "Lina Líder"), (Walter, "Walter Trabajador"));
+        StoredTeam(project, (Lina, Developer), (Walter, Designer));
+        LogTime(project, Walter);
+
+        var team = await SaveAsync(project, 1, [Row(Lina, null), Row(Walter, null)]);
+
+        // Lina no tiene tiempo: sale de la lista. Walter registró tiempo: sigue, sin rol.
+        var walter = Assert.Single(team.Members);
+        Assert.Equal(Walter, walter.MemberId);
+        Assert.Null(walter.RoleId);
+        Assert.Equal(2, team.Version);
+        Assert.Equal(1, _unitOfWork.Saves);
+    }
+
+    [Fact]
+    public async Task APausedProjectAcceptsItsTeam()
+    {
+        var project = QuotedProject();
+        Eligible((Lina, "Lina Líder"));
+        project.Pause(null, Now);
+
+        var team = await SaveAsync(project, 0, [Row(Lina, Developer)]);
+
+        Assert.Equal(1, team.Version);
+    }
+
+    [Fact]
+    public async Task SavingDoesNotTouchTheProjectVersion()
+    {
+        var project = QuotedProject();
+        Eligible((Lina, "Lina Líder"));
+        var before = project.Version;
+
+        await SaveAsync(project, 0, [Row(Lina, Developer)]);
+
+        Assert.Equal(before, project.Version);
+    }
+
+    [Fact]
+    public async Task SavingNeedsBillingManage()
+    {
+        var project = QuotedProject();
+        Eligible((Lina, "Lina Líder"));
+        var command = new ReplaceProjectTeamCommand(
+            Tenant, project.Id, 0, new ReplaceProjectTeamRequest([Row(Lina, Developer)]));
+
+        var withoutPermission = await Assert.ThrowsAsync<RequestForbiddenException>(() =>
+            Saver(Tenant, permissions: [ProjectsPermissions.Read, ProjectsPermissions.Manage]).HandleAsync(command, CancellationToken.None));
+        var otherTenant = await Assert.ThrowsAsync<RequestForbiddenException>(() =>
+            Saver(OtherTenant, permissions: [ProjectsPermissions.BillingManage]).HandleAsync(command, CancellationToken.None));
+        var moduleOff = await Assert.ThrowsAsync<RequestForbiddenException>(() =>
+            Saver(Tenant, new FakeTenantModules([]), ProjectsPermissions.BillingManage).HandleAsync(command, CancellationToken.None));
+
+        Assert.Equal("authorization.denied", withoutPermission.Code);
+        Assert.Equal("authorization.denied", otherTenant.Code);
+        Assert.Equal("tenancy.module_not_enabled", moduleOff.Code);
+        Assert.Equal(0, _unitOfWork.Saves);
+    }
+
+    [Fact]
+    public async Task ABadBodyIsAValidationErrorAndAnUnknownProjectIsNotFound()
+    {
+        var project = QuotedProject();
+
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => SaveAsync(project, 0, [null]));
+        var error = await Assert.ThrowsAsync<ResourceNotFoundException>(() =>
+            Saver(Tenant, permissions: [ProjectsPermissions.BillingManage]).HandleAsync(
+                new ReplaceProjectTeamCommand(Tenant, Guid.CreateVersion7(), 0, new ReplaceProjectTeamRequest([])),
+                CancellationToken.None));
+
+        Assert.Equal("projects.project.not_found", error.Code);
+    }
 }

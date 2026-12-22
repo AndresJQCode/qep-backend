@@ -121,3 +121,155 @@ public sealed class ProjectTeamComposer(
         return new ProjectTeamDto(rows, settings?.Version ?? 0);
     }
 }
+
+public sealed record ReplaceProjectTeamCommand(Guid TenantId, Guid ProjectId, long ExpectedVersion, ReplaceProjectTeamRequest Request)
+    : ICommand<ProjectTeamDto>;
+
+/// <summary>
+/// Reemplaza el equipo de un proyecto con la lista del cuerpo (spec 2026-12-22, tarjeta 645). Orden: permiso de cobros en esa empresa (403),
+/// validador (422 <c>validation.failed</c>), proyecto 404, versión distinta de la de los ajustes 412, personas (422
+/// <c>member_not_eligible</c>, todas las filas malas) y roles (422 <c>role_invalid</c>, todas las filas malas). Sin cambios no hay auditoría,
+/// guardado ni versión nueva; con cambios, la auditoría y los datos van en el mismo <c>SaveChanges</c> y la versión sube una vez. No pide ni
+/// sube la versión del proyecto: guardar el equipo no choca con quien mueve historias, y se puede con el proyecto pausado. En el primer
+/// guardado dos a la vez las separan las llaves primarias de las tablas (<c>ProjectsUnitOfWork</c> las traduce a 412). Responde con el
+/// equipo recompuesto por <see cref="ProjectTeamComposer"/>, el mismo del <c>GET</c>.
+/// </summary>
+public sealed class ReplaceProjectTeamHandler(
+    IExecutionContext executionContext,
+    ITenantModules tenantModules,
+    IClock clock,
+    IProjectRepository projects,
+    IProjectBillingSettingsRepository settingsRepository,
+    IProjectRoleRepository roles,
+    ITimeEntryRepository timeEntries,
+    IProjectsMemberDirectory members,
+    ProjectBillingPlanReader planReader,
+    ProjectTeamComposer composer,
+    IProjectsUnitOfWork unitOfWork,
+    IProjectsAuditPublisher auditPublisher,
+    IValidator<ReplaceProjectTeamRequest> validator)
+    : ICommandHandler<ReplaceProjectTeamCommand, ProjectTeamDto>
+{
+    // Los nombres de los campos que cambian, nunca tarifas ni nombres.
+    private static readonly string[] ChangedFields = ["team"];
+
+    private static readonly string[] NotEligibleMessage = ["Elige a alguien que pueda trabajar en proyectos."];
+
+    private static readonly string[] InvalidRoleMessage = ["Elige un rol de la lista."];
+
+    public async Task<ProjectTeamDto> HandleAsync(ReplaceProjectTeamCommand command, CancellationToken cancellationToken)
+    {
+        await ProjectsAuthorization.EnsureAsync(
+            executionContext, tenantModules, command.TenantId, ProjectsPermissions.BillingManage, cancellationToken);
+        await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
+
+        var project = await projects.FindAsync(command.TenantId, command.ProjectId, cancellationToken)
+            ?? throw ProjectsNotFound.Project(command.ProjectId);
+        var settings = await settingsRepository.FindAsync(command.TenantId, project.Id, cancellationToken);
+        if ((settings?.Version ?? 0) != command.ExpectedVersion)
+        {
+            throw new RequestConcurrencyException("concurrency.conflict", "The project team changed after it was loaded.");
+        }
+
+        // El validador ya garantizó que la lista y sus filas no son nulas y que cada fila trae persona.
+        var rows = command.Request.Members!.Select(row => row!).ToList();
+        var held = (settings?.Team ?? []).ToDictionary(member => member.MemberId, member => member.RoleId);
+        await EnsureMembersCanBeOnTheTeamAsync(command.TenantId, project, held.Keys, rows, cancellationToken);
+        await EnsureRolesAreValidAsync(command.TenantId, project, held, rows, cancellationToken);
+
+        var now = clock.UtcNow;
+        var isNew = settings is null;
+        settings ??= ProjectBillingSettings.Create(command.TenantId, project.Id, now);
+        var wanted = rows
+            .Where(row => row.RoleId is not null)
+            .Select(row => new ProjectTeamAssignment(row.MemberId!.Value, row.RoleId!.Value))
+            .ToList();
+        if (settings.ReplaceTeam(wanted, now))
+        {
+            if (isNew)
+            {
+                settingsRepository.Add(settings);
+            }
+
+            auditPublisher.Publish(
+                command.TenantId,
+                executionContext.SubjectId,
+                ProjectsAuditActions.TeamReplaced,
+                ProjectsAuditActions.Resources.Project,
+                project.Id.ToString(),
+                "success",
+                ChangedFields,
+                now);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+
+        return await composer.ComposeAsync(command.TenantId, project, settings, cancellationToken);
+    }
+
+    /// <summary>Puede estar quien trabaja en proyectos, quien ya está en el equipo y quien registró tiempo aquí: las dos últimas evitan que un
+    /// equipo quede imposible de guardar cuando alguien se va o pierde el permiso, porque sus horas todavía hay que valorarlas. Una sola consulta
+    /// de personas del directorio, y sólo si alguna fila no se resolvió con lo que ya se sabe.</summary>
+    private async Task EnsureMembersCanBeOnTheTeamAsync(
+        Guid tenantId,
+        Project project,
+        IReadOnlyCollection<Guid> onTheTeam,
+        IReadOnlyList<ProjectTeamMemberRequest> rows,
+        CancellationToken cancellationToken)
+    {
+        var known = onTheTeam.ToHashSet();
+        known.UnionWith(await timeEntries.ListMemberIdsByProjectAsync(tenantId, project.Id, cancellationToken));
+        if (rows.Any(row => !known.Contains(row.MemberId!.Value)))
+        {
+            known.UnionWith((await members.ListEligibleAsync(tenantId, cancellationToken)).Select(member => member.MemberId));
+        }
+
+        var bad = rows
+            .Select((row, index) => (row, index))
+            .Where(item => !known.Contains(item.row.MemberId!.Value))
+            .ToList();
+        if (bad.Count == 0)
+        {
+            return;
+        }
+
+        throw new ProjectsDomainException(
+            ProjectsErrorCodes.TeamMemberNotEligible,
+            "Every member of the team must be an active member who can work on projects, or already be on the team or have logged time in it.",
+            bad.ToDictionary(
+                item => $"Members[{item.index}].MemberId",
+                _ => NotEligibleMessage,
+                StringComparer.Ordinal));
+    }
+
+    /// <summary>Un rol vale si existe en la empresa y además no está archivado, o se cotizó en este proyecto, o es el que esa persona ya tenía.
+    /// Los roles de otra empresa no están en la lista del tenant: no se distinguen de uno inexistente.</summary>
+    private async Task EnsureRolesAreValidAsync(
+        Guid tenantId,
+        Project project,
+        IReadOnlyDictionary<Guid, Guid> held,
+        IReadOnlyList<ProjectTeamMemberRequest> rows,
+        CancellationToken cancellationToken)
+    {
+        var byId = (await roles.ListAsync(tenantId, cancellationToken)).ToDictionary(role => role.Id);
+        var quoted = (await planReader.ReadAsync(tenantId, project, cancellationToken)).RoleRates.Select(rate => rate.RoleId).ToHashSet();
+
+        var bad = rows
+            .Select((row, index) => (row, index))
+            .Where(item => item.row.RoleId is { } roleId
+                && !(byId.TryGetValue(roleId, out var role)
+                    && (!role.IsArchived || quoted.Contains(roleId) || held.GetValueOrDefault(item.row.MemberId!.Value) == roleId)))
+            .ToList();
+        if (bad.Count == 0)
+        {
+            return;
+        }
+
+        throw new ProjectsDomainException(
+            ProjectsErrorCodes.TeamRoleInvalid,
+            "Every role must exist in the tenant and not be archived, unless it was quoted in this project or the member already had it.",
+            bad.ToDictionary(
+                item => $"Members[{item.index}].RoleId",
+                _ => InvalidRoleMessage,
+                StringComparer.Ordinal));
+    }
+}

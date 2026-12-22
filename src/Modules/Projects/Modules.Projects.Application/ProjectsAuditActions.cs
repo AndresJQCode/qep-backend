@@ -30,6 +30,9 @@ internal static class ProjectsAuditActions
     // Tarjeta 638. No se llama como el código de error projects.project.advance_not_pending; el motivo no viaja: queda en project_advance_waivers.
     public const string ProjectAdvanceWaived = "projects.project.advance_waived";
 
+    // Tarjeta 645. Sólo lleva el nombre del campo «team»: ni las tarifas ni los nombres de las personas.
+    public const string TeamReplaced = "projects.team.replaced";
+
     public const string StoryUpdated = "projects.story.updated";
 
     public const string StoryMoved = "projects.story.moved";

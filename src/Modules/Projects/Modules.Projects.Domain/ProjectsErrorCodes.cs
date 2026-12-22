@@ -74,5 +74,13 @@ public static class ProjectsErrorCodes
     /// Application y Infrastructure (la llave primaria de la carrera).</summary>
     public const string AdvanceNotPending = "projects.project.advance_not_pending";
 
+    /// <summary>Un rol del equipo que no existe en la empresa, o que está archivado y ni se cotizó en el proyecto ni esa persona lo tenía (tarjeta 645).
+    /// Marca <c>Members[i].RoleId</c>. Un rol inexistente, de otra empresa o archivado nuevo dan el mismo código y no se distinguen.</summary>
+    public const string TeamRoleInvalid = "projects.team.role_invalid";
+
+    /// <summary>Una persona del equipo que no puede estar: ni trabaja en proyectos, ni ya está en el equipo, ni registró tiempo aquí (tarjeta 645).
+    /// Marca <c>Members[i].MemberId</c>.</summary>
+    public const string TeamMemberNotEligible = "projects.team.member_not_eligible";
+
     public const string ValidationFailed = "validation.failed";
 }
