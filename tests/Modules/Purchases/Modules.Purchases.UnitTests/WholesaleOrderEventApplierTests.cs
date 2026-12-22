@@ -26,10 +26,6 @@ public sealed class WholesaleOrderEventApplierTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    // La foto del producto del mayorista de esa línea, visible para el comprador: sin ella el copiador no copia nada.
-    private void SeedVisiblePhoto(PurchaseOrderLine line) =>
-        _wholesale.Images[line.SupplierVariantId!.Value] = new PurchasesLineImage(null, null);
-
     private WholesaleOrderEventApplier Applier() =>
         new(
             _orders,
@@ -123,7 +119,7 @@ public sealed class WholesaleOrderEventApplierTests
         var line = order.Lines[0];
         var link = _links.Seed(SupplierProduct.ForNewProduct(
             TenantId, order.SupplierId, line.SupplierVariantId!.Value, "SKU-1", "Guante nitrilo M", "001-2", Later));
-        SeedVisiblePhoto(line);
+        _wholesale.ShowPhotoOf(line);
         var applier = Applier();
 
         await applier.ApplyApprovedAsync(Approval(order, Final(line, 2m)), Later, Ct);
@@ -219,7 +215,7 @@ public sealed class WholesaleOrderEventApplierTests
         var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
         var line = order.Lines[0];
         SeedPending(order, line, "NEW-SKU");
-        SeedVisiblePhoto(line);
+        _wholesale.ShowPhotoOf(line);
         var applier = Applier();
 
         await applier.ApplyApprovedAsync(Approval(order, Final(line, 2m)), Later, Ct);
@@ -258,7 +254,7 @@ public sealed class WholesaleOrderEventApplierTests
         var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
         var line = order.Lines[0];
         SeedPending(order, line, "NEW-SKU");
-        SeedVisiblePhoto(line);
+        _wholesale.ShowPhotoOf(line);
         _wholesale.ImagesFailure = new InvalidOperationException("The database is down.");
         var applier = Applier();
 
@@ -276,8 +272,8 @@ public sealed class WholesaleOrderEventApplierTests
             [PurchaseOrderTestData.LinkedLine(code: "SKU-1"), PurchaseOrderTestData.LinkedLine(code: "SKU-2")]));
         SeedPending(order, order.Lines[0], "NEW-1");
         SeedPending(order, order.Lines[1], "NEW-2");
-        SeedVisiblePhoto(order.Lines[0]);
-        SeedVisiblePhoto(order.Lines[1]);
+        _wholesale.ShowPhotoOf(order.Lines[0]);
+        _wholesale.ShowPhotoOf(order.Lines[1]);
         _images.Fails = true;
         var applier = Applier();
 
@@ -292,7 +288,7 @@ public sealed class WholesaleOrderEventApplierTests
     {
         var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
         SeedPending(order, order.Lines[0], "NEW-SKU");
-        SeedVisiblePhoto(order.Lines[0]);
+        _wholesale.ShowPhotoOf(order.Lines[0]);
         await Applier().ApplyApprovedAsync(Approval(order, Final(order.Lines[0], 2m)), Later, Ct);
 
         var repeated = Applier();

@@ -206,6 +206,10 @@ internal sealed class FakeWholesaleCatalog : IWholesaleCatalog
 
     public Dictionary<Guid, PurchasesLineImage> Images { get; } = [];
 
+    /// <summary>La foto del producto del mayorista de esa línea, visible para el comprador (mientras <see cref="Forbidden"/> sea falso).</summary>
+    public void ShowPhotoOf(PurchaseOrderLine line) =>
+        Images[line.SupplierVariantId!.Value] = new PurchasesLineImage(null, null);
+
     /// <summary>Cada lectura de fotos, una entrada por llamada al puerto.</summary>
     public List<(Guid BuyerTenantId, Guid WholesalerTenantId, IReadOnlyCollection<Guid> VariantIds)> ImageRequests { get; } = [];
 
