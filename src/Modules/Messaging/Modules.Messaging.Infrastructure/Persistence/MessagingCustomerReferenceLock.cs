@@ -23,9 +23,51 @@ internal sealed class MessagingCustomerReferenceLock(MessagingDbContext dbContex
         MessagingDbContext dbContext, Guid tenantId, Guid customerId, CancellationToken cancellationToken) =>
         CustomerReferenceWrites.HoldSurvivorAsync(dbContext.Database, tenantId, customerId, cancellationToken);
 
-    /// <summary>Para el webhook: el cliente que queda sostenido (el pedido, o el que queda si lo fusionaron). Si ya no existe,
+    /// <summary>
+    /// El protocolo del candado de las ingestas del webhook (tarjeta 602), una sola vez: sostiene al cliente que la conversación queda
+    /// teniendo (<paramref name="owner"/>, el que ya tenía, o si no <paramref name="resolved"/>, el resuelto afuera) y, si lo fusionaron
+    /// mientras esperaba, sigue con el que queda. Si era el dueño de la conversación, ésta pasa a él antes de que quien llama la resuelva
+    /// (la adopción de una fila vieja compara <c>customer_id</c>); si no, es el resuelto afuera el que cambia. Devuelve valores y no toca
+    /// el estado de nadie: cada ingesta guarda lo suyo. Sin ninguno de los dos no toma candado. Si el cliente ya no existe,
+    /// <see cref="CustomerVanishedException"/>.
+    /// </summary>
+    /// <param name="owner">La conversación que ya tenía cliente y ese cliente; <c>null</c> si no hay conversación o no tenía.</param>
+    internal static async Task<HeldThreadCustomer> HoldForThreadAsync(
+        MessagingDbContext dbContext, Guid tenantId, ThreadOwner? owner, Guid? resolved, CancellationToken cancellationToken)
+    {
+        if ((owner?.CustomerId ?? resolved) is not { } heldId)
+        {
+            return new HeldThreadCustomer(null, null);
+        }
+
+        var survivor = await HoldOrVanishAsync(dbContext, tenantId, heldId, cancellationToken);
+        if (survivor == heldId)
+        {
+            return new HeldThreadCustomer(owner?.CustomerId, resolved);
+        }
+
+        if (owner is not { } thread)
+        {
+            return new HeldThreadCustomer(null, survivor);
+        }
+
+        await RepointMergedAsync(dbContext, tenantId, thread.ConversationId, heldId, survivor, cancellationToken);
+        return new HeldThreadCustomer(survivor, resolved);
+    }
+
+    /// <summary>La conversación que ya tenía cliente y ese cliente: lo que hay que repuntar si lo fusionan.</summary>
+    internal readonly record struct ThreadOwner(Guid ConversationId, Guid CustomerId);
+
+    /// <summary>Owner: el cliente que la conversación ya tenía. Resolved: el resuelto afuera. Cambia sólo el que se sostuvo: el dueño, o el resuelto si no hay dueño.</summary>
+    internal readonly record struct HeldThreadCustomer(Guid? Owner, Guid? Resolved)
+    {
+        /// <summary>El cliente cuyo candado quedó tomado: el que se le pasa a <see cref="EnsureAttachedIsHeld"/>.</summary>
+        public Guid? Held => Owner ?? Resolved;
+    }
+
+    /// <summary>El cliente que queda sostenido (el pedido, o el que queda si lo fusionaron). Si ya no existe,
     /// <see cref="CustomerVanishedException"/>, que deshace la transacción de la ingesta y el procesador traduce a reintento.</summary>
-    internal static async Task<Guid> HoldOrVanishAsync(
+    private static async Task<Guid> HoldOrVanishAsync(
         MessagingDbContext dbContext, Guid tenantId, Guid customerId, CancellationToken cancellationToken) =>
         await HoldAsync(dbContext, tenantId, customerId, cancellationToken)
             ?? throw new CustomerVanishedException($"Customer '{customerId}' was deleted while a webhook delivery was attaching a conversation to it.");
@@ -35,7 +77,7 @@ internal sealed class MessagingCustomerReferenceLock(MessagingDbContext dbContex
     /// (<c>CustomerMergeReferences</c>), que tampoco sube la versión ni deja evento. Va después del candado y antes de resolver la
     /// conversación, porque la adopción de una fila vieja compara <c>customer_id</c>. Cero filas es normal: la fusión ya la movió.
     /// </summary>
-    internal static Task<int> RepointMergedAsync(
+    private static Task<int> RepointMergedAsync(
         MessagingDbContext dbContext, Guid tenantId, Guid conversationId, Guid mergedId, Guid survivorId, CancellationToken cancellationToken) =>
         dbContext.Database.ExecuteSqlAsync(
             $"UPDATE messaging.conversations SET customer_id = {survivorId} WHERE id = {conversationId} AND tenant_id = {tenantId} AND customer_id = {mergedId}",

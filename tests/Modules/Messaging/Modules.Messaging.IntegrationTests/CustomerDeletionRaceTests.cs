@@ -329,23 +329,8 @@ public sealed class CustomerDeletionRaceTests
         var database = lease.Database;
         using var f = await ArrangeAsync(database);
         var customerId = await CreateCustomerAsync(f.Factory, f.Tenant, "LAURA GÓMEZ", "300 111 2233");
-        var conversationId = await SeedConversationAsync(f.Factory, f.Tenant.TenantId, f.ConnectionId, WaId);
-        await ExecuteAsync(f.ConnectionString, "UPDATE messaging.conversations SET customer_id = @customerId WHERE id = @id",
-            ("customerId", customerId), ("id", conversationId));
-        var campaignId = await LaunchCampaignAsync(f, customerId);
         // El primer intento ya dejó su mensaje (Failed, sin confirmar) en la conversación, y el destinatario volvió a Pending.
-        var recipientId = Guid.CreateVersion7();
-        var messageId = Guid.CreateVersion7();
-        await ExecuteAsync(f.ConnectionString,
-            """
-            INSERT INTO messaging.messages (id, conversation_id, tenant_id, connection_id, occurred_at, direction, kind, status, client_id, created_at)
-            VALUES (@message, @conversation, @tenant, @connection, now(), 2, 1, 4, @recipient, now());
-            INSERT INTO messaging.campaign_recipients (id, campaign_id, tenant_id, customer_id, customer_name, wa_id, status, attempts, next_attempt_at,
-                message_id, conversation_id)
-            VALUES (@recipient, @campaign, @tenant, @customer, 'Laura', @wa, 'Pending', 1, now() - interval '1 hour', @message, @conversation);
-            """,
-            ("message", messageId), ("conversation", conversationId), ("tenant", f.Tenant.TenantId), ("connection", f.ConnectionId),
-            ("recipient", recipientId), ("campaign", campaignId), ("customer", customerId), ("wa", WaId));
+        var (recipientId, conversationId, _) = await SeedRetriedRecipientAsync(f, customerId);
         var (connection, transaction) = await HoldExclusiveAsync(f.ConnectionString, f.Tenant.TenantId, customerId);
         await using var _c = connection;
         await using var _t = transaction;

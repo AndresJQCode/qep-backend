@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-22 — **Las dos ingestas de Mensajería comparten un solo ayudante para sostener al cliente de un hilo (`HoldForThreadAsync`), `HoldSurvivorAsync` corta un ciclo de fusiones y hay carreras en vivo de coexistencia, UTILITY y reintento de campaña.**
+  Sin migración ni contrato; rama `chore/messaging-merge-race-leftovers-624`, tarjeta https://trello.com/c/128vEvla.
 - 2026-12-22 — **El envío de push, el escalamiento de avisos de tareas y las felicitaciones de cumpleaños ya no tocan una empresa con la eliminación pedida ni la dejan retrasar a las demás en el reclamo (`LeasedClaimLoop`, lease nuevo por vuelta); la prueba de delegaciones huérfanas afirma `ReleaseRun` y las citas de `MultiReplicaInventory` apuntan a las líneas reales.**
   Sin contrato ni migración; rama `chore/push-delivery-deletion-guard-621`, tarjeta https://trello.com/c/bXP8IkUK (deuda de `R02BLmdN`).
 - 2026-12-22 — **Mensajería ya no deja una conversación ni un mensaje en un cliente que se fusiona a mitad de escritura: bajo el candado (`CustomerReferenceLock.NotMerged`, `HoldSurvivorAsync`) sigue `merged_into_id` y escribe con el cliente que queda; además, pruebas de carrera de Soporte, Tienda y Loans, y comentarios del candado corregidos.**

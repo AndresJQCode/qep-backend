@@ -360,26 +360,22 @@ internal static class InboundIngestion
         ConversationChannel channel, CancellationToken cancellationToken)
     {
         var candidate = await FindCandidateAsync(dbContext, connectionId, message, cancellationToken);
-        var held = candidate?.CustomerId ?? context.CustomerId;
-        if (held is { } customerId)
+        // Tarjeta 602: si fusionaron al cliente mientras esto esperaba el candado, se sigue con el que queda. Si era el dueño de la
+        // conversación, ésta pasa a él antes de resolverla (la adopción de una fila vieja compara customer_id); si lo resolvió el
+        // contexto de afuera, el contexto pasa a él.
+        var heldCustomer = await MessagingCustomerReferenceLock.HoldForThreadAsync(
+            dbContext, tenantId,
+            candidate is { CustomerId: { } candidateCustomer } ? new MessagingCustomerReferenceLock.ThreadOwner(candidate.Id, candidateCustomer) : null,
+            context.CustomerId, cancellationToken);
+        var held = heldCustomer.Held;
+        if (candidate is not null && candidate.CustomerId != heldCustomer.Owner)
         {
-            // Tarjeta 602: si fusionaron al cliente mientras esto esperaba el candado, se sigue con el que queda. Si era el dueño de la
-            // conversación, ésta pasa a él antes de resolverla (la adopción de una fila vieja compara customer_id); si lo resolvió el
-            // contexto de afuera, el contexto pasa a él.
-            var survivor = await MessagingCustomerReferenceLock.HoldOrVanishAsync(dbContext, tenantId, customerId, cancellationToken);
-            if (survivor != customerId)
-            {
-                held = survivor;
-                if (candidate?.CustomerId is not null)
-                {
-                    await MessagingCustomerReferenceLock.RepointMergedAsync(dbContext, tenantId, candidate.Id, customerId, survivor, cancellationToken);
-                    candidate = candidate with { CustomerId = survivor };
-                }
-                else
-                {
-                    context = context with { CustomerId = survivor, CustomerCreated = false };
-                }
-            }
+            candidate = candidate with { CustomerId = heldCustomer.Owner };
+        }
+
+        if (heldCustomer.Resolved != context.CustomerId)
+        {
+            context = context with { CustomerId = heldCustomer.Resolved, CustomerCreated = false };
         }
 
         var conversation = await ResolveConversationAsync(dbContext, tenantId, connectionId, message, context, candidate, now, channel, cancellationToken);

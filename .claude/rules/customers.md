@@ -68,7 +68,10 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `Protocol` suma `AND is_active` (lo usan `SaveHoldingAsync` y `HoldAsync` de `CustomerReferenceWrites`, y `QuotationsUnitOfWork`), y
   `NotMerged` suma `AND merged_into_id IS NULL` y no `is_active`: `CustomerReferenceWrites.HoldSurvivorAsync`, sólo en
   `MessagingCustomerReferenceLock`, devuelve el cliente que quedó sostenido (el mismo, o el que queda si lo fusionaron, con un savepoint
-  que suelta el candado del fusionado antes de pedir el del que queda: un solo candado de cliente a la vez) y `null` si no existe.
+  que suelta el candado del fusionado antes de pedir el del que queda: un solo candado de cliente a la vez) y `null` si no existe. Sigue los
+  saltos que haya (el que queda también pudo fusionarse mientras se esperaba) y corta un ciclo de `merged_into_id` con
+  `InvalidOperationException`: volver a un id ya visto es siempre un ciclo, porque un fusionado no vuelve a quedar libre; no lo atrapes ni lo
+  conviertas en `null` o en `CustomerVanishedException`, que taparían datos dañados.
   Mensajería no exige `is_active` porque un cliente desactivado a mano conserva su conversación: con la regla estricta, su entrante se
   reintentaría y se perdería; y tampoco rechaza al fusionado, porque perdería su entrante: lo escribe con el que queda. No pases otro
   escritor a `NotMerged`. En la carrera cada módulo responde su `…_not_found`, no su código de inactivo (el candado sólo dice sí o no); por eso
