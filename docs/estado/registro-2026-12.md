@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-22 — **Cierra la deuda de la 613: `link` con versión vieja responde siempre 412 (salvo que otro gane el vínculo), la foto del mayorista no se copia si el comprador ya no la ve, y se unifican las reglas del destino y las lecturas de códigos.**
+  Sin contrato HTTP nuevo ni migración; rama `chore/purchases-link-debt-628`, tarjeta https://trello.com/c/mcBxfcBQ.
 - 2026-12-22 — **Compras sólo recibe una orden con todas sus líneas vinculadas: la confirmación del mayorista deja de emparejar por código, el detalle dice cuáles faltan y `POST /orders/{orderId}/lines/{lineId}/link` vincula una línea y resuelve sus hermanas; recibir con líneas por vincular responde 422 `lines_unlinked`.**
   Sin migración; rama `feature/purchases-receive-linked-613`, tarjeta https://trello.com/c/uOE6cKxa (deuda en https://trello.com/c/mcBxfcBQ).
 - 2026-12-22 — **Limpieza sin cambio de comportamiento del vínculo de productos del proveedor: `AddOrRelink` en el handler, `PurchasesCatalogDraft` como un solo valor y ayudantes de pruebas compartidos; los vínculos automáticos al confirmar siguen sin auditarse, ahora escrito en la regla.**
