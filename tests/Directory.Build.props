@@ -24,8 +24,12 @@
     <Compile Include="$(MSBuildThisFileDirectory)Shared/TenantDeletionTestSupport.cs" Link="Shared/TenantDeletionTestSupport.cs" />
     <!-- Las carreras contra un candado de referencias: esperar en pg_locks a que la petición esté en cola. -->
     <Compile Include="$(MSBuildThisFileDirectory)Shared/AdvisoryLockQueue.cs" Link="Shared/AdvisoryLockQueue.cs" />
+    <!-- La fusión de clientes real (vista previa y POST) para las carreras contra el candado del cliente. -->
+    <Compile Include="$(MSBuildThisFileDirectory)Shared/CustomerMergeRequest.cs" Link="Shared/CustomerMergeRequest.cs" />
     <!-- El bucket en memoria que sustituye a IObjectStorage en las pruebas que suben o descargan archivos. -->
     <Compile Include="$(MSBuildThisFileDirectory)Shared/InMemoryObjectStorage.cs" Link="Shared/InMemoryObjectStorage.cs" />
+    <!-- Un scope real con un servicio reemplazado, y el procesador que se agota en el primer tenant: las pruebas del recorrido por tenant. -->
+    <Compile Include="$(MSBuildThisFileDirectory)Shared/OverridingScopeFactory.cs" Link="Shared/OverridingScopeFactory.cs" />
   </ItemGroup>
 
   <!-- El borde de qcode-pdf para las pruebas (handler falso + fábrica): los *.IntegrationTests y los proyectos que lo piden con

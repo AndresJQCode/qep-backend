@@ -16,6 +16,11 @@ public enum TimeEntryField
     Note,
 }
 
+/// <summary>Lo que se escribe de un registro de tiempo: la fecha local del tenant, los minutos y la nota tal como llegan. Lo reciben
+/// <c>Project.LogTime</c>, <c>Project.EditTimeEntry</c>, <c>TimeEntry.Manual</c> y <c>TimeEntry.Edit</c>. No valida ni normaliza: eso lo hace
+/// <see cref="TimeEntry"/>. <c>today</c> y <c>now</c> no entran: son el reloj de la operación, no lo que se escribe.</summary>
+public sealed record TimeEntryValues(DateOnly Date, int Minutes, string? Note);
+
 /// <summary>
 /// Registro de tiempo (<c>TimeEntry</c>): los minutos que una persona trabajó en una historia en una fecha. Vive fuera del agregado
 /// <see cref="Project"/> (su propia tabla y su propio repositorio, como <see cref="ProjectStoryActivity"/>), pero sólo lo crean y lo cambian
@@ -25,8 +30,12 @@ public enum TimeEntryField
 /// </summary>
 public sealed class TimeEntry
 {
-    /// <summary>El tope de la entrada a mano. Un registro del cronómetro no lo tiene: guarda los minutos reales.</summary>
+    /// <summary>El tope de lo que una persona escribe (entrada a mano y minutos nuevos de una edición). Un registro del cronómetro no lo tiene:
+    /// guarda los minutos reales, y al editarlo esos minutos pasan mientras nadie los cambie (<see cref="Edit"/>).</summary>
     public const int MaxManualMinutes = 1440;
+
+    /// <summary>El mensaje del 422 de minutos fuera de 1 a <see cref="MaxManualMinutes"/>; lo comparten el validador de Application y el dominio.</summary>
+    public static readonly string MinutesRangeMessage = $"Registra entre 1 y {MaxManualMinutes} minutos.";
 
     public const int NoteMaxLength = 500;
 
@@ -63,10 +72,11 @@ public sealed class TimeEntry
     public DateTimeOffset UpdatedAt { get; private set; }
 
     internal static TimeEntry Manual(
-        ProjectStory story, Guid memberId, DateOnly date, int minutes, string? note, DateOnly today, DateTimeOffset now)
+        ProjectStory story, Guid memberId, TimeEntryValues values, DateOnly today, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(story);
-        EnsureNotFuture(date, today);
+        ArgumentNullException.ThrowIfNull(values);
+        EnsureNotFuture(values.Date, today);
         return new TimeEntry
         {
             Id = Guid.CreateVersion7(),
@@ -74,9 +84,9 @@ public sealed class TimeEntry
             ProjectId = story.ProjectId,
             StoryId = story.Id,
             MemberId = memberId,
-            Date = date,
-            Minutes = RequireManualMinutes(minutes),
-            Note = NormalizeNote(note),
+            Date = values.Date,
+            Minutes = RequireMinutes(values.Minutes),
+            Note = NormalizeNote(values.Note),
             Source = TimeEntrySource.Manual,
             Version = 1,
             CreatedAt = now,
@@ -108,14 +118,18 @@ public sealed class TimeEntry
     }
 
     /// <summary>Aplica fecha, minutos y nota. Devuelve los campos que cambiaron, en el orden de <see cref="TimeEntryField"/>; sin cambios no
-    /// toca nada. <see cref="Source"/> no cambia: un registro del cronómetro editado sigue siendo <c>Timer</c>. Falla antes de tocar nada.</summary>
-    internal List<TimeEntryField> Edit(DateOnly date, int minutes, string? note, DateOnly today, DateTimeOffset now)
+    /// toca nada. <see cref="Source"/> no cambia: un registro del cronómetro editado sigue siendo <c>Timer</c>. Falla antes de tocar nada.
+    /// Los minutos que llegan <b>iguales</b> a los guardados se aceptan sin mirar el tope (así se corrige la nota de un registro del cronómetro
+    /// de más de 1440 minutos sin inventar minutos); si <b>cambian</b>, quedan entre 1 y <see cref="MaxManualMinutes"/>, o es 422
+    /// <c>validation.failed</c> en <c>minutes</c>. La regla no mira <see cref="Source"/>: un registro a mano nunca guarda más del tope.</summary>
+    internal List<TimeEntryField> Edit(TimeEntryValues values, DateOnly today, DateTimeOffset now)
     {
-        EnsureNotFuture(date, today);
-        var newMinutes = RequireManualMinutes(minutes);
-        var newNote = NormalizeNote(note);
+        ArgumentNullException.ThrowIfNull(values);
+        EnsureNotFuture(values.Date, today);
+        var newMinutes = values.Minutes == Minutes ? Minutes : RequireMinutes(values.Minutes);
+        var newNote = NormalizeNote(values.Note);
         var changed = new List<TimeEntryField>();
-        if (Date != date)
+        if (Date != values.Date)
         {
             changed.Add(TimeEntryField.Date);
         }
@@ -135,7 +149,7 @@ public sealed class TimeEntry
             return changed;
         }
 
-        Date = date;
+        Date = values.Date;
         Minutes = newMinutes;
         Note = newNote;
         Version++;
@@ -154,13 +168,16 @@ public sealed class TimeEntry
         }
     }
 
-    /// <summary>La red del dominio: el 422 con campo lo da antes el validador de Application.</summary>
-    private static int RequireManualMinutes(int minutes)
+    /// <summary>Los minutos que una persona escribe: de 1 a <see cref="MaxManualMinutes"/>, o 422 <c>validation.failed</c> en <c>minutes</c>. En
+    /// <c>POST</c> el validador de Application responde antes con el mismo mensaje.</summary>
+    private static int RequireMinutes(int minutes)
     {
         if (minutes is < 1 or > MaxManualMinutes)
         {
-            throw new ArgumentOutOfRangeException(
-                nameof(minutes), minutes, $"A manual time entry has 1 to {MaxManualMinutes} minutes.");
+            throw new ProjectsDomainException(
+                ProjectsErrorCodes.ValidationFailed,
+                $"A time entry written by a person has 1 to {MaxManualMinutes} minutes.",
+                new Dictionary<string, string[]>(StringComparer.Ordinal) { ["Minutes"] = [MinutesRangeMessage] });
         }
 
         return minutes;

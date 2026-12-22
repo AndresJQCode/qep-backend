@@ -711,6 +711,22 @@ namespace Modules.Catalog.Infrastructure.Persistence.Migrations
                     b.ToTable("tax_unit_values", "catalog");
                 });
 
+            modelBuilder.Entity("Modules.Catalog.Infrastructure.Persistence.BasePriceListSeed", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("SeededAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("seeded_at");
+
+                    b.HasKey("TenantId")
+                        .HasName("PK_base_price_list_seeds");
+
+                    b.ToTable("base_price_list_seeds", "catalog");
+                });
+
             modelBuilder.Entity("Modules.Catalog.Infrastructure.Persistence.CatalogOutboxMessage", b =>
                 {
                     b.Property<Guid>("Id")

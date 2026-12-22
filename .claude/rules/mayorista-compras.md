@@ -258,6 +258,41 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **Prender `wholesale` siembra «Lista base» si el tenant no tiene ninguna lista** (spec 2026-12-18, maestros por defecto;
   `WholesaleBasePriceListActivation`), con ajuste 0 % y sólo en ese caso. Los que ya tenían el módulo prendido la recibieron por
   `AddBasePriceListsForWholesaleTenants`.
+- **El arranque repara a todo tenant con `wholesale` activo y sin marca** (spec 2026-12-22, tarjeta 596):
+  `WholesaleBasePriceListStartupSeeding.SeedBasePriceListsAsync`, bajo el candado de arranque y después de `SeedTenantRolesAsync`
+  (`TheBasePriceListSeedRunsUnderTheLockAfterTheQepSeed`). Cubre al tenant de la semilla (`TenancySeeder` inserta los módulos sin
+  disparar `ITenantModulesActivated`), al que prendió un pod viejo después de la migración y al que el gancho de activación dejó
+  fallar. La **marca** es una fila por tenant en `catalog.base_price_list_seeds` (`IBasePriceListSeedStore`, como `role_seeds`): con
+  ella `SeedBaseListOnceAsync` no crea nada, así que **una lista borrada a propósito no revive en cada despliegue**. No quites la
+  marca ni el filtro del reparador «para simplificar»: `ABaseListDeletedByTheTenantIsNotRevivedAtTheNextStartup` nace en verde y sólo
+  se pone roja si se quitan las dos comprobaciones. **Prender el módulo sí vuelve a crear la lista** si el tenant no tiene ninguna
+  (`EnsureBaseListAsync` ignora la marca: es una acción explícita del operador). Las dos entradas toman el mismo candado por tenant y
+  marcan al tenant que ya tiene listas sin crear nada. El fallo de un tenant se registra como `Error` con su id y no tumba el arranque
+  (el siguiente lo reintenta si el tenant no tiene marca; el caso del tenant con marca está en «Riesgo aceptado (tarjeta 622)»,
+  abajo); la tabla entra en `CatalogTenantDataPurger`. **El reparador pregunta `ITenantDeletionState` por tenant, justo antes de
+  provisionar** y antes de abrir la transacción (tarjeta 622): la lista de tenants se lee una vez, y una eliminación pedida después de
+  esa lectura no la excluye. Con la eliminación pedida salta al tenant sin escribir nada; si la pregunta falla, `Error` con el id y
+  sigue con los demás. Lo prueba `ATenantWhoseDeletionIsRequestedDuringTheRepairIsLeftUntouched`, que pide la eliminación por el
+  agregado, a mitad del recorrido; pedirla antes de la lectura no sirve, porque ahí ya la excluye la fuente. Queda la carrera de
+  milisegundos entre la pregunta y la escritura (R1 del spec 2026-12-09). El puerto de la fuente de tenants es
+  `IStartupSeedTenantSource` (lo usan la siembra de roles y esta). La carga de exportación
+  (`carga-export`) la recibe en el arranque siguiente a su siembra, no de `ExportLoadSeeder` (escribiría auditoría en el outbox), y
+  `ops/export-load-cleanup.sql` borra la lista y la marca.
+- **Riesgo aceptado (tarjeta 622): un tenant con marca cuya activación de `wholesale` falló no se repara solo.** Exige cuatro hechos
+  seguidos: borrar todas sus listas, apagar el módulo, volver a prenderlo y que justo ahí falle la base al crear la lista. **Qué
+  pasa:** el módulo queda prendido y el tenant sin listas; el arranque filtra por marca y no lo ve. No se pierden datos; sólo no hay
+  lista que elegir al dar de alta un distribuidor. **Cómo se ve:** el `Error` de `WholesaleBasePriceListActivation`, con el id del
+  tenant y la instrucción de crearla a mano. **Cómo se sale:** crear una lista a mano, o apagar y volver a prender `wholesale`, que
+  reintenta `EnsureBaseListAsync`. **Por qué no se resuelve:** el diseño que lo cubre cambia qué significa la marca en dos módulos
+  para un caso raro; escribir un «pendiente» desde el gancho es otra escritura en la base que acaba de fallar, y comparar
+  `status_changed_at` con `seeded_at` revive una vez la lista que el tenant borre después de una activación fallida con listas. **No
+  quites la marca ni el filtro del reparador para resolverlo** (revive en cada despliegue la lista borrada a propósito;
+  `SeedingOnceDoesNotReviveADeletedList` lo fija). **Cuándo se revisa:** si ese `Error` aparece en producción para un tenant con
+  marca; el punto de partida es comparar `status_changed_at` con `seeded_at`.
+- **Límite conocido de la marca:** sólo sabe lo ocurrido desde que existe. Un tenant con `wholesale` activo que quede sin listas
+  **antes** de recibirla obtiene «Lista base» una única vez; si la borra, no vuelve. Pasa si borró todas sus listas entre
+  `AddBasePriceListsForWholesaleTenants` y esta migración, o si cayó en el hueco del pod viejo, creó una lista a mano y la borró antes
+  del siguiente arranque. Si las dos migraciones llegan juntas a producción, el primer caso no se da allá.
 - **Eliminar una empresa vinculada no borra lo de la otra: lo desvincula por el agregado** (spec 2026-12-09, rebanada 2). Si la
   eliminada es el distribuidor, `WholesaleBuyerRelease` deja el pedido `Wholesale` del mayorista con `BuyerTenantId` y
   `PurchaseOrderId` en `null` (`Order.ReleaseWholesaleBuyer`) y `DistributorTenantRelease` deja la relación sin tenant

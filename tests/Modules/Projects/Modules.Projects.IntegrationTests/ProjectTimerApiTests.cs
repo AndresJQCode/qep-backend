@@ -16,10 +16,6 @@ public sealed class ProjectTimerApiTests
 
     private static string TimerUrl => $"{ProjectsUrl()}/timer";
 
-    private static string StartUrl(OpenedBoard opened, string key) => $"{opened.StoryUrl(key)}/timer/start";
-
-    private static string StopUrl => $"{ProjectsUrl()}/timer/stop";
-
     private static async Task<(Testcontainers.PostgreSql.PostgreSqlContainer Database, QepApiFactory Factory, MutableTenantClock Clock)> OpenWithClockAsync()
     {
         var clock = new MutableTenantClock(T0);
@@ -36,7 +32,7 @@ public sealed class ProjectTimerApiTests
         using var opened = await OpenedBoard.OpenAsync(factory);
         using var walter = CreateWorkerClient(factory, opened.Setup.Members.Worker);
 
-        using var started = await SendAsync(walter, HttpMethod.Post, StartUrl(opened, "HU-1"), evidenceFile: "projects_timer_start.json");
+        using var started = await SendAsync(walter, HttpMethod.Post, StartTimerUrl(opened, "HU-1"), evidenceFile: "projects_timer_start.json");
         using var current = await SendAsync(walter, HttpMethod.Get, TimerUrl, evidenceFile: "projects_timer_get.json");
 
         var body = await JsonOfAsync(started);
@@ -62,9 +58,9 @@ public sealed class ProjectTimerApiTests
         using var reader = CreateReader(factory);
 
         using var get = await SendAsync(walter, HttpMethod.Get, TimerUrl, evidenceFile: "projects_timer_get_none.json");
-        using var stop = await SendAsync(walter, HttpMethod.Post, StopUrl, evidenceFile: "projects_timer_stop_none.json");
+        using var stop = await SendAsync(walter, HttpMethod.Post, StopTimerUrl, evidenceFile: "projects_timer_stop_none.json");
         using var readerGet = await SendAsync(reader, HttpMethod.Get, TimerUrl);
-        using var readerStop = await SendAsync(reader, HttpMethod.Post, StopUrl);
+        using var readerStop = await SendAsync(reader, HttpMethod.Post, StopTimerUrl);
 
         Assert.Equal(HttpStatusCode.NoContent, get.StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, stop.StatusCode);
@@ -80,11 +76,11 @@ public sealed class ProjectTimerApiTests
         using var __ = factory;
         using var opened = await OpenedBoard.OpenAsync(factory);
         using var walter = CreateWorkerClient(factory, opened.Setup.Members.Worker);
-        using var first = await SendAsync(walter, HttpMethod.Post, StartUrl(opened, "HU-1"));
+        using var first = await SendAsync(walter, HttpMethod.Post, StartTimerUrl(opened, "HU-1"));
         await JsonOfAsync(first);
         clock.UtcNow = T0.AddMinutes(10);
 
-        using var second = await SendAsync(walter, HttpMethod.Post, StartUrl(opened, "HU-2"), evidenceFile: "projects_timer_start_switch.json");
+        using var second = await SendAsync(walter, HttpMethod.Post, StartTimerUrl(opened, "HU-2"), evidenceFile: "projects_timer_start_switch.json");
 
         var body = await JsonOfAsync(second);
         Assert.Equal("HU-2", body.GetProperty("storyKey").GetString());
@@ -113,11 +109,11 @@ public sealed class ProjectTimerApiTests
         using var __ = factory;
         using var opened = await OpenedBoard.OpenAsync(factory);
         using var walter = CreateWorkerClient(factory, opened.Setup.Members.Worker);
-        using var started = await SendAsync(walter, HttpMethod.Post, StartUrl(opened, "HU-1"));
+        using var started = await SendAsync(walter, HttpMethod.Post, StartTimerUrl(opened, "HU-1"));
         await JsonOfAsync(started);
         clock.UtcNow = T0.AddMinutes(25).AddSeconds(10);
 
-        using var stopped = await SendAsync(walter, HttpMethod.Post, StopUrl, evidenceFile: "projects_timer_stop.json");
+        using var stopped = await SendAsync(walter, HttpMethod.Post, StopTimerUrl, evidenceFile: "projects_timer_stop.json");
 
         var body = await JsonOfAsync(stopped);
         Assert.Equal(opened.ProjectId, body.GetProperty("projectId").GetGuid());
@@ -143,20 +139,20 @@ public sealed class ProjectTimerApiTests
         using var opened = await OpenedBoard.OpenAsync(factory);
         using var walter = CreateWorkerClient(factory, opened.Setup.Members.Worker);
         using var lina = CreateManagerMemberClient(factory, opened.Setup.Members.Lead);
-        using var started = await SendAsync(walter, HttpMethod.Post, StartUrl(opened, "HU-1"));
+        using var started = await SendAsync(walter, HttpMethod.Post, StartTimerUrl(opened, "HU-1"));
         await JsonOfAsync(started);
         using var paused = await SendAsync(lina, HttpMethod.Post, $"{opened.BoardUrl}/pause", ifMatch: "\"1\"");
         await JsonOfAsync(paused);
         clock.UtcNow = T0.AddMinutes(5);
 
-        using var blocked = await SendAsync(walter, HttpMethod.Post, StartUrl(opened, "HU-2"), evidenceFile: "projects_timer_start_paused.json");
+        using var blocked = await SendAsync(walter, HttpMethod.Post, StartTimerUrl(opened, "HU-2"), evidenceFile: "projects_timer_start_paused.json");
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, blocked.StatusCode);
         Assert.Equal("projects.project.paused", (await ProblemOfAsync(blocked)).Code);
         using var current = await SendAsync(walter, HttpMethod.Get, TimerUrl);
         Assert.Equal("HU-1", (await JsonOfAsync(current)).GetProperty("storyKey").GetString());
 
-        using var stopped = await SendAsync(walter, HttpMethod.Post, StopUrl, evidenceFile: "projects_timer_stop_paused.json");
+        using var stopped = await SendAsync(walter, HttpMethod.Post, StopTimerUrl, evidenceFile: "projects_timer_stop_paused.json");
         var body = await JsonOfAsync(stopped);
         Assert.Equal(5, body.GetProperty("minutes").GetInt32());
         Assert.Equal(5, body.GetProperty("storyLoggedMinutes").GetInt32());
@@ -172,8 +168,8 @@ public sealed class ProjectTimerApiTests
         using var walter = CreateWorkerClient(factory, opened.Setup.Members.Worker);
 
         var results = await Task.WhenAll(
-            SendAsync(walter, HttpMethod.Post, StartUrl(opened, "HU-1")),
-            SendAsync(walter, HttpMethod.Post, StartUrl(opened, "HU-2")));
+            SendAsync(walter, HttpMethod.Post, StartTimerUrl(opened, "HU-1")),
+            SendAsync(walter, HttpMethod.Post, StartTimerUrl(opened, "HU-2")));
 
         foreach (var result in results)
         {

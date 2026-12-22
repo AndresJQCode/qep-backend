@@ -50,9 +50,10 @@ public interface IConversationRepository
     Task<bool> SetAutomationChatbotAsync(Guid tenantId, Guid conversationId, Guid chatbotId, CancellationToken cancellationToken);
 
     /// <summary>Spec 2026-10-26 D-5/D-7: cuelga el cliente de una conversación que no tiene uno (<c>customer_id IS NULL</c>), en una
-    /// transacción con su evento <c>CustomerCreated</c> (si <paramref name="created"/>) o <c>CustomerLinked</c>, como la ingesta. Una
+    /// transacción con su evento: <c>CustomerCreated</c> si <paramref name="created"/> y quedó el mismo cliente, o <c>CustomerLinked</c> (si no
+    /// fue creado, o si lo fusionaron mientras esperaba el candado y se vinculó al cliente que queda), como la ingesta. Una
     /// sentencia sin token ni <c>version</c>, como <see cref="SetAutomationStepAsync"/>. Devuelve el <c>customer_id</c> que quedó: el
-    /// de otro si ganó la carrera, o <c>null</c> si la conversación no es del tenant.</summary>
+    /// que queda de la fusión si <paramref name="customerId"/> estaba fusionado, el de otro si ganó la carrera, o <c>null</c> si la conversación no es del tenant.</summary>
     Task<Guid?> LinkCustomerAsync(Guid tenantId, Guid conversationId, Guid customerId, bool created, DateTimeOffset now, CancellationToken cancellationToken);
 }
 

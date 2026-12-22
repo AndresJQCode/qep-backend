@@ -43,6 +43,8 @@ public sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> options)
 
     public DbSet<ChannelPriceList> ChannelPriceLists => Set<ChannelPriceList>();
 
+    internal DbSet<BasePriceListSeed> BasePriceListSeeds => Set<BasePriceListSeed>();
+
     /// <summary>La llave del índice único del nombre de una lista: <c>lower(name)</c>, calculada por la base.</summary>
     internal const string PriceListNormalizedName = "NormalizedName";
 
@@ -113,6 +115,15 @@ public sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> options)
         list.Property(value => value.UpdatedAt).HasColumnName("updated_at");
         list.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
         list.HasIndex(nameof(PriceList.TenantId), PriceListNormalizedName).IsUnique().HasDatabaseName(PriceListNameIndex);
+
+        // Una fila por tenant ya sembrado con «Lista base» (spec 2026-12-22, tarjeta 596). Sin FK: el tenant vive en otro módulo.
+        var seed = modelBuilder.Entity<BasePriceListSeed>();
+        seed.ToTable("base_price_list_seeds", "catalog");
+        seed.HasKey(value => value.TenantId).HasName("PK_base_price_list_seeds");
+        seed.Property(value => value.TenantId)
+            .HasColumnName("tenant_id")
+            .ValueGeneratedNever();
+        seed.Property(value => value.SeededAt).HasColumnName("seeded_at");
 
         var item = modelBuilder.Entity<PriceListOverride>();
         item.ToTable("price_list_overrides", "catalog", table =>

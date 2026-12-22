@@ -31,9 +31,8 @@ internal sealed partial class BalanceReconciliationWorker(
     private static partial void LogDrift(ILogger logger, long drift);
 
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
-        WorkerLoop.RunAsync(
-            TimeSpan.FromSeconds(options.Value.WorkerStartupSeconds),
-            TimeSpan.FromMinutes(options.Value.ReconciliationSweepMinutes),
+        PeriodicLoop.RunAsync(
+            PeriodicSchedule.AfterDelay(nameof(BalanceReconciliationWorker), TimeSpan.FromSeconds(options.Value.WorkerStartupSeconds), TimeSpan.FromMinutes(options.Value.ReconciliationSweepMinutes)),
             async token =>
             {
                 // El reloj es scoped en el composition root: se resuelve por pasada, no en el constructor del singleton.

@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -27,49 +28,21 @@ internal sealed partial class WmsHousekeepingWorker(
     [LoggerMessage(Level = LogLevel.Information, Message = "Wms housekeeping removed {Receipts} receipts, {Previews} previews and {Balances} empty balances.")]
     private static partial void LogCompleted(ILogger logger, int receipts, int previews, int balances);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        try
-        {
-            await Task.Delay(TimeSpan.FromSeconds(options.Value.HousekeepingStartupSeconds), stoppingToken);
-        }
-        catch (OperationCanceledException)
-        {
-            return;
-        }
-
-        // Primera pasada ya, luego cada HousekeepingHours: RunOnceAsync es idempotente.
-        using var timer = new PeriodicTimer(TimeSpan.FromHours(options.Value.HousekeepingHours));
-        do
-        {
-            try
+    // Tarjeta 594: el ciclo es el común (PeriodicLoop): espera de arranque, primera pasada ya y luego cada HousekeepingHours;
+    // RunOnceAsync es idempotente.
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        PeriodicLoop.RunAsync(
+            PeriodicSchedule.AfterDelay(
+                nameof(WmsHousekeepingWorker),
+                TimeSpan.FromSeconds(options.Value.HousekeepingStartupSeconds),
+                TimeSpan.FromHours(options.Value.HousekeepingHours)),
+            async cancellationToken =>
             {
-                var result = await RunOnceAsync(stoppingToken);
+                var result = await RunOnceAsync(cancellationToken);
                 LogCompleted(logger, result.Receipts, result.Previews, result.Balances);
-            }
-            catch (OperationCanceledException)
-            {
-                break;
-            }
-            catch (Exception exception)
-            {
-                LogTickFailed(logger, exception);
-            }
-        }
-        while (await WaitNextAsync(timer, stoppingToken));
-    }
-
-    private static async Task<bool> WaitNextAsync(PeriodicTimer timer, CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await timer.WaitForNextTickAsync(cancellationToken);
-        }
-        catch (OperationCanceledException)
-        {
-            return false;
-        }
-    }
+            },
+            exception => LogTickFailed(logger, exception),
+            stoppingToken);
 
     public async Task<HousekeepingResult> RunOnceAsync(CancellationToken cancellationToken)
     {

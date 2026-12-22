@@ -52,8 +52,8 @@ internal sealed partial class AutomationInboxWorker(
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
         Task.WhenAll(
             PollAsync(stoppingToken),
-            EveryIntervalAsync(options.Value.AbandonSweepMinutes, SweepAsync, stoppingToken),
-            EveryIntervalAsync(options.Value.SimulationSweepMinutes, SweepSimulationsAsync, stoppingToken));
+            EveryIntervalAsync("AbandonSweep", options.Value.AbandonSweepMinutes, SweepAsync, stoppingToken),
+            EveryIntervalAsync("SimulationSweep", options.Value.SimulationSweepMinutes, SweepSimulationsAsync, stoppingToken));
 
     /// <summary>
     /// Spec 2026-11-13 (Valkey), D-7: espera el timbre de <c>automation</c> hasta su red de seguridad (15 s); con el área apagada o
@@ -87,12 +87,12 @@ internal sealed partial class AutomationInboxWorker(
 
     /// <summary>El primer barrido espera un intervalo: una corrida abandonada ya esperó 24 h (una simulación vencida, 2 h) y no hay apuro al
     /// arrancar, y las réplicas que arrancan juntas en un despliegue no barren todas a la vez.</summary>
-    private async Task EveryIntervalAsync(int minutes, Func<DateTimeOffset, CancellationToken, Task> sweep, CancellationToken stoppingToken)
-    {
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(Math.Max(1, minutes)));
-        while (await timer.WaitForNextTickAsync(stoppingToken))
-        {
-            try
+    /// <remarks>Card 594: the loop is the shared one (<see cref="PeriodicLoop"/>), with a metric label per sweep. This project does not
+    /// reference <c>BuildingBlocks.Infrastructure</c>, so the time is still read from a scope of its own here.</remarks>
+    private Task EveryIntervalAsync(string sweepName, int minutes, Func<DateTimeOffset, CancellationToken, Task> sweep, CancellationToken stoppingToken) =>
+        PeriodicLoop.RunAsync(
+            PeriodicSchedule.AfterInterval($"{nameof(AutomationInboxWorker)}.{sweepName}", TimeSpan.FromMinutes(Math.Max(1, minutes))),
+            async cancellationToken =>
             {
                 DateTimeOffset now;
                 await using (var scope = scopeFactory.CreateAsyncScope())
@@ -100,18 +100,10 @@ internal sealed partial class AutomationInboxWorker(
                     now = scope.ServiceProvider.GetRequiredService<IClock>().UtcNow;
                 }
 
-                await sweep(now, stoppingToken);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception exception)
-            {
-                LogSweepFailed(logger, exception);
-            }
-        }
-    }
+                await sweep(now, cancellationToken);
+            },
+            exception => LogSweepFailed(logger, exception),
+            stoppingToken);
 
     /// <summary>Un barrido con la hora <paramref name="now"/>: abandona lo que espera hace más de 24 h, purga el inbox procesado y las
     /// filas de <c>http_calls</c> pasada su retención. Cada paso en su propio intento: uno que falla (se registra) no deja sin correr a los

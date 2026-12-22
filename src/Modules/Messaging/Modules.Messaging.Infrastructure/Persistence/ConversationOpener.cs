@@ -35,8 +35,9 @@ internal sealed class ConversationOpener(
 
         var at = now.ToUniversalTime();
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-        // Borrar clientes (A-12 y P4): el candado compartido del cliente antes del INSERT que lo referencia, en esta transacción.
-        await HoldOrNotFoundAsync(tenantId, contact.CustomerId, cancellationToken);
+        // Borrar y fusionar clientes (A-12, P4 y tarjeta 602): el candado compartido del cliente antes del INSERT que lo referencia, en
+        // esta transacción. El INSERT lleva el cliente que quedó sostenido: si lo fusionaron mientras esperaba, el que queda.
+        var customerId = await HoldOrNotFoundAsync(tenantId, contact.CustomerId, cancellationToken);
         var id = Guid.CreateVersion7();
         // El blanco del ON CONFLICT es el índice que protege la clave con la que se inserta: el BSUID, o el teléfono de una fila sin él.
         var inserted = userId is not null
@@ -44,7 +45,7 @@ internal sealed class ConversationOpener(
                 $"""
                 INSERT INTO messaging.conversations (id, tenant_id, connection_id, user_id, wa_id, profile_name, customer_id, assigned_member_id, assigned_at,
                                                      status, unread_count, last_activity_at, created_at, updated_at, version)
-                VALUES ({id}, {tenantId}, {connectionId}, {userId}, {waId}, {contact.Name}, {contact.CustomerId}, {assignedMemberId},
+                VALUES ({id}, {tenantId}, {connectionId}, {userId}, {waId}, {contact.Name}, {customerId}, {assignedMemberId},
                         CASE WHEN {assignedMemberId}::uuid IS NULL THEN NULL ELSE {at} END, 'Open', 0, {at}, {at}, {at}, 1)
                 ON CONFLICT (connection_id, user_id) WHERE user_id IS NOT NULL DO NOTHING
                 RETURNING id AS "Value"
@@ -53,7 +54,7 @@ internal sealed class ConversationOpener(
                 $"""
                 INSERT INTO messaging.conversations (id, tenant_id, connection_id, user_id, wa_id, profile_name, customer_id, assigned_member_id, assigned_at,
                                                      status, unread_count, last_activity_at, created_at, updated_at, version)
-                VALUES ({id}, {tenantId}, {connectionId}, NULL, {waId}, {contact.Name}, {contact.CustomerId}, {assignedMemberId},
+                VALUES ({id}, {tenantId}, {connectionId}, NULL, {waId}, {contact.Name}, {customerId}, {assignedMemberId},
                         CASE WHEN {assignedMemberId}::uuid IS NULL THEN NULL ELSE {at} END, 'Open', 0, {at}, {at}, {at}, 1)
                 ON CONFLICT (connection_id, wa_id) WHERE user_id IS NULL DO NOTHING
                 RETURNING id AS "Value"
@@ -115,13 +116,13 @@ internal sealed class ConversationOpener(
 
         if (dbContext.Database.CurrentTransaction is not null)
         {
-            await HoldOrNotFoundAsync(tenantId, holder, cancellationToken);
-            return await InsertByPhoneAsync(tenantId, connectionId, waId, id, name, holder, at, cancellationToken);
+            var held = await HoldOrNotFoundAsync(tenantId, holder, cancellationToken);
+            return await InsertByPhoneAsync(tenantId, connectionId, waId, id, name, held, at, cancellationToken);
         }
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-        await HoldOrNotFoundAsync(tenantId, holder, cancellationToken);
-        var opened = await InsertByPhoneAsync(tenantId, connectionId, waId, id, name, holder, at, cancellationToken);
+        var heldHere = await HoldOrNotFoundAsync(tenantId, holder, cancellationToken);
+        var opened = await InsertByPhoneAsync(tenantId, connectionId, waId, id, name, heldHere, at, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return opened;
     }
@@ -149,15 +150,12 @@ internal sealed class ConversationOpener(
         return new OpenedConversation(raced, false);
     }
 
-    /// <summary>A-12 y P4: si el cliente se borró mientras esto esperaba el candado, el mismo 404 <c>messaging.customer.not_found</c>
-    /// que responde iniciar una conversación con un cliente que no existe (<c>StartConversationHandler</c>).</summary>
-    private async Task HoldOrNotFoundAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken)
-    {
-        if (!await customerReferences.HoldAsync(tenantId, customerId, cancellationToken))
-        {
-            throw new ResourceNotFoundException(MessagingErrorCodes.CustomerNotFound, $"Customer '{customerId}' was not found.");
-        }
-    }
+    /// <summary>A-12 y P4: el cliente que quedó sostenido (el pedido, o el que queda si lo fusionaron), que es el que se escribe. Si se
+    /// borró mientras esto esperaba el candado, el mismo 404 <c>messaging.customer.not_found</c> que responde iniciar una conversación
+    /// con un cliente que no existe (<c>StartConversationHandler</c>).</summary>
+    private async Task<Guid> HoldOrNotFoundAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken) =>
+        await customerReferences.HoldAsync(tenantId, customerId, cancellationToken)
+            ?? throw new ResourceNotFoundException(MessagingErrorCodes.CustomerNotFound, $"Customer '{customerId}' was not found.");
 
     public Task<Guid?> FindByPhoneAsync(Guid tenantId, Guid connectionId, string waId, CancellationToken cancellationToken) =>
         FindByPhoneAsync(dbContext, tenantId, connectionId, waId, cancellationToken);

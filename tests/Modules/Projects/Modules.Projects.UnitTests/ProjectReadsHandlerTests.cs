@@ -169,8 +169,8 @@ public sealed class ProjectReadsHandlerTests
         var project = WithThreeStories(Tenant);
         _projects.Add(project);
         var today = new DateOnly(2026, 12, 20);
-        _entries.Stored.Add(project.LogTime(project.Stories[0].Id, MemberId, today, 30, null, today, DateTimeOffset.UtcNow));
-        _entries.Stored.Add(project.LogTime(project.Stories[0].Id, MemberId, today, 45, null, today, DateTimeOffset.UtcNow));
+        _entries.Stored.Add(project.LogTime(project.Stories[0].Id, MemberId, new TimeEntryValues(today, 30, null), today, DateTimeOffset.UtcNow));
+        _entries.Stored.Add(project.LogTime(project.Stories[0].Id, MemberId, new TimeEntryValues(today, 45, null), today, DateTimeOffset.UtcNow));
 
         var board = await BoardWithTimeAsync(project, MemberId);
 

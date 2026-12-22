@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -19,26 +20,15 @@ internal sealed partial class OrderBrowserIpPurgeWorker(
     [LoggerMessage(Level = LogLevel.Error, Message = "Order browser IP purge failed; it runs again on the next interval.")]
     private static partial void LogFailed(ILogger logger, Exception exception);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        using var timer = new PeriodicTimer(TimeSpan.FromHours(options.Value.BrowserIpPurgeIntervalHours));
-        do
-        {
-            try
+    // Tarjeta 594: el ciclo es el común (PeriodicLoop); su primer tick corre al arrancar.
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        PeriodicLoop.RunAsync(
+            PeriodicSchedule.Immediately(nameof(OrderBrowserIpPurgeWorker), TimeSpan.FromHours(options.Value.BrowserIpPurgeIntervalHours)),
+            async token =>
             {
-                await Task.Yield();
                 await using var scope = scopeFactory.CreateAsyncScope();
-                await scope.ServiceProvider.GetRequiredService<IOrderBrowserIpPurgeProcessor>().PurgeAsync(stoppingToken);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception exception)
-            {
-                LogFailed(logger, exception);
-            }
-        }
-        while (await timer.WaitForNextTickAsync(stoppingToken));
-    }
+                await scope.ServiceProvider.GetRequiredService<IOrderBrowserIpPurgeProcessor>().PurgeAsync(token);
+            },
+            exception => LogFailed(logger, exception),
+            stoppingToken);
 }

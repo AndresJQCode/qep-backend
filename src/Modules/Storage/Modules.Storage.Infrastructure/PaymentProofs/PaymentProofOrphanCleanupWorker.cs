@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -30,45 +31,24 @@ internal sealed partial class PaymentProofOrphanCleanupWorker(
     [LoggerMessage(Level = LogLevel.Error, Message = "Payment proof orphan cleanup tick failed.")]
     private static partial void LogTickFailed(ILogger logger, Exception exception);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    // Tarjeta 594: el ciclo es el común (PeriodicLoop). El apagado del host, durante la espera inicial, entre
+    // corridas o en medio de una, termina el worker sin error. Otra cancelación (un timeout de R2 al listar,
+    // que llega como TaskCanceledException) es una corrida fallida más: se registra y la siguiente reintenta.
+    protected override Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(
-            TimeSpan.FromHours(options.Value.PaymentProofOrphanCleanup.IntervalHours));
-        try
-        {
-            OnInitialDelayStarted?.Invoke();
-            await Task.Delay(InitialDelay, stoppingToken);
-            do
+        OnInitialDelayStarted?.Invoke();
+        return PeriodicLoop.RunAsync(
+            PeriodicSchedule.AfterDelay(
+                nameof(PaymentProofOrphanCleanupWorker),
+                InitialDelay,
+                TimeSpan.FromHours(options.Value.PaymentProofOrphanCleanup.IntervalHours)),
+            async cancellationToken =>
             {
-                await RunOnceAsync(stoppingToken);
-            }
-            while (await timer.WaitForNextTickAsync(stoppingToken));
-        }
-        // El apagado del host, durante la espera inicial, entre corridas o en medio de una, termina el
-        // worker sin error.
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-        }
-    }
-
-    private async Task RunOnceAsync(CancellationToken stoppingToken)
-    {
-        try
-        {
-            await using var scope = scopeFactory.CreateAsyncScope();
-            var processor = scope.ServiceProvider.GetRequiredService<IPaymentProofOrphanCleanupProcessor>();
-            await processor.CleanupAsync(stoppingToken);
-        }
-        // Sólo el apagado del host detiene el worker, como StagingCleanupWorker. Otra cancelación (un
-        // timeout de R2 al listar, que llega como TaskCanceledException) es una corrida fallida más: se
-        // registra y la siguiente reintenta.
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception exception)
-        {
-            LogTickFailed(logger, exception);
-        }
+                await using var scope = scopeFactory.CreateAsyncScope();
+                var processor = scope.ServiceProvider.GetRequiredService<IPaymentProofOrphanCleanupProcessor>();
+                await processor.CleanupAsync(cancellationToken);
+            },
+            exception => LogTickFailed(logger, exception),
+            stoppingToken);
     }
 }

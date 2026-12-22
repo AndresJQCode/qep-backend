@@ -56,13 +56,13 @@ public sealed class TenancyTestPoolTests
         {
             used = lease.ConnectionString;
             await SeedTenantAsync(lease.Factory, tenantId);
-            Assert.Equal(1L, await ScalarAsync(lease.ConnectionString, "SELECT count(*) FROM tenancy.tenants"));
+            Assert.Equal(1L, await CountAsync(lease.ConnectionString, "SELECT count(*) FROM tenancy.tenants"));
         }
 
         await using var next = await RentTheSamePairAsync(used);
 
-        Assert.Equal(0L, await ScalarAsync(next.ConnectionString, "SELECT count(*) FROM tenancy.tenants"));
-        Assert.Equal(0L, await ScalarAsync(next.ConnectionString, "SELECT count(*) FROM tenancy.tenant_modules"));
+        Assert.Equal(0L, await CountAsync(next.ConnectionString, "SELECT count(*) FROM tenancy.tenants"));
+        Assert.Equal(0L, await CountAsync(next.ConnectionString, "SELECT count(*) FROM tenancy.tenant_modules"));
     }
 
     // La plantilla trae las secuencias de todos los módulos: cada una tiene que volver a dar,
@@ -147,7 +147,7 @@ public sealed class TenancyTestPoolTests
 
         await using var next = await RentTheSamePairAsync(used);
 
-        Assert.Equal(0L, await ScalarAsync(next.ConnectionString, "SELECT count(*) FROM tenancy.tenants"));
+        Assert.Equal(0L, await CountAsync(next.ConnectionString, "SELECT count(*) FROM tenancy.tenants"));
     }
 
     // El host de una clase (SharedTenancyHost) sale del pool, fuera del cupo: con el cupo lleno de préstamos de pruebas, igual
@@ -226,14 +226,6 @@ public sealed class TenancyTestPoolTests
         }
 
         return lease;
-    }
-
-    private static async Task<long> ScalarAsync(string connectionString, string sql)
-    {
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(Ct);
-        await using var command = new NpgsqlCommand(sql, connection);
-        return (long)(await command.ExecuteScalarAsync(Ct))!;
     }
 
     private static async Task<Dictionary<string, long>> NextValuesAsync(string connectionString)

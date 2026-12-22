@@ -17,6 +17,22 @@ Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más r
   Migración sólo aditiva; referencia nueva Quotations → Audit; rama `feature/quotation-delete-604`, tarjeta https://trello.com/c/vq9JopIA.
 - 2026-12-22 — **`ValkeyStartupHostReadyTests.APortWithNobodyListeningIsNotReady` vuelve a pasar en Windows: el último error de la sonda ahí es `TimeoutException`, no `SocketException`.**
   Sólo prueba, sin código de producción; rama `chore/valkey-startup-test-625`, tarjeta https://trello.com/c/bVhqDwkT.
+- 2026-12-22 — **Los 45 workers periódicos corren en un ciclo común (`PeriodicLoop`) y 5 recorren los tenants con `TenantSweep`, que siempre pregunta eliminación pedida y módulo apagado; una prueba de arquitectura rompe si alguien escribe su propio ciclo.**
+  Sin migración ni contrato; desviaciones de comportamiento en el spec §2.4; rama `chore/periodic-workers-common-594`, tarjeta https://trello.com/c/KHQFD2qE, deuda `CGTXq0f5`.
+- 2026-12-22 — **Las dos ingestas de Mensajería comparten un solo ayudante para sostener al cliente de un hilo (`HoldForThreadAsync`), `HoldSurvivorAsync` corta un ciclo de fusiones y hay carreras en vivo de coexistencia, UTILITY y reintento de campaña.**
+  Sin migración ni contrato; rama `chore/messaging-merge-race-leftovers-624`, tarjeta https://trello.com/c/128vEvla.
+- 2026-12-22 — **El envío de push, el escalamiento de avisos de tareas y las felicitaciones de cumpleaños ya no tocan una empresa con la eliminación pedida ni la dejan retrasar a las demás en el reclamo (`LeasedClaimLoop`, lease nuevo por vuelta); la prueba de delegaciones huérfanas afirma `ReleaseRun` y las citas de `MultiReplicaInventory` apuntan a las líneas reales.**
+  Sin contrato ni migración; rama `chore/push-delivery-deletion-guard-621`, tarjeta https://trello.com/c/bXP8IkUK (deuda de `R02BLmdN`).
+- 2026-12-22 — **Mensajería ya no deja una conversación ni un mensaje en un cliente que se fusiona a mitad de escritura: bajo el candado (`CustomerReferenceLock.NotMerged`, `HoldSurvivorAsync`) sigue `merged_into_id` y escribe con el cliente que queda; además, pruebas de carrera de Soporte, Tienda y Loans, y comentarios del candado corregidos.**
+  Sin migración ni contrato; rama `fix/messaging-merge-race-602` (merge `98b63c852`), tarjeta https://trello.com/c/UMV7gTgs.
+- 2026-12-22 — **El reparador de «Lista base» omite al tenant cuya eliminación se pidió después de leer la lista, y el puerto `IRoleSeedTenantSource` pasa a `IStartupSeedTenantSource`; el fallo transitorio de activación queda como riesgo aceptado en la regla de Mayorista.**
+  Sin migración ni contrato; rama `chore/base-price-list-repair-leftovers-622`, tarjeta https://trello.com/c/9WfIJSdo.
+- 2026-12-22 — **Los tenants de semilla con `wholesale` y los prendidos por un pod viejo reciben «Lista base» en el arranque, sin revivir la que el tenant borró (marca por tenant).**
+  Migración sólo aditiva (`AddBasePriceListSeeds`), sin contrato; rama `fix/wholesale-base-price-list-seed-596`, tarjeta https://trello.com/c/Mc7gSXTi, deuda `9WfIJSdo`.
+- 2026-12-22 — **Editar sólo la nota de un registro del cronómetro de más de 1440 min ya responde 200 (los minutos sin cambio pasan; cambiarlos a más de 1440 sigue en 422, ahora desde el dominio y después de `not_owner`, 404, `paused` y `future_date`); `date`, `minutes` y `note` se agrupan en `TimeEntryValues`.**
+  Sin migración ni ruta nueva; rama `chore/timer-entry-edit-589`, tarjeta https://trello.com/c/2mA6CmsL. La regla va a la tarjeta `[frontend]` https://trello.com/c/ZMimDWrk.
+- 2026-12-22 — **Escalamiento de avisos de tareas, felicitaciones de cumpleaños y barrido de sesiones de IA (con delegaciones huérfanas) ya no envían ni cambian nada de una empresa con la eliminación pedida.**
+  Sin contrato ni migración; rama `fix/workers-tenant-deletion-600`, tarjeta https://trello.com/c/R02BLmdN, deuda `bXP8IkUK`.
 - 2026-12-22 — **El aviso de tickets sin asignar ya no sana marcas, reclama ni publica en un tenant con Soporte apagado; al prenderlo, el aviso pendiente sale en la pasada siguiente.**
   Sin migración ni contrato; rama `fix/support-unassigned-alert-module-599`, tarjeta https://trello.com/c/gFbLFBR3. Siguen sin guarda de módulo, sin verificar, `SupportAutoCloseWorker`, `SupportSurveyWorker` y `SupportThreadFollowWorker`.
 - 2026-12-21 — **El corte de `Invoicing` se detiene en la primera migración, sin cambiar nada, si quedó una factura o una tanda a medias; el runbook ya no usa SQL a mano.**

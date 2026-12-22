@@ -80,31 +80,24 @@ internal sealed partial class InstagramTokenRefreshWorker(
     [LoggerMessage(Level = LogLevel.Error, Message = "Instagram token refresh failed; it runs again on the next interval.")]
     private static partial void LogFailed(ILogger logger, Exception exception);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        try
-        {
-            await Task.Yield();
-            try
+    // Card 594: the loop is the shared one (PeriodicLoop). FirstRunCompletion completes in a finally of the tick, so it also does when the
+    // first run fails.
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        PeriodicLoop.RunAsync(
+            PeriodicSchedule.Immediately(nameof(InstagramTokenRefreshWorker), Interval),
+            async cancellationToken =>
             {
-                await RunSafelyAsync(stoppingToken);
-            }
-            finally
-            {
-                _firstRun.TrySetResult();
-            }
-
-            using var timer = new PeriodicTimer(Interval);
-            while (await timer.WaitForNextTickAsync(stoppingToken))
-            {
-                await RunSafelyAsync(stoppingToken);
-            }
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-            // El host se apaga: no es una falla.
-        }
-    }
+                try
+                {
+                    await RunOnceAsync(cancellationToken);
+                }
+                finally
+                {
+                    _firstRun.TrySetResult();
+                }
+            },
+            exception => LogFailed(logger, exception),
+            stoppingToken);
 
     internal async Task<InstagramRefreshRunResult> RunOnceAsync(CancellationToken cancellationToken)
     {
@@ -239,18 +232,6 @@ internal sealed partial class InstagramTokenRefreshWorker(
         {
             // Un PUT guardó esta conexión en el medio: vuelve en la próxima corrida.
             return Outcome.Deferred;
-        }
-    }
-
-    private async Task RunSafelyAsync(CancellationToken cancellationToken)
-    {
-        try
-        {
-            await RunOnceAsync(cancellationToken);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-        {
-            LogFailed(logger, exception);
         }
     }
 }

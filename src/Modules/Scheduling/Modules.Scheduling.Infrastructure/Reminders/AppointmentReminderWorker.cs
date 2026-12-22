@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -17,39 +18,15 @@ internal sealed partial class AppointmentReminderWorker(
     [LoggerMessage(Level = LogLevel.Error, Message = "Appointment reminder tick failed.")]
     private static partial void LogTickFailed(ILogger logger, Exception exception);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(Math.Max(5, options.Value.ReminderPollSeconds)));
-        // La primera pasada espera un tick, como los demás barredores: al arrancar el host las migraciones todavía pueden estar corriendo.
-        // Sólo el apagado sale del bucle; cualquier otra falla se loguea y sigue.
-        while (await WaitAsync(timer, stoppingToken))
-        {
-            try
-            {
-                await processor.RunOnceAsync(stoppingToken);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception exception)
-            {
-                LogTickFailed(logger, exception);
-            }
-        }
-    }
-
-    private static async Task<bool> WaitAsync(PeriodicTimer timer, CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await timer.WaitForNextTickAsync(cancellationToken);
-        }
-        catch (OperationCanceledException)
-        {
-            return false;
-        }
-    }
+    // Tarjeta 594: el ciclo es el común (PeriodicLoop). La primera pasada espera un intervalo, como los demás barredores: al arrancar el
+    // host las migraciones todavía pueden estar corriendo.
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        PeriodicLoop.RunAsync(
+            PeriodicSchedule.AfterInterval(
+                nameof(AppointmentReminderWorker), TimeSpan.FromSeconds(Math.Max(5, options.Value.ReminderPollSeconds))),
+            token => processor.RunOnceAsync(token),
+            exception => LogTickFailed(logger, exception),
+            stoppingToken);
 }
 
 /// <summary>Opciones de los barredores de la Agenda (<c>Scheduling:Workers</c>).</summary>

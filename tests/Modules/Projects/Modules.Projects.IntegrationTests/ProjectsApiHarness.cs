@@ -373,6 +373,12 @@ internal static class ProjectsApiHarness
         };
     }
 
+    /// <summary><c>POST …/stories/{key}/timer/start</c>: arranca el cronómetro en la historia.</summary>
+    public static string StartTimerUrl(OpenedBoard opened, string key) => $"{opened.StoryUrl(key)}/timer/start";
+
+    /// <summary><c>POST …/timer/stop</c>: detiene el cronómetro de quien llama.</summary>
+    public static string StopTimerUrl => $"{ProjectsUrl()}/timer/stop";
+
     /// <summary><c>POST …/stories/{key}/time-entries</c> con el cuerpo dado: registra tiempo a mano por la ruta real.</summary>
     public static Task<HttpResponseMessage> LogTimeAsync(
         HttpClient client, OpenedBoard opened, string key, object body, string? evidenceFile = null) =>

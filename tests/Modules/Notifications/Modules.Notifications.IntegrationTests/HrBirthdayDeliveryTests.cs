@@ -7,6 +7,7 @@ using Microsoft.Extensions.Hosting;
 using Modules.Notifications.Application;
 using Modules.Notifications.Domain;
 using Modules.Notifications.Infrastructure.HrBirthdays;
+using Qep.Testing;
 using Testcontainers.PostgreSql;
 using static Modules.Notifications.IntegrationTests.HrBirthdayTestSupport;
 using static Modules.Notifications.IntegrationTests.InAppTestSupport;
@@ -231,6 +232,52 @@ public sealed class HrBirthdayDeliveryTests
         Assert.Empty(rig.Email.Sent);
     }
 
+    // Spec 2026-12-09 §2.6: nothing goes out for a tenant being deleted and its rows are not closed either. One more run than MaxAttempts,
+    // each past the previous lease, so the waiting does not end in Failed.
+    [Fact]
+    public async Task ATenantBeingDeletedGetsNoGreetingsAndItsRowsStayPending()
+    {
+        await using var rig = await Rig.StartAsync();
+        await rig.SeedAsync(HrBirthdayDeliveryChannels.WhatsApp);
+        await rig.SeedAsync(HrBirthdayDeliveryChannels.Email);
+        await rig.RequestDeletionAsync();
+
+        for (var run = 0; run <= HrBirthdayDeliveryProcessor.MaxAttempts; run++)
+        {
+            await rig.RunAsync(T0.AddMinutes(run * 3));
+        }
+
+        Assert.Empty(rig.WhatsApp.Sends);
+        Assert.Empty(rig.Email.Sent);
+        var rows = await DeliveriesAsync(rig.ConnectionString, rig.TenantId);
+        Assert.Equal(2, rows.Count);
+        Assert.All(rows, row => Assert.Equal(("Pending", null), (row.Status, row.ResultCode)));
+    }
+
+    // Card 621 (CA-4): the rows of a tenant being deleted are the oldest (the claim orders by created_at, which the seed computes as
+    // expiresAt - 10 h), so without the exclusion in the claim they would fill the whole batch every time and the others would never get a turn.
+    [Fact]
+    public async Task ManyRowsOfATenantBeingDeletedDoNotHoldBackTheOthers()
+    {
+        await using var rig = await Rig.StartAsync();
+        for (var index = 0; index < HrBirthdayDeliveryProcessor.BatchSize; index++)
+        {
+            await rig.SeedAsync(HrBirthdayDeliveryChannels.Email, expiresAt: T0.AddHours(1).AddSeconds(index));
+        }
+
+        var otherTenant = Guid.CreateVersion7();
+        await rig.SeedAsync(HrBirthdayDeliveryChannels.Email, expiresAt: T0.AddHours(10), tenantId: otherTenant);
+        await rig.RequestDeletionAsync();
+
+        await rig.RunAsync(T0);
+
+        Assert.Single(rig.Email.Sent);
+        var stuck = await DeliveriesAsync(rig.ConnectionString, rig.TenantId);
+        Assert.Equal(HrBirthdayDeliveryProcessor.BatchSize, stuck.Count);
+        Assert.All(stuck, row => Assert.Equal(("Pending", null), (row.Status, row.ResultCode)));
+        Assert.Equal("Sent", Assert.Single(await DeliveriesAsync(rig.ConnectionString, otherTenant)).Status);
+    }
+
     [Fact]
     public async Task AttemptsExhaustedFails()
     {
@@ -348,6 +395,7 @@ public sealed class HrBirthdayDeliveryTests
                 email,
                 configureServices: services =>
                 {
+                    TenantDeletionTestSupport.RemoveTenantDeletionWorker(services);
                     services.RemoveAll<IRealtimeMemberPublisher>();
                     services.AddSingleton<IRealtimeMemberPublisher>(new RecordingMemberPublisher());
                     services.RemoveAll<ITaskNoticeRecipients>();
@@ -373,12 +421,13 @@ public sealed class HrBirthdayDeliveryTests
             DateTimeOffset? expiresAt = null,
             int attempts = 0,
             string? payload = null,
-            TaskNoticeRecipient? recipient = null)
+            TaskNoticeRecipient? recipient = null,
+            Guid? tenantId = null)
         {
             var member = Guid.CreateVersion7();
             var id = await SeedDeliveryAsync(
                 ConnectionString,
-                TenantId,
+                tenantId ?? TenantId,
                 member,
                 channel,
                 channel == "whatsapp" ? ConnectionId : null,
@@ -390,6 +439,8 @@ public sealed class HrBirthdayDeliveryTests
             Recipients.Members[member] = recipient ?? Recipient;
             return new Seeded(id, member);
         }
+
+        public Task RequestDeletionAsync() => TenantDeletionTestSupport.RequestTenantDeletionAsync(_factory.Services, TenantId);
 
         public async Task<int> RunAsync(DateTimeOffset now)
         {
