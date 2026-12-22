@@ -135,23 +135,7 @@ public sealed class ProjectBillingHandlerTests
     public async Task AFixedProjectShowsItsMilestonesSupportAndTotals()
     {
         // Los montos son los de la siembra del spec, en USD (la empresa es COP): lo que se lee es lo congelado, no se recalcula.
-        _plans.Plans[QuotationId] = new ProjectsBillingPlan(
-            ProjectBillingMode.Fixed,
-            "USD",
-            [
-                new ProjectsBillingMilestone(
-                    AdvanceId, "Anticipo", "Approval", null, null, 40m, new ProjectsBillingAmounts(4000000m, 3000000m, 1000000m, 570000m)),
-                new ProjectsBillingMilestone(
-                    DiscoveryDeliveryId, "Entrega de Descubrimiento", "PhaseDelivery", DiscoveryPhase, null, null,
-                    new ProjectsBillingAmounts(5000000m, 5000000m, 0m, 950000m)),
-                new ProjectsBillingMilestone(
-                    ClosingId, "Cierre", "Date", null, new DateOnly(2027, 3, 31), 10m,
-                    new ProjectsBillingAmounts(1000000m, 0m, 1000000m, 0m)),
-                new ProjectsBillingMilestone(
-                    MobilePhase, "App móvil", "PhaseDelivery", MobilePhase, null, null,
-                    new ProjectsBillingAmounts(2000000m, 2000000m, 0m, 380000m)),
-            ],
-            new ProjectsBillingAmounts(500000m, 500000m, 0m, 95000m));
+        SeedFixedPlan();
 
         var billing = await BillingOfAsync(ProjectFromQuotation());
 

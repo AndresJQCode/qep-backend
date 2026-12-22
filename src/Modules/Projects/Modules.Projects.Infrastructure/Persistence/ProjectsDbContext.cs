@@ -387,8 +387,7 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
     // El cobro vive fuera del agregado Project (calco de ConfigureTimeEntry): FK al proyecto sin navegación y sin cascada, así que la
     // eliminación de la empresa borra los cobros antes que los proyectos. kind y status por nombre y sin CHECK: un valor nuevo sería una
     // migración de contrato. El hito es una referencia blanda al plan congelado en la cotización (otro esquema), sin FK. Total no se
-    // guarda: es base + IVA. Los dos índices sobre project_id llevan nombre propio con la sobrecarga de HasIndex que lo recibe: sin ella EF
-    // los trata como uno solo.
+    // guarda: es base + IVA.
     private static void ConfigureCharge(ModelBuilder modelBuilder)
     {
         var charge = modelBuilder.Entity<ProjectCharge>();
