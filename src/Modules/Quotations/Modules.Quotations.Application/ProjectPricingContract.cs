@@ -1,3 +1,6 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
 namespace Modules.Quotations.Application;
 
 // Spec 2026-12-15 de precio. Los cuerpos llegan con todos los campos nulos para que un cuerpo incompleto sea un 422 de campo y no un error
@@ -23,7 +26,26 @@ public sealed record SaveProjectPricingRequest(
     IReadOnlyList<ProjectMilestoneRequest?>? Milestones,
     QuotationBillingAccountRequest? BillingAccount,
     DateOnly? ValidUntil,
-    string? PricesCurrency);
+    string? PricesCurrency)
+{
+    /// <summary>
+    /// El día del mes en que se corta el cobro por horas (tarjeta 637): de 1 a 28 y sólo con <c>billingMode: "Executed"</c>; <c>null</c>
+    /// es el último día del mes y <b>ausente conserva el guardado</b>, que es lo que deja al frontend anterior, que no lo manda, sin
+    /// borrar el que ya se acordó. Por eso es un <see cref="JsonElement"/> y propiedad, no un <c>int?</c> ni un parámetro del
+    /// constructor (mismo motivo que <c>CreateQuotationRequest.OperationCityId</c>): ausente y <c>null</c> llegarían iguales, y el
+    /// exportador de OpenAPI responde 500 con un <see cref="JsonElement"/> por defecto en el constructor. Un valor que no es un
+    /// entero, fuera de rango o con un cobro fijo es 422 <c>validation.failed</c> en <c>cutDay</c>.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public JsonElement CutDay { get; init; }
+
+    /// <summary>
+    /// Si el trabajo espera el anticipo, el hito que se cobra al aprobar (tarjeta 637). <c>true</c> sin un hito de ese tipo es 422
+    /// <c>validation.failed</c> en <c>advanceRequired</c>; <c>false</c> se acepta siempre. Nulo o ausente conserva el guardado: el
+    /// contrato sólo le da significado a <c>null</c> en <c>cutDay</c>.
+    /// </summary>
+    public bool? AdvanceRequired { get; init; }
+}
 
 public sealed record ProjectRoleRateRequest(Guid? RoleId, decimal? HourlyRate);
 

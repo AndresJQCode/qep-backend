@@ -33,6 +33,10 @@ internal static class PurchasesConflicts
     public static ResourceNotFoundException SupplierProductNotFound(Guid id) =>
         new(PurchasesErrorCodes.SupplierProductNotFound, $"Supplier product '{id}' was not found.");
 
+    /// <summary>404: ese proveedor no tiene vínculo con la variante propia: no hay de dónde sacar el código ni el costo (tarjeta 617).</summary>
+    public static ResourceNotFoundException SupplierProductNotFound(Guid supplierId, Guid variantId) =>
+        new(PurchasesErrorCodes.SupplierProductNotFound, $"Supplier '{supplierId}' has no supplier product for variant '{variantId}'.");
+
     /// <summary>412: el vínculo cambió después de que la pantalla lo leyó (tarjeta 615).</summary>
     public static RequestConcurrencyException SupplierProductStale() =>
         new("concurrency.conflict", "The supplier product changed after it was loaded.");

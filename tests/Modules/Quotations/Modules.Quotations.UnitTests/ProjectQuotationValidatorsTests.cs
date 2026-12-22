@@ -301,6 +301,83 @@ public sealed class ProjectQuotationValidatorsTests
         Assert.Equal(field, result.Errors.Select(error => error.PropertyName).Distinct().Single());
     }
 
+    // El valor tal como llega en el cuerpo: un literal JSON, o vacío para el campo ausente.
+    private static System.Text.Json.JsonElement Json(string? literal) =>
+        literal is null ? default : System.Text.Json.JsonDocument.Parse(literal).RootElement.Clone();
+
+    // Tarjeta 637, CA-1: el día de corte es un entero de 1 a 28 y sólo con «por lo ejecutado»; una sola falla, en su campo.
+    [Theory]
+    [InlineData("Executed", "0")]
+    [InlineData("Executed", "29")]
+    [InlineData("Executed", "-1")]
+    [InlineData("Executed", "1.5")]
+    [InlineData("Executed", "\"15\"")]
+    [InlineData("Fixed", "15")]
+    public async Task ACutDayOutOfItsRulesMarksCutDay(string billing, string cutDay)
+    {
+        var request = ValidPricing() with { BillingMode = billing, CutDay = Json(cutDay) };
+
+        var result = await new ProjectPricingValidator().ValidateAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.Equal("CutDay", Assert.Single(result.Errors).PropertyName);
+    }
+
+    [Fact]
+    public async Task ACutDayWithAnUnknownBillingModeOnlyMarksBillingMode()
+    {
+        var request = ValidPricing() with { BillingMode = "Other", CutDay = Json("15") };
+
+        var result = await new ProjectPricingValidator().ValidateAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.Equal("BillingMode", Assert.Single(result.Errors).PropertyName);
+    }
+
+    // CA-2: exigir el anticipo sin un hito que se cobre al aprobar es un error de advanceRequired; sin hitos también.
+    [Fact]
+    public async Task RequiringAnAdvanceWithoutAnApprovalMilestoneMarksAdvanceRequired()
+    {
+        var closingOnly = ValidPricing() with
+        {
+            Milestones = [Milestone(trigger: "Closing")],
+            AdvanceRequired = true
+        };
+        var none = ValidPricing() with { Milestones = [], AdvanceRequired = true };
+
+        foreach (var request in new[] { closingOnly, none })
+        {
+            var result = await new ProjectPricingValidator().ValidateAsync(request, TestContext.Current.CancellationToken);
+
+            Assert.Equal("AdvanceRequired", Assert.Single(result.Errors).PropertyName);
+        }
+    }
+
+    [Theory]
+    [InlineData("Executed", "1", false)]
+    [InlineData("Executed", "28", false)]
+    [InlineData("Executed", "null", false)]
+    [InlineData("Executed", null, false)]
+    [InlineData("Fixed", "null", false)]
+    [InlineData("Fixed", null, true)]
+    [InlineData("Executed", null, true)]
+    public async Task TermsWithinTheirRulesPass(string billing, string? cutDay, bool advanceRequired)
+    {
+        var request = ValidPricing() with { BillingMode = billing, CutDay = Json(cutDay), AdvanceRequired = advanceRequired };
+
+        var result = await new ProjectPricingValidator().ValidateAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsValid, Describe(result));
+    }
+
+    [Fact]
+    public async Task NotRequiringAnAdvancePassesWithoutMilestones()
+    {
+        var request = ValidPricing() with { Milestones = [], AdvanceRequired = false };
+
+        var result = await new ProjectPricingValidator().ValidateAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsValid, Describe(result));
+    }
+
     [Fact]
     public async Task APricingAtTheLimitsPasses()
     {

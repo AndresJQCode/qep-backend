@@ -6,6 +6,10 @@ Fases, ítems, supuestos y exclusiones de una cotización de proyecto.
 **Alcance cotizado** (`QuotedScope`):
 Copia inmutable, sin precios, del alcance aprobado al crear el proyecto.
 
+**Anticipo** (`Advance`):
+**Hito** que se cobra al aprobar la cotización; en **Por lo ejecutado** se descuenta de los cobros siguientes.
+_Evitar:_ abono, cuota inicial.
+
 **Archivo plano** (`PayrollBankFile`):
 Archivo de texto con el que el banco dispersa los pagos de una quincena.
 
@@ -38,6 +42,9 @@ _Evitar:_ bono de incapacidad.
 
 **Contra entrega** (`CashOnDelivery`):
 Método de pago en que se paga al recibir; sólo con envío a domicilio. Es un método de pago, no de envío.
+
+**Corte** (`BillingCut`):
+Día del mes en que las horas sin cobrar pasan a un **Cobro** en borrador.
 
 **Cotización de proyecto** (`Quotation` con `ProjectPlan`):
 Propuesta por fases e ítems estimada en horas.

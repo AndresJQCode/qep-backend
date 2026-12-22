@@ -125,6 +125,60 @@ internal sealed class PurchaseOrderRepository(PurchasesDbContext dbContext) : IP
         ];
     }
 
+    // Tres sentencias, en este orden y por esta razón (tarjeta 617):
+    // 1. El candado de la persona y el proveedor. Sin borrador no hay fila que bloquear, así que sin él dos llamadas crean dos.
+    // 2. Las filas de TODOS los borradores que sirven, FOR UPDATE, en orden de id y sin LIMIT; el más reciente se elige acá. Con LIMIT 1,
+    //    si la fila cambia de estado mientras se espera, PostgreSQL la descarta y devuelve cero filas aunque haya otro borrador.
+    // 3. La orden con sus líneas, en una sentencia aparte: traerlas en la del FOR UPDATE leería las de antes de la espera.
+    public async Task<PurchaseOrder?> FindLatestDraftForUpdateAsync(
+        Guid tenantId,
+        Guid memberId,
+        Guid supplierId,
+        Guid? supplierTenantId,
+        string currency,
+        CancellationToken cancellationToken)
+    {
+        // Fuera de una transacción el candado se soltaría al terminar la sentencia y no serializaría nada.
+        if (dbContext.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("FindLatestDraftForUpdateAsync requires an open transaction (BeginTransactionAsync).");
+        }
+
+        var key = PurchaseOrderDraftLock.Key(tenantId, memberId, supplierId);
+        await dbContext.Database.ExecuteSqlAsync(
+            $"SELECT pg_advisory_xact_lock({PurchaseOrderDraftLock.Namespace}, hashtext({key}))", cancellationToken);
+
+        var drafts = await dbContext.Database
+            .SqlQuery<DraftRow>(
+                $"""
+                 SELECT o.id AS "Id", o.created_at AS "CreatedAt"
+                 FROM purchases.purchase_orders o
+                 WHERE o.tenant_id = {tenantId} AND o.created_by_member_id = {memberId} AND o.supplier_id = {supplierId}
+                   AND o.status = 'Draft' AND o.currency = {currency}
+                   AND o.supplier_tenant_id IS NOT DISTINCT FROM {supplierTenantId}::uuid
+                   AND (o.supplier_tenant_id IS NOT NULL
+                        OR NOT EXISTS (SELECT 1 FROM purchases.purchase_order_lines l WHERE l.order_id = o.id AND l.variant_id IS NULL))
+                 ORDER BY o.id
+                 FOR UPDATE OF o
+                 """)
+            .ToListAsync(cancellationToken);
+        if (drafts.Count == 0)
+        {
+            return null;
+        }
+
+        var latest = drafts.OrderByDescending(draft => draft.CreatedAt).ThenByDescending(draft => draft.Id).First();
+        return await GetAsync(tenantId, new PurchaseOrderId(latest.Id), cancellationToken);
+    }
+
+    /// <summary>Lo que lee la sentencia del <c>FOR UPDATE</c>: sólo el id y la fecha con que se elige.</summary>
+    internal sealed class DraftRow
+    {
+        public Guid Id { get; set; }
+
+        public DateTimeOffset CreatedAt { get; set; }
+    }
+
     private IQueryable<PurchaseOrder> FilteredQuery(
         Guid tenantId,
         Guid? supplierId,

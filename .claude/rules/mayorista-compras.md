@@ -202,7 +202,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `WholesaleOrderEventApplierTests` y `SupplierProductConfirmationTests` (dos mayoristas con `001`, stocks separados).
 - **El costo de un vínculo es de lista o guardado, y nunca se mezclan** (tarjeta 615, spec
   `2026-12-22-purchases-product-suppliers-615-design.md`). *Costo de lista*: el vínculo tiene `SupplierVariantId` **y** su proveedor está
-  hoy vinculado (`LinkedTenantId` con valor); se lee de la lista vigente del mayorista, sin IVA (`ProductSuppliersReader`, **una llamada
+  hoy vinculado (`LinkedTenantId` con valor); se lee de la lista vigente del mayorista, sin IVA (`SupplierProductCostReader`, **una llamada
   por mayorista** a `IWholesaleCatalog.FindVisiblePricesAsync`, que **no lanza**), y **nunca de la fila**: si la lista lo oculta, la
   relación no está activa o el producto ya no es visible, el costo llega `null` y la lectura sigue. *Costo guardado*: cualquier otro (un
   externo, o un mayorista que se desvinculó); es `UnitCost`/`Currency` de la fila, y uno recién desvinculado llega `null` hasta que
@@ -236,6 +236,33 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   inventario básico y lo aceptado que no venía en la orden). Si dos productos del mismo mayorista apuntan a la misma variante propia, las
   dos filas repiten el número; con `wms` prendido lo recibido antes de prenderlo no cuenta (no hay entrada en el ledger); y no exige
   `wms.stock.read` (es lo comprado, no la existencia). `lastPurchasedAt` es la fecha de confirmación más reciente, no la de recepción.
+- **El costo de un vínculo vive en `SupplierProductCostReader`, y la oferta de un proveedor en `SupplierOffersReader`** (tarjeta 617, spec
+  `2026-12-22-purchases-compare-suppliers-617-design.md`). El primero es la regla de costo de lista o guardado de arriba, extraída de
+  `ProductSuppliersReader` para que la ficha del producto y la comparación no la calculen distinto: **no la copies**. El segundo es el
+  **único** que elige el vínculo de un proveedor para una variante propia (una oferta por proveedor: gana el que se puede pedir, o sea
+  el de un mayorista vinculado con `SupplierVariantId`; luego el preferido; luego el de menor costo) y ordena las ofertas (preferido primero
+  aunque no tenga precio; luego costo en la moneda por defecto del tenant; luego otras monedas por moneda y costo; al final sin precio):
+  `offers` y `draft-lines` lo usan, así que lo que la pantalla compara es lo que se agrega. **No elijas el vínculo en el handler**, ni
+  conviertas ni compares montos de monedas distintas, ni uses `PriceAsync` atrapando su 403 o 422 para agregar la línea igual.
+  `isPreferred` de una oferta es del **proveedor** (cualquiera de sus vínculos a la variante lo es).
+- **`draft-lines` agrega con `AddOrIncreaseLine`, nunca con `Replace`, y busca el borrador con candado** (tarjeta 617, CA-3, CA-4 y CA-6).
+  `Replace` rehace todas las líneas con ids nuevos y las vuelve a preciar: un producto que el mayorista ocultó después tumbaría el agregado
+  de otro, y se perderían los costos escritos a mano. `AddOrIncreaseLine` suma la cantidad a la línea del mismo producto (por
+  `SupplierVariantId` en una orden vinculada, por `VariantId` en una externa; nunca por código), la deja con su costo (**no vuelve a
+  preciar**, D-8) y sube `Version` una vez. `FindLatestDraftForUpdateAsync` hace **tres sentencias**: (1) `pg_advisory_xact_lock(20261137,
+  hashtext(tenant:persona:proveedor))`, porque sin borrador no hay fila que bloquear y dos llamadas crearían dos; (2) `SELECT id, created_at
+  … FOR UPDATE OF o` de **todos** los borradores que sirven, en orden de `id` y **sin `LIMIT`** (con `LIMIT 1`, si la fila cambia de estado
+  mientras se espera, PostgreSQL la descarta y devuelve cero filas aunque haya otro borrador), eligiendo el más reciente en memoria; (3)
+  `GetAsync` de ese id **aparte** (traer las líneas en la misma sentencia leería las de antes de la espera). Sirve el borrador de **quien
+  llama** (nunca el de otra persona), de esa moneda y de ese modo (una externa con una línea sin variante propia, que quedó así al soltarse
+  el mayorista, no sirve). Orden de candados: borrador, filas, contador de número, proveedor (`SupplierReferenceLock`, al guardar); el alta
+  toma los dos últimos en el mismo orden. **`draft-lines` nunca responde 412:** quien edita el mismo borrador es quien lo recibe (la fila
+  bloqueada hace que su `UPDATE` encuentre otra versión). Todo lo que responde 422 va **antes** de abrir la transacción (no se gasta un
+  número); sólo «la suma no cabe en `numeric(10,2)`» y «el borrador ya tiene 200 líneas» van dentro, con el borrador bloqueado.
+  **No atrapes el 412 para reintentar a ciegas** ni cambies el candado por un índice único (prohibiría tener dos borradores, que hoy se
+  puede, y fallaría con los datos existentes). Límite conocido: repetir la llamada suma otra vez (no hay clave de idempotencia).
+  Lo amarran `PurchaseOrderDraftPersistenceTests` (el borrador que se envió mientras se esperaba no se elige; lo confirmado mientras se
+  esperaba se lee) y `CallsAtTheSameTimeLeaveOneDraftWithTheWholeQuantity`.
 - **Recibir una orden vinculada exige todas sus líneas vinculadas** (tarjeta 613, spec
   `2026-12-22-purchases-receive-linked-613-design.md`). *Línea por vincular* se define en **un solo lugar**, `PurchaseOrder.UnlinkedLines
   (ownVariantIds)` (confirmada, con cantidad > 0 y sin variante propia viva); el detalle (`PurchaseOrderComposer`), recibir
@@ -265,7 +292,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   en la línea (`created_in_catalog`). **No la agregues al aplicador:** emitirla cambia el contrato de auditoría y lo decide el owner.
 - **`stock` de `link-candidates` es `null` sin `wms.stock.read`, con `wms` apagado o si el producto no maneja inventario** (tarjeta 611):
   `null` ya no distingue «sin inventario» de «sin permiso», así que la pantalla no debe leerlo como «no maneja inventario». Con
-  inventario y sin saldo es `0`. El permiso se repite como literal (`ListLinkCandidatesHandler.StockReadPermission`) porque Compras no
+  inventario y sin saldo es `0`. El permiso se repite como literal (`VisibleStockReader.StockReadPermission`, el único lugar que decide quién ve el existente: `link-candidates` y `offers` lo usan, no repitas la regla) porque Compras no
   ve el WMS; una prueba de Bootstrapper lo amarra a `WmsPermissions.StockRead`.
 - **Un vínculo no impide borrar el producto ni el proveedor: se borra con ellos** (tarjeta 611). `CatalogProductDeletionCleanup` borra
   los de las variantes del producto en la transacción de Catalog y `DeleteSupplierHandler` llama a `ISupplierDeletionCleanup` ya con el

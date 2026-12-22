@@ -45,7 +45,7 @@ public sealed class UpdateSupplierProductHandlerTests
         _catalog,
         _unitOfWork,
         _audit,
-        new ProductSuppliersReader(_catalog, _links, _suppliers, _wholesale, _orders, _receipts),
+        new ProductSuppliersReader(_catalog, _links, _suppliers, new SupplierProductCostReader(_wholesale), _orders, _receipts),
         new UpdateSupplierProductValidator());
 
     private SupplierProduct SeedExternal() =>

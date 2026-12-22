@@ -20,5 +20,5 @@ public sealed class SupplierProductLimitsTests
     // sin stock sin que nada falle.
     [Fact]
     public void TheStockPermissionOfTheCandidatesIsTheWmsOne() =>
-        Assert.Equal(Modules.Wms.Application.WmsPermissions.StockRead, Modules.Purchases.Application.ListLinkCandidatesHandler.StockReadPermission);
+        Assert.Equal(Modules.Wms.Application.WmsPermissions.StockRead, Modules.Purchases.Application.VisibleStockReader.StockReadPermission);
 }

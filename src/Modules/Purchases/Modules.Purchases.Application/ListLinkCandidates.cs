@@ -13,8 +13,7 @@ public sealed record ListLinkCandidatesQuery(Guid TenantId, Guid SupplierId, Gui
 /// <para><b>Nunca elige por código.</b> Dos productos distintos pueden compartir código, y elegir por él fue justo el cruce que
 /// esta tarjeta evita: la variante con el mismo código sólo viene marcada (<c>sameCode</c>), siempre, aunque la búsqueda no la
 /// encuentre, para que el comprador la vea y decida. Va de última si la búsqueda no la trajo.</para>
-/// <para>El <c>stock</c> sólo viaja con <c>wms.stock.read</c> además: es el dato del WMS y allá lo protege ese permiso; sin él (o con
-/// el módulo apagado, que ya se lo quita) viaja <c>null</c>.</para>
+/// <para>El <c>stock</c> sólo viaja con <c>wms.stock.read</c> además: la regla es de <see cref="VisibleStockReader"/>.</para>
 /// <para>El código del mayorista sale de <see cref="IWholesaleCatalog.PriceAsync"/>, que ya verifica la relación activa y que el
 /// producto es visible para el comprador.</para>
 /// </summary>
@@ -24,16 +23,10 @@ public sealed class ListLinkCandidatesHandler(
     IWholesaleCatalog wholesaleCatalog,
     IPurchasesCatalogLookup catalog,
     ISupplierProductRepository supplierProducts,
-    IPurchasesStockReader stock,
+    VisibleStockReader stock,
     OwnCodeSuggester codeSuggester)
     : IQueryHandler<ListLinkCandidatesQuery, LinkCandidatesDto>
 {
-    /// <summary>
-    /// <c>wms.stock.read</c>, el permiso que protege el existente en el WMS. Compras no ve el WMS, así que repite el literal (como
-    /// Mayorista con <c>catalog.price_list.manage</c>); una prueba de Bootstrapper lo amarra a <c>WmsPermissions.StockRead</c>.
-    /// </summary>
-    public const string StockReadPermission = "wms.stock.read";
-
     /// <summary>El tope de la búsqueda; la variante con el mismo código puede sumar una más.</summary>
     internal const int MaxItems = 20;
 
@@ -59,10 +52,7 @@ public sealed class ListLinkCandidatesHandler(
         }
 
         var variantIds = variants.Select(variant => variant.VariantId).ToArray();
-        // El existente es del WMS y allá lo protege wms.stock.read: sin él, purchases.order.manage sola no lo ve (stock nulo).
-        var onHand = executionContext.HasPermission(StockReadPermission)
-            ? await stock.FindOnHandAsync(query.TenantId, variantIds, cancellationToken)
-            : null;
+        var onHand = await stock.ReadAsync(query.TenantId, variants, cancellationToken);
         var images = await catalog.FindImagesAsync(query.TenantId, variantIds, cancellationToken);
         var supplierNames = await SupplierNamesAsync(query.TenantId, variantIds, cancellationToken);
 
@@ -73,8 +63,7 @@ public sealed class ListLinkCandidatesHandler(
                 variant.Code,
                 variant.Name,
                 images.GetValueOrDefault(variant.VariantId)?.ThumbnailUrl,
-                // Sin inventario (módulo apagado o producto que no lo maneja) es null; con inventario y sin saldo, 0.
-                onHand is null || !variant.TracksInventory ? null : onHand.GetValueOrDefault(variant.VariantId),
+                onHand.GetValueOrDefault(variant.VariantId),
                 supplierNames.GetValueOrDefault(variant.VariantId) ?? [],
                 string.Equals(variant.Code, supplierCode, StringComparison.Ordinal)))]);
     }

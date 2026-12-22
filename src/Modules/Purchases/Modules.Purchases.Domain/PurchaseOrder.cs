@@ -158,6 +158,49 @@ public sealed class PurchaseOrder
     }
 
     /// <summary>
+    /// Tarjeta 617: la línea de la orden que es del mismo producto que <paramref name="draft"/>, o <c>null</c> si no está. En una orden
+    /// vinculada se empareja por la variante del mayorista (<see cref="PurchaseOrderLine.SupplierVariantId"/>) y en una externa por la
+    /// variante propia (<see cref="PurchaseOrderLine.VariantId"/>): nunca por código.
+    /// </summary>
+    public PurchaseOrderLine? LineOf(PurchaseOrderLineDraft draft)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        return IsLinked
+            ? _lines.FirstOrDefault(line => draft.Listing is { } listing && line.SupplierVariantId == listing.SupplierVariantId)
+            : _lines.FirstOrDefault(line => draft.VariantId is { } variantId && line.VariantId == variantId);
+    }
+
+    /// <summary>
+    /// Tarjeta 617: agrega un producto al borrador sin rehacer el resto. Si el producto ya está (<see cref="LineOf"/>) suma la cantidad
+    /// a su línea y la deja con el costo que tenía (puede haberlo escrito una persona); si no, agrega una línea al final. Sube
+    /// <see cref="Version"/> una vez y no toca notas, envío, retenciones ni las demás líneas, que conservan sus ids. <b>No usa
+    /// <see cref="Replace"/></b>: ese camino rehace todas las líneas con ids nuevos y las vuelve a preciar. Sólo en <c>Draft</c>; la
+    /// línea tiene que ser del modo de la orden (vinculada o externa).
+    /// </summary>
+    public void AddOrIncreaseLine(PurchaseOrderLineDraft line, DateTimeOffset now, bool withPrices = true)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        EnsureDraft();
+        if (!withPrices && !IsLinked)
+        {
+            // D-7: una externa exige costo; sin precio sólo existe en una vinculada.
+            throw new ArgumentException("Una orden externa no puede guardarse sin precios.", nameof(withPrices));
+        }
+
+        EnsureLinesMatchMode(IsLinked, [line], nameof(line));
+        if (LineOf(line) is { } existing)
+        {
+            existing.AddQuantity(line.Quantity);
+        }
+        else
+        {
+            _lines.Add(PurchaseOrderLine.From(line, withPrices));
+        }
+
+        Touch(now);
+    }
+
+    /// <summary>
     /// Anota cómo salió el correo al proveedor. No es un cambio de la orden: no sube <see cref="Version"/> (un reenvío no
     /// puede dejar a otro miembro con un <c>If-Match</c> viejo) ni <see cref="UpdatedAt"/>.
     /// </summary>
@@ -558,14 +601,7 @@ public sealed class PurchaseOrder
             throw new ArgumentException("Una orden externa no puede guardarse sin precios.", nameof(withPrices));
         }
 
-        if (lines.Any(line => linked ? line.Listing is null || line.VariantId is not null : line.Listing is not null || line.VariantId is null))
-        {
-            throw new ArgumentException(
-                linked
-                    ? "Una orden vinculada lleva la lista del mayorista en cada línea y ninguna variante propia."
-                    : "Una orden externa lleva la variante en cada línea y ninguna lista de mayorista.",
-                nameof(lines));
-        }
+        EnsureLinesMatchMode(linked, lines, nameof(lines));
 
         // Spec 2026-12-18 (R4): el envío y las retenciones de una vinculada vienen sólo de la aprobación del mayorista; Application
         // los rechaza con 422 antes de llegar acá, así que esto es un error de programación.
@@ -589,6 +625,20 @@ public sealed class PurchaseOrder
         _lines.Clear();
         _lines.AddRange(lines.Select(line => PurchaseOrderLine.From(line, withPrices)));
         ApplyCharges(charges);
+    }
+
+    // Application arma los borradores según el modo; uno mezclado es un error de programación, no del usuario. Lo comparten
+    // Apply (el reemplazo entero) y AddOrIncreaseLine (una línea).
+    private static void EnsureLinesMatchMode(bool linked, IEnumerable<PurchaseOrderLineDraft> lines, string parameterName)
+    {
+        if (lines.Any(line => linked ? line.Listing is null || line.VariantId is not null : line.Listing is not null || line.VariantId is null))
+        {
+            throw new ArgumentException(
+                linked
+                    ? "Una orden vinculada lleva la lista del mayorista en cada línea y ninguna variante propia."
+                    : "Una orden externa lleva la variante en cada línea y ninguna lista de mayorista.",
+                parameterName);
+        }
     }
 
     // Spec 2026-12-18 (R2): lo escrito se guarda tal cual y la retención total es la suma de los montos. Sin excedente de IVA.

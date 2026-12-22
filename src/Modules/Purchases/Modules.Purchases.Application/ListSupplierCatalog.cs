@@ -41,6 +41,14 @@ public sealed record SupplierCatalogItemDto(
     // Propiedad y no parámetro del constructor, como UpdateTaxRateRequest.MinimumBase: con `Guid ProductId = default` el esquema de
     // OpenAPI (JsonSchemaExporter) intenta escribir ese valor por defecto y /openapi/v1.json entero responde 500.
     public Guid ProductId { get; init; }
+
+    /// <summary>
+    /// BFF (tarjeta 617): cuántos <b>otros</b> proveedores (distintos del de este catálogo) le venden el producto propio al que apunta
+    /// el ítem. La tarjeta de la pantalla pinta «Comparar (n)» sin pedir las ofertas de cada producto de la página, y por eso el
+    /// conteo viaja aquí y se resuelve en lote. Siempre presente: 0 es «nadie más», y también un ítem sin vincular, pendiente o
+    /// huérfano (no tiene producto propio con qué comparar). Propiedad y no parámetro, como <see cref="ProductId"/>.
+    /// </summary>
+    public int OtherSupplierCount { get; init; }
 }
 
 /// <summary>La lista de precios que aplica al distribuidor (adenda: la tarjeta «Tarifa: Distribuidor estándar»).</summary>
@@ -92,6 +100,7 @@ public sealed class ListSupplierCatalogHandler(
         var links = await supplierProducts.FindManyAsync(
             query.TenantId, query.SupplierId, [.. result.Items.Select(item => item.VariantId).Distinct()], cancellationToken);
         var own = await ownProducts.ResolveAsync(query.TenantId, links, cancellationToken);
+        var otherSuppliers = await CountOtherSuppliersAsync(query.TenantId, query.SupplierId, own, cancellationToken);
 
         var show = result.ShowPrices;
         return new SupplierCatalogPageDto(
@@ -112,6 +121,9 @@ public sealed class ListSupplierCatalogHandler(
                     own.GetValueOrDefault(item.VariantId))
                 {
                     ProductId = item.ProductId,
+                    OtherSupplierCount = own.GetValueOrDefault(item.VariantId)?.VariantId is { } ownVariantId
+                        ? otherSuppliers.GetValueOrDefault(ownVariantId)
+                        : 0,
                 })
                 .ToList(),
             result.Total,
@@ -119,5 +131,30 @@ public sealed class ListSupplierCatalogHandler(
             pageSize,
             new SupplierCatalogPriceListDto(result.PriceListName, show ? result.DiscountPercent : null),
             show);
+    }
+
+    // Tarjeta 617, CA-7: una sola lectura con las variantes propias de toda la página (nunca una por producto) y, por variante, los
+    // proveedores distintos del de este catálogo. Un proveedor con dos vínculos a la misma variante cuenta una vez. Sin variantes
+    // propias (nada vinculado, pendiente o huérfano) no lee.
+    private async Task<Dictionary<Guid, int>> CountOtherSuppliersAsync(
+        Guid tenantId,
+        Guid catalogSupplierId,
+        IReadOnlyDictionary<Guid, OwnProductDto> own,
+        CancellationToken cancellationToken)
+    {
+        var variantIds = own.Values
+            .Where(product => product is { Pending: false, VariantId: not null })
+            .Select(product => product.VariantId!.Value)
+            .Distinct()
+            .ToArray();
+        if (variantIds.Length == 0)
+        {
+            return [];
+        }
+
+        return (await supplierProducts.ListByVariantsAsync(tenantId, variantIds, cancellationToken))
+            .Where(link => link.SupplierId != catalogSupplierId)
+            .GroupBy(link => link.VariantId!.Value)
+            .ToDictionary(group => group.Key, group => group.Select(link => link.SupplierId).Distinct().Count());
     }
 }
