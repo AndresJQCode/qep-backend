@@ -1184,6 +1184,9 @@ Modules.Projects.Application.UpdateProjectStoryValidator | . | epicId
 Modules.Projects.Application.UpdateProjectStoryValidator | . | title
 Modules.Projects.Application.UpdateProjectStoryValidator | criteria[] ChildRules | id
 Modules.Projects.Application.UpdateProjectStoryValidator | criteria[] ChildRules | text
+Modules.Purchases.Application.AddDraftLineValidator | . | quantity
+Modules.Purchases.Application.AddDraftLineValidator | . | supplierId
+Modules.Purchases.Application.AddDraftLineValidator | . | variantId
 Modules.Purchases.Application.ConfirmPurchaseOrderValidator | . | lines[]
 Modules.Purchases.Application.ConfirmPurchaseOrderValidator | lines[] ChildRules | confirmedQuantity
 Modules.Purchases.Application.ConfirmPurchaseOrderValidator | lines[] ChildRules | confirmedUnitCost

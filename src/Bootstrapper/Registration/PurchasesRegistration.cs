@@ -27,6 +27,12 @@ internal static class PurchasesRegistration
         services.AddScoped<
             ICommandHandler<Modules.Purchases.Application.CreatePurchaseOrderCommand, Modules.Purchases.Application.PurchaseOrderDetailDto>,
             Modules.Purchases.Application.CreatePurchaseOrderHandler>();
+        // Tarjeta 617: la orden nace igual desde el alta y desde `draft-lines`; el alta de líneas al borrador. El validador entra con
+        // AddValidatorsFromAssemblyContaining.
+        services.AddScoped<Modules.Purchases.Application.PurchaseOrderCreator>();
+        services.AddScoped<
+            ICommandHandler<Modules.Purchases.Application.AddDraftLineCommand, Modules.Purchases.Application.DraftLineDto>,
+            Modules.Purchases.Application.AddDraftLineHandler>();
         services.AddScoped<
             ICommandHandler<Modules.Purchases.Application.PreviewPurchaseOrderCommand, Modules.Purchases.Application.PurchaseOrderPreviewDto>,
             Modules.Purchases.Application.PreviewPurchaseOrderHandler>();
