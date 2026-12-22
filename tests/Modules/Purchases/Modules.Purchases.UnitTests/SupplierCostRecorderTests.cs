@@ -16,10 +16,15 @@ public sealed class SupplierCostRecorderTests
 
     private readonly FakeSupplierProductRepository _links = new();
     private readonly FakeCatalogLookup _catalog = new();
+    private readonly FakeSupplierLookup _suppliers = new();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private SupplierCostRecorder Recorder() => new(_links, _catalog, new SupplierProductPreference(_links));
+    private SupplierCostRecorder Recorder() => new(_links, _suppliers, _catalog, new SupplierProductPreference(_links));
+
+    // El proveedor se vinculó con un mayorista después de enviar la orden: la orden sigue siendo externa (foto del envío).
+    private void LinkTheSupplierToAWholesaler() =>
+        _suppliers.Add(SupplierId, "Mayorista Central", linkedTenantId: PurchaseOrderTestData.SupplierTenantId);
 
     // Una orden externa enviada con esas líneas (variante, pedido, costo pedido).
     private static PurchaseOrder Sent(params (Guid VariantId, decimal Quantity, decimal UnitCost)[] lines)
@@ -92,6 +97,51 @@ public sealed class SupplierCostRecorderTests
         await Recorder().RecordAsync(order, Later, Ct);
 
         Assert.Equal((180m, 180m), (external.Cost?.UnitCost, unlinkedWholesaler.Cost?.UnitCost));
+        Assert.Equal(2, _links.Links.Count);
+    }
+
+    // Tarjeta 680, CA-1: manda el vínculo vigente del proveedor, no la foto de la orden. El costo de un vínculo de mayorista sale de su
+    // lista y nunca se escribe en la fila.
+    [Fact]
+    public async Task ASupplierLinkedAfterSendingKeepsItsListCostUntouched()
+    {
+        var variant = _catalog.Add("SEG-008", "Guante", 19m);
+        LinkTheSupplierToAWholesaler();
+        var wholesaler = _links.Seed(SupplierProduct.LinkedTo(TenantId, SupplierId, Guid.CreateVersion7(), "001", variant.VariantId, Now));
+        var order = Confirmed(Sent((variant.VariantId, 10m, 100m)), (10m, 150m));
+
+        await Recorder().RecordAsync(order, Later, Ct);
+
+        Assert.Equal((null, 1L, Now), (wholesaler.Cost, wholesaler.Version, wholesaler.UpdatedAt));
+        Assert.Same(wholesaler, Assert.Single(_links.Links));
+    }
+
+    [Fact]
+    public async Task ASupplierLinkedAfterSendingDoesNotGetAnExternalLink()
+    {
+        var variant = _catalog.Add("SEG-008", "Guante", 19m);
+        LinkTheSupplierToAWholesaler();
+        var order = Confirmed(Sent((variant.VariantId, 10m, 100m)), (10m, 150m));
+
+        await Recorder().RecordAsync(order, Later, Ct);
+
+        Assert.Empty(_links.Links);
+    }
+
+    // Un externo del proveedor que hoy es mayorista sí es de costo guardado: recibe el costo y el de lista no.
+    [Fact]
+    public async Task AnExternalLinkOfASupplierLinkedAfterSendingStillTakesTheCost()
+    {
+        var variant = _catalog.Add("SEG-008", "Guante", 19m);
+        LinkTheSupplierToAWholesaler();
+        var external = SeedExternal(SupplierId, variant.VariantId, 100m);
+        var wholesaler = _links.Seed(SupplierProduct.LinkedTo(TenantId, SupplierId, Guid.CreateVersion7(), "001", variant.VariantId, Now));
+        var order = Confirmed(Sent((variant.VariantId, 10m, 100m)), (10m, 150m));
+
+        await Recorder().RecordAsync(order, Later, Ct);
+
+        Assert.Equal((150m, 2L), (external.Cost?.UnitCost, external.Version));
+        Assert.Equal((null, 1L), (wholesaler.Cost, wholesaler.Version));
         Assert.Equal(2, _links.Links.Count);
     }
 
