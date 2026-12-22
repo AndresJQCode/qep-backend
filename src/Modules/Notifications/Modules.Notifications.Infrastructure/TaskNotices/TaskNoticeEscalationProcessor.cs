@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using Modules.Notifications.Application;
 using Modules.Notifications.Domain;
 using Modules.Notifications.Infrastructure.Persistence;
+using Modules.Tenancy.Application;
 
 namespace Modules.Notifications.Infrastructure.TaskNotices;
 
@@ -16,6 +17,8 @@ namespace Modules.Notifications.Infrastructure.TaskNotices;
 /// again, and that wait gives back the claimed attempt, so staying connected never uses them up. A failure to ask the presence counts
 /// as «not connected»: a notice that goes out twice is a nuisance, one that never goes out defeats the feature.</para>
 ///
+/// <para>A row of a tenant with a requested deletion (<see cref="ITenantDeletionState"/>, no cache) is dropped without effect before anything else.</para>
+///
 /// <para>Each row is isolated: one that throws is logged, keeps its claim (so it is retried after the lease, up to
 /// <see cref="MaxAttempts"/>) and never stops the others. The WhatsApp send is idempotent by <c>ClientId</c> (the escalation id), so a
 /// crash between the send and the save cannot send a second message; the email has no such key, which is why its outcome is saved
@@ -23,6 +26,7 @@ namespace Modules.Notifications.Infrastructure.TaskNotices;
 /// </summary>
 internal sealed partial class TaskNoticeEscalationProcessor(
     NotificationsDbContext dbContext,
+    ITenantDeletionState deletionState,
     ITaskNoticeState state,
     ITaskNoticeRecipients recipients,
     ITaskNoticePresence presence,
@@ -106,6 +110,14 @@ internal sealed partial class TaskNoticeEscalationProcessor(
         // A batch is processed one row at a time; by the time this row's turn comes its lease may have expired and another replica may
         // have taken it (or finished it). Whatever this pass would write then would overwrite that replica's work.
         if (escalation.Status != TaskNoticeEscalationStatus.Pending || escalation.ClaimedUntil != leaseEnd)
+        {
+            return;
+        }
+
+        // Deletion guard (rule "La guarda de eliminación", in tenancy-y-servicios.md): writes nothing, not even Defer(), which would move
+        // DueAt and Attempts. The row keeps its lease until the purger deletes it. It goes before the attempts check, or the row would
+        // end Failed on its fourth claim.
+        if (await deletionState.IsDeletionRequestedAsync(escalation.TenantId, cancellationToken))
         {
             return;
         }

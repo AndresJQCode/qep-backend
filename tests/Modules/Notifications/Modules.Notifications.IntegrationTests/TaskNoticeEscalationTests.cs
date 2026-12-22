@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Notifications.Application;
 using Modules.Notifications.Infrastructure.TaskNotices;
 using Npgsql;
+using Qep.Testing;
 using Testcontainers.PostgreSql;
 using static Modules.Notifications.IntegrationTests.InAppTestSupport;
 using static Modules.Notifications.IntegrationTests.NotificationsDeliveryHarness;
@@ -251,6 +252,26 @@ public sealed class TaskNoticeEscalationTests
         await rig.RunAsync(T0);
 
         await AssertSkippedAsync(rig, row, "task_closed");
+    }
+
+    // Spec 2026-12-09 §2.6: nothing goes out for a tenant being deleted and its row is not closed either. One more run than MaxAttempts,
+    // each past the previous lease, so the waiting does not end in Failed.
+    [Fact]
+    public async Task ATenantBeingDeletedGetsNoEscalationAndItsRowStaysPending()
+    {
+        await using var rig = await Rig.StartAsync();
+        var row = await rig.SeedAsync();
+        await rig.RequestDeletionAsync();
+
+        for (var run = 0; run <= TaskNoticeEscalationProcessor.MaxAttempts; run++)
+        {
+            await rig.RunAsync(T0.AddMinutes(run * 3));
+        }
+
+        Assert.Empty(rig.WhatsApp.Sends);
+        Assert.Empty(rig.Email.Sent);
+        var state = await rig.ReadAsync(row.EscalationId);
+        Assert.Equal(("Pending", null), (state.Status, state.SkipReason));
     }
 
     // ---- the channel ----
@@ -649,6 +670,7 @@ public sealed class TaskNoticeEscalationTests
                 fakes.Email,
                 configureServices: services =>
                 {
+                    TenantDeletionTestSupport.RemoveTenantDeletionWorker(services);
                     services.RemoveAll<IRealtimeMemberPublisher>();
                     services.AddSingleton<IRealtimeMemberPublisher>(new RecordingMemberPublisher());
                     services.RemoveAll<ITaskNoticeState>();
@@ -723,6 +745,8 @@ public sealed class TaskNoticeEscalationTests
             Recipients.Members[member] = Recipient;
             return row;
         }
+
+        public Task RequestDeletionAsync() => TenantDeletionTestSupport.RequestTenantDeletionAsync(_factory.Services, _tenantId);
 
         /// <summary>One tick of the real worker (several passes, the clock of the host), as opposed to <see cref="RunAsync"/>.</summary>
         public Task TickAsync() =>
