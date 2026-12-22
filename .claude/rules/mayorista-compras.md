@@ -202,7 +202,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `WholesaleOrderEventApplierTests` y `SupplierProductConfirmationTests` (dos mayoristas con `001`, stocks separados).
 - **El costo de un vínculo es de lista o guardado, y nunca se mezclan** (tarjeta 615, spec
   `2026-12-22-purchases-product-suppliers-615-design.md`). *Costo de lista*: el vínculo tiene `SupplierVariantId` **y** su proveedor está
-  hoy vinculado (`LinkedTenantId` con valor); se lee de la lista vigente del mayorista, sin IVA (`ProductSuppliersReader`, **una llamada
+  hoy vinculado (`LinkedTenantId` con valor); se lee de la lista vigente del mayorista, sin IVA (`SupplierProductCostReader`, **una llamada
   por mayorista** a `IWholesaleCatalog.FindVisiblePricesAsync`, que **no lanza**), y **nunca de la fila**: si la lista lo oculta, la
   relación no está activa o el producto ya no es visible, el costo llega `null` y la lectura sigue. *Costo guardado*: cualquier otro (un
   externo, o un mayorista que se desvinculó); es `UnitCost`/`Currency` de la fila, y uno recién desvinculado llega `null` hasta que
@@ -292,7 +292,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   en la línea (`created_in_catalog`). **No la agregues al aplicador:** emitirla cambia el contrato de auditoría y lo decide el owner.
 - **`stock` de `link-candidates` es `null` sin `wms.stock.read`, con `wms` apagado o si el producto no maneja inventario** (tarjeta 611):
   `null` ya no distingue «sin inventario» de «sin permiso», así que la pantalla no debe leerlo como «no maneja inventario». Con
-  inventario y sin saldo es `0`. El permiso se repite como literal (`ListLinkCandidatesHandler.StockReadPermission`) porque Compras no
+  inventario y sin saldo es `0`. El permiso se repite como literal (`VisibleStockReader.StockReadPermission`, el único lugar que decide quién ve el existente: `link-candidates` y `offers` lo usan, no repitas la regla) porque Compras no
   ve el WMS; una prueba de Bootstrapper lo amarra a `WmsPermissions.StockRead`.
 - **Un vínculo no impide borrar el producto ni el proveedor: se borra con ellos** (tarjeta 611). `CatalogProductDeletionCleanup` borra
   los de las variantes del producto en la transacción de Catalog y `DeleteSupplierHandler` llama a `ISupplierDeletionCleanup` ya con el
