@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-22 — **Compras sólo recibe una orden con todas sus líneas vinculadas: la confirmación del mayorista deja de emparejar por código, el detalle dice cuáles faltan y `POST /orders/{orderId}/lines/{lineId}/link` vincula una línea y resuelve sus hermanas; recibir con líneas por vincular responde 422 `lines_unlinked`.**
+  Sin migración; rama `feature/purchases-receive-linked-613`, tarjeta https://trello.com/c/uOE6cKxa (deuda en https://trello.com/c/mcBxfcBQ).
 - 2026-12-22 — **Limpieza sin cambio de comportamiento del vínculo de productos del proveedor: `AddOrRelink` en el handler, `PurchasesCatalogDraft` como un solo valor y ayudantes de pruebas compartidos; los vínculos automáticos al confirmar siguen sin auditarse, ahora escrito en la regla.**
   Rama `refactor/supplier-product-link-cleanup-627`, tarjeta https://trello.com/c/rkQ7mUlk (deuda de https://trello.com/c/hjOWWB4h).
 - 2026-12-22 — **Compras guarda a qué producto propio corresponde cada producto del proveedor (`purchases.supplier_products`); la confirmación del mayorista usa ese vínculo antes que el código, para que dos productos con el mismo código no compartan stock.**
