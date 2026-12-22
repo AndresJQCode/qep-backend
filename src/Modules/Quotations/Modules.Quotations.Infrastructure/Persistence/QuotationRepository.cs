@@ -7,6 +7,11 @@ namespace Modules.Quotations.Infrastructure.Persistence;
 
 internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuotationRepository
 {
+    // Tarjeta 604 (spec 2026-12-22 §2.5): las cotizaciones eliminadas (borrado lógico) no existen para ningún lector del
+    // repositorio. Toda consulta parte de aquí, salvo FindByExternalKeyAsync (la idempotencia de un agente de IA tiene que
+    // verlas: si no, el reintento chocaría con IX_quotations_tenant_external_key y caería en un 500) y los escritores.
+    private IQueryable<Quotation> Live => dbContext.Quotations.Where(quotation => quotation.DeletedAt == null);
+
     // Con tracking a proposito: los llamadores mutan el agregado y dependen de la unidad de
     // trabajo para persistirlo. El Include es obligatorio por dos razones, no solo una: sin el,
     // Items llega vacio en cada lectura, y sin las lineas viejas en el change tracker un
@@ -20,7 +25,7 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
     // calla el warning 20504 de EF (MultipleCollectionIncludeWarning).
     public Task<Quotation?> FindAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
-        dbContext.Quotations
+        Live
             .Include(quotation => quotation.Items)
             .Include(quotation => quotation.Parties)
             .AsSingleQuery()
@@ -41,7 +46,7 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
     // en FindAsync.
     public Task<Quotation?> FindUntrackedAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
-        dbContext.Quotations
+        Live
             .AsNoTracking()
             .Include(quotation => quotation.Items)
             .Include(quotation => quotation.Parties)
@@ -52,7 +57,7 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
 
     public Task<QuotationHeader?> FindHeaderAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
-        dbContext.Quotations
+        Live
             .AsNoTracking()
             .Where(quotation => quotation.TenantId == tenantId && quotation.Id == quotationId)
             .Select(quotation => new QuotationHeader(quotation.Kind, quotation.ProjectStage != null))
