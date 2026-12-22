@@ -43,8 +43,8 @@ public sealed class CatalogTenantDataPurgerTests(SharedCatalogHost sharedHost) :
         // Lo que el sembrado deja: sin esto la prueba afirmaría ceros sobre tablas que nunca tuvieron filas.
         foreach (var seeded in new[]
                  {
-                     "channel_price_lists", "option_definitions", "price_lists", "product_categories", "product_price_changes",
-                     "product_price_scales", "product_variants", "products", "tax_rates",
+                     "base_price_list_seeds", "channel_price_lists", "option_definitions", "price_lists", "product_categories",
+                     "product_price_changes", "product_price_scales", "product_variants", "products", "tax_rates",
                  })
         {
             Assert.True(before[seeded] > 0, $"{seeded} was not seeded");
@@ -83,6 +83,12 @@ public sealed class CatalogTenantDataPurgerTests(SharedCatalogHost sharedHost) :
     {
         using var client = Client(factory, tenantId);
         var url = $"/api/v1/tenants/{tenantId}/catalog";
+
+        // «Lista base» y su marca las deja la provisión, no una ruta.
+        using (var scope = factory.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<IBasePriceListProvisioning>().EnsureBaseListAsync(tenantId, Ct);
+        }
 
         var parent = await ReadAsync(await client.PostAsJsonAsync($"{url}/categories", new { name = "Bebidas" }, Ct));
         var child = await ReadAsync(await client.PostAsJsonAsync(

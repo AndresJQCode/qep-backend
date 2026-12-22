@@ -16,6 +16,7 @@ internal sealed class CatalogTenantDataPurger(CatalogDbContext dbContext) : ITen
 
     public IReadOnlyCollection<TenantDataTable> Tables { get; } =
     [
+        new("catalog", "base_price_list_seeds"),
         new("catalog", "channel_price_lists"),
         new("catalog", "option_definitions"),
         new("catalog", "option_library_provisions"),
@@ -66,6 +67,8 @@ internal sealed class CatalogTenantDataPurger(CatalogDbContext dbContext) : ITen
             $"DELETE FROM catalog.option_definitions WHERE tenant_id = {tenantId}", cancellationToken);
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM catalog.option_library_provisions WHERE tenant_id = {tenantId}", cancellationToken);
+        rows += await dbContext.Database.ExecuteSqlAsync(
+            $"DELETE FROM catalog.base_price_list_seeds WHERE tenant_id = {tenantId}", cancellationToken);
 
         return rows;
     }
