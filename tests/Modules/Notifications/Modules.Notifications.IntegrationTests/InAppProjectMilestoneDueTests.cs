@@ -1,5 +1,9 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using BuildingBlocks.Application.Realtime;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Modules.Notifications.Application;
 using Modules.Notifications.Domain;
 using Qep.Testing;
 using static Modules.Notifications.IntegrationTests.HrBirthdayTestSupport;
@@ -54,6 +58,64 @@ public sealed class InAppProjectMilestoneDueTests
             ("id", memberId),
             ("role", role),
             ("state", state));
+
+    /// <summary>The real adapter behind a switch: while <see cref="Fails"/> is on, reading the recipients throws (the provoked failure);
+    /// otherwise it delegates to the real <c>ProjectBillingNoticeRecipients</c>, so the retry is not a double.</summary>
+    private sealed class RecipientsFailure
+    {
+        public volatile bool Fails;
+    }
+
+    private sealed class SwitchableRecipients(IProjectBillingNoticeRecipients real, RecipientsFailure failure) : IProjectBillingNoticeRecipients
+    {
+        public Task<IReadOnlyList<Guid>> ListAsync(Guid tenantId, CancellationToken cancellationToken) =>
+            failure.Fails
+                ? throw new InvalidOperationException("The recipients are down.")
+                : real.ListAsync(tenantId, cancellationToken);
+    }
+
+    // The recipients are read before the transaction opens and a failure is never swallowed: the message stays unprocessed with no entry
+    // and no live notice, and when its lease expires the retry (healthy read, the real adapter) leaves the entries.
+    [Fact]
+    public async Task IfTheRecipientsCannotBeReadTheMessageIsRetriedAndNothingIsLost()
+    {
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        var publisher = new RecordingMemberPublisher();
+        var failure = new RecipientsFailure { Fails = true };
+        using var factory = new NotificationsApiFactory(
+            connectionString,
+            configureServices: services =>
+            {
+                services.RemoveAll<IRealtimeMemberPublisher>();
+                services.AddSingleton<IRealtimeMemberPublisher>(publisher);
+                TenantDeletionTestSupport.RemoveTenantDeletionWorker(services);
+                var real = services.Single(descriptor => descriptor.ServiceType == typeof(IProjectBillingNoticeRecipients));
+                services.Remove(real);
+                services.AddSingleton(failure);
+                services.AddScoped<IProjectBillingNoticeRecipients>(provider => new SwitchableRecipients(
+                    (IProjectBillingNoticeRecipients)ActivatorUtilities.CreateInstance(provider, real.ImplementationType!), failure));
+            });
+        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var owner = await MemberIdOfAsync(connectionString, tenantId, ownerUserId);
+        var messageId = await InsertOutboxAsync(connectionString, DueEvent, DuePayload(tenantId, Guid.CreateVersion7()));
+
+        await DrainAsync(factory, Consumer);
+
+        var failed = await FindInboxAsync(connectionString, Consumer, messageId);
+        Assert.Null(failed!.ProcessedAt);
+        Assert.Empty(await EntriesAsync(connectionString, tenantId));
+        Assert.Empty(publisher.Published);
+
+        // The lease expires and the read is healthy again.
+        failure.Fails = false;
+        await PutInboxAsync(connectionString, Consumer, messageId, processedAt: null, DateTimeOffset.UtcNow.AddMinutes(-1), failed.Attempts);
+        await DrainAsync(factory, Consumer);
+
+        Assert.NotNull((await FindInboxAsync(connectionString, Consumer, messageId))!.ProcessedAt);
+        Assert.Equal(owner, Assert.Single(await EntriesAsync(connectionString, tenantId)).MemberId);
+        Assert.Single(publisher.Published);
+    }
 
     // CA-1: the owner (admin) and a member whose own role grants projects.billing.manage; not an advisor, not a suspended or removed
     // membership even with the admin role.
