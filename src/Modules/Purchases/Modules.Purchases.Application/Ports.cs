@@ -68,6 +68,21 @@ public interface IPurchaseOrderRepository
     /// </summary>
     Task<IReadOnlyList<PurchaseSummary>> SummarizePurchasesAsync(
         Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Tarjeta 617: el borrador más reciente (<c>created_at</c>, <c>id</c>) que creó <paramref name="memberId"/> para ese proveedor, con esa
+    /// moneda y de ese modo (<paramref name="supplierTenantId"/> nulo es externo; uno externo con una línea sin variante propia no
+    /// sirve), con rastreo, las líneas cargadas y la fila bloqueada <c>FOR UPDATE</c>; <c>null</c> si no hay ninguno. Nunca el de otra
+    /// persona. Exige una transacción abierta (<see cref="IPurchasesUnitOfWork.BeginTransactionAsync"/>): primero toma el candado de
+    /// transacción de (tenant, persona, proveedor), porque sin borrador no hay fila que bloquear y dos llamadas a la vez crearían dos.
+    /// </summary>
+    Task<PurchaseOrder?> FindLatestDraftForUpdateAsync(
+        Guid tenantId,
+        Guid memberId,
+        Guid supplierId,
+        Guid? supplierTenantId,
+        string currency,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>
