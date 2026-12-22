@@ -226,6 +226,69 @@ public sealed class SplitProductReviewHandlerTests
         Assert.Equal((0, 0), (_fixture.Writer.CreateCalls.Count, _fixture.UnitOfWork.Saves));
     }
 
+    // CA-1 de la tarjeta 686: pasado el tope, el cuerpo se rechaza sin recorrer la lista. 201 es el literal: un tope que se mueva a otro
+    // número tiene que mover también esta prueba. Los 201 son del mismo origen: si alguna regla los recorriera, fallarían en Moves[1]…
+    [Fact]
+    public async Task TooManyMovesAreRejectedWithoutReadingThem()
+    {
+        var product = _fixture.Catalog.Add("001", "Guante nitrilo M", 0m);
+        var other = _fixture.Catalog.Add("002", "Guante vinilo", 0m);
+        var source = PendingSource(product);
+        var moves = new CountingMoves([.. Enumerable.Repeat(MoveTo(source, other.VariantId), 201)]);
+
+        var failure = await Assert.ThrowsAsync<ValidationException>(() => RunAsync(product.VariantId, moves));
+
+        Assert.Equal(["Moves"], KeysOf(failure));
+        Assert.Equal("A split cannot have more than 200 moves.", Assert.Single(failure.Errors).ErrorMessage);
+        // NotEmpty puede mirar el primer elemento; ninguna otra regla ni el resolutor lee más.
+        Assert.True(moves.Reads <= 1, $"Reads: {moves.Reads}");
+        Assert.Equal((0, 0), (_fixture.UnitOfWork.Transactions, _fixture.UnitOfWork.Saves));
+    }
+
+    // El borde: 200 pasan la forma y llegan al resolutor, que los rechaza porque ninguno es un origen pendiente.
+    [Fact]
+    public async Task TheMaximumOfMovesIsAccepted()
+    {
+        var product = _fixture.Catalog.Add("001", "Guante nitrilo M", 0m);
+        var other = _fixture.Catalog.Add("002", "Guante vinilo", 0m);
+        PendingSource(product);
+        var moves = Enumerable.Range(0, 200)
+            .Select(_ => new ProductReviewMove(Guid.CreateVersion7(), Guid.CreateVersion7(), other.VariantId, null))
+            .ToList();
+
+        var conflict = await Assert.ThrowsAsync<ResourceConflictException>(() => RunAsync(product.VariantId, moves));
+
+        Assert.Equal(PurchasesErrorCodes.ProductReviewResolved, conflict.Code);
+    }
+
+    // Una lista que cuenta los elementos que se leen, por el indexador o por el enumerador; el tamaño no cuenta como lectura.
+    private sealed class CountingMoves(IReadOnlyList<ProductReviewMove> items) : IReadOnlyList<ProductReviewMove>
+    {
+        public int Reads { get; private set; }
+
+        public int Count => items.Count;
+
+        public ProductReviewMove this[int index]
+        {
+            get
+            {
+                Reads++;
+                return items[index];
+            }
+        }
+
+        public IEnumerator<ProductReviewMove> GetEnumerator()
+        {
+            foreach (var item in items)
+            {
+                Reads++;
+                yield return item;
+            }
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
     [Fact]
     public async Task AMoveOfASourceThatIsNotPendingIs409()
     {
