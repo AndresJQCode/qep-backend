@@ -256,11 +256,8 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
         }
 
         p["id_cliente"] = clientId;
-        p["usuario"] = credentials.GuidesUser;
-        p["clave"] = GuidesPasswordHash(credentials.GuidesPassword);
-        var body = JsonRpcBody(CreateGuideMethod, 0, p);
 
-        var reply = await SendAsync(options.Value.GuidesUri(), body, "application/json", cancellationToken);
+        var reply = await SendGuidesAsync(credentials, CreateGuideMethod, 0, p, cancellationToken);
         return ClassifyGuidesReply(credentials, CreateGuideMethod, reply, IsResultObject) switch
         {
             GuideReply.NoAnswer noAnswer => new CoordinadoraGuideOutcome.Transient(noAnswer.Reason),
@@ -287,21 +284,14 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
     public async Task<byte[]> PrintLabelAsync(
         CoordinadoraCredentials credentials, string labelId, string guideNumber, CancellationToken cancellationToken)
     {
-        if (!TryClientId(credentials, out var clientId))
-        {
-            LogCallNotSent(logger, PrintLabelsMethod, credentials.ConnectionId, "client_id_invalid");
-            throw new ResourceConflictException(CoordinadoraErrorCodes.ConnectionUnavailable, ClientIdInvalidMessage);
-        }
-
+        var clientId = ClientIdOrConflict(credentials, PrintLabelsMethod);
         var parameters = new JsonObject
         {
             ["id_rotulo"] = labelId,
             // El tipo JSON del elemento no está en el contrato probado: texto, como el número de guía del dominio (se confirma en la tarjeta 179).
             ["codigos_remisiones"] = new JsonArray(guideNumber.Trim()),
-            ["usuario"] = credentials.GuidesUser,
-            ["clave"] = GuidesPasswordHash(credentials.GuidesPassword),
         };
-        var reply = await SendAsync(options.Value.GuidesUri(), JsonRpcBody(PrintLabelsMethod, clientId, parameters), "application/json", cancellationToken);
+        var reply = await SendGuidesAsync(credentials, PrintLabelsMethod, clientId, parameters, cancellationToken);
         switch (ClassifyGuidesReply(credentials, PrintLabelsMethod, reply, IsResultObject))
         {
             case GuideReply.NoAnswer noAnswer:
@@ -326,20 +316,9 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
     public async Task<CoordinadoraCancelOutcome> CancelGuideAsync(
         CoordinadoraCredentials credentials, string guideNumber, CancellationToken cancellationToken)
     {
-        if (!TryClientId(credentials, out var clientId))
-        {
-            // Coordinadora no rechazó nada: es la conexión la que no sirve.
-            LogCallNotSent(logger, CancelGuideMethod, credentials.ConnectionId, "client_id_invalid");
-            throw new ResourceConflictException(CoordinadoraErrorCodes.ConnectionUnavailable, ClientIdInvalidMessage);
-        }
-
-        var parameters = new JsonObject
-        {
-            ["codigo_remision"] = guideNumber.Trim(),
-            ["usuario"] = credentials.GuidesUser,
-            ["clave"] = GuidesPasswordHash(credentials.GuidesPassword),
-        };
-        var reply = await SendAsync(options.Value.GuidesUri(), JsonRpcBody(CancelGuideMethod, clientId, parameters), "application/json", cancellationToken);
+        var clientId = ClientIdOrConflict(credentials, CancelGuideMethod);
+        var parameters = new JsonObject { ["codigo_remision"] = guideNumber.Trim() };
+        var reply = await SendGuidesAsync(credentials, CancelGuideMethod, clientId, parameters, cancellationToken);
 
         // La única respuesta verificada es result: true con 2xx; tomar otra por éxito liberaría el pedido de una guía que sigue viva.
         var succeeded = reply.Status is >= 200 and < 300;
@@ -358,6 +337,27 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
     private static bool TryClientId(CoordinadoraCredentials credentials, out long clientId) =>
         long.TryParse(credentials.ClientId, NumberStyles.None, CultureInfo.InvariantCulture, out clientId);
 
+    /// <summary>Rótulo y anulación: sin <c>id_cliente</c> numérico no se llama y es 409. Coordinadora no rechazó nada: es la conexión la que no sirve.
+    /// Crear no pasa por aquí: devuelve un rechazo, que libera el pedido.</summary>
+    private long ClientIdOrConflict(CoordinadoraCredentials credentials, string operation)
+    {
+        if (TryClientId(credentials, out var clientId))
+        {
+            return clientId;
+        }
+
+        LogCallNotSent(logger, operation, credentials.ConnectionId, "client_id_invalid");
+        throw new ResourceConflictException(CoordinadoraErrorCodes.ConnectionUnavailable, ClientIdInvalidMessage);
+    }
+
+    /// <summary>Una llamada al servidor de guías: agrega <c>usuario</c> y <c>clave</c> a los <c>params</c> y la manda por JSON-RPC.</summary>
+    private Task<Reply> SendGuidesAsync(
+        CoordinadoraCredentials credentials, string method, long id, JsonObject parameters, CancellationToken cancellationToken)
+    {
+        parameters["usuario"] = credentials.GuidesUser;
+        parameters["clave"] = GuidesPasswordHash(credentials.GuidesPassword);
+        return SendAsync(options.Value.GuidesUri(), JsonRpcBody(method, id, parameters), "application/json", cancellationToken);
+    }
 
     // --- Transporte ---
 
