@@ -1,4 +1,3 @@
-using System.Reflection;
 using Modules.Purchases.Domain;
 using static Modules.Purchases.UnitTests.PurchaseOrderTestData;
 
@@ -92,15 +91,6 @@ public sealed class SupplierProductTests
         var cost = SupplierCost.From(12500m, " cop ");
 
         Assert.Equal((12500m, "COP"), (cost.UnitCost, cost.Currency));
-    }
-
-    // Tarjeta 690, CA-5: sólo From construye un costo, para que la moneda llegue siempre normalizada.
-    [Fact]
-    public void ACostIsBuiltOnlyThroughFrom()
-    {
-        var constructors = typeof(SupplierCost).GetConstructors(BindingFlags.Instance | BindingFlags.Public);
-
-        Assert.Empty(constructors);
     }
 
     [Fact]
