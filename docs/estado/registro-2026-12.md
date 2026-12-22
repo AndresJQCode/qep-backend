@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-22 — **Las dos ingestas de Mensajería comparten un solo ayudante para sostener al cliente de un hilo (`HoldForThreadAsync`), `HoldSurvivorAsync` corta un ciclo de fusiones y hay carreras en vivo de coexistencia, UTILITY y reintento de campaña.**
+  Sin migración ni contrato; rama `chore/messaging-merge-race-leftovers-624`, tarjeta https://trello.com/c/128vEvla.
 - 2026-12-22 — **Mensajería ya no deja una conversación ni un mensaje en un cliente que se fusiona a mitad de escritura: bajo el candado (`CustomerReferenceLock.NotMerged`, `HoldSurvivorAsync`) sigue `merged_into_id` y escribe con el cliente que queda; además, pruebas de carrera de Soporte, Tienda y Loans, y comentarios del candado corregidos.**
   Sin migración ni contrato; rama `fix/messaging-merge-race-602` (merge `98b63c852`), tarjeta https://trello.com/c/UMV7gTgs.
 - 2026-12-22 — **El reparador de «Lista base» omite al tenant cuya eliminación se pidió después de leer la lista, y el puerto `IRoleSeedTenantSource` pasa a `IStartupSeedTenantSource`; el fallo transitorio de activación queda como riesgo aceptado en la regla de Mayorista.**
