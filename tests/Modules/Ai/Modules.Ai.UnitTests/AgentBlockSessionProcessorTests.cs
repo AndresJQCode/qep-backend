@@ -60,7 +60,7 @@ public sealed class AgentBlockSessionProcessorTests
                 new UtcTenantClock(), new AgentPromptBuilder(limits), runner, Clock, NullLogger<AgentSessionJobProcessor>.Instance, Audit);
         }
 
-        public AiSessionSweeper Sweeper() => new(UnitOfWork, Sessions, Conversations, Modules, DelegationSweep, AiSessionTimings.Default, Clock);
+        public AiSessionSweeper Sweeper() => new(UnitOfWork, Sessions, Conversations, Modules, DelegationSweep, new FakeDeletions(), AiSessionTimings.Default, Clock);
     }
 
     internal sealed class FakeDelegationSweep : IAiDelegationSweep
