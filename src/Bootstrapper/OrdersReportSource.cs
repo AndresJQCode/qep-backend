@@ -460,7 +460,8 @@ internal sealed class OrdersReportSource(
             saleFilters.Append(" AND s.customer_id = @client_id");
         }
 
-        var includeOrders = criteria.Source is not OrderSourceFilter.Pos;
+        // Pos y Project no son pedidos: sin esta exclusión, source=Project devolvería todos los pedidos.
+        var includeOrders = criteria.Source is not (OrderSourceFilter.Pos or OrderSourceFilter.Project);
         var includeSales = criteria.Source is null or OrderSourceFilter.Pos;
 
         if (criteria.Source is { } source && MapSource(source) is { } orderSource)
@@ -607,7 +608,7 @@ internal sealed class OrdersReportSource(
         _ => throw new ArgumentOutOfRangeException(nameof(value), value, "Unknown payment status.")
     };
 
-    // Mismo criterio que MapPaymentStatus. Pos no tiene equivalente en OrderSource: es una venta.
+    // Mismo criterio que MapPaymentStatus. Pos y Project no tienen equivalente en OrderSource: son una venta POS y un cobro.
     internal static OrderSource? MapSource(OrderSourceFilter value) => value switch
     {
         OrderSourceFilter.Quotation => OrderSource.Quotation,
@@ -616,6 +617,7 @@ internal sealed class OrdersReportSource(
         OrderSourceFilter.Pos => null,
         OrderSourceFilter.Store => OrderSource.Store,
         OrderSourceFilter.Wholesale => OrderSource.Wholesale,
+        OrderSourceFilter.Project => null,
         _ => throw new ArgumentOutOfRangeException(nameof(value), value, "Unknown order source.")
     };
 
