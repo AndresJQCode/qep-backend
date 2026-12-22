@@ -12,6 +12,10 @@ Archivo de texto con el que el banco dispersa los pagos de una quincena.
 **Catálogo de bancos** (`BankCatalog`):
 Lista de bancos con su código de compensación.
 
+**Cobro** (`ProjectCharge`):
+Lo que se le cobra al cliente de un **Proyecto** en un momento dado, antes y después de facturarlo.
+_Evitar:_ cuenta de cobro.
+
 **Color de acción** (`actionColor`):
 Color de los botones principales, los enlaces y los elementos activos del backoffice.
 _Evitar:_ color primario.
@@ -116,6 +120,13 @@ Cobros acordados de un proyecto y cada uno de ellos.
 
 **Plantilla de alcance** (`ScopeTemplate`):
 Fases, ítems y horas reutilizables, sin precios.
+
+**Por cotización** (`Fixed`):
+Forma de cobro que sigue el **Plan de pagos**.
+
+**Por lo ejecutado** (`Executed`):
+Forma de cobro por las horas trabajadas.
+_Evitar:_ por ejecutado.
 
 **Precio fijo del envío** (`shippingPrice`):
 Valor por moneda de la tienda que suma el envío a domicilio, IVA incluido con la tasa de IVA del flete del **Espacio de trabajo**; 0 es envío gratis.
