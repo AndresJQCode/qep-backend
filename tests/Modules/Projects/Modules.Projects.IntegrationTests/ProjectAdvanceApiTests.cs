@@ -297,6 +297,79 @@ public sealed class ProjectAdvanceApiTests
         Assert.Equal("projects.project.advance_unpaid", (await ProblemOfAsync(second)).Code);
     }
 
+    /// <summary>Dos proyectos de dos cotizaciones aprobadas con los mismos ids de hito (la siembra los repite); al primero se le paga el anticipo por
+    /// las rutas reales. Devuelve el pagado y el que sigue esperando.</summary>
+    private static async Task<(OpenedBoard Paid, OpenedBoard Waiting)> OpenOnePaidAndOneWaitingAsync(QepApiFactory factory)
+    {
+        var paid = await OpenAdvanceAsync(factory);
+        var secondQuotation = await CreateQuotationWithPlanAsync(factory, paid.Setup.Lead, paid.Setup.Members, paid.Setup.CustomerId);
+        await ApproveWithBillingAsync(factory, secondQuotation.Id, ProjectBillingMode.Fixed, advanceRequired: true);
+        var waiting = await OpenProjectOfAsync(factory, paid.Setup, secondQuotation.Id);
+        using var biller = CreateBiller(factory, paid.Setup);
+        var chargeId = (await ChargeAsync(biller, paid.ProjectId, AdvanceMilestone)).GetProperty("id").GetGuid();
+        using var invoiced = await SendAsync(
+            biller, HttpMethod.Put, InvoiceUrl(paid.ProjectId, chargeId), new { number = "FV-1024", issuedOn = "2026-12-20" }, ifMatch: "\"1\"");
+        Assert.Equal(HttpStatusCode.OK, invoiced.StatusCode);
+        using var payment = await PayAdvanceAsync(biller, paid.ProjectId, chargeId);
+        Assert.Equal(HttpStatusCode.OK, payment.StatusCode);
+        return (paid, waiting);
+    }
+
+    private static async Task<Dictionary<Guid, bool>> WaitingOfAsync(
+        HttpClient client, string query = "", string? evidenceFile = null)
+    {
+        using var response = await SendAsync(client, HttpMethod.Get, $"{ProjectsUrl()}{query}", evidenceFile: evidenceFile);
+        var list = await OpenedBoard.JsonOfAsync(response);
+        return list.GetProperty("items").EnumerateArray()
+            .ToDictionary(item => item.GetProperty("id").GetGuid(), item => item.GetProperty("waitingAdvance").GetBoolean());
+    }
+
+    [Fact]
+    public async Task TheListShowsAndFiltersTheWaitingProjects()
+    {
+        var clock = new MutableTenantClock(Today);
+        var (database, factory) = await OpenAsync(configureServices: clock.Replace());
+        await using var _ = database;
+        using var __ = factory;
+        var (paid, waiting) = await OpenOnePaidAndOneWaitingAsync(factory);
+        using var reader = CreateReader(factory);
+
+        var all = await WaitingOfAsync(reader, evidenceFile: "projects_list_waiting_advance.json");
+        var onlyWaiting = await WaitingOfAsync(reader, "?waitingAdvance=true", "projects_list_waiting_advance_filtered.json");
+        var onlyNotWaiting = await WaitingOfAsync(reader, "?waitingAdvance=false");
+        var upperCase = await WaitingOfAsync(reader, "?waitingAdvance=TRUE");
+        var emptyFilter = await WaitingOfAsync(reader, "?waitingAdvance=");
+
+        // Pagar el anticipo de uno no desmarca al otro, aunque compartan el id del hito.
+        Assert.Equal(2, all.Count);
+        Assert.False(all[paid.ProjectId]);
+        Assert.True(all[waiting.ProjectId]);
+        Assert.Equal([waiting.ProjectId], onlyWaiting.Keys);
+        Assert.True(onlyWaiting[waiting.ProjectId]);
+        Assert.Equal([paid.ProjectId], onlyNotWaiting.Keys);
+        Assert.False(onlyNotWaiting[paid.ProjectId]);
+        Assert.Equal([waiting.ProjectId], upperCase.Keys);
+        Assert.Equal(all, emptyFilter);
+        paid.Dispose();
+    }
+
+    [Fact]
+    public async Task AnInvalidWaitingAdvanceIs422()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var reader = CreateReader(factory);
+
+        using var response = await SendAsync(
+            reader, HttpMethod.Get, $"{ProjectsUrl()}?waitingAdvance=quizas", evidenceFile: "projects_list_waiting_advance_invalid.json");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var (code, errors) = await ProblemOfAsync(response);
+        Assert.Equal("validation.failed", code);
+        Assert.True(errors.ContainsKey("waitingAdvance"), "errors.waitingAdvance is missing");
+    }
+
     [Fact]
     public async Task TheBoardShowsTheAdvanceHold()
     {
