@@ -6,9 +6,9 @@ namespace Modules.Projects.Infrastructure.Persistence;
 
 /// <summary>
 /// Un proyecto o una historia con responsable, o una fila de actividad, es historia: Identity no borra al usuario huérfano mientras
-/// alguna de sus membresías —también las quitadas, a propósito— aparezca en el esquema <c>projects</c>. Las ocho columnas que guardan
+/// alguna de sus membresías —también las quitadas, a propósito— aparezca en el esquema <c>projects</c>. Las nueve columnas que guardan
 /// un id de membresía son:
-/// <c>projects.responsible_member_id</c> (responsable del proyecto), <c>projects.paused_by_member_id</c> (quien pausó el proyecto), <c>project_stories.assignee_member_id</c> (responsable de la historia),
+/// <c>project_charges.created_by_member_id</c> (quien marcó un cobro), <c>projects.responsible_member_id</c> (responsable del proyecto), <c>projects.paused_by_member_id</c> (quien pausó el proyecto), <c>project_stories.assignee_member_id</c> (responsable de la historia),
 /// <c>project_story_activities.actor_member_id</c> (quien dejó la fila), <c>from_member_id</c> (responsable anterior de una fila
 /// <c>Assigned</c>), <c>to_member_id</c> (el nuevo), <c>project_time_entries.member_id</c> (el autor de un registro de tiempo) y
 /// <c>project_story_timers.member_id</c> (el dueño de un cronómetro corriendo). <b>Una columna nueva con un id de membresía entra acá.</b> La actividad no guarda el
@@ -43,6 +43,8 @@ internal sealed class ProjectsUserReferenceProbe(
                     || (row.ToMemberId != null && membershipIds.Contains(row.ToMemberId.Value)),
                 cancellationToken)
             || await dbContext.TimeEntries.AnyAsync(entry => membershipIds.Contains(entry.MemberId), cancellationToken)
-            || await dbContext.StoryTimers.AnyAsync(timer => membershipIds.Contains(timer.MemberId), cancellationToken);
+            || await dbContext.StoryTimers.AnyAsync(timer => membershipIds.Contains(timer.MemberId), cancellationToken)
+            || await dbContext.Charges.AnyAsync(
+                charge => charge.CreatedByMemberId != null && membershipIds.Contains(charge.CreatedByMemberId.Value), cancellationToken);
     }
 }
