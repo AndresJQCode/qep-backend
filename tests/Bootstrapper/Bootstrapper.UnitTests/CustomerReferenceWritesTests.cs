@@ -107,6 +107,58 @@ public sealed class CustomerReferenceWritesTests
         Assert.False(await IsHeldAsync(context, merged));
     }
 
+    // Mientras se esperaba el candado del que queda, también a él lo fusionaron: se siguen los saltos que haya y sólo queda sostenido el último.
+    [Fact]
+    public async Task HoldingACustomerOfAChainOfMergesHoldsOnlyTheLastSurvivor()
+    {
+        await using var database = await StartDatabaseAsync();
+        var last = Guid.CreateVersion7();
+        var middle = Guid.CreateVersion7();
+        var first = Guid.CreateVersion7();
+        await using var context = TrackingContext.For(database.GetConnectionString());
+        var seed = $"""
+            CREATE SCHEMA customers;
+            CREATE TABLE customers.customers (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, is_active boolean NOT NULL DEFAULT true, merged_into_id uuid);
+            INSERT INTO customers.customers (id, tenant_id) VALUES ('{last}', '{TenantId}');
+            INSERT INTO customers.customers (id, tenant_id, is_active, merged_into_id) VALUES ('{middle}', '{TenantId}', false, '{last}');
+            INSERT INTO customers.customers (id, tenant_id, is_active, merged_into_id) VALUES ('{first}', '{TenantId}', false, '{middle}');
+            """;
+        await context.Database.ExecuteSqlRawAsync(seed, Ct);
+        await using var transaction = await context.Database.BeginTransactionAsync(Ct);
+
+        Assert.Equal(last, await CustomerReferenceWrites.HoldSurvivorAsync(context.Database, TenantId, first, Ct));
+
+        Assert.True(await IsHeldAsync(context, last));
+        Assert.False(await IsHeldAsync(context, middle));
+        Assert.False(await IsHeldAsync(context, first));
+    }
+
+    // Con datos dañados a mano (la aplicación no forma un ciclo): la vuelta no termina y el worker se quedaría pegado con su transacción.
+    // El límite de tiempo hace que la prueba termine aun si el corte no existe.
+    [Fact]
+    public async Task ACycleOfMergesIsRefusedInsteadOfLoopingForever()
+    {
+        await using var database = await StartDatabaseAsync();
+        var a = Guid.CreateVersion7();
+        var b = Guid.CreateVersion7();
+        await using var context = TrackingContext.For(database.GetConnectionString());
+        var seed = $"""
+            CREATE SCHEMA customers;
+            CREATE TABLE customers.customers (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, is_active boolean NOT NULL DEFAULT true, merged_into_id uuid);
+            INSERT INTO customers.customers (id, tenant_id, is_active, merged_into_id) VALUES ('{a}', '{TenantId}', false, '{b}');
+            INSERT INTO customers.customers (id, tenant_id, is_active, merged_into_id) VALUES ('{b}', '{TenantId}', false, '{a}');
+            """;
+        await context.Database.ExecuteSqlRawAsync(seed, Ct);
+        await using var transaction = await context.Database.BeginTransactionAsync(Ct);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(20));
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => CustomerReferenceWrites.HoldSurvivorAsync(context.Database, TenantId, a, timeout.Token));
+
+        Assert.Contains("cycle", failure.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
     private static async Task<bool> IsHeldAsync(TrackingContext context, Guid customer)
     {
         var key = CustomerReferenceLock.KeyFor(TenantId, customer);

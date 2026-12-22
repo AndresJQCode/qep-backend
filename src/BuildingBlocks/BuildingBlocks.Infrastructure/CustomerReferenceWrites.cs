@@ -34,6 +34,10 @@ public static class CustomerReferenceWrites
     /// mano) lo sostiene y lo devuelve. Si lo fusionaron, suelta su candado (un solo candado de cliente a la vez: esperar el del que
     /// queda con el del fusionado en la mano abre un ciclo con el borrado y la fusión, que los piden en orden de id) y sostiene al
     /// que queda. <c>null</c> si no existe. Quien escribe usa el id devuelto, nunca el que pidió.
+    /// <para>Sigue los saltos que haya: el que queda también pudo fusionarse mientras se esperaba su candado. Un fusionado no vuelve a
+    /// quedar libre (ningún código pone <c>merged_into_id</c> en <c>NULL</c> y la fusión rechaza a un fusionado), así que volver a un id ya
+    /// visto es un ciclo, que la aplicación no forma pero unos datos dañados a mano sí: se corta con
+    /// <see cref="InvalidOperationException"/> en vez de dejar la transacción y la conexión abiertas para siempre.</para>
     /// </summary>
     public static async Task<Guid?> HoldSurvivorAsync(
         DatabaseFacade database, Guid tenantId, Guid customerId, CancellationToken cancellationToken)
@@ -41,6 +45,7 @@ public static class CustomerReferenceWrites
         var transaction = database.CurrentTransaction
             ?? throw new InvalidOperationException("The customer reference lock needs an open transaction.");
         var current = customerId;
+        var visited = new HashSet<Guid> { current };
         while (true)
         {
             // El savepoint existe para soltar el candado: deshacer hasta él libera el advisory de transacción tomado después.
@@ -58,6 +63,12 @@ public static class CustomerReferenceWrites
             {
                 await transaction.ReleaseSavepointAsync(SurvivorSavepoint, cancellationToken);
                 return null;
+            }
+
+            if (!visited.Add(survivor))
+            {
+                throw new InvalidOperationException(
+                    $"Customer '{survivor}' is part of a cycle of merges (merged_into_id) that started at customer '{customerId}'.");
             }
 
             await transaction.RollbackToSavepointAsync(SurvivorSavepoint, cancellationToken);
