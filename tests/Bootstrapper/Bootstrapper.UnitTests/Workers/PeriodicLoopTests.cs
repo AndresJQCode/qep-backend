@@ -71,7 +71,7 @@ public sealed class PeriodicLoopTests
         var boom = new InvalidOperationException("boom");
         using var run = new Run(
             PeriodicSchedule.Immediately(nameof(AFailedTickIsReportedAndTheNextOneRuns), Interval),
-            tickNumber => tickNumber == 1 ? throw boom : Task.CompletedTask);
+            (tickNumber, _) => tickNumber == 1 ? throw boom : Task.CompletedTask);
 
         await run.NextTickAsync();
         await run.Time.WaitForActiveTimersAsync(1, run.Token);
@@ -89,7 +89,7 @@ public sealed class PeriodicLoopTests
         var timeout = new TaskCanceledException("the HTTP call timed out");
         using var run = new Run(
             PeriodicSchedule.Immediately(nameof(ACancellationThatIsNotTheShutdownIsReportedAndTheLoopGoesOn), Interval),
-            tickNumber => tickNumber == 1 ? throw timeout : Task.CompletedTask);
+            (tickNumber, _) => tickNumber == 1 ? throw timeout : Task.CompletedTask);
 
         await run.NextTickAsync();
         await run.Time.WaitForActiveTimersAsync(1, run.Token);
@@ -120,7 +120,7 @@ public sealed class PeriodicLoopTests
             : PeriodicSchedule.Immediately(name, Interval);
         using var run = new Run(
             schedule,
-            _ => Task.CompletedTask,
+            (_, _) => Task.CompletedTask,
             stopPoint == StopPoint.DuringATick ? async token => await Task.Delay(Timeout.InfiniteTimeSpan, token) : null);
 
         switch (stopPoint)
@@ -148,6 +148,9 @@ public sealed class PeriodicLoopTests
     {
         var worker = nameof(EachTickIsMeasuredWithItsWorkerAndOutcome);
         var measurements = new List<(double Seconds, string? Worker, string? Outcome)>();
+
+        // El ciclo mide el tick después de que el cuerpo termina: el reloj manual no puede avanzar hasta que esa medida esté registrada.
+        using var measured = new SemaphoreSlim(0);
         using var listener = new MeterListener();
         listener.InstrumentPublished = (instrument, meterListener) =>
         {
@@ -178,25 +181,27 @@ public sealed class PeriodicLoopTests
                 {
                     measurements.Add((value, tagWorker, tagOutcome));
                 }
+
+                measured.Release();
             }
         });
         listener.Start();
 
-        Run? holder = null;
-        holder = new Run(
+        using var run = new Run(
             PeriodicSchedule.Immediately(worker, Interval),
-            tickNumber =>
+            (tickNumber, time) =>
             {
                 // La duración la da el reloj manual: el tick "tarda" 3 s el primero y 5 s el segundo.
-                holder!.Time.Advance(TimeSpan.FromSeconds(tickNumber == 1 ? 3 : 5));
+                time.Advance(TimeSpan.FromSeconds(tickNumber == 1 ? 3 : 5));
                 return tickNumber == 1 ? Task.CompletedTask : throw new InvalidOperationException("boom");
             });
-        using var run = holder;
 
         await run.NextTickAsync();
+        await measured.WaitAsync(run.Token);
         await run.Time.WaitForActiveTimersAsync(1, run.Token);
         run.Time.Advance(Interval);
         await run.NextTickAsync();
+        await measured.WaitAsync(run.Token);
         await run.StopAsync();
 
         (double Seconds, string? Worker, string? Outcome)[] seen;
@@ -218,7 +223,7 @@ public sealed class PeriodicLoopTests
         private readonly List<Exception> _failures = [];
         private int _tickCount;
 
-        public Run(PeriodicSchedule schedule, Func<int, Task>? onTick = null, Func<CancellationToken, Task>? tickBody = null)
+        public Run(PeriodicSchedule schedule, Func<int, ManualTimeProvider, Task>? onTick = null, Func<CancellationToken, Task>? tickBody = null)
         {
             Time = new ManualTimeProvider();
             Loop = PeriodicLoop.RunAsync(
@@ -235,7 +240,7 @@ public sealed class PeriodicLoopTests
                     _ticked.Release();
                     if (onTick is not null)
                     {
-                        await onTick(number);
+                        await onTick(number, Time);
                     }
 
                     if (tickBody is not null)
