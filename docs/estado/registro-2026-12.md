@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-21 — **El candado del cliente exige cliente activo (salvo Mensajería), así que nada nuevo queda apuntando a un fusionado; desde cotización el 422 va en `quotationId` y el perfil de cobro nuevo de un inactivo se rechaza.**
+  Sin migración; rama `fix/projects-customer-reference-587`, tarjeta https://trello.com/c/wcFh0j9H, deuda `UMV7gTgs`.
 - 2026-12-21 — **Coordinadora: `/cancel` anula la guía con `Guias.anularGuia` y el texto de Coordinadora ya no llega a logs ni a `request_failures`.** Rastreo y V-4 siguen abiertos.
   Sin migración; rama `feature/coordinadora-cancel-guide-595`, tarjeta https://trello.com/c/uXtk2WI3.
 - 2026-12-21 — **Prender mayorista crea la «Lista base» (0 %) en tenants sin ninguna lista, y la migración la agrega a los que ya lo tenían: el alta de un distribuidor ya no falla por `no-price-lists`.**
