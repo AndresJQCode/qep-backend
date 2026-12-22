@@ -101,6 +101,7 @@ internal static class ProjectsRegistration
             ICommandHandler<Modules.Projects.Application.RemoveProjectChargePaymentCommand, Modules.Projects.Application.ProjectChargeDto>,
             Modules.Projects.Application.RemoveProjectChargePaymentHandler>();
         services.AddScoped<Modules.Projects.Application.ProjectBillingPlanReader>();
+        services.AddScoped<Modules.Projects.Application.ProjectAdvanceReader>();
         services.AddScoped<Modules.Projects.Application.ProjectChargeComposer>();
         services.AddScoped<Modules.Projects.Application.ProjectChargeWriter>();
         services.AddScoped<

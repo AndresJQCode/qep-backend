@@ -519,6 +519,47 @@ internal sealed class FakeProjectChargeNumberGenerator : IProjectChargeNumberGen
     }
 }
 
+/// <summary>Las exigencias del anticipo quitadas, en memoria (tarjeta 638). La consulta de verdad es SQL y se prueba contra Postgres
+/// (<c>ProjectAdvancePersistenceTests</c>).</summary>
+internal sealed class FakeProjectAdvanceWaiverRepository : IProjectAdvanceWaiverRepository
+{
+    public List<ProjectAdvanceWaiver> Stored { get; } = [];
+
+    /// <summary>Cuántas veces se preguntó: sin la exigencia no se pregunta.</summary>
+    public int Calls { get; private set; }
+
+    public Task<IReadOnlySet<Guid>> ListProjectIdsAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken)
+    {
+        Calls++;
+        IReadOnlySet<Guid> ids = Stored
+            .Where(waiver => waiver.TenantId == tenantId && projectIds.Contains(waiver.ProjectId))
+            .Select(waiver => waiver.ProjectId)
+            .ToHashSet();
+        return Task.FromResult(ids);
+    }
+
+    public void Add(ProjectAdvanceWaiver waiver) => Stored.Add(waiver);
+}
+
+/// <summary>La lectura del anticipo armada con los dobles de borde (el plan, los cobros y las exigencias quitadas): lo que las pruebas
+/// que no miran el anticipo necesitan sin repetir el constructor.</summary>
+internal static class TestAdvanceReader
+{
+    public static ProjectAdvanceReader Create(
+        IProjectsBillingPlanSource? plans = null,
+        IProjectChargeRepository? charges = null,
+        IProjectAdvanceWaiverRepository? waivers = null)
+    {
+        plans ??= new FakeProjectsBillingPlanSource();
+        return new(
+            new ProjectBillingPlanReader(plans, new FakeTenantDefaultCurrency()),
+            plans,
+            charges ?? new FakeProjectChargeRepository(),
+            waivers ?? new FakeProjectAdvanceWaiverRepository());
+    }
+}
+
 /// <summary>La moneda por defecto de la empresa, fija por prueba.</summary>
 internal sealed class FakeTenantDefaultCurrency(string currency = "COP") : ITenantDefaultCurrency
 {

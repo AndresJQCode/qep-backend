@@ -310,7 +310,8 @@ public sealed record MoveProjectStoryCommand(
 
 /// <summary>
 /// Mueve una historia a cualquier columna, también hacia atrás (spec 2026-12-19, P13). El mismo orden que la edición: validador,
-/// membresía, proyecto 404, historia 404, versión 412, 422 <c>paused</c>. Mover a la columna en que ya está no sube la versión, ni audita, ni guarda. El
+/// membresía, proyecto 404, historia 404, versión 412, 422 <c>paused</c> y, al final, 422 <c>advance_unpaid</c> en <c>column</c> si la entrada es a
+/// «En progreso» y el proyecto espera el anticipo (tarjeta 638; <see cref="ProjectAdvanceReader"/>). Mover a la columna en que ya está no sube la versión, ni audita, ni guarda. El
 /// avance del proyecto (<c>storiesDone</c>) se cuenta en SQL al leer: no hay contador que mantener.
 /// </summary>
 public sealed class MoveProjectStoryHandler(
@@ -322,7 +323,8 @@ public sealed class MoveProjectStoryHandler(
     IProjectsAuditPublisher auditPublisher,
     IValidator<MoveProjectStoryRequest> validator,
     ProjectsCaller caller,
-    ProjectStoryDetailComposer composer)
+    ProjectStoryDetailComposer composer,
+    ProjectAdvanceReader advances)
     : ICommandHandler<MoveProjectStoryCommand, ProjectStoryResult>
 {
     private static readonly string[] ChangedFields = ["column"];
@@ -343,9 +345,13 @@ public sealed class MoveProjectStoryHandler(
             throw new InvalidOperationException("The validator accepted a column that is not a StoryColumn name.");
         }
 
+        // El anticipo sólo se lee al entrar a «En progreso» desde otra columna: las demás no lo consultan. La regla la aplica el agregado.
+        var advancePending = column == StoryColumn.InProgress
+            && story.Column != column
+            && await advances.FindPendingAsync(command.TenantId, project, cancellationToken) is not null;
+
         var now = clock.UtcNow;
-        // El anticipo se consulta desde el paso de los casos de uso: hasta entonces nada bloquea.
-        if (project.MoveStory(story.Id, column, false, actorMemberId, now))
+        if (project.MoveStory(story.Id, column, advancePending, actorMemberId, now))
         {
             auditPublisher.Publish(
                 command.TenantId,
