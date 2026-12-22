@@ -402,8 +402,7 @@ public sealed class Distributor
         Status == DistributorStatus.Invited
         && Invitation.EmailProofHash is { } stored
         && CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(stored), Encoding.ASCII.GetBytes(emailProofHash))
-        && !string.IsNullOrWhiteSpace(email)
-        && NormalizeEmail(email) == Email;
+        && InvitedEmailMatches(email);
 
     /// <summary>
     /// Deja constancia de que una aceptación va a escribir en otros módulos; se confirma <b>antes</b> de esa primera escritura.
