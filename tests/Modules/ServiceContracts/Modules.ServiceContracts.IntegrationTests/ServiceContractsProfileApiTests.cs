@@ -198,7 +198,8 @@ public sealed class ServiceContractsProfileApiTests
     }
 
     // La guarda de «un cliente inactivo no recibe un perfil nuevo» (billing.customer.inactive) es del handler y se prueba sin host en
-    // UpsertCustomerProfileHandlerTests (Modules.ServiceContracts.UnitTests). Esta prueba ejercita el candado real.
+    // UpsertCustomerProfileHandlerTests (Modules.ServiceContracts.UnitTests). Esta prueba comprueba, con el host real, que editar el perfil
+    // que ya existía de un cliente inactivo sigue funcionando (no hay referencia nueva, así que el segundo PUT no toma el candado).
     [Fact]
     public async Task PutOnTheExistingProfileOfAnInactiveCustomerStillWorks()
     {

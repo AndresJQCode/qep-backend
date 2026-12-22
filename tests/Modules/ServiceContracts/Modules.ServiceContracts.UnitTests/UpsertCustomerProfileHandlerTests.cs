@@ -9,7 +9,8 @@ namespace Modules.ServiceContracts.UnitTests;
 /// <summary>
 /// <see cref="UpsertCustomerProfileHandler"/> con puertos dobles. La guarda del cliente inactivo es una decisión del handler (tarjeta 587:
 /// bajo el candado se exige que esté activo, y sin la guarda el 422 diría que el cliente no existe), así que se prueba sin host ni base.
-/// Que el candado real la respete en la carrera con la fusión lo prueba <c>ServiceContractsProfileApiTests</c>.
+/// La carrera real contra la fusión no se prueba en ServiceContracts: el candado es el de <c>CustomerReferenceLock.Protocol</c> y lo cubren
+/// <c>CustomerReferenceLockTests</c> y las carreras de los otros módulos con la fusión real por HTTP.
 /// </summary>
 public sealed class UpsertCustomerProfileHandlerTests
 {
