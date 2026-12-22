@@ -254,6 +254,30 @@ public sealed class HrBirthdayDeliveryTests
         Assert.All(rows, row => Assert.Equal(("Pending", null), (row.Status, row.ResultCode)));
     }
 
+    // Card 621 (CA-4): the rows of a tenant being deleted are the oldest (the claim orders by created_at, which the seed computes as
+    // expiresAt - 10 h), so without the exclusion in the claim they would fill the whole batch every time and the others would never get a turn.
+    [Fact]
+    public async Task ManyRowsOfATenantBeingDeletedDoNotHoldBackTheOthers()
+    {
+        await using var rig = await Rig.StartAsync();
+        for (var index = 0; index < HrBirthdayDeliveryProcessor.BatchSize; index++)
+        {
+            await rig.SeedAsync(HrBirthdayDeliveryChannels.Email, expiresAt: T0.AddHours(1).AddSeconds(index));
+        }
+
+        var otherTenant = Guid.CreateVersion7();
+        await rig.SeedAsync(HrBirthdayDeliveryChannels.Email, expiresAt: T0.AddHours(10), tenantId: otherTenant);
+        await rig.RequestDeletionAsync();
+
+        await rig.RunAsync(T0);
+
+        Assert.Single(rig.Email.Sent);
+        var stuck = await DeliveriesAsync(rig.ConnectionString, rig.TenantId);
+        Assert.Equal(HrBirthdayDeliveryProcessor.BatchSize, stuck.Count);
+        Assert.All(stuck, row => Assert.Equal(("Pending", null), (row.Status, row.ResultCode)));
+        Assert.Equal("Sent", Assert.Single(await DeliveriesAsync(rig.ConnectionString, otherTenant)).Status);
+    }
+
     [Fact]
     public async Task AttemptsExhaustedFails()
     {
@@ -397,12 +421,13 @@ public sealed class HrBirthdayDeliveryTests
             DateTimeOffset? expiresAt = null,
             int attempts = 0,
             string? payload = null,
-            TaskNoticeRecipient? recipient = null)
+            TaskNoticeRecipient? recipient = null,
+            Guid? tenantId = null)
         {
             var member = Guid.CreateVersion7();
             var id = await SeedDeliveryAsync(
                 ConnectionString,
-                TenantId,
+                tenantId ?? TenantId,
                 member,
                 channel,
                 channel == "whatsapp" ? ConnectionId : null,

@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using Modules.Notifications.Application;
 using Modules.Notifications.Domain;
 using Modules.Notifications.Infrastructure.Persistence;
+using Modules.Tenancy.Application;
 
 namespace Modules.Notifications.Infrastructure.Push;
 
@@ -18,6 +19,10 @@ namespace Modules.Notifications.Infrastructure.Push;
 /// deliveries with a bell entry or a conversation; a failure to ask counts as «not connected»: a repeated push is a nuisance, one that never goes out defeats the feature), whether the bell entry was already read, and
 /// whether there is any device. It never sends to a device of another member: devices are read by tenant and member. A crash between the
 /// send and the save can repeat a push; the app absorbs it (same tag), and FCM does not dedupe.
+///
+/// <para>A row of a tenant with a requested deletion (<see cref="ITenantDeletionState"/>, no cache) is left untouched, before anything else, and
+/// its tenant is left out of the claim for the rest of the pass so it cannot fill the batches of the others (<see cref="LeasedClaimLoop"/>, which
+/// also takes a fresh lease on every lap).</para>
 ///
 /// <para>A row that throws is logged, keeps its claim (retried after the lease, up to <see cref="MaxAttempts"/>) and never stops the
 /// others. With <c>Provider = off</c> no row is ever written and this does nothing.</para>
@@ -59,7 +64,7 @@ internal partial class PushDeliveryProcessor(IServiceScopeFactory scopeFactory, 
         return await RunAsync(scope.ServiceProvider, now, cancellationToken) == BatchSize;
     }
 
-    /// <returns>How many rows this pass claimed. Internal for the tests, which pass their own clock.</returns>
+    /// <returns>How many rows the last claim of this pass took; a full batch means there may be more. Internal for the tests, which pass their own clock.</returns>
     internal async Task<int> RunAsync(DateTimeOffset now, CancellationToken cancellationToken)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
@@ -77,44 +82,39 @@ internal partial class PushDeliveryProcessor(IServiceScopeFactory scopeFactory, 
         }
 
         var dbContext = services.GetRequiredService<NotificationsDbContext>();
-        // The lease end doubles as this pass's ownership token (see TaskNoticeEscalationProcessor): truncated to the microseconds Postgres stores.
-        var leaseEnd = ToMicroseconds((now + Lease).ToUniversalTime());
-        var claimed = await ClaimAsync(dbContext, now, leaseEnd, cancellationToken);
-        foreach (var id in claimed)
-        {
-            try
-            {
-                await ProcessAsync(services, dbContext, id, now, leaseEnd, cancellationToken);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception exception)
-            {
-                LogRowFailed(logger, id, exception);
-            }
-            finally
-            {
-                dbContext.ChangeTracker.Clear();
-            }
-        }
-
-        return claimed.Count;
+        // The pass's clock only measures how long it has taken (see LeasedClaimLoop): `now` is the caller's.
+        var clock = services.GetRequiredService<IClock>();
+        var startedAt = clock.UtcNow;
+        return await LeasedClaimLoop.RunAsync(
+            services.GetRequiredService<ITenantDeletionState>(),
+            BatchSize,
+            now,
+            () => clock.UtcNow - startedAt,
+            Lease,
+            (lapNow, leaseEnd, excluded, token) => ClaimAsync(dbContext, lapNow, leaseEnd, excluded, token),
+            (id, lapNow, leaseEnd, token) => ProcessAsync(services, dbContext, id, lapNow, leaseEnd, token),
+            (id, exception) => LogRowFailed(logger, id, exception),
+            dbContext.ChangeTracker.Clear,
+            cancellationToken);
     }
 
-    private static async Task<IReadOnlyList<Guid>> ClaimAsync(
-        NotificationsDbContext dbContext, DateTimeOffset now, DateTimeOffset leaseEnd, CancellationToken cancellationToken)
+    private static async Task<IReadOnlyList<LeasedClaimLoop.ClaimedRow>> ClaimAsync(
+        NotificationsDbContext dbContext,
+        DateTimeOffset now,
+        DateTimeOffset leaseEnd,
+        Guid[] excludedTenants,
+        CancellationToken cancellationToken)
     {
         var utcNow = now.ToUniversalTime();
         return await dbContext.Database
-            .SqlQuery<Guid>(
+            .SqlQuery<LeasedClaimLoop.ClaimedRow>(
                 $"""
                 UPDATE notifications.push_deliveries SET claimed_until = {leaseEnd}, attempts = attempts + 1
                 WHERE id IN (SELECT id FROM notifications.push_deliveries
                              WHERE status = 'Pending' AND (claimed_until IS NULL OR claimed_until < {utcNow})
+                               AND tenant_id <> ALL({excludedTenants})
                              ORDER BY created_at LIMIT {BatchSize} FOR UPDATE SKIP LOCKED)
-                RETURNING id AS "Value"
+                RETURNING id AS "Id", tenant_id AS "TenantId"
                 """)
             .ToListAsync(cancellationToken);
     }
@@ -285,9 +285,6 @@ internal partial class PushDeliveryProcessor(IServiceScopeFactory scopeFactory, 
             cancellationToken);
         return affected == 1;
     }
-
-    private static DateTimeOffset ToMicroseconds(DateTimeOffset value) =>
-        new(value.UtcTicks - (value.UtcTicks % 10), TimeSpan.Zero);
 
     // A push without a title is worth more than none (same criterion as presence): a failed lookup is logged and the push goes without
     // the name. A conversation without a name, or of another tenant, is not in the result: the app then says «un contacto».
