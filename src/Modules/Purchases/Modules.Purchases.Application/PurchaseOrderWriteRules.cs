@@ -43,6 +43,12 @@ internal sealed class PurchaseOrderWriteRules : AbstractValidator<IPurchaseOrder
 
     public const int Scale = 2;
 
+    /// <summary>
+    /// El tope de una cantidad (y de la suma de una línea): <c>numeric(10,2)</c> deja 8 enteros, así que 10^8 ya no cabe. Se deriva
+    /// de la precisión y la escala para no repetir el 100 000 000 a mano.
+    /// </summary>
+    public static readonly decimal QuantityLimit = (decimal)Math.Pow(10, QuantityPrecision - Scale);
+
     /// <summary>La tasa de una retención: <c>numeric(6,3)</c>, de 0 a 100 con hasta tres decimales (0,966 %).</summary>
     public const int RatePrecision = 6;
 

@@ -85,6 +85,34 @@ internal sealed class FakePurchaseOrderRepository : IPurchaseOrderRepository
         return Task.FromResult<IReadOnlyList<PurchaseSummary>>(
             Summaries.Where(summary => variantIds.Contains(summary.VariantId)).ToList());
     }
+
+    /// <summary>Cada búsqueda del borrador (tarjeta 617): quién, de qué proveedor, de qué modo y en qué moneda.</summary>
+    public List<(Guid TenantId, Guid MemberId, Guid SupplierId, Guid? SupplierTenantId, string Currency)> DraftRequests { get; } = [];
+
+    // Las mismas reglas que la consulta real: sólo el borrador de quien llama, de ese proveedor, de esa moneda y de ese modo (una
+    // externa con una línea sin variante propia no sirve), el más reciente.
+    public Task<PurchaseOrder?> FindLatestDraftForUpdateAsync(
+        Guid tenantId,
+        Guid memberId,
+        Guid supplierId,
+        Guid? supplierTenantId,
+        string currency,
+        CancellationToken cancellationToken)
+    {
+        DraftRequests.Add((tenantId, memberId, supplierId, supplierTenantId, currency));
+        return Task.FromResult(
+            Orders
+                .Where(order => order.TenantId == tenantId
+                    && order.CreatedByMemberId == memberId
+                    && order.SupplierId == supplierId
+                    && order.Status == PurchaseOrderStatus.Draft
+                    && order.Currency == currency
+                    && order.SupplierTenantId == supplierTenantId
+                    && (order.IsLinked || order.Lines.All(line => line.VariantId is not null)))
+                .OrderByDescending(order => order.CreatedAt)
+                .ThenByDescending(order => order.Id.Value)
+                .FirstOrDefault());
+    }
 }
 
 internal sealed class FakePurchaseOrderNumbers : IPurchaseOrderNumberGenerator
@@ -392,4 +420,10 @@ internal sealed class FakePurchasesProductImages : IPurchasesProductImages
 
         return Fails ? throw new InvalidOperationException("Storage is down.") : Task.CompletedTask;
     }
+}
+
+/// <summary>La moneda por defecto del tenant (tarjeta 617: contra cuál se llama «otra moneda» en las ofertas).</summary>
+internal sealed class FakeTenantDefaultCurrency(string currency = "COP") : ITenantDefaultCurrency
+{
+    public Task<string> GetAsync(Guid tenantId, CancellationToken cancellationToken) => Task.FromResult(currency);
 }

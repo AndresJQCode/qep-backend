@@ -23,7 +23,7 @@ public sealed class ProductSuppliersReaderTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private ProductSuppliersReader Reader() => new(_catalog, _links, _suppliers, _wholesale, _orders, _receipts);
+    private ProductSuppliersReader Reader() => new(_catalog, _links, _suppliers, new SupplierProductCostReader(_wholesale), _orders, _receipts);
 
     private Guid AddWholesaler(string name, Guid? tenant = null, bool isActive = true)
     {

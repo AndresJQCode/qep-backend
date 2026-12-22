@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-22 — **Compras compara proveedores de un producto y lo lleva al borrador de otro: `GET /purchases/variants/{variantId}/offers`, `otherSupplierCount` en el catálogo del proveedor y `POST /purchases/orders/draft-lines` con candado por persona y proveedor.**
+  Sin migración ni permiso nuevo; rama `feature/purchases-compare-suppliers-617`, tarjeta https://trello.com/c/Agz1aGtA.
 - 2026-12-22 — **El precio de una cotización de proyecto guarda el día de corte del cobro por horas (`cutDay`) y si el trabajo espera el anticipo (`advanceRequired`) en `PUT …/pricing`, su vista previa y el detalle.**
   Sin migración (jsonb `project_plan_pricing`); rama `feature/project-quotation-cut-advance-637`, tarjeta https://trello.com/c/cYJqbQol.
 - 2026-12-22 — **Proyectos muestra el plan de cobro: `GET /projects/{id}/billing` con el permiso nuevo `projects.billing.manage` (de fábrica sólo `admin`), con los hitos y el soporte congelados al aprobar la cotización; sin tabla ni migración.**

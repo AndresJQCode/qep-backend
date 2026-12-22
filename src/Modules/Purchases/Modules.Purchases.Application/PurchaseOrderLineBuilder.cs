@@ -101,6 +101,9 @@ public sealed class PurchaseOrderLineBuilder(
         }
     }
 
+    internal static PurchasesDomainException LineNotInCatalog(Guid variantId) =>
+        new(PurchasesErrorCodes.LineNotInCatalog, $"Variant '{variantId}' is not in the catalog.");
+
     internal static PurchasesDomainException SupplierInactive() =>
         new(PurchasesErrorCodes.SupplierInactive, "The supplier is inactive.");
 
@@ -126,8 +129,7 @@ public sealed class PurchaseOrderLineBuilder(
         {
             if (!variants.TryGetValue(line.VariantId, out var variant))
             {
-                throw new PurchasesDomainException(
-                    PurchasesErrorCodes.LineNotInCatalog, $"Variant '{line.VariantId}' is not in the catalog.");
+                throw LineNotInCatalog(line.VariantId);
             }
 
             drafts.Add(new PurchaseOrderLineDraft(

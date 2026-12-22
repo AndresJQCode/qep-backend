@@ -190,6 +190,9 @@ public sealed class PurchaseOrderLine
         ConfirmedListUnitPrice = listUnitPrice;
     }
 
+    /// <summary>Tarjeta 617: suma cantidad pedida a la línea de un borrador; el costo y la foto de la lista no cambian.</summary>
+    internal void AddQuantity(decimal quantity) => Quantity = (Quantity ?? 0m) + quantity;
+
     internal void LinkToCatalog(Guid variantId, bool created)
     {
         VariantId = variantId;
