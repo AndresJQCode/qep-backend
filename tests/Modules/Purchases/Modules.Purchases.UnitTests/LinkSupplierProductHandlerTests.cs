@@ -339,7 +339,7 @@ public sealed class LinkSupplierProductHandlerTests
         Assert.Null(link.SupplierVariantId);
         Assert.Equal(
             (TenantId, supplierId, own.VariantId, "TA-10", 12500m, "COP", true),
-            (link.TenantId, link.SupplierId, link.VariantId!.Value, link.SupplierCode, link.UnitCost, link.Currency, link.IsPreferred));
+            (link.TenantId, link.SupplierId, link.VariantId!.Value, link.SupplierCode, link.Cost?.UnitCost, link.Cost?.Currency, link.IsPreferred));
         Assert.Equal(
             new SupplierProductDto(
                 link.Id.Value, supplierId, null, new OwnProductDto(own.VariantId, "SEG-008", "Guante nitrilo M (par)", false)),
@@ -391,6 +391,22 @@ public sealed class LinkSupplierProductHandlerTests
         Assert.Equal(["UnitCost"], tooPrecise.Errors.Select(failure => failure.PropertyName).Distinct());
         Assert.Equal(["SupplierCode"], longCode.Errors.Select(failure => failure.PropertyName).Distinct());
         Assert.Equal(["VariantId"], noVariant.Errors.Select(failure => failure.PropertyName).Distinct());
+        Assert.Empty(_links.Links);
+    }
+
+    // Tarjeta 680, CA-3: «costo y moneda obligatorios» se escribe una vez (AddRequiredTo) y la edición dice lo mismo.
+    [Fact]
+    public async Task AnExternalWithoutCostAndCurrencySaysBothAreRequired()
+    {
+        var own = _catalog.Add("SEG-008", "Guante nitrilo M (par)", 19m);
+        var supplierId = AddExternalSupplier();
+
+        var error = await Assert.ThrowsAsync<ValidationException>(() =>
+            Handler().HandleAsync(ExternalCommand(supplierId, own.VariantId, cost: null, currency: null), Ct));
+
+        Assert.Equal(
+            [("UnitCost", "The unit cost is required."), ("Currency", "The currency is required.")],
+            error.Errors.Select(failure => (failure.PropertyName, failure.ErrorMessage)));
         Assert.Empty(_links.Links);
     }
 
@@ -446,7 +462,7 @@ public sealed class LinkSupplierProductHandlerTests
 
         Assert.Equal(new OwnProductDto(own.VariantId, "SEG-008", "Guante nitrilo M (par)", false), error.OwnProduct);
         Assert.Single(_links.Links);
-        Assert.Equal(12500m, _links.Links[0].UnitCost);
+        Assert.Equal(12500m, _links.Links[0].Cost?.UnitCost);
     }
 
     [Fact]
@@ -455,7 +471,7 @@ public sealed class LinkSupplierProductHandlerTests
         var own = _catalog.Add("SEG-008", "Guante nitrilo M (par)", 19m);
         var supplierId = AddExternalSupplier();
         _unitOfWork.OnSave = () => _links.Links.Add(
-            SupplierProduct.ForExternal(TenantId, supplierId, own.VariantId, "TA-10", 12500m, "COP", PurchaseOrderTestData.Now));
+            SupplierProduct.ForExternal(TenantId, supplierId, own.VariantId, "TA-10", SupplierCost.From(12500m, "COP"), PurchaseOrderTestData.Now));
         _unitOfWork.SaveFailure = new SupplierProductLinkConflictException(new InvalidOperationException("unique"));
 
         var error = await Assert.ThrowsAsync<SupplierProductAlreadyLinkedException>(() =>
@@ -476,6 +492,33 @@ public sealed class LinkSupplierProductHandlerTests
             Command(_wholesaleItem.VariantId, own.VariantId) with { Currency = "COP" },
             Command(_wholesaleItem.VariantId, own.VariantId) with { UnitCost = 8500m, Currency = "COP" },
         })
+        {
+            var error = await Assert.ThrowsAsync<PurchasesDomainException>(() => Handler().HandleAsync(command, Ct));
+            Assert.Equal(PurchasesErrorCodes.SupplierProductCostFromWholesaler, error.Code);
+        }
+
+        Assert.Empty(_links.Links);
+        Assert.Equal(0, _unitOfWork.Saves);
+    }
+
+    // Tarjeta 680, CA-2: igual que el PUT, el costo presente de un mayorista es cost_from_wholesaler antes que cualquier error de forma.
+    [Fact]
+    public async Task ACostOnAWholesalerIsCostFromWholesalerEvenIfTheBodyIsInvalid()
+    {
+        var own = _catalog.Add("SEG-008", "Guante nitrilo M (par)", 19m);
+        var invalidBodies = new[]
+        {
+            // Sin destino, con los dos destinos y con código del proveedor: errores de forma que antes ganaban.
+            Command(_wholesaleItem.VariantId) with { UnitCost = 11900m },
+            Command(_wholesaleItem.VariantId, own.VariantId, name: "Guante", code: "G-1") with { UnitCost = 11900m },
+            Command(_wholesaleItem.VariantId, own.VariantId) with { Currency = "COP", SupplierCode = "OTRO" },
+            // Un costo que no cabe o una moneda desconocida: ya respondían así.
+            Command(_wholesaleItem.VariantId, own.VariantId) with { UnitCost = 0m },
+            Command(_wholesaleItem.VariantId, own.VariantId) with { UnitCost = 10.123m },
+            Command(_wholesaleItem.VariantId, own.VariantId) with { Currency = "XXX" },
+        };
+
+        foreach (var command in invalidBodies)
         {
             var error = await Assert.ThrowsAsync<PurchasesDomainException>(() => Handler().HandleAsync(command, Ct));
             Assert.Equal(PurchasesErrorCodes.SupplierProductCostFromWholesaler, error.Code);

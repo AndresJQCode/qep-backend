@@ -43,7 +43,7 @@ public sealed class ProductSuppliersReaderTests
         _links.Seed(SupplierProduct.LinkedTo(TenantId, supplierId, supplierVariantId, code, variantId, Now));
 
     private SupplierProduct LinkExternal(Guid supplierId, Guid variantId, decimal cost = 12500m, string? code = "TA-10") =>
-        _links.Seed(SupplierProduct.ForExternal(TenantId, supplierId, variantId, code, cost, "COP", Now));
+        _links.Seed(SupplierProduct.ForExternal(TenantId, supplierId, variantId, code, SupplierCost.From(cost, "COP"), Now));
 
     private async Task<ProductSuppliersDto> ReadAsync() =>
         (await Reader().ReadAsync(TenantId, _productId, Ct))!;
@@ -72,7 +72,7 @@ public sealed class ProductSuppliersReaderTests
         var supplierId = AddWholesaler("Mayorista Central");
         var item = _wholesale.Add("001", 14000m, 15m, 11900m, 19m);
         var link = LinkWholesaler(supplierId, item.VariantId, variant.VariantId, "001");
-        link.Edit("001", 777m, "USD", Now.AddHours(1));
+        link.Edit("001", SupplierCost.From(777m, "USD"), Now.AddHours(1));
         _wholesale.HiddenVariants.Add(item.VariantId);
 
         var result = await ReadAsync();
@@ -135,7 +135,7 @@ public sealed class ProductSuppliersReaderTests
         // Un mayorista que se desvinculó: ya no es de lista, así que manda el costo de su fila.
         var unlinkedId = AddExternal("Mayorista que se fue");
         var withCost = LinkWholesaler(unlinkedId, Guid.CreateVersion7(), variant.VariantId, "OLD-1");
-        withCost.Edit("OLD-1", 9000m, "COP", Now.AddHours(1));
+        withCost.Edit("OLD-1", SupplierCost.From(9000m, "COP"), Now.AddHours(1));
         var recentlyUnlinkedId = AddExternal("Otro que se fue");
         LinkWholesaler(recentlyUnlinkedId, Guid.CreateVersion7(), variant.VariantId, "OLD-2");
         LinkExternal(externalId, variant.VariantId, 12500.5m, code: null);

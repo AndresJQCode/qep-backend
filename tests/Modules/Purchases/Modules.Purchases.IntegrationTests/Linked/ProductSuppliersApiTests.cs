@@ -1,8 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using BuildingBlocks.Application;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Purchases.Application;
 using Modules.Purchases.Domain;
+using Modules.Tenancy.Infrastructure.Persistence;
 using Qep.Testing;
 using static Modules.Purchases.IntegrationTests.PurchasesApiHarness;
 
@@ -793,6 +797,95 @@ public sealed class ProductSuppliersApiTests(SharedPurchasesHost host) : IClassF
         Assert.Equal("Confirmed", confirmed.Status);
         var row = Assert.Single((await ListAsync(world.Buyer, buyerTenant, await ProductOfAsync(variantId))).Items);
         Assert.Equal(((string?)null, 7000m, "COP", true, supplierId), (row.SupplierCode, row.UnitCost, row.Currency, row.IsPreferred, row.Supplier.Id));
+    }
+
+    // Tarjeta 680, CA-1: el proveedor se vinculó con un mayorista después de enviar la orden externa. Confirmarla responde bien y no deja
+    // un vínculo externo para un mayorista vinculado (el POST de vínculos lo rechazaría con 422).
+    [Fact]
+    public async Task ConfirmingAfterTheSupplierWasLinkedCreatesNoLink()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        var buyerTenant = world.BuyerTenant.TenantId;
+        var variantId = await CreateVariantAsync(world.Buyer, buyerTenant, "SEG-008", "Guante nitrilo M (par)", null);
+        var supplierId = await CreateSupplierAsync(world.Buyer, buyerTenant, "Textiles Andinos");
+        var draft = await CreateOrderAsync(world.Buyer, buyerTenant, OrderBody(supplierId, (variantId, 5m, 9000m)));
+        var sent = await TransitionAsync(world.Buyer, buyerTenant, draft, "send");
+        // Se vincula después de enviar: apunta a otro tenant, como lo deja la aceptación de una invitación.
+        var stranger = await LinkedPurchasesHarness.NewTenantAsync(Factory, "otro-mayorista");
+        await ExecuteAsync(
+            Factory, $"UPDATE suppliers.suppliers SET linked_tenant_id = {stranger.TenantId} WHERE id = {supplierId}");
+
+        var response = await WriteAsync(
+            world.Buyer,
+            HttpMethod.Post,
+            $"{OrderUrl(buyerTenant, sent.Id)}/confirm",
+            sent.Version,
+            ConfirmBody((sent.Lines[0].Id, 5m, 9500m)));
+
+        Assert.True(response.IsSuccessStatusCode, await BodyAsync(response));
+        Assert.Empty((await ListAsync(world.Buyer, buyerTenant, await ProductOfAsync(variantId))).Items);
+    }
+
+    // Tarjeta 680, CA-5: quitar el preferido se turna con el alta de otro vínculo de la misma variante. El DELETE de A queda detenido en su
+    // fila (la tiene otra transacción) con el candado de la variante ya tomado; el alta de B espera ese candado, así que cuando A se va B
+    // ve la variante vacía y queda preferido. Sin el candado en el DELETE, B no esperaría, vería a A y quedaría sin preferencia.
+    [Fact]
+    public async Task ALinkAddedWhileThePreferredIsRemovedBecomesPreferred()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        var buyerTenant = world.BuyerTenant.TenantId;
+        var variantId = await CreateVariantAsync(world.Buyer, buyerTenant, "SEG-008", "Guante nitrilo M (par)", null);
+        var productId = await ProductOfAsync(variantId);
+        var firstSupplier = await CreateSupplierAsync(world.Buyer, buyerTenant, "Textiles Andinos");
+        var secondSupplier = await CreateSupplierAsync(world.Buyer, buyerTenant, "Hilos del Sur");
+        await InsertExternalAsync(buyerTenant, firstSupplier, variantId, "TA-10", 12500m, "COP", preferred: true);
+        var preferred = Assert.Single((await ListAsync(world.Buyer, buyerTenant, productId)).Items);
+
+        // Otra transacción tiene la fila de A: quien intente borrarla se detiene ahí.
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<TenancyDbContext>().Database;
+        await using var holder = await database.BeginTransactionAsync(Ct);
+        await database.ExecuteSqlAsync($"SELECT 1 FROM purchases.supplier_products WHERE id = {preferred.Id} FOR UPDATE", Ct);
+
+        var delete = SendAsync(world.Buyer, HttpMethod.Delete, LinkUrl(buyerTenant, preferred.Id), preferred.Version);
+        await WaitUntilAsync(
+            delete,
+            $"""
+            SELECT count(*)::int AS "Value" FROM pg_stat_activity
+            WHERE wait_event_type = 'Lock' AND query ILIKE '%FROM purchases.supplier_products%FOR UPDATE%'
+            """,
+            "The delete never stopped on the row of the link.");
+        var post = SendAsync(
+            world.Buyer, HttpMethod.Post, $"/api/v1/tenants/{buyerTenant}/purchases/supplier-products", null,
+            ExternalBody(secondSupplier, variantId, "HS-1", 9000m));
+        var variantKey = $"{buyerTenant:D}:{variantId:D}";
+        await WaitUntilAsync(
+            post,
+            $"""
+            SELECT count(*)::int AS "Value" FROM pg_locks
+            WHERE locktype = 'advisory' AND NOT granted AND classid::bigint = {AdvisoryLockNamespaces.SupplierProductVariant}
+              AND objid::bigint = (hashtext({variantKey})::bigint & 4294967295)
+            """,
+            "The create never stopped on the lock of the variant.");
+        await holder.CommitAsync(Ct);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await delete).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await post).StatusCode);
+        var row = Assert.Single((await ListAsync(world.Buyer, buyerTenant, productId)).Items);
+        Assert.Equal((secondSupplier, "HS-1", true), (row.Supplier.Id, row.SupplierCode, row.IsPreferred));
+    }
+
+    // Espera, sondeando la base y sin una pausa fija, a que la consulta dé más de 0, o a que la petición ya haya terminado (sin esperar):
+    // en ese caso la aserción de quien llama dice qué se rompió.
+    private async Task WaitUntilAsync(Task request, FormattableString probe, string timeoutMessage)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        while (!request.IsCompleted && await ScalarAsync<int>(Factory, probe) == 0)
+        {
+            Assert.False(timeout.IsCancellationRequested, timeoutMessage);
+            await Task.Delay(TimeSpan.FromMilliseconds(50), Ct);
+        }
     }
 
     // Aprueba una orden del mayorista y deja que Compras procese el evento: la orden queda confirmada.
