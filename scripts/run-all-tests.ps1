@@ -153,7 +153,7 @@ foreach ($p in $projects) {
     # Sin tubería de PowerShell: una tubería espera a que se cierre la salida, y el ejecutable de pruebas que sobrevive a
     # un cuelgue cortado la deja abierta, así que la corrida entera se quedaría esperando. Start-Process le da al proceso
     # un archivo, y WaitForExit espera sólo a `dotnet test`.
-    $arguments = @("test", $p.FullName, "--no-build", "-nologo", "--logger", "trx;LogFileName=$name.trx", "--results-directory", $dir) + $hang + $threads + $containers.TestArguments
+    $arguments = Get-SuiteTestArguments -Base @("test", $p.FullName, "--no-build", "-nologo", "--logger", "trx;LogFileName=$name.trx", "--results-directory", $dir) -Hang $hang -Threads $threads -Containers $containers
     $quoted = @($arguments | ForEach-Object { if ($_ -match '\s') { "`"$_`"" } else { $_ } })
     $process = Start-Process dotnet -ArgumentList $quoted -NoNewWindow -PassThru `
         -RedirectStandardOutput (Join-Path $dir "output.log") -RedirectStandardError (Join-Path $dir "error.log")
