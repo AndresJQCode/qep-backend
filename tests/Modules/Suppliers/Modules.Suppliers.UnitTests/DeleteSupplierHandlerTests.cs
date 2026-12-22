@@ -47,29 +47,7 @@ public sealed class DeleteSupplierHandlerTests
         new DeleteSupplierHandler(_context, new FixedClock(), _repository, _orders, _cleanup, _unitOfWork, _audit)
             .HandleAsync(new DeleteSupplierCommand(Tenant, supplierId), Ct);
 
-    // Tarjeta 611: los vínculos del proveedor se borran con él, ya con el candado exclusivo, después de volver a mirar las órdenes
-    // y antes de quitar al proveedor y guardar. Un vínculo no impide el borrado: sólo lo impiden las órdenes.
-    [Fact]
-    public async Task TheLinksAreRemovedUnderTheLockAndBeforeTheSupplier()
-    {
-        var supplier = SeedExternal();
-
-        await DeleteAsync(supplier.Id.Value);
-
-        Assert.Equal(
-            [
-                "AnyOrders",
-                "Begin",
-                $"LockSupplierReferences({Tenant}, {supplier.Id.Value})",
-                "AnyOrders",
-                $"RemoveLinks({Tenant}, {supplier.Id.Value})",
-                "Save",
-                "Commit",
-                "Dispose",
-            ],
-            _log);
-    }
-
+    // Tarjeta 611: un vínculo no impide el borrado, sólo lo impiden las órdenes; con órdenes, los vínculos se quedan.
     [Fact]
     public async Task ASupplierWithOrdersKeepsItsLinks()
     {

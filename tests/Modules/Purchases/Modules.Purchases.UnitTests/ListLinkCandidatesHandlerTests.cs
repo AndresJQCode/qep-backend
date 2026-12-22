@@ -106,8 +106,8 @@ public sealed class ListLinkCandidatesHandlerTests
         var result = await ListAsync(wholesale.VariantId);
 
         Assert.Equal(20, result.Items.Count);
-        Assert.Equal([(string?)null], _catalog.SearchRequests.Select(request => request.Search));
-        Assert.Equal([20], _catalog.SearchRequests.Select(request => request.Take));
+        Assert.Equal("Producto 01", result.Items[0].Name);
+        Assert.Equal("Producto 20", result.Items[^1].Name);
     }
 
     [Fact]

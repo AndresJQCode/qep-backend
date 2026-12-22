@@ -62,7 +62,7 @@ public sealed class SupplierProductCleanupTests(SharedPurchasesHost host) : ICla
         Assert.Equal(1, await LinksOfSupplierAsync(buyerTenant, otherSupplier));
     }
 
-    // Por SQL: la ruta que crea vínculos llega en el bloque siguiente. Sólo las columnas que lee la limpieza.
+    // Por SQL, sólo con las columnas que lee la limpieza: el sembrado no depende de las reglas del alta.
     private Task InsertLinkAsync(Guid tenantId, Guid supplierId, Guid variantId) =>
         ExecuteAsync(
             Factory,

@@ -114,6 +114,36 @@ public sealed class SupplierProductConfirmationTests(SharedPurchasesHost host) :
             await LinkAsync(buyerTenant, world.SupplierId, world.VariantA));
     }
 
+    // CA-2: si otro producto tomó el código elegido entre el vínculo y la aprobación, el producto nace con el siguiente libre.
+    [Fact]
+    public async Task ThePendingProductGetsTheNextFreeCodeWhenTheChosenOneWasTakenMeanwhile()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        var buyerTenant = world.BuyerTenant.TenantId;
+        await EnsureCreatedAsync(await PostLinkAsync(
+            world.Buyer,
+            buyerTenant,
+            new { supplierId = world.SupplierId, supplierVariantId = world.VariantA, newProduct = new { name = "Aceite de cocina", code = "ACE-NUEVO" } }));
+        var taken = await CreateVariantAsync(world.Buyer, buyerTenant, "ACE-NUEVO", "Otro aceite", null);
+        var draft = await world.CreateDraftAsync((world.VariantA, 2m));
+        var sent = await TransitionAsync(world.Buyer, buyerTenant, draft, "send");
+
+        await world.ApproveAsync(sent.Id);
+        await world.ProcessEventsAsync();
+
+        var line = Assert.Single((await GetOrderAsync(world.Buyer, buyerTenant, sent.Id)).Lines);
+        Assert.True(line.CreatedInCatalog);
+        Assert.NotEqual(taken, line.VariantId);
+        var createdId = line.VariantId!.Value;
+        Assert.Equal(
+            "ACE-NUEVO-2",
+            await ScalarAsync<string>(Factory, $"""SELECT code AS "Value" FROM catalog.product_variants WHERE id = {createdId}"""));
+        Assert.Equal(1, await VariantsWithCodeAsync(buyerTenant, "ACE-NUEVO"));
+        Assert.Equal(
+            (line.VariantId, (string?)null, (string?)null),
+            await LinkAsync(buyerTenant, world.SupplierId, world.VariantA));
+    }
+
     // CA-6: sin vínculo la confirmación sigue por código; si creó el producto, deja el vínculo.
     [Fact]
     public async Task AnUnlinkedApprovalStillWorksByCodeAndLeavesTheLink()
