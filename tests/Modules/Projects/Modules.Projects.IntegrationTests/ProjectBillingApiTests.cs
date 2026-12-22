@@ -11,9 +11,9 @@ namespace Modules.Projects.IntegrationTests;
 /// siembra de <see cref="ProjectsQuotationSeed.ApproveWithBillingAsync"/>, no lo que calcula el código.</summary>
 public sealed class ProjectBillingApiTests
 {
-    private static string BillingUrl(Guid projectId, string tenantId = TenantId) => $"{ProjectsUrl(tenantId)}/{projectId}/billing";
+    internal static string BillingUrl(Guid projectId, string tenantId = TenantId) => $"{ProjectsUrl(tenantId)}/{projectId}/billing";
 
-    private static async Task<JsonElement> JsonOfAsync(HttpResponseMessage response, HttpStatusCode expected)
+    internal static async Task<JsonElement> JsonOfAsync(HttpResponseMessage response, HttpStatusCode expected)
     {
         var text = await BodyAsync(response);
         Assert.True(response.StatusCode == expected, $"{(int)response.StatusCode}: {text}");
@@ -21,7 +21,7 @@ public sealed class ProjectBillingApiTests
     }
 
     /// <summary>El proyecto de la cotización sembrada, creado por <c>POST /from-quotation</c> con quien gestiona proyectos.</summary>
-    private static async Task<Guid> CreateProjectAsync(QepApiFactory factory, Setup setup)
+    internal static async Task<Guid> CreateProjectAsync(QepApiFactory factory, Setup setup)
     {
         using var manager = CreateManager(factory);
         using var response = await SendAsync(
@@ -140,7 +140,10 @@ public sealed class ProjectBillingApiTests
         Assert.Equal(0m, totals.GetProperty("charged").GetDecimal());
         Assert.Equal(0m, totals.GetProperty("paid").GetDecimal());
         Assert.Equal(12500000m, totals.GetProperty("pending").GetDecimal());
-        Assert.Equal(0, body.GetProperty("allowedActions").GetArrayLength());
+        // Con todo pendiente, la raíz ofrece marcar o anular un hito y marcar el soporte (tarjeta 633).
+        Assert.Equal(
+            ["ChargeMilestone", "VoidMilestone", "ChargeSupport"],
+            body.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()));
         Assert.Equal(0, body.GetProperty("version").GetInt32());
         // Ningún nombre ni monto trampa de project_plan_pricing sale.
         var text = await BodyAsync(response);

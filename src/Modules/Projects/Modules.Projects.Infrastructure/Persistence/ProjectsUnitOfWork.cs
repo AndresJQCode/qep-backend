@@ -121,6 +121,26 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
                 "The project changed while the operation was being committed.",
                 exception);
         }
+        // Dos marcas a la vez del mismo hito o del soporte: la comprobación bajo el candado del consecutivo es la primera defensa y estos dos
+        // índices únicos parciales son la red. Va por nombre de índice, no por 23505 a secas.
+        catch (DbUpdateException exception) when (
+            IsUniqueViolationOf(exception, ProjectsDbContext.LiveChargeMilestoneIndex) ||
+            IsUniqueViolationOf(exception, ProjectsDbContext.LiveChargeSupportIndex))
+        {
+            throw new ResourceConflictException(
+                ProjectsErrorCodes.ChargeMilestoneAlreadyCharged,
+                "That milestone or the support already has a live charge.",
+                exception);
+        }
+        // Dos números iguales (el contador se corrompió o alguien escribió uno a mano): no es un hito cobrado dos veces, y decirlo mandaría a
+        // corregir lo equivocado. Se trata como la carrera que es.
+        catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.ChargeNumberIndex))
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict",
+                "The charge number was taken while the charge was being saved.",
+                exception);
+        }
         catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.ProjectQuotationIndex))
         {
             // Dos creaciones a la vez sobre la misma cotización: la comprobación previa de Application no las separa, el índice único sí.

@@ -37,7 +37,7 @@ public sealed class SetPreferredSupplierProductHandlerTests
         _catalog,
         _unitOfWork,
         _audit,
-        new ProductSuppliersReader(_catalog, _links, _suppliers, _wholesale, _orders, _receipts));
+        new ProductSuppliersReader(_catalog, _links, _suppliers, new SupplierProductCostReader(_wholesale), new ReceivedQuantityReader(_orders, _receipts)));
 
     private SupplierProduct Seed(string name, bool preferred = false, Guid? variant = null)
     {

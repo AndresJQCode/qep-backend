@@ -68,6 +68,42 @@ public interface IPurchaseOrderRepository
     /// </summary>
     Task<IReadOnlyList<PurchaseSummary>> SummarizePurchasesAsync(
         Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Tarjeta 619: los orígenes que llegaron a un producto propio por las líneas de las órdenes vinculadas y que no tienen un vínculo
+    /// hacia ese producto: sin vínculo, o con uno hacia <b>otra</b> variante (<see cref="UnlinkedSource.LinkVariantId"/>, que el lector
+    /// descarta si esa variante existe). Un vínculo pendiente cuenta como vínculo y no viene. Una sola consulta agrupada por
+    /// <c>(variante, proveedor, variante del proveedor)</c>, sin rastreo, con sólo las tablas del módulo; sólo viene un origen con alguna
+    /// línea comprada (cantidad confirmada mayor que 0 en una orden <c>Confirmed</c> o <c>Received</c>). Con <paramref name="variantId"/>
+    /// sólo los de esa variante.
+    /// </summary>
+    Task<IReadOnlyList<UnlinkedSource>> ListUnlinkedSourcesAsync(
+        Guid tenantId, Guid? variantId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Tarjeta 619: las órdenes vinculadas <c>Confirmed</c> con una línea de mayorista en esa variante propia, con rastreo, las líneas
+    /// cargadas y las filas bloqueadas <c>FOR UPDATE</c> en orden de id. Exige una transacción abierta
+    /// (<see cref="IPurchasesUnitOfWork.BeginTransactionAsync"/>). Con la fila bloqueada, quien reciba o edite esa orden a la vez
+    /// espera; y si la recepción ganó, la orden ya no es <c>Confirmed</c> y no sale. Las líneas se cargan <b>en otra sentencia</b>,
+    /// después del candado: traerlas en la misma leería las de antes de la espera.
+    /// </summary>
+    Task<IReadOnlyList<PurchaseOrder>> ListConfirmedByVariantForUpdateAsync(
+        Guid tenantId, Guid variantId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Tarjeta 617: el borrador más reciente (<c>created_at</c>, <c>id</c>) que creó <paramref name="memberId"/> para ese proveedor, con esa
+    /// moneda y de ese modo (<paramref name="supplierTenantId"/> nulo es externo; uno externo con una línea sin variante propia no
+    /// sirve), con rastreo, las líneas cargadas y la fila bloqueada <c>FOR UPDATE</c>; <c>null</c> si no hay ninguno. Nunca el de otra
+    /// persona. Exige una transacción abierta (<see cref="IPurchasesUnitOfWork.BeginTransactionAsync"/>): primero toma el candado de
+    /// transacción de (tenant, persona, proveedor), porque sin borrador no hay fila que bloquear y dos llamadas a la vez crearían dos.
+    /// </summary>
+    Task<PurchaseOrder?> FindLatestDraftForUpdateAsync(
+        Guid tenantId,
+        Guid memberId,
+        Guid supplierId,
+        Guid? supplierTenantId,
+        string currency,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -77,6 +113,25 @@ public interface IPurchaseOrderRepository
 /// </summary>
 public sealed record PurchaseSummary(
     Guid SupplierId, Guid VariantId, decimal ConfirmedReceivedQuantity, DateTimeOffset? LastPurchasedAt);
+
+/// <summary>
+/// Un origen sin vínculo (tarjeta 619): el producto de un mayorista que llegó en líneas de órdenes al producto propio
+/// <see cref="VariantId"/>. <see cref="LinkVariantId"/> es la variante a la que apunta su vínculo, si lo tiene hacia otra.
+/// <see cref="CreatedInCatalog"/> es si alguna línea de ese origen en ese producto, de una orden de cualquier estado, lo creó.
+/// <see cref="Code"/>, <see cref="Name"/>, <see cref="Currency"/> y <see cref="UnitCost"/> son los de la línea comprada más reciente
+/// (<c>created_at</c>, orden y posición): lo que se usa al crear el producto nuevo.
+/// </summary>
+public sealed record UnlinkedSource(
+    Guid VariantId,
+    Guid SupplierId,
+    Guid SupplierVariantId,
+    Guid? LinkVariantId,
+    bool CreatedInCatalog,
+    DateTimeOffset FirstOrderedAt,
+    string Code,
+    string Name,
+    string Currency,
+    decimal? UnitCost);
 
 /// <summary>
 /// El siguiente consecutivo del tenant (<c>OC-0001</c>). Exige una transacción abierta con
@@ -223,6 +278,23 @@ public interface IPurchasesReceiptsReader
 {
     Task<IReadOnlyDictionary<(Guid SupplierId, Guid VariantId), decimal>?> SumReceivedAsync(
         Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Qué órdenes de compra ya empezaron su recepción en el WMS (tarjeta 619, CA-5): tienen un documento de entrada, abierto o cerrado,
+/// aunque nadie haya contado, porque ahí quedó copiada la variante de cada línea y el WMS ya no la cambia. Adaptador en Bootstrapper
+/// por SQL por nombre sobre <c>wms.inbound_documents</c>: Compras no referencia al WMS.
+/// </summary>
+public interface IStartedReceptions
+{
+    /// <summary>
+    /// Por cada orden, <b>en orden de id</b>, toma el candado que toma quien abre el documento de entrada del WMS y después lee cuáles
+    /// tienen un documento. Sin el candado, el WMS podría copiar la variante vieja mientras Compras la cambia. Exige la transacción de
+    /// <see cref="IPurchasesUnitOfWork.BeginTransactionAsync"/> (el candado vive en ella y se suelta al confirmar). Devuelve las que
+    /// ya empezaron; con el módulo <c>wms</c> sin documentos, ninguna.
+    /// </summary>
+    Task<IReadOnlySet<Guid>> LockAndFindAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken);
 }
 
 /// <summary>Nombres visibles de membresías del tenant, en cualquier estado; adaptador en Bootstrapper sobre Tenancy.</summary>

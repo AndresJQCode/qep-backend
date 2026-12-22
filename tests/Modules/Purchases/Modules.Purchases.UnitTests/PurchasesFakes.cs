@@ -97,10 +97,14 @@ internal sealed class FakeCatalogLookup : IPurchasesCatalogLookup
         return Task.FromResult(found);
     }
 
+    /// <summary>Cada consulta de códigos en uso, una entrada por llamada al puerto (tarjeta 619: por lotes, no una por candidato).</summary>
+    public List<IReadOnlyCollection<string>> ExistingCodeRequests { get; } = [];
+
     // Igualdad ordinal, como el índice único de Catalog (tenant_id, code).
     public Task<IReadOnlySet<string>> FindExistingCodesAsync(
         Guid tenantId, IReadOnlyCollection<string> codes, CancellationToken cancellationToken)
     {
+        ExistingCodeRequests.Add(codes.ToArray());
         IReadOnlySet<string> found = Variants.Values
             .Select(variant => variant.Code)
             .Where(code => codes.Contains(code))
@@ -246,10 +250,16 @@ internal sealed class FakeSupplierProductRepository : ISupplierProductRepository
         return found;
     }
 
+    /// <summary>Cada lectura por variantes propias, con las variantes pedidas: una por llamada, nunca una por variante (tarjeta 617).</summary>
+    public List<IReadOnlyCollection<Guid>> ListByVariantsRequests { get; } = [];
+
     public Task<IReadOnlyList<SupplierProduct>> ListByVariantsAsync(
-        Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<SupplierProduct>>(
+        Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken)
+    {
+        ListByVariantsRequests.Add(variantIds.ToArray());
+        return Task.FromResult<IReadOnlyList<SupplierProduct>>(
             Links.Where(link => link.TenantId == tenantId && link.VariantId is { } id && variantIds.Contains(id)).ToList());
+    }
 
     public Task<IReadOnlySet<string>> FindPendingCodesAsync(
         Guid tenantId, IReadOnlyCollection<string> codes, CancellationToken cancellationToken)

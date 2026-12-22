@@ -1141,6 +1141,7 @@ Modules.Projects.Application.CreateProjectStoryValidator | . | title
 Modules.Projects.Application.ListProjectsValidator | . | search
 Modules.Projects.Application.MoveProjectStoryValidator | . | column
 Modules.Projects.Application.ProjectEpicWriteValidator | . | name
+Modules.Projects.Application.RemoveProjectChargeInvoiceValidator | . | reason
 Modules.Projects.Application.ReplaceProjectRolesValidator | . | roles
 Modules.Projects.Application.ReplaceProjectRolesValidator | . | roles[]
 Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules | archived
@@ -1173,6 +1174,10 @@ Modules.Projects.Application.ScopeTemplateWriteValidator | content.phases[] Chil
 Modules.Projects.Application.ServiceTypeWriteValidator | . | isDefault
 Modules.Projects.Application.ServiceTypeWriteValidator | . | name
 Modules.Projects.Application.ServiceTypeWriteValidator | . | variantId
+Modules.Projects.Application.SetProjectChargeInvoiceValidator | . | issuedOn
+Modules.Projects.Application.SetProjectChargeInvoiceValidator | . | number
+Modules.Projects.Application.SetProjectChargePaymentValidator | . | note
+Modules.Projects.Application.SetProjectChargePaymentValidator | . | paidOn
 Modules.Projects.Application.TimeEntryWriteValidator | . | date
 Modules.Projects.Application.TimeEntryWriteValidator | . | minutes
 Modules.Projects.Application.TimeEntryWriteValidator | . | note
@@ -1184,6 +1189,10 @@ Modules.Projects.Application.UpdateProjectStoryValidator | . | epicId
 Modules.Projects.Application.UpdateProjectStoryValidator | . | title
 Modules.Projects.Application.UpdateProjectStoryValidator | criteria[] ChildRules | id
 Modules.Projects.Application.UpdateProjectStoryValidator | criteria[] ChildRules | text
+Modules.Projects.Application.VoidProjectChargeValidator | . | reason
+Modules.Purchases.Application.AddDraftLineValidator | . | quantity
+Modules.Purchases.Application.AddDraftLineValidator | . | supplierId
+Modules.Purchases.Application.AddDraftLineValidator | . | variantId
 Modules.Purchases.Application.ConfirmPurchaseOrderValidator | . | lines[]
 Modules.Purchases.Application.ConfirmPurchaseOrderValidator | lines[] ChildRules | confirmedQuantity
 Modules.Purchases.Application.ConfirmPurchaseOrderValidator | lines[] ChildRules | confirmedUnitCost
@@ -1238,6 +1247,17 @@ Modules.Purchases.Application.PreviewPurchaseOrderValidator | <sin nombre> Purch
 Modules.Purchases.Application.PreviewPurchaseOrderValidator | <sin nombre> PurchaseOrderWriteRules | lines[]
 Modules.Purchases.Application.PreviewPurchaseOrderValidator | <sin nombre> PurchaseOrderWriteRules | notes
 Modules.Purchases.Application.PreviewPurchaseOrderValidator | <sin nombre> PurchaseOrderWriteRules | withholdings[]
+Modules.Purchases.Application.SplitProductReviewValidator | . | moves
+Modules.Purchases.Application.SplitProductReviewValidator | . | moves[]
+Modules.Purchases.Application.SplitProductReviewValidator | . | moves[]
+Modules.Purchases.Application.SplitProductReviewValidator | . | moves[]
+Modules.Purchases.Application.SplitProductReviewValidator | moves[] ProductReviewMoveValidator | newProduct.code
+Modules.Purchases.Application.SplitProductReviewValidator | moves[] ProductReviewMoveValidator | newProduct.name
+Modules.Purchases.Application.SplitProductReviewValidator | moves[] ProductReviewMoveValidator | supplierId
+Modules.Purchases.Application.SplitProductReviewValidator | moves[] ProductReviewMoveValidator | supplierVariantId
+Modules.Purchases.Application.SplitProductReviewValidator | moves[] ProductReviewMoveValidator | variantId
+Modules.Purchases.Application.SplitProductReviewValidator | moves[] ProductReviewMoveValidator | variantId
+Modules.Purchases.Application.SplitProductReviewValidator | moves[] ProductReviewMoveValidator | variantId
 Modules.Purchases.Application.UpdatePurchaseOrderValidator | . | <sin nombre>
 Modules.Purchases.Application.UpdatePurchaseOrderValidator | <sin nombre> PurchaseOrderWriteRules > freight ChildRules | subtotal
 Modules.Purchases.Application.UpdatePurchaseOrderValidator | <sin nombre> PurchaseOrderWriteRules > freight ChildRules | tax

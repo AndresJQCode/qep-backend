@@ -55,7 +55,7 @@ public sealed class UpdatePurchaseOrderHandler(
             PurchasesAuditActions.Resources.PurchaseOrder,
             order.Id.ToString(),
             "success",
-            CreatePurchaseOrderHandler.WrittenFields,
+            PurchaseOrderCreator.WrittenFields,
             now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 

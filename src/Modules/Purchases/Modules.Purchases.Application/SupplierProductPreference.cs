@@ -35,4 +35,35 @@ public sealed class SupplierProductPreference(ISupplierProductRepository supplie
 
         link.SetPreferred(true, now);
     }
+
+    /// <summary>
+    /// Varios vínculos que se guardan juntos (tarjeta 619): por cada variante propia que <b>no tenía</b> otro vínculo, marca el
+    /// <b>primero</b> de <paramref name="links"/> y ninguno de los demás. Llamar <see cref="MarkIfFirstAsync"/> por cada uno marcaría
+    /// varios: lee de la base y no ve los que aún no se guardan. Toma el candado de todas las variantes en una sola llamada (que las
+    /// ordena por id) y lee los vínculos que ya hay una sola vez; un vínculo de <paramref name="links"/> que ya está en la base (un
+    /// huérfano que se reutiliza) no cuenta como «otro». Un vínculo pendiente no tiene variante y no se marca. No guarda.
+    /// </summary>
+    public async Task MarkFirstAsync(IReadOnlyCollection<SupplierProduct> links, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(links);
+        var withVariant = links.Where(link => link.VariantId is not null).ToList();
+        if (withVariant.Count == 0)
+        {
+            return;
+        }
+
+        var tenantId = withVariant[0].TenantId;
+        var variantIds = withVariant.Select(link => link.VariantId!.Value).Distinct().ToArray();
+        await supplierProducts.LockVariantsAsync(tenantId, variantIds, cancellationToken);
+        var mine = links.Select(link => link.Id).ToHashSet();
+        var taken = (await supplierProducts.ListByVariantsAsync(tenantId, variantIds, cancellationToken))
+            .Where(other => !mine.Contains(other.Id))
+            .Select(other => other.VariantId!.Value)
+            .ToHashSet();
+
+        foreach (var first in withVariant.GroupBy(link => link.VariantId!.Value).Where(group => !taken.Contains(group.Key)))
+        {
+            first.First().SetPreferred(true, now);
+        }
+    }
 }

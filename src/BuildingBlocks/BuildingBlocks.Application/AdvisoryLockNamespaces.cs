@@ -73,6 +73,11 @@ public static class AdvisoryLockNamespaces
     /// primeros vínculos a la vez se creen los dos el primero. Sigue la serie que no es fecha.</summary>
     public const int SupplierProductVariant = 20261136;
 
+    /// <summary>Borrador de una orden de compra de una persona para un proveedor (Purchases, <c>PurchaseOrderDraftLock</c>): segunda clave
+    /// <c>hashtext(tenantId:memberId:supplierId)</c>. Serializa «buscar el borrador más reciente o crear uno» de <c>draft-lines</c> (tarjeta
+    /// 617): sin borrador no hay fila que bloquear, y dos llamadas a la vez crearían dos. Sigue la serie que no es fecha.</summary>
+    public const int PurchaseOrderDraft = 20261137;
+
     /// <summary>Bodegas (Wms, <c>WmsUnitOfWork</c>): la numeración de ajustes la comparte con su propio candado bloqueante.</summary>
     public const int Wms = 7401;
 }

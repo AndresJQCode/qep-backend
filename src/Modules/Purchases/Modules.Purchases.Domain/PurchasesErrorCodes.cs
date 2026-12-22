@@ -69,6 +69,12 @@ public static class PurchasesErrorCodes
     public const string SupplierProductCostFromWholesaler = "purchases.supplier_product.cost_from_wholesaler";
 
     /// <summary>
+    /// 409: el producto no tiene una revisión pendiente: otra persona la resolvió hace un momento, nunca la tuvo o un origen que se
+    /// pide separar ya no está pendiente en él (tarjeta 619). Va sin <c>If-Match</c>: este 409 cumple ese papel.
+    /// </summary>
+    public const string ProductReviewResolved = "purchases.product_review.resolved";
+
+    /// <summary>
     /// 409: el código propio que se eligió para el producto nuevo ya lo usa una variante propia u otro vínculo pendiente. Es el
     /// código de Catalog, no uno de Compras: la pantalla ya lo conoce (en Catalog el mismo código responde 422).
     /// </summary>

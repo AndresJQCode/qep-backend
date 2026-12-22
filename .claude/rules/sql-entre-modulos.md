@@ -44,6 +44,15 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   esas columnas, el valor `'Receipt'`/`'ReturnToSupplier'` o un `document_type` compila y deja `GET …/products/{id}/suppliers` en 500
   (`42703`) o el total en 0; lo amarra `PurchasesReceiptsReaderTests` del WMS (recepción real, devolución real, inventario básico por el
   ledger, otro tenant y el módulo apagado).
+- **`PurchasesStartedReceptions` lee `wms.inbound_documents (tenant_id, source_type, source_id)` por nombre y toma el candado del WMS**
+  (tarjeta 619, CA-5: separar productos corrige las órdenes confirmadas sin recepción empezada). Es SQL crudo en Bootstrapper sobre la
+  conexión del `PurchasesDbContext`, por la misma razón que `PurchasesReceiptsReader` (Compras no referencia al WMS ni el WMS a
+  Compras). **Antes de leer** toma, por cada orden y en orden de id, `pg_advisory_xact_lock(AdvisoryLockNamespaces.Wms,
+  hashtext(InboundSourceLock.KeyFor("PurchaseOrder", id)))`, la misma clave que toma `OpenInboundDocumentHandler`: sin ella, el WMS
+  podría copiar la variante vieja justo mientras Compras la cambia. El candado es de transacción (lo suelta el commit de Compras) y el
+  adaptador lanza si no hay una. Renombrar una de esas columnas compila y deja `split` en 500 (`42703`); cambiar el texto de la clave o
+  su espacio de nombres deja correr la carrera sin avisar. Lo amarra `PurchasesStartedReceptionsTests` del WMS (documento abierto o
+  cerrado, otra orden u otro tenant, y que abrir el documento espera mientras el candado está tomado).
 - **`CatalogProductDeletionCleanup` y `SupplierDeletionCleanup` borran `purchases.supplier_products` por nombre** (tarjeta 611): el
   primero por `(tenant_id, variant_id)` en la transacción de Catalog, el segundo por `(tenant_id, supplier_id)` sobre la conexión del
   `SuppliersDbContext`, ya con el candado exclusivo del proveedor. Renombrar una de esas columnas compila y deja el `DELETE` del

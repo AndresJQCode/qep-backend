@@ -24,3 +24,19 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   de `ProjectMilestoneAllocation.Allocate`, que no garantizan lo congelado. No sumes montos a `IProjectsQuotationSource`, a
   `ProjectsQuotationFacts` ni al tablero (`ProjectBoardDto`): el tablero no muestra dinero y lo fija `TheBoardRoutesStillCarryNoMoney`. La ruta pide
   `projects.billing.manage`, no `projects.manage`. El adaptador no calcula ni decide: las sumas y las reglas de cobro van en el handler.
+- **Marcar un hito toma el candado del consecutivo ANTES de leer el cobro del hito** (spec `2026-12-22-project-charge-milestone-633-design.md`,
+  tarjeta 633). `ProjectChargeWriter` abre la transacción, pide el número (`ProjectChargeNumberGenerator`, cuyo `UPDATE … RETURNING` deja bloqueada la
+  fila del contador de la empresa hasta el commit) y sólo entonces lee el cobro más reciente del hito: así dos clics a la vez dejan uno solo y el
+  segundo recibe el 409 del contrato. Si la lectura va antes, o se quita el candado porque «los índices ya alcanzan», el segundo clic puede saltar
+  primero el índice del número y recibir un 412 que no es el del contrato. Los índices únicos parciales de `project_charges` son la red, no la
+  defensa. Lo fija `TwoClicksAtOnceLeaveOneCharge`. Anular un hito pendiente usa el mismo candado.
+- **El origen de la factura de un cobro decide qué se puede tocar a mano** (spec `2026-12-22-projects-charge-invoice-payment-635-design.md`,
+  tarjeta 635). `ProjectCharge.InvoiceSource` (`Manual` o `Electronic`) es lo único que separa una factura escrita a mano de la que vendrá de la
+  factura electrónica de QEP: corregirla o quitarla es 422 `projects.charge.invoice_electronic`, y un cobro pagado da `projects.charge.paid` primero,
+  también con factura electrónica (el pago se mira antes). Nunca deduzcas el origen de la forma del número ni preguntándole a Facturación (Projects
+  no la referencia). La rebanada de la factura electrónica escribe `Electronic` por el agregado, no por SQL: las pruebas de hoy lo ponen por SQL
+  (`AnElectronicInvoiceIsNotTouchedByHand`) porque nada más lo escribe todavía. «Hoy» para rechazar una fecha de pago futura es el de la empresa
+  (`ITenantClock`, pasado al agregado como `today`), nunca `DateTime.UtcNow`: a las 22:00 en Bogotá ya es mañana en UTC.
+- **`DELETE …/invoice` lleva cuerpo (el motivo) y el parámetro lleva `[FromBody]` explícito.** Las minimal APIs no infieren el cuerpo de un
+  `DELETE`: sin el atributo el host falla al armar la ruta. El motivo no viaja a la auditoría (sólo nombres de campos) y por eso se guarda en
+  `invoice_removed_reason`; quitar la factura de un cobro pagado exige quitar antes el pago, y no se quita el pago «por debajo».

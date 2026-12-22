@@ -39,8 +39,9 @@ public sealed class LinkedPurchaseOrderHandlersTests
     private PurchaseOrderComposer Composer() => new(_context, _suppliers, _members, _receivingMode, _catalog, _wholesale);
 
     private CreatePurchaseOrderHandler CreateHandler() => new(
-        _context, new FakeMembership(), new FakePurchasesClock(PurchaseOrderTestData.Now), Builder(), _orders,
-        new FakePurchaseOrderNumbers(), _unitOfWork, _audit, Composer(), new CreatePurchaseOrderValidator());
+        _context, new FakeMembership(), new FakePurchasesClock(PurchaseOrderTestData.Now), Builder(),
+        new PurchaseOrderCreator(_context, new FakePurchaseOrderNumbers(), _orders, _audit), _unitOfWork, Composer(),
+        new CreatePurchaseOrderValidator());
 
     private UpdatePurchaseOrderHandler UpdateHandler() => new(
         _context, new FakeMembership(), new FakePurchasesClock(PurchaseOrderTestData.Now), Builder(), _orders, _unitOfWork,

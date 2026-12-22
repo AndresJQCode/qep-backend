@@ -25,10 +25,19 @@ public sealed class OwnCodeTakenException : ResourceConflictException, IHasField
     public const string CodeField = "newProduct.code";
 
     public OwnCodeTakenException(Exception? innerException = null)
+        : this(CodeField, innerException)
+    {
+    }
+
+    /// <summary>
+    /// Con el campo que marca el 409 (tarjeta 619): <c>split</c> lleva el índice del movimiento, <c>moves[1].newProduct.code</c>, para que
+    /// el formulario marque el código de ese producto nuevo y no otro.
+    /// </summary>
+    public OwnCodeTakenException(string field, Exception? innerException = null)
         : base(PurchasesErrorCodes.OwnCodeTaken, "The chosen product code is already in use.", innerException) =>
         FieldErrors = new Dictionary<string, string[]>(StringComparer.Ordinal)
         {
-            [CodeField] = ["The chosen product code is already in use."],
+            [field] = ["The chosen product code is already in use."],
         };
 
     public IReadOnlyDictionary<string, string[]> FieldErrors { get; }
