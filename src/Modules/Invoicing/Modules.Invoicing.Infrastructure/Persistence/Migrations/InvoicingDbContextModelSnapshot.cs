@@ -207,13 +207,17 @@ namespace Modules.Invoicing.Infrastructure.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("order_changed");
 
-                    b.Property<Guid>("OrderId")
+                    b.Property<Guid?>("OrderId")
                         .HasColumnType("uuid")
                         .HasColumnName("order_id");
 
                     b.Property<long>("OrderVersion")
                         .HasColumnType("bigint")
                         .HasColumnName("order_version");
+
+                    b.Property<Guid?>("ProjectChargeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_charge_id");
 
                     b.Property<string>("ProviderInvoiceId")
                         .HasMaxLength(100)
@@ -276,12 +280,20 @@ namespace Modules.Invoicing.Infrastructure.Persistence.Migrations
                     b.HasIndex("TenantId", "OrderId")
                         .HasDatabaseName("IX_invoices_tenant_order");
 
+                    b.HasIndex("TenantId", "ProjectChargeId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_invoices_tenant_project_charge")
+                        .HasFilter("project_charge_id IS NOT NULL AND status NOT IN ('Rejected', 'Failed', 'Annulled')");
+
                     b.HasIndex("TenantId", "OrderId", "Kind")
                         .IsUnique()
                         .HasDatabaseName("IX_invoices_tenant_order_kind")
                         .HasFilter("status NOT IN ('Rejected', 'Failed', 'Annulled')");
 
-                    b.ToTable("invoices", "invoicing");
+                    b.ToTable("invoices", "invoicing", t =>
+                        {
+                            t.HasCheckConstraint("CK_invoices_source", "(order_id IS NULL) <> (project_charge_id IS NULL)");
+                        });
                 });
 
             modelBuilder.Entity("Modules.Invoicing.Domain.InvoiceBatch", b =>
