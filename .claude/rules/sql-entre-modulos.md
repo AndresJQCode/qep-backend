@@ -227,5 +227,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **`AiDelegationSweep` lee `tenancy.tenant_deletions (tenant_id)` por nombre** (tarjeta 600): el `SELECT` de las delegaciones huérfanas
   suma `NOT EXISTS` sobre esa tabla (cualquier fila, en cualquier estado, como `TenantDeletionStateReader`) antes del `LIMIT`, para no
   interrumpir ni encolar `ReleaseRun` de una empresa con la eliminación pedida (la señal sale de la misma sentencia `FROM interrupted`,
-  así que el `NOT EXISTS` cubre las dos). Lo amarra, en lo que comprueba (que esa delegación no pasa a `Interrupted`),
-  `AiSessionSweeperTenantDeletionTests.AnOrphanDelegationOfATenantBeingDeletedIsNotInterrupted`.
+  así que el `NOT EXISTS` cubre las dos). Lo amarran dos pruebas de `AiSessionSweeperTenantDeletionTests`:
+  `AnOrphanDelegationOfATenantBeingDeletedIsNotInterrupted` (la delegación sigue `Live` y no se encola su `ReleaseRun`, con una
+  conversación real que no la apunta y la otra empresa como control) y
+  `ManyOrphanDelegationsOfATenantBeingDeletedDoNotHoldBackTheOthers` (un lote lleno de esa empresa no retrasa a la otra).

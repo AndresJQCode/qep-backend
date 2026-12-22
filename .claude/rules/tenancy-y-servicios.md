@@ -164,6 +164,11 @@ tenancy.membership.role_unavailable`, y el catálogo lo marca `assignable: false
   `…TenantBeingDeleted…` junto a las pruebas de cada worker). Queda abierta la carrera de milisegundos entre la pregunta y la
   escritura (R1 del spec). Un barrido por lotes sin lease (`AiSessionSweeper.SweepIdleAsync`, `AiDelegationSweep`) excluye a la
   empresa **antes del `LIMIT`**: sus filas saltadas seguirían siendo las más viejas y, ocupando el lote, frenarían a las demás.
+  Un reclamo por lotes **con lease** (`PushDeliveryProcessor`, `TaskNoticeEscalationProcessor` y `HrBirthdayDeliveryProcessor`) también
+  la excluye antes del `LIMIT`: dentro de un módulo, con el puerto y una lista de empresas excluidas que se arma en cada pasada
+  (`AND tenant_id <> ALL(...)`) y se reclama otra vez si el lote vino lleno; en Bootstrapper, con `NOT EXISTS` sobre
+  `tenancy.tenant_deletions`. Sin eso, 20 filas atascadas de una empresa vuelven a ocupar el lote cada vez que vence su lease. Las
+  pruebas son `ManyDeliveriesOfATenantBeingDeletedDoNotHoldBackTheOthers` y las hermanas `ManyRowsOf…` de cada procesador.
   **La baja ante los proveedores** (spec 2026-12-10): antes del primer purgador, `TenantDeletionProcessor` corre cada
   `ITenantProviderOffboarding` (hoy sólo `IntegrationsTenantProviderOffboarding`: WABA, Instagram y Shopify), anota el resultado en
   `tenancy.tenant_deletions.provider_offboarding` (jsonb; `null` = el paso no corrió, `[]` = nada que dar de baja) y lo commitea
