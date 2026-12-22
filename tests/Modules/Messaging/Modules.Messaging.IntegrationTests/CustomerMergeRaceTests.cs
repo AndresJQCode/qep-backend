@@ -271,14 +271,10 @@ public sealed class CustomerMergeRaceTests
             "SELECT count(*) FROM messaging.conversations WHERE customer_id = @id", ("id", m.Merged)));
     }
 
-    /// <summary>Sin carrera: el destinatario conserva a propósito el id del fusionado (el historial de la campaña), pero el despacho lo
-    /// descarta como inactivo antes de abrirle nada; no queda conversación del fusionado ni sale nada a Meta.</summary>
-    [Fact]
-    public async Task ACampaignRecipientMergedBeforeItsTurnIsSkippedAsInactive()
+    /// <summary>Un destinatario pendiente del fusionado en una campaña de la categoría dada, sembrado antes de que la fusión termine.</summary>
+    private static async Task<Guid> SeedPendingRecipientAsync(Merge m, string category)
     {
-        await using var lease = await RentAsync();
-        using var m = await ArrangeMergeAsync(lease.Database);
-        var campaignId = await LaunchCampaignAsync(m.F, m.Merged);
+        var campaignId = await LaunchCampaignAsync(m.F, m.Merged, category);
         var recipientId = Guid.CreateVersion7();
         await ExecuteAsync(m.F.ConnectionString,
             """
@@ -286,6 +282,17 @@ public sealed class CustomerMergeRaceTests
             VALUES (@id, @campaign, @tenant, @customer, 'Laura', @wa, 'Pending', 0, now() - interval '1 hour')
             """,
             ("id", recipientId), ("campaign", campaignId), ("tenant", m.F.Tenant.TenantId), ("customer", m.Merged), ("wa", WaId));
+        return recipientId;
+    }
+
+    /// <summary>Sin carrera, con una plantilla de MARKETING: el destinatario conserva a propósito el id del fusionado (el historial de la
+    /// campaña), pero el despacho lo descarta como inactivo antes de abrirle nada; no queda conversación del fusionado ni sale nada a Meta.</summary>
+    [Fact]
+    public async Task ACampaignRecipientMergedBeforeItsTurnIsSkippedAsInactive()
+    {
+        await using var lease = await RentAsync();
+        using var m = await ArrangeMergeAsync(lease.Database);
+        var recipientId = await SeedPendingRecipientAsync(m, "MARKETING");
         await MergeNowAsync(m);
 
         await DrainCampaignsAsync(m.F.Factory);
@@ -294,5 +301,29 @@ public sealed class CustomerMergeRaceTests
             "SELECT status || '|' || coalesce(failure_code, '') || '|' || customer_id FROM messaging.campaign_recipients WHERE id = @id", ("id", recipientId)));
         Assert.Equal(0L, await CountAsync(m.F.ConnectionString, "SELECT count(*) FROM messaging.conversations"));
         Assert.DoesNotContain(m.F.Factory.MetaHandler.Requests, request => request.Uri!.AbsolutePath.EndsWith("/messages", StringComparison.Ordinal));
+    }
+
+    /// <summary>Sin carrera, con una plantilla de UTILITY (que no se salta por inactivo): el destinatario pendiente conserva el id del
+    /// fusionado y llega al abridor, que abre la conversación del que queda; no queda ninguna del fusionado.</summary>
+    [Fact]
+    public async Task AUtilityCampaignRecipientMergedBeforeItsTurnOpensOnTheSurvivor()
+    {
+        await using var lease = await RentAsync();
+        using var m = await ArrangeMergeAsync(lease.Database);
+        var recipientId = await SeedPendingRecipientAsync(m, "UTILITY");
+        m.F.Factory.MetaHandler.Respond("/111/messages", HttpStatusCode.OK, """{"messaging_product":"whatsapp","messages":[{"id":"wamid.utility.1"}]}""");
+        await MergeNowAsync(m);
+
+        await DrainCampaignsAsync(m.F.Factory);
+
+        Assert.Equal("Sent|" + m.Merged, await ScalarAsync<string>(m.F.ConnectionString,
+            "SELECT status || '|' || customer_id FROM messaging.campaign_recipients WHERE id = @id", ("id", recipientId)));
+        Assert.Equal(m.Survivor, await ScalarAsync<Guid>(m.F.ConnectionString,
+            """
+            SELECT c.customer_id FROM messaging.campaign_recipients r JOIN messaging.conversations c ON c.id = r.conversation_id
+             WHERE r.id = @id
+            """, ("id", recipientId)));
+        Assert.Equal(0L, await CountAsync(m.F.ConnectionString,
+            "SELECT count(*) FROM messaging.conversations WHERE customer_id = @id", ("id", m.Merged)));
     }
 }

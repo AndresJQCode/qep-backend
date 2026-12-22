@@ -65,18 +65,18 @@ internal static class CustomerReferenceRaceRig
         await DrainDeliveriesAsync(f.Factory);
     }
 
-    public const string CampaignCatalog = """
+    public static string CampaignCatalog(string category) => $$$"""
         {"data":[
-          {"id":"1","name":"promo","language":"es","status":"APPROVED","category":"MARKETING",
+          {"id":"1","name":"promo","language":"es","status":"APPROVED","category":"{{{category}}}",
            "components":[{"type":"BODY","text":"Hola {{1}}"}]}
         ]}
         """;
 
     /// <summary>Crea y lanza una campaña de plantilla para el cliente, con la audiencia congelada a mano para que el worker no la vuelva
-    /// a congelar; devuelve su id. El catálogo de plantillas de Meta queda respondido.</summary>
-    public static async Task<Guid> LaunchCampaignAsync(Fixture f, Guid customerId)
+    /// a congelar; devuelve su id. El catálogo de plantillas de Meta queda respondido con la categoría pedida (MARKETING por defecto).</summary>
+    public static async Task<Guid> LaunchCampaignAsync(Fixture f, Guid customerId, string category = "MARKETING")
     {
-        f.Factory.MetaHandler.Respond("/222/message_templates", HttpStatusCode.OK, CampaignCatalog);
+        f.Factory.MetaHandler.Respond("/222/message_templates", HttpStatusCode.OK, CampaignCatalog(category));
         using var client = CreateClient(f.Factory, f.Tenant.OwnerUserId, f.Tenant.TenantId, CampaignPermissions);
         var url = $"/api/v1/tenants/{f.Tenant.TenantId}/messaging/campaigns";
         var created = await SendAsync(client, HttpMethod.Post, url, new

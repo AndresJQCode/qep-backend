@@ -74,7 +74,9 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   escritor a `NotMerged`. En la carrera cada módulo responde su `…_not_found`, no su código de inactivo (el candado sólo dice sí o no); por eso
   un caso de uso que escribe una referencia **nueva** comprueba antes `IsActive` para dar el código correcto. Editar, pagar o mover un registro
   de un cliente inactivo sigue funcionando: `Collect` sólo junta entidades nuevas o con la referencia cambiada. Un destinatario de campaña
-  fusionado conserva el id del fusionado a propósito, pero el despacho lo descarta como `inactive` antes de abrirle una conversación.
+  fusionado conserva el id del fusionado a propósito. Con una plantilla MARKETING el despacho lo descarta como `inactive` antes de abrirle
+  una conversación; con una UTILITY no se descarta (sólo se salta por inactivo en MARKETING) y llega al abridor, que abre la conversación del
+  que queda gracias a `HoldOrNotFoundAsync`.
   **Cuando la persona no eligió al cliente, la carrera no se le devuelve:** el formulario público de Soporte y el alta de ticket desde
   conversación siguen sin cliente (`SupportTicketRules.TryHoldCustomerAsync`), y la Tienda vuelve a resolverlo y reintenta una vez
   (`StoreDomainException.CustomerUnavailable`).
