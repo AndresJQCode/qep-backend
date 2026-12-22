@@ -16,7 +16,7 @@ public sealed record LinkPurchaseOrderLineCommand(
     Guid LineId,
     long ExpectedVersion,
     Guid? VariantId,
-    NewSupplierProductRequest? NewProduct) : ICommand<PurchaseOrderDetailDto>
+    NewSupplierProductRequest? NewProduct) : ICommand<PurchaseOrderDetailDto>, ISupplierProductTarget
 {
     public static LinkPurchaseOrderLineCommand From(
         Guid tenantId, Guid orderId, Guid lineId, long expectedVersion, LinkPurchaseOrderLineRequest request)
@@ -35,13 +35,7 @@ public sealed class LinkPurchaseOrderLineValidator : AbstractValidator<LinkPurch
 {
     public LinkPurchaseOrderLineValidator()
     {
-        RuleFor(command => command.VariantId)
-            .Must((command, variantId) => variantId is not null != (command.NewProduct is not null))
-            .WithMessage("Exactly one of variantId or newProduct is required.");
-        RuleFor(command => command.VariantId).NotEqual(Guid.Empty).When(command => command.VariantId is not null);
-        When(
-            command => command.NewProduct is not null,
-            () => SupplierProductTargetRules.AddTo(this, command => command.NewProduct!.Name, command => command.NewProduct!.Code));
+        SupplierProductTargetRules.AddTo(this);
     }
 }
 
