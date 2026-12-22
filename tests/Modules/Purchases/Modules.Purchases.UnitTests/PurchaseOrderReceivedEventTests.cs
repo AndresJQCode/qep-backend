@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Purchases.Application;
 using Modules.Purchases.Domain;
 using Modules.Purchases.Infrastructure.Persistence;
@@ -125,12 +126,17 @@ public sealed class PurchaseOrderReceivedEventTests
     [Fact]
     public async Task ALinkedLineWithoutVariantTravelsWithNullVariant()
     {
-        // Una orden vinculada cuya línea confirmada todavía no se enlazó al catálogo propio.
+        // Una orden vinculada cuya línea confirmada todavía no se enlazó al catálogo propio. A mano ya no se recibe (tarjeta 613):
+        // llega por el cierre del documento de entrada del WMS, que no pasa por esa guarda.
         var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
         order.ApplyWholesalerApproval(order.Lines.Select(line => PurchaseOrderTestData.FinalOf(line)).ToList(), PurchaseOrderTestData.Now);
         Assert.Null(order.Lines[0].VariantId);
+        var closed = new WmsInboundClosed(
+            TenantId, Guid.CreateVersion7(), order.Id.Value, PurchaseOrderTestData.MemberId, PurchaseOrderTestData.Now);
 
-        await Transition(order, PurchaseOrderAction.Receive);
+        await new WmsInboundClosedApplier(
+            _orders, _events, _audit, _unitOfWork, NullLogger<WmsInboundClosedApplier>.Instance)
+            .ApplyAsync(closed, PurchaseOrderTestData.Now, Ct);
 
         var line = Assert.Single(Assert.Single(_events.Received).lines);
         Assert.Null(line.variantId);

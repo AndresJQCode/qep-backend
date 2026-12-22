@@ -50,6 +50,12 @@ public static class PurchasesErrorCodes
     /// <summary>422: el tenant recibe con el WMS (<c>receiving_enabled</c>), así que la orden no se recibe a mano (spec T3a §5.6.1).</summary>
     public const string ReceiveByWms = "purchases.order.receive_by_wms";
 
+    /// <summary>422: la orden vinculada tiene líneas confirmadas sin producto propio y no se recibe hasta vincularlas (tarjeta 613).</summary>
+    public const string LinesUnlinked = "purchases.order.lines_unlinked";
+
+    /// <summary>404: la línea no es de la orden (tarjeta 613).</summary>
+    public const string LineNotFound = "purchases.order.line_not_found";
+
     /// <summary>409: el producto del proveedor ya tiene un vínculo en el tenant (tarjeta 611, CA-3).</summary>
     public const string SupplierProductAlreadyLinked = "purchases.supplier_product.already_linked";
 

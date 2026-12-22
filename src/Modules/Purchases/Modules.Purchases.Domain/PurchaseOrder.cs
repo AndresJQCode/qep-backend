@@ -377,7 +377,83 @@ public sealed class PurchaseOrder
         MoveTo(PurchaseOrderStatus.Confirmed, PurchaseOrderAction.Confirm, memberId, now);
     }
 
-    public void Receive(Guid memberId, DateTimeOffset now) =>
+    /// <summary>
+    /// Tarjeta 613: las líneas por vincular de una orden vinculada confirmada: confirmadas (cantidad mayor que 0) y sin producto
+    /// propio, sea porque no tienen variante o porque la que tenían ya no existe. Las rechazadas no cuentan y una orden externa no
+    /// tiene ninguna. Recibe qué variantes propias existen porque el dominio no ve el catálogo. Es la única definición: el detalle,
+    /// recibir y vincular la usan.
+    /// </summary>
+    public IReadOnlyList<PurchaseOrderLine> UnlinkedLines(IReadOnlySet<Guid> ownVariantIds)
+    {
+        ArgumentNullException.ThrowIfNull(ownVariantIds);
+        return IsLinked && Status == PurchaseOrderStatus.Confirmed
+            ? _lines.Where(line => IsUnlinked(line, ownVariantIds)).ToList()
+            : [];
+    }
+
+    /// <summary>
+    /// Tarjeta 613: vincula una línea por vincular con un producto propio y, en la misma operación, resuelve las demás líneas por
+    /// vincular que tengan el mismo producto del proveedor. <paramref name="created"/> marca sólo la línea pedida: es un producto,
+    /// no uno por línea. Sube <see cref="Version"/> una vez y no escribe historial (el estado no cambia). Una línea que ya tiene
+    /// producto propio no se toca; devuelve <c>false</c> si ninguna cambió.
+    /// </summary>
+    public bool LinkSupplierProduct(
+        Guid lineId, Guid variantId, bool created, IReadOnlySet<Guid> ownVariantIds, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(ownVariantIds);
+        var line = _lines.FirstOrDefault(candidate => candidate.Id == lineId)
+            ?? throw new ArgumentException($"La línea '{lineId}' no es de la orden.", nameof(lineId));
+        if (!IsLinked || Status != PurchaseOrderStatus.Confirmed || line.ConfirmedQuantity is not > 0m)
+        {
+            throw new PurchasesDomainException(
+                PurchasesErrorCodes.InvalidTransition,
+                "Sólo se vincula una línea confirmada de una orden vinculada confirmada.");
+        }
+
+        var changed = false;
+        foreach (var candidate in UnlinkedLines(ownVariantIds))
+        {
+            var same = candidate.Id == lineId
+                || (line.SupplierVariantId is { } supplierVariantId && candidate.SupplierVariantId == supplierVariantId);
+            if (!same)
+            {
+                continue;
+            }
+
+            candidate.LinkToCatalog(variantId, created && candidate.Id == lineId);
+            changed = true;
+        }
+
+        if (changed)
+        {
+            Touch(now);
+        }
+
+        return changed;
+    }
+
+    /// <summary>
+    /// Recibir a mano. Última red de la tarjeta 613: una orden con líneas sin variante propia no se recibe (el handler ya respondió
+    /// antes, con la comprobación completa contra el catálogo).
+    /// </summary>
+    public void Receive(Guid memberId, DateTimeOffset now)
+    {
+        if (LinesNeedingCatalog().Count > 0)
+        {
+            throw new PurchasesDomainException(
+                PurchasesErrorCodes.LinesUnlinked,
+                "La orden tiene líneas por vincular: vincúlalas antes de recibirla.");
+        }
+
+        MoveTo(PurchaseOrderStatus.Received, PurchaseOrderAction.Receive, memberId, now);
+    }
+
+    /// <summary>
+    /// La recepción que llega del cierre del documento de entrada en el WMS (tarjeta 613, CA-5): la mercancía ya se contó, así que
+    /// no pasa por la guarda de líneas por vincular de <see cref="Receive"/>. Una línea sin vincular viaja con variante nula y no
+    /// suma stock.
+    /// </summary>
+    public void ReceiveFromWarehouse(Guid memberId, DateTimeOffset now) =>
         MoveTo(PurchaseOrderStatus.Received, PurchaseOrderAction.Receive, memberId, now);
 
     public void Cancel(Guid memberId, DateTimeOffset now) =>
@@ -530,6 +606,9 @@ public sealed class PurchaseOrder
             _withholdings.Add(new PurchaseOrderWithholding(charges!.Withholdings[index], index));
         }
     }
+
+    private static bool IsUnlinked(PurchaseOrderLine line, IReadOnlySet<Guid> ownVariantIds) =>
+        line.ConfirmedQuantity > 0m && (line.VariantId is not { } variantId || !ownVariantIds.Contains(variantId));
 
     private void EnsureDraft()
     {
