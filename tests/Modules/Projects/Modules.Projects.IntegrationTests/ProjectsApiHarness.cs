@@ -238,14 +238,15 @@ internal static class ProjectsApiHarness
         return await SeedServiceTypeAsync(factory, "Desarrollo", "Desarrollo a la medida", "SRV-DEV");
     }
 
-    /// <summary>Un tipo de servicio real con ese nombre, sobre un servicio nuevo del catálogo, creado por la API; devuelve su id.</summary>
-    public static async Task<Guid> SeedServiceTypeAsync(QepApiFactory factory, string name, string productName, string code)
+    /// <summary>Un tipo de servicio real con ese nombre, sobre un servicio nuevo del catálogo, creado por la API, por defecto o no; devuelve su id.</summary>
+    public static async Task<Guid> SeedServiceTypeAsync(
+        QepApiFactory factory, string name, string productName, string code, bool isDefault = false)
     {
         using var catalog = CreateCatalogManager(factory);
         var service = await CreateCatalogProductAsync(catalog, productName, code, "Service");
         using var type = await SendAsync(
             catalog, HttpMethod.Post, $"{ProjectsUrl()}/service-types",
-            new { name, variantId = service.Variants[0].Id, isDefault = false });
+            new { name, variantId = service.Variants[0].Id, isDefault });
         Assert.Equal(System.Net.HttpStatusCode.Created, type.StatusCode);
         return System.Text.Json.JsonDocument.Parse(await BodyAsync(type)).RootElement.GetProperty("id").GetGuid();
     }

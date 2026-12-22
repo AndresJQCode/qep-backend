@@ -464,9 +464,10 @@ public sealed class ProjectAdvanceApiTests
 
         // Un proyecto en blanco: sin cotización detrás no hay anticipo.
         var blankId = await InsertBlankProjectAsync(factory, withoutRequirement.Setup.Members.Worker.MembershipId);
+        var serviceType = await SeedServiceTypeAsync(factory, "Desarrollo", "Desarrollo a la medida", "SRV-DEV");
         using var lina = CreateManagerMemberClient(factory, withoutRequirement.Setup.Members.Lead);
         using var story = await SendAsync(
-            lina, HttpMethod.Post, $"{ProjectsUrl()}/{blankId}/stories", new { title = "Primera historia" }, ifMatch: "\"1\"");
+            lina, HttpMethod.Post, $"{ProjectsUrl()}/{blankId}/stories", new { title = "Primera historia", serviceTypeId = serviceType }, ifMatch: "\"1\"");
         var storyId = (await OpenedBoard.JsonOfAsync(story, HttpStatusCode.Created)).GetProperty("id").GetGuid();
         var blankBoard = await GetBoardAsync(reader, blankId, "project_board_blank_without_hold.json");
         using var blankMove = await SendAsync(

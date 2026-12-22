@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Projects.Application;
 using Npgsql;
 using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
 using static Modules.Projects.IntegrationTests.ProjectsQuotationSeed;
@@ -161,31 +162,35 @@ public sealed class ProjectStoryAddDeleteApiTests
     }
 
     [Fact]
-    public async Task ANewStoryInABlankProjectHasNoMarkNorServiceType()
+    public async Task ANewStoryInABlankProjectKeepsTheServiceTypeSent()
     {
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
         var members = await SeedMembersAsync(factory);
         var projectId = await InsertBlankProjectAsync(factory, members.Worker.MembershipId);
+        var serviceType = await SeedServiceTypeAsync(factory, "Desarrollo", "Desarrollo a la medida", "SRV-DEV");
         using var lina = CreateManagerMemberClient(factory, members.Lead);
         var url = $"{ProjectsUrl()}/{projectId}/stories";
 
-        // Un tipo de servicio inventado se ignora: en un proyecto en blanco no se mira.
         using var first = await SendAsync(
-            lina, HttpMethod.Post, url, new { title = NewTitle, serviceTypeId = Guid.CreateVersion7() },
+            lina, HttpMethod.Post, url, new { title = NewTitle, serviceTypeId = serviceType },
             "projects_story_created_blank.json", "\"1\"");
-        using var second = await SendAsync(lina, HttpMethod.Post, url, new { title = "Segunda historia" }, ifMatch: "\"2\"");
+        using var second = await SendAsync(
+            lina, HttpMethod.Post, url, new { title = "Segunda historia", serviceTypeId = serviceType }, ifMatch: "\"2\"");
 
         var firstStory = await JsonOfAsync(first, HttpStatusCode.Created);
         Assert.Equal("HU-1", firstStory.GetProperty("key").GetString());
         Assert.False(firstStory.GetProperty("outOfScope").GetBoolean());
-        // La auditoría dice lo que se guardó: el tipo de servicio enviado se ignoró y no es un campo cambiado.
+        Assert.Equal(serviceType, firstStory.GetProperty("serviceTypeId").GetGuid());
+        Assert.Equal("Desarrollo", firstStory.GetProperty("serviceTypeName").GetString());
         Assert.Equal(
-            ["title"],
+            ["title", "serviceTypeId"],
             await ChangedFieldsOfAsync(factory, "projects.story.created", firstStory.GetProperty("id").GetString()!));
-        Assert.Equal(JsonValueKind.Null, firstStory.GetProperty("serviceTypeId").ValueKind);
-        Assert.Equal(JsonValueKind.Null, firstStory.GetProperty("serviceTypeName").ValueKind);
+        using var detail = await SendAsync(lina, HttpMethod.Get, $"{url}/{firstStory.GetProperty("id").GetGuid()}");
+        var reopened = await JsonOfAsync(detail);
+        Assert.Equal(serviceType, reopened.GetProperty("serviceTypeId").GetGuid());
+        Assert.Equal("Desarrollo", reopened.GetProperty("serviceTypeName").GetString());
         var secondStory = await JsonOfAsync(second, HttpStatusCode.Created);
         Assert.Equal("HU-2", secondStory.GetProperty("key").GetString());
         Assert.False(secondStory.GetProperty("outOfScope").GetBoolean());
@@ -193,6 +198,93 @@ public sealed class ProjectStoryAddDeleteApiTests
         var body = await JsonOfAsync(board);
         Assert.Equal(0, body.GetProperty("outOfScopeCount").GetInt32());
         Assert.Equal(["HU-1", "HU-2"], body.GetProperty("stories").EnumerateArray().Select(story => story.GetProperty("key").GetString()));
+    }
+
+    [Fact]
+    public async Task ANewStoryInABlankProjectTakesTheDefaultServiceType()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var members = await SeedMembersAsync(factory);
+        var projectId = await InsertBlankProjectAsync(factory, members.Worker.MembershipId);
+        await SeedServiceTypeAsync(factory, "Desarrollo", "Desarrollo a la medida", "SRV-DEV");
+        var support = await SeedServiceTypeAsync(factory, "Soporte", "Soporte mensual", "SRV-SOP", isDefault: true);
+        using var lina = CreateManagerMemberClient(factory, members.Lead);
+
+        // El cuerpo es el del frontend viejo, que no envía el tipo.
+        using var response = await SendAsync(
+            lina, HttpMethod.Post, $"{ProjectsUrl()}/{projectId}/stories", new { title = NewTitle },
+            "projects_story_created_blank_default_type.json", "\"1\"");
+
+        var story = await JsonOfAsync(response, HttpStatusCode.Created);
+        Assert.Equal(support, story.GetProperty("serviceTypeId").GetGuid());
+        Assert.Equal("Soporte", story.GetProperty("serviceTypeName").GetString());
+        Assert.Equal(
+            ["title", "serviceTypeId"],
+            await ChangedFieldsOfAsync(factory, "projects.story.created", story.GetProperty("id").GetString()!));
+    }
+
+    [Fact]
+    public async Task ABlankProjectWithoutADefaultServiceTypeIs422()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var members = await SeedMembersAsync(factory);
+        var projectId = await InsertBlankProjectAsync(factory, members.Worker.MembershipId);
+        var support = await SeedServiceTypeAsync(factory, "Soporte", "Soporte mensual", "SRV-SOP", isDefault: true);
+        using var manager = CreateManager(factory);
+        using var archived = await SendAsync(manager, HttpMethod.Post, $"{ProjectsUrl()}/service-types/{support}/archive");
+        Assert.Equal(HttpStatusCode.OK, archived.StatusCode);
+        using var lina = CreateManagerMemberClient(factory, members.Lead);
+
+        using var response = await SendAsync(
+            lina, HttpMethod.Post, $"{ProjectsUrl()}/{projectId}/stories", new { title = NewTitle },
+            "projects_story_blank_service_type_required.json", "\"1\"");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var (code, errors) = await ProblemOfAsync(response);
+        Assert.Equal("projects.story.service_type_required", code);
+        Assert.Equal(["serviceTypeId"], errors.Keys);
+        using var board = await SendAsync(lina, HttpMethod.Get, $"{ProjectsUrl()}/{projectId}");
+        var body = await JsonOfAsync(board);
+        Assert.Equal(1, body.GetProperty("version").GetInt64());
+        Assert.Empty(body.GetProperty("stories").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task AServiceTypeOfAnotherTenantIs422InABlankProject()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var members = await SeedMembersAsync(factory);
+        var projectId = await InsertBlankProjectAsync(factory, members.Worker.MembershipId);
+        await SeedServiceTypeAsync(factory, "Soporte", "Soporte mensual", "SRV-SOP", isDefault: true);
+        await SeedTenantAsync(factory, OtherTenantId);
+        using var outsider = CreateClient(
+            factory, OtherSubjectId, OtherTenantId,
+            ProjectsPermissions.Read, ProjectsPermissions.Manage, "catalog.product.read", "catalog.product.manage");
+        var otherProduct = await CreateCatalogProductAsync(outsider, "Desarrollo ajeno", "SRV-AJE", "Service", tenantId: OtherTenantId);
+        using var otherType = await SendAsync(
+            outsider, HttpMethod.Post, $"{ProjectsUrl(OtherTenantId)}/service-types",
+            new { name = "Ajeno", variantId = otherProduct.Variants[0].Id, isDefault = false });
+        Assert.Equal(HttpStatusCode.Created, otherType.StatusCode);
+        var foreignId = JsonDocument.Parse(await BodyAsync(otherType)).RootElement.GetProperty("id").GetGuid();
+        using var lina = CreateManagerMemberClient(factory, members.Lead);
+
+        // Hay un tipo por defecto en la empresa, pero el que se envió no es suyo: no se cae a él.
+        using var response = await SendAsync(
+            lina, HttpMethod.Post, $"{ProjectsUrl()}/{projectId}/stories", new { title = NewTitle, serviceTypeId = foreignId },
+            "projects_story_blank_service_type_not_found.json", "\"1\"");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var (code, errors) = await ProblemOfAsync(response);
+        Assert.Equal("projects.story.service_type_not_found", code);
+        Assert.Equal(["serviceTypeId"], errors.Keys);
+        using var board = await SendAsync(lina, HttpMethod.Get, $"{ProjectsUrl()}/{projectId}");
+        Assert.Empty((await JsonOfAsync(board)).GetProperty("stories").EnumerateArray());
     }
 
     private static async Task<string[]> ChangedFieldsOfAsync(QepApiFactory factory, string action, string resourceId)
@@ -414,9 +506,10 @@ public sealed class ProjectStoryAddDeleteApiTests
         using var __ = factory;
         var members = await SeedMembersAsync(factory);
         var projectId = await InsertBlankProjectAsync(factory, members.Worker.MembershipId);
+        var serviceType = await SeedServiceTypeAsync(factory, "Desarrollo", "Desarrollo a la medida", "SRV-DEV");
         using var lina = CreateManagerMemberClient(factory, members.Lead);
         var url = $"{ProjectsUrl()}/{projectId}/stories";
-        using var created = await SendAsync(lina, HttpMethod.Post, url, new { title = NewTitle }, ifMatch: "\"1\"");
+        using var created = await SendAsync(lina, HttpMethod.Post, url, new { title = NewTitle, serviceTypeId = serviceType }, ifMatch: "\"1\"");
         var storyId = (await JsonOfAsync(created, HttpStatusCode.Created)).GetProperty("id").GetGuid();
 
         using var deleted = await SendAsync(lina, HttpMethod.Delete, $"{url}/{storyId}", ifMatch: "\"2\"");
