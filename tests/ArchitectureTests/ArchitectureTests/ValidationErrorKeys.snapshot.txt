@@ -1249,7 +1249,7 @@ Modules.Purchases.Application.PreviewPurchaseOrderValidator | <sin nombre> Purch
 Modules.Purchases.Application.PreviewPurchaseOrderValidator | <sin nombre> PurchaseOrderWriteRules | notes
 Modules.Purchases.Application.PreviewPurchaseOrderValidator | <sin nombre> PurchaseOrderWriteRules | withholdings[]
 Modules.Purchases.Application.SplitProductReviewValidator | . | moves
-Modules.Purchases.Application.SplitProductReviewValidator | . | moves[]
+Modules.Purchases.Application.SplitProductReviewValidator | . | moves
 Modules.Purchases.Application.SplitProductReviewValidator | . | moves[]
 Modules.Purchases.Application.SplitProductReviewValidator | . | moves[]
 Modules.Purchases.Application.SplitProductReviewValidator | moves[] ProductReviewMoveValidator | newProduct.code
