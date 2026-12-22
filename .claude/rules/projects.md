@@ -63,3 +63,11 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   un proyecto de la cotización guardado. La causa del 500 intermitente original **no se confirmó** (el cuerpo no se guardó); si reaparece, el
   mensaje de `TwoCreationsAtOnceLeaveOneProject` trae los cuerpos y la excepción de `platform.request_failures`: si es una carrera sin traducir,
   se traduce; si es una falla de conexión, un 500 es lo correcto. No traduzcas toda excepción transitoria a 409.
+- **Qué permite un cobro lo dicen sus `Can…`, y el composer no mira el estado** (spec `2026-12-22-project-charge-debt-687-design.md`, tarjeta 687).
+  `ProjectCharge.CanVoid`, `CanInvoice`, `CanEditInvoice`… son la única regla: los métodos del agregado deciden con ellas y
+  `ProjectChargeComposer.ActionsOf` sólo nombra las que dan `true`. No compares `Status` ni `InvoiceSource` (ni `InvoiceNumber is null`) en el
+  composer ni en un handler, y una acción nueva empieza por su propiedad `Can…` (más su `Ignore` en `ProjectsDbContext`). Lo único que el
+  composer sigue decidiendo es que el cobro anulado sea **el más reciente** de su hito o del soporte, porque necesita los demás cobros.
+- **Un texto libre de un cobro rechaza el carácter NUL** (tarjeta 687): PostgreSQL no lo guarda y sin la regla el guardado da 500. El número de la
+  factura, la nota del pago y el motivo (`ProjectWriteRules.ChargeReason`) encadenan `WithoutNullCharacter` al final de su regla, nunca en un
+  `RuleFor` aparte (agregaría una línea a `ValidationErrorKeys.snapshot.txt`). Un texto libre nuevo de Projects lo usa igual.

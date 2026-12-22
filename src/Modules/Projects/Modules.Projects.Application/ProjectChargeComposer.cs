@@ -79,36 +79,64 @@ public sealed class ProjectChargeComposer(IProjectChargeRepository charges, IPro
             actions,
             charge.Version);
 
-    /// <summary>Un cobro <c>Confirmed</c> se anula o se factura (<c>Void</c>, <c>Invoice</c>). Uno <c>Invoiced</c> a mano se corrige, pierde su
-    /// factura o se paga (<c>EditInvoice</c>, <c>RemoveInvoice</c>, <c>MarkPaid</c>), y uno de factura electrónica sólo se paga: no se toca a mano.
-    /// Uno <c>Paid</c> corrige o quita su pago (<c>EditPayment</c>, <c>RemovePayment</c>) y su factura no se toca hasta quitar el pago. Uno
-    /// anulado se vuelve a marcar (<c>Charge</c>, por la ruta de su hito o del soporte) sólo si es el más reciente de lo suyo: uno que ya se
-    /// reemplazó no ofrece nada, ni los cobros que ninguna ruta vuelve a marcar.</summary>
-    private static IReadOnlyList<string> ActionsOf(ProjectCharge charge, ProjectChargeSet all)
+    /// <summary>Nombra lo que el cobro permite (<c>CanVoid</c>, <c>CanInvoice</c>… de <see cref="ProjectCharge"/>), en el orden de la pantalla:
+    /// el estado y el origen de la factura los decide el agregado, no esta clase (tarjeta 687). Uno anulado se vuelve a marcar (<c>Charge</c>, por
+    /// la ruta de su hito o del soporte) sólo si además es el más reciente de lo suyo: eso necesita los demás cobros, que el agregado no conoce.
+    /// Uno que ya se reemplazó no ofrece nada, ni los cobros que ninguna ruta vuelve a marcar.</summary>
+    private static List<string> ActionsOf(ProjectCharge charge, ProjectChargeSet all)
     {
-        switch (charge.Status)
+        List<string> actions = [];
+        if (charge.CanVoid)
         {
-            case ProjectChargeStatus.Confirmed:
-                return [nameof(ProjectChargeAction.Void), nameof(ProjectChargeAction.Invoice)];
-            case ProjectChargeStatus.Invoiced:
-                return charge.InvoiceSource == ProjectInvoiceSource.Electronic
-                    ? [nameof(ProjectChargeAction.MarkPaid)]
-                    : [nameof(ProjectChargeAction.EditInvoice), nameof(ProjectChargeAction.RemoveInvoice), nameof(ProjectChargeAction.MarkPaid)];
-            case ProjectChargeStatus.Paid:
-                return [nameof(ProjectChargeAction.EditPayment), nameof(ProjectChargeAction.RemovePayment)];
+            actions.Add(nameof(ProjectChargeAction.Void));
         }
 
-        if (charge.Status != ProjectChargeStatus.Voided)
+        if (charge.CanInvoice)
         {
-            return [];
+            actions.Add(nameof(ProjectChargeAction.Invoice));
         }
 
+        if (charge.CanEditInvoice)
+        {
+            actions.Add(nameof(ProjectChargeAction.EditInvoice));
+        }
+
+        if (charge.CanRemoveInvoice)
+        {
+            actions.Add(nameof(ProjectChargeAction.RemoveInvoice));
+        }
+
+        if (charge.CanMarkPaid)
+        {
+            actions.Add(nameof(ProjectChargeAction.MarkPaid));
+        }
+
+        if (charge.CanEditPayment)
+        {
+            actions.Add(nameof(ProjectChargeAction.EditPayment));
+        }
+
+        if (charge.CanRemovePayment)
+        {
+            actions.Add(nameof(ProjectChargeAction.RemovePayment));
+        }
+
+        if (charge.CanChargeAgain && IsLatestOfItsOwn(charge, all))
+        {
+            actions.Add(nameof(ProjectChargeAction.Charge));
+        }
+
+        return actions;
+    }
+
+    private static bool IsLatestOfItsOwn(ProjectCharge charge, ProjectChargeSet all)
+    {
         var latest = charge.Kind switch
         {
             ProjectChargeKind.Milestone when charge.MilestoneId is { } milestoneId => all.LatestOfMilestone(milestoneId),
             ProjectChargeKind.Support => all.LatestOfSupport(),
             _ => null,
         };
-        return latest?.Id == charge.Id ? [nameof(ProjectChargeAction.Charge)] : [];
+        return latest?.Id == charge.Id;
     }
 }

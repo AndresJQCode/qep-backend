@@ -248,7 +248,7 @@ public sealed class ProjectChargeWriter(
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         var number = await numbers.NextAsync(tenantId, cancellationToken);
         var latest = await FindLatestAsync(tenantId, project.Id, target, cancellationToken);
-        if (latest is { Status: not ProjectChargeStatus.Voided })
+        if (latest is { CanChargeAgain: false })
         {
             throw AlreadyCharged();
         }
