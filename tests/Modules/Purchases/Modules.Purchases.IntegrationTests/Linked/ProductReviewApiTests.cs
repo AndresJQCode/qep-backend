@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Modules.Purchases.Application;
 using Modules.Purchases.Domain;
+using Modules.Wms.Application;
 using Qep.Testing;
 using static Modules.Purchases.IntegrationTests.PurchasesApiHarness;
 
@@ -103,6 +105,117 @@ public sealed class ProductReviewApiTests(SharedPurchasesHost host) : IClassFixt
     private Task<Guid> ProductIdOfAsync(Guid variantId) =>
         ScalarAsync<Guid>(
             Factory, $"""SELECT product_id AS "Value" FROM catalog.product_variants WHERE id = {variantId}""");
+
+    private static string SplitUrl(Guid tenantId, Guid variantId) => ResolveUrl(tenantId, variantId, "split");
+
+    private static async Task<HttpResponseMessage> SplitAsync(
+        HttpClient client, Guid tenantId, Guid variantId, object body, string? evidence = null)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, SplitUrl(tenantId, variantId)) { Content = JsonContent.Create(body) };
+        var response = await client.SendAsync(request, Ct);
+        if (evidence is not null)
+        {
+            await ApiEvidence.WriteAsync(evidence, request, body, response);
+        }
+
+        return response;
+    }
+
+    private static object NewProductMove(Guid supplierId, Guid supplierVariantId, string name, string code) =>
+        new { supplierId, supplierVariantId, newProduct = new { name, code } };
+
+    private static object OwnProductMove(Guid supplierId, Guid supplierVariantId, Guid variantId) =>
+        new { supplierId, supplierVariantId, variantId };
+
+    private Task<Guid?> VariantByCodeAsync(Guid tenantId, string code) =>
+        ScalarAsync<Guid?>(
+            Factory,
+            $"""
+            SELECT (SELECT id FROM catalog.product_variants WHERE tenant_id = {tenantId} AND code = {code}) AS "Value"
+            """);
+
+    // Una huella de las filas de una tabla (cuántas y su contenido), para comparar antes y después sin listar columnas.
+    private async Task<string> FingerprintAsync(string table, string where) =>
+        await ScalarAsync<string>(
+            Factory,
+            System.Runtime.CompilerServices.FormattableStringFactory.Create(
+                $"""
+                SELECT count(*)::text || ':' || coalesce(md5(string_agg(row_data::text, '|' ORDER BY row_data::text)), '') AS "Value"
+                FROM {table} row_data WHERE {where}
+                """));
+
+    // Existente propio por el camino real del WMS: bodega, ubicación y un ajuste contabilizado que arma el ledger y los saldos.
+    private async Task PostStockAsync(LinkedPurchasesHarness.LinkedWorld world, Guid variantId, decimal quantity)
+    {
+        var tenantId = world.BuyerTenant.TenantId;
+        using var wms = CreateClient(
+            Factory, world.BuyerTenant.SubjectId, tenantId, WmsPermissions.WarehouseManage, WmsPermissions.OwnerManage,
+            WmsPermissions.DocumentRead, WmsPermissions.AdjustmentPropose, WmsPermissions.AdjustmentApprove);
+        var root = $"/api/v1/tenants/{tenantId}/wms";
+        var warehouse = await ReadJsonAsync(await wms.PostAsJsonAsync($"{root}/warehouses", new { code = "BOG", name = "Bodega Bogotá" }, Ct));
+        var warehouseId = warehouse.GetProperty("id").GetGuid();
+        var zone = await ReadJsonAsync(await wms.PostAsJsonAsync(
+            $"{root}/warehouses/{warehouseId}/locations",
+            new LocationRequest(null, "A", "Zone", "Storage", false, false, null, null, null, 0, null),
+            Ct));
+        var bin = await ReadJsonAsync(await wms.PostAsJsonAsync(
+            $"{root}/warehouses/{warehouseId}/locations",
+            new LocationRequest(zone.GetProperty("id").GetGuid(), "A-01", "Bin", "Picking", true, true, null, null, null, 0, null),
+            Ct));
+        using var propose = new HttpRequestMessage(HttpMethod.Post, $"{root}/adjustments")
+        {
+            Content = JsonContent.Create(new
+            {
+                warehouseId,
+                ownerId = (Guid?)null,
+                reason = "CountVariance",
+                note = (string?)null,
+                occurredAt = (DateTimeOffset?)null,
+                lines = new[]
+                {
+                    new
+                    {
+                        locationId = bin.GetProperty("id").GetGuid(),
+                        variantId,
+                        lotCode = (string?)null,
+                        expirationDate = (DateOnly?)null,
+                        status = "Available",
+                        quantityDelta = quantity,
+                        serials = (string[]?)null,
+                    },
+                },
+                autoApprove = true,
+            }),
+        };
+        propose.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        var adjustment = await ReadJsonAsync(await wms.SendAsync(propose, Ct));
+        await ReadJsonAsync(await wms.PostAsJsonAsync(
+            $"{root}/adjustments/{adjustment.GetProperty("id").GetGuid()}/post",
+            new { version = adjustment.GetProperty("version").GetInt64() },
+            Ct));
+    }
+
+    private static async Task<JsonElement> ReadJsonAsync(HttpResponseMessage response)
+    {
+        var body = await BodyAsync(response);
+        Assert.True(response.IsSuccessStatusCode, $"{(int)response.StatusCode} {response.RequestMessage?.RequestUri}: {body}");
+        return JsonDocument.Parse(body).RootElement.Clone();
+    }
+
+    // El documento de entrada abierto de la orden en el WMS: ahí quedó copiada la variante de cada línea (D-8). Usa la bodega y el
+    // dueño que dejó PostStockAsync.
+    private Task InsertOpenInboundDocumentAsync(Guid tenantId, Guid orderId) =>
+        ExecuteAsync(
+            Factory,
+            $"""
+            INSERT INTO wms.inbound_documents
+                (id, tenant_id, owner_id, warehouse_id, source_type, source_id, source_number, supplier_name, status, opened_by, opened_at, version)
+            SELECT {Guid.CreateVersion7()}, w.tenant_id, o.id, w.id, 'PurchaseOrder', {orderId}, 'OC-0003', 'Mayorista Andina', 'Open',
+                   {Guid.CreateVersion7()}, now(), 1
+            FROM wms.warehouses w JOIN wms.owners o ON o.tenant_id = w.tenant_id
+            WHERE w.tenant_id = {tenantId}
+            LIMIT 1
+            """);
 
     // CA-1: el producto que dos mayoristas compraron (el que lo creó va de primero) y el que ya existía y se emparejó con uno solo.
     [Fact]
@@ -216,21 +329,29 @@ public sealed class ProductReviewApiTests(SharedPurchasesHost host) : IClassFixt
         Assert.Equal(2, await LinkCountAsync(seeded.TenantId, seeded.SharedVariantId));
     }
 
-    // CA-6: dos personas a la vez: una lo resuelve y la otra recibe 409, con los vínculos de una sola decisión.
+    // CA-6: dos personas a la vez, una confirma y la otra separa: una lo resuelve y la otra recibe 409, con los vínculos y productos de
+    // una sola decisión.
     [Fact]
     public async Task TwoPeopleAtTheSameTimeResolveItOnce()
     {
         using var seeded = await SeedAsync();
         using var other = CreateManager(Factory, seeded.Central.BuyerTenant);
+        var split = new
+        {
+            moves = new[] { NewProductMove(seeded.Andina.SupplierId, seeded.Andina.VariantA, "Guante nitrilo L", "001-2") },
+        };
 
         var responses = await Task.WhenAll(
             ConfirmAsync(seeded.Central.Buyer, seeded.TenantId, seeded.SharedVariantId),
-            ConfirmAsync(other, seeded.TenantId, seeded.SharedVariantId));
+            SplitAsync(other, seeded.TenantId, seeded.SharedVariantId, split));
 
         Assert.Equal(
             [HttpStatusCode.NoContent, HttpStatusCode.Conflict],
             responses.Select(response => response.StatusCode).Order());
-        Assert.Equal(2, await LinkCountAsync(seeded.TenantId, seeded.SharedVariantId));
+        var splitWon = responses[1].StatusCode == HttpStatusCode.NoContent;
+        // Una sola decisión: o los dos orígenes quedaron con el producto (y no hay producto nuevo) o uno se fue a un producto nuevo.
+        Assert.Equal(splitWon ? 1 : 2, await LinkCountAsync(seeded.TenantId, seeded.SharedVariantId));
+        Assert.Equal(splitWon, await VariantByCodeAsync(seeded.TenantId, "001-2") is not null);
     }
 
     // CA-7: otro tenant o quien sólo lee órdenes: 403, nunca 404, y no se vincula nada.
@@ -254,4 +375,171 @@ public sealed class ProductReviewApiTests(SharedPurchasesHost host) : IClassFixt
         Assert.Equal(HttpStatusCode.Forbidden, asReader.StatusCode);
         Assert.Equal(0, await LinkCountAsync(seeded.TenantId, seeded.SharedVariantId));
     }
+
+    // ----- split: «son distintos» -----
+
+    // CA-3: el origen se va a un producto nuevo (sin precio de venta, con el costo de su compra) y el otro se queda; el producto sale
+    // de la lista.
+    [Fact]
+    public async Task SplittingCreatesTheNewProductAndLeavesTheList()
+    {
+        using var seeded = await SeedAsync();
+        var body = new { moves = new[] { NewProductMove(seeded.Andina.SupplierId, seeded.Andina.VariantA, "Guante nitrilo L", "001-2") } };
+
+        var response = await SplitAsync(seeded.Central.Buyer, seeded.TenantId, seeded.SharedVariantId, body, "ProductReviews_separar_204.json");
+
+        Assert.True(response.StatusCode == HttpStatusCode.NoContent, await BodyAsync(response));
+        var created = (await VariantByCodeAsync(seeded.TenantId, "001-2"))!.Value;
+        Assert.Equal(
+            (0, 1),
+            (await ScalarAsync<int>(Factory, $"""SELECT count(*)::int AS "Value" FROM catalog.product_prices WHERE variant_id = {created}"""),
+             await ScalarAsync<int>(Factory, $"""SELECT count(*)::int AS "Value" FROM catalog.product_variant_costs WHERE variant_id = {created}""")));
+        // Cada mayorista está en su producto.
+        Assert.Equal(
+            (seeded.SharedVariantId, created),
+            (await LinkedVariantAsync(seeded.TenantId, seeded.Central.SupplierId, seeded.Central.VariantA),
+             await LinkedVariantAsync(seeded.TenantId, seeded.Andina.SupplierId, seeded.Andina.VariantA)));
+        var (_, list) = await ListAsync(seeded.Central.Buyer, seeded.TenantId);
+        Assert.Equal(seeded.ExistingVariantId, Assert.Single(list!.Items).VariantId);
+    }
+
+    // Todo o nada: el segundo movimiento trae un código en uso; ni el producto del primero, ni los vínculos, y el producto sigue en la lista.
+    [Fact]
+    public async Task ATakenCodeRollsEverythingBack()
+    {
+        using var seeded = await SeedAsync();
+        var body = new
+        {
+            moves = new[]
+            {
+                NewProductMove(seeded.Central.SupplierId, seeded.Central.VariantA, "Guante nuevo", "NUEVO-1"),
+                NewProductMove(seeded.Andina.SupplierId, seeded.Andina.VariantA, "Guante repetido", "002"),
+            },
+        };
+
+        var response = await SplitAsync(
+            seeded.Central.Buyer, seeded.TenantId, seeded.SharedVariantId, body, "ProductReviews_separar_codigo_en_uso_409.json");
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal(PurchasesErrorCodes.OwnCodeTaken, await CodeOfAsync(response));
+        Assert.Equal(["moves[1].newProduct.code"], await ErrorKeysAsync(response));
+        Assert.Null(await VariantByCodeAsync(seeded.TenantId, "NUEVO-1"));
+        Assert.Equal(0, await LinkCountAsync(seeded.TenantId, seeded.SharedVariantId));
+        var (_, list) = await ListAsync(seeded.Central.Buyer, seeded.TenantId);
+        Assert.Equal(2, list!.Total);
+    }
+
+    // CA-4: separar no mueve stock: el ledger y los saldos quedan idénticos y el existente del producto no cambia.
+    [Fact]
+    public async Task SplittingDoesNotMoveStock()
+    {
+        using var seeded = await SeedAsync();
+        await PostStockAsync(seeded.Central, seeded.SharedVariantId, 20m);
+        var tenant = seeded.TenantId;
+        var movementsBefore = await FingerprintAsync("wms.stock_movements", $"tenant_id = '{tenant}'");
+        var balancesBefore = await FingerprintAsync("wms.stock_balances", $"tenant_id = '{tenant}'");
+        Assert.False(movementsBefore.StartsWith("0:", StringComparison.Ordinal), "The stock must exist before the split.");
+        var body = new { moves = new[] { NewProductMove(seeded.Andina.SupplierId, seeded.Andina.VariantA, "Guante nitrilo L", "001-2") } };
+
+        var response = await SplitAsync(seeded.Central.Buyer, tenant, seeded.SharedVariantId, body);
+
+        Assert.True(response.StatusCode == HttpStatusCode.NoContent, await BodyAsync(response));
+        Assert.Equal(movementsBefore, await FingerprintAsync("wms.stock_movements", $"tenant_id = '{tenant}'"));
+        Assert.Equal(balancesBefore, await FingerprintAsync("wms.stock_balances", $"tenant_id = '{tenant}'"));
+        var created = (await VariantByCodeAsync(tenant, "001-2"))!.Value;
+        Assert.Equal(
+            (20m, 0m),
+            (await OnHandAsync(tenant, seeded.SharedVariantId), await OnHandAsync(tenant, created)));
+    }
+
+    // CA-5: una orden confirmada sin recepción queda con el producto nuevo y su versión sube; una recibida y una con documento de entrada
+    // abierto en el WMS se quedan como estaban.
+    [Fact]
+    public async Task OnlyOrdersNotYetReceivedAreCorrected()
+    {
+        using var seeded = await SeedAsync();
+        var tenant = seeded.TenantId;
+        await PostStockAsync(seeded.Central, seeded.SharedVariantId, 5m);
+        var received = await seeded.Andina.ConfirmedOrderAsync((seeded.Andina.VariantA, 1m));
+        await seeded.Andina.MatchLineByCodeAsync(received.Id, seeded.Andina.VariantA, seeded.SharedVariantId);
+        received = await TransitionAsync(seeded.Andina.Buyer, tenant, await GetOrderAsync(seeded.Andina.Buyer, tenant, received.Id), "receive");
+        var withDocument = await seeded.Andina.ConfirmedOrderAsync((seeded.Andina.VariantA, 1m));
+        await seeded.Andina.MatchLineByCodeAsync(withDocument.Id, seeded.Andina.VariantA, seeded.SharedVariantId);
+        await InsertOpenInboundDocumentAsync(tenant, withDocument.Id);
+        var confirmed = await GetOrderAsync(seeded.Andina.Buyer, tenant, seeded.AndinaOrder.Id);
+        var body = new { moves = new[] { NewProductMove(seeded.Andina.SupplierId, seeded.Andina.VariantA, "Guante nitrilo L", "001-2") } };
+
+        var response = await SplitAsync(seeded.Central.Buyer, tenant, seeded.SharedVariantId, body);
+
+        Assert.True(response.StatusCode == HttpStatusCode.NoContent, await BodyAsync(response));
+        var created = (await VariantByCodeAsync(tenant, "001-2"))!.Value;
+        var after = await GetOrderAsync(seeded.Andina.Buyer, tenant, confirmed.Id);
+        Assert.Equal((created, confirmed.Version + 1), (Assert.Single(after.Lines).VariantId!.Value, after.Version));
+        var receivedAfter = await GetOrderAsync(seeded.Andina.Buyer, tenant, received.Id);
+        Assert.Equal((seeded.SharedVariantId, received.Version), (Assert.Single(receivedAfter.Lines).VariantId!.Value, receivedAfter.Version));
+        var documentAfter = await GetOrderAsync(seeded.Andina.Buyer, tenant, withDocument.Id);
+        Assert.Equal(
+            (seeded.SharedVariantId, withDocument.Version), (Assert.Single(documentAfter.Lines).VariantId!.Value, documentAfter.Version));
+    }
+
+    [Fact]
+    public async Task AnInvalidMoveIs422OnItsField()
+    {
+        using var seeded = await SeedAsync();
+        var both = new
+        {
+            supplierId = seeded.Andina.SupplierId,
+            supplierVariantId = seeded.Andina.VariantA,
+            variantId = seeded.ExistingVariantId,
+            newProduct = new { name = "Guante nitrilo L", code = "001-2" },
+        };
+
+        var response = await SplitAsync(
+            seeded.Central.Buyer, seeded.TenantId, seeded.SharedVariantId, new { moves = new[] { both } }, "ProductReviews_separar_invalido_422.json");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal(["moves[0].variantId"], await ErrorKeysAsync(response));
+        Assert.Equal(0, await LinkCountAsync(seeded.TenantId, seeded.SharedVariantId));
+    }
+
+    // CA-7: otro tenant o quien sólo lee órdenes: 403, nunca 404, y no cambia nada.
+    [Fact]
+    public async Task AnotherTenantOrAReaderCannotSplit()
+    {
+        using var seeded = await SeedAsync();
+        using var otherTenant = CreateClient(
+            Factory,
+            seeded.Central.WholesalerTenant.SubjectId,
+            seeded.Central.WholesalerTenant.TenantId,
+            PurchasesPermissions.OrderManage,
+            PurchasesPermissions.OrderRead);
+        using var reader = CreateClient(Factory, seeded.Central.BuyerTenant.SubjectId, seeded.TenantId, PurchasesPermissions.OrderRead);
+        var body = new { moves = new[] { NewProductMove(seeded.Andina.SupplierId, seeded.Andina.VariantA, "Guante nitrilo L", "001-2") } };
+
+        var foreign = await SplitAsync(
+            otherTenant, seeded.TenantId, seeded.SharedVariantId, body, "ProductReviews_separar_otro_tenant_403.json");
+        var asReader = await SplitAsync(reader, seeded.TenantId, seeded.SharedVariantId, body);
+
+        Assert.Equal(HttpStatusCode.Forbidden, foreign.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, asReader.StatusCode);
+        Assert.Equal(0, await LinkCountAsync(seeded.TenantId, seeded.SharedVariantId));
+        Assert.Null(await VariantByCodeAsync(seeded.TenantId, "001-2"));
+    }
+
+    private Task<Guid?> LinkedVariantAsync(Guid tenantId, Guid supplierId, Guid supplierVariantId) =>
+        ScalarAsync<Guid?>(
+            Factory,
+            $"""
+            SELECT (SELECT variant_id FROM purchases.supplier_products
+                    WHERE tenant_id = {tenantId} AND supplier_id = {supplierId} AND supplier_variant_id = {supplierVariantId}) AS "Value"
+            """);
+
+    private Task<decimal> OnHandAsync(Guid tenantId, Guid variantId) =>
+        ScalarAsync<decimal>(
+            Factory,
+            $"""
+            SELECT coalesce(sum(s.on_hand), 0) AS "Value"
+            FROM wms.v_stock_summary s JOIN wms.owners o ON o.id = s.owner_id AND o.tenant_id = s.tenant_id
+            WHERE s.tenant_id = {tenantId} AND o.kind = 'Self' AND s.variant_id = {variantId}
+            """);
 }

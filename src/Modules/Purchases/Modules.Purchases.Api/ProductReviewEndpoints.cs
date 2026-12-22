@@ -35,7 +35,29 @@ public static class ProductReviewEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
 
+        // «Son distintos»: cada origen nombrado va a su producto (existente o nuevo) en un solo guardado; lo que no se nombra se queda.
+        // 204. 422 con `errors["moves[i]…"]`; 409 si ya está resuelto o el código del producto nuevo está en uso.
+        reviews.MapPost("/{variantId:guid}/split", SplitAsync)
+            .RequireAuthorization(PurchasesPermissions.OrderManage)
+            .Accepts<SplitProductReviewRequest>("application/json")
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         return endpoints;
+    }
+
+    private static async Task<IResult> SplitAsync(
+        Guid tenantId,
+        Guid variantId,
+        SplitProductReviewRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken)
+    {
+        await dispatcher.SendAsync(SplitProductReviewCommand.From(tenantId, variantId, request), cancellationToken);
+        return Results.NoContent();
     }
 
     private static async Task<IResult> ConfirmAsync(
