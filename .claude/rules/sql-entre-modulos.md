@@ -36,8 +36,9 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   Projects); `NotMerged.Exists` (con `merged_into_id IS NULL`, sin `is_active`) y `MergedInto` (lee `merged_into_id`, por
   `CustomerReferenceWrites.HoldSurvivorAsync`) corren en la de Messaging, dentro del guardado y ya con el candado compartido. Renombrar esas columnas compila y rompe en ejecución esos guardados
   con `42703`. Las pruebas con réplica a mano de la tabla (`CustomerReferenceLockTests`, `CustomerReferenceWritesTests`,
-  `ReferenceLockOwnedSourcesTests`, `CustomerReferenceReplica`, `SchedulingPersistenceTests`) declaran `is_active` y `merged_into_id`: una
-  columna nueva en la consulta se agrega en las cinco.
+  `ReferenceLockOwnedSourcesTests`, `CustomerReferenceReplica`, `SchedulingPersistenceTests`) declaran `is_active` (la consulta de `Protocol`) y sólo
+  `CustomerReferenceWritesTests` declara además `merged_into_id` (la de `NotMerged` y `MergedInto`): una columna nueva en una consulta se agrega
+  en las réplicas que la corran.
 - **`PurchasesReceivingModeReader` lee `wms.settings (tenant_id, receiving_enabled)` por nombre.** Es SQL crudo en Bootstrapper sobre la conexión del `PurchasesDbContext` (sin fila, apagado; el módulo `wms` apagado también lo apaga). Renombrar esas columnas compila y deja pasar la recepción manual de Compras cuando el tenant recibe con el WMS, sin ningún error: lo amarra `ReceivingModeReaderTests`, que resuelve el adaptador real contra el esquema migrado.
 - **`CompanyUsageChecker` también lee `invoicing.company_providers (tenant_id, company_id, connection_id)`** (spec 2026-12-15): la
   empresa cuenta como usada sólo si la fila tiene `connection_id` (`IS NOT NULL`); una fila «Sin proveedor» es historial de versión y no
