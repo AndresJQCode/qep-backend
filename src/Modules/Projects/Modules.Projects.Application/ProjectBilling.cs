@@ -28,23 +28,67 @@ public sealed class GetProjectBillingHandler(
         var project = await projects.FindAsync(query.TenantId, query.Id, cancellationToken)
             ?? throw ProjectsNotFound.Project(query.Id);
 
-        if (project.QuotationId is not null)
+        var calendar = await clock.GetAsync(query.TenantId, cancellationToken);
+        if (project.QuotationId is null)
         {
-            _ = await plans.FindAsync(query.TenantId, project.QuotationId.Value, cancellationToken);
-            throw new InvalidOperationException("Pending: the billing plan of a project with a quotation.");
+            // Sin cotización no hay plan acordado: se cobra lo ejecutado, en la moneda de la empresa.
+            return Compose(
+                ProjectBillingMode.Executed,
+                await defaultCurrency.GetAsync(query.TenantId, cancellationToken),
+                [],
+                null,
+                calendar.Today);
         }
 
-        var currency = await defaultCurrency.GetAsync(query.TenantId, cancellationToken);
-        var calendar = await clock.GetAsync(query.TenantId, cancellationToken);
+        // Un proyecto sólo nace de una cotización aprobada, y ésta no se puede anular (EnsureEditable) ni eliminar (CanBeDeleted): que el
+        // plan falte es un dato roto, y no se disfraza de proyecto en blanco.
+        var plan = await plans.FindAsync(query.TenantId, project.QuotationId.Value, cancellationToken)
+            ?? throw new InvalidOperationException(
+                $"The quotation '{project.QuotationId}' of project '{project.Id}' has no frozen billing plan.");
+        return Compose(plan.BillingMode, plan.Currency, plan.Milestones, plan.Support, calendar.Today);
+    }
+
+    // Nada acá calcula un monto de la cotización: sólo suma lo congelado para los totales y arma el total de cada hito (base + IVA).
+    private static ProjectBillingDto Compose(
+        ProjectBillingMode mode,
+        string currency,
+        IReadOnlyList<ProjectsBillingMilestone> milestones,
+        ProjectsBillingAmounts? support,
+        DateOnly today)
+    {
+        var milestoneDtos = milestones
+            .Select(milestone => new ProjectBillingMilestoneDto(
+                milestone.Id,
+                milestone.Name,
+                milestone.Trigger,
+                milestone.PhaseId,
+                milestone.Date,
+                milestone.Percent,
+                milestone.Amounts.Base,
+                milestone.Amounts.TaxableBase,
+                milestone.Amounts.ExemptBase,
+                milestone.Amounts.TaxAmount,
+                milestone.Amounts.Base + milestone.Amounts.TaxAmount,
+                null))
+            .ToList();
+        var supportDto = support is null
+            ? null
+            : new ProjectBillingSupportDto(
+                support.Base, support.TaxableBase, support.ExemptBase, support.TaxAmount, support.Base + support.TaxAmount, null);
+
+        // Antes de IVA. Ningún cobro existe todavía, así que todo lo acordado está pendiente.
+        var agreed = milestoneDtos.Sum(milestone => milestone.Base) + (supportDto?.Base ?? 0m);
+        var pending = milestoneDtos.Where(milestone => milestone.ChargeId is null).Sum(milestone => milestone.Base)
+            + (supportDto is { ChargeId: null } ? supportDto.Base : 0m);
         return new ProjectBillingDto(
-            ProjectBillingMode.Executed.ToString(),
+            mode.ToString(),
             currency,
             null,
-            BillingCut.NextOn(calendar.Today),
+            mode == ProjectBillingMode.Executed ? BillingCut.NextOn(today) : null,
+            milestoneDtos,
+            supportDto,
             [],
-            null,
-            [],
-            new ProjectBillingTotalsDto(null, 0m, 0m, 0m),
+            new ProjectBillingTotalsDto(mode == ProjectBillingMode.Executed ? null : agreed, 0m, 0m, pending),
             [],
             0);
     }
