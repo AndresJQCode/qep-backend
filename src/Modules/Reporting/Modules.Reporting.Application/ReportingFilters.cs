@@ -223,7 +223,7 @@ public sealed class OrdersReportFilterValidator : AbstractValidator<OrdersReport
         RuleFor(filter => filter.Source)
             .Must(value => ReportFilterParser.TryParseSource(value, out _))
             .When(filter => !string.IsNullOrWhiteSpace(filter.Source))
-            .WithMessage("source must be one of Quotation, Manual, Shopify, Pos, Store.");
+            .WithMessage("source must be one of Quotation, Manual, Shopify, Pos, Store, Wholesale, Project.");
         RuleFor(filter => filter.To)
             .GreaterThanOrEqualTo(filter => filter.From!.Value)
             .When(filter => filter.From is not null && filter.To is not null)
@@ -286,15 +286,17 @@ public sealed class CustomerReportFilterValidator : AbstractValidator<CustomerRe
 }
 
 /// <summary>Ver <see cref="OrdersReportFilterValidator"/>: las mismas reglas de <c>source</c> y del
-/// rango.</summary>
+/// rango, salvo que <c>Project</c> no es un origen de margen: comparte <see cref="OrderSourceFilter"/> con el
+/// informe de pedidos, y sin esta guarda el valor nuevo pasaría el validador (tarjeta 666, D-9).</summary>
 public sealed class MarginReportFilterValidator : AbstractValidator<MarginReportFilter>
 {
     public MarginReportFilterValidator()
     {
         RuleFor(filter => filter.Source)
-            .Must(value => ReportFilterParser.TryParseSource(value, out _))
+            .Must(value => ReportFilterParser.TryParseSource(value, out var parsed)
+                && parsed != OrderSourceFilter.Project)
             .When(filter => !string.IsNullOrWhiteSpace(filter.Source))
-            .WithMessage("source must be one of Quotation, Manual, Shopify, Pos, Store.");
+            .WithMessage("source must be one of Quotation, Manual, Shopify, Pos, Store, Wholesale.");
         RuleFor(filter => filter.To)
             .GreaterThanOrEqualTo(filter => filter.From!.Value)
             .When(filter => filter.From is not null && filter.To is not null)
