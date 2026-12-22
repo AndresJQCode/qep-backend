@@ -7,6 +7,7 @@ using Microsoft.Extensions.Hosting;
 using Modules.Notifications.Application;
 using Modules.Notifications.Domain;
 using Modules.Notifications.Infrastructure.HrBirthdays;
+using Qep.Testing;
 using Testcontainers.PostgreSql;
 using static Modules.Notifications.IntegrationTests.HrBirthdayTestSupport;
 using static Modules.Notifications.IntegrationTests.InAppTestSupport;
@@ -231,6 +232,28 @@ public sealed class HrBirthdayDeliveryTests
         Assert.Empty(rig.Email.Sent);
     }
 
+    // Spec 2026-12-09 §2.6: nothing goes out for a tenant being deleted and its rows are not closed either. One more run than MaxAttempts,
+    // each past the previous lease, so the waiting does not end in Failed.
+    [Fact]
+    public async Task ATenantBeingDeletedGetsNoGreetingsAndItsRowsStayPending()
+    {
+        await using var rig = await Rig.StartAsync();
+        await rig.SeedAsync(HrBirthdayDeliveryChannels.WhatsApp);
+        await rig.SeedAsync(HrBirthdayDeliveryChannels.Email);
+        await rig.RequestDeletionAsync();
+
+        for (var run = 0; run <= HrBirthdayDeliveryProcessor.MaxAttempts; run++)
+        {
+            await rig.RunAsync(T0.AddMinutes(run * 3));
+        }
+
+        Assert.Empty(rig.WhatsApp.Sends);
+        Assert.Empty(rig.Email.Sent);
+        var rows = await DeliveriesAsync(rig.ConnectionString, rig.TenantId);
+        Assert.Equal(2, rows.Count);
+        Assert.All(rows, row => Assert.Equal(("Pending", null), (row.Status, row.ResultCode)));
+    }
+
     [Fact]
     public async Task AttemptsExhaustedFails()
     {
@@ -348,6 +371,7 @@ public sealed class HrBirthdayDeliveryTests
                 email,
                 configureServices: services =>
                 {
+                    TenantDeletionTestSupport.RemoveTenantDeletionWorker(services);
                     services.RemoveAll<IRealtimeMemberPublisher>();
                     services.AddSingleton<IRealtimeMemberPublisher>(new RecordingMemberPublisher());
                     services.RemoveAll<ITaskNoticeRecipients>();
@@ -390,6 +414,8 @@ public sealed class HrBirthdayDeliveryTests
             Recipients.Members[member] = recipient ?? Recipient;
             return new Seeded(id, member);
         }
+
+        public Task RequestDeletionAsync() => TenantDeletionTestSupport.RequestTenantDeletionAsync(_factory.Services, TenantId);
 
         public async Task<int> RunAsync(DateTimeOffset now)
         {
