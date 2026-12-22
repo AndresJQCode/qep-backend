@@ -312,3 +312,12 @@ public interface IProjectChargeRepository
 
     void Add(ProjectCharge charge);
 }
+
+/// <summary>El consecutivo del cobro, por empresa. Copia de <c>IPurchaseOrderNumberGenerator</c>.</summary>
+public interface IProjectChargeNumberGenerator
+{
+    /// <summary>El siguiente número de la empresa. Exige la transacción de <see cref="IProjectsUnitOfWork.BeginTransactionAsync"/>: el
+    /// <c>UPDATE … RETURNING</c> deja bloqueada la fila del contador hasta el commit, y soltar la transacción sin confirmar devuelve el
+    /// número.</summary>
+    Task<long> NextAsync(Guid tenantId, CancellationToken cancellationToken);
+}

@@ -92,6 +92,51 @@ public sealed class ProjectChargePersistenceTests
         Assert.Equal([ProjectChargeStatus.Confirmed, ProjectChargeStatus.Voided], all.Select(charge => charge.Status));
     }
 
+    /// <summary>Pide un número en su propio scope y transacción; con <paramref name="commit"/> falso suelta la transacción sin confirmar.</summary>
+    private static async Task<long> NextNumberAsync(QepApiFactory factory, Guid tenantId, bool commit = true)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        await using var transaction = await scope.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>()
+            .BeginTransactionAsync(TestContext.Current.CancellationToken);
+        var number = await scope.ServiceProvider.GetRequiredService<IProjectChargeNumberGenerator>()
+            .NextAsync(tenantId, TestContext.Current.CancellationToken);
+        if (commit)
+        {
+            await transaction.CommitAsync(TestContext.Current.CancellationToken);
+        }
+
+        return number;
+    }
+
+    [Fact]
+    public async Task TheNumberIsConsecutiveInTheTenantAndReturnsIfNotCommitted()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var other = Guid.Parse(OtherTenantId);
+
+        Assert.Equal(1L, await NextNumberAsync(factory, Tenant));
+        Assert.Equal(2L, await NextNumberAsync(factory, Tenant));
+        Assert.Equal(1L, await NextNumberAsync(factory, other));
+        // Sin commit el número vuelve: el siguiente alta lo reutiliza.
+        Assert.Equal(3L, await NextNumberAsync(factory, Tenant, commit: false));
+        Assert.Equal(3L, await NextNumberAsync(factory, Tenant));
+    }
+
+    [Fact]
+    public async Task TheNumberNeedsATransaction()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        await using var scope = factory.Services.CreateAsyncScope();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => scope.ServiceProvider
+            .GetRequiredService<IProjectChargeNumberGenerator>()
+            .NextAsync(Tenant, TestContext.Current.CancellationToken));
+    }
+
     [Fact]
     public async Task TheSameChargeNumberTwiceIs412()
     {
