@@ -234,22 +234,23 @@ public sealed partial class InvoiceBatchWorker(
             _ => new InvoiceBatchItemOutcome.Invoiced(
                 row.Number ?? string.Empty,
                 row.Id,
-                OrderMarkFailed: !await IsOrderMarkedAsync(scope.ServiceProvider, row, cancellationToken)),
+                OrderMarkFailed: !await IsOrderMarkedAsync(scope.ServiceProvider, row, orderId, cancellationToken)),
         };
     }
 
     // La factura existe, pero el envío pudo morir antes de marcar el pedido, o la marca haber fallado: se pregunta, sin escribir. Sin
     // confirmación el ítem avisa que el pedido no quedó marcado; reenviarlo lo marca sin crear otra factura. Que la lectura falle no
     // impide cerrar el pedido.
-    private async Task<bool> IsOrderMarkedAsync(IServiceProvider services, Invoice row, CancellationToken cancellationToken) =>
+    private async Task<bool> IsOrderMarkedAsync(
+        IServiceProvider services, Invoice row, Guid orderId, CancellationToken cancellationToken) =>
         row.Number is { } number
         && await InvoiceOrderMark.IsConfirmedAsync(
             services.GetRequiredService<IInvoicingOrders>(),
             row.TenantId,
-            row.OrderId,
+            orderId,
             row.ProviderKey,
             number,
-            exception => LogMarkReadFailed(logger, exception, row.OrderId),
+            exception => LogMarkReadFailed(logger, exception, orderId),
             cancellationToken);
 
     private async Task SaveOutcomeAsync(Claim claim, InvoiceBatchItemOutcome outcome, CancellationToken cancellationToken)
