@@ -40,17 +40,9 @@ public sealed class LinkSupplierProductValidator : AbstractValidator<LinkSupplie
             .Must((command, variantId) => variantId is not null != (command.NewProduct is not null))
             .WithMessage("Exactly one of variantId or newProduct is required.");
         RuleFor(command => command.VariantId).NotEqual(Guid.Empty).When(command => command.VariantId is not null);
-        When(command => command.NewProduct is not null, () =>
-        {
-            RuleFor(command => command.NewProduct!.Name)
-                .NotEmpty()
-                .Must(name => name is null || name.Trim().Length <= SupplierProduct.NewProductNameMaxLength)
-                .WithMessage($"The name cannot be longer than {SupplierProduct.NewProductNameMaxLength} characters.");
-            RuleFor(command => command.NewProduct!.Code)
-                .NotEmpty()
-                .Must(code => code is null || code.Trim().Length <= SupplierProduct.NewProductCodeMaxLength)
-                .WithMessage($"The code cannot be longer than {SupplierProduct.NewProductCodeMaxLength} characters.");
-        });
+        When(
+            command => command.NewProduct is not null,
+            () => SupplierProductTargetRules.AddTo(this, command => command.NewProduct!.Name, command => command.NewProduct!.Code));
     }
 }
 
