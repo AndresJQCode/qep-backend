@@ -7671,7 +7671,8 @@ cronómetro corriendo igual avisa a su dueño (decisión de producto pendiente d
 ### Proyectos (plan de cobro)
 
 Rebanada 1 de 21 del cobro de proyectos (spec `docs/superpowers/specs/2026-12-22-project-billing-plan-631-design.md`, tarjeta 631 del tablero).
-Una sola ruta, de lectura, bajo `/api/v1/tenants/{tenantId}`. **Sin migración**, sin tablas, eventos ni códigos de error nuevos.
+La 631 trajo una sola ruta, de lectura, bajo `/api/v1/tenants/{tenantId}`, **sin migración**, tablas, eventos ni códigos de error nuevos; la 633
+suma las rutas de escritura de [Marcar y anular cobros](#marcar-y-anular-cobros-tarjeta-633).
 
 **Permiso nuevo:** `projects.billing.manage` («Gestionar cobros de proyectos», categoría «Proyectos», forma `projects.billing`/`manage`, riesgo
 `medium`), de núcleo (`RequiredModules: []`, `OfferedWith: [projects]`) y de fábrica sólo en `admin`. Cubre cobros, costos y rentabilidad;
@@ -7687,15 +7688,64 @@ Errores: `403 authorization.denied` (sin el permiso o con otro tenant en la ruta
 **Respuesta** (`ProjectBillingDto`). Dinero antes de IVA, salvo `taxAmount` y `total`. `billingMode` (`Fixed` «Por cotización», `Executed` «Por
 lo ejecutado»), `currency`, `cutDay` (1 a 28; hoy siempre `null`, que significa último día), `nextCutOn` (`null` en `Fixed`; en `Executed` es el
 último día del mes en curso, en la zona de la empresa), `milestones[]` (`id`, `name`, `trigger`, `phaseId`, `date`, `percent`, `base`,
-`taxableBase`, `exemptBase`, `taxAmount`, `total`, `chargeId`), `support` (`null` sin soporte con precio), `charges[]` (hoy vacía), `totals`
-(`agreed`, `charged`, `paid`, `pending`; `agreed` es `null` en `Executed`), `allowedActions[]` (hoy vacía) y `version` (hoy 0). `percent` es `null`
-en un hito acordado por monto, también el de una fase opcional aceptada.
+`taxableBase`, `exemptBase`, `taxAmount`, `total`, `chargeId`), `support` (`null` sin soporte con precio), `charges[]` (todos los cobros, también
+los anulados, del más nuevo al más viejo; ver [Marcar y anular cobros](#marcar-y-anular-cobros-tarjeta-633)), `totals` (`agreed`, `charged`,
+`paid`, `pending`; `agreed` es `null` en `Executed`), `allowedActions[]` (lo que se puede hacer con lo que nadie ha tocado) y `version` (hoy 0, la
+de los ajustes de cobro). `percent` es `null` en un hito acordado por monto, también el de una fase opcional aceptada.
 
 **De dónde sale.** Un proyecto en blanco es `Executed`, en la moneda de la empresa y sin hitos. Uno nacido de una cotización lee los hitos y el
 soporte **congelados al aprobarla** (`ProjectApproval`), por el puerto `IProjectsBillingPlanSource` (adaptador `ProjectsBillingPlanSource` en
 Bootstrapper, proyección tipada de `QuotationsDbContext`); nunca recalcula ni lee `ProjectPricing.Milestones`. La forma de cobro es lo único que
 sale de `ProjectPricing`. Una cotización sin plan congelado es un error (500), no un proyecto en blanco. Una fase opcional agregada después al
-proyecto no sale en el plan.
+proyecto no sale en el plan. Leer el plan y marcar un cobro usan la misma lectura (`ProjectBillingPlanReader`).
+
+#### Marcar y anular cobros (tarjeta 633)
+
+Rebanada 2 de 21 (spec `docs/superpowers/specs/2026-12-22-project-charge-milestone-633-design.md`). Cuando llega el momento de un hito, se marca
+como cobrable y nace su **cobro** (`ProjectCharge`); si fue un error, se anula con motivo. Es la primera escritura de dinero de Proyectos y
+**no crea ningún pedido** (pedidos y POS no cambian). Mismo permiso que el plan, `projects.billing.manage`, sin permiso nuevo.
+
+| Método y ruta                                     | Política                  | Qué hace                                                                                   |
+| ------------------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------ |
+| `POST /projects/{id}/milestones/{milestoneId}/charge` | `projects.billing.manage` | Marca un hito, de cualquier disparador (`201` con el cobro; `Location` es `…/billing`)     |
+| `POST /projects/{id}/support/charge`              | `projects.billing.manage` | Marca el soporte posterior (`201`)                                                         |
+| `POST /projects/{id}/milestones/{milestoneId}/void`   | `projects.billing.manage` | Anula un hito pendiente, `{ "reason" }` (`200` con el cobro que nace anulado)              |
+| `POST /projects/{id}/charges/{chargeId}/void`     | `projects.billing.manage` | Anula un cobro, `{ "reason" }` con `If-Match` de la `version` del cobro (`200`)            |
+
+Errores: `403 authorization.denied` (nunca 404 para otro tenant) y `403 tenancy.module_not_enabled`; `404 projects.project.not_found`,
+`projects.milestone.not_found` (un hito que no es del plan, el soporte de un plan sin soporte y cualquier ruta del plan en un proyecto en blanco) y
+`projects.charge.not_found` (la búsqueda va por empresa, proyecto e id); `409 projects.charge.milestone_already_charged` (el hito o el soporte ya
+tiene un cobro vivo, también al anular un hito que ya se cobró); `412 concurrency.conflict`; `428 precondition.if_match_required`; `422
+validation.failed` con `errors.reason` (el motivo es obligatorio y de hasta 500 caracteres, recortado) y `422 projects.charge.already_voided`,
+`projects.charge.invoiced` y `projects.charge.paid` (un cobro facturado o pagado no se anula; los escribe la rebanada de factura y pago).
+
+**El cobro** (`ProjectChargeDto`): `id`, `number` (consecutivo de la empresa, sin prefijo), `kind` (`Milestone`, `Support`, `Executed`,
+`OutOfScope`), `status` (`Draft`, `Confirmed`, `Invoiced`, `Paid`, `Voided`; marcar deja `Confirmed`), `concept` (el nombre congelado del hito, o
+«Soporte»), `base`, `taxableBase`, `exemptBase`, `taxAmount`, `total`, `milestoneId`, `periodFrom`, `periodTo`, `invoice`, `payment`, `voidReason`,
+`voidedAt`, `createdAt`, `createdByName`, `allowedActions[]` y `version`. Los montos son los **congelados al aprobar la cotización**: nunca vienen
+del cuerpo ni se recalculan. `invoice`, `payment`, `periodFrom` y `periodTo` salen siempre `null` hasta la rebanada que los escribe; la moneda ya
+está en la raíz del plan.
+
+**Cómo se lee con cobros.** `chargeId` de un hito o del soporte es su cobro más reciente, **también si está anulado**: `null` sólo es lo que
+nadie ha tocado, y sólo eso cuenta como «por cobrar» (`totals.pending`). `totals.charged` suma la base de los cobros `Confirmed`, `Invoiced` y
+`Paid`; `totals.paid`, la de los `Paid`; un cobro anulado no cuenta en ninguno, y al marcar el hito de nuevo se crea **otro** cobro (el anulado no
+se toca). Anular un hito pendiente crea un cobro que nace `Voided`, con su motivo, para que quede en `charges[]`. `allowedActions` de la raíz
+(`ChargeMilestone`, `VoidMilestone`, `ChargeSupport`) sale de lo que nadie ha tocado; el de un cobro, `Void` en un `Confirmed` y `Charge` (volver a
+marcar) en un `Voided` que es el más reciente de su hito o del soporte. El soporte pendiente no se anula sin cobrarlo antes (no hay esa ruta).
+Se puede marcar y anular con el proyecto pausado. Un cobro no sube la versión del proyecto.
+
+**Dos clics a la vez dejan un solo cobro.** Marcar toma primero el candado de la fila del contador de la empresa
+(`ProjectChargeNumberGenerator`, un `UPDATE … RETURNING` dentro de la transacción) y **sólo entonces** lee el cobro más reciente del hito: el
+segundo clic espera al commit del primero, ve su cobro y responde 409. Dos índices únicos parciales (`IX_project_charges_live_milestone` y
+`IX_project_charges_live_support`, sin contar los anulados) son la red, y `ProjectsUnitOfWork` los traduce por nombre al mismo 409; un número
+repetido (`IX_project_charges_tenant_number`) es 412. Si el alta falla, el número vuelve. La auditoría va por `IProjectsAuditPublisher` en el mismo
+`SaveChanges` (`projects.charge.created`, `projects.charge.voided` y `projects.milestone.voided`), con los nombres de los campos y nunca los
+montos ni el motivo.
+
+**Migración `AddProjectCharges`:** aditiva, su `Up` sólo crea `projects.project_charges` y `projects.project_charge_number_counters` con sus
+índices y la llave al proyecto. No toca ni borra nada. Un pod viejo no las lee ni las escribe y sigue respondiendo `charges: []`; su purgador no
+conoce la tabla y la llave le impediría borrar una empresa que ya tenga cobros, algo que pasa sólo durante el rollout. El backend se despliega antes
+que el frontend. `created_by_member_id` retiene al usuario (`ProjectsUserReferenceProbe`) y las dos tablas entran al purgador de la empresa.
 
 ### Soporte
 
