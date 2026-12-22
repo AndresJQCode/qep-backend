@@ -1,7 +1,15 @@
+using BuildingBlocks.Application;
 using FluentValidation;
 using Modules.Projects.Domain;
+using Modules.Tenancy.Application;
 
 namespace Modules.Projects.Application;
+
+public sealed record SetProjectChargeInvoiceCommand(
+    Guid TenantId, Guid ProjectId, Guid ChargeId, long ExpectedVersion, SetProjectChargeInvoiceRequest Request) : ICommand<ProjectChargeDto>;
+
+public sealed record RemoveProjectChargeInvoiceCommand(
+    Guid TenantId, Guid ProjectId, Guid ChargeId, long ExpectedVersion, RemoveProjectChargeInvoiceRequest Request) : ICommand<ProjectChargeDto>;
 
 /// <summary>El cuerpo de <c>PUT …/invoice</c>: el número de la factura hecha por fuera y su fecha. Los dos son obligatorios.</summary>
 public sealed record SetProjectChargeInvoiceRequest(string? Number, DateOnly? IssuedOn);
@@ -53,5 +61,69 @@ public sealed class SetProjectChargePaymentValidator : AbstractValidator<SetProj
             .Must(note => note!.Trim().Length <= ProjectCharge.PaymentNoteMaxLength)
             .When(request => request.Note is not null)
             .WithMessage($"La nota admite hasta {ProjectCharge.PaymentNoteMaxLength} caracteres.");
+    }
+}
+
+/// <summary>
+/// Escribe o corrige la factura hecha por fuera (spec 2026-12-22, tarjeta 635). El endpoint exige <c>If-Match</c> (428) antes del handler.
+/// Orden: permiso de cobros (403), validador (422 <c>validation.failed</c> en <c>number</c> o <c>issuedOn</c>), proyecto 404, cobro 404, versión
+/// distinta 412 y el agregado: borrador o anulado 422 <c>not_confirmed</c>, pagado <c>paid</c>, factura electrónica <c>invoice_electronic</c>.
+/// Los mismos valores responden 200 sin versión nueva ni auditoría. Se factura con el proyecto pausado y la versión del proyecto no cambia.
+/// Responde 200 con el cobro.
+/// </summary>
+public sealed class SetProjectChargeInvoiceHandler(
+    IExecutionContext executionContext,
+    ITenantModules tenantModules,
+    IProjectRepository projects,
+    ProjectChargeWriter writer,
+    IValidator<SetProjectChargeInvoiceRequest> validator)
+    : ICommandHandler<SetProjectChargeInvoiceCommand, ProjectChargeDto>
+{
+    public async Task<ProjectChargeDto> HandleAsync(SetProjectChargeInvoiceCommand command, CancellationToken cancellationToken)
+    {
+        await ProjectsAuthorization.EnsureAsync(
+            executionContext, tenantModules, command.TenantId, ProjectsPermissions.BillingManage, cancellationToken);
+        await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
+
+        var project = await projects.FindAsync(command.TenantId, command.ProjectId, cancellationToken)
+            ?? throw ProjectsNotFound.Project(command.ProjectId);
+
+        // El validador ya garantizó que el número y la fecha no son nulos.
+        return await writer.SetInvoiceAsync(
+            command.TenantId,
+            project,
+            command.ChargeId,
+            command.ExpectedVersion,
+            command.Request.Number!,
+            command.Request.IssuedOn!.Value,
+            cancellationToken);
+    }
+}
+
+/// <summary>
+/// Quita la factura escrita a mano (spec 2026-12-22, tarjeta 635): el mismo orden que <see cref="SetProjectChargeInvoiceHandler"/> con el motivo
+/// obligatorio (422 en <c>reason</c>), que queda guardado en el cobro. El agregado mira primero el pago: un cobro pagado es 422 <c>paid</c>
+/// (primero se quita el pago); una factura electrónica, <c>invoice_electronic</c>; un cobro sin factura, <c>not_invoiced</c>. Deja el cobro
+/// <c>Confirmed</c>, otra vez cobrable. Responde 200 con el cobro.
+/// </summary>
+public sealed class RemoveProjectChargeInvoiceHandler(
+    IExecutionContext executionContext,
+    ITenantModules tenantModules,
+    IProjectRepository projects,
+    ProjectChargeWriter writer,
+    IValidator<RemoveProjectChargeInvoiceRequest> validator)
+    : ICommandHandler<RemoveProjectChargeInvoiceCommand, ProjectChargeDto>
+{
+    public async Task<ProjectChargeDto> HandleAsync(RemoveProjectChargeInvoiceCommand command, CancellationToken cancellationToken)
+    {
+        await ProjectsAuthorization.EnsureAsync(
+            executionContext, tenantModules, command.TenantId, ProjectsPermissions.BillingManage, cancellationToken);
+        await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
+
+        var project = await projects.FindAsync(command.TenantId, command.ProjectId, cancellationToken)
+            ?? throw ProjectsNotFound.Project(command.ProjectId);
+
+        return await writer.RemoveInvoiceAsync(
+            command.TenantId, project, command.ChargeId, command.ExpectedVersion, command.Request.Reason!, cancellationToken);
     }
 }

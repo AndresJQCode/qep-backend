@@ -156,7 +156,7 @@ public sealed class VoidProjectChargeHandler(
 }
 
 /// <summary>
-/// Escribe los cobros (spec 2026-12-22, tarjeta 633). Lo que marcar un hito, marcar el soporte y anular un hito pendiente comparten: la
+/// Escribe los cobros (spec 2026-12-22, tarjetas 633 y 635). Lo que marcar un hito, marcar el soporte y anular un hito pendiente comparten: la
 /// transacción, el consecutivo y, <b>ya con el candado de la fila del contador</b>, la lectura del cobro más reciente. Ese orden es la
 /// idempotencia: el segundo clic espera al commit del primero, ve su cobro y responde 409; los índices únicos parciales son sólo la red. Leer
 /// el cobro antes de tomar el candado deja pasar dos clics a la vez. La auditoría va por <see cref="IProjectsAuditPublisher"/>, en el mismo
@@ -179,6 +179,12 @@ public sealed class ProjectChargeWriter(
     private static readonly string[] VoidedMilestoneFields = ["number", "kind", "status", "concept", "amounts", "milestoneId", "voidReason"];
 
     private static readonly string[] VoidedFields = ["status", "voidReason", "voidedAt"];
+
+    // Tarjeta 635: tampoco viajan el número, las fechas, la nota ni el motivo; el motivo de quitar la factura queda en el cobro.
+    private static readonly string[] InvoiceSetFields = ["status", "invoiceNumber", "invoiceIssuedOn", "invoiceSource"];
+
+    private static readonly string[] InvoiceRemovedFields =
+        ["status", "invoiceNumber", "invoiceIssuedOn", "invoiceSource", "invoiceRemovedReason", "invoiceRemovedAt"];
 
     public Task<ProjectChargeDto> MarkAsync(
         Guid tenantId, Project project, ProjectChargeTarget target, CancellationToken cancellationToken) =>
@@ -261,8 +267,74 @@ public sealed class ProjectChargeWriter(
 
     /// <summary>Anula un cobro: 404 si no es de ese proyecto, 412 si la versión que el cliente leyó ya no es la suya y, después, la regla del
     /// agregado. El token de concurrencia de <c>version</c> separa dos anulaciones a la vez.</summary>
-    public async Task<ProjectChargeDto> VoidChargeAsync(
-        Guid tenantId, Project project, Guid chargeId, long expectedVersion, string reason, CancellationToken cancellationToken)
+    public Task<ProjectChargeDto> VoidChargeAsync(
+        Guid tenantId, Project project, Guid chargeId, long expectedVersion, string reason, CancellationToken cancellationToken) =>
+        ChangeChargeAsync(
+            tenantId,
+            project,
+            chargeId,
+            expectedVersion,
+            (charge, now) =>
+            {
+                charge.Void(reason, now);
+                return true;
+            },
+            ProjectsAuditActions.ChargeVoided,
+            VoidedFields,
+            cancellationToken);
+
+    /// <summary>Escribe o corrige la factura hecha por fuera (spec 2026-12-22, tarjeta 635): 404, 412 y la regla del agregado. Los mismos valores
+    /// responden 200 sin versión nueva ni auditoría.</summary>
+    public Task<ProjectChargeDto> SetInvoiceAsync(
+        Guid tenantId,
+        Project project,
+        Guid chargeId,
+        long expectedVersion,
+        string number,
+        DateOnly issuedOn,
+        CancellationToken cancellationToken) =>
+        ChangeChargeAsync(
+            tenantId,
+            project,
+            chargeId,
+            expectedVersion,
+            (charge, now) => charge.SetInvoice(number, issuedOn, now),
+            ProjectsAuditActions.ChargeInvoiceSet,
+            InvoiceSetFields,
+            cancellationToken);
+
+    /// <summary>Quita la factura escrita a mano con su motivo, que queda guardado en el cobro (la auditoría sólo lleva nombres de campos).</summary>
+    public Task<ProjectChargeDto> RemoveInvoiceAsync(
+        Guid tenantId, Project project, Guid chargeId, long expectedVersion, string reason, CancellationToken cancellationToken) =>
+        ChangeChargeAsync(
+            tenantId,
+            project,
+            chargeId,
+            expectedVersion,
+            (charge, now) =>
+            {
+                charge.RemoveInvoice(reason, now);
+                return true;
+            },
+            ProjectsAuditActions.ChargeInvoiceRemoved,
+            InvoiceRemovedFields,
+            cancellationToken);
+
+    /// <summary>
+    /// Lo que anular, facturar, pagar y quitarlos comparten, en el orden del spec: cobro 404 (la búsqueda va por tenant, proyecto e id), versión
+    /// distinta 412, la regla del agregado (que falla antes de tocar nada) y, sólo si algo cambió, auditoría y guardado en el mismo
+    /// <c>SaveChanges</c>. <paramref name="change"/> devuelve <c>false</c> si el cobro ya estaba como se pidió. No toma el candado del
+    /// consecutivo: aquí no nace ningún cobro, y dos escrituras a la vez las separa el token de concurrencia de <c>version</c>.
+    /// </summary>
+    private async Task<ProjectChargeDto> ChangeChargeAsync(
+        Guid tenantId,
+        Project project,
+        Guid chargeId,
+        long expectedVersion,
+        Func<ProjectCharge, DateTimeOffset, bool> change,
+        string auditAction,
+        string[] auditFields,
+        CancellationToken cancellationToken)
     {
         var charge = await charges.FindAsync(tenantId, project.Id, chargeId, cancellationToken)
             ?? throw ProjectsNotFound.Charge(chargeId);
@@ -272,17 +344,19 @@ public sealed class ProjectChargeWriter(
         }
 
         var now = clock.UtcNow;
-        charge.Void(reason, now);
-        auditPublisher.Publish(
-            tenantId,
-            executionContext.SubjectId,
-            ProjectsAuditActions.ChargeVoided,
-            ProjectsAuditActions.Resources.Charge,
-            charge.Id.ToString(),
-            "success",
-            VoidedFields,
-            now);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        if (change(charge, now))
+        {
+            auditPublisher.Publish(
+                tenantId,
+                executionContext.SubjectId,
+                auditAction,
+                ProjectsAuditActions.Resources.Charge,
+                charge.Id.ToString(),
+                "success",
+                auditFields,
+                now);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
 
         return await composer.ComposeOneAsync(tenantId, project.Id, charge.Id, cancellationToken);
     }
