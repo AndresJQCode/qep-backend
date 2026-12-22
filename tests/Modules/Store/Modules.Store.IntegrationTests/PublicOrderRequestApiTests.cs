@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using BuildingBlocks.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -176,6 +178,83 @@ public sealed class PublicOrderRequestApiTests
         rig.Captcha.Passes = true;
         var receipt = await CreatedAsync(await SubmitAsync(rig, Body(rig)));
         Assert.EndsWith("0001", (string)receipt["number"]!, StringComparison.Ordinal);
+    }
+
+    // La fusión confirma entre que la tienda resuelve al cliente y Quotations guarda el pedido: el comprador no eligió cliente, así que se
+    // vuelve a resolver y el pedido entra. El exclusivo a mano hace de fusión; el segundo pedido queda en cola detrás.
+    [Fact]
+    public async Task AnOrderWhoseCustomerIsMergedMidwayGoesOutOnAnotherCustomer()
+    {
+        await using var rig = await OpenRigAsync();
+        var first = await CreatedAsync(await SubmitAsync(rig, Body(rig)));
+        var mergedId = (await LoadOrderAsync(rig, (Guid)first["id"]!)).ClientId;
+        var survivor = await CreatedAsync(await SubmitAsync(rig, Body(rig, body => body["billing"] = Billing(rig, billing =>
+        {
+            billing["identificationNumber"] = "654321";
+            billing["email"] = "otra@test.co";
+            billing["phone"] = "3009998877";
+        }))));
+        var survivorId = (await LoadOrderAsync(rig, (Guid)survivor["id"]!)).ClientId;
+        var connectionString = rig.Fixture.Settings.Factory.Services
+            .GetRequiredService<IConfiguration>()
+            .GetConnectionString("QepDatabase")!;
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(TestContext.Current.CancellationToken);
+        var key = CustomerReferenceLock.KeyFor(PublicStoreFixture.Tenant, mergedId);
+        await using (var hold = new NpgsqlCommand(
+            "SELECT pg_advisory_xact_lock(hashtextextended(@key, 0))", connection, transaction))
+        {
+            hold.Parameters.AddWithValue("key", key);
+            await hold.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }
+
+        var post = SubmitAsync(rig, Body(rig));
+        await WaitForQueueAsync(connectionString, key, post);
+        await using (var merge = new NpgsqlCommand(
+            "UPDATE customers.customers SET is_active = false, merged_into_id = @survivor, merged_at = now() WHERE id = @id",
+            connection,
+            transaction))
+        {
+            merge.Parameters.AddWithValue("id", mergedId);
+            merge.Parameters.AddWithValue("survivor", survivorId);
+            await merge.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }
+
+        await transaction.CommitAsync(TestContext.Current.CancellationToken);
+
+        var receipt = await CreatedAsync(await post);
+        var order = await LoadOrderAsync(rig, (Guid)receipt["id"]!);
+        Assert.NotEqual(mergedId, order.ClientId);
+        Assert.Equal(3, await OrdersAsync(rig));
+    }
+
+    // Espera a que el pedido esté en cola por el candado del cliente. Si contesta antes de encolarse, la prueba falla con su respuesta.
+    private static async Task WaitForQueueAsync(string connectionString, string key, Task<HttpResponseMessage> request)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = new NpgsqlCommand(
+            """
+            SELECT count(*) FROM pg_locks
+             WHERE locktype = 'advisory' AND NOT granted AND objsubid = 1
+               AND ((classid::bigint << 32) | objid::bigint) = hashtextextended(@key, 0)
+            """,
+            connection);
+        command.Parameters.AddWithValue("key", key);
+        var clock = Stopwatch.StartNew();
+        while ((long)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))! == 0)
+        {
+            if (request.IsCompleted)
+            {
+                var early = await request;
+                Assert.Fail($"The request answered before queueing: {(int)early.StatusCode} " +
+                    await early.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+            }
+
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(30), "The request never queued on the customer lock.");
+            await Task.Delay(50, TestContext.Current.CancellationToken);
+        }
     }
 
     [Fact]
