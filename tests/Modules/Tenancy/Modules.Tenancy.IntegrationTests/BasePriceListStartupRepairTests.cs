@@ -1,5 +1,10 @@
 using System.Net;
+using Bootstrapper;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Authorization.Application;
 using Modules.Tenancy.Domain;
+using Npgsql;
+using Qep.Testing;
 using static Modules.Tenancy.IntegrationTests.RoleTemplateTestSupport;
 using static Modules.Tenancy.IntegrationTests.TenancyTestDatabase;
 
@@ -59,5 +64,76 @@ public sealed class BasePriceListStartupRepairTests
         using var second = new RoleTemplatesFactory(database.GetConnectionString());
 
         Assert.Empty(await ListPriceListsAsync(second, tenantId));
+    }
+
+    // Tarjeta 622: la lista de tenants se lee una vez, y una eliminación pedida entre esa lectura y la provisión del tenant no la
+    // excluye. Host propio: la eliminación se pide por el agregado, sin el worker que la purgaría, y a mitad del recorrido.
+    [Fact]
+    public async Task ATenantWhoseDeletionIsRequestedDuringTheRepairIsLeftUntouched()
+    {
+        await using var database = await StartDatabaseAsync();
+        var afterListing = new List<Func<Task>>();
+        using var factory = new TenantModulesApiTests.QepApiFactory(
+            database.GetConnectionString(),
+            testServices: services =>
+            {
+                TenantDeletionTestSupport.RemoveTenantDeletionWorker(services);
+                var original = services.Single(descriptor => descriptor.ServiceType == typeof(IStartupSeedTenantSource));
+                services.Remove(original);
+                services.Add(new ServiceDescriptor(
+                    typeof(IStartupSeedTenantSource),
+                    provider => new AfterListingSource(
+                        (IStartupSeedTenantSource)ActivatorUtilities.CreateInstance(provider, original.ImplementationType!),
+                        afterListing),
+                    original.Lifetime));
+            });
+        var deleted = await InsertTenantAsync(factory, [TenantModuleKeys.Catalog, TenantModuleKeys.Wholesale]);
+        var kept = await InsertTenantAsync(factory, [TenantModuleKeys.Catalog, TenantModuleKeys.Wholesale]);
+        Assert.Empty(await ListPriceListsAsync(factory, deleted));
+        afterListing.Add(() => TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, deleted));
+
+        await factory.Services.SeedBasePriceListsAsync(Ct);
+
+        var connectionString = database.GetConnectionString();
+        Assert.Equal(0, await CountAsync(connectionString, $"SELECT count(*) FROM catalog.price_lists WHERE tenant_id = '{deleted}'"));
+        Assert.Equal(0, await CountAsync(connectionString, $"SELECT count(*) FROM catalog.base_price_list_seeds WHERE tenant_id = '{deleted}'"));
+        Assert.Equal(0, await AuditCountAsync(connectionString, deleted));
+        // El otro tenant sí se repara: demuestra que el recorrido corrió y que la prueba mira lo que debe.
+        Assert.Equal(1, await CountAsync(connectionString, $"SELECT count(*) FROM catalog.price_lists WHERE tenant_id = '{kept}'"));
+        Assert.Equal(1, await CountAsync(connectionString, $"SELECT count(*) FROM catalog.base_price_list_seeds WHERE tenant_id = '{kept}'"));
+        Assert.True(await AuditCountAsync(connectionString, kept) >= 1);
+    }
+
+    private static Task<long> AuditCountAsync(string connectionString, Guid tenantId) =>
+        CountAsync(
+            connectionString,
+            "SELECT count(*) FROM platform.outbox_messages WHERE event_name = 'platform.audit.recorded.v1' "
+            + $"AND payload::text LIKE '%{tenantId}%'");
+
+    private static async Task<long> CountAsync(string connectionString, string sql)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(sql, connection);
+        return (long)(await command.ExecuteScalarAsync(Ct))!;
+    }
+
+    /// <summary>La fuente real; después de listar los tenants, corre lo que la prueba armó (la eliminación pedida a mitad).</summary>
+    private sealed class AfterListingSource(IStartupSeedTenantSource inner, List<Func<Task>> afterListing) : IStartupSeedTenantSource
+    {
+        public Task<IReadOnlyCollection<Guid>> ListTenantIdsAsync(CancellationToken cancellationToken) =>
+            inner.ListTenantIdsAsync(cancellationToken);
+
+        public async Task<IReadOnlyCollection<Guid>> ListTenantIdsWithModuleAsync(
+            TenantModuleKey moduleKey, CancellationToken cancellationToken)
+        {
+            var ids = await inner.ListTenantIdsWithModuleAsync(moduleKey, cancellationToken);
+            foreach (var action in afterListing.ToList())
+            {
+                await action();
+            }
+
+            return ids;
+        }
     }
 }
