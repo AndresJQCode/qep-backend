@@ -101,7 +101,7 @@ public sealed class BasePriceListStartupRepairTests
         // El otro tenant sí se repara: demuestra que el recorrido corrió y que la prueba mira lo que debe.
         Assert.Equal(1, await CountAsync(connectionString, $"SELECT count(*) FROM catalog.price_lists WHERE tenant_id = '{kept}'"));
         Assert.Equal(1, await CountAsync(connectionString, $"SELECT count(*) FROM catalog.base_price_list_seeds WHERE tenant_id = '{kept}'"));
-        Assert.True(await AuditCountAsync(connectionString, kept) >= 1);
+        Assert.Equal(1, await AuditCountAsync(connectionString, kept));
     }
 
     private static Task<long> AuditCountAsync(string connectionString, Guid tenantId) =>
