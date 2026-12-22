@@ -59,7 +59,7 @@ public sealed class AddDraftLineHandlerTests
         _suppliers.Add(_supplierId, name, linkedTenantId: Wholesaler);
 
     private SupplierProduct ExternalLink(PurchasesVariantRef variant, decimal cost = 12500m, string currency = "COP") =>
-        _links.Seed(SupplierProduct.ForExternal(TenantId, _supplierId, variant.VariantId, "X-1", cost, currency, Now));
+        _links.Seed(SupplierProduct.ForExternal(TenantId, _supplierId, variant.VariantId, "X-1", SupplierCost.From(cost, currency), Now));
 
     // El producto del mayorista (ACE-1: lista 11.900 con IVA del 19 % = 10.000 sin IVA) vinculado a la variante propia.
     private WholesaleCatalogItem LinkedItem(PurchasesVariantRef variant)
@@ -224,7 +224,7 @@ public sealed class AddDraftLineHandlerTests
         Assert.Equal(PurchasesErrorCodes.SupplierProductNotFound, noLink.Code);
 
         // 8. Un externo sin costo guardado.
-        ExternalLink(variant).Edit("X-1", null, null, Now.AddMinutes(1));
+        ExternalLink(variant).Edit("X-1", null, Now.AddMinutes(1));
         var noCost = await Assert.ThrowsAsync<ValidationException>(() => Handler().HandleAsync(command, Ct));
         Assert.Equal("VariantId", Assert.Single(noCost.Errors).PropertyName);
 
@@ -252,7 +252,7 @@ public sealed class AddDraftLineHandlerTests
     {
         ExternalSupplier();
         var variant = OwnVariant();
-        ExternalLink(variant).Edit("X-1", null, null, Now.AddMinutes(1));
+        ExternalLink(variant).Edit("X-1", null, Now.AddMinutes(1));
 
         var error = await Assert.ThrowsAsync<ValidationException>(() => AddAsync(variant.VariantId));
 

@@ -80,14 +80,14 @@ public sealed class ProjectChargesHandlerTests
             false,
             [
                 new ProjectsBillingMilestone(
-                    AdvanceId, "Anticipo", "Approval", null, null, 40m, new ProjectsBillingAmounts(4000000m, 3000000m, 1000000m, 570000m)),
+                    AdvanceId, "Anticipo", ProjectMilestoneTrigger.Approval, null, null, 40m, new ProjectsBillingAmounts(4000000m, 3000000m, 1000000m, 570000m)),
                 new ProjectsBillingMilestone(
-                    DeliveryId, "Entrega de Descubrimiento", "PhaseDelivery", DiscoveryPhase, null, null,
+                    DeliveryId, "Entrega de Descubrimiento", ProjectMilestoneTrigger.PhaseDelivery, DiscoveryPhase, null, null,
                     new ProjectsBillingAmounts(5000000m, 5000000m, 0m, 950000m)),
                 new ProjectsBillingMilestone(
-                    ClosingId, "Cierre", "Closing", null, null, 10m, new ProjectsBillingAmounts(1000000m, 0m, 1000000m, 0m)),
+                    ClosingId, "Cierre", ProjectMilestoneTrigger.Closing, null, null, 10m, new ProjectsBillingAmounts(1000000m, 0m, 1000000m, 0m)),
                 new ProjectsBillingMilestone(
-                    MarchCutId, "Corte de marzo", "Date", null, new DateOnly(2027, 3, 31), null,
+                    MarchCutId, "Corte de marzo", ProjectMilestoneTrigger.Date, null, new DateOnly(2027, 3, 31), null,
                     new ProjectsBillingAmounts(2000000m, 2000000m, 0m, 380000m)),
             ],
             withSupport ? new ProjectsBillingAmounts(500000m, 500000m, 0m, 95000m) : null);
@@ -106,18 +106,18 @@ public sealed class ProjectChargesHandlerTests
         return project;
     }
 
-    public static TheoryData<string, Guid, string, decimal, decimal, decimal, decimal, decimal> EveryTrigger => new()
+    public static TheoryData<ProjectMilestoneTrigger, Guid, string, decimal, decimal, decimal, decimal, decimal> EveryTrigger => new()
     {
-        { "Approval", AdvanceId, "Anticipo", 4000000m, 3000000m, 1000000m, 570000m, 4570000m },
-        { "PhaseDelivery", DeliveryId, "Entrega de Descubrimiento", 5000000m, 5000000m, 0m, 950000m, 5950000m },
-        { "Closing", ClosingId, "Cierre", 1000000m, 0m, 1000000m, 0m, 1000000m },
-        { "Date", MarchCutId, "Corte de marzo", 2000000m, 2000000m, 0m, 380000m, 2380000m },
+        { ProjectMilestoneTrigger.Approval, AdvanceId, "Anticipo", 4000000m, 3000000m, 1000000m, 570000m, 4570000m },
+        { ProjectMilestoneTrigger.PhaseDelivery, DeliveryId, "Entrega de Descubrimiento", 5000000m, 5000000m, 0m, 950000m, 5950000m },
+        { ProjectMilestoneTrigger.Closing, ClosingId, "Cierre", 1000000m, 0m, 1000000m, 0m, 1000000m },
+        { ProjectMilestoneTrigger.Date, MarchCutId, "Corte de marzo", 2000000m, 2000000m, 0m, 380000m, 2380000m },
     };
 
     [Theory]
     [MemberData(nameof(EveryTrigger))]
     public async Task EveryTriggerCanBeMarkedByHand(
-        string trigger, Guid milestoneId, string name, decimal @base, decimal taxable, decimal exempt, decimal tax, decimal total)
+        ProjectMilestoneTrigger trigger, Guid milestoneId, string name, decimal @base, decimal taxable, decimal exempt, decimal tax, decimal total)
     {
         SeedPlan();
         var project = ProjectFromQuotation();

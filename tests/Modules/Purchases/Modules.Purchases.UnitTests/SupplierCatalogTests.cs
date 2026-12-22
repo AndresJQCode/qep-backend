@@ -255,7 +255,7 @@ public sealed class SupplierCatalogTests
         for (var index = 0; index < links; index++)
         {
             _links.Seed(SupplierProduct.ForExternal(
-                TenantId, supplierId, ownVariantId, "X-" + index, 5000m, "COP", PurchaseOrderTestData.Now));
+                TenantId, supplierId, ownVariantId, "X-" + index, SupplierCost.From(5000m, "COP"), PurchaseOrderTestData.Now));
         }
     }
 

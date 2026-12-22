@@ -3163,9 +3163,12 @@ purchases.order.wholesaler_rejected` (el código interno queda en el log).
   no lanza: una sola llamada por mayorista, y un producto oculto no deja sin costo a los demás), y el de un externo o un mayorista que se
   desvinculó es el de la fila. **Confirmar una orden externa** (a mano o al enviar con el ajuste `AutoConfirmOnSend`) deja el costo
   confirmado en el vínculo del proveedor con esa variante y lo crea si faltaba (`SupplierCostRecorder`); el costo del producto en Catalog
-  no cambia. **El preferido lo decide un solo lugar** (`SupplierProductPreference`): el primer vínculo de una variante, bajo el candado
+  no cambia. **Si el proveedor se vinculó con un mayorista después de enviar la orden** (tarjeta 680), la orden sigue siendo externa pero
+  manda el vínculo vigente del proveedor: el vínculo con variante del mayorista no recibe el costo, un externo suyo sí, y no se crea un
+  externo para un mayorista vinculado (el `POST` lo rechazaría con 422); la confirmación no falla y el costo queda en la línea. **El preferido lo decide un solo lugar** (`SupplierProductPreference`): el primer vínculo de una variante, bajo el candado
   `pg_advisory_xact_lock(20261136, hashtext(tenant:variante))`; cambiarlo (`PUT …/preferred`) desmarca el anterior y marca el nuevo en dos
-  guardados de una sola transacción, y quitar el preferido no promueve a otro. `receivedQuantity` sale de las **entradas reales** del
+  guardados de una sola transacción, y quitar el preferido no promueve a otro; el `DELETE` del vínculo toma el mismo candado de la variante
+  antes de bloquear la fila (tarjeta 680), así que se turna con el alta y con el cambio de preferido de esa variante. `receivedQuantity` sale de las **entradas reales** del
   ledger del WMS (`PurchasesReceiptsReader`, por SQL por nombre: inventario básico y recepción del WMS, restando lo devuelto al
   proveedor) y, sin inventario activo o con un producto que no lo maneja, de lo confirmado en las órdenes recibidas.
 - **Comparar proveedores de un producto y llevarlo al borrador de otro** (tarjeta 617, spec

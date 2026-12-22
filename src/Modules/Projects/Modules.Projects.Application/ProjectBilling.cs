@@ -44,7 +44,7 @@ public sealed class GetProjectBillingHandler(
         return Compose(plan.BillingMode, plan.Currency, plan.Milestones, plan.Support, charges, calendar.Today);
     }
 
-    // Nada acá calcula un monto de la cotización: sólo suma lo congelado para los totales y arma el total de cada hito (base + IVA).
+    // Nada acá calcula un monto de la cotización: sólo suma lo congelado para los totales; el total de cada hito y del soporte (base + IVA) lo arma ProjectBillingAmountsDto.
     private static ProjectBillingDto Compose(
         ProjectBillingMode mode,
         string currency,
@@ -54,25 +54,11 @@ public sealed class GetProjectBillingHandler(
         DateOnly today)
     {
         var milestoneDtos = milestones
-            .Select(milestone => new ProjectBillingMilestoneDto(
-                milestone.Id,
-                milestone.Name,
-                milestone.Trigger,
-                milestone.PhaseId,
-                milestone.Date,
-                milestone.Percent,
-                milestone.Amounts.Base,
-                milestone.Amounts.TaxableBase,
-                milestone.Amounts.ExemptBase,
-                milestone.Amounts.TaxAmount,
-                milestone.Amounts.Base + milestone.Amounts.TaxAmount,
-                charges.LatestOfMilestone(milestone.Id)?.Id))
+            .Select(milestone => new ProjectBillingMilestoneDto(milestone, charges.LatestOfMilestone(milestone.Id)?.Id))
             .ToList();
         var supportDto = support is null
             ? null
-            : new ProjectBillingSupportDto(
-                support.Base, support.TaxableBase, support.ExemptBase, support.TaxAmount, support.Base + support.TaxAmount,
-                charges.LatestOfSupport()?.Id);
+            : new ProjectBillingSupportDto(support, charges.LatestOfSupport()?.Id);
 
         // Antes de IVA. «Por cobrar» es lo que nadie ha tocado: un hito o el soporte anulados no vuelven a esa suma al anularse (D-3).
         var agreed = milestoneDtos.Sum(milestone => milestone.Base) + (supportDto?.Base ?? 0m);

@@ -262,13 +262,13 @@ public interface IProjectsCustomerLookup
 /// </summary>
 public sealed record ProjectsBillingAmounts(decimal Base, decimal TaxableBase, decimal ExemptBase, decimal TaxAmount);
 
-/// <summary>Un hito del plan de pagos congelado. <c>Trigger</c> es el nombre del disparador (<c>Approval</c>, <c>PhaseDelivery</c>,
-/// <c>Closing</c>, <c>Date</c>). <c>Percent</c> es el porcentaje acordado si el hito se acordó en porcentaje y <c>null</c> si se acordó por
-/// monto: no se deriva uno que nadie acordó.</summary>
+/// <summary>Un hito del plan de pagos congelado. <c>Trigger</c> es el disparador, ya traducido al enum de Proyectos (<see cref="ProjectMilestoneTrigger"/>):
+/// el adaptador lo traduce por nombre y el JSON lleva el nombre de este enum. <c>Percent</c> es el porcentaje acordado si el hito se acordó en
+/// porcentaje y <c>null</c> si se acordó por monto: no se deriva uno que nadie acordó.</summary>
 public sealed record ProjectsBillingMilestone(
     Guid Id,
     string Name,
-    string Trigger,
+    ProjectMilestoneTrigger Trigger,
     Guid? PhaseId,
     DateOnly? Date,
     decimal? Percent,

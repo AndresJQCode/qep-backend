@@ -16,10 +16,15 @@ public sealed class SupplierCostRecorderTests
 
     private readonly FakeSupplierProductRepository _links = new();
     private readonly FakeCatalogLookup _catalog = new();
+    private readonly FakeSupplierLookup _suppliers = new();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private SupplierCostRecorder Recorder() => new(_links, _catalog, new SupplierProductPreference(_links));
+    private SupplierCostRecorder Recorder() => new(_links, _suppliers, _catalog, new SupplierProductPreference(_links));
+
+    // El proveedor se vinculó con un mayorista después de enviar la orden: la orden sigue siendo externa (foto del envío).
+    private void LinkTheSupplierToAWholesaler() =>
+        _suppliers.Add(SupplierId, "Mayorista Central", linkedTenantId: PurchaseOrderTestData.SupplierTenantId);
 
     // Una orden externa enviada con esas líneas (variante, pedido, costo pedido).
     private static PurchaseOrder Sent(params (Guid VariantId, decimal Quantity, decimal UnitCost)[] lines)
@@ -50,7 +55,7 @@ public sealed class SupplierCostRecorderTests
     }
 
     private SupplierProduct SeedExternal(Guid supplierId, Guid variantId, decimal cost = 100m, string? code = "TA-10") =>
-        _links.Seed(SupplierProduct.ForExternal(TenantId, supplierId, variantId, code, cost, "COP", Now));
+        _links.Seed(SupplierProduct.ForExternal(TenantId, supplierId, variantId, code, SupplierCost.From(cost, "COP"), Now));
 
     [Fact]
     public async Task ConfirmingUpdatesTheCostOfTheLinkAndKeepsItsCode()
@@ -62,9 +67,9 @@ public sealed class SupplierCostRecorderTests
 
         await Recorder().RecordAsync(order, Later, Ct);
 
-        Assert.Equal((150m, "COP", "TA-10", 2L, Later), (link.UnitCost, link.Currency, link.SupplierCode, link.Version, link.UpdatedAt));
+        Assert.Equal((150m, "COP", "TA-10", 2L, Later), (link.Cost?.UnitCost, link.Cost?.Currency, link.SupplierCode, link.Version, link.UpdatedAt));
         // El de otro proveedor no se toca.
-        Assert.Equal((77m, 1L), (another.UnitCost, another.Version));
+        Assert.Equal((77m, 1L), (another.Cost?.UnitCost, another.Version));
         Assert.Equal(2, _links.Links.Count);
     }
 
@@ -91,7 +96,52 @@ public sealed class SupplierCostRecorderTests
 
         await Recorder().RecordAsync(order, Later, Ct);
 
-        Assert.Equal((180m, 180m), (external.UnitCost, unlinkedWholesaler.UnitCost));
+        Assert.Equal((180m, 180m), (external.Cost?.UnitCost, unlinkedWholesaler.Cost?.UnitCost));
+        Assert.Equal(2, _links.Links.Count);
+    }
+
+    // Tarjeta 680, CA-1: manda el vínculo vigente del proveedor, no la foto de la orden. El costo de un vínculo de mayorista sale de su
+    // lista y nunca se escribe en la fila.
+    [Fact]
+    public async Task ASupplierLinkedAfterSendingKeepsItsListCostUntouched()
+    {
+        var variant = _catalog.Add("SEG-008", "Guante", 19m);
+        LinkTheSupplierToAWholesaler();
+        var wholesaler = _links.Seed(SupplierProduct.LinkedTo(TenantId, SupplierId, Guid.CreateVersion7(), "001", variant.VariantId, Now));
+        var order = Confirmed(Sent((variant.VariantId, 10m, 100m)), (10m, 150m));
+
+        await Recorder().RecordAsync(order, Later, Ct);
+
+        Assert.Equal((null, 1L, Now), (wholesaler.Cost, wholesaler.Version, wholesaler.UpdatedAt));
+        Assert.Same(wholesaler, Assert.Single(_links.Links));
+    }
+
+    [Fact]
+    public async Task ASupplierLinkedAfterSendingDoesNotGetAnExternalLink()
+    {
+        var variant = _catalog.Add("SEG-008", "Guante", 19m);
+        LinkTheSupplierToAWholesaler();
+        var order = Confirmed(Sent((variant.VariantId, 10m, 100m)), (10m, 150m));
+
+        await Recorder().RecordAsync(order, Later, Ct);
+
+        Assert.Empty(_links.Links);
+    }
+
+    // Un externo del proveedor que hoy es mayorista sí es de costo guardado: recibe el costo y el de lista no.
+    [Fact]
+    public async Task AnExternalLinkOfASupplierLinkedAfterSendingStillTakesTheCost()
+    {
+        var variant = _catalog.Add("SEG-008", "Guante", 19m);
+        LinkTheSupplierToAWholesaler();
+        var external = SeedExternal(SupplierId, variant.VariantId, 100m);
+        var wholesaler = _links.Seed(SupplierProduct.LinkedTo(TenantId, SupplierId, Guid.CreateVersion7(), "001", variant.VariantId, Now));
+        var order = Confirmed(Sent((variant.VariantId, 10m, 100m)), (10m, 150m));
+
+        await Recorder().RecordAsync(order, Later, Ct);
+
+        Assert.Equal((150m, 2L), (external.Cost?.UnitCost, external.Version));
+        Assert.Equal((null, 1L), (wholesaler.Cost, wholesaler.Version));
         Assert.Equal(2, _links.Links.Count);
     }
 
@@ -106,7 +156,7 @@ public sealed class SupplierCostRecorderTests
         var link = Assert.Single(_links.Links);
         Assert.Equal(
             (TenantId, SupplierId, variant.VariantId, (string?)null, (Guid?)null, 120m, "COP", true),
-            (link.TenantId, link.SupplierId, link.VariantId!.Value, link.SupplierCode, link.SupplierVariantId, link.UnitCost, link.Currency, link.IsPreferred));
+            (link.TenantId, link.SupplierId, link.VariantId!.Value, link.SupplierCode, link.SupplierVariantId, link.Cost?.UnitCost, link.Cost?.Currency, link.IsPreferred));
         // El código queda nulo: la línea guarda el propio, no el del proveedor.
     }
 
@@ -137,9 +187,9 @@ public sealed class SupplierCostRecorderTests
 
         await Recorder().RecordAsync(order, Later, Ct);
 
-        Assert.Equal((100m, 1L), (link.UnitCost, link.Version));
+        Assert.Equal((100m, 1L), (link.Cost?.UnitCost, link.Version));
         Assert.Equal(2, _links.Links.Count);
-        Assert.Equal(110m, _links.Links.Single(candidate => candidate.VariantId == accepted.VariantId).UnitCost);
+        Assert.Equal(110m, _links.Links.Single(candidate => candidate.VariantId == accepted.VariantId).Cost?.UnitCost);
     }
 
     [Fact]
@@ -173,7 +223,7 @@ public sealed class SupplierCostRecorderTests
 
         await Recorder().RecordAsync(order, Later, Ct);
 
-        Assert.Equal(130m, Assert.Single(_links.Links).UnitCost);
+        Assert.Equal(130m, Assert.Single(_links.Links).Cost?.UnitCost);
     }
 
     [Fact]
@@ -218,7 +268,7 @@ public sealed class SupplierCostRecorderTests
             Ct);
 
         var link = Assert.Single(_links.Links);
-        Assert.Equal((140m, true), (link.UnitCost, link.IsPreferred));
+        Assert.Equal((140m, true), (link.Cost?.UnitCost, link.IsPreferred));
         Assert.Equal((1, 1), (unitOfWork.Saves, unitOfWork.Transactions));
     }
 }

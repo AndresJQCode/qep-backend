@@ -176,6 +176,41 @@ public sealed class ProjectBillingHandlerTests
     }
 
     [Fact]
+    public async Task TheMilestoneAndSupportJsonKeepTheirShape()
+    {
+        // Caracterización (tarjeta 681): los montos son planos y en este orden. Los literales son los del contrato aprobado, no se calculan.
+        SeedFixedPlan();
+
+        var billing = await BillingOfAsync(ProjectFromQuotation());
+
+        var options = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
+        Assert.Equal(
+            """{"id":"01900000-0000-7000-8000-000000000b01","name":"Anticipo","trigger":"Approval","phaseId":null,"date":null,"percent":40,"base":4000000,"taxableBase":3000000,"exemptBase":1000000,"taxAmount":570000,"total":4570000,"chargeId":null}""",
+            System.Text.Json.JsonSerializer.Serialize(billing.Milestones[0], options));
+        Assert.Equal(
+            """{"base":500000,"taxableBase":500000,"exemptBase":0,"taxAmount":95000,"total":595000,"chargeId":null}""",
+            System.Text.Json.JsonSerializer.Serialize(billing.Support, options));
+    }
+
+    [Theory]
+    [InlineData(ProjectMilestoneTrigger.Approval, "Approval")]
+    [InlineData(ProjectMilestoneTrigger.PhaseDelivery, "PhaseDelivery")]
+    [InlineData(ProjectMilestoneTrigger.Closing, "Closing")]
+    [InlineData(ProjectMilestoneTrigger.Date, "Date")]
+    public async Task EveryTriggerTravelsByItsName(ProjectMilestoneTrigger trigger, string expected)
+    {
+        _plans.Plans[QuotationId] = new ProjectsBillingPlan(
+            ProjectBillingMode.Fixed,
+            "USD",
+            [new ProjectsBillingMilestone(AdvanceId, "Hito", trigger, null, null, null, AdvanceAmounts)],
+            null);
+
+        var billing = await BillingOfAsync(ProjectFromQuotation());
+
+        Assert.Equal(expected, Assert.Single(billing.Milestones).Trigger);
+    }
+
+    [Fact]
     public async Task AnExecutedProjectKeepsItsAdvanceAndHasNoAgreedTotal()
     {
         _plans.Plans[QuotationId] = new ProjectsBillingPlan(
@@ -184,7 +219,7 @@ public sealed class ProjectBillingHandlerTests
             false,
             [
                 new ProjectsBillingMilestone(
-                    AdvanceId, "Anticipo", "Approval", null, null, 20m, new ProjectsBillingAmounts(2000000m, 2000000m, 0m, 380000m)),
+                    AdvanceId, "Anticipo", ProjectMilestoneTrigger.Approval, null, null, 20m, new ProjectsBillingAmounts(2000000m, 2000000m, 0m, 380000m)),
             ],
             null);
 
@@ -211,14 +246,14 @@ public sealed class ProjectBillingHandlerTests
             "USD",
             false,
             [
-                new ProjectsBillingMilestone(AdvanceId, "Anticipo", "Approval", null, null, 40m, AdvanceAmounts),
+                new ProjectsBillingMilestone(AdvanceId, "Anticipo", ProjectMilestoneTrigger.Approval, null, null, 40m, AdvanceAmounts),
                 new ProjectsBillingMilestone(
-                    DiscoveryDeliveryId, "Entrega de Descubrimiento", "PhaseDelivery", DiscoveryPhase, null, null,
+                    DiscoveryDeliveryId, "Entrega de Descubrimiento", ProjectMilestoneTrigger.PhaseDelivery, DiscoveryPhase, null, null,
                     new ProjectsBillingAmounts(5000000m, 5000000m, 0m, 950000m)),
                 new ProjectsBillingMilestone(
-                    ClosingId, "Cierre", "Date", null, new DateOnly(2027, 3, 31), 10m, new ProjectsBillingAmounts(1000000m, 0m, 1000000m, 0m)),
+                    ClosingId, "Cierre", ProjectMilestoneTrigger.Date, null, new DateOnly(2027, 3, 31), 10m, new ProjectsBillingAmounts(1000000m, 0m, 1000000m, 0m)),
                 new ProjectsBillingMilestone(
-                    MobilePhase, "App móvil", "PhaseDelivery", MobilePhase, null, null,
+                    MobilePhase, "App móvil", ProjectMilestoneTrigger.PhaseDelivery, MobilePhase, null, null,
                     new ProjectsBillingAmounts(2000000m, 2000000m, 0m, 380000m)),
             ],
             new ProjectsBillingAmounts(500000m, 500000m, 0m, 95000m));

@@ -26,7 +26,7 @@ public sealed class SupplierOffersReaderTests
     {
         var id = supplierId ?? Guid.CreateVersion7();
         _suppliers.Add(id, name);
-        var link = _links.Seed(SupplierProduct.ForExternal(TenantId, id, _variantId, "X-" + name, cost ?? 1m, currency, Now));
+        var link = _links.Seed(SupplierProduct.ForExternal(TenantId, id, _variantId, "X-" + name, SupplierCost.From(cost ?? 1m, currency), Now));
         if (preferred)
         {
             link.SetPreferred(true, Now);
@@ -67,7 +67,7 @@ public sealed class SupplierOffersReaderTests
         var offers = await ListAsync();
 
         Assert.Equal([preferred, cheap, middle], offers.Select(offer => offer.Supplier.Id));
-        Assert.Equal([12500m, 6000m, 9000m], offers.Select(offer => offer.UnitCost));
+        Assert.Equal([12500m, 6000m, 9000m], offers.Select(offer => offer.Cost?.UnitCost));
         Assert.Equal([true, false, false], offers.Select(offer => offer.IsPreferred));
     }
 
@@ -83,8 +83,8 @@ public sealed class SupplierOffersReaderTests
         var offers = await ListAsync();
 
         Assert.Equal([pesos, dollars, noPrice], offers.Select(offer => offer.Supplier.Id));
-        Assert.Equal([(decimal?)9000m, 5m, null], offers.Select(offer => offer.UnitCost));
-        Assert.Equal(["COP", "USD", null], offers.Select(offer => offer.Currency));
+        Assert.Equal([(decimal?)9000m, 5m, null], offers.Select(offer => offer.Cost?.UnitCost));
+        Assert.Equal(["COP", "USD", null], offers.Select(offer => offer.Cost?.Currency));
     }
 
     [Fact]
@@ -97,7 +97,7 @@ public sealed class SupplierOffersReaderTests
         var offers = await ListAsync();
 
         Assert.Equal([preferred, priced], offers.Select(offer => offer.Supplier.Id));
-        Assert.Null(offers[0].UnitCost);
+        Assert.Null(offers[0].Cost?.UnitCost);
     }
 
     [Fact]
@@ -107,7 +107,7 @@ public sealed class SupplierOffersReaderTests
 
         var offer = Assert.Single(await ListAsync());
 
-        Assert.Equal((10000m, "COP"), (offer.UnitCost, offer.Currency));
+        Assert.Equal((10000m, "COP"), (offer.Cost?.UnitCost, offer.Cost?.Currency));
         Assert.True(offer.Supplier.LinkedTenantId is not null);
     }
 
@@ -120,12 +120,12 @@ public sealed class SupplierOffersReaderTests
         var withoutPreferred = Assert.Single(await ListAsync());
         // Sin preferido gana el más barato (5.950 con IVA del 19 % son 5.000).
         Assert.Equal(cheap.Id, withoutPreferred.Link.Id);
-        Assert.Equal(5000m, withoutPreferred.UnitCost);
+        Assert.Equal(5000m, withoutPreferred.Cost?.UnitCost);
 
         expensive.SetPreferred(true, Now);
         var withPreferred = Assert.Single(await ListAsync());
         Assert.Equal(expensive.Id, withPreferred.Link.Id);
-        Assert.Equal(20000m, withPreferred.UnitCost);
+        Assert.Equal(20000m, withPreferred.Cost?.UnitCost);
         Assert.True(withPreferred.IsPreferred);
     }
 
@@ -134,7 +134,7 @@ public sealed class SupplierOffersReaderTests
     {
         // Un proveedor que hoy es mayorista pero tiene un vínculo externo (sin variante del mayorista), preferido, y otro de lista.
         var (supplierId, ordering) = AddWholesaler("Mayorista mixto", listPrice: 11900m);
-        var external = _links.Seed(SupplierProduct.ForExternal(TenantId, supplierId, _variantId, "EXT", 3000m, "COP", Now));
+        var external = _links.Seed(SupplierProduct.ForExternal(TenantId, supplierId, _variantId, "EXT", SupplierCost.From(3000m, "COP"), Now));
         external.SetPreferred(true, Now);
 
         var offer = Assert.Single(await ListAsync());
@@ -142,7 +142,7 @@ public sealed class SupplierOffersReaderTests
         Assert.Equal(ordering.Id, offer.Link.Id);
         Assert.NotNull(offer.Link.SupplierVariantId);
         // El costo es el de lista del vínculo que se puede pedir, y el proveedor sigue siendo el preferido.
-        Assert.Equal(10000m, offer.UnitCost);
+        Assert.Equal(10000m, offer.Cost?.UnitCost);
         Assert.True(offer.IsPreferred);
     }
 
@@ -155,7 +155,7 @@ public sealed class SupplierOffersReaderTests
         var offer = await Reader().FindAsync(TenantId, _suppliers.Suppliers[supplierId], _variantId, Ct);
 
         Assert.Equal(supplierId, offer!.Supplier.Id);
-        Assert.Equal(6000m, offer.UnitCost);
+        Assert.Equal(6000m, offer.Cost?.UnitCost);
         Assert.Null(await Reader().FindAsync(
             TenantId, _suppliers.Add(Guid.CreateVersion7(), "Sin vínculo"), _variantId, Ct));
     }
@@ -190,7 +190,7 @@ public sealed class SupplierOffersReaderTests
         var supplierId = Guid.CreateVersion7();
         _suppliers.Add(supplierId, "Pendiente");
         _links.Seed(SupplierProduct.ForNewProduct(TenantId, supplierId, Guid.CreateVersion7(), "P-1", "Nuevo", "NEW-1", Now));
-        _links.Seed(SupplierProduct.ForExternal(TenantId, supplierId, Guid.CreateVersion7(), "OTRA", 1000m, "COP", Now));
+        _links.Seed(SupplierProduct.ForExternal(TenantId, supplierId, Guid.CreateVersion7(), "OTRA", SupplierCost.From(1000m, "COP"), Now));
 
         Assert.Empty(await ListAsync());
     }

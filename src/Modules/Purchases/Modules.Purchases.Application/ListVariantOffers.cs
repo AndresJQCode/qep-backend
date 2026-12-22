@@ -48,8 +48,8 @@ public sealed class ListVariantOffersHandler(
             [.. found.Select(offer => new VariantOfferDto(
                 new VariantOfferSupplierDto(offer.Supplier.Id, offer.Supplier.Name, offer.Supplier.LinkedTenantId is not null),
                 offer.Link.SupplierCode,
-                offer.UnitCost,
-                offer.Currency,
+                offer.Cost?.UnitCost,
+                offer.Cost?.Currency,
                 offer.IsPreferred,
                 lastPurchases.GetValueOrDefault(offer.Supplier.Id)))]);
     }
