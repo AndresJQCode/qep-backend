@@ -59,14 +59,14 @@ public sealed class WholesaleBasePriceListStartupSeedingTests
         Guid[] seeded,
         CancellationToken cancellationToken) =>
         new ServiceCollection()
-            .AddSingleton<IRoleSeedTenantSource>(new FakeTenants(tenants))
+            .AddSingleton<IStartupSeedTenantSource>(new FakeTenants(tenants))
             .AddSingleton<IBasePriceListSeedStore>(new FakeSeedStore(seeded))
             .AddScoped<IBasePriceListProvisioning>(_ => provisioning)
             .AddSingleton<ILoggerFactory>(loggers)
             .BuildServiceProvider()
             .SeedBasePriceListsAsync(cancellationToken);
 
-    private sealed class FakeTenants(Guid[] ids) : IRoleSeedTenantSource
+    private sealed class FakeTenants(Guid[] ids) : IStartupSeedTenantSource
     {
         public Task<IReadOnlyCollection<Guid>> ListTenantIdsAsync(CancellationToken cancellationToken) =>
             throw new NotSupportedException();

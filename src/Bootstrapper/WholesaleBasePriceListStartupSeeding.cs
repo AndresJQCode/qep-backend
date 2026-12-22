@@ -25,7 +25,7 @@ public static partial class WholesaleBasePriceListStartupSeeding
         var logger = outer.ServiceProvider
             .GetRequiredService<ILoggerFactory>()
             .CreateLogger(typeof(WholesaleBasePriceListStartupSeeding).FullName!);
-        var wholesale = await outer.ServiceProvider.GetRequiredService<IRoleSeedTenantSource>()
+        var wholesale = await outer.ServiceProvider.GetRequiredService<IStartupSeedTenantSource>()
             .ListTenantIdsWithModuleAsync(TenantModuleKeys.Wholesale, cancellationToken);
         var seeded = await outer.ServiceProvider.GetRequiredService<IBasePriceListSeedStore>()
             .SeededTenantIdsAsync(cancellationToken);

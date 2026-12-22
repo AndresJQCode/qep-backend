@@ -81,7 +81,7 @@ public sealed class TenantRoleSeederTests
         }
     }
 
-    private sealed class Tenants(params Guid[] ids) : IRoleSeedTenantSource
+    private sealed class Tenants(params Guid[] ids) : IStartupSeedTenantSource
     {
         public List<Guid> WithWms { get; } = [];
 

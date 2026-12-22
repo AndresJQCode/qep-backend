@@ -6,11 +6,11 @@ using Modules.Tenancy.Infrastructure.Persistence;
 namespace Bootstrapper;
 
 /// <summary>
-/// Tenancy → Authorization (spec 2026-11-25, roles por tenant): los tenants que la siembra del arranque revisa, en cualquier
-/// estado. Un tenant suspendido también necesita sus roles para cuando vuelva. El que se está eliminando no (spec 2026-12-08
+/// Tenancy → Authorization (spec 2026-11-25, roles por tenant): los tenants que las siembras del arranque (roles y «Lista base»
+/// de Mayorista) revisan, en cualquier estado. Un tenant suspendido también necesita sus roles para cuando vuelva. El que se está eliminando no (spec 2026-12-08
 /// §2.8): si un arranque cae entre el purgador de Authorization y el cierre, la siembra volvería a crear sus roles.
 /// </summary>
-internal sealed class TenancyRoleSeedTenantSource(TenancyDbContext tenancy) : IRoleSeedTenantSource
+internal sealed class TenancyStartupSeedTenantSource(TenancyDbContext tenancy) : IStartupSeedTenantSource
 {
     public async Task<IReadOnlyCollection<Guid>> ListTenantIdsAsync(CancellationToken cancellationToken)
     {
