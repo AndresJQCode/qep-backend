@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-22 — **Escalamiento de avisos de tareas, felicitaciones de cumpleaños y barrido de sesiones de IA (con delegaciones huérfanas) ya no envían ni cambian nada de una empresa con la eliminación pedida.**
+  Sin contrato ni migración; rama `fix/workers-tenant-deletion-600`, tarjeta https://trello.com/c/R02BLmdN, deuda `bXP8IkUK`.
 - 2026-12-22 — **El aviso de tickets sin asignar ya no sana marcas, reclama ni publica en un tenant con Soporte apagado; al prenderlo, el aviso pendiente sale en la pasada siguiente.**
   Sin migración ni contrato; rama `fix/support-unassigned-alert-module-599`, tarjeta https://trello.com/c/gFbLFBR3. Siguen sin guarda de módulo, sin verificar, `SupportAutoCloseWorker`, `SupportSurveyWorker` y `SupportThreadFollowWorker`.
 - 2026-12-21 — **El corte de `Invoicing` se detiene en la primera migración, sin cambiar nada, si quedó una factura o una tanda a medias; el runbook ya no usa SQL a mano.**

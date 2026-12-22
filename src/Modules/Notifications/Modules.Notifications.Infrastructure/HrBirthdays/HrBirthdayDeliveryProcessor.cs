@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using Modules.Notifications.Application;
 using Modules.Notifications.Domain;
 using Modules.Notifications.Infrastructure.Persistence;
+using Modules.Tenancy.Application;
 
 namespace Modules.Notifications.Infrastructure.HrBirthdays;
 
@@ -15,7 +16,7 @@ namespace Modules.Notifications.Infrastructure.HrBirthdays;
 ///
 /// <para>Unlike a task notice there is no presence deferral, no read check and no fallback between channels: the owner wants both channels
 /// regardless of the bell, and one failing never blocks the other (they are different rows). The checks, in order: a row whose attempts ran out
-/// is <c>Failed attempts_exhausted</c>; one past its <c>expires_at</c> (the end of the run date in the tenant's time zone) is <c>Skipped stale</c>,
+/// is <c>Failed attempts_exhausted</c> (but before that, a row of a tenant with a requested deletion is left untouched, <see cref="ITenantDeletionState"/>, no cache); one past its <c>expires_at</c> (the end of the run date in the tenant's time zone) is <c>Skipped stale</c>,
 /// because a «Hoy» sent the next day would be wrong; the recipient is resolved only then (a call into another module) and an inactive or missing
 /// member is <c>Skipped member_inactive</c>; a manager who lost <c>hr.employee.read</c> is <c>Skipped access_revoked</c>; WhatsApp needs a phone and email needs an address, else <c>Skipped no_phone</c> / <c>no_email</c>.</para>
 ///
@@ -26,6 +27,7 @@ namespace Modules.Notifications.Infrastructure.HrBirthdays;
 /// </summary>
 internal sealed partial class HrBirthdayDeliveryProcessor(
     NotificationsDbContext dbContext,
+    ITenantDeletionState deletionState,
     ITaskNoticeRecipients recipients,
     IHrBirthdayAccess access,
     IHrBirthdayWhatsApp whatsApp,
@@ -100,6 +102,14 @@ internal sealed partial class HrBirthdayDeliveryProcessor(
         // A batch is processed one row at a time; by the time this row's turn comes its lease may have expired and another replica may
         // have taken it (or finished it). Whatever this pass would write then would overwrite that replica's work.
         if (delivery.Status != HrBirthdayDeliveryStatus.Pending || delivery.ClaimedUntil != leaseEnd)
+        {
+            return;
+        }
+
+        // The checks run in this order: status and lease, deletion guard, attempts. The guard (rule "La guarda de eliminación", in
+        // tenancy-y-servicios.md) writes nothing, not even Release(): the row keeps its lease until the purger deletes it. It goes before
+        // the attempts check, or the row would end Failed on its fourth claim.
+        if (await deletionState.IsDeletionRequestedAsync(delivery.TenantId, cancellationToken))
         {
             return;
         }
