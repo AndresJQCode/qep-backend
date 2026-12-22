@@ -514,6 +514,17 @@ internal sealed class FakeProjectChargeRepository : IProjectChargeRepository
         return Task.FromResult(rows);
     }
 
+    public Task<IReadOnlyList<ProjectTouchedMilestone>> ListTouchedMilestonesAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<ProjectTouchedMilestone> rows = Stored
+            .Where(charge => charge.TenantId == tenantId && projectIds.Contains(charge.ProjectId) && charge.MilestoneId is not null)
+            .Select(charge => new ProjectTouchedMilestone(charge.ProjectId, charge.MilestoneId!.Value))
+            .Distinct()
+            .ToList();
+        return Task.FromResult(rows);
+    }
+
     public void Add(ProjectCharge charge) => Stored.Add(charge);
 }
 

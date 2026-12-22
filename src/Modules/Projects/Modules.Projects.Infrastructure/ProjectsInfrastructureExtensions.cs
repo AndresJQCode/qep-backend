@@ -36,6 +36,7 @@ public static class ProjectsInfrastructureExtensions
         services.AddScoped<IProjectsUnitOfWork, ProjectsUnitOfWork>();
         services.AddScoped<IProjectsAuditPublisher, ProjectsAuditPublisher>();
         services.AddScoped<IProjectStoryTimeProbe, ProjectStoryTimeProbe>();
+        services.AddScoped<IProjectDueMilestoneFeed, ProjectDueMilestoneFeed>();
         services.AddScoped<TimerRunningLongStore>();
         services.AddScoped<TimerRunningLongEventPublisher>();
 
