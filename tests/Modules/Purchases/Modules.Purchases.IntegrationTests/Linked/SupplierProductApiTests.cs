@@ -184,6 +184,29 @@ public sealed class SupplierProductApiTests(SharedPurchasesHost host) : IClassFi
         Assert.Equal(winner, problem.RootElement.GetProperty("ownProduct").GetProperty("variantId").GetGuid());
     }
 
+    // CA-3 con un producto nuevo: dos altas idénticas (mismo producto del mayorista, mismo código) chocan en los dos índices únicos o
+    // en la consulta de códigos; la perdedora responde el 409 del vínculo con el producto pendiente del ganador, no el del código.
+    [Fact]
+    public async Task TwoIdenticalNewProductLinksAtTheSameTimeLeaveOneAndTheOtherIs409Linked()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        var buyerTenant = world.BuyerTenant.TenantId;
+        var body = new { supplierId = world.SupplierId, supplierVariantId = world.VariantA, newProduct = new { name = "Aceite nuevo", code = "ACE-1-2" } };
+
+        var responses = await Task.WhenAll(
+            Task.Run(() => PostLinkAsync(world.Buyer, buyerTenant, body), Ct),
+            Task.Run(() => PostLinkAsync(world.Buyer, buyerTenant, body), Ct));
+
+        Assert.Equal(
+            [HttpStatusCode.Created, HttpStatusCode.Conflict],
+            responses.Select(response => response.StatusCode).Order());
+        Assert.Equal(1, await LinkCountAsync(buyerTenant, world.SupplierId));
+        using var problem = JsonDocument.Parse(await BodyAsync(responses.Single(response => response.StatusCode == HttpStatusCode.Conflict)));
+        Assert.Equal(PurchasesErrorCodes.SupplierProductAlreadyLinked, problem.RootElement.GetProperty("code").GetString());
+        var own = problem.RootElement.GetProperty("ownProduct");
+        Assert.Equal(("ACE-1-2", true), (own.GetProperty("code").GetString(), own.GetProperty("pending").GetBoolean()));
+    }
+
     // CA-7: otro tenant (con el permiso en el suyo) o quien sólo lee: 403 en las tres rutas, nunca 404.
     [Fact]
     public async Task AnotherTenantOrAReaderIs403()

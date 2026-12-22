@@ -224,6 +224,26 @@ public sealed class LinkSupplierProductHandlerTests
         Assert.Equal(new OwnProductDto(winner.VariantId, "SEG-009", "Guante nitrilo L (par)", false), error.OwnProduct);
     }
 
+    // El ganador confirma entre el candado y la consulta de códigos: el código ya es del propio vínculo ganador, y la perdedora debe
+    // responder el 409 del vínculo (con su producto), no el del código.
+    [Fact]
+    public async Task ALosingRaceOnTheSameNewProductAnswersTheLinkedConflictAndNotTheCodeOne()
+    {
+        _links.AfterLock = () =>
+        {
+            _links.AfterLock = null;
+            _links.Links.Add(SupplierProduct.ForNewProduct(
+                TenantId, SupplierId, _wholesaleItem.VariantId, "001", "Guante nuevo", "001-2", PurchaseOrderTestData.Now));
+        };
+
+        var error = await Assert.ThrowsAsync<SupplierProductAlreadyLinkedException>(() =>
+            Handler().HandleAsync(Command(_wholesaleItem.VariantId, name: "Guante nuevo", code: "001-2"), Ct));
+
+        Assert.Equal(new OwnProductDto(null, "001-2", "Guante nuevo", true), error.OwnProduct);
+        Assert.Single(_links.Links);
+        Assert.Equal(0, _unitOfWork.Saves);
+    }
+
     [Fact]
     public async Task ItNeedsOrderManageInTheActiveTenant()
     {

@@ -100,14 +100,25 @@ public sealed class LinkSupplierProductHandler(
         catch (SupplierProductLinkConflictException conflict)
         {
             // La transacción ya se deshizo. El ganador está confirmado: se relee y se responde como si ya hubiera estado vinculado.
-            var winner = (await supplierProducts.FindManyAsync(
-                command.TenantId, command.SupplierId, [command.SupplierVariantId], cancellationToken)).SingleOrDefault();
-            if (winner is not null && await ownProducts.ResolveAsync(command.TenantId, winner, cancellationToken) is { } own)
-            {
-                throw new SupplierProductAlreadyLinkedException(own);
-            }
-
+            await ThrowIfWonByAnotherAsync(command, cancellationToken);
             throw new SupplierProductLinkConflictException(conflict);
+        }
+        catch (OwnCodeTakenException)
+        {
+            // El ganador pudo confirmar entre el candado y la consulta de códigos: su código pendiente es el que acaba de chocar y el
+            // 409 correcto es el del vínculo. Si no hay vínculo vigente, el código es de otro producto y vale el 409 del código.
+            await ThrowIfWonByAnotherAsync(command, cancellationToken);
+            throw;
+        }
+    }
+
+    private async Task ThrowIfWonByAnotherAsync(LinkSupplierProductCommand command, CancellationToken cancellationToken)
+    {
+        var winner = (await supplierProducts.FindManyAsync(
+            command.TenantId, command.SupplierId, [command.SupplierVariantId], cancellationToken)).SingleOrDefault();
+        if (winner is not null && await ownProducts.ResolveAsync(command.TenantId, winner, cancellationToken) is { } own)
+        {
+            throw new SupplierProductAlreadyLinkedException(own);
         }
     }
 

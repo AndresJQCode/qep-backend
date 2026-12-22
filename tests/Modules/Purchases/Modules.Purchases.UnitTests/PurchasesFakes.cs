@@ -74,14 +74,10 @@ internal sealed class FakeCatalogLookup : IPurchasesCatalogLookup
         return Task.FromResult(found);
     }
 
-    /// <summary>Los códigos de cada consulta de códigos en uso, una entrada por llamada al puerto.</summary>
-    public List<IReadOnlyCollection<string>> CodeRequests { get; } = [];
-
     // Igualdad ordinal, como el índice único de Catalog (tenant_id, code).
     public Task<IReadOnlySet<string>> FindExistingCodesAsync(
         Guid tenantId, IReadOnlyCollection<string> codes, CancellationToken cancellationToken)
     {
-        CodeRequests.Add(codes.ToArray());
         IReadOnlySet<string> found = Variants.Values
             .Select(variant => variant.Code)
             .Where(code => codes.Contains(code))
@@ -169,8 +165,8 @@ internal sealed class FakeSupplierProductRepository : ISupplierProductRepository
 {
     public List<SupplierProduct> Links { get; } = [];
 
-    /// <summary>Los códigos propios de los vínculos pendientes que consultó el sugeridor o el alta.</summary>
-    public List<IReadOnlyCollection<string>> PendingCodeRequests { get; } = [];
+    /// <summary>Corre justo después de tomar el candado, antes de que el llamador siga: otra petición confirma ahí.</summary>
+    public Action? AfterLock { get; set; }
 
     public SupplierProduct Seed(SupplierProduct link)
     {
@@ -186,9 +182,13 @@ internal sealed class FakeSupplierProductRepository : ISupplierProductRepository
                     && supplierVariantIds.Contains(link.SupplierVariantId))
                 .ToList());
 
-    public Task<IReadOnlyList<SupplierProduct>> FindManyForUpdateAsync(
-        Guid tenantId, Guid supplierId, IReadOnlyCollection<Guid> supplierVariantIds, CancellationToken cancellationToken) =>
-        FindManyAsync(tenantId, supplierId, supplierVariantIds, cancellationToken);
+    public async Task<IReadOnlyList<SupplierProduct>> FindManyForUpdateAsync(
+        Guid tenantId, Guid supplierId, IReadOnlyCollection<Guid> supplierVariantIds, CancellationToken cancellationToken)
+    {
+        var found = await FindManyAsync(tenantId, supplierId, supplierVariantIds, cancellationToken);
+        AfterLock?.Invoke();
+        return found;
+    }
 
     public Task<IReadOnlyList<SupplierProduct>> ListByVariantsAsync(
         Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken) =>
@@ -198,7 +198,6 @@ internal sealed class FakeSupplierProductRepository : ISupplierProductRepository
     public Task<IReadOnlySet<string>> FindPendingCodesAsync(
         Guid tenantId, IReadOnlyCollection<string> codes, CancellationToken cancellationToken)
     {
-        PendingCodeRequests.Add(codes.ToArray());
         IReadOnlySet<string> found = Links
             .Where(link => link.TenantId == tenantId && link.NewProductCode is { } code && codes.Contains(code))
             .Select(link => link.NewProductCode!)
