@@ -52,10 +52,6 @@ public sealed class PeriodicWorkerLoopTests
     // Por migrar: los archivos que hoy escriben su propio ciclo. Cada tanda de la migración saca los suyos, y termina vacía.
     private static readonly string[] PendingMigration =
     [
-        "src/Bootstrapper/Observability/QueueSamplerWorker.cs",
-        "src/Bootstrapper/Realtime/RealtimePresenceSweeper.cs",
-        "src/Bootstrapper/Valkey/Presence/AppPresenceHeartbeatWorker.cs",
-        "src/Bootstrapper/Valkey/Presence/PresenceHeartbeatWorker.cs",
     ];
 
     // Permanentes: archivos con un Task.Delay que no es el ciclo de un periódico. Cada uno dice por qué se queda.
