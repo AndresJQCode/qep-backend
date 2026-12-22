@@ -72,7 +72,7 @@ public sealed class BasePriceListStartupRepairTests
     public async Task ATenantWhoseDeletionIsRequestedDuringTheRepairIsLeftUntouched()
     {
         await using var database = await StartDatabaseAsync();
-        var afterListing = new List<Func<Task>>();
+        Func<Task>? afterListing = null;
         using var factory = new TenantModulesApiTests.QepApiFactory(
             database.GetConnectionString(),
             testServices: services =>
@@ -84,13 +84,13 @@ public sealed class BasePriceListStartupRepairTests
                     typeof(IStartupSeedTenantSource),
                     provider => new AfterListingSource(
                         (IStartupSeedTenantSource)ActivatorUtilities.CreateInstance(provider, original.ImplementationType!),
-                        afterListing),
+                        () => afterListing),
                     original.Lifetime));
             });
         var deleted = await InsertTenantAsync(factory, [TenantModuleKeys.Catalog, TenantModuleKeys.Wholesale]);
         var kept = await InsertTenantAsync(factory, [TenantModuleKeys.Catalog, TenantModuleKeys.Wholesale]);
         Assert.Empty(await ListPriceListsAsync(factory, deleted));
-        afterListing.Add(() => TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, deleted));
+        afterListing = () => TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, deleted);
 
         await factory.Services.SeedBasePriceListsAsync(Ct);
 
@@ -111,7 +111,7 @@ public sealed class BasePriceListStartupRepairTests
             + $"AND payload::text LIKE '%{tenantId}%'");
 
     /// <summary>La fuente real; después de listar los tenants, corre lo que la prueba armó (la eliminación pedida a mitad).</summary>
-    private sealed class AfterListingSource(IStartupSeedTenantSource inner, List<Func<Task>> afterListing) : IStartupSeedTenantSource
+    private sealed class AfterListingSource(IStartupSeedTenantSource inner, Func<Func<Task>?> afterListing) : IStartupSeedTenantSource
     {
         public Task<IReadOnlyCollection<Guid>> ListTenantIdsAsync(CancellationToken cancellationToken) =>
             inner.ListTenantIdsAsync(cancellationToken);
@@ -120,7 +120,7 @@ public sealed class BasePriceListStartupRepairTests
             TenantModuleKey moduleKey, CancellationToken cancellationToken)
         {
             var ids = await inner.ListTenantIdsWithModuleAsync(moduleKey, cancellationToken);
-            foreach (var action in afterListing.ToList())
+            if (afterListing() is { } action)
             {
                 await action();
             }
