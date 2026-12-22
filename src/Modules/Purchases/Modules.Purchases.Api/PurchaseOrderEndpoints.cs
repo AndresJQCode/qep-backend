@@ -46,6 +46,17 @@ public static class PurchaseOrderEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // Tarjeta 617: lleva un producto propio al borrador más reciente de quien llama para un proveedor (o crea uno) y suma la cantidad
+        // si ya está. Ruta literal antes de /{orderId:guid}. Sin If-Match: quien llama no ha visto ese borrador, y nunca responde 412.
+        // 200 siempre, también cuando crea la orden (`created`).
+        group.MapPost("/draft-lines", AddDraftLineAsync)
+            .RequireAuthorization(PurchasesPermissions.OrderManage)
+            .Accepts<AddDraftLineRequest>("application/json")
+            .Produces<DraftLineDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         group.MapGet("/{orderId:guid}", GetOrderAsync)
             .RequireAuthorization(PurchasesPermissions.OrderRead)
             .Produces<PurchaseOrderDetailDto>()
@@ -164,6 +175,11 @@ public static class PurchaseOrderEndpoints
 
         return endpoints;
     }
+
+    private static async Task<IResult> AddDraftLineAsync(
+        Guid tenantId, AddDraftLineRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new AddDraftLineCommand(tenantId, request.SupplierId, request.VariantId, request.Quantity), cancellationToken));
 
     private static async Task<IResult> GetSettingsAsync(Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(new GetPurchasesSettingsQuery(tenantId), cancellationToken));

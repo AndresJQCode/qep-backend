@@ -202,7 +202,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `WholesaleOrderEventApplierTests` y `SupplierProductConfirmationTests` (dos mayoristas con `001`, stocks separados).
 - **El costo de un vínculo es de lista o guardado, y nunca se mezclan** (tarjeta 615, spec
   `2026-12-22-purchases-product-suppliers-615-design.md`). *Costo de lista*: el vínculo tiene `SupplierVariantId` **y** su proveedor está
-  hoy vinculado (`LinkedTenantId` con valor); se lee de la lista vigente del mayorista, sin IVA (`ProductSuppliersReader`, **una llamada
+  hoy vinculado (`LinkedTenantId` con valor); se lee de la lista vigente del mayorista, sin IVA (`SupplierProductCostReader`, **una llamada
   por mayorista** a `IWholesaleCatalog.FindVisiblePricesAsync`, que **no lanza**), y **nunca de la fila**: si la lista lo oculta, la
   relación no está activa o el producto ya no es visible, el costo llega `null` y la lectura sigue. *Costo guardado*: cualquier otro (un
   externo, o un mayorista que se desvinculó); es `UnitCost`/`Currency` de la fila, y uno recién desvinculado llega `null` hasta que
@@ -236,6 +236,33 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   inventario básico y lo aceptado que no venía en la orden). Si dos productos del mismo mayorista apuntan a la misma variante propia, las
   dos filas repiten el número; con `wms` prendido lo recibido antes de prenderlo no cuenta (no hay entrada en el ledger); y no exige
   `wms.stock.read` (es lo comprado, no la existencia). `lastPurchasedAt` es la fecha de confirmación más reciente, no la de recepción.
+- **El costo de un vínculo vive en `SupplierProductCostReader`, y la oferta de un proveedor en `SupplierOffersReader`** (tarjeta 617, spec
+  `2026-12-22-purchases-compare-suppliers-617-design.md`). El primero es la regla de costo de lista o guardado de arriba, extraída de
+  `ProductSuppliersReader` para que la ficha del producto y la comparación no la calculen distinto: **no la copies**. El segundo es el
+  **único** que elige el vínculo de un proveedor para una variante propia (una oferta por proveedor: gana el que se puede pedir, o sea
+  el de un mayorista vinculado con `SupplierVariantId`; luego el preferido; luego el de menor costo) y ordena las ofertas (preferido primero
+  aunque no tenga precio; luego costo en la moneda por defecto del tenant; luego otras monedas por moneda y costo; al final sin precio):
+  `offers` y `draft-lines` lo usan, así que lo que la pantalla compara es lo que se agrega. **No elijas el vínculo en el handler**, ni
+  conviertas ni compares montos de monedas distintas, ni uses `PriceAsync` atrapando su 403 o 422 para agregar la línea igual.
+  `isPreferred` de una oferta es del **proveedor** (cualquiera de sus vínculos a la variante lo es).
+- **`draft-lines` agrega con `AddOrIncreaseLine`, nunca con `Replace`, y busca el borrador con candado** (tarjeta 617, CA-3, CA-4 y CA-6).
+  `Replace` rehace todas las líneas con ids nuevos y las vuelve a preciar: un producto que el mayorista ocultó después tumbaría el agregado
+  de otro, y se perderían los costos escritos a mano. `AddOrIncreaseLine` suma la cantidad a la línea del mismo producto (por
+  `SupplierVariantId` en una orden vinculada, por `VariantId` en una externa; nunca por código), la deja con su costo (**no vuelve a
+  preciar**, D-8) y sube `Version` una vez. `FindLatestDraftForUpdateAsync` hace **tres sentencias**: (1) `pg_advisory_xact_lock(20261137,
+  hashtext(tenant:persona:proveedor))`, porque sin borrador no hay fila que bloquear y dos llamadas crearían dos; (2) `SELECT id, created_at
+  … FOR UPDATE OF o` de **todos** los borradores que sirven, en orden de `id` y **sin `LIMIT`** (con `LIMIT 1`, si la fila cambia de estado
+  mientras se espera, PostgreSQL la descarta y devuelve cero filas aunque haya otro borrador), eligiendo el más reciente en memoria; (3)
+  `GetAsync` de ese id **aparte** (traer las líneas en la misma sentencia leería las de antes de la espera). Sirve el borrador de **quien
+  llama** (nunca el de otra persona), de esa moneda y de ese modo (una externa con una línea sin variante propia, que quedó así al soltarse
+  el mayorista, no sirve). Orden de candados: borrador, filas, contador de número, proveedor (`SupplierReferenceLock`, al guardar); el alta
+  toma los dos últimos en el mismo orden. **`draft-lines` nunca responde 412:** quien edita el mismo borrador es quien lo recibe (la fila
+  bloqueada hace que su `UPDATE` encuentre otra versión). Todo lo que responde 422 va **antes** de abrir la transacción (no se gasta un
+  número); sólo «la suma no cabe en `numeric(10,2)`» y «el borrador ya tiene 200 líneas» van dentro, con el borrador bloqueado.
+  **No atrapes el 412 para reintentar a ciegas** ni cambies el candado por un índice único (prohibiría tener dos borradores, que hoy se
+  puede, y fallaría con los datos existentes). Límite conocido: repetir la llamada suma otra vez (no hay clave de idempotencia).
+  Lo amarran `PurchaseOrderDraftPersistenceTests` (el borrador que se envió mientras se esperaba no se elige; lo confirmado mientras se
+  esperaba se lee) y `CallsAtTheSameTimeLeaveOneDraftWithTheWholeQuantity`.
 - **Recibir una orden vinculada exige todas sus líneas vinculadas** (tarjeta 613, spec
   `2026-12-22-purchases-receive-linked-613-design.md`). *Línea por vincular* se define en **un solo lugar**, `PurchaseOrder.UnlinkedLines
   (ownVariantIds)` (confirmada, con cantidad > 0 y sin variante propia viva); el detalle (`PurchaseOrderComposer`), recibir
@@ -265,7 +292,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   en la línea (`created_in_catalog`). **No la agregues al aplicador:** emitirla cambia el contrato de auditoría y lo decide el owner.
 - **`stock` de `link-candidates` es `null` sin `wms.stock.read`, con `wms` apagado o si el producto no maneja inventario** (tarjeta 611):
   `null` ya no distingue «sin inventario» de «sin permiso», así que la pantalla no debe leerlo como «no maneja inventario». Con
-  inventario y sin saldo es `0`. El permiso se repite como literal (`ListLinkCandidatesHandler.StockReadPermission`) porque Compras no
+  inventario y sin saldo es `0`. El permiso se repite como literal (`VisibleStockReader.StockReadPermission`, el único lugar que decide quién ve el existente: `link-candidates` y `offers` lo usan, no repitas la regla) porque Compras no
   ve el WMS; una prueba de Bootstrapper lo amarra a `WmsPermissions.StockRead`.
 - **Un vínculo no impide borrar el producto ni el proveedor: se borra con ellos** (tarjeta 611). `CatalogProductDeletionCleanup` borra
   los de las variantes del producto en la transacción de Catalog y `DeleteSupplierHandler` llama a `ISupplierDeletionCleanup` ya con el
@@ -344,3 +371,36 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   vínculo (es un error llamarlo). Las lecturas entre tenants que usan los purgadores (`ListByWholesaleBuyerAsync`,
   `ListBySupplierTenantAsync`, `ListByLinkedTenantAsync`, `ListTenantsLinkedToAsync`) no las expone ningún handler. Lo amarran
   `TenantDeletionLinkedApiTests` y las pruebas de cada purgador.
+- **Qué producto se revisa y cómo se resuelve lo decide un solo lugar** (tarjeta 619, spec
+  `2026-12-22-purchases-product-review-619-design.md`). *Origen pendiente* de un producto propio: alguna línea comprada de ese origen
+  (`(supplierId, supplierVariantId)`: cantidad confirmada > 0, orden `Confirmed` o `Received`) llegó a él y no tiene vínculo; uno
+  **huérfano** cuenta como sin vínculo y uno pendiente de crear (`IsPending`) como vínculo. *Emparejado por código*: ninguna línea de
+  ese origen con ese producto, de una orden de cualquier estado, tiene `created_in_catalog`. El producto entra si existe y alguno de sus
+  orígenes pendientes se emparejó por código; `sources` trae todos, el que lo creó de primero. **Esa regla vive sólo en
+  `ProductReviewReader`** (la lista, `confirm` y `split` la usan; sobre `IPurchaseOrderRepository.ListUnlinkedSourcesAsync`, una consulta
+  agrupada que no crece con las compras nuevas): no la repitas en un handler. Hoy nadie empareja por código (tarjeta 613), así que la
+  lista son filas viejas y se siembran en pruebas con `MatchLineByCodeAsync`. **Resolver es `ProductReviewResolver`, una sola
+  transacción** (`confirm` es un `split` sin movimientos): filas de los vínculos `FOR UPDATE` por proveedor en orden de id → candado de
+  las variantes (la revisada y las elegidas, **en una sola llamada** de `LockVariantsAsync`, que las ordena) → **releer la revisión con
+  los candados tomados** (aquí pierde la segunda persona, 409 `purchases.product_review.resolved`; sin la relectura las dos crearían sus
+  productos) → recién entonces el 422 de `moves[i].variantId` y el 409 `code_taken` de `moves[i].newProduct.code` (antes, quien pierde la
+  carrera recibiría `code_taken` por el producto que acaba de crear quien ganó) → crear productos → vincular → preferido → corregir
+  órdenes → auditar y guardar. **No crees el producto en otra transacción ni antes de saber que la revisión sigue pendiente.** El
+  preferido de varios vínculos que se guardan juntos lo decide `SupplierProductPreference.MarkFirstAsync` (el primero de cada variante
+  sin otro vínculo): llamar `MarkIfFirstAsync` en un ciclo marca varios, porque lee de la base y no ve lo que aún no se guarda. Si otra
+  persona vinculó un origen por otra ruta, choca `IX_supplier_products_tenant_supplier_variant`: el resolutor lo atrapa **fuera** de la
+  transacción y responde el mismo 409 de «ya resuelto».
+- **Separar corrige las órdenes confirmadas sin mover stock** (tarjeta 619, CA-4 y CA-5). `IPurchaseOrderRepository
+  .ListConfirmedByVariantForUpdateAsync` bloquea `FOR UPDATE OF o`, en orden de id, las órdenes `Confirmed` con una línea de mayorista
+  en esa variante **(vinculadas o no: si el mayorista se eliminó, `SupplierTenantId` queda en `null` pero la orden conserva estado y
+  líneas con `SupplierVariantId`, y la línea se identifica por ese campo; no pidas `IsLinked` ni `supplier_tenant_id IS NOT NULL`)** y
+  las carga **en otra sentencia** (si la recepción ganó, la orden ya no es `Confirmed` y no sale: `split` no responde
+  412). `PurchaseOrder.MoveLinesToVariants` cambia sólo `VariantId` de las líneas de ese origen en esa variante, las deja como no creadas
+  y sube `Version` una vez; **una orden `Received` no se toca** (su stock ya entró con esa variante) y Compras **nunca escribe en `wms`**
+  ni publica un evento de inventario para «repartir» el stock: se hace con un ajuste en Bodega. «La recepción empezó» es que la orden
+  tiene un documento de entrada en el WMS, abierto o cerrado, aunque nadie haya contado (ahí quedó copiada la variante;
+  `InboundDocument.RefreshVariants` sólo llena las nulas): `IStartedReceptions.LockAndFindAsync` toma antes el candado que toma
+  `OpenInboundDocumentHandler` (`InboundSourceLock.KeyFor`, **la única fuente del texto de la clave**: no la escribas a mano en
+  Bootstrapper) y después lee. Una orden con documento no se corrige (ver `sql-entre-modulos.md`). Orden de candados: filas de vínculos,
+  variantes, filas de órdenes, `inbound-source` del WMS y, al guardar, el proveedor (el mismo de vincular una línea y confirmar una
+  orden).

@@ -91,8 +91,23 @@ public static class SupplierProductEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        // Tarjeta 617: quién más vende un producto propio y a qué costo, para comparar al armar una orden (por eso exige gestionar y no
+        // sólo leer). 404 catalog.product.not_found si la variante no es del tenant; sin proveedores es 200 con items: [].
+        endpoints
+            .MapGroup("/api/v1/tenants/{tenantId:guid}/purchases/variants")
+            .WithTags("Purchases")
+            .MapGet("/{variantId:guid}/offers", ListVariantOffersAsync)
+            .RequireAuthorization(PurchasesPermissions.OrderManage)
+            .Produces<VariantOffersDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         return endpoints;
     }
+
+    private static async Task<IResult> ListVariantOffersAsync(
+        Guid tenantId, Guid variantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new ListVariantOffersQuery(tenantId, variantId), cancellationToken));
 
     private static async Task<IResult> UpdateAsync(
         Guid tenantId,

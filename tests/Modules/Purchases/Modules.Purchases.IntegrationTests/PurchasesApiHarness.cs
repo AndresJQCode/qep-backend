@@ -114,6 +114,30 @@ internal static class PurchasesApiHarness
         return new PurchasesTestTenant(tenantId.Value, subjectId, membership.Id.Value);
     }
 
+    /// <summary>
+    /// Tarjeta 617: una segunda persona del <b>mismo</b> tenant, con su propio usuario y membresía activa. Sirve para probar que
+    /// <c>draft-lines</c> nunca usa ni toca el borrador de otra persona.
+    /// </summary>
+    public static async Task<PurchasesTestTenant> AddMemberAsync(QepApiFactory factory, Guid tenantId, string name)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var tenancy = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
+        var identity = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        var subjectId = Guid.CreateVersion7();
+        var now = DateTimeOffset.UtcNow;
+
+        var user = User.CreateInvited(UserId.Parse(subjectId.ToString()), $"compras-{subjectId:N}@example.com", now);
+        identity.Users.Add(user);
+        var membership = Membership.CreateActive(
+            MembershipId.New(), user.Id.Value, new Modules.Tenancy.Domain.TenantId(tenantId), ["admin"], "test", now);
+        membership.UpdateProfile(name, null, now);
+        tenancy.Memberships.Add(membership);
+        await identity.SaveChangesAsync(Ct);
+        await tenancy.SaveChangesAsync(Ct);
+
+        return new PurchasesTestTenant(tenantId, subjectId, membership.Id.Value);
+    }
+
     // El stub concede sólo los defaults de tenancy cuando X-Permissions no está, así que cada permiso se pide explícito: cada
     // 403 queda atribuible al permiso o al tenant.
     public static HttpClient CreateClient(QepApiFactory factory, Guid subjectId, Guid tenantId, params string[] permissions)

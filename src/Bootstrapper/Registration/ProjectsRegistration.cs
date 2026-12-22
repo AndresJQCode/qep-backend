@@ -73,6 +73,36 @@ internal static class ProjectsRegistration
         services.AddScoped<
             IQueryHandler<Modules.Projects.Application.GetProjectBillingQuery, Modules.Projects.Application.ProjectBillingDto>,
             Modules.Projects.Application.GetProjectBillingHandler>();
+        // Spec 2026-12-22 (tarjeta 633): marcar un hito o el soporte como cobrable. Lo comparten los casos de uso de cobros: el plan de un proyecto
+        // (en blanco o congelado), el cobro armado para la pantalla y quien lo escribe bajo el candado del consecutivo.
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.ChargeProjectMilestoneCommand, Modules.Projects.Application.ProjectChargeDto>,
+            Modules.Projects.Application.ChargeProjectMilestoneHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.ChargeProjectSupportCommand, Modules.Projects.Application.ProjectChargeDto>,
+            Modules.Projects.Application.ChargeProjectSupportHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.VoidProjectMilestoneCommand, Modules.Projects.Application.ProjectChargeDto>,
+            Modules.Projects.Application.VoidProjectMilestoneHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.VoidProjectChargeCommand, Modules.Projects.Application.ProjectChargeDto>,
+            Modules.Projects.Application.VoidProjectChargeHandler>();
+        // Spec 2026-12-22 (tarjeta 635): la factura hecha por fuera y el pago de un cobro, con el mismo escritor que anular.
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.SetProjectChargeInvoiceCommand, Modules.Projects.Application.ProjectChargeDto>,
+            Modules.Projects.Application.SetProjectChargeInvoiceHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.RemoveProjectChargeInvoiceCommand, Modules.Projects.Application.ProjectChargeDto>,
+            Modules.Projects.Application.RemoveProjectChargeInvoiceHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.SetProjectChargePaymentCommand, Modules.Projects.Application.ProjectChargeDto>,
+            Modules.Projects.Application.SetProjectChargePaymentHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.RemoveProjectChargePaymentCommand, Modules.Projects.Application.ProjectChargeDto>,
+            Modules.Projects.Application.RemoveProjectChargePaymentHandler>();
+        services.AddScoped<Modules.Projects.Application.ProjectBillingPlanReader>();
+        services.AddScoped<Modules.Projects.Application.ProjectChargeComposer>();
+        services.AddScoped<Modules.Projects.Application.ProjectChargeWriter>();
         services.AddScoped<
             IQueryHandler<Modules.Projects.Application.ListProjectMembersQuery, IReadOnlyList<Modules.Projects.Application.ProjectMemberDto>>,
             Modules.Projects.Application.ListProjectMembersHandler>();

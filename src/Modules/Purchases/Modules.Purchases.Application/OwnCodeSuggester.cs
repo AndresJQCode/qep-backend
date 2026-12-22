@@ -16,18 +16,52 @@ public sealed class OwnCodeSuggester(IPurchasesCatalogLookup catalog, ISupplierP
     public async Task<string> SuggestAsync(Guid tenantId, string supplierCode, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(supplierCode);
-        var code = supplierCode.Trim();
+        return (await SuggestManyAsync(tenantId, [supplierCode], cancellationToken))[0];
+    }
 
-        // Termina: los códigos en uso son finitos y cada lote trae candidatos nuevos.
-        for (var first = 1; ; first += BatchSize)
+    /// <summary>
+    /// Un código libre por cada código del proveedor, en el mismo orden y <b>sin repetir ninguno</b> entre ellos (tarjeta 619): dos
+    /// orígenes con <c>001</c> reciben <c>001-2</c> y <c>001-3</c>, no el mismo. Una consulta de códigos en uso por ronda de
+    /// candidatos para todos los códigos a la vez, no una por código ni por candidato.
+    /// </summary>
+    public async Task<IReadOnlyList<string>> SuggestManyAsync(
+        Guid tenantId, IReadOnlyList<string> supplierCodes, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(supplierCodes);
+        var codes = supplierCodes.Select(supplierCode =>
         {
-            var candidates = Enumerable.Range(first, BatchSize).Select(number => Candidate(code, number)).ToArray();
-            var taken = await TakenAsync(tenantId, candidates, except: null, cancellationToken);
-            if (candidates.FirstOrDefault(candidate => !taken.Contains(candidate)) is { } free)
+            ArgumentException.ThrowIfNullOrWhiteSpace(supplierCode);
+            return supplierCode.Trim();
+        }).ToArray();
+        var suggestions = new string?[codes.Length];
+        var firstNumbers = Enumerable.Repeat(1, codes.Length).ToArray();
+        var assigned = new HashSet<string>(StringComparer.Ordinal);
+        var unresolved = Enumerable.Range(0, codes.Length).ToList();
+
+        // Termina: los códigos en uso son finitos y cada ronda trae candidatos nuevos.
+        while (unresolved.Count > 0)
+        {
+            var candidates = unresolved.ToDictionary(
+                index => index,
+                index => Enumerable.Range(firstNumbers[index], BatchSize).Select(number => Candidate(codes[index], number)).ToArray());
+            var taken = await TakenAsync(
+                tenantId, [.. candidates.Values.SelectMany(values => values).Distinct(StringComparer.Ordinal)], except: null, cancellationToken);
+            foreach (var index in unresolved.ToArray())
             {
-                return free;
+                if (candidates[index].FirstOrDefault(candidate => !taken.Contains(candidate) && !assigned.Contains(candidate)) is { } free)
+                {
+                    suggestions[index] = free;
+                    assigned.Add(free);
+                    unresolved.Remove(index);
+                }
+                else
+                {
+                    firstNumbers[index] += BatchSize;
+                }
             }
         }
+
+        return [.. suggestions.Select(suggestion => suggestion!)];
     }
 
     /// <summary>

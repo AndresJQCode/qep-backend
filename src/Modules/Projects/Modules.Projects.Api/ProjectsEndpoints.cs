@@ -1,6 +1,7 @@
 using BuildingBlocks.Application;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Modules.Projects.Application;
 
@@ -9,6 +10,8 @@ namespace Modules.Projects.Api;
 public static class ProjectsEndpoints
 {
     private const string IfMatchRequired = "A valid If-Match header containing the loaded project version is required.";
+
+    private const string ChargeIfMatchRequired = "A valid If-Match header containing the loaded charge version is required.";
 
     private static long RequireVersion(HttpContext httpContext) =>
         IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, IfMatchRequired);
@@ -82,6 +85,87 @@ public static class ProjectsEndpoints
             .Produces<ProjectBillingDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
+
+        // Spec 2026-12-22 (tarjeta 633): marcar un hito o el soporte como cobrable. Dinero: mismo permiso que el plan de cobro. Sin cuerpo y sin
+        // If-Match: no crean nada del tablero y la carrera la cierran el candado del consecutivo y los índices únicos.
+        group.MapPost("/{id:guid}/milestones/{milestoneId:guid}/charge", ChargeMilestoneAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Produces<ProjectChargeDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        group.MapPost("/{id:guid}/support/charge", ChargeSupportAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Produces<ProjectChargeDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        // Anular: el motivo va en el cuerpo. Anular un hito pendiente no lleva If-Match (no hay cobro que versionar); anular un cobro sí, con la
+        // versión del cobro (la del cuerpo del cobro, no la del tablero). Responden 200 con el cobro, no 201: no crean nada para el cliente (D-13).
+        group.MapPost("/{id:guid}/milestones/{milestoneId:guid}/void", VoidMilestoneAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Accepts<VoidProjectChargeRequest>("application/json")
+            .Produces<ProjectChargeDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPost("/{id:guid}/charges/{chargeId:guid}/void", VoidChargeAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Accepts<VoidProjectChargeRequest>("application/json")
+            .Produces<ProjectChargeDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        // Spec 2026-12-22 (tarjeta 635): la factura hecha por fuera y el pago de un cobro. Dinero: mismo permiso que el plan de cobro. Las cuatro
+        // rutas piden el If-Match de la versión del cobro (la del cuerpo del cobro, no la del tablero) y responden 200 con el cobro entero, también
+        // las de quitar: la pantalla repinta sin otro viaje.
+        group.MapPut("/{id:guid}/charges/{chargeId:guid}/invoice", SetChargeInvoiceAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Accepts<SetProjectChargeInvoiceRequest>("application/json")
+            .Produces<ProjectChargeDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        group.MapPut("/{id:guid}/charges/{chargeId:guid}/payment", SetChargePaymentAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Accepts<SetProjectChargePaymentRequest>("application/json")
+            .Produces<ProjectChargeDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        // DELETE …/invoice lleva cuerpo (el motivo), el primero del repo. Las minimal APIs no infieren el cuerpo de un DELETE: el parámetro lleva
+        // [FromBody] explícito o el host falla al armar la ruta.
+        group.MapDelete("/{id:guid}/charges/{chargeId:guid}/invoice", RemoveChargeInvoiceAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Accepts<RemoveProjectChargeInvoiceRequest>("application/json")
+            .Produces<ProjectChargeDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        group.MapDelete("/{id:guid}/charges/{chargeId:guid}/payment", RemoveChargePaymentAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Produces<ProjectChargeDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
         group.MapPost("/{id:guid}/stories", CreateStoryAsync)
             .RequireAuthorization(ProjectsPermissions.Manage)
@@ -371,6 +455,118 @@ public static class ProjectsEndpoints
     private static async Task<IResult> GetBillingAsync(
         Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(new GetProjectBillingQuery(tenantId, id), cancellationToken));
+
+    /// <summary>Marca un hito (cualquier disparador) y devuelve su cobro con 201. El <c>Location</c> es el plan de cobro (<c>GET …/billing</c>), que ya
+    /// lista el cobro nuevo: <c>GET …/charges/{chargeId}</c> llega en otra rebanada (D-14).</summary>
+    private static async Task<IResult> ChargeMilestoneAsync(
+        Guid tenantId, Guid id, Guid milestoneId, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var charge = await dispatcher.SendAsync(new ChargeProjectMilestoneCommand(tenantId, id, milestoneId), cancellationToken);
+        return Results.Created($"/api/v1/tenants/{tenantId}/projects/{id}/billing", charge);
+    }
+
+    /// <summary>Marca el soporte posterior y devuelve su cobro con 201, igual que un hito.</summary>
+    private static async Task<IResult> ChargeSupportAsync(
+        Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var charge = await dispatcher.SendAsync(new ChargeProjectSupportCommand(tenantId, id), cancellationToken);
+        return Results.Created($"/api/v1/tenants/{tenantId}/projects/{id}/billing", charge);
+    }
+
+    /// <summary>Anula un hito que sigue pendiente y devuelve su cobro anulado con 200: es lo que queda en el historial.</summary>
+    private static async Task<IResult> VoidMilestoneAsync(
+        Guid tenantId, Guid id, Guid milestoneId, VoidProjectChargeRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(new VoidProjectMilestoneCommand(tenantId, id, milestoneId, request), cancellationToken));
+
+    /// <summary>Anula un cobro con el <c>If-Match</c> de su versión (428 sin él, antes del handler) y devuelve el cobro anulado con 200.</summary>
+    private static async Task<IResult> VoidChargeAsync(
+        Guid tenantId,
+        Guid id,
+        Guid chargeId,
+        VoidProjectChargeRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new VoidProjectChargeCommand(
+                tenantId,
+                id,
+                chargeId,
+                IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, ChargeIfMatchRequired),
+                request),
+            cancellationToken));
+
+    /// <summary>Escribe o corrige la factura hecha por fuera, con el <c>If-Match</c> de la versión del cobro (428 sin él, antes del handler), y
+    /// devuelve el cobro con 200.</summary>
+    private static async Task<IResult> SetChargeInvoiceAsync(
+        Guid tenantId,
+        Guid id,
+        Guid chargeId,
+        SetProjectChargeInvoiceRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new SetProjectChargeInvoiceCommand(
+                tenantId,
+                id,
+                chargeId,
+                IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, ChargeIfMatchRequired),
+                request),
+            cancellationToken));
+
+    /// <summary>Marca o corrige el pago, con el <c>If-Match</c> de la versión del cobro, y devuelve el cobro con 200.</summary>
+    private static async Task<IResult> SetChargePaymentAsync(
+        Guid tenantId,
+        Guid id,
+        Guid chargeId,
+        SetProjectChargePaymentRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new SetProjectChargePaymentCommand(
+                tenantId,
+                id,
+                chargeId,
+                IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, ChargeIfMatchRequired),
+                request),
+            cancellationToken));
+
+    /// <summary>Quita la factura escrita a mano con su motivo en el cuerpo y el <c>If-Match</c> de la versión del cobro, y devuelve el cobro con
+    /// 200. El <c>[FromBody]</c> es explícito porque las minimal APIs no infieren el cuerpo de un <c>DELETE</c>.</summary>
+    private static async Task<IResult> RemoveChargeInvoiceAsync(
+        Guid tenantId,
+        Guid id,
+        Guid chargeId,
+        [FromBody] RemoveProjectChargeInvoiceRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new RemoveProjectChargeInvoiceCommand(
+                tenantId,
+                id,
+                chargeId,
+                IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, ChargeIfMatchRequired),
+                request),
+            cancellationToken));
+
+    /// <summary>Quita el pago, sin cuerpo y con el <c>If-Match</c> de la versión del cobro, y devuelve el cobro con 200.</summary>
+    private static async Task<IResult> RemoveChargePaymentAsync(
+        Guid tenantId,
+        Guid id,
+        Guid chargeId,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new RemoveProjectChargePaymentCommand(
+                tenantId,
+                id,
+                chargeId,
+                IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, ChargeIfMatchRequired)),
+            cancellationToken));
 
     private static async Task<IResult> GetStoryAsync(
         Guid tenantId, Guid id, Guid storyId, IRequestDispatcher dispatcher, HttpContext httpContext, CancellationToken cancellationToken) =>

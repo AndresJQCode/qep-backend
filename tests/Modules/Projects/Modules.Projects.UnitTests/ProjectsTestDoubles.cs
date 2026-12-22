@@ -441,6 +441,52 @@ internal sealed class FakeProjectsBillingPlanSource : IProjectsBillingPlanSource
         Task.FromResult(Plans.GetValueOrDefault(quotationId));
 }
 
+/// <summary>Los cobros guardados en memoria (spec 2026-12-22, tarjeta 633). «El más reciente» es el de número mayor, como en la consulta de
+/// verdad (<c>ProjectChargeRepository</c>, que se prueba contra Postgres).</summary>
+internal sealed class FakeProjectChargeRepository : IProjectChargeRepository
+{
+    public List<ProjectCharge> Stored { get; } = [];
+
+    public Task<ProjectCharge?> FindAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken) =>
+        Task.FromResult(Stored.FirstOrDefault(
+            charge => charge.TenantId == tenantId && charge.ProjectId == projectId && charge.Id == chargeId));
+
+    public Task<IReadOnlyList<ProjectCharge>> ListByProjectAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<ProjectCharge> rows = Stored
+            .Where(charge => charge.TenantId == tenantId && charge.ProjectId == projectId)
+            .OrderByDescending(charge => charge.Number)
+            .ToList();
+        return Task.FromResult(rows);
+    }
+
+    public Task<ProjectCharge?> FindLatestOfMilestoneAsync(
+        Guid tenantId, Guid projectId, Guid milestoneId, CancellationToken cancellationToken) =>
+        Task.FromResult(Stored
+            .Where(charge => charge.TenantId == tenantId && charge.ProjectId == projectId && charge.MilestoneId == milestoneId)
+            .MaxBy(charge => charge.Number));
+
+    public Task<ProjectCharge?> FindLatestOfSupportAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
+        Task.FromResult(Stored
+            .Where(charge => charge.TenantId == tenantId && charge.ProjectId == projectId && charge.Kind == ProjectChargeKind.Support)
+            .MaxBy(charge => charge.Number));
+
+    public void Add(ProjectCharge charge) => Stored.Add(charge);
+}
+
+/// <summary>El consecutivo por empresa, en memoria. El candado de fila y el «el número vuelve si no se confirma» son SQL y se prueban contra
+/// Postgres (<c>ProjectChargePersistenceTests</c>).</summary>
+internal sealed class FakeProjectChargeNumberGenerator : IProjectChargeNumberGenerator
+{
+    private readonly Dictionary<Guid, long> _last = [];
+
+    public Task<long> NextAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        _last[tenantId] = _last.GetValueOrDefault(tenantId) + 1;
+        return Task.FromResult(_last[tenantId]);
+    }
+}
+
 /// <summary>La moneda por defecto de la empresa, fija por prueba.</summary>
 internal sealed class FakeTenantDefaultCurrency(string currency = "COP") : ITenantDefaultCurrency
 {

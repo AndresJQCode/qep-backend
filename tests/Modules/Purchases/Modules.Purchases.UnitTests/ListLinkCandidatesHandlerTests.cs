@@ -27,15 +27,17 @@ public sealed class ListLinkCandidatesHandlerTests
     public ListLinkCandidatesHandlerTests() =>
         _suppliers.Add(SupplierId, "Mayorista Central", linkedTenantId: PurchaseOrderTestData.SupplierTenantId);
 
+    private static FakeExecutionContext Context(Guid? activeTenant, string[] permissions) =>
+        new(activeTenant ?? TenantId, permissions.Length == 0 ? [PurchasesPermissions.OrderManage, WmsStockRead] : permissions);
+
     private ListLinkCandidatesHandler Handler(Guid? activeTenant = null, params string[] permissions) =>
         new(
-            new FakeExecutionContext(
-                activeTenant ?? TenantId, permissions.Length == 0 ? [PurchasesPermissions.OrderManage, WmsStockRead] : permissions),
+            Context(activeTenant, permissions),
             _suppliers,
             _wholesale,
             _catalog,
             _links,
-            _stock,
+            new VisibleStockReader(Context(activeTenant, permissions), _stock),
             new OwnCodeSuggester(_catalog, _links));
 
     private Task<LinkCandidatesDto> ListAsync(Guid supplierVariantId, string? search = null, Guid? supplierId = null) =>
