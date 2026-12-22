@@ -204,7 +204,8 @@ public sealed class ProjectBillingHandlerTests
             "USD",
             false,
             [new ProjectsBillingMilestone(AdvanceId, "Hito", trigger, null, null, null, AdvanceAmounts)],
-            null);
+            null,
+            []);
 
         var billing = await BillingOfAsync(ProjectFromQuotation());
 
@@ -222,7 +223,8 @@ public sealed class ProjectBillingHandlerTests
                 new ProjectsBillingMilestone(
                     AdvanceId, "Anticipo", ProjectMilestoneTrigger.Approval, null, null, 20m, new ProjectsBillingAmounts(2000000m, 2000000m, 0m, 380000m)),
             ],
-            null);
+            null,
+            []);
 
         var billing = await BillingOfAsync(ProjectFromQuotation());
 
@@ -257,7 +259,8 @@ public sealed class ProjectBillingHandlerTests
                     MobilePhase, "App móvil", ProjectMilestoneTrigger.PhaseDelivery, MobilePhase, null, null,
                     new ProjectsBillingAmounts(2000000m, 2000000m, 0m, 380000m)),
             ],
-            new ProjectsBillingAmounts(500000m, 500000m, 0m, 95000m));
+            new ProjectsBillingAmounts(500000m, 500000m, 0m, 95000m),
+            []);
 
     private ProjectCharge Marked(Project project, long number, Guid? milestoneId, ProjectsBillingAmounts amounts, string concept = "Anticipo")
     {

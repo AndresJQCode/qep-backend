@@ -485,7 +485,7 @@ internal static class TestBoardComposer
     // Una cotización aprobada siempre tiene su plan: el tablero lo lee. Por defecto, uno Fixed sin hitos ni exigencia, que no bloquea nada.
     private static readonly FakeProjectsBillingPlanSource NoAdvancePlans = new()
     {
-        DefaultPlan = new ProjectsBillingPlan(ProjectBillingMode.Fixed, "USD", false, [], null),
+        DefaultPlan = new ProjectsBillingPlan(ProjectBillingMode.Fixed, "USD", false, [], null, []),
     };
 }
 

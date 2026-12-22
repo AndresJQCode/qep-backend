@@ -284,15 +284,22 @@ public sealed record ProjectsBillingMilestone(
     decimal? Percent,
     ProjectsBillingAmounts Amounts);
 
+/// <summary>La tarifa por hora de un rol que el líder congeló al cotizar (<c>ProjectPricing.Rates</c>, tarjeta 645). Es la tarifa, no el nombre: el
+/// nombre del rol es siempre el actual de la configuración.</summary>
+public sealed record ProjectsQuotedRate(Guid RoleId, decimal HourlyRate);
+
 /// <summary>Lo que Proyectos lee del cobro de una cotización aprobada: la forma de cobro y la moneda, y los hitos y el soporte congelados al
 /// aprobar. <c>Support</c> es <c>null</c> sin soporte con precio. <c>AdvanceRequired</c> (tarjeta 638) es si la cotización exige el anticipo:
-/// se lee de <c>ProjectPricing</c> y no se copia al proyecto. No lleva valor por defecto: quien arme un plan sin decirlo no compila.</summary>
+/// se lee de <c>ProjectPricing</c> y no se copia al proyecto. <c>RoleRates</c> (tarjeta 645) son las tarifas por rol congeladas al cotizar, una
+/// por rol para todo el alcance; un proyecto en blanco lleva <c>[]</c>. Ni <c>AdvanceRequired</c> ni <c>RoleRates</c> llevan valor por defecto:
+/// quien arme un plan sin decirlo no compila (un plan sin tarifas sería silenciosamente «todo es de la configuración»).</summary>
 public sealed record ProjectsBillingPlan(
     ProjectBillingMode BillingMode,
     string Currency,
     bool AdvanceRequired,
     IReadOnlyList<ProjectsBillingMilestone> Milestones,
-    ProjectsBillingAmounts? Support)
+    ProjectsBillingAmounts? Support,
+    IReadOnlyList<ProjectsQuotedRate> RoleRates)
 {
     /// <summary>El anticipo: los hitos congelados que se cobran al aprobar la cotización, en el orden del plan. Nunca sale de
     /// <c>ProjectPricing.Milestones</c>.</summary>

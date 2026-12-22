@@ -91,7 +91,8 @@ public sealed class ProjectChargesHandlerTests
                     MarchCutId, "Corte de marzo", ProjectMilestoneTrigger.Date, null, new DateOnly(2027, 3, 31), null,
                     new ProjectsBillingAmounts(2000000m, 2000000m, 0m, 380000m)),
             ],
-            withSupport ? new ProjectsBillingAmounts(500000m, 500000m, 0m, 95000m) : null);
+            withSupport ? new ProjectsBillingAmounts(500000m, 500000m, 0m, 95000m) : null,
+            []);
 
     private Project ProjectFromQuotation()
     {
