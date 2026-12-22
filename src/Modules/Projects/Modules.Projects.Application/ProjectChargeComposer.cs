@@ -39,8 +39,8 @@ public sealed class ProjectChargeComposer(IProjectChargeRepository charges, IPro
         var names = await members.FindNamesAsync(
             tenantId, all.Where(charge => charge.CreatedByMemberId is not null).Select(charge => charge.CreatedByMemberId!.Value).Distinct().ToList(),
             cancellationToken);
-        var set = new ProjectChargeSet(all, [.. all.Select(charge => ToDto(charge, names, ActionsOf(charge, all)))]);
-        return set;
+        var lookup = new ProjectChargeSet(all, []);
+        return new ProjectChargeSet(all, [.. all.Select(charge => ToDto(charge, names, ActionsOf(charge, lookup)))]);
     }
 
     /// <summary>El cobro <paramref name="chargeId"/> ya guardado, con su nombre y sus acciones permitidas.</summary>
@@ -75,7 +75,7 @@ public sealed class ProjectChargeComposer(IProjectChargeRepository charges, IPro
     /// <summary>Un cobro <c>Confirmed</c> se anula (<c>Void</c>). Uno anulado se vuelve a marcar (<c>Charge</c>, por la ruta de su hito o del
     /// soporte) sólo si es el más reciente de lo suyo: uno que ya se reemplazó no ofrece nada, ni los cobros que ninguna ruta de esta rebanada
     /// vuelve a marcar.</summary>
-    private static IReadOnlyList<string> ActionsOf(ProjectCharge charge, IReadOnlyList<ProjectCharge> all)
+    private static IReadOnlyList<string> ActionsOf(ProjectCharge charge, ProjectChargeSet all)
     {
         if (charge.Status == ProjectChargeStatus.Confirmed)
         {
@@ -87,15 +87,12 @@ public sealed class ProjectChargeComposer(IProjectChargeRepository charges, IPro
             return [];
         }
 
-        var sameTarget = charge.Kind switch
+        var latest = charge.Kind switch
         {
-            ProjectChargeKind.Milestone when charge.MilestoneId is { } milestoneId =>
-                all.Where(other => other.MilestoneId == milestoneId),
-            ProjectChargeKind.Support => all.Where(other => other.Kind == ProjectChargeKind.Support),
+            ProjectChargeKind.Milestone when charge.MilestoneId is { } milestoneId => all.LatestOfMilestone(milestoneId),
+            ProjectChargeKind.Support => all.LatestOfSupport(),
             _ => null,
         };
-        return sameTarget is not null && sameTarget.Max(other => other.Number) == charge.Number
-            ? [nameof(ProjectChargeAction.Charge)]
-            : [];
+        return latest?.Id == charge.Id ? [nameof(ProjectChargeAction.Charge)] : [];
     }
 }

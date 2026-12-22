@@ -185,47 +185,61 @@ public sealed class ProjectChargeWriter(
 
     private static readonly string[] VoidedFields = ["status", "voidReason", "voidedAt"];
 
-    public async Task<ProjectChargeDto> MarkAsync(
-        Guid tenantId, Project project, ProjectChargeTarget target, CancellationToken cancellationToken)
-    {
-        // Quien marca puede no tener membresía activa: el cobro queda sin autor (D-16).
-        var memberId = await caller.FindAsync(tenantId, cancellationToken);
-        var now = clock.UtcNow;
-
-        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
-        var number = await numbers.NextAsync(tenantId, cancellationToken);
-        var latest = await FindLatestAsync(tenantId, project.Id, target, cancellationToken);
-        if (latest is { Status: not ProjectChargeStatus.Voided })
-        {
-            throw AlreadyCharged();
-        }
-
-        var charge = ProjectCharge.Mark(
-            tenantId, project.Id, number, target.Kind, target.Concept, target.Currency, target.Amounts, target.MilestoneId, memberId, now);
-        charges.Add(charge);
-        auditPublisher.Publish(
+    public Task<ProjectChargeDto> MarkAsync(
+        Guid tenantId, Project project, ProjectChargeTarget target, CancellationToken cancellationToken) =>
+        CreateUnderLockAsync(
             tenantId,
-            executionContext.SubjectId,
+            project,
+            target,
+            whenLatestIsVoided: null,
+            (number, memberId, now) => ProjectCharge.Mark(
+                tenantId, project.Id, number, target.Kind, target.Concept, target.Currency, target.Amounts, target.MilestoneId, memberId, now),
             ProjectsAuditActions.ChargeCreated,
             ProjectsAuditActions.Resources.Charge,
-            charge.Id.ToString(),
-            "success",
+            charge => charge.Id.ToString(),
             CreatedFields,
-            now);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-
-        return await composer.ComposeOneAsync(tenantId, project.Id, charge.Id, cancellationToken);
-    }
+            cancellationToken);
 
     /// <summary>Anula un hito pendiente, con el mismo candado del consecutivo que marcar (también ordena anular y marcar a la vez). Sólo se anula
     /// un hito que nadie ha tocado: con un cobro vivo es 409 (ya no está pendiente) y con uno ya anulado, 422.</summary>
-    public async Task<ProjectChargeDto> VoidMilestoneAsync(
+    public Task<ProjectChargeDto> VoidMilestoneAsync(
         Guid tenantId, Project project, ProjectChargeTarget target, string reason, CancellationToken cancellationToken)
     {
+        var milestoneId = target.MilestoneId ?? throw new ArgumentException("Only a milestone can be voided without a charge.", nameof(target));
+        return CreateUnderLockAsync(
+            tenantId,
+            project,
+            target,
+            whenLatestIsVoided: () => new ProjectsDomainException(ProjectsErrorCodes.ChargeAlreadyVoided, "The milestone is already voided."),
+            (number, memberId, now) => ProjectCharge.BornVoided(
+                tenantId, project.Id, number, target.Concept, target.Currency, target.Amounts, milestoneId, memberId, reason, now),
+            ProjectsAuditActions.MilestoneVoided,
+            ProjectsAuditActions.Resources.Milestone,
+            _ => milestoneId.ToString(),
+            VoidedMilestoneFields,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Lo que marcar y anular un hito pendiente comparten, en el orden que exige <c>.claude/rules/projects.md</c>: transacción, <b>candado del
+    /// consecutivo</b>, lectura del cobro más reciente (ya con el candado), 409 si está vivo, alta, auditoría y commit. <paramref name="whenLatestIsVoided"/>
+    /// da el error si un cobro anulado también impide el alta (anular un hito ya anulado); <c>null</c> lo deja pasar (volver a marcar).
+    /// </summary>
+    private async Task<ProjectChargeDto> CreateUnderLockAsync(
+        Guid tenantId,
+        Project project,
+        ProjectChargeTarget target,
+        Func<ProjectsDomainException>? whenLatestIsVoided,
+        Func<long, Guid?, DateTimeOffset, ProjectCharge> create,
+        string auditAction,
+        string auditResource,
+        Func<ProjectCharge, string> auditResourceId,
+        string[] auditFields,
+        CancellationToken cancellationToken)
+    {
+        // Quien llama puede no tener membresía activa: el cobro queda sin autor (D-16).
         var memberId = await caller.FindAsync(tenantId, cancellationToken);
         var now = clock.UtcNow;
-        var milestoneId = target.MilestoneId ?? throw new ArgumentException("Only a milestone can be voided without a charge.", nameof(target));
 
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         var number = await numbers.NextAsync(tenantId, cancellationToken);
@@ -235,23 +249,15 @@ public sealed class ProjectChargeWriter(
             throw AlreadyCharged();
         }
 
-        if (latest is not null)
+        if (latest is not null && whenLatestIsVoided is not null)
         {
-            throw new ProjectsDomainException(ProjectsErrorCodes.ChargeAlreadyVoided, "The milestone is already voided.");
+            throw whenLatestIsVoided();
         }
 
-        var charge = ProjectCharge.BornVoided(
-            tenantId, project.Id, number, target.Concept, target.Currency, target.Amounts, milestoneId, memberId, reason, now);
+        var charge = create(number, memberId, now);
         charges.Add(charge);
         auditPublisher.Publish(
-            tenantId,
-            executionContext.SubjectId,
-            ProjectsAuditActions.MilestoneVoided,
-            ProjectsAuditActions.Resources.Milestone,
-            milestoneId.ToString(),
-            "success",
-            VoidedMilestoneFields,
-            now);
+            tenantId, executionContext.SubjectId, auditAction, auditResource, auditResourceId(charge), "success", auditFields, now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
