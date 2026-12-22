@@ -393,3 +393,9 @@ internal sealed class FakePurchasesProductImages : IPurchasesProductImages
         return Fails ? throw new InvalidOperationException("Storage is down.") : Task.CompletedTask;
     }
 }
+
+/// <summary>La moneda por defecto del tenant (tarjeta 617: contra cuál se llama «otra moneda» en las ofertas).</summary>
+internal sealed class FakeTenantDefaultCurrency(string currency = "COP") : ITenantDefaultCurrency
+{
+    public Task<string> GetAsync(Guid tenantId, CancellationToken cancellationToken) => Task.FromResult(currency);
+}
