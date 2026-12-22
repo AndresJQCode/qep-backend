@@ -95,6 +95,37 @@ public sealed class DeleteSupplierProductHandlerTests
         Assert.Empty(_audit.Entries);
     }
 
+    // Tarjeta 680, CA-5: el DELETE se turna con quien decide el preferido de la variante. Mientras espera el candado, otra petición puede
+    // haber cambiado o quitado el vínculo: se responde con lo que hay al volver a leerlo, no con lo que se vio antes de esperar.
+    [Fact]
+    public async Task ALinkThatChangedWhileWaitingIsStale()
+    {
+        var link = Seed();
+        _links.AfterVariantLock = _ => link.LinkTo(Guid.CreateVersion7(), Now);
+
+        var stale = await Assert.ThrowsAsync<RequestConcurrencyException>(() =>
+            Handler().HandleAsync(new DeleteSupplierProductCommand(TenantId, link.Id.Value, 1), Ct));
+
+        Assert.Equal("concurrency.conflict", stale.Code);
+        Assert.Equal([link], _links.Links);
+        Assert.Equal(0, _unitOfWork.Saves);
+        Assert.Empty(_audit.Entries);
+    }
+
+    [Fact]
+    public async Task ALinkRemovedWhileWaitingIs404()
+    {
+        var link = Seed();
+        _links.AfterVariantLock = _ => _links.Links.Remove(link);
+
+        var notFound = await Assert.ThrowsAsync<ResourceNotFoundException>(() =>
+            Handler().HandleAsync(new DeleteSupplierProductCommand(TenantId, link.Id.Value, 1), Ct));
+
+        Assert.Equal(PurchasesErrorCodes.SupplierProductNotFound, notFound.Code);
+        Assert.Equal(0, _unitOfWork.Saves);
+        Assert.Empty(_audit.Entries);
+    }
+
     [Fact]
     public async Task ALinkOfAnotherTenantIs404()
     {
