@@ -599,10 +599,23 @@ public sealed class ProductSuppliersApiTests(SharedPurchasesHost host) : IClassF
         await world.LinkOwnProductAsync(world.VariantA, own);
         var order = await SendAndApproveAsync(world, (world.VariantA, 5m));
         Assert.Equal(own, Assert.Single(order.Lines).VariantId);
+        // Antes de quitar el vínculo, un ingreso real: se recibe la orden y se espera a que el worker de WMS aplique la entrada.
+        await TransitionAsync(world.Buyer, buyerTenant, order, "receive");
+        var deadline = DateTimeOffset.UtcNow + StockTimeout;
+        while (await ScalarAsync<int>(
+                   Factory, $"""SELECT count(*)::int AS "Value" FROM wms.stock_movements WHERE tenant_id = {buyerTenant}""") == 0
+               && DateTimeOffset.UtcNow < deadline)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(2), Ct);
+        }
+
         var link = (await ListAsync(world.Buyer, buyerTenant, await ProductOfAsync(own))).Items.Single();
         var orderBefore = await FingerprintAsync("purchases.purchase_orders", $"tenant_id = '{buyerTenant}'");
         var linesBefore = await FingerprintAsync("purchases.purchase_order_lines", $"order_id = '{order.Id}'");
         var stockBefore = await FingerprintAsync("wms.stock_movements", $"tenant_id = '{buyerTenant}'");
+        var balancesBefore = await FingerprintAsync("wms.stock_balances", $"tenant_id = '{buyerTenant}'");
+        Assert.False(stockBefore.StartsWith("0:", StringComparison.Ordinal), "The receipt must have reached the ledger before the link is removed.");
+        Assert.False(balancesBefore.StartsWith("0:", StringComparison.Ordinal), "The receipt must have produced a balance.");
 
         var response = await SendAsync(
             world.Buyer, HttpMethod.Delete, LinkUrl(buyerTenant, link.Id), link.Version, evidence: "SupplierProduct_quitar_204.json");
@@ -611,10 +624,11 @@ public sealed class ProductSuppliersApiTests(SharedPurchasesHost host) : IClassF
         Assert.Equal(orderBefore, await FingerprintAsync("purchases.purchase_orders", $"tenant_id = '{buyerTenant}'"));
         Assert.Equal(linesBefore, await FingerprintAsync("purchases.purchase_order_lines", $"order_id = '{order.Id}'"));
         Assert.Equal(stockBefore, await FingerprintAsync("wms.stock_movements", $"tenant_id = '{buyerTenant}'"));
+        Assert.Equal(balancesBefore, await FingerprintAsync("wms.stock_balances", $"tenant_id = '{buyerTenant}'"));
         Assert.Empty((await ListAsync(world.Buyer, buyerTenant, await ProductOfAsync(own))).Items);
         var page = (await world.Buyer.GetFromJsonAsync<SupplierCatalogPageDto>(world.CatalogUrl(), Ct))!;
         Assert.Null(page.Items.Single(item => item.VariantId == world.VariantA).OwnProduct);
-        // La orden sigue confirmada con su producto propio.
+        // La orden sigue recibida con su producto propio.
         Assert.Equal(own, Assert.Single((await GetOrderAsync(world.Buyer, buyerTenant, order.Id)).Lines).VariantId);
     }
 
