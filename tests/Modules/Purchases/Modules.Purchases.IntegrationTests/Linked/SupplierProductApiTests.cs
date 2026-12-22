@@ -40,7 +40,9 @@ public sealed class SupplierProductApiTests(SharedPurchasesHost host) : IClassFi
         await InsertLinkAsync(buyer.TenantId, world.SupplierId, world.VariantC, "SAL-3", newName: "Sal nueva", newCode: "ACE-1-2");
 
         using var request = new HttpRequestMessage(HttpMethod.Get, CandidatesUrl(world, world.VariantA, "guante"));
-        var response = await world.Buyer.SendAsync(request, Ct);
+        using var reader = CreateClient(
+            Factory, buyer.SubjectId, buyer.TenantId, PurchasesPermissions.OrderManage, WmsPermissions.StockRead);
+        var response = await reader.SendAsync(request, Ct);
         await ApiEvidence.WriteAsync("SupplierProduct_candidatos_mismo_codigo_200.json", request, null, response);
 
         Assert.True(response.StatusCode == HttpStatusCode.OK, await BodyAsync(response));
@@ -54,6 +56,10 @@ public sealed class SupplierProductApiTests(SharedPurchasesHost host) : IClassFi
         var second = result.Items[1];
         Assert.Equal(("ACE-1", true, 0m), (second.Code, second.SameCode, second.Stock));
         Assert.Empty(second.SupplierNames);
+
+        // Sin wms.stock.read el existente no viaja: purchases.order.manage sola no abre lo que el WMS protege.
+        var withoutStock = (await world.Buyer.GetFromJsonAsync<LinkCandidatesDto>(CandidatesUrl(world, world.VariantA, "guante"), Ct))!;
+        Assert.All(withoutStock.Items, item => Assert.Null(item.Stock));
     }
 
     private Task InsertLinkAsync(

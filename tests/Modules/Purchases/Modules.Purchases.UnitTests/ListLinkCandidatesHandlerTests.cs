@@ -19,6 +19,9 @@ public sealed class ListLinkCandidatesHandlerTests
     private readonly FakeSupplierProductRepository _links = new();
     private readonly FakeStockReader _stock = new();
 
+    // El literal de wms.stock.read: Compras no ve el WMS, y Bootstrapper.UnitTests amarra que sea el mismo de WmsPermissions.StockRead.
+    private const string WmsStockRead = "wms.stock.read";
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     public ListLinkCandidatesHandlerTests() =>
@@ -27,7 +30,7 @@ public sealed class ListLinkCandidatesHandlerTests
     private ListLinkCandidatesHandler Handler(Guid? activeTenant = null, params string[] permissions) =>
         new(
             new FakeExecutionContext(
-                activeTenant ?? TenantId, permissions.Length == 0 ? [PurchasesPermissions.OrderManage] : permissions),
+                activeTenant ?? TenantId, permissions.Length == 0 ? [PurchasesPermissions.OrderManage, WmsStockRead] : permissions),
             _suppliers,
             _wholesale,
             _catalog,
@@ -123,6 +126,20 @@ public sealed class ListLinkCandidatesHandlerTests
         Assert.Equal(34m, stock[withBalance.VariantId]);
         Assert.Equal(0m, stock[withoutBalance.VariantId]);
         Assert.Null(stock[untracked.VariantId]);
+    }
+
+    // El existente es del WMS y allá lo protege wms.stock.read: purchases.order.manage sola no lo muestra.
+    [Fact]
+    public async Task StockIsNullWithoutTheWmsStockReadPermission()
+    {
+        var wholesale = _wholesale.Add("001", 14000m, 15m, 11900m, 19m);
+        var variant = _catalog.Add("A-1", "Con saldo", 19m);
+        _stock.OnHand[variant.VariantId] = 34m;
+
+        var result = await Handler(permissions: PurchasesPermissions.OrderManage)
+            .HandleAsync(new ListLinkCandidatesQuery(TenantId, SupplierId, wholesale.VariantId, null), Ct);
+
+        Assert.Null(Assert.Single(result.Items).Stock);
     }
 
     [Fact]
