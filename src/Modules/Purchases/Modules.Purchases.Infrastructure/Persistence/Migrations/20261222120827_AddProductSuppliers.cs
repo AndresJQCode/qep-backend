@@ -8,9 +8,12 @@ namespace Modules.Purchases.Infrastructure.Persistence.Migrations
     /// <summary>
     /// Tarjeta 615: los proveedores de un producto. <c>purchases.supplier_products</c> admite proveedores externos
     /// (<c>supplier_variant_id</c> y <c>supplier_code</c> pasan a nulables), guarda el costo (<c>unit_cost</c> y <c>currency</c>), la
-    /// preferencia (<c>is_preferred</c>, a lo sumo una por variante propia) y una versión. <b>El <c>Up</c> sólo agrega y relaja:</b> no
+    /// preferencia (<c>is_preferred</c>, a lo sumo una por variante propia) y una versión. <b>El <c>Up</c> agrega columnas y relaja dos a nulables:</b> no
     /// borra ni convierte ninguna fila, y el único <c>UPDATE</c> escribe una columna que nace en esta misma migración. El <c>Down</c>
     /// borra las filas externas antes de volver a <c>NOT NULL</c>, y sólo corre en un rollback manual.
+    /// <para>No es aditiva para un pod viejo: relajar <c>supplier_variant_id</c> y <c>supplier_code</c> hace que, con un pod viejo que
+    /// lea filas externas en <c>link-candidates</c>, la lectura dé 500. Si la 611 sale antes que la 615, la 615 va con corte; si llegan
+    /// juntas a <c>main</c>, no aplica.</para>
     /// </summary>
     public partial class AddProductSuppliers : Migration
     {

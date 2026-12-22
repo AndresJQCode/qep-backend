@@ -73,6 +73,6 @@ public static class AdvisoryLockNamespaces
     /// primeros vínculos a la vez se creen los dos el primero. Sigue la serie que no es fecha.</summary>
     public const int SupplierProductVariant = 20261136;
 
-    /// <summary>Bodegas (Wms,<c>WmsUnitOfWork</c>): la numeración de ajustes la comparte con su propio candado bloqueante.</summary>
+    /// <summary>Bodegas (Wms, <c>WmsUnitOfWork</c>): la numeración de ajustes la comparte con su propio candado bloqueante.</summary>
     public const int Wms = 7401;
 }

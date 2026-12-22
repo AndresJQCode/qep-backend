@@ -3,7 +3,7 @@ namespace Modules.Purchases.Infrastructure.Persistence;
 /// <summary>
 /// La clave de dos partes del candado de una variante propia en los productos del proveedor (tarjeta 615; los namespaces de dos claves
 /// están en <see cref="BuildingBlocks.Application.AdvisoryLockNamespaces"/>). Serializa a quienes deciden el proveedor preferido de la
-/// variante: el primer vínculo, cambiarlo y quitarlo.
+/// variante: el primer vínculo y cambiarlo.
 /// </summary>
 internal static class SupplierProductVariantLock
 {

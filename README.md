@@ -3151,7 +3151,9 @@ purchases.order.wholesaler_rejected` (el código interno queda en el log).
   `purchases.supplier_products` ahora admite **proveedores externos** (`supplier_variant_id` nulo, siempre con variante propia y único por
   `(tenant, proveedor, variante propia)`), guarda el costo (`unit_cost` sin IVA y `currency`, juntos o ninguno), la preferencia
   (`is_preferred`, a lo sumo uno por variante: índice único parcial) y una `version` que nace en 1 y sube con cada cambio. La migración
-  `AddProductSuppliers` sólo agrega y relaja, y marca como preferido el vínculo más antiguo de cada variante. **El costo es de lista o
+  `AddProductSuppliers` agrega columnas y relaja dos a nulables (`supplier_variant_id` y `supplier_code`): **no es aditiva para un pod
+  viejo**, porque con filas externas el `link-candidates` del código anterior da 500 (si la 611 sale antes que la 615, la 615 va con
+  corte; si llegan juntas a `main`, no aplica). Además marca como preferido el vínculo más antiguo de cada variante. **El costo es de lista o
   guardado, y nunca se mezclan:** el de un mayorista vinculado sale de su lista vigente sin IVA (`WholesaleOffers.PricesVisibleAsync`, que
   no lanza: una sola llamada por mayorista, y un producto oculto no deja sin costo a los demás), y el de un externo o un mayorista que se
   desvinculó es el de la fila. **Confirmar una orden externa** (a mano o al enviar con el ajuste `AutoConfirmOnSend`) deja el costo
