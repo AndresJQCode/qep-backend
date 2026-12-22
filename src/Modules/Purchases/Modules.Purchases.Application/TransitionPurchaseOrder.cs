@@ -39,7 +39,8 @@ public sealed class TransitionPurchaseOrderHandler(
     PurchaseOrderEmailDelivery emailDelivery,
     IReceivingModeReader receivingMode,
     IPurchasesSettingsRepository settings,
-    IPurchasesCatalogLookup catalog)
+    IPurchasesCatalogLookup catalog,
+    SupplierCostRecorder costRecorder)
     : ICommandHandler<TransitionPurchaseOrderCommand, PurchaseOrderDetailDto>
 {
     private static readonly string[] StatusField = ["status"];
@@ -98,6 +99,14 @@ public sealed class TransitionPurchaseOrderHandler(
         // guardado cortado dejaría a la orden sin saber lo que pasó afuera (spec 2026-12-11 CA9).
         var wholesalerDone = false;
 
+        // Spec 2026-12-03: con el ajuste encendido la orden externa sale confirmada tal cual se pidió, en este mismo guardado.
+        // Tarjeta 615, CA-3: confirmarla también deja el costo en los vínculos del proveedor, así que va en una transacción (con el
+        // candado de cada variante). Sólo se abre en ese camino: enviar sin el ajuste no cambia nada más que el estado.
+        var confirmsOnSend = command.Action == PurchaseOrderAction.Send
+            && !order.IsLinked
+            && await settings.FindAsync(command.TenantId, cancellationToken) is { AutoConfirmOnSend: true };
+        await using var transaction = confirmsOnSend ? await unitOfWork.BeginTransactionAsync(cancellationToken) : null;
+
         switch (command.Action)
         {
             case PurchaseOrderAction.Send when order.IsLinked:
@@ -118,11 +127,13 @@ public sealed class TransitionPurchaseOrderHandler(
                     submitted.OrderId, submitted.OrderNumber, submitted.Lines, memberId, clock.UtcNow, submitted.ShowPrices);
                 break;
             case PurchaseOrderAction.Send:
-                // Spec 2026-12-03: con el ajuste encendido la orden externa sale confirmada tal cual se pidió, en este mismo guardado.
-                var row = await settings.FindAsync(command.TenantId, cancellationToken);
-                if (row is { AutoConfirmOnSend: true })
+                if (confirmsOnSend)
                 {
-                    order.SendAutoConfirmed(memberId, clock.UtcNow);
+                    // Una línea sin cantidad o sin costo deja la orden enviada y sin confirmar: entonces no hay costo que registrar.
+                    if (order.SendAutoConfirmed(memberId, clock.UtcNow))
+                    {
+                        await costRecorder.RecordAsync(order, now, cancellationToken);
+                    }
                 }
                 else
                 {
@@ -166,6 +177,10 @@ public sealed class TransitionPurchaseOrderHandler(
             StatusField,
             now);
         await unitOfWork.SaveChangesAsync(wholesalerDone ? CancellationToken.None : cancellationToken);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
 
         var detail = await composer.DetailAsync(order, cancellationToken);
         if (!sendsEmail)

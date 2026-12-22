@@ -44,6 +44,7 @@ public sealed class LinkPurchaseOrderLineHandlerTests
         _unitOfWork,
         _audit,
         new OwnProductResolver(_catalog),
+        new SupplierProductPreference(_links),
         new OwnCodeSuggester(_catalog, _links),
         new CreatedProductImageCopier(_images, _wholesale, NullLogger<CreatedProductImageCopier>.Instance),
         new PurchaseOrderComposer(_context, _suppliers, new FakeMemberDirectory(), new FakeReceivingModeReader(), _catalog, _wholesale),
@@ -99,6 +100,19 @@ public sealed class LinkPurchaseOrderLineHandlerTests
             [PurchasesAuditActions.SupplierProductLinked, PurchasesAuditActions.OrderLineLinked],
             _audit.Entries.Select(entry => entry.Action));
         Assert.Equal((order.Version, 1), (detail.Version, detail.UnlinkedLineCount));
+    }
+
+    // Tarjeta 615, CA-2: el primer vínculo de una variante propia es el preferido; el segundo, hacia la misma variante, no.
+    [Fact]
+    public async Task LinkingALineMakesTheFirstLinkPreferred()
+    {
+        var (order, first, _, other) = SeedOrder();
+        var own = _catalog.Add("SEG-008", "Guante nitrilo M (par)", 19m);
+
+        await Handler().HandleAsync(Command(order, first, own.VariantId), Ct);
+        await Handler().HandleAsync(Command(order, other, own.VariantId, version: order.Version), Ct);
+
+        Assert.Equal([true, false], _links.Links.Select(link => link.IsPreferred));
     }
 
     [Fact]

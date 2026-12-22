@@ -62,6 +62,54 @@ public sealed class SupplierProductCleanupTests(SharedPurchasesHost host) : ICla
         Assert.Equal(1, await LinksOfSupplierAsync(buyerTenant, otherSupplier));
     }
 
+    // Tarjeta 615, CA-6: la limpieza borra por (tenant, variante propia) y por (tenant, proveedor), y los vínculos de un proveedor externo
+    // (sin variante del proveedor) caben en las dos. Sembrados por el POST real, con el costo y el preferido que deja el alta.
+    [Fact]
+    public async Task DeletingTheProductRemovesItsExternalLinks()
+    {
+        using var scenario = await NewScenarioAsync(Factory);
+        var otherSupplier = await CreateSupplierAsync(scenario.Manager, scenario.TenantId, "Hilos del Sur");
+        await PostExternalAsync(scenario, scenario.SupplierId, scenario.VariantA);
+        await PostExternalAsync(scenario, otherSupplier, scenario.VariantA);
+        await PostExternalAsync(scenario, scenario.SupplierId, scenario.VariantB);
+        var productId = await ScalarAsync<Guid>(
+            Factory, $"""SELECT product_id AS "Value" FROM catalog.product_variants WHERE id = {scenario.VariantA}""");
+        var version = await ScalarAsync<long>(
+            Factory, $"""SELECT version AS "Value" FROM catalog.products WHERE id = {productId}""");
+
+        var request = new HttpRequestMessage(
+            HttpMethod.Delete, $"/api/v1/tenants/{scenario.TenantId}/catalog/products/{productId}");
+        request.Headers.TryAddWithoutValidation("If-Match", $"\"{version}\"");
+        var response = await scenario.Manager.SendAsync(request, Ct);
+
+        Assert.True(response.StatusCode == HttpStatusCode.NoContent, await BodyAsync(response));
+        Assert.Equal(0, await LinksToAsync(scenario.TenantId, scenario.VariantA));
+        Assert.Equal(1, await LinksToAsync(scenario.TenantId, scenario.VariantB));
+    }
+
+    [Fact]
+    public async Task DeletingAnExternalSupplierWithoutOrdersRemovesItsLinks()
+    {
+        using var scenario = await NewScenarioAsync(Factory);
+        var otherSupplier = await CreateSupplierAsync(scenario.Manager, scenario.TenantId, "Hilos del Sur");
+        await PostExternalAsync(scenario, scenario.SupplierId, scenario.VariantA);
+        await PostExternalAsync(scenario, scenario.SupplierId, scenario.VariantB);
+        await PostExternalAsync(scenario, otherSupplier, scenario.VariantA);
+
+        var response = await scenario.Manager.DeleteAsync(
+            $"/api/v1/tenants/{scenario.TenantId}/suppliers/{scenario.SupplierId}", Ct);
+
+        Assert.True(response.StatusCode == HttpStatusCode.NoContent, await BodyAsync(response));
+        Assert.Equal(0, await LinksOfSupplierAsync(scenario.TenantId, scenario.SupplierId));
+        Assert.Equal(1, await LinksOfSupplierAsync(scenario.TenantId, otherSupplier));
+    }
+
+    private static async Task PostExternalAsync(PurchasesScenario scenario, Guid supplierId, Guid variantId) =>
+        await LinkedPurchasesHarness.EnsureCreatedAsync(await LinkedPurchasesHarness.PostLinkAsync(
+            scenario.Manager,
+            scenario.TenantId,
+            new { supplierId, variantId, supplierCode = "TA-10", unitCost = 12500m, currency = "COP" }));
+
     // Por SQL, sólo con las columnas que lee la limpieza: el sembrado no depende de las reglas del alta.
     private Task InsertLinkAsync(Guid tenantId, Guid supplierId, Guid variantId) =>
         ExecuteAsync(

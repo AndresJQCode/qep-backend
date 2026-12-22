@@ -43,6 +43,7 @@ public sealed class LinkSupplierProductHandlerTests
             _audit,
             new OwnProductResolver(_catalog),
             new OwnCodeSuggester(_catalog, _links),
+            new SupplierProductPreference(_links),
             new LinkSupplierProductValidator());
 
     private static LinkSupplierProductCommand Command(Guid supplierVariantId, Guid? variantId = null, string? name = null, string? code = null) =>
@@ -274,6 +275,240 @@ public sealed class LinkSupplierProductHandlerTests
 
         Assert.Equal(PurchasesErrorCodes.SupplierNotLinked, notLinked.Code);
         Assert.Equal("suppliers.supplier.not_found", unknown.Code);
+    }
+
+    // Tarjeta 615, CA-2: el primer vínculo de una variante propia es el preferido, y el segundo no lo quita. El candado de la
+    // variante se toma antes de contar los demás.
+    [Fact]
+    public async Task TheFirstLinkIsPreferredAndTheSecondIsNot()
+    {
+        var own = _catalog.Add("SEG-008", "Guante nitrilo M (par)", 19m);
+        var otherItem = _wholesale.Add("002", 7000m, 15m, 5950m, 19m);
+
+        await Handler().HandleAsync(Command(_wholesaleItem.VariantId, own.VariantId), Ct);
+        await Handler().HandleAsync(Command(otherItem.VariantId, own.VariantId), Ct);
+
+        Assert.Equal([true, false], _links.Links.Select(link => link.IsPreferred));
+        Assert.Equal(2, _unitOfWork.Saves);
+    }
+
+    // Un producto nuevo queda pendiente: sin variante no hay a quién preferir.
+    [Fact]
+    public async Task ANewProductIsNotPreferredWhileItIsPending()
+    {
+        await Handler().HandleAsync(Command(_wholesaleItem.VariantId, name: "Guante", code: "001-2"), Ct);
+
+        Assert.False(Assert.Single(_links.Links).IsPreferred);
+    }
+
+    // Un huérfano preferido que se reutiliza pierde la preferencia de la variante que ya no existe.
+    [Fact]
+    public async Task ReusingAnOrphanDropsItsOldPreferenceAndTakesTheNewVariantAsFirst()
+    {
+        var own = _catalog.Add("SEG-008", "Guante nitrilo M (par)", 19m);
+        var orphan = _links.Seed(SupplierProduct.LinkedTo(
+            TenantId, SupplierId, _wholesaleItem.VariantId, "001", Guid.CreateVersion7(), PurchaseOrderTestData.Now));
+        orphan.SetPreferred(true, PurchaseOrderTestData.Now);
+
+        await Handler().HandleAsync(Command(_wholesaleItem.VariantId, own.VariantId), Ct);
+
+        Assert.True(orphan.IsPreferred);
+        Assert.Equal(own.VariantId, orphan.VariantId);
+    }
+
+    private static LinkSupplierProductCommand ExternalCommand(
+        Guid supplierId, Guid? variantId, string? code = "TA-10", decimal? cost = 12500m, string? currency = "COP") =>
+        new(TenantId, supplierId, null, variantId, null, code, cost, currency);
+
+    private Guid AddExternalSupplier(string name = "Textiles del Valle")
+    {
+        var id = Guid.CreateVersion7();
+        _suppliers.Add(id, name);
+        return id;
+    }
+
+    [Fact]
+    public async Task AnExternalSupplierIsLinkedWithItsCodeAndCost()
+    {
+        var own = _catalog.Add("SEG-008", "Guante nitrilo M (par)", 19m);
+        var supplierId = AddExternalSupplier();
+
+        var result = await Handler().HandleAsync(ExternalCommand(supplierId, own.VariantId), Ct);
+
+        var link = Assert.Single(_links.Links);
+        Assert.Null(link.SupplierVariantId);
+        Assert.Equal(
+            (TenantId, supplierId, own.VariantId, "TA-10", 12500m, "COP", true),
+            (link.TenantId, link.SupplierId, link.VariantId!.Value, link.SupplierCode, link.UnitCost, link.Currency, link.IsPreferred));
+        Assert.Equal(
+            new SupplierProductDto(
+                link.Id.Value, supplierId, null, new OwnProductDto(own.VariantId, "SEG-008", "Guante nitrilo M (par)", false)),
+            result);
+        Assert.Equal(1, _unitOfWork.Saves);
+        var entry = Assert.Single(_audit.Entries);
+        Assert.Equal((TenantId, PurchasesAuditActions.SupplierProductLinked), (entry.TenantId, entry.Action));
+    }
+
+    [Fact]
+    public async Task AnExternalWithoutACodeKeepsItNullAndASecondOneIsNotPreferred()
+    {
+        var own = _catalog.Add("SEG-008", "Guante nitrilo M (par)", 19m);
+        var first = AddExternalSupplier("Primero");
+        var second = AddExternalSupplier("Segundo");
+
+        await Handler().HandleAsync(ExternalCommand(first, own.VariantId, code: null), Ct);
+        await Handler().HandleAsync(ExternalCommand(second, own.VariantId, code: "  "), Ct);
+
+        Assert.Equal([true, false], _links.Links.Select(link => link.IsPreferred));
+        Assert.All(_links.Links, link => Assert.Null(link.SupplierCode));
+    }
+
+    [Fact]
+    public async Task AnExternalWithoutCostOrCurrencyIsAFieldError()
+    {
+        var own = _catalog.Add("SEG-008", "Guante nitrilo M (par)", 19m);
+        var supplierId = AddExternalSupplier();
+
+        var noCost = await Assert.ThrowsAsync<ValidationException>(() =>
+            Handler().HandleAsync(ExternalCommand(supplierId, own.VariantId, cost: null), Ct));
+        var noCurrency = await Assert.ThrowsAsync<ValidationException>(() =>
+            Handler().HandleAsync(ExternalCommand(supplierId, own.VariantId, currency: null), Ct));
+        var badCurrency = await Assert.ThrowsAsync<ValidationException>(() =>
+            Handler().HandleAsync(ExternalCommand(supplierId, own.VariantId, currency: "XXX"), Ct));
+        var zero = await Assert.ThrowsAsync<ValidationException>(() =>
+            Handler().HandleAsync(ExternalCommand(supplierId, own.VariantId, cost: 0m), Ct));
+        var tooPrecise = await Assert.ThrowsAsync<ValidationException>(() =>
+            Handler().HandleAsync(ExternalCommand(supplierId, own.VariantId, cost: 1.234m), Ct));
+        var longCode = await Assert.ThrowsAsync<ValidationException>(() =>
+            Handler().HandleAsync(ExternalCommand(supplierId, own.VariantId, code: new string('C', 65)), Ct));
+        var noVariant = await Assert.ThrowsAsync<ValidationException>(() =>
+            Handler().HandleAsync(ExternalCommand(supplierId, null), Ct));
+
+        Assert.Equal(["UnitCost"], noCost.Errors.Select(failure => failure.PropertyName).Distinct());
+        Assert.Equal(["Currency"], noCurrency.Errors.Select(failure => failure.PropertyName).Distinct());
+        Assert.Equal(["Currency"], badCurrency.Errors.Select(failure => failure.PropertyName).Distinct());
+        Assert.Equal(["UnitCost"], zero.Errors.Select(failure => failure.PropertyName).Distinct());
+        Assert.Equal(["UnitCost"], tooPrecise.Errors.Select(failure => failure.PropertyName).Distinct());
+        Assert.Equal(["SupplierCode"], longCode.Errors.Select(failure => failure.PropertyName).Distinct());
+        Assert.Equal(["VariantId"], noVariant.Errors.Select(failure => failure.PropertyName).Distinct());
+        Assert.Empty(_links.Links);
+    }
+
+    [Fact]
+    public async Task AnExternalCannotCreateANewProduct()
+    {
+        var supplierId = AddExternalSupplier();
+
+        var error = await Assert.ThrowsAsync<ValidationException>(() =>
+            Handler().HandleAsync(
+                ExternalCommand(supplierId, Guid.CreateVersion7()) with { NewProduct = new NewSupplierProductRequest("Guante", "G-1") },
+                Ct));
+
+        Assert.Contains("NewProduct", error.Errors.Select(failure => failure.PropertyName));
+    }
+
+    [Fact]
+    public async Task ALinkedSupplierWithoutItsVariantIsAFieldError()
+    {
+        var own = _catalog.Add("SEG-008", "Guante nitrilo M (par)", 19m);
+
+        var error = await Assert.ThrowsAsync<ValidationException>(() =>
+            Handler().HandleAsync(ExternalCommand(SupplierId, own.VariantId), Ct));
+
+        Assert.Equal(["SupplierVariantId"], error.Errors.Select(failure => failure.PropertyName));
+        Assert.Empty(_links.Links);
+    }
+
+    [Fact]
+    public async Task AnExternalWithAVariantOfAnotherTenantIsAFieldErrorAndAnUnknownSupplierIs404()
+    {
+        var supplierId = AddExternalSupplier();
+
+        var variant = await Assert.ThrowsAsync<ValidationException>(() =>
+            Handler().HandleAsync(ExternalCommand(supplierId, Guid.CreateVersion7()), Ct));
+        var unknown = await Assert.ThrowsAsync<ResourceNotFoundException>(() =>
+            Handler().HandleAsync(ExternalCommand(Guid.CreateVersion7(), Guid.CreateVersion7()), Ct));
+
+        Assert.Equal(["VariantId"], variant.Errors.Select(failure => failure.PropertyName));
+        Assert.Equal("suppliers.supplier.not_found", unknown.Code);
+        Assert.Empty(_links.Links);
+    }
+
+    [Fact]
+    public async Task TheSameExternalSupplierAndVariantTwiceIs409WithTheOwnProduct()
+    {
+        var own = _catalog.Add("SEG-008", "Guante nitrilo M (par)", 19m);
+        var supplierId = AddExternalSupplier();
+        await Handler().HandleAsync(ExternalCommand(supplierId, own.VariantId), Ct);
+
+        var error = await Assert.ThrowsAsync<SupplierProductAlreadyLinkedException>(() =>
+            Handler().HandleAsync(ExternalCommand(supplierId, own.VariantId, cost: 99m), Ct));
+
+        Assert.Equal(new OwnProductDto(own.VariantId, "SEG-008", "Guante nitrilo M (par)", false), error.OwnProduct);
+        Assert.Single(_links.Links);
+        Assert.Equal(12500m, _links.Links[0].UnitCost);
+    }
+
+    [Fact]
+    public async Task ALosingExternalRaceAnswersTheSame409WithTheWinnersOwnProduct()
+    {
+        var own = _catalog.Add("SEG-008", "Guante nitrilo M (par)", 19m);
+        var supplierId = AddExternalSupplier();
+        _unitOfWork.OnSave = () => _links.Links.Add(
+            SupplierProduct.ForExternal(TenantId, supplierId, own.VariantId, "TA-10", 12500m, "COP", PurchaseOrderTestData.Now));
+        _unitOfWork.SaveFailure = new SupplierProductLinkConflictException(new InvalidOperationException("unique"));
+
+        var error = await Assert.ThrowsAsync<SupplierProductAlreadyLinkedException>(() =>
+            Handler().HandleAsync(ExternalCommand(supplierId, own.VariantId), Ct));
+
+        Assert.Equal(new OwnProductDto(own.VariantId, "SEG-008", "Guante nitrilo M (par)", false), error.OwnProduct);
+    }
+
+    // CA-1 (alta): el costo y el código de un mayorista salen de su catálogo y de su lista.
+    [Fact]
+    public async Task ACostOnAWholesalerIsRejected()
+    {
+        var own = _catalog.Add("SEG-008", "Guante nitrilo M (par)", 19m);
+
+        foreach (var command in new[]
+        {
+            Command(_wholesaleItem.VariantId, own.VariantId) with { UnitCost = 11900m },
+            Command(_wholesaleItem.VariantId, own.VariantId) with { Currency = "COP" },
+            Command(_wholesaleItem.VariantId, own.VariantId) with { UnitCost = 8500m, Currency = "COP" },
+        })
+        {
+            var error = await Assert.ThrowsAsync<PurchasesDomainException>(() => Handler().HandleAsync(command, Ct));
+            Assert.Equal(PurchasesErrorCodes.SupplierProductCostFromWholesaler, error.Code);
+        }
+
+        Assert.Empty(_links.Links);
+        Assert.Equal(0, _unitOfWork.Saves);
+    }
+
+    [Fact]
+    public async Task ACodeOnAWholesalerIsAFieldError()
+    {
+        var own = _catalog.Add("SEG-008", "Guante nitrilo M (par)", 19m);
+
+        var error = await Assert.ThrowsAsync<ValidationException>(() =>
+            Handler().HandleAsync(Command(_wholesaleItem.VariantId, own.VariantId) with { SupplierCode = "OTRO" }, Ct));
+
+        Assert.Equal(["SupplierCode"], error.Errors.Select(failure => failure.PropertyName));
+        Assert.Empty(_links.Links);
+    }
+
+    [Fact]
+    public async Task AnExternalWriteNeedsOrderManageInTheActiveTenant()
+    {
+        var own = _catalog.Add("SEG-008", "Guante nitrilo M (par)", 19m);
+        var supplierId = AddExternalSupplier();
+
+        await Assert.ThrowsAsync<RequestForbiddenException>(() =>
+            Handler(permissions: PurchasesPermissions.OrderRead).HandleAsync(ExternalCommand(supplierId, own.VariantId), Ct));
+        await Assert.ThrowsAsync<RequestForbiddenException>(() =>
+            Handler(activeTenant: Guid.CreateVersion7()).HandleAsync(ExternalCommand(supplierId, own.VariantId), Ct));
+
+        Assert.Empty(_links.Links);
     }
 
     [Fact]

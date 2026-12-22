@@ -84,6 +84,25 @@ internal static class PurchasesRegistration
         services.AddScoped<
             IQueryHandler<Modules.Purchases.Application.ListLinkCandidatesQuery, Modules.Purchases.Application.LinkCandidatesDto>,
             Modules.Purchases.Application.ListLinkCandidatesHandler>();
+        // Tarjeta 615: los proveedores de un producto. El lector los arma para el GET y también para las respuestas de las escrituras.
+        services.AddScoped<Modules.Purchases.Application.ProductSuppliersReader>();
+        // El único que decide el preferido automático (el primer vínculo de una variante): el alta, vincular una línea, completar un
+        // pendiente al confirmar y el costo confirmado de una orden externa lo llaman.
+        services.AddScoped<Modules.Purchases.Application.SupplierProductPreference>();
+        // El costo confirmado de una orden externa va al vínculo: lo llaman los dos caminos que la confirman (a mano y al enviar).
+        services.AddScoped<Modules.Purchases.Application.SupplierCostRecorder>();
+        services.AddScoped<
+            ICommandHandler<Modules.Purchases.Application.UpdateSupplierProductCommand, Modules.Purchases.Application.ProductSuppliersDto>,
+            Modules.Purchases.Application.UpdateSupplierProductHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Purchases.Application.SetPreferredSupplierProductCommand, Modules.Purchases.Application.ProductSuppliersDto>,
+            Modules.Purchases.Application.SetPreferredSupplierProductHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Purchases.Application.DeleteSupplierProductCommand, bool>,
+            Modules.Purchases.Application.DeleteSupplierProductHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Purchases.Application.ListProductSuppliersQuery, Modules.Purchases.Application.ProductSuppliersDto>,
+            Modules.Purchases.Application.ListProductSuppliersHandler>();
         services.AddScoped<Modules.Purchases.Application.CreatedProductImageCopier>();
         services.AddScoped<Modules.Purchases.Application.WholesaleOrderEventApplier>();
         services.AddScoped<Modules.Purchases.Application.WmsInboundClosedApplier>();
@@ -104,6 +123,8 @@ internal static class PurchasesRegistration
         services.AddScoped<Modules.Purchases.Application.IReceivingModeReader, PurchasesReceivingModeReader>();
         // Tarjeta 611: el existente propio de los candidatos para vincular, leído del WMS por nombre (sql-entre-modulos).
         services.AddScoped<Modules.Purchases.Application.IPurchasesStockReader, PurchasesStockReader>();
+        // Tarjeta 615: lo que entró de cada proveedor, leído del ledger del WMS por nombre (sql-entre-modulos).
+        services.AddScoped<Modules.Purchases.Application.IPurchasesReceiptsReader, PurchasesReceiptsReader>();
         // Mayorista fase 3: el catálogo del mayorista, su motor de pedidos (por un scope propio por llamada) y el catálogo propio
         // para la confirmación, enrolado en la transacción del inbox de Compras.
         services.AddScoped<Modules.Purchases.Application.IWholesaleCatalog, PurchasesWholesaleCatalog>();

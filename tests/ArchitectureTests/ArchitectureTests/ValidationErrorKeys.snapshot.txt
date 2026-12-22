@@ -1207,10 +1207,18 @@ Modules.Purchases.Application.LinkPurchaseOrderLineValidator | . | newProduct.co
 Modules.Purchases.Application.LinkPurchaseOrderLineValidator | . | newProduct.name
 Modules.Purchases.Application.LinkPurchaseOrderLineValidator | . | variantId
 Modules.Purchases.Application.LinkPurchaseOrderLineValidator | . | variantId
+Modules.Purchases.Application.LinkSupplierProductValidator | . | currency
+Modules.Purchases.Application.LinkSupplierProductValidator | . | currency
+Modules.Purchases.Application.LinkSupplierProductValidator | . | newProduct
 Modules.Purchases.Application.LinkSupplierProductValidator | . | newProduct.code
 Modules.Purchases.Application.LinkSupplierProductValidator | . | newProduct.name
+Modules.Purchases.Application.LinkSupplierProductValidator | . | supplierCode
+Modules.Purchases.Application.LinkSupplierProductValidator | . | supplierCode
 Modules.Purchases.Application.LinkSupplierProductValidator | . | supplierId
 Modules.Purchases.Application.LinkSupplierProductValidator | . | supplierVariantId
+Modules.Purchases.Application.LinkSupplierProductValidator | . | unitCost
+Modules.Purchases.Application.LinkSupplierProductValidator | . | unitCost
+Modules.Purchases.Application.LinkSupplierProductValidator | . | variantId
 Modules.Purchases.Application.LinkSupplierProductValidator | . | variantId
 Modules.Purchases.Application.LinkSupplierProductValidator | . | variantId
 Modules.Purchases.Application.ListPurchaseOrdersValidator | . | status
@@ -1247,6 +1255,9 @@ Modules.Purchases.Application.UpdatePurchaseOrderValidator | <sin nombre> Purcha
 Modules.Purchases.Application.UpdatePurchaseOrderValidator | <sin nombre> PurchaseOrderWriteRules | notes
 Modules.Purchases.Application.UpdatePurchaseOrderValidator | <sin nombre> PurchaseOrderWriteRules | withholdings[]
 Modules.Purchases.Application.UpdatePurchasesSettingsValidator | . | version
+Modules.Purchases.Application.UpdateSupplierProductValidator | . | currency
+Modules.Purchases.Application.UpdateSupplierProductValidator | . | supplierCode
+Modules.Purchases.Application.UpdateSupplierProductValidator | . | unitCost
 Modules.Quotations.Application.AddOrderItemsValidator | . | toAdd
 Modules.Quotations.Application.AddOrderItemsValidator | . | toAdd[]
 Modules.Quotations.Application.AddOrderItemsValidator | toAdd[] ChildRules | quantity

@@ -40,7 +40,15 @@ public sealed class TransitionPurchaseOrderEmailTests
         new PurchaseOrderEmailDelivery(_email, _documents, _unitOfWork, _audit),
         new FakeReceivingModeReader(),
         new FakePurchasesSettingsRepository(),
-        new FakeCatalogLookup());
+        new FakeCatalogLookup(),
+        NoCostRecorder());
+
+    // Estas pruebas no confirman al enviar: el registrador del costo existe pero nunca se llama.
+    private static SupplierCostRecorder NoCostRecorder()
+    {
+        var links = new FakeSupplierProductRepository();
+        return new SupplierCostRecorder(links, new FakeCatalogLookup(), new SupplierProductPreference(links));
+    }
 
     private Task<PurchaseOrderDetailDto> Transition(PurchaseOrder order, PurchaseOrderAction action) =>
         Handler().HandleAsync(new TransitionPurchaseOrderCommand(TenantId, order.Id.Value, order.Version, action), Ct);

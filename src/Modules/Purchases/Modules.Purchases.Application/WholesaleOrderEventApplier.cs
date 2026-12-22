@@ -25,6 +25,7 @@ public sealed partial class WholesaleOrderEventApplier(
     ISupplierProductRepository supplierProducts,
     IPurchasesCatalogLookup catalog,
     OwnCodeSuggester codes,
+    SupplierProductPreference preference,
     IPurchasesAuditPublisher auditPublisher,
     IPurchasesUnitOfWork unitOfWork,
     ILogger<WholesaleOrderEventApplier> logger)
@@ -181,9 +182,10 @@ public sealed partial class WholesaleOrderEventApplier(
             ? new Dictionary<Guid, PurchasesVariantRef>()
             : (await catalog.FindVariantsAsync(order.TenantId, variantIds, cancellationToken)).ToDictionary(pair => pair.Key, pair => pair.Value);
 
+        // Sólo los vínculos de mayorista traen variante del proveedor: FindManyForUpdateAsync filtra por ella.
         return links
             .Where(link => link.IsPending || existing.ContainsKey(link.VariantId!.Value))
-            .ToDictionary(link => link.SupplierVariantId);
+            .ToDictionary(link => link.SupplierVariantId!.Value);
     }
 
     // Una variante propia por producto del proveedor. Un vínculo ya vinculado no mira el código; uno pendiente crea el producto con
@@ -216,6 +218,9 @@ public sealed partial class WholesaleOrderEventApplier(
             }
 
             link.LinkTo(entry.VariantId, now);
+            // Tarjeta 615: al completar el pendiente, el primer vínculo de la variante nueva es el preferido. El procesador ya abrió la
+            // transacción, así que el candado de la variante se toma acá.
+            await preference.MarkIfFirstAsync(link, now, cancellationToken);
             foreach (var line in group)
             {
                 order.LinkLineToCatalog(line.Id, entry.VariantId, line.Id == first.Id);

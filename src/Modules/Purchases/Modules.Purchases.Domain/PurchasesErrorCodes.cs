@@ -59,6 +59,15 @@ public static class PurchasesErrorCodes
     /// <summary>409: el producto del proveedor ya tiene un vínculo en el tenant (tarjeta 611, CA-3).</summary>
     public const string SupplierProductAlreadyLinked = "purchases.supplier_product.already_linked";
 
+    /// <summary>404: el vínculo no es del tenant, o es pendiente o huérfano y no pertenece a ningún producto (tarjeta 615).</summary>
+    public const string SupplierProductNotFound = "purchases.supplier_product.not_found";
+
+    /// <summary>
+    /// 422: el costo de un proveedor con lista (mayorista vinculado) sale de su lista; <c>unitCost</c> y <c>currency</c> no se escriben
+    /// ni en el alta ni en la edición, aunque el valor sea igual al de la lista (tarjeta 615).
+    /// </summary>
+    public const string SupplierProductCostFromWholesaler = "purchases.supplier_product.cost_from_wholesaler";
+
     /// <summary>
     /// 409: el código propio que se eligió para el producto nuevo ya lo usa una variante propia u otro vínculo pendiente. Es el
     /// código de Catalog, no uno de Compras: la pantalla ya lo conoce (en Catalog el mismo código responde 422).

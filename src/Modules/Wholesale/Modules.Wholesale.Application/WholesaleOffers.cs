@@ -276,6 +276,34 @@ public sealed class WholesaleOffers(
                 pair => new WholesaleOfferImage(pair.Key, pair.Value.ImageUrl, pair.Value.ThumbnailUrl));
     }
 
+    /// <summary>
+    /// El precio de lista de cada variante pedida que el distribuidor puede ver, con la misma visibilidad de
+    /// <see cref="PriceVisibleAsync"/> pero <b>sin lanzar</b> (hermana de <see cref="ImagesVisibleAsync"/>; tarjeta 615): sin relación
+    /// que deje ver el catálogo, con los precios ocultos (<c>ShowPrices = false</c>) o con una variante que ya no es visible, esa no
+    /// viene, y las demás sí. Es para pintar algo que ya existe (la lista de proveedores de un producto) y que no puede fallar, ni
+    /// quedarse sin el costo de todos los mayoristas, por un solo producto oculto. La moneda es la del mayorista; vacía si no hay
+    /// ningún precio que mostrar.
+    /// </summary>
+    public async Task<(string Currency, IReadOnlyDictionary<Guid, WholesaleOffer> Offers)> PricesVisibleAsync(
+        Guid wholesalerTenantId,
+        Guid buyerTenantId,
+        IReadOnlyCollection<Guid> variantIds,
+        CancellationToken cancellationToken)
+    {
+        if (variantIds.Count == 0
+            || await TryResolveTermsAsync(wholesalerTenantId, buyerTenantId, cancellationToken) is not { ShowPrices: true } terms)
+        {
+            return (string.Empty, new Dictionary<Guid, WholesaleOffer>());
+        }
+
+        var found = await catalog.FindSellableAsync(wholesalerTenantId, terms.Currency, variantIds, cancellationToken);
+        var isVisible = VisibilityOf(terms);
+        var visible = found.Values.Where(isVisible).ToList();
+        var prices = await PricesAsync(wholesalerTenantId, terms.List!, terms.Currency, visible, cancellationToken);
+
+        return (terms.Currency, visible.ToDictionary(item => item.VariantId, item => OfferOf(item, terms.List!, prices)));
+    }
+
     /// <summary>Si la lista del distribuidor le deja ver una variante; los conjuntos se arman una sola vez.</summary>
     private static Func<WholesaleSellableVariant, bool> VisibilityOf(WholesaleTerms terms)
     {
