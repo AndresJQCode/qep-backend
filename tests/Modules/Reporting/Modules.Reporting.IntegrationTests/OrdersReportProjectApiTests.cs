@@ -18,7 +18,11 @@ namespace Modules.Reporting.IntegrationTests;
 /// </summary>
 public sealed class OrdersReportProjectApiTests
 {
+    private const decimal PosPrice = 30_000m;
+
     private static readonly ProjectChargeAmounts AmountsOfA = new(4_000_000m, 3_000_000m, 1_000_000m, 570_000m);
+
+    private static readonly ProjectChargeAmounts AmountsOfB = new(5_000_000m, 5_000_000m, 0m, 950_000m);
 
     /// <summary>Un tenant con <c>pos</c> y <c>projects</c> prendidos (una caja abierta del dueño, para sembrar ventas), y quien factura.</summary>
     private sealed record ProjectWorld(PosWorld Pos, HttpClient Biller, SeededCustomer Customer, QepApiFactory Factory) : IDisposable
@@ -142,5 +146,111 @@ public sealed class OrdersReportProjectApiTests
         // El día del pago no es el de la venta: con el período en el 31 no sale.
         Assert.Empty((await ListAsync(world, "from=2026-12-31&to=2026-12-31")).Items);
         Assert.Equal(a.ChargeId, Assert.Single((await ListAsync(world, "from=2026-12-15&to=2026-12-15")).Items).OrderId);
+    }
+
+    /// <summary>Cada filtro del informe vale también para los cobros: una tabla de casos dice qué filas salen con un pedido, una venta POS, un
+    /// cobro pagado (A) y uno facturado (B). Un cobro no tiene pago parcial ni por verificar, y nunca coincide con el cliente de un pedido.</summary>
+    [Fact]
+    public async Task TheFiltersApplyToProjectCharges()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString(), NewYearsEveInBogota);
+        using var world = await ArrangeWorldAsync(factory, database);
+        var order = await world.Pos.CreateQuotationOrderAsync(factory);
+        var sale = await CreatePosSaleAsync(world.Client, world.TenantId, world.Pos.SessionId, world.Pos.PosProductId, PosPrice);
+        var a = await world.SeedChargeAsync(1, AmountsOfA);
+        var b = await world.SeedChargeAsync(2, AmountsOfB);
+        await world.PayAsync(a, await world.InvoiceAsync(a, version: 1));
+        await world.InvoiceAsync(b, version: 1, number: "FV-1025");
+
+        (string Query, bool HasA, bool HasB)[] cases =
+        [
+            ("source=Project", true, true),
+            ("source=Pos", false, false),
+            ("source=Quotation", false, false),
+            ("paymentStatus=FullPaymentReceived", true, false),
+            ("paymentStatus=PaymentPending", false, true),
+            ("paymentStatus=PartialPaymentReceived", false, false),
+            ("paymentStatus=PendingVerification", false, false),
+            ($"clientId={world.Customer.Id}", true, true),
+            ($"clientId={order.ClientId}", false, false),
+            ("from=2026-12-15&to=2026-12-15", true, true),
+        ];
+
+        foreach (var (query, hasA, hasB) in cases)
+        {
+            var page = await ListAsync(world, query);
+            Assert.True(hasA == page.Items.Any(item => item.OrderId == a.ChargeId), $"{query}: expected charge A {(hasA ? "in" : "out")}.");
+            Assert.True(hasB == page.Items.Any(item => item.OrderId == b.ChargeId), $"{query}: expected charge B {(hasB ? "in" : "out")}.");
+            Assert.Equal(page.Items.Count, page.Total);
+        }
+
+        // source=Project deja sólo los cobros: ni el pedido ni la venta, que son de las otras dos ramas.
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"{ReportsUrl(world.TenantId)}/orders?source=Project");
+        using var response = await world.Client.SendAsync(request, TestContext.Current.CancellationToken);
+        await ApiEvidence.WriteAsync("reports_orders_source_project.json", request, null, response);
+        var onlyProjects = await response.Content.ReadFromJsonAsync<ReportPageDto<OrdersReportItem>>(TestContext.Current.CancellationToken);
+        Assert.NotNull(onlyProjects);
+        Assert.Equal(2, onlyProjects.Total);
+        Assert.All(onlyProjects.Items, item => Assert.Equal("Project", item.Source));
+        Assert.DoesNotContain(onlyProjects.Items, item => item.OrderId == order.Id || item.OrderId == sale.Id);
+    }
+
+    /// <summary>El vendedor de un cobro es el responsable de su proyecto (CA-5): el filtro por asesor lo encuentra, y quien no tiene
+    /// <c>reporting.all_advisors.read</c> ve sólo los suyos, en el listado y en el resumen, aunque pida el asesor del dueño.</summary>
+    [Fact]
+    public async Task TheAdvisorFilterFindsTheChargesOfTheProjectResponsible()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString(), NewYearsEveInBogota);
+        using var world = await ArrangeWorldAsync(factory, database);
+        var advisor = await InviteActiveAdvisorAsync(factory, database, world.Pos.Tenant, OwnAdvisorPermissions);
+        using var advisorClient = advisor.Client;
+        var a = await world.SeedChargeAsync(1, AmountsOfA, responsibleMemberId: advisor.MembershipId);
+        var b = await world.SeedChargeAsync(2, AmountsOfB);
+        await world.InvoiceAsync(a, version: 1);
+        await world.InvoiceAsync(b, version: 1, number: "FV-1025");
+
+        var ofTheAdvisor = await ListAsync(world, $"advisorId={advisor.MembershipId}");
+        var ofTheOwner = await ListAsync(world, $"advisorId={world.Pos.OwnerMembershipId}");
+        var scopedList = await advisorClient.GetFromJsonAsync<ReportPageDto<OrdersReportItem>>(
+            $"{ReportsUrl(world.TenantId)}/orders?advisorId={world.Pos.OwnerMembershipId}", TestContext.Current.CancellationToken);
+        var scopedSummary = await advisorClient.GetFromJsonAsync<OrdersReportSummary>(
+            $"{ReportsUrl(world.TenantId)}/orders/summary?advisorId={world.Pos.OwnerMembershipId}", TestContext.Current.CancellationToken);
+
+        var row = Assert.Single(ofTheAdvisor.Items);
+        Assert.Equal((a.ChargeId, advisor.MembershipId, advisor.Email), (row.OrderId, row.AdvisorId, row.AdvisorName));
+        Assert.Equal(b.ChargeId, Assert.Single(ofTheOwner.Items).OrderId);
+        Assert.NotNull(scopedList);
+        Assert.Equal(a.ChargeId, Assert.Single(scopedList.Items).OrderId);
+        Assert.NotNull(scopedSummary);
+        Assert.Equal(1, scopedSummary.OrderCount);
+        Assert.Equal([new MoneyAmount("COP", 4_570_000m)], scopedSummary.Totals);
+    }
+
+    [Fact]
+    public async Task ChargesOfAnotherTenantAreNeverListed()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString(), NewYearsEveInBogota);
+        using var world = await ArrangeWorldAsync(factory, database);
+        using var other = await ArrangeWorldAsync(factory, database);
+        var foreign = await other.SeedChargeAsync(1, AmountsOfA);
+        await other.InvoiceAsync(foreign, version: 1);
+
+        var page = await ListAsync(world);
+        var summary = await world.Client.GetFromJsonAsync<OrdersReportSummary>(
+            $"{ReportsUrl(world.TenantId)}/orders/summary", TestContext.Current.CancellationToken);
+        using var denied = await world.Client.GetAsync(
+            $"{ReportsUrl(other.TenantId)}/orders", TestContext.Current.CancellationToken);
+
+        Assert.Empty(page.Items);
+        Assert.Equal(0, page.Total);
+        Assert.NotNull(summary);
+        Assert.Equal(0, summary.OrderCount);
+        Assert.Empty(summary.Totals);
+        Assert.Equal(System.Net.HttpStatusCode.Forbidden, denied.StatusCode);
+        var problem = await denied.Content.ReadFromJsonAsync<ProblemDto>(TestContext.Current.CancellationToken);
+        Assert.Equal("authorization.denied", problem?.Code);
     }
 }
