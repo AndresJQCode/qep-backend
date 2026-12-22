@@ -7865,9 +7865,9 @@ historia que ya estaba ahí se queda ahí y se puede sacar. La regla vive en `Pr
 la columna pedida es «En progreso» y la historia no está ya ahí.
 
 **El tablero** (`ProjectBoardDto`) suma `billingMode` (`Fixed` o `Executed`, por nombre; un proyecto en blanco es `Executed`) y `advanceHold`, que
-viajan siempre: `advanceHold` es `null` si nada bloquea y, si no, `{ percent, amount, waivable }`. `amount` es la suma de los hitos del anticipo
+viajan siempre: `advanceHold` es `null` si nada bloquea y, si no, `{ percent, amount, currency, waivable }`. `amount` es la suma de los hitos del anticipo
 **antes de IVA**, también los ya pagados, y `percent` su porcentaje, `null` si algún hito se acordó por monto (no se deriva uno que nadie acordó).
-`percent` y `amount` son dinero y salen sólo con `projects.billing.manage`; sin él, `null`. `waivable` es si quien lo pide tiene ese permiso.
+`currency` es la moneda de `amount`, la congelada en la cotización (tarjeta 702): el tablero no la trae en ningún otro sitio. `percent`, `amount` y `currency` son dinero y salen sólo con `projects.billing.manage`; sin él, `null`; con él `currency` viaja siempre, también si `percent` es `null`. `waivable` es si quien lo pide tiene ese permiso.
 **Es la única excepción a «el tablero no muestra dinero»** y la fija `TheBoardRoutesStillCarryNoMoney`.
 
 **La lista** pide los planes en un solo lote y filtra en memoria (no pagina): una consulta de planes, una de exigencias quitadas y una de pagos

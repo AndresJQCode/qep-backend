@@ -28,7 +28,7 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   `projects.billing.manage`, no `projects.manage`. El adaptador no calcula ni decide: las sumas y las reglas de cobro van en el handler. El disparador de un hito (`ProjectsBillingMilestone.Trigger`)
   cruza el puerto como enum y se traduce **por nombre** en `ProjectsBillingPlanSource.TriggerOf`; el nombre que viaja por HTTP es el de
   `Modules.Projects.Domain.ProjectMilestoneTrigger`, y no se compara como texto (tarjeta 681). **Una
-  sola excepción** (tarjeta 638, contrato aprobado por el owner): `ProjectBoardDto.AdvanceHold` lleva `percent` y `amount` del anticipo pendiente,
+  sola excepción** (tarjeta 638, contrato aprobado por el owner): `ProjectBoardDto.AdvanceHold` lleva `percent`, `amount` y `currency` (la moneda congelada, tarjeta 702) del anticipo pendiente,
   y sólo con `projects.billing.manage` (sin él, `null`); la prueba no se relaja, afirma además que el aviso viene sin cifras.
 - **El anticipo no se guarda: se calcula al leer** (spec `2026-12-22-projects-advance-hold-638-design.md`, tarjeta 638). El proyecto espera el
   anticipo si la cotización lo exige (`ProjectsBillingPlan.AdvanceRequired`, del plan, **nunca copiada al proyecto**), nadie quitó la exigencia

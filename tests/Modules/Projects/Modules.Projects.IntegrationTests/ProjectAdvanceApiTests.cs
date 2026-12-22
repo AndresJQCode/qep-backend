@@ -387,6 +387,7 @@ public sealed class ProjectAdvanceApiTests
         var hold = withMoney.GetProperty("advanceHold");
         Assert.Equal(40m, hold.GetProperty("percent").GetDecimal());
         Assert.Equal(4000000m, hold.GetProperty("amount").GetDecimal());
+        Assert.Equal("USD", hold.GetProperty("currency").GetString());
         Assert.True(hold.GetProperty("waivable").GetBoolean());
         // Esperar el anticipo no pausa el proyecto.
         Assert.Equal("Active", withMoney.GetProperty("status").GetString());
@@ -394,6 +395,7 @@ public sealed class ProjectAdvanceApiTests
         var holdWithoutMoney = withoutMoney.GetProperty("advanceHold");
         Assert.Equal(JsonValueKind.Null, holdWithoutMoney.GetProperty("percent").ValueKind);
         Assert.Equal(JsonValueKind.Null, holdWithoutMoney.GetProperty("amount").ValueKind);
+        Assert.Equal(JsonValueKind.Null, holdWithoutMoney.GetProperty("currency").ValueKind);
         Assert.False(holdWithoutMoney.GetProperty("waivable").GetBoolean());
         Assert.Equal("Active", withoutMoney.GetProperty("status").GetString());
     }

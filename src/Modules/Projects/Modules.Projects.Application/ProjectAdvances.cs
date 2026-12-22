@@ -19,8 +19,8 @@ public sealed class WaiveProjectAdvanceValidator : AbstractValidator<WaiveProjec
 
 /// <summary>Lo que el anticipo pendiente de un proyecto suma, para el tablero y para quitar la exigencia: el porcentaje y el monto
 /// <b>antes de IVA</b> de los hitos del anticipo, también los ya pagados. <c>Percent</c> es <c>null</c> si algún hito se acordó por monto: no
-/// se deriva un porcentaje que nadie acordó (como <c>GET …/billing</c>).</summary>
-public sealed record ProjectPendingAdvance(decimal? Percent, decimal Amount);
+/// se deriva un porcentaje que nadie acordó (como <c>GET …/billing</c>). <c>Currency</c> es la del plan congelado en la cotización (tarjeta 702).</summary>
+public sealed record ProjectPendingAdvance(decimal? Percent, decimal Amount, string Currency);
 
 /// <summary>
 /// La lectura del anticipo, en un solo sitio para que mover una historia, el tablero, la lista y quitar la exigencia vean lo mismo (spec
@@ -65,7 +65,8 @@ public sealed class ProjectAdvanceReader(
 
         return new ProjectPendingAdvance(
             milestones.Any(milestone => milestone.Percent is null) ? null : milestones.Sum(milestone => milestone.Percent!.Value),
-            milestones.Sum(milestone => milestone.Amounts.Base));
+            milestones.Sum(milestone => milestone.Amounts.Base),
+            plan.Currency);
     }
 
     /// <summary>Los proyectos de la lista que esperan el anticipo, con una consulta de planes, una de exigencias quitadas y una de pagos para
