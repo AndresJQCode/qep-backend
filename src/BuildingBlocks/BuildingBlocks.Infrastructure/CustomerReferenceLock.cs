@@ -5,12 +5,25 @@ namespace BuildingBlocks.Infrastructure;
 /// pedido, préstamo, contrato de servicio). Quien escribe la referencia lo toma <see cref="Shared"/>; quien borra el cliente,
 /// <see cref="Exclusive"/>. El orden obligatorio y el nivel de aislamiento están en <see cref="ReferenceLock"/>.
 /// <see cref="Exists"/> lee <c>customers.customers</c> por nombre.
+///
+/// Las dos instancias comparten el prefijo de clave, así que toman el mismo candado y se excluyen con el borrado y la fusión; sólo
+/// cambia la consulta. <see cref="Protocol"/> exige además que el cliente esté activo: la fusión no borra al fusionado, lo deja
+/// inactivo, y quien escribe un registro nuevo no puede quedar apuntando a él. <see cref="ExistenceOnly"/> es la excepción de
+/// Mensajería, que recibe entrantes de clientes desactivados a mano y no puede perderlos.
 /// </summary>
 public static class CustomerReferenceLock
 {
+    private const string KeyPrefix = "customers.customer-reference";
+
     public static readonly ReferenceLock Protocol = new(
         "customer",
-        "customers.customer-reference",
+        KeyPrefix,
+        (tenantId, customerId) =>
+            $"SELECT EXISTS (SELECT 1 FROM customers.customers WHERE tenant_id = {tenantId} AND id = {customerId} AND is_active) AS \"Value\"");
+
+    public static readonly ReferenceLock ExistenceOnly = new(
+        "customer",
+        KeyPrefix,
         (tenantId, customerId) =>
             $"SELECT EXISTS (SELECT 1 FROM customers.customers WHERE tenant_id = {tenantId} AND id = {customerId}) AS \"Value\"");
 
