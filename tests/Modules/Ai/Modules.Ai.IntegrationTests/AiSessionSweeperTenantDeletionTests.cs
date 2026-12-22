@@ -35,6 +35,29 @@ public sealed class AiSessionSweeperTenantDeletionTests
     }
 
     [Fact]
+    public async Task ManyIdleSessionsOfATenantBeingDeletedDoNotHoldBackTheOthers()
+    {
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        using var factory = await OpenHostAsync(connectionString, TenantModuleKeys.All);
+        var oldest = DateTimeOffset.UtcNow - AiSessionTimings.Default.IdleAfter - TimeSpan.FromDays(2);
+        for (var i = 0; i < AiSessionSweeper.BatchSize; i++)
+        {
+            await SeedSessionAsync(connectionString, Deleted, oldest.AddMinutes(i));
+        }
+
+        var kept = await SeedSessionAsync(connectionString, Kept, DateTimeOffset.UtcNow - AiSessionTimings.Default.IdleAfter - TimeSpan.FromHours(1));
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, Deleted);
+
+        await SweepAsync(factory, sweeper => sweeper.SweepIdleAsync(Ct));
+
+        Assert.Equal("Abandoned", await SessionStatusAsync(connectionString, kept));
+        Assert.Equal(
+            (long?)AiSessionSweeper.BatchSize,
+            await ScalarAsync<long>(connectionString, "SELECT count(*) FROM ai.sessions WHERE tenant_id = @tenant AND status = 'Live'", ("tenant", Deleted)));
+    }
+
+    [Fact]
     public async Task WithTheModuleOffTheSessionOfATenantBeingDeletedIsNotInterrupted()
     {
         await using var database = await StartDatabaseAsync();

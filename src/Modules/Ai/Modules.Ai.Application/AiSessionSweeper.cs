@@ -33,19 +33,37 @@ public sealed class AiSessionSweeper(
     public async Task<int> SweepIdleAsync(CancellationToken cancellationToken)
     {
         var closed = 0;
-        foreach (var candidate in await sessions.ListIdleAsync(clock.UtcNow, timings.IdleAfter, BatchSize, cancellationToken))
+        // Las empresas con la eliminación pedida no cambian: sus sesiones se quedan Live hasta que el purgador las borre. Como siguen siendo
+        // las más viejas, se excluyen de la lista (antes del LIMIT) o ocuparían la tanda y las demás empresas no volverían a cerrar las suyas.
+        var skipped = new HashSet<Guid>();
+        while (true)
         {
-            // Una empresa con la eliminación pedida no cambia: la sesión se queda Live hasta que el purgador la borre. Se pregunta antes de
-            // abrir la transacción y de tomar el candado de la conversación.
-            if (await deletions.IsDeletionRequestedAsync(candidate.TenantId, cancellationToken))
+            var candidates = await sessions.ListIdleAsync(clock.UtcNow, timings.IdleAfter, [.. skipped], BatchSize, cancellationToken);
+            var grew = false;
+            foreach (var candidate in candidates)
             {
-                continue;
+                if (skipped.Contains(candidate.TenantId))
+                {
+                    continue;
+                }
+
+                // Se pregunta antes de abrir la transacción y de tomar el candado de la conversación.
+                if (await deletions.IsDeletionRequestedAsync(candidate.TenantId, cancellationToken))
+                {
+                    grew |= skipped.Add(candidate.TenantId);
+                    continue;
+                }
+
+                closed += await CloseAsync(candidate, idle: true, cancellationToken) ? 1 : 0;
             }
 
-            closed += await CloseAsync(candidate, idle: true, cancellationToken) ? 1 : 0;
+            // Una tanda llena con una empresa nueva por excluir puede esconder candidatas detrás de ella: se lista otra vez. Termina porque
+            // cada vuelta exige una empresa más en la lista.
+            if (!grew || candidates.Count < BatchSize)
+            {
+                return closed;
+            }
         }
-
-        return closed;
     }
 
     public async Task<int> SweepDisabledModuleAsync(CancellationToken cancellationToken)
