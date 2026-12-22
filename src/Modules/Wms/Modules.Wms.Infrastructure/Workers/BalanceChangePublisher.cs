@@ -29,9 +29,8 @@ internal sealed partial class BalanceChangePublisher(
     private static partial void LogTickFailed(ILogger logger, Exception exception);
 
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
-        WorkerLoop.RunAsync(
-            TimeSpan.FromSeconds(options.Value.WorkerStartupSeconds),
-            TimeSpan.FromSeconds(options.Value.BalanceChangePublishSeconds),
+        PeriodicLoop.RunAsync(
+            PeriodicSchedule.AfterDelay(nameof(BalanceChangePublisher), TimeSpan.FromSeconds(options.Value.WorkerStartupSeconds), TimeSpan.FromSeconds(options.Value.BalanceChangePublishSeconds)),
             async token =>
             {
                 // Una vuelta llena probablemente deja más en la cola: se drena antes de esperar el siguiente periodo.

@@ -29,26 +29,14 @@ internal sealed partial class SupportAutoCloseWorker(
     [LoggerMessage(Level = LogLevel.Error, Message = "Support auto-close tick failed; it runs again on the next interval.")]
     private static partial void LogTickFailed(ILogger logger, Exception exception);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(Math.Max(1, options.Value.AutoCloseIntervalMinutes)));
-        do
-        {
-            try
-            {
-                await RunOnceAsync(stoppingToken);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                return;
-            }
-            catch (Exception exception)
-            {
-                LogTickFailed(logger, exception);
-            }
-        }
-        while (await timer.WaitForNextTickAsync(stoppingToken));
-    }
+    // Tarjeta 594: el ciclo es el común (PeriodicLoop).
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        PeriodicLoop.RunAsync(
+            PeriodicSchedule.Immediately(
+                nameof(SupportAutoCloseWorker), TimeSpan.FromMinutes(Math.Max(1, options.Value.AutoCloseIntervalMinutes))),
+            token => RunOnceAsync(token),
+            exception => LogTickFailed(logger, exception),
+            stoppingToken);
 
     /// <summary>Un recorrido completo. Devuelve cuántos cerró.</summary>
     internal async Task<int> RunOnceAsync(CancellationToken cancellationToken)

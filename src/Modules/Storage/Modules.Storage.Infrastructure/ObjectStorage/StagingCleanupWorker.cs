@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -16,29 +17,19 @@ internal sealed partial class StagingCleanupWorker(
     [LoggerMessage(Level = LogLevel.Error, Message = "Storage staging cleanup tick failed.")]
     private static partial void LogTickFailed(ILogger logger, Exception exception);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        using var timer = new PeriodicTimer(
-            TimeSpan.FromMinutes(options.Value.StagingCleanupMinutes));
-        while (await timer.WaitForNextTickAsync(stoppingToken))
-        {
-            try
+    // Tarjeta 594: el ciclo es el común (PeriodicLoop). Sólo el apagado del host detiene el worker; otra
+    // cancelación (un timeout de R2 que llega como TaskCanceledException) es un tick fallido más: se
+    // registra y el siguiente reintenta.
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        PeriodicLoop.RunAsync(
+            PeriodicSchedule.AfterInterval(
+                nameof(StagingCleanupWorker), TimeSpan.FromMinutes(options.Value.StagingCleanupMinutes)),
+            async cancellationToken =>
             {
                 await using var scope = scopeFactory.CreateAsyncScope();
                 var processor = scope.ServiceProvider.GetRequiredService<IStagingCleanupProcessor>();
-                await processor.CleanupAsync(stoppingToken);
-            }
-            // Sólo el apagado del host detiene el worker, como PaymentProofMoveWorker. Otra cancelación
-            // (un timeout de R2 que llega como TaskCanceledException) es un tick fallido más: se
-            // registra y el siguiente reintenta.
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception exception)
-            {
-                LogTickFailed(logger, exception);
-            }
-        }
-    }
+                await processor.CleanupAsync(cancellationToken);
+            },
+            exception => LogTickFailed(logger, exception),
+            stoppingToken);
 }

@@ -1,11 +1,17 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Modules.Authorization.Application;
+using Modules.Hr.Application.BirthdayNotices;
 using Modules.Hr.Application.MedicalExams;
+using Modules.Hr.Infrastructure.Reminders;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Hr.IntegrationTests.HrApiHarness;
 using static Modules.Hr.IntegrationTests.HrApiSeeds;
 
@@ -108,6 +114,59 @@ public sealed class MedicalExamRemindersApiTests : IClassFixture<HrApiFixture>
 
         await SeedMemberAsync(_fixture.Factory, $"ad-{tenant.Id:N}@example.com", "Asesor", "advisor", tenantId: tenant.IdText);
         return (tenant, setup, first, second);
+    }
+
+    /// <summary>
+    /// Card 594: a cancellation that is not the shutdown (an HTTP timeout that arrives as <see cref="TaskCanceledException"/>) ends the run
+    /// of one tenant, not the pass. It used to end the worker silently until the pod restarted. The birthday run of the same tenant goes on.
+    /// </summary>
+    [Fact]
+    public async Task ACancelledTenantDoesNotStopTheOthers()
+    {
+        var (first, _, _, _) = await SeedAsync(admins: false);
+        var (second, _, _, _) = await SeedAsync(admins: false);
+        using var _ = first;
+        using var __ = second;
+        var exams = new CancellingExamsProcessor();
+        var birthdays = new RecordingBirthdaysProcessor();
+        var worker = new HrMedicalExamsReminderWorker(
+            new OverridingScopeFactory(
+                _fixture.Factory.Services.GetRequiredService<IServiceScopeFactory>(),
+                new Dictionary<Type, object>
+                {
+                    [typeof(IHrMedicalExamsReminderProcessor)] = exams,
+                    [typeof(IHrBirthdayNoticesProcessor)] = birthdays,
+                }),
+            Options.Create(new HrOptions()),
+            NullLogger<HrMedicalExamsReminderWorker>.Instance);
+
+        await worker.RunOnceAsync(Ct);
+
+        // Every tenant of the fixture is swept; the two seeded ones are among them, each with both of its runs.
+        Assert.Contains(first.Id, exams.Attempts);
+        Assert.Contains(second.Id, exams.Attempts);
+        Assert.Contains(first.Id, birthdays.Attempts);
+        Assert.Contains(second.Id, birthdays.Attempts);
+    }
+
+    private sealed class CancellingExamsProcessor : IHrMedicalExamsReminderProcessor
+    {
+        private readonly FirstTenantTimesOut _inner = new();
+
+        public ConcurrentQueue<Guid> Attempts => _inner.Attempts;
+
+        public Task ProcessTenantAsync(Guid tenantId, CancellationToken cancellationToken) => _inner.ProcessTenantAsync(tenantId);
+    }
+
+    private sealed class RecordingBirthdaysProcessor : IHrBirthdayNoticesProcessor
+    {
+        public ConcurrentQueue<Guid> Attempts { get; } = new();
+
+        public Task ProcessTenantAsync(Guid tenantId, CancellationToken cancellationToken)
+        {
+            Attempts.Enqueue(tenantId);
+            return Task.CompletedTask;
+        }
     }
 
     [Fact]

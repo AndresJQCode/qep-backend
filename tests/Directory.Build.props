@@ -28,6 +28,8 @@
     <Compile Include="$(MSBuildThisFileDirectory)Shared/CustomerMergeRequest.cs" Link="Shared/CustomerMergeRequest.cs" />
     <!-- El bucket en memoria que sustituye a IObjectStorage en las pruebas que suben o descargan archivos. -->
     <Compile Include="$(MSBuildThisFileDirectory)Shared/InMemoryObjectStorage.cs" Link="Shared/InMemoryObjectStorage.cs" />
+    <!-- Un scope real con un servicio reemplazado, y el procesador que se agota en el primer tenant: las pruebas del recorrido por tenant. -->
+    <Compile Include="$(MSBuildThisFileDirectory)Shared/OverridingScopeFactory.cs" Link="Shared/OverridingScopeFactory.cs" />
   </ItemGroup>
 
   <!-- El borde de qcode-pdf para las pruebas (handler falso + fábrica): los *.IntegrationTests y los proyectos que lo piden con

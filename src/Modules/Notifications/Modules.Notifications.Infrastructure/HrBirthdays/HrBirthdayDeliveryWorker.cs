@@ -23,21 +23,13 @@ internal sealed partial class HrBirthdayDeliveryWorker(
     [LoggerMessage(Level = LogLevel.Error, Message = "A birthday delivery pass failed; it runs again on the next tick.")]
     private static partial void LogFailed(ILogger logger, Exception exception);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        using var timer = new PeriodicTimer(Period);
-        try
-        {
-            while (await timer.WaitForNextTickAsync(stoppingToken))
-            {
-                await TickAsync(stoppingToken);
-            }
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-            // Host shutdown.
-        }
-    }
+    // Card 594: the loop is the shared one (PeriodicLoop). TickAsync keeps its own isolation, so the loop's onFailure is a second net.
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        PeriodicLoop.RunAsync(
+            PeriodicSchedule.AfterInterval(nameof(HrBirthdayDeliveryWorker), Period),
+            TickAsync,
+            exception => LogFailed(logger, exception),
+            stoppingToken);
 
     internal async Task TickAsync(CancellationToken cancellationToken)
     {
