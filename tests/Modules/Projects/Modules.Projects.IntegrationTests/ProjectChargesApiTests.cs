@@ -27,9 +27,9 @@ public sealed class ProjectChargesApiTests
     private static string VoidChargeUrl(Guid projectId, Guid chargeId, string tenantId = TenantId) =>
         $"{ProjectsUrl(tenantId)}/{projectId}/charges/{chargeId}/void";
 
-    private static readonly object Reason = new { reason = "Se marcó por error" };
+    internal static readonly object Reason = new { reason = "Se marcó por error" };
 
-    private static Task<HttpResponseMessage> VoidChargeAsync(
+    internal static Task<HttpResponseMessage> VoidChargeAsync(
         HttpClient client, Guid projectId, Guid chargeId, object? body, string? ifMatch, string? evidenceFile = null) =>
         SendAsync(client, HttpMethod.Post, VoidChargeUrl(projectId, chargeId), body, evidenceFile, ifMatch);
 
@@ -427,12 +427,18 @@ public sealed class ProjectChargesApiTests
         var advanceId = (await ChargeAsync(biller, projectId, AdvanceMilestone)).GetProperty("id").GetGuid();
         var deliveryId = (await ChargeAsync(biller, projectId, DiscoveryDeliveryMilestone)).GetProperty("id").GetGuid();
 
-        // Nada escribe todavía estos estados (los escribe la factura y el pago): se ponen por SQL, con la versión al día.
-        await ExecuteSqlAsync(factory, $"UPDATE projects.project_charges SET status = 'Invoiced' WHERE id = '{advanceId}'");
+        // Facturado y pagado por las rutas de la tarjeta 635 (antes se ponían por SQL), con la versión al día de cada paso.
+        using var invoiceSet = await SendAsync(
+            biller, HttpMethod.Put, $"{ProjectsUrl()}/{projectId}/charges/{advanceId}/invoice",
+            new { number = "FV-1024", issuedOn = "2026-12-20" }, ifMatch: "\"1\"");
+        Assert.Equal(HttpStatusCode.OK, invoiceSet.StatusCode);
         using var invoiced = await VoidChargeAsync(
-            biller, projectId, advanceId, Reason, "\"1\"", "projects_charge_void_invoiced.json");
-        await ExecuteSqlAsync(factory, $"UPDATE projects.project_charges SET status = 'Paid' WHERE id = '{advanceId}'");
-        using var paid = await VoidChargeAsync(biller, projectId, advanceId, Reason, "\"1\"", "projects_charge_void_paid.json");
+            biller, projectId, advanceId, Reason, "\"2\"", "projects_charge_void_invoiced.json");
+        using var paymentSet = await SendAsync(
+            biller, HttpMethod.Put, $"{ProjectsUrl()}/{projectId}/charges/{advanceId}/payment",
+            new { paidOn = "2026-12-21", note = (string?)null }, ifMatch: "\"2\"");
+        Assert.Equal(HttpStatusCode.OK, paymentSet.StatusCode);
+        using var paid = await VoidChargeAsync(biller, projectId, advanceId, Reason, "\"3\"", "projects_charge_void_paid.json");
         using var firstVoid = await VoidChargeAsync(biller, projectId, deliveryId, Reason, "\"1\"");
         using var alreadyVoided = await VoidChargeAsync(
             biller, projectId, deliveryId, Reason, "\"2\"", "projects_charge_void_already_voided.json");

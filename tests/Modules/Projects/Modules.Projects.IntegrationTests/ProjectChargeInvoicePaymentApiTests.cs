@@ -213,4 +213,63 @@ public sealed class ProjectChargeInvoicePaymentApiTests
         Assert.Equal(2, billing.GetProperty("charges")[0].GetProperty("version").GetInt64());
         Assert.Equal(0, await CountAuditEntriesAsync(factory, "projects.charge.invoice_removed", opened.ChargeId.ToString()));
     }
+
+    [Fact]
+    public async Task AVoidedChargeIsNotInvoiced()
+    {
+        var (database, factory, _) = await OpenWithClockAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenChargeAsync(factory);
+        using var voided = await VoidChargeAsync(opened.Biller, opened.ProjectId, opened.ChargeId, Reason, IfMatch(1));
+        Assert.Equal(HttpStatusCode.OK, voided.StatusCode);
+
+        using var invoice = await SendAsync(
+            opened.Biller, HttpMethod.Put, InvoiceUrl(opened.ProjectId, opened.ChargeId), Invoice(),
+            "projects_charge_invoice_not_confirmed.json", IfMatch(2));
+        using var payment = await SendAsync(
+            opened.Biller, HttpMethod.Put, PaymentUrl(opened.ProjectId, opened.ChargeId), Payment(), ifMatch: IfMatch(2));
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, invoice.StatusCode);
+        Assert.Equal("projects.charge.not_confirmed", (await ProblemOfAsync(invoice)).Code);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, payment.StatusCode);
+        Assert.Equal("projects.charge.not_invoiced", (await ProblemOfAsync(payment)).Code);
+        var billing = await GetBillingAsync(opened.Biller, opened.ProjectId);
+        Assert.Equal("Voided", billing.GetProperty("charges")[0].GetProperty("status").GetString());
+        Assert.Equal(2, billing.GetProperty("charges")[0].GetProperty("version").GetInt64());
+    }
+
+    [Fact]
+    public async Task AnElectronicInvoiceIsNotTouchedByHand()
+    {
+        var (database, factory, _) = await OpenWithClockAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenChargeAsync(factory);
+        var invoiceUrl = InvoiceUrl(opened.ProjectId, opened.ChargeId);
+        using var invoiced = await SendAsync(opened.Biller, HttpMethod.Put, invoiceUrl, Invoice(), ifMatch: IfMatch(1));
+        Assert.Equal(HttpStatusCode.OK, invoiced.StatusCode);
+        // Nada escribe todavía una factura electrónica (la escribe la rebanada de la factura desde QEP): se marca el origen por SQL.
+        await ExecuteSqlAsync(
+            factory, $"UPDATE projects.project_charges SET invoice_source = 'Electronic' WHERE id = '{opened.ChargeId}'");
+
+        using var edit = await SendAsync(
+            opened.Biller, HttpMethod.Put, invoiceUrl, Invoice(number: "FV-1025"), "projects_charge_invoice_electronic.json", IfMatch(2));
+        using var remove = await SendAsync(opened.Biller, HttpMethod.Delete, invoiceUrl, new { reason = "Número mal digitado" }, ifMatch: IfMatch(2));
+        var billing = await GetBillingAsync(opened.Biller, opened.ProjectId);
+        using var payment = await SendAsync(
+            opened.Biller, HttpMethod.Put, PaymentUrl(opened.ProjectId, opened.ChargeId), Payment(), ifMatch: IfMatch(2));
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, edit.StatusCode);
+        Assert.Equal("projects.charge.invoice_electronic", (await ProblemOfAsync(edit)).Code);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, remove.StatusCode);
+        Assert.Equal("projects.charge.invoice_electronic", (await ProblemOfAsync(remove)).Code);
+        Assert.Equal(["MarkPaid"], ActionsOf(billing.GetProperty("charges")[0]));
+        Assert.Equal("FV-1024", billing.GetProperty("charges")[0].GetProperty("invoice").GetProperty("number").GetString());
+        // El pago no toca la factura electrónica, y con el cobro pagado sólo se corrige o se quita el pago.
+        var paid = await JsonOfAsync(payment, HttpStatusCode.OK);
+        Assert.Equal("Paid", paid.GetProperty("status").GetString());
+        Assert.Equal(["EditPayment", "RemovePayment"], ActionsOf(paid));
+        Assert.Equal("FV-1024", paid.GetProperty("invoice").GetProperty("number").GetString());
+    }
 }
