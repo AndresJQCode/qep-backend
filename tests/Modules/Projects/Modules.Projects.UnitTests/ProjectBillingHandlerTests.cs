@@ -202,6 +202,7 @@ public sealed class ProjectBillingHandlerTests
         _plans.Plans[QuotationId] = new ProjectsBillingPlan(
             ProjectBillingMode.Fixed,
             "USD",
+            false,
             [new ProjectsBillingMilestone(AdvanceId, "Hito", trigger, null, null, null, AdvanceAmounts)],
             null);
 
@@ -216,6 +217,7 @@ public sealed class ProjectBillingHandlerTests
         _plans.Plans[QuotationId] = new ProjectsBillingPlan(
             ProjectBillingMode.Executed,
             "USD",
+            false,
             [
                 new ProjectsBillingMilestone(
                     AdvanceId, "Anticipo", ProjectMilestoneTrigger.Approval, null, null, 20m, new ProjectsBillingAmounts(2000000m, 2000000m, 0m, 380000m)),
@@ -243,6 +245,7 @@ public sealed class ProjectBillingHandlerTests
         _plans.Plans[QuotationId] = new ProjectsBillingPlan(
             ProjectBillingMode.Fixed,
             "USD",
+            false,
             [
                 new ProjectsBillingMilestone(AdvanceId, "Anticipo", ProjectMilestoneTrigger.Approval, null, null, 40m, AdvanceAmounts),
                 new ProjectsBillingMilestone(

@@ -38,8 +38,8 @@ public sealed class SupportPublicSurveys(
         string? tenantSlug, string? token, CancellationToken cancellationToken)
     {
         var tenant = await resolver.ResolveForConsultAsync(tenantSlug, cancellationToken);
-        if (!SupportSurveyTokens.IsWellFormed(token)
-            || await tickets.FindSurveyByTokenHashAsync(tenant.TenantId, SupportSurveyTokens.HashOf(token!), cancellationToken)
+        if (!PublicLinkTokens.IsWellFormed(token)
+            || await tickets.FindSurveyByTokenHashAsync(tenant.TenantId, PublicLinkTokens.HashOf(token!), cancellationToken)
                 is not { } survey)
         {
             throw SupportNotFound.Survey();

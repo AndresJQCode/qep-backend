@@ -204,7 +204,7 @@ public sealed class SupportSurveySenderTests
         var url = email.RatingUrl.AbsoluteUri;
         Assert.StartsWith("https://soporte.example.com/tienda/calificar?token=", url, StringComparison.Ordinal);
         var token = url[(url.IndexOf("token=", StringComparison.Ordinal) + "token=".Length)..];
-        Assert.True(SupportSurveyTokens.IsWellFormed(token));
+        Assert.True(PublicLinkTokens.IsWellFormed(token));
         Assert.Equal(SHA256.HashData(Encoding.UTF8.GetBytes(token)), survey.TokenHash);
         Assert.Equal((SupportSurveyStatus.Sent, (SupportSurveyChannel?)SupportSurveyChannel.Email), (survey.Status, survey.Channel));
     }

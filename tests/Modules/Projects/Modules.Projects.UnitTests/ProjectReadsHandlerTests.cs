@@ -26,6 +26,7 @@ public sealed class ProjectReadsHandlerTests
         _projects,
         _members,
         _quotations,
+        TestAdvanceReader.Create(),
         new ListProjectsValidator());
 
     private Project Stored()
@@ -49,7 +50,7 @@ public sealed class ProjectReadsHandlerTests
         _quotations.Approved.Add(new ProjectsApprovedQuotation(QuotationId, "COT-0001", "Portal de pacientes", null));
 
         var list = await ListHandler(ProjectsPermissions.Read, ProjectsPermissions.Manage)
-            .HandleAsync(new ListProjectsQuery(Tenant, null, null), CancellationToken.None);
+            .HandleAsync(new ListProjectsQuery(Tenant, null, null, null), CancellationToken.None);
 
         Assert.Equal("Sin nombre", Assert.Single(list.Items).ResponsibleName);
         Assert.Equal("Sin nombre", Assert.Single(list.QuotationsWithoutProject!).CustomerName);
@@ -108,9 +109,9 @@ public sealed class ProjectReadsHandlerTests
         _quotations.Approved.Add(new ProjectsApprovedQuotation(QuotationId, "COT-0001", "Portal de pacientes", "Verde Esencial S.A.S."));
 
         var asReader = await ListHandler(ProjectsPermissions.Read)
-            .HandleAsync(new ListProjectsQuery(Tenant, null, null), CancellationToken.None);
+            .HandleAsync(new ListProjectsQuery(Tenant, null, null, null), CancellationToken.None);
         var asManager = await ListHandler(ProjectsPermissions.Read, ProjectsPermissions.Manage)
-            .HandleAsync(new ListProjectsQuery(Tenant, null, null), CancellationToken.None);
+            .HandleAsync(new ListProjectsQuery(Tenant, null, null, null), CancellationToken.None);
 
         Assert.Null(asReader.QuotationsWithoutProject);
         Assert.Equal([QuotationId], asManager.QuotationsWithoutProject!.Select(quotation => quotation.Id));

@@ -25,7 +25,20 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   `ProjectsQuotationFacts` ni al tablero (`ProjectBoardDto`): el tablero no muestra dinero y lo fija `TheBoardRoutesStillCarryNoMoney`. La ruta pide
   `projects.billing.manage`, no `projects.manage`. El adaptador no calcula ni decide: las sumas y las reglas de cobro van en el handler. El disparador de un hito (`ProjectsBillingMilestone.Trigger`)
   cruza el puerto como enum y se traduce **por nombre** en `ProjectsBillingPlanSource.TriggerOf`; el nombre que viaja por HTTP es el de
-  `Modules.Projects.Domain.ProjectMilestoneTrigger`, y no se compara como texto (tarjeta 681).
+  `Modules.Projects.Domain.ProjectMilestoneTrigger`, y no se compara como texto (tarjeta 681). **Una
+  sola excepción** (tarjeta 638, contrato aprobado por el owner): `ProjectBoardDto.AdvanceHold` lleva `percent` y `amount` del anticipo pendiente,
+  y sólo con `projects.billing.manage` (sin él, `null`); la prueba no se relaja, afirma además que el aviso viene sin cifras.
+- **El anticipo no se guarda: se calcula al leer** (spec `2026-12-22-projects-advance-hold-638-design.md`, tarjeta 638). El proyecto espera el
+  anticipo si la cotización lo exige (`ProjectsBillingPlan.AdvanceRequired`, del plan, **nunca copiada al proyecto**), nadie quitó la exigencia
+  (`project_advance_waivers`) y algún hito `Approval` congelado no tiene un cobro `Paid` (`ProjectAdvance.IsPending`). No guardes un «esperando
+  anticipo» ni lo actualices desde los handlers de pago: se desincroniza, y sube la versión del tablero con cada pago. Los pagos se buscan por
+  **proyecto e hito**, nunca sólo por hito (los ids de hito salen de la foto de cada cotización y la siembra los repite). La regla de mover vive en
+  `Project.MoveStory(…, advancePending, …)`, no en el handler; la lectura compartida, en `ProjectAdvanceReader`, y la lista la pide en lote (una
+  consulta de planes, de exigencias quitadas y de pagos, nunca una por fila). Nunca pauses el proyecto por el anticipo (CA-4) ni bloquees el tiempo.
+- **Quitar la exigencia no pide `If-Match` ni sube la versión del proyecto, y vale para siempre.** Su fila vive fuera del agregado
+  (`ProjectAdvanceWaiver`, llave primaria por proyecto) justo para no usar el token de versión del tablero: quien cobra chocaría con quien mueve
+  historias. El motivo se guarda ahí y no viaja a la auditoría (sólo nombres de campos). Dos quitas a la vez las separa la llave primaria, que
+  `ProjectsUnitOfWork` traduce por nombre a `projects.project.advance_not_pending`.
 - **Marcar un hito toma el candado del consecutivo ANTES de leer el cobro del hito** (spec `2026-12-22-project-charge-milestone-633-design.md`,
   tarjeta 633). `ProjectChargeWriter` abre la transacción, pide el número (`ProjectChargeNumberGenerator`, cuyo `UPDATE … RETURNING` deja bloqueada la
   fila del contador de la empresa hasta el commit) y sólo entonces lee el cobro más reciente del hito: así dos clics a la vez dejan uno solo y el
@@ -42,3 +55,11 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
 - **`DELETE …/invoice` lleva cuerpo (el motivo) y el parámetro lleva `[FromBody]` explícito.** Las minimal APIs no infieren el cuerpo de un
   `DELETE`: sin el atributo el host falla al armar la ruta. El motivo no viaja a la auditoría (sólo nombres de campos) y por eso se guarda en
   `invoice_removed_reason`; quitar la factura de un cobro pagado exige quitar antes el pago, y no se quita el pago «por debajo».
+- **Dos creaciones a la vez del mismo proyecto: el índice, el interbloqueo y el 500 del 2026-12-22** (spec `2026-12-22-project-creation-race-409-682.md`,
+  tarjeta 682). El choque ya se traduce por nombre de índice (`IX_projects_tenant_quotation` → 409 con el `projectId` del ganador); la hipótesis de la
+  tarjeta, que saliera 500 por no traducirlo, no se sostuvo (`TwoCreationsPastTheGateAreSeparatedByTheIndex` lo fuerza). Lo que sí faltaba es el
+  interbloqueo (`40P01`) y la falla de serialización (`40001`) al guardar: llegan envueltos en `InvalidOperationException`, así que
+  `ProjectsUnitOfWork` los traduce con `IsWriteRace` a 412 `concurrency.conflict`, y `CreateProjectFromQuotationHandler` los vuelve 409 si ya hay
+  un proyecto de la cotización guardado. La causa del 500 intermitente original **no se confirmó** (el cuerpo no se guardó); si reaparece, el
+  mensaje de `TwoCreationsAtOnceLeaveOneProject` trae los cuerpos y la excepción de `platform.request_failures`: si es una carrera sin traducir,
+  se traduce; si es una falla de conexión, un 500 es lo correcto. No traduzcas toda excepción transitoria a 409.

@@ -191,6 +191,18 @@ public sealed class ProjectsMigrationTests
             operation => operation is DropTableOperation or DropColumnOperation or DropIndexOperation or AlterColumnOperation or CreateTableOperation or CreateIndexOperation or SqlOperation);
     }
 
+    /// <summary>La migración <c>AddProjectAdvanceWaivers</c> (spec 2026-12-22, tarjeta 638): su <c>Up</c> es una sola operación, crear la tabla
+    /// de las exigencias quitadas. No agrega columnas a lo que ya existía, no corre SQL y no borra nada.</summary>
+    [Fact]
+    public void TheAdvanceWaiversUpOnlyCreatesItsTable()
+    {
+        var operations = new AddProjectAdvanceWaivers().UpOperations;
+
+        var create = Assert.IsType<CreateTableOperation>(Assert.Single(operations));
+        Assert.Equal("projects", create.Schema);
+        Assert.Equal("project_advance_waivers", create.Name);
+    }
+
     /// <summary>Las columnas que asigna el <c>SET</c> del <c>UPDATE</c>, sin el prefijo del alias.</summary>
     private static string[] SetColumns(string sql)
     {
