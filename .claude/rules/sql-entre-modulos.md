@@ -226,5 +226,6 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `BasePriceListBackfillMigrationTests`, que crea réplicas a mano de las dos tablas.
 - **`AiDelegationSweep` lee `tenancy.tenant_deletions (tenant_id)` por nombre** (tarjeta 600): el `SELECT` de las delegaciones huérfanas
   suma `NOT EXISTS` sobre esa tabla (cualquier fila, en cualquier estado, como `TenantDeletionStateReader`) antes del `LIMIT`, para no
-  interrumpir ni encolar `ReleaseRun` de una empresa con la eliminación pedida. Lo amarra
+  interrumpir ni encolar `ReleaseRun` de una empresa con la eliminación pedida (la señal sale de la misma sentencia `FROM interrupted`,
+  así que el `NOT EXISTS` cubre las dos). Lo amarra, en lo que comprueba (que esa delegación no pasa a `Interrupted`),
   `AiSessionSweeperTenantDeletionTests.AnOrphanDelegationOfATenantBeingDeletedIsNotInterrupted`.

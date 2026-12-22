@@ -106,9 +106,9 @@ internal sealed partial class HrBirthdayDeliveryProcessor(
             return;
         }
 
-        // A tenant whose deletion was requested gets nothing: no message and no change to its row, not even Failed. The claim already moved
-        // attempts and the lease, which the rule accepts: the row waits out its lease until the purger deletes it. This goes before the
-        // attempts check, or the row would end Failed on its fourth claim. No Release() or Defer(): the row would be claimed again this tick.
+        // The checks run in this order: status and lease, deletion guard, attempts. The guard (rule "La guarda de eliminación", in
+        // tenancy-y-servicios.md) writes nothing, not even Release(): the row keeps its lease until the purger deletes it. It goes before
+        // the attempts check, or the row would end Failed on its fourth claim.
         if (await deletionState.IsDeletionRequestedAsync(delivery.TenantId, cancellationToken))
         {
             return;

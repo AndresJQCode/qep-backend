@@ -19,8 +19,10 @@ namespace Bootstrapper;
 /// <c>messaging.conversations.automation_delegation_id</c> con SQL. <c>DelegateToAgent</c> escribe las dos primeras en la misma transacción,
 /// así que una delegación recién creada nunca se ve huérfana. Además lee <c>tenancy.tenant_deletions (tenant_id)</c>: una empresa con la
 /// eliminación pedida (cualquier fila, en cualquier estado, como <c>TenantDeletionStateReader</c>) no cambia nada ni encola señal, y se
-/// excluye en el <c>SELECT</c> antes del <c>LIMIT</c> para que sus filas no ocupen el lote. Lo amarra
-/// <c>AiSessionSweeperTenantDeletionTests.AnOrphanDelegationOfATenantBeingDeletedIsNotInterrupted</c>.
+/// excluye en el <c>SELECT</c> antes del <c>LIMIT</c> para que sus filas no ocupen el lote. La señal sale de la
+/// misma sentencia <c>FROM interrupted</c>, así que ese filtro cubre el cambio y la señal. La prueba
+/// <c>AiSessionSweeperTenantDeletionTests.AnOrphanDelegationOfATenantBeingDeletedIsNotInterrupted</c> comprueba que la delegación de esa
+/// empresa no pasa a <c>Interrupted</c>.
 /// </para>
 /// </summary>
 internal sealed class AiDelegationSweep(MessagingDbContext messaging) : IAiDelegationSweep
