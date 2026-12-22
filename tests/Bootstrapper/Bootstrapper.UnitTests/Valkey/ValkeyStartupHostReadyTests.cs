@@ -136,7 +136,9 @@ public sealed class ValkeyStartupHostReadyTests
             ValkeyStartup.WaitHostReadyAsync("127.0.0.1", closedPort, TimeSpan.FromSeconds(1), Ct));
 
         Assert.Contains($"127.0.0.1:{closedPort.ToString(CultureInfo.InvariantCulture)}", ex.Message, StringComparison.Ordinal);
-        Assert.Contains("SocketException", ex.Message, StringComparison.Ordinal);
+        // Un connect rechazado falla como SocketException en Linux y macOS; en Windows el rechazo de loopback tarda más que el tope
+        // de un intento de la sonda y el último error es TimeoutException. Lo que importa es que el mensaje traiga el de la sonda.
+        Assert.Matches(@"Último error de la sonda: (SocketException|TimeoutException):", ex.Message);
     }
 
     [Fact]
