@@ -81,6 +81,12 @@ internal static class ProjectsRegistration
         services.AddScoped<
             ICommandHandler<Modules.Projects.Application.ChargeProjectSupportCommand, Modules.Projects.Application.ProjectChargeDto>,
             Modules.Projects.Application.ChargeProjectSupportHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.VoidProjectMilestoneCommand, Modules.Projects.Application.ProjectChargeDto>,
+            Modules.Projects.Application.VoidProjectMilestoneHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.VoidProjectChargeCommand, Modules.Projects.Application.ProjectChargeDto>,
+            Modules.Projects.Application.VoidProjectChargeHandler>();
         services.AddScoped<Modules.Projects.Application.ProjectBillingPlanReader>();
         services.AddScoped<Modules.Projects.Application.ProjectChargeComposer>();
         services.AddScoped<Modules.Projects.Application.ProjectChargeWriter>();

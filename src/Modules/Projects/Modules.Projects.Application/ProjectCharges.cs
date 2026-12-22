@@ -1,4 +1,5 @@
 using BuildingBlocks.Application;
+using FluentValidation;
 using Modules.Projects.Domain;
 using Modules.Tenancy.Application;
 
@@ -7,6 +8,28 @@ namespace Modules.Projects.Application;
 public sealed record ChargeProjectMilestoneCommand(Guid TenantId, Guid ProjectId, Guid MilestoneId) : ICommand<ProjectChargeDto>;
 
 public sealed record ChargeProjectSupportCommand(Guid TenantId, Guid ProjectId) : ICommand<ProjectChargeDto>;
+
+/// <summary>El cuerpo de las dos rutas de anular: sólo el motivo.</summary>
+public sealed record VoidProjectChargeRequest(string? Reason);
+
+public sealed record VoidProjectMilestoneCommand(Guid TenantId, Guid ProjectId, Guid MilestoneId, VoidProjectChargeRequest Request)
+    : ICommand<ProjectChargeDto>;
+
+public sealed record VoidProjectChargeCommand(
+    Guid TenantId, Guid ProjectId, Guid ChargeId, long ExpectedVersion, VoidProjectChargeRequest Request) : ICommand<ProjectChargeDto>;
+
+/// <summary>Texto libre ⇒ validador, aunque el dominio valide (CLAUDE.md): el dominio da un código, el validador da el campo. El motivo es
+/// obligatorio y de hasta <see cref="ProjectCharge.ReasonMaxLength"/> caracteres, medido recortado (D-17: el tope de Préstamos y de POS). La
+/// clave del 422 queda <c>reason</c>.</summary>
+public sealed class VoidProjectChargeValidator : AbstractValidator<VoidProjectChargeRequest>
+{
+    public VoidProjectChargeValidator() =>
+        RuleFor(request => request.Reason)
+            .Cascade(CascadeMode.Stop)
+            .NotEmpty().WithMessage("Escribe el motivo.")
+            .Must(reason => reason!.Trim().Length <= ProjectCharge.ReasonMaxLength)
+            .WithMessage($"El motivo admite hasta {ProjectCharge.ReasonMaxLength} caracteres.");
+}
 
 /// <summary>Lo que se cobra: el hito o el soporte del plan congelado, con sus montos tal como la cotización los guardó. Nunca viene del cuerpo
 /// de la petición ni se recalcula.</summary>
@@ -79,6 +102,65 @@ public sealed class ChargeProjectSupportHandler(
 }
 
 /// <summary>
+/// Anula un hito que sigue pendiente (spec 2026-12-22, tarjeta 633). Orden: permiso de cobros (403), motivo (422 <c>validation.failed</c> en
+/// <c>reason</c>), proyecto 404, hito en el plan 404 y, en <see cref="ProjectChargeWriter"/>, con el mismo candado que marcar: cobro vivo (409),
+/// ya anulado (422 <c>already_voided</c>) o, sin cobro, el cobro que nace <c>Voided</c> con su motivo y los montos del hito (D-2). Responde 200
+/// con ese cobro, que es lo que queda en <c>charges[]</c>.
+/// </summary>
+public sealed class VoidProjectMilestoneHandler(
+    IExecutionContext executionContext,
+    ITenantModules tenantModules,
+    IProjectRepository projects,
+    ProjectBillingPlanReader planReader,
+    ProjectChargeWriter writer,
+    IValidator<VoidProjectChargeRequest> validator)
+    : ICommandHandler<VoidProjectMilestoneCommand, ProjectChargeDto>
+{
+    public async Task<ProjectChargeDto> HandleAsync(VoidProjectMilestoneCommand command, CancellationToken cancellationToken)
+    {
+        await ProjectsAuthorization.EnsureAsync(
+            executionContext, tenantModules, command.TenantId, ProjectsPermissions.BillingManage, cancellationToken);
+        await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
+
+        var project = await projects.FindAsync(command.TenantId, command.ProjectId, cancellationToken)
+            ?? throw ProjectsNotFound.Project(command.ProjectId);
+        var plan = await planReader.ReadAsync(command.TenantId, project, cancellationToken);
+        var milestone = plan.Milestones.FirstOrDefault(candidate => candidate.Id == command.MilestoneId)
+            ?? throw ProjectsNotFound.Milestone(command.MilestoneId);
+
+        return await writer.VoidMilestoneAsync(
+            command.TenantId, project, ProjectChargeTarget.OfMilestone(plan, milestone), command.Request.Reason!, cancellationToken);
+    }
+}
+
+/// <summary>
+/// Anula un cobro (spec 2026-12-22, tarjeta 633). El endpoint exige <c>If-Match</c> (428) antes del handler. Orden: permiso de cobros (403),
+/// motivo (422), proyecto 404, cobro 404 (la búsqueda va por tenant, proyecto e id), versión distinta 412 y el agregado: ya anulado, facturado
+/// o pagado (422). Dos anulaciones a la vez las separa el token de concurrencia: la segunda es 412. Responde 200 con el cobro (D-13).
+/// </summary>
+public sealed class VoidProjectChargeHandler(
+    IExecutionContext executionContext,
+    ITenantModules tenantModules,
+    IProjectRepository projects,
+    ProjectChargeWriter writer,
+    IValidator<VoidProjectChargeRequest> validator)
+    : ICommandHandler<VoidProjectChargeCommand, ProjectChargeDto>
+{
+    public async Task<ProjectChargeDto> HandleAsync(VoidProjectChargeCommand command, CancellationToken cancellationToken)
+    {
+        await ProjectsAuthorization.EnsureAsync(
+            executionContext, tenantModules, command.TenantId, ProjectsPermissions.BillingManage, cancellationToken);
+        await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
+
+        var project = await projects.FindAsync(command.TenantId, command.ProjectId, cancellationToken)
+            ?? throw ProjectsNotFound.Project(command.ProjectId);
+
+        return await writer.VoidChargeAsync(
+            command.TenantId, project, command.ChargeId, command.ExpectedVersion, command.Request.Reason!, cancellationToken);
+    }
+}
+
+/// <summary>
 /// Escribe los cobros (spec 2026-12-22, tarjeta 633). Lo que marcar un hito, marcar el soporte y anular un hito pendiente comparten: la
 /// transacción, el consecutivo y, <b>ya con el candado de la fila del contador</b>, la lectura del cobro más reciente. Ese orden es la
 /// idempotencia: el segundo clic espera al commit del primero, ve su cobro y responde 409; los índices únicos parciales son sólo la red. Leer
@@ -98,6 +180,10 @@ public sealed class ProjectChargeWriter(
 {
     // Los nombres de los campos que cambian, nunca sus valores: ni los montos ni el motivo viajan a la auditoría.
     private static readonly string[] CreatedFields = ["number", "kind", "status", "concept", "amounts", "milestoneId"];
+
+    private static readonly string[] VoidedMilestoneFields = ["number", "kind", "status", "concept", "amounts", "milestoneId", "voidReason"];
+
+    private static readonly string[] VoidedFields = ["status", "voidReason", "voidedAt"];
 
     public async Task<ProjectChargeDto> MarkAsync(
         Guid tenantId, Project project, ProjectChargeTarget target, CancellationToken cancellationToken)
@@ -128,6 +214,74 @@ public sealed class ProjectChargeWriter(
             now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+
+        return await composer.ComposeOneAsync(tenantId, project.Id, charge.Id, cancellationToken);
+    }
+
+    /// <summary>Anula un hito pendiente, con el mismo candado del consecutivo que marcar (también ordena anular y marcar a la vez). Sólo se anula
+    /// un hito que nadie ha tocado: con un cobro vivo es 409 (ya no está pendiente) y con uno ya anulado, 422.</summary>
+    public async Task<ProjectChargeDto> VoidMilestoneAsync(
+        Guid tenantId, Project project, ProjectChargeTarget target, string reason, CancellationToken cancellationToken)
+    {
+        var memberId = await caller.FindAsync(tenantId, cancellationToken);
+        var now = clock.UtcNow;
+        var milestoneId = target.MilestoneId ?? throw new ArgumentException("Only a milestone can be voided without a charge.", nameof(target));
+
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        var number = await numbers.NextAsync(tenantId, cancellationToken);
+        var latest = await FindLatestAsync(tenantId, project.Id, target, cancellationToken);
+        if (latest is { Status: not ProjectChargeStatus.Voided })
+        {
+            throw AlreadyCharged();
+        }
+
+        if (latest is not null)
+        {
+            throw new ProjectsDomainException(ProjectsErrorCodes.ChargeAlreadyVoided, "The milestone is already voided.");
+        }
+
+        var charge = ProjectCharge.BornVoided(
+            tenantId, project.Id, number, target.Concept, target.Currency, target.Amounts, milestoneId, memberId, reason, now);
+        charges.Add(charge);
+        auditPublisher.Publish(
+            tenantId,
+            executionContext.SubjectId,
+            ProjectsAuditActions.MilestoneVoided,
+            ProjectsAuditActions.Resources.Milestone,
+            milestoneId.ToString(),
+            "success",
+            VoidedMilestoneFields,
+            now);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        return await composer.ComposeOneAsync(tenantId, project.Id, charge.Id, cancellationToken);
+    }
+
+    /// <summary>Anula un cobro: 404 si no es de ese proyecto, 412 si la versión que el cliente leyó ya no es la suya y, después, la regla del
+    /// agregado. El token de concurrencia de <c>version</c> separa dos anulaciones a la vez.</summary>
+    public async Task<ProjectChargeDto> VoidChargeAsync(
+        Guid tenantId, Project project, Guid chargeId, long expectedVersion, string reason, CancellationToken cancellationToken)
+    {
+        var charge = await charges.FindAsync(tenantId, project.Id, chargeId, cancellationToken)
+            ?? throw ProjectsNotFound.Charge(chargeId);
+        if (charge.Version != expectedVersion)
+        {
+            throw new RequestConcurrencyException("concurrency.conflict", "The charge changed after it was loaded.");
+        }
+
+        var now = clock.UtcNow;
+        charge.Void(reason, now);
+        auditPublisher.Publish(
+            tenantId,
+            executionContext.SubjectId,
+            ProjectsAuditActions.ChargeVoided,
+            ProjectsAuditActions.Resources.Charge,
+            charge.Id.ToString(),
+            "success",
+            VoidedFields,
+            now);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return await composer.ComposeOneAsync(tenantId, project.Id, charge.Id, cancellationToken);
     }

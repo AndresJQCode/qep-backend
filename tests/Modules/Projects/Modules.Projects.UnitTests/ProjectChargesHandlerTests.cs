@@ -61,6 +61,18 @@ public sealed class ProjectChargesHandlerTests
         return new(context, new FakeTenantModules(), _projects, Reader(), Writer(context));
     }
 
+    private VoidProjectMilestoneHandler VoidMilestoneHandler(FakeExecutionContext? context = null)
+    {
+        context ??= Context();
+        return new(context, new FakeTenantModules(), _projects, Reader(), Writer(context), new VoidProjectChargeValidator());
+    }
+
+    private VoidProjectChargeHandler VoidChargeHandler(FakeExecutionContext? context = null)
+    {
+        context ??= Context();
+        return new(context, new FakeTenantModules(), _projects, Writer(context), new VoidProjectChargeValidator());
+    }
+
     private void SeedPlan(bool withSupport = true) =>
         _plans.Plans[QuotationId] = new ProjectsBillingPlan(
             ProjectBillingMode.Fixed,
@@ -228,11 +240,150 @@ public sealed class ProjectChargesHandlerTests
                 .HandleAsync(new ChargeProjectSupportCommand(Tenant, project.Id), CancellationToken.None)),
             await Assert.ThrowsAsync<RequestForbiddenException>(() => SupportHandler(otherTenant)
                 .HandleAsync(new ChargeProjectSupportCommand(Tenant, project.Id), CancellationToken.None)),
+            await Assert.ThrowsAsync<RequestForbiddenException>(() => VoidMilestoneHandler(noPermission)
+                .HandleAsync(new VoidProjectMilestoneCommand(Tenant, project.Id, AdvanceId, Reason), CancellationToken.None)),
+            await Assert.ThrowsAsync<RequestForbiddenException>(() => VoidMilestoneHandler(otherTenant)
+                .HandleAsync(new VoidProjectMilestoneCommand(Tenant, project.Id, AdvanceId, Reason), CancellationToken.None)),
+            await Assert.ThrowsAsync<RequestForbiddenException>(() => VoidChargeHandler(noPermission)
+                .HandleAsync(new VoidProjectChargeCommand(Tenant, project.Id, Guid.CreateVersion7(), 1, Reason), CancellationToken.None)),
+            await Assert.ThrowsAsync<RequestForbiddenException>(() => VoidChargeHandler(otherTenant)
+                .HandleAsync(new VoidProjectChargeCommand(Tenant, project.Id, Guid.CreateVersion7(), 1, Reason), CancellationToken.None)),
         };
 
         Assert.All(results, error => Assert.Equal("authorization.denied", error.Code));
         Assert.Empty(_charges.Stored);
         Assert.Empty(_audit.Entries);
+    }
+
+    private static readonly VoidProjectChargeRequest Reason = new("Se marcó por error");
+
+    [Fact]
+    public async Task VoidingAPendingMilestoneLeavesAVoidedCharge()
+    {
+        SeedPlan();
+        var project = ProjectFromQuotation();
+
+        var charge = await VoidMilestoneHandler().HandleAsync(
+            new VoidProjectMilestoneCommand(Tenant, project.Id, DeliveryId, new VoidProjectChargeRequest("  Fuera del acuerdo  ")), CancellationToken.None);
+
+        Assert.Equal("Voided", charge.Status);
+        Assert.Equal("Milestone", charge.Kind);
+        Assert.Equal("Entrega de Descubrimiento", charge.Concept);
+        Assert.Equal(DeliveryId, charge.MilestoneId);
+        Assert.Equal(5000000m, charge.Base);
+        Assert.Equal(5950000m, charge.Total);
+        Assert.Equal("Fuera del acuerdo", charge.VoidReason);
+        Assert.Equal(charge.CreatedAt, charge.VoidedAt);
+        Assert.Equal(1, charge.Number);
+        var entry = Assert.Single(_audit.Entries);
+        Assert.Equal((Tenant, "projects.milestone.voided", "milestone", DeliveryId.ToString(), "success"), entry);
+        Assert.Equal(1, _unitOfWork.Commits);
+    }
+
+    [Fact]
+    public async Task VoidingAMilestoneWithALiveChargeIsAlreadyCharged()
+    {
+        SeedPlan();
+        var project = ProjectFromQuotation();
+        await MilestoneHandler().HandleAsync(new ChargeProjectMilestoneCommand(Tenant, project.Id, AdvanceId), CancellationToken.None);
+
+        var error = await Assert.ThrowsAsync<ResourceConflictException>(() => VoidMilestoneHandler().HandleAsync(
+            new VoidProjectMilestoneCommand(Tenant, project.Id, AdvanceId, Reason), CancellationToken.None));
+
+        Assert.Equal("projects.charge.milestone_already_charged", error.Code);
+        Assert.Equal(ProjectChargeStatus.Confirmed, Assert.Single(_charges.Stored).Status);
+        Assert.Single(_audit.Entries);
+    }
+
+    [Fact]
+    public async Task VoidingAVoidedMilestoneIsAlreadyVoided()
+    {
+        SeedPlan();
+        var project = ProjectFromQuotation();
+        var command = new VoidProjectMilestoneCommand(Tenant, project.Id, AdvanceId, Reason);
+        await VoidMilestoneHandler().HandleAsync(command, CancellationToken.None);
+
+        var error = await Assert.ThrowsAsync<ProjectsDomainException>(() => VoidMilestoneHandler().HandleAsync(command, CancellationToken.None));
+
+        Assert.Equal("projects.charge.already_voided", error.Code);
+        Assert.Single(_charges.Stored);
+        Assert.Single(_audit.Entries);
+    }
+
+    [Fact]
+    public async Task VoidingAChargeKeepsItsReason()
+    {
+        SeedPlan();
+        var project = ProjectFromQuotation();
+        var marked = await MilestoneHandler().HandleAsync(
+            new ChargeProjectMilestoneCommand(Tenant, project.Id, AdvanceId), CancellationToken.None);
+
+        var voided = await VoidChargeHandler().HandleAsync(
+            new VoidProjectChargeCommand(Tenant, project.Id, marked.Id, marked.Version, new VoidProjectChargeRequest("Cobro duplicado")),
+            CancellationToken.None);
+
+        Assert.Equal("Voided", voided.Status);
+        Assert.Equal("Cobro duplicado", voided.VoidReason);
+        Assert.Equal(Now, voided.VoidedAt);
+        Assert.Equal(2, voided.Version);
+        Assert.Equal(marked.Id, voided.Id);
+        Assert.Equal(2, _audit.Entries.Count);
+        Assert.Equal((Tenant, "projects.charge.voided", "charge", marked.Id.ToString(), "success"), _audit.Entries[1]);
+    }
+
+    [Fact]
+    public async Task AStaleChargeVersionIsAConflict()
+    {
+        SeedPlan();
+        var project = ProjectFromQuotation();
+        var marked = await MilestoneHandler().HandleAsync(
+            new ChargeProjectMilestoneCommand(Tenant, project.Id, AdvanceId), CancellationToken.None);
+
+        var error = await Assert.ThrowsAsync<RequestConcurrencyException>(() => VoidChargeHandler().HandleAsync(
+            new VoidProjectChargeCommand(Tenant, project.Id, marked.Id, marked.Version + 1, Reason), CancellationToken.None));
+
+        Assert.Equal("concurrency.conflict", error.Code);
+        Assert.Equal(ProjectChargeStatus.Confirmed, Assert.Single(_charges.Stored).Status);
+        Assert.Single(_audit.Entries);
+    }
+
+    [Fact]
+    public async Task AChargeOfAnotherProjectIsNotFound()
+    {
+        SeedPlan();
+        var project = ProjectFromQuotation();
+        var other = Project.CreateBlank(Tenant, "Mantenimiento", MemberId, ClientId, "Verde Esencial S.A.S.", DateTimeOffset.UtcNow);
+        _projects.Add(other);
+        var marked = await MilestoneHandler().HandleAsync(
+            new ChargeProjectMilestoneCommand(Tenant, project.Id, AdvanceId), CancellationToken.None);
+
+        var wrongProject = await Assert.ThrowsAsync<ResourceNotFoundException>(() => VoidChargeHandler().HandleAsync(
+            new VoidProjectChargeCommand(Tenant, other.Id, marked.Id, marked.Version, Reason), CancellationToken.None));
+        var unknownCharge = await Assert.ThrowsAsync<ResourceNotFoundException>(() => VoidChargeHandler().HandleAsync(
+            new VoidProjectChargeCommand(Tenant, project.Id, Guid.CreateVersion7(), 1, Reason), CancellationToken.None));
+
+        Assert.Equal("projects.charge.not_found", wrongProject.Code);
+        Assert.Equal("projects.charge.not_found", unknownCharge.Code);
+        Assert.Equal(ProjectChargeStatus.Confirmed, Assert.Single(_charges.Stored).Status);
+    }
+
+    [Fact]
+    public async Task AVoidedMilestoneCanBeMarkedAgain()
+    {
+        SeedPlan();
+        var project = ProjectFromQuotation();
+        await VoidMilestoneHandler().HandleAsync(
+            new VoidProjectMilestoneCommand(Tenant, project.Id, DeliveryId, new VoidProjectChargeRequest("Aún no se acuerda")), CancellationToken.None);
+
+        var again = await MilestoneHandler().HandleAsync(
+            new ChargeProjectMilestoneCommand(Tenant, project.Id, DeliveryId), CancellationToken.None);
+
+        Assert.Equal("Confirmed", again.Status);
+        Assert.Equal(2, again.Number);
+        Assert.Equal(2, _charges.Stored.Count);
+        var first = _charges.Stored.Single(charge => charge.Number == 1);
+        Assert.Equal(ProjectChargeStatus.Voided, first.Status);
+        Assert.Equal("Aún no se acuerda", first.VoidReason);
     }
 
     [Fact]
