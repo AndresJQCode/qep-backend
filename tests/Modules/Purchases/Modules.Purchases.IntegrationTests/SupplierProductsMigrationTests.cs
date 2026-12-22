@@ -13,7 +13,8 @@ namespace Modules.Purchases.IntegrationTests;
 /// una compra y que sólo ha venido de un mayorista. No siembra las dudosas y no toca ni borra ninguna fila de las órdenes. La
 /// réplica de <c>catalog.product_variants</c> es la que la migración lee por nombre (Catalog migra antes).
 /// </summary>
-public sealed class SupplierProductsMigrationTests
+public sealed class SupplierProductsMigrationTests(SupplierProductsMigrationTests.MigratedDatabase database)
+    : IClassFixture<SupplierProductsMigrationTests.MigratedDatabase>
 {
     private const string MigrationSuffix = "_AddSupplierProducts";
 
@@ -45,20 +46,10 @@ public sealed class SupplierProductsMigrationTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task TheMigrationLinksAVariantCreatedByAPurchaseFromASingleWholesaler()
+    public void TheMigrationLinksAVariantCreatedByAPurchaseFromASingleWholesaler()
     {
-        await using var database = await StartEmptyDatabaseAsync();
-        var connectionString = database.GetConnectionString();
-        await using var context = NewContext(connectionString);
-        var (migrator, previous) = Migrator(context);
-        await migrator.MigrateAsync(previous, Ct);
-        await CreateCatalogReplicaAsync(connectionString);
-        await SeedAsync(connectionString);
-
-        await migrator.MigrateAsync(null, Ct);
-
         // El código es el de la orden más reciente (NEW-001), no el de la que creó el producto.
-        var seeded = await LinksAsync(connectionString);
+        var seeded = database.Links;
         Assert.Contains($"{Wholesaler1}|{SupplierCreated}|NEW-001|{Created}|false", seeded);
         Assert.Contains(
             $"{Wholesaler1}|{SupplierAlsoExternal}|EXT-001|{AlsoBoughtExternally}|false", seeded);
@@ -66,74 +57,48 @@ public sealed class SupplierProductsMigrationTests
     }
 
     [Fact]
-    public async Task TheMigrationSkipsTheDoubtfulOnes()
-    {
-        await using var database = await StartEmptyDatabaseAsync();
-        var connectionString = database.GetConnectionString();
-        await using var context = NewContext(connectionString);
-        var (migrator, previous) = Migrator(context);
-        await migrator.MigrateAsync(previous, Ct);
-        await CreateCatalogReplicaAsync(connectionString);
-        await SeedAsync(connectionString);
-
-        await migrator.MigrateAsync(null, Ct);
-
+    public void TheMigrationSkipsTheDoubtfulOnes() =>
         // Sólo las dos variantes seguras: la encontrada por código, la que vino de dos mayoristas, la del mismo mayorista con dos
         // variantes suyas, la variante del mayorista con dos propias y la propia ya borrada quedan sin vínculo.
-        Assert.Equal(
-            [Created, AlsoBoughtExternally],
-            (await VariantIdsAsync(connectionString)).Order().ToList());
-    }
-
-    [Fact]
-    public async Task BuyingTheSameVariantFromAnExternalSupplierDoesNotCreateDoubt()
-    {
-        await using var database = await StartEmptyDatabaseAsync();
-        var connectionString = database.GetConnectionString();
-        await using var context = NewContext(connectionString);
-        var (migrator, previous) = Migrator(context);
-        await migrator.MigrateAsync(previous, Ct);
-        await CreateCatalogReplicaAsync(connectionString);
-        await SeedAsync(connectionString);
-
-        await migrator.MigrateAsync(null, Ct);
-
-        Assert.Contains(AlsoBoughtExternally, await VariantIdsAsync(connectionString));
-    }
+        Assert.Equal([Created, AlsoBoughtExternally], database.VariantIds.Order().ToList());
 
     [Fact]
     public async Task TheMigrationLeavesOrdersAndLinesUntouched()
     {
-        await using var database = await StartEmptyDatabaseAsync();
-        var connectionString = database.GetConnectionString();
-        await using var context = NewContext(connectionString);
-        var (migrator, previous) = Migrator(context);
-        await migrator.MigrateAsync(previous, Ct);
-        await CreateCatalogReplicaAsync(connectionString);
-        await SeedAsync(connectionString);
-        var ordersBefore = await FingerprintAsync(connectionString, "purchase_orders");
-        var linesBefore = await FingerprintAsync(connectionString, "purchase_order_lines");
-
-        await migrator.MigrateAsync(null, Ct);
-
-        Assert.Equal(ordersBefore, await FingerprintAsync(connectionString, "purchase_orders"));
-        Assert.Equal(linesBefore, await FingerprintAsync(connectionString, "purchase_order_lines"));
-        Assert.StartsWith("12:", linesBefore, StringComparison.Ordinal);
+        Assert.Equal(database.OrdersBefore, await FingerprintAsync(database.ConnectionString, "purchase_orders"));
+        Assert.Equal(database.LinesBefore, await FingerprintAsync(database.ConnectionString, "purchase_order_lines"));
+        Assert.StartsWith("12:", database.LinesBefore, StringComparison.Ordinal);
     }
 
     [Fact]
     public async Task TheMigrationRunsWithoutTheCatalogSchema()
     {
-        await using var database = await StartEmptyDatabaseAsync();
-        var connectionString = database.GetConnectionString();
+        await using var container = await StartEmptyDatabaseAsync();
+        var connectionString = container.GetConnectionString();
+
+        await MigrateWithSeedAsync(connectionString, withCatalogReplica: false);
+
+        Assert.Equal("0", await ScalarAsync(connectionString, "SELECT count(*)::text FROM purchases.supplier_products"));
+    }
+
+    // Arranque único de la prueba: migra hasta la versión anterior, siembra (con la réplica de Catalog o sin ella), guarda las huellas
+    // de las órdenes ANTES de migrar y migra a la última. Devuelve las huellas.
+    private static async Task<(string Orders, string Lines)> MigrateWithSeedAsync(string connectionString, bool withCatalogReplica)
+    {
         await using var context = NewContext(connectionString);
         var (migrator, previous) = Migrator(context);
         await migrator.MigrateAsync(previous, Ct);
+        if (withCatalogReplica)
+        {
+            await CreateCatalogReplicaAsync(connectionString);
+        }
+
         await SeedAsync(connectionString);
+        var orders = await FingerprintAsync(connectionString, "purchase_orders");
+        var lines = await FingerprintAsync(connectionString, "purchase_order_lines");
 
         await migrator.MigrateAsync(null, Ct);
-
-        Assert.Equal("0", await ScalarAsync(connectionString, "SELECT count(*)::text FROM purchases.supplier_products"));
+        return (orders, lines);
     }
 
     private static (IMigrator Migrator, string Previous) Migrator(PurchasesDbContext context)
@@ -278,5 +243,41 @@ public sealed class SupplierProductsMigrationTests
         }
 
         return rows;
+    }
+
+    /// <summary>
+    /// Un contenedor por clase: migra, siembra y guarda lo que las tres pruebas de lectura comparan (las huellas de las órdenes
+    /// se toman antes de migrar).
+    /// </summary>
+    public sealed class MigratedDatabase : IAsyncLifetime
+    {
+        private PostgreSqlContainer? _container;
+
+        public string ConnectionString =>
+            _container?.GetConnectionString() ?? throw new InvalidOperationException("The database has not been started.");
+
+        public string OrdersBefore { get; private set; } = string.Empty;
+
+        public string LinesBefore { get; private set; } = string.Empty;
+
+        public IReadOnlyList<string> Links { get; private set; } = [];
+
+        public IReadOnlyList<string> VariantIds { get; private set; } = [];
+
+        public async ValueTask InitializeAsync()
+        {
+            _container = await StartEmptyDatabaseAsync();
+            (OrdersBefore, LinesBefore) = await MigrateWithSeedAsync(ConnectionString, withCatalogReplica: true);
+            Links = await LinksAsync(ConnectionString);
+            VariantIds = await VariantIdsAsync(ConnectionString);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            if (_container is not null)
+            {
+                await _container.DisposeAsync();
+            }
+        }
     }
 }

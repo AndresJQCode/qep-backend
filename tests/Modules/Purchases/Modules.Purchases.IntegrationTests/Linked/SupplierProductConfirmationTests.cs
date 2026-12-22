@@ -33,9 +33,9 @@ public sealed class SupplierProductConfirmationTests(SharedPurchasesHost host) :
         var firstSupplierVariant = await CreateVariantAsync(first.Wholesaler, first.WholesalerTenant.TenantId, "001", "Guante nitrilo M", null);
         var secondSupplierVariant = await CreateVariantAsync(second.Wholesaler, second.WholesalerTenant.TenantId, "001", "Guante nitrilo L", null);
         var own = await CreateVariantAsync(first.Buyer, buyerTenant, "SEG-008", "Guante nitrilo M (par)", null);
-        await EnsureCreatedAsync(await PostLinkAsync(
+        await LinkedPurchasesHarness.EnsureCreatedAsync(await LinkedPurchasesHarness.PostLinkAsync(
             first.Buyer, buyerTenant, new { supplierId = first.SupplierId, supplierVariantId = firstSupplierVariant, variantId = own }));
-        await EnsureCreatedAsync(await PostLinkAsync(
+        await LinkedPurchasesHarness.EnsureCreatedAsync(await LinkedPurchasesHarness.PostLinkAsync(
             second.Buyer,
             buyerTenant,
             new { supplierId = second.SupplierId, supplierVariantId = secondSupplierVariant, newProduct = new { name = "Guante nitrilo L (par)", code = "001-2" } }));
@@ -77,7 +77,7 @@ public sealed class SupplierProductConfirmationTests(SharedPurchasesHost host) :
     {
         using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
         var buyerTenant = world.BuyerTenant.TenantId;
-        await EnsureCreatedAsync(await PostLinkAsync(
+        await LinkedPurchasesHarness.EnsureCreatedAsync(await LinkedPurchasesHarness.PostLinkAsync(
             world.Buyer,
             buyerTenant,
             new { supplierId = world.SupplierId, supplierVariantId = world.VariantA, newProduct = new { name = "Aceite de cocina", code = "ACE-NUEVO" } }));
@@ -120,7 +120,7 @@ public sealed class SupplierProductConfirmationTests(SharedPurchasesHost host) :
     {
         using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
         var buyerTenant = world.BuyerTenant.TenantId;
-        await EnsureCreatedAsync(await PostLinkAsync(
+        await LinkedPurchasesHarness.EnsureCreatedAsync(await LinkedPurchasesHarness.PostLinkAsync(
             world.Buyer,
             buyerTenant,
             new { supplierId = world.SupplierId, supplierVariantId = world.VariantA, newProduct = new { name = "Aceite de cocina", code = "ACE-NUEVO" } }));
@@ -179,12 +179,6 @@ public sealed class SupplierProductConfirmationTests(SharedPurchasesHost host) :
         await world.ApproveAsync(sent.Id);
         return sent;
     }
-
-    private static async Task<HttpResponseMessage> PostLinkAsync(HttpClient client, Guid tenantId, object body) =>
-        await client.PostAsJsonAsync($"/api/v1/tenants/{tenantId}/purchases/supplier-products", body, Ct);
-
-    private static async Task EnsureCreatedAsync(HttpResponseMessage response) =>
-        Assert.True(response.StatusCode == System.Net.HttpStatusCode.Created, await BodyAsync(response));
 
     private Task<int> VariantsWithCodeAsync(Guid tenantId, string code) =>
         ScalarAsync<int>(

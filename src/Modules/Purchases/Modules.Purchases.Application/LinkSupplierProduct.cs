@@ -114,6 +114,21 @@ public sealed class LinkSupplierProductHandler(
         }
     }
 
+    // Sin fila crea una; con una huérfana le cambia el destino: el índice único no admite una segunda.
+    private SupplierProduct AddOrRelink(
+        SupplierProduct? existing, Func<SupplierProduct> create, Action<SupplierProduct> relink)
+    {
+        if (existing is null)
+        {
+            var created = create();
+            supplierProducts.Add(created);
+            return created;
+        }
+
+        relink(existing);
+        return existing;
+    }
+
     private async Task<SupplierProductDto> LinkAsync(
         LinkSupplierProductCommand command, string supplierCode, CancellationToken cancellationToken)
     {
@@ -140,18 +155,11 @@ public sealed class LinkSupplierProductHandler(
                     [new ValidationFailure(nameof(LinkSupplierProductCommand.VariantId), "The variant does not exist.")]);
             }
 
-            if (existing is null)
-            {
-                link = SupplierProduct.LinkedTo(
-                    command.TenantId, command.SupplierId, command.SupplierVariantId, supplierCode, variantId, now);
-                supplierProducts.Add(link);
-            }
-            else
-            {
-                link = existing;
-                link.LinkTo(variantId, now);
-            }
-
+            link = AddOrRelink(
+                existing,
+                () => SupplierProduct.LinkedTo(
+                    command.TenantId, command.SupplierId, command.SupplierVariantId, supplierCode, variantId, now),
+                row => row.LinkTo(variantId, now));
             changed = "variantId";
         }
         else
@@ -163,18 +171,11 @@ public sealed class LinkSupplierProductHandler(
                 throw new OwnCodeTakenException();
             }
 
-            if (existing is null)
-            {
-                link = SupplierProduct.ForNewProduct(
-                    command.TenantId, command.SupplierId, command.SupplierVariantId, supplierCode, newProduct.Name!, code, now);
-                supplierProducts.Add(link);
-            }
-            else
-            {
-                link = existing;
-                link.LinkToNewProduct(newProduct.Name!, code, now);
-            }
-
+            link = AddOrRelink(
+                existing,
+                () => SupplierProduct.ForNewProduct(
+                    command.TenantId, command.SupplierId, command.SupplierVariantId, supplierCode, newProduct.Name!, code, now),
+                row => row.LinkToNewProduct(newProduct.Name!, code, now));
             changed = "newProduct";
         }
 

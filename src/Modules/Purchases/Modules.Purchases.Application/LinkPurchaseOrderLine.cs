@@ -271,7 +271,8 @@ public sealed class LinkPurchaseOrderLineHandler(
     {
         try
         {
-            return await catalogWriter.CreateVariantAsync(tenantId, code, name, order.Currency, line.ConfirmedUnitCost, now, cancellationToken);
+            return await catalogWriter.CreateVariantAsync(
+                new PurchasesCatalogDraft(tenantId, code, name, order.Currency, line.ConfirmedUnitCost, now), cancellationToken);
         }
         catch (BuildingBlocks.Domain.DomainException exception) when (exception.Code == PurchasesErrorCodes.OwnCodeTaken)
         {

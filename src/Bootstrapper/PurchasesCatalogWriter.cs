@@ -33,23 +33,17 @@ internal sealed class PurchasesCatalogWriter(PurchasesDbContext purchases, IServ
 
     // Tarjetas 611 y 613: sin la búsqueda por código. Un código en uso falla con catalog.product.code_taken (la regla del dominio o el
     // índice único) en vez de reutilizar ese producto, que es el cruce que el vínculo evita.
-    public async Task<PurchasesCatalogEntry> CreateVariantAsync(
-        Guid tenantId,
-        string code,
-        string name,
-        string currency,
-        decimal? unitCost,
-        DateTimeOffset now,
-        CancellationToken cancellationToken)
+    public async Task<PurchasesCatalogEntry> CreateVariantAsync(PurchasesCatalogDraft draft, CancellationToken cancellationToken)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(code);
+        ArgumentNullException.ThrowIfNull(draft);
+        ArgumentException.ThrowIfNullOrWhiteSpace(draft.Code);
         var transaction = purchases.Database.CurrentTransaction
             ?? throw new InvalidOperationException("A purchases catalog write must run inside the purchases transaction.");
 
         await transaction.CreateSavepointAsync(Savepoint, cancellationToken);
         try
         {
-            var entry = await WriteAsync(transaction, tenantId, code.Trim(), name, currency, unitCost, now, cancellationToken);
+            var entry = await WriteAsync(transaction, draft with { Code = draft.Code.Trim() }, cancellationToken);
             await transaction.ReleaseSavepointAsync(Savepoint, cancellationToken);
             return entry;
         }
@@ -63,12 +57,7 @@ internal sealed class PurchasesCatalogWriter(PurchasesDbContext purchases, IServ
 
     private async Task<PurchasesCatalogEntry> WriteAsync(
         IDbContextTransaction transaction,
-        Guid tenantId,
-        string code,
-        string name,
-        string currency,
-        decimal? unitCost,
-        DateTimeOffset now,
+        PurchasesCatalogDraft draft,
         CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
@@ -77,7 +66,7 @@ internal sealed class PurchasesCatalogWriter(PurchasesDbContext purchases, IServ
         await catalog.Database.UseTransactionAsync(transaction.GetDbTransaction(), cancellationToken);
         var writer = scope.ServiceProvider.GetRequiredService<IExternalProductWriter>();
 
-        var productName = string.IsNullOrWhiteSpace(name) ? code : name.Trim();
+        var productName = string.IsNullOrWhiteSpace(draft.Name) ? draft.Code : draft.Name.Trim();
         if (productName.Length > Product.NameMaxLength)
         {
             productName = productName[..Product.NameMaxLength].TrimEnd();
@@ -85,16 +74,17 @@ internal sealed class PurchasesCatalogWriter(PurchasesDbContext purchases, IServ
 
         var result = await writer.CreateAsync(
             new ExternalProductDraft(
-                tenantId,
+                draft.TenantId,
                 Source: null,
                 productName,
                 IsActive: true,
                 TaxRateId: null,
-                currency,
+                draft.Currency,
                 Options: [],
-                [new ExternalVariantDraft(VariantKey, code, Barcode: null, OptionValues: [], Price: null, Cost: unitCost > 0m ? unitCost : null)],
+                [new ExternalVariantDraft(
+                    VariantKey, draft.Code, Barcode: null, OptionValues: [], Price: null, Cost: draft.UnitCost > 0m ? draft.UnitCost : null)],
                 ActorId: Guid.Empty,
-                now),
+                draft.OccurredAt),
             cancellationToken);
         return new PurchasesCatalogEntry(result.VariantIdsByKey[VariantKey], Created: true, result.ProductId);
     }

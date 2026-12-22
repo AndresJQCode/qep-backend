@@ -220,6 +220,11 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   confirmada). Dos personas a la vez: la versión de la orden y el índice único del vínculo deciden; el handler atrapa
   `RequestConcurrencyException`, `SupplierProductLinkConflictException` y `OwnCodeTakenException` **fuera** de la transacción y relee el
   vínculo (409 con su producto si es otro del pedido, 412 si es el mismo).
+- **Los vínculos que deja o completa la confirmación no emiten `purchases.supplier_product.linked`** (tarjeta 627, decisión: esa acción
+  registra sólo los que hace una persona). La confirmación ya audita `purchases.order.confirmed` y crear el producto audita
+  `catalog.product.created`, las dos firmadas por el sistema, así que otra entrada no dice quién decidió; el vínculo pendiente que se
+  completa ya se auditó cuando la persona lo eligió, y su rastro queda en `purchases.supplier_products` (`created_at`, `updated_at`) y
+  en la línea (`created_in_catalog`). **No la agregues al aplicador:** emitirla cambia el contrato de auditoría y lo decide el owner.
 - **`stock` de `link-candidates` es `null` sin `wms.stock.read`, con `wms` apagado o si el producto no maneja inventario** (tarjeta 611):
   `null` ya no distingue «sin inventario» de «sin permiso», así que la pantalla no debe leerlo como «no maneja inventario». Con
   inventario y sin saldo es `0`. El permiso se repite como literal (`ListLinkCandidatesHandler.StockReadPermission`) porque Compras no

@@ -155,9 +155,22 @@ public interface IPurchasesProductImages
 }
 
 /// <summary>
+/// El producto que el vínculo de un producto del mayorista pide crear en el catálogo del comprador (tarjetas 613 y 627): lo que viaja
+/// junto desde el aplicador y el handler de vincular hasta el adaptador. Lleva el tenant y la fecha porque así se traduce al borrador
+/// de Catalog.
+/// </summary>
+public sealed record PurchasesCatalogDraft(
+    Guid TenantId,
+    string Code,
+    string Name,
+    string Currency,
+    decimal? UnitCost,
+    DateTimeOffset OccurredAt);
+
+/// <summary>
 /// El catálogo del comprador para el vínculo de un producto del mayorista (D-18, tarjetas 611 y 613); adaptador en Bootstrapper sobre
-/// Catalog. Crea el producto sin precio de venta, sin categoría ni tasa, con costo <c>unitCost</c> sin IVA sólo si es mayor que 0.
-/// <b>Nunca busca por código ni reutiliza un producto</b>: emparejar por código fue el cruce que el vínculo evita.
+/// Catalog. Crea el producto sin precio de venta, sin categoría ni tasa, con costo <see cref="PurchasesCatalogDraft.UnitCost"/> sin IVA
+/// sólo si es mayor que 0. <b>Nunca busca por código ni reutiliza un producto</b>: emparejar por código fue el cruce que el vínculo evita.
 /// <para>Exige la transacción de Compras abierta (la abre el procesador del inbox o el handler de vincular). Una falla (índice único
 /// en carrera, nombre o código largo) lanza: quien llama la registra y sigue (ruling X2) o la responde, así que el adaptador no puede
 /// dejar la transacción abortada ni la entidad fallida en el rastreador (punto de guardado por llamada).</para>
@@ -168,14 +181,7 @@ public interface IPurchasesCatalogWriter
     /// Crea el producto de un vínculo con el código elegido, <b>sin buscar antes por código</b>: un código que ya usa otro producto
     /// lanza <c>catalog.product.code_taken</c> (<c>DomainException</c>) en vez de reutilizarlo.
     /// </summary>
-    Task<PurchasesCatalogEntry> CreateVariantAsync(
-        Guid tenantId,
-        string code,
-        string name,
-        string currency,
-        decimal? unitCost,
-        DateTimeOffset now,
-        CancellationToken cancellationToken);
+    Task<PurchasesCatalogEntry> CreateVariantAsync(PurchasesCatalogDraft draft, CancellationToken cancellationToken);
 }
 
 /// <summary>
