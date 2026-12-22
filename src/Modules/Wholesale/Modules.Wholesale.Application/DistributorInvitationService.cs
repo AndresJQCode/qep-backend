@@ -109,6 +109,7 @@ public sealed partial class DistributorInvitationService(
     {
         var distributor = await FindByTokenAsync(token, cancellationToken);
         EnsurePending(distributor, clock.UtcNow);
+        DistributorInvitedEmail.Ensure(distributor, userEmail);
 
         var administered = await ownership.ListAdministeredActiveTenantsAsync(userId, cancellationToken);
         var linked = await distributors.LinkedTenantIdsAsync(distributor.TenantId, cancellationToken);
@@ -153,6 +154,10 @@ public sealed partial class DistributorInvitationService(
             {
                 throw WholesaleConflicts.InvitationExpired();
             }
+
+            // Spec 598: sólo la cuenta del correo invitado. Dentro del bucle, para que la relectura tras perder la marca vuelva a
+            // compararlo con el correo que dejó el mayorista; antes de cualquier escritura.
+            DistributorInvitedEmail.Ensure(distributor, userEmail);
 
             // 4
             var wholesaler = new TenantId(distributor.TenantId);

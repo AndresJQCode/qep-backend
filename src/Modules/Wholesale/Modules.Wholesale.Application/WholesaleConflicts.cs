@@ -109,6 +109,12 @@ internal static class WholesaleConflicts
     public static RequestForbiddenException RelationshipInactive() =>
         new(WholesaleErrorCodes.RelationshipInactive, "The wholesaler blocked this relationship.");
 
+    /// <summary>Spec 598: la cuenta no es la del correo invitado. El mensaje es fijo y sin correos: sale como <c>detail</c> y se
+    /// guarda en <c>platform.request_failures</c>.</summary>
+    public static RequestForbiddenException InvitationEmailMismatch() =>
+        new(WholesaleErrorCodes.InvitationEmailMismatch,
+            "Esta invitación es para otro correo. Entra con la cuenta del correo invitado.");
+
     public static RequestForbiddenException NotTenantOwner() =>
         new(WholesaleErrorCodes.InvitationNotTenantOwner, "Only an owner or admin of the organization can link it.");
 
