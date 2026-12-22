@@ -200,8 +200,8 @@ function Get-ThreadArguments {
     return @("--", "xUnit.MaxParallelThreads=$MaxThreads")
 }
 
-# Los argumentos de `dotnet test` de un proyecto de la suite. Todo lo que empieza en «--» (los hilos de xUnit) va al
-# final: `dotnet test` pasa lo que sigue a «--» al ejecutor de pruebas y descarta un `-e DOCKER_HOST=...` que llegue
+# Los argumentos de `dotnet test` de un proyecto de la suite. El separador «--» y lo que le sigue (los hilos de xUnit) van
+# al final: `dotnet test` pasa lo que sigue a «--» al ejecutor de pruebas y descarta un `-e DOCKER_HOST=...` que llegue
 # después, y Testcontainers cae a Docker Desktop sin avisar.
 function Get-SuiteTestArguments {
     param([string[]]$Base, [string[]]$Hang = @(), [string[]]$Threads = @(), $Containers)

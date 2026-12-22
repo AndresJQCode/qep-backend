@@ -300,7 +300,8 @@ try {
 }
 finally { Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue }
 
-# Lo que empieza en «--» va al final: `dotnet test` ignora un `-e` que llega después de «--» y Testcontainers cae a Docker Desktop.
+# El separador «--» y lo que le sigue van al final: `dotnet test` ignora un `-e` que llega después de «--»
+# y Testcontainers cae a Docker Desktop.
 $base = @("test", "p.csproj", "--no-build")
 $hangArgs = @("--blame-hang-timeout", "5m")
 $withThreads = Get-SuiteTestArguments -Base $base -Hang $hangArgs -Threads @("--", "xUnit.MaxParallelThreads=4") -Containers $kiri
