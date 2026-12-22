@@ -128,6 +128,21 @@ public sealed class UnassignedAlertWorkerTests : IAsyncLifetime
         Assert.True(await HasUnassignedSinceAsync(stale));
     }
 
+    // Card 599: a tenant with no row in tenancy.tenants (only the dev stub) has no module set, and that does not block: the worker still
+    // processes it (here, the heal marks the unmarked ticket), same as TenantModuleGuard.
+    [Fact]
+    public async Task ATenantWithoutAModuleSetIsStillProcessed()
+    {
+        var tenant = Guid.Parse(NewTenantId());
+        await EnableAlertAsync(tenant, hours: 4, schedule: null, [Guid.CreateVersion7()], T0.AddDays(-7));
+        var ticket = await UnassignedTicketAsync(tenant, T0);
+        await ExecuteAsync(Factory, "UPDATE support.tickets SET unassigned_since = NULL WHERE id = @id", ("id", ticket.Id.Value));
+
+        await RunAsync(T0.AddHours(2));
+
+        Assert.True(await HasUnassignedSinceAsync(ticket));
+    }
+
     [Fact]
     public async Task ATicketAssignedBeforeTheThresholdDoesNotAlert()
     {
