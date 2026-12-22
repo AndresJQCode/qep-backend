@@ -19,6 +19,18 @@ public sealed class ProjectApprovalTokensTests
             Convert.ToHexStringLower(ProjectApprovalTokens.HashOf("abc")));
     }
 
+    // Token de formato actual (bytes 0xE0..0xFF, con `-` y `_`) y su SHA-256, calculados fuera de QEP: los enlaces ya enviados siguen abriendo.
+    [Fact]
+    public void AnAlreadyIssuedTokenKeepsItsShapeAndHash()
+    {
+        const string token = "4OHi4-Tl5ufo6err7O3u7_Dx8vP09fb3-Pn6-_z9_v8";
+
+        Assert.True(ProjectApprovalTokens.IsWellFormed(token));
+        Assert.Equal(
+            "d90bad97384181273203dd0f8cc30e16a817bef7a51b026eb6bf0a7fcba3312a",
+            Convert.ToHexStringLower(ProjectApprovalTokens.HashOf(token)));
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]
