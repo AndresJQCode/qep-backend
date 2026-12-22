@@ -48,16 +48,29 @@ public sealed class ProjectChargeInvoicePaymentHandlerTests
             context, new FakeTenantModules(), _projects, new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP")), Writer(context));
     }
 
-    private SetProjectChargeInvoiceHandler InvoiceHandler()
+    private SetProjectChargeInvoiceHandler InvoiceHandler(FakeExecutionContext? context = null)
     {
-        var context = Context();
+        context ??= Context();
         return new(context, new FakeTenantModules(), _projects, Writer(context), new SetProjectChargeInvoiceValidator());
     }
 
-    private RemoveProjectChargeInvoiceHandler RemoveInvoiceHandler()
+    private RemoveProjectChargeInvoiceHandler RemoveInvoiceHandler(FakeExecutionContext? context = null)
     {
-        var context = Context();
+        context ??= Context();
         return new(context, new FakeTenantModules(), _projects, Writer(context), new RemoveProjectChargeInvoiceValidator());
+    }
+
+    private SetProjectChargePaymentHandler PaymentHandler(FakeExecutionContext? context = null, DateTimeOffset? now = null)
+    {
+        context ??= Context();
+        return new(
+            context, new FakeTenantModules(), new FakeTenantClock(now ?? Now), _projects, Writer(context), new SetProjectChargePaymentValidator());
+    }
+
+    private RemoveProjectChargePaymentHandler RemovePaymentHandler(FakeExecutionContext? context = null)
+    {
+        context ??= Context();
+        return new(context, new FakeTenantModules(), _projects, Writer(context));
     }
 
     private Project ProjectWithPlan()
@@ -183,5 +196,183 @@ public sealed class ProjectChargeInvoicePaymentHandlerTests
         Assert.Equal("FV-1024", charge.InvoiceNumber);
         Assert.Equal(entriesBefore, _audit.Entries.Count);
         Assert.Equal(invoiced.Id, charge.Id);
+    }
+
+    private Task<ProjectChargeDto> PayAsync(Project project, ProjectChargeDto charge, DateOnly? paidOn = null, string? note = null) =>
+        PaymentHandler().HandleAsync(
+            new SetProjectChargePaymentCommand(
+                Tenant, project.Id, charge.Id, charge.Version, new SetProjectChargePaymentRequest(paidOn ?? PaidOn, note)),
+            CancellationToken.None);
+
+    [Fact]
+    public async Task ThePaymentOfTheAdvanceNeedsItsInvoice()
+    {
+        var project = ProjectWithPlan();
+        var advance = await MarkAsync(project);
+
+        var withoutInvoice = await Assert.ThrowsAsync<ProjectsDomainException>(() => PayAsync(project, advance));
+        var paid = await PayAsync(project, await InvoiceAsync(project, advance), note: "  Transferencia  ");
+
+        Assert.Equal("projects.charge.not_invoiced", withoutInvoice.Code);
+        Assert.Equal("Paid", paid.Status);
+        Assert.Equal(new ProjectChargePaymentDto(PaidOn, "Transferencia"), paid.Payment);
+        Assert.Equal(new ProjectChargeInvoiceDto("FV-1024", IssuedOn), paid.Invoice);
+        Assert.Equal(3, paid.Version);
+        Assert.Equal(
+            ["projects.charge.created", "projects.charge.invoice_set", "projects.charge.payment_set"],
+            _audit.Entries.Select(entry => entry.Action));
+        Assert.Equal((Tenant, "projects.charge.payment_set", "charge", advance.Id.ToString(), "success"), _audit.Entries[^1]);
+        // Nombres de campos, nunca la fecha ni la nota.
+        Assert.All(_audit.ChangedFields[^1], field => Assert.Matches("^[a-zA-Z]+$", field));
+        Assert.DoesNotContain("Transferencia", _audit.ChangedFields[^1]);
+    }
+
+    [Fact]
+    public async Task TodayIsTheOneOfTheTenant()
+    {
+        var project = ProjectWithPlan();
+        var invoiced = await InvoiceAsync(project, await MarkAsync(project));
+        // 2026-12-23T03:00Z son las 22:00 del 22 de diciembre en Bogotá (UTC−5): el 23 todavía es mañana.
+        var lateNight = new DateTimeOffset(2026, 12, 23, 3, 0, 0, TimeSpan.Zero);
+        SetProjectChargePaymentCommand Command(DateOnly day) =>
+            new(Tenant, project.Id, invoiced.Id, invoiced.Version, new SetProjectChargePaymentRequest(day, null));
+
+        var tomorrow = await Assert.ThrowsAsync<ProjectsDomainException>(() =>
+            PaymentHandler(now: lateNight).HandleAsync(Command(new DateOnly(2026, 12, 23)), CancellationToken.None));
+        var today = await PaymentHandler(now: lateNight).HandleAsync(Command(new DateOnly(2026, 12, 22)), CancellationToken.None);
+
+        Assert.Equal("validation.failed", tomorrow.Code);
+        Assert.Equal(["PaidOn"], tomorrow.FieldErrors.Keys);
+        Assert.Equal("Paid", today.Status);
+        Assert.Equal(new DateOnly(2026, 12, 22), today.Payment!.PaidOn);
+    }
+
+    [Fact]
+    public async Task RemovingThePaymentLeavesTheChargeInvoicedAndIsAudited()
+    {
+        var project = ProjectWithPlan();
+        var paid = await PayAsync(project, await InvoiceAsync(project, await MarkAsync(project)), note: "Transferencia");
+
+        var invoiced = await RemovePaymentHandler().HandleAsync(
+            new RemoveProjectChargePaymentCommand(Tenant, project.Id, paid.Id, paid.Version), CancellationToken.None);
+        var again = await RemovePaymentHandler().HandleAsync(
+            new RemoveProjectChargePaymentCommand(Tenant, project.Id, invoiced.Id, invoiced.Version), CancellationToken.None);
+
+        Assert.Equal("Invoiced", invoiced.Status);
+        Assert.Null(invoiced.Payment);
+        Assert.Equal(new ProjectChargeInvoiceDto("FV-1024", IssuedOn), invoiced.Invoice);
+        Assert.Equal(4, invoiced.Version);
+        // Quitarlo otra vez responde 200 sin cambios: ni versión nueva ni auditoría.
+        Assert.Equal(4, again.Version);
+        Assert.Equal("Invoiced", again.Status);
+        Assert.Equal(
+            ["projects.charge.created", "projects.charge.invoice_set", "projects.charge.payment_set", "projects.charge.payment_removed"],
+            _audit.Entries.Select(entry => entry.Action));
+        Assert.All(_audit.ChangedFields[^1], field => Assert.Matches("^[a-zA-Z]+$", field));
+    }
+
+    [Fact]
+    public async Task AStaleVersionIsAConflictInTheFourCommands()
+    {
+        var project = ProjectWithPlan();
+        var invoiced = await InvoiceAsync(project, await MarkAsync(project));
+        var stale = invoiced.Version + 1;
+        var entriesBefore = _audit.Entries.Count;
+
+        var errors = new List<RequestConcurrencyException>
+        {
+            await Assert.ThrowsAsync<RequestConcurrencyException>(() => InvoiceHandler().HandleAsync(
+                new SetProjectChargeInvoiceCommand(Tenant, project.Id, invoiced.Id, stale, new SetProjectChargeInvoiceRequest("FV-1025", IssuedOn)),
+                CancellationToken.None)),
+            await Assert.ThrowsAsync<RequestConcurrencyException>(() => RemoveInvoiceHandler().HandleAsync(
+                new RemoveProjectChargeInvoiceCommand(Tenant, project.Id, invoiced.Id, stale, new RemoveProjectChargeInvoiceRequest("Motivo")),
+                CancellationToken.None)),
+            await Assert.ThrowsAsync<RequestConcurrencyException>(() => PaymentHandler().HandleAsync(
+                new SetProjectChargePaymentCommand(Tenant, project.Id, invoiced.Id, stale, new SetProjectChargePaymentRequest(PaidOn, null)),
+                CancellationToken.None)),
+            await Assert.ThrowsAsync<RequestConcurrencyException>(() => RemovePaymentHandler().HandleAsync(
+                new RemoveProjectChargePaymentCommand(Tenant, project.Id, invoiced.Id, stale), CancellationToken.None)),
+        };
+
+        Assert.All(errors, error => Assert.Equal("concurrency.conflict", error.Code));
+        var charge = Assert.Single(_charges.Stored);
+        Assert.Equal(ProjectChargeStatus.Invoiced, charge.Status);
+        Assert.Equal("FV-1024", charge.InvoiceNumber);
+        Assert.Equal(2, charge.Version);
+        Assert.Equal(entriesBefore, _audit.Entries.Count);
+    }
+
+    [Fact]
+    public async Task AChargeOfAnotherProjectIsNotFoundInTheFourCommands()
+    {
+        var project = ProjectWithPlan();
+        var other = Project.CreateBlank(Tenant, "Mantenimiento", MemberId, ClientId, "Verde Esencial S.A.S.", DateTimeOffset.UtcNow);
+        _projects.Add(other);
+        var charge = await MarkAsync(project);
+        var unknown = Guid.CreateVersion7();
+
+        var errors = new List<ResourceNotFoundException>
+        {
+            await Assert.ThrowsAsync<ResourceNotFoundException>(() => InvoiceHandler().HandleAsync(
+                new SetProjectChargeInvoiceCommand(Tenant, other.Id, charge.Id, 1, new SetProjectChargeInvoiceRequest("FV-1024", IssuedOn)),
+                CancellationToken.None)),
+            await Assert.ThrowsAsync<ResourceNotFoundException>(() => RemoveInvoiceHandler().HandleAsync(
+                new RemoveProjectChargeInvoiceCommand(Tenant, project.Id, unknown, 1, new RemoveProjectChargeInvoiceRequest("Motivo")),
+                CancellationToken.None)),
+            await Assert.ThrowsAsync<ResourceNotFoundException>(() => PaymentHandler().HandleAsync(
+                new SetProjectChargePaymentCommand(Tenant, other.Id, charge.Id, 1, new SetProjectChargePaymentRequest(PaidOn, null)),
+                CancellationToken.None)),
+            await Assert.ThrowsAsync<ResourceNotFoundException>(() => RemovePaymentHandler().HandleAsync(
+                new RemoveProjectChargePaymentCommand(Tenant, project.Id, unknown, 1), CancellationToken.None)),
+        };
+
+        Assert.All(errors, error => Assert.Equal("projects.charge.not_found", error.Code));
+        Assert.Equal(ProjectChargeStatus.Confirmed, Assert.Single(_charges.Stored).Status);
+    }
+
+    [Fact]
+    public async Task WithoutBillingManageOrInAnotherTenantNothingChanges()
+    {
+        var project = ProjectWithPlan();
+        var charge = await MarkAsync(project);
+        var noPermission = new FakeExecutionContext(Tenant, ProjectsPermissions.Read, ProjectsPermissions.Manage, ProjectsPermissions.Work);
+        var otherTenant = new FakeExecutionContext(Guid.Parse("01900000-0000-7000-8000-0000000000ff"), ProjectsPermissions.BillingManage);
+        var invoice = new SetProjectChargeInvoiceRequest("FV-1024", IssuedOn);
+        var remove = new RemoveProjectChargeInvoiceRequest("Motivo");
+        var payment = new SetProjectChargePaymentRequest(PaidOn, null);
+        var entriesBefore = _audit.Entries.Count;
+        var results = new List<RequestForbiddenException>();
+
+        foreach (var context in new[] { noPermission, otherTenant })
+        {
+            results.Add(await Assert.ThrowsAsync<RequestForbiddenException>(() => InvoiceHandler(context).HandleAsync(
+                new SetProjectChargeInvoiceCommand(Tenant, project.Id, charge.Id, 1, invoice), CancellationToken.None)));
+            results.Add(await Assert.ThrowsAsync<RequestForbiddenException>(() => RemoveInvoiceHandler(context).HandleAsync(
+                new RemoveProjectChargeInvoiceCommand(Tenant, project.Id, charge.Id, 1, remove), CancellationToken.None)));
+            results.Add(await Assert.ThrowsAsync<RequestForbiddenException>(() => PaymentHandler(context).HandleAsync(
+                new SetProjectChargePaymentCommand(Tenant, project.Id, charge.Id, 1, payment), CancellationToken.None)));
+            results.Add(await Assert.ThrowsAsync<RequestForbiddenException>(() => RemovePaymentHandler(context).HandleAsync(
+                new RemoveProjectChargePaymentCommand(Tenant, project.Id, charge.Id, 1), CancellationToken.None)));
+        }
+
+        Assert.Equal(8, results.Count);
+        Assert.All(results, error => Assert.Equal("authorization.denied", error.Code));
+        Assert.Equal(ProjectChargeStatus.Confirmed, Assert.Single(_charges.Stored).Status);
+        Assert.Equal(entriesBefore, _audit.Entries.Count);
+    }
+
+    [Fact]
+    public async Task APausedProjectCanBeInvoicedAndPaid()
+    {
+        var project = ProjectWithPlan();
+        var marked = await MarkAsync(project);
+        project.Pause(MemberId, Now);
+        var versionBefore = project.Version;
+
+        var paid = await PayAsync(project, await InvoiceAsync(project, marked));
+
+        Assert.Equal("Paid", paid.Status);
+        Assert.Equal(ProjectStatus.Paused, project.Status);
+        Assert.Equal(versionBefore, project.Version);
     }
 }

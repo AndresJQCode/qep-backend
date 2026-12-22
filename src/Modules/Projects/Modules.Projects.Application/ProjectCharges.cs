@@ -186,6 +186,10 @@ public sealed class ProjectChargeWriter(
     private static readonly string[] InvoiceRemovedFields =
         ["status", "invoiceNumber", "invoiceIssuedOn", "invoiceSource", "invoiceRemovedReason", "invoiceRemovedAt"];
 
+    private static readonly string[] PaymentSetFields = ["status", "paidOn", "paymentNote"];
+
+    private static readonly string[] PaymentRemovedFields = ["status", "paidOn", "paymentNote"];
+
     public Task<ProjectChargeDto> MarkAsync(
         Guid tenantId, Project project, ProjectChargeTarget target, CancellationToken cancellationToken) =>
         CreateUnderLockAsync(
@@ -318,6 +322,39 @@ public sealed class ProjectChargeWriter(
             },
             ProjectsAuditActions.ChargeInvoiceRemoved,
             InvoiceRemovedFields,
+            cancellationToken);
+
+    /// <summary>Marca o corrige el pago. <paramref name="today"/> es el «hoy» de la zona de la empresa; la fecha futura la rechaza el agregado.</summary>
+    public Task<ProjectChargeDto> SetPaymentAsync(
+        Guid tenantId,
+        Project project,
+        Guid chargeId,
+        long expectedVersion,
+        DateOnly paidOn,
+        string? note,
+        DateOnly today,
+        CancellationToken cancellationToken) =>
+        ChangeChargeAsync(
+            tenantId,
+            project,
+            chargeId,
+            expectedVersion,
+            (charge, now) => charge.SetPayment(paidOn, note, today, now),
+            ProjectsAuditActions.ChargePaymentSet,
+            PaymentSetFields,
+            cancellationToken);
+
+    /// <summary>Quita el pago; si el cobro ya estaba facturado y sin pago no cambia nada y no audita.</summary>
+    public Task<ProjectChargeDto> RemovePaymentAsync(
+        Guid tenantId, Project project, Guid chargeId, long expectedVersion, CancellationToken cancellationToken) =>
+        ChangeChargeAsync(
+            tenantId,
+            project,
+            chargeId,
+            expectedVersion,
+            (charge, now) => charge.RemovePayment(now),
+            ProjectsAuditActions.ChargePaymentRemoved,
+            PaymentRemovedFields,
             cancellationToken);
 
     /// <summary>

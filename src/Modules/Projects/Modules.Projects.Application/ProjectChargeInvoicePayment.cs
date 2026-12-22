@@ -11,6 +11,12 @@ public sealed record SetProjectChargeInvoiceCommand(
 public sealed record RemoveProjectChargeInvoiceCommand(
     Guid TenantId, Guid ProjectId, Guid ChargeId, long ExpectedVersion, RemoveProjectChargeInvoiceRequest Request) : ICommand<ProjectChargeDto>;
 
+public sealed record SetProjectChargePaymentCommand(
+    Guid TenantId, Guid ProjectId, Guid ChargeId, long ExpectedVersion, SetProjectChargePaymentRequest Request) : ICommand<ProjectChargeDto>;
+
+public sealed record RemoveProjectChargePaymentCommand(Guid TenantId, Guid ProjectId, Guid ChargeId, long ExpectedVersion)
+    : ICommand<ProjectChargeDto>;
+
 /// <summary>El cuerpo de <c>PUT …/invoice</c>: el número de la factura hecha por fuera y su fecha. Los dos son obligatorios.</summary>
 public sealed record SetProjectChargeInvoiceRequest(string? Number, DateOnly? IssuedOn);
 
@@ -125,5 +131,68 @@ public sealed class RemoveProjectChargeInvoiceHandler(
 
         return await writer.RemoveInvoiceAsync(
             command.TenantId, project, command.ChargeId, command.ExpectedVersion, command.Request.Reason!, cancellationToken);
+    }
+}
+
+/// <summary>
+/// Marca o corrige el pago de un cobro (spec 2026-12-22, tarjeta 635). El endpoint exige <c>If-Match</c> (428) antes del handler. Orden: permiso
+/// de cobros (403), validador (422 <c>validation.failed</c> en <c>paidOn</c> o <c>note</c>), proyecto 404, cobro 404, versión distinta 412 y el
+/// agregado: uno sin facturar es 422 <c>not_invoiced</c> (también el del anticipo) y, después del estado, una fecha posterior a «hoy» es 422
+/// <c>validation.failed</c> en <c>paidOn</c>. «Hoy» es el de la zona de la empresa (<see cref="ITenantClock"/>, nunca la fecha de la máquina).
+/// Los mismos valores responden 200 sin versión nueva ni auditoría. Se paga con el proyecto pausado. Responde 200 con el cobro.
+/// </summary>
+public sealed class SetProjectChargePaymentHandler(
+    IExecutionContext executionContext,
+    ITenantModules tenantModules,
+    ITenantClock tenantClock,
+    IProjectRepository projects,
+    ProjectChargeWriter writer,
+    IValidator<SetProjectChargePaymentRequest> validator)
+    : ICommandHandler<SetProjectChargePaymentCommand, ProjectChargeDto>
+{
+    public async Task<ProjectChargeDto> HandleAsync(SetProjectChargePaymentCommand command, CancellationToken cancellationToken)
+    {
+        await ProjectsAuthorization.EnsureAsync(
+            executionContext, tenantModules, command.TenantId, ProjectsPermissions.BillingManage, cancellationToken);
+        await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
+
+        var project = await projects.FindAsync(command.TenantId, command.ProjectId, cancellationToken)
+            ?? throw ProjectsNotFound.Project(command.ProjectId);
+        var calendar = await tenantClock.GetAsync(command.TenantId, cancellationToken);
+
+        // El validador ya garantizó que la fecha no es nula.
+        return await writer.SetPaymentAsync(
+            command.TenantId,
+            project,
+            command.ChargeId,
+            command.ExpectedVersion,
+            command.Request.PaidOn!.Value,
+            command.Request.Note,
+            calendar.Today,
+            cancellationToken);
+    }
+}
+
+/// <summary>
+/// Quita el pago de un cobro (spec 2026-12-22, tarjeta 635): sin cuerpo y con el mismo orden que <see cref="SetProjectChargePaymentHandler"/>.
+/// Un cobro <c>Paid</c> vuelve a <c>Invoiced</c> con la misma factura; uno facturado y sin pago responde 200 sin cambios (ni versión nueva ni
+/// auditoría: ya está como se pidió); uno sin facturar, 422 <c>not_invoiced</c>. Responde 200 con el cobro.
+/// </summary>
+public sealed class RemoveProjectChargePaymentHandler(
+    IExecutionContext executionContext,
+    ITenantModules tenantModules,
+    IProjectRepository projects,
+    ProjectChargeWriter writer)
+    : ICommandHandler<RemoveProjectChargePaymentCommand, ProjectChargeDto>
+{
+    public async Task<ProjectChargeDto> HandleAsync(RemoveProjectChargePaymentCommand command, CancellationToken cancellationToken)
+    {
+        await ProjectsAuthorization.EnsureAsync(
+            executionContext, tenantModules, command.TenantId, ProjectsPermissions.BillingManage, cancellationToken);
+
+        var project = await projects.FindAsync(command.TenantId, command.ProjectId, cancellationToken)
+            ?? throw ProjectsNotFound.Project(command.ProjectId);
+
+        return await writer.RemovePaymentAsync(command.TenantId, project, command.ChargeId, command.ExpectedVersion, cancellationToken);
     }
 }
