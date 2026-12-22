@@ -2,6 +2,8 @@
 paths:
   - "src/Modules/Projects/**"
   - "tests/Modules/Projects/**"
+  - "src/Modules/Notifications/Modules.Notifications.Infrastructure/InApp/ProjectsInAppConsumer.cs"
+  - "src/Bootstrapper/ProjectBillingNoticeRecipients.cs"
 ---
 
 # Proyectos
@@ -78,3 +80,11 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   `ProjectChargeComposer.ActionsOf` sólo nombra las que dan `true`. Para decidir qué se permite no compares `Status` ni `InvoiceSource` (ni
   `InvoiceNumber is null`) en el composer ni en un handler (sumar totales por estado, como `ProjectBilling`, no es decidir), y una acción nueva empieza por su propiedad `Can…` (más su `Ignore` en `ProjectsDbContext`). Lo único que el
   composer sigue decidiendo es que el cobro anulado sea **el más reciente** de su hito o del soporte, porque necesita los demás cobros.
+- **El aviso del hito por fecha: los destinatarios salen del permiso, la clave es el cobro y no lleva montos** (spec `2026-12-22-project-milestone-due-notice-641-design.md`, tarjeta 641).
+  `ProjectsInAppConsumer` pregunta quién recibe el aviso a `IProjectBillingNoticeRecipients` (adaptador `ProjectBillingNoticeRecipients` de Bootstrapper, con
+  `ActiveMembersWithPermission` y `ProjectsPermissions.BillingManage`): nunca compares el rol `admin` ni leas `tenancy.memberships` desde Notifications, porque dejas
+  por fuera los roles propios que conceden el permiso. Lo pide en un scope propio por mensaje (`TenantRoleCatalog` recuerda los roles durante su scope) y **lanza** si
+  falla: un `catch` que devuelva vacío pierde el aviso sin rastro. Sin tope de destinatarios. La clave `project-milestone-due:{chargeId}` es el cobro, no el mensaje ni sólo
+  el `milestoneId` (los ids de hito se repiten entre cotizaciones). `data` lleva nombres y ninguna cifra: el permiso se revisa al crear el aviso, no al leerlo. El aviso no
+  se resuelve solo. Una prueba de destinatarios no usa un doble del puerto (seguiría en verde con el adaptador roto) y la de otra empresa necesita que esa empresa tenga a
+  alguien con el permiso.
