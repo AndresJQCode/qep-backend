@@ -331,10 +331,12 @@ public static class WholesaleInvitationEndpoints
                 token, userId, email, new LinkTenantChoice(request.TenantId!.Value), httpContext.TraceIdentifier, cancellationToken));
         }
 
-        // FindAsync y no RequirePendingAsync: repetir la aceptación ya hecha (D-16) tiene que seguir devolviendo el resultado.
-        // Los términos sólo se piden (y registran) con la invitación pendiente: una ya consumida o vencida responde su propio
-        // estado (409 para otra cuenta, el mismo resultado para quien la aceptó, 410), no un 422 de términos.
-        var summary = await invitations.FindAsync(token, cancellationToken);
+        // FindForAcceptanceAsync y no RequirePendingAsync: repetir la aceptación ya hecha (D-16) tiene que seguir devolviendo el
+        // resultado. Con la invitación pendiente compara el correo de la cuenta (spec 598: 403 email_mismatch) antes de pedir y
+        // registrar los términos, que se escriben en su propia conexión. Los términos sólo se piden con la invitación pendiente:
+        // una ya consumida o vencida responde su propio estado (409 para otra cuenta, el mismo resultado para quien la aceptó,
+        // 410), no un 422 de términos.
+        var summary = await invitations.FindForAcceptanceAsync(token, email, cancellationToken);
         if (string.Equals(summary.Status, PendingStatus, StringComparison.Ordinal))
         {
             await EnsureTermsAsync(userId, request.TermsVersion, termsAcceptances, cancellationToken);
