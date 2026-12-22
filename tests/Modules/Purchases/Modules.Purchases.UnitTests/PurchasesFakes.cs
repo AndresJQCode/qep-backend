@@ -57,12 +57,35 @@ internal sealed class FakeCatalogLookup : IPurchasesCatalogLookup
 {
     public Dictionary<Guid, PurchasesVariantRef> Variants { get; } = [];
 
-    public PurchasesVariantRef Add(string code, string name, decimal taxRatePercent, bool tracksInventory = true)
+    public PurchasesVariantRef Add(string code, string name, decimal taxRatePercent, bool tracksInventory = true, Guid? productId = null)
     {
-        var variant = new PurchasesVariantRef(Guid.CreateVersion7(), code, name, taxRatePercent, tracksInventory);
+        var variant = new PurchasesVariantRef(
+            Guid.CreateVersion7(), code, name, taxRatePercent, tracksInventory, productId ?? Guid.CreateVersion7());
         Variants[variant.VariantId] = variant;
         return variant;
     }
+
+    /// <summary>Los productos propios con sus variantes por posición (tarjeta 615). Un producto que no está es de otro tenant.</summary>
+    public Dictionary<Guid, List<PurchasesProductVariant>> Products { get; } = [];
+
+    /// <summary>Una variante de <paramref name="productId"/>, en la posición siguiente; <paramref name="optionsName"/> nulo = sin opciones.</summary>
+    public PurchasesVariantRef AddToProduct(
+        Guid productId, string code, string? optionsName = null, bool tracksInventory = true)
+    {
+        var variant = Add(code, "Producto " + code, 0m, tracksInventory, productId);
+        if (!Products.TryGetValue(productId, out var variants))
+        {
+            Products[productId] = variants = [];
+        }
+
+        variants.Add(new PurchasesProductVariant(variant.VariantId, optionsName, tracksInventory));
+        return variant;
+    }
+
+    public Task<IReadOnlyList<PurchasesProductVariant>?> FindProductVariantsAsync(
+        Guid tenantId, Guid productId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<PurchasesProductVariant>?>(
+            Products.TryGetValue(productId, out var variants) ? variants.ToList() : null);
 
     public Task<IReadOnlyDictionary<Guid, PurchasesVariantRef>> FindVariantsAsync(
         Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken)
@@ -179,8 +202,41 @@ internal sealed class FakeSupplierProductRepository : ISupplierProductRepository
         Task.FromResult<IReadOnlyList<SupplierProduct>>(
             Links
                 .Where(link => link.TenantId == tenantId && link.SupplierId == supplierId
-                    && supplierVariantIds.Contains(link.SupplierVariantId))
+                    && link.SupplierVariantId is { } id && supplierVariantIds.Contains(id))
                 .ToList());
+
+    public Task<SupplierProduct?> FindAsync(Guid tenantId, SupplierProductId id, CancellationToken cancellationToken) =>
+        Task.FromResult(Links.FirstOrDefault(link => link.TenantId == tenantId && link.Id == id));
+
+    public Task<SupplierProduct?> FindForUpdateAsync(Guid tenantId, SupplierProductId id, CancellationToken cancellationToken)
+    {
+        return FindAsync(tenantId, id, cancellationToken);
+    }
+
+    public Task<IReadOnlyList<SupplierProduct>> ListByVariantForUpdateAsync(
+        Guid tenantId, Guid variantId, CancellationToken cancellationToken)
+    {
+        return Task.FromResult<IReadOnlyList<SupplierProduct>>(
+            Links.Where(link => link.TenantId == tenantId && link.VariantId == variantId).OrderBy(link => link.Id.Value).ToList());
+    }
+
+    public Task<IReadOnlyList<SupplierProduct>> FindBySupplierVariantsForUpdateAsync(
+        Guid tenantId, Guid supplierId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken)
+    {
+        return Task.FromResult<IReadOnlyList<SupplierProduct>>(
+            Links
+                .Where(link => link.TenantId == tenantId && link.SupplierId == supplierId
+                    && link.VariantId is { } id && variantIds.Contains(id))
+                .OrderBy(link => link.Id.Value)
+                .ToList());
+    }
+
+    public Task LockVariantsAsync(Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken)
+    {
+        return Task.CompletedTask;
+    }
+
+    public void Remove(SupplierProduct link) => Links.Remove(link);
 
     public async Task<IReadOnlyList<SupplierProduct>> FindManyForUpdateAsync(
         Guid tenantId, Guid supplierId, IReadOnlyCollection<Guid> supplierVariantIds, CancellationToken cancellationToken)
@@ -206,6 +262,30 @@ internal sealed class FakeSupplierProductRepository : ISupplierProductRepository
     }
 
     public void Add(SupplierProduct link) => Links.Add(link);
+}
+
+/// <summary>
+/// Lo que el ledger del WMS dice que entró de cada proveedor (tarjeta 615). <see cref="WmsOn"/> apagado es el módulo <c>wms</c>
+/// apagado: el puerto devuelve <c>null</c>. Una pareja sin entradas no viene, como la consulta real.
+/// </summary>
+internal sealed class FakeReceiptsReader : IPurchasesReceiptsReader
+{
+    public bool WmsOn { get; set; } = true;
+
+    public Dictionary<(Guid SupplierId, Guid VariantId), decimal> Received { get; } = [];
+
+    /// <summary>Cada lectura, con las variantes pedidas: una por llamada, nunca una por variante.</summary>
+    public List<IReadOnlyCollection<Guid>> Requests { get; } = [];
+
+    public Task<IReadOnlyDictionary<(Guid SupplierId, Guid VariantId), decimal>?> SumReceivedAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken)
+    {
+        Requests.Add(variantIds.ToArray());
+        IReadOnlyDictionary<(Guid SupplierId, Guid VariantId), decimal>? found = WmsOn
+            ? Received.Where(pair => variantIds.Contains(pair.Key.VariantId)).ToDictionary(pair => pair.Key, pair => pair.Value)
+            : null;
+        return Task.FromResult(found);
+    }
 }
 
 /// <summary>

@@ -52,14 +52,19 @@ public sealed class LinkedPurchaseOrderHandlersTests
         _context, new FakeMembership(), new FakePurchasesClock(PurchaseOrderTestData.Now), _suppliers, _orders, _unitOfWork,
         _audit, _events, Composer(), _intake,
         new PurchaseOrderEmailDelivery(new FakePurchaseOrderEmail(), new FakePurchaseOrderDocumentBuilder(), _unitOfWork, _audit),
-        _receivingMode, new FakePurchasesSettingsRepository(), _catalog);
+        _receivingMode, new FakePurchasesSettingsRepository(), _catalog, CostRecorder());
+
+    // Una orden vinculada nunca registra costo: lo confirma el mayorista y su costo sale de su lista.
+    private SupplierCostRecorder CostRecorder() => new(_links, _catalog, new SupplierProductPreference(_links));
+
+    private readonly FakeSupplierProductRepository _links = new();
 
     private DeletePurchaseOrderHandler DeleteHandler() => new(
         _context, new FakeMembership(), new FakePurchasesClock(PurchaseOrderTestData.Now), _orders, _unitOfWork, _audit, _intake);
 
     private ConfirmPurchaseOrderHandler ConfirmHandler() => new(
         _context, new FakeMembership(), new FakePurchasesClock(PurchaseOrderTestData.Now), _orders, _unitOfWork, _audit,
-        Composer(), new ConfirmPurchaseOrderValidator());
+        CostRecorder(), Composer(), new ConfirmPurchaseOrderValidator());
 
     private static CreatePurchaseOrderCommand Create(params PurchaseOrderLineInput[] lines) =>
         new(TenantId, PurchaseOrderTestData.SupplierId, "COP", "Entregar en bodega", lines);

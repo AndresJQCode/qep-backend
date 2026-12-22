@@ -45,6 +45,18 @@ internal sealed class PurchasesUnitOfWork(PurchasesDbContext dbContext) : IPurch
         {
             throw new SupplierProductLinkConflictException(exception);
         }
+        // Tarjeta 615: un proveedor externo tiene un solo vínculo por variante propia. Choca igual que el del mayorista: 409.
+        catch (DbUpdateException exception) when (IsUniqueViolation(exception, PurchasesDbContext.SupplierProductExternalIndex))
+        {
+            throw new SupplierProductLinkConflictException(exception);
+        }
+        // Tarjeta 615, CA-2: dos preferidos de la misma variante (el candado de la variante lo evita; el índice es la última red).
+        // Es la misma respuesta que una versión vieja: quien recibe el 412 relee la lista y elige otra vez, nunca un 500.
+        catch (DbUpdateException exception) when (IsUniqueViolation(exception, PurchasesDbContext.SupplierProductPreferredIndex))
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict", "Another supplier was marked as the preferred one at the same time.", exception);
+        }
         // El código propio que eligió otro vínculo pendiente: se marca en el campo del código.
         catch (DbUpdateException exception) when (IsUniqueViolation(exception, PurchasesDbContext.SupplierProductNewCodeIndex))
         {

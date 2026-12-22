@@ -71,6 +71,20 @@ internal sealed class FakePurchaseOrderRepository : IPurchaseOrderRepository
         IReadOnlyCollection<Guid>? supplierIdsMatchingSearch,
         CancellationToken cancellationToken) =>
         throw new NotSupportedException();
+
+    /// <summary>Lo comprado por proveedor y variante que devuelve <see cref="SummarizePurchasesAsync"/> (tarjeta 615).</summary>
+    public List<PurchaseSummary> Summaries { get; } = [];
+
+    /// <summary>Cada lectura del resumen, con las variantes pedidas: una por llamada, nunca una por variante.</summary>
+    public List<IReadOnlyCollection<Guid>> SummaryRequests { get; } = [];
+
+    public Task<IReadOnlyList<PurchaseSummary>> SummarizePurchasesAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken)
+    {
+        SummaryRequests.Add(variantIds.ToArray());
+        return Task.FromResult<IReadOnlyList<PurchaseSummary>>(
+            Summaries.Where(summary => variantIds.Contains(summary.VariantId)).ToList());
+    }
 }
 
 internal sealed class FakePurchaseOrderNumbers : IPurchaseOrderNumberGenerator
@@ -230,6 +244,30 @@ internal sealed class FakeWholesaleCatalog : IWholesaleCatalog
             ? new Dictionary<Guid, PurchasesLineImage>()
             : variantIds.Where(Images.ContainsKey).Distinct().ToDictionary(id => id, id => Images[id]);
         return Task.FromResult(found);
+    }
+
+    /// <summary>Tarjeta 615: las variantes que el mayorista no deja ver al distribuidor aunque estén en su catálogo.</summary>
+    public HashSet<Guid> HiddenVariants { get; } = [];
+
+    /// <summary>Cada lectura de precios visibles: una por llamada al puerto, con el mayorista y las variantes pedidas.</summary>
+    public List<(Guid WholesalerTenantId, IReadOnlyCollection<Guid> VariantIds)> VisiblePriceRequests { get; } = [];
+
+    // Como el adaptador: sin relación, con los precios ocultos o con una variante no visible no lanza, no la devuelve.
+    public Task<(string Currency, IReadOnlyDictionary<Guid, WholesaleCatalogItem> Items)> FindVisiblePricesAsync(
+        Guid buyerTenantId, Guid wholesalerTenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken)
+    {
+        VisiblePriceRequests.Add((wholesalerTenantId, variantIds.ToArray()));
+        if (Forbidden || !ShowPrices)
+        {
+            return Task.FromResult<(string, IReadOnlyDictionary<Guid, WholesaleCatalogItem>)>(
+                (string.Empty, new Dictionary<Guid, WholesaleCatalogItem>()));
+        }
+
+        IReadOnlyDictionary<Guid, WholesaleCatalogItem> found = variantIds
+            .Where(id => Items.ContainsKey(id) && !HiddenVariants.Contains(id))
+            .Distinct()
+            .ToDictionary(id => id, id => Items[id]);
+        return Task.FromResult((Currency, found));
     }
 
     private void EnsureAllowed()
