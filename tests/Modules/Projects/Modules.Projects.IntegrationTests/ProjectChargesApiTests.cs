@@ -1,6 +1,9 @@
 using System.Net;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Projects.Application;
+using Modules.Projects.Infrastructure.Persistence;
 using Modules.Quotations.Domain;
 using static Modules.Projects.IntegrationTests.ProjectBillingApiTests;
 using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
@@ -17,6 +20,21 @@ public sealed class ProjectChargesApiTests
         $"{ProjectsUrl(tenantId)}/{projectId}/milestones/{milestoneId}/charge";
 
     private static string SupportChargeUrl(Guid projectId, string tenantId = TenantId) => $"{ProjectsUrl(tenantId)}/{projectId}/support/charge";
+
+    private static string VoidMilestoneUrl(Guid projectId, Guid milestoneId, string tenantId = TenantId) =>
+        $"{ProjectsUrl(tenantId)}/{projectId}/milestones/{milestoneId}/void";
+
+    private static string VoidChargeUrl(Guid projectId, Guid chargeId, string tenantId = TenantId) =>
+        $"{ProjectsUrl(tenantId)}/{projectId}/charges/{chargeId}/void";
+
+    private static readonly object Reason = new { reason = "Se marcó por error" };
+
+    private static Task<HttpResponseMessage> VoidChargeAsync(
+        HttpClient client, Guid projectId, Guid chargeId, object? body, string? ifMatch, string? evidenceFile = null) =>
+        SendAsync(client, HttpMethod.Post, VoidChargeUrl(projectId, chargeId), body, evidenceFile, ifMatch);
+
+    private static async Task<JsonElement> ChargeAsync(HttpClient client, Guid projectId, Guid milestoneId) =>
+        await MarkAsync(client, MilestoneChargeUrl(projectId, milestoneId));
 
     /// <summary>Quien marca: «Lina Líder» con <b>sólo</b> <c>projects.billing.manage</c>. Su <c>UserId</c> es el sujeto, para que el cobro lleve su
     /// nombre en <c>createdByName</c>; el permiso no depende de <c>projects.read</c> ni de <c>projects.manage</c>.</summary>
@@ -169,6 +187,33 @@ public sealed class ProjectChargesApiTests
     }
 
     [Fact]
+    public async Task ChargingAndVoidingCreateNoOrder()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, ProjectBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        using var biller = CreateBiller(factory, setup);
+
+        var first = await MarkAsync(biller, MilestoneChargeUrl(projectId, AdvanceMilestone));
+        using var voided = await SendAsync(
+            biller, HttpMethod.Post, $"{ProjectsUrl()}/{projectId}/charges/{first.GetProperty("id").GetGuid()}/void",
+            new { reason = "Se marcó por error" }, ifMatch: "\"1\"");
+        Assert.Equal(HttpStatusCode.OK, voided.StatusCode);
+        await MarkAsync(biller, MilestoneChargeUrl(projectId, AdvanceMilestone));
+        await MarkAsync(biller, SupportChargeUrl(projectId));
+
+        // Un cobro nunca crea un pedido: la empresa sigue sin ninguna fila en quotations.orders.
+        await using var scope = factory.Services.CreateAsyncScope();
+        var tenant = Guid.Parse(TenantId);
+        var orders = await scope.ServiceProvider.GetRequiredService<ProjectsDbContext>().Database
+            .SqlQuery<long>($"SELECT count(*) AS \"Value\" FROM quotations.orders WHERE tenant_id = {tenant}")
+            .ToListAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(0L, Assert.Single(orders));
+    }
+
+    [Fact]
     public async Task AnUnknownMilestoneIs404()
     {
         var (database, factory) = await OpenAsync();
@@ -204,9 +249,13 @@ public sealed class ProjectChargesApiTests
         using var client = CreateClient(
             factory, SubjectId, TenantId, ProjectsPermissions.Read, ProjectsPermissions.Manage, ProjectsPermissions.Work);
 
-        foreach (var url in new[] { MilestoneChargeUrl(projectId, AdvanceMilestone), SupportChargeUrl(projectId) })
+        foreach (var url in new[]
+                 {
+                     MilestoneChargeUrl(projectId, AdvanceMilestone), SupportChargeUrl(projectId),
+                     VoidMilestoneUrl(projectId, AdvanceMilestone), VoidChargeUrl(projectId, Guid.CreateVersion7()),
+                 })
         {
-            using var response = await SendAsync(client, HttpMethod.Post, url);
+            using var response = await SendAsync(client, HttpMethod.Post, url, url.EndsWith("/void", StringComparison.Ordinal) ? Reason : null, ifMatch: "\"1\"");
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         }
     }
@@ -225,10 +274,213 @@ public sealed class ProjectChargesApiTests
         using var milestone = await SendAsync(
             outsider, HttpMethod.Post, MilestoneChargeUrl(projectId, AdvanceMilestone), evidenceFile: "projects_charge_other_tenant_forbidden.json");
         using var support = await SendAsync(outsider, HttpMethod.Post, SupportChargeUrl(projectId));
+        using var voidMilestone = await SendAsync(outsider, HttpMethod.Post, VoidMilestoneUrl(projectId, AdvanceMilestone), Reason);
+        using var voidCharge = await VoidChargeAsync(outsider, projectId, Guid.CreateVersion7(), Reason, "\"1\"");
 
-        Assert.Equal(HttpStatusCode.Forbidden, milestone.StatusCode);
-        Assert.Equal("authorization.denied", (await ProblemOfAsync(milestone)).Code);
-        Assert.Equal(HttpStatusCode.Forbidden, support.StatusCode);
-        Assert.Equal("authorization.denied", (await ProblemOfAsync(support)).Code);
+        foreach (var response in new[] { milestone, support, voidMilestone, voidCharge })
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            Assert.Equal("authorization.denied", (await ProblemOfAsync(response)).Code);
+        }
+    }
+
+    [Fact]
+    public async Task VoidingAChargeKeepsItInTheHistory()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, ProjectBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        using var biller = CreateBiller(factory, setup);
+        var chargeId = (await ChargeAsync(biller, projectId, AdvanceMilestone)).GetProperty("id").GetGuid();
+
+        using var response = await VoidChargeAsync(
+            biller, projectId, chargeId, new { reason = "Cobro duplicado" }, "\"1\"", "projects_charge_voided.json");
+
+        var voided = await JsonOfAsync(response, HttpStatusCode.OK);
+        Assert.Equal(chargeId, voided.GetProperty("id").GetGuid());
+        Assert.Equal("Voided", voided.GetProperty("status").GetString());
+        Assert.Equal("Cobro duplicado", voided.GetProperty("voidReason").GetString());
+        Assert.NotEqual(JsonValueKind.Null, voided.GetProperty("voidedAt").ValueKind);
+        Assert.Equal(2, voided.GetProperty("version").GetInt64());
+        Assert.Equal(["Charge"], voided.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()));
+        Assert.Equal(1, await CountAuditEntriesAsync(factory, "projects.charge.voided", chargeId.ToString()));
+        // Lo anulado queda en el historial, con su motivo, y no cuenta ni como cobrado ni vuelve a «por cobrar».
+        var billing = await GetBillingAsync(biller, projectId, "projects_billing_with_voided_charge.json");
+        Assert.Equal(0m, billing.GetProperty("totals").GetProperty("charged").GetDecimal());
+        Assert.Equal(0m, billing.GetProperty("totals").GetProperty("paid").GetDecimal());
+        Assert.Equal(8500000m, billing.GetProperty("totals").GetProperty("pending").GetDecimal());
+        Assert.Equal(12500000m, billing.GetProperty("totals").GetProperty("agreed").GetDecimal());
+        var listed = Assert.Single(billing.GetProperty("charges").EnumerateArray());
+        Assert.Equal("Cobro duplicado", listed.GetProperty("voidReason").GetString());
+        Assert.Equal(chargeId, billing.GetProperty("milestones")[0].GetProperty("chargeId").GetGuid());
+        Assert.Equal(
+            ["ChargeMilestone", "VoidMilestone", "ChargeSupport"],
+            billing.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()));
+    }
+
+    [Fact]
+    public async Task AVoidedMilestoneIsMarkedAgain()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, ProjectBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        using var biller = CreateBiller(factory, setup);
+
+        using var response = await SendAsync(
+            biller, HttpMethod.Post, VoidMilestoneUrl(projectId, DiscoveryDeliveryMilestone), new { reason = "Aún no se acuerda" },
+            "projects_milestone_voided.json");
+
+        var voided = await JsonOfAsync(response, HttpStatusCode.OK);
+        Assert.Equal("Voided", voided.GetProperty("status").GetString());
+        Assert.Equal("Milestone", voided.GetProperty("kind").GetString());
+        Assert.Equal("Entrega de Descubrimiento", voided.GetProperty("concept").GetString());
+        Assert.Equal(5000000m, voided.GetProperty("base").GetDecimal());
+        Assert.Equal("Aún no se acuerda", voided.GetProperty("voidReason").GetString());
+        Assert.Equal(1, voided.GetProperty("number").GetInt64());
+        Assert.Equal(
+            1, await CountAuditEntriesAsync(factory, "projects.milestone.voided", DiscoveryDeliveryMilestone.ToString()));
+        var afterVoid = await GetBillingAsync(biller, projectId);
+        Assert.Equal(7500000m, afterVoid.GetProperty("totals").GetProperty("pending").GetDecimal());
+        Assert.Equal(0m, afterVoid.GetProperty("totals").GetProperty("charged").GetDecimal());
+
+        var again = await MarkAsync(biller, MilestoneChargeUrl(projectId, DiscoveryDeliveryMilestone));
+
+        Assert.Equal(2, again.GetProperty("number").GetInt64());
+        Assert.Equal("Confirmed", again.GetProperty("status").GetString());
+        var billing = await GetBillingAsync(biller, projectId, "projects_billing_after_marking_again.json");
+        Assert.Equal(5000000m, billing.GetProperty("totals").GetProperty("charged").GetDecimal());
+        Assert.Equal(7500000m, billing.GetProperty("totals").GetProperty("pending").GetDecimal());
+        Assert.Equal([2L, 1L], billing.GetProperty("charges").EnumerateArray().Select(charge => charge.GetProperty("number").GetInt64()));
+        Assert.Equal(again.GetProperty("id").GetGuid(), billing.GetProperty("milestones")[1].GetProperty("chargeId").GetGuid());
+        Assert.Equal(
+            "Aún no se acuerda",
+            billing.GetProperty("charges")[1].GetProperty("voidReason").GetString());
+    }
+
+    [Fact]
+    public async Task AnEmptyReasonIs422InReason()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, ProjectBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        using var biller = CreateBiller(factory, setup);
+        var chargeId = (await ChargeAsync(biller, projectId, AdvanceMilestone)).GetProperty("id").GetGuid();
+
+        using var milestone = await SendAsync(
+            biller, HttpMethod.Post, VoidMilestoneUrl(projectId, DiscoveryDeliveryMilestone), new { reason = "" },
+            "projects_charge_void_reason_required.json");
+        using var charge = await VoidChargeAsync(biller, projectId, chargeId, new { reason = "   " }, "\"1\"");
+        using var tooLong = await VoidChargeAsync(biller, projectId, chargeId, new { reason = new string('a', 501) }, "\"1\"");
+
+        foreach (var response in new[] { milestone, charge, tooLong })
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+            var (code, errors) = await ProblemOfAsync(response);
+            Assert.Equal("validation.failed", code);
+            Assert.True(errors.ContainsKey("reason"), "errors.reason is missing");
+        }
+
+        // Nada cambió: el cobro sigue Confirmed y el hito no se anuló.
+        var billing = await GetBillingAsync(biller, projectId);
+        Assert.Equal(1, billing.GetProperty("charges").GetArrayLength());
+        Assert.Equal("Confirmed", billing.GetProperty("charges")[0].GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task AStaleVersionIs412AndAMissingOneIs428()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, ProjectBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        using var biller = CreateBiller(factory, setup);
+        var chargeId = (await ChargeAsync(biller, projectId, AdvanceMilestone)).GetProperty("id").GetGuid();
+
+        using var stale = await VoidChargeAsync(biller, projectId, chargeId, Reason, "\"2\"", "projects_charge_void_stale_version.json");
+        using var missing = await VoidChargeAsync(biller, projectId, chargeId, Reason, null, "projects_charge_void_missing_if_match.json");
+
+        Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+        Assert.Equal("concurrency.conflict", (await ProblemOfAsync(stale)).Code);
+        Assert.Equal(HttpStatusCode.PreconditionRequired, missing.StatusCode);
+        Assert.Equal("precondition.if_match_required", (await ProblemOfAsync(missing)).Code);
+        var billing = await GetBillingAsync(biller, projectId);
+        Assert.Equal("Confirmed", billing.GetProperty("charges")[0].GetProperty("status").GetString());
+        Assert.Equal(1, billing.GetProperty("charges")[0].GetProperty("version").GetInt64());
+    }
+
+    [Fact]
+    public async Task AnInvoicedPaidOrVoidedChargeCannotBeVoided()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, ProjectBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        using var biller = CreateBiller(factory, setup);
+        var advanceId = (await ChargeAsync(biller, projectId, AdvanceMilestone)).GetProperty("id").GetGuid();
+        var deliveryId = (await ChargeAsync(biller, projectId, DiscoveryDeliveryMilestone)).GetProperty("id").GetGuid();
+
+        // Nada escribe todavía estos estados (los escribe la factura y el pago): se ponen por SQL, con la versión al día.
+        await ExecuteSqlAsync(factory, $"UPDATE projects.project_charges SET status = 'Invoiced' WHERE id = '{advanceId}'");
+        using var invoiced = await VoidChargeAsync(
+            biller, projectId, advanceId, Reason, "\"1\"", "projects_charge_void_invoiced.json");
+        await ExecuteSqlAsync(factory, $"UPDATE projects.project_charges SET status = 'Paid' WHERE id = '{advanceId}'");
+        using var paid = await VoidChargeAsync(biller, projectId, advanceId, Reason, "\"1\"", "projects_charge_void_paid.json");
+        using var firstVoid = await VoidChargeAsync(biller, projectId, deliveryId, Reason, "\"1\"");
+        using var alreadyVoided = await VoidChargeAsync(
+            biller, projectId, deliveryId, Reason, "\"2\"", "projects_charge_void_already_voided.json");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, invoiced.StatusCode);
+        Assert.Equal("projects.charge.invoiced", (await ProblemOfAsync(invoiced)).Code);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, paid.StatusCode);
+        Assert.Equal("projects.charge.paid", (await ProblemOfAsync(paid)).Code);
+        Assert.Equal(HttpStatusCode.OK, firstVoid.StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, alreadyVoided.StatusCode);
+        Assert.Equal("projects.charge.already_voided", (await ProblemOfAsync(alreadyVoided)).Code);
+        // Pagado: cuenta como cobrado y como pagado, y lo anulado de la entrega no cuenta en ninguno.
+        var billing = await GetBillingAsync(biller, projectId);
+        Assert.Equal(4000000m, billing.GetProperty("totals").GetProperty("charged").GetDecimal());
+        Assert.Equal(4000000m, billing.GetProperty("totals").GetProperty("paid").GetDecimal());
+    }
+
+    [Fact]
+    public async Task AnUnknownChargeIs404()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, ProjectBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        using var biller = CreateBiller(factory, setup);
+        var chargeId = (await ChargeAsync(biller, projectId, AdvanceMilestone)).GetProperty("id").GetGuid();
+        // Otro proyecto de la misma empresa: su cobro no se alcanza por la ruta de éste.
+        using var manager = CreateManager(factory);
+        using var created = await CreateBlankProjectAsync(
+            manager, new { name = "Mantenimiento del portal", customerId = setup.CustomerId, responsibleMemberId = setup.Members.Worker.MembershipId });
+        var otherProjectId = (await JsonOfAsync(created, HttpStatusCode.Created)).GetProperty("id").GetGuid();
+
+        using var unknown = await VoidChargeAsync(
+            biller, projectId, Guid.CreateVersion7(), Reason, "\"1\"", "projects_charge_not_found.json");
+        using var ofAnotherProject = await VoidChargeAsync(biller, otherProjectId, chargeId, Reason, "\"1\"");
+        using var unknownProject = await VoidChargeAsync(biller, Guid.CreateVersion7(), chargeId, Reason, "\"1\"");
+        using var unknownMilestone = await SendAsync(
+            biller, HttpMethod.Post, VoidMilestoneUrl(projectId, Guid.CreateVersion7()), Reason);
+
+        Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+        Assert.Equal("projects.charge.not_found", (await ProblemOfAsync(unknown)).Code);
+        Assert.Equal(HttpStatusCode.NotFound, ofAnotherProject.StatusCode);
+        Assert.Equal("projects.charge.not_found", (await ProblemOfAsync(ofAnotherProject)).Code);
+        Assert.Equal("projects.project.not_found", (await ProblemOfAsync(unknownProject)).Code);
+        Assert.Equal("projects.milestone.not_found", (await ProblemOfAsync(unknownMilestone)).Code);
+        // El cobro sigue vivo.
+        var billing = await GetBillingAsync(biller, projectId);
+        Assert.Equal("Confirmed", billing.GetProperty("charges")[0].GetProperty("status").GetString());
     }
 }

@@ -10,6 +10,8 @@ public static class ProjectsEndpoints
 {
     private const string IfMatchRequired = "A valid If-Match header containing the loaded project version is required.";
 
+    private const string ChargeIfMatchRequired = "A valid If-Match header containing the loaded charge version is required.";
+
     private static long RequireVersion(HttpContext httpContext) =>
         IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, IfMatchRequired);
 
@@ -98,6 +100,27 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
+
+        // Anular: el motivo va en el cuerpo. Anular un hito pendiente no lleva If-Match (no hay cobro que versionar); anular un cobro sí, con la
+        // versión del cobro (la del cuerpo del cobro, no la del tablero). Responden 200 con el cobro, no 201: no crean nada para el cliente (D-13).
+        group.MapPost("/{id:guid}/milestones/{milestoneId:guid}/void", VoidMilestoneAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Accepts<VoidProjectChargeRequest>("application/json")
+            .Produces<ProjectChargeDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPost("/{id:guid}/charges/{chargeId:guid}/void", VoidChargeAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Accepts<VoidProjectChargeRequest>("application/json")
+            .Produces<ProjectChargeDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
         group.MapPost("/{id:guid}/stories", CreateStoryAsync)
             .RequireAuthorization(ProjectsPermissions.Manage)
@@ -404,6 +427,29 @@ public static class ProjectsEndpoints
         var charge = await dispatcher.SendAsync(new ChargeProjectSupportCommand(tenantId, id), cancellationToken);
         return Results.Created($"/api/v1/tenants/{tenantId}/projects/{id}/billing", charge);
     }
+
+    /// <summary>Anula un hito que sigue pendiente y devuelve su cobro anulado con 200: es lo que queda en el historial.</summary>
+    private static async Task<IResult> VoidMilestoneAsync(
+        Guid tenantId, Guid id, Guid milestoneId, VoidProjectChargeRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(new VoidProjectMilestoneCommand(tenantId, id, milestoneId, request), cancellationToken));
+
+    /// <summary>Anula un cobro con el <c>If-Match</c> de su versión (428 sin él, antes del handler) y devuelve el cobro anulado con 200.</summary>
+    private static async Task<IResult> VoidChargeAsync(
+        Guid tenantId,
+        Guid id,
+        Guid chargeId,
+        VoidProjectChargeRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new VoidProjectChargeCommand(
+                tenantId,
+                id,
+                chargeId,
+                IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, ChargeIfMatchRequired),
+                request),
+            cancellationToken));
 
     private static async Task<IResult> GetStoryAsync(
         Guid tenantId, Guid id, Guid storyId, IRequestDispatcher dispatcher, HttpContext httpContext, CancellationToken cancellationToken) =>
