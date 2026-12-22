@@ -287,7 +287,31 @@ public sealed class ProjectBillingApiTests
         Assert.Equal(0, body.GetProperty("charges").GetArrayLength());
         Assert.Equal(JsonValueKind.Null, body.GetProperty("totals").GetProperty("agreed").ValueKind);
         Assert.Equal(0m, body.GetProperty("totals").GetProperty("pending").GetDecimal());
+        // Sin nada que marcar, la raíz no ofrece acciones: la lista viaja completa, también vacía.
+        Assert.Equal(JsonValueKind.Array, body.GetProperty("allowedActions").ValueKind);
+        Assert.Equal(0, body.GetProperty("allowedActions").GetArrayLength());
         AssertLastDayOfAMonth(body.GetProperty("nextCutOn"));
+    }
+
+    [Fact]
+    public async Task AProjectOfAnotherTenantIs404InTheOwnRoute()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var members = await SeedMembersAsync(factory);
+        var projectId = await InsertBlankProjectAsync(factory, members.Worker.MembershipId);
+        await SeedTenantAsync(factory, OtherTenantId);
+        using var owner = CreateBillingClient(factory);
+        using var outsider = CreateClient(factory, OtherSubjectId, OtherTenantId, ProjectsPermissions.BillingManage);
+
+        // El dueño lo lee: el proyecto existe. En su propia empresa, el de otra empresa no existe: 404, no 403 (el 403 es para la ruta ajena).
+        using var own = await SendAsync(owner, HttpMethod.Get, BillingUrl(projectId));
+        using var other = await SendAsync(outsider, HttpMethod.Get, BillingUrl(projectId, OtherTenantId));
+
+        Assert.Equal(HttpStatusCode.OK, own.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, other.StatusCode);
+        Assert.Equal("projects.project.not_found", (await ProblemOfAsync(other)).Code);
     }
 
     private static void AssertLastDayOfAMonth(JsonElement nextCutOn)
