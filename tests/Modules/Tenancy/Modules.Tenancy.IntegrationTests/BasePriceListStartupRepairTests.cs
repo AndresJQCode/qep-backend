@@ -3,7 +3,6 @@ using Bootstrapper;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Authorization.Application;
 using Modules.Tenancy.Domain;
-using Npgsql;
 using Qep.Testing;
 using static Modules.Tenancy.IntegrationTests.RoleTemplateTestSupport;
 using static Modules.Tenancy.IntegrationTests.TenancyTestDatabase;
