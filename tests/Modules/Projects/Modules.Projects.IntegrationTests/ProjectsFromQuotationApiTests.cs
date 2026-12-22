@@ -1,6 +1,8 @@
 using System.Net;
 using System.Text.Json;
+using BuildingBlocks.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
+using Qep.Testing;
 using Modules.Projects.Application;
 using Modules.Projects.Domain;
 using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
@@ -213,7 +215,8 @@ public sealed class ProjectsFromQuotationApiTests
         using var one = responses[0];
         using var two = responses[1];
 
-        Assert.Equal([HttpStatusCode.Created, HttpStatusCode.Conflict], responses.Select(response => response.StatusCode).Order());
+        // Si una responde 500, el mensaje trae los dos cuerpos y la excepción guardada en platform.request_failures (tarjeta 682).
+        await AssertRaceStatusesAsync(factory, [HttpStatusCode.Created, HttpStatusCode.Conflict], responses);
         // La que pierde, también cuando la separa el índice único, dice cuál ganó.
         var created = responses.Single(response => response.StatusCode == HttpStatusCode.Created);
         var conflict = responses.Single(response => response.StatusCode == HttpStatusCode.Conflict);
@@ -224,6 +227,39 @@ public sealed class ProjectsFromQuotationApiTests
         var rows = await scope.ServiceProvider.GetRequiredService<IProjectRepository>()
             .ListAsync(Guid.Parse(TenantId), null, null, TestContext.Current.CancellationToken);
         Assert.Single(rows, row => row.QuotationId == setup.Quotation.Id);
+    }
+
+    // Tarjeta 682, D-1: las dos peticiones pasan la compuerta y esperan juntas el candado del cliente; sólo el índice único las separa.
+    [Fact]
+    public async Task TwoCreationsPastTheGateAreSeparatedByTheIndex()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var connectionString = database.GetConnectionString();
+        using var setup = await SetUpApprovedAsync(factory);
+        using var manager = CreateManager(factory);
+        var body = CreateBody(setup.Quotation.Id, setup.Members.Lead.MembershipId);
+        var tenant = Guid.Parse(TenantId);
+        var key = CustomerReferenceLock.KeyFor(tenant, setup.CustomerId);
+        var (connection, transaction) = await HoldExclusiveAsync(connectionString, tenant, setup.CustomerId);
+        await using var _c = connection;
+        await using var _t = transaction;
+
+        var first = SendAsync(manager, HttpMethod.Post, FromQuotation, body);
+        await AdvisoryLockQueue.WaitAsync(connectionString, key, 1, first);
+        var second = SendAsync(manager, HttpMethod.Post, FromQuotation, body);
+        await AdvisoryLockQueue.WaitAsync(connectionString, key, 2, second);
+        await transaction.CommitAsync(TestContext.Current.CancellationToken);
+
+        using var one = await first;
+        using var two = await second;
+        await AssertRaceStatusesAsync(factory, [HttpStatusCode.Created, HttpStatusCode.Conflict], one, two);
+        var created = one.StatusCode == HttpStatusCode.Created ? one : two;
+        var conflict = one.StatusCode == HttpStatusCode.Created ? two : one;
+        var winnerId = (await JsonOfAsync(created, HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        Assert.Equal("projects.project.quotation_has_project", (await ProblemOfAsync(conflict)).Code);
+        Assert.Equal(winnerId, (await ProblemExtensionAsync(conflict, "projectId")).GetGuid());
     }
 
     [Fact]
