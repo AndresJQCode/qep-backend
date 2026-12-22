@@ -205,12 +205,18 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   hoy vinculado (`LinkedTenantId` con valor); se lee de la lista vigente del mayorista, sin IVA (`SupplierProductCostReader`, **una llamada
   por mayorista** a `IWholesaleCatalog.FindVisiblePricesAsync`, que **no lanza**), y **nunca de la fila**: si la lista lo oculta, la
   relación no está activa o el producto ya no es visible, el costo llega `null` y la lectura sigue. *Costo guardado*: cualquier otro (un
-  externo, o un mayorista que se desvinculó); es `UnitCost`/`Currency` de la fila, y uno recién desvinculado llega `null` hasta que
+  externo, o un mayorista que se desvinculó); es `Cost` (un `SupplierCost`: costo y moneda juntos, `null` si no hay) de la fila, y uno recién desvinculado llega `null` hasta que
   alguien lo edite o confirme una orden. **No sustituyas la lectura por `PriceAsync` atrapando su 403 y su 422** (un solo producto oculto
   dejaría sin costo a los demás de ese mayorista y el `catch` taparía errores reales), **ni guardes en la fila el costo del mayorista**
   (quedaría viejo al cambiar la lista), **ni devuelvas el guardado cuando la lista está oculta**. Escribir `unitCost` o `currency` en un
   costo de lista es 422 `purchases.supplier_product.cost_from_wholesaler` aunque el valor sea igual; con costo guardado los dos son
-  obligatorios y vienen juntos (`CK_supplier_products_cost`).
+  obligatorios y vienen juntos (`CK_supplier_products_cost`). **La condición «costo de lista» se escribe una vez:**
+  `SupplierProductCostReader.IsListCost(link, supplier)`; el lector, `UpdateSupplierProductHandler` y `SupplierCostRecorder` la usan, no la
+  copies. **El costo es un `SupplierCost`** (Domain; `SupplierCost.From` normaliza la moneda y la ausencia es `null`): la entidad no admite
+  medio costo, se mapea como `ComplexProperty` sobre las mismas columnas `unit_cost` y `currency` (sin migración;
+  `PurchasesDbContextMappingTests` lo vigila: si se pone roja, no se genera una migración, se revisa el mapeo). Los comandos y los DTO HTTP
+  se quedan planos a propósito (`errors` dice `unitCost` y `currency`, y el JSON está aprobado). En el alta de un mayorista `unitCost` o
+  `currency` presentes son `cost_from_wholesaler` **antes** que cualquier error de forma, igual que en el `PUT`.
 - **El proveedor preferido de una variante lo decide un solo lugar: `SupplierProductPreference`** (tarjeta 615, CA-2). A lo sumo uno por
   variante propia (`IX_supplier_products_tenant_preferred`, único parcial) y el primer vínculo lo es solo. `MarkIfFirstAsync` toma
   `LockVariantsAsync` (`pg_advisory_xact_lock(20261136, hashtext(tenant:variante))`, en orden de id) **antes** de contar los demás
@@ -220,7 +226,10 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   traduce a 412 y es la última red, no el camino. Cambiarlo (`SetPreferredSupplierProductHandler`) desmarca el anterior y guarda, marca el
   nuevo y guarda: **son dos `SaveChangesAsync` dentro de una transacción** porque el índice parcial se comprueba fila a fila y EF no sabe
   ordenar esos dos `UPDATE` (un índice diferible no existe en PostgreSQL para uno parcial). `LinkTo` y `LinkToNewProduct` apagan la
-  preferencia (era de la otra variante). Quitar el preferido **no** promueve a otro.
+  preferencia (era de la otra variante). Quitar el preferido **no** promueve a otro. **`DeleteSupplierProductHandler` toma el candado de la
+  variante antes que la fila** (tarjeta 680: lee el vínculo sin rastreo para saber la variante, abre la transacción, `LockVariantsAsync`,
+  `FindForUpdateAsync` y compara la versión; al revés se abrazaría con el preferido y con `SupplierCostRecorder`). Un pendiente no tiene
+  variante y no toma nada. Pendiente aparte: `SupplierDeletionCleanup` borra por SQL los vínculos de un proveedor eliminado sin ese candado.
 - **Confirmar una orden externa deja el costo en el vínculo por los dos caminos** (tarjeta 615, CA-3). `SupplierCostRecorder` corre dentro
   de la transacción de `ConfirmPurchaseOrderHandler` **y** de `TransitionPurchaseOrderHandler` cuando enviar la confirma al enviar
   (`AutoConfirmOnSend`, sólo si `SendAutoConfirmed` devolvió `true`): llamarlo desde uno solo deja sin costo a los tenants del otro.
@@ -228,7 +237,12 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   con cantidad confirmada > 0 (una rechazada no cuenta; una variante que ya no existe no deja un huérfano); sin vínculo lo crea sin
   código (la línea guarda el propio, no el del proveedor) y lo marca preferido si es el primero. **No toca Catalog** (ni
   `product_variant_costs` ni el margen) y no emite una auditoría propia del vínculo (decisión de la 627: esa acción registra sólo lo que
-  hace una persona; la cubre `purchases.order.confirmed`). Una orden vinculada no lo usa: su costo sale de la lista.
+  hace una persona; la cubre `purchases.order.confirmed`). Una orden vinculada no lo usa: su costo sale de la lista. **Manda el vínculo
+  vigente del proveedor, no la foto de la orden** (tarjeta 680): un proveedor puede vincularse con un mayorista después de enviar una orden
+  externa, y entonces el vínculo de lista no recibe costo (`IsListCost`), un externo suyo sí, y no se crea un externo para un mayorista
+  vinculado (el `POST` lo rechaza con 422). **No hagas fallar la confirmación por eso**: el proveedor ya confirmó. Carrera que queda: si el
+  proveedor se vincula entre la lectura y el commit, el costo se escribe como antes (inocuo: la lectura nunca usa la fila de un costo de
+  lista; un externo creado así se quita con el `DELETE`).
 - **`receivedQuantity` es del proveedor y de la variante, no del vínculo** (tarjeta 615, CA-4). Sale de las entradas reales del ledger
   (`PurchasesReceiptsReader`, ver `sql-entre-modulos.md`) si el módulo `wms` está prendido **y** la variante maneja inventario; si no, de
   lo confirmado en las órdenes `Received` (`IPurchaseOrderRepository.SummarizePurchasesAsync`). No lo calcules siempre desde las órdenes
