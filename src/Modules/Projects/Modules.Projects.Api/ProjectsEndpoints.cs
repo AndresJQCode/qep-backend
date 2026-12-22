@@ -629,7 +629,7 @@ public static class ProjectsEndpoints
 
     /// <summary>Crea una historia y devuelve su detalle con la versión nueva: la pantalla abre el panel de la historia recién creada y manda el
     /// siguiente <c>If-Match</c> con la versión del cuerpo (la SPA no lee el <c>ETag</c> por CORS), sin releer el tablero. <c>ServiceTypeId</c>
-    /// es obligatorio en un proyecto con cotización y se ignora en uno en blanco.</summary>
+    /// es obligatorio en todo proyecto; en uno en blanco, si falta, toma el tipo por defecto de la configuración.</summary>
     private static async Task<IResult> CreateStoryAsync(
         Guid tenantId,
         Guid id,

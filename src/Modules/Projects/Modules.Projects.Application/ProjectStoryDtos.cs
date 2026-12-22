@@ -29,9 +29,9 @@ public sealed record MoveProjectStoryRequest(string? Column);
 
 /// <summary>
 /// El cuerpo del <c>POST</c> de una historia nueva. Todo anulable para que su ausencia sea un <c>validation.failed</c> con el campo
-/// (<c>title</c>) y no un 400 del binding. <c>ServiceTypeId</c> es obligatorio en un proyecto con cotización (la historia nace fuera del
-/// alcance cotizado y la entrega de facturación necesita el tipo para cobrarla con su IVA) y se ignora en uno en blanco; la pantalla lo
-/// siembra con el tipo de servicio de la épica, y el backend no pone uno por defecto.
+/// (<c>title</c>) y no un 400 del binding. <c>ServiceTypeId</c> es obligatorio en todo proyecto (el tipo define el IVA de las horas al cobrarlas). Si no se envía, un proyecto en
+/// blanco toma el tipo por defecto de la configuración, y el frontend anterior, que no lo envía, sigue creando historias; uno con cotización no lo
+/// toma y responde 422. La pantalla lo siembra con el tipo de servicio de la épica.
 /// </summary>
 public sealed record CreateProjectStoryRequest(string? Title, Guid? EpicId, Guid? ServiceTypeId);
 
@@ -55,7 +55,8 @@ public sealed record ProjectEpicWriteRequest(string? Name);
 /// <c>ETag</c>, porque la SPA vive en otro origen y la política CORS no expone el <c>ETag</c>; así el panel manda el siguiente
 /// <c>If-Match</c> sin releer el tablero (mismo patrón que <c>ProjectBoardDto.Version</c> y <c>ProjectQuotationDto.Version</c>).
 /// Desviación del contrato: campo <c>version</c> añadido al cuerpo de la historia. <c>ServiceTypeId</c> y <c>ServiceTypeName</c> son los de
-/// una historia agregada después (<c>null</c> explícito en una del alcance, cuyo tipo sigue en <c>QuotedItem.ServiceTypeName</c>); el nombre
+/// la historia, salvo que ya vengan en el ítem cotizado (<c>null</c> explícito entonces: su tipo sigue en <c>QuotedItem.ServiceTypeName</c>); una cotizada
+/// cuyo ítem no traía tipo lo muestra aquí una vez completado, y una historia vieja sin tipo lleva <c>null</c> en los dos; el nombre
 /// viene resuelto, archivados incluidos, para que el panel no cruce ids.
 /// </summary>
 public sealed record ProjectStoryDetailDto(
