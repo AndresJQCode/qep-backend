@@ -70,6 +70,17 @@ public interface IPurchaseOrderRepository
         Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Tarjeta 619: los orígenes que llegaron a un producto propio por las líneas de las órdenes vinculadas y que no tienen un vínculo
+    /// hacia ese producto: sin vínculo, o con uno hacia <b>otra</b> variante (<see cref="UnlinkedSource.LinkVariantId"/>, que el lector
+    /// descarta si esa variante existe). Un vínculo pendiente cuenta como vínculo y no viene. Una sola consulta agrupada por
+    /// <c>(variante, proveedor, variante del proveedor)</c>, sin rastreo, con sólo las tablas del módulo; sólo viene un origen con alguna
+    /// línea comprada (cantidad confirmada mayor que 0 en una orden <c>Confirmed</c> o <c>Received</c>). Con <paramref name="variantId"/>
+    /// sólo los de esa variante.
+    /// </summary>
+    Task<IReadOnlyList<UnlinkedSource>> ListUnlinkedSourcesAsync(
+        Guid tenantId, Guid? variantId, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Tarjeta 617: el borrador más reciente (<c>created_at</c>, <c>id</c>) que creó <paramref name="memberId"/> para ese proveedor, con esa
     /// moneda y de ese modo (<paramref name="supplierTenantId"/> nulo es externo; uno externo con una línea sin variante propia no
     /// sirve), con rastreo, las líneas cargadas y la fila bloqueada <c>FOR UPDATE</c>; <c>null</c> si no hay ninguno. Nunca el de otra
@@ -92,6 +103,25 @@ public interface IPurchaseOrderRepository
 /// </summary>
 public sealed record PurchaseSummary(
     Guid SupplierId, Guid VariantId, decimal ConfirmedReceivedQuantity, DateTimeOffset? LastPurchasedAt);
+
+/// <summary>
+/// Un origen sin vínculo (tarjeta 619): el producto de un mayorista que llegó en líneas de órdenes al producto propio
+/// <see cref="VariantId"/>. <see cref="LinkVariantId"/> es la variante a la que apunta su vínculo, si lo tiene hacia otra.
+/// <see cref="CreatedInCatalog"/> es si alguna línea de ese origen en ese producto, de una orden de cualquier estado, lo creó.
+/// <see cref="Code"/>, <see cref="Name"/>, <see cref="Currency"/> y <see cref="UnitCost"/> son los de la línea comprada más reciente
+/// (<c>created_at</c>, orden y posición): lo que se usa al crear el producto nuevo.
+/// </summary>
+public sealed record UnlinkedSource(
+    Guid VariantId,
+    Guid SupplierId,
+    Guid SupplierVariantId,
+    Guid? LinkVariantId,
+    bool CreatedInCatalog,
+    DateTimeOffset FirstOrderedAt,
+    string Code,
+    string Name,
+    string Currency,
+    decimal? UnitCost);
 
 /// <summary>
 /// El siguiente consecutivo del tenant (<c>OC-0001</c>). Exige una transacción abierta con

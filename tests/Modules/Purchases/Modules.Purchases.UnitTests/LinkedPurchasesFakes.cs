@@ -86,6 +86,20 @@ internal sealed class FakePurchaseOrderRepository : IPurchaseOrderRepository
             Summaries.Where(summary => variantIds.Contains(summary.VariantId)).ToList());
     }
 
+    /// <summary>Los orígenes sin vínculo que devuelve <see cref="ListUnlinkedSourcesAsync"/> (tarjeta 619).</summary>
+    public List<UnlinkedSource> UnlinkedSources { get; } = [];
+
+    /// <summary>Cada lectura de orígenes, con la variante pedida: una por llamada.</summary>
+    public List<Guid?> UnlinkedSourceRequests { get; } = [];
+
+    public Task<IReadOnlyList<UnlinkedSource>> ListUnlinkedSourcesAsync(
+        Guid tenantId, Guid? variantId, CancellationToken cancellationToken)
+    {
+        UnlinkedSourceRequests.Add(variantId);
+        return Task.FromResult<IReadOnlyList<UnlinkedSource>>(
+            UnlinkedSources.Where(source => variantId is null || source.VariantId == variantId).ToList());
+    }
+
     /// <summary>Cada búsqueda del borrador (tarjeta 617): quién, de qué proveedor, de qué modo y en qué moneda.</summary>
     public List<(Guid TenantId, Guid MemberId, Guid SupplierId, Guid? SupplierTenantId, string Currency)> DraftRequests { get; } = [];
 

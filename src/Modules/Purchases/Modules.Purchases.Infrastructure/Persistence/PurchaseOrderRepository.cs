@@ -125,6 +125,78 @@ internal sealed class PurchaseOrderRepository(PurchasesDbContext dbContext) : IP
         ];
     }
 
+    // Una sola sentencia agrupada sobre las tablas del módulo (tarjeta 619). El WHERE deja fuera las compras normales (con vínculo hacia
+    // la misma variante, o pendiente), así que el resultado es chico y no crece con las compras nuevas. Los datos de la línea comprada
+    // más reciente salen de un array_agg ordenado con el mismo FILTER del HAVING; la fecha y «lo creó» miran todas las líneas.
+    public async Task<IReadOnlyList<UnlinkedSource>> ListUnlinkedSourcesAsync(
+        Guid tenantId, Guid? variantId, CancellationToken cancellationToken)
+    {
+        var rows = await dbContext.Database
+            .SqlQuery<UnlinkedSourceRow>(
+                $"""
+                 SELECT l.variant_id AS "VariantId", o.supplier_id AS "SupplierId", l.supplier_variant_id AS "SupplierVariantId",
+                        p.variant_id AS "LinkVariantId", bool_or(l.created_in_catalog) AS "Created",
+                        min(o.created_at) AS "FirstOrderedAt",
+                        (array_agg(l.code ORDER BY o.created_at DESC, o.id DESC, l.ordinal DESC)
+                            FILTER (WHERE o.status IN ('Confirmed', 'Received') AND l.confirmed_quantity > 0))[1] AS "Code",
+                        (array_agg(l.name ORDER BY o.created_at DESC, o.id DESC, l.ordinal DESC)
+                            FILTER (WHERE o.status IN ('Confirmed', 'Received') AND l.confirmed_quantity > 0))[1] AS "Name",
+                        (array_agg(o.currency::text ORDER BY o.created_at DESC, o.id DESC, l.ordinal DESC)
+                            FILTER (WHERE o.status IN ('Confirmed', 'Received') AND l.confirmed_quantity > 0))[1] AS "Currency",
+                        (array_agg(l.confirmed_unit_cost ORDER BY o.created_at DESC, o.id DESC, l.ordinal DESC)
+                            FILTER (WHERE o.status IN ('Confirmed', 'Received') AND l.confirmed_quantity > 0))[1] AS "UnitCost"
+                 FROM purchases.purchase_order_lines l
+                 JOIN purchases.purchase_orders o ON o.id = l.order_id
+                 LEFT JOIN purchases.supplier_products p
+                   ON p.tenant_id = o.tenant_id AND p.supplier_id = o.supplier_id AND p.supplier_variant_id = l.supplier_variant_id
+                 WHERE o.tenant_id = {tenantId} AND l.variant_id IS NOT NULL AND l.supplier_variant_id IS NOT NULL
+                   AND (p.id IS NULL OR (p.variant_id IS NOT NULL AND p.variant_id <> l.variant_id))
+                   AND ({variantId}::uuid IS NULL OR l.variant_id = {variantId}::uuid)
+                 GROUP BY l.variant_id, o.supplier_id, l.supplier_variant_id, p.variant_id
+                 HAVING bool_or(o.status IN ('Confirmed', 'Received') AND l.confirmed_quantity > 0)
+                 """)
+            .ToListAsync(cancellationToken);
+
+        return
+        [
+            .. rows.Select(row => new UnlinkedSource(
+                row.VariantId,
+                row.SupplierId,
+                row.SupplierVariantId,
+                row.LinkVariantId,
+                row.Created,
+                row.FirstOrderedAt,
+                row.Code,
+                row.Name,
+                row.Currency,
+                row.UnitCost)),
+        ];
+    }
+
+    /// <summary>Lo que lee la consulta de <see cref="ListUnlinkedSourcesAsync"/>, columna por columna.</summary>
+    internal sealed class UnlinkedSourceRow
+    {
+        public Guid VariantId { get; set; }
+
+        public Guid SupplierId { get; set; }
+
+        public Guid SupplierVariantId { get; set; }
+
+        public Guid? LinkVariantId { get; set; }
+
+        public bool Created { get; set; }
+
+        public DateTimeOffset FirstOrderedAt { get; set; }
+
+        public string Code { get; set; } = string.Empty;
+
+        public string Name { get; set; } = string.Empty;
+
+        public string Currency { get; set; } = string.Empty;
+
+        public decimal? UnitCost { get; set; }
+    }
+
     // Tres sentencias, en este orden y por esta razón (tarjeta 617):
     // 1. El candado de la persona y el proveedor. Sin borrador no hay fila que bloquear, así que sin él dos llamadas crean dos.
     // 2. Las filas de TODOS los borradores que sirven, FOR UPDATE, en orden de id y sin LIMIT; el más reciente se elige acá. Con LIMIT 1,
