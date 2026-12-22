@@ -344,7 +344,8 @@ public sealed class MoveProjectStoryHandler(
         }
 
         var now = clock.UtcNow;
-        if (project.MoveStory(story.Id, column, actorMemberId, now))
+        // El anticipo se consulta desde el paso de los casos de uso: hasta entonces nada bloquea.
+        if (project.MoveStory(story.Id, column, false, actorMemberId, now))
         {
             auditPublisher.Publish(
                 command.TenantId,

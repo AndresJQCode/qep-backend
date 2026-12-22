@@ -186,12 +186,26 @@ public sealed class Project
     }
 
     /// <summary>Mueve la historia a cualquier columna, también hacia atrás. Devuelve si cambió: mover a la misma columna no sube la versión
-    /// ni deja fila. La historia tiene que ser del agregado (el handler ya respondió 404).</summary>
-    public bool MoveStory(Guid storyId, StoryColumn column, Guid actorMemberId, DateTimeOffset now)
+    /// ni deja fila. Con el anticipo pendiente (<paramref name="advancePending"/>, que responde Application, como <see cref="RemoveStory"/> con
+    /// <c>hasTime</c>) la entrada a <c>InProgress</c> es 422 <c>advance_unpaid</c> en <c>Column</c>, desde cualquier columna; las demás columnas
+    /// siguen libres y una historia que ya está en <c>InProgress</c> se queda ahí. Falla antes de tocar nada. La historia tiene que ser del
+    /// agregado (el handler ya respondió 404).</summary>
+    public bool MoveStory(Guid storyId, StoryColumn column, bool advancePending, Guid actorMemberId, DateTimeOffset now)
     {
         EnsureNotPaused();
         var story = RequireStory(storyId);
         var from = story.Column;
+        if (advancePending && column == StoryColumn.InProgress && from != column)
+        {
+            throw new ProjectsDomainException(
+                ProjectsErrorCodes.AdvanceUnpaid,
+                "The project is waiting for its advance payment.",
+                new Dictionary<string, string[]>(StringComparer.Ordinal)
+                {
+                    ["Column"] = ["El proyecto espera el anticipo. Márcalo pagado o quita la exigencia en Cobros."],
+                });
+        }
+
         if (!story.Move(column, now))
         {
             return false;

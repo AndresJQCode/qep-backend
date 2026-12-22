@@ -84,7 +84,7 @@ public sealed class ProjectStoryTests
         project.PullActivity();
         var storyId = FirstStory(project);
 
-        Assert.True(project.MoveStory(storyId, StoryColumn.Done, Walter, Later));
+        Assert.True(project.MoveStory(storyId, StoryColumn.Done, false, Walter, Later));
 
         var story = project.Stories[0];
         Assert.Equal(StoryColumn.Done, story.Column);
@@ -98,7 +98,7 @@ public sealed class ProjectStoryTests
         Assert.Equal(storyId, first.StoryId);
         Assert.Equal(Walter, first.ActorMemberId);
 
-        Assert.True(project.MoveStory(storyId, StoryColumn.InProgress, Walter, Later));
+        Assert.True(project.MoveStory(storyId, StoryColumn.InProgress, false, Walter, Later));
 
         Assert.Equal(StoryColumn.InProgress, story.Column);
         Assert.Equal(3, project.Version);
@@ -114,7 +114,7 @@ public sealed class ProjectStoryTests
         var project = Create();
         project.PullActivity();
 
-        Assert.False(project.MoveStory(FirstStory(project), StoryColumn.ToDo, Walter, Later));
+        Assert.False(project.MoveStory(FirstStory(project), StoryColumn.ToDo, false, Walter, Later));
 
         Assert.Equal(1, project.Version);
         Assert.Equal(Now, project.UpdatedAt);
@@ -128,7 +128,7 @@ public sealed class ProjectStoryTests
         var story = project.Stories[0];
         Assert.Equal(Now, story.UpdatedAt);
 
-        project.MoveStory(story.Id, StoryColumn.InProgress, Walter, Later);
+        project.MoveStory(story.Id, StoryColumn.InProgress, false, Walter, Later);
         Assert.Equal(Later, story.UpdatedAt);
 
         var edited = Later.AddHours(1);
@@ -146,7 +146,7 @@ public sealed class ProjectStoryTests
         var project = Create();
         var story = project.Stories[0];
 
-        project.MoveStory(story.Id, StoryColumn.ToDo, Walter, Later);
+        project.MoveStory(story.Id, StoryColumn.ToDo, false, Walter, Later);
         project.EditStory(story.Id, null, Edit(title: story.Title, epicId: story.EpicId), Walter, Later);
 
         Assert.Equal(Now, story.UpdatedAt);
