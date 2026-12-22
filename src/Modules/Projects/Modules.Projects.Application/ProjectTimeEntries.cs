@@ -173,7 +173,9 @@ public sealed class LogTimeEntryHandler(
 /// Edita un registro de tiempo (spec 2026-12-20): sólo el autor o quien gestiona. Orden: permiso de trabajar o gestionar (403), validador
 /// (422), membresía (puede faltar: un gestor sin membresía edita el de otra persona), proyecto 404, historia 404, registro 404 (la búsqueda
 /// va por tenant, historia e id), <b>dueño</b> (403 <c>projects.time_entry.not_owner</c>, nunca 404: el registro existe) y el agregado (422
-/// <c>paused</c> y después <c>future_date</c>). Sin cambios no audita ni guarda. La auditoría lleva los nombres del contrato de los campos
+/// <c>paused</c> y después <c>future_date</c>). El validador va en modo edición (sin el tope de 1440 minutos): unos minutos iguales a los
+/// guardados pasan, y los que cambian a más de 1440 dan 422 <c>validation.failed</c> en <c>minutes</c> desde el dominio, <b>después</b> del 403 de
+/// dueño, de los 404 y de <c>paused</c> y <c>future_date</c>. Sin cambios no audita ni guarda. La auditoría lleva los nombres del contrato de los campos
 /// que cambiaron.
 /// </summary>
 public sealed class UpdateTimeEntryHandler(
@@ -192,7 +194,7 @@ public sealed class UpdateTimeEntryHandler(
     public async Task<TimeEntryListDto> HandleAsync(UpdateTimeEntryCommand command, CancellationToken cancellationToken)
     {
         await ProjectsAuthorization.EnsureCanWriteTimeEntryAsync(executionContext, tenantModules, command.TenantId, cancellationToken);
-        await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
+        await TimeEntryWriteValidation.ValidateEditingAsync(validator, command.Request, cancellationToken);
 
         var (project, story, entry) = await TimeEntryAccess.LoadAsync(
             executionContext, projects, timeEntries, caller, command.TenantId, command.ProjectId, command.StoryId, command.EntryId, cancellationToken);
