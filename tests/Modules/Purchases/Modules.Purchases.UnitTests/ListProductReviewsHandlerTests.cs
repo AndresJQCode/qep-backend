@@ -121,6 +121,7 @@ public sealed class ListProductReviewsHandlerTests
     }
 
     // Una sola lectura de cada cosa y sólo de la página: nunca una por producto ni de los que no se ven.
+    // Cuenta lecturas porque es la única forma de probar que no hay un N+1 (mismo precedente: ProductSuppliersReaderTests).
     [Fact]
     public async Task OnlyThePageIsEnrichedAndInBatches()
     {

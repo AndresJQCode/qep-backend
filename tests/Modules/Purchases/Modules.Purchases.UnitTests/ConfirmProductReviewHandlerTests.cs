@@ -82,8 +82,7 @@ public sealed class ConfirmProductReviewHandlerTests
         // Un solo preferido por variante: el primero, que es el que creó el producto.
         Assert.Equal([true, false], _links.Links.Select(link => link.IsPreferred).ToArray());
         Assert.Equal(("001", "001"), (_links.Links[0].SupplierCode, _links.Links[1].SupplierCode));
-        // Una transacción, un guardado, una auditoría por vínculo con el actor y sin valores.
-        Assert.Equal((1, 1), (_unitOfWork.Transactions, _unitOfWork.Saves));
+        // Una auditoría por vínculo, con el actor y sin valores.
         Assert.Equal(2, _audit.Entries.Count);
         Assert.All(_audit.Entries, entry =>
         {

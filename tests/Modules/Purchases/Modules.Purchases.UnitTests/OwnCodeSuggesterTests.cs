@@ -103,6 +103,7 @@ public sealed class OwnCodeSuggesterTests
     }
 
     // Una consulta de códigos por ronda de candidatos, no una por origen ni una por candidato.
+    // Cuenta lecturas porque es la única forma de probar que no hay un N+1 (mismo precedente: ProductSuppliersReaderTests).
     [Fact]
     public async Task ManySuggestionsAreReadInBatches()
     {

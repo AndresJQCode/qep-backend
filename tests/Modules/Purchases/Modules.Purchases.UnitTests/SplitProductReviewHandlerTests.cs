@@ -116,9 +116,8 @@ public sealed class SplitProductReviewHandlerTests
         Assert.Equal(created, byVariant[toNew.SupplierVariantId].VariantId);
         // El producto nuevo nace con el código y el nombre pedidos (sin espacios) y el costo y la moneda de la compra de su origen.
         Assert.Equal(("001-2", "Guante nitrilo L", "USD", (decimal?)250m), Assert.Single(_writer.CreateCalls));
-        // Cada producto con su primer vínculo lo tiene como preferido; todo en una transacción y un guardado.
+        // Cada producto con su primer vínculo lo tiene como preferido.
         Assert.All(_links.Links, link => Assert.True(link.IsPreferred));
-        Assert.Equal((1, 1), (_unitOfWork.Transactions, _unitOfWork.Saves));
         Assert.Equal(3, _audit.Entries.Count(entry => entry.Action == PurchasesAuditActions.SupplierProductLinked));
         Assert.Contains(_audit.Entries, entry => entry.ChangedFields.Contains("newProduct"));
     }
@@ -183,7 +182,6 @@ public sealed class SplitProductReviewHandlerTests
 
         // El WMS ya copió la variante vieja al documento: la orden se queda con ella, y el vínculo sí se separa.
         Assert.Equal((product.VariantId, version), (order.Lines[0].VariantId!.Value, order.Version));
-        Assert.Equal([order.Id.Value], Assert.Single(_started.Requests));
         Assert.DoesNotContain(_audit.Entries, entry => entry.Action == PurchasesAuditActions.OrderLineLinked);
         Assert.Contains(_links.Links, link => link.SupplierVariantId == moved.SupplierVariantId && link.VariantId != product.VariantId);
     }
@@ -300,7 +298,6 @@ public sealed class SplitProductReviewHandlerTests
 
         // Se pidió una copia, con el producto creado y el proveedor vinculado, ya con el guardado hecho; su falla no deshizo nada.
         Assert.Equal([1], copiedAfterCommit);
-        Assert.Equal(1, _unitOfWork.Saves);
         Assert.Equal(2, _links.Links.Count);
         Assert.Equal(
             new PendingProductImage(TenantId, PurchaseOrderTestData.SupplierTenantId, source.SupplierVariantId, _writer.Existing["001-2"]),

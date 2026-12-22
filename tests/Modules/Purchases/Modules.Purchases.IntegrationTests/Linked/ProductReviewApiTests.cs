@@ -94,13 +94,16 @@ public sealed class ProductReviewApiTests(SharedPurchasesHost host) : IClassFixt
         return response;
     }
 
-    private Task<int> LinkCountAsync(Guid tenantId, Guid variantId) =>
-        ScalarAsync<int>(
-            Factory,
-            $"""
-            SELECT count(*)::int AS "Value" FROM purchases.supplier_products
-            WHERE tenant_id = {tenantId} AND variant_id = {variantId}
-            """);
+    // Los proveedores vinculados con esa variante, como los lee la pantalla «Proveedores» de la ficha (GET /products/{id}/suppliers).
+    private async Task<IReadOnlyList<Guid>> LinkedSuppliersAsync(HttpClient client, Guid tenantId, Guid variantId)
+    {
+        var suppliers = await client.GetFromJsonAsync<ProductSuppliersDto>(
+            $"/api/v1/tenants/{tenantId}/purchases/products/{await ProductIdOfAsync(variantId)}/suppliers", Ct);
+        return [.. suppliers!.Items.Where(item => item.VariantId == variantId).Select(item => item.Supplier.Id).Order()];
+    }
+
+    private async Task<int> LinkCountAsync(HttpClient client, Guid tenantId, Guid variantId) =>
+        (await LinkedSuppliersAsync(client, tenantId, variantId)).Count;
 
     private Task<Guid> ProductIdOfAsync(Guid variantId) =>
         ScalarAsync<Guid>(
@@ -326,7 +329,7 @@ public sealed class ProductReviewApiTests(SharedPurchasesHost host) : IClassFixt
 
         Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
         Assert.Equal(PurchasesErrorCodes.ProductReviewResolved, await CodeOfAsync(second));
-        Assert.Equal(2, await LinkCountAsync(seeded.TenantId, seeded.SharedVariantId));
+        Assert.Equal(2, await LinkCountAsync(seeded.Central.Buyer, seeded.TenantId, seeded.SharedVariantId));
     }
 
     // CA-6: dos personas a la vez, una confirma y la otra separa: una lo resuelve y la otra recibe 409, con los vínculos y productos de
@@ -350,7 +353,7 @@ public sealed class ProductReviewApiTests(SharedPurchasesHost host) : IClassFixt
             responses.Select(response => response.StatusCode).Order());
         var splitWon = responses[1].StatusCode == HttpStatusCode.NoContent;
         // Una sola decisión: o los dos orígenes quedaron con el producto (y no hay producto nuevo) o uno se fue a un producto nuevo.
-        Assert.Equal(splitWon ? 1 : 2, await LinkCountAsync(seeded.TenantId, seeded.SharedVariantId));
+        Assert.Equal(splitWon ? 1 : 2, await LinkCountAsync(seeded.Central.Buyer, seeded.TenantId, seeded.SharedVariantId));
         Assert.Equal(splitWon, await VariantByCodeAsync(seeded.TenantId, "001-2") is not null);
     }
 
@@ -373,7 +376,7 @@ public sealed class ProductReviewApiTests(SharedPurchasesHost host) : IClassFixt
 
         Assert.Equal(HttpStatusCode.Forbidden, foreign.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, asReader.StatusCode);
-        Assert.Equal(0, await LinkCountAsync(seeded.TenantId, seeded.SharedVariantId));
+        Assert.Equal(0, await LinkCountAsync(seeded.Central.Buyer, seeded.TenantId, seeded.SharedVariantId));
     }
 
     // ----- split: «son distintos» -----
@@ -396,9 +399,9 @@ public sealed class ProductReviewApiTests(SharedPurchasesHost host) : IClassFixt
              await ScalarAsync<int>(Factory, $"""SELECT count(*)::int AS "Value" FROM catalog.product_variant_costs WHERE variant_id = {created}""")));
         // Cada mayorista está en su producto.
         Assert.Equal(
-            (seeded.SharedVariantId, created),
-            (await LinkedVariantAsync(seeded.TenantId, seeded.Central.SupplierId, seeded.Central.VariantA),
-             await LinkedVariantAsync(seeded.TenantId, seeded.Andina.SupplierId, seeded.Andina.VariantA)));
+            ([seeded.Central.SupplierId], [seeded.Andina.SupplierId]),
+            (await LinkedSuppliersAsync(seeded.Central.Buyer, seeded.TenantId, seeded.SharedVariantId),
+             await LinkedSuppliersAsync(seeded.Central.Buyer, seeded.TenantId, created)));
         var (_, list) = await ListAsync(seeded.Central.Buyer, seeded.TenantId);
         Assert.Equal(seeded.ExistingVariantId, Assert.Single(list!.Items).VariantId);
     }
@@ -424,7 +427,7 @@ public sealed class ProductReviewApiTests(SharedPurchasesHost host) : IClassFixt
         Assert.Equal(PurchasesErrorCodes.OwnCodeTaken, await CodeOfAsync(response));
         Assert.Equal(["moves[1].newProduct.code"], await ErrorKeysAsync(response));
         Assert.Null(await VariantByCodeAsync(seeded.TenantId, "NUEVO-1"));
-        Assert.Equal(0, await LinkCountAsync(seeded.TenantId, seeded.SharedVariantId));
+        Assert.Equal(0, await LinkCountAsync(seeded.Central.Buyer, seeded.TenantId, seeded.SharedVariantId));
         var (_, list) = await ListAsync(seeded.Central.Buyer, seeded.TenantId);
         Assert.Equal(2, list!.Total);
     }
@@ -499,7 +502,7 @@ public sealed class ProductReviewApiTests(SharedPurchasesHost host) : IClassFixt
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal(["moves[0].variantId"], await ErrorKeysAsync(response));
-        Assert.Equal(0, await LinkCountAsync(seeded.TenantId, seeded.SharedVariantId));
+        Assert.Equal(0, await LinkCountAsync(seeded.Central.Buyer, seeded.TenantId, seeded.SharedVariantId));
     }
 
     // CA-7: otro tenant o quien sólo lee órdenes: 403, nunca 404, y no cambia nada.
@@ -522,17 +525,9 @@ public sealed class ProductReviewApiTests(SharedPurchasesHost host) : IClassFixt
 
         Assert.Equal(HttpStatusCode.Forbidden, foreign.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, asReader.StatusCode);
-        Assert.Equal(0, await LinkCountAsync(seeded.TenantId, seeded.SharedVariantId));
+        Assert.Equal(0, await LinkCountAsync(seeded.Central.Buyer, seeded.TenantId, seeded.SharedVariantId));
         Assert.Null(await VariantByCodeAsync(seeded.TenantId, "001-2"));
     }
-
-    private Task<Guid?> LinkedVariantAsync(Guid tenantId, Guid supplierId, Guid supplierVariantId) =>
-        ScalarAsync<Guid?>(
-            Factory,
-            $"""
-            SELECT (SELECT variant_id FROM purchases.supplier_products
-                    WHERE tenant_id = {tenantId} AND supplier_id = {supplierId} AND supplier_variant_id = {supplierVariantId}) AS "Value"
-            """);
 
     private Task<decimal> OnHandAsync(Guid tenantId, Guid variantId) =>
         ScalarAsync<decimal>(

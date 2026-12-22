@@ -46,6 +46,7 @@ public sealed class SupplierProductPreferenceTests
         Assert.True(existing.IsPreferred);
     }
 
+    // Cuenta lecturas porque es la única forma de probar que no hay un N+1 (mismo precedente: ProductSuppliersReaderTests).
     [Fact]
     public async Task EachVariantGetsItsOwn()
     {
