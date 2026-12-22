@@ -848,44 +848,24 @@ public sealed class ProductSuppliersApiTests(SharedPurchasesHost host) : IClassF
         await database.ExecuteSqlAsync($"SELECT 1 FROM purchases.supplier_products WHERE id = {preferred.Id} FOR UPDATE", Ct);
 
         var delete = SendAsync(world.Buyer, HttpMethod.Delete, LinkUrl(buyerTenant, preferred.Id), preferred.Version);
-        await WaitUntilAsync(
+        await WaitUntilWaitingAsync(
+            Factory,
             delete,
             $"""
             SELECT count(*)::int AS "Value" FROM pg_stat_activity
             WHERE wait_event_type = 'Lock' AND query ILIKE '%FROM purchases.supplier_products%FOR UPDATE%'
             """,
-            "The delete never stopped on the row of the link.");
+            "the row of the link");
         var post = SendAsync(
             world.Buyer, HttpMethod.Post, $"/api/v1/tenants/{buyerTenant}/purchases/supplier-products", null,
             ExternalBody(secondSupplier, variantId, "HS-1", 9000m));
-        var variantKey = $"{buyerTenant:D}:{variantId:D}";
-        await WaitUntilAsync(
-            post,
-            $"""
-            SELECT count(*)::int AS "Value" FROM pg_locks
-            WHERE locktype = 'advisory' AND NOT granted AND classid::bigint = {AdvisoryLockNamespaces.SupplierProductVariant}
-              AND objid::bigint = (hashtext({variantKey})::bigint & 4294967295)
-            """,
-            "The create never stopped on the lock of the variant.");
+        await WaitUntilVariantLockWaitsAsync(Factory, post, buyerTenant, variantId);
         await holder.CommitAsync(Ct);
 
         Assert.Equal(HttpStatusCode.NoContent, (await delete).StatusCode);
         Assert.Equal(HttpStatusCode.Created, (await post).StatusCode);
         var row = Assert.Single((await ListAsync(world.Buyer, buyerTenant, productId)).Items);
         Assert.Equal((secondSupplier, "HS-1", true), (row.Supplier.Id, row.SupplierCode, row.IsPreferred));
-    }
-
-    // Espera, sondeando la base y sin una pausa fija, a que la consulta dé más de 0, o a que la petición ya haya terminado (sin esperar):
-    // en ese caso la aserción de quien llama dice qué se rompió.
-    private async Task WaitUntilAsync(Task request, FormattableString probe, string timeoutMessage)
-    {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(30));
-        while (!request.IsCompleted && await ScalarAsync<int>(Factory, probe) == 0)
-        {
-            Assert.False(timeout.IsCancellationRequested, timeoutMessage);
-            await Task.Delay(TimeSpan.FromMilliseconds(50), Ct);
-        }
     }
 
     // Aprueba una orden del mayorista y deja que Compras procese el evento: la orden queda confirmada.

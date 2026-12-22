@@ -16,8 +16,6 @@ public sealed class ProductReviewPersistenceTests(SharedPurchasesHost host) : IC
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 22, 15, 0, 0, TimeSpan.Zero);
 
-    private static readonly TimeSpan WaitTimeout = TimeSpan.FromSeconds(30);
-
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private QepApiFactory Factory => host.Factory;
@@ -325,7 +323,7 @@ public sealed class ProductReviewPersistenceTests(SharedPurchasesHost host) : IC
         }
 
         var search = LockedOrdersAsync(scenario.TenantId, scenario.VariantA, () => Task.CompletedTask);
-        await WaitUntilSearchWaitsAsync(search);
+        await WaitUntilWaitingAsync(Factory, search, OrderLockIsWaited(), "the locked row");
         await using (var receive = new NpgsqlCommand(
             "UPDATE purchases.purchase_orders SET status = 'Received' WHERE id = @id", holder, holderTransaction))
         {
@@ -349,28 +347,11 @@ public sealed class ProductReviewPersistenceTests(SharedPurchasesHost host) : IC
                 .ListConfirmedByVariantForUpdateAsync(scenario.TenantId, scenario.VariantA, Ct));
     }
 
-    // Se espera sondeando pg_locks: hay una sentencia del bloqueo de órdenes con un candado que no se concede, sin una pausa fija.
-    private async Task WaitUntilSearchWaitsAsync(Task search)
-    {
-        var deadline = DateTimeOffset.UtcNow + WaitTimeout;
-        while (DateTimeOffset.UtcNow < deadline)
-        {
-            Assert.False(search.IsCompleted, "The search finished without waiting for the locked row.");
-            var waiting = await ScalarAsync<int>(
-                Factory,
-                $"""
-                SELECT count(*)::int AS "Value" FROM pg_stat_activity a
-                JOIN pg_locks l ON l.pid = a.pid AND NOT l.granted
-                WHERE a.query ILIKE '%FROM purchases.purchase_orders o%FOR UPDATE OF o%'
-                """);
-            if (waiting > 0)
-            {
-                return;
-            }
-
-            await Task.Delay(TimeSpan.FromMilliseconds(50), Ct);
-        }
-
-        Assert.Fail("The search never waited for the locked row.");
-    }
+    // La consulta de esta clase: hay una sentencia del bloqueo de órdenes con un candado que no se concede (pg_locks).
+    private static FormattableString OrderLockIsWaited() =>
+        $"""
+        SELECT count(*)::int AS "Value" FROM pg_stat_activity a
+        JOIN pg_locks l ON l.pid = a.pid AND NOT l.granted
+        WHERE a.query ILIKE '%FROM purchases.purchase_orders o%FOR UPDATE OF o%'
+        """;
 }

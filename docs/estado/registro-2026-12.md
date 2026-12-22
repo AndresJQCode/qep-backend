@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-22 — **Compras y Proveedores: eliminar un proveedor toma el candado de las variantes antes que el del proveedor, y vincular y resolver una revisión toman variante → fila (un solo orden, sin `40P01` entre ellos); `SupplierCost` sólo se construye por `From`.**
+  Sin ruta, permiso ni migración nuevos; rama `chore/supplier-debt-690`, tarjeta https://trello.com/c/Cj1vE7Bb.
 - 2026-12-22 — **Cobros de proyecto: el número de factura, la nota del pago y el motivo rechazan el carácter NUL con 422 `validation.failed` (antes 500), `ProjectCharge` expone qué permite (`CanVoid`, `CanInvoice`…) y el composer sólo lo nombra, y el writer agrupa los datos comunes en `ProjectChargeReference`.**
   Sin ruta, clave ni migración nuevas; rama `chore/project-charge-debt-687`, tarjeta https://trello.com/c/YiAPTDdx.
 - 2026-12-22 — **Informe de ventas: los cobros de proyecto facturados o pagados entran a `GET /reports/orders` y `/summary` como tercera fuente (`source=Project`), en la fecha de su factura y al responsable del proyecto; `bySource` pasa de 6 a 7 entradas y margen sigue respondiendo 422 a `Project`.**

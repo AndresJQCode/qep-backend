@@ -147,6 +147,25 @@ public sealed class SupplierOffersReaderTests
     }
 
     [Fact]
+    public async Task AFormerWholesalerDoesNotPutItsOldListLinkFirst()
+    {
+        // Tarjeta 690, CA-2: el proveedor ya no está vinculado a un mayorista, así que su vínculo con variante del mayorista (con un
+        // costo guardado de cuando lo estuvo) no es de lista ni se puede pedir: gana el externo preferido. Con ALinkedSupplierPrefersTheLinkItCanOrder
+        // cubre las dos mitades de «tiene variante del mayorista y el proveedor está vinculado».
+        var supplierId = Guid.CreateVersion7();
+        _suppliers.Add(supplierId, "Ex mayorista");
+        var former = _links.Seed(SupplierProduct.LinkedTo(TenantId, supplierId, Guid.CreateVersion7(), "OLD", _variantId, Now));
+        former.RecordCost(SupplierCost.From(1000m, "COP"), Now);
+        var external = _links.Seed(SupplierProduct.ForExternal(TenantId, supplierId, _variantId, "EXT", SupplierCost.From(3000m, "COP"), Now));
+        external.SetPreferred(true, Now);
+
+        var offer = Assert.Single(await ListAsync());
+
+        Assert.Equal(external.Id, offer.Link.Id);
+        Assert.Equal(3000m, offer.Cost?.UnitCost);
+    }
+
+    [Fact]
     public async Task TheOfferOfOneSupplierIsFoundByItsDirectoryReference()
     {
         var supplierId = AddExternal("Barato", 6000m);

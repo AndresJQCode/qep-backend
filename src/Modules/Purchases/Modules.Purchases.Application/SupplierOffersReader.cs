@@ -84,7 +84,7 @@ public sealed class SupplierOffersReader(
         string reference)
     {
         var chosen = links
-            .OrderByDescending(link => supplier.LinkedTenantId is not null && link.SupplierVariantId is not null)
+            .OrderByDescending(link => SupplierProductCostReader.IsListCost(link, supplier))
             .ThenByDescending(link => link.IsPreferred)
             .ThenBy(link => CostKey(costMap[link.Id.Value], reference))
             .ThenBy(link => link.Id.Value)

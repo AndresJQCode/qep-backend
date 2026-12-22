@@ -72,6 +72,7 @@ public sealed class DeleteSupplierHandlerTests
             [
                 "AnyOrders",
                 "Begin",
+                $"LockLinkedVariants({Tenant}, {supplier.Id.Value})",
                 $"LockSupplierReferences({Tenant}, {supplier.Id.Value})",
                 "AnyOrders",
                 $"RemoveLinks({Tenant}, {supplier.Id.Value})",
@@ -112,7 +113,14 @@ public sealed class DeleteSupplierHandlerTests
 
         Assert.Equal("suppliers.supplier.in_use", failure.Code);
         Assert.Equal(
-            ["AnyOrders", "Begin", $"LockSupplierReferences({Tenant}, {supplier.Id.Value})", "AnyOrders", "Dispose"],
+            [
+                "AnyOrders",
+                "Begin",
+                $"LockLinkedVariants({Tenant}, {supplier.Id.Value})",
+                $"LockSupplierReferences({Tenant}, {supplier.Id.Value})",
+                "AnyOrders",
+                "Dispose",
+            ],
             _log);
         Assert.Same(supplier, Assert.Single(_repository.Stored));
         Assert.Empty(_audit.Entries);
@@ -211,6 +219,12 @@ public sealed class DeleteSupplierHandlerTests
 
     private sealed class FakeCleanup(List<string> log) : ISupplierDeletionCleanup
     {
+        public Task LockLinkedVariantsAsync(Guid tenantId, Guid supplierId, CancellationToken cancellationToken)
+        {
+            log.Add($"LockLinkedVariants({tenantId}, {supplierId})");
+            return Task.CompletedTask;
+        }
+
         public Task RemoveLinksAsync(Guid tenantId, Guid supplierId, CancellationToken cancellationToken)
         {
             log.Add($"RemoveLinks({tenantId}, {supplierId})");
