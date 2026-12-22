@@ -127,6 +127,34 @@ public sealed class ProjectCharge
 
     public DateTimeOffset UpdatedAt { get; private set; }
 
+    // Lo que el cobro permite (tarjeta 687). Una sola regla por acción: la leen los métodos de abajo para decidir si pasan y el composer para
+    // ofrecer la acción a la pantalla. El estado sólo se vuelve a mirar para elegir qué error dar. No se guardan: <c>ProjectsDbContext</c> las ignora.
+
+    /// <summary>Anular: sólo un cobro <see cref="ProjectChargeStatus.Confirmed"/>.</summary>
+    public bool CanVoid => Status == ProjectChargeStatus.Confirmed;
+
+    /// <summary>Escribir la factura: sólo un cobro <see cref="ProjectChargeStatus.Confirmed"/>.</summary>
+    public bool CanInvoice => Status == ProjectChargeStatus.Confirmed;
+
+    /// <summary>Corregir la factura: una facturada a mano. Una pagada no se toca hasta quitar el pago, ni una electrónica.</summary>
+    public bool CanEditInvoice => Status == ProjectChargeStatus.Invoiced && InvoiceSource != ProjectInvoiceSource.Electronic;
+
+    /// <summary>Quitar la factura: las mismas condiciones que corregirla.</summary>
+    public bool CanRemoveInvoice => CanEditInvoice;
+
+    /// <summary>Marcar el pago: sólo un cobro <see cref="ProjectChargeStatus.Invoiced"/>, también si la factura es electrónica.</summary>
+    public bool CanMarkPaid => Status == ProjectChargeStatus.Invoiced;
+
+    /// <summary>Corregir el pago: sólo un cobro <see cref="ProjectChargeStatus.Paid"/>.</summary>
+    public bool CanEditPayment => Status == ProjectChargeStatus.Paid;
+
+    /// <summary>Quitar el pago: hay un pago que quitar. Uno facturado y sin pago también se acepta, sin cambios, pero la acción no se ofrece.</summary>
+    public bool CanRemovePayment => CanEditPayment;
+
+    /// <summary>Volver a marcar el hito o el soporte: sólo un cobro anulado, y sólo si es el más reciente de lo suyo (eso lo decide el composer,
+    /// que ve los demás cobros).</summary>
+    public bool CanChargeAgain => Status == ProjectChargeStatus.Voided;
+
     /// <summary>El cobro de un hito o del soporte que se marca: nace <see cref="ProjectChargeStatus.Confirmed"/>, con los montos que le
     /// dan y sin motivo.</summary>
     public static ProjectCharge Mark(
@@ -175,19 +203,9 @@ public sealed class ProjectCharge
     public void Void(string reason, DateTimeOffset now)
     {
         var normalized = NormalizeReason(reason);
-        switch (Status)
+        if (!CanVoid)
         {
-            case ProjectChargeStatus.Confirmed:
-                break;
-            case ProjectChargeStatus.Voided:
-                throw new ProjectsDomainException(ProjectsErrorCodes.ChargeAlreadyVoided, "The charge is already voided.");
-            case ProjectChargeStatus.Invoiced:
-                throw new ProjectsDomainException(ProjectsErrorCodes.ChargeInvoiced, "An invoiced charge cannot be voided.");
-            case ProjectChargeStatus.Paid:
-                throw new ProjectsDomainException(ProjectsErrorCodes.ChargePaid, "A paid charge cannot be voided.");
-            default:
-                // Un cobro en borrador no se puede crear todavía: cómo se descarta lo decide la rebanada de los borradores por horas.
-                throw new InvalidOperationException($"A charge in status '{Status}' cannot be voided yet.");
+            throw VoidNotAllowed();
         }
 
         Status = ProjectChargeStatus.Voided;
@@ -205,22 +223,14 @@ public sealed class ProjectCharge
     public bool SetInvoice(string number, DateOnly issuedOn, DateTimeOffset now)
     {
         var normalized = NormalizeInvoiceNumber(number);
-        switch (Status)
+        if (!CanInvoice && !CanEditInvoice)
         {
-            case ProjectChargeStatus.Confirmed:
-                break;
-            case ProjectChargeStatus.Invoiced:
-                EnsureManualInvoice();
-                if (InvoiceNumber == normalized && InvoiceIssuedOn == issuedOn)
-                {
-                    return false;
-                }
+            throw InvoiceNotAllowed();
+        }
 
-                break;
-            case ProjectChargeStatus.Paid:
-                throw PaidError("The invoice of a paid charge cannot be changed; remove the payment first.");
-            default:
-                throw new ProjectsDomainException(ProjectsErrorCodes.ChargeNotConfirmed, "Only a confirmed charge can be invoiced.");
+        if (CanEditInvoice && InvoiceNumber == normalized && InvoiceIssuedOn == issuedOn)
+        {
+            return false;
         }
 
         Status = ProjectChargeStatus.Invoiced;
@@ -239,15 +249,9 @@ public sealed class ProjectCharge
     public void RemoveInvoice(string reason, DateTimeOffset now)
     {
         var normalized = NormalizeReason(reason);
-        switch (Status)
+        if (!CanRemoveInvoice)
         {
-            case ProjectChargeStatus.Invoiced:
-                EnsureManualInvoice();
-                break;
-            case ProjectChargeStatus.Paid:
-                throw PaidError("The invoice of a paid charge cannot be removed; remove the payment first.");
-            default:
-                throw NotInvoiced();
+            throw RemoveInvoiceNotAllowed();
         }
 
         Status = ProjectChargeStatus.Confirmed;
@@ -267,7 +271,7 @@ public sealed class ProjectCharge
     /// </summary>
     public bool SetPayment(DateOnly paidOn, string? note, DateOnly today, DateTimeOffset now)
     {
-        if (Status is not (ProjectChargeStatus.Invoiced or ProjectChargeStatus.Paid))
+        if (!CanMarkPaid && !CanEditPayment)
         {
             throw NotInvoiced();
         }
@@ -281,7 +285,7 @@ public sealed class ProjectCharge
         }
 
         var normalized = NormalizePaymentNote(note);
-        if (Status == ProjectChargeStatus.Paid && PaidOn == paidOn && PaymentNote == normalized)
+        if (CanEditPayment && PaidOn == paidOn && PaymentNote == normalized)
         {
             return false;
         }
@@ -299,14 +303,14 @@ public sealed class ProjectCharge
     /// </summary>
     public bool RemovePayment(DateTimeOffset now)
     {
-        switch (Status)
+        if (CanMarkPaid)
         {
-            case ProjectChargeStatus.Paid:
-                break;
-            case ProjectChargeStatus.Invoiced:
-                return false;
-            default:
-                throw NotInvoiced();
+            return false;
+        }
+
+        if (!CanRemovePayment)
+        {
+            throw NotInvoiced();
         }
 
         Status = ProjectChargeStatus.Invoiced;
@@ -322,14 +326,34 @@ public sealed class ProjectCharge
         UpdatedAt = now;
     }
 
-    private void EnsureManualInvoice()
+    /// <summary>El error de un <see cref="Void"/> que el estado no permite.</summary>
+    private Exception VoidNotAllowed() => Status switch
     {
-        if (InvoiceSource == ProjectInvoiceSource.Electronic)
-        {
-            throw new ProjectsDomainException(
-                ProjectsErrorCodes.ChargeInvoiceElectronic, "An electronic invoice is not changed by hand.");
-        }
-    }
+        ProjectChargeStatus.Voided => new ProjectsDomainException(ProjectsErrorCodes.ChargeAlreadyVoided, "The charge is already voided."),
+        ProjectChargeStatus.Invoiced => new ProjectsDomainException(ProjectsErrorCodes.ChargeInvoiced, "An invoiced charge cannot be voided."),
+        ProjectChargeStatus.Paid => new ProjectsDomainException(ProjectsErrorCodes.ChargePaid, "A paid charge cannot be voided."),
+        // Un cobro en borrador no se puede crear todavía: cómo se descarta lo decide la rebanada de los borradores por horas.
+        _ => new InvalidOperationException($"A charge in status '{Status}' cannot be voided yet."),
+    };
+
+    /// <summary>El error de una factura que no se puede escribir ni corregir: el pago se mira antes que el origen.</summary>
+    private ProjectsDomainException InvoiceNotAllowed() => Status switch
+    {
+        ProjectChargeStatus.Paid => PaidError("The invoice of a paid charge cannot be changed; remove the payment first."),
+        ProjectChargeStatus.Invoiced => ElectronicInvoiceError(),
+        _ => new ProjectsDomainException(ProjectsErrorCodes.ChargeNotConfirmed, "Only a confirmed charge can be invoiced."),
+    };
+
+    /// <summary>El error de una factura que no se puede quitar: el pago se mira antes que el origen.</summary>
+    private ProjectsDomainException RemoveInvoiceNotAllowed() => Status switch
+    {
+        ProjectChargeStatus.Paid => PaidError("The invoice of a paid charge cannot be removed; remove the payment first."),
+        ProjectChargeStatus.Invoiced => ElectronicInvoiceError(),
+        _ => NotInvoiced(),
+    };
+
+    private static ProjectsDomainException ElectronicInvoiceError() =>
+        new(ProjectsErrorCodes.ChargeInvoiceElectronic, "An electronic invoice is not changed by hand.");
 
     private static ProjectsDomainException PaidError(string message) => new(ProjectsErrorCodes.ChargePaid, message);
 
