@@ -69,8 +69,9 @@ public interface IWholesaleCatalog
 
     /// <summary>
     /// La foto de cada variante del mayorista que el distribuidor puede ver, por id de variante. Es la única lectura de este
-    /// puerto que <b>no lanza</b>: sin relación que deje ver el catálogo viene vacía, y una variante no visible no viene. La usa
-    /// el detalle de una orden que ya existe, que no puede fallar porque una foto dejó de estar disponible.
+    /// puerto que <b>no lanza</b>: sin relación que deje ver el catálogo viene vacía, y una variante no visible no viene. La usan
+    /// el detalle de una orden que ya existe y <c>CreatedProductImageCopier</c> (al vincular una línea y al confirmar el mayorista):
+    /// ninguno puede fallar porque una foto dejó de estar disponible.
     /// </summary>
     Task<IReadOnlyDictionary<Guid, PurchasesLineImage>> FindVisibleImagesAsync(
         Guid buyerTenantId,

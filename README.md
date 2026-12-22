@@ -3156,7 +3156,7 @@ purchases.order.wholesaler_rejected` (el código interno queda en el log).
   - `POST /orders/{orderId}/lines/{lineId}/link` (`purchases.order.manage`, `If-Match`; cuerpo `{ variantId }` o
     `{ newProduct: { name, code } }`, uno solo): **200 con el detalle de la orden**. Guarda el vínculo para las próximas compras y
     resuelve las demás líneas por vincular con el mismo producto del proveedor (versión +1 una sola vez, sin historial). Un producto
-    nuevo **se crea en el momento**, con el costo confirmado y la moneda de la orden, y su foto se copia después del commit. Errores:
+    nuevo **se crea en el momento**, con el costo confirmado y la moneda de la orden, y su foto se copia después del commit, sólo si el comprador puede verla (relación activa y producto visible); si no, el producto queda sin imagen y el vínculo se guarda igual. Errores:
     `404 purchases.order.not_found` / `.line_not_found`, `422 purchases.order.supplier_not_linked` (orden externa),
     `409 purchases.order.invalid_transition` (no `Confirmed` o línea rechazada), `409 purchases.supplier_product.already_linked` con
     `ownProduct` (el producto de la línea o el del vínculo vigente: **el 409 va antes que el 412**; repetir con ese mismo `variantId`
