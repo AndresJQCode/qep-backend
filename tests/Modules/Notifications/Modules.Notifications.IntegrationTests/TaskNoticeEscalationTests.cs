@@ -274,6 +274,32 @@ public sealed class TaskNoticeEscalationTests
         Assert.Equal(("Pending", null), (state.Status, state.SkipReason));
     }
 
+    // Card 621 (CA-4): the rows of a tenant being deleted are the oldest due, so without the exclusion in the claim they would fill the
+    // whole batch every time and the other tenants would never get a turn.
+    [Fact]
+    public async Task ManyRowsOfATenantBeingDeletedDoNotHoldBackTheOthers()
+    {
+        await using var rig = await Rig.StartAsync();
+        var stuck = new List<SeededRow>();
+        for (var index = 0; index < TaskNoticeEscalationProcessor.BatchSize; index++)
+        {
+            stuck.Add(await rig.SeedAsync(dueAt: T0.AddMinutes(-30).AddSeconds(index)));
+        }
+
+        var other = await rig.SeedAsync(tenantId: Guid.CreateVersion7());
+        await rig.RequestDeletionAsync();
+
+        await rig.RunAsync(T0);
+
+        Assert.Equal("Whatsapp", (await rig.ReadAsync(other.EscalationId)).Status);
+        Assert.Single(rig.WhatsApp.Sends);
+        Assert.Empty(rig.Email.Sent);
+        foreach (var row in stuck)
+        {
+            Assert.Equal("Pending", (await rig.ReadAsync(row.EscalationId)).Status);
+        }
+    }
+
     // ---- the channel ----
 
     [Fact]
