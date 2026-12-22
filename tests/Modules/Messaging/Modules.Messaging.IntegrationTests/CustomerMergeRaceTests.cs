@@ -176,6 +176,27 @@ public sealed class CustomerMergeRaceTests
         await AssertStoredOnTheSurvivorAsync(m, "wamid.echo.race");
     }
 
+    /// <summary>Una conversación que una carrera vieja dejó en el fusionado: el próximo eco de la app del negocio, sobre esa misma conversación,
+    /// la pasa al que queda y el mensaje entra en ella.</summary>
+    [Fact]
+    public async Task ACoexistenceEchoOnAConversationLeftOnAMergedCustomerMovesItToTheSurvivor()
+    {
+        await using var lease = await RentAsync();
+        using var m = await ArrangeMergeAsync(lease.Database);
+        await MergeNowAsync(m);
+        var conversationId = await SeedConversationAsync(m.F.Factory, m.F.Tenant.TenantId, m.F.ConnectionId, WaId);
+        // Lo que dejaba la carrera de antes: la conversación apuntando al fusionado, que ya está fusionado.
+        await ExecuteAsync(m.F.ConnectionString, "UPDATE messaging.conversations SET customer_id = @customerId WHERE id = @id",
+            ("customerId", m.Merged), ("id", conversationId));
+
+        await PostAndDrainAsync(m.F, MetaPayloads.SmbEchoes(
+            PhoneNumberId, WaId, "wamid.echo.left", "Respondido desde el celular", DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 60));
+
+        await AssertStoredOnTheSurvivorAsync(m, "wamid.echo.left");
+        Assert.Equal(conversationId, await ScalarAsync<Guid>(m.F.ConnectionString,
+            "SELECT conversation_id FROM messaging.messages WHERE wamid = 'wamid.echo.left'"));
+    }
+
     private static async Task<string> ConversationCustomerOfAsync(Merge m, Guid conversationId) =>
         (await ScalarAsync<Guid>(m.F.ConnectionString, "SELECT customer_id FROM messaging.conversations WHERE id = @id", ("id", conversationId))).ToString();
 
