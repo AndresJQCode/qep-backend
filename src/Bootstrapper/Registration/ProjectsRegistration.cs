@@ -208,6 +208,19 @@ internal static class ProjectsRegistration
             Shape = new("projects.project", "Proyectos", "work"),
             OfferedWith = [ModuleKeys.Projects],
         });
+        // Spec 2026-12-22 (tarjeta 631, D-10 y D-11): de núcleo como los otros y de fábrica sólo en admin. Fila propia en la matriz:
+        // projects.project/manage ya está ocupada y dos permisos no caben en una celda.
+        services.AddSingleton(new PermissionDefinition(
+            ProjectsPermissions.BillingManage,
+            "Gestionar cobros de proyectos",
+            "Permite ver y administrar los cobros, los costos y la rentabilidad de los proyectos.",
+            "Proyectos",
+            "medium",
+            RequiredModules: [])
+        {
+            Shape = new("projects.billing", "Cobros de proyectos", "manage"),
+            OfferedWith = [ModuleKeys.Projects],
+        });
         return services;
     }
 
@@ -223,6 +236,9 @@ internal static class ProjectsRegistration
             .AddPolicy(
                 ProjectsPermissions.Work,
                 policy => AddPermissionRequirement(policy, ProjectsPermissions.Work))
+            .AddPolicy(
+                ProjectsPermissions.BillingManage,
+                policy => AddPermissionRequirement(policy, ProjectsPermissions.BillingManage))
             // Spec 2026-12-20: editar o borrar un registro de tiempo acepta work o manage. No es un permiso: no se asigna a roles, se satisface
             // con uno de los dos. Sin esta política, RequireAuthorization no resuelve y la ruta responde 500.
             .AddPolicy(
