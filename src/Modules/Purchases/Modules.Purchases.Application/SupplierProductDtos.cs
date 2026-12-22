@@ -37,14 +37,28 @@ public sealed record LinkCandidatesDto(string SuggestedCode, IReadOnlyList<LinkC
 public sealed record NewSupplierProductRequest(string? Name, string? Code);
 
 /// <summary>
-/// El cuerpo de <c>POST /supplier-products</c>: el producto del proveedor y uno solo de <c>VariantId</c> (un producto propio) o
-/// <c>NewProduct</c> (uno por crear).
+/// El cuerpo de <c>POST /supplier-products</c>, en dos formas que distingue <c>SupplierVariantId</c> (tarjeta 615):
+/// <list type="bullet">
+/// <item><b>mayorista</b> (con valor): el producto del proveedor y uno solo de <c>VariantId</c> (un producto propio) o
+/// <c>NewProduct</c> (uno por crear). El código y el costo salen de su catálogo y de su lista: <c>SupplierCode</c>, <c>UnitCost</c> y
+/// <c>Currency</c> no se mandan.</item>
+/// <item><b>externo</b> (ausente): <c>VariantId</c> (siempre un producto propio que ya existe), el <c>SupplierCode</c> opcional y el
+/// <c>UnitCost</c> con su <c>Currency</c>. Sin <c>NewProduct</c>.</item>
+/// </list>
 /// </summary>
 public sealed record LinkSupplierProductRequest(
     Guid SupplierId,
-    Guid SupplierVariantId,
+    Guid? SupplierVariantId,
     Guid? VariantId,
-    NewSupplierProductRequest? NewProduct);
+    NewSupplierProductRequest? NewProduct,
+    string? SupplierCode = null,
+    decimal? UnitCost = null,
+    string? Currency = null);
 
-/// <summary>La respuesta del alta. Sin <c>Location</c>: no hay <c>GET</c> del recurso, el vínculo se lee en el catálogo.</summary>
-public sealed record SupplierProductDto(Guid Id, Guid SupplierId, Guid SupplierVariantId, OwnProductDto OwnProduct);
+/// <summary>
+/// La respuesta del alta. Sin <c>Location</c>: no hay <c>GET</c> del recurso, el vínculo se lee en el catálogo del mayorista o en la
+/// lista de proveedores del producto.
+/// </summary>
+/// <remarks>BFF: <c>SupplierVariantId</c> viaja <c>null</c> en un proveedor externo, que no tiene catálogo con qué identificar el
+/// producto; la pantalla de «Proveedores del producto» sigue por <c>Id</c>.</remarks>
+public sealed record SupplierProductDto(Guid Id, Guid SupplierId, Guid? SupplierVariantId, OwnProductDto OwnProduct);

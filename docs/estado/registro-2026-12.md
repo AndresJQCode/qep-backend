@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-22 — **Compras guarda por producto a quién se le compra: `GET /purchases/products/{productId}/suppliers` y `PUT`/`DELETE`/`preferred` sobre `/supplier-products/{id}`, proveedores externos con costo, un solo preferido por variante, costo confirmado al confirmar una orden externa y total recibido del ledger del WMS.**
+  Migración `AddProductSuppliers` (el `Up` no borra); rama `feature/purchases-product-suppliers-615`, tarjeta https://trello.com/c/GcHx3wUp.
 - 2026-12-22 — **Cierra la deuda de la 613: `link` con versión vieja responde siempre 412 (salvo que otro gane el vínculo), la foto del mayorista no se copia si el comprador ya no la ve, y se unifican las reglas del destino y las lecturas de códigos.**
   Sin contrato HTTP nuevo ni migración; rama `chore/purchases-link-debt-628`, tarjeta https://trello.com/c/mcBxfcBQ.
 - 2026-12-22 — **Compras sólo recibe una orden con todas sus líneas vinculadas: la confirmación del mayorista deja de emparejar por código, el detalle dice cuáles faltan y `POST /orders/{orderId}/lines/{lineId}/link` vincula una línea y resuelve sus hermanas; recibir con líneas por vincular responde 422 `lines_unlinked`.**

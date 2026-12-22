@@ -132,6 +132,10 @@ _Evitar:_ vendedor.
 Servicio externo con el que una **Empresa** emite sus facturas.
 _Evitar:_ proveedor, a secas.
 
+**Proveedor preferido** (`IsPreferred`):
+**Proveedor** que se sugiere primero para un producto.
+_Evitar:_ principal.
+
 **Proyecto** (`Project`):
 Trabajo que ejecuta el alcance cotizado de una cotización de proyecto aprobada, o uno en blanco.
 

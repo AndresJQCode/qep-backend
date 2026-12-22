@@ -78,6 +78,19 @@ public interface IWholesaleCatalog
         Guid wholesalerTenantId,
         IReadOnlyCollection<Guid> variantIds,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// El precio de lista (con IVA, <see cref="WholesaleCatalogItem.ListPrice"/>) de cada variante del mayorista que el distribuidor
+    /// puede ver hoy, con la moneda del mayorista (tarjeta 615). Como <see cref="FindVisibleImagesAsync"/>, <b>no lanza</b>: sin
+    /// relación activa, con los precios ocultos (<c>ShowPrices = false</c>) o con una variante fuera de la visibilidad, esa no viene
+    /// y las demás sí. Una sola llamada por mayorista; nunca una por vínculo, ni <see cref="PriceAsync"/> atrapando su 403 y su 422:
+    /// un solo producto oculto dejaría sin costo a los demás de ese mayorista.
+    /// </summary>
+    Task<(string Currency, IReadOnlyDictionary<Guid, WholesaleCatalogItem> Items)> FindVisiblePricesAsync(
+        Guid buyerTenantId,
+        Guid wholesalerTenantId,
+        IReadOnlyCollection<Guid> variantIds,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>Una línea de la orden que viaja al pedido del mayorista: su id, la variante del mayorista y la cantidad.</summary>

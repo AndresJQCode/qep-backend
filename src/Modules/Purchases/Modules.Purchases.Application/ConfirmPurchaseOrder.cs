@@ -44,6 +44,7 @@ public sealed class ConfirmPurchaseOrderHandler(
     IPurchaseOrderRepository orders,
     IPurchasesUnitOfWork unitOfWork,
     IPurchasesAuditPublisher auditPublisher,
+    SupplierCostRecorder costRecorder,
     PurchaseOrderComposer composer,
     IValidator<ConfirmPurchaseOrderCommand> validator)
     : ICommandHandler<ConfirmPurchaseOrderCommand, PurchaseOrderDetailDto>
@@ -73,10 +74,14 @@ public sealed class ConfirmPurchaseOrderHandler(
         }
 
         var now = clock.UtcNow;
+        // Tarjeta 615, CA-3: el costo confirmado va al vínculo del proveedor en la misma transacción que la confirmación, con el candado
+        // de cada variante tomado antes. Sin confirmar la transacción, liberarla deshace todo.
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         order.Confirm(
             lines.Select(line => new PurchaseOrderLineConfirmation(line.LineId, line.ConfirmedQuantity, line.ConfirmedUnitCost)).ToList(),
             memberId,
             now);
+        await costRecorder.RecordAsync(order, now, cancellationToken);
         auditPublisher.Publish(
             command.TenantId,
             executionContext.SubjectId,
@@ -87,6 +92,7 @@ public sealed class ConfirmPurchaseOrderHandler(
             ConfirmedFields,
             now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         return await composer.DetailAsync(order, cancellationToken);
     }

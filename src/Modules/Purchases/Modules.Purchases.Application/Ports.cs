@@ -60,7 +60,23 @@ public interface IPurchaseOrderRepository
         string? numberSearch,
         IReadOnlyCollection<Guid>? supplierIdsMatchingSearch,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Tarjeta 615: lo comprado de cada variante propia a cada proveedor, por <c>(supplierId, variantId)</c>, sin rastreo y sin una
+    /// consulta por variante. Sólo entran las variantes pedidas, líneas con cantidad confirmada mayor que 0 (una rechazada no
+    /// cuenta) y órdenes <c>Confirmed</c> o <c>Received</c> (una cancelada o en borrador no). Una pareja sin compras no viene.
+    /// </summary>
+    Task<IReadOnlyList<PurchaseSummary>> SummarizePurchasesAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken);
 }
+
+/// <summary>
+/// Lo comprado de una variante propia a un proveedor (tarjeta 615). <c>ConfirmedReceivedQuantity</c> es la suma de lo confirmado en
+/// las órdenes <c>Received</c>; <c>LastPurchasedAt</c> es la fecha de confirmación más reciente de las órdenes <c>Confirmed</c> o
+/// <c>Received</c> que traían la variante con cantidad mayor que 0 (no la de recepción).
+/// </summary>
+public sealed record PurchaseSummary(
+    Guid SupplierId, Guid VariantId, decimal ConfirmedReceivedQuantity, DateTimeOffset? LastPurchasedAt);
 
 /// <summary>
 /// El siguiente consecutivo del tenant (<c>OC-0001</c>). Exige una transacción abierta con
@@ -135,7 +151,14 @@ public interface IPurchasesSupplierLookup
 /// Una variante del catálogo con lo que la línea copia: código, nombre visible y tasa de IVA actual (0 sin tasa).
 /// <c>TracksInventory</c> es si el producto maneja inventario (tarjeta 611: el stock propio sólo se muestra a quien lo maneja).
 /// </summary>
-public sealed record PurchasesVariantRef(Guid VariantId, string Code, string Name, decimal TaxRatePercent, bool TracksInventory = true);
+public sealed record PurchasesVariantRef(
+    Guid VariantId, string Code, string Name, decimal TaxRatePercent, bool TracksInventory = true, Guid ProductId = default);
+
+/// <summary>
+/// Una variante de un producto propio como la lista de proveedores la dibuja (tarjeta 615): <c>OptionsName</c> son los valores de
+/// opción unidos con « / » (<c>M / Azul</c>), nulo si el producto no tiene opciones.
+/// </summary>
+public sealed record PurchasesProductVariant(Guid VariantId, string? OptionsName, bool TracksInventory);
 
 /// <summary>La foto de una línea ya resuelta: la URL pública y la de la miniatura del mismo archivo; <c>null</c> sin foto.</summary>
 public sealed record PurchasesLineImage(string? ImageUrl, string? ThumbnailUrl);
@@ -164,6 +187,13 @@ public interface IPurchasesCatalogLookup
     Task<PurchasesVariantRef?> FindVariantByCodeAsync(Guid tenantId, string code, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Las variantes del producto, <b>por posición</b>, en una sola lectura (tarjeta 615), o <c>null</c> si el producto no es del
+    /// tenant: el handler lo responde 404 <c>catalog.product.not_found</c>.
+    /// </summary>
+    Task<IReadOnlyList<PurchasesProductVariant>?> FindProductVariantsAsync(
+        Guid tenantId, Guid productId, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Hasta <paramref name="take"/> variantes propias en cualquier estado (D-6), por nombre del producto. <paramref name="search"/>
     /// busca en nombre, código y código de barras exacto; sin texto trae las primeras. Es la misma búsqueda del selector de
     /// variantes del WMS (<c>CatalogVariantSearch</c>).
@@ -180,6 +210,18 @@ public interface IPurchasesCatalogLookup
 public interface IPurchasesStockReader
 {
     Task<IReadOnlyDictionary<Guid, decimal>?> FindOnHandAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Lo que el ledger del WMS dice que entró de cada proveedor (tarjeta 615): la suma de las entradas reales de inventario ligadas a
+/// órdenes de compra de ese proveedor, por <c>(supplierId, variantId)</c>. Adaptador en Bootstrapper por SQL por nombre sobre el
+/// esquema del WMS: Compras no lo referencia ni el WMS referencia a Compras. Devuelve <c>null</c> con el módulo <c>wms</c> apagado
+/// (no hay inventario que leer: quien llama cae a lo confirmado en las órdenes recibidas). Una pareja sin entradas no viene.
+/// </summary>
+public interface IPurchasesReceiptsReader
+{
+    Task<IReadOnlyDictionary<(Guid SupplierId, Guid VariantId), decimal>?> SumReceivedAsync(
         Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken);
 }
 
@@ -224,7 +266,38 @@ public interface ISupplierProductRepository
     Task<IReadOnlySet<string>> FindPendingCodesAsync(
         Guid tenantId, IReadOnlyCollection<string> codes, CancellationToken cancellationToken);
 
+    /// <summary>Tarjeta 615: el vínculo por id (de mayorista, pendiente, huérfano o externo), sin rastreo, o <c>null</c> si no es del tenant.</summary>
+    Task<SupplierProduct?> FindAsync(Guid tenantId, SupplierProductId id, CancellationToken cancellationToken);
+
+    /// <summary>Igual, con rastreo y <c>FOR UPDATE</c>: edita o borra con la fila bloqueada, dentro de la transacción del llamador.</summary>
+    Task<SupplierProduct?> FindForUpdateAsync(Guid tenantId, SupplierProductId id, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Los vínculos de esa variante propia (de cualquier proveedor), con rastreo y <c>FOR UPDATE</c>, <b>ordenados por id</b>. Se llama
+    /// después de <see cref="LockVariantsAsync"/>: el candado de la variante va antes que el de sus filas.
+    /// </summary>
+    Task<IReadOnlyList<SupplierProduct>> ListByVariantForUpdateAsync(
+        Guid tenantId, Guid variantId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Los vínculos de ese proveedor hacia esas variantes propias, con rastreo y <c>FOR UPDATE</c>, ordenados por id: el costo
+    /// confirmado de una orden externa los busca por acá. Sin fila no hay qué bloquear: el candado de la variante y el índice único
+    /// frenan al concurrente.
+    /// </summary>
+    Task<IReadOnlyList<SupplierProduct>> FindBySupplierVariantsForUpdateAsync(
+        Guid tenantId, Guid supplierId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Toma el candado de transacción de cada variante propia (<c>pg_advisory_xact_lock</c>, en orden de id). <b>El único camino que
+    /// decide quién es el preferido pasa por acá antes de leer o escribir las filas de la variante</b>: sin él, dos primeros
+    /// vínculos a la vez se creen los dos el primero. Exige una transacción abierta.
+    /// </summary>
+    Task LockVariantsAsync(Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken);
+
     void Add(SupplierProduct link);
+
+    /// <summary>El borrado de un vínculo no toca stock ni órdenes: las líneas guardan su propia variante (tarjeta 615, CA-5).</summary>
+    void Remove(SupplierProduct link);
 }
 
 /// <summary>

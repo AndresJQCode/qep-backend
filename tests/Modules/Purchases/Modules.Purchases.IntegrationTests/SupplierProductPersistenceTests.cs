@@ -1,3 +1,5 @@
+using System.Net.Http.Json;
+using BuildingBlocks.Application;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Purchases.Application;
 using Modules.Purchases.Domain;
@@ -116,6 +118,139 @@ public sealed class SupplierProductPersistenceTests(SharedPurchasesHost host) : 
         var link = Assert.Single(saved);
         Assert.False(link.IsPending);
         Assert.Null(link.NewProductCode);
+    }
+
+    // Tarjeta 615, CA-2: dos vínculos preferidos de la misma variante propia. El candado de la variante lo evita en el flujo normal;
+    // acá se guarda a la fuerza y el índice único parcial es la última red: 412, nunca un 500.
+    [Fact]
+    public async Task TwoPreferredLinksOfAVariantAreAConcurrencyConflict()
+    {
+        using var scenario = await NewScenarioAsync(Factory);
+        var otherSupplier = await CreateSupplierAsync(scenario.Manager, scenario.TenantId, "Otro proveedor");
+        var first = SupplierProduct.ForExternal(scenario.TenantId, scenario.SupplierId, scenario.VariantA, "A-1", 100m, "COP", Now);
+        first.SetPreferred(true, Now);
+        await AddAsync(first);
+        var second = SupplierProduct.ForExternal(scenario.TenantId, otherSupplier, scenario.VariantA, "B-1", 100m, "COP", Now);
+        second.SetPreferred(true, Now);
+
+        var conflict = await Assert.ThrowsAsync<RequestConcurrencyException>(() => AddAsync(second));
+
+        Assert.Equal("concurrency.conflict", conflict.Code);
+        // Uno sin marcar sí entra, y otra variante tiene su propio preferido.
+        await AddAsync(SupplierProduct.ForExternal(scenario.TenantId, otherSupplier, scenario.VariantA, "B-1", 100m, "COP", Now));
+        var onOtherVariant = SupplierProduct.ForExternal(scenario.TenantId, scenario.SupplierId, scenario.VariantB, null, 100m, "COP", Now);
+        onOtherVariant.SetPreferred(true, Now);
+        await AddAsync(onOtherVariant);
+    }
+
+    [Fact]
+    public async Task TheSameExternalSupplierAndVariantTwiceIsALinkConflict()
+    {
+        using var scenario = await NewScenarioAsync(Factory);
+        var otherSupplier = await CreateSupplierAsync(scenario.Manager, scenario.TenantId, "Otro proveedor");
+        await AddAsync(SupplierProduct.ForExternal(scenario.TenantId, scenario.SupplierId, scenario.VariantA, "A-1", 100m, "COP", Now));
+
+        var conflict = await Assert.ThrowsAsync<SupplierProductLinkConflictException>(() =>
+            AddAsync(SupplierProduct.ForExternal(scenario.TenantId, scenario.SupplierId, scenario.VariantA, "A-2", 200m, "COP", Now)));
+
+        Assert.Equal(PurchasesErrorCodes.SupplierProductAlreadyLinked, conflict.Code);
+        // Otro proveedor con la misma variante, y el mismo proveedor con otra variante, sí entran.
+        await AddAsync(SupplierProduct.ForExternal(scenario.TenantId, otherSupplier, scenario.VariantA, "A-1", 100m, "COP", Now));
+        await AddAsync(SupplierProduct.ForExternal(scenario.TenantId, scenario.SupplierId, scenario.VariantB, "A-1", 100m, "COP", Now));
+    }
+
+    [Fact]
+    public async Task AnExternalLinkRoundTripsItsCostAndCode()
+    {
+        using var scenario = await NewScenarioAsync(Factory);
+        var link = SupplierProduct.ForExternal(scenario.TenantId, scenario.SupplierId, scenario.VariantA, null, 12500.5m, "COP", Now);
+        link.SetPreferred(true, Now.AddMinutes(1));
+        await AddAsync(link);
+
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var repository = scope.ServiceProvider.GetRequiredService<ISupplierProductRepository>();
+        var found = Assert.Single(await repository.ListByVariantsAsync(scenario.TenantId, [scenario.VariantA], Ct));
+
+        Assert.Null(found.SupplierVariantId);
+        Assert.Null(found.SupplierCode);
+        Assert.Equal((12500.5m, "COP", true, 2L), (found.UnitCost, found.Currency, found.IsPreferred, found.Version));
+        Assert.Equal(link.Id, (await repository.FindAsync(scenario.TenantId, link.Id, Ct))!.Id);
+        // Otro tenant no lo ve por id.
+        Assert.Null(await repository.FindAsync(Guid.NewGuid(), link.Id, Ct));
+    }
+
+    // Tarjeta 615, CA-4: lo comprado por proveedor y variante. Suma sólo lo confirmado de las órdenes Received, la fecha es la de
+    // confirmación de la orden más reciente que lo trajo, y no entran una línea rechazada, una orden cancelada ni otro tenant.
+    [Fact]
+    public async Task PurchasesAreSummarizedBySupplierAndVariant()
+    {
+        using var scenario = await NewScenarioAsync(Factory);
+        var otherSupplier = await CreateSupplierAsync(scenario.Manager, scenario.TenantId, "Otro proveedor");
+
+        // Recibida: 8 de la variante A (pidió 10) y la B rechazada.
+        var received = await ConfirmedOrderAsync(
+            scenario, scenario.SupplierId, (scenario.VariantA, 10m, 100m, 8m), (scenario.VariantB, 5m, 100m, 0m));
+        received = await TransitionAsync(scenario.Manager, scenario.TenantId, received, "receive");
+        // Confirmada sin recibir: cuenta para la fecha, no para la cantidad.
+        var confirmed = await ConfirmedOrderAsync(scenario, scenario.SupplierId, (scenario.VariantA, 4m, 100m, 4m));
+        // Cancelada: no cuenta.
+        var cancelled = await CreateOrderAsync(
+            scenario.Manager, scenario.TenantId, OrderBody(scenario.SupplierId, (scenario.VariantA, 6m, 100m)));
+        var sent = await TransitionAsync(scenario.Manager, scenario.TenantId, cancelled, "send");
+        await TransitionAsync(scenario.Manager, scenario.TenantId, sent, "cancel");
+        // Otro proveedor: sólo confirmada.
+        var other = await ConfirmedOrderAsync(scenario, otherSupplier, (scenario.VariantA, 3m, 100m, 3m));
+
+        // Otro tenant con su propia compra: no mezcla.
+        using var stranger = await NewScenarioAsync(Factory);
+        var strangerOrder = await ConfirmedOrderAsync(stranger, stranger.SupplierId, (stranger.VariantA, 7m, 100m, 7m));
+        await TransitionAsync(stranger.Manager, stranger.TenantId, strangerOrder, "receive");
+
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var orders = scope.ServiceProvider.GetRequiredService<IPurchaseOrderRepository>();
+        var summary = await orders.SummarizePurchasesAsync(scenario.TenantId, [scenario.VariantA, scenario.VariantB, scenario.VariantC], Ct);
+
+        Assert.Equal(2, summary.Count);
+        var main = summary.Single(row => row.SupplierId == scenario.SupplierId);
+        Assert.Equal((scenario.VariantA, 8m), (main.VariantId, main.ConfirmedReceivedQuantity));
+        Assert.Equal(ConfirmedAt(confirmed), main.LastPurchasedAt);
+        Assert.NotEqual(ConfirmedAt(received), main.LastPurchasedAt);
+        var secondary = summary.Single(row => row.SupplierId == otherSupplier);
+        Assert.Equal((scenario.VariantA, 0m, ConfirmedAt(other)), (secondary.VariantId, secondary.ConfirmedReceivedQuantity, secondary.LastPurchasedAt));
+
+        // Sin variantes pedidas no hay consulta, y las de otro tenant no entran.
+        Assert.Empty(await orders.SummarizePurchasesAsync(scenario.TenantId, [], Ct));
+        Assert.Empty(await orders.SummarizePurchasesAsync(scenario.TenantId, [stranger.VariantA], Ct));
+        Assert.Empty(await orders.SummarizePurchasesAsync(stranger.TenantId, [scenario.VariantA], Ct));
+        var strangerSummary = Assert.Single(await orders.SummarizePurchasesAsync(stranger.TenantId, [stranger.VariantA], Ct));
+        Assert.Equal(7m, strangerSummary.ConfirmedReceivedQuantity);
+    }
+
+    private static DateTimeOffset? ConfirmedAt(PurchaseOrderDetailDto order) =>
+        order.History.Where(entry => entry.Status == "Confirmed").Max(entry => (DateTimeOffset?)entry.At);
+
+    // Crea, envía y confirma una orden externa; cada línea trae lo confirmado (0 la rechaza).
+    private static async Task<PurchaseOrderDetailDto> ConfirmedOrderAsync(
+        PurchasesScenario scenario,
+        Guid supplierId,
+        params (Guid VariantId, decimal Quantity, decimal UnitCost, decimal ConfirmedQuantity)[] lines)
+    {
+        var draft = await CreateOrderAsync(
+            scenario.Manager,
+            scenario.TenantId,
+            OrderBody(supplierId, [.. lines.Select(line => (line.VariantId, line.Quantity, line.UnitCost))]));
+        var sent = await TransitionAsync(scenario.Manager, scenario.TenantId, draft, "send");
+        var response = await WriteAsync(
+            scenario.Manager,
+            HttpMethod.Post,
+            $"{OrderUrl(scenario.TenantId, sent.Id)}/confirm",
+            sent.Version,
+            ConfirmBody([.. sent.Lines.Select(line => (
+                line.Id,
+                lines.Single(input => input.VariantId == line.VariantId).ConfirmedQuantity,
+                line.UnitCost!.Value))]));
+        Assert.True(response.IsSuccessStatusCode, await BodyAsync(response));
+        return (await response.Content.ReadFromJsonAsync<PurchaseOrderDetailDto>(Ct))!;
     }
 
     private async Task AddAsync(SupplierProduct link)

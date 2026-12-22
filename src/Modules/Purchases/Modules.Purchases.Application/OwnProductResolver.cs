@@ -11,36 +11,47 @@ namespace Modules.Purchases.Application;
 /// </summary>
 public sealed class OwnProductResolver(IPurchasesCatalogLookup catalog)
 {
-    /// <summary>El producto propio de cada vínculo, por <see cref="SupplierProduct.SupplierVariantId"/>. Sin entrada = sin vincular.</summary>
+    /// <summary>
+    /// El producto propio de cada vínculo <b>de mayorista</b>, por <see cref="SupplierProduct.SupplierVariantId"/>. Sin entrada = sin
+    /// vincular. Un vínculo externo no tiene variante del proveedor con qué indexarse y no entra (tarjeta 615): se resuelve de a uno
+    /// con <see cref="ResolveAsync(Guid, SupplierProduct, CancellationToken)"/>.
+    /// </summary>
     public async Task<IReadOnlyDictionary<Guid, OwnProductDto>> ResolveAsync(
         Guid tenantId, IReadOnlyCollection<SupplierProduct> links, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(links);
-        var linkedVariantIds = links.Where(link => link.VariantId is not null).Select(link => link.VariantId!.Value).Distinct().ToArray();
-        var variants = linkedVariantIds.Length == 0
-            ? new Dictionary<Guid, PurchasesVariantRef>()
-            : (await catalog.FindVariantsAsync(tenantId, linkedVariantIds, cancellationToken)).ToDictionary(pair => pair.Key, pair => pair.Value);
+        var wholesaler = links.Where(link => link.SupplierVariantId is not null).ToList();
+        var variants = await VariantsAsync(tenantId, wholesaler, cancellationToken);
 
         var resolved = new Dictionary<Guid, OwnProductDto>();
-        foreach (var link in links)
+        foreach (var link in wholesaler)
         {
             if (Resolve(link, variants) is { } own)
             {
-                resolved[link.SupplierVariantId] = own;
+                resolved[link.SupplierVariantId!.Value] = own;
             }
         }
 
         return resolved;
     }
 
-    /// <summary>El producto propio de un solo vínculo, o <c>null</c> si es huérfano.</summary>
+    /// <summary>El producto propio de un solo vínculo (de mayorista o externo), o <c>null</c> si es huérfano.</summary>
     public async Task<OwnProductDto?> ResolveAsync(Guid tenantId, SupplierProduct link, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(link);
-        return (await ResolveAsync(tenantId, [link], cancellationToken)).GetValueOrDefault(link.SupplierVariantId);
+        return Resolve(link, await VariantsAsync(tenantId, [link], cancellationToken));
     }
 
-    private static OwnProductDto? Resolve(SupplierProduct link, Dictionary<Guid, PurchasesVariantRef> variants)
+    private async Task<IReadOnlyDictionary<Guid, PurchasesVariantRef>> VariantsAsync(
+        Guid tenantId, IReadOnlyCollection<SupplierProduct> links, CancellationToken cancellationToken)
+    {
+        var linkedVariantIds = links.Where(link => link.VariantId is not null).Select(link => link.VariantId!.Value).Distinct().ToArray();
+        return linkedVariantIds.Length == 0
+            ? new Dictionary<Guid, PurchasesVariantRef>()
+            : await catalog.FindVariantsAsync(tenantId, linkedVariantIds, cancellationToken);
+    }
+
+    private static OwnProductDto? Resolve(SupplierProduct link, IReadOnlyDictionary<Guid, PurchasesVariantRef> variants)
     {
         if (link.IsPending)
         {

@@ -114,6 +114,29 @@ internal sealed class PurchasesCatalogLookup(
         return refs.GetValueOrDefault(variant.Id.Value);
     }
 
+    // Tarjeta 615: las variantes del producto por posición (Product.Variants ya viene ordenado), con los valores de opción unidos
+    // con « / » como nombre. Sin opciones el nombre es nulo: la pantalla sólo agrupa por variante cuando hay más de una.
+    public async Task<IReadOnlyList<PurchasesProductVariant>?> FindProductVariantsAsync(
+        Guid tenantId, Guid productId, CancellationToken cancellationToken)
+    {
+        var product = await products.FindAsync(tenantId, new ProductId(productId), cancellationToken);
+        if (product is null)
+        {
+            return null;
+        }
+
+        var valueNames = await CatalogVariantReads.LoadValueNamesAsync(options, tenantId, [product], cancellationToken);
+        return
+        [
+            .. product.Variants.Select(variant =>
+            {
+                var values = variant.OptionValueIds.Where(valueNames.ContainsKey).Select(id => valueNames[id]).ToArray();
+                return new PurchasesProductVariant(
+                    variant.Id.Value, values.Length == 0 ? null : string.Join(" / ", values), product.TracksInventory);
+            }),
+        ];
+    }
+
     private async Task<IReadOnlyDictionary<Guid, PurchasesVariantRef>> RefsOfAsync(
         Guid tenantId,
         IReadOnlyList<Product> found,
@@ -131,6 +154,7 @@ internal sealed class PurchasesCatalogLookup(
                 // La columna es varchar(300) y el nombre visible llega a 389: se recorta aquí, el camino común de la vista previa, el alta y la edición.
                 SnapshotText.Fit(CatalogVariantReads.DisplayNameOf(pair.Product, pair.Variant, valueNames), PurchasesNameMaxLength),
                 pair.Product.TaxRateId is { } id && percentages.TryGetValue(id, out var percentage) ? percentage : 0m,
-                pair.Product.TracksInventory));
+                pair.Product.TracksInventory,
+                pair.Product.Id.Value));
     }
 }
