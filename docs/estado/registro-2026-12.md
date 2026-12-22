@@ -3,6 +3,7 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-22 — **Projects traduce el interbloqueo (`40P01`) y el fallo de serialización (`40001`) al guardar: 412 `concurrency.conflict`, o 409 `quotation_has_project` con el `projectId` si ya hay ganador, en vez de 500.** Causa del 500 intermitente original sin confirmar; sin migración; rama `fix/two-creations-409-682`, tarjeta https://trello.com/c/47bOcMKv.
 - 2026-12-22 — **Compras cierra la deuda de la 615: el costo externo mira el vínculo vigente del proveedor, el alta de mayorista responde `cost_from_wholesaler` antes de la forma del cuerpo, el `DELETE` de un vínculo toma el candado de la variante y `SupplierCost` agrupa costo y moneda.**
   Sin migración ni ruta nueva; rama `chore/supplier-debt-680`, tarjeta https://trello.com/c/LoMsluYd.
 - 2026-12-22 — **Compras lista los productos emparejados sólo por código y deja confirmarlos o separarlos (`GET /product-reviews`, `POST …/confirm`, `POST …/split`) sin mover stock, corrigiendo las órdenes confirmadas sin recepción iniciada.**
