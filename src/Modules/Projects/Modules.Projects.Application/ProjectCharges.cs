@@ -23,12 +23,7 @@ public sealed record VoidProjectChargeCommand(
 /// clave del 422 queda <c>reason</c>.</summary>
 public sealed class VoidProjectChargeValidator : AbstractValidator<VoidProjectChargeRequest>
 {
-    public VoidProjectChargeValidator() =>
-        RuleFor(request => request.Reason)
-            .Cascade(CascadeMode.Stop)
-            .NotEmpty().WithMessage("Escribe el motivo.")
-            .Must(reason => reason!.Trim().Length <= ProjectCharge.ReasonMaxLength)
-            .WithMessage($"El motivo admite hasta {ProjectCharge.ReasonMaxLength} caracteres.");
+    public VoidProjectChargeValidator() => RuleFor(request => request.Reason).ChargeReason();
 }
 
 /// <summary>Lo que se cobra: el hito o el soporte del plan congelado, con sus montos tal como la cotización los guardó. Nunca viene del cuerpo

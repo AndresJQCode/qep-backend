@@ -1,0 +1,57 @@
+using FluentValidation;
+using Modules.Projects.Domain;
+
+namespace Modules.Projects.Application;
+
+/// <summary>El cuerpo de <c>PUT …/invoice</c>: el número de la factura hecha por fuera y su fecha. Los dos son obligatorios.</summary>
+public sealed record SetProjectChargeInvoiceRequest(string? Number, DateOnly? IssuedOn);
+
+/// <summary>El cuerpo de <c>DELETE …/invoice</c>: sólo el motivo.</summary>
+public sealed record RemoveProjectChargeInvoiceRequest(string? Reason);
+
+/// <summary>El cuerpo de <c>PUT …/payment</c>: la fecha del pago (obligatoria) y una nota opcional.</summary>
+public sealed record SetProjectChargePaymentRequest(DateOnly? PaidOn, string? Note);
+
+/// <summary>
+/// Texto libre ⇒ validador, aunque el dominio valide (CLAUDE.md): el dominio da un código, el validador da el campo. El número es obligatorio
+/// y de hasta <see cref="ProjectCharge.InvoiceNumberMaxLength"/> caracteres, medido recortado; la fecha de la factura, obligatoria. Una fecha
+/// futura no se rechaza: el contrato sólo lo pide en la del pago (D-11). Las claves del 422 quedan <c>number</c> e <c>issuedOn</c>.
+/// </summary>
+public sealed class SetProjectChargeInvoiceValidator : AbstractValidator<SetProjectChargeInvoiceRequest>
+{
+    public SetProjectChargeInvoiceValidator()
+    {
+        RuleFor(request => request.Number)
+            .Cascade(CascadeMode.Stop)
+            .NotEmpty().WithMessage("Escribe el número de la factura.")
+            .Must(number => number!.Trim().Length <= ProjectCharge.InvoiceNumberMaxLength)
+            .WithMessage($"El número de la factura admite hasta {ProjectCharge.InvoiceNumberMaxLength} caracteres.");
+        RuleFor(request => request.IssuedOn)
+            .NotNull().WithMessage("Elige la fecha de la factura.");
+    }
+}
+
+/// <summary>El motivo de quitar la factura: la misma regla y el mismo texto que el de anular un cobro (<see cref="ProjectWriteRules.ChargeReason"/>).
+/// La clave del 422 queda <c>reason</c>.</summary>
+public sealed class RemoveProjectChargeInvoiceValidator : AbstractValidator<RemoveProjectChargeInvoiceRequest>
+{
+    public RemoveProjectChargeInvoiceValidator() => RuleFor(request => request.Reason).ChargeReason();
+}
+
+/// <summary>
+/// La fecha del pago es obligatoria y la nota, opcional y de hasta <see cref="ProjectCharge.PaymentNoteMaxLength"/> caracteres, medida
+/// recortada. Que la fecha no sea posterior a hoy <b>no</b> va acá: «hoy» depende de la zona de la empresa (con I/O) y lo da el dominio
+/// (<c>ProjectCharge.SetPayment</c>) con <c>validation.failed</c> en <c>paidOn</c>. Las claves del 422 quedan <c>paidOn</c> y <c>note</c>.
+/// </summary>
+public sealed class SetProjectChargePaymentValidator : AbstractValidator<SetProjectChargePaymentRequest>
+{
+    public SetProjectChargePaymentValidator()
+    {
+        RuleFor(request => request.PaidOn)
+            .NotNull().WithMessage("Elige la fecha del pago.");
+        RuleFor(request => request.Note)
+            .Must(note => note!.Trim().Length <= ProjectCharge.PaymentNoteMaxLength)
+            .When(request => request.Note is not null)
+            .WithMessage($"La nota admite hasta {ProjectCharge.PaymentNoteMaxLength} caracteres.");
+    }
+}
