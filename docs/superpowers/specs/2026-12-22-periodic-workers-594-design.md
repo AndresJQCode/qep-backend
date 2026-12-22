@@ -100,8 +100,8 @@ public static Task<int> RunAsync<T>(
   mismo scope. Devuelve la suma de los resultados.
 - El fallo de un tenant, también al preguntar una guarda, llama a `onTenantFailed` y sigue con el siguiente. Sólo sube la cancelación
   de la pasada.
-- `guards` es obligatorio. `TenantSweepGuards.ForModule(clave)` aplica las dos. `WithoutModule(motivo)` y
-  `ForModule(clave).WithoutDeletion(motivo)` eximen una, y lanzan si el motivo está vacío. Hoy ninguno de los cinco necesita exención.
+- `guards` es obligatorio. `TenantSweepGuards.ForModule(clave)` aplica las dos y es la única forma: un worker que necesite eximir una
+  guarda no usa `TenantSweep`, va al inventario como `NotNeeded` con su motivo (así una exención no puede esconderse en un `Sweep`).
 - Un conjunto de módulos `null` (el tenant del stub) no bloquea, igual que `TenantModuleGuard`.
 - Las guardas no usan caché: `ITenantDeletionState` se pregunta una vez por tenant y por pasada.
 
@@ -303,7 +303,7 @@ llega al sacar `WorkerLoop.cs`.
    - `ATenantBeingDeletedIsSkipped` y `ATenantWithTheModuleOffIsSkipped`: no se llama a `work` para ese tenant y sí para el otro.
    - `AFailingTenantIsReportedAndTheOthersRun`: también si falla la guarda o si lanza una cancelación ajena.
    - `StoppingThePassPropagates`: la cancelación de la pasada sube.
-   - `AnExemptionWithoutAReasonIsRejected`: un motivo vacío lanza.
+   - `AModuleKeyIsRequired`: una clave de módulo vacía lanza.
 
    Cambio: `ITenantWorkGuard.cs` y `TenantSweep.cs`.
 4. **La guarda real.** `TenantWorkGuardTests`: `ARequestedDeletionIsSeenAtOnce` (pedida con el agregado `TenantDeletion`),

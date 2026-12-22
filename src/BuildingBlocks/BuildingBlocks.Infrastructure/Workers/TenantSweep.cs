@@ -5,46 +5,22 @@ namespace BuildingBlocks.Infrastructure.Workers;
 
 /// <summary>
 /// Qué guardas aplica un recorrido por tenant (tarjeta 594). Son obligatorias: <see cref="TenantSweep.RunAsync{T}"/> no tiene un valor por
-/// defecto, así que un worker nuevo tiene que elegir. <see cref="ForModule"/> aplica las dos (la eliminación pedida y el módulo apagado).
-/// Eximir una exige un motivo que explique por qué ese worker no la necesita; un motivo vacío lanza.
+/// defecto, así que un worker nuevo tiene que elegir. Hoy hay una sola forma, <see cref="ForModule"/>, que aplica las dos (la eliminación
+/// pedida y el módulo apagado). Un worker que necesite eximir una guarda no usa <c>TenantSweep</c>: va a <c>PeriodicWorkerGuardInventory</c>
+/// como <c>NotNeeded</c> con su motivo, y esa decisión queda visible en la prueba de arquitectura.
 /// </summary>
 public sealed record TenantSweepGuards
 {
-    private TenantSweepGuards(string? moduleKey, string? moduleExemption, string? deletionExemption)
-    {
-        ModuleKey = moduleKey;
-        ModuleExemption = moduleExemption;
-        DeletionExemption = deletionExemption;
-    }
+    private TenantSweepGuards(string moduleKey) => ModuleKey = moduleKey;
 
-    /// <summary>La clave del módulo que debe estar prendido; <c>null</c> si el worker está eximido de esa guarda.</summary>
-    public string? ModuleKey { get; }
-
-    /// <summary>Por qué el worker no pregunta por el módulo; <c>null</c> si lo pregunta.</summary>
-    public string? ModuleExemption { get; }
-
-    /// <summary>Por qué el worker no pregunta por la eliminación pedida; <c>null</c> si la pregunta.</summary>
-    public string? DeletionExemption { get; }
+    /// <summary>La clave del módulo que debe estar prendido.</summary>
+    public string ModuleKey { get; }
 
     /// <summary>Las dos guardas: salta al tenant con la eliminación pedida y al que tiene <paramref name="moduleKey"/> apagado.</summary>
     public static TenantSweepGuards ForModule(string moduleKey)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(moduleKey);
-        return new TenantSweepGuards(moduleKey, null, null);
-    }
-
-    /// <summary>Sólo la guarda de eliminación: el worker no depende de un módulo, y el motivo dice por qué.</summary>
-    public static TenantSweepGuards WithoutModule(string reason)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
-        return new TenantSweepGuards(null, reason, null);
-    }
-
-    /// <summary>Sólo la guarda de módulo: el worker es quien ejecuta la eliminación o debe correr aunque se haya pedido, y el motivo dice por qué.</summary>
-    public TenantSweepGuards WithoutDeletion(string reason)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
-        return new TenantSweepGuards(ModuleKey, ModuleExemption, reason);
+        return new TenantSweepGuards(moduleKey);
     }
 }
 
@@ -105,12 +81,12 @@ public static class TenantSweep
     {
         await using var scope = scopeFactory.CreateAsyncScope();
         var guard = scope.ServiceProvider.GetRequiredService<ITenantWorkGuard>();
-        if (guards.DeletionExemption is null && await guard.IsDeletionRequestedAsync(tenantId, cancellationToken).ConfigureAwait(false))
+        if (await guard.IsDeletionRequestedAsync(tenantId, cancellationToken).ConfigureAwait(false))
         {
             return 0;
         }
 
-        if (guards.ModuleKey is { } moduleKey && !await guard.IsModuleEnabledAsync(tenantId, moduleKey, cancellationToken).ConfigureAwait(false))
+        if (!await guard.IsModuleEnabledAsync(tenantId, guards.ModuleKey, cancellationToken).ConfigureAwait(false))
         {
             return 0;
         }

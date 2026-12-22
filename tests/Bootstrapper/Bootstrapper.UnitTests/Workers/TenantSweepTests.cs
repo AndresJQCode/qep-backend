@@ -113,39 +113,10 @@ public sealed class TenantSweepTests
         Assert.DoesNotContain(TenantB, world.Worked);
     }
 
-    [Theory]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void AnExemptionWithoutAReasonIsRejected(string reason)
-    {
-        Assert.Throws<ArgumentException>(() => TenantSweepGuards.WithoutModule(reason));
-        Assert.Throws<ArgumentException>(() => TenantSweepGuards.ForModule(ModuleKey).WithoutDeletion(reason));
-        Assert.Throws<ArgumentNullException>(() => TenantSweepGuards.WithoutModule(null!));
-    }
-
     [Fact]
     public void AModuleKeyIsRequired()
     {
         Assert.Throws<ArgumentException>(() => TenantSweepGuards.ForModule(" "));
-    }
-
-    [Fact]
-    public async Task AnExemptionSkipsOnlyItsOwnQuestion()
-    {
-        var withoutModule = new World { ModuleOff = { TenantA }, Deleted = { TenantB } };
-        await withoutModule.SweepAsync([TenantA, TenantB], TenantSweepGuards.WithoutModule("The worker reads every tenant on purpose."));
-
-        // Sin la guarda de módulo se trabaja con el tenant de módulo apagado; la de eliminación sigue.
-        Assert.Equal([TenantA], withoutModule.Worked);
-        Assert.DoesNotContain(withoutModule.Questions, question => question.StartsWith("module:", StringComparison.Ordinal));
-
-        var withoutDeletion = new World { ModuleOff = { TenantA }, Deleted = { TenantB } };
-        await withoutDeletion.SweepAsync(
-            [TenantA, TenantB],
-            TenantSweepGuards.ForModule(ModuleKey).WithoutDeletion("The worker is the one that executes the deletion."));
-
-        Assert.Equal([TenantB], withoutDeletion.Worked);
-        Assert.DoesNotContain(withoutDeletion.Questions, question => question.StartsWith("deletion:", StringComparison.Ordinal));
     }
 
     private sealed class World
