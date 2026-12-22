@@ -70,7 +70,7 @@ public sealed class ProjectTimeEntriesHandlerTests
             project.Resume(Now);
         }
 
-        var entry = project.LogTime(project.Stories[storyIndex].Id, memberId, date ?? Yesterday, minutes, "Taller", Today, Now);
+        var entry = project.LogTime(project.Stories[storyIndex].Id, memberId, new TimeEntryValues(date ?? Yesterday, minutes, "Taller"), Today, Now);
         if (wasPaused)
         {
             project.Pause(null, Now);

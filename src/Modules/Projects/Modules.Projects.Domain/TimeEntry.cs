@@ -16,6 +16,11 @@ public enum TimeEntryField
     Note,
 }
 
+/// <summary>Lo que se escribe de un registro de tiempo: la fecha local del tenant, los minutos y la nota tal como llegan. Lo reciben
+/// <c>Project.LogTime</c>, <c>Project.EditTimeEntry</c>, <c>TimeEntry.Manual</c> y <c>TimeEntry.Edit</c>. No valida ni normaliza: eso lo hace
+/// <see cref="TimeEntry"/>. <c>today</c> y <c>now</c> no entran: son el reloj de la operación, no lo que se escribe.</summary>
+public sealed record TimeEntryValues(DateOnly Date, int Minutes, string? Note);
+
 /// <summary>
 /// Registro de tiempo (<c>TimeEntry</c>): los minutos que una persona trabajó en una historia en una fecha. Vive fuera del agregado
 /// <see cref="Project"/> (su propia tabla y su propio repositorio, como <see cref="ProjectStoryActivity"/>), pero sólo lo crean y lo cambian
@@ -63,10 +68,11 @@ public sealed class TimeEntry
     public DateTimeOffset UpdatedAt { get; private set; }
 
     internal static TimeEntry Manual(
-        ProjectStory story, Guid memberId, DateOnly date, int minutes, string? note, DateOnly today, DateTimeOffset now)
+        ProjectStory story, Guid memberId, TimeEntryValues values, DateOnly today, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(story);
-        EnsureNotFuture(date, today);
+        ArgumentNullException.ThrowIfNull(values);
+        EnsureNotFuture(values.Date, today);
         return new TimeEntry
         {
             Id = Guid.CreateVersion7(),
@@ -74,9 +80,9 @@ public sealed class TimeEntry
             ProjectId = story.ProjectId,
             StoryId = story.Id,
             MemberId = memberId,
-            Date = date,
-            Minutes = RequireManualMinutes(minutes),
-            Note = NormalizeNote(note),
+            Date = values.Date,
+            Minutes = RequireManualMinutes(values.Minutes),
+            Note = NormalizeNote(values.Note),
             Source = TimeEntrySource.Manual,
             Version = 1,
             CreatedAt = now,
@@ -109,13 +115,14 @@ public sealed class TimeEntry
 
     /// <summary>Aplica fecha, minutos y nota. Devuelve los campos que cambiaron, en el orden de <see cref="TimeEntryField"/>; sin cambios no
     /// toca nada. <see cref="Source"/> no cambia: un registro del cronómetro editado sigue siendo <c>Timer</c>. Falla antes de tocar nada.</summary>
-    internal List<TimeEntryField> Edit(DateOnly date, int minutes, string? note, DateOnly today, DateTimeOffset now)
+    internal List<TimeEntryField> Edit(TimeEntryValues values, DateOnly today, DateTimeOffset now)
     {
-        EnsureNotFuture(date, today);
-        var newMinutes = RequireManualMinutes(minutes);
-        var newNote = NormalizeNote(note);
+        ArgumentNullException.ThrowIfNull(values);
+        EnsureNotFuture(values.Date, today);
+        var newMinutes = RequireManualMinutes(values.Minutes);
+        var newNote = NormalizeNote(values.Note);
         var changed = new List<TimeEntryField>();
-        if (Date != date)
+        if (Date != values.Date)
         {
             changed.Add(TimeEntryField.Date);
         }
@@ -135,7 +142,7 @@ public sealed class TimeEntry
             return changed;
         }
 
-        Date = date;
+        Date = values.Date;
         Minutes = newMinutes;
         Note = newNote;
         Version++;

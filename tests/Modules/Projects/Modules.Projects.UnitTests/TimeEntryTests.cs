@@ -42,7 +42,7 @@ public sealed class TimeEntryTests
         var project = Create();
         project.PullActivity();
 
-        var entry = project.LogTime(Hu1(project), Walter, new DateOnly(2026, 12, 19), 90, "  Taller con el cliente  ", Today, Now);
+        var entry = project.LogTime(Hu1(project), Walter, new TimeEntryValues(new DateOnly(2026, 12, 19), 90, "  Taller con el cliente  "), Today, Now);
 
         Assert.Equal(TimeEntrySource.Manual, entry.Source);
         Assert.Equal(90, entry.Minutes);
@@ -62,7 +62,7 @@ public sealed class TimeEntryTests
     {
         var project = Create();
 
-        var entry = project.LogTime(Hu1(project), Walter, Today, 30, "   ", Today, Now);
+        var entry = project.LogTime(Hu1(project), Walter, new TimeEntryValues(Today, 30, "   "), Today, Now);
 
         Assert.Null(entry.Note);
     }
@@ -72,9 +72,9 @@ public sealed class TimeEntryTests
     {
         var project = Create();
 
-        var today = project.LogTime(Hu1(project), Walter, Today, 30, null, Today, Now);
+        var today = project.LogTime(Hu1(project), Walter, new TimeEntryValues(Today, 30, null), Today, Now);
         var error = Assert.Throws<ProjectsDomainException>(
-            () => project.LogTime(Hu1(project), Walter, new DateOnly(2026, 12, 21), 30, null, Today, Now));
+            () => project.LogTime(Hu1(project), Walter, new TimeEntryValues(new DateOnly(2026, 12, 21), 30, null), Today, Now));
 
         Assert.Equal(Today, today.Date);
         Assert.Equal("projects.time_entry.future_date", error.Code);
@@ -85,22 +85,22 @@ public sealed class TimeEntryTests
     public void EditingReturnsTheChangedFieldsInContractOrderAndBumpsTheVersion()
     {
         var project = Create();
-        var entry = project.LogTime(Hu1(project), Walter, new DateOnly(2026, 12, 19), 90, "Taller", Today, Now);
+        var entry = project.LogTime(Hu1(project), Walter, new TimeEntryValues(new DateOnly(2026, 12, 19), 90, "Taller"), Today, Now);
 
-        var changed = project.EditTimeEntry(entry, new DateOnly(2026, 12, 19), 120, "Taller largo", Today, Now.AddHours(1));
+        var changed = project.EditTimeEntry(entry, new TimeEntryValues(new DateOnly(2026, 12, 19), 120, "Taller largo"), Today, Now.AddHours(1));
 
         Assert.Equal([TimeEntryField.Minutes, TimeEntryField.Note], changed);
         Assert.Equal(2, entry.Version);
         Assert.Equal(Now.AddHours(1), entry.UpdatedAt);
         Assert.Equal(120, entry.Minutes);
 
-        var same = project.EditTimeEntry(entry, new DateOnly(2026, 12, 19), 120, "Taller largo", Today, Now.AddHours(2));
+        var same = project.EditTimeEntry(entry, new TimeEntryValues(new DateOnly(2026, 12, 19), 120, "Taller largo"), Today, Now.AddHours(2));
         Assert.Empty(same);
         Assert.Equal(2, entry.Version);
         Assert.Equal(Now.AddHours(1), entry.UpdatedAt);
 
         var error = Assert.Throws<ProjectsDomainException>(
-            () => project.EditTimeEntry(entry, new DateOnly(2026, 12, 21), 120, "Taller largo", Today, Now.AddHours(3)));
+            () => project.EditTimeEntry(entry, new TimeEntryValues(new DateOnly(2026, 12, 21), 120, "Taller largo"), Today, Now.AddHours(3)));
         Assert.Equal("projects.time_entry.future_date", error.Code);
         Assert.Equal(new DateOnly(2026, 12, 19), entry.Date);
         Assert.Equal(2, entry.Version);
@@ -110,13 +110,13 @@ public sealed class TimeEntryTests
     public void EveryTimeWriteOnAPausedProjectIs422PausedBeforeTheDateRule()
     {
         var project = Create();
-        var entry = project.LogTime(Hu1(project), Walter, new DateOnly(2026, 12, 19), 90, "Taller", Today, Now);
+        var entry = project.LogTime(Hu1(project), Walter, new TimeEntryValues(new DateOnly(2026, 12, 19), 90, "Taller"), Today, Now);
         project.Pause(null, Now);
 
         var log = Assert.Throws<ProjectsDomainException>(
-            () => project.LogTime(Hu1(project), Walter, new DateOnly(2026, 12, 21), 30, null, Today, Now));
+            () => project.LogTime(Hu1(project), Walter, new TimeEntryValues(new DateOnly(2026, 12, 21), 30, null), Today, Now));
         var edit = Assert.Throws<ProjectsDomainException>(
-            () => project.EditTimeEntry(entry, new DateOnly(2026, 12, 21), 30, null, Today, Now));
+            () => project.EditTimeEntry(entry, new TimeEntryValues(new DateOnly(2026, 12, 21), 30, null), Today, Now));
         var remove = Assert.Throws<ProjectsDomainException>(() => project.RemoveTimeEntry(entry));
 
         Assert.Equal("projects.project.paused", log.Code);
@@ -131,9 +131,9 @@ public sealed class TimeEntryTests
     {
         var project = Create();
         var other = Create("Otro proyecto");
-        var foreign = other.LogTime(Hu1(other), Walter, Today, 30, null, Today, Now);
+        var foreign = other.LogTime(Hu1(other), Walter, new TimeEntryValues(Today, 30, null), Today, Now);
 
-        Assert.Throws<InvalidOperationException>(() => project.EditTimeEntry(foreign, Today, 45, null, Today, Now));
+        Assert.Throws<InvalidOperationException>(() => project.EditTimeEntry(foreign, new TimeEntryValues(Today, 45, null), Today, Now));
         Assert.Throws<InvalidOperationException>(() => project.RemoveTimeEntry(foreign));
     }
 }

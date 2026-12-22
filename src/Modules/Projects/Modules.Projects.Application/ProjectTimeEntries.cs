@@ -131,7 +131,7 @@ public sealed class LogTimeEntryHandler(
         // El validador ya garantizó que la fecha y los minutos no son nulos.
         var request = command.Request;
         var entry = project.LogTime(
-            story.Id, memberId, request.Date!.Value, request.Minutes!.Value, request.Note, calendar.Today, calendar.UtcNow);
+            story.Id, memberId, new TimeEntryValues(request.Date!.Value, request.Minutes!.Value, request.Note), calendar.Today, calendar.UtcNow);
         timeEntries.Add(entry);
         auditPublisher.Publish(
             command.TenantId,
@@ -179,7 +179,7 @@ public sealed class UpdateTimeEntryHandler(
 
         var request = command.Request;
         var changed = project.EditTimeEntry(
-            entry, request.Date!.Value, request.Minutes!.Value, request.Note, calendar.Today, calendar.UtcNow);
+            entry, new TimeEntryValues(request.Date!.Value, request.Minutes!.Value, request.Note), calendar.Today, calendar.UtcNow);
         if (changed.Count > 0)
         {
             auditPublisher.Publish(

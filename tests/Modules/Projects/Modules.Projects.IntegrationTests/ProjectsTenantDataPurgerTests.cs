@@ -76,7 +76,7 @@ public sealed class ProjectsTenantDataPurgerTests
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var timers = scope.ServiceProvider.GetRequiredService<IStoryTimerRepository>();
         scope.ServiceProvider.GetRequiredService<ITimeEntryRepository>()
-            .Add(saved.LogTime(storyId, actor, today, 30, "Taller", today, DateTimeOffset.UtcNow));
+            .Add(saved.LogTime(storyId, actor, new TimeEntryValues(today, 30, "Taller"), today, DateTimeOffset.UtcNow));
         timers.Add(saved.StartTimer(storyId, actor, DateTimeOffset.UtcNow));
         await scope.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(Ct);
     }
