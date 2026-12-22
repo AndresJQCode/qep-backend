@@ -7247,6 +7247,17 @@ cliente. Todo es de `projects.manage` (la política de la ruta más `ProjectQuot
   `milestones[]`); una fase opcional aceptada agrega el suyo sin mover los demás. En `Executed` sólo cabe un anticipo `Approval`.
 - **Las tarifas se congelan en el primer `PUT /pricing`** (`pricing.rates`); antes de eso el detalle muestra las de la configuración. Cambiar
   la tarifa de un rol no mueve una cotización con precio guardado.
+- **El corte y el anticipo** (tarjeta 637): `PUT /pricing` suma `cutDay` y `advanceRequired`, y los dos salen en `pricing` del detalle y de
+  `POST /pricing/preview`. `cutDay` es del 1 al 28 y sólo vale con `billingMode: Executed`; `null` es el último día del mes y **ausente
+  conserva** el guardado (el frontend anterior no lo manda y no lo borra), por eso es un `JsonElement` y no un `int?`
+  (`ProjectCutDayChoice`). `advanceRequired: true` exige un hito `Approval`; `false` pasa siempre y ausente o `null` conserva. Los fallos son
+  `422 validation.failed` en `cutDay` o en `advanceRequired`, y un `cutDay` que no es entero también. Si el `PUT` no manda un campo y lo
+  conservado ya no aplica (pasa a `Fixed`, o quita el hito de aprobación), queda en `null` o `false` sin error; mandarlo explícito sí es 422
+  (D-2 del spec). Se guardan dentro de la foto `jsonb` `project_plan_pricing` (`ProjectPricing.CutDay` y `AdvanceRequired`), **sin migración**:
+  una cotización anterior no trae las claves y vale `null` y `false`. Durante un despliegue, un pod anterior que reescriba el precio de un
+  borrador perdería los dos campos (y `PUT /client-view`, que guarda en el mismo objeto, también los perdería en un pod anterior): el
+  backend sale antes que el frontend, que es el único que los manda (D-1). Una aprobada no los cambia
+  (el `PUT` responde `quotation.project.stage_invalid`). No cambian los precios, el plan de pagos, el PDF ni el enlace público.
 - `totals.totalWithOptional` es antes de IVA con las fases opcionales (77.500.000 del prototipo); `totals.total`, con IVA y sin ellas.
 
 **Lo que ve el cliente** (`ProjectClientView`, pantalla 5 y PDF): fases (precio sólo con `showPhasePrices`, salvo las opcionales, que lo traen

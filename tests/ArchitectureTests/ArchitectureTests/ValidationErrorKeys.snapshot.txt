@@ -1549,7 +1549,9 @@ Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules |
 Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules | name
 Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules | optional
 Modules.Quotations.Application.ProjectPricingValidator | . | <sin nombre>
+Modules.Quotations.Application.ProjectPricingValidator | . | advanceRequired
 Modules.Quotations.Application.ProjectPricingValidator | . | billingMode
+Modules.Quotations.Application.ProjectPricingValidator | . | cutDay
 Modules.Quotations.Application.ProjectPricingValidator | . | globalPrice
 Modules.Quotations.Application.ProjectPricingValidator | . | items
 Modules.Quotations.Application.ProjectPricingValidator | . | items[]

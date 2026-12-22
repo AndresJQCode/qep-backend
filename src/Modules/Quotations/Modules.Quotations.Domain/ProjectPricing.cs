@@ -81,6 +81,11 @@ public static class ProjectPricingLimits
 
     public const int MaxSupportDays = 3650;
 
+    /// <summary>El día del mes en que se corta el cobro por horas (tarjeta 637): del 1 al 28, para que exista en todos los meses.</summary>
+    public const int MinCutDay = 1;
+
+    public const int MaxCutDay = 28;
+
     /// <summary>Cuánto puede diferir la suma de los hitos del total, en por ciento del total por cada hito de porcentaje: el
     /// último absorbe la diferencia.</summary>
     public const decimal PercentTolerancePerMilestone = 0.01m;
@@ -91,6 +96,10 @@ public static class ProjectPricingLimits
 /// cobro, tarifas y tipos de servicio congelados, soporte, plan de pagos y vista del cliente. Es una foto <c>jsonb</c> en su propia
 /// columna, <c>project_plan_pricing</c>, que sólo escribe el agregado. Los precios de fase y los valores de ítem viven donde ya
 /// estaban, en el alcance del plan. La igualdad es por valor de sus listas, como <see cref="ProjectPlanScope"/>.
+/// <paramref name="CutDay"/> es el corte (tarjeta 637): el día del mes (1 a 28) en que las horas sin cobrar pasan a un cobro; nulo
+/// es el último día del mes, y sólo vale con <see cref="ProjectBillingMode.Executed"/>. <paramref name="AdvanceRequired"/> es si el
+/// trabajo espera el anticipo (un hito que se cobra al aprobar). Son opcionales y van al final: una foto guardada antes no trae
+/// esas claves y se lee sin corte y sin exigir el anticipo.
 /// </summary>
 public sealed record ProjectPricing(
     ProjectPricingMode Mode,
@@ -101,7 +110,9 @@ public sealed record ProjectPricing(
     IReadOnlyList<ProjectServiceTypeSnapshot> ServiceTypes,
     ProjectSupport Support,
     IReadOnlyList<ProjectMilestone> Milestones,
-    ProjectClientViewSettings ClientView)
+    ProjectClientViewSettings ClientView,
+    int? CutDay = null,
+    bool AdvanceRequired = false)
 {
     /// <summary>Con lo que nace el precio cuando lo primero que se escribe es la vista del cliente: nada acordado todavía.</summary>
     public static ProjectPricing Initial { get; } = new(
@@ -132,12 +143,27 @@ public sealed record ProjectPricing(
         && BillingMode == other.BillingMode
         && Support == other.Support
         && ClientView == other.ClientView
+        && CutDay == other.CutDay
+        && AdvanceRequired == other.AdvanceRequired
         && Rates.SequenceEqual(other.Rates)
         && ServiceTypes.SequenceEqual(other.ServiceTypes)
         && Milestones.SequenceEqual(other.Milestones);
 
-    public override int GetHashCode() =>
-        HashCode.Combine(Mode, GlobalPrice, DefaultServiceTypeId, BillingMode, Support, Rates.Count, Milestones.Count);
+    public override int GetHashCode()
+    {
+        // HashCode.Combine llega a 8 argumentos: el corte y el anticipo entran con Add (tarjeta 637).
+        var hash = new HashCode();
+        hash.Add(Mode);
+        hash.Add(GlobalPrice);
+        hash.Add(DefaultServiceTypeId);
+        hash.Add(BillingMode);
+        hash.Add(Support);
+        hash.Add(Rates.Count);
+        hash.Add(Milestones.Count);
+        hash.Add(CutDay);
+        hash.Add(AdvanceRequired);
+        return hash.ToHashCode();
+    }
 }
 
 /// <summary>El precio de una fase tal como lo manda el líder: si es opcional y cuánto vale (nulo en <see cref="ProjectPricingMode.Global"/>).</summary>
@@ -159,4 +185,6 @@ public sealed record ProjectPricingEdit(
     IReadOnlyList<ProjectPhasePriceEdit> Phases,
     IReadOnlyList<ProjectItemPriceEdit> Items,
     ProjectSupport Support,
-    IReadOnlyList<ProjectMilestone> Milestones);
+    IReadOnlyList<ProjectMilestone> Milestones,
+    int? CutDay = null,
+    bool AdvanceRequired = false);
