@@ -95,6 +95,58 @@ public sealed class InvoicingModuleKeyMigrationTests
         Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
     }
 
+    // Las tablas de Siigo que mira la guarda, con las columnas que lee. Tenancy migra sola en estas pruebas.
+    private const string SiigoTablesSql = """
+        CREATE SCHEMA siigo;
+        CREATE TABLE siigo.invoice_batch_items (status text NOT NULL);
+        CREATE TABLE siigo.invoices (status text NOT NULL, unanswered_at timestamptz, error_code text);
+        """;
+
+    [Theory]
+    [InlineData("INSERT INTO siigo.invoice_batch_items VALUES ('Pending');", "1 pedidos de tandas")]
+    [InlineData("INSERT INTO siigo.invoice_batch_items VALUES ('Sending');", "1 pedidos de tandas")]
+    [InlineData("INSERT INTO siigo.invoices VALUES ('Pending', NULL, 'siigo.invoice.timeout');", "1 facturas Pending")]
+    public async Task UnfinishedInvoicingAbortsBeforeChangingAnything(string unfinishedSql, string expectedMessage)
+    {
+        await using var database = await StartEmptyDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        await using var context = NewContext(connectionString);
+        var migrator = context.GetService<IMigrator>();
+        await migrator.MigrateAsync(BeforeInvoicing, TestContext.Current.CancellationToken);
+        await ExecuteAsync(connectionString, SeedSql + SiigoTablesSql + unfinishedSql);
+        var before = await ModulesAsync(connectionString);
+
+        var error = await Assert.ThrowsAsync<PostgresException>(() =>
+            migrator.MigrateAsync(AddInvoicingModuleKey, TestContext.Current.CancellationToken));
+
+        // Sin filas `invoicing` ni historial, la versión anterior puede volver a subir sin un rollback.
+        Assert.Contains(expectedMessage, error.MessageText, StringComparison.Ordinal);
+        Assert.Equal(before, await ModulesAsync(connectionString));
+        Assert.DoesNotContain(
+            AddInvoicingModuleKey,
+            await context.Database.GetAppliedMigrationsAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task FinishedInvoicingDoesNotStopTheMigration()
+    {
+        await using var database = await StartEmptyDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        await using var context = NewContext(connectionString);
+        var migrator = context.GetService<IMigrator>();
+        await migrator.MigrateAsync(BeforeInvoicing, TestContext.Current.CancellationToken);
+        await ExecuteAsync(connectionString, SeedSql + SiigoTablesSql + """
+            INSERT INTO siigo.invoice_batch_items VALUES ('Invoiced');
+            INSERT INTO siigo.invoices VALUES ('Pending', now(), 'siigo.invoice.timeout'), ('Stamped', NULL, NULL);
+            """);
+
+        await migrator.MigrateAsync(AddInvoicingModuleKey, TestContext.Current.CancellationToken);
+
+        Assert.Equal(
+            2L,
+            await CountAsync(connectionString, "SELECT count(*) FROM tenancy.tenant_modules WHERE module_key = 'invoicing'"));
+    }
+
     // El mismo INSERT de la migración, para correrlo una segunda vez sobre la base ya migrada.
     private const string InvoicingBackfillSql = """
         INSERT INTO tenancy.tenant_modules (tenant_id, module_key, enabled_at, source, status, status_changed_at, hidden_in_menu)
