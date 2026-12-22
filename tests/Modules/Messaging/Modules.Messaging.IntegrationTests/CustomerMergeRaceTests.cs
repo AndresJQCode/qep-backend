@@ -148,4 +148,21 @@ public sealed class CustomerMergeRaceTests
         Assert.Equal(conversationId, await ScalarAsync<Guid>(m.F.ConnectionString,
             "SELECT conversation_id FROM messaging.messages WHERE wamid = 'wamid.left'"));
     }
+
+    /// <summary>Un eco de la app del negocio a un número sin conversación: el cliente se resuelve afuera por el teléfono, el del fusionado, y
+    /// la conversación que crea el hilo de coexistencia es la del que queda.</summary>
+    [Fact]
+    public async Task ACoexistenceEchoDuringTheMergeLandsOnTheSurvivor()
+    {
+        await using var lease = await RentAsync();
+        using var m = await ArrangeMergeAsync(lease.Database);
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        await PostAndDrainAsync(m.F, MetaPayloads.SmbEchoes(PhoneNumberId, WarmUpWaId, "wamid.echo.warmup", "Hola", now - 120));
+        Assert.Equal(HttpStatusCode.OK, (await PostWebhookAsync(
+            m.F.Webhook, MetaPayloads.SmbEchoes(PhoneNumberId, WaId, "wamid.echo.race", "Respondido desde el celular", now - 60))).StatusCode);
+
+        await RaceAsync(m, () => DrainDeliveriesAsync(m.F.Factory));
+
+        await AssertStoredOnTheSurvivorAsync(m, "wamid.echo.race");
+    }
 }

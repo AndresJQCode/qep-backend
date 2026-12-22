@@ -55,11 +55,25 @@ internal static class CoexistenceIngestion
         // no tiene cliente, el resuelto afuera. Si el borrado ganó, CustomerVanishedException deshace el hilo entero y la entrega se
         // reintenta: el reintento ya no encuentra ni la conversación ni el cliente, y crea los nuevos (D-4).
         var existing = await FindExistingAsync(dbContext, tenantId, connectionId, thread, cancellationToken);
-        var held = (existing is { } existingId ? await MessagingCustomerReferenceLock.OwnerOfAsync(dbContext, existingId, cancellationToken) : null)
-            ?? customerId;
+        var owner = existing is { } existingId ? await MessagingCustomerReferenceLock.OwnerOfAsync(dbContext, existingId, cancellationToken) : null;
+        var held = owner ?? customerId;
         if (held is { } heldId)
         {
-            await MessagingCustomerReferenceLock.HoldOrVanishAsync(dbContext, tenantId, heldId, cancellationToken);
+            // Tarjeta 602: si fusionaron al cliente mientras esto esperaba el candado, el hilo sigue con el que queda: la conversación que
+            // ya era del fusionado pasa a él, y el cliente resuelto afuera se cambia por él.
+            var survivor = await MessagingCustomerReferenceLock.HoldOrVanishAsync(dbContext, tenantId, heldId, cancellationToken);
+            if (survivor != heldId)
+            {
+                held = survivor;
+                if (owner is not null)
+                {
+                    await MessagingCustomerReferenceLock.RepointMergedAsync(dbContext, existing!.Value, heldId, survivor, cancellationToken);
+                }
+                else
+                {
+                    customerId = survivor;
+                }
+            }
         }
 
         var (conversationId, created) = await FindOrCreateAsync(
