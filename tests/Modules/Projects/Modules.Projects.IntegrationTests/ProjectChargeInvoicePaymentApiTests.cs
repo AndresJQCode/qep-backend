@@ -272,4 +272,151 @@ public sealed class ProjectChargeInvoicePaymentApiTests
         Assert.Equal(["EditPayment", "RemovePayment"], ActionsOf(paid));
         Assert.Equal("FV-1024", paid.GetProperty("invoice").GetProperty("number").GetString());
     }
+
+    /// <summary>Las cuatro rutas de la tarjeta, con un cuerpo válido cada una: lo que toda prueba de acceso y de concurrencia recorre.</summary>
+    private static IEnumerable<(string Name, HttpMethod Method, Func<Guid, Guid, string, string> Url, object? Body)> FourRoutes() =>
+    [
+        ("PutInvoice", HttpMethod.Put, InvoiceUrl, Invoice()),
+        ("DeleteInvoice", HttpMethod.Delete, InvoiceUrl, new { reason = "Número mal digitado" }),
+        ("PutPayment", HttpMethod.Put, PaymentUrl, Payment()),
+        ("DeletePayment", HttpMethod.Delete, PaymentUrl, null),
+    ];
+
+    [Fact]
+    public async Task WithoutBillingManageTheInvoiceAndPaymentRoutesAre403()
+    {
+        var (database, factory, _) = await OpenWithClockAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var projectId = Guid.CreateVersion7();
+        // Con todo lo demás de Proyectos, pero sin el permiso del dinero: frena la política de cada ruta.
+        using var client = CreateClient(
+            factory, SubjectId, TenantId, ProjectsPermissions.Read, ProjectsPermissions.Manage, ProjectsPermissions.Work);
+
+        foreach (var (name, method, url, body) in FourRoutes())
+        {
+            using var response = await SendAsync(client, method, url(projectId, Guid.CreateVersion7(), TenantId), body, ifMatch: IfMatch(1));
+            Assert.True(response.StatusCode == HttpStatusCode.Forbidden, $"{name}: {(int)response.StatusCode}");
+        }
+    }
+
+    [Fact]
+    public async Task AnotherTenantInTheRouteIs403Never404()
+    {
+        var (database, factory, _) = await OpenWithClockAsync();
+        await using var _ = database;
+        using var __ = factory;
+        await SeedTenantAsync(factory, OtherTenantId);
+        // Quien opera en el otro tenant, con el permiso, y apunta a la ruta de éste: 403, nunca 404.
+        using var outsider = CreateClient(factory, OtherSubjectId, OtherTenantId, ProjectsPermissions.BillingManage);
+        var projectId = Guid.CreateVersion7();
+        var first = true;
+
+        foreach (var (name, method, url, body) in FourRoutes())
+        {
+            using var response = await SendAsync(
+                outsider, method, url(projectId, Guid.CreateVersion7(), TenantId), body,
+                first ? "projects_charge_invoice_other_tenant_forbidden.json" : null, IfMatch(1));
+            first = false;
+            Assert.True(response.StatusCode == HttpStatusCode.Forbidden, $"{name}: {(int)response.StatusCode}");
+            Assert.Equal("authorization.denied", (await ProblemOfAsync(response)).Code);
+        }
+    }
+
+    [Fact]
+    public async Task AStaleVersionIs412AndAMissingOneIs428()
+    {
+        var (database, factory, _) = await OpenWithClockAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenChargeAsync(factory);
+        var first = true;
+
+        foreach (var (name, method, url, body) in FourRoutes())
+        {
+            var route = url(opened.ProjectId, opened.ChargeId, TenantId);
+            using var stale = await SendAsync(
+                opened.Biller, method, route, body, first ? "projects_charge_invoice_stale_version.json" : null, IfMatch(2));
+            using var missing = await SendAsync(
+                opened.Biller, method, route, body, first ? "projects_charge_invoice_missing_if_match.json" : null);
+            first = false;
+
+            Assert.True(stale.StatusCode == HttpStatusCode.PreconditionFailed, $"{name} stale: {(int)stale.StatusCode}");
+            Assert.Equal("concurrency.conflict", (await ProblemOfAsync(stale)).Code);
+            Assert.True(missing.StatusCode == HttpStatusCode.PreconditionRequired, $"{name} missing: {(int)missing.StatusCode}");
+            Assert.Equal("precondition.if_match_required", (await ProblemOfAsync(missing)).Code);
+        }
+
+        // El cobro no cambió: sigue Confirmed, en la versión 1, sin factura.
+        var billing = await GetBillingAsync(opened.Biller, opened.ProjectId);
+        var charge = billing.GetProperty("charges")[0];
+        Assert.Equal("Confirmed", charge.GetProperty("status").GetString());
+        Assert.Equal(1, charge.GetProperty("version").GetInt64());
+        Assert.Equal(JsonValueKind.Null, charge.GetProperty("invoice").ValueKind);
+    }
+
+    [Fact]
+    public async Task TwoPaymentsAtOnceLeaveOne()
+    {
+        var (database, factory, _) = await OpenWithClockAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenChargeAsync(factory);
+        var paymentUrl = PaymentUrl(opened.ProjectId, opened.ChargeId);
+        using var invoiced = await SendAsync(
+            opened.Biller, HttpMethod.Put, InvoiceUrl(opened.ProjectId, opened.ChargeId), Invoice(), ifMatch: IfMatch(1));
+        Assert.Equal(HttpStatusCode.OK, invoiced.StatusCode);
+
+        // Dos pagos con fechas distintas y la misma versión: el token de concurrencia deja pasar uno solo.
+        var responses = await Task.WhenAll(
+            SendAsync(opened.Biller, HttpMethod.Put, paymentUrl, Payment(paidOn: "2026-12-20"), ifMatch: IfMatch(2)),
+            SendAsync(opened.Biller, HttpMethod.Put, paymentUrl, Payment(paidOn: "2026-12-21"), ifMatch: IfMatch(2)));
+        using var one = responses[0];
+        using var two = responses[1];
+
+        Assert.Equal([HttpStatusCode.OK, HttpStatusCode.PreconditionFailed], responses.Select(response => response.StatusCode).Order());
+        var lost = responses.Single(response => response.StatusCode == HttpStatusCode.PreconditionFailed);
+        Assert.Equal("concurrency.conflict", (await ProblemOfAsync(lost)).Code);
+        var billing = await GetBillingAsync(opened.Biller, opened.ProjectId);
+        Assert.Equal(3, billing.GetProperty("charges")[0].GetProperty("version").GetInt64());
+        Assert.Equal(1, await CountAuditEntriesByActionAsync(factory, "projects.charge.payment_set"));
+    }
+
+    [Fact]
+    public async Task AnUnknownChargeIs404()
+    {
+        var (database, factory, _) = await OpenWithClockAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenChargeAsync(factory);
+        // Otro proyecto de la misma empresa: su cobro no se alcanza por la ruta de éste.
+        using var manager = CreateManager(factory);
+        using var created = await CreateBlankProjectAsync(
+            manager, new { name = "Mantenimiento del portal", customerId = opened.Setup.CustomerId, responsibleMemberId = opened.Setup.Members.Worker.MembershipId });
+        var otherProjectId = (await JsonOfAsync(created, HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        var first = true;
+
+        foreach (var (name, method, url, body) in FourRoutes())
+        {
+            using var unknown = await SendAsync(
+                opened.Biller, method, url(opened.ProjectId, Guid.CreateVersion7(), TenantId), body,
+                first ? "projects_charge_invoice_charge_not_found.json" : null, IfMatch(1));
+            first = false;
+            using var ofAnotherProject = await SendAsync(
+                opened.Biller, method, url(otherProjectId, opened.ChargeId, TenantId), body, ifMatch: IfMatch(1));
+            using var unknownProject = await SendAsync(
+                opened.Biller, method, url(Guid.CreateVersion7(), opened.ChargeId, TenantId), body, ifMatch: IfMatch(1));
+
+            Assert.True(unknown.StatusCode == HttpStatusCode.NotFound, $"{name} unknown: {(int)unknown.StatusCode}");
+            Assert.Equal("projects.charge.not_found", (await ProblemOfAsync(unknown)).Code);
+            Assert.True(ofAnotherProject.StatusCode == HttpStatusCode.NotFound, $"{name} other project: {(int)ofAnotherProject.StatusCode}");
+            Assert.Equal("projects.charge.not_found", (await ProblemOfAsync(ofAnotherProject)).Code);
+            Assert.Equal("projects.project.not_found", (await ProblemOfAsync(unknownProject)).Code);
+        }
+
+        // El cobro sigue como estaba.
+        var billing = await GetBillingAsync(opened.Biller, opened.ProjectId);
+        Assert.Equal("Confirmed", billing.GetProperty("charges")[0].GetProperty("status").GetString());
+        Assert.Equal(1, billing.GetProperty("charges")[0].GetProperty("version").GetInt64());
+    }
 }
