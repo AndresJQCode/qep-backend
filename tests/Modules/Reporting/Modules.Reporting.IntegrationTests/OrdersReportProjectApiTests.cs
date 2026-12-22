@@ -284,6 +284,11 @@ public sealed class OrdersReportProjectApiTests
         Assert.Equal(4, Assert.Single(summary.ByAdvisor).Count);
         Assert.Equal(1, summary.WithoutClient.Count);
         Assert.Equal(summary.OrderCount, summary.ByClient.Sum(entry => entry.Count) + summary.WithoutClient.Count);
+        var totalAmount = summary.Totals.Single().Amount;
+        Assert.Equal(totalAmount, summary.ByAdvisor.Sum(entry => entry.Totals.Single().Amount));
+        Assert.Equal(
+            totalAmount,
+            summary.ByClient.Sum(entry => entry.Totals.Single().Amount) + summary.WithoutClient.Totals.Single().Amount);
 
         var next = await SummaryAsync(world, "from=2027-01-01&to=2027-01-31");
         Assert.Equal(0, next.OrderCount);
@@ -370,6 +375,9 @@ public sealed class OrdersReportProjectApiTests
 
         aVersion = await world.RemoveInvoiceAsync(a, aVersion);
         var afterRemoving = await SummaryAsync(world);
+        var listAfterRemoving = Assert.Single((await ListAsync(world)).Items);
+        Assert.Equal(b.ChargeId, listAfterRemoving.OrderId);
+        Assert.Equal(5_950_000m, listAfterRemoving.Total);
         await world.VoidAsync(a, aVersion);
         var afterVoiding = await SummaryAsync(world);
 

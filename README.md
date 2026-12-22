@@ -2274,8 +2274,9 @@ pasos 4 y 5 de `AddOrderOwnData` acotado a `client_id IS NULL` y se restauran lo
 ### Reporte de pedidos: pedidos, ventas POS y cobros de proyectos
 
 `GET /api/v1/tenants/{tenantId}/reports/orders` y `GET …/reports/orders/summary` leen **la unión** de
-`quotations.orders` y `pos.sales` (spec 2026-10-23): una venta POS es una fila más, con `source = "Pos"`.
-`OrdersReportSource` (Bootstrapper) la arma con SQL crudo y un `UNION ALL`, porque las dos tablas son de
+`quotations.orders`, `pos.sales` (spec 2026-10-23) y `projects.project_charges` (spec 2026-12-22): una venta POS es
+una fila más, con `source = "Pos"`, y un Cobro (`ProjectCharge`) facturado o pagado también, con `source = "Project"`.
+`OrdersReportSource` (Bootstrapper) la arma con SQL crudo y un `UNION ALL`, porque las tres tablas son de
 `DbContext` distintos; todo se filtra, pagina y agrega en la base.
 
 - **Filtro `source`**, en el listado y en el resumen: `Quotation`, `Manual`, `Shopify`, `Pos`, `Store`, `Wholesale` o

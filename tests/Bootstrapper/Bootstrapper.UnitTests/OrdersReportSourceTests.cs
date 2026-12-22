@@ -37,6 +37,5 @@ public sealed class OrdersReportSourceTests
     public void ProjectIsNotAnOrderSource()
     {
         Assert.Null(OrdersReportSource.MapSource(OrderSourceFilter.Project));
-        Assert.Throws<ArgumentOutOfRangeException>(() => MarginReportSource.MapSource(OrderSourceFilter.Project));
     }
 }

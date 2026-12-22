@@ -73,10 +73,10 @@ public sealed record ReportWithoutClientDto(int Count, IReadOnlyList<ReportMoney
 /// Un mes de la serie, con su año: sin el año, doce puntos de un rango de dos años se pisan de a
 /// pares y la serie miente.
 ///
-/// <c>Count</c> y <c>Totals</c> son de pedidos y ventas POS del mes del tenant, sin lo anulado
-/// (spec 2026-10-23 §3): la venta de las 23:00 del último día en Bogotá es de ese mes.
+/// <c>Count</c> y <c>Totals</c> son de pedidos, ventas POS y Cobros de proyecto (facturados o pagados) del mes del
+/// tenant, sin lo anulado (spec 2026-10-23 §3): la venta de las 23:00 del último día en Bogotá es de ese mes.
 ///
-/// **Sólo vienen los meses con pedidos o ventas.** Rellenar los vacíos con cero es una decisión de
+/// **Sólo vienen los meses con pedidos, ventas o Cobros.** Rellenar los vacíos con cero es una decisión de
 /// presentación —depende del rango que el eje dibuje— y se toma en el frontend, no acá.
 /// </summary>
 public sealed record ReportMonthlyPointDto(int Year, int Month, int Count, IReadOnlyList<ReportMoneyDto> Totals);
