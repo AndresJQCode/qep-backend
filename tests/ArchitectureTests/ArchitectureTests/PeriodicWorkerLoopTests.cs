@@ -83,8 +83,6 @@ public sealed class PeriodicWorkerLoopTests
         "src/Modules/Storage/Modules.Storage.Infrastructure/PaymentProofs/PaymentProofOrphanCleanupWorker.cs",
         "src/Modules/Storage/Modules.Storage.Infrastructure/ProductImages/ProductImageReleaseWorker.cs",
         "src/Modules/Storage/Modules.Storage.Infrastructure/UnreferencedFiles/UnreferencedFileSweepWorker.cs",
-        "src/Modules/Support/Modules.Support.Infrastructure/SupportAutoCloseWorker.cs",
-        "src/Modules/Support/Modules.Support.Infrastructure/SupportThreadFollowWorker.cs",
         "src/Modules/Tenancy/Modules.Tenancy.Infrastructure/TenantDeletionWorker.cs",
         "src/Modules/Wms/Modules.Wms.Infrastructure/Workers/WmsHousekeepingWorker.cs",
         "src/Modules/Wms/Modules.Wms.Infrastructure/Workers/WorkerLoop.cs",
