@@ -10,10 +10,10 @@ namespace Modules.Support.Infrastructure.Persistence;
 
 internal sealed class SupportUnitOfWork(SupportDbContext dbContext) : ISupportUnitOfWork
 {
-    // Borrar clientes (spec 2026-11-10, P1/P2): guardar un ticket con cliente es escribir una referencia a customers.customers, que
-    // no tiene FK. CustomerReferenceWrites toma el candado compartido de cada cliente y, ya con él, comprueba que la fila exista,
-    // todo dentro de la transacción que guarda: si el borrado ganó la carrera, el candado espera a su commit y la comprobación ve
-    // el cliente ya borrado (Review Focus 5).
+    // Borrar y fusionar clientes (spec 2026-11-10, P1/P2; tarjeta 587): guardar un ticket con cliente es escribir una referencia a
+    // customers.customers, que no tiene FK. CustomerReferenceWrites toma el candado compartido de cada cliente y, ya con él, comprueba
+    // que la fila exista y siga activa, todo dentro de la transacción que guarda: si el borrado o la fusión ganaron la carrera, el candado
+    // espera a su commit y la comprobación ve el cliente ya borrado, o fusionado (inactivo) (Review Focus 5).
     private static readonly CustomerReferenceSource TicketCustomer =
         new(typeof(SupportTicket), nameof(SupportTicket.CustomerId), SupportErrorCodes.CustomerNotFound);
 
@@ -163,7 +163,7 @@ internal sealed class SupportUnitOfWork(SupportDbContext dbContext) : ISupportUn
     public async Task<ISupportTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
         new SupportTransaction(await dbContext.Database.BeginTransactionAsync(cancellationToken));
 
-    // El mismo protocolo que SaveHoldingAsync (candado y después existencia, en READ COMMITTED), adelantado: sin transacción
+    // El mismo protocolo que SaveHoldingAsync (candado y después existencia y actividad, en READ COMMITTED), adelantado: sin transacción
     // abierta, CustomerReferenceWrites lanza. Pedir otra vez el candado compartido en la misma transacción no espera.
     public async Task HoldCustomerReferenceAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken)
     {

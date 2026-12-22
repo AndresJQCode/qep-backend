@@ -3,7 +3,8 @@ namespace Modules.Support.Application;
 public interface ISupportUnitOfWork
 {
     /// <summary>Guarda tomando el candado compartido de cada cliente que el guardado referencia (<c>CustomerReferenceWrites</c>):
-    /// un cliente que ya no existe sale como <c>support.ticket.customer_not_found</c> y no se guarda nada.</summary>
+    /// un cliente que ya no existe, o que quedó inactivo porque lo fusionaron, sale como <c>support.ticket.customer_not_found</c> y no se
+    /// guarda nada.</summary>
     Task SaveChangesAsync(CancellationToken cancellationToken);
 
     /// <summary>Abre una transacción explícita sobre la conexión del contexto del módulo (copia de
@@ -13,7 +14,7 @@ public interface ISupportUnitOfWork
 
     /// <summary>
     /// Toma ya, dentro de la transacción abierta, el candado compartido del cliente que el alta va a referenciar, y comprueba que siga
-    /// existiendo (si no, <c>support.ticket.customer_not_found</c>). Es para respetar el orden de candados frente al borrado de
+    /// existiendo y activo (si no, borrado o fusionado, <c>support.ticket.customer_not_found</c>). Es para respetar el orden de candados frente al borrado de
     /// clientes: el del cliente antes que cualquier fila (revisión final, m1). El alta lo llama antes del radicado, cuya fila es del
     /// tenant entero: así una alta que espera a un cliente no frena las demás. <see cref="SaveChangesAsync"/> lo vuelve a tomar, y
     /// en la misma transacción eso no espera.

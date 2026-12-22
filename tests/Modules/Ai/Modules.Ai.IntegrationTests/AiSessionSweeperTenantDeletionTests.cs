@@ -73,36 +73,94 @@ public sealed class AiSessionSweeperTenantDeletionTests
         Assert.Equal("Live", await SessionStatusAsync(connectionString, deleted));
     }
 
+    /// <summary>
+    /// Cada delegación se siembra con una conversación real de su empresa que no la apunta (<c>automation_delegation_id</c> nulo): sigue
+    /// siendo huérfana y la señal <c>ReleaseRun</c> sí puede salir, porque <c>AiDelegationSweep</c> sólo encola si la conversación existe. Una
+    /// conversación inventada dejaría la prueba pasando aunque la señal saliera. La empresa que se conserva es el control: sin su fila
+    /// <c>ReleaseRun</c>, «0 filas» en la otra pasaría por cualquier motivo.
+    /// </summary>
     [Fact]
     public async Task AnOrphanDelegationOfATenantBeingDeletedIsNotInterrupted()
     {
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = await OpenHostAsync(connectionString, TenantModuleKeys.All);
-        var kept = await SeedOrphanDelegationAsync(connectionString, Kept);
-        var deleted = await SeedOrphanDelegationAsync(connectionString, Deleted);
+        var (kept, keptConversation) = await SeedOrphanDelegationAsync(connectionString, Kept);
+        var (deleted, deletedConversation) = await SeedOrphanDelegationAsync(connectionString, Deleted);
         await TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, Deleted);
 
         await SweepAsync(factory, sweeper => sweeper.SweepOrphanDelegationsAsync(Ct));
 
         Assert.Equal("Interrupted", await DelegationStatusAsync(connectionString, kept));
+        Assert.Equal(1L, await ReleaseRunSignalsAsync(connectionString, Kept, keptConversation));
+        Assert.Equal(0L, await ReleaseRunSignalsAsync(connectionString, Deleted, deletedConversation));
         Assert.Equal("Live", await DelegationStatusAsync(connectionString, deleted));
     }
 
-    private static async Task<Guid> SeedOrphanDelegationAsync(string connectionString, Guid tenantId)
+    /// <summary>
+    /// Una pasada del barrido toma una sola tanda (<c>BatchSize</c>) por la más vieja: si las delegaciones de la empresa en eliminación
+    /// ocuparan la tanda, la de la otra no volvería a interrumpirse. Un solo barrido, a propósito: varias esconderían ese retraso.
+    /// </summary>
+    [Fact]
+    public async Task ManyOrphanDelegationsOfATenantBeingDeletedDoNotHoldBackTheOthers()
+    {
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        using var factory = await OpenHostAsync(connectionString, TenantModuleKeys.All);
+        var oldest = DateTimeOffset.UtcNow - TimeSpan.FromDays(2);
+        var stuck = new List<(Guid Delegation, Guid Conversation)>();
+        for (var i = 0; i < AiSessionSweeper.BatchSize; i++)
+        {
+            stuck.Add(await SeedOrphanDelegationAsync(connectionString, Deleted, oldest.AddMinutes(i)));
+        }
+
+        var (kept, keptConversation) = await SeedOrphanDelegationAsync(connectionString, Kept, DateTimeOffset.UtcNow - TimeSpan.FromHours(1));
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, Deleted);
+
+        await SweepAsync(factory, sweeper => sweeper.SweepOrphanDelegationsAsync(Ct));
+
+        Assert.Equal("Interrupted", await DelegationStatusAsync(connectionString, kept));
+        Assert.Equal(1L, await ReleaseRunSignalsAsync(connectionString, Kept, keptConversation));
+        Assert.Equal(
+            0L,
+            await ScalarAsync<long>(connectionString, "SELECT count(*) FROM messaging.automation_inbox WHERE tenant_id = @tenant", ("tenant", Deleted)));
+        Assert.Equal(
+            (long)AiSessionSweeper.BatchSize,
+            await ScalarAsync<long>(connectionString, "SELECT count(*) FROM messaging.bot_delegations WHERE tenant_id = @tenant AND status = 'Live'", ("tenant", Deleted)));
+    }
+
+    private static async Task<(Guid Delegation, Guid Conversation)> SeedOrphanDelegationAsync(
+        string connectionString, Guid tenantId, DateTimeOffset? startedAt = null)
     {
         var id = Guid.CreateVersion7();
+        var conversationId = Guid.CreateVersion7();
+        var connectionId = Guid.CreateVersion7();
+        await ExecuteAsync(
+            connectionString,
+            """
+            INSERT INTO messaging.conversations (id, tenant_id, connection_id, wa_id, profile_name, status, unread_count,
+                last_inbound_at, last_activity_at, created_at, updated_at, version)
+            VALUES (@conversation, @tenant, @connection, '573001112233', 'Laura Gómez', 'Open', 1, now(), now(), now(), now(), 1)
+            """,
+            ("conversation", conversationId), ("tenant", tenantId), ("connection", connectionId));
         await ExecuteAsync(
             connectionString,
             """
             INSERT INTO messaging.bot_delegations (id, tenant_id, conversation_id, connection_id, chatbot_id, run_id, node_id, agent_id, brief,
                 status, started_at)
-            VALUES (@id, @tenant, gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'ai-agent-1', gen_random_uuid(),
-                    '{"objective":"x"}', 'Live', now())
+            VALUES (@id, @tenant, @conversation, @connection, gen_random_uuid(), gen_random_uuid(), 'ai-agent-1', gen_random_uuid(),
+                    '{"objective":"x"}', 'Live', @started)
             """,
-            ("id", id), ("tenant", tenantId));
-        return id;
+            ("id", id), ("tenant", tenantId), ("conversation", conversationId), ("connection", connectionId),
+            ("started", startedAt ?? DateTimeOffset.UtcNow));
+        return (id, conversationId);
     }
+
+    private static async Task<long> ReleaseRunSignalsAsync(string connectionString, Guid tenantId, Guid conversationId) =>
+        await ScalarAsync<long>(
+            connectionString,
+            "SELECT count(*) FROM messaging.automation_inbox WHERE tenant_id = @tenant AND conversation_id = @conversation AND kind = 'ReleaseRun'",
+            ("tenant", tenantId), ("conversation", conversationId));
 
     private static Task<string?> DelegationStatusAsync(string connectionString, Guid id) =>
         ScalarAsync<string>(connectionString, "SELECT status FROM messaging.bot_delegations WHERE id = @id", ("id", id));
