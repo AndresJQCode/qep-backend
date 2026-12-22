@@ -189,6 +189,42 @@ public sealed class SupplierProductPersistenceTests(SharedPurchasesHost host) : 
         Assert.Equal((9000m, "COP", 2L), (found.Cost!.UnitCost, found.Cost.Currency, found.Version));
     }
 
+    // Tarjeta 680, CA-4: las cuatro lecturas con FOR UPDATE son SQL crudo y leen las columnas del mapeo por defecto de EF; el costo
+    // (tipo complejo) se llama ahí Cost_UnitCost y Cost_Currency. Sin el alias, la lectura falla con «required column not present».
+    [Theory]
+    [InlineData(nameof(ISupplierProductRepository.FindManyForUpdateAsync))]
+    [InlineData(nameof(ISupplierProductRepository.FindForUpdateAsync))]
+    [InlineData(nameof(ISupplierProductRepository.ListByVariantForUpdateAsync))]
+    [InlineData(nameof(ISupplierProductRepository.FindBySupplierVariantsForUpdateAsync))]
+    public async Task EveryReadForUpdateBringsTheCost(string method)
+    {
+        using var scenario = await NewScenarioAsync(Factory);
+        var supplierVariant = Guid.NewGuid();
+        var link = SupplierProduct.LinkedTo(scenario.TenantId, scenario.SupplierId, supplierVariant, "001", scenario.VariantA, Now);
+        Assert.True(link.RecordCost(SupplierCost.From(9000m, "COP"), Now.AddMinutes(1)));
+        await AddAsync(link);
+
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var repository = scope.ServiceProvider.GetRequiredService<ISupplierProductRepository>();
+        await using var transaction = await scope.ServiceProvider.GetRequiredService<IPurchasesUnitOfWork>().BeginTransactionAsync(Ct);
+
+        IReadOnlyList<SupplierProduct> rows = method switch
+        {
+            nameof(ISupplierProductRepository.FindManyForUpdateAsync) =>
+                await repository.FindManyForUpdateAsync(scenario.TenantId, scenario.SupplierId, [supplierVariant], Ct),
+            nameof(ISupplierProductRepository.FindForUpdateAsync) =>
+                [(await repository.FindForUpdateAsync(scenario.TenantId, link.Id, Ct))!],
+            nameof(ISupplierProductRepository.ListByVariantForUpdateAsync) =>
+                await repository.ListByVariantForUpdateAsync(scenario.TenantId, scenario.VariantA, Ct),
+            nameof(ISupplierProductRepository.FindBySupplierVariantsForUpdateAsync) =>
+                await repository.FindBySupplierVariantsForUpdateAsync(scenario.TenantId, scenario.SupplierId, [scenario.VariantA], Ct),
+            _ => throw new ArgumentOutOfRangeException(nameof(method), method, null),
+        };
+
+        var found = Assert.Single(rows);
+        Assert.Equal((link.Id, 9000m, "COP"), (found.Id, found.Cost!.UnitCost, found.Cost.Currency));
+    }
+
     [Fact]
     public async Task AnExternalLinkRoundTripsItsCostAndCode()
     {

@@ -243,6 +243,11 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   vinculado (el `POST` lo rechaza con 422). **No hagas fallar la confirmación por eso**: el proveedor ya confirmó. Carrera que queda: si el
   proveedor se vincula entre la lectura y el commit, el costo se escribe como antes (inocuo: la lectura nunca usa la fila de un costo de
   lista; un externo creado así se quita con el `DELETE`).
+- **Las lecturas `FromSql … FOR UPDATE` de `supplier_products` llevan los alias del costo** (tarjeta 680): `FromSql` lee las columnas del mapeo por
+  defecto de EF, y el costo (tipo complejo) se llama ahí `Cost_UnitCost` y `Cost_Currency`, no `unit_cost` ni `currency`. Las cuatro sentencias de
+  `SupplierProductRepository` hacen `SELECT *, unit_cost AS "Cost_UnitCost", currency AS "Cost_Currency"`; sin los alias fallan con «required column
+  'Cost_Currency' was not present» y se caen editar, quitar, preferir, vincular y confirmar. Un `FromSql` nuevo sobre esa tabla los copia; la red es
+  `EveryReadForUpdateBringsTheCost`.
 - **`receivedQuantity` es del proveedor y de la variante, no del vínculo** (tarjeta 615, CA-4). Sale de las entradas reales del ledger
   (`PurchasesReceiptsReader`, ver `sql-entre-modulos.md`) si el módulo `wms` está prendido **y** la variante maneja inventario; si no, de
   lo confirmado en las órdenes `Received` (`IPurchaseOrderRepository.SummarizePurchasesAsync`). No lo calcules siempre desde las órdenes
