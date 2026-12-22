@@ -1,0 +1,126 @@
+using System.Net;
+using System.Text.Json;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Projects.Infrastructure;
+using Npgsql;
+using static Modules.Projects.IntegrationTests.ProjectBillingApiTests;
+using static Modules.Projects.IntegrationTests.ProjectChargesApiTests;
+using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
+using static Modules.Projects.IntegrationTests.ProjectsQuotationSeed;
+using QuotationBillingMode = Modules.Quotations.Domain.ProjectBillingMode;
+
+namespace Modules.Projects.IntegrationTests;
+
+/// <summary>
+/// El proceso que deja cobrables los hitos por fecha (spec 2026-12-22, tarjeta 640, pasos 4 a 7), de punta a punta contra Postgres. El host
+/// tiene los workers apagados: la prueba arma el worker y llama a <c>RunOnceAsync</c> con el instante que quiere, así que «el día del hito»
+/// es un argumento y no una espera. El hito «Cierre» vence el 2027-03-31 y la empresa sembrada está en America/Bogota (UTC-5, sin horario de
+/// verano): su medianoche es a las 05:00Z. Cada prueba lee el cobro por <c>GET …/billing</c> y el evento del outbox, no sólo el conteo.
+/// </summary>
+public sealed class ProjectsMilestoneDueWorkerTests
+{
+    private const string DueEvent = "projects.milestone.due.v1";
+
+    private static readonly DateTimeOffset BeforeMidnight = new(2027, 3, 31, 4, 59, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset Midnight = new(2027, 3, 31, 5, 0, 0, TimeSpan.Zero);
+
+    private static Task<int> RunAsync(QepApiFactory factory, DateTimeOffset now) =>
+        ActivatorUtilities.CreateInstance<ProjectsMilestoneDueWorker>(factory.Services)
+            .RunOnceAsync(now, TestContext.Current.CancellationToken);
+
+    private static async Task<IReadOnlyList<JsonElement>> EventsAsync(QepApiFactory factory)
+    {
+        var connectionString = factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = new NpgsqlCommand(
+            "SELECT payload::text FROM platform.outbox_messages WHERE event_name = @name ORDER BY occurred_at, id", connection);
+        command.Parameters.AddWithValue("name", DueEvent);
+        await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
+        var events = new List<JsonElement>();
+        while (await reader.ReadAsync(TestContext.Current.CancellationToken))
+        {
+            events.Add(JsonDocument.Parse(reader.GetString(0)).RootElement.Clone());
+        }
+
+        return events;
+    }
+
+    [Fact]
+    public async Task TheMilestoneIsChargeableOnItsDayInTheCompanyZone()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, QuotationBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        using var biller = CreateBillingClient(factory);
+
+        // A las 04:59Z todavía es 30 de marzo en Bogotá, aunque en UTC ya sea el 31: nada se cobra.
+        Assert.Equal(0, await RunAsync(factory, BeforeMidnight));
+        Assert.Empty(await EventsAsync(factory));
+        Assert.Equal(0, (await GetBillingAsync(biller, projectId)).GetProperty("charges").GetArrayLength());
+
+        Assert.Equal(1, await RunAsync(factory, Midnight));
+
+        var billing = await GetBillingAsync(biller, projectId);
+        var charge = Assert.Single(billing.GetProperty("charges").EnumerateArray());
+        Assert.Equal("Cierre", charge.GetProperty("concept").GetString());
+        Assert.Equal("Confirmed", charge.GetProperty("status").GetString());
+        var chargeId = charge.GetProperty("id").GetGuid();
+        // El cobro cuelga del hito de la fecha; los de anticipo, entrega y soporte siguen sin cobro.
+        var milestones = billing.GetProperty("milestones").EnumerateArray().ToList();
+        Assert.Equal(
+            [null, null, chargeId, null],
+            milestones.Select(milestone => milestone.GetProperty("chargeId").ValueKind == JsonValueKind.Null
+                ? (Guid?)null
+                : milestone.GetProperty("chargeId").GetGuid()));
+        Assert.Equal(JsonValueKind.Null, billing.GetProperty("support").GetProperty("chargeId").ValueKind);
+        var message = Assert.Single(await EventsAsync(factory));
+        Assert.Equal(chargeId, message.GetProperty("chargeId").GetGuid());
+    }
+
+    [Fact]
+    public async Task ADayWithTheProcessOffIsRecoveredOnTheNextRun()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, QuotationBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        using var biller = CreateBillingClient(factory);
+
+        // Nadie corrió el 31 de marzo: la primera corrida es cinco días después.
+        Assert.Equal(1, await RunAsync(factory, new DateTimeOffset(2027, 4, 5, 15, 0, 0, TimeSpan.Zero)));
+
+        var message = Assert.Single(await EventsAsync(factory));
+        Assert.Equal("2027-03-31", message.GetProperty("dueOn").GetString());
+        Assert.Equal(projectId, message.GetProperty("projectId").GetGuid());
+        Assert.Equal(1, (await GetBillingAsync(biller, projectId)).GetProperty("charges").GetArrayLength());
+
+        Assert.Equal(0, await RunAsync(factory, new DateTimeOffset(2027, 4, 5, 15, 15, 0, TimeSpan.Zero)));
+
+        Assert.Single(await EventsAsync(factory));
+        Assert.Equal(1, (await GetBillingAsync(biller, projectId)).GetProperty("charges").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task APausedProjectIsChargedToo()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, QuotationBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        using var lina = CreateManagerMemberClient(factory, setup.Members.Lead);
+        var version = await BoardVersionAsync(factory, projectId);
+        using var paused = await SendAsync(
+            lina, HttpMethod.Post, $"{ProjectsUrl()}/{projectId}/pause", ifMatch: $"\"{version}\"");
+        Assert.Equal(HttpStatusCode.OK, paused.StatusCode);
+
+        Assert.Equal(1, await RunAsync(factory, Midnight));
+
+        Assert.Single(await EventsAsync(factory));
+    }
+}
