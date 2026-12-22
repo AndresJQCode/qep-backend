@@ -2969,10 +2969,9 @@ empresa no cambia. Errores: `422 wholesale.distributor.company_email_required` (
 | `GET`  | `/api/v1/wholesale-invitations/{token}/linkable-tenants`      | Sesión QEP                                                       | `public`      |
 | `POST` | `/api/v1/wholesale-invitations/{token}/accept`                | Sesión QEP                                                       | `public`      |
 
-Spec `docs/superpowers/specs/2026-11-19-onboarding-distribuidor-por-link-design.md`: el link identifica la invitación y el
-correo no tiene que ser el invitado. Por sí solo no prueba el buzón; el del correo sí puede, con su `ev` (spec 2026-11-24).
-**Spec 598 (decisión del owner, 2026-12-21) reemplaza esa parte:** sólo la cuenta del correo invitado (sin mayúsculas ni
-espacios de más) acepta la invitación. `accept`, `linkable-tenants`, `session` y `session-with-password` responden
+Spec `docs/superpowers/specs/2026-11-19-onboarding-distribuidor-por-link-design.md`: el link identifica la invitación; por sí
+solo no prueba el buzón, el del correo sí puede, con su `ev` (spec 2026-11-24). Spec 598 (decisión del owner, 2026-12-21):
+sólo la cuenta del correo invitado (sin mayúsculas ni espacios de más) acepta la invitación. `accept`, `linkable-tenants`, `session` y `session-with-password` responden
 `403 wholesale.invitation.email_mismatch` con otro correo (o una cuenta sin correo), y `email-code` sigue en `202` pero no
 emite código para otro correo.
 

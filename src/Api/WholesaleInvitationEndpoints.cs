@@ -175,10 +175,9 @@ public static class WholesaleInvitationEndpoints
         return Results.Accepted();
     }
 
-    // Orden fijo: invitación aceptable (404 → 410 → 409) → correo del token verificado (403, sin tocar Identity) → bajo el lock
-    // de ciclo de vida de ese correo, vincular y, sólo si la identidad no tiene usuario, aprovisionarlo
-    // (WholesaleInvitationGoogleSession) → commit → sesión de ese usuario. Spec 2026-11-19: el correo no tiene que ser el
-    // invitado; si es otro, reemplaza al invitado al aceptar.
+    // Orden fijo: invitación aceptable (404 → 410 → 409) → correo del token verificado (403, sin tocar Identity) → el correo es el
+    // invitado (403 email_mismatch, spec 598) → bajo el lock de ciclo de vida de ese correo, vincular y, sólo si la identidad
+    // no tiene usuario, aprovisionarlo (WholesaleInvitationGoogleSession) → commit → sesión de ese usuario.
     private static async Task<IResult> SessionAsync(
         string token,
         HttpContext httpContext,
