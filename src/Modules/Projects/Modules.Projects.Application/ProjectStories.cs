@@ -114,8 +114,8 @@ public sealed record ProjectStoryResult(ProjectStoryDetailDto Story, long Versio
 
 /// <summary>
 /// El detalle de una historia tal como el panel lo dibuja, compartido por leer, editar, mover y crear: lee la actividad de la historia y hace una sola llamada a
-/// <c>FindNamesAsync</c> con el responsable, los actores y los miembros de las asignaciones; los tipos de servicio sólo si el ítem
-/// cotizado trae uno. El ítem cotizado sale de la foto inmutable del alcance (<see cref="QuotedScope"/>), nunca de la historia: editarla
+/// <c>FindNamesAsync</c> con el responsable, los actores y los miembros de las asignaciones; los tipos de servicio sólo cuando hay uno que nombrar: el del ítem
+/// cotizado o el propio de la historia. El ítem cotizado sale de la foto inmutable del alcance (<see cref="QuotedScope"/>), nunca de la historia: editarla
 /// no lo cambia.
 /// </summary>
 public sealed class ProjectStoryDetailComposer(
@@ -165,8 +165,8 @@ public sealed class ProjectStoryDetailComposer(
 
         // El tipo de servicio de la historia, salvo que ya venga en el ítem cotizado (ahí sigue, sin duplicarlo). Una cotizada cuyo ítem no
         // lo traía lo muestra aquí una vez completado (tarjeta 643); quotedItem es la foto del alcance aprobado y no cambia.
-        Guid? addedServiceTypeId = located?.Item.ServiceTypeId is null ? story.ServiceTypeId : null;
-        var addedServiceTypeName = addedServiceTypeId is { } addedTypeId ? await ServiceTypeNameAsync(addedTypeId) : null;
+        Guid? ownServiceTypeId = located?.Item.ServiceTypeId is null ? story.ServiceTypeId : null;
+        var ownServiceTypeName = ownServiceTypeId is { } ownTypeId ? await ServiceTypeNameAsync(ownTypeId) : null;
 
         var actions = await ProjectBoardActions.ForStoryAsync(
             executionContext, project.Status, () => CanDeleteAsync(tenantId, project, story, cancellationToken));
@@ -182,8 +182,8 @@ public sealed class ProjectStoryDetailComposer(
             story.AssigneeMemberId is { } assignee ? names.GetValueOrDefault(assignee) : null,
             story.DueDate,
             story.OutOfScope,
-            addedServiceTypeId,
-            addedServiceTypeName,
+            ownServiceTypeId,
+            ownServiceTypeName,
             quotedItem,
             story.Criteria.Select(criterion => new AcceptanceCriterionDto(criterion.Id, criterion.Text, criterion.Done)).ToList(),
             activity
