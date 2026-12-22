@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Projects.Application;
 using Modules.Projects.Infrastructure.Persistence;
 using Modules.Quotations.Domain;
+using Npgsql;
 using static Modules.Projects.IntegrationTests.ProjectBillingApiTests;
 using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
 using static Modules.Projects.IntegrationTests.ProjectsQuotationSeed;
@@ -266,22 +267,77 @@ public sealed class ProjectChargesApiTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, ProjectBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        using var biller = CreateBiller(factory, setup);
+        var chargeId = (await ChargeAsync(biller, projectId, AdvanceMilestone)).GetProperty("id").GetGuid();
         await SeedTenantAsync(factory, OtherTenantId);
-        // Quien opera en el otro tenant, con el permiso, y apunta a la ruta de éste: 403, nunca 404.
+        // Quien opera en el otro tenant, con el permiso, y apunta a la ruta de éste, con un proyecto y un cobro reales: 403, nunca 404.
         using var outsider = CreateClient(factory, OtherSubjectId, OtherTenantId, ProjectsPermissions.BillingManage);
-        var projectId = Guid.CreateVersion7();
 
-        using var milestone = await SendAsync(
-            outsider, HttpMethod.Post, MilestoneChargeUrl(projectId, AdvanceMilestone), evidenceFile: "projects_charge_other_tenant_forbidden.json");
-        using var support = await SendAsync(outsider, HttpMethod.Post, SupportChargeUrl(projectId));
-        using var voidMilestone = await SendAsync(outsider, HttpMethod.Post, VoidMilestoneUrl(projectId, AdvanceMilestone), Reason);
-        using var voidCharge = await VoidChargeAsync(outsider, projectId, Guid.CreateVersion7(), Reason, "\"1\"");
+        var responses = await SendFourChargeRequestsAsync(outsider, projectId, chargeId, TenantId, "projects_charge_other_tenant_forbidden.json");
 
-        foreach (var response in new[] { milestone, support, voidMilestone, voidCharge })
+        await AssertAllAsync(responses, HttpStatusCode.Forbidden, "authorization.denied");
+
+        await AssertChargeUntouchedAsync(biller, projectId);
+    }
+
+    [Fact]
+    public async Task AProjectOfAnotherTenantIs404InTheOwnRoute()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, ProjectBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        using var biller = CreateBiller(factory, setup);
+        var chargeId = (await ChargeAsync(biller, projectId, AdvanceMilestone)).GetProperty("id").GetGuid();
+        await SeedTenantAsync(factory, OtherTenantId);
+        using var outsider = CreateClient(factory, OtherSubjectId, OtherTenantId, ProjectsPermissions.BillingManage);
+
+        // Por su propia ruta, el proyecto ajeno es lo mismo que un id que no existe (D-13 del spec 631): no confirma que existe en otra empresa.
+        var responses = await SendFourChargeRequestsAsync(outsider, projectId, chargeId, OtherTenantId, evidenceFile: null);
+
+        await AssertAllAsync(responses, HttpStatusCode.NotFound, "projects.project.not_found");
+
+        await AssertChargeUntouchedAsync(biller, projectId);
+    }
+
+    /// <summary>Las respuestas de <see cref="SendFourChargeRequestsAsync"/>, en su orden: nombre de la ruta para el mensaje.</summary>
+    private static readonly string[] FourChargeRouteNames = ["MarkMilestone", "MarkSupport", "VoidMilestone", "VoidCharge"];
+
+    /// <summary>Todas las respuestas llevan el mismo status y código de error; si una falla, el mensaje nombra la ruta.</summary>
+    private static async Task AssertAllAsync(HttpResponseMessage[] responses, HttpStatusCode status, string code)
+    {
+        for (var index = 0; index < responses.Length; index++)
         {
-            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-            Assert.Equal("authorization.denied", (await ProblemOfAsync(response)).Code);
+            using var response = responses[index];
+            var route = FourChargeRouteNames[index];
+            Assert.True(response.StatusCode == status, $"{route}: expected {(int)status}, got {(int)response.StatusCode}");
+            var actual = (await ProblemOfAsync(response)).Code;
+            Assert.True(actual == code, $"{route}: expected code {code}, got {actual}");
         }
+    }
+
+    /// <summary>Marcar un hito, marcar el soporte, anular un hito y anular un cobro: las cuatro rutas de cobros, sobre la ruta del tenant dado.</summary>
+    private static async Task<HttpResponseMessage[]> SendFourChargeRequestsAsync(
+        HttpClient client, Guid projectId, Guid chargeId, string routeTenantId, string? evidenceFile) =>
+    [
+        await SendAsync(
+            client, HttpMethod.Post, MilestoneChargeUrl(projectId, DiscoveryDeliveryMilestone, routeTenantId), evidenceFile: evidenceFile),
+        await SendAsync(client, HttpMethod.Post, SupportChargeUrl(projectId, routeTenantId)),
+        await SendAsync(client, HttpMethod.Post, VoidMilestoneUrl(projectId, ClosingMilestone, routeTenantId), Reason),
+        await SendAsync(
+            client, HttpMethod.Post, VoidChargeUrl(projectId, chargeId, routeTenantId), Reason, evidenceFile: null, ifMatch: "\"1\""),
+    ];
+
+    /// <summary>Lo que ningún intento ajeno puede mover: el dueño sigue con un solo cobro, el real, confirmado y en la versión 1.</summary>
+    private static async Task AssertChargeUntouchedAsync(HttpClient owner, Guid projectId)
+    {
+        var billing = await GetBillingAsync(owner, projectId);
+        var charge = Assert.Single(billing.GetProperty("charges").EnumerateArray());
+        Assert.Equal("Confirmed", charge.GetProperty("status").GetString());
+        Assert.Equal(1, charge.GetProperty("version").GetInt64());
     }
 
     [Fact]
@@ -413,6 +469,89 @@ public sealed class ProjectChargesApiTests
         var billing = await GetBillingAsync(biller, projectId);
         Assert.Equal("Confirmed", billing.GetProperty("charges")[0].GetProperty("status").GetString());
         Assert.Equal(1, billing.GetProperty("charges")[0].GetProperty("version").GetInt64());
+    }
+
+    [Fact]
+    public async Task TwoVoidsAtOnceLeaveOne()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, ProjectBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        using var biller = CreateBiller(factory, setup);
+        var chargeId = (await ChargeAsync(biller, projectId, AdvanceMilestone)).GetProperty("id").GetGuid();
+        var ct = TestContext.Current.CancellationToken;
+        var connectionString = database.GetConnectionString();
+
+        // Se retiene la fila del cobro: las lecturas de las dos anulaciones no se bloquean (las dos ven la versión 1), pero sus UPDATE esperan.
+        // Sin esto, la segunda ya leería la versión 2 y el 412 saldría de la comparación del If-Match, sin ejercitar el token de concurrencia.
+        await using var gate = new NpgsqlConnection(connectionString);
+        await gate.OpenAsync(ct);
+        await using var hold = await gate.BeginTransactionAsync(ct);
+        await using (var lockRow = new NpgsqlCommand("SELECT id FROM projects.project_charges WHERE id = @id FOR UPDATE", gate, hold))
+        {
+            lockRow.Parameters.AddWithValue("id", chargeId);
+            await lockRow.ExecuteScalarAsync(ct);
+        }
+
+        var first = VoidChargeAsync(biller, projectId, chargeId, new { reason = "Primer motivo" }, "\"1\"");
+        var second = VoidChargeAsync(biller, projectId, chargeId, new { reason = "Segundo motivo" }, "\"1\"");
+        await WaitForBlockedChargeUpdatesAsync(connectionString, expected: 2, first, second);
+        await hold.RollbackAsync(ct);
+        var responses = await Task.WhenAll(first, second);
+        using var one = responses[0];
+        using var two = responses[1];
+
+        // La que pierde es siempre 412: la versión se compara antes de la regla del agregado, así que no puede salir already_voided.
+        Assert.Equal([HttpStatusCode.OK, HttpStatusCode.PreconditionFailed], responses.Select(response => response.StatusCode).Order());
+        var winnerIndex = responses[0].StatusCode == HttpStatusCode.OK ? 0 : 1;
+        var winner = responses[winnerIndex];
+        var loser = responses[1 - winnerIndex];
+        Assert.Equal("concurrency.conflict", (await ProblemOfAsync(loser)).Code);
+        // El motivo que quedó es el de la petición que ganó, no el de la otra.
+        var sentReason = winnerIndex == 0 ? "Primer motivo" : "Segundo motivo";
+        var winnerReason = (await JsonOfAsync(winner, HttpStatusCode.OK)).GetProperty("voidReason").GetString();
+        Assert.Equal(sentReason, winnerReason);
+        var billing = await GetBillingAsync(biller, projectId);
+        var listed = Assert.Single(billing.GetProperty("charges").EnumerateArray());
+        Assert.Equal("Voided", listed.GetProperty("status").GetString());
+        Assert.Equal(2, listed.GetProperty("version").GetInt64());
+        Assert.Equal(winnerReason, listed.GetProperty("voidReason").GetString());
+        Assert.Equal(1, await CountAuditEntriesAsync(factory, "projects.charge.voided", chargeId.ToString()));
+    }
+
+    // Espera a que las anulaciones estén esperando su UPDATE sobre la fila retenida; en cuanto una de las peticiones termine
+    // (no llegó al UPDATE), la prueba falla acá con su status y cuerpo, y no se cuelga.
+    private static async Task WaitForBlockedChargeUpdatesAsync(
+        string connectionString, int expected, params Task<HttpResponseMessage>[] requests)
+    {
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(30);
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            var early = requests.FirstOrDefault(request => request.IsCompleted);
+            if (early is not null)
+            {
+                var response = await early;
+                Assert.Fail($"A void answered before reaching its UPDATE: {(int)response.StatusCode} " +
+                    await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+            }
+
+            await using var connection = new NpgsqlConnection(connectionString);
+            await connection.OpenAsync(TestContext.Current.CancellationToken);
+            await using var count = new NpgsqlCommand(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%UPDATE projects.project_charges%'",
+                connection);
+            var blocked = (long)(await count.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+            if (blocked == expected)
+            {
+                return;
+            }
+
+            await Task.Delay(50, TestContext.Current.CancellationToken);
+        }
+
+        Assert.Fail($"The {expected} UPDATEs never blocked on the charge row.");
     }
 
     [Fact]

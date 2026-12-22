@@ -428,6 +428,14 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         charge.Property(value => value.CreatedAt).HasColumnName("created_at");
         charge.Property(value => value.UpdatedAt).HasColumnName("updated_at");
         charge.Ignore(value => value.Total);
+        charge.Ignore(value => value.CanVoid);
+        charge.Ignore(value => value.CanInvoice);
+        charge.Ignore(value => value.CanEditInvoice);
+        charge.Ignore(value => value.CanRemoveInvoice);
+        charge.Ignore(value => value.CanMarkPaid);
+        charge.Ignore(value => value.CanEditPayment);
+        charge.Ignore(value => value.CanRemovePayment);
+        charge.Ignore(value => value.CanChargeAgain);
         charge.HasOne<Project>().WithMany().HasForeignKey(value => value.ProjectId).OnDelete(DeleteBehavior.NoAction);
         charge.HasIndex(value => new { value.ProjectId, value.MilestoneId })
             .IsUnique()

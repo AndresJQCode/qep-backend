@@ -151,6 +151,13 @@ public sealed class LinkPurchaseOrderLineHandler(
         var supplierVariantId = SupplierVariantOf(line);
         // Sin confirmar la transacción, liberarla deshace todo: un 409 o un 412 no dejan nada a medias.
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        // Tarjeta 690: la variante elegida va antes que la fila del vínculo, el mismo orden de quien la quita o la prefiere (variante →
+        // fila). Con un producto nuevo no se toma: la variante todavía no existe, nadie más puede tener su candado.
+        if (command.VariantId is { } chosenVariantId)
+        {
+            await supplierProducts.LockVariantsAsync(command.TenantId, [chosenVariantId], cancellationToken);
+        }
+
         var existing = (await supplierProducts.FindManyForUpdateAsync(
             command.TenantId, order.SupplierId, [supplierVariantId], cancellationToken)).SingleOrDefault();
         var now = clock.UtcNow;
@@ -268,15 +275,11 @@ public sealed class LinkPurchaseOrderLineHandler(
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        try
-        {
-            return await catalogWriter.CreateVariantAsync(
-                new PurchasesCatalogDraft(tenantId, code, name, order.Currency, line.ConfirmedUnitCost, now), cancellationToken);
-        }
-        catch (BuildingBlocks.Domain.DomainException exception) when (exception.Code == PurchasesErrorCodes.OwnCodeTaken)
-        {
-            throw new OwnCodeTakenException(exception);
-        }
+        return await OwnProductCreation.CreateAsync(
+            catalogWriter,
+            new PurchasesCatalogDraft(tenantId, code, name, order.Currency, line.ConfirmedUnitCost, now),
+            OwnCodeTakenException.CodeField,
+            cancellationToken);
     }
 
     private static Guid SupplierVariantOf(PurchaseOrderLine line) =>

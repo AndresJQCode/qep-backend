@@ -212,7 +212,9 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   costo de lista es 422 `purchases.supplier_product.cost_from_wholesaler` aunque el valor sea igual; con costo guardado los dos son
   obligatorios y vienen juntos (`CK_supplier_products_cost`). **La condición «costo de lista» se escribe una vez:**
   `SupplierProductCostReader.IsListCost(link, supplier)`; el lector, `UpdateSupplierProductHandler` y `SupplierCostRecorder` la usan, no la
-  copies. **El costo es un `SupplierCost`** (Domain; `SupplierCost.From` normaliza la moneda y la ausencia es `null`): la entidad no admite
+  copies; la misma condición decide cuál vínculo de un proveedor se puede pedir (`SupplierOffersReader.Choose`, tarjeta 690: la usa, no la
+  repite). **El costo es un `SupplierCost`** (Domain; `SupplierCost.From` normaliza la moneda y la ausencia es `null`; su constructor es
+  privado y sus propiedades de sólo lectura, así que el compilador impide uno con la moneda sin normalizar, tarjeta 690): la entidad no admite
   medio costo, se mapea como `ComplexProperty` sobre las mismas columnas `unit_cost` y `currency` (sin migración;
   `PurchasesDbContextMappingTests` lo vigila: si se pone roja, no se genera una migración, se revisa el mapeo). Los comandos y los DTO HTTP
   se quedan planos a propósito (`errors` dice `unitCost` y `currency`, y el JSON está aprobado). En el alta de un mayorista `unitCost` o
@@ -229,7 +231,19 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   preferencia (era de la otra variante). Quitar el preferido **no** promueve a otro. **`DeleteSupplierProductHandler` toma el candado de la
   variante antes que la fila** (tarjeta 680: lee el vínculo sin rastreo para saber la variante, abre la transacción, `LockVariantsAsync`,
   `FindForUpdateAsync` y compara la versión; al revés se abrazaría con el preferido y con `SupplierCostRecorder`). Un pendiente no tiene
-  variante y no toma nada. Pendiente aparte: `SupplierDeletionCleanup` borra por SQL los vínculos de un proveedor eliminado sin ese candado.
+  variante y no toma nada. **Orden único de candados de Compras (tarjeta 690): variante (`V`) → filas de los vínculos (`F`) → órdenes →
+  `inbound-source` del WMS → proveedor (`P`, `SupplierReferenceLock` compartido, al guardar).** Lo siguen `SetPreferredSupplierProductHandler`,
+  `DeleteSupplierProductHandler`, `SupplierCostRecorder`, el alta (las dos formas), `LinkPurchaseOrderLineHandler` y `ProductReviewResolver`;
+  los tres últimos toman la variante **antes** de `FindManyForUpdateAsync` (con `NewProduct` no hay variante todavía y no la toman), y los tres
+  tienen que cambiar juntos: con sólo uno, resolver una revisión y vincular esa línea al mismo producto se abrazarían. **Eliminar un proveedor
+  toma `V` → `P` → `F`:** `DeleteSupplierHandler` llama `ISupplierDeletionCleanup.LockLinkedVariantsAsync` (las variantes de sus vínculos,
+  con `SupplierProductVariantLock.TakeAsync`, la única fuente de la clave) **antes** de `LockSupplierReferencesAsync`, y `RemoveLinksAsync` vuelve
+  a tomarlas antes del `DELETE` por el vínculo que entró mientras se esperaba el proveedor (esa segunda toma puede abrazarse sólo si entra un
+  vínculo justo ahí y otra petición tiene esa variante: Postgres aborta una con `40P01`, no queda nada a medias). **No tomes `V` sólo dentro
+  de `RemoveLinksAsync`** (con `P` exclusivo ya tomado se abraza con un alta, que tiene `V` y pide `P` compartido al guardar), **ni escribas la
+  clave del candado en Bootstrapper.** Única excepción a `V` → `F`: `WholesaleOrderEventApplier` pide `V` para el vínculo pendiente cuyo producto
+  acaba de crear, y ese id nació en su transacción sin confirmar: nadie más puede tener su candado, así que nunca espera con filas tomadas.
+  No traduzcas `40P01` a 412 ni lo reintentes para tapar un orden nuevo que se cruce.
 - **Confirmar una orden externa deja el costo en el vínculo por los dos caminos** (tarjeta 615, CA-3). `SupplierCostRecorder` corre dentro
   de la transacción de `ConfirmPurchaseOrderHandler` **y** de `TransitionPurchaseOrderHandler` cuando enviar la confirma al enviar
   (`AutoConfirmOnSend`, sólo si `SendAutoConfirmed` devolvió `true`): llamarlo desde uno solo deja sin costo a los tenants del otro.
@@ -314,8 +328,9 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   inventario y sin saldo es `0`. El permiso se repite como literal (`VisibleStockReader.StockReadPermission`, el único lugar que decide quién ve el existente: `link-candidates` y `offers` lo usan, no repitas la regla) porque Compras no
   ve el WMS; una prueba de Bootstrapper lo amarra a `WmsPermissions.StockRead`.
 - **Un vínculo no impide borrar el producto ni el proveedor: se borra con ellos** (tarjeta 611). `CatalogProductDeletionCleanup` borra
-  los de las variantes del producto en la transacción de Catalog y `DeleteSupplierHandler` llama a `ISupplierDeletionCleanup` ya con el
-  candado exclusivo y antes de `Remove` (un proveedor sin vínculo con mayorista y sin órdenes sí se borra, y dejaría sus vínculos
+  los de las variantes del producto en la transacción de Catalog y `DeleteSupplierHandler` llama a `ISupplierDeletionCleanup`: primero
+  `LockLinkedVariantsAsync`, antes del candado del proveedor (tarjeta 690), y después `RemoveLinksAsync`, ya con el candado exclusivo y
+  antes de `Remove` (un proveedor sin vínculo con mayorista y sin órdenes sí se borra, y dejaría sus vínculos
   colgando). `supplier_products` no entra en `SupplierPurchaseOrders`: eso frenaría el borrado. Sí entra su `supplier_id` en las fuentes
   de `SupplierReferenceLock` de `PurchasesUnitOfWork`, y la tabla en `PurchasesTenantDataPurger` (los vínculos de otros tenants con un
   mayorista eliminado se conservan: son del distribuidor).
@@ -399,8 +414,9 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `ProductReviewReader`** (la lista, `confirm` y `split` la usan; sobre `IPurchaseOrderRepository.ListUnlinkedSourcesAsync`, una consulta
   agrupada que no crece con las compras nuevas): no la repitas en un handler. Hoy nadie empareja por código (tarjeta 613), así que la
   lista son filas viejas y se siembran en pruebas con `MatchLineByCodeAsync`. **Resolver es `ProductReviewResolver`, una sola
-  transacción** (`confirm` es un `split` sin movimientos): filas de los vínculos `FOR UPDATE` por proveedor en orden de id → candado de
-  las variantes (la revisada y las elegidas, **en una sola llamada** de `LockVariantsAsync`, que las ordena) → **releer la revisión con
+  transacción** (`confirm` es un `split` sin movimientos): candado de las variantes (la revisada y las elegidas, **en una sola llamada**
+  de `LockVariantsAsync`, que las ordena) → filas de los vínculos `FOR UPDATE` por proveedor en orden de id (tarjeta 690: variante antes
+  que fila, como en el orden único de arriba) → **releer la revisión con
   los candados tomados** (aquí pierde la segunda persona, 409 `purchases.product_review.resolved`; sin la relectura las dos crearían sus
   productos) → recién entonces el 422 de `moves[i].variantId` y el 409 `code_taken` de `moves[i].newProduct.code` (antes, quien pierde la
   carrera recibiría `code_taken` por el producto que acaba de crear quien ganó) → crear productos → vincular → preferido → corregir
@@ -408,7 +424,14 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   preferido de varios vínculos que se guardan juntos lo decide `SupplierProductPreference.MarkFirstAsync` (el primero de cada variante
   sin otro vínculo): llamar `MarkIfFirstAsync` en un ciclo marca varios, porque lee de la base y no ve lo que aún no se guarda. Si otra
   persona vinculó un origen por otra ruta, choca `IX_supplier_products_tenant_supplier_variant`: el resolutor lo atrapa **fuera** de la
-  transacción y responde el mismo 409 de «ya resuelto».
+  transacción y responde el mismo 409 de «ya resuelto». **`moves` de `split` tiene tope: 200** (`SplitProductReviewCommand.MaxMoves`,
+  tarjeta 686): con más, 422 `validation.failed` en `errors["moves"]` y **ninguna otra regla del cuerpo se evalúa** (un `When` en el
+  validador; `Cascade(Stop)` sólo detiene las de su propia regla), así que una lista enorme no se recorre. Los repetidos se buscan en una
+  sola pasada con un `HashSet`, no con `Take(index).Any`. **`OwnProductCreation.CreateAsync` es el único lugar que traduce el
+  `catalog.product.code_taken` del alta (`DomainException`) a `OwnCodeTakenException`** con el campo que marca el formulario
+  (`newProduct.code` al vincular una línea, `moves[i].newProduct.code` al separar): no copies el `catch` en un tercer sitio. No
+  entran `WholesaleOrderEventApplier` (atrapa el mismo código para **reintentar** con uno libre) ni `PurchasesUnitOfWork` (traduce el
+  índice, en Infrastructure).
 - **Separar corrige las órdenes confirmadas sin mover stock** (tarjeta 619, CA-4 y CA-5). `IPurchaseOrderRepository
   .ListConfirmedByVariantForUpdateAsync` bloquea `FOR UPDATE OF o`, en orden de id, las órdenes `Confirmed` con una línea de mayorista
   en esa variante **(vinculadas o no: si el mayorista se eliminó, `SupplierTenantId` queda en `null` pero la orden conserva estado y
@@ -420,6 +443,6 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   tiene un documento de entrada en el WMS, abierto o cerrado, aunque nadie haya contado (ahí quedó copiada la variante;
   `InboundDocument.RefreshVariants` sólo llena las nulas): `IStartedReceptions.LockAndFindAsync` toma antes el candado que toma
   `OpenInboundDocumentHandler` (`InboundSourceLock.KeyFor`, **la única fuente del texto de la clave**: no la escribas a mano en
-  Bootstrapper) y después lee. Una orden con documento no se corrige (ver `sql-entre-modulos.md`). Orden de candados: filas de vínculos,
-  variantes, filas de órdenes, `inbound-source` del WMS y, al guardar, el proveedor (el mismo de vincular una línea y confirmar una
+  Bootstrapper) y después lee. Una orden con documento no se corrige (ver `sql-entre-modulos.md`). Orden de candados (tarjeta 690): variantes,
+  filas de vínculos, filas de órdenes, `inbound-source` del WMS y, al guardar, el proveedor (el mismo de vincular una línea y confirmar una
   orden).

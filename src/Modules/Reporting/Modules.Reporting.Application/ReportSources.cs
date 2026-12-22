@@ -20,7 +20,7 @@ namespace Modules.Reporting.Application;
 public interface IOrdersReportSource
 {
     /// <summary>
-    /// La pagina de pedidos y ventas POS, sin pedidos cancelados ni ventas anuladas, ni en las filas
+    /// La pagina de pedidos, ventas POS y cobros facturados de proyectos (tres fuentes, tarjeta 666), sin pedidos cancelados ni ventas anuladas, ni en las filas
     /// ni en el total (spec 2026-12-08): la tabla tiene que contar lo mismo que las cards del resumen.
     /// </summary>
     Task<(IReadOnlyList<OrdersReportItemDto> Items, int Total)> ListAsync(
