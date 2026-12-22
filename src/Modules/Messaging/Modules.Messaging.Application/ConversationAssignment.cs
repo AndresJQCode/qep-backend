@@ -218,7 +218,11 @@ public sealed class ChangeConversationCustomerHandler(
 
         ConversationConcurrency.EnsureVersion(conversation, command.ExpectedVersion);
         var now = steps.Now;
-        var summary = await steps.CommitAsync(command.TenantId, conversation, conversation.ChangeCustomer(held, member, now), now, cancellationToken);
+        // Volver a elegir al cliente que la conversación ya tenía al cargarla sigue siendo «el mismo cliente» (D-A2) aunque lo hayan
+        // fusionado mientras esperaba: la fusión ya movió la conversación al que queda, y registrar un cambio A→B sería un evento, una
+        // auditoría y una versión que nadie pidió. La entidad cargada antes del candado aún dice A; por eso se compara con lo pedido.
+        var target = conversation.CustomerId == command.CustomerId ? conversation.CustomerId.Value : held;
+        var summary = await steps.CommitAsync(command.TenantId, conversation, conversation.ChangeCustomer(target, member, now), now, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return summary;
     }

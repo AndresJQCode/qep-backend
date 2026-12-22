@@ -222,6 +222,32 @@ public sealed class CustomerMergeRaceTests
         Assert.Equal(m.Survivor.ToString(), await ConversationCustomerOfAsync(m, conversationId));
     }
 
+    /// <summary>El asesor vuelve a elegir al mismo cliente que la conversación ya tiene y lo fusionan mientras esperaba el candado: sigue
+    /// siendo «el mismo cliente» (200 sin evento, sin auditoría ni versión nueva); la fusión ya movió la conversación al que queda.</summary>
+    [Fact]
+    public async Task ChoosingAgainTheConversationCustomerThatIsMergedMidwayRecordsNoChange()
+    {
+        await using var lease = await RentAsync();
+        using var m = await ArrangeMergeAsync(lease.Database);
+        var conversationId = await SeedBsuidConversationAsync(
+            m.F.Factory, m.F.ConnectionString, m.F.Tenant.TenantId, m.F.ConnectionId, MetaPayloads.UserIdFor(WaId), WaId);
+        await ExecuteAsync(m.F.ConnectionString, "UPDATE messaging.conversations SET customer_id = @customerId WHERE id = @id",
+            ("customerId", m.Merged), ("id", conversationId));
+        using var client = CreateClient(m.F.Factory, m.F.Tenant.OwnerUserId, m.F.Tenant.TenantId, ManagePermissions);
+        var url = ConversationUrl(m.F.Tenant.TenantId, conversationId);
+        var detail = await (await client.GetAsync(url, Ct)).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>(Ct);
+        var version = detail.GetProperty("version").GetInt64();
+        var storedVersion = await ScalarAsync<long>(m.F.ConnectionString, "SELECT version FROM messaging.conversations WHERE id = @id", ("id", conversationId));
+
+        using var response = await RaceAsync(m, () => SendAsync(client, HttpMethod.Put, $"{url}/customer", new { customerId = m.Merged }, $"\"{version}\""));
+
+        Assert.True(response.StatusCode == HttpStatusCode.OK, $"{(int)response.StatusCode}: {await response.Content.ReadAsStringAsync(Ct)}");
+        Assert.Equal(m.Survivor.ToString(), await ConversationCustomerOfAsync(m, conversationId));
+        Assert.Equal(0L, await CountAsync(m.F.ConnectionString,
+            "SELECT count(*) FROM messaging.messages WHERE conversation_id = @id AND direction = 3", ("id", conversationId)));
+        Assert.Equal(storedVersion, await ScalarAsync<long>(m.F.ConnectionString, "SELECT version FROM messaging.conversations WHERE id = @id", ("id", conversationId)));
+    }
+
     private static async Task<Guid?> LinkAsync(Merge m, Guid conversationId, Guid customerId)
     {
         await using var scope = m.F.Factory.Services.CreateAsyncScope();
