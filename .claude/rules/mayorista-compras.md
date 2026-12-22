@@ -190,7 +190,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `2026-12-22-purchases-supplier-product-link-611-design.md`). `WholesaleOrderEventApplier.LinkCatalogAsync` carga los vínculos de las
   líneas con `FindManyForUpdateAsync` (ordenados por `id` para tomar los candados igual; dos órdenes confirmadas a la vez no crean dos
   veces el mismo producto pendiente), descarta los **huérfanos** (variante propia que ya no existe: un `PUT` de producto o Shopify
-  borraron la variante sin pasar por la limpieza; se leen como «sin vincular» y la próxima alta o confirmación reutiliza la fila) y
+  borraron la variante sin pasar por la limpieza; se leen como «sin vincular» y la próxima alta o `link` reutiliza la fila; la confirmación no toca los huérfanos) y
   crea el producto de los pendientes; las líneas sin vínculo vigente (sin vínculo, huérfano o agregadas por el mayorista) **no se
   emparejan por código: quedan por vincular** (tarjeta 613, regla de abajo). **No vuelvas a buscar por código, ni cambies
   `CreateVariantAsync` para que reutilice un producto por código**: ese cruce (dos mayoristas con `001` en una sola variante y
@@ -220,7 +220,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   confirmada). Dos personas a la vez: la versión de la orden y el índice único del vínculo deciden; el handler atrapa
   `RequestConcurrencyException`, `SupplierProductLinkConflictException` y `OwnCodeTakenException` **fuera** de la transacción y relee el
   vínculo (409 con su producto si es otro del pedido, 412 si es el mismo).
-- **Los vínculos que deja o completa la confirmación no emiten `purchases.supplier_product.linked`** (tarjeta 627, decisión: esa acción
+- **Los vínculos que completa la confirmación (sólo los pendientes) no emiten `purchases.supplier_product.linked`** (tarjeta 627, decisión: esa acción
   registra sólo los que hace una persona). La confirmación ya audita `purchases.order.confirmed` y crear el producto audita
   `catalog.product.created`, las dos firmadas por el sistema, así que otra entrada no dice quién decidió; el vínculo pendiente que se
   completa ya se auditó cuando la persona lo eligió, y su rastro queda en `purchases.supplier_products` (`created_at`, `updated_at`) y
