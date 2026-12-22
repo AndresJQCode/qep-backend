@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-22 — **La suite completa pasa el motor de contenedores a todos los proyectos (688): `-e DOCKER_HOST` quedaba después de `--`, `dotnet test` lo ignoraba y con Kiri caían 23 proyectos; la prueba del timbre del bot ya no depende de cuándo se suscribe el worker.**
+  Sin cambios en `src/`; rama `fix/suite-engine-and-doorbell-688`, tarjeta https://trello.com/c/qy8acJ9I.
 - 2026-12-22 — **Proyectos: un proceso programado cobra solo los hitos por fecha cuyo día llegó en la zona de la empresa, con auditoría de sistema y el evento `projects.milestone.due.v1` para el aviso (641); nunca vuelve a marcar un hito con cualquier cobro, tampoco anulado.**
   Sin ruta, permiso ni migración nuevos; rama `feature/milestone-auto-640`, tarjeta https://trello.com/c/W0I7ZaLB.
 - 2026-12-22 — **Compras y Proveedores: eliminar un proveedor toma el candado de las variantes antes que el del proveedor, y vincular y resolver una revisión toman variante → fila (un solo orden, sin `40P01` entre ellos); `SupplierCost` sólo se construye por `From`.**
@@ -23,6 +25,8 @@ Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más r
   Sin cambio de JSON, migración ni ruta; dos pruebas HTTP nuevas; rama `chore/project-billing-plan-debt-681`, tarjeta https://trello.com/c/7CA6aWNo.
 - 2026-12-22 — **Compras cierra la deuda de la 615: el costo externo mira el vínculo vigente del proveedor, el alta de mayorista responde `cost_from_wholesaler` antes de la forma del cuerpo, el `DELETE` de un vínculo toma el candado de la variante y `SupplierCost` agrupa costo y moneda.**
   Sin migración ni ruta nueva; rama `chore/supplier-debt-680`, tarjeta https://trello.com/c/LoMsluYd.
+- 2026-12-22 — **Una factura electrónica ya puede tener como origen un cobro de proyecto en vez de un pedido (la base exige exactamente uno); se despliega antes que la rebanada que emite, porque un servidor viejo no la sabe leer.**
+  Migración aditiva, sin rutas; rama `feature/invoicing-project-charge-source-675`, tarjeta https://trello.com/c/W6oTry22, deuda `mHYhGySV`.
 - 2026-12-22 — **Compras lista los productos emparejados sólo por código y deja confirmarlos o separarlos (`GET /product-reviews`, `POST …/confirm`, `POST …/split`) sin mover stock, corrigiendo las órdenes confirmadas sin recepción iniciada.**
   Sin migración; rama `feature/purchases-review-matched-products-619`, tarjeta https://trello.com/c/0b5jLtLJ.
 - 2026-12-22 — **Proyectos registra la factura hecha por fuera y el pago de un cobro: `PUT` y `DELETE …/charges/{id}/invoice` y `…/payment` con `If-Match`; el pago sólo con el cobro facturado, y `totals` y la auditoría los reflejan.**

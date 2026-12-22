@@ -31,7 +31,9 @@ internal static partial class InvoiceSavedRead
     {
         try
         {
-            return await batches.FindOpenBatchIdAsync(row.TenantId, row.OrderId, cancellationToken) is not null;
+            // Una factura sin pedido (la de un Cobro de proyecto) no está en ninguna tanda.
+            return row.OrderId is { } orderId
+                && await batches.FindOpenBatchIdAsync(row.TenantId, orderId, cancellationToken) is not null;
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {

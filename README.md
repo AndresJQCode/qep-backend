@@ -6828,6 +6828,16 @@ tandas abiertas: la migración aborta sin cambiar nada si hay ítems `Pending` o
 `AddSiigoBackgroundInvoicing` sin relleno (`BackfillSql`). Compara los conteos por estado antes y después; el rollback es la imagen
 anterior más el `Down` de `MoveInvoicesFromSiigo`, que devuelve las tablas a `siigo` con todas sus filas.
 
+**Origen de una factura** (spec `docs/superpowers/specs/2026-12-22-invoicing-project-charge-source-675-design.md`). Una factura nace de
+un pedido (`order_id`) o de un Cobro de proyecto (`project_charge_id`, `kind` `ProjectCharge`), nunca de los dos ni de ninguno
+(`CK_invoices_source`), y un cobro tiene a lo sumo una factura vigente (`IX_invoices_tenant_project_charge`). Todavía ninguna ruta crea la
+de un cobro. Una factura de cobro abierta frena el cambio de Proveedor de facturación (en `openInvoices`, `orderId` y `orderNumber` van en
+`null`) y su conexión no se borra.
+
+**Migración aditiva** (`AddProjectChargeToInvoices`): sin corte y sin tocar ninguna fila. La rebanada 21, que escribe la primera factura de
+un cobro, se despliega cuando no quede ningún pod anterior a ésta (no sabe leer un `order_id` nulo), y después de esa primera factura no se
+vuelve a una imagen anterior. El `Down` aborta si hay facturas de cobros.
+
 **Rutas neutras de la factura del pedido (rebanada 3,** spec `docs/superpowers/specs/2026-12-15-electronic-invoices-routes-design.md`**).**
 Las mismas acciones de `…/siigo-invoice` y `…/siigo/invoice-batches` sin nombrar al Proveedor de facturación, con el permiso
 `invoicing.invoice.issue` (la política pide sólo ese; las rutas viejas siguen hasta la rebanada 7 y aceptan cualquiera de los dos). El

@@ -10,8 +10,9 @@ namespace Modules.Invoicing.Application;
 public sealed record InvoicingConnectionRef(Guid Id, string Name);
 
 /// <summary>Una factura que todavía no terminó de salir. <paramref name="Status"/> es <c>"Sending"</c> (saliendo) o <c>"ToConfirm"</c> (no
-/// se sabe si salió); <paramref name="OrderNumber"/> es el que muestra <c>/orders</c>, nulo si el pedido ya no está.</summary>
-public sealed record InvoicingOpenInvoice(Guid OrderId, string? OrderNumber, InvoicingOpenInvoiceStatus Status);
+/// se sabe si salió); <paramref name="OrderNumber"/> es el que muestra <c>/orders</c>, nulo si el pedido ya no está. La de un Cobro de
+/// proyecto no tiene pedido: <paramref name="OrderId"/> y <paramref name="OrderNumber"/> van los dos en nulo.</summary>
+public sealed record InvoicingOpenInvoice(Guid? OrderId, string? OrderNumber, InvoicingOpenInvoiceStatus Status);
 
 /// <summary>
 /// Lo que el proveedor tiene que reflejar de un cambio de asignación: las conexiones <b>suyas</b> que se sueltan y que se asignan a la

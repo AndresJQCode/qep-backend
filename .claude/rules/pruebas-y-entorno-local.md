@@ -132,7 +132,8 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **Un named pipe en `DOCKER_HOST` se escribe distinto para Testcontainers y para el CLI de docker** (2026-12-04, con Kiri).
   Testcontainers sólo acepta `npipe://./pipe/kiri`; el CLI, sólo `npipe:////./pipe/kiri`. Con `DOCKER_CONTEXT=kiri`, o con la
   forma de cuatro barras, Testcontainers **cae a Docker Desktop sin avisar** y la prueba pasa en el motor equivocado: confirma
-  dónde corrió con `docker --context kiri images`. Una prueba que llame al CLI `docker` le pasa la forma de cuatro barras con
+  dónde corrió con `docker --context kiri images`. Un `-e DOCKER_HOST=...` que llegue después del «--» de `dotnet test` también
+  se ignora (queda como argumento del ejecutor de pruebas), así que va antes. Una prueba que llame al CLI `docker` le pasa la forma de cuatro barras con
   `MigratedPostgres.CliDockerHost`, como `DockerAsync`; si no, sale `failed to connect to the docker API at npipe://./pipe/kiri`.
   En el Mac no hay pipe: Kiri expone `~/.kiri/run/docker.sock` y `unix://` sirve igual a los dos clientes. Sin `DOCKER_HOST`, el
   Mac también cae a Docker Desktop (el contexto activo y `/var/run/docker.sock` apuntan allá).

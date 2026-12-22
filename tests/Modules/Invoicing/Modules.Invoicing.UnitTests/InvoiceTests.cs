@@ -13,6 +13,44 @@ public sealed class InvoiceTests
 
     private static string CodeOf(Action action) => Assert.Throws<InvoicingDomainException>(action).Code;
 
+    private static Invoice NewOfAProjectCharge(Guid charge) =>
+        Invoice.PendingForProjectCharge(
+            Guid.CreateVersion7(), Guid.CreateVersion7(), InvoiceFixtures.Provider, Guid.CreateVersion7(), charge, """{"a":1}""", 7, Guid.CreateVersion7(), Now, InvoiceFixtures.Timings);
+
+    [Fact]
+    public void AProjectChargeInvoiceHasTheChargeAsItsOnlySource()
+    {
+        var charge = Guid.CreateVersion7();
+
+        var invoice = NewOfAProjectCharge(charge);
+
+        Assert.Equal(charge, invoice.ProjectChargeId);
+        Assert.Null(invoice.OrderId);
+        Assert.Equal(InvoiceKind.ProjectCharge, invoice.Kind);
+        Assert.Equal(InvoiceStatus.Pending, invoice.Status);
+        Assert.Equal(7, invoice.OrderVersion);
+        Assert.True(invoice.IsLive);
+        Assert.True(invoice.IsOpen);
+    }
+
+    [Theory]
+    [InlineData(InvoiceKind.Order)]
+    [InlineData(InvoiceKind.Freight)]
+    public void AnOrderInvoiceHasNoProjectCharge(InvoiceKind kind)
+    {
+        var order = Guid.CreateVersion7();
+
+        var invoice = Invoice.PendingFor(
+            Guid.CreateVersion7(), Guid.CreateVersion7(), InvoiceFixtures.Provider, Guid.CreateVersion7(), order, kind, """{"a":1}""", 7, Guid.CreateVersion7(), Now, InvoiceFixtures.Timings);
+
+        Assert.Equal(order, invoice.OrderId);
+        Assert.Null(invoice.ProjectChargeId);
+    }
+
+    [Fact]
+    public void AnInvoiceOfAnOrderCannotBeOfAProjectCharge() =>
+        Assert.Throws<ArgumentOutOfRangeException>(() => NewPending(InvoiceKind.ProjectCharge));
+
     [Fact]
     public void ANewInvoiceIsPendingWithItsKeyAndItsBytesAndIsBeingSent()
     {
