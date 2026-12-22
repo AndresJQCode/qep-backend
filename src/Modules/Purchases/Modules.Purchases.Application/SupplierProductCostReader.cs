@@ -2,6 +2,9 @@ using Modules.Purchases.Domain;
 
 namespace Modules.Purchases.Application;
 
+/// <summary>El costo sin IVA de un vínculo y su moneda; ambos nulos si no hay precio visible.</summary>
+public sealed record SupplierCost(decimal? UnitCost, string? Currency);
+
 /// <summary>
 /// El único lugar que decide cuánto cuesta un vínculo de proveedor (tarjetas 615 y 617), para que la ficha del producto y la
 /// comparación de proveedores no lo calculen distinto. Todo sin IVA.
@@ -18,7 +21,7 @@ public sealed class SupplierProductCostReader(IWholesaleCatalog wholesaleCatalog
     /// El costo y la moneda de cada vínculo, por id de vínculo; todos los vínculos pedidos vienen. Un vínculo de lista sin precio
     /// visible queda con costo nulo y nunca cae al guardado.
     /// </summary>
-    public async Task<IReadOnlyDictionary<Guid, (decimal? UnitCost, string? Currency)>> ReadAsync(
+    public async Task<IReadOnlyDictionary<Guid, SupplierCost>> ReadAsync(
         Guid tenantId,
         IReadOnlyList<SupplierProduct> links,
         IReadOnlyDictionary<Guid, PurchasesSupplierRef> supplierMap,
@@ -26,7 +29,7 @@ public sealed class SupplierProductCostReader(IWholesaleCatalog wholesaleCatalog
     {
         ArgumentNullException.ThrowIfNull(links);
         ArgumentNullException.ThrowIfNull(supplierMap);
-        var costs = links.ToDictionary(link => link.Id.Value, link => (link.UnitCost, link.Currency));
+        var costs = links.ToDictionary(link => link.Id.Value, link => new SupplierCost(link.UnitCost, link.Currency));
         var byWholesaler = links
             .Where(link => link.SupplierVariantId is not null
                 && supplierMap.TryGetValue(link.SupplierId, out var supplier)
@@ -41,8 +44,8 @@ public sealed class SupplierProductCostReader(IWholesaleCatalog wholesaleCatalog
             foreach (var link in wholesaler)
             {
                 costs[link.Id.Value] = items.TryGetValue(link.SupplierVariantId!.Value, out var item)
-                    ? (PurchaseOrderMath.NetOfVat(item.ListPrice, item.TaxRatePercent), currency)
-                    : (null, null);
+                    ? new SupplierCost(PurchaseOrderMath.NetOfVat(item.ListPrice, item.TaxRatePercent), currency)
+                    : new SupplierCost(null, null);
             }
         }
 

@@ -64,9 +64,6 @@ public sealed class AddDraftLineHandler(
 {
     internal static readonly string[] WrittenFields = ["lines"];
 
-    // numeric(10,2): 8 enteros y 2 decimales. Lo mismo que PurchaseOrderWriteRules exige a cada cantidad, pero de la suma.
-    private const decimal QuantityLimit = 100_000_000m;
-
     public async Task<DraftLineDto> HandleAsync(AddDraftLineCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
@@ -85,8 +82,7 @@ public sealed class AddDraftLineHandler(
         var variants = await catalog.FindVariantsAsync(command.TenantId, [command.VariantId], cancellationToken);
         if (!variants.ContainsKey(command.VariantId))
         {
-            throw new PurchasesDomainException(
-                PurchasesErrorCodes.LineNotInCatalog, $"Variant '{command.VariantId}' is not in the catalog.");
+            throw PurchaseOrderLineBuilder.LineNotInCatalog(command.VariantId);
         }
 
         var offer = await offers.FindAsync(command.TenantId, supplier, command.VariantId, cancellationToken)
@@ -164,7 +160,7 @@ public sealed class AddDraftLineHandler(
     {
         if (draft.LineOf(line) is { } existing)
         {
-            if ((existing.Quantity ?? 0m) + line.Quantity >= QuantityLimit)
+            if ((existing.Quantity ?? 0m) + line.Quantity >= PurchaseOrderWriteRules.QuantityLimit)
             {
                 throw new ValidationException(
                     [new ValidationFailure(nameof(AddDraftLineCommand.Quantity), "The quantity added to the existing line does not fit.")]);

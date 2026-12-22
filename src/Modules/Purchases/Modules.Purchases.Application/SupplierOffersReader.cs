@@ -80,7 +80,7 @@ public sealed class SupplierOffersReader(
     private static SupplierOffer Choose(
         PurchasesSupplierRef supplier,
         IReadOnlyList<SupplierProduct> links,
-        IReadOnlyDictionary<Guid, (decimal? UnitCost, string? Currency)> costMap,
+        IReadOnlyDictionary<Guid, SupplierCost> costMap,
         string reference)
     {
         var chosen = links
