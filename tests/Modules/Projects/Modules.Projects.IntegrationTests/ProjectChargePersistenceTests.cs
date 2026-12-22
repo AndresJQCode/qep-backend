@@ -92,6 +92,71 @@ public sealed class ProjectChargePersistenceTests
         Assert.Equal([ProjectChargeStatus.Confirmed, ProjectChargeStatus.Voided], all.Select(charge => charge.Status));
     }
 
+    private static async Task<ProjectCharge> ReadChargeAsync(QepApiFactory factory, Guid projectId, Guid chargeId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var stored = await scope.ServiceProvider.GetRequiredService<IProjectChargeRepository>()
+            .FindAsync(Tenant, projectId, chargeId, TestContext.Current.CancellationToken);
+        return Assert.IsType<ProjectCharge>(stored);
+    }
+
+    private static async Task ChangeChargeAsync(QepApiFactory factory, Guid projectId, Guid chargeId, Action<ProjectCharge> change)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var stored = await scope.ServiceProvider.GetRequiredService<IProjectChargeRepository>()
+            .FindAsync(Tenant, projectId, chargeId, TestContext.Current.CancellationToken);
+        change(Assert.IsType<ProjectCharge>(stored));
+        await scope.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Spec 2026-12-22 (tarjeta 635), paso 2: la factura y el pago van y vuelven de Postgres con los mismos valores, y al quitarlos
+    /// las columnas quedan en nulo salvo el motivo, que se conserva.</summary>
+    [Fact]
+    public async Task TheInvoiceAndThePaymentSurviveTheRoundTrip()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var project = await SaveNewProjectAsync(factory);
+        var charge = Charge(project.Id, 1, AdvanceMilestone);
+        await SaveChargeAsync(factory, charge);
+        var invoicedAt = new DateTimeOffset(2026, 12, 22, 15, 0, 0, TimeSpan.Zero);
+        await ChangeChargeAsync(factory, project.Id, charge.Id, stored =>
+        {
+            stored.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), invoicedAt);
+            stored.SetPayment(new DateOnly(2026, 12, 21), "Transferencia", new DateOnly(2026, 12, 22), invoicedAt.AddMinutes(1));
+        });
+
+        var paid = await ReadChargeAsync(factory, project.Id, charge.Id);
+
+        Assert.Equal(ProjectChargeStatus.Paid, paid.Status);
+        Assert.Equal("FV-1024", paid.InvoiceNumber);
+        Assert.Equal(new DateOnly(2026, 12, 20), paid.InvoiceIssuedOn);
+        Assert.Equal(ProjectInvoiceSource.Manual, paid.InvoiceSource);
+        Assert.Equal(new DateOnly(2026, 12, 21), paid.PaidOn);
+        Assert.Equal("Transferencia", paid.PaymentNote);
+        Assert.Equal(3, paid.Version);
+        Assert.Null(paid.InvoiceRemovedReason);
+
+        await ChangeChargeAsync(factory, project.Id, charge.Id, stored => stored.RemovePayment(invoicedAt.AddMinutes(2)));
+        var invoiced = await ReadChargeAsync(factory, project.Id, charge.Id);
+        Assert.Equal(ProjectChargeStatus.Invoiced, invoiced.Status);
+        Assert.Null(invoiced.PaidOn);
+        Assert.Null(invoiced.PaymentNote);
+        Assert.Equal("FV-1024", invoiced.InvoiceNumber);
+
+        await ChangeChargeAsync(factory, project.Id, charge.Id, stored => stored.RemoveInvoice("Número mal digitado", invoicedAt.AddMinutes(3)));
+        var confirmed = await ReadChargeAsync(factory, project.Id, charge.Id);
+        Assert.Equal(ProjectChargeStatus.Confirmed, confirmed.Status);
+        Assert.Null(confirmed.InvoiceNumber);
+        Assert.Null(confirmed.InvoiceIssuedOn);
+        Assert.Null(confirmed.InvoiceSource);
+        Assert.Null(confirmed.PaidOn);
+        Assert.Equal("Número mal digitado", confirmed.InvoiceRemovedReason);
+        Assert.Equal(invoicedAt.AddMinutes(3), confirmed.InvoiceRemovedAt);
+        Assert.Equal(5, confirmed.Version);
+    }
+
     /// <summary>Pide un número en su propio scope y transacción; con <paramref name="commit"/> falso suelta la transacción sin confirmar.</summary>
     private static async Task<long> NextNumberAsync(QepApiFactory factory, Guid tenantId, bool commit = true)
     {

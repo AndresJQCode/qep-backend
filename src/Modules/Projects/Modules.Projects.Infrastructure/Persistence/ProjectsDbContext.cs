@@ -408,6 +408,15 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         charge.Property(value => value.MilestoneId).HasColumnName("milestone_id");
         charge.Property(value => value.VoidReason).HasColumnName("void_reason").HasMaxLength(ProjectCharge.ReasonMaxLength);
         charge.Property(value => value.VoidedAt).HasColumnName("voided_at");
+        // Tarjeta 635: la factura a mano y el pago. Todo admite nulo (sin factura, sin pago). invoice_source por nombre y sin CHECK, como los
+        // demás enums del módulo; el motivo y la fecha de quitar la factura se conservan porque la auditoría sólo lleva nombres de campos.
+        charge.Property(value => value.InvoiceNumber).HasColumnName("invoice_number").HasMaxLength(ProjectCharge.InvoiceNumberMaxLength);
+        charge.Property(value => value.InvoiceIssuedOn).HasColumnName("invoice_issued_on").HasColumnType("date");
+        charge.Property(value => value.InvoiceSource).HasColumnName("invoice_source").HasConversion<string>().HasMaxLength(16);
+        charge.Property(value => value.InvoiceRemovedReason).HasColumnName("invoice_removed_reason").HasMaxLength(ProjectCharge.ReasonMaxLength);
+        charge.Property(value => value.InvoiceRemovedAt).HasColumnName("invoice_removed_at");
+        charge.Property(value => value.PaidOn).HasColumnName("paid_on").HasColumnType("date");
+        charge.Property(value => value.PaymentNote).HasColumnName("payment_note").HasMaxLength(ProjectCharge.PaymentNoteMaxLength);
         charge.Property(value => value.CreatedByMemberId).HasColumnName("created_by_member_id");
         charge.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
         charge.Property(value => value.CreatedAt).HasColumnName("created_at");

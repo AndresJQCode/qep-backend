@@ -163,6 +163,34 @@ public sealed class ProjectsMigrationTests
             operation => operation is DropTableOperation or DropColumnOperation or DropIndexOperation or AlterColumnOperation or AddColumnOperation or SqlOperation);
     }
 
+    /// <summary>La migración <c>AddProjectChargeInvoiceAndPayment</c> (spec 2026-12-22, tarjeta 635): su <c>Up</c> sólo agrega siete columnas que
+    /// admiten nulo, sin valor por defecto, a <c>project_charges</c>. No borra, no altera, no crea índices ni corre SQL, y las filas que ya existen
+    /// quedan con <c>NULL</c> («sin factura y sin pago»).</summary>
+    [Fact]
+    public void TheChargeInvoiceAndPaymentUpOnlyAddsNullableColumns()
+    {
+        string[] newColumns =
+        [
+            "invoice_number", "invoice_issued_on", "invoice_source", "invoice_removed_reason", "invoice_removed_at", "paid_on", "payment_note",
+        ];
+
+        var operations = new AddProjectChargeInvoiceAndPayment().UpOperations;
+
+        Assert.Equal(7, operations.Count);
+        var columns = operations.Select(operation => Assert.IsType<AddColumnOperation>(operation)).ToList();
+        Assert.All(columns, column =>
+        {
+            Assert.Equal("projects", column.Schema);
+            Assert.Equal("project_charges", column.Table);
+            Assert.True(column.IsNullable, $"{column.Name} must admit null");
+            Assert.Null(column.DefaultValue);
+        });
+        Assert.Equal(newColumns.Order(), columns.Select(column => column.Name).Order());
+        Assert.DoesNotContain(
+            operations,
+            operation => operation is DropTableOperation or DropColumnOperation or DropIndexOperation or AlterColumnOperation or CreateTableOperation or CreateIndexOperation or SqlOperation);
+    }
+
     /// <summary>Las columnas que asigna el <c>SET</c> del <c>UPDATE</c>, sin el prefijo del alias.</summary>
     private static string[] SetColumns(string sql)
     {
