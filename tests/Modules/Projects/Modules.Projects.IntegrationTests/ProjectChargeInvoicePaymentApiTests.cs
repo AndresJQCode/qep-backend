@@ -141,4 +141,76 @@ public sealed class ProjectChargeInvoicePaymentApiTests
         using var today = await SendAsync(opened.Biller, HttpMethod.Put, paymentUrl, Payment(paidOn: "2026-12-22"), ifMatch: IfMatch(2));
         Assert.Equal(HttpStatusCode.OK, today.StatusCode);
     }
+
+    [Fact]
+    public async Task TheInvoiceOfAPaidChargeIsRemovedAfterItsPayment()
+    {
+        var (database, factory, _) = await OpenWithClockAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenChargeAsync(factory);
+        var invoiceUrl = InvoiceUrl(opened.ProjectId, opened.ChargeId);
+        var paymentUrl = PaymentUrl(opened.ProjectId, opened.ChargeId);
+        using var invoiced = await SendAsync(opened.Biller, HttpMethod.Put, invoiceUrl, Invoice(), ifMatch: IfMatch(1));
+        using var paid = await SendAsync(opened.Biller, HttpMethod.Put, paymentUrl, Payment(), ifMatch: IfMatch(2));
+        Assert.Equal(HttpStatusCode.OK, paid.StatusCode);
+        var reason = new { reason = "Número mal digitado" };
+
+        // La factura de un cobro pagado no se quita: primero se quita el pago.
+        using var blocked = await SendAsync(
+            opened.Biller, HttpMethod.Delete, invoiceUrl, reason, "projects_charge_invoice_remove_paid.json", IfMatch(3));
+        using var paymentRemoved = await SendAsync(
+            opened.Biller, HttpMethod.Delete, paymentUrl, evidenceFile: "projects_charge_payment_removed.json", ifMatch: IfMatch(3));
+        var unpaid = await JsonOfAsync(paymentRemoved, HttpStatusCode.OK);
+        var billingAfterPayment = await GetBillingAsync(opened.Biller, opened.ProjectId);
+        using var invoiceRemoved = await SendAsync(
+            opened.Biller, HttpMethod.Delete, invoiceUrl, reason, "projects_charge_invoice_removed.json", IfMatch(4));
+        var confirmed = await JsonOfAsync(invoiceRemoved, HttpStatusCode.OK);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, blocked.StatusCode);
+        Assert.Equal("projects.charge.paid", (await ProblemOfAsync(blocked)).Code);
+        Assert.Equal("Invoiced", unpaid.GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, unpaid.GetProperty("payment").ValueKind);
+        Assert.Equal("FV-1024", unpaid.GetProperty("invoice").GetProperty("number").GetString());
+        Assert.Equal(4, unpaid.GetProperty("version").GetInt64());
+        Assert.Equal(0m, billingAfterPayment.GetProperty("totals").GetProperty("paid").GetDecimal());
+        Assert.Equal(4000000m, billingAfterPayment.GetProperty("totals").GetProperty("charged").GetDecimal());
+        // Sin factura, el cobro vuelve a ser cobrable: se puede anular o facturar de nuevo.
+        Assert.Equal("Confirmed", confirmed.GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, confirmed.GetProperty("invoice").ValueKind);
+        Assert.Equal(5, confirmed.GetProperty("version").GetInt64());
+        Assert.Equal(["Void", "Invoice"], ActionsOf(confirmed));
+        Assert.Equal(1, await CountAuditEntriesAsync(factory, "projects.charge.payment_removed", opened.ChargeId.ToString()));
+        Assert.Equal(1, await CountAuditEntriesAsync(factory, "projects.charge.invoice_removed", opened.ChargeId.ToString()));
+    }
+
+    [Fact]
+    public async Task RemovingTheInvoiceWithoutAReasonIs422()
+    {
+        var (database, factory, _) = await OpenWithClockAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenChargeAsync(factory);
+        var invoiceUrl = InvoiceUrl(opened.ProjectId, opened.ChargeId);
+        using var invoiced = await SendAsync(opened.Biller, HttpMethod.Put, invoiceUrl, Invoice(), ifMatch: IfMatch(1));
+        Assert.Equal(HttpStatusCode.OK, invoiced.StatusCode);
+
+        using var empty = await SendAsync(
+            opened.Biller, HttpMethod.Delete, invoiceUrl, new { reason = "  " }, "projects_charge_invoice_remove_reason_required.json", IfMatch(2));
+        using var missing = await SendAsync(opened.Biller, HttpMethod.Delete, invoiceUrl, new { }, ifMatch: IfMatch(2));
+
+        foreach (var response in new[] { empty, missing })
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+            var (code, errors) = await ProblemOfAsync(response);
+            Assert.Equal("validation.failed", code);
+            Assert.True(errors.ContainsKey("reason"), "errors.reason is missing");
+        }
+
+        // El cobro sigue facturado, con su versión y sin motivo guardado.
+        var billing = await GetBillingAsync(opened.Biller, opened.ProjectId);
+        Assert.Equal("Invoiced", billing.GetProperty("charges")[0].GetProperty("status").GetString());
+        Assert.Equal(2, billing.GetProperty("charges")[0].GetProperty("version").GetInt64());
+        Assert.Equal(0, await CountAuditEntriesAsync(factory, "projects.charge.invoice_removed", opened.ChargeId.ToString()));
+    }
 }

@@ -1,6 +1,7 @@
 using BuildingBlocks.Application;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Modules.Projects.Application;
 
@@ -138,6 +139,27 @@ public static class ProjectsEndpoints
         group.MapPut("/{id:guid}/charges/{chargeId:guid}/payment", SetChargePaymentAsync)
             .RequireAuthorization(ProjectsPermissions.BillingManage)
             .Accepts<SetProjectChargePaymentRequest>("application/json")
+            .Produces<ProjectChargeDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        // DELETE …/invoice lleva cuerpo (el motivo), el primero del repo. Las minimal APIs no infieren el cuerpo de un DELETE: el parámetro lleva
+        // [FromBody] explícito o el host falla al armar la ruta.
+        group.MapDelete("/{id:guid}/charges/{chargeId:guid}/invoice", RemoveChargeInvoiceAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Accepts<RemoveProjectChargeInvoiceRequest>("application/json")
+            .Produces<ProjectChargeDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        group.MapDelete("/{id:guid}/charges/{chargeId:guid}/payment", RemoveChargePaymentAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
             .Produces<ProjectChargeDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
@@ -509,6 +531,41 @@ public static class ProjectsEndpoints
                 chargeId,
                 IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, ChargeIfMatchRequired),
                 request),
+            cancellationToken));
+
+    /// <summary>Quita la factura escrita a mano con su motivo en el cuerpo y el <c>If-Match</c> de la versión del cobro, y devuelve el cobro con
+    /// 200. El <c>[FromBody]</c> es explícito porque las minimal APIs no infieren el cuerpo de un <c>DELETE</c>.</summary>
+    private static async Task<IResult> RemoveChargeInvoiceAsync(
+        Guid tenantId,
+        Guid id,
+        Guid chargeId,
+        [FromBody] RemoveProjectChargeInvoiceRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new RemoveProjectChargeInvoiceCommand(
+                tenantId,
+                id,
+                chargeId,
+                IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, ChargeIfMatchRequired),
+                request),
+            cancellationToken));
+
+    /// <summary>Quita el pago, sin cuerpo y con el <c>If-Match</c> de la versión del cobro, y devuelve el cobro con 200.</summary>
+    private static async Task<IResult> RemoveChargePaymentAsync(
+        Guid tenantId,
+        Guid id,
+        Guid chargeId,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new RemoveProjectChargePaymentCommand(
+                tenantId,
+                id,
+                chargeId,
+                IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, ChargeIfMatchRequired)),
             cancellationToken));
 
     private static async Task<IResult> GetStoryAsync(
