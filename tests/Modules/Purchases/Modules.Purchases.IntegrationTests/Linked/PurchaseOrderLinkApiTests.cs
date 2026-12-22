@@ -325,6 +325,32 @@ public sealed class PurchaseOrderLinkApiTests(SharedPurchasesHost host) : IClass
                 $"""SELECT count(*)::int AS "Value" FROM catalog.product_variants WHERE tenant_id = {buyerTenant} AND code IN ('JAB-A', 'JAB-B')"""));
     }
 
+    // Tarjeta 690, CA-3: vincular una línea toma la variante elegida antes que la fila del vínculo (variante → fila), como quien quita o
+    // prefiere un vínculo. Otra transacción tiene la variante y, mientras la petición espera, pide la fila huérfana del origen: si la
+    // petición ya tuviera la fila, las dos se abrazarían (40P01).
+    [Fact]
+    public async Task LinkingALineDoesNotHoldTheLinkWhileItWaitsForTheVariant()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        var buyerTenant = world.BuyerTenant.TenantId;
+        var confirmed = await ConfirmedWithAnUnlinkedLineAsync(world);
+        var mine = await CreateVariantAsync(world.Buyer, buyerTenant, "SEG-010", "Jabón líquido", null);
+        var orphan = await InsertOrphanLinkAsync(Factory, buyerTenant, world.SupplierId, world.VariantB);
+        await using var holder = await OpenLockHolderAsync(Factory);
+        await holder.HoldVariantLockAsync(buyerTenant, mine);
+
+        var request = PostLinkAsync(world.Buyer, buyerTenant, confirmed, new { variantId = mine }, confirmed.Version);
+        await WaitUntilVariantLockWaitsAsync(Factory, request, buyerTenant, mine);
+        await holder.HoldRowAsync(orphan);
+        await holder.CommitAsync();
+
+        var response = await request;
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await BodyAsync(response));
+        Assert.Equal(
+            mine,
+            await ScalarAsync<Guid>(Factory, $"""SELECT variant_id AS "Value" FROM purchases.supplier_products WHERE id = {orphan}"""));
+    }
+
     [Fact]
     public async Task TheVersionIsRequiredAndChecked()
     {

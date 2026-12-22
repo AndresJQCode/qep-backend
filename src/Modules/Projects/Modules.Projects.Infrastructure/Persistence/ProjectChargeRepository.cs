@@ -47,5 +47,16 @@ internal sealed class ProjectChargeRepository(ProjectsDbContext dbContext) : IPr
             .Distinct()
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<ProjectTouchedMilestone>> ListTouchedMilestonesAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken) =>
+        await dbContext.Charges
+            .AsNoTracking()
+            .Where(charge => charge.TenantId == tenantId
+                && projectIds.Contains(charge.ProjectId)
+                && charge.MilestoneId != null)
+            .Select(charge => new ProjectTouchedMilestone(charge.ProjectId, charge.MilestoneId!.Value))
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
     public void Add(ProjectCharge charge) => dbContext.Charges.Add(charge);
 }

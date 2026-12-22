@@ -14,8 +14,9 @@ namespace Modules.Purchases.Application;
 /// <item>El producto existe (404) y tiene revisión pendiente, con todos los orígenes que se piden mover (409), antes de abrir nada.</item>
 /// <item>Una <b>sola</b> transacción de <see cref="IPurchasesUnitOfWork"/>: una falla en cualquier paso deshace todo, también los
 /// productos creados (CA-3).</item>
+/// <item>El candado de las variantes (la revisada y las elegidas) en una <b>sola</b> llamada, que las ordena por id. Va <b>antes</b> que las
+/// filas (tarjeta 690): es el orden de quien quita o prefiere un vínculo, y con el contrario dos peticiones se abrazaban (<c>40P01</c>).</item>
 /// <item>Las filas de los orígenes, <c>FOR UPDATE</c> por proveedor en orden de id (bloquea los vínculos huérfanos que se reutilizan).</item>
-/// <item>El candado de las variantes (la revisada y las elegidas) en una <b>sola</b> llamada, que las ordena por id.</item>
 /// <item><b>Vuelve a leer la revisión con los candados tomados:</b> si ya no está pendiente, o falta un origen de <c>moves</c>, 409.
 /// Aquí pierde la segunda persona (CA-6): sin esta relectura, las dos crearían sus vínculos y productos.</item>
 /// <item>Las variantes elegidas existen (422) y los códigos nuevos están libres (409). Va <b>después</b> de la relectura: si fuera
@@ -30,8 +31,8 @@ namespace Modules.Purchases.Application;
 /// </list>
 /// Si otra persona vinculó un origen por otra ruta (<c>POST /supplier-products</c>, vincular una línea), choca el índice único del
 /// vínculo: <c>PurchasesUnitOfWork</c> lo traduce y acá, <b>ya fuera de la transacción</b>, es el mismo 409 de «ya resuelto».
-/// <para><b>Orden de candados</b> (el de vincular una línea y confirmar una orden): filas de vínculos, variantes, filas de órdenes,
-/// <c>inbound-source</c> del WMS y, al guardar, el proveedor.</para>
+/// <para><b>Orden de candados</b> (el de vincular una línea y confirmar una orden, tarjeta 690): variantes, filas de vínculos, filas de
+/// órdenes, <c>inbound-source</c> del WMS y, al guardar, el proveedor. Eliminar un proveedor toma variantes, proveedor y filas.</para>
 /// </summary>
 public sealed class ProductReviewResolver(
     IExecutionContext executionContext,
@@ -98,15 +99,17 @@ public sealed class ProductReviewResolver(
         // Sin confirmar la transacción, liberarla deshace todo: un 409, un 422 o un 412 no dejan nada a medias.
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
 
+        // Tarjeta 690: primero las variantes y después las filas, el mismo orden de quien quita o prefiere un vínculo (variante → fila).
+        // Las variantes que hay que bloquear se saben antes de abrir la transacción: la revisada y las elegidas.
+        await supplierProducts.LockVariantsAsync(
+            tenantId, [variantId, .. moves.Where(move => move.VariantId is not null).Select(move => move.VariantId!.Value)], cancellationToken);
+
         var existing = new List<SupplierProduct>();
         foreach (var supplier in pending.Sources.GroupBy(source => source.SupplierId).OrderBy(group => group.Key))
         {
             existing.AddRange(await supplierProducts.FindManyForUpdateAsync(
                 tenantId, supplier.Key, [.. supplier.Select(source => source.SupplierVariantId)], cancellationToken));
         }
-
-        await supplierProducts.LockVariantsAsync(
-            tenantId, [variantId, .. moves.Where(move => move.VariantId is not null).Select(move => move.VariantId!.Value)], cancellationToken);
 
         // Con los candados tomados: quien perdió la carrera ve aquí lo que la otra persona dejó confirmado.
         var current = await reviews.FindAsync(tenantId, variantId, cancellationToken);

@@ -107,22 +107,10 @@ internal sealed class SupplierProductRepository(PurchasesDbContext dbContext) : 
             .ToListAsync(cancellationToken);
     }
 
-    // Una variante por sentencia y en orden de id: dos transacciones que piden las mismas variantes las toman igual y no se abrazan.
-    public async Task LockVariantsAsync(Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken)
-    {
-        // Fuera de una transacción el candado se soltaría al terminar la sentencia y no serializaría nada.
-        if (dbContext.Database.CurrentTransaction is null)
-        {
-            throw new InvalidOperationException("LockVariantsAsync requires an open transaction (BeginTransactionAsync).");
-        }
-
-        foreach (var variantId in variantIds.Distinct().Order())
-        {
-            var key = SupplierProductVariantLock.Key(tenantId, variantId);
-            await dbContext.Database.ExecuteSqlAsync(
-                $"SELECT pg_advisory_xact_lock({SupplierProductVariantLock.Namespace}, hashtext({key}))", cancellationToken);
-        }
-    }
+    // La clave, el orden de id y la guarda de la transacción viven en SupplierProductVariantLock: eliminar un proveedor lo toma por otro
+    // contexto (Bootstrapper) y no puede haber dos textos de la misma clave.
+    public Task LockVariantsAsync(Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken) =>
+        SupplierProductVariantLock.TakeAsync(dbContext.Database, tenantId, variantIds, cancellationToken);
 
     public void Add(SupplierProduct link) => dbContext.SupplierProducts.Add(link);
 

@@ -369,6 +369,29 @@ public sealed class ProductReviewApiTests(SharedPurchasesHost host) : IClassFixt
         Assert.Equal(splitWon, await VariantByCodeAsync(seeded.Shared.TenantId, "001-2") is not null);
     }
 
+    // Tarjeta 690, CA-3: resolver toma el candado de la variante antes que la fila del vínculo. Otra transacción tiene la variante y,
+    // mientras la resolución espera, pide la fila huérfana de un origen (como quien quita o prefiere ese vínculo): si la resolución ya
+    // tuviera la fila, las dos se abrazarían y Postgres abortaría una con 40P01.
+    [Fact]
+    public async Task ResolvingAReviewDoesNotHoldTheLinkWhileItWaitsForTheVariant()
+    {
+        using var seeded = await SeedAsync();
+        var orphan = await InsertOrphanLinkAsync(Factory, seeded.Shared.TenantId, seeded.Shared.Central.SupplierId, seeded.Shared.Central.VariantA);
+        await using var holder = await OpenLockHolderAsync(Factory);
+        await holder.HoldVariantLockAsync(seeded.Shared.TenantId, seeded.Shared.SharedVariantId);
+
+        var confirm = ConfirmAsync(seeded.Shared.Central.Buyer, seeded.Shared.TenantId, seeded.Shared.SharedVariantId);
+        await WaitUntilVariantLockWaitsAsync(Factory, confirm, seeded.Shared.TenantId, seeded.Shared.SharedVariantId);
+        await holder.HoldRowAsync(orphan);
+        await holder.CommitAsync();
+
+        var response = await confirm;
+        Assert.True(response.StatusCode == HttpStatusCode.NoContent, await BodyAsync(response));
+        Assert.Equal(
+            seeded.Shared.SharedVariantId,
+            await ScalarAsync<Guid>(Factory, $"""SELECT variant_id AS "Value" FROM purchases.supplier_products WHERE id = {orphan}"""));
+    }
+
     // CA-7: otro tenant o quien sólo lee órdenes: 403, nunca 404, y no se vincula nada.
     [Fact]
     public async Task AnotherTenantOrAReaderCannotResolve()

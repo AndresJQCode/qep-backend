@@ -4,6 +4,10 @@
     <!-- ProjectsAuthorization y ProjectsNotFound son internal: no son API publica del modulo, y las
          reglas que hacen cumplir se prueban unitariamente. Mismo patron que Suppliers. -->
     <InternalsVisibleTo Include="Modules.Projects.UnitTests" />
+    <!-- ProjectChargeTarget y ProjectDueMilestone son internal (la 685 cerro el primero): el proceso de los hitos por fecha
+         (Infrastructure) los pasa del lector al escritor, y las pruebas de integracion arman un hito vencido sin HTTP. -->
+    <InternalsVisibleTo Include="Modules.Projects.Infrastructure" />
+    <InternalsVisibleTo Include="Modules.Projects.IntegrationTests" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Modules.Projects.Domain\Modules.Projects.Domain.csproj" />

@@ -325,7 +325,9 @@ public interface ISupplierProductRepository
 
     /// <summary>
     /// Igual, con rastreo y <c>FOR UPDATE</c>, <b>ordenado por id</b> para que dos transacciones tomen los candados en el mismo
-    /// orden. Sin fila no hay qué bloquear: el alta concurrente la frena el índice único (<c>PurchasesUnitOfWork</c>).
+    /// orden. Sin fila no hay qué bloquear: el alta concurrente la frena el índice único (<c>PurchasesUnitOfWork</c>). Se llama
+    /// <b>después</b> de <see cref="LockVariantsAsync"/> cuando se conoce la variante (tarjeta 690: variante → fila, el orden único de
+    /// Compras); la excepción, el aplicador de eventos del mayorista, la documenta en su código.
     /// </summary>
     Task<IReadOnlyList<SupplierProduct>> FindManyForUpdateAsync(
         Guid tenantId, Guid supplierId, IReadOnlyCollection<Guid> supplierVariantIds, CancellationToken cancellationToken);
@@ -362,7 +364,9 @@ public interface ISupplierProductRepository
     /// <summary>
     /// Toma el candado de transacción de cada variante propia (<c>pg_advisory_xact_lock</c>, en orden de id). <b>El único camino que
     /// decide quién es el preferido pasa por acá antes de leer o escribir las filas de la variante</b>: sin él, dos primeros
-    /// vínculos a la vez se creen los dos el primero. Exige una transacción abierta.
+    /// vínculos a la vez se creen los dos el primero. Exige una transacción abierta. <b>Orden único (tarjeta 690):</b> la variante va
+    /// antes que las filas de sus vínculos (<see cref="FindManyForUpdateAsync"/>, <see cref="FindForUpdateAsync"/>), y éstas antes que
+    /// las órdenes, el WMS y, al guardar, el proveedor. Eliminar un proveedor toma variante, proveedor y filas.
     /// </summary>
     Task LockVariantsAsync(Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken);
 

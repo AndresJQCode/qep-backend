@@ -179,6 +179,13 @@ public sealed class LinkSupplierProductHandler(
     {
         // Sin confirmar la transacción, liberarla deshace todo: un 409 no deja nada a medias.
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        // Tarjeta 690: la variante elegida va antes que la fila del vínculo, el mismo orden de quien la quita o la prefiere (variante →
+        // fila). Con un producto nuevo no se toma: la variante todavía no existe, nadie más puede tener su candado.
+        if (command.VariantId is { } chosenVariantId)
+        {
+            await supplierProducts.LockVariantsAsync(command.TenantId, [chosenVariantId], cancellationToken);
+        }
+
         var existing = (await supplierProducts.FindManyForUpdateAsync(
             command.TenantId, command.SupplierId, [supplierVariantId], cancellationToken)).SingleOrDefault();
         if (existing is not null

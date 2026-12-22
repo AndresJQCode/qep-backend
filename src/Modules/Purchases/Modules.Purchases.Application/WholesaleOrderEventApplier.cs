@@ -219,7 +219,9 @@ public sealed partial class WholesaleOrderEventApplier(
 
             link.LinkTo(entry.VariantId, now);
             // Tarjeta 615: al completar el pendiente, el primer vínculo de la variante nueva es el preferido. El procesador ya abrió la
-            // transacción, así que el candado de la variante se toma acá.
+            // transacción, así que el candado de la variante se toma acá. Tarjeta 690: aquí la fila va antes que la variante (al revés del
+            // orden de los demás), y no puede abrazarse: esa variante la acaba de crear esta transacción, sin confirmar, así que nadie más
+            // conoce su id ni puede tener su candado, y por lo tanto nunca espera con filas tomadas.
             await preference.MarkIfFirstAsync(link, now, cancellationToken);
             foreach (var line in group)
             {

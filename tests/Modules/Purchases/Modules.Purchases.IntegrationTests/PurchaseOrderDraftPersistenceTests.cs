@@ -16,8 +16,6 @@ public sealed class PurchaseOrderDraftPersistenceTests(SharedPurchasesHost host)
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 22, 15, 0, 0, TimeSpan.Zero);
 
-    private static readonly TimeSpan WaitTimeout = TimeSpan.FromSeconds(30);
-
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private QepApiFactory Factory => host.Factory;
@@ -121,7 +119,7 @@ public sealed class PurchaseOrderDraftPersistenceTests(SharedPurchasesHost host)
 
         await using var holder = await OpenHolderAsync(newer);
         var search = FindAsync(scenario.TenantId, mine, scenario.SupplierId);
-        await WaitUntilSearchWaitsAsync(search);
+        await WaitUntilWaitingAsync(Factory, search, DraftLockIsWaited(), "the locked row");
         await holder.ExecuteAsync("UPDATE purchases.purchase_orders SET status = 'Sent' WHERE id = @id", newer);
         await holder.CommitAsync();
 
@@ -138,7 +136,7 @@ public sealed class PurchaseOrderDraftPersistenceTests(SharedPurchasesHost host)
 
         await using var holder = await OpenHolderAsync(draft);
         var search = FindAsync(scenario.TenantId, mine, scenario.SupplierId);
-        await WaitUntilSearchWaitsAsync(search);
+        await WaitUntilWaitingAsync(Factory, search, DraftLockIsWaited(), "the locked row");
         // La otra transacción agrega una línea (copia de la que había) y sube la versión.
         await holder.ExecuteAsync(
             """
@@ -167,29 +165,12 @@ public sealed class PurchaseOrderDraftPersistenceTests(SharedPurchasesHost host)
                 scenario.TenantId, scenario.Tenant.MemberId, scenario.SupplierId, null, "COP", Ct));
     }
 
-    // Se espera sondeando pg_stat_activity: hay una sentencia del candado de borradores esperando una fila, sin una pausa fija.
-    private async Task WaitUntilSearchWaitsAsync(Task search)
-    {
-        var deadline = DateTimeOffset.UtcNow + WaitTimeout;
-        while (DateTimeOffset.UtcNow < deadline)
-        {
-            Assert.False(search.IsCompleted, "The search finished without waiting for the locked row.");
-            var waiting = await ScalarAsync<int>(
-                Factory,
-                $"""
-                SELECT count(*)::int AS "Value" FROM pg_stat_activity
-                WHERE wait_event_type = 'Lock' AND query ILIKE '%FROM purchases.purchase_orders o%FOR UPDATE OF o%'
-                """);
-            if (waiting > 0)
-            {
-                return;
-            }
-
-            await Task.Delay(TimeSpan.FromMilliseconds(50), Ct);
-        }
-
-        Assert.Fail("The search never waited for the locked row.");
-    }
+    // La consulta de esta clase: hay una sentencia del candado de borradores esperando una fila (pg_stat_activity).
+    private static FormattableString DraftLockIsWaited() =>
+        $"""
+        SELECT count(*)::int AS "Value" FROM pg_stat_activity
+        WHERE wait_event_type = 'Lock' AND query ILIKE '%FROM purchases.purchase_orders o%FOR UPDATE OF o%'
+        """;
 
     private async Task<Holder> OpenHolderAsync(Guid orderId)
     {

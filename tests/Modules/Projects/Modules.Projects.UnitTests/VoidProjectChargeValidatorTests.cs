@@ -32,6 +32,16 @@ public sealed class VoidProjectChargeValidatorTests
     }
 
     [Fact]
+    public void ANullCharacterFailsInReason()
+    {
+        var result = Validator.Validate(new VoidProjectChargeRequest("Se marcó\u0000por error"));
+
+        var error = Assert.Single(result.Errors);
+        Assert.Equal("Reason", error.PropertyName);
+        Assert.Equal("El motivo tiene un carácter no permitido.", error.ErrorMessage);
+    }
+
+    [Fact]
     public void AReasonOf500CharactersPassesAndSurroundingSpacesDoNotCount()
     {
         Assert.True(Validator.Validate(new VoidProjectChargeRequest(new string('a', 500))).IsValid);

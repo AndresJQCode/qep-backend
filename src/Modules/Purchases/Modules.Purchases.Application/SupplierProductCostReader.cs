@@ -16,7 +16,8 @@ public sealed class SupplierProductCostReader(IWholesaleCatalog wholesaleCatalog
 {
     /// <summary>
     /// La condición de <b>costo de lista</b>, escrita una vez: el vínculo tiene variante del proveedor <b>y</b> su proveedor está hoy
-    /// vinculado a un mayorista. Un proveedor que ya no está en el directorio (<c>null</c>) no cuenta como vinculado.
+    /// vinculado a un mayorista. Un proveedor que ya no está en el directorio (<c>null</c>) no cuenta como vinculado. Responde también
+    /// «¿se puede pedir este vínculo?» (<see cref="SupplierOffersReader"/> lo prefiere por eso): es la misma pregunta con las mismas palabras.
     /// </summary>
     public static bool IsListCost(SupplierProduct link, PurchasesSupplierRef? supplier)
     {

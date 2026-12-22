@@ -26,6 +26,10 @@ public sealed class VoidProjectChargeValidator : AbstractValidator<VoidProjectCh
     public VoidProjectChargeValidator() => RuleFor(request => request.Reason).ChargeReason();
 }
 
+/// <summary>El cobro que se va a cambiar y la versión que leyó el cliente: los cuatro datos que comparten anular, facturar, pagar y quitarlos
+/// (tarjeta 687). Lo arma cada handler con el proyecto que ya cargó; <see cref="ProjectChargeWriter"/> busca el cobro por tenant, proyecto e id.</summary>
+internal sealed record ProjectChargeReference(Guid TenantId, Project Project, Guid ChargeId, long ExpectedVersion);
+
 /// <summary>Lo que se cobra: el hito o el soporte del plan congelado, con sus montos tal como la cotización los guardó. Nunca viene del cuerpo
 /// de la petición ni se recalcula.</summary>
 internal sealed record ProjectChargeTarget(
@@ -151,7 +155,9 @@ public sealed class VoidProjectChargeHandler(
             ?? throw ProjectsNotFound.Project(command.ProjectId);
 
         return await writer.VoidChargeAsync(
-            command.TenantId, project, command.ChargeId, command.ExpectedVersion, command.Request.Reason!, cancellationToken);
+            new ProjectChargeReference(command.TenantId, project, command.ChargeId, command.ExpectedVersion),
+            command.Request.Reason!,
+            cancellationToken);
     }
 }
 
@@ -170,6 +176,7 @@ public sealed class ProjectChargeWriter(
     IProjectChargeRepository charges,
     IProjectChargeNumberGenerator numbers,
     IProjectsAuditPublisher auditPublisher,
+    IProjectChargeEventPublisher events,
     ProjectsCaller caller,
     ProjectChargeComposer composer)
 {
@@ -248,7 +255,7 @@ public sealed class ProjectChargeWriter(
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         var number = await numbers.NextAsync(tenantId, cancellationToken);
         var latest = await FindLatestAsync(tenantId, project.Id, target, cancellationToken);
-        if (latest is { Status: not ProjectChargeStatus.Voided })
+        if (latest is { CanChargeAgain: false })
         {
             throw AlreadyCharged();
         }
@@ -268,15 +275,49 @@ public sealed class ProjectChargeWriter(
         return await composer.ComposeOneAsync(tenantId, project.Id, charge.Id, cancellationToken);
     }
 
+    /// <summary>
+    /// Deja cobrable un hito por fecha que ya venció, como el sistema y sin ninguna petición (spec 2026-12-22, tarjeta 640): el mismo candado que
+    /// marcar a mano, en el mismo orden (transacción, consecutivo y sólo entonces la lectura del cobro del hito), pero con una regla distinta:
+    /// <b>cualquier</b> cobro del hito, también anulado, lo deja como está. Marcar a mano deja volver a marcar un cobro anulado; el proceso no, porque
+    /// lo que una persona anuló no se vuelve a marcar solo. Devuelve <c>false</c> si el hito ya tenía un cobro: suelta la transacción sin
+    /// confirmar (el número vuelve) y no deja auditoría ni evento. Si no, guarda el cobro, su auditoría (actor sistema) y el evento
+    /// <see cref="ProjectsEventNames.MilestoneDue"/> en un mismo <c>SaveChanges</c> y confirma: con dos réplicas la segunda espera el candado,
+    /// ve el cobro de la primera y sale sin publicar nada. No usa <see cref="IExecutionContext"/> ni <see cref="ProjectsCaller"/>: fuera de una
+    /// petición no hay sujeto, y el cobro queda sin autor (<c>CreatedByMemberId</c> nulo, D-16 de la 633). <paramref name="now"/> es el instante
+    /// del tick: de él salen <c>CreatedAt</c>, la auditoría y el evento.
+    /// </summary>
+    internal async Task<bool> ChargeDueMilestoneAsync(
+        Guid tenantId, ProjectDueMilestone due, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(due);
+        var target = due.Target;
+        var milestoneId = target.MilestoneId ?? throw new ArgumentException("Only a milestone can be charged by date.", nameof(due));
+
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        var number = await numbers.NextAsync(tenantId, cancellationToken);
+        if (await charges.FindLatestOfMilestoneAsync(tenantId, due.ProjectId, milestoneId, cancellationToken) is not null)
+        {
+            return false;
+        }
+
+        var charge = ProjectCharge.Mark(
+            tenantId, due.ProjectId, number, target.Kind, target.Concept, target.Currency, target.Amounts, milestoneId, null, now);
+        charges.Add(charge);
+        auditPublisher.PublishSystem(
+            tenantId, ProjectsAuditActions.ChargeCreated, ProjectsAuditActions.Resources.Charge, charge.Id.ToString(), CreatedFields, now);
+        events.PublishMilestoneDue(
+            tenantId, due.ProjectId, due.ProjectName, milestoneId, target.Concept, charge.Id, due.DueOn, now);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return true;
+    }
+
     /// <summary>Anula un cobro: 404 si no es de ese proyecto, 412 si la versión que el cliente leyó ya no es la suya y, después, la regla del
     /// agregado. El token de concurrencia de <c>version</c> separa dos anulaciones a la vez.</summary>
-    public Task<ProjectChargeDto> VoidChargeAsync(
-        Guid tenantId, Project project, Guid chargeId, long expectedVersion, string reason, CancellationToken cancellationToken) =>
+    internal Task<ProjectChargeDto> VoidChargeAsync(
+        ProjectChargeReference reference, string reason, CancellationToken cancellationToken) =>
         ChangeChargeAsync(
-            tenantId,
-            project,
-            chargeId,
-            expectedVersion,
+            reference,
             (charge, now) =>
             {
                 charge.Void(reason, now);
@@ -288,32 +329,20 @@ public sealed class ProjectChargeWriter(
 
     /// <summary>Escribe o corrige la factura hecha por fuera (spec 2026-12-22, tarjeta 635): 404, 412 y la regla del agregado. Los mismos valores
     /// responden 200 sin versión nueva ni auditoría.</summary>
-    public Task<ProjectChargeDto> SetInvoiceAsync(
-        Guid tenantId,
-        Project project,
-        Guid chargeId,
-        long expectedVersion,
-        string number,
-        DateOnly issuedOn,
-        CancellationToken cancellationToken) =>
+    internal Task<ProjectChargeDto> SetInvoiceAsync(
+        ProjectChargeReference reference, string number, DateOnly issuedOn, CancellationToken cancellationToken) =>
         ChangeChargeAsync(
-            tenantId,
-            project,
-            chargeId,
-            expectedVersion,
+            reference,
             (charge, now) => charge.SetInvoice(number, issuedOn, now),
             ProjectsAuditActions.ChargeInvoiceSet,
             InvoiceSetFields,
             cancellationToken);
 
     /// <summary>Quita la factura escrita a mano con su motivo, que queda guardado en el cobro (la auditoría sólo lleva nombres de campos).</summary>
-    public Task<ProjectChargeDto> RemoveInvoiceAsync(
-        Guid tenantId, Project project, Guid chargeId, long expectedVersion, string reason, CancellationToken cancellationToken) =>
+    internal Task<ProjectChargeDto> RemoveInvoiceAsync(
+        ProjectChargeReference reference, string reason, CancellationToken cancellationToken) =>
         ChangeChargeAsync(
-            tenantId,
-            project,
-            chargeId,
-            expectedVersion,
+            reference,
             (charge, now) =>
             {
                 charge.RemoveInvoice(reason, now);
@@ -324,33 +353,19 @@ public sealed class ProjectChargeWriter(
             cancellationToken);
 
     /// <summary>Marca o corrige el pago. <paramref name="today"/> es el «hoy» de la zona de la empresa; la fecha futura la rechaza el agregado.</summary>
-    public Task<ProjectChargeDto> SetPaymentAsync(
-        Guid tenantId,
-        Project project,
-        Guid chargeId,
-        long expectedVersion,
-        DateOnly paidOn,
-        string? note,
-        DateOnly today,
-        CancellationToken cancellationToken) =>
+    internal Task<ProjectChargeDto> SetPaymentAsync(
+        ProjectChargeReference reference, DateOnly paidOn, string? note, DateOnly today, CancellationToken cancellationToken) =>
         ChangeChargeAsync(
-            tenantId,
-            project,
-            chargeId,
-            expectedVersion,
+            reference,
             (charge, now) => charge.SetPayment(paidOn, note, today, now),
             ProjectsAuditActions.ChargePaymentSet,
             PaymentFields,
             cancellationToken);
 
     /// <summary>Quita el pago; si el cobro ya estaba facturado y sin pago no cambia nada y no audita.</summary>
-    public Task<ProjectChargeDto> RemovePaymentAsync(
-        Guid tenantId, Project project, Guid chargeId, long expectedVersion, CancellationToken cancellationToken) =>
+    internal Task<ProjectChargeDto> RemovePaymentAsync(ProjectChargeReference reference, CancellationToken cancellationToken) =>
         ChangeChargeAsync(
-            tenantId,
-            project,
-            chargeId,
-            expectedVersion,
+            reference,
             (charge, now) => charge.RemovePayment(now),
             ProjectsAuditActions.ChargePaymentRemoved,
             PaymentFields,
@@ -363,15 +378,13 @@ public sealed class ProjectChargeWriter(
     /// consecutivo: aquí no nace ningún cobro, y dos escrituras a la vez las separa el token de concurrencia de <c>version</c>.
     /// </summary>
     private async Task<ProjectChargeDto> ChangeChargeAsync(
-        Guid tenantId,
-        Project project,
-        Guid chargeId,
-        long expectedVersion,
+        ProjectChargeReference reference,
         Func<ProjectCharge, DateTimeOffset, bool> change,
         string auditAction,
         string[] auditFields,
         CancellationToken cancellationToken)
     {
+        var (tenantId, project, chargeId, expectedVersion) = reference;
         var charge = await charges.FindAsync(tenantId, project.Id, chargeId, cancellationToken)
             ?? throw ProjectsNotFound.Charge(chargeId);
         if (charge.Version != expectedVersion)
