@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using Modules.Support.Application;
 using Modules.Support.Domain;
+using Qep.Testing;
 using static Modules.Support.IntegrationTests.SupportApiHarness;
 using static Modules.Support.IntegrationTests.SupportMessagingSeed;
 using static Modules.Support.IntegrationTests.SupportPublicHarness;
@@ -52,6 +53,29 @@ public sealed class SupportPublicSurveyApiTests(SupportPublicLoggedHost host) : 
                 "SELECT rating || '|' || answered_via || '|' || comment FROM support.ticket_surveys WHERE ticket_id = @id",
                 ("id", ticketId)));
         Assert.Equal(1, await CountAuditEntriesAsync(rig.Factory, SupportAuditActions.TicketSurveyAnswered, ticketId.ToString()));
+    }
+
+    // Un enlace de encuesta enviado antes de unificar el código del token sigue abriendo: el hash guardado es un literal escrito a mano
+    // (IssuedPublicLinkToken), no calculado por el código bajo prueba.
+    [Fact]
+    public async Task ALinkIssuedBeforeTheSharedCodeStillOpensAndAnswers()
+    {
+        var rig = await RigAsync();
+        var filed = await FileNamedAsync(rig);
+        var ticketId = await ResolveAsync(rig, filed.Number);
+        await MarkSurveySentAsync(rig, ticketId, "Email", Convert.FromHexString(IssuedPublicLinkToken.TokenSha256));
+
+        var shown = await PostAsync(rig, "/surveys/lookup", new { token = IssuedPublicLinkToken.Token });
+        var answered = await PostAsync(rig, "/surveys/answer", new { token = IssuedPublicLinkToken.Token, rating = "Good" });
+
+        Assert.Equal(HttpStatusCode.OK, shown.StatusCode);
+        var before = await JsonAsync(shown);
+        Assert.Equal(filed.Number, before.GetProperty("number").GetString());
+        Assert.True(before.GetProperty("canRate").GetBoolean());
+        Assert.Equal(HttpStatusCode.OK, answered.StatusCode);
+        var after = await JsonAsync(answered);
+        Assert.Equal("Good", after.GetProperty("rating").GetString());
+        Assert.False(after.GetProperty("canRate").GetBoolean());
     }
 
     // H19: un token que no existe y uno mal formado responden lo mismo: 404 support.survey.not_found, con el mismo cuerpo.
