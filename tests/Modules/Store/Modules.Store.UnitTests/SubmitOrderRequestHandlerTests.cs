@@ -27,6 +27,44 @@ public sealed class SubmitOrderRequestHandlerTests
         Assert.Empty(rig.Log.Entries);
     }
 
+    // Una fusión entre la resolución del cliente y el guardado: el motor ya no lo acepta, y el comprador no eligió cliente. Se vuelve a
+    // resolver y el pedido sale con el que quede.
+    [Fact]
+    public async Task ACustomerThatVanishesBeforeTheOrderIsResolvedAgainAndTheOrderGoesOut()
+    {
+        var survivor = Guid.Parse("c4444444-4444-4444-4444-444444444444");
+        var rig = new CheckoutRig();
+        rig.Customers.ByDocument = new StoreCustomerRef(ExistingCustomerId, true, false);
+        rig.Orders.CreateFailures.Enqueue(CustomerGone());
+        rig.Orders.BeforeCreateFailure = () => rig.Customers.ByDocument = new StoreCustomerRef(survivor, true, true);
+
+        var (_, created) = await rig.SubmitAsync(CheckoutRig.Body());
+
+        Assert.True(created);
+        var draft = Assert.Single(rig.Orders.Drafts);
+        Assert.Equal(survivor, draft.ClientId);
+        Assert.True(draft.BillingVatSurplus);
+        Assert.Single(rig.Consents.Added);
+    }
+
+    [Fact]
+    public async Task ACustomerThatVanishesTwiceAnswersAsAnyOtherRejection()
+    {
+        var rig = new CheckoutRig();
+        rig.Orders.CreateFailures.Enqueue(CustomerGone());
+        var second = CustomerGone();
+        rig.Orders.CreateFailures.Enqueue(second);
+
+        var error = await Assert.ThrowsAsync<StoreDomainException>(() => rig.SubmitAsync(CheckoutRig.Body()));
+
+        Assert.Same(second, error);
+        Assert.Empty(rig.Orders.CreateFailures);
+        Assert.Empty(rig.Consents.Added);
+    }
+
+    private static StoreDomainException CustomerGone() =>
+        new(StoreErrorCodes.LineUnavailable, "A line of the order cannot be sold.") { CustomerUnavailable = true };
+
     [Fact]
     public async Task ARetryReturnsTheExistingOrderWithoutCaptchaCustomerOrWrites()
     {

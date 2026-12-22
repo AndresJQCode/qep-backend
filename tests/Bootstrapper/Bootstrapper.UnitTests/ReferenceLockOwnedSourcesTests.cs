@@ -95,7 +95,7 @@ public sealed class ReferenceLockOwnedSourcesTests
         await context.Database.EnsureCreatedAsync(Ct);
         var seed = $"""
             CREATE SCHEMA customers;
-            CREATE TABLE customers.customers (id uuid PRIMARY KEY, tenant_id uuid NOT NULL);
+            CREATE TABLE customers.customers (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, is_active boolean NOT NULL DEFAULT true);
             INSERT INTO customers.customers (id, tenant_id) VALUES ('{customer}', '{TenantId}');
             CREATE SCHEMA companies;
             CREATE TABLE companies.companies (id uuid PRIMARY KEY, tenant_id uuid NOT NULL);

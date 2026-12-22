@@ -432,7 +432,22 @@ public sealed partial class SubmitOrderRequestHandler(
             pickupPoint is null
                 ? null
                 : new StoreOrderPickupPoint(pickupPoint.Name, pickupPoint.Address, pickupPoint.CityName, pickupPoint.Schedule));
-        var order = await orders.CreateAsync(draft, cancellationToken);
+        StoreOrderCreated order;
+        try
+        {
+            order = await orders.CreateAsync(draft, cancellationToken);
+        }
+        catch (StoreDomainException exception) when (exception.CustomerUnavailable)
+        {
+            // Una fusión ganó entre resolver al cliente y guardar el pedido. Se resuelve otra vez y se intenta una sola vez más: un
+            // segundo rechazo sale como cualquier otro.
+            LogCustomerUnavailableRetry(logger, customer.Id, store.TenantId);
+            var current = await ResolveCustomerAsync(store.TenantId, billing, cancellationToken);
+            await EnsureAddressesAsync(store.TenantId, current, billing, shipping, cancellationToken);
+            order = await orders.CreateAsync(
+                draft with { ClientId = current.Id, BillingVatSurplus = current.VatSurplus }, cancellationToken);
+        }
+
         if (order.AlreadyExisted)
         {
             // Otro envío con el mismo id ganó la carrera de la clave: ése ya escribió su consentimiento, su auditoría y su alta.
@@ -693,6 +708,10 @@ public sealed partial class SubmitOrderRequestHandler(
     [LoggerMessage(Level = LogLevel.Information,
         Message = "Store checkout skipped the address book of incomplete customer {CustomerId} in tenant {TenantId}; the order carries the addresses.")]
     private static partial void LogAddressesSkipped(ILogger logger, Guid customerId, Guid tenantId);
+
+    [LoggerMessage(Level = LogLevel.Information,
+        Message = "Store checkout customer {CustomerId} of tenant {TenantId} became unavailable before the order was saved; resolving again.")]
+    private static partial void LogCustomerUnavailableRetry(ILogger logger, Guid customerId, Guid tenantId);
 
     [LoggerMessage(Level = LogLevel.Information,
         Message = "Store order {OrderId} asked to update the buyer profile with a session that is not valid on its store; it was ignored.")]

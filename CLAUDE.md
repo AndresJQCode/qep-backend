@@ -338,6 +338,7 @@ si vas a tocar un módulo, abre su regla antes (o lee primero un archivo del mó
 | [`companies`](.claude/rules/companies.md) | Compañías: borrar una compañía sin referencias colgando: candado exclusivo de `CompanyReferenceLock` y segunda consulta, escritores sin FK que toman el compartido, `Hold` temprano de Wholesale, por qué `ai` no lo toma |
 | [`customers`](.claude/rules/customers.md) | Clientes: incompletos, fusión, identificación, importación por Excel, candado de referencias |
 | [`pipeline`](.claude/rules/pipeline.md) | Pipeline (embudo de ventas): embudo, dueños de negocio, historial, triage |
+| [`projects`](.claude/rules/projects.md) | Proyectos: el permiso del alta en blanco y la clave del 422 del cliente según el formulario |
 | [`soporte-tickets`](.claude/rules/soporte-tickets.md) | Soporte: tickets, respuestas, plazos y vínculos al hilo: política de lectura, estados, prórroga, PIN, retomado de respuestas, seguimiento del hilo |
 | [`soporte-formulario-publico`](.claude/rules/soporte-formulario-publico.md) | Soporte: formulario público, adjuntos y documentos legales: PIN de consulta, radicado, adjuntos anónimos, CORS de R2, pruebas legales |
 | [`soporte-hub-notas-encuestas`](.claude/rules/soporte-hub-notas-encuestas.md) | Soporte: hub en tiempo real, notas, respuesta formal y encuestas: avisos por el hub, presencia, notas internas, PDF formal, encuesta y cierre automático |

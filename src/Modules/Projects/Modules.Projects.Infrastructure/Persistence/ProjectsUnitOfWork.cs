@@ -16,11 +16,12 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
     private const string TimeEntryStoryForeignKey = "FK_project_time_entries_project_stories_story_id";
     private const string StoryTimerStoryForeignKey = "FK_project_story_timers_project_stories_story_id";
 
-    // Borrar clientes (spec 2026-11-10, P1/P2): guardar un proyecto es escribir una referencia a customers.customers, que no tiene FK. Un
-    // proyecto en blanco no tiene cotización detrás que proteja al cliente, así que el alta (en blanco o desde cotización) toma el
-    // candado compartido de cada cliente y, ya con él, comprueba que la fila exista, todo en la transacción que guarda: si el borrado
-    // ganó la carrera, el candado espera a su commit y la comprobación ve el cliente ya borrado. Collect sólo junta proyectos nuevos o con
-    // CustomerId modificado: mover, editar, agregar o borrar historias y épicas no lo toman. Calco de LoansUnitOfWork.
+    // Borrar y fusionar clientes (spec 2026-11-10, P1/P2; 2026-12-21, 587): guardar un proyecto es escribir una referencia a
+    // customers.customers, que no tiene FK. Un proyecto en blanco no tiene cotización detrás que proteja al cliente, así que el alta (en
+    // blanco o desde cotización) toma el candado compartido de cada cliente y, ya con él, comprueba que la fila exista y siga activa, todo en
+    // la transacción que guarda: si el borrado o la fusión ganaron la carrera, el candado espera a su commit y la comprobación ya no lo da
+    // por bueno. Collect sólo junta proyectos nuevos o con CustomerId modificado: mover, editar, agregar o borrar historias y épicas no lo
+    // toman, así que un proyecto de un cliente desactivado sigue funcionando. Calco de LoansUnitOfWork.
     private static readonly CustomerReferenceSource ProjectCustomer =
         new(typeof(Project), nameof(Project.CustomerId), ProjectsErrorCodes.CustomerNotFound);
 

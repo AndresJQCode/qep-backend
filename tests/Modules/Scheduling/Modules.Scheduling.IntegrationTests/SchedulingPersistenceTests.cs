@@ -32,14 +32,14 @@ public sealed class SchedulingPersistenceTests
         Session.Create(SessionId.New(), Tenant, resource, seed.Service.Id, start, start.AddMinutes(30), buffer, capacity, published, Now);
 
     // Esta base sólo migra la Agenda, pero desde ad8479522 SchedulingUnitOfWork comprueba que el cliente de una cita nueva exista en
-    // customers.customers (borrar clientes, spec 2026-11-10, P1/P2). Igual que CustomerReferenceReplica en Quotations: la tabla con las dos
+    // customers.customers (borrar clientes, spec 2026-11-10, P1/P2). Igual que CustomerReferenceReplica en Quotations: la tabla con las
     // columnas que lee esa comprobación y el cliente dado de alta.
     private static async Task<Guid> SeedCustomerAsync(SchedulingDatabase database)
     {
         var customerId = Guid.CreateVersion7();
         await using var context = database.CreateContext();
         await context.Database.ExecuteSqlRawAsync(
-            "CREATE SCHEMA IF NOT EXISTS customers; CREATE TABLE IF NOT EXISTS customers.customers (id uuid PRIMARY KEY, tenant_id uuid NOT NULL);",
+            "CREATE SCHEMA IF NOT EXISTS customers; CREATE TABLE IF NOT EXISTS customers.customers (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, is_active boolean NOT NULL DEFAULT true);",
             TestContext.Current.CancellationToken);
         await context.Database.ExecuteSqlAsync(
             $"INSERT INTO customers.customers (id, tenant_id) VALUES ({customerId}, {Tenant})", TestContext.Current.CancellationToken);
