@@ -67,5 +67,12 @@ public static class ProjectsErrorCodes
     /// <summary>Tocar a mano una factura que vino de la factura electrónica de QEP.</summary>
     public const string ChargeInvoiceElectronic = "projects.charge.invoice_electronic";
 
+    /// <summary>Mover una historia a «En progreso» mientras el proyecto espera el anticipo (tarjeta 638). Marca el campo <c>Column</c>.</summary>
+    public const string AdvanceUnpaid = "projects.project.advance_unpaid";
+
+    /// <summary>Quitar la exigencia del anticipo de un proyecto que no la espera: en blanco, sin la exigencia, ya pagado o ya quitada. Lo usan
+    /// Application y Infrastructure (la llave primaria de la carrera).</summary>
+    public const string AdvanceNotPending = "projects.project.advance_not_pending";
+
     public const string ValidationFailed = "validation.failed";
 }

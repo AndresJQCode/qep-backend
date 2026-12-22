@@ -78,11 +78,12 @@ public sealed class ProjectChargeInvoicePaymentHandlerTests
         _plans.Plans[QuotationId] = new ProjectsBillingPlan(
             ProjectBillingMode.Fixed,
             "USD",
+            false,
             [
                 new ProjectsBillingMilestone(
-                    AdvanceId, "Anticipo", "Approval", null, null, 40m, new ProjectsBillingAmounts(4000000m, 3000000m, 1000000m, 570000m)),
+                    AdvanceId, "Anticipo", ProjectMilestoneTrigger.Approval, null, null, 40m, new ProjectsBillingAmounts(4000000m, 3000000m, 1000000m, 570000m)),
                 new ProjectsBillingMilestone(
-                    DeliveryId, "Entrega de Descubrimiento", "PhaseDelivery", null, null, null,
+                    DeliveryId, "Entrega de Descubrimiento", ProjectMilestoneTrigger.PhaseDelivery, null, null, null,
                     new ProjectsBillingAmounts(5000000m, 5000000m, 0m, 950000m)),
             ],
             null);

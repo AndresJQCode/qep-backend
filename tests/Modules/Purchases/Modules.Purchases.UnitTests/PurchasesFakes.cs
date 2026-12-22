@@ -235,8 +235,15 @@ internal sealed class FakeSupplierProductRepository : ISupplierProductRepository
                 .ToList());
     }
 
+    /// <summary>
+    /// Corre al terminar de esperar el candado de la variante, antes de que el llamador lea las filas: otra petición que tenía el candado
+    /// cambia o quita un vínculo durante esa espera.
+    /// </summary>
+    public Action<IReadOnlyCollection<Guid>>? AfterVariantLock { get; set; }
+
     public Task LockVariantsAsync(Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken)
     {
+        AfterVariantLock?.Invoke(variantIds);
         return Task.CompletedTask;
     }
 

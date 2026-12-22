@@ -3,7 +3,9 @@ using Modules.Projects.Application;
 using Modules.Quotations.Domain;
 using Modules.Quotations.Infrastructure.Persistence;
 using ProjectsBillingMode = Modules.Projects.Domain.ProjectBillingMode;
+using ProjectsMilestoneTrigger = Modules.Projects.Domain.ProjectMilestoneTrigger;
 using QuotationsBillingMode = Modules.Quotations.Domain.ProjectBillingMode;
+using QuotationsMilestoneTrigger = Modules.Quotations.Domain.ProjectMilestoneTrigger;
 
 namespace Bootstrapper;
 
@@ -15,7 +17,8 @@ namespace Bootstrapper;
 ///
 /// <b>No calcula montos.</b> Los hitos y el soporte salen de <c>ProjectApproval</c>, que <c>Quotation.ApproveProject</c> congeló al aprobar;
 /// nunca de <c>ProjectPricing.Milestones</c> ni de <c>ProjectMilestoneAllocation.Allocate</c>, que no garantizan lo congelado. De
-/// <c>ProjectPricing</c> sólo sale la forma de cobro, que la aprobación no guarda. No carga las líneas ni las partes de la cotización.
+/// <c>ProjectPricing</c> sólo sale la forma de cobro y si se exige el anticipo (tarjeta 638), que la aprobación no guarda. No carga las
+/// líneas ni las partes de la cotización.
 /// </summary>
 internal sealed class ProjectsBillingPlanSource(QuotationsDbContext quotations) : IProjectsBillingPlanSource
 {
@@ -24,8 +27,40 @@ internal sealed class ProjectsBillingPlanSource(QuotationsDbContext quotations) 
         var id = new QuotationId(quotationId);
         var row = await quotations.Quotations.AsNoTracking()
             .Where(quotation => quotation.TenantId == tenantId && quotation.Id == id && quotation.DeletedAt == null)
-            .Select(quotation => new Row(quotation.Currency, quotation.ProjectPricing, quotation.ProjectApproval))
+            .Select(quotation => new Row(quotation.Id, quotation.Currency, quotation.ProjectPricing, quotation.ProjectApproval))
             .SingleOrDefaultAsync(cancellationToken);
+        return row is null ? null : PlanOf(row);
+    }
+
+    // El mismo mapeo que FindAsync, en una sola consulta: la lista de proyectos lo necesita por fila sin una consulta por fila.
+    public async Task<IReadOnlyDictionary<Guid, ProjectsBillingPlan>> FindManyAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> quotationIds, CancellationToken cancellationToken)
+    {
+        var ids = quotationIds.Select(quotationId => new QuotationId(quotationId)).Distinct().ToArray();
+        if (ids.Length == 0)
+        {
+            return new Dictionary<Guid, ProjectsBillingPlan>();
+        }
+
+        var rows = await quotations.Quotations.AsNoTracking()
+            .Where(quotation => quotation.TenantId == tenantId && ids.Contains(quotation.Id) && quotation.DeletedAt == null)
+            .Select(quotation => new Row(quotation.Id, quotation.Currency, quotation.ProjectPricing, quotation.ProjectApproval))
+            .ToListAsync(cancellationToken);
+        var plans = new Dictionary<Guid, ProjectsBillingPlan>();
+        foreach (var row in rows)
+        {
+            if (PlanOf(row) is { } plan)
+            {
+                plans[row.Id.Value] = plan;
+            }
+        }
+
+        return plans;
+    }
+
+    // Sin precio ni aprobación no hay plan: null, como FindAsync.
+    private static ProjectsBillingPlan? PlanOf(Row row)
+    {
         if (row is not { Pricing: { } pricing, Approval: { } approval })
         {
             return null;
@@ -34,6 +69,7 @@ internal sealed class ProjectsBillingPlanSource(QuotationsDbContext quotations) 
         return new ProjectsBillingPlan(
             ModeOf(pricing.BillingMode),
             row.Currency,
+            pricing.AdvanceRequired,
             approval.Milestones.Select(MilestoneOf).ToList(),
             approval.Support is null ? null : AmountsOf(approval.Support.Base, approval.Support.TaxableBase, approval.Support.ExemptBase, approval.Support.TaxAmount));
     }
@@ -46,10 +82,21 @@ internal sealed class ProjectsBillingPlanSource(QuotationsDbContext quotations) 
         _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "Unknown billing mode."),
     };
 
+    // Por nombre, nunca por ToString, Enum.Parse ni número. Un renombre en Quotations no compila hasta que se ajuste aquí (y el JSON no cambia);
+    // un valor nuevo cae en el último brazo y lanza en ejecución: no se inventa un disparador. Internal para probarlo sin base de datos.
+    internal static ProjectsMilestoneTrigger TriggerOf(QuotationsMilestoneTrigger trigger) => trigger switch
+    {
+        QuotationsMilestoneTrigger.Approval => ProjectsMilestoneTrigger.Approval,
+        QuotationsMilestoneTrigger.PhaseDelivery => ProjectsMilestoneTrigger.PhaseDelivery,
+        QuotationsMilestoneTrigger.Closing => ProjectsMilestoneTrigger.Closing,
+        QuotationsMilestoneTrigger.Date => ProjectsMilestoneTrigger.Date,
+        _ => throw new ArgumentOutOfRangeException(nameof(trigger), trigger, "Unknown milestone trigger."),
+    };
+
     private static ProjectsBillingMilestone MilestoneOf(ProjectApprovedMilestone milestone) => new(
         milestone.Id,
         milestone.Name,
-        milestone.Trigger.ToString(),
+        TriggerOf(milestone.Trigger),
         milestone.PhaseId,
         milestone.Date,
         milestone.Unit == ProjectMilestoneUnit.Percent ? milestone.Amount : null,
@@ -58,5 +105,5 @@ internal sealed class ProjectsBillingPlanSource(QuotationsDbContext quotations) 
     private static ProjectsBillingAmounts AmountsOf(decimal amount, decimal taxableBase, decimal exemptBase, decimal taxAmount) =>
         new(amount, taxableBase, exemptBase, taxAmount);
 
-    private sealed record Row(string Currency, ProjectPricing? Pricing, ProjectApproval? Approval);
+    private sealed record Row(QuotationId Id, string Currency, ProjectPricing? Pricing, ProjectApproval? Approval);
 }

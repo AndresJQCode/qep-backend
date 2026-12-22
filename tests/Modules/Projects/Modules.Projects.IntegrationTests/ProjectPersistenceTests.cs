@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Projects.Application;
 using Modules.Projects.Domain;
 using Modules.Projects.Infrastructure.Persistence;
+using Npgsql;
 using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
 
 namespace Modules.Projects.IntegrationTests;
@@ -149,7 +150,7 @@ public sealed class ProjectPersistenceTests
                     [new AcceptanceCriterionInput(null, "Agenda enviada al cliente", true), new AcceptanceCriterionInput(null, "Acta firmada", false)]),
                 Walter,
                 DateTimeOffset.UtcNow);
-            project.MoveStory(storyId, StoryColumn.InReview, Walter, DateTimeOffset.UtcNow);
+            project.MoveStory(storyId, StoryColumn.InReview, false, Walter, DateTimeOffset.UtcNow);
             await scope.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>()
                 .SaveChangesAsync(TestContext.Current.CancellationToken);
         }
@@ -198,10 +199,10 @@ public sealed class ProjectPersistenceTests
             .FindAsync(Tenant, saved.Id, TestContext.Current.CancellationToken);
         Assert.NotNull(firstProject);
         Assert.NotNull(secondProject);
-        firstProject.MoveStory(saved.Stories[0].Id, StoryColumn.Done, Walter, DateTimeOffset.UtcNow);
+        firstProject.MoveStory(saved.Stories[0].Id, StoryColumn.Done, false, Walter, DateTimeOffset.UtcNow);
         await first.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
 
-        secondProject.MoveStory(saved.Stories[1].Id, StoryColumn.InProgress, Walter, DateTimeOffset.UtcNow);
+        secondProject.MoveStory(saved.Stories[1].Id, StoryColumn.InProgress, false, Walter, DateTimeOffset.UtcNow);
         var conflict = await Assert.ThrowsAsync<RequestConcurrencyException>(
             () => second.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken));
 
@@ -307,6 +308,18 @@ public sealed class ProjectPersistenceTests
         await using var read = factory.Services.CreateAsyncScope();
         Assert.Equal(5, (await LoadAsync(read, saved.Id)).LastStoryNumber);
     }
+
+    // Tarjeta 682: qué cuenta como carrera al guardar. Npgsql envuelve el interbloqueo en InvalidOperationException (falla transitoria).
+    [Theory]
+    [InlineData(PostgresErrorCodes.DeadlockDetected)]
+    [InlineData(PostgresErrorCodes.SerializationFailure)]
+    public void ADeadlockOrSerializationFailureIsAWriteRace(string sqlState) =>
+        Assert.True(ProjectsUnitOfWork.IsWriteRace(
+            new InvalidOperationException("wrapper", new PostgresException("race", "ERROR", "ERROR", sqlState))));
+
+    [Fact]
+    public void AUniqueViolationIsNotAWriteRace() =>
+        Assert.False(ProjectsUnitOfWork.IsWriteRace(new PostgresException("dup", "ERROR", "ERROR", PostgresErrorCodes.UniqueViolation)));
 
     [Fact]
     public async Task TwoConcurrentAdditionsAre412()

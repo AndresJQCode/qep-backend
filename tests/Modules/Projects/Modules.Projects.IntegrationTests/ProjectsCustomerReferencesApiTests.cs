@@ -21,19 +21,6 @@ public sealed class ProjectsCustomerReferencesApiTests
     private static readonly Guid Tenant = Guid.Parse(TenantId);
     private static readonly TimeSpan NoAnswerWindow = TimeSpan.FromMilliseconds(500);
 
-    private static async Task<(NpgsqlConnection Connection, NpgsqlTransaction Transaction)> HoldExclusiveAsync(
-        string connectionString, Guid tenantId, Guid customerId)
-    {
-        var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(TestContext.Current.CancellationToken);
-        var transaction = await connection.BeginTransactionAsync(TestContext.Current.CancellationToken);
-        await using var command = new NpgsqlCommand(
-            "SELECT pg_advisory_xact_lock(hashtextextended(@key, 0))", connection, transaction);
-        command.Parameters.AddWithValue("key", CustomerReferenceLock.KeyFor(tenantId, customerId));
-        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
-        return (connection, transaction);
-    }
-
     private static async Task DeleteCustomerAndCommitAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, Guid customerId)
     {

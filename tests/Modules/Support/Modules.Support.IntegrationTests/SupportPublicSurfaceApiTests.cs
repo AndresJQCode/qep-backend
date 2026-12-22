@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Support.Application;
@@ -161,8 +162,8 @@ public sealed class SupportPublicSurfaceApiTests(SupportPublicRealAuthHost host)
         using var client = VisitorClient(factory);
         var bodies = new Dictionary<string, object>
         {
-            ["/surveys/lookup"] = new { token = SupportSurveyTokens.NewToken() },
-            ["/surveys/answer"] = new { token = SupportSurveyTokens.NewToken(), rating = "Good" },
+            ["/surveys/lookup"] = new { token = PublicLinkTokens.NewToken() },
+            ["/surveys/answer"] = new { token = PublicLinkTokens.NewToken(), rating = "Good" },
             ["/tickets/rating"] = new { number = "SOP-000001", pin = "123456", turnstileToken = FakeSupportCaptcha.ValidToken, rating = "Good" },
         };
 
@@ -281,7 +282,7 @@ public sealed class SupportPublicSurfaceApiTests(SupportPublicRealAuthHost host)
         var url = PublicUrl("no-existe-este-slug", path);
         object body = path == "/tickets/rating"
             ? new { number = "SOP-000001", pin = "123456", turnstileToken = FakeSupportCaptcha.ValidToken, rating = "Good" }
-            : new { token = SupportSurveyTokens.NewToken(), rating = "Good" };
+            : new { token = PublicLinkTokens.NewToken(), rating = "Good" };
 
         for (var i = 0; i < 10; i++)
         {

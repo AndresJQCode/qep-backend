@@ -1,4 +1,6 @@
+using System.Net;
 using System.Net.Http.Json;
+using BuildingBlocks.Infrastructure;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -311,6 +313,56 @@ internal static class ProjectsApiHarness
 
     public static async Task<string> BodyAsync(HttpResponseMessage response) =>
         await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+
+    /// <summary>Toma a mano el candado exclusivo de referencias de un cliente (el que toman el borrado y la fusión) y lo mantiene hasta que
+    /// la prueba confirme o suelte la transacción: así las peticiones que lo piden compartido quedan en cola, en un orden que no depende de
+    /// cuánto tarde cada una.</summary>
+    public static async Task<(NpgsqlConnection Connection, NpgsqlTransaction Transaction)> HoldExclusiveAsync(
+        string connectionString, Guid tenantId, Guid customerId)
+    {
+        var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        var transaction = await connection.BeginTransactionAsync(TestContext.Current.CancellationToken);
+        await using var command = new NpgsqlCommand(
+            "SELECT pg_advisory_xact_lock(hashtextextended(@key, 0))", connection, transaction);
+        command.Parameters.AddWithValue("key", CustomerReferenceLock.KeyFor(tenantId, customerId));
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        return (connection, transaction);
+    }
+
+    /// <summary>Afirma los estados de una carrera (en orden creciente); si no coinciden, el fallo trae <see cref="DescribeRaceAsync"/>.</summary>
+    public static async Task AssertRaceStatusesAsync(
+        QepApiFactory factory, HttpStatusCode[] expected, params HttpResponseMessage[] responses)
+    {
+        if (!responses.Select(response => response.StatusCode).Order().SequenceEqual(expected))
+        {
+            Assert.Fail($"Expected [{string.Join(", ", expected)}]:{Environment.NewLine}{await DescribeRaceAsync(factory, responses)}");
+        }
+    }
+
+    /// <summary>Las respuestas de una carrera con sus cuerpos y, de cada 500, la excepción que <c>ApiExceptionHandler</c> dejó en
+    /// <c>platform.request_failures</c>: el mensaje de la afirmación explica un 500 sin que haya que reproducirlo (tarjeta 682).</summary>
+    public static async Task<string> DescribeRaceAsync(QepApiFactory factory, params HttpResponseMessage[] responses)
+    {
+        var lines = new List<string>();
+        foreach (var response in responses)
+        {
+            lines.Add($"{(int)response.StatusCode}: {await BodyAsync(response)}");
+        }
+
+        var connectionString = factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = new NpgsqlCommand(
+            "SELECT status_code, error_code, detail FROM platform.request_failures WHERE status_code >= 500 ORDER BY occurred_at", connection);
+        await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
+        while (await reader.ReadAsync(TestContext.Current.CancellationToken))
+        {
+            lines.Add($"request_failures {reader.GetInt32(0)} {(reader.IsDBNull(1) ? "-" : reader.GetString(1))}: {reader.GetString(2)}");
+        }
+
+        return string.Join(Environment.NewLine, lines);
+    }
 
     /// <summary>El <c>code</c> y el mapa <c>errors</c> (claves en minúscula inicial) de una respuesta de error del backend.</summary>
     public static async Task<(string? Code, Dictionary<string, string[]> Errors)> ProblemOfAsync(HttpResponseMessage response)

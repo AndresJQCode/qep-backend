@@ -71,6 +71,7 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         group.MapGet("/{id:guid}", GetProjectAsync)
@@ -111,6 +112,16 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        // Quitar la exigencia del anticipo (tarjeta 638): sin If-Match y sin subir la versión del tablero (cobrar no choca con quien mueve
+        // historias); el motivo va en el cuerpo y se guarda en Proyectos. Responde 204: el resultado es siempre el mismo.
+        group.MapPost("/{id:guid}/advance-requirement/waive", WaiveAdvanceAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Accepts<WaiveProjectAdvanceRequest>("application/json")
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         group.MapPost("/{id:guid}/charges/{chargeId:guid}/void", VoidChargeAsync)
@@ -444,9 +455,16 @@ public static class ProjectsEndpoints
         Guid tenantId, Guid id, Guid storyId, Guid entryId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(new DeleteTimeEntryCommand(tenantId, id, storyId, entryId), cancellationToken));
 
+    // waitingAdvance es un string y no un bool?: con bool? un valor que no es booleano lo rechaza el binder con 400, y el contrato dice 422
+    // validation.failed como status. El handler lo interpreta.
     private static async Task<IResult> ListProjectsAsync(
-        Guid tenantId, string? status, string? q, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
-        Results.Ok(await dispatcher.QueryAsync(new ListProjectsQuery(tenantId, status, q), cancellationToken));
+        Guid tenantId,
+        string? status,
+        string? q,
+        string? waitingAdvance,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new ListProjectsQuery(tenantId, status, q, waitingAdvance), cancellationToken));
 
     private static async Task<IResult> GetProjectAsync(
         Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
@@ -477,6 +495,15 @@ public static class ProjectsEndpoints
     private static async Task<IResult> VoidMilestoneAsync(
         Guid tenantId, Guid id, Guid milestoneId, VoidProjectChargeRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(new VoidProjectMilestoneCommand(tenantId, id, milestoneId, request), cancellationToken));
+
+    /// <summary>Quita la exigencia del anticipo con su motivo y responde 204 sin cuerpo: devolver el tablero se lo mostraría a quien cobra y no tiene
+    /// <c>projects.read</c>.</summary>
+    private static async Task<IResult> WaiveAdvanceAsync(
+        Guid tenantId, Guid id, WaiveProjectAdvanceRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        await dispatcher.SendAsync(new WaiveProjectAdvanceCommand(tenantId, id, request), cancellationToken);
+        return Results.NoContent();
+    }
 
     /// <summary>Anula un cobro con el <c>If-Match</c> de su versión (428 sin él, antes del handler) y devuelve el cobro anulado con 200.</summary>
     private static async Task<IResult> VoidChargeAsync(

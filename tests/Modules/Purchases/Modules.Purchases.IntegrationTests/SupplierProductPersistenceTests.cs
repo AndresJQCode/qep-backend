@@ -127,18 +127,18 @@ public sealed class SupplierProductPersistenceTests(SharedPurchasesHost host) : 
     {
         using var scenario = await NewScenarioAsync(Factory);
         var otherSupplier = await CreateSupplierAsync(scenario.Manager, scenario.TenantId, "Otro proveedor");
-        var first = SupplierProduct.ForExternal(scenario.TenantId, scenario.SupplierId, scenario.VariantA, "A-1", 100m, "COP", Now);
+        var first = SupplierProduct.ForExternal(scenario.TenantId, scenario.SupplierId, scenario.VariantA, "A-1", SupplierCost.From(100m, "COP"), Now);
         first.SetPreferred(true, Now);
         await AddAsync(first);
-        var second = SupplierProduct.ForExternal(scenario.TenantId, otherSupplier, scenario.VariantA, "B-1", 100m, "COP", Now);
+        var second = SupplierProduct.ForExternal(scenario.TenantId, otherSupplier, scenario.VariantA, "B-1", SupplierCost.From(100m, "COP"), Now);
         second.SetPreferred(true, Now);
 
         var conflict = await Assert.ThrowsAsync<RequestConcurrencyException>(() => AddAsync(second));
 
         Assert.Equal("concurrency.conflict", conflict.Code);
         // Uno sin marcar sí entra, y otra variante tiene su propio preferido.
-        await AddAsync(SupplierProduct.ForExternal(scenario.TenantId, otherSupplier, scenario.VariantA, "B-1", 100m, "COP", Now));
-        var onOtherVariant = SupplierProduct.ForExternal(scenario.TenantId, scenario.SupplierId, scenario.VariantB, null, 100m, "COP", Now);
+        await AddAsync(SupplierProduct.ForExternal(scenario.TenantId, otherSupplier, scenario.VariantA, "B-1", SupplierCost.From(100m, "COP"), Now));
+        var onOtherVariant = SupplierProduct.ForExternal(scenario.TenantId, scenario.SupplierId, scenario.VariantB, null, SupplierCost.From(100m, "COP"), Now);
         onOtherVariant.SetPreferred(true, Now);
         await AddAsync(onOtherVariant);
     }
@@ -148,22 +148,88 @@ public sealed class SupplierProductPersistenceTests(SharedPurchasesHost host) : 
     {
         using var scenario = await NewScenarioAsync(Factory);
         var otherSupplier = await CreateSupplierAsync(scenario.Manager, scenario.TenantId, "Otro proveedor");
-        await AddAsync(SupplierProduct.ForExternal(scenario.TenantId, scenario.SupplierId, scenario.VariantA, "A-1", 100m, "COP", Now));
+        await AddAsync(SupplierProduct.ForExternal(scenario.TenantId, scenario.SupplierId, scenario.VariantA, "A-1", SupplierCost.From(100m, "COP"), Now));
 
         var conflict = await Assert.ThrowsAsync<SupplierProductLinkConflictException>(() =>
-            AddAsync(SupplierProduct.ForExternal(scenario.TenantId, scenario.SupplierId, scenario.VariantA, "A-2", 200m, "COP", Now)));
+            AddAsync(SupplierProduct.ForExternal(scenario.TenantId, scenario.SupplierId, scenario.VariantA, "A-2", SupplierCost.From(200m, "COP"), Now)));
 
         Assert.Equal(PurchasesErrorCodes.SupplierProductAlreadyLinked, conflict.Code);
         // Otro proveedor con la misma variante, y el mismo proveedor con otra variante, sí entran.
-        await AddAsync(SupplierProduct.ForExternal(scenario.TenantId, otherSupplier, scenario.VariantA, "A-1", 100m, "COP", Now));
-        await AddAsync(SupplierProduct.ForExternal(scenario.TenantId, scenario.SupplierId, scenario.VariantB, "A-1", 100m, "COP", Now));
+        await AddAsync(SupplierProduct.ForExternal(scenario.TenantId, otherSupplier, scenario.VariantA, "A-1", SupplierCost.From(100m, "COP"), Now));
+        await AddAsync(SupplierProduct.ForExternal(scenario.TenantId, scenario.SupplierId, scenario.VariantB, "A-1", SupplierCost.From(100m, "COP"), Now));
+    }
+
+    // Tarjeta 680, CA-4: el costo es un valor opcional de dos columnas; sin costo ambas quedan nulas y se lee `null`, no un costo a medias.
+    [Fact]
+    public async Task ALinkWithoutCostRoundTripsAsNullAndLaterTakesOne()
+    {
+        using var scenario = await NewScenarioAsync(Factory);
+        var link = SupplierProduct.LinkedTo(scenario.TenantId, scenario.SupplierId, Guid.NewGuid(), "001", scenario.VariantA, Now);
+        await AddAsync(link);
+
+        await using (var scope = Factory.Services.CreateAsyncScope())
+        {
+            var repository = scope.ServiceProvider.GetRequiredService<ISupplierProductRepository>();
+            Assert.Null((await repository.FindAsync(scenario.TenantId, link.Id, Ct))!.Cost);
+        }
+
+        await using (var scope = Factory.Services.CreateAsyncScope())
+        {
+            var repository = scope.ServiceProvider.GetRequiredService<ISupplierProductRepository>();
+            var unitOfWork = scope.ServiceProvider.GetRequiredService<IPurchasesUnitOfWork>();
+            await using var transaction = await unitOfWork.BeginTransactionAsync(Ct);
+            var tracked = (await repository.FindForUpdateAsync(scenario.TenantId, link.Id, Ct))!;
+            Assert.True(tracked.RecordCost(SupplierCost.From(9000m, "COP"), Now.AddMinutes(1)));
+            await unitOfWork.SaveChangesAsync(Ct);
+            await transaction.CommitAsync(Ct);
+        }
+
+        await using var verify = Factory.Services.CreateAsyncScope();
+        var found = (await verify.ServiceProvider.GetRequiredService<ISupplierProductRepository>().FindAsync(scenario.TenantId, link.Id, Ct))!;
+        Assert.Equal((9000m, "COP", 2L), (found.Cost!.UnitCost, found.Cost.Currency, found.Version));
+    }
+
+    // Tarjeta 680, CA-4: las cuatro lecturas con FOR UPDATE son SQL crudo y leen las columnas del mapeo por defecto de EF; el costo
+    // (tipo complejo) se llama ahí Cost_UnitCost y Cost_Currency. Sin el alias, la lectura falla con «required column not present».
+    [Theory]
+    [InlineData(nameof(ISupplierProductRepository.FindManyForUpdateAsync))]
+    [InlineData(nameof(ISupplierProductRepository.FindForUpdateAsync))]
+    [InlineData(nameof(ISupplierProductRepository.ListByVariantForUpdateAsync))]
+    [InlineData(nameof(ISupplierProductRepository.FindBySupplierVariantsForUpdateAsync))]
+    public async Task EveryReadForUpdateBringsTheCost(string method)
+    {
+        using var scenario = await NewScenarioAsync(Factory);
+        var supplierVariant = Guid.NewGuid();
+        var link = SupplierProduct.LinkedTo(scenario.TenantId, scenario.SupplierId, supplierVariant, "001", scenario.VariantA, Now);
+        Assert.True(link.RecordCost(SupplierCost.From(9000m, "COP"), Now.AddMinutes(1)));
+        await AddAsync(link);
+
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var repository = scope.ServiceProvider.GetRequiredService<ISupplierProductRepository>();
+        await using var transaction = await scope.ServiceProvider.GetRequiredService<IPurchasesUnitOfWork>().BeginTransactionAsync(Ct);
+
+        IReadOnlyList<SupplierProduct> rows = method switch
+        {
+            nameof(ISupplierProductRepository.FindManyForUpdateAsync) =>
+                await repository.FindManyForUpdateAsync(scenario.TenantId, scenario.SupplierId, [supplierVariant], Ct),
+            nameof(ISupplierProductRepository.FindForUpdateAsync) =>
+                [(await repository.FindForUpdateAsync(scenario.TenantId, link.Id, Ct))!],
+            nameof(ISupplierProductRepository.ListByVariantForUpdateAsync) =>
+                await repository.ListByVariantForUpdateAsync(scenario.TenantId, scenario.VariantA, Ct),
+            nameof(ISupplierProductRepository.FindBySupplierVariantsForUpdateAsync) =>
+                await repository.FindBySupplierVariantsForUpdateAsync(scenario.TenantId, scenario.SupplierId, [scenario.VariantA], Ct),
+            _ => throw new ArgumentOutOfRangeException(nameof(method), method, null),
+        };
+
+        var found = Assert.Single(rows);
+        Assert.Equal((link.Id, 9000m, "COP"), (found.Id, found.Cost!.UnitCost, found.Cost.Currency));
     }
 
     [Fact]
     public async Task AnExternalLinkRoundTripsItsCostAndCode()
     {
         using var scenario = await NewScenarioAsync(Factory);
-        var link = SupplierProduct.ForExternal(scenario.TenantId, scenario.SupplierId, scenario.VariantA, null, 12500.5m, "COP", Now);
+        var link = SupplierProduct.ForExternal(scenario.TenantId, scenario.SupplierId, scenario.VariantA, null, SupplierCost.From(12500.5m, "COP"), Now);
         link.SetPreferred(true, Now.AddMinutes(1));
         await AddAsync(link);
 
@@ -173,7 +239,7 @@ public sealed class SupplierProductPersistenceTests(SharedPurchasesHost host) : 
 
         Assert.Null(found.SupplierVariantId);
         Assert.Null(found.SupplierCode);
-        Assert.Equal((12500.5m, "COP", true, 2L), (found.UnitCost, found.Currency, found.IsPreferred, found.Version));
+        Assert.Equal((12500.5m, "COP", true, 2L), (found.Cost?.UnitCost, found.Cost?.Currency, found.IsPreferred, found.Version));
         Assert.Equal(link.Id, (await repository.FindAsync(scenario.TenantId, link.Id, Ct))!.Id);
         // Otro tenant no lo ve por id.
         Assert.Null(await repository.FindAsync(Guid.NewGuid(), link.Id, Ct));

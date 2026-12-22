@@ -116,7 +116,8 @@ public sealed record CreateProjectFromQuotationCommand(Guid TenantId, CreateProj
 /// inmutable, una épica por fase incluida y una historia por ítem en <c>ToDo</c>. El proyecto y su auditoría se guardan juntos por
 /// <see cref="IProjectsAuditPublisher"/> (la entrada se acumula en el <c>DbContext</c> del módulo): no por <c>IAuditRecorder</c>, cuya
 /// entrada se perdería sin error. Dos creaciones a la vez sobre la misma cotización las separa el índice único, que la unidad de trabajo
-/// traduce a 409.
+/// traduce a 409. Si en cambio el guardado pierde por un interbloqueo (la unidad de trabajo lo traduce a 412, tarjeta 682), se relee: con
+/// un proyecto de la cotización ya guardado responde el mismo 409 con su id; sin él relanza el 412.
 /// </summary>
 public sealed class CreateProjectFromQuotationHandler(
     IExecutionContext executionContext,
@@ -177,6 +178,18 @@ public sealed class CreateProjectFromQuotationHandler(
             if (await projects.FindIdForQuotationAsync(command.TenantId, request.QuotationId!.Value, cancellationToken) is { } winner)
             {
                 throw new ProjectQuotationHasProjectException(winner, conflict);
+            }
+
+            throw;
+        }
+        catch (RequestConcurrencyException race)
+        {
+            // Un interbloqueo o una falla de serialización al guardar (la unidad de trabajo los traduce a 412, sin saber si hay ganador): si la
+            // otra creación ya dejó su proyecto, esta perdió la carrera y recibe el 409 con su id; si no, no hay proyecto que nombrar y el
+            // 412 sigue, porque quien llama puede reintentar.
+            if (await projects.FindIdForQuotationAsync(command.TenantId, request.QuotationId!.Value, cancellationToken) is { } winner)
+            {
+                throw new ProjectQuotationHasProjectException(winner, race);
             }
 
             throw;

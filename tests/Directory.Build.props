@@ -30,6 +30,8 @@
     <Compile Include="$(MSBuildThisFileDirectory)Shared/InMemoryObjectStorage.cs" Link="Shared/InMemoryObjectStorage.cs" />
     <!-- Un scope real con un servicio reemplazado, y el procesador que se agota en el primer tenant: las pruebas del recorrido por tenant. -->
     <Compile Include="$(MSBuildThisFileDirectory)Shared/OverridingScopeFactory.cs" Link="Shared/OverridingScopeFactory.cs" />
+    <!-- Un token de enlace público ya emitido y su SHA-256, una sola copia: las pruebas de que un enlace viejo sigue abriendo. -->
+    <Compile Include="$(MSBuildThisFileDirectory)Shared/IssuedPublicLinkToken.cs" Link="Shared/IssuedPublicLinkToken.cs" />
   </ItemGroup>
 
   <!-- El borde de qcode-pdf para las pruebas (handler falso + fábrica): los *.IntegrationTests y los proyectos que lo piden con
