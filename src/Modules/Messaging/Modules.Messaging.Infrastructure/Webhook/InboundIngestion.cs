@@ -364,7 +364,9 @@ internal static class InboundIngestion
         // conversación, ésta pasa a él antes de resolverla (la adopción de una fila vieja compara customer_id); si lo resolvió el
         // contexto de afuera, el contexto pasa a él.
         var heldCustomer = await MessagingCustomerReferenceLock.HoldForThreadAsync(
-            dbContext, tenantId, conversationId: candidate?.Id, owner: candidate?.CustomerId, resolved: context.CustomerId, cancellationToken);
+            dbContext, tenantId,
+            candidate is { CustomerId: { } candidateCustomer } ? new MessagingCustomerReferenceLock.ThreadOwner(candidate.Id, candidateCustomer) : null,
+            context.CustomerId, cancellationToken);
         var held = heldCustomer.Held;
         if (candidate is not null && candidate.CustomerId != heldCustomer.Owner)
         {

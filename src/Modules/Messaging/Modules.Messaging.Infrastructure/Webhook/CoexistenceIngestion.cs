@@ -59,7 +59,11 @@ internal static class CoexistenceIngestion
         // Tarjeta 602: si fusionaron al cliente mientras esto esperaba el candado, el hilo sigue con el que queda: la conversación que
         // ya era del fusionado pasa a él, y el cliente resuelto afuera se cambia por él.
         var heldCustomer = await MessagingCustomerReferenceLock.HoldForThreadAsync(
-            dbContext, tenantId, conversationId: existing, owner: owner, resolved: customerId, cancellationToken);
+            dbContext, tenantId,
+            existing is { } existingThread && owner is { } existingOwner
+                ? new MessagingCustomerReferenceLock.ThreadOwner(existingThread, existingOwner)
+                : null,
+            customerId, cancellationToken);
         var held = heldCustomer.Held;
         customerId = heldCustomer.Resolved;
 

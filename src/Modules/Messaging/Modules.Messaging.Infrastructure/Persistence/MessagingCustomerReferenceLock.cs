@@ -31,16 +31,11 @@ internal sealed class MessagingCustomerReferenceLock(MessagingDbContext dbContex
     /// el estado de nadie: cada ingesta guarda lo suyo. Sin ninguno de los dos no toma candado. Si el cliente ya no existe,
     /// <see cref="CustomerVanishedException"/>.
     /// </summary>
-    /// <param name="conversationId">La conversación del dueño; obligatoria si hay <paramref name="owner"/>.</param>
+    /// <param name="owner">La conversación que ya tenía cliente y ese cliente; <c>null</c> si no hay conversación o no tenía.</param>
     internal static async Task<HeldThreadCustomer> HoldForThreadAsync(
-        MessagingDbContext dbContext, Guid tenantId, Guid? conversationId, Guid? owner, Guid? resolved, CancellationToken cancellationToken)
+        MessagingDbContext dbContext, Guid tenantId, ThreadOwner? owner, Guid? resolved, CancellationToken cancellationToken)
     {
-        if (owner is not null && conversationId is null)
-        {
-            throw new ArgumentException("A conversation owner needs the conversation to repoint.", nameof(conversationId));
-        }
-
-        if ((owner ?? resolved) is not { } heldId)
+        if ((owner?.CustomerId ?? resolved) is not { } heldId)
         {
             return new HeldThreadCustomer(null, null);
         }
@@ -48,17 +43,20 @@ internal sealed class MessagingCustomerReferenceLock(MessagingDbContext dbContex
         var survivor = await HoldOrVanishAsync(dbContext, tenantId, heldId, cancellationToken);
         if (survivor == heldId)
         {
-            return new HeldThreadCustomer(owner, resolved);
+            return new HeldThreadCustomer(owner?.CustomerId, resolved);
         }
 
-        if (owner is null)
+        if (owner is not { } thread)
         {
             return new HeldThreadCustomer(null, survivor);
         }
 
-        await RepointMergedAsync(dbContext, tenantId, conversationId!.Value, heldId, survivor, cancellationToken);
+        await RepointMergedAsync(dbContext, tenantId, thread.ConversationId, heldId, survivor, cancellationToken);
         return new HeldThreadCustomer(survivor, resolved);
     }
+
+    /// <summary>La conversación que ya tenía cliente y ese cliente: lo que hay que repuntar si lo fusionan.</summary>
+    internal readonly record struct ThreadOwner(Guid ConversationId, Guid CustomerId);
 
     /// <summary>Owner: el cliente que la conversación ya tenía. Resolved: el resuelto afuera. Cambia sólo el que se sostuvo: el dueño, o el resuelto si no hay dueño.</summary>
     internal readonly record struct HeldThreadCustomer(Guid? Owner, Guid? Resolved)
