@@ -214,7 +214,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   se pone roja si se quitan las dos comprobaciones. **Prender el módulo sí vuelve a crear la lista** si el tenant no tiene ninguna
   (`EnsureBaseListAsync` ignora la marca: es una acción explícita del operador). Las dos entradas toman el mismo candado por tenant y
   marcan al tenant que ya tiene listas sin crear nada. El fallo de un tenant se registra como `Error` con su id y no tumba el arranque
-  (el siguiente lo reintenta, porque sin lista no hay marca); la tabla entra en `CatalogTenantDataPurger`. La carga de exportación
+  (el siguiente lo reintenta si el tenant no tiene marca; uno con marca que borró su lista y volvió a prender el módulo no se repara solo: la lista se crea a mano); la tabla entra en `CatalogTenantDataPurger`. La carga de exportación
   (`carga-export`) la recibe en el arranque siguiente a su siembra, no de `ExportLoadSeeder` (escribiría auditoría en el outbox), y
   `ops/export-load-cleanup.sql` borra la lista y la marca.
 - **Límite conocido de la marca:** sólo sabe lo ocurrido desde que existe. Un tenant con `wholesale` activo que quede sin listas

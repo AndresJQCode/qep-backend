@@ -12,7 +12,7 @@ namespace Modules.Catalog.Application;
 public interface IBasePriceListProvisioning
 {
     /// <summary>Crea «Lista base» si el tenant no tiene ninguna lista. Devuelve el id de la creada, o <c>null</c> si ya tenía
-    /// alguna y no se escribió nada.</summary>
+    /// alguna (en ese caso sólo se escribe la marca del tenant, si faltaba).</summary>
     Task<Guid?> EnsureBaseListAsync(Guid tenantId, CancellationToken cancellationToken);
 
     /// <summary>

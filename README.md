@@ -484,7 +484,7 @@ desplegado durante el desarrollo, donde la base se borra y se vuelve a crear: de
 de un borrado no hay ningún paso manual, alcanza con que la aplicación reinicie.
 
 Los tenants sembrados con `wholesale` reciben «Lista base» (ajuste 0 %) en ese mismo arranque, por el reparador de
-`WholesaleBasePriceListStartupSeeding`: la lista nace una sola vez por tenant, y si la borra no vuelve.
+`WholesaleBasePriceListStartupSeeding`: el arranque no revive una lista que el tenant borró; volver a prender el módulo sí la crea de nuevo.
 
 | Clave                          | Por defecto | Qué hace                                                                                                         |
 | ------------------------------ | ----------- | ---------------------------------------------------------------------------------------------------------------- |

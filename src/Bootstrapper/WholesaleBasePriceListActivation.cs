@@ -13,7 +13,8 @@ namespace Bootstrapper;
 /// </summary>
 /// <remarks>
 /// Un fallo se registra como <c>Error</c> y no sube: el módulo ya quedó prendido, y el siguiente arranque repara al tenant sin
-/// marca (<c>WholesaleBasePriceListStartupSeeding</c>). La única excepción que sube es la cancelación que pidió quien llama.
+/// marca (<c>WholesaleBasePriceListStartupSeeding</c>); un tenant con marca que borró su lista y volvió a prender el módulo no
+/// se repara solo: su lista se crea a mano. La única excepción que sube es la cancelación que pidió quien llama.
 /// <para/>
 /// La provisión corre en un scope propio: si falla, lo que quedó rastreado en el <c>CatalogDbContext</c> no se queda en el scope
 /// de la petición que prendió el módulo.
@@ -48,6 +49,6 @@ internal sealed partial class WholesaleBasePriceListActivation(
 
     [LoggerMessage(
         Level = LogLevel.Error,
-        Message = "The base price list of tenant {TenantId} was not created. Wholesale stays on; the next startup retries it.")]
+        Message = "The base price list of tenant {TenantId} was not created. Wholesale stays on; the next startup retries it only if the tenant has no seed mark, otherwise create a price list by hand.")]
     private static partial void LogProvisioningFailed(ILogger logger, Guid tenantId, Exception exception);
 }
