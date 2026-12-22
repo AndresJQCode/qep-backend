@@ -19,12 +19,14 @@ public enum ProjectBillingAction
 /// El plan de cobro de un proyecto (spec 2026-12-22, tarjetas 631 y 633). Pide <c>projects.billing.manage</c>, no <c>projects.manage</c>: es
 /// dinero. El plan sale de <see cref="ProjectBillingPlanReader"/> (en blanco o congelado, nunca recalculado) y los cobros de
 /// <see cref="ProjectChargeComposer"/>. <c>ChargeId</c> de un hito o del soporte es su cobro más reciente, también si está anulado (D-1):
-/// <c>null</c> sólo para lo que nadie ha tocado, y eso es lo único que cuenta como «por cobrar».
+/// <c>null</c> sólo para lo que nadie ha tocado, y eso es lo único que cuenta como «por cobrar». <c>Version</c> es la de los ajustes de cobro
+/// (<see cref="IProjectBillingSettingsRepository"/>; 0 sin fila), la misma que lleva <c>GET …/team</c> (tarjeta 645).
 /// </summary>
 public sealed class GetProjectBillingHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
     IProjectRepository projects,
+    IProjectBillingSettingsRepository settings,
     ProjectBillingPlanReader planReader,
     ProjectChargeComposer chargeComposer,
     ITenantClock clock)
@@ -41,7 +43,8 @@ public sealed class GetProjectBillingHandler(
         var calendar = await clock.GetAsync(query.TenantId, cancellationToken);
         var plan = await planReader.ReadAsync(query.TenantId, project, cancellationToken);
         var charges = await chargeComposer.LoadAsync(query.TenantId, project.Id, cancellationToken);
-        return Compose(plan.BillingMode, plan.Currency, plan.Milestones, plan.Support, charges, calendar.Today);
+        var version = (await settings.FindAsync(query.TenantId, project.Id, cancellationToken))?.Version ?? 0;
+        return Compose(plan.BillingMode, plan.Currency, plan.Milestones, plan.Support, charges, calendar.Today, version);
     }
 
     // Nada acá calcula un monto de la cotización: sólo suma lo congelado para los totales; el total de cada hito y del soporte (base + IVA) lo arma ProjectBillingAmountsDto.
@@ -51,7 +54,8 @@ public sealed class GetProjectBillingHandler(
         IReadOnlyList<ProjectsBillingMilestone> milestones,
         ProjectsBillingAmounts? support,
         ProjectChargeSet charges,
-        DateOnly today)
+        DateOnly today,
+        long version)
     {
         var milestoneDtos = milestones
             .Select(milestone => new ProjectBillingMilestoneDto(milestone, charges.LatestOfMilestone(milestone.Id)?.Id))
@@ -91,6 +95,6 @@ public sealed class GetProjectBillingHandler(
             charges.Dtos,
             new ProjectBillingTotalsDto(mode == ProjectBillingMode.Executed ? null : agreed, charged, paid, pending),
             actions,
-            0);
+            version);
     }
 }
