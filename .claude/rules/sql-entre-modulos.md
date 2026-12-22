@@ -167,10 +167,15 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   (Quotations) y `ProductDeletionStoreCleanupTests` (Store), que resuelven el adaptador real y lo corren contra el esquema migrado.
   Tras confirmar, ese `QuotationsDbContext` queda apuntando a una transacción terminada: nada más en el scope debe usarlo.
 - **`MarginReportSource` lee `quotations.order_items`/`orders` (`unit_cost`, `paid_at`), `pos.sale_lines`/`sales` y `catalog.products`/`product_variants` por nombre.** Renombrar una columna compila y deja `/reports/margin` en 500; lo amarra `MarginReportApiTests`. Una vía nueva a `FullPaymentReceived` pasa `OrderLineCosts` al dominio: si no, el pedido cuenta en el reporte con líneas «sin costo».
-- **`OrdersReportSource` lee `quotations.orders` y `pos.sales` por nombre** (spec 2026-10-23). Es SQL crudo en
-  Bootstrapper, un `UNION ALL` de las dos tablas (`ReportRowsSql`), porque son de `DbContext` distintos y EF no los une.
-  Renombrar una columna de cualquiera de las dos compila y deja `/reports/orders` y `/summary` respondiendo 500: lo amarran
-  `OrdersReportPosApiTests` y las demás pruebas `OrdersReport*`, que corren contra el esquema migrado. Un estado nuevo de
+- **`OrdersReportSource` lee `quotations.orders`, `pos.sales` y, desde la tarjeta 666, `projects.project_charges` unida a
+  `projects.projects` por nombre** (spec 2026-10-23). Es SQL crudo en Bootstrapper, un `UNION ALL` de las tres ramas
+  (`ReportRowsSql`), porque son de `DbContext` distintos y EF no los une. De Proyectos lee `project_charges` (`id`, `tenant_id`,
+  `project_id`, `number`, `status`, `currency`, `base`, `tax_amount`, `invoice_issued_on`) y `projects` (`id`, `tenant_id`,
+  `responsible_member_id`, `customer_id`). Un cobro es venta sólo con `status` en la lista **positiva** `Invoiced`/`Paid`
+  (nombres sacados de `ProjectChargeStatus`): un estado nuevo de ese enum que sea venta se agrega a mano a la lista, y uno que
+  no lo es no puede sumar por una lista negativa. La fecha de la venta es `invoice_issued_on`, nunca `paid_on`.
+  Renombrar una columna de cualquiera de las tablas compila y deja `/reports/orders` y `/summary` respondiendo 500: lo amarran
+  `OrdersReportPosApiTests`, `OrdersReportProjectApiTests` y las demás pruebas `OrdersReport*`, que corren contra el esquema migrado. Un estado nuevo de
   `PosSaleStatus` u `OrderStatus` que no sea venta tiene que entrar en `is_void`, o empieza a sumar en el resumen y a
   aparecer en el listado sin error (los dos filtran con `WHERE NOT r.is_void`; spec 2026-12-08). Y un filtro opcional
   nuevo se omite del texto cuando no viene, no se manda como parámetro nulo: PostgreSQL no tipa un `NULL` suelto
