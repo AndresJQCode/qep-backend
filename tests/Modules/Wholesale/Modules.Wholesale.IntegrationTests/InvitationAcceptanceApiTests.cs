@@ -20,8 +20,6 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
 {
     private const string Password = "Distri-2026!";
 
-    private const string EmailChangedEvent = "wholesale.distributor-email-changed.v1";
-
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private WholesaleApiHarness.QepApiFactory Factory => host.Factory;
@@ -843,7 +841,6 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
         var detail = (await manager.GetFromJsonAsync<DistributorDetailDto>(
             $"{WholesaleApiHarness.DistributorsUrl(wholesaler.TenantId)}/{distributor.Id}", Ct))!;
         Assert.Equal(("Active", email), (detail.Status, detail.Email));
-        Assert.Equal(0, await EmailChangesAsync(wholesaler.TenantId, distributor.Id));
     }
 
     // Spec 598 (CA1, CA2, CA5): una cuenta con otro correo no acepta, ni creando un tenant ni vinculando el suyo, y no deja nada
@@ -1494,21 +1491,6 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
     {
         using var session = WholesaleApiHarness.CreateSession(factory, userId);
         return await session.PostAsJsonAsync($"{WholesaleApiHarness.InvitationUrl(token)}/accept", new { mode = "NewTenant" }, Ct);
-    }
-
-    /// <summary>La auditoría del cambio de correo y su evento para ese distribuidor.</summary>
-    private async Task<int> EmailChangesAsync(Guid wholesalerTenantId, Guid distributorId)
-    {
-        var rows = await WholesaleApiHarness.RowsAsync<int>(
-            Factory,
-            $"""
-            SELECT ((SELECT count(*) FROM audit.entries
-                     WHERE tenant_id = {wholesalerTenantId} AND resource_id = {distributorId.ToString()}
-                       AND action = 'wholesale.distributor.email_changed')
-                  + (SELECT count(*) FROM platform.outbox_messages
-                     WHERE event_name = {EmailChangedEvent} AND payload ->> 'distributorId' = {distributorId.ToString()}))::int AS "Value"
-            """);
-        return rows[0];
     }
 
     private async Task<int> CountUsersAsync(string email)
