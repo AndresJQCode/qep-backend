@@ -186,6 +186,30 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **Un producto creado por Compras no tiene precio de venta (`AllowsNoPrice`) ni origen externo** (D-16, D-17). Nace sin
   `ExternalSource` para que el distribuidor lo edite como cualquier otro, sin precio, y con costo sólo si es mayor que 0. No sale
   en tienda, POS ni cotizaciones hasta que alguien le ponga precio; guardar el producto desde el formulario exige precio.
+- **El vínculo del producto del proveedor (`purchases.supplier_products`) va antes que el código al confirmar** (tarjeta 611, spec
+  `2026-12-22-purchases-supplier-product-link-611-design.md`). `WholesaleOrderEventApplier.LinkCatalogAsync` carga los vínculos de las
+  líneas con `FindManyForUpdateAsync` (ordenados por `id` para tomar los candados igual; dos órdenes confirmadas a la vez no crean dos
+  veces el mismo producto pendiente), descarta los **huérfanos** (variante propia que ya no existe: un `PUT` de producto o Shopify
+  borraron la variante sin pasar por la limpieza; se leen como «sin vincular» y la próxima alta o confirmación reutiliza la fila) y
+  procesa primero las líneas con vínculo y después las demás por código. **No vuelvas a buscar por código cuando hay vínculo, ni
+  cambies `CreateVariantAsync` para que reutilice un producto por código**: ese cruce (dos mayoristas con `001` en una sola variante y
+  un solo stock) es lo que la tarjeta evita; un código en uso es `catalog.product.code_taken` y se reintenta una vez con el siguiente
+  libre de `OwnCodeSuggester`, dejado en el log. Sin vínculo, un producto **creado** deja el vínculo y uno **hallado** por código
+  no (cruce dudoso, rebanada 5). Un `POST /supplier-products` que inserta el mismo vínculo mientras se confirma hace fallar el
+  guardado por el índice único (`purchases.supplier_product.already_linked` en `PurchasesUnitOfWork`, por nombre de índice): la
+  transacción se deshace y el procesador reintenta con su curva; **no atrapes ese choque** en el aplicador. Mientras quede un pod viejo
+  consumiendo eventos, confirma por código e ignora los vínculos: el frontend (612) sale cuando no quede ninguno. Lo amarran
+  `WholesaleOrderEventApplierTests` y `SupplierProductConfirmationTests` (dos mayoristas con `001`, stocks separados).
+- **`stock` de `link-candidates` es `null` sin `wms.stock.read`, con `wms` apagado o si el producto no maneja inventario** (tarjeta 611):
+  `null` ya no distingue «sin inventario» de «sin permiso», así que la pantalla no debe leerlo como «no maneja inventario». Con
+  inventario y sin saldo es `0`. El permiso se repite como literal (`ListLinkCandidatesHandler.StockReadPermission`) porque Compras no
+  ve el WMS; una prueba de Bootstrapper lo amarra a `WmsPermissions.StockRead`.
+- **Un vínculo no impide borrar el producto ni el proveedor: se borra con ellos** (tarjeta 611). `CatalogProductDeletionCleanup` borra
+  los de las variantes del producto en la transacción de Catalog y `DeleteSupplierHandler` llama a `ISupplierDeletionCleanup` ya con el
+  candado exclusivo y antes de `Remove` (un proveedor sin vínculo con mayorista y sin órdenes sí se borra, y dejaría sus vínculos
+  colgando). `supplier_products` no entra en `SupplierPurchaseOrders`: eso frenaría el borrado. Sí entra su `supplier_id` en las fuentes
+  de `SupplierReferenceLock` de `PurchasesUnitOfWork`, y la tabla en `PurchasesTenantDataPurger` (los vínculos de otros tenants con un
+  mayorista eliminado se conservan: son del distribuidor).
 - **La foto del producto creado por Compras se copia después del commit, nunca dentro de él** (spec 2026-11-21). El evento de
   aprobación no lleva imagen: `WholesaleOrderEventApplier` anota un `PendingProductImage` por producto **creado** (no por uno hallado
   por código) con el `SupplierVariantId` de la línea y el `SupplierTenantId` de la orden, y el procesador llama
