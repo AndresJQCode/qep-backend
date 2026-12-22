@@ -55,9 +55,41 @@ public sealed record ProjectBillingSupportDto(
     decimal Total,
     Guid? ChargeId);
 
-/// <summary>Un cobro (<c>ProjectCharge</c>). Por ahora sólo lleva su id, que es lo que <c>ChargeId</c> referencia: los demás campos llegan con la
-/// rebanada que lo escribe.</summary>
-public sealed record ProjectChargeDto(Guid Id);
+/// <summary>
+/// Un cobro (<c>ProjectCharge</c>), tal como la pestaña Cobros lo dibuja (spec 2026-12-22, tarjeta 633). <c>Kind</c> (<c>Milestone</c>,
+/// <c>Support</c>, <c>Executed</c>, <c>OutOfScope</c>) y <c>Status</c> (<c>Draft</c>, <c>Confirmed</c>, <c>Invoiced</c>, <c>Paid</c>,
+/// <c>Voided</c>) viajan por nombre: el diccionario lo tiene el frontend. <c>Total</c> es <c>Base + TaxAmount</c>, calculado acá para que la
+/// pantalla no sume; la moneda no viaja porque ya está en la raíz de <see cref="ProjectBillingDto"/>. Los montos son los congelados al
+/// aprobar la cotización. <c>MilestoneId</c> es <c>null</c> en el soporte. Cada <c>null</c> significa «no aplica todavía»: <c>Invoice</c> y
+/// <c>Payment</c> salen siempre <c>null</c> y <c>PeriodFrom</c> y <c>PeriodTo</c> también, porque sus columnas llegan con la rebanada que
+/// los escribe (la factura y el pago, y los cobros por horas), y se declaran ya para que la pantalla no cambie de forma después.
+/// <c>VoidReason</c> y <c>VoidedAt</c> sólo existen en un cobro anulado, que sigue en la lista como historial. <c>CreatedByName</c> es quien
+/// marcó, o <c>null</c> si no tenía membresía activa; quién anuló queda en la auditoría. <c>AllowedActions</c> (<c>Void</c>, <c>Charge</c>)
+/// sale ya decidido del servidor: <c>Void</c> en uno <c>Confirmed</c>, y <c>Charge</c> (volver a marcar) en uno <c>Voided</c> sólo si es el más
+/// reciente de su hito o del soporte. <c>Version</c> es el token de concurrencia de este cobro y es lo que va en el <c>If-Match</c> de anularlo.
+/// </summary>
+public sealed record ProjectChargeDto(
+    Guid Id,
+    long Number,
+    string Kind,
+    string Status,
+    string Concept,
+    decimal Base,
+    decimal TaxableBase,
+    decimal ExemptBase,
+    decimal TaxAmount,
+    decimal Total,
+    Guid? MilestoneId,
+    DateOnly? PeriodFrom,
+    DateOnly? PeriodTo,
+    object? Invoice,
+    object? Payment,
+    string? VoidReason,
+    DateTimeOffset? VoidedAt,
+    DateTimeOffset CreatedAt,
+    string? CreatedByName,
+    IReadOnlyList<string> AllowedActions,
+    long Version);
 
 /// <summary>
 /// Los totales, antes de IVA. <c>Agreed</c> es la suma de la base de los hitos y del soporte, y es <c>null</c> en <c>Executed</c> (no hay nada

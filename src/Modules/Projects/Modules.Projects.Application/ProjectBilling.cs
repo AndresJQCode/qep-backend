@@ -15,8 +15,7 @@ public sealed class GetProjectBillingHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
     IProjectRepository projects,
-    IProjectsBillingPlanSource plans,
-    ITenantDefaultCurrency defaultCurrency,
+    ProjectBillingPlanReader planReader,
     ITenantClock clock)
     : IQueryHandler<GetProjectBillingQuery, ProjectBillingDto>
 {
@@ -29,22 +28,7 @@ public sealed class GetProjectBillingHandler(
             ?? throw ProjectsNotFound.Project(query.Id);
 
         var calendar = await clock.GetAsync(query.TenantId, cancellationToken);
-        if (project.QuotationId is null)
-        {
-            // Sin cotización no hay plan acordado: se cobra lo ejecutado, en la moneda de la empresa.
-            return Compose(
-                ProjectBillingMode.Executed,
-                await defaultCurrency.GetAsync(query.TenantId, cancellationToken),
-                [],
-                null,
-                calendar.Today);
-        }
-
-        // Un proyecto sólo nace de una cotización aprobada, y ésta no se puede anular (EnsureEditable) ni eliminar (CanBeDeleted): que el
-        // plan falte es un dato roto, y no se disfraza de proyecto en blanco.
-        var plan = await plans.FindAsync(query.TenantId, project.QuotationId.Value, cancellationToken)
-            ?? throw new InvalidOperationException(
-                $"The quotation '{project.QuotationId}' of project '{project.Id}' has no frozen billing plan.");
+        var plan = await planReader.ReadAsync(query.TenantId, project, cancellationToken);
         return Compose(plan.BillingMode, plan.Currency, plan.Milestones, plan.Support, calendar.Today);
     }
 

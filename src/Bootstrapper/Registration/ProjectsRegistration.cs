@@ -73,6 +73,17 @@ internal static class ProjectsRegistration
         services.AddScoped<
             IQueryHandler<Modules.Projects.Application.GetProjectBillingQuery, Modules.Projects.Application.ProjectBillingDto>,
             Modules.Projects.Application.GetProjectBillingHandler>();
+        // Spec 2026-12-22 (tarjeta 633): marcar un hito o el soporte como cobrable. Lo comparten los casos de uso de cobros: el plan de un proyecto
+        // (en blanco o congelado), el cobro armado para la pantalla y quien lo escribe bajo el candado del consecutivo.
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.ChargeProjectMilestoneCommand, Modules.Projects.Application.ProjectChargeDto>,
+            Modules.Projects.Application.ChargeProjectMilestoneHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.ChargeProjectSupportCommand, Modules.Projects.Application.ProjectChargeDto>,
+            Modules.Projects.Application.ChargeProjectSupportHandler>();
+        services.AddScoped<Modules.Projects.Application.ProjectBillingPlanReader>();
+        services.AddScoped<Modules.Projects.Application.ProjectChargeComposer>();
+        services.AddScoped<Modules.Projects.Application.ProjectChargeWriter>();
         services.AddScoped<
             IQueryHandler<Modules.Projects.Application.ListProjectMembersQuery, IReadOnlyList<Modules.Projects.Application.ProjectMemberDto>>,
             Modules.Projects.Application.ListProjectMembersHandler>();

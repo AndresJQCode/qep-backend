@@ -49,6 +49,12 @@ internal static class ProjectsAuditActions
 
     public const string TimeEntryDeleted = "projects.time_entry.deleted";
 
+    public const string ChargeCreated = "projects.charge.created";
+
+    public const string ChargeVoided = "projects.charge.voided";
+
+    public const string MilestoneVoided = "projects.milestone.voided";
+
     public static class Resources
     {
         // La lista de roles es un solo recurso por tenant: el resourceId es el tenant.
@@ -67,5 +73,9 @@ internal static class ProjectsAuditActions
         public const string Timer = "timer";
 
         public const string TimeEntry = "time_entry";
+
+        public const string Charge = "charge";
+
+        public const string Milestone = "milestone";
     }
 }

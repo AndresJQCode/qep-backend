@@ -21,8 +21,7 @@ public sealed class ProjectBillingHandlerTests
         new FakeExecutionContext(tenant, permissions),
         modules ?? new FakeTenantModules(),
         _projects,
-        _plans,
-        new FakeTenantDefaultCurrency("COP"),
+        new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP")),
         new FakeTenantClock(now ?? new DateTimeOffset(2026, 12, 22, 15, 0, 0, TimeSpan.Zero)));
 
     private Project BlankProject()
