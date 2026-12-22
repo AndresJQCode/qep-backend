@@ -2968,12 +2968,17 @@ empresa no cambia. Errores: `422 wholesale.distributor.company_email_required` (
 
 Spec `docs/superpowers/specs/2026-11-19-onboarding-distribuidor-por-link-design.md`: el link identifica la invitación y el
 correo no tiene que ser el invitado. Por sí solo no prueba el buzón; el del correo sí puede, con su `ev` (spec 2026-11-24).
+**Spec 598 (decisión del owner, 2026-12-21) reemplaza esa parte:** sólo la cuenta del correo invitado (sin mayúsculas ni
+espacios de más) acepta la invitación. `accept`, `linkable-tenants`, `session` y `session-with-password` responden
+`403 wholesale.invitation.email_mismatch` con otro correo (o una cuenta sin correo), y `email-code` sigue en `202` pero no
+emite código para otro correo.
 
 - `email-code` manda un código de 6 dígitos al correo que escribió el distribuidor (vence a los 10 minutos, 5 intentos; uno
   nuevo cada 60 s como mucho y 5 por correo en 24 h móviles). Cada código nuevo invalida el anterior y sólo cuenta el más
   reciente. Responde `202` siempre: no dice si el correo tiene cuenta ni si la invitación sigue pendiente, y
-  sólo emite con la invitación pendiente.
-- `session-with-password` (sin `email`, el invitado): si ese correo ya tiene contraseña, es un login normal
+  sólo emite con la invitación pendiente y para el correo invitado.
+- `session-with-password` (sin `email`, el invitado; con otro correo, `403 wholesale.invitation.email_mismatch` antes de
+  mirar la prueba, la contraseña o si hay cuenta): si ese correo ya tiene contraseña, es un login normal
   (`IPasswordLogin`: `401 identity.credentials.invalid`, o `403 identity.email.not_verified` con el correo sin verificar; el
   link no lo verifica, y `emailProof` se ignora). Si no tiene usuario o no tiene contraseña, exige un `code` válido de
   `email-code` **o** `emailProof`, el valor de `?ev=` del link del correo: sin ninguno de los dos es el mismo `401` que una
@@ -2982,8 +2987,9 @@ correo no tiene que ser el invitado. Por sí solo no prueba el buzón; el del co
   «Copiar», «Reenviar» (que manda una nueva) y cambiar el correo del distribuidor. Con el buzón probado o el código ya gastado
   exige `termsVersion` (`422` en `TermsVersion`; la vigente es `Terms:CurrentVersion`, y sin ella falla cerrado con
   `identity.terms.unavailable`), y entonces aprovisiona, crea la contraseña y registra los términos.
-- `session` abre la sesión del correo **verificado** de Google (`403` si no está verificado), sea o no el invitado: usa el
-  usuario que ya tiene esa cuenta de Google o ese correo y aprovisiona sólo si no hay ninguno
+- `session` abre la sesión del correo **verificado** de Google (`403` si no está verificado) y sólo si la cuenta es la del correo
+  invitado (`403 wholesale.invitation.email_mismatch` antes de vincular o aprovisionar; manda el correo de la cuenta del `sub`):
+  usa el usuario que ya tiene esa cuenta de Google o ese correo y aprovisiona sólo si no hay ninguno
   (`WholesaleInvitationGoogleSession`).
 - `accept` recibe `{ mode: "NewTenant", termsVersion?, ownerName? }` o `{ mode: "LinkTenant", tenantId }`. `ownerName` (opcional,
   se recorta, máximo 150) queda como `displayName` de la membresía owner del tenant nuevo; ausente o en blanco la deja sin
@@ -3000,12 +3006,13 @@ suppliers, purchases`, aunque el alta pública esté apagada; un `displayName` o
   tenant no tiene ninguna empresa. En los dos casos crea el proveedor vinculado en el distribuidor, el cliente en el mayorista (con el celular del
   aviso, la ciudad, la dirección y el contacto del distribuidor: con teléfono y ciudad nace completo, y el contacto es la etiqueta
   de su dirección principal si hay ciudad colombiana y calle; sin teléfono, o si Customers rechaza la ficha completa, nace incompleto
-  como antes) y deja la relación `Active`; si el correo de la cuenta no es el del distribuidor, lo reemplaza en el mismo guardado y avisa a los dos
-  correos. Repetirlo con el mismo usuario responde lo mismo, sin escribir.
+  como antes) y deja la relación `Active`. Con otro correo que el invitado responde `403 wholesale.invitation.email_mismatch` después de 404,
+  409 `already_accepted` y 410 y antes de cualquier escritura (también de los términos); `linkable-tenants` igual. Repetirlo con el
+  mismo usuario responde lo mismo, sin escribir.
 - Errores: `404 wholesale.invitation.not_found`, `410 wholesale.invitation.expired`, `409 wholesale.invitation.already_accepted`,
   `.unavailable` (el mayorista no está activo, apagó `wholesale` o su empresa facturadora no sirve) y
   `wholesale.distributor.already_linked`; `403 wholesale.relationship.inactive` (la relación está bloqueada) y
-  `wholesale.invitation.not_tenant_owner`; `401 identity.credentials.invalid`; `422 wholesale.invitation.self_link`,
+  `wholesale.invitation.not_tenant_owner` y `wholesale.invitation.email_mismatch` (el correo de la cuenta no es el invitado); `401 identity.credentials.invalid`; `422 wholesale.invitation.self_link`,
   `identity.terms.unavailable`, `identity.terms.version_mismatch`, `tenancy.membership.display_name_invalid` (`ownerName` de
   más de 150 con `NewTenant`; no crea nada y la invitación sigue pendiente), los demás de `register-tenant` y `validation.failed`
   (`Mode`, `TenantId`, `TermsVersion`, `Password`).

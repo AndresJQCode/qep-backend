@@ -46,11 +46,19 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   miembros, y `SensitivePathTelemetry` (registrado en `Program.cs` después de `AddQepLogging`) con la misma regla en el
   `url.path` de los spans de OpenTelemetry y en el scope `RequestPath` de cada log del request. Una ruta nueva con un secreto en
   un segmento se suma ahí.
-- **El link de la invitación por sí solo no prueba el buzón, y el correo no tiene que coincidir** (spec 2026-11-19; el link del
-  correo sí puede probarlo, abajo). El link identifica la invitación; la acepta cualquier cuenta, una sola vez. Si el correo
-  de la cuenta no es el del distribuidor, lo reemplaza en el commit final, con auditoría
-  (`wholesale.distributor.email_changed`, sin los correos) y aviso a los dos correos por outbox. `email_mismatch` se retiró.
-  No lo vuelvas a exigir: el owner decidió que prevalece el correo de quien acepta.
+- **La invitación sólo la acepta la cuenta del correo invitado** (spec 598, decisión del owner 2026-12-21; reemplaza la regla de
+  2026-11-19 de «el correo no tiene que coincidir»). `accept`, `linkable-tenants`, `session` y `session-with-password` responden
+  `403 wholesale.invitation.email_mismatch` si el correo de la cuenta no es el invitado (`Distributor.InvitedEmailMatches`:
+  recortado y en minúsculas, carácter a carácter como Identity; una cuenta sin correo cuenta como distinta). La regla vive una
+  vez, en `DistributorInvitedEmail.Ensure`; no la repitas a mano en un endpoint. En `accept` va después de 404, 409
+  `already_accepted` y 410 y **antes de cualquier escritura** (por eso el endpoint usa `FindForAcceptanceAsync` antes de
+  registrar los términos, que se guardan en su propia conexión); repetir una aceptación del mismo usuario sigue devolviendo el
+  resultado. En `session` manda el correo de la cuenta del `sub` (el del token sólo si no hay usuario) y se compara antes de
+  vincular o aprovisionar; en `session-with-password`, antes de la prueba de buzón y de Identity, así que con cuenta o sin ella
+  otro correo da el mismo 403. `email-code` sigue en `202` pero sólo emite para el correo invitado. El `detail` es fijo y sin
+  correos. Ya no se reemplaza el correo del distribuidor al aceptar (se retiró `ReplaceEmail` y el evento
+  `wholesale.distributor-email-changed.v1`; los workers de Notifications que lo entregaban siguen por si quedan eventos en el
+  outbox). El link por sí solo no prueba el buzón; el del correo sí puede (abajo).
 - **Sin contraseña hace falta el código o la prueba del link del correo** (foco 1 del spec 2026-11-19; spec 2026-11-24). En
   `session-with-password`, una cuenta que no existe o existe sin contraseña necesita un código válido de `email-code`
   (`IEmailChallenges`) **o** el `emailProof` del link del correo con el correo invitado, y siempre la versión de los términos
@@ -79,8 +87,8 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   outbox. **Pero el mensaje de WhatsApp todavía sale sin el link**: falta un ítem aparte de Mensajería (enmascarar el token en
   el mensaje guardado, una clase de plantilla con `{{link}}` y su aprobación en Meta). Hasta entonces el texto no lleva el link;
   no lo metas en el cuerpo de un mensaje guardado.
-- **El cliente del mayorista nace en el paso 7 con el correo de la cuenta**, antes del commit final que reemplaza el del
-  distribuidor (`DistributorInvitationService`). Es idempotente por documento: en un reintento, un cliente que ya existe con ese
+- **El cliente del mayorista nace en el paso 7 con el correo del distribuidor**, que es el de la cuenta que acepta
+  (`DistributorInvitationService`). Es idempotente por documento: en un reintento, un cliente que ya existe con ese
   documento se reutiliza y **no** se actualiza (tampoco su correo).
 - **`NewTenant` sí lee nombre, slug y `ownerName` del cuerpo** (`WholesaleInvitationEndpoints.AcceptAsync`; la regla anterior decía
   lo contrario y el código manda). `ownerName` sólo se usa con `NewTenant` y lo valida `EnsureRegistrableAsync` antes de la marca;
