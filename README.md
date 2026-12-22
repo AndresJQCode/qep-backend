@@ -7375,10 +7375,10 @@ no existe: `404 projects.project.not_found`):
 
 | Método y ruta | Política | Qué hace |
 | --- | --- | --- |
-| `GET /?status=&q=` | `projects.read` | `{ items[{ id, name, customerName, quotationId, quotationNumber, responsibleName, status, storiesDone, storiesTotal, epicsTotal }], quotationsWithoutProject[{ id, number, name, customerName }] }`; este último es `null` sin `projects.manage`. `status`: `Active` o `Paused` (por nombre; otro valor es `422 validation.failed` en `status`). `q` busca sin comodines por nombre del proyecto o del cliente |
+| `GET /?status=&q=` | `projects.read` | `{ items[{ id, name, customerName, quotationId, quotationNumber, responsibleName, status, storiesDone, storiesTotal, epicsTotal, waitingAdvance }], quotationsWithoutProject[{ id, number, name, customerName }] }`; este último es `null` sin `projects.manage`. `status`: `Active` o `Paused` (por nombre; otro valor es `422 validation.failed` en `status`). `q` busca sin comodines por nombre del proyecto o del cliente. `waitingAdvance` (tarjeta 638) dice si el proyecto espera el anticipo y `?waitingAdvance=true\|false` filtra por él (ver [Anticipo obligatorio](#anticipo-obligatorio-tarjeta-638)) |
 | `GET /quotations/{quotationId}/project-preview` | `projects.manage` | Épicas e historias que nacerían, fases opcionales excluidas y el líder como responsable sugerido (`leadMemberId`, `null` si no es elegible). Los ítems sueltos no se muestran |
 | `POST /from-quotation` `{ quotationId, name, responsibleMemberId }` | `projects.manage` | `201` con el tablero y `Location`. Audita `projects.project.created` en la misma transacción |
-| `GET /{id}` | `projects.read` | El tablero: épicas por `position`, historias por `number`, `column` por nombre, `loggedMinutes` (suma de sus registros de tiempo), `allowedActions` y `pausedActions` según permisos y estado (ver abajo) |
+| `GET /{id}` | `projects.read` | El tablero: épicas por `position`, historias por `number`, `column` por nombre, `loggedMinutes` (suma de sus registros de tiempo), `allowedActions` y `pausedActions` según permisos y estado (ver abajo), y desde la tarjeta 638 `billingMode` y `advanceHold` (ver [Anticipo obligatorio](#anticipo-obligatorio-tarjeta-638)) |
 | `GET /{id}/quoted-scope` | `projects.read` | Fases (también las opcionales no aceptadas, con `accepted: false`), ítems, supuestos, exclusiones y horas por rol, con los nombres de rol y tipo de servicio; `404 projects.project.no_quoted_scope` en un proyecto sin cotización |
 | `GET /members` | `projects.read` | `[{ memberId, name, email }]` de los miembros elegibles, por nombre |
 
@@ -7809,6 +7809,55 @@ concurrencia de `version`, y la segunda es 412.
 (`invoice_number`, `invoice_issued_on`, `invoice_source`, `invoice_removed_reason`, `invoice_removed_at`, `paid_on`, `payment_note`), sin valor por
 defecto, sin SQL y sin índices. Un pod viejo no las conoce, pero sí los estados `Invoiced` y `Paid`: lista el cobro con `invoice` y `payment` en
 `null` y no deja anularlo. El backend se despliega antes que el frontend.
+
+#### Anticipo obligatorio (tarjeta 638)
+
+Rebanada 4 de 21 (spec `docs/superpowers/specs/2026-12-22-projects-advance-hold-638-design.md`). Si la cotización **exige el anticipo**
+(`ProjectPricing.AdvanceRequired`, tarjeta 637), ninguna historia pasa a «En progreso» hasta que se pague o se quite la exigencia con motivo. El
+**anticipo** son los hitos congelados con disparador `Approval`. **Nunca pausa el proyecto**, y registrar tiempo y mover entre las demás columnas
+funcionan como siempre.
+
+**La regla se calcula al leer, no se guarda.** El proyecto espera el anticipo si la cotización lo exige, nadie quitó la exigencia en ese proyecto
+y algún hito del anticipo no tiene un cobro `Paid` (`ProjectAdvance.IsPending`). Por eso pagar desbloquea y quitar el pago vuelve a bloquear sin
+otro paso. Un cobro anulado no es un pago. Con dos hitos al aprobar, hay que pagar los dos. Un proyecto en blanco, o de una cotización sin la
+exigencia, nunca se bloquea. La exigencia se lee de la cotización por `IProjectsBillingPlanSource` (`ProjectsBillingPlan.AdvanceRequired` y
+`AdvanceMilestones`, que filtra por `ProjectMilestoneTrigger.Approval`: el disparador cruza el puerto como enum y `ProjectsBillingPlanSource.TriggerOf` lo traduce por nombre) y
+no se copia al proyecto. Mover, el tablero, la lista y quitar la exigencia usan la misma lectura (`ProjectAdvanceReader`), y los pagos se buscan
+por proyecto **e** hito, nunca sólo por hito: los ids de hito salen de la foto de cada cotización y la siembra los repite.
+
+| Método y ruta | Política | Qué hace |
+| --- | --- | --- |
+| `POST /projects/{id}/stories/{storyId}/move` | `projects.work` | Cambia: hacia «En progreso», `422 projects.project.advance_unpaid` en `errors.column` si el proyecto espera el anticipo |
+| `GET /projects/{id}` | `projects.read` | Suma `billingMode` y `advanceHold` (ver abajo) |
+| `GET /projects?waitingAdvance=true\|false` | `projects.read` | Cada fila suma `waitingAdvance` (sí o no, sin dinero) y el parámetro filtra por él; vacío es «sin filtro» y otro valor, `422 validation.failed` en `waitingAdvance` |
+| `POST /projects/{id}/advance-requirement/waive` `{ reason }` | `projects.billing.manage` | Quita la exigencia con motivo (`204` sin cuerpo) |
+
+**Mover.** Sólo se bloquea la entrada a «En progreso», desde cualquier columna (también devolver una historia desde «En revisión» o «Hecha»); una
+historia que ya estaba ahí se queda ahí y se puede sacar. La regla vive en `Project.MoveStory(…, advancePending, …)`, como `RemoveStory` recibe
+`hasTime`. Orden de errores: los de siempre (403, 422 de `column`, 404, 412, `paused`) y, al final, `advance_unpaid`. El handler sólo lee el plan si
+la columna pedida es «En progreso» y la historia no está ya ahí.
+
+**El tablero** (`ProjectBoardDto`) suma `billingMode` (`Fixed` o `Executed`, por nombre; un proyecto en blanco es `Executed`) y `advanceHold`, que
+viajan siempre: `advanceHold` es `null` si nada bloquea y, si no, `{ percent, amount, waivable }`. `amount` es la suma de los hitos del anticipo
+**antes de IVA**, también los ya pagados, y `percent` su porcentaje, `null` si algún hito se acordó por monto (no se deriva uno que nadie acordó).
+`percent` y `amount` son dinero y salen sólo con `projects.billing.manage`; sin él, `null`. `waivable` es si quien lo pide tiene ese permiso.
+**Es la única excepción a «el tablero no muestra dinero»** y la fija `TheBoardRoutesStillCarryNoMoney`.
+
+**La lista** pide los planes en un solo lote y filtra en memoria (no pagina): una consulta de planes, una de exigencias quitadas y una de pagos
+para toda la lista, nunca una por fila. Una cotización sin plan congelado no tumba la lista: esa fila sale con `waitingAdvance: false`.
+
+**Quitar la exigencia.** Orden: permiso (403), validador (`422 validation.failed` en `reason`, obligatorio y de hasta 500 caracteres, recortado),
+proyecto (`404 projects.project.not_found`) y, si no espera el anticipo (en blanco, sin la exigencia, ya pagado o ya quitada), `422
+projects.project.advance_not_pending`, sin campo. No pide `If-Match`, no sube la versión del proyecto (cobrar no choca con quien mueve historias) y
+se puede con el proyecto pausado. **Vale para siempre en ese proyecto**: no hay ruta para volver a ponerla. El motivo se guarda en
+`projects.project_advance_waivers` y **no** viaja a la auditoría, que sólo lleva nombres de campos: `projects.project.advance_waived` (recurso
+`project`, campos `advanceRequirement` y `advanceWaivedReason`), en el mismo `SaveChanges`.
+
+**Migración `AddProjectAdvanceWaivers`:** aditiva, su `Up` es una sola operación, `CreateTable` de `projects.project_advance_waivers`
+(`project_id` llave primaria y llave foránea a `projects.projects` con `ON DELETE CASCADE`, `tenant_id`, `reason`, `waived_at`). No agrega columnas,
+no corre SQL y no borra nada. La llave primaria separa dos quitas a la vez (`ProjectsUnitOfWork` la traduce por nombre a `advance_not_pending`) y
+`CASCADE` cubre al purgador de un pod viejo, que no conoce la tabla; el purgador nuevo la borra de forma explícita. Un pod viejo no conoce el
+bloqueo y deja mover mientras dura el despliegue, sin corromper nada. El backend se despliega antes que el frontend.
 
 ### Soporte
 

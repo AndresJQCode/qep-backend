@@ -15,9 +15,9 @@ public static class ProjectWriteRules
             .Must(name => name is null || name.Trim().Length <= Project.NameMaxLength)
             .WithMessage($"El nombre del proyecto admite hasta {Project.NameMaxLength} caracteres.");
 
-    /// <summary>El motivo de anular un cobro y de quitar su factura (tarjetas 633 y 635): obligatorio y de hasta
-    /// <see cref="ProjectCharge.ReasonMaxLength"/> caracteres, medido recortado. Una sola regla y un solo texto para los dos validadores; la clave
-    /// del 422 queda <c>reason</c>.</summary>
+    /// <summary>El motivo de anular un cobro, de quitar su factura y de quitar la exigencia del anticipo (tarjetas 633, 635 y 638): obligatorio y de
+    /// hasta <see cref="ProjectCharge.ReasonMaxLength"/> caracteres, medido recortado (el mismo tope que <see cref="ProjectAdvanceWaiver.ReasonMaxLength"/>).
+    /// Una sola regla y un solo texto para los tres validadores; la clave del 422 queda <c>reason</c>.</summary>
     public static IRuleBuilderOptions<T, string?> ChargeReason<T>(this IRuleBuilder<T, string?> rule) =>
         rule
             .NotEmpty().WithMessage("Escribe el motivo.")

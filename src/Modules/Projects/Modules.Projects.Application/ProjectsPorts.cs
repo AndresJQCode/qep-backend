@@ -275,12 +275,20 @@ public sealed record ProjectsBillingMilestone(
     ProjectsBillingAmounts Amounts);
 
 /// <summary>Lo que Proyectos lee del cobro de una cotización aprobada: la forma de cobro y la moneda, y los hitos y el soporte congelados al
-/// aprobar. <c>Support</c> es <c>null</c> sin soporte con precio.</summary>
+/// aprobar. <c>Support</c> es <c>null</c> sin soporte con precio. <c>AdvanceRequired</c> (tarjeta 638) es si la cotización exige el anticipo:
+/// se lee de <c>ProjectPricing</c> y no se copia al proyecto. No lleva valor por defecto: quien arme un plan sin decirlo no compila.</summary>
 public sealed record ProjectsBillingPlan(
     ProjectBillingMode BillingMode,
     string Currency,
+    bool AdvanceRequired,
     IReadOnlyList<ProjectsBillingMilestone> Milestones,
-    ProjectsBillingAmounts? Support);
+    ProjectsBillingAmounts? Support)
+{
+    /// <summary>El anticipo: los hitos congelados que se cobran al aprobar la cotización, en el orden del plan. Nunca sale de
+    /// <c>ProjectPricing.Milestones</c>.</summary>
+    public IReadOnlyList<ProjectsBillingMilestone> AdvanceMilestones =>
+        Milestones.Where(milestone => milestone.Trigger == ProjectMilestoneTrigger.Approval).ToList();
+}
 
 /// <summary>
 /// El plan de cobro de una cotización aprobada visto desde Proyectos. Declarado acá y no como referencia a <c>Modules.Quotations.*</c>:
@@ -291,7 +299,16 @@ public interface IProjectsBillingPlanSource
 {
     /// <summary><c>null</c> si la cotización no existe en el tenant o no tiene precio ni aprobación.</summary>
     Task<ProjectsBillingPlan?> FindAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken);
+
+    /// <summary>Los planes de varias cotizaciones en una sola consulta (la lista de proyectos no consulta por fila), con el mismo mapeo que
+    /// <see cref="FindAsync"/>. Una cotización que no existe en el tenant o no tiene precio ni aprobación no viene en el diccionario.</summary>
+    Task<IReadOnlyDictionary<Guid, ProjectsBillingPlan>> FindManyAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> quotationIds, CancellationToken cancellationToken);
 }
+
+/// <summary>Un hito de un proyecto con su cobro pagado (tarjeta 638). Los ids de hito salen de la foto de la cotización y nada garantiza que
+/// no se repitan entre cotizaciones, así que un pago se identifica por proyecto <b>e</b> hito.</summary>
+public sealed record ProjectPaidMilestone(Guid ProjectId, Guid MilestoneId);
 
 /// <summary>Todo método recibe <c>tenantId</c>: un cobro de otro tenant no se alcanza ni por error (spec 2026-12-22, tarjeta 633).</summary>
 public interface IProjectChargeRepository
@@ -310,7 +327,21 @@ public interface IProjectChargeRepository
     /// <see cref="FindLatestOfMilestoneAsync"/>.</summary>
     Task<ProjectCharge?> FindLatestOfSupportAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
 
+    /// <summary>Sin seguimiento, en una sola consulta: los pares proyecto-hito de los cobros de hito <c>Paid</c> de esos proyectos. Un cobro
+    /// confirmado, facturado o anulado no es un pago.</summary>
+    Task<IReadOnlyList<ProjectPaidMilestone>> ListPaidMilestonesAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken);
+
     void Add(ProjectCharge charge);
+}
+
+/// <summary>Las exigencias del anticipo quitadas (spec 2026-12-22, tarjeta 638). Todo método recibe <c>tenantId</c>.</summary>
+public interface IProjectAdvanceWaiverRepository
+{
+    /// <summary>Sin seguimiento. De los proyectos pedidos, los que tienen la exigencia quitada. Una sola consulta para toda la lista.</summary>
+    Task<IReadOnlySet<Guid>> ListProjectIdsAsync(Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken);
+
+    void Add(ProjectAdvanceWaiver waiver);
 }
 
 /// <summary>El consecutivo del cobro, por empresa. Copia de <c>IPurchaseOrderNumberGenerator</c>.</summary>

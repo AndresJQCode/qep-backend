@@ -1190,6 +1190,7 @@ Modules.Projects.Application.UpdateProjectStoryValidator | . | title
 Modules.Projects.Application.UpdateProjectStoryValidator | criteria[] ChildRules | id
 Modules.Projects.Application.UpdateProjectStoryValidator | criteria[] ChildRules | text
 Modules.Projects.Application.VoidProjectChargeValidator | . | reason
+Modules.Projects.Application.WaiveProjectAdvanceValidator | . | reason
 Modules.Purchases.Application.AddDraftLineValidator | . | quantity
 Modules.Purchases.Application.AddDraftLineValidator | . | supplierId
 Modules.Purchases.Application.AddDraftLineValidator | . | variantId
