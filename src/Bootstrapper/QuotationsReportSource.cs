@@ -417,9 +417,10 @@ internal sealed class QuotationsReportSource(
     /// </summary>
     private IQueryable<Quotation> FilterQuotations(QuotationsReportCriteria criteria)
     {
+        // Tarjeta 604: una cotización eliminada (borrado lógico) no se informa ni se suma.
         var query = quotations.Quotations
             .AsNoTracking()
-            .Where(quotation => quotation.TenantId == criteria.TenantId);
+            .Where(quotation => quotation.TenantId == criteria.TenantId && quotation.DeletedAt == null);
 
         // Instantes ya cortados en el día del tenant (spec 2026-09-17, punto 4): acá no se decide huso.
         if (criteria.Period.Start is { } start)
