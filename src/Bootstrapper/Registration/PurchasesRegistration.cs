@@ -99,6 +99,11 @@ internal static class PurchasesRegistration
         services.AddScoped<
             IQueryHandler<Modules.Purchases.Application.ListProductReviewsQuery, Modules.Purchases.Application.ProductReviewsResponse>,
             Modules.Purchases.Application.ListProductReviewsHandler>();
+        // La transacción que comparten `confirm` y `split`: el único lugar que resuelve una revisión.
+        services.AddScoped<Modules.Purchases.Application.ProductReviewResolver>();
+        services.AddScoped<
+            ICommandHandler<Modules.Purchases.Application.ConfirmProductReviewCommand, bool>,
+            Modules.Purchases.Application.ConfirmProductReviewHandler>();
         // Tarjeta 617: el costo de cada vínculo se decide en un solo lugar; la ficha del producto y la comparación lo usan.
         services.AddScoped<Modules.Purchases.Application.SupplierProductCostReader>();
         // Tarjetas 611 y 617: quién ve el existente propio se decide en un solo lugar; `link-candidates` y `offers` lo usan.
