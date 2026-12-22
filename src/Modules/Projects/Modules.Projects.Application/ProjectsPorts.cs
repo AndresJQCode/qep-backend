@@ -284,14 +284,10 @@ public sealed record ProjectsBillingPlan(
     IReadOnlyList<ProjectsBillingMilestone> Milestones,
     ProjectsBillingAmounts? Support)
 {
-    /// <summary>El nombre del disparador del anticipo en Quotations (<c>ProjectMilestoneTrigger.Approval</c>). Proyectos no referencia a
-    /// Quotations y el disparador le llega como texto; una prueba de paridad en Bootstrapper lo amarra al enum.</summary>
-    public const string ApprovalTrigger = "Approval";
-
     /// <summary>El anticipo: los hitos congelados que se cobran al aprobar la cotización, en el orden del plan. Nunca sale de
     /// <c>ProjectPricing.Milestones</c>.</summary>
     public IReadOnlyList<ProjectsBillingMilestone> AdvanceMilestones =>
-        Milestones.Where(milestone => milestone.Trigger == ApprovalTrigger).ToList();
+        Milestones.Where(milestone => milestone.Trigger == ProjectMilestoneTrigger.Approval).ToList();
 }
 
 /// <summary>

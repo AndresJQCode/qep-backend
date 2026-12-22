@@ -202,6 +202,7 @@ public sealed class ProjectBillingHandlerTests
         _plans.Plans[QuotationId] = new ProjectsBillingPlan(
             ProjectBillingMode.Fixed,
             "USD",
+            false,
             [new ProjectsBillingMilestone(AdvanceId, "Hito", trigger, null, null, null, AdvanceAmounts)],
             null);
 
