@@ -286,7 +286,7 @@ public sealed class ProjectChargeWriter(
     /// petición no hay sujeto, y el cobro queda sin autor (<c>CreatedByMemberId</c> nulo, D-16 de la 633). <paramref name="now"/> es el instante
     /// del tick: de él salen <c>CreatedAt</c>, la auditoría y el evento.
     /// </summary>
-    public async Task<bool> ChargeDueMilestoneAsync(
+    internal async Task<bool> ChargeDueMilestoneAsync(
         Guid tenantId, ProjectDueMilestone due, DateTimeOffset now, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(due);

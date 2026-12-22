@@ -26,7 +26,7 @@ public interface IProjectDueMilestoneFeed
 
 /// <summary>Un hito por fecha que ya venció y nadie ha tocado. <paramref name="Target"/> trae lo que se cobra, tal como la cotización lo congeló;
 /// <paramref name="DueOn"/> es la fecha del hito, no el día en que corrió el proceso.</summary>
-public sealed record ProjectDueMilestone(Guid ProjectId, string ProjectName, ProjectChargeTarget Target, DateOnly DueOn);
+internal sealed record ProjectDueMilestone(Guid ProjectId, string ProjectName, ProjectChargeTarget Target, DateOnly DueOn);
 
 /// <summary>
 /// De una página de proyectos, los hitos por fecha vencidos que nadie ha tocado (spec 2026-12-22, tarjeta 640). Una consulta de planes
@@ -40,7 +40,7 @@ public sealed class ProjectDueMilestoneReader(
     IProjectChargeRepository charges,
     ITenantClock tenantClock)
 {
-    public async Task<IReadOnlyList<ProjectDueMilestone>> ListDueAsync(
+    internal async Task<IReadOnlyList<ProjectDueMilestone>> ListDueAsync(
         Guid tenantId,
         DateTimeOffset now,
         IReadOnlyList<ProjectDueMilestoneProject> page,
