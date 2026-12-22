@@ -11,4 +11,8 @@ public static class ProjectsPermissions
     /// <summary>Trabajar las historias del tablero y ser responsable de un proyecto (spec 2026-12-19). Es una acción propia («Trabajar»): reusar
     /// <c>perform</c> pintaría «Registrar» en la matriz para un permiso que es «Trabajar el tablero».</summary>
     public const string Work = "projects.work";
+
+    /// <summary>Ver y administrar los cobros, los costos y la rentabilidad de un proyecto (spec 2026-12-22, tarjeta 631). Es dinero: va aparte de
+    /// <see cref="Manage"/>, que conserva lo que ya ve de la cotización. Tres segmentos, como <c>payroll.request.manage</c>.</summary>
+    public const string BillingManage = "projects.billing.manage";
 }

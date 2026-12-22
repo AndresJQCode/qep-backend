@@ -69,6 +69,10 @@ internal static class ProjectsRegistration
         services.AddScoped<
             IQueryHandler<Modules.Projects.Application.GetProjectQuotedScopeQuery, Modules.Projects.Application.QuotedScopeDto>,
             Modules.Projects.Application.GetProjectQuotedScopeHandler>();
+        // Spec 2026-12-22 (tarjeta 631): el plan de cobro, con permiso propio.
+        services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.GetProjectBillingQuery, Modules.Projects.Application.ProjectBillingDto>,
+            Modules.Projects.Application.GetProjectBillingHandler>();
         services.AddScoped<
             IQueryHandler<Modules.Projects.Application.ListProjectMembersQuery, IReadOnlyList<Modules.Projects.Application.ProjectMemberDto>>,
             Modules.Projects.Application.ListProjectMembersHandler>();
@@ -164,6 +168,8 @@ internal static class ProjectsRegistration
         services.AddScoped<Modules.Projects.Application.IProjectsQuotationSource, ProjectsQuotationSource>();
         // Spec 2026-12-19 (proyecto en blanco): el cliente del proyecto se lee por un puerto propio; el adaptador no decide nada.
         services.AddScoped<Modules.Projects.Application.IProjectsCustomerLookup, ProjectsCustomerLookup>();
+        // Spec 2026-12-22 (tarjeta 631): el plan de cobro congelado se lee por un puerto propio; el adaptador no calcula ni decide nada.
+        services.AddScoped<Modules.Projects.Application.IProjectsBillingPlanSource, ProjectsBillingPlanSource>();
         return services;
     }
 
@@ -208,6 +214,19 @@ internal static class ProjectsRegistration
             Shape = new("projects.project", "Proyectos", "work"),
             OfferedWith = [ModuleKeys.Projects],
         });
+        // Spec 2026-12-22 (tarjeta 631, D-10 y D-11): de núcleo como los otros y de fábrica sólo en admin. Fila propia en la matriz:
+        // projects.project/manage ya está ocupada y dos permisos no caben en una celda.
+        services.AddSingleton(new PermissionDefinition(
+            ProjectsPermissions.BillingManage,
+            "Gestionar cobros de proyectos",
+            "Permite ver y administrar los cobros, los costos y la rentabilidad de los proyectos.",
+            "Proyectos",
+            "medium",
+            RequiredModules: [])
+        {
+            Shape = new("projects.billing", "Cobros de proyectos", "manage"),
+            OfferedWith = [ModuleKeys.Projects],
+        });
         return services;
     }
 
@@ -223,6 +242,9 @@ internal static class ProjectsRegistration
             .AddPolicy(
                 ProjectsPermissions.Work,
                 policy => AddPermissionRequirement(policy, ProjectsPermissions.Work))
+            .AddPolicy(
+                ProjectsPermissions.BillingManage,
+                policy => AddPermissionRequirement(policy, ProjectsPermissions.BillingManage))
             // Spec 2026-12-20: editar o borrar un registro de tiempo acepta work o manage. No es un permiso: no se asigna a roles, se satisface
             // con uno de los dos. Sin esta política, RequireAuthorization no resuelve y la ruta responde 500.
             .AddPolicy(

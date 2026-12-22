@@ -258,6 +258,87 @@ internal static class ProjectsQuotationSeed
         Assert.Equal(1, updated);
     }
 
+    // Ids fijos de los hitos del plan de pagos sembrado (el de «App móvil» es el de su fase, como lo deja Quotation.ApproveProject).
+    public static readonly Guid AdvanceMilestone = Guid.Parse("01900000-0000-7000-8000-000000000b01");
+    public static readonly Guid DiscoveryDeliveryMilestone = Guid.Parse("01900000-0000-7000-8000-000000000b02");
+    public static readonly Guid ClosingMilestone = Guid.Parse("01900000-0000-7000-8000-000000000b03");
+
+    /// <summary>Monto trampa: está en <c>project_plan_pricing</c> y nunca debe salir en el plan de cobro, que lee sólo lo congelado.</summary>
+    public const decimal TrapMilestoneAmount = 4444444m;
+
+    /// <summary>
+    /// La aprobación con precio y plan de pagos (tarjeta 631), por SQL: <c>status</c>, <c>currency</c> (USD, distinta de la COP de la empresa para
+    /// que se note de dónde sale), <c>project_plan_pricing</c> y <c>project_approval</c>. <c>Fixed</c> siembra los cuatro hitos y el soporte de la
+    /// tabla del spec; <c>Executed</c>, sólo el anticipo del 20 %. En <c>project_plan_pricing</c> los mismos ids llevan nombres y montos trampa.
+    /// <see cref="ApproveAsync"/> no cambia.
+    /// </summary>
+    public static async Task ApproveWithBillingAsync(QepApiFactory factory, Guid quotationId, ProjectBillingMode mode)
+    {
+        var fixedMode = mode == ProjectBillingMode.Fixed;
+        var trapMilestones = new[] { AdvanceMilestone, DiscoveryDeliveryMilestone, ClosingMilestone }
+            .Select(id => new ProjectMilestone(
+                id, "Hito trampa", ProjectMilestoneTrigger.Closing, null, null, ProjectMilestoneUnit.Amount, TrapMilestoneAmount))
+            .ToList();
+        var pricing = new ProjectPricing(
+            ProjectPricingMode.PerPhase,
+            null,
+            null,
+            mode,
+            [],
+            [],
+            new ProjectSupport(0, null, null),
+            trapMilestones,
+            ProjectClientViewSettings.Default);
+        List<ProjectApprovedMilestone> milestones =
+        [
+            new(AdvanceMilestone, "Anticipo", ProjectMilestoneTrigger.Approval, null, null,
+                ProjectMilestoneUnit.Percent, fixedMode ? 40m : 20m,
+                fixedMode ? 4000000m : 2000000m, fixedMode ? 3000000m : 2000000m, fixedMode ? 1000000m : 0m, fixedMode ? 570000m : 380000m),
+        ];
+        if (fixedMode)
+        {
+            milestones.Add(new(
+                DiscoveryDeliveryMilestone, "Entrega de Descubrimiento", ProjectMilestoneTrigger.PhaseDelivery, DiscoveryPhase, null,
+                ProjectMilestoneUnit.Amount, 5000000m, 5000000m, 5000000m, 0m, 950000m));
+            milestones.Add(new(
+                ClosingMilestone, "Cierre", ProjectMilestoneTrigger.Date, null, new DateOnly(2027, 3, 31),
+                ProjectMilestoneUnit.Percent, 10m, 1000000m, 0m, 1000000m, 0m));
+            milestones.Add(new(
+                MobilePhase, "App móvil", ProjectMilestoneTrigger.PhaseDelivery, MobilePhase, null,
+                ProjectMilestoneUnit.Amount, 2000000m, 2000000m, 2000000m, 0m, 380000m));
+        }
+
+        var approval = new ProjectApproval(
+            new DateOnly(2027, 1, 15),
+            ProjectApprovalChannel.Email,
+            null,
+            new DateTimeOffset(2027, 1, 15, 10, 0, 0, TimeSpan.Zero),
+            fixedMode ? [MobilePhase] : [],
+            milestones,
+            fixedMode ? new ProjectMilestoneAmount(null, 500000m, 500000m, 0m, 95000m) : null);
+        var pricingJson = JsonSerializer.Serialize(pricing, QuotationsJson);
+        var approvalJson = JsonSerializer.Serialize(approval, QuotationsJson);
+        var updated = await ExecuteAsync(factory, context => context.Database.ExecuteSqlAsync(
+            $"""
+            UPDATE quotations.quotations
+            SET status = 'Approved', currency = 'USD', project_plan_pricing = {pricingJson}::jsonb, project_approval = {approvalJson}::jsonb
+            WHERE id = {quotationId}
+            """,
+            TestContext.Current.CancellationToken));
+        Assert.Equal(1, updated);
+    }
+
+    /// <summary>Como <see cref="SetUpApprovedAsync"/>, pero con la aprobación de <see cref="ApproveWithBillingAsync"/>.</summary>
+    public static async Task<Setup> SetUpApprovedWithBillingAsync(QepApiFactory factory, ProjectBillingMode mode)
+    {
+        var members = await SeedMembersAsync(factory);
+        var lead = CreateLeadClient(factory, members);
+        var customerId = await CreateCustomerAsync(lead);
+        var quotation = await CreateQuotationWithPlanAsync(factory, lead, members, customerId);
+        await ApproveWithBillingAsync(factory, quotation.Id, mode);
+        return new Setup(members, lead, customerId, quotation);
+    }
+
     /// <summary>Todo lo sembrado para una prueba: los cuatro miembros, el cliente de «Lina Líder» y una cotización aprobada del seed.</summary>
     public sealed record Setup(Members Members, HttpClient Lead, Guid CustomerId, SeededQuotation Quotation) : IDisposable
     {
