@@ -217,7 +217,8 @@ public sealed class ProjectBillingApiTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        using var setup = await SetUpApprovedWithBillingAsync(factory, ProjectBillingMode.Fixed);
+        // Con el anticipo exigido (tarjeta 638): el tablero trae el aviso, pero sin dinero para quien no tiene projects.billing.manage.
+        using var setup = await SetUpApprovedWithBillingAsync(factory, ProjectBillingMode.Fixed, advanceRequired: true);
         var projectId = await CreateProjectAsync(factory, setup);
         using var manager = CreateManager(factory);
         decimal[] amounts =
@@ -232,6 +233,14 @@ public sealed class ProjectBillingApiTests
             var body = await JsonOfAsync(response, HttpStatusCode.OK);
             AssertNoMoney(body, amounts, url);
         }
+
+        // El aviso viene (el proyecto espera el anticipo) y su porcentaje y su monto no.
+        using var board = await SendAsync(manager, HttpMethod.Get, $"{ProjectsUrl()}/{projectId}");
+        var hold = (await JsonOfAsync(board, HttpStatusCode.OK)).GetProperty("advanceHold");
+        Assert.Equal(JsonValueKind.Object, hold.ValueKind);
+        Assert.Equal(JsonValueKind.Null, hold.GetProperty("percent").ValueKind);
+        Assert.Equal(JsonValueKind.Null, hold.GetProperty("amount").ValueKind);
+        Assert.False(hold.GetProperty("waivable").GetBoolean());
     }
 
     private static readonly string[] MoneyProperties = ["milestones", "totals", "currency"];
