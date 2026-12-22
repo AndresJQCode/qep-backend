@@ -42,6 +42,32 @@ public sealed class ProjectStoriesHandlerTests
         return project;
     }
 
+    private ServiceType StoredType(bool archived, Guid? tenantId = null)
+    {
+        var type = ServiceType.Create(
+            tenantId ?? Tenant, "Desarrollo móvil", new ServiceVariantSnapshot(Guid.CreateVersion7(), Guid.CreateVersion7(), "Desarrollo", "SRV-001"), Now);
+        if (archived)
+        {
+            type.Archive(Now);
+        }
+
+        _types.Add(type);
+        return type;
+    }
+
+    private Task<ProjectStoryResult> UpdateTypeAsync(Project project, ProjectStory story, Guid serviceTypeId, string title = "Capacitación") =>
+        UpdateHandler().HandleAsync(
+            new UpdateProjectStoryCommand(
+                Tenant, project.Id, story.Id, project.Version,
+                new UpdateProjectStoryRequest(title, null, null, null, null, [], serviceTypeId)),
+            CancellationToken.None);
+
+    private void AssertNothingSavedOrAudited()
+    {
+        Assert.Empty(_audit.Entries);
+        Assert.Equal(0, _unitOfWork.Saves);
+    }
+
     private ProjectStoryDetailComposer Composer() => new(_context, _projects, _members, _types, _time);
 
     private UpdateProjectStoryHandler UpdateHandler() =>
@@ -51,6 +77,7 @@ public sealed class ProjectStoriesHandlerTests
             new FakeClock(Now.AddHours(1)),
             _projects,
             _members,
+            _types,
             _unitOfWork,
             _audit,
             new UpdateProjectStoryValidator(),
@@ -95,7 +122,7 @@ public sealed class ProjectStoriesHandlerTests
     }
 
     [Fact]
-    public async Task EditingEveryFieldAuditsAllSixContractNamesInOrder()
+    public async Task EditingEveryFieldAuditsAllSevenContractNamesInOrder()
     {
         var project = StoredProject();
         var story = project.Stories[0];
@@ -114,12 +141,71 @@ public sealed class ProjectStoriesHandlerTests
                     Walter,
                     otherEpic,
                     new DateOnly(2027, 3, 15),
-                    [new AcceptanceCriterionRequest(null, "Entrega el manual", false)])),
+                    [new AcceptanceCriterionRequest(null, "Entrega el manual", false)],
+                    StoredType(archived: false).Id)),
             CancellationToken.None);
 
         Assert.Equal(
-            ["title", "description", "assigneeMemberId", "epicId", "dueDate", "criteria"],
+            ["title", "description", "assigneeMemberId", "epicId", "dueDate", "criteria", "serviceTypeId"],
             Assert.Single(_audit.ChangedFields));
+    }
+
+    [Theory]
+    [InlineData("unknown")]
+    [InlineData("archived")]
+    [InlineData("other-tenant")]
+    public async Task AnUnusableServiceTypeIsServiceTypeNotFound(string kind)
+    {
+        var project = StoredProject();
+        var unusable = kind switch
+        {
+            "archived" => StoredType(archived: true).Id,
+            "other-tenant" => StoredType(archived: false, tenantId: Guid.CreateVersion7()).Id,
+            _ => Guid.CreateVersion7(),
+        };
+
+        var exception = await Assert.ThrowsAsync<ProjectsDomainException>(() => UpdateTypeAsync(project, project.Stories[0], unusable));
+
+        Assert.Equal("projects.story.service_type_not_found", exception.Code);
+        Assert.Equal(["ServiceTypeId"], exception.FieldErrors.Keys);
+        AssertNothingSavedOrAudited();
+        Assert.Null(project.Stories[0].ServiceTypeId);
+    }
+
+    [Fact]
+    public async Task AnUnknownServiceTypeOnATypedQuotedStoryIsFromQuotedScope()
+    {
+        var project = StoredProject();
+        var story = project.Stories[0];
+        await UpdateTypeAsync(project, story, StoredType(archived: false).Id);
+        _audit.Entries.Clear();
+        _audit.ChangedFields.Clear();
+        var saves = _unitOfWork.Saves;
+
+        var exception = await Assert.ThrowsAsync<ProjectsDomainException>(
+            () => UpdateTypeAsync(project, story, Guid.CreateVersion7()));
+
+        Assert.Equal("projects.story.from_quoted_scope", exception.Code);
+        Assert.Equal(["ServiceTypeId"], exception.FieldErrors.Keys);
+        Assert.Empty(_audit.Entries);
+        Assert.Equal(saves, _unitOfWork.Saves);
+    }
+
+    [Fact]
+    public async Task AnArchivedServiceTypeAlreadySavedDoesNotBlockTheEdit()
+    {
+        var project = StoredProject();
+        var story = project.Stories[0];
+        var saved = StoredType(archived: false);
+        await UpdateTypeAsync(project, story, saved.Id);
+        saved.Archive(Now);
+        _audit.Entries.Clear();
+        _audit.ChangedFields.Clear();
+
+        await UpdateTypeAsync(project, story, saved.Id, title: "Capacitación del equipo");
+
+        Assert.Equal(saved.Id, story.ServiceTypeId);
+        Assert.Equal(["title"], Assert.Single(_audit.ChangedFields));
     }
 
     [Fact]

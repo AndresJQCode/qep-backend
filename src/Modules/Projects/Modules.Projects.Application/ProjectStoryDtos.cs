@@ -7,7 +7,9 @@ namespace Modules.Projects.Application;
 /// El cuerpo del <c>PUT</c> de una historia tal como llega por el cable: todo lo obligatorio es anulable para que su ausencia sea un
 /// <c>validation.failed</c> con el campo (<c>title</c>, <c>criteria</c>) y no un 400 del binding, que es el único 422 que el formulario
 /// sabe leer para marcar el input. <c>Criteria</c> es la lista entera que el formulario repinta: el criterio sin <c>Id</c> es nuevo y el
-/// guardado que no viene se quita.
+/// guardado que no viene se quita. <c>ServiceTypeId</c> es opcional y sólo completa o cambia: ausente o <c>null</c> es «no cambia» (nunca
+/// lo quita, a diferencia de <c>EpicId</c> y <c>DueDate</c>), porque el frontend anterior no lo envía y su guardado no puede borrar lo que no leyó
+/// (tarjeta 643). Una historia del alcance cotizado que ya tiene tipo no lo cambia.
 /// </summary>
 public sealed record UpdateProjectStoryRequest(
     string? Title,
@@ -15,7 +17,8 @@ public sealed record UpdateProjectStoryRequest(
     Guid? AssigneeMemberId,
     Guid? EpicId,
     DateOnly? DueDate,
-    IReadOnlyList<AcceptanceCriterionRequest>? Criteria);
+    IReadOnlyList<AcceptanceCriterionRequest>? Criteria,
+    Guid? ServiceTypeId = null);
 
 /// <summary>Un criterio del <c>PUT</c>. <c>Text</c> anulable por la misma razón que el resto: su ausencia marca <c>criteria[n].text</c>.</summary>
 public sealed record AcceptanceCriterionRequest(Guid? Id, string? Text, bool Done);
