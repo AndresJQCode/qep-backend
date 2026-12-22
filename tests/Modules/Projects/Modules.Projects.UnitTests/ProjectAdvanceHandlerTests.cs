@@ -50,8 +50,8 @@ public sealed class ProjectAdvanceHandlerTests
             Advances());
     }
 
-    private void SeedPlan(bool advanceRequired = true, ProjectBillingMode mode = ProjectBillingMode.Fixed) =>
-        _plans.Plans[QuotationId] = new ProjectsBillingPlan(
+    private void SeedPlan(bool advanceRequired = true, ProjectBillingMode mode = ProjectBillingMode.Fixed, Guid? quotationId = null) =>
+        _plans.Plans[quotationId ?? QuotationId] = new ProjectsBillingPlan(
             mode,
             "USD",
             advanceRequired,
@@ -64,13 +64,13 @@ public sealed class ProjectAdvanceHandlerTests
             ],
             null);
 
-    private Project ProjectFromQuotation()
+    private Project ProjectFromQuotation(Guid? quotationId = null)
     {
         var project = Project.CreateFromQuotation(
             Tenant,
             "Portal de pacientes",
             Responsible,
-            new ProjectQuotationOrigin(QuotationId, "COT-0001", Guid.CreateVersion7(), "Verde Esencial S.A.S."),
+            new ProjectQuotationOrigin(quotationId ?? QuotationId, "COT-0001", Guid.CreateVersion7(), "Verde Esencial S.A.S."),
             new QuotedScope(
                 [],
                 [
@@ -440,6 +440,138 @@ public sealed class ProjectAdvanceHandlerTests
         SeedPlan(advanceRequired: false);
         var withoutRequirement = ProjectFromQuotation();
         Assert.Null((await BoardAsync(withoutRequirement, permissions)).AdvanceHold);
+    }
+
+    private Task<ProjectListDto> ListAsync(string? status = null, string? waiting = null, params string[] permissions)
+    {
+        var context = Context(permissions: permissions.Length == 0 ? [ProjectsPermissions.Read] : permissions);
+        var handler = new ListProjectsHandler(
+            context,
+            new FakeTenantModules(),
+            _projects,
+            _members,
+            new FakeProjectsQuotationSource(),
+            Advances(),
+            new ListProjectsValidator());
+        return handler.HandleAsync(new ListProjectsQuery(Tenant, status, null, waiting), CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TheListMarksTheProjectsWaitingForTheirAdvance()
+    {
+        var pendingQuotation = Guid.Parse("01900000-0000-7000-8000-0000000000f2");
+        var paidQuotation = Guid.Parse("01900000-0000-7000-8000-0000000000f3");
+        var withoutQuotation = Guid.Parse("01900000-0000-7000-8000-0000000000f4");
+        SeedPlan(true, ProjectBillingMode.Fixed, pendingQuotation);
+        SeedPlan(true, ProjectBillingMode.Fixed, paidQuotation);
+        SeedPlan(false, ProjectBillingMode.Fixed, withoutQuotation);
+        var pending = ProjectFromQuotation(pendingQuotation);
+        var paid = ProjectFromQuotation(paidQuotation);
+        PayAdvance(paid);
+        var withoutRequirement = ProjectFromQuotation(withoutQuotation);
+        var blank = BlankProject();
+
+        var list = await ListAsync();
+
+        var waiting = list.Items.ToDictionary(item => item.Id, item => item.WaitingAdvance);
+        Assert.Equal(4, waiting.Count);
+        Assert.True(waiting[pending.Id]);
+        Assert.False(waiting[paid.Id]);
+        Assert.False(waiting[withoutRequirement.Id]);
+        Assert.False(waiting[blank.Id]);
+        // Una sola consulta de planes, una de exigencias quitadas y una de pagos para toda la lista, nunca una por fila.
+        Assert.Single(_plans.ManyCalls);
+        Assert.Equal(1, _waivers.Calls);
+        Assert.Equal(1, _charges.PaidMilestoneCalls);
+    }
+
+    [Fact]
+    public async Task ProjectsSharingAMilestoneIdAreToldApart()
+    {
+        SeedPlan();
+        var first = ProjectFromQuotation();
+        var second = ProjectFromQuotation();
+        PayAdvance(first);
+
+        var list = await ListAsync();
+
+        Assert.False(list.Items.Single(item => item.Id == first.Id).WaitingAdvance);
+        Assert.True(list.Items.Single(item => item.Id == second.Id).WaitingAdvance);
+    }
+
+    [Theory]
+    [InlineData("true", true)]
+    [InlineData("TRUE", true)]
+    [InlineData("false", false)]
+    public async Task TheListFiltersByWaitingAdvance(string filter, bool expectedWaiting)
+    {
+        SeedPlan();
+        var waiting = ProjectFromQuotation();
+        var paid = ProjectFromQuotation();
+        PayAdvance(paid);
+
+        var list = await ListAsync(waiting: filter);
+
+        Assert.Equal([expectedWaiting ? waiting.Id : paid.Id], list.Items.Select(item => item.Id));
+        Assert.All(list.Items, item => Assert.Equal(expectedWaiting, item.WaitingAdvance));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task AnEmptyWaitingAdvanceFilterMeansNoFilter(string? filter)
+    {
+        SeedPlan();
+        var waiting = ProjectFromQuotation();
+        var paid = ProjectFromQuotation();
+        PayAdvance(paid);
+
+        var list = await ListAsync(waiting: filter);
+
+        Assert.Equivalent(new[] { waiting.Id, paid.Id }, list.Items.Select(item => item.Id));
+    }
+
+    [Fact]
+    public async Task TheWaitingAdvanceFilterCombinesWithTheStatus()
+    {
+        SeedPlan();
+        ProjectFromQuotation();
+        var paused = ProjectFromQuotation();
+        paused.Pause(Lina, Now);
+
+        var pausedAndWaiting = await ListAsync(status: "Paused", waiting: "true");
+        var activeAndNotWaiting = await ListAsync(status: "Active", waiting: "false");
+
+        // Esperar el anticipo no depende del estado: el proyecto pausado también lo espera.
+        Assert.Equal([paused.Id], pausedAndWaiting.Items.Select(item => item.Id));
+        Assert.True(Assert.Single(pausedAndWaiting.Items).WaitingAdvance);
+        Assert.Empty(activeAndNotWaiting.Items);
+    }
+
+    [Fact]
+    public async Task AnotherFilterValueFailsInItsField()
+    {
+        SeedPlan();
+        ProjectFromQuotation();
+
+        var failure = await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => ListAsync(waiting: "quizas"));
+
+        Assert.Equal("waitingAdvance", Assert.Single(failure.Errors).PropertyName);
+    }
+
+    [Fact]
+    public async Task AProjectWhosePlanIsMissingIsNotWaiting()
+    {
+        SeedPlan();
+        var quotationWithoutPlan = Guid.Parse("01900000-0000-7000-8000-0000000000f5");
+        var broken = ProjectFromQuotation(quotationWithoutPlan);
+        var waiting = ProjectFromQuotation();
+
+        var list = await ListAsync();
+
+        Assert.False(list.Items.Single(item => item.Id == broken.Id).WaitingAdvance);
+        Assert.True(list.Items.Single(item => item.Id == waiting.Id).WaitingAdvance);
     }
 
     [Fact]

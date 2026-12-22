@@ -444,9 +444,16 @@ public static class ProjectsEndpoints
         Guid tenantId, Guid id, Guid storyId, Guid entryId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(new DeleteTimeEntryCommand(tenantId, id, storyId, entryId), cancellationToken));
 
+    // waitingAdvance es un string y no un bool?: con bool? un valor que no es booleano lo rechaza el binder con 400, y el contrato dice 422
+    // validation.failed como status. El handler lo interpreta.
     private static async Task<IResult> ListProjectsAsync(
-        Guid tenantId, string? status, string? q, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
-        Results.Ok(await dispatcher.QueryAsync(new ListProjectsQuery(tenantId, status, q), cancellationToken));
+        Guid tenantId,
+        string? status,
+        string? q,
+        string? waitingAdvance,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new ListProjectsQuery(tenantId, status, q, waitingAdvance), cancellationToken));
 
     private static async Task<IResult> GetProjectAsync(
         Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
