@@ -16,6 +16,10 @@ public interface IDistributorInvitationService
     /// <summary>El resumen del link (D-20). 404 <c>not_found</c> si el token no existe, rotó o el distribuidor se borró.</summary>
     Task<InvitationSummaryDto> FindAsync(string token, CancellationToken cancellationToken);
 
+    /// <summary>El resumen de <see cref="FindAsync"/>; con la invitación pendiente exige además el correo invitado (403
+    /// <c>email_mismatch</c>). Es una sola lectura: el endpoint de aceptar la usa antes de registrar los términos.</summary>
+    Task<InvitationSummaryDto> FindForAcceptanceAsync(string token, string? accountEmail, CancellationToken cancellationToken);
+
     /// <summary>La invitación todavía aceptable: 404 → 410 <c>expired</c> → 409 <c>already_accepted</c>, en ese orden.</summary>
     Task<Distributor> RequirePendingAsync(string token, CancellationToken cancellationToken);
 
@@ -83,9 +87,25 @@ public sealed partial class DistributorInvitationService(
     // Cuántas veces se vuelve a leer si la marca pierde el guardado: cada derrota es otro guardado que confirmó en el medio.
     private const int StartRetries = 3;
 
-    public async Task<InvitationSummaryDto> FindAsync(string token, CancellationToken cancellationToken)
+    public async Task<InvitationSummaryDto> FindAsync(string token, CancellationToken cancellationToken) =>
+        await SummaryOfAsync(await FindByTokenAsync(token, cancellationToken), cancellationToken);
+
+    public async Task<InvitationSummaryDto> FindForAcceptanceAsync(
+        string token, string? accountEmail, CancellationToken cancellationToken)
     {
         var distributor = await FindByTokenAsync(token, cancellationToken);
+        // Sólo con la invitación pendiente: una vencida o ya aceptada devuelve su resumen y AcceptAsync responde el resultado
+        // repetido, 409 o 410, en vez de un 403.
+        if (distributor.InvitationState(clock.UtcNow) == InvitationViewState.Pending)
+        {
+            DistributorInvitedEmail.Ensure(distributor, accountEmail);
+        }
+
+        return await SummaryOfAsync(distributor, cancellationToken);
+    }
+
+    private async Task<InvitationSummaryDto> SummaryOfAsync(Distributor distributor, CancellationToken cancellationToken)
+    {
         var wholesalerName = await tenantDirectory.GetDisplayNameAsync(new TenantId(distributor.TenantId), cancellationToken);
 
         return new InvitationSummaryDto(

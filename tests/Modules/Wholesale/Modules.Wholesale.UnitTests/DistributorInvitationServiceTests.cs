@@ -851,6 +851,41 @@ public sealed class DistributorInvitationServiceTests
         Assert.Equal("expired", expired.Status);
     }
 
+    // Spec 598 D-3: el resumen para aceptar compara sólo con la invitación pendiente; una vencida o aceptada devuelve el suyo para
+    // que AcceptAsync responda el resultado repetido, 409 o 410.
+    [Fact]
+    public async Task FindForAcceptanceWithAnotherEmailIs403OnlyWhilePending()
+    {
+        foreach (var other in new string?[] { "otra@distri.co", null, " " })
+        {
+            var error = await Assert.ThrowsAsync<RequestForbiddenException>(() =>
+                Service().FindForAcceptanceAsync(_token, other, Ct));
+            Assert.Equal("wholesale.invitation.email_mismatch", error.Code);
+        }
+
+        var invited = await Service().FindForAcceptanceAsync(_token, " Ana@Distri.CO ", Ct);
+        Assert.Equal("pending", invited.Status);
+
+        await AcceptAsync(new NewTenantChoice(NewTenantData));
+        var accepted = await Service().FindForAcceptanceAsync(_token, "otra@distri.co", Ct);
+        Assert.Equal("accepted", accepted.Status);
+
+        _world.Clock.UtcNow = DistributorWorld.Now.AddDays(4);
+        var unknown = await Assert.ThrowsAsync<ResourceNotFoundException>(() =>
+            Service().FindForAcceptanceAsync(InvitationTokens.Generate(), "otra@distri.co", Ct));
+        Assert.Equal("wholesale.invitation.not_found", unknown.Code);
+    }
+
+    [Fact]
+    public async Task FindForAcceptanceOfAnExpiredInvitationWithAnotherEmailReturnsItsSummary()
+    {
+        _world.Clock.UtcNow = DistributorWorld.Now.AddDays(4);
+
+        var summary = await Service().FindForAcceptanceAsync(_token, "otra@distri.co", Ct);
+
+        Assert.Equal("expired", summary.Status);
+    }
+
     [Fact]
     public async Task RequirePendingReturnsTheInvitationWhilePending()
     {
