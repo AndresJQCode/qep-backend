@@ -106,6 +106,57 @@ public sealed class TimeEntryTests
         Assert.Equal(2, entry.Version);
     }
 
+    private static TimeEntry LongTimerEntry(Project project)
+    {
+        var timer = project.StartTimer(Hu1(project), Walter, Now);
+        return timer.Stop(Now.AddMinutes(1500), Today);
+    }
+
+    [Fact]
+    public void EditingATimerEntryOver1440KeepingItsMinutesOnlyChangesTheNote()
+    {
+        var project = Create();
+        var entry = LongTimerEntry(project);
+
+        var changed = project.EditTimeEntry(entry, new TimeEntryValues(Today, 1500, "Taller largo"), Today, Now.AddDays(2));
+
+        Assert.Equal([TimeEntryField.Note], changed);
+        Assert.Equal(1500, entry.Minutes);
+        Assert.Equal("Taller largo", entry.Note);
+        Assert.Equal(TimeEntrySource.Timer, entry.Source);
+        Assert.Equal(2, entry.Version);
+    }
+
+    [Theory]
+    [InlineData(true, 1501)]
+    [InlineData(false, 1441)]
+    public void EditingTheMinutesOutsideOneTo1440IsValidationFailedOnMinutes(bool timer, int minutes)
+    {
+        var project = Create();
+        var entry = timer ? LongTimerEntry(project) : project.LogTime(Hu1(project), Walter, new TimeEntryValues(Today, 90, null), Today, Now);
+        var before = entry.Minutes;
+
+        var error = Assert.Throws<ProjectsDomainException>(
+            () => project.EditTimeEntry(entry, new TimeEntryValues(Today, minutes, null), Today, Now.AddDays(2)));
+
+        Assert.Equal("validation.failed", error.Code);
+        Assert.Equal(["Registra entre 1 y 1440 minutos."], error.FieldErrors["Minutes"]);
+        Assert.Equal(before, entry.Minutes);
+        Assert.Equal(1, entry.Version);
+    }
+
+    [Fact]
+    public void ATimerEntryOver1440CanBeBroughtTo1440()
+    {
+        var project = Create();
+        var entry = LongTimerEntry(project);
+
+        var changed = project.EditTimeEntry(entry, new TimeEntryValues(Today, 1440, null), Today, Now.AddDays(2));
+
+        Assert.Equal([TimeEntryField.Minutes], changed);
+        Assert.Equal(1440, entry.Minutes);
+    }
+
     [Fact]
     public void EveryTimeWriteOnAPausedProjectIs422PausedBeforeTheDateRule()
     {

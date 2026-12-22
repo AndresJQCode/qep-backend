@@ -30,8 +30,12 @@ public sealed record TimeEntryValues(DateOnly Date, int Minutes, string? Note);
 /// </summary>
 public sealed class TimeEntry
 {
-    /// <summary>El tope de la entrada a mano. Un registro del cronómetro no lo tiene: guarda los minutos reales.</summary>
+    /// <summary>El tope de lo que una persona escribe (entrada a mano y minutos nuevos de una edición). Un registro del cronómetro no lo tiene:
+    /// guarda los minutos reales, y al editarlo esos minutos pasan mientras nadie los cambie (<see cref="Edit"/>).</summary>
     public const int MaxManualMinutes = 1440;
+
+    /// <summary>El mensaje del 422 de minutos fuera de 1 a <see cref="MaxManualMinutes"/>; lo comparten el validador de Application y el dominio.</summary>
+    public const string MinutesRangeMessage = "Registra entre 1 y 1440 minutos.";
 
     public const int NoteMaxLength = 500;
 
@@ -114,12 +118,15 @@ public sealed class TimeEntry
     }
 
     /// <summary>Aplica fecha, minutos y nota. Devuelve los campos que cambiaron, en el orden de <see cref="TimeEntryField"/>; sin cambios no
-    /// toca nada. <see cref="Source"/> no cambia: un registro del cronómetro editado sigue siendo <c>Timer</c>. Falla antes de tocar nada.</summary>
+    /// toca nada. <see cref="Source"/> no cambia: un registro del cronómetro editado sigue siendo <c>Timer</c>. Falla antes de tocar nada.
+    /// Los minutos que llegan <b>iguales</b> a los guardados se aceptan sin mirar el tope (así se corrige la nota de un registro del cronómetro
+    /// de más de 1440 minutos sin inventar minutos); si <b>cambian</b>, quedan entre 1 y <see cref="MaxManualMinutes"/>, o es 422
+    /// <c>validation.failed</c> en <c>minutes</c>. La regla no mira <see cref="Source"/>: un registro a mano nunca guarda más del tope.</summary>
     internal List<TimeEntryField> Edit(TimeEntryValues values, DateOnly today, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(values);
         EnsureNotFuture(values.Date, today);
-        var newMinutes = RequireManualMinutes(values.Minutes);
+        var newMinutes = values.Minutes == Minutes ? Minutes : RequireEditedMinutes(values.Minutes);
         var newNote = NormalizeNote(values.Note);
         var changed = new List<TimeEntryField>();
         if (Date != values.Date)
@@ -168,6 +175,19 @@ public sealed class TimeEntry
         {
             throw new ArgumentOutOfRangeException(
                 nameof(minutes), minutes, $"A manual time entry has 1 to {MaxManualMinutes} minutes.");
+        }
+
+        return minutes;
+    }
+
+    private static int RequireEditedMinutes(int minutes)
+    {
+        if (minutes is < 1 or > MaxManualMinutes)
+        {
+            throw new ProjectsDomainException(
+                ProjectsErrorCodes.ValidationFailed,
+                $"An edited time entry has 1 to {MaxManualMinutes} minutes.",
+                new Dictionary<string, string[]>(StringComparer.Ordinal) { ["Minutes"] = [MinutesRangeMessage] });
         }
 
         return minutes;
