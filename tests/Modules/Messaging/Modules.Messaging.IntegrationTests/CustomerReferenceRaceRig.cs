@@ -94,4 +94,31 @@ internal static class CustomerReferenceRaceRig
         await ExecuteAsync(f.ConnectionString, "UPDATE messaging.campaigns SET audience_frozen_at = now() WHERE id = @id", ("id", campaignId));
         return campaignId;
     }
+
+    /// <summary>Un destinatario en reintento: su conversación y su mensaje.</summary>
+    public sealed record RetriedRecipient(Guid RecipientId, Guid ConversationId, Guid MessageId);
+
+    /// <summary>Un destinatario de campaña que ya tiene su mensaje y su conversación (Meta no lo entregó la primera vez) y está <c>Pending</c> otra
+    /// vez, para que el despacho lo reenvíe por el camino que reusa los dos. La conversación es del cliente y el mensaje quedó <c>Failed</c>, sin
+    /// confirmar.</summary>
+    public static async Task<RetriedRecipient> SeedRetriedRecipientAsync(Fixture f, Guid customerId)
+    {
+        var conversationId = await SeedConversationAsync(f.Factory, f.Tenant.TenantId, f.ConnectionId, WaId);
+        await ExecuteAsync(f.ConnectionString, "UPDATE messaging.conversations SET customer_id = @customerId WHERE id = @id",
+            ("customerId", customerId), ("id", conversationId));
+        var campaignId = await LaunchCampaignAsync(f, customerId);
+        var recipientId = Guid.CreateVersion7();
+        var messageId = Guid.CreateVersion7();
+        await ExecuteAsync(f.ConnectionString,
+            """
+            INSERT INTO messaging.messages (id, conversation_id, tenant_id, connection_id, occurred_at, direction, kind, status, client_id, created_at)
+            VALUES (@message, @conversation, @tenant, @connection, now(), 2, 1, 4, @recipient, now());
+            INSERT INTO messaging.campaign_recipients (id, campaign_id, tenant_id, customer_id, customer_name, wa_id, status, attempts, next_attempt_at,
+                message_id, conversation_id)
+            VALUES (@recipient, @campaign, @tenant, @customer, 'Laura', @wa, 'Pending', 1, now() - interval '1 hour', @message, @conversation);
+            """,
+            ("message", messageId), ("conversation", conversationId), ("tenant", f.Tenant.TenantId), ("connection", f.ConnectionId),
+            ("recipient", recipientId), ("campaign", campaignId), ("customer", customerId), ("wa", WaId));
+        return new RetriedRecipient(recipientId, conversationId, messageId);
+    }
 }

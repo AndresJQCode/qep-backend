@@ -449,4 +449,25 @@ public sealed class CustomerMergeRaceTests
         Assert.Equal(0L, await CountAsync(m.F.ConnectionString,
             "SELECT count(*) FROM messaging.conversations WHERE customer_id = @id", ("id", m.Merged)));
     }
+
+    /// <summary>El reintento de un destinatario que ya tiene su mensaje y su conversación (la del fusionado) es el único candado que
+    /// <c>CampaignDispatchStore</c> toma por su cuenta: la fusión confirma mientras espera, y el reintento sigue con el que queda. Sale
+    /// <c>Sent</c> con el mismo mensaje y la misma conversación, ya del que queda, y un solo envío a Meta.</summary>
+    [Fact]
+    public async Task ARetriedCampaignRecipientMergedMidwayIsSentInTheSameConversation()
+    {
+        await using var lease = await RentAsync();
+        using var m = await ArrangeMergeAsync(lease.Database);
+        var (recipientId, conversationId, messageId) = await SeedRetriedRecipientAsync(m.F, m.Merged);
+        m.F.Factory.MetaHandler.Respond("/111/messages", HttpStatusCode.OK, """{"messaging_product":"whatsapp","messages":[{"id":"wamid.retry.live"}]}""");
+
+        await RaceAsync(m, () => DrainCampaignsAsync(m.F.Factory));
+
+        Assert.Equal($"Sent|{messageId}|{conversationId}", await ScalarAsync<string>(m.F.ConnectionString,
+            "SELECT status || '|' || message_id || '|' || conversation_id FROM messaging.campaign_recipients WHERE id = @id", ("id", recipientId)));
+        Assert.Equal(m.Survivor.ToString(), await ConversationCustomerOfAsync(m, conversationId));
+        Assert.Equal(0L, await CountAsync(m.F.ConnectionString,
+            "SELECT count(*) FROM messaging.conversations WHERE customer_id = @id", ("id", m.Merged)));
+        Assert.Single(m.F.Factory.MetaHandler.Requests, request => request.Uri!.AbsolutePath.EndsWith("/messages", StringComparison.Ordinal));
+    }
 }
