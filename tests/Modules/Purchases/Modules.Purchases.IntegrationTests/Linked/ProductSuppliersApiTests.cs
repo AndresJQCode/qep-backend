@@ -673,6 +673,114 @@ public sealed class ProductSuppliersApiTests(SharedPurchasesHost host) : IClassF
         Assert.Equal((link.Version, link.UnitCost), (after.Version, after.UnitCost));
     }
 
+    // ----- Confirmar una orden externa -----
+
+    // Lo que Catalog guarda de esas variantes (su fila, y sus costos si los hay), para probar que confirmar no lo toca.
+    private async Task<string> CatalogFingerprintAsync(params Guid[] variantIds)
+    {
+        var fingerprints = new List<string>();
+        foreach (var variantId in variantIds)
+        {
+            fingerprints.Add(await FingerprintAsync("catalog.product_variants", $"id = '{variantId}'"));
+            fingerprints.Add(await FingerprintAsync("catalog.product_variant_costs", $"row_data::text LIKE '%{variantId}%'"));
+        }
+
+        return string.Join('|', fingerprints);
+    }
+
+    // CA-3: confirmar una orden externa deja el costo confirmado en el vínculo (y lo crea si faltaba); el costo del producto en
+    // Catalog no cambia.
+    [Fact]
+    public async Task ConfirmingAnExternalOrderUpdatesTheLinkAndNotTheProduct()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        var buyerTenant = world.BuyerTenant.TenantId;
+        var linked = await CreateVariantAsync(world.Buyer, buyerTenant, "SEG-008", "Guante nitrilo M (par)", null);
+        var missing = await CreateVariantAsync(world.Buyer, buyerTenant, "SEG-009", "Guante nitrilo L (par)", null);
+        var supplierId = await CreateSupplierAsync(world.Buyer, buyerTenant, "Textiles Andinos");
+        await LinkedPurchasesHarness.EnsureCreatedAsync(
+            await LinkedPurchasesHarness.PostLinkAsync(world.Buyer, buyerTenant, ExternalBody(supplierId, linked, "TA-10", 9000m)));
+        var catalogBefore = await CatalogFingerprintAsync(linked, missing);
+        var linkBefore = Assert.Single((await ListAsync(world.Buyer, buyerTenant, await ProductOfAsync(linked))).Items);
+        var draft = await CreateOrderAsync(
+            world.Buyer, buyerTenant, OrderBody(supplierId, (linked, 5m, 9000m), (missing, 2m, 4000m)));
+        var sent = await TransitionAsync(world.Buyer, buyerTenant, draft, "send");
+
+        var response = await WriteAsync(
+            world.Buyer,
+            HttpMethod.Post,
+            $"{OrderUrl(buyerTenant, sent.Id)}/confirm",
+            sent.Version,
+            ConfirmBody(
+                (sent.Lines.Single(line => line.VariantId == linked).Id, 5m, 9500m),
+                (sent.Lines.Single(line => line.VariantId == missing).Id, 2m, 4100m)));
+
+        Assert.True(response.IsSuccessStatusCode, await BodyAsync(response));
+        var (evidence, updatedBody) = await GetAsync(
+            world.Buyer, buyerTenant, await ProductOfAsync(linked), "ProductSuppliers_costo_confirmado_200.json");
+        Assert.Equal(HttpStatusCode.OK, evidence.StatusCode);
+        var updated = Assert.Single(updatedBody!.Items);
+        // El código que escribió una persona se conserva: sólo cambia el costo.
+        Assert.Equal(
+            ("TA-10", 9500m, "COP", true, linkBefore.Version + 1),
+            (updated.SupplierCode, updated.UnitCost, updated.Currency, updated.IsPreferred, updated.Version));
+        // El producto que no tenía vínculo lo recibe, sin código y preferido por ser el primero de su variante.
+        var created = Assert.Single((await ListAsync(world.Buyer, buyerTenant, await ProductOfAsync(missing))).Items);
+        Assert.Equal(((string?)null, 4100m, "COP", true), (created.SupplierCode, created.UnitCost, created.Currency, created.IsPreferred));
+        Assert.Equal(supplierId, created.Supplier.Id);
+        Assert.Equal(catalogBefore, await CatalogFingerprintAsync(linked, missing));
+    }
+
+    // La orden confirmada con una línea rechazada no toca el vínculo de esa línea.
+    [Fact]
+    public async Task ARejectedLineKeepsItsLinkAsItWas()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        var buyerTenant = world.BuyerTenant.TenantId;
+        var variantId = await CreateVariantAsync(world.Buyer, buyerTenant, "SEG-008", "Guante nitrilo M (par)", null);
+        var supplierId = await CreateSupplierAsync(world.Buyer, buyerTenant, "Textiles Andinos");
+        await LinkedPurchasesHarness.EnsureCreatedAsync(
+            await LinkedPurchasesHarness.PostLinkAsync(world.Buyer, buyerTenant, ExternalBody(supplierId, variantId, "TA-10", 9000m)));
+        var before = Assert.Single((await ListAsync(world.Buyer, buyerTenant, await ProductOfAsync(variantId))).Items);
+        var draft = await CreateOrderAsync(world.Buyer, buyerTenant, OrderBody(supplierId, (variantId, 5m, 9000m)));
+        var sent = await TransitionAsync(world.Buyer, buyerTenant, draft, "send");
+
+        var response = await WriteAsync(
+            world.Buyer,
+            HttpMethod.Post,
+            $"{OrderUrl(buyerTenant, sent.Id)}/confirm",
+            sent.Version,
+            ConfirmBody((sent.Lines[0].Id, 0m, 9900m)));
+
+        Assert.True(response.IsSuccessStatusCode, await BodyAsync(response));
+        var row = Assert.Single((await ListAsync(world.Buyer, buyerTenant, await ProductOfAsync(variantId))).Items);
+        Assert.Equal((before.UnitCost, before.Version), (row.UnitCost, row.Version));
+    }
+
+    // CA-3: el otro camino que confirma una orden externa. Con el ajuste «confirmar al enviar» encendido, enviar crea el vínculo.
+    [Fact]
+    public async Task ConfirmingOnSendCreatesTheLink()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        var buyerTenant = world.BuyerTenant.TenantId;
+        var variantId = await CreateVariantAsync(world.Buyer, buyerTenant, "SEG-008", "Guante nitrilo M (par)", null);
+        var supplierId = await CreateSupplierAsync(world.Buyer, buyerTenant, "Textiles Andinos");
+        using (var settings = CreateClient(
+            Factory, world.BuyerTenant.SubjectId, buyerTenant, PurchasesPermissions.OrderRead, PurchasesPermissions.SettingsManage))
+        {
+            var enabled = await settings.PutAsJsonAsync(
+                $"/api/v1/tenants/{buyerTenant}/purchases/settings", new { autoConfirmOnSend = true, version = 0 }, Ct);
+            Assert.Equal(HttpStatusCode.OK, enabled.StatusCode);
+        }
+
+        var draft = await CreateOrderAsync(world.Buyer, buyerTenant, OrderBody(supplierId, (variantId, 3m, 7000m)));
+        var confirmed = await TransitionAsync(world.Buyer, buyerTenant, draft, "send");
+
+        Assert.Equal("Confirmed", confirmed.Status);
+        var row = Assert.Single((await ListAsync(world.Buyer, buyerTenant, await ProductOfAsync(variantId))).Items);
+        Assert.Equal(((string?)null, 7000m, "COP", true, supplierId), (row.SupplierCode, row.UnitCost, row.Currency, row.IsPreferred, row.Supplier.Id));
+    }
+
     // Aprueba una orden del mayorista y deja que Compras procese el evento: la orden queda confirmada.
     private static async Task<PurchaseOrderDetailDto> SendAndApproveAsync(
         LinkedPurchasesHarness.LinkedWorld world, params (Guid VariantId, decimal Quantity)[] lines)

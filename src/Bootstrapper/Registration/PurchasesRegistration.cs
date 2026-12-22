@@ -89,6 +89,8 @@ internal static class PurchasesRegistration
         // El único que decide el preferido automático (el primer vínculo de una variante): el alta, vincular una línea, completar un
         // pendiente al confirmar y el costo confirmado de una orden externa lo llaman.
         services.AddScoped<Modules.Purchases.Application.SupplierProductPreference>();
+        // El costo confirmado de una orden externa va al vínculo: lo llaman los dos caminos que la confirman (a mano y al enviar).
+        services.AddScoped<Modules.Purchases.Application.SupplierCostRecorder>();
         services.AddScoped<
             ICommandHandler<Modules.Purchases.Application.UpdateSupplierProductCommand, Modules.Purchases.Application.ProductSuppliersDto>,
             Modules.Purchases.Application.UpdateSupplierProductHandler>();
