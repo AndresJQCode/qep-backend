@@ -56,42 +56,80 @@ internal sealed partial class HrBirthdayDeliveryProcessor(
         // The lease end doubles as this pass's ownership token: a replica that takes a row over after the lease expired writes its own
         // value, and the token check before sending sees it. Truncated to microseconds, the precision Postgres stores, so it compares.
         var leaseEnd = ToMicroseconds((now + Lease).ToUniversalTime());
-        var claimed = await ClaimAsync(now, leaseEnd, cancellationToken);
-        foreach (var id in claimed)
+        // Tenants with a requested deletion found in this pass: their rows stay pending until the purger deletes them, and being the
+        // oldest they would fill every batch (the claim orders by created_at) and starve the other tenants. They are left out of the claim,
+        // before the LIMIT. Not kept between passes: it is asked again each time, without cache.
+        var excluded = new HashSet<Guid>();
+        while (true)
         {
-            try
+            var claimed = await ClaimAsync(now, leaseEnd, [.. excluded], cancellationToken);
+            var grew = false;
+            foreach (var (id, tenantId) in claimed)
             {
-                await ProcessAsync(id, now, leaseEnd, cancellationToken);
+                try
+                {
+                    if (excluded.Contains(tenantId))
+                    {
+                        continue;
+                    }
+
+                    // Deletion guard (rule "La guarda de eliminación", in tenancy-y-servicios.md): it writes nothing, not even
+                    // Release(). The row keeps its lease until the purger deletes it. It goes before the attempts check (in ProcessAsync), or
+                    // the row would end Failed on its fourth claim.
+                    if (await deletionState.IsDeletionRequestedAsync(tenantId, cancellationToken))
+                    {
+                        grew |= excluded.Add(tenantId);
+                        continue;
+                    }
+
+                    await ProcessAsync(id, now, leaseEnd, cancellationToken);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception exception)
+                {
+                    LogRowFailed(logger, id, exception);
+                }
+                finally
+                {
+                    dbContext.ChangeTracker.Clear();
+                }
             }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+
+            // A full batch with a new tenant to leave out may hide rows of the others behind it: claim again. It ends because every lap
+            // needs one more tenant in the list. The count is the last claim's, which is the one that says whether there is more work.
+            if (!grew || claimed.Count < BatchSize)
             {
-                throw;
-            }
-            catch (Exception exception)
-            {
-                LogRowFailed(logger, id, exception);
-            }
-            finally
-            {
-                dbContext.ChangeTracker.Clear();
+                return claimed.Count;
             }
         }
+    }
 
-        return claimed.Count;
+    private sealed class ClaimedRow
+    {
+        public Guid Id { get; set; }
+
+        public Guid TenantId { get; set; }
+
+        public void Deconstruct(out Guid id, out Guid tenantId) => (id, tenantId) = (Id, TenantId);
     }
 
     // The attempt is counted at claim time, so a row that crashes the worker every time cannot loop forever.
-    private async Task<IReadOnlyList<Guid>> ClaimAsync(DateTimeOffset now, DateTimeOffset leaseEnd, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<ClaimedRow>> ClaimAsync(
+        DateTimeOffset now, DateTimeOffset leaseEnd, Guid[] excludedTenants, CancellationToken cancellationToken)
     {
         var utcNow = now.ToUniversalTime();
         return await dbContext.Database
-            .SqlQuery<Guid>(
+            .SqlQuery<ClaimedRow>(
                 $"""
                 UPDATE notifications.hr_birthday_deliveries SET claimed_until = {leaseEnd}, attempts = attempts + 1
                 WHERE id IN (SELECT id FROM notifications.hr_birthday_deliveries
                              WHERE status = 'Pending' AND (claimed_until IS NULL OR claimed_until < {utcNow})
+                               AND tenant_id <> ALL({excludedTenants})
                              ORDER BY created_at LIMIT {BatchSize} FOR UPDATE SKIP LOCKED)
-                RETURNING id AS "Value"
+                RETURNING id AS "Id", tenant_id AS "TenantId"
                 """)
             .ToListAsync(cancellationToken);
     }
@@ -102,14 +140,6 @@ internal sealed partial class HrBirthdayDeliveryProcessor(
         // A batch is processed one row at a time; by the time this row's turn comes its lease may have expired and another replica may
         // have taken it (or finished it). Whatever this pass would write then would overwrite that replica's work.
         if (delivery.Status != HrBirthdayDeliveryStatus.Pending || delivery.ClaimedUntil != leaseEnd)
-        {
-            return;
-        }
-
-        // The checks run in this order: status and lease, deletion guard, attempts. The guard (rule "La guarda de eliminación", in
-        // tenancy-y-servicios.md) writes nothing, not even Release(): the row keeps its lease until the purger deletes it. It goes before
-        // the attempts check, or the row would end Failed on its fourth claim.
-        if (await deletionState.IsDeletionRequestedAsync(delivery.TenantId, cancellationToken))
         {
             return;
         }
