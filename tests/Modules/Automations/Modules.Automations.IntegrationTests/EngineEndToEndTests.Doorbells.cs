@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Net;
 using static Modules.Automations.IntegrationTests.AutomationsApiHarness;
 
 namespace Modules.Automations.IntegrationTests;
@@ -42,26 +41,37 @@ public sealed partial class EngineEndToEndTests
             });
 
             // Calentamiento: el primer entrante sincroniza al worker. Si su primera vuelta llegó a esperar antes de que terminara
-            // la suscripción (el semáforo de suscripción ocupado), esa vuelta espera el intervalo completo y, pasado éste, procesa la
-            // fila y se suscribe; si ya estaba suscrito, lo despierta el timbre. Las dos son legítimas, así que el plazo es largo
-            // (más que el intervalo más el arranque) y no se mide nada todavía.
-            await InboundFromAsync(f, WaId, "w1");
+            // la suscripción (Listen la lanzó y sigue en curso), esa llamada la termina durante la espera, que dura el intervalo
+            // completo; pasado éste el worker procesa la fila. El worker sólo se suscribe él mismo si la de Listen falló. Lo mismo
+            // pasa si Valkey aún no ha conectado: WaitAsync espera el intervalo. Si ya estaba suscrito, lo despierta el timbre. Las
+            // dos son legítimas, así que el plazo es largo (más que el intervalo más el arranque) y no se mide nada todavía.
+            await InboundAsync(f, "w1", "Hola");
             await WaitForSendsAsync(f, 2, WarmUpDeadline, "calentamiento");
+            // El envío ocurre antes de que la unidad de trabajo confirme la fila: se espera a que quede confirmada para que la
+            // vuelta no siga en curso al medir (un verde falso, porque el segundo entrante lo recogería esa misma vuelta).
+            await WaitForOutcomesAsync(f, "started", WarmUpDeadline, "calentamiento");
 
-            // El worker procesó una fila: al terminar esa vuelta vuelve a esperar ya suscrito, con la red de seguridad (15 s) recién
-            // reiniciada y el intervalo (20 s) sin usarse. Los 2 s dejan que acabe la vuelta que envió la respuesta: un entrante que
-            // llegara con ella en curso lo recogería esa misma vuelta, sin timbre. El segundo contacto se mide con un plazo (5 s)
-            // menor que la red y que el intervalo: sólo el timbre puede responder dentro de él.
+            // El worker procesó la fila y la confirmó: ya sólo le queda el último reclamo, vacío, de la vuelta, tras el cual vuelve a
+            // esperar ya suscrito, con la red de seguridad (15 s) recién reiniciada y el intervalo (20 s) sin usarse. Los 2 s dejan
+            // que acabe ese reclamo vacío: un entrante que llegara con él en curso lo recogería esa misma vuelta, sin timbre. El
+            // segundo contacto se mide con un plazo (5 s) menor que la red y que el intervalo: sólo el timbre puede responder dentro
+            // de él.
             await Task.Delay(TimeSpan.FromSeconds(2), Ct);
-            await InboundFromAsync(f, SecondWaId, "w2");
+            await InboundAsync(f, "w2", "Hola", waId: SecondWaId);
             await WaitForSendsAsync(f, 4, Deadline, "medida");
         }
 
-        private static async Task InboundFromAsync(Fixture f, string waId, string wamid)
+        private static async Task WaitForOutcomesAsync(Fixture f, string expected, TimeSpan deadline, string phase)
         {
-            var response = await PostWebhookAsync(f.Anonymous, Payloads.InboundText(PhoneNumberId, waId, wamid, Timestamp(wamid), "Hola"));
-            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-            await DrainDeliveriesAsync(f.Host);
+            var stopwatch = Stopwatch.StartNew();
+            var outcomes = await OutcomesAsync(f);
+            while (outcomes != expected && stopwatch.Elapsed < deadline)
+            {
+                await Task.Delay(100, Ct);
+                outcomes = await OutcomesAsync(f);
+            }
+
+            Assert.True(outcomes == expected, $"La fila no quedó confirmada como «{expected}» en {stopwatch.Elapsed} ({phase}): «{outcomes}».");
         }
 
         private static async Task WaitForSendsAsync(Fixture f, int expected, TimeSpan deadline, string phase)
