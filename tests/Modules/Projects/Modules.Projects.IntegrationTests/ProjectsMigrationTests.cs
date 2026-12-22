@@ -117,6 +117,23 @@ public sealed class ProjectsMigrationTests
         Assert.DoesNotContain(operations, operation => operation is DropTableOperation or DropColumnOperation or AlterColumnOperation or SqlOperation);
     }
 
+    /// <summary>La migración <c>AddTimerRunningLongNotice</c> (spec 2026-12-20, rebanada 8): su <c>Up</c> sólo agrega una columna nullable al
+    /// cronómetro. No borra, no convierte ni pisa ningún valor: las filas que ya existen quedan con <c>NULL</c> («no avisado»).</summary>
+    [Fact]
+    public void TheRunningLongNoticeUpOnlyAddsOneNullableColumn()
+    {
+        var operations = new AddTimerRunningLongNotice().UpOperations;
+
+        var column = Assert.IsType<AddColumnOperation>(Assert.Single(operations));
+        Assert.Equal("project_story_timers", column.Table);
+        Assert.Equal("projects", column.Schema);
+        Assert.Equal("running_long_notified_at", column.Name);
+        Assert.True(column.IsNullable);
+        Assert.DoesNotContain(
+            operations,
+            operation => operation is DropTableOperation or DropColumnOperation or AlterColumnOperation or CreateTableOperation or SqlOperation);
+    }
+
     /// <summary>Las columnas que asigna el <c>SET</c> del <c>UPDATE</c>, sin el prefijo del alias.</summary>
     private static string[] SetColumns(string sql)
     {

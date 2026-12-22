@@ -18,6 +18,8 @@ internal static class WholesaleRegistration
     internal static IServiceCollection AddWholesaleModule(this IServiceCollection services)
     {
         services.AddScoped<Modules.Wholesale.Application.IWholesalePriceLists, WholesalePriceLists>();
+        // Spec 2026-12-18: al prender Mayorista, un tenant sin ninguna lista de precios recibe «Lista base».
+        services.AddScoped<Modules.Tenancy.Application.ITenantModulesActivated, WholesaleBasePriceListActivation>();
 
         // Wholesale, spec 2026-11-17. A mano: un handler olvidado responde 500.
         // Spec 2026-11-22: las listas pasaron a Catalog; queda la vista previa del distribuidor.

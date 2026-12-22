@@ -6,6 +6,7 @@ using Modules.Support.Application;
 using Modules.Support.Domain;
 using Modules.Support.Infrastructure.Messaging;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Support.IntegrationTests.SupportApiHarness;
 
 namespace Modules.Support.IntegrationTests;
@@ -267,7 +268,7 @@ public sealed class SupportProjectQuotationEventsConsumerTests(SupportHostWithou
     public async Task AnEventOfATenantBeingDeletedIsProcessedWithoutEffect()
     {
         var world = await StartAsync();
-        await RequestTenantDeletionAsync(world.Factory, world.TenantId);
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(world.Factory.Services, world.TenantId);
 
         var messages = new[] { await DeliverAsync(world, Started), await DeliverAsync(world, Submitted) };
 

@@ -39,6 +39,25 @@ internal static class SupportTicketRules
     }
 
     /// <summary>
+    /// El candado del cliente cuando no lo eligió nadie (formulario público y alta desde conversación): <c>false</c> si ya no se puede
+    /// vincular porque una fusión o un borrado confirmó después de resolverlo, y el ticket sigue sin cliente como con uno inactivo. El
+    /// alta manual, donde lo elige el asesor, llama a la unidad de trabajo y responde 422.
+    /// </summary>
+    public static async Task<bool> TryHoldCustomerAsync(
+        ISupportUnitOfWork unitOfWork, Guid tenantId, Guid customerId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await unitOfWork.HoldCustomerReferenceAsync(tenantId, customerId, cancellationToken);
+            return true;
+        }
+        catch (SupportDomainException exception) when (exception.Code == SupportErrorCodes.CustomerNotFound)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Plan D14: vincular un cliente exige el módulo <c>customers</c> (403 <c>tenancy.module_not_enabled</c>) y un cliente activo del
     /// tenant (422 <c>customer_not_found</c> / <c>customer_inactive</c>; un fusionado está inactivo). La existencia se vuelve a
     /// comprobar al guardar, con el candado del cliente (<c>CustomerReferenceWrites</c>): un borrado que gane la carrera sale como

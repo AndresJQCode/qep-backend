@@ -8,8 +8,8 @@ using Modules.Quotations.Domain;
 using Modules.Quotations.Infrastructure.Messaging;
 using Modules.Quotations.Infrastructure.Persistence;
 using Modules.Support.Application;
-using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
+using Qep.Testing;
 using static Modules.Quotations.IntegrationTests.ProjectQuotationPlanApiTests;
 using static Modules.Quotations.IntegrationTests.ProjectQuotationTasksApiTests;
 using static Modules.Quotations.IntegrationTests.QuotationsApiHarness;
@@ -351,12 +351,7 @@ public sealed class QuotationsSupportEventsConsumerTests(SharedQuotationsHost sh
         await ReassignAsync(setup, taskId, setup.CamilaId);
         var before = await StoredAsync(setup.Factory, created.Id);
         Assert.Equal(setup.TomasId, before.EstimatorId);
-        await using (var deletionScope = setup.Factory.Services.CreateAsyncScope())
-        {
-            deletionScope.ServiceProvider.GetRequiredService<ITenantDeletionRepository>().Add(TenantDeletion.Request(
-                new Modules.Tenancy.Domain.TenantId(setup.TenantId), "quotations-api-tests", "Quotations API Tests", null, Guid.CreateVersion7(), DateTimeOffset.UtcNow));
-            await deletionScope.ServiceProvider.GetRequiredService<ITenancyUnitOfWork>().SaveChangesAsync(Ct);
-        }
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(setup.Factory.Services, setup.TenantId);
 
         await DrainAsync(setup.Factory);
 

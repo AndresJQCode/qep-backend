@@ -57,6 +57,21 @@ public sealed class StoreOrdersAdapterTests
         Assert.DoesNotContain("Product is inactive", entry.Message, StringComparison.Ordinal);
     }
 
+    // La tienda vuelve a resolver al cliente cuando el motor dice que el suyo ya no sirve (fusión en medio); con cualquier otro rechazo, no.
+    [Theory]
+    [InlineData("order.order.client_not_found", true)]
+    [InlineData("order.order.client_inactive", true)]
+    [InlineData("quotation.item.product_inactive", false)]
+    public async Task ARejectionOfTheCustomerOnCreateIsMarkedForANewResolution(string engineCode, bool customerUnavailable)
+    {
+        var adapter = Adapter(new ThrowingGateway(new QuotationsDomainException(engineCode, "Rejected")), new RecordingLogger());
+
+        var error = await Assert.ThrowsAsync<StoreDomainException>(() => adapter.CreateAsync(Draft(), Ct));
+
+        Assert.Equal(StoreErrorCodes.LineUnavailable, error.Code);
+        Assert.Equal(customerUnavailable, error.CustomerUnavailable);
+    }
+
     [Fact]
     public async Task CreateHandsTheBuyerAccountToTheGateway()
     {

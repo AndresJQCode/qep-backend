@@ -33,12 +33,21 @@ public static class ProjectsInfrastructureExtensions
         services.AddScoped<IProjectsUnitOfWork, ProjectsUnitOfWork>();
         services.AddScoped<IProjectsAuditPublisher, ProjectsAuditPublisher>();
         services.AddScoped<IProjectStoryTimeProbe, ProjectStoryTimeProbe>();
+        services.AddScoped<TimerRunningLongStore>();
+        services.AddScoped<TimerRunningLongEventPublisher>();
 
         // Retención de usuarios: no se borra a quien es responsable o dejó actividad (retención de usuarios, IUserReferenceProbe).
         services.AddScoped<IUserReferenceProbe, ProjectsUserReferenceProbe>();
 
         // Lo de la empresa que se elimina (tenancy-y-servicios.md, «Eliminar una empresa»).
         services.AddScoped<ITenantDataPurger, ProjectsTenantDataPurger>();
+
+        // Spec 2026-12-20 (rebanada 8): el aviso del cronómetro que lleva 8 horas corriendo. Projects:Workers:Enabled lo apaga (las pruebas).
+        services.AddOptions<ProjectsWorkerOptions>().Bind(configuration.GetSection(ProjectsWorkerOptions.SectionName));
+        if (configuration.GetValue($"{ProjectsWorkerOptions.SectionName}:Enabled", true))
+        {
+            services.AddHostedService<ProjectsTimerRunningLongWorker>();
+        }
 
         return services;
     }

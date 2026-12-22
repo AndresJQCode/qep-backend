@@ -6785,12 +6785,13 @@ categoría `Shipping`. Recogidas, despachos agrupados, conciliación del recaudo
 **Contrato.** Es el legacy de Coordinadora, el mismo con el que se regenera `coordinadora-cities.json` (ver [Nombres de ciudad de
 Coordinadora](#nombres-de-ciudad-de-coordinadora)): los dos servidores hablan **JSON-RPC 2.0** por `POST` con `application/json`: el AGS
 (`ws.coordinadora.com/ags/1.5/server.php`) para `Cotizador.cotizar`, y el servidor de guías (`guias.coordinadora.com/ws/guias/1.6/server.php`)
-para `Guias.generarGuia` y `Guias.imprimirRotulos`. El spec de 2026-11-21 supuso SOAP 1.2 para guías (copiando un cliente PHP público)
+para `Guias.generarGuia`, `Guias.imprimirRotulos` y `Guias.anularGuia`. El spec de 2026-11-21 supuso SOAP 1.2 para guías (copiando un cliente PHP público)
 y Coordinadora contestaba un error genérico; el owner probó el JSON-RPC en Postman y el contrato quedó en `docs/superpowers/specs/2026-12-17-coordinadora-guias-json-rpc-design.md`. Las
 credenciales viajan dentro de `p` (AGS: `nit`, `apikey`, `clave`) o de `params` (guías: `usuario` y `clave` = SHA-256 de la contraseña;
-`id_cliente` como número, que debe ser numérico en la conexión). **Rastreo y anulación (`Guias.rastreoSimple`, `Guias.anularGuia`) no
-tienen contrato verificado (V-5): el cliente no las llama** y `/track` y `/cancel` responden `503 coordinadora.unavailable` hasta que
-el owner pase sus respuestas. Las URL salen de la sección `Coordinadora` de la configuración (`AgsUrl`, `GuidesUrl`; vacías valen las de
+`id_cliente` como número, que debe ser numérico en la conexión). La anulación (`Guias.anularGuia`, spec
+`2026-12-21-coordinadora-cancel-guide-595-design.md`) manda `id` = `id_cliente` y en `params` sólo `codigo_remision`, `usuario` y `clave`; lo
+único verificado como éxito es `result: true` con 2xx. **El rastreo (`Guias.rastreoSimple`) no tiene contrato verificado (V-5): el cliente no
+la llama** y `/track` responde `503 coordinadora.unavailable` hasta que el owner pase su respuesta. Las URL salen de la sección `Coordinadora` de la configuración (`AgsUrl`, `GuidesUrl`; vacías valen las de
 producción, y el sandbox se usa cambiándolas en el ambiente).
 
 **Conexión.** El tenant crea la conexión `coordinadora` en Integrations (una por tenant) con su NIT y los dos juegos de credenciales
@@ -6813,7 +6814,7 @@ fábrica `admin` y `advisor`; el handler revalida tenant y permiso: 403, nunca 4
 | `POST` | `/` | Genera la guía. Cuerpo opcional igual al de `quote` |
 | `GET` | `/label` | El PDF del rótulo: el `pdf_rotulo` guardado al crear o `Guias.imprimirRotulos` en vivo con el `labelFormat` |
 | `POST` | `/track` | `Guias.rastreoSimple`: sin contrato (V-5), `503 coordinadora.unavailable` sin llamar; la fila no cambia |
-| `POST` | `/cancel` | `Guias.anularGuia`: sin contrato (V-5), `503 coordinadora.unavailable` sin llamar; la fila sigue `Created` |
+| `POST` | `/cancel` | `Guias.anularGuia`, sólo una guía `Created`: con `result: true` la fila pasa a `Cancelled` y el pedido queda libre. Rechazo: `422 coordinadora.shipment.cancel_rejected`; sin respuesta utilizable: `503 coordinadora.unavailable` (en los dos la fila sigue `Created` y no se reintenta sola); sin `id_cliente` numérico: `409 coordinadora.connection_unavailable` |
 | `POST` | `/resolve` | `{ "outcome": "exists", "guideNumber": "…" }` o `{ "outcome": "missing" }`, sólo desde `Unknown` |
 
 - Si falta algo (pedido anulado o de recogida, sin líneas físicas, transportadora distinta de Coordinadora, destinatario sin
@@ -6852,7 +6853,7 @@ mensaje: nunca el cuerpo, las credenciales, un PDF ni el texto libre de Coordina
 | V-2 | Resuelta: el PDF viene en `pdf_rotulo` (guía) y `rotulos` (rótulo); `pdf_guia` no se guarda | `CoordinadoraApiClient` |
 | V-3 | Resuelta: `recaudos` es un arreglo. Falta la forma de sus elementos | `CoordinadoraGuideBuilder` |
 | V-4 | `Cotizador.cotizar` por JSON-RPC con `params: {"p": …}` y la forma de su `result` | `CoordinadoraApiClient.QuoteAsync` |
-| V-5 (abierta) | El contrato JSON-RPC de `Guias.rastreoSimple` y `Guias.anularGuia` | `CoordinadoraApiClient.TrackAsync`, `CancelGuideAsync` |
+| V-5 (abierta) | El contrato JSON-RPC de `Guias.rastreoSimple` | `CoordinadoraApiClient.TrackAsync` |
 
 ### Contratos de servicio (cobros recurrentes)
 
@@ -6872,7 +6873,7 @@ el código `tenancy.module_not_enabled` (decisión del owner, 2026-10-29: nunca 
 
 | Método         | Ruta                                                     | Permiso       | Qué hace                                                                                                                                                                                                                                                                                                                                                                                 |
 | -------------- | -------------------------------------------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET` / `PUT`  | `/customers/{customerId}/profile`                        | read / manage | Perfil de cobro: canal (`WhatsApp` o `Email`) y encargado. Sin `If-Match`: la última escritura gana                                                                                                                                                                                                                                                                                      |
+| `GET` / `PUT`  | `/customers/{customerId}/profile`                        | read / manage | Perfil de cobro: canal (`WhatsApp` o `Email`) y encargado. Sin `If-Match`: la última escritura gana. Crear el perfil de un cliente inactivo es 422 `billing.customer.inactive`; editar el que ya tiene sigue permitido                                                                                                                                                                   |
 | `GET`          | `/assignees`                                             | manage        | Miembros activos que pueden ser encargados                                                                                                                                                                                                                                                                                                                                               |
 | `GET` / `POST` | `/services`                                              | read / manage | Lista paginada con resumen por moneda / crea el servicio (y su perfil si el cliente no tiene). `description` es opcional: se recorta, en blanco es `null`, tope 1000 (422 `billing.service.description_too_long`)                                                                                                                                                                        |
 | `GET`          | `/services/preview-charges`                              | manage        | Cuántos cobros nacerían con esa fecha y ciclo, sin escribir                                                                                                                                                                                                                                                                                                                              |
@@ -7268,14 +7269,17 @@ no existe: `404 projects.project.not_found`):
 | `GET /?status=&q=` | `projects.read` | `{ items[{ id, name, customerName, quotationId, quotationNumber, responsibleName, status, storiesDone, storiesTotal, epicsTotal }], quotationsWithoutProject[{ id, number, name, customerName }] }`; este último es `null` sin `projects.manage`. `status`: `Active` o `Paused` (por nombre; otro valor es `422 validation.failed` en `status`). `q` busca sin comodines por nombre del proyecto o del cliente |
 | `GET /quotations/{quotationId}/project-preview` | `projects.manage` | Épicas e historias que nacerían, fases opcionales excluidas y el líder como responsable sugerido (`leadMemberId`, `null` si no es elegible). Los ítems sueltos no se muestran |
 | `POST /from-quotation` `{ quotationId, name, responsibleMemberId }` | `projects.manage` | `201` con el tablero y `Location`. Audita `projects.project.created` en la misma transacción |
-| `GET /{id}` | `projects.read` | El tablero: épicas por `position`, historias por `number`, `column` por nombre, `loggedMinutes` (suma de sus registros de tiempo), `allowedActions` vacía |
+| `GET /{id}` | `projects.read` | El tablero: épicas por `position`, historias por `number`, `column` por nombre, `loggedMinutes` (suma de sus registros de tiempo), `allowedActions` y `pausedActions` según permisos y estado (ver abajo) |
 | `GET /{id}/quoted-scope` | `projects.read` | Fases (también las opcionales no aceptadas, con `accepted: false`), ítems, supuestos, exclusiones y horas por rol, con los nombres de rol y tipo de servicio; `404 projects.project.no_quoted_scope` en un proyecto sin cotización |
 | `GET /members` | `projects.read` | `[{ memberId, name, email }]` de los miembros elegibles, por nombre |
 
 Errores: `404 projects.quotation.not_found`; `422 projects.project.quotation_not_approved` (sin plan o no `Approved`);
 `409 projects.project.quotation_has_project` (también la carrera de dos creaciones: lo traduce `ProjectsUnitOfWork` desde el índice único
 `IX_projects_tenant_quotation`, no la comprobación previa); `422 projects.project.responsible_not_eligible` (con `errors.responsibleMemberId`);
-`422 validation.failed` con `errors.name`, `errors.quotationId` o `errors.responsibleMemberId`.
+`422 validation.failed` con `errors.name`, `errors.quotationId` o `errors.responsibleMemberId`; y `422 projects.project.customer_not_found` con
+`errors.quotationId` si el cliente de la cotización ya no existe o está inactivo, también si lo borran o lo fusionan mientras se crea (tarjeta
+587). La clave es la cotización porque ese formulario no tiene campo de cliente. Tras una fusión, reintentar funciona: la fusión ya movió la
+cotización al cliente que queda. La vista previa no cambia.
 
 **Migración:** `Projects` `AddProjects` (tablas `projects`, `project_epics` y `project_stories`), aditiva: el `Up` sólo crea.
 **Eliminar una empresa:** las tres tablas nuevas van en `ProjectsTenantDataPurger`.
@@ -7290,7 +7294,7 @@ del tablero). El equipo lee el detalle de una historia, la edita y la mueve entr
 
 | Método y ruta | Política | Qué hace |
 | --- | --- | --- |
-| `GET /{id}/stories/{storyId}` | `projects.read` | `ProjectStoryDetailDto`: `{ id, key, title, description?, column, epicId?, assigneeMemberId?, assigneeName?, dueDate?, outOfScope, quotedItem? { text, detail?, phaseName?, serviceTypeName? }, criteria[{ id, text, done }], activity[{ at, actorName, kind, from?, to? }], allowedActions[] }`, con `ETag` (la versión del proyecto). `quotedItem` es `null` en una historia sin ítem cotizado y sale de la foto `QuotedScope`; `phaseName` es `null` en un ítem suelto. La actividad llega de la más nueva a la más vieja |
+| `GET /{id}/stories/{storyId}` | `projects.read` | `ProjectStoryDetailDto`: `{ id, key, title, description?, column, epicId?, assigneeMemberId?, assigneeName?, dueDate?, outOfScope, quotedItem? { text, detail?, phaseName?, serviceTypeName? }, criteria[{ id, text, done }], activity[{ at, actorName, kind, from?, to? }], allowedActions[], pausedActions: string[] }`, con `ETag` (la versión del proyecto). `pausedActions` viaja siempre: `[]` con el proyecto activo y, pausado, lo que la persona podría hacer al reanudar. `quotedItem` es `null` en una historia sin ítem cotizado y sale de la foto `QuotedScope`; `phaseName` es `null` en un ítem suelto. La actividad llega de la más nueva a la más vieja |
 | `PUT /{id}/stories/{storyId}` `{ title, description?, assigneeMemberId?, epicId?, dueDate?, criteria[{ id?, text, done }] }` | `projects.work` | Reemplaza los criterios (id ausente = nuevo, omitido = se quita). Responde el detalle con `ETag`. Sin cambios no deja actividad, no sube la versión ni audita |
 | `POST /{id}/stories/{storyId}/move` `{ column }` | `projects.work` | `column` por nombre (`ToDo`, `InProgress`, `InReview`, `Done`, sin distinguir mayúsculas); cualquier columna, también hacia atrás. Responde el detalle con `ETag` |
 
@@ -7390,13 +7394,16 @@ cotizado»: la pantalla decide ese botón por `quotationId`).
 empresa o está inactivo) y `projects.project.responsible_not_eligible` (`errors.responsibleMemberId`). No se pueden juntar: `ValidationException`
 siempre responde `validation.failed` y el contrato pide su propio código para el cliente.
 
+**Permiso.** `POST /` exige sólo `projects.manage`, no `customers.customer.read` (decisión del owner, 2026-12-21): la respuesta muestra
+`customerName`, un nombre de la propia empresa y sólo de un id que ya se conoce; un cliente de otra empresa es 422.
+
 **Cliente.** Projects lee el cliente por un puerto propio (`IProjectsCustomerLookup`, adaptador `ProjectsCustomerLookup` en Bootstrapper: proyección
 tipada de `CustomersDbContext` sobre `Id`, `Name` e `IsActive`, que no decide nada; que un inactivo cuente como no encontrado lo decide el caso de uso).
 
 **Integridad con Clientes.** Un proyecto en blanco es la primera fila de Proyectos cuya referencia al cliente no protege nadie más:
-- *Escritor:* `ProjectsUnitOfWork` guarda con `CustomerReferenceWrites` (candado compartido del cliente y comprobación de existencia en la misma
-  transacción) en **toda** alta de proyecto, en blanco o desde cotización. Si el borrado gana la carrera, el alta responde
-  `422 projects.project.customer_not_found` sin guardar nada.
+- *Escritor:* `ProjectsUnitOfWork` guarda con `CustomerReferenceWrites` (candado compartido del cliente y, ya con él, comprobación de que
+  existe y está activo, en la misma transacción) en **toda** alta de proyecto, en blanco o desde cotización. Si el borrado o la fusión ganan la
+  carrera, el alta responde `422 projects.project.customer_not_found` sin guardar nada.
 - *Borrado:* `POST /customers/bulk-delete` bloquea a un cliente con cualquier proyecto, en cualquier estado, con el motivo nuevo `projects` en
   `blocked[].reasons` (`CustomerDeletionBlockReasons.Projects`, entre `schedulingAppointments` y `blockedContact`); el de una cotización trae
   `["quotations", "projects"]`. La etiqueta de pantalla («tiene proyectos») la pone el frontend.
@@ -7448,7 +7455,9 @@ tablero). Pausar un proyecto congela su tablero: nadie mueve, edita, crea ni bor
 **Tablero.** `pausedAt` y `pausedByName` viajan **siempre**, `null` en `Active`. Con `Paused`, `pausedByName` es el nombre de quien pausó, `null` si
 pausó sin membresía activa y «Sin nombre» si su membresía ya no tiene nombre. `allowedActions` depende del estado: `Active` suma `Pause`
 (`projects.manage`) al final; `Paused` ofrece sólo `Resume` (`projects.manage`) y ninguna acción de escritura de historias, épicas ni fases. El
-detalle de una historia también sale sin acciones estando pausado.
+detalle de una historia también sale con `allowedActions` vacía estando pausado. Los dos llevan además `pausedActions: string[]`, que viaja
+**siempre**: `[]` con el proyecto activo y, pausado, lo que la persona podría hacer al reanudar (en el tablero, sin `Pause`), para que la pantalla
+dibuje esos controles apagados.
 
 **Las siete escrituras que responden 422.** Con el proyecto pausado, `projects.project.paused` (sin mapa `errors`) sale de mover, editar, crear y
 borrar una historia, crear y renombrar una épica y agregar una fase opcional, incluso si no cambiarían nada (mover a la misma columna). La regla vive
@@ -7497,7 +7506,7 @@ devuelve el cronómetro actual sin tocarlo (no deja un registro de un minuto con
 detener el cronómetro anterior, que sigue corriendo.
 
 **Detener.** Minutos redondeados **hacia arriba**, mínimo 1 (61 s son 2), con aritmética de ticks; la fecha es la local del **inicio**. Un registro del
-cronómetro **no tiene tope de minutos** (el aviso del cronómetro largo es de otra rebanada); el tope 1 a 1440 es de la entrada a mano. Detener no
+cronómetro **no tiene tope de minutos** (el aviso del cronómetro largo es la [rebanada 8](#proyectos-aviso-del-cronómetro-de-8-horas)); el tope 1 a 1440 es de la entrada a mano. Detener no
 carga el proyecto: funciona con el proyecto pausado.
 
 **Registro a mano.** `date` es la fecha local del tenant: una posterior a hoy responde `422 projects.time_entry.future_date` con `errors.date`;
@@ -7522,6 +7531,39 @@ real a las dos tablas).
 CHECK `minutes >= 1` y las FK `NoAction` a la historia; el `Down` las borra. Durante un despliegue un pod viejo muestra `loggedMinutes` 0 y no ve el
 cronómetro. `member_id` de las dos tablas entra a `ProjectsUserReferenceProbe` (quien registró o mide retiene al usuario) y las dos tablas a
 `ProjectsTenantDataPurger`.
+
+### Proyectos (aviso del cronómetro de 8 horas)
+
+Rebanada 8 de 8 de la entrega 2 de «Proyectos» (spec `docs/superpowers/specs/2026-12-20-aviso-cronometro-8-horas-571-design.md`, tarjeta 571 del
+tablero). Un cronómetro olvidado infla las horas: cuando uno lleva **8 horas o más** corriendo, su dueño recibe **un** aviso en la campana. **No hay
+rutas nuevas** y el cronómetro **no se detiene**: sigue corriendo y quien lo tenía puede detenerlo como siempre.
+
+**El job.** `ProjectsTimerRunningLongWorker` (`BackgroundService` de `Modules.Projects.Infrastructure`) corre cada
+`Projects:Workers:RunningLongTimerIntervalMinutes` minutos (5 por defecto, mínimo 1; `ProjectsWorkerOptions`, `appsettings.example.json`). En cada
+pasada calcula el corte `StoryTimer.RunningLongCutoff(now)` (`now` menos `StoryTimer.RunningLongAfter`, 8 horas) y recorre tenant por tenant los
+cronómetros con `StartedAt <= corte` y `running_long_notified_at IS NULL`, del más viejo al más nuevo y hasta 200 por tenant y pasada
+(`CandidatesPerTenant`; el resto sale en la pasada siguiente). Un cronómetro de 7 h 59 min no avisa. Un tenant con el borrado pedido
+(`ITenantDeletionState`) no recibe nada. Un fallo de un tenant o de un cronómetro se registra y no frena a los demás; se reintenta en la pasada
+siguiente. El job no escribe auditoría: es una acción del sistema, no un cambio hecho por una persona.
+
+**Una sola vez, también con réplicas.** La marca es un `UPDATE … WHERE running_long_notified_at IS NULL AND started_at <= corte` en SQL crudo
+(`TimerRunningLongStore.TryMarkAsync`; el cronómetro no tiene versión ni token de concurrencia, así que sólo un `UPDATE` condicional garantiza que
+gane una réplica). Gana la que actualiza una fila; la que actualiza cero filas (otra réplica, una segunda pasada, un cronómetro detenido entre la
+lectura y la marca) no publica nada. La marca y el evento van en la **misma transacción**, un cronómetro por transacción
+(`TimerRunningLongEventPublisher`).
+
+**El evento y la campana.** El evento `projects.timer.running-long.v1` (`ProjectsEventNames.TimerRunningLong`) viaja por el outbox de la plataforma.
+`ProjectsInAppConsumer` (Notifications) crea la entrada `InAppNotificationKind.ProjectTimerRunningLong` para el dueño del cronómetro (`memberId`),
+con `resourceId` = la historia y `data {projectId, storyId, storyKey, startedAt}`: sin título de la historia ni del proyecto, como los avisos de
+Soporte. La clave de deduplicación es `project-timer-running-long:{timerId}`. El nombre del evento vive en dos copias (Projects y Notifications,
+ningún módulo referencia al otro). El destino de la pantalla es `/projects/$projectId`.
+
+**Qué no hace.** No detiene el cronómetro, no avisa por WhatsApp ni por correo, y detener o cambiar de cronómetro no borra el aviso ya creado; un
+cronómetro nuevo puede volver a avisar cuando cumpla sus 8 horas. El job tampoco consulta `ITenantModules`: un tenant que apaga Proyectos con un
+cronómetro corriendo igual avisa a su dueño (decisión de producto pendiente del owner, tarjeta 590).
+
+**Migración `AddTimerRunningLongNotice`:** aditiva, su `Up` sólo agrega la columna anulable `running_long_notified_at` (`timestamptz`) a
+`projects.project_story_timers`; no toca filas. Un pod viejo no la lee ni la escribe.
 
 ### Soporte
 

@@ -59,9 +59,13 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
     // Proyección de escritura de audit.entries (ExcludeFromMigrations): el módulo Audit es dueño de la tabla.
     internal DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
 
+    // Proyección de escritura de platform.outbox_messages (ExcludeFromMigrations): Tenancy es dueño de la tabla. Spec 2026-12-20 (rebanada 8).
+    internal DbSet<ProjectsOutboxMessage> Outbox => Set<ProjectsOutboxMessage>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         AuditDbContext.ConfigureEntry(modelBuilder, ownsTable: false);
+        ConfigureOutboxProjection(modelBuilder);
         ConfigureRole(modelBuilder);
         ConfigureServiceType(modelBuilder);
         ConfigureScopeTemplate(modelBuilder);
@@ -72,6 +76,21 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         ConfigureStoryActivity(modelBuilder);
         ConfigureTimeEntry(modelBuilder);
         ConfigureStoryTimer(modelBuilder);
+    }
+
+    private static void ConfigureOutboxProjection(ModelBuilder modelBuilder)
+    {
+        var outbox = modelBuilder.Entity<ProjectsOutboxMessage>();
+        outbox.ToTable("outbox_messages", "platform", table => table.ExcludeFromMigrations());
+        outbox.HasKey(value => value.Id);
+        outbox.Property(value => value.Id).HasColumnName("id");
+        outbox.Property(value => value.EventName).HasColumnName("event_name").HasMaxLength(200);
+        outbox.Property(value => value.PayloadJson).HasColumnName("payload").HasColumnType("jsonb");
+        outbox.Property(value => value.CorrelationId).HasColumnName("correlation_id").HasMaxLength(100);
+        outbox.Property(value => value.OccurredAt).HasColumnName("occurred_at");
+        outbox.Property(value => value.ProcessedAt).HasColumnName("processed_at");
+        outbox.Property(value => value.Attempts).HasColumnName("attempts");
+        outbox.Property(value => value.LastError).HasColumnName("last_error");
     }
 
     // Sin índice único sobre el nombre: el PUT reemplaza la lista entera, y intercambiar dos nombres en un guardado chocaría a mitad
@@ -343,6 +362,8 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         timer.Property(value => value.StoryId).HasColumnName("story_id");
         timer.Property(value => value.MemberId).HasColumnName("member_id");
         timer.Property(value => value.StartedAt).HasColumnName("started_at");
+        // Sin índice: la tabla guarda a lo sumo un cronómetro por persona. Sólo la escribe el UPDATE condicional del job (TimerRunningLongStore).
+        timer.Property(value => value.RunningLongNotifiedAt).HasColumnName("running_long_notified_at").HasColumnType("timestamptz");
         timer.HasOne<ProjectStory>().WithMany().HasForeignKey(value => value.StoryId).OnDelete(DeleteBehavior.NoAction);
         timer.HasIndex(value => new { value.TenantId, value.MemberId }).IsUnique().HasDatabaseName(StoryTimerMemberIndex);
     }

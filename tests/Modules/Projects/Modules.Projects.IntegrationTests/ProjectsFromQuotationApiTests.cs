@@ -300,6 +300,51 @@ public sealed class ProjectsFromQuotationApiTests
         }
     }
 
+    // Spec 2026-12-21 (587), paso 4: el formulario desde cotización no tiene campo de cliente, así que el 422 marca el de la cotización (D-1).
+    private static async Task AssertCustomerUnavailableOnQuotationAsync(
+        QepApiFactory factory, HttpClient manager, ProjectsQuotationSeed.Setup setup, string evidenceFile)
+    {
+        using var response = await SendAsync(
+            manager, HttpMethod.Post, FromQuotation, CreateBody(setup.Quotation.Id, setup.Members.Worker.MembershipId),
+            evidenceFile: evidenceFile);
+
+        Assert.True(response.StatusCode == HttpStatusCode.UnprocessableEntity, $"{(int)response.StatusCode}: {await BodyAsync(response)}");
+        var (code, errors) = await ProblemOfAsync(response);
+        Assert.Equal("projects.project.customer_not_found", code);
+        Assert.Equal(["quotationId"], errors.Keys);
+        Assert.Equal(["El cliente de esta cotización no está disponible."], errors["quotationId"]);
+        using var list = await SendAsync(manager, HttpMethod.Get, ProjectsUrl());
+        Assert.Equal(0, (await JsonOfAsync(list, HttpStatusCode.OK)).GetProperty("items").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task AQuotationWhoseCustomerNoLongerExistsIs422OnTheQuotation()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedAsync(factory);
+        using var manager = CreateManager(factory);
+        await ExecuteSqlAsync(factory, $"DELETE FROM customers.customers WHERE id = '{setup.CustomerId}'");
+
+        await AssertCustomerUnavailableOnQuotationAsync(factory, manager, setup, "projects_from_quotation_customer_gone.json");
+    }
+
+    [Fact]
+    public async Task AQuotationWhoseCustomerIsInactiveIs422OnTheQuotation()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedAsync(factory);
+        using var manager = CreateManager(factory);
+        using var deactivated = await SendAsync(
+            setup.Lead, HttpMethod.Post, $"/api/v1/tenants/{TenantId}/customers/{setup.CustomerId}/deactivate");
+        Assert.True(deactivated.IsSuccessStatusCode, await BodyAsync(deactivated));
+
+        await AssertCustomerUnavailableOnQuotationAsync(factory, manager, setup, "projects_from_quotation_customer_inactive.json");
+    }
+
     [Fact]
     public async Task CreatingNeedsProjectsManage()
     {

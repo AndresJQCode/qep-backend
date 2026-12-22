@@ -3,6 +3,29 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-21 — **Runbook del despliegue con corte de `develop` a `main` (módulo `Invoicing`): `docs/runbooks/2026-12-21-corte-invoicing.md`.**
+  Falta ensayar el rollback con una copia de los datos y la suite completa; rama `docs/runbook-corte-invoicing`.
+- 2026-12-21 — **El candado del cliente exige cliente activo (salvo Mensajería), así que nada nuevo queda apuntando a un fusionado; desde cotización el 422 va en `quotationId` y el perfil de cobro nuevo de un inactivo se rechaza.**
+  Sin migración; rama `fix/projects-customer-reference-587`, tarjeta https://trello.com/c/wcFh0j9H, deuda `UMV7gTgs`.
+- 2026-12-21 — **Coordinadora: `/cancel` anula la guía con `Guias.anularGuia` y el texto de Coordinadora ya no llega a logs ni a `request_failures`.** Rastreo y V-4 siguen abiertos.
+  Sin migración; rama `feature/coordinadora-cancel-guide-595`, tarjeta https://trello.com/c/uXtk2WI3.
+- 2026-12-21 — **Prender mayorista crea la «Lista base» (0 %) en tenants sin ninguna lista, y la migración la agrega a los que ya lo tenían: el alta de un distribuidor ya no falla por `no-price-lists`.**
+  Migración sólo aditiva; rama `feature/default-company-and-base-price-list`, tarjeta https://trello.com/c/0LPFl7hX.
+- 2026-12-21 — **Deuda 593: las pruebas de integración de diez módulos usan `TenantDeletionTestSupport`; queda una sola copia de los ayudantes de eliminación de empresas (una excepción comentada en Support).**
+  Sólo `tests/`, sin migración ni contrato; rama `chore/tenant-deletion-support-593`, tarjeta https://trello.com/c/HBYWuq7d.
+- 2026-12-21 — **Deuda 592: el README documenta `pausedActions` y la decisión por estado de las acciones de proyecto quedó en un solo lugar (`ProjectBoardActions`).** Sin cambio de contrato; rama `chore/projects-paused-actions-debt-592`, tarjeta `EV1ciKF9`.
+- 2026-12-20 — `origin/develop` (591 y 579) unido a `develop` local, sin push: **`pausedActions` incluye `LogTime`; se adaptaron las pruebas de la 591 al tiempo real.** Sin migraciones; gate en verde.
+- 2026-12-20 — **`estado.md` resume las cuatro entregas de Proyectos (la 3, cobros, y la 4, entrega y cierre, sin necesidad ni spec); pedido del owner.**
+- 2026-12-20 — Decisión del owner: **la validación de Coordinadora se cierra porque ya genera guías en local (V-1 a V-3); cotizar (V-4) y rastrear y anular (V-5) siguen sin verificar.**
+  Tarjeta https://trello.com/c/PKyLfM2O; pendientes en https://trello.com/c/uXtk2WI3.
+- 2026-12-20 — Mergeado a `develop`, sin push: **el aviso del cronómetro de 8 horas respeta el módulo Proyectos: un tenant con Proyectos apagado no recibe el aviso y sus cronómetros quedan sin marca (salen al prenderlo); decisión del owner D-1.** Sigue pendiente la base común de workers.
+  Rama `chore/timer-debt-590-modules`, tarjeta https://trello.com/c/iO8f9mKp; sin migración.
+- 2026-12-20 — Mergeado a `develop`, sin push: **deuda del aviso del cronómetro: `RunningLongTimer` lleva su tenant y el store deriva el corte de `StoryTimer.RunningLongCutoff`, las dos pruebas repetidas del worker quedan en una, comentarios en español y `TenantDeletionTestSupport` compartido en `tests/Shared` (sólo Projects lo usa).** Quedan para el owner: que el job respete `ITenantModules` y una base común de workers.
+  Rama `chore/timer-debt-590`, tarjeta https://trello.com/c/iO8f9mKp (parcial: sin migración).
+- 2026-12-20 — Mergeado a `develop`, sin push: **el README documenta el aviso del cronómetro de 8 horas (job, marca única con réplicas, evento, campana y migración), que se había mergeado sin sección.**
+  Rama `docs/readme-timer-running-long`, sin tarjeta (hallado al revisar pendientes del módulo); sólo `README.md`, sin gate.
+- 2026-12-20 — Mergeado a `develop`, sin push: **un cronómetro con 8 horas o más avisa una sola vez en la campana a su dueño (`ProjectTimerRunningLong`) sin detenerse; job de Projects por outbox y migración aditiva `AddTimerRunningLongNotice`.**
+  Rama `feature/timer-running-long-alert`, tarjeta https://trello.com/c/XGqkBI2u.
 - 2026-12-20 — Mergeado a `develop`, sin push: **la lectura del `If-Match` (428) vive una sola vez en `BuildingBlocks.Application.IfMatchPrecondition`: 29 copias de 24 módulos migradas con su mensaje y su regla del cero idénticos, `IfMatchConsolidationTests` falla si aparece una copia nueva (sólo Wms y R2 listados); sin cambio de contrato HTTP ni migración.**
   Rama `chore/if-match-buildingblocks-585`, merge `e0ede481d`, tarjeta https://trello.com/c/HyiJomkS.
 - 2026-12-20 — Mergeado a `develop`, sin push: **cada persona registra tiempo por historia con un cronómetro (uno por persona) o a mano; `loggedMinutes` y `myRunningTimer` en el tablero, y `has_time` ya frena el borrado; migración aditiva `AddTimeTracking`.**
@@ -13,6 +36,10 @@ Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más r
   Rama `fix/hr-listbyids-order-580`, tarjeta https://trello.com/c/D9H6nRne.
 - 2026-12-20 — Mergeado a `develop`, sin push: **el detalle de cotización y de pedido lee el cliente y la empresa una sola vez por petición (`QuotationRequestMemo`, 24→22 y 28→26 sentencias); `OrderDetailBudget` sube a 30 por decisión del owner (`AsSplitQuery`); Store y Shopify siembran la empresa por `tests/Shared/CompanySeed.cs`; sin migración.**
   Rama `chore/pre-main-test-closure-578`, tarjeta https://trello.com/c/kLvog6Y2.
+- 2026-12-20 — Mergeado a `develop`, sin push: **el tablero y el detalle de historia traen `pausedActions` (`[]` en `Active`; en `Paused`, lo que quien llama podría hacer al reanudar), para que la pantalla muestre los controles apagados sin copiar la regla de permisos; sin migración.**
+  Rama `feature/projects-paused-actions-591`, tarjeta https://trello.com/c/1yJbojp1.
+- 2026-12-20 — Mergeado a `develop`, sin push: **cuatro pruebas de integración intermitentes (Messaging dos hosts, Quotations curva de reintento, Wms puerto de Postgres) aisladas de su causa; sólo `tests/`.**
+  Rama `fix/flaky-integration-tests-579`, tarjeta https://trello.com/c/c0miBxVY.
 - 2026-12-20 — Mergeado a `develop`, sin push: **`POST /projects/{id}/pause` y `/resume` pausan y reanudan un proyecto; pausado, toda escritura del tablero responde 422 `projects.project.paused`; migración aditiva `AddProjectPause`.**
   Rama `feature/projects-pause-resume`, tarjeta https://trello.com/c/hjA5ZhVN.
 - 2026-12-19 — Mergeado a `develop`, sin push: **`POST /projects/{id}/optional-phases/{phaseId}` agrega una fase opcional no aceptada como épica con sus historias y la suma al alcance cotizado; `GET /projects/{id}` trae `availableOptionalPhases`; sin migración.**

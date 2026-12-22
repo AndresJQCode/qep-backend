@@ -14,12 +14,20 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **Los dos servidores de Coordinadora hablan JSON-RPC 2.0** (el AGS y el de guías; spec 2026-12-17). El spec de 2026-11-21 supuso SOAP 1.2
   para guías copiando un cliente PHP público y Coordinadora contestaba un error genérico (`fault_0`): no se vuelve a SOAP ni se «prueba»
   otro protocolo sin contrastar con Postman. **Siguen abiertas** V-4 (que el AGS acepte `Cotizador.cotizar` con `params: {"p": {…}}` y la
-  forma de su `result`) y V-5: `Guias.rastreoSimple` y `Guias.anularGuia` **no tienen contrato verificado y el cliente no las llama**
-  (`/track` y `/cancel` responden 503 y la fila no cambia). No se inventa su contrato por analogía con `imprimirRotulos`: se espera a las
-  respuestas de Postman del owner. Tampoco se inventa el `id_rotulo` (es el `labelFormat` de la configuración, sin valor por defecto: sin él
+  forma de su `result`) y V-5: `Guias.rastreoSimple` **no tiene contrato verificado y el cliente no la llama**
+  (`/track` responde 503 y la fila no cambia). No se inventa su contrato por analogía: se espera a las respuestas de Postman del owner.
+  `Guias.anularGuia` sí se llama (contrato del owner, spec 2026-12-21): `id` = `id_cliente` y en `params` sólo `codigo_remision`, `usuario` y
+  `clave`. **El único éxito verificado es `result: true` con 2xx**; `result: false` u otra cosa **no es un rechazo** sino «sin respuesta» (503,
+  la fila sigue `Created`), y un rechazo sigue siendo sólo un `error` objeto o `result.error: true`. La llamada y el guardado van con
+  `CancellationToken.None`, y dentro del candado del pedido (`LockOrderAsync`): dos `/cancel` a la vez llaman una sola vez y el segundo da 404. Tampoco se inventa el `id_rotulo` (es el `labelFormat` de la configuración, sin valor por defecto: sin él
   el rótulo en vivo es 422 y no se llama; en el código es `LabelId` y sólo se imprime con un valor numérico, un `PDF` viejo es 422; el JSON
   `labelFormat` y la columna `label_format` conservan el nombre, y la columna sólo se renombra con expand/contract), ni la forma de un elemento de `recaudos[]` (con el recaudo prendido el armador devuelve
   `collect_on_delivery_unsupported`), ni el correo de `notificaciones`. El portal `developers.coordinadora.com` (REST, OAuth2) no se usó.
+- **Falta saber qué contesta Coordinadora al anular una guía ya anulada, o una que no se puede anular** (DP-1 del spec 2026-12-21). Hay un
+  caso trabado: si Coordinadora anuló y la respuesta se perdió, la fila sigue `Created`; `/resolve` sólo acepta `Unknown`, así que, si al
+  repetir `/cancel` contesta un error, **no hay salida manual** hasta tener ese contrato. No se inventa una ni se toma un error por «ya anulada».
+- **El texto libre de un rechazo no va en el mensaje de una excepción** (anular, rótulo y cotización): `ApiExceptionHandler` lo escribe en el log y
+  `platform.request_failures` lo guarda. El mensaje lleva sólo el `code` seguro.
 - **Con `ubl` automática (`packagingType = 0`) el código de producto es `"0"` exacto.** Coordinadora rechazó `Guias.generarGuia` el 2026-12-17
   (tenant QCode) con «El codigo de producto para la ubl cero debe de ser cero» (guía `Rejected`, `errorCode` `-1`) porque la configuración
   guardó `ubl 0` con otro producto. La regla es `CoordinadoraSettings.ProductCodeFitsPackaging` y la aplican el validador del `PUT` (422

@@ -31,6 +31,12 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   del `SuppliersDbContext`; el segundo corre en la de Purchases, dentro del guardado de la orden. Renombrar una de esas columnas
   compila y deja en 500 el detalle y el `DELETE` del proveedor, o las altas y ediciones de órdenes. Los amarran
   `DeleteSupplierApiTests` (Purchases.IntegrationTests) y `SupplierDeleteApiTests`, que corren contra el esquema migrado.
+- **`CustomerReferenceLock` lee `customers.customers (tenant_id, id, is_active)` por nombre** (tarjeta 587): `Protocol.Exists` corre en la
+  conexión de cada escritor (Quotations, Loans, ServiceContracts, Support, Scheduling, Projects) y `ExistenceOnly.Exists` (sin `is_active`)
+  en la de Messaging, dentro del guardado y ya con el candado compartido. Renombrar esas columnas compila y rompe en ejecución esos guardados
+  con `42703`. Las pruebas con réplica a mano de la tabla (`CustomerReferenceLockTests`, `CustomerReferenceWritesTests`,
+  `ReferenceLockOwnedSourcesTests`, `CustomerReferenceReplica`, `SchedulingPersistenceTests`) declaran `is_active`: una columna nueva en la
+  consulta se agrega en las cinco.
 - **`PurchasesReceivingModeReader` lee `wms.settings (tenant_id, receiving_enabled)` por nombre.** Es SQL crudo en Bootstrapper sobre la conexión del `PurchasesDbContext` (sin fila, apagado; el módulo `wms` apagado también lo apaga). Renombrar esas columnas compila y deja pasar la recepción manual de Compras cuando el tenant recibe con el WMS, sin ningún error: lo amarra `ReceivingModeReaderTests`, que resuelve el adaptador real contra el esquema migrado.
 - **`CompanyUsageChecker` también lee `invoicing.company_providers (tenant_id, company_id, connection_id)`** (spec 2026-12-15): la
   empresa cuenta como usada sólo si la fila tiene `connection_id` (`IS NOT NULL`); una fila «Sin proveedor» es historial de versión y no
@@ -215,3 +221,6 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **La migración `MoveCallFailuresFromSiigo` mueve `siigo.call_failures` a `invoicing` por nombre y renombra `siigo_invoice_id` a
   `provider_invoice_id`** (spec 2026-12-16), después de las migraciones de Siigo y con guardas que abortan sin cambiar nada. La amarra
   `CallFailureMoveMigrationTests`.
+- **La migración `AddBasePriceListsForWholesaleTenants` (Catalog) lee `tenancy.tenant_modules (tenant_id, module_key, status)` y
+  `tenancy.tenant_deletions (tenant_id)` por nombre** (spec 2026-12-18, maestros por defecto), con guardas `to_regclass`. La amarra
+  `BasePriceListBackfillMigrationTests`, que crea réplicas a mano de las dos tablas.

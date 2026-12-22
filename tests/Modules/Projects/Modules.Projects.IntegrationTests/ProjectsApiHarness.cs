@@ -398,6 +398,8 @@ internal static class ProjectsApiHarness
             builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
             // Fijado: los user-secrets del developer pueden traer Seed:Enabled=true y sembrar datos en el tenant de pruebas.
             builder.UseSetting("Seed:Enabled", "false");
+            // Spec 2026-12-20 (rebanada 8): ningún worker del host le gana la carrera a la prueba, que llama RunOnceAsync con el instante que quiere.
+            builder.UseSetting("Projects:Workers:Enabled", "false");
 
             if (configureServices is not null)
             {

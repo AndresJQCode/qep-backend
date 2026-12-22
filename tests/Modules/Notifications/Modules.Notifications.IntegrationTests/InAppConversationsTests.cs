@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Messaging.Domain;
 using Modules.Messaging.Infrastructure.Persistence;
 using Modules.Notifications.Domain;
+using Qep.Testing;
 using static Modules.Notifications.IntegrationTests.InAppTestSupport;
 using static Modules.Notifications.IntegrationTests.NotificationsDeliveryHarness;
 
@@ -96,7 +97,7 @@ public sealed class InAppConversationsTests
                 occurredAt = DateTimeOffset.UtcNow,
             }),
             DateTimeOffset.UtcNow.AddSeconds(-1));
-        await RequestTenantDeletionAsync(factory, tenantId);
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, tenantId);
 
         await DrainAsync(factory, Consumer);
 
