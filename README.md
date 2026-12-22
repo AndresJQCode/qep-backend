@@ -6706,7 +6706,7 @@ rollback a la imagen anterior; se retira en la rebanada 7.
 tenant con `siigo`), `GrantInvoicingPermissions` (Authorization: agrega el código a los roles que tienen el de Siigo) e `InitialInvoicing`
 (Invoicing: la tabla y el relleno desde `siigo.settings`, que lee por nombre; ver `.claude/rules/sql-entre-modulos.md`). **Despliegue con corte:**
 `TenantModuleKey.Parse` lanza con una clave desconocida y un pod viejo que lea la fila `invoicing` falla, así que va con `Recreate` o con el backend
-a cero réplicas. Prender `siigo` después de la migración no prende `invoicing`: queda para el operador. Los permisos cambiados por SQL tardan hasta
+a cero réplicas. `AddInvoicingModuleKey` aborta sin cambiar nada si quedó una factura o una tanda a medias. Prender `siigo` después de la migración no prende `invoicing`: queda para el operador. Los permisos cambiados por SQL tardan hasta
 60 s en verse (caché de permisos).
 
 **Facturas y tandas (rebanada 2,** spec `docs/superpowers/specs/2026-12-15-invoicing-facturas-y-tandas-puerto-design.md`**).** Las facturas,
