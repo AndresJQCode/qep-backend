@@ -152,6 +152,8 @@ internal static class PurchasesRegistration
         services.AddScoped<Modules.Purchases.Application.IPurchasesStockReader, PurchasesStockReader>();
         // Tarjeta 615: lo que entró de cada proveedor, leído del ledger del WMS por nombre (sql-entre-modulos).
         services.AddScoped<Modules.Purchases.Application.IPurchasesReceiptsReader, PurchasesReceiptsReader>();
+        // Tarjeta 619: qué órdenes ya empezaron su recepción en el WMS (tienen documento de entrada), con el candado de abrirlo.
+        services.AddScoped<Modules.Purchases.Application.IStartedReceptions, PurchasesStartedReceptions>();
         // Mayorista fase 3: el catálogo del mayorista, su motor de pedidos (por un scope propio por llamada) y el catálogo propio
         // para la confirmación, enrolado en la transacción del inbox de Compras.
         services.AddScoped<Modules.Purchases.Application.IWholesaleCatalog, PurchasesWholesaleCatalog>();

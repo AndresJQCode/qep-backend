@@ -459,3 +459,22 @@ internal sealed class FakeTenantDefaultCurrency(string currency = "COP") : ITena
 {
     public Task<string> GetAsync(Guid tenantId, CancellationToken cancellationToken) => Task.FromResult(currency);
 }
+
+/// <summary>
+/// Las órdenes que ya empezaron su recepción en el WMS (tarjeta 619): las que se siembran en <see cref="Started"/>. Anota cada lectura,
+/// con las órdenes pedidas, para comprobar que se lee una sola vez y con todas.
+/// </summary>
+internal sealed class FakeStartedReceptions : IStartedReceptions
+{
+    public HashSet<Guid> Started { get; } = [];
+
+    public List<IReadOnlyCollection<Guid>> Requests { get; } = [];
+
+    public Task<IReadOnlySet<Guid>> LockAndFindAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken)
+    {
+        Requests.Add(orderIds.ToArray());
+        IReadOnlySet<Guid> found = orderIds.Where(Started.Contains).ToHashSet();
+        return Task.FromResult(found);
+    }
+}

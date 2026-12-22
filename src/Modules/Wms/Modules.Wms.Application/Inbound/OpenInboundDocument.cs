@@ -73,7 +73,7 @@ public sealed class OpenInboundDocumentHandler(
         // S5: el Self lo escribe sólo el provisioner, que abre su propia transacción sobre el mismo contexto: va antes de la de aquí.
         await provisioner.EnsureAsync(command.TenantId, cancellationToken);
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
-        await unitOfWork.LockAsync($"inbound-source:{command.SourceType}:{command.SourceId:N}", cancellationToken);
+        await unitOfWork.LockAsync(InboundSourceLock.KeyFor(command.SourceType, command.SourceId), cancellationToken);
         // Candado de tenant compartido con «apagar la recepción»: y se vuelve a mirar la compuerta ya con él, porque la de arriba pudo
         // leerse justo antes de que un PUT la apagara. Sin esto quedaba un documento Open con la recepción apagada.
         await unitOfWork.LockAsync(ReceivingGate.ToggleLockKey(command.TenantId), cancellationToken);

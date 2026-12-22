@@ -280,6 +280,23 @@ public interface IPurchasesReceiptsReader
         Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken);
 }
 
+/// <summary>
+/// Qué órdenes de compra ya empezaron su recepción en el WMS (tarjeta 619, CA-5): tienen un documento de entrada, abierto o cerrado,
+/// aunque nadie haya contado, porque ahí quedó copiada la variante de cada línea y el WMS ya no la cambia. Adaptador en Bootstrapper
+/// por SQL por nombre sobre <c>wms.inbound_documents</c>: Compras no referencia al WMS.
+/// </summary>
+public interface IStartedReceptions
+{
+    /// <summary>
+    /// Por cada orden, <b>en orden de id</b>, toma el candado que toma quien abre el documento de entrada del WMS y después lee cuáles
+    /// tienen un documento. Sin el candado, el WMS podría copiar la variante vieja mientras Compras la cambia. Exige la transacción de
+    /// <see cref="IPurchasesUnitOfWork.BeginTransactionAsync"/> (el candado vive en ella y se suelta al confirmar). Devuelve las que
+    /// ya empezaron; con el módulo <c>wms</c> sin documentos, ninguna.
+    /// </summary>
+    Task<IReadOnlySet<Guid>> LockAndFindAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken);
+}
+
 /// <summary>Nombres visibles de membresías del tenant, en cualquier estado; adaptador en Bootstrapper sobre Tenancy.</summary>
 public interface IPurchasesMemberDirectory
 {
