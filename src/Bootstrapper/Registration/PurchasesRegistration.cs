@@ -94,6 +94,8 @@ internal static class PurchasesRegistration
         services.AddScoped<Modules.Purchases.Application.ProductSuppliersReader>();
         // Tarjeta 617: el costo de cada vínculo se decide en un solo lugar; la ficha del producto y la comparación lo usan.
         services.AddScoped<Modules.Purchases.Application.SupplierProductCostReader>();
+        // Tarjetas 611 y 617: quién ve el existente propio se decide en un solo lugar; `link-candidates` y `offers` lo usan.
+        services.AddScoped<Modules.Purchases.Application.VisibleStockReader>();
         // Tarjeta 617: el único que elige el vínculo de un proveedor para una variante y ordena las ofertas; `offers` y `draft-lines` lo usan.
         services.AddScoped<Modules.Purchases.Application.SupplierOffersReader>();
         services.AddScoped<

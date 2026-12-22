@@ -22,15 +22,16 @@ public sealed class ListVariantOffersHandlerTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    private static FakeExecutionContext Context(Guid? tenantId, string[] permissions) =>
+        new(tenantId ?? TenantId, permissions.Length == 0 ? [PurchasesPermissions.OrderManage, VisibleStockReader.StockReadPermission] : permissions);
+
     private ListVariantOffersHandler Handler(Guid? tenantId = null, params string[] permissions) =>
         new(
-            new FakeExecutionContext(
-                tenantId ?? TenantId,
-                permissions.Length == 0 ? [PurchasesPermissions.OrderManage, ListLinkCandidatesHandler.StockReadPermission] : permissions),
+            Context(tenantId, permissions),
             _catalog,
             new SupplierOffersReader(_links, _suppliers, new SupplierProductCostReader(_wholesale), new FakeTenantDefaultCurrency()),
             _orders,
-            _stock);
+            new VisibleStockReader(Context(tenantId, permissions), _stock));
 
     private PurchasesVariantRef OwnVariant(bool tracksInventory = true) =>
         _catalog.Add("ELE-014", "Cinta aislante negra 20 m", 19m, tracksInventory);
