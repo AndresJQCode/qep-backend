@@ -24,3 +24,9 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   de `ProjectMilestoneAllocation.Allocate`, que no garantizan lo congelado. No sumes montos a `IProjectsQuotationSource`, a
   `ProjectsQuotationFacts` ni al tablero (`ProjectBoardDto`): el tablero no muestra dinero y lo fija `TheBoardRoutesStillCarryNoMoney`. La ruta pide
   `projects.billing.manage`, no `projects.manage`. El adaptador no calcula ni decide: las sumas y las reglas de cobro van en el handler.
+- **Marcar un hito toma el candado del consecutivo ANTES de leer el cobro del hito** (spec `2026-12-22-project-charge-milestone-633-design.md`,
+  tarjeta 633). `ProjectChargeWriter` abre la transacción, pide el número (`ProjectChargeNumberGenerator`, cuyo `UPDATE … RETURNING` deja bloqueada la
+  fila del contador de la empresa hasta el commit) y sólo entonces lee el cobro más reciente del hito: así dos clics a la vez dejan uno solo y el
+  segundo recibe el 409 del contrato. Si la lectura va antes, o se quita el candado porque «los índices ya alcanzan», el segundo clic puede saltar
+  primero el índice del número y recibir un 412 que no es el del contrato. Los índices únicos parciales de `project_charges` son la red, no la
+  defensa. Lo fija `TwoClicksAtOnceLeaveOneCharge`. Anular un hito pendiente usa el mismo candado.

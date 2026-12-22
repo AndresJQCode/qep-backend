@@ -48,5 +48,15 @@ public static class ProjectsErrorCodes
     /// <summary>La fecha de un registro de tiempo es posterior a «hoy» en la zona del tenant.</summary>
     public const string TimeEntryFutureDate = "projects.time_entry.future_date";
 
+    /// <summary>409: el hito o el soporte ya tiene un cobro vivo (no anulado). Lo usan Application (la comprobación bajo candado) e
+    /// Infrastructure (los índices únicos parciales de la carrera).</summary>
+    public const string ChargeMilestoneAlreadyCharged = "projects.charge.milestone_already_charged";
+
+    public const string ChargeInvoiced = "projects.charge.invoiced";
+
+    public const string ChargePaid = "projects.charge.paid";
+
+    public const string ChargeAlreadyVoided = "projects.charge.already_voided";
+
     public const string ValidationFailed = "validation.failed";
 }

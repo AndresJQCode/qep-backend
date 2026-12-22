@@ -292,3 +292,32 @@ public interface IProjectsBillingPlanSource
     /// <summary><c>null</c> si la cotización no existe en el tenant o no tiene precio ni aprobación.</summary>
     Task<ProjectsBillingPlan?> FindAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken);
 }
+
+/// <summary>Todo método recibe <c>tenantId</c>: un cobro de otro tenant no se alcanza ni por error (spec 2026-12-22, tarjeta 633).</summary>
+public interface IProjectChargeRepository
+{
+    /// <summary>Con seguimiento. <c>null</c> si no existe en ese proyecto del tenant (la búsqueda va por tenant, proyecto e id).</summary>
+    Task<ProjectCharge?> FindAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken);
+
+    /// <summary>Sin seguimiento, todos los cobros del proyecto, también los anulados, del más nuevo al más viejo (<c>Number</c> descendente).</summary>
+    Task<IReadOnlyList<ProjectCharge>> ListByProjectAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+
+    /// <summary>Sin seguimiento. El cobro más reciente (el de <c>Number</c> mayor) de ese hito, también si está anulado; <c>null</c> si nadie lo
+    /// ha tocado. Se lee <b>bajo el candado del consecutivo</b>: leerlo antes deja pasar dos clics a la vez.</summary>
+    Task<ProjectCharge?> FindLatestOfMilestoneAsync(Guid tenantId, Guid projectId, Guid milestoneId, CancellationToken cancellationToken);
+
+    /// <summary>Sin seguimiento. El cobro más reciente del soporte del proyecto, con la misma regla que
+    /// <see cref="FindLatestOfMilestoneAsync"/>.</summary>
+    Task<ProjectCharge?> FindLatestOfSupportAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+
+    void Add(ProjectCharge charge);
+}
+
+/// <summary>El consecutivo del cobro, por empresa. Copia de <c>IPurchaseOrderNumberGenerator</c>.</summary>
+public interface IProjectChargeNumberGenerator
+{
+    /// <summary>El siguiente número de la empresa. Exige la transacción de <see cref="IProjectsUnitOfWork.BeginTransactionAsync"/>: el
+    /// <c>UPDATE … RETURNING</c> deja bloqueada la fila del contador hasta el commit, y soltar la transacción sin confirmar devuelve el
+    /// número.</summary>
+    Task<long> NextAsync(Guid tenantId, CancellationToken cancellationToken);
+}
