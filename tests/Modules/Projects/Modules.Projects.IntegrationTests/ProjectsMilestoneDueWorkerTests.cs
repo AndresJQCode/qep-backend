@@ -1,0 +1,443 @@
+using System.Net;
+using System.Text.Json;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Modules.Projects.Infrastructure;
+using Npgsql;
+using Qep.Testing;
+using static Modules.Projects.IntegrationTests.ProjectBillingApiTests;
+using static Modules.Projects.IntegrationTests.ProjectChargesApiTests;
+using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
+using static Modules.Projects.IntegrationTests.ProjectsQuotationSeed;
+using QuotationBillingMode = Modules.Quotations.Domain.ProjectBillingMode;
+
+namespace Modules.Projects.IntegrationTests;
+
+/// <summary>
+/// El proceso que deja cobrables los hitos por fecha (spec 2026-12-22, tarjeta 640, pasos 4 a 7), de punta a punta contra Postgres. El host
+/// tiene los workers apagados: la prueba arma el worker y llama a <c>RunOnceAsync</c> con el instante que quiere, así que «el día del hito»
+/// es un argumento y no una espera. El hito «Cierre» vence el 2027-03-31 y la empresa sembrada está en America/Bogota (UTC-5, sin horario de
+/// verano): su medianoche es a las 05:00Z. Cada prueba lee el cobro por <c>GET …/billing</c> y el evento del outbox, no sólo el conteo.
+/// </summary>
+public sealed class ProjectsMilestoneDueWorkerTests
+{
+    private const string DueEvent = "projects.milestone.due.v1";
+
+    private static readonly DateTimeOffset BeforeMidnight = new(2027, 3, 31, 4, 59, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset Midnight = new(2027, 3, 31, 5, 0, 0, TimeSpan.Zero);
+
+    private static Task<int> RunAsync(QepApiFactory factory, DateTimeOffset now) =>
+        ActivatorUtilities.CreateInstance<ProjectsMilestoneDueWorker>(factory.Services)
+            .RunOnceAsync(now, TestContext.Current.CancellationToken);
+
+    private static async Task<IReadOnlyList<JsonElement>> EventsAsync(QepApiFactory factory)
+    {
+        var connectionString = factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = new NpgsqlCommand(
+            "SELECT payload::text FROM platform.outbox_messages WHERE event_name = @name ORDER BY occurred_at, id", connection);
+        command.Parameters.AddWithValue("name", DueEvent);
+        await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
+        var events = new List<JsonElement>();
+        while (await reader.ReadAsync(TestContext.Current.CancellationToken))
+        {
+            events.Add(JsonDocument.Parse(reader.GetString(0)).RootElement.Clone());
+        }
+
+        return events;
+    }
+
+    /// <summary>Lo que el worker registra, para afirmar que ninguna réplica perdió contra el índice único: el candado del consecutivo ordena la
+    /// carrera, y quien llega segundo sale sin error. Sin ese orden el índice también deja un solo cobro, pero a costa de un fallo registrado.</summary>
+    private sealed class CapturingLogger<T> : ILogger<T>
+    {
+        public List<string> Errors { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel >= LogLevel.Error)
+            {
+                Errors.Add(formatter(state, exception));
+            }
+        }
+    }
+
+    private static async Task<int> CountBlockedOnTheCounterAsync(QepApiFactory factory)
+    {
+        var connectionString = factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = new NpgsqlCommand(
+            """
+            SELECT count(*) FROM pg_stat_activity
+            WHERE wait_event_type = 'Lock' AND query ILIKE '%UPDATE projects.project_charge_number_counters%'
+            """,
+            connection);
+        return (int)(long)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+    }
+
+    [Fact]
+    public async Task TwoReplicasAtOnceLeaveOneChargeAndOneEvent()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, QuotationBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        using var biller = CreateBillingClient(factory);
+        // Marcar otro hito a mano crea la fila del contador de la empresa: es la que la prueba retiene.
+        await ChargeAsync(biller, projectId, AdvanceMilestone);
+        var connectionString = factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
+        await using var holder = new NpgsqlConnection(connectionString);
+        await holder.OpenAsync(TestContext.Current.CancellationToken);
+        var holding = await holder.BeginTransactionAsync(TestContext.Current.CancellationToken);
+        await using (var hold = new NpgsqlCommand(
+            "SELECT 1 FROM projects.project_charge_number_counters WHERE tenant_id = @tenant FOR UPDATE", holder, holding))
+        {
+            hold.Parameters.AddWithValue("tenant", Guid.Parse(TenantId));
+            await hold.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }
+
+        var replicas = new[] { new CapturingLogger<ProjectsMilestoneDueWorker>(), new CapturingLogger<ProjectsMilestoneDueWorker>() };
+        var runs = replicas
+            .Select(logger => Task.Run(
+                () => ActivatorUtilities.CreateInstance<ProjectsMilestoneDueWorker>(factory.Services, logger)
+                    .RunOnceAsync(Midnight, TestContext.Current.CancellationToken),
+                TestContext.Current.CancellationToken))
+            .ToList();
+
+        // Las dos réplicas tienen que estar esperando el candado antes de soltarlo: sin esta espera una podría terminar antes de que la otra
+        // lea, y la prueba pasaría sin candado.
+        var deadline = DateTime.UtcNow.AddSeconds(60);
+        while (await CountBlockedOnTheCounterAsync(factory) < 2)
+        {
+            if (DateTime.UtcNow > deadline)
+            {
+                await holding.RollbackAsync(TestContext.Current.CancellationToken);
+                Assert.Fail("The two replicas never both waited for the number counter.");
+            }
+
+            await Task.Delay(100, TestContext.Current.CancellationToken);
+        }
+
+        await holding.CommitAsync(TestContext.Current.CancellationToken);
+        var created = await Task.WhenAll(runs);
+
+        Assert.Equal(1, created.Sum());
+        Assert.Empty(replicas.SelectMany(logger => logger.Errors));
+        var message = Assert.Single(await EventsAsync(factory));
+        var billing = await GetBillingAsync(biller, projectId);
+        var charges = billing.GetProperty("charges").EnumerateArray().ToList();
+        // El cobro a mano es el 1 y el del proceso el 2, sin hueco: el número que tomó la réplica que perdió volvió.
+        Assert.Equal([2L, 1L], charges.Select(charge => charge.GetProperty("number").GetInt64()));
+        Assert.Equal(message.GetProperty("chargeId").GetGuid(), charges[0].GetProperty("id").GetGuid());
+        Assert.Equal("Cierre", charges[0].GetProperty("concept").GetString());
+    }
+
+    [Fact]
+    public async Task TheMilestoneIsChargeableOnItsDayInTheCompanyZone()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, QuotationBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        using var biller = CreateBillingClient(factory);
+
+        // A las 04:59Z todavía es 30 de marzo en Bogotá, aunque en UTC ya sea el 31: nada se cobra.
+        Assert.Equal(0, await RunAsync(factory, BeforeMidnight));
+        Assert.Empty(await EventsAsync(factory));
+        Assert.Equal(0, (await GetBillingAsync(biller, projectId)).GetProperty("charges").GetArrayLength());
+
+        Assert.Equal(1, await RunAsync(factory, Midnight));
+
+        var billing = await GetBillingAsync(biller, projectId);
+        var charge = Assert.Single(billing.GetProperty("charges").EnumerateArray());
+        Assert.Equal("Cierre", charge.GetProperty("concept").GetString());
+        Assert.Equal("Confirmed", charge.GetProperty("status").GetString());
+        var chargeId = charge.GetProperty("id").GetGuid();
+        // El cobro cuelga del hito de la fecha; los de anticipo, entrega y soporte siguen sin cobro.
+        var milestones = billing.GetProperty("milestones").EnumerateArray().ToList();
+        Assert.Equal(
+            [null, null, chargeId, null],
+            milestones.Select(milestone => milestone.GetProperty("chargeId").ValueKind == JsonValueKind.Null
+                ? (Guid?)null
+                : milestone.GetProperty("chargeId").GetGuid()));
+        Assert.Equal(JsonValueKind.Null, billing.GetProperty("support").GetProperty("chargeId").ValueKind);
+        var message = Assert.Single(await EventsAsync(factory));
+        Assert.Equal(chargeId, message.GetProperty("chargeId").GetGuid());
+    }
+
+    [Fact]
+    public async Task ADayWithTheProcessOffIsRecoveredOnTheNextRun()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, QuotationBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        using var biller = CreateBillingClient(factory);
+
+        // Nadie corrió el 31 de marzo: la primera corrida es cinco días después.
+        Assert.Equal(1, await RunAsync(factory, new DateTimeOffset(2027, 4, 5, 15, 0, 0, TimeSpan.Zero)));
+
+        var message = Assert.Single(await EventsAsync(factory));
+        Assert.Equal("2027-03-31", message.GetProperty("dueOn").GetString());
+        Assert.Equal(projectId, message.GetProperty("projectId").GetGuid());
+        Assert.Equal(1, (await GetBillingAsync(biller, projectId)).GetProperty("charges").GetArrayLength());
+
+        Assert.Equal(0, await RunAsync(factory, new DateTimeOffset(2027, 4, 5, 15, 15, 0, TimeSpan.Zero)));
+
+        Assert.Single(await EventsAsync(factory));
+        Assert.Equal(1, (await GetBillingAsync(biller, projectId)).GetProperty("charges").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task AMilestoneMarkedByHandIsNotChargedAgain()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, QuotationBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        using var biller = CreateBiller(factory, setup);
+        // Una persona lo marca antes de su fecha, por la ruta de siempre.
+        var marked = await ChargeAsync(biller, projectId, ClosingMilestone);
+
+        Assert.Equal(0, await RunAsync(factory, Midnight));
+
+        var billing = await GetBillingAsync(biller, projectId);
+        var charge = Assert.Single(billing.GetProperty("charges").EnumerateArray());
+        Assert.Equal(marked.GetProperty("id").GetGuid(), charge.GetProperty("id").GetGuid());
+        Assert.Empty(await EventsAsync(factory));
+    }
+
+    public static TheoryData<string> VoidedWays => new() { "Milestone", "Charge" };
+
+    [Theory]
+    [MemberData(nameof(VoidedWays))]
+    public async Task AVoidedMilestoneOrChargeIsNotMarkedAgain(string way)
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, QuotationBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        using var biller = CreateBiller(factory, setup);
+        if (way == "Milestone")
+        {
+            // Anular el hito pendiente crea un cobro que nace anulado.
+            using var voided = await SendAsync(
+                biller, HttpMethod.Post, $"{ProjectsUrl()}/{projectId}/milestones/{ClosingMilestone}/void", Reason);
+            Assert.Equal(HttpStatusCode.OK, voided.StatusCode);
+        }
+        else
+        {
+            var marked = await ChargeAsync(biller, projectId, ClosingMilestone);
+            using var voided = await VoidChargeAsync(
+                biller, projectId, marked.GetProperty("id").GetGuid(), Reason, $"\"{marked.GetProperty("version").GetInt64()}\"");
+            Assert.Equal(HttpStatusCode.OK, voided.StatusCode);
+        }
+
+        Assert.Equal(0, await RunAsync(factory, Midnight));
+
+        var billing = await GetBillingAsync(biller, projectId);
+        var charge = Assert.Single(billing.GetProperty("charges").EnumerateArray());
+        Assert.Equal("Voided", charge.GetProperty("status").GetString());
+        Assert.Empty(await EventsAsync(factory));
+    }
+
+    private static async Task<int> ChargeCountAsync(QepApiFactory factory, Guid projectId)
+    {
+        using var biller = CreateBillingClient(factory);
+        return (await GetBillingAsync(biller, projectId)).GetProperty("charges").GetArrayLength();
+    }
+
+    [Fact]
+    public async Task ATenantBeingDeletedGetsNoCharge()
+    {
+        var (database, factory) = await OpenAsync(configureServices: TenantDeletionTestSupport.RemoveTenantDeletionWorker);
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, QuotationBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, Guid.Parse(TenantId));
+
+        Assert.Equal(0, await RunAsync(factory, Midnight));
+
+        Assert.Empty(await EventsAsync(factory));
+        Assert.Equal(0, await ChargeCountAsync(factory, projectId));
+    }
+
+    [Fact]
+    public async Task ATenantWithProjectsOffIsChargedWhenItIsTurnedOn()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, QuotationBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        await ExecuteSqlAsync(
+            factory, $"DELETE FROM tenancy.tenant_modules WHERE tenant_id = '{TenantId}' AND module_key = 'projects'");
+
+        // Con Proyectos apagado ni se cobra ni se marca nada.
+        Assert.Equal(0, await RunAsync(factory, Midnight));
+        Assert.Empty(await EventsAsync(factory));
+
+        // Al prenderlo, el hito que quedó pendiente se cobra en la corrida siguiente.
+        await SeedTenantAsync(factory, TenantId, [Modules.Tenancy.Domain.TenantModuleKeys.Projects]);
+        Assert.Equal(1, await RunAsync(factory, Midnight.AddMinutes(15)));
+
+        Assert.Single(await EventsAsync(factory));
+        Assert.Equal(1, await ChargeCountAsync(factory, projectId));
+    }
+
+    [Fact]
+    public async Task ASuspendedTenantIsChargedWhenItIsActiveAgain()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, QuotationBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        await ChangeTenantStatusAsync(factory, suspend: true);
+
+        // Suspendida no recibe servicio: ni cobro ni evento (la campana descarta los de más de un día).
+        Assert.Equal(0, await RunAsync(factory, Midnight));
+        // (La API no atiende a una empresa suspendida: el cobro se verifica después de reactivarla.)
+        Assert.Empty(await EventsAsync(factory));
+
+        await ChangeTenantStatusAsync(factory, suspend: false);
+        Assert.Equal(0, await ChargeCountAsync(factory, projectId));
+        Assert.Equal(1, await RunAsync(factory, Midnight.AddMinutes(15)));
+
+        Assert.Single(await EventsAsync(factory));
+        Assert.Equal(1, await ChargeCountAsync(factory, projectId));
+    }
+
+    private static async Task ChangeTenantStatusAsync(QepApiFactory factory, bool suspend)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var tenancy = scope.ServiceProvider.GetRequiredService<Modules.Tenancy.Infrastructure.Persistence.TenancyDbContext>();
+        var tenant = await tenancy.Tenants.FindAsync(
+            [new Modules.Tenancy.Domain.TenantId(Guid.Parse(TenantId))], TestContext.Current.CancellationToken);
+        Assert.NotNull(tenant);
+        if (suspend)
+        {
+            tenant.Suspend(Modules.Tenancy.Domain.ChangeReason.Nonpayment, Midnight);
+        }
+        else
+        {
+            tenant.Reactivate(Modules.Tenancy.Domain.ChangeReason.Correction, Midnight);
+        }
+
+        await tenancy.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task AFailingMilestoneDoesNotStopTheOthers()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, QuotationBillingMode.Fixed);
+        var first = await CreateProjectAsync(factory, setup);
+        // Una segunda cotización aprobada del mismo cliente, con el mismo hito «Cierre» vencido.
+        var second = await CreateQuotationWithPlanAsync(factory, setup.Lead, setup.Members, setup.CustomerId);
+        await ApproveWithBillingAsync(factory, second.Id, QuotationBillingMode.Fixed);
+        using var manager = CreateManager(factory);
+        using var created = await SendAsync(
+            manager, HttpMethod.Post, $"{ProjectsUrl()}/from-quotation",
+            new { quotationId = second.Id, name = "Tienda en línea", responsibleMemberId = setup.Members.Worker.MembershipId });
+        var secondId = (await JsonOfAsync(created, HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        // El alta del que se cobra primero falla en la base: un disparador rechaza el cobro de ese proyecto. Es un borde, no un doble.
+        var failing = new[] { first, secondId }.Min();
+        var healthy = failing == first ? secondId : first;
+        await ExecuteSqlAsync(
+            factory,
+            $"""
+            CREATE FUNCTION projects.refuse_charge() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'charge refused'; END; $$;
+            CREATE TRIGGER refuse_charge BEFORE INSERT ON projects.project_charges
+                FOR EACH ROW WHEN (NEW.project_id = '{failing}') EXECUTE FUNCTION projects.refuse_charge();
+            """);
+        var logger = new CapturingLogger<ProjectsMilestoneDueWorker>();
+
+        var created1 = await ActivatorUtilities.CreateInstance<ProjectsMilestoneDueWorker>(factory.Services, logger)
+            .RunOnceAsync(Midnight, TestContext.Current.CancellationToken);
+
+        // El otro quedó cobrado y el que falló se registró con su id y el tipo de la excepción, sin nombres ni montos.
+        Assert.Equal(1, created1);
+        Assert.Equal(1, await ChargeCountAsync(factory, healthy));
+        Assert.Equal(0, await ChargeCountAsync(factory, failing));
+        var error = Assert.Single(logger.Errors);
+        Assert.Contains(failing.ToString(), error, StringComparison.Ordinal);
+        Assert.Contains("DbUpdateException", error, StringComparison.Ordinal);
+        Assert.DoesNotContain("Tienda en línea", error, StringComparison.Ordinal);
+        Assert.DoesNotContain("Portal de pacientes", error, StringComparison.Ordinal);
+
+        // Se reintenta en el tick siguiente porque sigue sin cobro.
+        await ExecuteSqlAsync(factory, "DROP TRIGGER refuse_charge ON projects.project_charges");
+        Assert.Equal(1, await RunAsync(factory, Midnight.AddMinutes(15)));
+        Assert.Equal(1, await ChargeCountAsync(factory, failing));
+        Assert.Equal(2, (await EventsAsync(factory)).Count);
+    }
+
+    [Fact]
+    public async Task EveryProjectOfTheCompanyIsChargedAcrossPages()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, QuotationBillingMode.Fixed);
+        var projectIds = new List<Guid> { await CreateProjectAsync(factory, setup) };
+        using var manager = CreateManager(factory);
+        for (var i = 0; i < 2; i++)
+        {
+            var quotation = await CreateQuotationWithPlanAsync(factory, setup.Lead, setup.Members, setup.CustomerId);
+            await ApproveWithBillingAsync(factory, quotation.Id, QuotationBillingMode.Fixed);
+            using var created = await SendAsync(
+                manager, HttpMethod.Post, $"{ProjectsUrl()}/from-quotation",
+                new { quotationId = quotation.Id, name = $"Proyecto {i}", responsibleMemberId = setup.Members.Worker.MembershipId });
+            projectIds.Add((await JsonOfAsync(created, HttpStatusCode.Created)).GetProperty("id").GetGuid());
+        }
+
+        // Una página de un solo proyecto: el recorrido tiene que pasar por tres páginas y por la vacía o corta del final.
+        var worker = ActivatorUtilities.CreateInstance<ProjectsMilestoneDueWorker>(factory.Services);
+        worker.PageSize = 1;
+
+        Assert.Equal(3, await worker.RunOnceAsync(Midnight, TestContext.Current.CancellationToken));
+
+        foreach (var projectId in projectIds)
+        {
+            Assert.Equal(1, await ChargeCountAsync(factory, projectId));
+        }
+
+        Assert.Equal(3, (await EventsAsync(factory)).Count);
+    }
+
+    [Fact]
+    public async Task APausedProjectIsChargedToo()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, QuotationBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        using var lina = CreateManagerMemberClient(factory, setup.Members.Lead);
+        var version = await BoardVersionAsync(factory, projectId);
+        using var paused = await SendAsync(
+            lina, HttpMethod.Post, $"{ProjectsUrl()}/{projectId}/pause", ifMatch: $"\"{version}\"");
+        Assert.Equal(HttpStatusCode.OK, paused.StatusCode);
+
+        Assert.Equal(1, await RunAsync(factory, Midnight));
+
+        Assert.Single(await EventsAsync(factory));
+    }
+}

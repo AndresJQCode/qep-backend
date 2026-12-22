@@ -176,6 +176,7 @@ public sealed class ProjectChargeWriter(
     IProjectChargeRepository charges,
     IProjectChargeNumberGenerator numbers,
     IProjectsAuditPublisher auditPublisher,
+    IProjectChargeEventPublisher events,
     ProjectsCaller caller,
     ProjectChargeComposer composer)
 {
@@ -272,6 +273,43 @@ public sealed class ProjectChargeWriter(
         await transaction.CommitAsync(cancellationToken);
 
         return await composer.ComposeOneAsync(tenantId, project.Id, charge.Id, cancellationToken);
+    }
+
+    /// <summary>
+    /// Deja cobrable un hito por fecha que ya venció, como el sistema y sin ninguna petición (spec 2026-12-22, tarjeta 640): el mismo candado que
+    /// marcar a mano, en el mismo orden (transacción, consecutivo y sólo entonces la lectura del cobro del hito), pero con una regla distinta:
+    /// <b>cualquier</b> cobro del hito, también anulado, lo deja como está. Marcar a mano deja volver a marcar un cobro anulado; el proceso no, porque
+    /// lo que una persona anuló no se vuelve a marcar solo. Devuelve <c>false</c> si el hito ya tenía un cobro: suelta la transacción sin
+    /// confirmar (el número vuelve) y no deja auditoría ni evento. Si no, guarda el cobro, su auditoría (actor sistema) y el evento
+    /// <see cref="ProjectsEventNames.MilestoneDue"/> en un mismo <c>SaveChanges</c> y confirma: con dos réplicas la segunda espera el candado,
+    /// ve el cobro de la primera y sale sin publicar nada. No usa <see cref="IExecutionContext"/> ni <see cref="ProjectsCaller"/>: fuera de una
+    /// petición no hay sujeto, y el cobro queda sin autor (<c>CreatedByMemberId</c> nulo, D-16 de la 633). <paramref name="now"/> es el instante
+    /// del tick: de él salen <c>CreatedAt</c>, la auditoría y el evento.
+    /// </summary>
+    internal async Task<bool> ChargeDueMilestoneAsync(
+        Guid tenantId, ProjectDueMilestone due, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(due);
+        var target = due.Target;
+        var milestoneId = target.MilestoneId ?? throw new ArgumentException("Only a milestone can be charged by date.", nameof(due));
+
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        var number = await numbers.NextAsync(tenantId, cancellationToken);
+        if (await charges.FindLatestOfMilestoneAsync(tenantId, due.ProjectId, milestoneId, cancellationToken) is not null)
+        {
+            return false;
+        }
+
+        var charge = ProjectCharge.Mark(
+            tenantId, due.ProjectId, number, target.Kind, target.Concept, target.Currency, target.Amounts, milestoneId, null, now);
+        charges.Add(charge);
+        auditPublisher.PublishSystem(
+            tenantId, ProjectsAuditActions.ChargeCreated, ProjectsAuditActions.Resources.Charge, charge.Id.ToString(), CreatedFields, now);
+        events.PublishMilestoneDue(
+            tenantId, due.ProjectId, due.ProjectName, milestoneId, target.Concept, charge.Id, due.DueOn, now);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return true;
     }
 
     /// <summary>Anula un cobro: 404 si no es de ese proyecto, 412 si la versión que el cliente leyó ya no es la suya y, después, la regla del

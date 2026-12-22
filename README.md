@@ -7872,6 +7872,40 @@ no corre SQL y no borra nada. La llave primaria separa dos quitas a la vez (`Pro
 `CASCADE` cubre al purgador de un pod viejo, que no conoce la tabla; el purgador nuevo la borra de forma explícita. Un pod viejo no conoce el
 bloqueo y deja mover mientras dura el despliegue, sin corromper nada. El backend se despliega antes que el frontend.
 
+#### Hitos por fecha (tarjeta 640)
+
+Rebanada 5 de 21 (spec `docs/superpowers/specs/2026-12-22-project-milestone-auto-charge-640-design.md`). Un hito por fecha (`trigger` `Date`) queda
+cobrable solo el día de su fecha en la **zona de la empresa**, no en UTC: nace su cobro `Confirmed` sin que nadie lo marque. **Sin rutas, sin
+migración y sin permiso nuevo**: el cobro aparece por `GET …/billing` con la forma de siempre, y `createdByName` es `null` en el que creó el proceso
+(`CreatedByMemberId` nulo, D-16 de la 633). Los hitos que no van por fecha se siguen marcando a mano, y uno por fecha también se puede marcar a mano
+antes.
+
+**El proceso.** `ProjectsMilestoneDueWorker` (`PeriodicLoop`, `PeriodicSchedule.Immediately`) corre cada `Projects:Workers:MilestoneDueIntervalMinutes`
+(15 por defecto, mínimo 1): el hito queda cobrable a más tardar ese tiempo después de la medianoche de la empresa. `Projects:Workers:Enabled` lo
+apaga junto con el del cronómetro. Recorre las empresas con `TenantSweep` y `TenantSweepGuards.ForModule(projects)` (salta la que tiene la eliminación
+pedida o Proyectos apagado) y, dentro de cada una, no hace nada si su estado no es `Active`: al reactivarla o prender el módulo, la corrida siguiente
+recupera lo pendiente (la campana descarta eventos de más de 24 horas, así que no se publica durante una suspensión). Lee **todas** las páginas de
+proyectos nacidos de una cotización (200 por página, sigue después del último `Id`), con una consulta de planes y una de hitos tocados por página.
+Cada hito vencido se crea en su propio scope y transacción; el fallo de uno se registra con los ids y el tipo de la excepción (sin nombres ni montos)
+y los demás siguen.
+
+**Qué se cobra.** Un hito con fecha `<=` hoy (en la zona de la empresa) que **no tiene ningún cobro**, en el estado que sea: uno anulado, o cuyo
+cobro se anuló, no se vuelve a marcar solo, y uno ya marcado a mano no crea otro. La diferencia con marcar a mano es deliberada (a mano, un cobro
+anulado deja volver a marcar). El `<=` recupera los días en que el proceso estuvo apagado: el primer despliegue deja cobrables los hitos por fecha ya
+vencidos que nadie ha tocado. Un proyecto pausado también se cobra, y uno creado después de la fecha del hito, en la primera corrida. Lo congelado
+al aprobar la cotización es lo único que se lee (`IProjectsBillingPlanSource`).
+
+**Un solo cobro y un solo evento con dos réplicas.** `ProjectChargeWriter.ChargeDueMilestoneAsync` abre la transacción, toma el candado de la fila del
+contador (`ProjectChargeNumberGenerator`) y **sólo entonces** lee el cobro del hito; si hay uno, suelta sin confirmar (el número vuelve). Si no, guarda
+el cobro, la auditoría y el evento en un mismo `SaveChanges`. La segunda réplica espera el commit de la primera y sale sin publicar. Lo fija
+`TwoReplicasAtOnceLeaveOneChargeAndOneEvent`, que retiene la fila del contador y espera en `pg_stat_activity` a que las dos réplicas estén bloqueadas.
+
+**Auditoría y evento.** `projects.charge.created` sobre `charge`, con los mismos campos que a mano, actor `Guid.Empty` y `AuditActorType.System`
+(`IProjectsAuditPublisher.PublishSystem`). El evento `projects.milestone.due.v1` (`ProjectsEventNames.MilestoneDue`) viaja por el outbox de la
+plataforma con `correlation_id` igual al id del cobro y un cuerpo `{ tenantId, projectId, projectName, milestoneId, milestoneName, chargeId, dueOn,
+occurredAt }`; `dueOn` es la fecha del hito (`yyyy-MM-dd`), no el día en que corrió. No lleva montos ni destinatarios. Nadie lo consume todavía: la
+campana es de la tarjeta 641.
+
 ### Soporte
 
 Módulo `Modules.Support.{Domain,Application,Infrastructure,Api}`, esquema `support`, clave de módulo `support` (sin dependencias,

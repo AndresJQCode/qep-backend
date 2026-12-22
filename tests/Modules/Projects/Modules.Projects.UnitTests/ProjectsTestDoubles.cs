@@ -202,6 +202,35 @@ internal sealed class FakeProjectsAuditPublisher : IProjectsAuditPublisher
         Entries.Add((tenantId, action, resourceType, resourceId, outcome));
         ChangedFields.Add(changedFields.ToArray());
     }
+
+    /// <summary>Las entradas sin una persona detrás (tarjeta 640): ninguna prueba unitaria las lee; la auditoría del proceso se afirma contra
+    /// Postgres en <c>ProjectsMilestoneDueWorkerTests</c>.</summary>
+    public void PublishSystem(
+        Guid tenantId,
+        string action,
+        string resourceType,
+        string resourceId,
+        IReadOnlyCollection<string> changedFields,
+        DateTimeOffset occurredAt)
+    {
+    }
+}
+
+/// <summary>El evento de un cobro es un borde: aquí no se guarda nada; lo que el escritor publica se afirma contra el outbox, en la integración
+/// (<c>ProjectsMilestoneDueWorkerTests</c>, tarjeta 640).</summary>
+internal sealed class FakeProjectChargeEventPublisher : IProjectChargeEventPublisher
+{
+    public void PublishMilestoneDue(
+        Guid tenantId,
+        Guid projectId,
+        string projectName,
+        Guid milestoneId,
+        string milestoneName,
+        Guid chargeId,
+        DateOnly dueOn,
+        DateTimeOffset occurredAt)
+    {
+    }
 }
 
 /// <summary>Los proyectos guardados en memoria. La lista y las búsquedas de verdad son SQL y se prueban contra Postgres.</summary>
@@ -509,6 +538,17 @@ internal sealed class FakeProjectChargeRepository : IProjectChargeRepository
                 && charge.Status == ProjectChargeStatus.Paid
                 && charge.MilestoneId is not null)
             .Select(charge => new ProjectPaidMilestone(charge.ProjectId, charge.MilestoneId!.Value))
+            .Distinct()
+            .ToList();
+        return Task.FromResult(rows);
+    }
+
+    public Task<IReadOnlyList<ProjectTouchedMilestone>> ListTouchedMilestonesAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<ProjectTouchedMilestone> rows = Stored
+            .Where(charge => charge.TenantId == tenantId && projectIds.Contains(charge.ProjectId) && charge.MilestoneId is not null)
+            .Select(charge => new ProjectTouchedMilestone(charge.ProjectId, charge.MilestoneId!.Value))
             .Distinct()
             .ToList();
         return Task.FromResult(rows);

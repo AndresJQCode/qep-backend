@@ -137,6 +137,16 @@ public interface IProjectsAuditPublisher
         string outcome,
         IReadOnlyCollection<string> changedFields,
         DateTimeOffset occurredAt);
+
+    /// <summary>La misma entrada, sin una persona detrás (tarjeta 640): el actor es <c>Guid.Empty</c> de tipo <c>System</c> y el resultado,
+    /// siempre <c>success</c>. Calco de <c>ISupportAuditPublisher.PublishSystem</c>.</summary>
+    void PublishSystem(
+        Guid tenantId,
+        string action,
+        string resourceType,
+        string resourceId,
+        IReadOnlyCollection<string> changedFields,
+        DateTimeOffset occurredAt);
 }
 
 /// <summary>
@@ -310,6 +320,10 @@ public interface IProjectsBillingPlanSource
 /// no se repitan entre cotizaciones, así que un pago se identifica por proyecto <b>e</b> hito.</summary>
 public sealed record ProjectPaidMilestone(Guid ProjectId, Guid MilestoneId);
 
+/// <summary>Un hito de un proyecto que tiene algún cobro, en cualquier estado (tarjeta 640). Igual que <see cref="ProjectPaidMilestone"/>, se
+/// identifica por proyecto <b>e</b> hito.</summary>
+public sealed record ProjectTouchedMilestone(Guid ProjectId, Guid MilestoneId);
+
 /// <summary>Todo método recibe <c>tenantId</c>: un cobro de otro tenant no se alcanza ni por error (spec 2026-12-22, tarjeta 633).</summary>
 public interface IProjectChargeRepository
 {
@@ -330,6 +344,13 @@ public interface IProjectChargeRepository
     /// <summary>Sin seguimiento, en una sola consulta: los pares proyecto-hito de los cobros de hito <c>Paid</c> de esos proyectos. Un cobro
     /// confirmado, facturado o anulado no es un pago.</summary>
     Task<IReadOnlyList<ProjectPaidMilestone>> ListPaidMilestonesAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken);
+
+    /// <summary>Sin seguimiento, en una sola consulta (tarjeta 640): los pares proyecto-hito de los cobros de hito de esos proyectos en
+    /// <b>cualquier</b> estado, también <c>Voided</c>. Es lo que el proceso de los hitos por fecha usa para no volver a marcar lo que alguien ya
+    /// marcó o anuló. Un cobro del soporte no tiene hito y no sale. Es lectura para ahorrar trabajo: la defensa contra dos réplicas es leer el
+    /// cobro bajo el candado del consecutivo.</summary>
+    Task<IReadOnlyList<ProjectTouchedMilestone>> ListTouchedMilestonesAsync(
         Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken);
 
     void Add(ProjectCharge charge);

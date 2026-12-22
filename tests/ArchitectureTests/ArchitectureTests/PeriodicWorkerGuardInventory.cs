@@ -98,6 +98,7 @@ public static class PeriodicWorkerGuardInventory
         new("Modules.Loans.Infrastructure.Generation.LoansGenerationWorker", GuardAnswer.Sweep, GuardAnswer.Sweep),
         new("Modules.ServiceContracts.Infrastructure.Reminders.ServiceContractsReminderWorker", GuardAnswer.Sweep, GuardAnswer.Sweep),
         new("Modules.Projects.Infrastructure.ProjectsTimerRunningLongWorker", GuardAnswer.Sweep, GuardAnswer.Sweep),
+        new("Modules.Projects.Infrastructure.ProjectsMilestoneDueWorker", GuardAnswer.Sweep, GuardAnswer.Sweep),
         new("Modules.Support.Infrastructure.SupportUnassignedAlertWorker", GuardAnswer.Sweep, GuardAnswer.Sweep),
         new("Modules.Support.Infrastructure.SupportAutoCloseWorker",
             GuardAnswer.AppliedBy(Deletion, "Modules.Support.Application.SupportAutoCloser"),
