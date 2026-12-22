@@ -39,7 +39,8 @@ public sealed class SetProjectChargeInvoiceValidator : AbstractValidator<SetProj
             .Cascade(CascadeMode.Stop)
             .NotEmpty().WithMessage("Escribe el número de la factura.")
             .Must(number => number!.Trim().Length <= ProjectCharge.InvoiceNumberMaxLength)
-            .WithMessage($"El número de la factura admite hasta {ProjectCharge.InvoiceNumberMaxLength} caracteres.");
+            .WithMessage($"El número de la factura admite hasta {ProjectCharge.InvoiceNumberMaxLength} caracteres.")
+            .WithoutNullCharacter("El número de la factura tiene un carácter no permitido.");
         RuleFor(request => request.IssuedOn)
             .NotNull().WithMessage("Elige la fecha de la factura.");
     }
@@ -66,7 +67,8 @@ public sealed class SetProjectChargePaymentValidator : AbstractValidator<SetProj
         RuleFor(request => request.Note)
             .Must(note => note!.Trim().Length <= ProjectCharge.PaymentNoteMaxLength)
             .When(request => request.Note is not null)
-            .WithMessage($"La nota admite hasta {ProjectCharge.PaymentNoteMaxLength} caracteres.");
+            .WithMessage($"La nota admite hasta {ProjectCharge.PaymentNoteMaxLength} caracteres.")
+            .WithoutNullCharacter("La nota tiene un carácter no permitido.");
     }
 }
 
