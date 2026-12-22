@@ -225,7 +225,9 @@ public sealed class ProjectCharge
         var normalized = NormalizeInvoiceNumber(number);
         if (!CanInvoice && !CanEditInvoice)
         {
-            throw InvoiceNotAllowed();
+            throw InvoiceChangeNotAllowed(
+                "The invoice of a paid charge cannot be changed; remove the payment first.",
+                new ProjectsDomainException(ProjectsErrorCodes.ChargeNotConfirmed, "Only a confirmed charge can be invoiced."));
         }
 
         if (CanEditInvoice && InvoiceNumber == normalized && InvoiceIssuedOn == issuedOn)
@@ -251,7 +253,7 @@ public sealed class ProjectCharge
         var normalized = NormalizeReason(reason);
         if (!CanRemoveInvoice)
         {
-            throw RemoveInvoiceNotAllowed();
+            throw InvoiceChangeNotAllowed("The invoice of a paid charge cannot be removed; remove the payment first.", NotInvoiced());
         }
 
         Status = ProjectChargeStatus.Confirmed;
@@ -336,20 +338,16 @@ public sealed class ProjectCharge
         _ => new InvalidOperationException($"A charge in status '{Status}' cannot be voided yet."),
     };
 
-    /// <summary>El error de una factura que no se puede escribir ni corregir: el pago se mira antes que el origen.</summary>
-    private ProjectsDomainException InvoiceNotAllowed() => Status switch
+    /// <summary>
+    /// El error de una factura que no se puede escribir, corregir ni quitar: el pago se mira antes que el origen. En <c>Invoiced</c> lo único que
+    /// frena las dos acciones es el origen electrónico; si <see cref="CanEditInvoice"/> o <see cref="CanRemoveInvoice"/> ganan otra condición,
+    /// este caso se revisa.
+    /// </summary>
+    private ProjectsDomainException InvoiceChangeNotAllowed(string paidMessage, ProjectsDomainException otherwise) => Status switch
     {
-        ProjectChargeStatus.Paid => PaidError("The invoice of a paid charge cannot be changed; remove the payment first."),
+        ProjectChargeStatus.Paid => PaidError(paidMessage),
         ProjectChargeStatus.Invoiced => ElectronicInvoiceError(),
-        _ => new ProjectsDomainException(ProjectsErrorCodes.ChargeNotConfirmed, "Only a confirmed charge can be invoiced."),
-    };
-
-    /// <summary>El error de una factura que no se puede quitar: el pago se mira antes que el origen.</summary>
-    private ProjectsDomainException RemoveInvoiceNotAllowed() => Status switch
-    {
-        ProjectChargeStatus.Paid => PaidError("The invoice of a paid charge cannot be removed; remove the payment first."),
-        ProjectChargeStatus.Invoiced => ElectronicInvoiceError(),
-        _ => NotInvoiced(),
+        _ => otherwise,
     };
 
     private static ProjectsDomainException ElectronicInvoiceError() =>
