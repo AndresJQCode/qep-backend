@@ -39,7 +39,8 @@ public sealed class SetProjectChargeInvoiceValidator : AbstractValidator<SetProj
             .Cascade(CascadeMode.Stop)
             .NotEmpty().WithMessage("Escribe el número de la factura.")
             .Must(number => number!.Trim().Length <= ProjectCharge.InvoiceNumberMaxLength)
-            .WithMessage($"El número de la factura admite hasta {ProjectCharge.InvoiceNumberMaxLength} caracteres.");
+            .WithMessage($"El número de la factura admite hasta {ProjectCharge.InvoiceNumberMaxLength} caracteres.")
+            .WithoutNullCharacter("El número de la factura tiene un carácter no permitido.");
         RuleFor(request => request.IssuedOn)
             .NotNull().WithMessage("Elige la fecha de la factura.");
     }
@@ -66,7 +67,8 @@ public sealed class SetProjectChargePaymentValidator : AbstractValidator<SetProj
         RuleFor(request => request.Note)
             .Must(note => note!.Trim().Length <= ProjectCharge.PaymentNoteMaxLength)
             .When(request => request.Note is not null)
-            .WithMessage($"La nota admite hasta {ProjectCharge.PaymentNoteMaxLength} caracteres.");
+            .WithMessage($"La nota admite hasta {ProjectCharge.PaymentNoteMaxLength} caracteres.")
+            .WithoutNullCharacter("La nota tiene un carácter no permitido.");
     }
 }
 
@@ -96,10 +98,7 @@ public sealed class SetProjectChargeInvoiceHandler(
 
         // El validador ya garantizó que el número y la fecha no son nulos.
         return await writer.SetInvoiceAsync(
-            command.TenantId,
-            project,
-            command.ChargeId,
-            command.ExpectedVersion,
+            new ProjectChargeReference(command.TenantId, project, command.ChargeId, command.ExpectedVersion),
             command.Request.Number!,
             command.Request.IssuedOn!.Value,
             cancellationToken);
@@ -130,7 +129,9 @@ public sealed class RemoveProjectChargeInvoiceHandler(
             ?? throw ProjectsNotFound.Project(command.ProjectId);
 
         return await writer.RemoveInvoiceAsync(
-            command.TenantId, project, command.ChargeId, command.ExpectedVersion, command.Request.Reason!, cancellationToken);
+            new ProjectChargeReference(command.TenantId, project, command.ChargeId, command.ExpectedVersion),
+            command.Request.Reason!,
+            cancellationToken);
     }
 }
 
@@ -162,10 +163,7 @@ public sealed class SetProjectChargePaymentHandler(
 
         // El validador ya garantizó que la fecha no es nula.
         return await writer.SetPaymentAsync(
-            command.TenantId,
-            project,
-            command.ChargeId,
-            command.ExpectedVersion,
+            new ProjectChargeReference(command.TenantId, project, command.ChargeId, command.ExpectedVersion),
             command.Request.PaidOn!.Value,
             command.Request.Note,
             calendar.Today,
@@ -193,6 +191,7 @@ public sealed class RemoveProjectChargePaymentHandler(
         var project = await projects.FindAsync(command.TenantId, command.ProjectId, cancellationToken)
             ?? throw ProjectsNotFound.Project(command.ProjectId);
 
-        return await writer.RemovePaymentAsync(command.TenantId, project, command.ChargeId, command.ExpectedVersion, cancellationToken);
+        return await writer.RemovePaymentAsync(
+            new ProjectChargeReference(command.TenantId, project, command.ChargeId, command.ExpectedVersion), cancellationToken);
     }
 }

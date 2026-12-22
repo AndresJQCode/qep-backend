@@ -68,6 +68,36 @@ public sealed class ProjectChargeInvoicePaymentValidatorTests
     }
 
     [Fact]
+    public void ANullCharacterFailsInNumber()
+    {
+        var error = Assert.Single(InvoiceValidator.Validate(new SetProjectChargeInvoiceRequest("FV-\u00001024", Date)).Errors);
+
+        Assert.Equal("Number", error.PropertyName);
+        Assert.Equal("El número de la factura tiene un carácter no permitido.", error.ErrorMessage);
+    }
+
+    [Fact]
+    public void ANullCharacterFailsInNote()
+    {
+        var error = Assert.Single(PaymentValidator.Validate(new SetProjectChargePaymentRequest(Date, "Transfe\u0000rencia")).Errors);
+
+        Assert.Equal("Note", error.PropertyName);
+        Assert.Equal("La nota tiene un carácter no permitido.", error.ErrorMessage);
+        // Sin nota o con un salto de línea sigue siendo válida: sólo el NUL no se guarda.
+        Assert.True(PaymentValidator.Validate(new SetProjectChargePaymentRequest(Date, null)).IsValid);
+        Assert.True(PaymentValidator.Validate(new SetProjectChargePaymentRequest(Date, "Primera línea\nsegunda línea")).IsValid);
+    }
+
+    [Fact]
+    public void ANullCharacterFailsInTheReasonOfRemovingTheInvoice()
+    {
+        var error = Assert.Single(RemoveValidator.Validate(new RemoveProjectChargeInvoiceRequest("Número\u0000mal digitado")).Errors);
+
+        Assert.Equal("Reason", error.PropertyName);
+        Assert.Equal("El motivo tiene un carácter no permitido.", error.ErrorMessage);
+    }
+
+    [Fact]
     public void ThePaymentNeedsADateAndItsNoteIsOptional()
     {
         var noDate = PaymentValidator.Validate(new SetProjectChargePaymentRequest(null, "Transferencia"));
