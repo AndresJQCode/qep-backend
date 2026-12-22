@@ -10,8 +10,8 @@ using Modules.Purchases.Infrastructure.Persistence;
 namespace Bootstrapper;
 
 /// <summary>
-/// Catalog → Purchases (mayorista fase 3, D-17/D-18): la confirmación del mayorista encuentra por código, o crea, el producto en
-/// el catálogo del distribuidor. Calca <see cref="ShopifyCatalogWriter"/>:
+/// Catalog → Purchases (mayorista fase 3, D-17/D-18; tarjetas 611 y 613): crea el producto de un vínculo en el catálogo del
+/// distribuidor, al confirmar el mayorista o al vincular una línea. Nunca busca por código ni reutiliza un producto. Calca <see cref="ShopifyCatalogWriter"/>:
 /// <list type="bullet">
 /// <item><b>Corre dentro de la transacción del <see cref="PurchasesDbContext"/> del scope</b> (la abre el procesador del inbox;
 /// sin ella, <see cref="InvalidOperationException"/>). Cada llamada abre un scope hijo y enrola su <see cref="CatalogDbContext"/> en
@@ -31,16 +31,9 @@ internal sealed class PurchasesCatalogWriter(PurchasesDbContext purchases, IServ
     // La única variante del producto: la clave sólo empareja borrador y resultado.
     private const string VariantKey = "purchase-order-line";
 
-    public Task<PurchasesCatalogEntry> EnsureVariantAsync(PurchasesCatalogDraft draft, CancellationToken cancellationToken) =>
-        RunAsync(draft, reuseByCode: true, cancellationToken);
-
-    // Tarjeta 611: sin la búsqueda por código. Un código en uso falla con catalog.product.code_taken (la regla del dominio o el
-    // índice único) en vez de reutilizar ese producto, que es el cruce que el vínculo pendiente evita.
-    public Task<PurchasesCatalogEntry> CreateVariantAsync(PurchasesCatalogDraft draft, CancellationToken cancellationToken) =>
-        RunAsync(draft, reuseByCode: false, cancellationToken);
-
-    private async Task<PurchasesCatalogEntry> RunAsync(
-        PurchasesCatalogDraft draft, bool reuseByCode, CancellationToken cancellationToken)
+    // Tarjetas 611 y 613: sin la búsqueda por código. Un código en uso falla con catalog.product.code_taken (la regla del dominio o el
+    // índice único) en vez de reutilizar ese producto, que es el cruce que el vínculo evita.
+    public async Task<PurchasesCatalogEntry> CreateVariantAsync(PurchasesCatalogDraft draft, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(draft);
         ArgumentException.ThrowIfNullOrWhiteSpace(draft.Code);
@@ -50,7 +43,7 @@ internal sealed class PurchasesCatalogWriter(PurchasesDbContext purchases, IServ
         await transaction.CreateSavepointAsync(Savepoint, cancellationToken);
         try
         {
-            var entry = await WriteAsync(transaction, draft with { Code = draft.Code.Trim() }, reuseByCode, cancellationToken);
+            var entry = await WriteAsync(transaction, draft with { Code = draft.Code.Trim() }, cancellationToken);
             await transaction.ReleaseSavepointAsync(Savepoint, cancellationToken);
             return entry;
         }
@@ -65,7 +58,6 @@ internal sealed class PurchasesCatalogWriter(PurchasesDbContext purchases, IServ
     private async Task<PurchasesCatalogEntry> WriteAsync(
         IDbContextTransaction transaction,
         PurchasesCatalogDraft draft,
-        bool reuseByCode,
         CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
@@ -73,11 +65,6 @@ internal sealed class PurchasesCatalogWriter(PurchasesDbContext purchases, IServ
         catalog.Database.SetDbConnection(purchases.Database.GetDbConnection(), contextOwnsConnection: false);
         await catalog.Database.UseTransactionAsync(transaction.GetDbTransaction(), cancellationToken);
         var writer = scope.ServiceProvider.GetRequiredService<IExternalProductWriter>();
-
-        if (reuseByCode && await writer.FindVariantIdByCodeAsync(draft.TenantId, draft.Code, cancellationToken) is { } existing)
-        {
-            return new PurchasesCatalogEntry(existing, Created: false, ProductId: null);
-        }
 
         var productName = string.IsNullOrWhiteSpace(draft.Name) ? draft.Code : draft.Name.Trim();
         if (productName.Length > Product.NameMaxLength)

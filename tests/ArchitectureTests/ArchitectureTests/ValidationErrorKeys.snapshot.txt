@@ -1203,6 +1203,10 @@ Modules.Purchases.Application.CreatePurchaseOrderValidator | <sin nombre> Purcha
 Modules.Purchases.Application.CreatePurchaseOrderValidator | <sin nombre> PurchaseOrderWriteRules | lines[]
 Modules.Purchases.Application.CreatePurchaseOrderValidator | <sin nombre> PurchaseOrderWriteRules | notes
 Modules.Purchases.Application.CreatePurchaseOrderValidator | <sin nombre> PurchaseOrderWriteRules | withholdings[]
+Modules.Purchases.Application.LinkPurchaseOrderLineValidator | . | newProduct.code
+Modules.Purchases.Application.LinkPurchaseOrderLineValidator | . | newProduct.name
+Modules.Purchases.Application.LinkPurchaseOrderLineValidator | . | variantId
+Modules.Purchases.Application.LinkPurchaseOrderLineValidator | . | variantId
 Modules.Purchases.Application.LinkSupplierProductValidator | . | newProduct.code
 Modules.Purchases.Application.LinkSupplierProductValidator | . | newProduct.name
 Modules.Purchases.Application.LinkSupplierProductValidator | . | supplierId

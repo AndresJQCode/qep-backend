@@ -9,9 +9,9 @@ namespace Modules.Purchases.IntegrationTests.Linked;
 
 /// <summary>
 /// Tarjeta 611, de punta a punta con los adaptadores reales de Catalog, WMS, Wholesale y Suppliers: la confirmación del mayorista usa el
-/// vínculo del producto del proveedor antes que el código. Dos mayoristas que venden el mismo código quedan en dos variantes y al
+/// vínculo del producto del proveedor y nunca el código. Dos mayoristas que venden el mismo código quedan en dos variantes y al
 /// recibirse suman a stocks separados (CA-1); un producto nuevo nace con el código elegido cuando el mayorista aprueba, no antes
-/// (CA-2); sin vínculo la confirmación sigue por código y, si creó el producto, deja el vínculo (CA-6).
+/// (CA-2); sin vínculo la línea queda por vincular, aunque un producto propio tenga su código (tarjeta 613, CA-1).
 /// </summary>
 public sealed class SupplierProductConfirmationTests(SharedPurchasesHost host) : IClassFixture<SharedPurchasesHost>
 {
@@ -144,48 +144,26 @@ public sealed class SupplierProductConfirmationTests(SharedPurchasesHost host) :
             await LinkAsync(buyerTenant, world.SupplierId, world.VariantA));
     }
 
-    // CA-6: sin vínculo la confirmación sigue por código; si creó el producto, deja el vínculo.
+    // Tarjeta 613, CA-1: sin vínculo la línea queda por vincular aunque un producto propio tenga su código. No se reutiliza, no
+    // nace otro producto ni se deja ningún vínculo, y el producto propio sigue byte por byte igual.
     [Fact]
-    public async Task AnUnlinkedApprovalStillWorksByCodeAndLeavesTheLink()
-    {
-        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
-        var buyerTenant = world.BuyerTenant.TenantId;
-        var draft = await world.CreateDraftAsync((world.VariantA, 2m));
-        var sent = await TransitionAsync(world.Buyer, buyerTenant, draft, "send");
-
-        await world.ApproveAsync(sent.Id);
-        await world.ProcessEventsAsync();
-
-        var line = Assert.Single((await GetOrderAsync(world.Buyer, buyerTenant, sent.Id)).Lines);
-        Assert.True(line.CreatedInCatalog);
-        Assert.Equal("ACE-1", line.Code);
-        var link = await LinkAsync(buyerTenant, world.SupplierId, world.VariantA);
-        Assert.Equal((line.VariantId, (string?)null, (string?)null), link);
-        Assert.Equal(
-            "ACE-1",
-            await ScalarAsync<string>(
-                Factory,
-                $"""
-                SELECT supplier_code AS "Value" FROM purchases.supplier_products
-                WHERE tenant_id = {buyerTenant} AND supplier_id = {world.SupplierId} AND supplier_variant_id = {world.VariantA}
-                """));
-    }
-
-    // CA-6: si el producto ya existía por código (el cruce dudoso, de la rebanada 5), se usa y no se deja ningún vínculo.
-    [Fact]
-    public async Task AnUnlinkedApprovalThatFindsTheProductByCodeLeavesNoLink()
+    public async Task AnUnlinkedApprovalLeavesTheLineUnlinkedEvenIfAnOwnProductHasItsCode()
     {
         using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
         var buyerTenant = world.BuyerTenant.TenantId;
         var own = await CreateVariantAsync(world.Buyer, buyerTenant, "ACE-1", "Aceite propio", null);
+        var before = await world.ProductRowAsync(own);
         var draft = await world.CreateDraftAsync((world.VariantA, 2m));
         var sent = await TransitionAsync(world.Buyer, buyerTenant, draft, "send");
 
         await world.ApproveAsync(sent.Id);
         await world.ProcessEventsAsync();
 
-        var line = Assert.Single((await GetOrderAsync(world.Buyer, buyerTenant, sent.Id)).Lines);
-        Assert.Equal((own, false), (line.VariantId, line.CreatedInCatalog));
+        var confirmed = await GetOrderAsync(world.Buyer, buyerTenant, sent.Id);
+        var line = Assert.Single(confirmed.Lines);
+        Assert.Equal(("Confirmed", (Guid?)null, false), (confirmed.Status, line.VariantId, line.CreatedInCatalog));
+        Assert.Equal(before, await world.ProductRowAsync(own));
+        Assert.Equal(1, await VariantsWithCodeAsync(buyerTenant, "ACE-1"));
         Assert.Equal(
             0,
             await ScalarAsync<int>(

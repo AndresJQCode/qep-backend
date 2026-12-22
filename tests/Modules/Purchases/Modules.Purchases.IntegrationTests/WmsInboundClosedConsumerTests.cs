@@ -149,6 +149,34 @@ public sealed class WmsInboundClosedConsumerTests : IAsyncLifetime
         Assert.Equal(MemberName, order.History[^1].ActorName);
     }
 
+    // Tarjeta 613, CA-5: contar en la bodega ya pasó, así que el cierre recibe la orden aunque una línea siga sin vincular. Esa línea
+    // viaja con variante nula y el inventario no le suma stock.
+    [Fact]
+    public async Task AClosedDocumentReceivesAnUnlinkedOrderWithoutVariant()
+    {
+        using var world = await Linked.LinkedPurchasesHarness.NewWorldAsync(Factory);
+        var draft = await world.CreateDraftAsync((world.VariantA, 2m));
+        var sent = await TransitionAsync(world.Buyer, world.BuyerTenant.TenantId, draft, "send");
+        await world.ApproveAsync(sent.Id);
+        await world.ProcessEventsAsync();
+        var confirmed = await GetOrderAsync(world.Buyer, world.BuyerTenant.TenantId, sent.Id);
+        Assert.Equal(1, confirmed.UnlinkedLineCount);
+
+        await PublishClosedAsync(world.BuyerTenant.TenantId, sent.Id, world.BuyerTenant.MemberId);
+        await DrainAsync();
+
+        var order = await GetOrderAsync(world.Buyer, world.BuyerTenant.TenantId, sent.Id);
+        Assert.Equal("Received", order.Status);
+        var payload = await ScalarAsync<string>(
+            Factory,
+            $"""
+            SELECT payload::text AS "Value" FROM platform.outbox_messages
+            WHERE event_name = 'purchases.order.received.v1' AND correlation_id = {sent.Id.ToString("D")}
+            """);
+        var line = Assert.Single(JsonSerializer.Deserialize<PurchaseOrderReceivedEvent>(payload)!.lines);
+        Assert.Null(line.variantId);
+    }
+
     [Fact]
     public async Task AnAlreadyReceivedOrderIsLeftAlone()
     {

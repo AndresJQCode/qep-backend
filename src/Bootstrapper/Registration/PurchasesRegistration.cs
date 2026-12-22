@@ -77,9 +77,14 @@ internal static class PurchasesRegistration
         services.AddScoped<
             ICommandHandler<Modules.Purchases.Application.LinkSupplierProductCommand, Modules.Purchases.Application.SupplierProductDto>,
             Modules.Purchases.Application.LinkSupplierProductHandler>();
+        // Tarjeta 613: vincular una línea de una orden confirmada por el mayorista. El validador entra con AddValidatorsFromAssemblyContaining.
+        services.AddScoped<
+            ICommandHandler<Modules.Purchases.Application.LinkPurchaseOrderLineCommand, Modules.Purchases.Application.PurchaseOrderDetailDto>,
+            Modules.Purchases.Application.LinkPurchaseOrderLineHandler>();
         services.AddScoped<
             IQueryHandler<Modules.Purchases.Application.ListLinkCandidatesQuery, Modules.Purchases.Application.LinkCandidatesDto>,
             Modules.Purchases.Application.ListLinkCandidatesHandler>();
+        services.AddScoped<Modules.Purchases.Application.CreatedProductImageCopier>();
         services.AddScoped<Modules.Purchases.Application.WholesaleOrderEventApplier>();
         services.AddScoped<Modules.Purchases.Application.WmsInboundClosedApplier>();
         services.AddValidatorsFromAssemblyContaining<Modules.Purchases.Application.CreatePurchaseOrderValidator>();

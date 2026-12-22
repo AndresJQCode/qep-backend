@@ -548,6 +548,23 @@ internal static class LinkedPurchasesHarness
             return document.RootElement.GetProperty("linkedRelationshipStatus").GetString();
         }
 
+        /// <summary>
+        /// Tarjeta 613: vincula un producto del mayorista con uno propio nuevo (se crea cuando el mayorista confirma o al vincular una
+        /// línea). Antes de confirmar es el camino para que la orden llegue ya vinculada.
+        /// </summary>
+        public async Task LinkNewProductAsync(Guid supplierVariantId, string name, string code) =>
+            await EnsureSuccessAsync(await buyer.PostAsJsonAsync(
+                $"/api/v1/tenants/{buyerTenant.TenantId}/purchases/supplier-products",
+                new { supplierId, supplierVariantId, newProduct = new { name, code } },
+                Ct));
+
+        /// <summary>Tarjeta 613: vincula un producto del mayorista con un producto propio que ya existe.</summary>
+        public async Task LinkOwnProductAsync(Guid supplierVariantId, Guid variantId) =>
+            await EnsureSuccessAsync(await buyer.PostAsJsonAsync(
+                $"/api/v1/tenants/{buyerTenant.TenantId}/purchases/supplier-products",
+                new { supplierId, supplierVariantId, variantId },
+                Ct));
+
         public void Dispose()
         {
             wholesaler.Dispose();

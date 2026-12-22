@@ -133,8 +133,8 @@ public interface IWholesaleOrderIntake
         CancellationToken cancellationToken);
 }
 
-/// <summary>La variante del catálogo propio que se encontró por código o se creó (D-18). <c>ProductId</c> viene sólo si se
-/// creó: una variante hallada por código no se vuelve a leer y nadie lo necesita.</summary>
+/// <summary>La variante del catálogo propio que se creó (D-18). <c>Created</c> es siempre <c>true</c> y <c>ProductId</c> es el del
+/// producto nuevo, el que recibe la foto del mayorista.</summary>
 public sealed record PurchasesCatalogEntry(Guid VariantId, bool Created, Guid? ProductId);
 
 /// <summary>
@@ -146,7 +146,7 @@ public sealed record PendingProductImage(Guid BuyerTenantId, Guid SupplierTenant
 /// <summary>
 /// Copia la foto de la variante del mayorista al producto nuevo del comprador; adaptador en Bootstrapper sobre Catalog y
 /// Storage. Corre **después** del commit del evento, fuera de la transacción del producto: la foto es un archivo de Storage y
-/// no puede deshacerse con ella. Una falla lanza y quien llama la registra (<c>CopyPendingImagesAsync</c>): lo ya confirmado
+/// no puede deshacerse con ella. Una falla lanza y quien llama la registra (<c>CreatedProductImageCopier</c>): lo ya confirmado
 /// no se deshace por una foto.
 /// </summary>
 public interface IPurchasesProductImages
@@ -155,8 +155,9 @@ public interface IPurchasesProductImages
 }
 
 /// <summary>
-/// El producto que la confirmación del mayorista pide crear en el catálogo del comprador (tarjeta 627): lo que viaja junto desde el
-/// aplicador hasta el adaptador. Lleva el tenant y la fecha porque así se traduce al borrador de Catalog.
+/// El producto que el vínculo de un producto del mayorista pide crear en el catálogo del comprador (tarjetas 613 y 627): lo que viaja
+/// junto desde el aplicador y el handler de vincular hasta el adaptador. Lleva el tenant y la fecha porque así se traduce al borrador
+/// de Catalog.
 /// </summary>
 public sealed record PurchasesCatalogDraft(
     Guid TenantId,
@@ -167,22 +168,18 @@ public sealed record PurchasesCatalogDraft(
     DateTimeOffset OccurredAt);
 
 /// <summary>
-/// El catálogo del comprador para la confirmación del mayorista (D-18); adaptador en Bootstrapper sobre Catalog. Busca por
-/// <see cref="PurchasesCatalogDraft.Code"/> exacto (ya recortado) en variantes de cualquier estado y, si no está, crea el producto sin precio
-/// de venta, sin categoría ni tasa, con costo <see cref="PurchasesCatalogDraft.UnitCost"/> sin IVA sólo si es mayor que 0.
-/// <para>Exige la transacción de Compras abierta (la abre el procesador del inbox, Task 7). Una falla (índice único en carrera,
-/// nombre o código largo) lanza: quien llama la registra y sigue (ruling X2), así que el adaptador no puede dejar la
-/// transacción abortada ni la entidad fallida en el rastreador (punto de guardado por llamada).</para>
+/// El catálogo del comprador para el vínculo de un producto del mayorista (D-18, tarjetas 611 y 613); adaptador en Bootstrapper sobre
+/// Catalog. Crea el producto sin precio de venta, sin categoría ni tasa, con costo <see cref="PurchasesCatalogDraft.UnitCost"/> sin IVA
+/// sólo si es mayor que 0. <b>Nunca busca por código ni reutiliza un producto</b>: emparejar por código fue el cruce que el vínculo evita.
+/// <para>Exige la transacción de Compras abierta (la abre el procesador del inbox o el handler de vincular). Una falla (índice único
+/// en carrera, nombre o código largo) lanza: quien llama la registra y sigue (ruling X2) o la responde, así que el adaptador no puede
+/// dejar la transacción abortada ni la entidad fallida en el rastreador (punto de guardado por llamada).</para>
 /// </summary>
 public interface IPurchasesCatalogWriter
 {
-    Task<PurchasesCatalogEntry> EnsureVariantAsync(PurchasesCatalogDraft draft, CancellationToken cancellationToken);
-
     /// <summary>
-    /// Tarjeta 611: crea el producto de un vínculo pendiente con el código elegido, <b>sin buscar antes por código</b>: un código que
-    /// ya usa otro producto lanza <c>catalog.product.code_taken</c> (<c>DomainException</c>) en vez de reutilizarlo, que sería el
-    /// cruce que el vínculo evita. Mismas reglas de transacción, punto de guardado y producto creado que
-    /// <see cref="EnsureVariantAsync"/>; <c>Created</c> es siempre <c>true</c>.
+    /// Crea el producto de un vínculo con el código elegido, <b>sin buscar antes por código</b>: un código que ya usa otro producto
+    /// lanza <c>catalog.product.code_taken</c> (<c>DomainException</c>) en vez de reutilizarlo.
     /// </summary>
     Task<PurchasesCatalogEntry> CreateVariantAsync(PurchasesCatalogDraft draft, CancellationToken cancellationToken);
 }
