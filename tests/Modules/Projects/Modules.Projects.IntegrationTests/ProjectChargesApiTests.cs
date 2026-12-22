@@ -16,7 +16,7 @@ namespace Modules.Projects.IntegrationTests;
 /// Entrega de Descubrimiento 5000000, Cierre 1000000, App móvil 2000000, Soporte 500000, acordado 12500000), no lo que calcula el código.</summary>
 public sealed class ProjectChargesApiTests
 {
-    private static string MilestoneChargeUrl(Guid projectId, Guid milestoneId, string tenantId = TenantId) =>
+    internal static string MilestoneChargeUrl(Guid projectId, Guid milestoneId, string tenantId = TenantId) =>
         $"{ProjectsUrl(tenantId)}/{projectId}/milestones/{milestoneId}/charge";
 
     private static string SupportChargeUrl(Guid projectId, string tenantId = TenantId) => $"{ProjectsUrl(tenantId)}/{projectId}/support/charge";
@@ -33,12 +33,12 @@ public sealed class ProjectChargesApiTests
         HttpClient client, Guid projectId, Guid chargeId, object? body, string? ifMatch, string? evidenceFile = null) =>
         SendAsync(client, HttpMethod.Post, VoidChargeUrl(projectId, chargeId), body, evidenceFile, ifMatch);
 
-    private static async Task<JsonElement> ChargeAsync(HttpClient client, Guid projectId, Guid milestoneId) =>
+    internal static async Task<JsonElement> ChargeAsync(HttpClient client, Guid projectId, Guid milestoneId) =>
         await MarkAsync(client, MilestoneChargeUrl(projectId, milestoneId));
 
     /// <summary>Quien marca: «Lina Líder» con <b>sólo</b> <c>projects.billing.manage</c>. Su <c>UserId</c> es el sujeto, para que el cobro lleve su
     /// nombre en <c>createdByName</c>; el permiso no depende de <c>projects.read</c> ni de <c>projects.manage</c>.</summary>
-    private static HttpClient CreateBiller(QepApiFactory factory, Setup setup) =>
+    internal static HttpClient CreateBiller(QepApiFactory factory, Setup setup) =>
         CreateClient(factory, setup.Members.Lead.UserId.ToString(), TenantId, ProjectsPermissions.BillingManage);
 
     private static async Task<JsonElement> MarkAsync(
@@ -48,13 +48,13 @@ public sealed class ProjectChargesApiTests
         return await JsonOfAsync(response, expected);
     }
 
-    private static async Task<JsonElement> GetBillingAsync(HttpClient client, Guid projectId, string? evidenceFile = null)
+    internal static async Task<JsonElement> GetBillingAsync(HttpClient client, Guid projectId, string? evidenceFile = null)
     {
         using var response = await SendAsync(client, HttpMethod.Get, BillingUrl(projectId), evidenceFile: evidenceFile);
         return await JsonOfAsync(response, HttpStatusCode.OK);
     }
 
-    private static async Task<long> BoardVersionAsync(QepApiFactory factory, Guid projectId)
+    internal static async Task<long> BoardVersionAsync(QepApiFactory factory, Guid projectId)
     {
         using var manager = CreateManager(factory);
         using var response = await SendAsync(manager, HttpMethod.Get, $"{ProjectsUrl()}/{projectId}");

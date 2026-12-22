@@ -122,6 +122,29 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
+        // Spec 2026-12-22 (tarjeta 635): la factura hecha por fuera y el pago de un cobro. Dinero: mismo permiso que el plan de cobro. Las cuatro
+        // rutas piden el If-Match de la versión del cobro (la del cuerpo del cobro, no la del tablero) y responden 200 con el cobro entero, también
+        // las de quitar: la pantalla repinta sin otro viaje.
+        group.MapPut("/{id:guid}/charges/{chargeId:guid}/invoice", SetChargeInvoiceAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Accepts<SetProjectChargeInvoiceRequest>("application/json")
+            .Produces<ProjectChargeDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        group.MapPut("/{id:guid}/charges/{chargeId:guid}/payment", SetChargePaymentAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Accepts<SetProjectChargePaymentRequest>("application/json")
+            .Produces<ProjectChargeDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
         group.MapPost("/{id:guid}/stories", CreateStoryAsync)
             .RequireAuthorization(ProjectsPermissions.Manage)
             .Accepts<CreateProjectStoryRequest>("application/json")
@@ -444,6 +467,43 @@ public static class ProjectsEndpoints
         CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(
             new VoidProjectChargeCommand(
+                tenantId,
+                id,
+                chargeId,
+                IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, ChargeIfMatchRequired),
+                request),
+            cancellationToken));
+
+    /// <summary>Escribe o corrige la factura hecha por fuera, con el <c>If-Match</c> de la versión del cobro (428 sin él, antes del handler), y
+    /// devuelve el cobro con 200.</summary>
+    private static async Task<IResult> SetChargeInvoiceAsync(
+        Guid tenantId,
+        Guid id,
+        Guid chargeId,
+        SetProjectChargeInvoiceRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new SetProjectChargeInvoiceCommand(
+                tenantId,
+                id,
+                chargeId,
+                IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, ChargeIfMatchRequired),
+                request),
+            cancellationToken));
+
+    /// <summary>Marca o corrige el pago, con el <c>If-Match</c> de la versión del cobro, y devuelve el cobro con 200.</summary>
+    private static async Task<IResult> SetChargePaymentAsync(
+        Guid tenantId,
+        Guid id,
+        Guid chargeId,
+        SetProjectChargePaymentRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new SetProjectChargePaymentCommand(
                 tenantId,
                 id,
                 chargeId,
