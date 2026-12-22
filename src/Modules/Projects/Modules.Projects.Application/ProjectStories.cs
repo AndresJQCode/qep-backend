@@ -163,8 +163,9 @@ public sealed class ProjectStoryDetailComposer(
             quotedItem = new StoryQuotedItemDto(found.Item.Text, found.Item.Detail, found.Phase?.Name, serviceTypeName);
         }
 
-        // El tipo de servicio de una historia agregada; el de una del alcance sigue en quotedItem.
-        Guid? addedServiceTypeId = story.SourceItemId is null ? story.ServiceTypeId : null;
+        // El tipo de servicio de la historia, salvo que ya venga en el ítem cotizado (ahí sigue, sin duplicarlo). Una cotizada cuyo ítem no
+        // lo traía lo muestra aquí una vez completado (tarjeta 643); quotedItem es la foto del alcance aprobado y no cambia.
+        Guid? addedServiceTypeId = located?.Item.ServiceTypeId is null ? story.ServiceTypeId : null;
         var addedServiceTypeName = addedServiceTypeId is { } addedTypeId ? await ServiceTypeNameAsync(addedTypeId) : null;
 
         var actions = await ProjectBoardActions.ForStoryAsync(
