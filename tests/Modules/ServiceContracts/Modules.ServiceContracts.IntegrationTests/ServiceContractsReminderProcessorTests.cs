@@ -13,6 +13,7 @@ using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 using Modules.Tenancy.Infrastructure.Persistence;
 using Npgsql;
+using Qep.Testing;
 using Testcontainers.PostgreSql;
 using static Modules.ServiceContracts.IntegrationTests.ServiceContractsApiHarness;
 
@@ -1064,8 +1065,7 @@ public sealed class ServiceContractsReminderProcessorTests : IAsyncLifetime
         await SeedServiceAsync(Guid.NewGuid(), Today, Today, tenantId: other);
         var processor = new CancellingProcessor();
         var worker = new ServiceContractsReminderWorker(
-            new OverridingScopeFactory(
-                factory.Services.GetRequiredService<IServiceScopeFactory>(), typeof(IServiceContractsReminderProcessor), processor),
+            OverridingScopeFactory.With<IServiceContractsReminderProcessor>(factory.Services.GetRequiredService<IServiceScopeFactory>(), processor),
             Options.Create(new ServiceContractsOptions()),
             NullLogger<ServiceContractsReminderWorker>.Instance);
 
@@ -1076,37 +1076,11 @@ public sealed class ServiceContractsReminderProcessorTests : IAsyncLifetime
 
     private sealed class CancellingProcessor : IServiceContractsReminderProcessor
     {
-        private int calls;
+        private readonly FirstTenantTimesOut _inner = new();
 
-        public ConcurrentQueue<Guid> Attempts { get; } = new();
+        public ConcurrentQueue<Guid> Attempts => _inner.Attempts;
 
-        public Task ProcessTenantAsync(Guid tenantId, CancellationToken cancellationToken)
-        {
-            Attempts.Enqueue(tenantId);
-            return Interlocked.Increment(ref calls) == 1
-                ? throw new TaskCanceledException("Simulated HTTP timeout, not a shutdown.")
-                : Task.CompletedTask;
-        }
-    }
-
-    /// <summary>Un scope de verdad con un servicio reemplazado: el recorrido y las guardas usan el resto tal cual.</summary>
-    private sealed class OverridingScopeFactory(IServiceScopeFactory inner, Type serviceType, object instance) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new Scope(inner.CreateScope(), serviceType, instance);
-
-        private sealed class Scope(IServiceScope inner, Type serviceType, object instance) : IServiceScope, IAsyncDisposable
-        {
-            public IServiceProvider ServiceProvider { get; } = new Provider(inner.ServiceProvider, serviceType, instance);
-
-            public void Dispose() => inner.Dispose();
-
-            public ValueTask DisposeAsync() => inner is IAsyncDisposable disposable ? disposable.DisposeAsync() : ValueTask.CompletedTask;
-        }
-
-        private sealed class Provider(IServiceProvider inner, Type serviceType, object instance) : IServiceProvider
-        {
-            public object? GetService(Type type) => type == serviceType ? instance : inner.GetService(type);
-        }
+        public Task ProcessTenantAsync(Guid tenantId, CancellationToken cancellationToken) => _inner.ProcessTenantAsync(tenantId);
     }
 
     private async Task ProcessAsync()

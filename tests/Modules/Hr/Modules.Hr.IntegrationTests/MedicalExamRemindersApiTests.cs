@@ -11,6 +11,7 @@ using Modules.Hr.Application.BirthdayNotices;
 using Modules.Hr.Application.MedicalExams;
 using Modules.Hr.Infrastructure.Reminders;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Hr.IntegrationTests.HrApiHarness;
 using static Modules.Hr.IntegrationTests.HrApiSeeds;
 
@@ -150,17 +151,11 @@ public sealed class MedicalExamRemindersApiTests : IClassFixture<HrApiFixture>
 
     private sealed class CancellingExamsProcessor : IHrMedicalExamsReminderProcessor
     {
-        private int calls;
+        private readonly FirstTenantTimesOut _inner = new();
 
-        public ConcurrentQueue<Guid> Attempts { get; } = new();
+        public ConcurrentQueue<Guid> Attempts => _inner.Attempts;
 
-        public Task ProcessTenantAsync(Guid tenantId, CancellationToken cancellationToken)
-        {
-            Attempts.Enqueue(tenantId);
-            return Interlocked.Increment(ref calls) == 1
-                ? throw new TaskCanceledException("Simulated HTTP timeout, not a shutdown.")
-                : Task.CompletedTask;
-        }
+        public Task ProcessTenantAsync(Guid tenantId, CancellationToken cancellationToken) => _inner.ProcessTenantAsync(tenantId);
     }
 
     private sealed class RecordingBirthdaysProcessor : IHrBirthdayNoticesProcessor
@@ -171,26 +166,6 @@ public sealed class MedicalExamRemindersApiTests : IClassFixture<HrApiFixture>
         {
             Attempts.Enqueue(tenantId);
             return Task.CompletedTask;
-        }
-    }
-
-    /// <summary>A real scope with some services replaced: the sweep and its guards use the rest as it is.</summary>
-    private sealed class OverridingScopeFactory(IServiceScopeFactory inner, IReadOnlyDictionary<Type, object> overrides) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new Scope(inner.CreateScope(), overrides);
-
-        private sealed class Scope(IServiceScope inner, IReadOnlyDictionary<Type, object> overrides) : IServiceScope, IAsyncDisposable
-        {
-            public IServiceProvider ServiceProvider { get; } = new Provider(inner.ServiceProvider, overrides);
-
-            public void Dispose() => inner.Dispose();
-
-            public ValueTask DisposeAsync() => inner is IAsyncDisposable disposable ? disposable.DisposeAsync() : ValueTask.CompletedTask;
-        }
-
-        private sealed class Provider(IServiceProvider inner, IReadOnlyDictionary<Type, object> overrides) : IServiceProvider
-        {
-            public object? GetService(Type type) => overrides.TryGetValue(type, out var instance) ? instance : inner.GetService(type);
         }
     }
 
