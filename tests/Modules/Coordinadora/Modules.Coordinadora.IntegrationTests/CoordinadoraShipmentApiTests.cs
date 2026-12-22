@@ -274,6 +274,45 @@ public sealed class CoordinadoraShipmentApiTests
         Assert.Equal([("Cancelled", (string?)FakeCoordinadoraApi.GuideNumber)], rows);
     }
 
+    [Fact]
+    public async Task TwoSimultaneousCancellationsCallCoordinadoraOnce()
+    {
+        await using var world = await CoordinadoraShipmentWorld.ArrangeAsync();
+        var ct = TestContext.Current.CancellationToken;
+        var created = await ReadAsync(await world.Client.PostAsync(world.ShipmentRoute, null, ct));
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        world.Coordinadora.On(FakeCoordinadoraApi.CancelGuide, async _ =>
+        {
+            await release.Task.WaitAsync(TimeSpan.FromSeconds(30), CancellationToken.None);
+            return FakeCoordinadoraApi.GuideCancelled();
+        });
+
+        var first = world.Client.PostAsync($"{world.ShipmentRoute}/cancel", null, ct);
+        var second = world.Client.PostAsync($"{world.ShipmentRoute}/cancel", null, ct);
+        // Se suelta la respuesta cuando la segunda petición ya está donde va a quedar: esperando el candado del pedido, o llamando también.
+        for (var attempt = 0;
+            attempt < 200 && world.Coordinadora.CallsTo(FakeCoordinadoraApi.CancelGuide) < 2 && await WaitingLocksAsync(world) == 0;
+            attempt++)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(50), ct);
+        }
+
+        release.SetResult();
+        HttpResponseMessage[] responses = [await first, await second];
+
+        // La segunda responde como cualquier /cancel posterior: ya no hay guía viva.
+        Assert.Equal([HttpStatusCode.OK, HttpStatusCode.NotFound], responses.Select(response => response.StatusCode).Order());
+        Assert.Equal(
+            CoordinadoraErrorCodes.ShipmentNotFound,
+            await CodeOfAsync(responses.Single(response => response.StatusCode == HttpStatusCode.NotFound)));
+        Assert.Equal(1, world.Coordinadora.CallsTo(FakeCoordinadoraApi.CancelGuide));
+        Assert.Equal(1, await CancellationAuditsAsync(world, created.GetProperty("id").GetGuid()));
+        Assert.Equal([("Cancelled", (string?)FakeCoordinadoraApi.GuideNumber)], await world.ShipmentRowsAsync());
+    }
+
+    private static Task<long> WaitingLocksAsync(CoordinadoraShipmentWorld world) =>
+        ScalarAsync<long>(world.ConnectionString, "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted");
+
     private static Task<long> CancellationAuditsAsync(CoordinadoraShipmentWorld world, Guid shipmentId) =>
         ScalarAsync<long>(
             world.ConnectionString,

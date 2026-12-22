@@ -38,7 +38,10 @@ public sealed class TrackCoordinadoraShipmentHandler(
 public sealed record CancelCoordinadoraShipmentCommand(Guid TenantId, Guid OrderId) : ICommand<CoordinadoraShipmentDto>;
 
 /// <summary>Spec 2026-11-21 §5.5: la fila pasa a <c>Cancelled</c> y el pedido queda libre para otra guía. Un rechazo de Coordinadora es 422
-/// <c>cancel_rejected</c> y la fila no cambia; sin respuesta, 503 y tampoco.</summary>
+/// <c>cancel_rejected</c> y la fila no cambia; sin respuesta, 503 y tampoco.
+/// <para>La llamada corre dentro del candado del pedido, a propósito: anular no tiene un reclamo persistido, así que lo único que evita llamar
+/// dos veces es que el segundo <c>/cancel</c>, al tomar el candado, ya no vea una guía viva (404). El costo es una conexión de base retenida
+/// mientras Coordinadora contesta (30 s como mucho), y lo que pida ese mismo candado (generar la guía del pedido) espera igual.</para></summary>
 public sealed class CancelCoordinadoraShipmentHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
@@ -56,6 +59,9 @@ public sealed class CancelCoordinadoraShipmentHandler(
         await CoordinadoraShipmentSupport.AuthorizeAsync(executionContext, tenantModules, command.TenantId, cancellationToken);
         var memberId = await memberships.FindActiveMembershipIdAsync(executionContext.SubjectId, command.TenantId, cancellationToken)
             ?? throw CoordinadoraAuthorization.Denied();
+        // Candado y lectura dentro de él: un rechazo o una falla sale sin commit, y la transacción se deshace sin haber escrito nada.
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        await unitOfWork.LockOrderAsync(command.OrderId, cancellationToken);
         var rows = await shipments.ListByOrderAsync(command.TenantId, command.OrderId, cancellationToken);
         var shipment = CoordinadoraShipmentSupport.LiveOrThrow(rows, command.OrderId);
         shipment.EnsureCreated("Only a guide created in Coordinadora can be cancelled.");
@@ -71,6 +77,7 @@ public sealed class CancelCoordinadoraShipmentHandler(
                 shipment.MarkCancelled(memberId, now);
                 CoordinadoraShipmentSupport.Audit(auditRecorder, executionContext, shipment, CoordinadoraAuditActions.ShipmentCancelled, now);
                 await unitOfWork.SaveChangesAsync(CancellationToken.None);
+                await transaction.CommitAsync(CancellationToken.None);
                 return CoordinadoraShipmentDto.From(shipment);
             case CoordinadoraCancelOutcome.Rejected rejected:
                 // Sólo el código: el mensaje de la excepción llega al log y a platform.request_failures, y el texto de Coordinadora puede
