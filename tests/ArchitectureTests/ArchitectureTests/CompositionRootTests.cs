@@ -172,6 +172,23 @@ public sealed class CompositionRootTests
     }
 
     /// <summary>
+    /// Spec 2026-12-22 §2 (tarjeta 641): el aviso de hito por fecha pregunta a quién llega por un puerto de Notifications que adapta
+    /// Bootstrapper (Notifications no ve Tenancy ni Projects); si faltara el registro, el consumidor lanzaría en su primer mensaje y el
+    /// aviso se reintentaría sin llegar nunca.
+    /// </summary>
+    [Fact]
+    public void TheProjectBillingNoticeRecipientsResolve()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+        using var scope = provider.CreateScope();
+
+        var recipients = scope.ServiceProvider.GetRequiredService<Modules.Notifications.Application.IProjectBillingNoticeRecipients>();
+
+        // La clase es internal: se dice por nombre.
+        Assert.Equal("ProjectBillingNoticeRecipients", recipients.GetType().Name);
+    }
+
+    /// <summary>
     /// Spec WMS 2026-11-30 §6.1 y §5.2.4 (R3, D-11): el observador de conexiones del hub y la alcanzabilidad del operario cruzan módulos por
     /// un puerto de BuildingBlocks y un adaptador de Bootstrapper; si faltara el registro, el hub seguiría sin avisar a WMS (sin error) y el
     /// barrido fallaría en su primera pasada.
