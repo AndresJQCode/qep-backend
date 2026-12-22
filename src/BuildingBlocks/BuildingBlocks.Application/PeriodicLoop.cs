@@ -53,6 +53,10 @@ public sealed record PeriodicSchedule
 /// llama a <c>onFailure</c> y el ciclo sigue.</para>
 /// <para>Cada tick se mide en el histograma <c>qep.worker.tick.duration</c> (segundos) del meter <c>Qep.Workers</c>, con las etiquetas
 /// <c>worker</c> y <c>outcome</c> (<c>ok</c> o <c>failed</c>). Un tick cortado por el apagado no se mide.</para>
+/// <para><b>Límite de <c>failed</c>:</b> sólo cubre lo que sube al ciclo. Un worker que atrapa su propio fallo dentro del tick
+/// (<c>HrBirthdayDeliveryWorker</c>, <c>TaskNoticeEscalationWorker</c>, el paso de mover de <c>PaymentProofMoveWorker</c>) y los fallos por
+/// tenant que <c>TenantSweep</c> aísla terminan en <c>ok</c>: una alerta sobre <c>failed</c> no ve lo que el worker o <c>TenantSweep</c>
+/// atrapan por dentro.</para>
 /// </summary>
 public static class PeriodicLoop
 {
@@ -63,8 +67,14 @@ public static class PeriodicLoop
 
     private static readonly Meter WorkerMeter = new(MeterName);
 
+    // Segundos, de un tick de milisegundos (un DELETE por fecha) a uno de diez minutos (una pasada larga por tenants): sin estos límites el
+    // histograma usaría los de milisegundos del SDK y todo caería en el último cubo.
     private static readonly Histogram<double> TickDuration =
-        WorkerMeter.CreateHistogram<double>(TickDurationName, unit: "s", description: "Duration of one tick of a periodic worker.");
+        WorkerMeter.CreateHistogram<double>(
+            TickDurationName,
+            unit: "s",
+            description: "Duration of one tick of a periodic worker.",
+            advice: new InstrumentAdvice<double> { HistogramBucketBoundaries = [0.01, 0.05, 0.1, 0.5, 1, 5, 10, 30, 60, 300, 600] });
 
     /// <param name="schedule">Cuándo corre el primer tick y cada cuánto los demás.</param>
     /// <param name="tick">Una pasada. Puede lanzar: el ciclo la registra y sigue.</param>

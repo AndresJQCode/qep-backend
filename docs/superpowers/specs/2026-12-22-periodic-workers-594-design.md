@@ -157,6 +157,9 @@ dos partes:
    terminarla. Son `InstagramTokenRefreshWorker`, `ConnectionSecretRekeyWorker`, `ShopifyInstallSweeper` y `ShopifyTokenRefreshWorker`.
 5. **Dos lecturas más por tenant** en las pasadas de Hr, Loans y ServiceContracts: las guardas del recorrido. El resultado es el mismo.
 6. **Una métrica nueva**, con a lo sumo dos series por worker.
+7. **Límite de la métrica.** `failed` sólo cubre lo que sube al ciclo; una alerta sobre `failed` no ve lo que el worker o `TenantSweep`
+   atrapan por dentro (`HrBirthdayDeliveryWorker`, `TaskNoticeEscalationWorker`, el paso de mover de `PaymentProofMoveWorker` y los fallos
+   por tenant que `TenantSweep` aísla terminan en `ok`). No se cambia el comportamiento de esos workers.
 
 ### 2.5 Alternativas descartadas
 
