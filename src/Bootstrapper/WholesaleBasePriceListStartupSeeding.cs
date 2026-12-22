@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Modules.Authorization.Application;
 using Modules.Catalog.Application;
+using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 
 namespace Bootstrapper;
@@ -16,7 +17,8 @@ public static partial class WholesaleBasePriceListStartupSeeding
 {
     /// <summary>
     /// Corre bajo el candado de arranque y después de la semilla. El fallo de un tenant se registra como <c>Error</c> con su id y no
-    /// frena a los demás ni tumba el arranque: sin marca, el próximo arranque lo reintenta, y lo que falta se puede crear a mano.
+    /// frena a los demás ni tumba el arranque, tampoco el fallo de preguntar si el tenant se está eliminando (ante la duda no escribe):
+    /// sin marca, el próximo arranque lo reintenta, y lo que falta se puede crear a mano.
     /// La cancelación de quien llama, y un fallo al listar los tenants, sí suben.
     /// </summary>
     public static async Task SeedBasePriceListsAsync(this IServiceProvider services, CancellationToken cancellationToken)
@@ -25,7 +27,7 @@ public static partial class WholesaleBasePriceListStartupSeeding
         var logger = outer.ServiceProvider
             .GetRequiredService<ILoggerFactory>()
             .CreateLogger(typeof(WholesaleBasePriceListStartupSeeding).FullName!);
-        var wholesale = await outer.ServiceProvider.GetRequiredService<IRoleSeedTenantSource>()
+        var wholesale = await outer.ServiceProvider.GetRequiredService<IStartupSeedTenantSource>()
             .ListTenantIdsWithModuleAsync(TenantModuleKeys.Wholesale, cancellationToken);
         var seeded = await outer.ServiceProvider.GetRequiredService<IBasePriceListSeedStore>()
             .SeededTenantIdsAsync(cancellationToken);
@@ -37,6 +39,16 @@ public static partial class WholesaleBasePriceListStartupSeeding
             {
                 // Un scope por tenant: lo que un fallo deja rastreado en el CatalogDbContext no pasa al siguiente.
                 await using var scope = services.CreateAsyncScope();
+
+                // La lista de tenants se leyó antes de este recorrido: una eliminación pedida entre la lectura y esta provisión no
+                // la excluyó. Se pregunta por tenant, sin caché y antes de abrir la transacción (tarjeta 622). Queda abierta la
+                // carrera de milisegundos entre esta pregunta y la escritura (R1 del spec 2026-12-09).
+                if (await scope.ServiceProvider.GetRequiredService<ITenantDeletionState>()
+                        .IsDeletionRequestedAsync(tenantId, cancellationToken))
+                {
+                    continue;
+                }
+
                 if (await scope.ServiceProvider.GetRequiredService<IBasePriceListProvisioning>()
                         .SeedBaseListOnceAsync(tenantId, cancellationToken) is not null)
                 {
