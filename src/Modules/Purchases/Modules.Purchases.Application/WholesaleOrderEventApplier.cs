@@ -10,16 +10,18 @@ namespace Modules.Purchases.Application;
 /// <list type="bullet">
 /// <item>D-20: un evento que no calza (orden de otro comprador, de otro mayorista o de otro pedido) se ignora y se registra.</item>
 /// <item>Ruling X8b: si la orden sigue en borrador, el envío no terminó de guardarse (la ventana de D-8): se reintenta.</item>
-/// <item>Ruling X2: crear productos nunca frena la confirmación. Las líneas se agrupan por código recortado (un producto por
-/// código) y una falla deja esas líneas sin variante, registrada, y la confirmación se guarda igual.</item>
-/// <item>Tarjeta 611: el vínculo del producto del proveedor va antes que el código. Con vínculo, la línea usa su variante propia
-/// (o la crea, si el vínculo está pendiente); sin vínculo sigue por código y, si creó el producto, deja el vínculo.</item>
+/// <item>Ruling X2: crear productos nunca frena la confirmación. Una falla deja esas líneas sin variante, registrada, y la
+/// confirmación se guarda igual.</item>
+/// <item>Tarjeta 611: sólo el vínculo del producto del proveedor decide. Con vínculo, la línea usa su variante propia (o la crea,
+/// si el vínculo está pendiente).</item>
+/// <item>Tarjeta 613: <b>nunca se empareja por código</b>. Una línea sin vínculo, con un vínculo huérfano o que agregó el mayorista
+/// queda por vincular aunque exista un producto propio con su código, y no se recibe hasta vincularla.</item>
 /// </list>
 /// </summary>
 public sealed partial class WholesaleOrderEventApplier(
     IPurchaseOrderRepository orders,
     IPurchasesCatalogWriter catalogWriter,
-    IPurchasesProductImages productImages,
+    CreatedProductImageCopier imageCopier,
     ISupplierProductRepository supplierProducts,
     IPurchasesCatalogLookup catalog,
     OwnCodeSuggester codes,
@@ -36,23 +38,13 @@ public sealed partial class WholesaleOrderEventApplier(
 
     /// <summary>
     /// Copia la foto de cada producto que la última aprobación creó. Se llama **después** del commit: nunca lanza (el mensaje ya
-    /// quedó procesado) y una falla no impide las demás; cada una se registra.
+    /// quedó procesado) y una falla no impide las demás.
     /// </summary>
     public async Task CopyPendingImagesAsync(DateTimeOffset now, CancellationToken cancellationToken)
     {
         var pending = _pendingImages.ToArray();
         _pendingImages.Clear();
-        foreach (var image in pending)
-        {
-            try
-            {
-                await productImages.CopyAsync(image, now, cancellationToken);
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                LogImageCopyFailed(logger, exception, image.BuyerTenantId, image.ProductId);
-            }
-        }
+        await imageCopier.CopyAsync(pending, now, cancellationToken);
     }
 
     public async Task<WholesaleEventOutcome> ApplyApprovedAsync(
@@ -156,8 +148,8 @@ public sealed partial class WholesaleOrderEventApplier(
         return (order, WholesaleEventOutcome.Applied);
     }
 
-    // Tarjeta 611: el vínculo del producto del proveedor va antes que el código. Las líneas con vínculo vigente usan su variante
-    // propia (o crean la que el vínculo pendiente eligió); las demás siguen por código, como antes.
+    // Tarjeta 613: sólo el vínculo vigente decide. Las líneas con vínculo vigente usan su variante propia (o crean la que el vínculo
+    // pendiente eligió); las demás —sin vínculo, con un vínculo huérfano o agregadas por el mayorista— quedan por vincular.
     private async Task LinkCatalogAsync(PurchaseOrder order, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var needing = order.LinesNeedingCatalog();
@@ -166,15 +158,14 @@ public sealed partial class WholesaleOrderEventApplier(
             return;
         }
 
-        var (live, orphans) = await LoadLinksAsync(order, needing, cancellationToken);
+        var live = await LoadLiveLinksAsync(order, needing, cancellationToken);
         var linkedLines = needing.Where(line => line.SupplierVariantId is { } id && live.ContainsKey(id)).ToList();
         await LinkByProductAsync(order, linkedLines, live, now, cancellationToken);
-        await LinkByCodeAsync(order, needing.Except(linkedLines).ToList(), orphans, now, cancellationToken);
     }
 
-    // Los vínculos de las líneas, con bloqueo: dos órdenes confirmadas a la vez no crean dos veces el mismo producto pendiente (la
-    // segunda espera y ve la variante ya puesta). Un vínculo cuya variante propia ya no existe es huérfano: se lee como «sin vincular».
-    private async Task<(Dictionary<Guid, SupplierProduct> Live, Dictionary<Guid, SupplierProduct> Orphans)> LoadLinksAsync(
+    // Los vínculos vigentes de las líneas, con bloqueo: dos órdenes confirmadas a la vez no crean dos veces el mismo producto pendiente
+    // (la segunda espera y ve la variante ya puesta). Un vínculo cuya variante propia ya no existe es huérfano: se lee como «sin vincular».
+    private async Task<Dictionary<Guid, SupplierProduct>> LoadLiveLinksAsync(
         PurchaseOrder order, IReadOnlyList<PurchaseOrderLine> lines, CancellationToken cancellationToken)
     {
         var supplierVariantIds = lines.Where(line => line.SupplierVariantId is not null)
@@ -190,21 +181,9 @@ public sealed partial class WholesaleOrderEventApplier(
             ? new Dictionary<Guid, PurchasesVariantRef>()
             : (await catalog.FindVariantsAsync(order.TenantId, variantIds, cancellationToken)).ToDictionary(pair => pair.Key, pair => pair.Value);
 
-        var live = new Dictionary<Guid, SupplierProduct>();
-        var orphans = new Dictionary<Guid, SupplierProduct>();
-        foreach (var link in links)
-        {
-            if (link.IsPending || existing.ContainsKey(link.VariantId!.Value))
-            {
-                live[link.SupplierVariantId] = link;
-            }
-            else
-            {
-                orphans[link.SupplierVariantId] = link;
-            }
-        }
-
-        return (live, orphans);
+        return links
+            .Where(link => link.IsPending || existing.ContainsKey(link.VariantId!.Value))
+            .ToDictionary(link => link.SupplierVariantId);
     }
 
     // Una variante propia por producto del proveedor. Un vínculo ya vinculado no mira el código; uno pendiente crea el producto con
@@ -286,67 +265,6 @@ public sealed partial class WholesaleOrderEventApplier(
         }
     }
 
-    // D-18 y ruling X2: un producto por código recortado; una falla deja esas líneas sin variante y sigue con las demás. Si creó el
-    // producto, deja el vínculo (o completa el huérfano); si lo encontró por código, no: ese es el cruce dudoso de la rebanada 5.
-    private async Task LinkByCodeAsync(
-        PurchaseOrder order,
-        IReadOnlyList<PurchaseOrderLine> lines,
-        Dictionary<Guid, SupplierProduct> orphans,
-        DateTimeOffset now,
-        CancellationToken cancellationToken)
-    {
-        var byCode = lines
-            .GroupBy(line => line.Code.Trim(), StringComparer.Ordinal)
-            .ToList();
-        foreach (var group in byCode)
-        {
-            var first = group.First();
-            if (group.Key.Length == 0)
-            {
-                LogBlankCode(logger, order.TenantId, order.Id.Value, first.Id);
-                continue;
-            }
-
-            PurchasesCatalogEntry entry;
-            try
-            {
-                entry = await catalogWriter.EnsureVariantAsync(
-                    order.TenantId, group.Key, first.Name, order.Currency, first.ConfirmedUnitCost, now, cancellationToken);
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                LogCatalogFailed(logger, exception, order.TenantId, order.Id.Value, group.Key);
-                continue;
-            }
-
-            // Sólo la primera línea del código cuenta como «creada»: es un producto, no uno por línea.
-            foreach (var line in group)
-            {
-                order.LinkLineToCatalog(line.Id, entry.VariantId, entry.Created && line.Id == first.Id);
-            }
-
-            // La foto y el vínculo salen de la primera línea que conozca la variante del mayorista; sólo a lo que se creó.
-            var known = group.FirstOrDefault(line => line.SupplierVariantId is not null);
-            if (entry.Created && known?.SupplierVariantId is { } supplierVariant)
-            {
-                if (orphans.TryGetValue(supplierVariant, out var orphan))
-                {
-                    orphan.LinkTo(entry.VariantId, now);
-                }
-                else
-                {
-                    supplierProducts.Add(SupplierProduct.LinkedTo(
-                        order.TenantId, order.SupplierId, supplierVariant, known.Code, entry.VariantId, now));
-                }
-
-                if (entry.ProductId is { } productId && order.SupplierTenantId is { } supplierTenant)
-                {
-                    _pendingImages.Add(new PendingProductImage(order.TenantId, supplierTenant, supplierVariant, productId));
-                }
-            }
-        }
-    }
-
     private void Audit(PurchaseOrder order, string action, DateTimeOffset now) =>
         auditPublisher.Publish(
             order.TenantId,
@@ -371,12 +289,6 @@ public sealed partial class WholesaleOrderEventApplier(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Wholesale event for purchase order {PurchaseOrderId} of tenant {TenantId} changed nothing: the order is {Status}.")]
     private static partial void LogRepeated(ILogger logger, Guid tenantId, Guid purchaseOrderId, PurchaseOrderStatus status);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Line {LineId} of purchase order {PurchaseOrderId} of tenant {TenantId} has no code; it stays without a catalog product.")]
-    private static partial void LogBlankCode(ILogger logger, Guid tenantId, Guid purchaseOrderId, Guid lineId);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not copy the wholesaler image to catalog product {ProductId} of tenant {TenantId}; the product stays without an image.")]
-    private static partial void LogImageCopyFailed(ILogger logger, Exception exception, Guid tenantId, Guid productId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The code {Code} chosen for a supplier product of purchase order {PurchaseOrderId} of tenant {TenantId} was taken by another product; a free one is requested.")]
     private static partial void LogChosenCodeTaken(ILogger logger, Guid tenantId, Guid purchaseOrderId, string code);

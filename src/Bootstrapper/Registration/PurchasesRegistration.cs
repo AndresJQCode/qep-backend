@@ -80,6 +80,7 @@ internal static class PurchasesRegistration
         services.AddScoped<
             IQueryHandler<Modules.Purchases.Application.ListLinkCandidatesQuery, Modules.Purchases.Application.LinkCandidatesDto>,
             Modules.Purchases.Application.ListLinkCandidatesHandler>();
+        services.AddScoped<Modules.Purchases.Application.CreatedProductImageCopier>();
         services.AddScoped<Modules.Purchases.Application.WholesaleOrderEventApplier>();
         services.AddScoped<Modules.Purchases.Application.WmsInboundClosedApplier>();
         services.AddValidatorsFromAssemblyContaining<Modules.Purchases.Application.CreatePurchaseOrderValidator>();

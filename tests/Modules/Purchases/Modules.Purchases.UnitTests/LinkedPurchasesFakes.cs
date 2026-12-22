@@ -286,36 +286,16 @@ internal sealed class FakeWholesaleOrderIntake : IWholesaleOrderIntake
     }
 }
 
-/// <summary>El catálogo del comprador para el aplicador: por código exacto, en cualquier estado (D-18).</summary>
+/// <summary>El catálogo del comprador para el vínculo: sólo crea (nunca reutiliza por código, tarjeta 613).</summary>
 internal sealed class FakePurchasesCatalogWriter : IPurchasesCatalogWriter
 {
+    /// <summary>Los códigos que ya usa un producto propio, con su variante.</summary>
     public Dictionary<string, Guid> Existing { get; } = new(StringComparer.Ordinal);
-
-    public List<(string Code, string Name, string Currency, decimal? UnitCost)> Calls { get; } = [];
 
     /// <summary>Los códigos cuyo alta falla (índice único, nombre largo…).</summary>
     public HashSet<string> Failing { get; } = new(StringComparer.Ordinal);
 
-    public Task<PurchasesCatalogEntry> EnsureVariantAsync(
-        Guid tenantId, string code, string name, string currency, decimal? unitCost, DateTimeOffset now, CancellationToken cancellationToken)
-    {
-        Calls.Add((code, name, currency, unitCost));
-        if (Failing.Contains(code))
-        {
-            throw new InvalidOperationException($"Could not create '{code}'.");
-        }
-
-        if (Existing.TryGetValue(code, out var existing))
-        {
-            return Task.FromResult(new PurchasesCatalogEntry(existing, Created: false, ProductId: existing));
-        }
-
-        var created = Guid.CreateVersion7();
-        Existing[code] = created;
-        return Task.FromResult(new PurchasesCatalogEntry(created, Created: true, ProductId: created));
-    }
-
-    /// <summary>Cada alta de un producto de vínculo pendiente (nunca reutiliza), en el orden en que llegó.</summary>
+    /// <summary>Cada alta de un producto de vínculo (nunca reutiliza), en el orden en que llegó.</summary>
     public List<(string Code, string Name, string Currency, decimal? UnitCost)> CreateCalls { get; } = [];
 
     // Como el real: un código que ya usa un producto es catalog.product.code_taken, nunca una variante reutilizada.
