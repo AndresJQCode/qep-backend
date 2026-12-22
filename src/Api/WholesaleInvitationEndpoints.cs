@@ -46,7 +46,8 @@ public static class WholesaleInvitationEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         // Spec 2026-11-19 §4: el código de un solo uso para el correo que escribió el distribuidor. Siempre 202: no dice si el
-        // correo tiene cuenta ni si la invitación sigue pendiente (eso ya lo dice el GET); sólo emite con la invitación pendiente.
+        // correo tiene cuenta ni si la invitación sigue pendiente (eso ya lo dice el GET); sólo emite con la invitación pendiente y
+        // para el correo invitado (spec 598).
         endpoints.MapPost($"{Route}/email-code", EmailCodeAsync)
             .AllowAnonymous()
             .RequireRateLimiting(RateLimiterPolicies.Credentials)
@@ -156,8 +157,12 @@ public static class WholesaleInvitationEndpoints
 
         try
         {
-            await invitations.RequirePendingAsync(token, cancellationToken);
-            await emailChallenges.IssueAsync(request.Email, cancellationToken);
+            var invitation = await invitations.RequirePendingAsync(token, cancellationToken);
+            // Spec 598 D-5: sólo se emite para el correo invitado; para otro, el mismo 202 sin código.
+            if (invitation.InvitedEmailMatches(request.Email))
+            {
+                await emailChallenges.IssueAsync(request.Email, cancellationToken);
+            }
         }
         catch (Exception exception) when (exception is ResourceNotFoundException
             or ResourceGoneException

@@ -1253,12 +1253,15 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
         Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
     }
 
-    // Spec 2026-11-19 §4: siempre 202, exista o no el correo o la invitación; sólo emite con la invitación pendiente.
+    // Spec 2026-11-19 §4 y spec 598: siempre 202, exista o no el correo o la invitación, pero sólo emite con la invitación pendiente
+    // y para el correo invitado.
     [Fact]
     public async Task EmailCodeAlwaysAnswers202()
     {
-        var (_, _, token) = await WholesaleApiHarness.InvitedAsync(Factory, NewEmail());
-        var (_, expiredDistributor, expiredToken) = await WholesaleApiHarness.InvitedAsync(Factory, NewEmail());
+        var invitedEmail = NewEmail();
+        var (_, _, token) = await WholesaleApiHarness.InvitedAsync(Factory, invitedEmail);
+        var expiredEmail = NewEmail();
+        var (_, expiredDistributor, expiredToken) = await WholesaleApiHarness.InvitedAsync(Factory, expiredEmail);
         await WholesaleApiHarness.ExecuteAsync(
             Factory,
             $"""
@@ -1266,11 +1269,12 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
             WHERE distributor_id = {expiredDistributor.Id}
             """);
         using var anonymous = WholesaleApiHarness.CreateAnonymous(Factory);
-        var anyEmail = NewEmail();
-        var expiredEmail = NewEmail();
+        var otherEmail = NewEmail();
 
         var pending = await anonymous.PostAsJsonAsync(
-            $"{WholesaleApiHarness.InvitationUrl(token)}/email-code", new { email = anyEmail }, Ct);
+            $"{WholesaleApiHarness.InvitationUrl(token)}/email-code", new { email = invitedEmail }, Ct);
+        var another = await anonymous.PostAsJsonAsync(
+            $"{WholesaleApiHarness.InvitationUrl(token)}/email-code", new { email = otherEmail }, Ct);
         var expired = await anonymous.PostAsJsonAsync(
             $"{WholesaleApiHarness.InvitationUrl(expiredToken)}/email-code", new { email = expiredEmail }, Ct);
         var unknown = await anonymous.PostAsJsonAsync(
@@ -1280,9 +1284,11 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
         var noBody = await anonymous.PostAsync($"{WholesaleApiHarness.InvitationUrl(token)}/email-code", null, Ct);
 
         Assert.All(
-            new[] { pending, expired, unknown, malformed, noBody },
+            new[] { pending, another, expired, unknown, malformed, noBody },
             response => Assert.Equal(HttpStatusCode.Accepted, response.StatusCode));
-        Assert.Matches("^[0-9]{6}$", await WholesaleApiHarness.LatestEmailCodeAsync(Factory, anyEmail));
+        Assert.Matches("^[0-9]{6}$", await WholesaleApiHarness.LatestEmailCodeAsync(Factory, invitedEmail));
+        Assert.Null(await WholesaleApiHarness.LatestEmailCodeAsync(Factory, otherEmail));
+        // La vencida se pidió con su propio correo invitado: el null prueba el vencimiento.
         Assert.Null(await WholesaleApiHarness.LatestEmailCodeAsync(Factory, expiredEmail));
     }
 
