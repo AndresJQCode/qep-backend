@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -6,6 +5,7 @@ using BuildingBlocks.Infrastructure;
 using Modules.Customers.Application;
 using Modules.Projects.Application;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
 using static Modules.Projects.IntegrationTests.ProjectsQuotationSeed;
 
@@ -105,35 +105,6 @@ public sealed class ProjectsCustomerReferencesApiTests
             client, HttpMethod.Post, $"{customersUrl}/merge", new { mergedCustomerIds = new[] { merged } }, ifMatch: $"\"{version}\"");
     }
 
-    /// <summary>Espera a que <paramref name="count"/> transacciones estén en cola por el candado del cliente: así el orden de la carrera no
-    /// depende de cuánto tarde cada petición. Si <paramref name="request"/> contesta antes de encolarse, la prueba falla con su respuesta.</summary>
-    private static async Task WaitForQueueAsync(
-        string connectionString, Guid tenantId, Guid customerId, long count, Task<HttpResponseMessage> request)
-    {
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(TestContext.Current.CancellationToken);
-        await using var command = new NpgsqlCommand(
-            """
-            SELECT count(*) FROM pg_locks
-             WHERE locktype = 'advisory' AND NOT granted AND objsubid = 1
-               AND ((classid::bigint << 32) | objid::bigint) = hashtextextended(@key, 0)
-            """,
-            connection);
-        command.Parameters.AddWithValue("key", CustomerReferenceLock.KeyFor(tenantId, customerId));
-        var clock = Stopwatch.StartNew();
-        while ((long)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))! < count)
-        {
-            if (request.IsCompleted)
-            {
-                using var early = await request;
-                Assert.Fail($"The request answered before queueing: {(int)early.StatusCode} {await BodyAsync(early)}");
-            }
-
-            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(30), "The request never queued on the customer lock.");
-            await Task.Delay(50, TestContext.Current.CancellationToken);
-        }
-    }
-
     // La fusión no borra al fusionado: lo deja inactivo. El alta pasó su comprobación previa con el cliente todavía activo y espera detrás de
     // la fusión; al despertar tiene que ver que ya no puede apuntar a él (CA-1).
     [Fact]
@@ -154,10 +125,10 @@ public sealed class ProjectsCustomerReferencesApiTests
         await using var _t = transaction;
 
         var merge = await SendMergeAsync(customers, survivorId, mergedId);
-        await WaitForQueueAsync(connectionString, Tenant, mergedId, 1, merge);
+        await AdvisoryLockQueue.WaitAsync(connectionString, CustomerReferenceLock.KeyFor(Tenant, mergedId), 1, merge);
         var post = CreateBlankProjectAsync(
             manager, BlankBody(mergedId, members.Worker.MembershipId), "projects_create_blank_customer_merged.json");
-        await WaitForQueueAsync(connectionString, Tenant, mergedId, 2, post);
+        await AdvisoryLockQueue.WaitAsync(connectionString, CustomerReferenceLock.KeyFor(Tenant, mergedId), 2, post);
         await transaction.CommitAsync(TestContext.Current.CancellationToken);
 
         using var mergeResponse = await merge;
@@ -192,9 +163,9 @@ public sealed class ProjectsCustomerReferencesApiTests
         await using var _t = transaction;
 
         var merge = await SendMergeAsync(customers, survivorId, setup.CustomerId);
-        await WaitForQueueAsync(connectionString, Tenant, setup.CustomerId, 1, merge);
+        await AdvisoryLockQueue.WaitAsync(connectionString, CustomerReferenceLock.KeyFor(Tenant, setup.CustomerId), 1, merge);
         var post = SendAsync(manager, HttpMethod.Post, $"{ProjectsUrl()}/from-quotation", body);
-        await WaitForQueueAsync(connectionString, Tenant, setup.CustomerId, 2, post);
+        await AdvisoryLockQueue.WaitAsync(connectionString, CustomerReferenceLock.KeyFor(Tenant, setup.CustomerId), 2, post);
         await transaction.CommitAsync(TestContext.Current.CancellationToken);
 
         using var mergeResponse = await merge;

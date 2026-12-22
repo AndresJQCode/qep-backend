@@ -152,7 +152,7 @@ internal static class ServiceContractsApiHarness
         await using var update = new NpgsqlCommand(
             "UPDATE customers.customers SET is_active = false WHERE id = @id", connection);
         update.Parameters.AddWithValue("id", customerId);
-        await update.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(1, await update.ExecuteNonQueryAsync(TestContext.Current.CancellationToken));
     }
 
     /// <summary>

@@ -197,16 +197,6 @@ public sealed class ServiceContractsProfileApiTests
         Assert.Equal("billing.customer.not_found", await CodeOfAsync(other));
     }
 
-    private static async Task DeactivateCustomerAsync(QepApiFactory factory, Guid customerId)
-    {
-        await using var connection = new NpgsqlConnection(
-            factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!);
-        await connection.OpenAsync(Ct);
-        await using var update = new NpgsqlCommand("UPDATE customers.customers SET is_active = false WHERE id = @id", connection);
-        update.Parameters.AddWithValue("id", customerId);
-        Assert.Equal(1, await update.ExecuteNonQueryAsync(Ct));
-    }
-
     // Spec 2026-12-21 (587), paso 5: bajo el candado del cliente se exige que esté activo, así que crear un perfil para un inactivo se
     // rechaza con su código propio; «no existe» sería falso.
     [Fact]
