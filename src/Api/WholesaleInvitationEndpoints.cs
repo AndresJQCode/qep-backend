@@ -182,7 +182,7 @@ public static class WholesaleInvitationEndpoints
         SessionEstablisher establisher,
         CancellationToken cancellationToken)
     {
-        await invitations.RequirePendingAsync(token, cancellationToken);
+        var invitation = await invitations.RequirePendingAsync(token, cancellationToken);
 
         var principal = httpContext.User;
         var subject = principal.FindFirstValue("sub") ?? principal.FindFirstValue(ClaimTypes.NameIdentifier);
@@ -204,7 +204,7 @@ public static class WholesaleInvitationEndpoints
                 detail: "email_not_verified");
         }
 
-        var outcome = await googleSession.OpenAsync(email.Trim(), subject, cancellationToken);
+        var outcome = await googleSession.OpenAsync(invitation, email.Trim(), subject, cancellationToken);
         if (outcome.IsDenied)
         {
             return Results.Problem(

@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 using Modules.Wholesale.Application;
+using Qep.Testing;
 
 namespace Modules.Wholesale.IntegrationTests;
 
@@ -265,26 +266,39 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
         }
     }
 
-    // Spec 2026-11-19: Google abre la sesión del correo verificado, sea o no el invitado; sin verificar no entra.
+    // Google abre la sesión sólo con el correo verificado y sólo si es el invitado, sin importar mayúsculas ni espacios.
     [Fact]
-    public async Task AGoogleSessionNeedsAVerifiedEmailButNotTheInvitedOne()
+    public async Task AGoogleSessionNeedsTheVerifiedInvitedEmail()
     {
         var email = NewEmail();
-        var otherEmail = NewEmail();
         var (_, _, token) = await WholesaleApiHarness.InvitedAsync(Factory, email);
-        using var other = WholesaleApiHarness.CreateGoogle(Factory, otherEmail);
-        using var unverified = WholesaleApiHarness.CreateGoogle(Factory, NewEmail(), verified: false);
+        using var unverified = WholesaleApiHarness.CreateGoogle(Factory, email, verified: false);
         using var invited = WholesaleApiHarness.CreateGoogle(Factory, $"  {email.ToUpperInvariant()} ");
 
-        var otherSession = await other.PostAsync($"{WholesaleApiHarness.InvitationUrl(token)}/session", null, Ct);
         var notVerified = await unverified.PostAsync($"{WholesaleApiHarness.InvitationUrl(token)}/session", null, Ct);
         var ok = await invited.PostAsync($"{WholesaleApiHarness.InvitationUrl(token)}/session", null, Ct);
 
-        Assert.Equal(HttpStatusCode.OK, otherSession.StatusCode);
-        Assert.Equal(otherEmail, (await otherSession.Content.ReadFromJsonAsync<SessionResponse>(Ct))!.Email);
         Assert.Equal(HttpStatusCode.Forbidden, notVerified.StatusCode);
         Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
         Assert.Equal(email, (await ok.Content.ReadFromJsonAsync<SessionResponse>(Ct))!.Email);
+    }
+
+    // Spec 598 (CA1, CA5): otro correo verificado no abre sesión ni crea el usuario, con evidencia de la respuesta.
+    [Fact]
+    public async Task AGoogleSessionWithAnotherEmailIs403AndCreatesNoUser()
+    {
+        var otherEmail = NewEmail();
+        var (_, _, token) = await WholesaleApiHarness.InvitedAsync(Factory, NewEmail());
+        using var other = WholesaleApiHarness.CreateGoogle(Factory, otherEmail);
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{WholesaleApiHarness.InvitationUrl(token)}/session");
+
+        using var response = await other.SendAsync(request, Ct);
+
+        await ApiEvidence.WriteAsync("Wholesale_session_otro_correo_devuelve_403.json", request, null, response);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal("wholesale.invitation.email_mismatch", await WholesaleApiHarness.CodeOfAsync(response));
+        Assert.False(response.Headers.Contains("Set-Cookie"));
+        Assert.Equal(0, await CountUsersAsync(otherEmail));
     }
 
     // D-21 y Review Focus: el alta del distribuidor no lee Registration:PublicTenantSignupEnabled. Host propio: cambia la
