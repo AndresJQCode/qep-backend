@@ -1,10 +1,13 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using BuildingBlocks.Application;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Invoicing.Application;
+using Modules.Integrations.Application;
 using Modules.Invoicing.Domain;
+using Modules.Siigo.IntegrationTests;
 
 namespace Modules.Invoicing.IntegrationTests;
 
@@ -97,6 +100,41 @@ public sealed class ProjectChargeInvoicesApiTests
 
         Assert.Equal(HttpStatusCode.Conflict, deleted.Status);
         Assert.Equal("integrations.connection.has_invoices", deleted.Body.GetProperty("code").GetString());
+    }
+
+    // La guarda del cambio de credenciales de Siigo pregunta por las emitidas de la conexión: la de un cobro cuenta como las demás. Si no
+    // contara, con ésta sola vigente la edición sería 409 (ninguna emitida que probar).
+    [Fact]
+    public async Task ChangingTheSiigoKeyProbesTheIssuedProjectChargeInvoice()
+    {
+        var siigo = new FakeSiigoApi();
+        await using var world = await InvoicingWorld.CreateAsync(configureServices: services =>
+        {
+            // Los nombres de SiigoApiClient y del probador de credenciales de Integrations, que son internos: los clientes reales quedan,
+            // la red es de mentira. El probador va con su propio doble, que siempre acepta.
+            services.AddHttpClient("siigo").ConfigurePrimaryHttpMessageHandler(siigo.CreateHandler);
+            services.AddHttpClient("integrations.siigo").ConfigurePrimaryHttpMessageHandler(new FakeSiigoApi().CreateHandler);
+        });
+        var charge = await world.SeedProjectChargeInvoiceAsync(world.MainConnection, "Created");
+        var issued = $"/v1/invoices/seed-{charge}";
+        siigo.On(issued, HttpStatusCode.OK, $$"""{"id":"seed-{{charge}}","annulled":false}""");
+        using var client = world.ClientWith(IntegrationsPermissions.ConnectionRead, IntegrationsPermissions.ConnectionManage);
+        var route = world.ConnectionRoute(world.MainConnection);
+        var connection = await client.GetFromJsonAsync<JsonElement>(route, Ct);
+        using var request = new HttpRequestMessage(HttpMethod.Put, route)
+        {
+            Content = JsonContent.Create(new
+            {
+                name = "Siigo principal",
+                secrets = new Dictionary<string, string> { ["accessKey"] = "siigo-rotated-key-sentinel" },
+            }),
+        };
+        request.Headers.TryAddWithoutValidation("If-Match", $"\"{connection.GetProperty("version").GetInt64()}\"");
+
+        using var response = await client.SendAsync(request, Ct);
+
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await response.Content.ReadAsStringAsync(Ct));
+        Assert.Equal(1, siigo.CallsTo(issued));
     }
 
     /// <summary>El proveedor ficticio registrado, el café asignado a su conexión, un pedido pagado y un cliente con

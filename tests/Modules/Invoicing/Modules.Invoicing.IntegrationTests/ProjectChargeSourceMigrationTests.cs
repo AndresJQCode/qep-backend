@@ -52,26 +52,8 @@ public sealed class ProjectChargeSourceMigrationTests
             ("key", $"key-{id:N}"[..26]));
     }
 
-    private static Task InsertAsync(string connectionString, Guid tenant, Guid? order, Guid? charge, string status)
-    {
-        var id = Guid.CreateVersion7();
-        return InvoicingApiHarness.ExecuteAsync(
-            connectionString,
-            """
-            INSERT INTO invoicing.invoices (id, tenant_id, provider_key, connection_id, stale_after, send_lease, missing_resolution_delay,
-                order_id, project_charge_id, kind, status, idempotency_key, request_json, attempts, order_version, order_changed,
-                created_by, created_at, updated_at)
-            VALUES (@id, @tenant, 'siigo', gen_random_uuid(), interval '24 hours', interval '8 minutes', interval '10 minutes',
-                @order, @charge, @kind, @status, @key, '{}', 1, 1, false, gen_random_uuid(), now(), now())
-            """,
-            ("id", id),
-            ("tenant", tenant),
-            ("order", (object?)order ?? DBNull.Value),
-            ("charge", (object?)charge ?? DBNull.Value),
-            ("kind", charge is null ? "Order" : "ProjectCharge"),
-            ("status", status),
-            ("key", $"key-{id:N}"[..26]));
-    }
+    private static Task InsertAsync(string connectionString, Guid tenant, Guid? order, Guid? charge, string status) =>
+        InvoicingApiHarness.InsertInvoiceAsync(connectionString, tenant, Guid.CreateVersion7(), "siigo", status, order, charge);
 
     private static async Task<List<string>> SnapshotAsync(string connectionString, string columns)
     {
