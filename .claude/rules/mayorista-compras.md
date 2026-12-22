@@ -328,8 +328,9 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   inventario y sin saldo es `0`. El permiso se repite como literal (`VisibleStockReader.StockReadPermission`, el único lugar que decide quién ve el existente: `link-candidates` y `offers` lo usan, no repitas la regla) porque Compras no
   ve el WMS; una prueba de Bootstrapper lo amarra a `WmsPermissions.StockRead`.
 - **Un vínculo no impide borrar el producto ni el proveedor: se borra con ellos** (tarjeta 611). `CatalogProductDeletionCleanup` borra
-  los de las variantes del producto en la transacción de Catalog y `DeleteSupplierHandler` llama a `ISupplierDeletionCleanup` ya con el
-  candado exclusivo y antes de `Remove` (un proveedor sin vínculo con mayorista y sin órdenes sí se borra, y dejaría sus vínculos
+  los de las variantes del producto en la transacción de Catalog y `DeleteSupplierHandler` llama a `ISupplierDeletionCleanup`: primero
+  `LockLinkedVariantsAsync`, antes del candado del proveedor (tarjeta 690), y después `RemoveLinksAsync`, ya con el candado exclusivo y
+  antes de `Remove` (un proveedor sin vínculo con mayorista y sin órdenes sí se borra, y dejaría sus vínculos
   colgando). `supplier_products` no entra en `SupplierPurchaseOrders`: eso frenaría el borrado. Sí entra su `supplier_id` en las fuentes
   de `SupplierReferenceLock` de `PurchasesUnitOfWork`, y la tabla en `PurchasesTenantDataPurger` (los vínculos de otros tenants con un
   mayorista eliminado se conservan: son del distribuidor).
