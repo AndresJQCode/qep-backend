@@ -56,8 +56,6 @@ public sealed class PeriodicWorkerLoopTests
         "src/Bootstrapper/Realtime/RealtimePresenceSweeper.cs",
         "src/Bootstrapper/Valkey/Presence/AppPresenceHeartbeatWorker.cs",
         "src/Bootstrapper/Valkey/Presence/PresenceHeartbeatWorker.cs",
-        "src/Modules/Wms/Modules.Wms.Infrastructure/Workers/WmsHousekeepingWorker.cs",
-        "src/Modules/Wms/Modules.Wms.Infrastructure/Workers/WorkerLoop.cs",
     ];
 
     // Permanentes: archivos con un Task.Delay que no es el ciclo de un periódico. Cada uno dice por qué se queda.
