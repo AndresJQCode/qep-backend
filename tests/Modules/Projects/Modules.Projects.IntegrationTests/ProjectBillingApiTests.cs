@@ -163,7 +163,7 @@ public sealed class ProjectBillingApiTests
         using var before = await SendAsync(client, HttpMethod.Get, BillingUrl(projectId));
         var original = await BodyAsync(before);
 
-        // El precio guardado se mueve (otros hitos, otros montos): lo congelado al aprobar no.
+        // El precio guardado se mueve (sus hitos quedan vacíos): lo congelado al aprobar no.
         await ExecuteSqlAsync(
             factory,
             $"""

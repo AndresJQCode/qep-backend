@@ -11,7 +11,7 @@ namespace Bootstrapper;
 /// El plan de cobro congelado de una cotización de proyecto, visto desde Projects (spec 2026-12-22, tarjeta 631). Vive acá y no en ninguno
 /// de los dos módulos, mismo criterio que <see cref="ProjectsCustomerLookup"/>: Projects no referencia Quotations y el composition root
 /// es el único lugar donde ese cruce es legítimo. Es una proyección tipada de <c>QuotationsDbContext</c> (LINQ sobre el modelo, no SQL por
-/// nombre de columna: si se renombra la columna, no compila) y sin rastreo.
+/// nombre de columna: si se renombra una propiedad del modelo, no compila) y sin rastreo.
 ///
 /// <b>No calcula montos.</b> Los hitos y el soporte salen de <c>ProjectApproval</c>, que <c>Quotation.ApproveProject</c> congeló al aprobar;
 /// nunca de <c>ProjectPricing.Milestones</c> ni de <c>ProjectMilestoneAllocation.Allocate</c>, que no garantizan lo congelado. De
@@ -38,7 +38,7 @@ internal sealed class ProjectsBillingPlanSource(QuotationsDbContext quotations) 
             approval.Support is null ? null : AmountsOf(approval.Support.Base, approval.Support.TaxableBase, approval.Support.ExemptBase, approval.Support.TaxAmount));
     }
 
-    // Exhaustivo y por nombre, nunca por número: un valor nuevo en cualquiera de los dos enums no compila hasta que se traduzca.
+    // Por nombre, nunca por número. Un valor nuevo en el enum de Quotations cae en el último brazo y lanza en ejecución (no en compilación): hay que traducirlo aquí.
     private static ProjectsBillingMode ModeOf(QuotationsBillingMode mode) => mode switch
     {
         QuotationsBillingMode.Fixed => ProjectsBillingMode.Fixed,
