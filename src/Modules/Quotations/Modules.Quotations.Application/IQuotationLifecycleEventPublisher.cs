@@ -11,6 +11,12 @@ public interface IQuotationLifecycleEventPublisher
 {
     void PublishSent(Quotation quotation, DateTimeOffset occurredAt);
 
+    /// <summary>
+    /// <c>quotations.quotation.deleted.v1</c> (tarjeta 604): la cotización se eliminó (borrado lógico). Lleva sólo
+    /// <c>tenantId</c>, <c>quotationId</c> y <c>occurredAt</c>: Pipeline necesita saber cuál vínculo quitar y nada más.
+    /// </summary>
+    void PublishDeleted(Quotation quotation, DateTimeOffset occurredAt);
+
     void PublishConverted(Quotation quotation, Order order, DateTimeOffset occurredAt);
 
     /// <summary>Spec 2026-10-15 §7: todo pedido nuevo, venga de una cotización, de la pantalla o de una

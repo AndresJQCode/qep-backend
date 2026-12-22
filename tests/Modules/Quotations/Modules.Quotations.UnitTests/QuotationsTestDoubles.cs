@@ -666,6 +666,15 @@ internal sealed class RecordingQuotationAuditPublisher : IQuotationAuditPublishe
         Actions.Add(action);
 }
 
+/// <summary>El camino atómico de auditoría de Quotations (tarjeta 604): anota cada entrada que el handler pidió escribir.</summary>
+internal sealed class RecordingQuotationAuditRecorder : IQuotationAuditRecorder
+{
+    public List<(Guid TenantId, Guid ActorId, string Action, string ResourceId, DateTimeOffset OccurredAt)> Entries { get; } = [];
+
+    public void Record(Guid tenantId, Guid actorId, string action, string resourceId, DateTimeOffset occurredAt) =>
+        Entries.Add((tenantId, actorId, action, resourceId, occurredAt));
+}
+
 internal sealed class NoOpQuotationAuditPublisher : IQuotationAuditPublisher
 {
     public void Publish(
@@ -1948,6 +1957,12 @@ internal sealed class RecordingQuotationLifecycleEventPublisher : IQuotationLife
 
     public void PublishProjectApproved(Quotation quotation, DateTimeOffset occurredAt) =>
         ProjectApprovals.Add((quotation.Id.Value, quotation.Total, quotation.Currency));
+
+    /// <summary>Las cotizaciones eliminadas que se publicaron (<c>quotations.quotation.deleted.v1</c>), por id.</summary>
+    public List<Guid> Deleted { get; } = [];
+
+    public void PublishDeleted(Quotation quotation, DateTimeOffset occurredAt) =>
+        Deleted.Add(quotation.Id.Value);
 
     public void PublishOrderCancelled(Order order, bool fromPlatform, DateTimeOffset occurredAt)
     {
