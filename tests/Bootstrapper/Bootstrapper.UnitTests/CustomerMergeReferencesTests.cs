@@ -160,7 +160,6 @@ public sealed class CustomerMergeReferencesTests
         Assert.Equal(new CustomerMergeReferenceCounts(Quotations: 2, Orders: 1, Conversations: 3, PosSales: 0, Deals: 1), counts);
     }
 
-    // §4: el adaptador corre en la conexión y la transacción del CustomersDbContext; deshacerla deshace también lo movido.
     // Tarjeta 604: la vista previa no cuenta una cotización eliminada, pero la fusión sí la mueve: ninguna fila queda apuntando a un
     // cliente fusionado.
     [Fact]
@@ -186,6 +185,7 @@ public sealed class CustomerMergeReferencesTests
             await CustomerIdsAsync(database, "quotations.quotations", "client_id", TenantId));
     }
 
+    // §4: el adaptador corre en la conexión y la transacción del CustomersDbContext; deshacerla deshace también lo movido.
     [Fact]
     public async Task TheMoveRunsInsideTheCustomersTransaction()
     {
