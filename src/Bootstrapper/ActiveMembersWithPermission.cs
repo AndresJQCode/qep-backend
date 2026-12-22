@@ -6,9 +6,11 @@ using Modules.Tenancy.Infrastructure.Persistence;
 namespace Bootstrapper;
 
 /// <summary>
-/// The active memberships of a tenant whose roles grant a permission. One algorithm for the adapters that need it
-/// (<see cref="PushRecipientGate"/> and <see cref="WmsMemberDirectory"/>, and the recipients of the project billing notice), so a change of
-/// rule (a new membership state, a cache) is made once. Only by the tenant it is given: a member of another tenant is never listed.
+/// The active memberships of a tenant whose roles grant <b>one</b> permission, as member ids. Shared by <see cref="PushRecipientGate"/>,
+/// <see cref="WmsMemberDirectory"/> and the recipients of the project billing notice, so a change of rule for them (a new membership
+/// state, a cache) is made once. It is not the only copy of the loop: <c>ProjectsMemberDirectory.ListEligibleAsync</c> keeps its own
+/// because it accepts one of two permissions (<c>projects.work</c> or <c>projects.manage</c>) and returns the memberships, not their ids.
+/// Only by the tenant it is given: a member of another tenant is never listed.
 /// </summary>
 internal static class ActiveMembersWithPermission
 {
