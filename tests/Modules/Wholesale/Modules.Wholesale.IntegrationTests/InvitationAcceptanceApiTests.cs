@@ -147,9 +147,9 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
         Assert.Equal(HttpStatusCode.OK, (await AcceptNewTenantAsync(session.UserId, token)).StatusCode);
     }
 
-    // La prueba sólo vale para el correo invitado, y una prueba errada responde lo mismo que un código errado.
+    // Spec 598: otro correo es 403 antes de mirar la prueba, y una prueba errada responde lo mismo que un código errado (401).
     [Fact]
-    public async Task AnEmailProofWithAnotherEmailOrAWrongProofIs401AndCreatesNoUser()
+    public async Task AnEmailProofWithAnotherEmailIs403AndAWrongProofIs401()
     {
         var email = NewEmail();
         var otherEmail = NewEmail();
@@ -169,7 +169,7 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
             Ct);
 
         Assert.Equal(
-            (HttpStatusCode.Unauthorized, "identity.credentials.invalid"),
+            (HttpStatusCode.Forbidden, "wholesale.invitation.email_mismatch"),
             (anotherEmail.StatusCode, await WholesaleApiHarness.CodeOfAsync(anotherEmail)));
         Assert.Equal(
             (HttpStatusCode.Unauthorized, "identity.credentials.invalid"),
@@ -224,19 +224,25 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
         Assert.Equal(userId, (await original.Content.ReadFromJsonAsync<SessionResponse>(Ct))!.UserId);
     }
 
-    // Revisión del bloque C: con el correo en el cuerpo, la respuesta sin código no puede decir si un correo cualquiera tiene
-    // contraseña. Un correo sin cuenta y una cuenta con contraseña y una clave errada responden igual.
+    // Revisión del bloque C: con el correo en el cuerpo, la respuesta sin código no puede decir si un correo tiene contraseña. Un
+    // correo invitado sin cuenta y otro invitado con una contraseña y una clave errada responden igual (spec 598: cada uno es el
+    // correo de su propia invitación).
     [Fact]
     public async Task SessionWithPasswordDoesNotTellWhetherAnEmailHasAPassword()
     {
         var withPassword = NewEmail();
-        var (_, _, token) = await WholesaleApiHarness.InvitedAsync(Factory, NewEmail());
-        await WholesaleApiHarness.PasswordSessionAsync(Factory, token, Password, withPassword);
+        var (_, _, token) = await WholesaleApiHarness.InvitedAsync(Factory, withPassword);
+        await WholesaleApiHarness.PasswordSessionAsync(Factory, token, Password);
+        var withoutAccount = NewEmail();
+        var (_, _, otherToken) = await WholesaleApiHarness.InvitedAsync(Factory, withoutAccount);
         using var anonymous = WholesaleApiHarness.CreateAnonymous(Factory);
-        var url = $"{WholesaleApiHarness.InvitationUrl(token)}/session-with-password";
 
-        var unknown = await anonymous.PostAsJsonAsync(url, new { email = NewEmail(), password = Password }, Ct);
-        var wrongPassword = await anonymous.PostAsJsonAsync(url, new { email = withPassword, password = "Otra-Clave-99" }, Ct);
+        var unknown = await anonymous.PostAsJsonAsync(
+            $"{WholesaleApiHarness.InvitationUrl(otherToken)}/session-with-password",
+            new { email = withoutAccount, password = Password }, Ct);
+        var wrongPassword = await anonymous.PostAsJsonAsync(
+            $"{WholesaleApiHarness.InvitationUrl(token)}/session-with-password",
+            new { email = withPassword, password = "Otra-Clave-99" }, Ct);
 
         Assert.Equal(
             (HttpStatusCode.Unauthorized, "identity.credentials.invalid"),
@@ -244,6 +250,41 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
         Assert.Equal(
             (unknown.StatusCode, await WholesaleApiHarness.CodeOfAsync(unknown)),
             (wrongPassword.StatusCode, await WholesaleApiHarness.CodeOfAsync(wrongPassword)));
+    }
+
+    // Spec 598 (CA1, CA5, D-5): otro correo es 403 con o sin cuenta, igual en status, código y detalle, sin sesión y sin crear
+    // usuario. Evidencia con el correo sin cuenta.
+    [Fact]
+    public async Task APasswordSessionWithAnotherEmailIs403WhetherOrNotItHasAnAccount()
+    {
+        var (_, _, token) = await WholesaleApiHarness.InvitedAsync(Factory, NewEmail());
+        var withAccount = NewEmail();
+        var (_, _, accountToken) = await WholesaleApiHarness.InvitedAsync(Factory, withAccount);
+        await WholesaleApiHarness.PasswordSessionAsync(Factory, accountToken, Password);
+        var withoutAccount = NewEmail();
+        using var anonymous = WholesaleApiHarness.CreateAnonymous(Factory);
+        var url = $"{WholesaleApiHarness.InvitationUrl(token)}/session-with-password";
+        var requestBody = new { email = withoutAccount, password = Password, termsVersion = WholesaleApiHarness.TermsVersion };
+        using var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = JsonContent.Create(requestBody) };
+
+        using var unknown = await anonymous.SendAsync(request, Ct);
+        var known = await anonymous.PostAsJsonAsync(url, new { email = withAccount, password = Password }, Ct);
+
+        await ApiEvidence.WriteAsync(
+            "Wholesale_session_with_password_otro_correo_devuelve_403.json", request, requestBody, unknown);
+        Assert.Equal(HttpStatusCode.Forbidden, unknown.StatusCode);
+        Assert.Equal(
+            (unknown.StatusCode, "wholesale.invitation.email_mismatch", await DetailOfAsync(unknown)),
+            (known.StatusCode, await WholesaleApiHarness.CodeOfAsync(known), await DetailOfAsync(known)));
+        Assert.False(unknown.Headers.Contains("Set-Cookie"));
+        Assert.False(known.Headers.Contains("Set-Cookie"));
+        Assert.Equal(0, await CountUsersAsync(withoutAccount));
+    }
+
+    private static async Task<string?> DetailOfAsync(HttpResponseMessage response)
+    {
+        using var document = JsonDocument.Parse(await WholesaleApiHarness.BodyAsync(response));
+        return document.RootElement.GetProperty("detail").GetString();
     }
 
     // Revisión del bloque C: las tres rutas anónimas que tocan credenciales llevan el limitador Credentials (10 por minuto por IP
@@ -1306,7 +1347,7 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
         var summary = await anonymous.GetStringAsync(WholesaleApiHarness.InvitationUrl(token), Ct);
         var detail = await manager.GetStringAsync(
             $"{WholesaleApiHarness.DistributorsUrl(wholesaler.TenantId)}/{distributor.Id}", Ct);
-        // Dos fallas con la prueba válida en el cuerpo, sin términos (422, que se guarda) y otro correo (401 anónimo, que no).
+        // Dos fallas con la prueba válida en el cuerpo, sin términos (422, que se guarda) y otro correo (403 anónimo, que no).
         var withoutTerms = await anonymous.PostAsJsonAsync(url, new { email, password = Password, emailProof }, Ct);
         var anotherEmail = await anonymous.PostAsJsonAsync(
             url, new { email = NewEmail(), password = Password, emailProof }, Ct);
@@ -1316,7 +1357,7 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
         var accepted = await AcceptNewTenantAsync(userId, token);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, withoutTerms.StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, anotherEmail.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, anotherEmail.StatusCode);
         Assert.Equal(HttpStatusCode.OK, opened.StatusCode);
         Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
         Assert.NotNull(distributor.InvitationUrl);
@@ -1324,7 +1365,7 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
         Assert.All(
             new[] { distributor.InvitationUrl, summary, detail, await WholesaleApiHarness.BodyAsync(accepted) },
             text => Assert.DoesNotContain(emailProof, text, StringComparison.Ordinal));
-        // La fila del 422 anónimo existe (control positivo) y la del 401 anónimo no (spec 2026-12-11, ruido anónimo), por su
+        // La fila del 422 anónimo existe (control positivo) y la del 403 anónimo no (spec 2026-12-11, ruido anónimo), por su
         // traceId: la ruta enmascarada es la misma para toda la clase.
         var withoutTermsTrace = await TraceIdOfAsync(withoutTerms);
         var anotherEmailTrace = await TraceIdOfAsync(anotherEmail);

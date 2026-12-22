@@ -78,6 +78,7 @@ public static class WholesaleInvitationEndpoints
             .Produces<SessionResponse>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status410Gone)
@@ -219,7 +220,8 @@ public static class WholesaleInvitationEndpoints
         return await establisher.EstablishAsync(httpContext, userId, accountEmail, cancellationToken);
     }
 
-    // Orden fijo: cuerpo (400) → invitación aceptable → si la prueba del link prueba el buzón de ese correo (Wholesale) →
+    // Orden fijo: cuerpo (400) → invitación aceptable → el correo es el invitado (403 email_mismatch) → si la prueba del link
+    // prueba el buzón de ese correo (Wholesale) →
     // contraseña con las reglas del registro (422, W17) → bajo el lock del correo, con contraseña ya creada sólo verificarla;
     // sin ella, prueba de buzón o código del correo (401) y después términos (422), y recién entonces aprovisionar, crear la
     // contraseña y registrar los términos (WholesaleInvitationPasswordSession) → commit → sesión. La contraseña, el código y
@@ -244,6 +246,9 @@ public static class WholesaleInvitationEndpoints
         // Sin correo en el cuerpo (un cliente anterior), el invitado. Ruling W17: valida la contraseña antes de crear al
         // usuario (WholesaleInvitationPasswordSession).
         var email = string.IsNullOrWhiteSpace(request.Email) ? invitation.Email : request.Email.Trim();
+        // Spec 598 D-5: sólo el correo invitado, antes de la prueba de buzón, de la contraseña y de Identity: con cuenta o sin
+        // ella, otro correo da el mismo 403.
+        DistributorInvitedEmail.Ensure(invitation, email);
         var emailProven = DistributorEmailProofs.Proves(invitation, request.EmailProof, email);
         var user = await passwordSession.OpenAsync(
             email,
