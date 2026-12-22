@@ -7,6 +7,7 @@ using Modules.Notifications.Application;
 using Modules.Notifications.Infrastructure.InApp;
 using Modules.Notifications.Infrastructure.Push;
 using Npgsql;
+using Qep.Testing;
 using Testcontainers.PostgreSql;
 using static Modules.Notifications.IntegrationTests.InAppTestSupport;
 using static Modules.Notifications.IntegrationTests.NotificationsDeliveryHarness;
@@ -522,6 +523,29 @@ public sealed class PushDeliveryTests
         Assert.Equal("fresh", Assert.Single(await rig.DeliveriesAsync()).DedupeKey);
     }
 
+    // Spec 2026-12-22 §6 step 1 (card 621): nothing goes out for a tenant being deleted and its row is not closed either. One more run than
+    // MaxAttempts, each past the previous lease, so the waiting does not end in Failed.
+    [Fact]
+    public async Task ATenantBeingDeletedGetsNoPushAndItsDeliveryStaysPending()
+    {
+        await using var rig = await Rig.StartAsync();
+        var (member, _) = await rig.NewMemberAsync();
+        await rig.AddDeviceAsync(member, "token-a");
+        await rig.NoticeAsync(member, "Assigned");
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(rig.Factory.Services, rig.TenantId);
+        var now = DateTimeOffset.UtcNow;
+
+        for (var run = 0; run <= PushDeliveryProcessor.MaxAttempts; run++)
+        {
+            await rig.RunAsync(now.AddMinutes(run * 10));
+        }
+
+        Assert.Empty(rig.Sender.Sent);
+        var delivery = Assert.Single(await rig.DeliveriesAsync());
+        Assert.Equal(("Pending", null), (delivery.Status, delivery.SkipReason));
+        Assert.Equal(["token-a"], await rig.TokensAsync());
+    }
+
     private sealed class Rig : IAsyncDisposable
     {
         private readonly PostgreSqlContainer _database;
@@ -555,6 +579,7 @@ public sealed class PushDeliveryTests
                 settings: new Dictionary<string, string> { ["Notifications:Push:Provider"] = provider },
                 configureServices: services =>
                 {
+                    TenantDeletionTestSupport.RemoveTenantDeletionWorker(services);
                     services.RemoveAll<BuildingBlocks.Application.Realtime.IRealtimeMemberPublisher>();
                     services.AddSingleton<BuildingBlocks.Application.Realtime.IRealtimeMemberPublisher>(new RecordingMemberPublisher());
                     services.RemoveAll<IPushSender>();

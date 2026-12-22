@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using Modules.Notifications.Application;
 using Modules.Notifications.Domain;
 using Modules.Notifications.Infrastructure.Persistence;
+using Modules.Tenancy.Application;
 
 namespace Modules.Notifications.Infrastructure.Push;
 
@@ -79,11 +80,20 @@ internal partial class PushDeliveryProcessor(IServiceScopeFactory scopeFactory, 
         var dbContext = services.GetRequiredService<NotificationsDbContext>();
         // The lease end doubles as this pass's ownership token (see TaskNoticeEscalationProcessor): truncated to the microseconds Postgres stores.
         var leaseEnd = ToMicroseconds((now + Lease).ToUniversalTime());
+        var deletionState = services.GetRequiredService<ITenantDeletionState>();
         var claimed = await ClaimAsync(dbContext, now, leaseEnd, cancellationToken);
-        foreach (var id in claimed)
+        foreach (var (id, tenantId) in claimed)
         {
             try
             {
+                // Deletion guard (rule "La guarda de eliminación", in tenancy-y-servicios.md): a row of a tenant with a requested deletion
+                // writes nothing, not even Skip(): the row keeps its lease until the purger deletes it. It goes before the attempts check
+                // (inside ProcessAsync), or the row would end Failed on its fourth claim. No cache, and only «true» is acted on.
+                if (await deletionState.IsDeletionRequestedAsync(tenantId, cancellationToken))
+                {
+                    continue;
+                }
+
                 await ProcessAsync(services, dbContext, id, now, leaseEnd, cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -103,18 +113,27 @@ internal partial class PushDeliveryProcessor(IServiceScopeFactory scopeFactory, 
         return claimed.Count;
     }
 
-    private static async Task<IReadOnlyList<Guid>> ClaimAsync(
+    private sealed class ClaimedRow
+    {
+        public Guid Id { get; set; }
+
+        public Guid TenantId { get; set; }
+
+        public void Deconstruct(out Guid id, out Guid tenantId) => (id, tenantId) = (Id, TenantId);
+    }
+
+    private static async Task<IReadOnlyList<ClaimedRow>> ClaimAsync(
         NotificationsDbContext dbContext, DateTimeOffset now, DateTimeOffset leaseEnd, CancellationToken cancellationToken)
     {
         var utcNow = now.ToUniversalTime();
         return await dbContext.Database
-            .SqlQuery<Guid>(
+            .SqlQuery<ClaimedRow>(
                 $"""
                 UPDATE notifications.push_deliveries SET claimed_until = {leaseEnd}, attempts = attempts + 1
                 WHERE id IN (SELECT id FROM notifications.push_deliveries
                              WHERE status = 'Pending' AND (claimed_until IS NULL OR claimed_until < {utcNow})
                              ORDER BY created_at LIMIT {BatchSize} FOR UPDATE SKIP LOCKED)
-                RETURNING id AS "Value"
+                RETURNING id AS "Id", tenant_id AS "TenantId"
                 """)
             .ToListAsync(cancellationToken);
     }
