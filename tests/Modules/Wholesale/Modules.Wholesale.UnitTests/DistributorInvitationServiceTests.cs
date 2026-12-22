@@ -54,7 +54,6 @@ public sealed class DistributorInvitationServiceTests
         _companies,
         _world.UnitOfWork,
         _world.Audit,
-        _world.Events,
         Microsoft.Extensions.Logging.Abstractions.NullLogger<DistributorInvitationService>.Instance);
 
     private Task<AcceptedInvitationDto> AcceptAsync(AcceptInvitationChoice choice, string? email = "ana@distri.co", Guid? user = null) =>
@@ -304,7 +303,6 @@ public sealed class DistributorInvitationServiceTests
         Assert.True(result.Created);
         Assert.Equal(DistributorStatus.Active, _invitation.Status);
         Assert.Equal("ana@distri.co", _invitation.Email);
-        Assert.Empty(_world.Events.EmailChanges);
         Assert.Equal("wholesale.distributor.accepted", Assert.Single(_world.Audit.Entries).Action);
     }
 

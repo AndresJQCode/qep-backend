@@ -783,7 +783,6 @@ public sealed class DistributorHandlersTests
 
         Assert.Empty(_world.Events.Invitations);
         Assert.Empty(_world.Events.Notices);
-        Assert.Empty(_world.Events.EmailChanges);
         Assert.Equal((InvitationNoticeStatus?)InvitationNoticeStatus.Pending, distributor.Invitation.NoticeStatus);
     }
 

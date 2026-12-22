@@ -48,8 +48,8 @@ public sealed class Distributor
 
     public string ContactName { get; private set; }
 
-    /// <summary>Recortado y en minúsculas. Nace con el que escribe el mayorista; al aceptar queda el de la cuenta que acepta
-    /// (<see cref="ReplaceEmail"/>).</summary>
+    /// <summary>Recortado y en minúsculas. Es el que escribe el mayorista y el único con el que se acepta la invitación (spec 598);
+    /// sólo cambia por la edición del distribuidor mientras está invitado.</summary>
     public string Email { get; private set; }
 
     public PriceListId PriceListId { get; private set; }
@@ -384,28 +384,6 @@ public sealed class Distributor
         DistributorStatus.Invited => InvitationViewState.Pending,
         _ => InvitationViewState.Accepted,
     };
-
-    /// <summary>
-    /// Spec 2026-11-19 §6: el correo de la cuenta que acepta reemplaza al que escribió el mayorista. Sólo mientras está invitada
-    /// (después es <c>wholesale.distributor.invalid_transition</c>) y normalizado como al invitar. Devuelve <c>true</c> y sube
-    /// <see cref="Version"/> sólo si cambió: el mismo correo con otras mayúsculas o espacios no escribe nada. Un cambio anula la
-    /// prueba de buzón (spec 2026-11-24): era del correo anterior.
-    /// </summary>
-    public bool ReplaceEmail(string email, DateTimeOffset now)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(email);
-        EnsureStatus(DistributorStatus.Invited);
-        var normalized = NormalizeEmail(email);
-        if (normalized == Email)
-        {
-            return false;
-        }
-
-        Invitation.ForgetEmailProof();
-        Email = normalized;
-        Touch(now);
-        return true;
-    }
 
     /// <summary>Si el correo de la sesión es el de la invitación, sin importar mayúsculas ni espacios alrededor. Se normaliza
     /// como lo guarda Identity (recortar y minúsculas) y se compara carácter a carácter: decide un acceso, y comparar sin
