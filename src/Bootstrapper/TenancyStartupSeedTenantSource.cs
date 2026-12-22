@@ -7,8 +7,9 @@ namespace Bootstrapper;
 
 /// <summary>
 /// Tenancy → Authorization (spec 2026-11-25, roles por tenant): los tenants que las siembras del arranque (roles y «Lista base»
-/// de Mayorista) revisan, en cualquier estado. Un tenant suspendido también necesita sus roles para cuando vuelva. El que se está eliminando no (spec 2026-12-08
-/// §2.8): si un arranque cae entre el purgador de Authorization y el cierre, la siembra volvería a crear sus roles.
+/// de Mayorista) revisan, en cualquier estado. Un tenant suspendido también necesita sus roles y su «Lista base» para cuando
+/// vuelva. El que se está eliminando no (spec 2026-12-08 §2.8): si un arranque cae entre el purgador de Authorization y el
+/// cierre, la siembra volvería a crear sus roles y su «Lista base».
 /// </summary>
 internal sealed class TenancyStartupSeedTenantSource(TenancyDbContext tenancy) : IStartupSeedTenantSource
 {
