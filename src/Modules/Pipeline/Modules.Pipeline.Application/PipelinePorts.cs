@@ -70,6 +70,9 @@ public interface IDealQuotationRepository
     Task<IReadOnlyList<DealQuotation>> ListUnlinkedByCustomerAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken);
 
     void Add(DealQuotation quotation);
+
+    /// <summary>Tarjeta 604: la cotización se eliminó; su foto se va con ella (<c>Unlink</c> la dejaría ofreciéndose para enlazar).</summary>
+    void Remove(DealQuotation quotation);
 }
 
 /// <summary>Spec 2026-10-15 §7: las fotos de los pedidos sin cotización.</summary>

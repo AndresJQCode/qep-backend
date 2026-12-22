@@ -97,6 +97,8 @@ internal sealed class DealQuotationRepository(PipelineDbContext dbContext) : IDe
             .ToListAsync(cancellationToken);
 
     public void Add(DealQuotation quotation) => dbContext.DealQuotations.Add(quotation);
+
+    public void Remove(DealQuotation quotation) => dbContext.DealQuotations.Remove(quotation);
 }
 
 internal sealed class DealOrderRepository(PipelineDbContext dbContext) : IDealOrderRepository
