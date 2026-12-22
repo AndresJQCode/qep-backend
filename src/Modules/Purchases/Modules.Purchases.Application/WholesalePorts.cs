@@ -172,6 +172,21 @@ public interface IPurchasesCatalogWriter
         decimal? unitCost,
         DateTimeOffset now,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Tarjeta 611: crea el producto de un vínculo pendiente con el código elegido, <b>sin buscar antes por código</b>: un código que
+    /// ya usa otro producto lanza <c>catalog.product.code_taken</c> (<c>DomainException</c>) en vez de reutilizarlo, que sería el
+    /// cruce que el vínculo evita. Mismas reglas de transacción, punto de guardado y producto creado que
+    /// <see cref="EnsureVariantAsync"/>; <c>Created</c> es siempre <c>true</c>.
+    /// </summary>
+    Task<PurchasesCatalogEntry> CreateVariantAsync(
+        Guid tenantId,
+        string code,
+        string name,
+        string currency,
+        decimal? unitCost,
+        DateTimeOffset now,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>

@@ -31,13 +31,36 @@ internal sealed class PurchasesCatalogWriter(PurchasesDbContext purchases, IServ
     // La única variante del producto: la clave sólo empareja borrador y resultado.
     private const string VariantKey = "purchase-order-line";
 
-    public async Task<PurchasesCatalogEntry> EnsureVariantAsync(
+    public Task<PurchasesCatalogEntry> EnsureVariantAsync(
         Guid tenantId,
         string code,
         string name,
         string currency,
         decimal? unitCost,
         DateTimeOffset now,
+        CancellationToken cancellationToken) =>
+        RunAsync(tenantId, code, name, currency, unitCost, now, reuseByCode: true, cancellationToken);
+
+    // Tarjeta 611: sin la búsqueda por código. Un código en uso falla con catalog.product.code_taken (la regla del dominio o el
+    // índice único) en vez de reutilizar ese producto, que es el cruce que el vínculo pendiente evita.
+    public Task<PurchasesCatalogEntry> CreateVariantAsync(
+        Guid tenantId,
+        string code,
+        string name,
+        string currency,
+        decimal? unitCost,
+        DateTimeOffset now,
+        CancellationToken cancellationToken) =>
+        RunAsync(tenantId, code, name, currency, unitCost, now, reuseByCode: false, cancellationToken);
+
+    private async Task<PurchasesCatalogEntry> RunAsync(
+        Guid tenantId,
+        string code,
+        string name,
+        string currency,
+        decimal? unitCost,
+        DateTimeOffset now,
+        bool reuseByCode,
         CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(code);
@@ -47,7 +70,7 @@ internal sealed class PurchasesCatalogWriter(PurchasesDbContext purchases, IServ
         await transaction.CreateSavepointAsync(Savepoint, cancellationToken);
         try
         {
-            var entry = await WriteAsync(transaction, tenantId, code.Trim(), name, currency, unitCost, now, cancellationToken);
+            var entry = await WriteAsync(transaction, tenantId, code.Trim(), name, currency, unitCost, now, reuseByCode, cancellationToken);
             await transaction.ReleaseSavepointAsync(Savepoint, cancellationToken);
             return entry;
         }
@@ -67,6 +90,7 @@ internal sealed class PurchasesCatalogWriter(PurchasesDbContext purchases, IServ
         string currency,
         decimal? unitCost,
         DateTimeOffset now,
+        bool reuseByCode,
         CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
@@ -75,7 +99,7 @@ internal sealed class PurchasesCatalogWriter(PurchasesDbContext purchases, IServ
         await catalog.Database.UseTransactionAsync(transaction.GetDbTransaction(), cancellationToken);
         var writer = scope.ServiceProvider.GetRequiredService<IExternalProductWriter>();
 
-        if (await writer.FindVariantIdByCodeAsync(tenantId, code, cancellationToken) is { } existing)
+        if (reuseByCode && await writer.FindVariantIdByCodeAsync(tenantId, code, cancellationToken) is { } existing)
         {
             return new PurchasesCatalogEntry(existing, Created: false, ProductId: null);
         }

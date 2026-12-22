@@ -20,11 +20,180 @@ public sealed class WholesaleOrderEventApplierTests
     private readonly FakePurchasesAudit _audit = new();
     private readonly FakePurchasesUnitOfWork _unitOfWork = new();
     private readonly FakePurchasesProductImages _images = new();
+    private readonly FakeSupplierProductRepository _links = new();
+    private readonly FakeCatalogLookup _catalog = new();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private WholesaleOrderEventApplier Applier() =>
-        new(_orders, _writer, _images, _audit, _unitOfWork, NullLogger<WholesaleOrderEventApplier>.Instance);
+        new(
+            _orders,
+            _writer,
+            _images,
+            _links,
+            _catalog,
+            new OwnCodeSuggester(_catalog, _links),
+            _audit,
+            _unitOfWork,
+            NullLogger<WholesaleOrderEventApplier>.Instance);
+
+    // Tarjeta 611 (CA-1, CA-2, CA-6): el vínculo del producto del proveedor manda sobre el código al confirmar.
+    [Fact]
+    public async Task ALinkedLineUsesItsOwnVariantEvenIfAnotherHasTheSameCode()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
+        var line = order.Lines[0];
+        var own = _catalog.Add("SKU-9", "Guante propio", 19m);
+        var sameCode = _catalog.Add("SKU-1", "Otro con el mismo código", 19m);
+        _writer.Existing["SKU-1"] = sameCode.VariantId;
+        _links.Seed(SupplierProduct.LinkedTo(TenantId, order.SupplierId, line.SupplierVariantId!.Value, "SKU-1", own.VariantId, Later));
+        var applier = Applier();
+
+        await applier.ApplyApprovedAsync(Approval(order, Final(line, 2m)), Later, Ct);
+        await applier.CopyPendingImagesAsync(Later, Ct);
+
+        Assert.Equal((own.VariantId, false), (line.VariantId!.Value, line.CreatedInCatalog));
+        Assert.Empty(_writer.Calls);
+        Assert.Empty(_writer.CreateCalls);
+        Assert.Empty(_images.Copies);
+    }
+
+    [Fact]
+    public async Task APendingLinkCreatesTheProductWithTheChosenNameAndCodeAndCompletesTheLink()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
+        var line = order.Lines[0];
+        var link = _links.Seed(SupplierProduct.ForNewProduct(
+            TenantId, order.SupplierId, line.SupplierVariantId!.Value, "SKU-1", "Guante nitrilo M", "001-2", Later));
+        var applier = Applier();
+
+        await applier.ApplyApprovedAsync(Approval(order, Final(line, 2m)), Later, Ct);
+        await applier.CopyPendingImagesAsync(Later, Ct);
+
+        Assert.Equal([("001-2", "Guante nitrilo M", "COP", (decimal?)10000m)], _writer.CreateCalls);
+        Assert.Empty(_writer.Calls);
+        var created = _writer.Existing["001-2"];
+        Assert.Equal((created, true), (line.VariantId!.Value, line.CreatedInCatalog));
+        Assert.Equal((created, false, (string?)null, (string?)null), (link.VariantId!.Value, link.IsPending, link.NewProductName, link.NewProductCode));
+        var copy = Assert.Single(_images.Copies);
+        Assert.Equal(
+            (TenantId, Wholesaler, line.SupplierVariantId.Value, created),
+            (copy.BuyerTenantId, copy.SupplierTenantId, copy.SupplierVariantId, copy.ProductId));
+    }
+
+    [Fact]
+    public async Task ARejectedLineDoesNotCreateItsPendingProduct()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder(
+            [PurchaseOrderTestData.LinkedLine(code: "SKU-1"), PurchaseOrderTestData.LinkedLine(code: "SKU-2")]));
+        var rejected = order.Lines[1];
+        var link = _links.Seed(SupplierProduct.ForNewProduct(
+            TenantId, order.SupplierId, rejected.SupplierVariantId!.Value, "SKU-2", "Nunca nace", "NUEVO-2", Later));
+
+        await Applier().ApplyApprovedAsync(Approval(order, Final(order.Lines[0], 2m)), Later, Ct);
+
+        Assert.Equal(PurchaseOrderLineStatus.Rejected, rejected.Status);
+        Assert.Null(rejected.VariantId);
+        Assert.DoesNotContain(_writer.CreateCalls, call => call.Code == "NUEVO-2");
+        Assert.True(link.IsPending);
+    }
+
+    [Fact]
+    public async Task AChosenCodeTakenMeanwhileGetsAFreeOne()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
+        var line = order.Lines[0];
+        _catalog.Add("001", "Quien lo tomó", 19m);
+        _writer.Existing["001"] = Guid.CreateVersion7();
+        var link = _links.Seed(SupplierProduct.ForNewProduct(
+            TenantId, order.SupplierId, line.SupplierVariantId!.Value, "001", "Guante nitrilo M", "001", Later));
+
+        var outcome = await Applier().ApplyApprovedAsync(Approval(order, Final(line, 2m)), Later, Ct);
+
+        Assert.Equal(WholesaleEventOutcome.Applied, outcome);
+        Assert.Equal(["001", "001-2"], _writer.CreateCalls.Select(call => call.Code));
+        Assert.Equal((_writer.Existing["001-2"], true), (line.VariantId!.Value, line.CreatedInCatalog));
+        Assert.Equal(line.VariantId, link.VariantId);
+    }
+
+    [Fact]
+    public async Task ASecondFailureLeavesTheLineWithoutVariantAndConfirmsAnyway()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
+        var line = order.Lines[0];
+        _catalog.Add("001", "Quien lo tomó", 19m);
+        _writer.Existing["001"] = Guid.CreateVersion7();
+        _writer.Existing["001-2"] = Guid.CreateVersion7();
+        var link = _links.Seed(SupplierProduct.ForNewProduct(
+            TenantId, order.SupplierId, line.SupplierVariantId!.Value, "001", "Guante nitrilo M", "001", Later));
+
+        var outcome = await Applier().ApplyApprovedAsync(Approval(order, Final(line, 2m)), Later, Ct);
+
+        Assert.Equal(WholesaleEventOutcome.Applied, outcome);
+        Assert.Equal(PurchaseOrderStatus.Confirmed, order.Status);
+        Assert.Equal(["001", "001-2"], _writer.CreateCalls.Select(call => call.Code));
+        Assert.Null(line.VariantId);
+        Assert.True(link.IsPending);
+        Assert.Equal(1, _unitOfWork.Saves);
+    }
+
+    [Fact]
+    public async Task AnotherFailureCreatingAPendingProductIsNotRetriedAndConfirmsAnyway()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
+        var line = order.Lines[0];
+        _writer.Failing.Add("001");
+        var link = _links.Seed(SupplierProduct.ForNewProduct(
+            TenantId, order.SupplierId, line.SupplierVariantId!.Value, "001", "Guante nitrilo M", "001", Later));
+
+        var outcome = await Applier().ApplyApprovedAsync(Approval(order, Final(line, 2m)), Later, Ct);
+
+        Assert.Equal(WholesaleEventOutcome.Applied, outcome);
+        Assert.Equal(["001"], _writer.CreateCalls.Select(call => call.Code));
+        Assert.Null(line.VariantId);
+        Assert.True(link.IsPending);
+    }
+
+    [Fact]
+    public async Task WithoutALinkACreatedProductLeavesTheLink()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
+        var line = order.Lines[0];
+
+        await Applier().ApplyApprovedAsync(Approval(order, Final(line, 2m)), Later, Ct);
+
+        var link = Assert.Single(_links.Links);
+        Assert.Equal(
+            (TenantId, order.SupplierId, line.SupplierVariantId, "SKU-1", line.VariantId),
+            (link.TenantId, link.SupplierId, (Guid?)link.SupplierVariantId, link.SupplierCode, link.VariantId));
+    }
+
+    [Fact]
+    public async Task WithoutALinkAProductFoundByCodeLeavesNoLink()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
+        _writer.Existing["SKU-1"] = Guid.CreateVersion7();
+
+        await Applier().ApplyApprovedAsync(Approval(order, Final(order.Lines[0], 2m)), Later, Ct);
+
+        Assert.Equal(_writer.Existing["SKU-1"], order.Lines[0].VariantId);
+        Assert.Empty(_links.Links);
+    }
+
+    [Fact]
+    public async Task AnOrphanLinkIsCompletedWhenTheProductIsCreatedByCode()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
+        var line = order.Lines[0];
+        var orphan = _links.Seed(SupplierProduct.LinkedTo(
+            TenantId, order.SupplierId, line.SupplierVariantId!.Value, "SKU-1", Guid.CreateVersion7(), Later));
+
+        await Applier().ApplyApprovedAsync(Approval(order, Final(line, 2m)), Later, Ct);
+
+        Assert.Same(orphan, Assert.Single(_links.Links));
+        Assert.Equal(line.VariantId, orphan.VariantId);
+        Assert.Equal([("SKU-1", line.Name, "COP", (decimal?)10000m)], _writer.Calls);
+    }
 
     // Mayorista imagen del producto (spec 2026-11-21): la foto se copia después del commit, sólo a lo que Compras creó.
     [Fact]
