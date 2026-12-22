@@ -5,6 +5,8 @@ Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más r
 
 - 2026-12-21 — **Coordinadora: `/cancel` anula la guía con `Guias.anularGuia` y el texto de Coordinadora ya no llega a logs ni a `request_failures`.** Rastreo y V-4 siguen abiertos.
   Sin migración; rama `feature/coordinadora-cancel-guide-595`, tarjeta https://trello.com/c/uXtk2WI3.
+- 2026-12-21 — **Prender mayorista crea la «Lista base» (0 %) en tenants sin ninguna lista, y la migración la agrega a los que ya lo tenían: el alta de un distribuidor ya no falla por `no-price-lists`.**
+  Migración sólo aditiva; rama `feature/default-company-and-base-price-list`, tarjeta https://trello.com/c/0LPFl7hX.
 - 2026-12-21 — **Deuda 593: las pruebas de integración de diez módulos usan `TenantDeletionTestSupport`; queda una sola copia de los ayudantes de eliminación de empresas (una excepción comentada en Support).**
   Sólo `tests/`, sin migración ni contrato; rama `chore/tenant-deletion-support-593`, tarjeta https://trello.com/c/HBYWuq7d.
 - 2026-12-21 — **Deuda 592: el README documenta `pausedActions` y la decisión por estado de las acciones de proyecto quedó en un solo lugar (`ProjectBoardActions`).** Sin cambio de contrato; rama `chore/projects-paused-actions-debt-592`, tarjeta `EV1ciKF9`.

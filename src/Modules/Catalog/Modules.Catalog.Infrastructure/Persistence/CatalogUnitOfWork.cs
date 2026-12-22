@@ -229,6 +229,19 @@ internal sealed class CatalogUnitOfWork(CatalogDbContext dbContext, IClock clock
     public async Task<ICatalogTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
         new CatalogTransaction(await dbContext.Database.BeginTransactionAsync(cancellationToken));
 
+    public async Task LockPriceListProvisioningAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("The price list provisioning lock needs an open transaction.");
+        }
+
+        var lockNamespace = PriceListProvisioningLock.Namespace;
+        var key = tenantId.ToString("D");
+        await dbContext.Database.ExecuteSqlAsync(
+            $"SELECT pg_advisory_xact_lock({lockNamespace}, hashtext({key}))", cancellationToken);
+    }
+
     private sealed class CatalogTransaction(IDbContextTransaction transaction) : ICatalogTransaction
     {
         public Task CommitAsync(CancellationToken cancellationToken) => transaction.CommitAsync(cancellationToken);
