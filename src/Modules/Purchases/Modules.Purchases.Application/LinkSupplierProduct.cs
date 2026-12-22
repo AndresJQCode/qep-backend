@@ -74,7 +74,8 @@ public sealed class LinkSupplierProductValidator : AbstractValidator<LinkSupplie
 /// <summary>
 /// Vincula un producto del proveedor con uno propio. <b>Mayorista</b> (<c>supplierVariantId</c> con valor): con uno propio ya
 /// existente o con uno nuevo que se crea cuando el mayorista confirme (nada se crea acá: CA-2). Orden de las guardas: 403
-/// (<c>purchases.order.manage</c> en el tenant activo), 422 de forma, 422 <c>cost_from_wholesaler</c>, 404/422/403 del proveedor y del
+/// (<c>purchases.order.manage</c> en el tenant activo), 422 <c>cost_from_wholesaler</c> (<c>unitCost</c> o <c>currency</c> presentes, aunque
+/// el cuerpo traiga otro error de forma), 422 de forma, 404/422/403 del proveedor y del
 /// producto del mayorista (<see cref="LinkedSupplierGuard"/> y <see cref="IWholesaleCatalog.PriceAsync"/>), y ya en la transacción con la
 /// fila bloqueada (<c>FOR UPDATE</c>): 409 <c>already_linked</c> si hay un vínculo vigente, 422 si la variante no es del tenant y 409
 /// <c>catalog.product.code_taken</c> si el código elegido está en uso.
@@ -106,17 +107,19 @@ public sealed class LinkSupplierProductHandler(
     {
         ArgumentNullException.ThrowIfNull(command);
         PurchasesAuthorization.EnsureAuthorized(executionContext, command.TenantId, PurchasesPermissions.OrderManage);
+
+        // El costo de un mayorista sale de su lista, aunque el valor sea igual al de la lista: es cost_from_wholesaler antes que la forma
+        // del cuerpo, igual que en el PUT (tarjeta 680).
+        if (command.SupplierVariantId is not null && (command.UnitCost is not null || command.Currency is not null))
+        {
+            throw SupplierProductCostRules.CostFromWholesaler();
+        }
+
         await validator.ValidateAndThrowAsync(command, cancellationToken);
 
         if (command.SupplierVariantId is not { } supplierVariantId)
         {
             return await HandleExternalAsync(command, cancellationToken);
-        }
-
-        // El costo de un mayorista sale de su lista, aunque el valor sea igual al de la lista.
-        if (command.UnitCost is not null || command.Currency is not null)
-        {
-            throw SupplierProductCostRules.CostFromWholesaler();
         }
 
         var wholesalerTenantId = await LinkedSupplierGuard.RequireAsync(

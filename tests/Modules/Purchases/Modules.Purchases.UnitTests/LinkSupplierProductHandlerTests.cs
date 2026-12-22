@@ -501,6 +501,33 @@ public sealed class LinkSupplierProductHandlerTests
         Assert.Equal(0, _unitOfWork.Saves);
     }
 
+    // Tarjeta 680, CA-2: igual que el PUT, el costo presente de un mayorista es cost_from_wholesaler antes que cualquier error de forma.
+    [Fact]
+    public async Task ACostOnAWholesalerIsCostFromWholesalerEvenIfTheBodyIsInvalid()
+    {
+        var own = _catalog.Add("SEG-008", "Guante nitrilo M (par)", 19m);
+        var invalidBodies = new[]
+        {
+            // Sin destino, con los dos destinos y con código del proveedor: errores de forma que antes ganaban.
+            Command(_wholesaleItem.VariantId) with { UnitCost = 11900m },
+            Command(_wholesaleItem.VariantId, own.VariantId, name: "Guante", code: "G-1") with { UnitCost = 11900m },
+            Command(_wholesaleItem.VariantId, own.VariantId) with { Currency = "COP", SupplierCode = "OTRO" },
+            // Un costo que no cabe o una moneda desconocida: ya respondían así.
+            Command(_wholesaleItem.VariantId, own.VariantId) with { UnitCost = 0m },
+            Command(_wholesaleItem.VariantId, own.VariantId) with { UnitCost = 10.123m },
+            Command(_wholesaleItem.VariantId, own.VariantId) with { Currency = "XXX" },
+        };
+
+        foreach (var command in invalidBodies)
+        {
+            var error = await Assert.ThrowsAsync<PurchasesDomainException>(() => Handler().HandleAsync(command, Ct));
+            Assert.Equal(PurchasesErrorCodes.SupplierProductCostFromWholesaler, error.Code);
+        }
+
+        Assert.Empty(_links.Links);
+        Assert.Equal(0, _unitOfWork.Saves);
+    }
+
     [Fact]
     public async Task ACodeOnAWholesalerIsAFieldError()
     {
