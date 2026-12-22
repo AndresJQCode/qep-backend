@@ -121,9 +121,9 @@ public sealed class PeriodicWorkerGuardInventoryTests
             }
 
             // Una brecha va con su tarjeta; una exención nunca es el cajón de una brecha.
-            if (answer.Kind == GuardKind.Gap && !reason.Contains("tarjeta", StringComparison.OrdinalIgnoreCase))
+            if (answer.Kind == GuardKind.Gap && !reason.Contains("https://trello.com/c/", StringComparison.Ordinal))
             {
-                failures.Add($"{worker} ({which}): la brecha no nombra su tarjeta.");
+                failures.Add($"{worker} ({which}): la brecha no lleva la URL de su tarjeta (https://trello.com/c/…).");
             }
         }
 

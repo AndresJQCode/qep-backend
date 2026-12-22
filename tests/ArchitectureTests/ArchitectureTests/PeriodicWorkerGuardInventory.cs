@@ -54,10 +54,10 @@ public static class PeriodicWorkerGuardInventory
         "Retención: un DELETE o UPDATE por fecha sobre filas viejas; correr sobre una empresa con la eliminación pedida no escribe nada nuevo de ella.";
 
     private const string GapCard =
-        "Brecha conocida del inventario de la tarjeta 594 («Brechas de guardas»); no se arregla en esa rama: tarjeta aparte, por abrir.";
+        "Brecha conocida del inventario de la tarjeta 594 («Brechas de guardas»); no se arregla en esa rama: tarjeta aparte, https://trello.com/c/CGTXq0f5 .";
 
     private const string UndecidedCard =
-        "Sin guarda de módulo y sin una regla escrita que diga si hace falta (inventario de la tarjeta 594); se resuelve en una tarjeta de deuda, por abrir.";
+        "Sin guarda de módulo y sin una regla escrita que diga si hace falta (inventario de la tarjeta 594); se resuelve en una tarjeta de deuda, https://trello.com/c/CGTXq0f5 .";
 
     // Verificado contra el código el 2026-12-22, rama chore/periodic-workers-common-594 (45 periódicos). Los cinco que recorren tenants uno
     // a uno (Hr, Loans, ServiceContracts, Projects y Support) pasan a TenantSweep al migrarse.
@@ -158,7 +158,9 @@ public static class PeriodicWorkerGuardInventory
             GuardAnswer.Gap(UndecidedCard)),
         new("Modules.Quotations.Infrastructure.Retention.OrderBrowserIpPurgeWorker", GuardAnswer.NotNeeded(Retention), GuardAnswer.NotNeeded(Retention)),
         new("Modules.Storage.Infrastructure.ObjectStorage.StagingCleanupWorker",
-            GuardAnswer.NotNeeded("Retención: borra por edad lo que quedó en el área de paso; no escribe filas de una empresa."),
+            GuardAnswer.Gap(
+                "StagingCleanupProcessor purga adjuntos de Soporte y comprobantes sin vincular y publica auditoría (storage.file.purged) con el tenant, "
+                + "con la eliminación pedida. " + GapCard),
             GuardAnswer.NotNeeded("Retención: borra por edad lo que quedó en el área de paso; no depende de un módulo.")),
         new("Modules.Storage.Infrastructure.PaymentProofs.PaymentProofMoveWorker",
             GuardAnswer.Gap("PaymentProofMoveProcessor y PaymentProofDetachProcessor cambian archivos de la empresa con la eliminación pedida. " + GapCard),
@@ -170,7 +172,9 @@ public static class PeriodicWorkerGuardInventory
             GuardAnswer.Gap("ProductImageReleaseProcessor purga archivos y audita con la eliminación de la empresa pedida. " + GapCard),
             GuardAnswer.NotNeeded("Soltar un archivo que ya nadie usa no depende del módulo.")),
         new("Modules.Storage.Infrastructure.UnreferencedFiles.UnreferencedFileSweepWorker",
-            GuardAnswer.NotNeeded("Limpieza de archivos sin uso, con SKIP LOCKED: no escribe filas nuevas de una empresa."),
+            GuardAnswer.Gap(
+                "UnreferencedFileReleaser.ClaimAndDisposeAsync borra archivos sin uso y publica auditoría (storage.file.deleted) con el tenant, "
+                + "con la eliminación pedida. " + GapCard),
             GuardAnswer.NotNeeded("Limpieza de archivos sin uso: no depende de un módulo.")),
         new("Modules.Tenancy.Infrastructure.TenantDeletionWorker",
             GuardAnswer.NotNeeded("Es el worker que ejecuta la eliminación: con la guarda no haría nada."),
@@ -207,8 +211,10 @@ public static class PeriodicWorkerGuardInventory
         "Modules.Notifications.Infrastructure.HrBirthdays.HrBirthdayDeliveryWorker:module",
         "Modules.Notifications.Infrastructure.TaskNotices.TaskNoticeEscalationWorker:module",
         "Modules.Quotations.Infrastructure.Expiration.QuotationExpirationWorker:module",
+        "Modules.Storage.Infrastructure.ObjectStorage.StagingCleanupWorker:deletion",
         "Modules.Storage.Infrastructure.PaymentProofs.PaymentProofMoveWorker:deletion",
         "Modules.Storage.Infrastructure.ProductImages.ProductImageReleaseWorker:deletion",
+        "Modules.Storage.Infrastructure.UnreferencedFiles.UnreferencedFileSweepWorker:deletion",
         "Modules.Wms.Infrastructure.Workers.BalanceChangePublisher:deletion",
     };
 }

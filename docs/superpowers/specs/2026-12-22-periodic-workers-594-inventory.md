@@ -85,9 +85,9 @@ Projects y Support **no bloquea**. Esa diferencia se conserva.
 | 25 | `Messaging/Modules.Messaging.Infrastructure/CustomerDeletion/CustomerMediaPurgeWorker.cs` | 15 s | ya | cola (outbox) | — | — | sigue | reclamo en el inbox | Sólo borra en R2 y marca su inbox |
 | 26 | `Messaging/Modules.Messaging.Infrastructure/HistorySync/HistorySyncRequestWorker.cs` | 10 s (`HistorySyncRequestSchedule`) | ya | cola | `HistorySyncRequestProcessor` | sin guarda | sigue | `SKIP LOCKED` con lease | Las pruebas reemplazan el intervalo |
 | 27 | `Messaging/Modules.Messaging.Infrastructure/Webhook/WebhookPurgeWorker.cs` | `PurgeIntervalHours` (24) | ya | global | — | — | sigue | `DELETE` por fecha | Retención |
-| 28 | `Notifications/Modules.Notifications.Infrastructure/HrBirthdays/HrBirthdayDeliveryWorker.cs` | 1 min | espera | cola | `HrBirthdayDeliveryProcessor` (tarjeta 600) | sin guarda | sigue | `SKIP LOCKED` con lease | Hasta 20 pasadas por tick |
+| 28 | `Notifications/Modules.Notifications.Infrastructure/HrBirthdays/HrBirthdayDeliveryWorker.cs` | 1 min | espera | cola | `LeasedClaimLoop` (Modules.Notifications.Infrastructure; tarjeta 600) | sin guarda | sigue | `SKIP LOCKED` con lease | Hasta 20 pasadas por tick |
 | 29 | `Notifications/Modules.Notifications.Infrastructure/InApp/InAppNotificationRetentionWorker.cs` | 1 h | ya | global | — | — | sigue | `DELETE` por fecha | Retención de tres tablas |
-| 30 | `Notifications/Modules.Notifications.Infrastructure/TaskNotices/TaskNoticeEscalationWorker.cs` | 1 min | espera | cola | `TaskNoticeEscalationProcessor` (tarjeta 600) | sin guarda | sigue | `SKIP LOCKED` con lease | Hasta 20 pasadas por tick |
+| 30 | `Notifications/Modules.Notifications.Infrastructure/TaskNotices/TaskNoticeEscalationWorker.cs` | 1 min | espera | cola | `LeasedClaimLoop` (Modules.Notifications.Infrastructure; tarjeta 600) | sin guarda | sigue | `SKIP LOCKED` con lease | Hasta 20 pasadas por tick |
 | 31 | `Scheduling/Modules.Scheduling.Infrastructure/Reminders/AppointmentReminderWorker.cs` | `ReminderPollSeconds` (60, mínimo 5) | espera | cola | `AppointmentReminderProcessor` | `AppointmentReminderProcessor` | sigue | reclamo por cita | Aquí un conjunto `null` bloquea |
 
 ### Platform, Quotations, Storage y Tenancy (9)
@@ -97,11 +97,11 @@ Projects y Support **no bloquea**. Esa diferencia se conserva.
 | 32 | `Platform/Modules.Platform.Infrastructure/Retention/RequestFailurePurgeWorker.cs` | 24 h | ya | global | — | — | sigue | `DELETE` por fecha | Retención |
 | 33 | `Quotations/Modules.Quotations.Infrastructure/Expiration/QuotationExpirationWorker.cs` | `ExpirationSweepMinutes` (60) | espera | por tenant dentro del procesador | `QuotationExpirationProcessor` | sin guarda | **muere** | versión | Todos los tenants se guardan en **un solo** `SaveChanges` |
 | 34 | `Quotations/Modules.Quotations.Infrastructure/Retention/OrderBrowserIpPurgeWorker.cs` | `BrowserIpPurgeIntervalHours` (24) | ya | global | — | — | sigue | `UPDATE` por fecha | Retención |
-| 35 | `Storage/Modules.Storage.Infrastructure/ObjectStorage/StagingCleanupWorker.cs` | `StagingCleanupMinutes` (60) | espera | global | — | — | sigue | borrado por edad | Retención |
+| 35 | `Storage/Modules.Storage.Infrastructure/ObjectStorage/StagingCleanupWorker.cs` | `StagingCleanupMinutes` (60) | espera | global | **BRECHA** | — | sigue | borrado por edad | `StagingCleanupProcessor` (`TryPurgeUnclaimedSupportAttachmentAsync`, `TryPurgeUnattachedPaymentProofAsync`) purga archivos y publica auditoría (`storage.file.purged`) con el tenant |
 | 36 | `Storage/Modules.Storage.Infrastructure/PaymentProofs/PaymentProofMoveWorker.cs` | 15 s | ya | cola (outbox) | **BRECHA** | — | sigue | clave del inbox | Dos pasos aislados: mover y soltar. Un comprobante se mueve aunque se apague el módulo |
 | 37 | `Storage/Modules.Storage.Infrastructure/PaymentProofs/PaymentProofOrphanCleanupWorker.cs` | `IntervalHours` (24) | tras 5 min | global | — | — | sigue | borrado por edad | El temporizador se crea **antes** de la espera inicial |
 | 38 | `Storage/Modules.Storage.Infrastructure/ProductImages/ProductImageReleaseWorker.cs` | 15 s | ya | cola (outbox) | **BRECHA** | — | sigue | clave del inbox | Soltar un archivo que ya nadie usa no depende del módulo |
-| 39 | `Storage/Modules.Storage.Infrastructure/UnreferencedFiles/UnreferencedFileSweepWorker.cs` | 24 h | tras 10 min | global | — | — | sigue | `SKIP LOCKED` | Limpieza de archivos sin uso. El temporizador se crea **antes** de la espera inicial |
+| 39 | `Storage/Modules.Storage.Infrastructure/UnreferencedFiles/UnreferencedFileSweepWorker.cs` | 24 h | tras 10 min | global | **BRECHA** | — | sigue | `SKIP LOCKED` | `UnreferencedFileReleaser.ClaimAndDisposeAsync` borra archivos sin uso y publica auditoría (`storage.file.deleted`) con el tenant. El temporizador se crea **antes** de la espera inicial |
 | 40 | `Tenancy/Modules.Tenancy.Infrastructure/TenantDeletionWorker.cs` | 10 s | ya | cola | — | — | sigue | lease por intento | Es el que ejecuta la eliminación: con la guarda no haría nada |
 
 ### Wms (5)
@@ -161,6 +161,8 @@ No se arreglan en esta rama: cada una va a una tarjeta aparte.
 | `ShopifyTokenRefreshWorker` | Eliminación pedida | Igual. **Matiz:** la baja ante Shopify necesita un token vigente (`token_expired` si venció), así que la guarda ingenua puede dañar esa baja. La tarjeta decide si se exime |
 | `PaymentProofMoveProcessor`, `PaymentProofDetachProcessor` (`PaymentProofMoveWorker`) | Eliminación pedida | Cambian archivos de la empresa |
 | `ProductImageReleaseProcessor` (`ProductImageReleaseWorker`) | Eliminación pedida | Purga archivos y audita |
+| `StagingCleanupProcessor` (`StagingCleanupWorker`) | Eliminación pedida | Purga adjuntos de Soporte y comprobantes sin vincular y publica `storage.file.purged` con el tenant |
+| `UnreferencedFileReleaser` (`UnreferencedFileSweepWorker`) | Eliminación pedida | Borra archivos sin uso y publica `storage.file.deleted` con el tenant |
 | `BalanceChangePublisher` | Eliminación pedida | Publica `wms.balance.changed.v1` de la empresa |
 
 **En workers de timbre, vistas de paso:**
@@ -169,7 +171,6 @@ No se arreglan en esta rama: cada una va a una tarjeta aparte.
 |---|---|
 | `SupportSurveySender` (`SupportSurveyWorker`) | Módulo Soporte; sólo mira Mensajería |
 | `SupportSurveyAnswers` (`SupportSurveyWorker`) | Eliminación pedida y módulo Soporte. Puede mandar por WhatsApp el mensaje que pide el comentario |
-| `PushDeliveryProcessor` (`NotificationsDeliveryWorker`) | Eliminación pedida. `PushRecipientGate` mira membresía, módulo y permiso |
 
 **Sin guarda de módulo y sin una regla escrita que diga si hace falta:** `ShopifyCityCorrectionProcessor`,
 `HistorySyncRequestProcessor`, `HrBirthdayDeliveryProcessor`, `TaskNoticeEscalationProcessor` y `QuotationExpirationProcessor`. No se
