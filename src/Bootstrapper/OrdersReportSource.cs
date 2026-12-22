@@ -8,6 +8,7 @@ using Modules.Tenancy.Application;
 using Npgsql;
 using NpgsqlTypes;
 using PosSaleStatus = Modules.Pos.Domain.PosSaleStatus;
+using ProjectChargeStatus = Modules.Projects.Domain.ProjectChargeStatus;
 
 namespace Bootstrapper;
 
@@ -38,6 +39,11 @@ namespace Bootstrapper;
 /// amarran <c>OrdersReportPosApiTests</c> y el resto de las pruebas <c>OrdersReport*</c>, que
 /// corren contra el esquema migrado. Paginar o rankear la unión en memoria está prohibido por la
 /// misma razón por la que existe el resumen.
+///
+/// **Desde el spec 2026-12-22 (tarjeta 666) lee además <c>projects.project_charges</c>**, unida a <c>projects.projects</c> para el responsable
+/// y el cliente: un cobro facturado o pagado es una venta con origen <c>Project</c>, por lista positiva de estados, y es la tercera rama del
+/// mismo <c>UNION ALL</c>. Sus columnas están anotadas en <c>.claude/rules/sql-entre-modulos.md</c>; lo amarra
+/// <c>OrdersReportProjectApiTests</c>.
 /// </summary>
 internal sealed class OrdersReportSource(
     QuotationsDbContext quotations,
@@ -412,9 +418,15 @@ internal sealed class OrdersReportSource(
             // La zona IANA del tenant: el día local de una venta POS (occurred_on) y la serie mensual. Va siempre porque la
             // rama de ventas la usa en el SELECT, no sólo en un filtro.
             new("time_zone", NpgsqlDbType.Text) { Value = criteria.Period.TimeZone.Id },
+            // La rama de cobros (tarjeta 666): es venta un cobro facturado o pagado, por lista positiva con los nombres del enum de su dueño.
+            new("project_source", NpgsqlDbType.Text) { Value = OrderSourceFilter.Project.ToString() },
+            new("charge_invoiced", NpgsqlDbType.Text) { Value = ProjectChargeStatus.Invoiced.ToString() },
+            new("charge_paid", NpgsqlDbType.Text) { Value = ProjectChargeStatus.Paid.ToString() },
+            new("charge_pending_payment_status", NpgsqlDbType.Text) { Value = OrderPaymentStatus.PaymentPending.ToString() },
         };
         var orderFilters = new StringBuilder();
         var saleFilters = new StringBuilder();
+        var chargeFilters = new StringBuilder();
 
         // Spec 2026-11-16 §5: el pedido corta por su fecha (un día del tenant, inclusiva en las dos puntas) y la venta POS por
         // su instante, cortado en el día del tenant (spec 2026-09-17, punto 4). Para la venta es lo mismo que comparar su
@@ -423,12 +435,14 @@ internal sealed class OrdersReportSource(
         {
             parameters.Add(new NpgsqlParameter("period_from", NpgsqlDbType.Date) { Value = from });
             orderFilters.Append(" AND o.order_date >= @period_from");
+            chargeFilters.Append(" AND c.invoice_issued_on >= @period_from");
         }
 
         if (criteria.Period.To is { } to)
         {
             parameters.Add(new NpgsqlParameter("period_to", NpgsqlDbType.Date) { Value = to });
             orderFilters.Append(" AND o.order_date <= @period_to");
+            chargeFilters.Append(" AND c.invoice_issued_on <= @period_to");
         }
 
         if (criteria.Period.Start is { } start)
@@ -450,6 +464,7 @@ internal sealed class OrdersReportSource(
             parameters.Add(new NpgsqlParameter("advisor_id", NpgsqlDbType.Uuid) { Value = advisorId });
             orderFilters.Append(" AND o.advisor_id = @advisor_id");
             saleFilters.Append(" AND s.cashier_id = @advisor_id");
+            chargeFilters.Append(" AND p.responsible_member_id = @advisor_id");
         }
 
         // Una venta a consumidor final no tiene customer_id: nunca coincide con un cliente.
@@ -458,11 +473,13 @@ internal sealed class OrdersReportSource(
             parameters.Add(new NpgsqlParameter("client_id", NpgsqlDbType.Uuid) { Value = clientId });
             orderFilters.Append(" AND o.client_id = @client_id");
             saleFilters.Append(" AND s.customer_id = @client_id");
+            chargeFilters.Append(" AND p.customer_id = @client_id");
         }
 
         // Pos y Project no son pedidos: sin esta exclusión, source=Project devolvería todos los pedidos.
         var includeOrders = criteria.Source is not (OrderSourceFilter.Pos or OrderSourceFilter.Project);
         var includeSales = criteria.Source is null or OrderSourceFilter.Pos;
+        var includeCharges = criteria.Source is null or OrderSourceFilter.Project;
 
         if (criteria.Source is { } source && MapSource(source) is { } orderSource)
         {
@@ -476,9 +493,22 @@ internal sealed class OrdersReportSource(
             parameters.Add(new NpgsqlParameter("payment_status", NpgsqlDbType.Text) { Value = mapped.ToString() });
             orderFilters.Append(" AND o.payment_status = @payment_status");
             includeSales &= mapped == OrderPaymentStatus.FullPaymentReceived;
+            // Un cobro no tiene pago parcial ni por verificar: pagado es FullPaymentReceived y facturado, PaymentPending.
+            switch (mapped)
+            {
+                case OrderPaymentStatus.FullPaymentReceived:
+                    chargeFilters.Append(" AND c.status = @charge_paid");
+                    break;
+                case OrderPaymentStatus.PaymentPending:
+                    chargeFilters.Append(" AND c.status = @charge_invoiced");
+                    break;
+                default:
+                    includeCharges = false;
+                    break;
+            }
         }
 
-        var branches = new List<string>(2);
+        var branches = new List<string>(3);
         if (includeOrders)
         {
             branches.Add(OrdersBranch + orderFilters);
@@ -487,6 +517,11 @@ internal sealed class OrdersReportSource(
         if (includeSales)
         {
             branches.Add(SalesBranch + saleFilters);
+        }
+
+        if (includeCharges)
+        {
+            branches.Add(ProjectChargesBranch + chargeFilters);
         }
 
         var sql = branches.Count == 0 ? EmptyBranch : string.Join("\nUNION ALL\n", branches);
@@ -517,6 +552,23 @@ internal sealed class OrdersReportSource(
                s.total AS total, (s.status = @sale_voided) AS is_void, s.customer_name::text AS snapshot_client_name
         FROM pos.sales AS s
         WHERE s.tenant_id = @tenant_id
+        """;
+
+    // Un cobro facturado o pagado, con la fecha de su factura (invoice_issued_on, ya un día de la empresa) como día de la venta. Sale una
+    // fila por cobro: pagar no mueve la fecha ni agrega otra. El vendedor es el responsable del proyecto. Sin cotización (D-5): las de plan
+    // las esconde el informe de cotizaciones a quien no tiene projects.manage. Montos y moneda son los congelados del cobro.
+    private const string ProjectChargesBranch = """
+        SELECT c.id AS id, c.number::text AS number, @project_source::text AS source,
+               NULL::uuid AS quotation_id, (c.invoice_issued_on::timestamp AT TIME ZONE @time_zone) AS occurred_at,
+               c.invoice_issued_on AS occurred_on, p.responsible_member_id AS advisor_id,
+               p.customer_id AS client_id, c.status::text AS status,
+               (CASE WHEN c.status = @charge_paid THEN @sale_payment_status ELSE @charge_pending_payment_status END)::text AS payment_status,
+               c.currency::text AS currency, c.base AS subtotal, c.tax_amount AS tax_amount,
+               0::numeric(14, 2) AS freight_subtotal, 0::numeric(14, 2) AS freight_tax_amount,
+               (c.base + c.tax_amount) AS total, false AS is_void, NULL::text AS snapshot_client_name
+        FROM projects.project_charges AS c
+        JOIN projects.projects AS p ON p.id = c.project_id AND p.tenant_id = c.tenant_id
+        WHERE c.tenant_id = @tenant_id AND c.status IN (@charge_invoiced, @charge_paid)
         """;
 
     private const string EmptyBranch = """
