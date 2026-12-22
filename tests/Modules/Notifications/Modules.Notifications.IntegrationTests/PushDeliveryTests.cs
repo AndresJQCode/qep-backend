@@ -546,6 +546,35 @@ public sealed class PushDeliveryTests
         Assert.Equal(["token-a"], await rig.TokensAsync());
     }
 
+    // Card 621 (CA-4): the rows of a tenant being deleted keep their place at the head of the queue (they are the oldest), so without the
+    // exclusion in the claim a full batch of them would be claimed again and again and the others would never get a turn.
+    [Fact]
+    public async Task ManyDeliveriesOfATenantBeingDeletedDoNotHoldBackTheOthers()
+    {
+        await using var rig = await Rig.StartAsync();
+        var (member, _) = await rig.NewMemberAsync();
+        await rig.AddDeviceAsync(member, "token-a");
+        await rig.NoticeAsync(member, "Assigned");
+        var deleting = Guid.CreateVersion7();
+        await rig.ExecuteAsync(
+            $"""
+            INSERT INTO notifications.push_deliveries
+                (id, tenant_id, member_id, kind, task_id, warehouse_id, in_app_notification_id, dedupe_key, status, attempts, created_at)
+            SELECT gen_random_uuid(), '{deleting}', gen_random_uuid(), 'WmsTaskUrgent', gen_random_uuid(), gen_random_uuid(), NULL,
+                   'old-' || n, 'Pending', 0, now() - interval '1 day' - n * interval '1 second'
+            FROM generate_series(1, {PushDeliveryProcessor.BatchSize}) AS n
+            """);
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(rig.Factory.Services, deleting);
+
+        await rig.RunAsync();
+
+        Assert.Single(rig.Sender.Sent);
+        var rows = await rig.DeliveriesAsync();
+        Assert.Equal(PushDeliveryProcessor.BatchSize + 1, rows.Count);
+        Assert.Equal("Sent", Assert.Single(rows, row => !row.DedupeKey.StartsWith("old-", StringComparison.Ordinal)).Status);
+        Assert.All(rows.Where(row => row.DedupeKey.StartsWith("old-", StringComparison.Ordinal)), row => Assert.Equal("Pending", row.Status));
+    }
+
     private sealed class Rig : IAsyncDisposable
     {
         private readonly PostgreSqlContainer _database;

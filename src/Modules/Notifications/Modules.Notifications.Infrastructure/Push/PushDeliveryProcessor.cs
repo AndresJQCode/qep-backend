@@ -20,6 +20,9 @@ namespace Modules.Notifications.Infrastructure.Push;
 /// whether there is any device. It never sends to a device of another member: devices are read by tenant and member. A crash between the
 /// send and the save can repeat a push; the app absorbs it (same tag), and FCM does not dedupe.
 ///
+/// <para>A row of a tenant with a requested deletion (<see cref="ITenantDeletionState"/>, no cache) is left untouched, before anything else, and
+/// its tenant is left out of the claim for the rest of the pass so it cannot fill the batches of the others.</para>
+///
 /// <para>A row that throws is logged, keeps its claim (retried after the lease, up to <see cref="MaxAttempts"/>) and never stops the
 /// others. With <c>Provider = off</c> no row is ever written and this does nothing.</para>
 /// </summary>
@@ -81,36 +84,55 @@ internal partial class PushDeliveryProcessor(IServiceScopeFactory scopeFactory, 
         // The lease end doubles as this pass's ownership token (see TaskNoticeEscalationProcessor): truncated to the microseconds Postgres stores.
         var leaseEnd = ToMicroseconds((now + Lease).ToUniversalTime());
         var deletionState = services.GetRequiredService<ITenantDeletionState>();
-        var claimed = await ClaimAsync(dbContext, now, leaseEnd, cancellationToken);
-        foreach (var (id, tenantId) in claimed)
+        // Tenants with a requested deletion found in this pass: their rows stay pending until the purger deletes them, and being the oldest
+        // they would fill every batch (the claim orders by created_at) and starve the other tenants. They are left out of the claim, before
+        // the LIMIT. Not kept between passes: it is asked again each time, without cache.
+        var excluded = new HashSet<Guid>();
+        while (true)
         {
-            try
+            var claimed = await ClaimAsync(dbContext, now, leaseEnd, [.. excluded], cancellationToken);
+            var grew = false;
+            foreach (var (id, tenantId) in claimed)
             {
-                // Deletion guard (rule "La guarda de eliminación", in tenancy-y-servicios.md): a row of a tenant with a requested deletion
-                // writes nothing, not even Skip(): the row keeps its lease until the purger deletes it. It goes before the attempts check
-                // (inside ProcessAsync), or the row would end Failed on its fourth claim. No cache, and only «true» is acted on.
-                if (await deletionState.IsDeletionRequestedAsync(tenantId, cancellationToken))
+                try
                 {
-                    continue;
-                }
+                    if (excluded.Contains(tenantId))
+                    {
+                        continue;
+                    }
 
-                await ProcessAsync(services, dbContext, id, now, leaseEnd, cancellationToken);
+                    // Deletion guard (rule "La guarda de eliminación", in tenancy-y-servicios.md): a row of a tenant with a requested
+                    // deletion writes nothing, not even Skip(): the row keeps its lease until the purger deletes it. It goes before the
+                    // attempts check (inside ProcessAsync), or the row would end Failed on its fourth claim. Only «true» is acted on.
+                    if (await deletionState.IsDeletionRequestedAsync(tenantId, cancellationToken))
+                    {
+                        grew |= excluded.Add(tenantId);
+                        continue;
+                    }
+
+                    await ProcessAsync(services, dbContext, id, now, leaseEnd, cancellationToken);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception exception)
+                {
+                    LogRowFailed(logger, id, exception);
+                }
+                finally
+                {
+                    dbContext.ChangeTracker.Clear();
+                }
             }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+
+            // A full batch with a new tenant to leave out may hide rows of the others behind it: claim again. It ends because every lap
+            // needs one more tenant in the list. The count is the last claim's, which is the one that says whether there is more work.
+            if (!grew || claimed.Count < BatchSize)
             {
-                throw;
-            }
-            catch (Exception exception)
-            {
-                LogRowFailed(logger, id, exception);
-            }
-            finally
-            {
-                dbContext.ChangeTracker.Clear();
+                return claimed.Count;
             }
         }
-
-        return claimed.Count;
     }
 
     private sealed class ClaimedRow
@@ -123,7 +145,11 @@ internal partial class PushDeliveryProcessor(IServiceScopeFactory scopeFactory, 
     }
 
     private static async Task<IReadOnlyList<ClaimedRow>> ClaimAsync(
-        NotificationsDbContext dbContext, DateTimeOffset now, DateTimeOffset leaseEnd, CancellationToken cancellationToken)
+        NotificationsDbContext dbContext,
+        DateTimeOffset now,
+        DateTimeOffset leaseEnd,
+        Guid[] excludedTenants,
+        CancellationToken cancellationToken)
     {
         var utcNow = now.ToUniversalTime();
         return await dbContext.Database
@@ -132,6 +158,7 @@ internal partial class PushDeliveryProcessor(IServiceScopeFactory scopeFactory, 
                 UPDATE notifications.push_deliveries SET claimed_until = {leaseEnd}, attempts = attempts + 1
                 WHERE id IN (SELECT id FROM notifications.push_deliveries
                              WHERE status = 'Pending' AND (claimed_until IS NULL OR claimed_until < {utcNow})
+                               AND tenant_id <> ALL({excludedTenants})
                              ORDER BY created_at LIMIT {BatchSize} FOR UPDATE SKIP LOCKED)
                 RETURNING id AS "Id", tenant_id AS "TenantId"
                 """)
