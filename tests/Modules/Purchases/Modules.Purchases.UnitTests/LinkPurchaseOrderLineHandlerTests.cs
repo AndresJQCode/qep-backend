@@ -219,6 +219,27 @@ public sealed class LinkPurchaseOrderLineHandlerTests
         Assert.Equal((own.VariantId, 0), (first.VariantId!.Value, _unitOfWork.Saves));
     }
 
+    // La línea ya tiene su producto (X) y el vínculo apunta a otro (Y): una versión vieja es un 412 de la propia línea, no una carrera
+    // perdida; responder el 409 con Y mostraría un producto que no es el de la línea.
+    [Fact]
+    public async Task AnOldVersionOnALineWithItsOwnProductIs412EvenIfTheLinkPointsToAnother()
+    {
+        var (order, first, _, _) = SeedOrder();
+        var lineProduct = _catalog.Add("SEG-008", "Guante nitrilo M (par)", 19m);
+        var linkedTo = _catalog.Add("SEG-009", "Guante nitrilo L (par)", 19m);
+        order.LinkLineToCatalog(first.Id, lineProduct.VariantId, created: false);
+        var link = _links.Seed(SupplierProduct.LinkedTo(
+            TenantId, order.SupplierId, first.SupplierVariantId!.Value, "SKU-1", linkedTo.VariantId, PurchaseOrderTestData.Now));
+
+        var error = await Assert.ThrowsAsync<RequestConcurrencyException>(() =>
+            Handler().HandleAsync(Command(order, first, lineProduct.VariantId, version: order.Version - 1), Ct));
+
+        Assert.Equal("concurrency.conflict", error.Code);
+        Assert.Equal(0, _unitOfWork.Saves);
+        Assert.Empty(_audit.Entries);
+        Assert.Equal(((Guid?)lineProduct.VariantId, (Guid?)linkedTo.VariantId), (first.VariantId, link.VariantId));
+    }
+
     [Fact]
     public async Task APendingLinkIsCompletedWithTheChosenProduct()
     {

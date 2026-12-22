@@ -219,7 +219,9 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   ya lo usa otro producto, la línea no se podría resolver nunca). La relación activa con el mayorista no se exige (la orden está
   confirmada). Dos personas a la vez: la versión de la orden y el índice único del vínculo deciden; el handler atrapa
   `RequestConcurrencyException`, `SupplierProductLinkConflictException` y `OwnCodeTakenException` **fuera** de la transacción y relee el
-  vínculo (409 con su producto si es otro del pedido, 412 si es el mismo).
+  vínculo (409 con su producto si es otro del pedido, 412 si es el mismo). **La línea con producto propio vivo se resuelve antes de la
+  transacción** (tarjeta 628): su 409 o su 412 no pasan por esa relectura, y meterla de nuevo en el `try` convierte la versión vieja de
+  una línea con X y un vínculo en Y en un 409 con un producto ajeno.
 - **Los vínculos que completa la confirmación (sólo los pendientes) no emiten `purchases.supplier_product.linked`** (tarjeta 627, decisión: esa acción
   registra sólo los que hace una persona). La confirmación ya audita `purchases.order.confirmed` y crear el producto audita
   `catalog.product.created`, las dos firmadas por el sistema, así que otra entrada no dice quién decidió; el vínculo pendiente que se
