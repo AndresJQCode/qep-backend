@@ -7384,7 +7384,7 @@ no existe: `404 projects.project.not_found`):
 
 Errores: `404 projects.quotation.not_found`; `422 projects.project.quotation_not_approved` (sin plan o no `Approved`);
 `409 projects.project.quotation_has_project` (también la carrera de dos creaciones: lo traduce `ProjectsUnitOfWork` desde el índice único
-`IX_projects_tenant_quotation`, no la comprobación previa); `422 projects.project.responsible_not_eligible` (con `errors.responsibleMemberId`);
+`IX_projects_tenant_quotation`, no la comprobación previa; también si un interbloqueo `40P01` o un fallo de serialización `40001` la separa de un proyecto ya guardado: el handler relee al ganador y responde 409 con su `projectId`); `412 concurrency.conflict` si ese interbloqueo ocurre sin proyecto ganador guardado (antes salía 500; vale para toda escritura de Projects que guarda por `ProjectsUnitOfWork`); `422 projects.project.responsible_not_eligible` (con `errors.responsibleMemberId`);
 `422 validation.failed` con `errors.name`, `errors.quotationId` o `errors.responsibleMemberId`; y `422 projects.project.customer_not_found` con
 `errors.quotationId` si el cliente de la cotización ya no existe o está inactivo, también si lo borran o lo fusionan mientras se crea (tarjeta
 587). La clave es la cotización porque ese formulario no tiene campo de cliente. Tras una fusión, reintentar funciona: la fusión ya movió la

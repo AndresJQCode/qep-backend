@@ -1,6 +1,12 @@
 using System.Net;
 using System.Text.Json;
+using BuildingBlocks.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Projects.Infrastructure.Persistence;
+using Npgsql;
+using Qep.Testing;
 using Modules.Projects.Application;
 using Modules.Projects.Domain;
 using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
@@ -213,7 +219,8 @@ public sealed class ProjectsFromQuotationApiTests
         using var one = responses[0];
         using var two = responses[1];
 
-        Assert.Equal([HttpStatusCode.Created, HttpStatusCode.Conflict], responses.Select(response => response.StatusCode).Order());
+        // Si una responde 500, el mensaje trae los dos cuerpos y la excepción guardada en platform.request_failures (tarjeta 682).
+        await AssertRaceStatusesAsync(factory, [HttpStatusCode.Created, HttpStatusCode.Conflict], responses);
         // La que pierde, también cuando la separa el índice único, dice cuál ganó.
         var created = responses.Single(response => response.StatusCode == HttpStatusCode.Created);
         var conflict = responses.Single(response => response.StatusCode == HttpStatusCode.Conflict);
@@ -224,6 +231,126 @@ public sealed class ProjectsFromQuotationApiTests
         var rows = await scope.ServiceProvider.GetRequiredService<IProjectRepository>()
             .ListAsync(Guid.Parse(TenantId), null, null, TestContext.Current.CancellationToken);
         Assert.Single(rows, row => row.QuotationId == setup.Quotation.Id);
+    }
+
+    // Tarjeta 682, D-1: las dos peticiones pasan la compuerta y esperan juntas el candado del cliente; sólo el índice único las separa.
+    [Fact]
+    public async Task TwoCreationsPastTheGateAreSeparatedByTheIndex()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var connectionString = database.GetConnectionString();
+        using var setup = await SetUpApprovedAsync(factory);
+        using var manager = CreateManager(factory);
+        var body = CreateBody(setup.Quotation.Id, setup.Members.Lead.MembershipId);
+        var tenant = Guid.Parse(TenantId);
+        var key = CustomerReferenceLock.KeyFor(tenant, setup.CustomerId);
+        var (connection, transaction) = await HoldExclusiveAsync(connectionString, tenant, setup.CustomerId);
+        await using var _c = connection;
+        await using var _t = transaction;
+
+        var first = SendAsync(manager, HttpMethod.Post, FromQuotation, body);
+        await AdvisoryLockQueue.WaitAsync(connectionString, key, 1, first);
+        var second = SendAsync(manager, HttpMethod.Post, FromQuotation, body);
+        await AdvisoryLockQueue.WaitAsync(connectionString, key, 2, second);
+        await transaction.CommitAsync(TestContext.Current.CancellationToken);
+
+        using var one = await first;
+        using var two = await second;
+        await AssertRaceStatusesAsync(factory, [HttpStatusCode.Created, HttpStatusCode.Conflict], one, two);
+        var created = one.StatusCode == HttpStatusCode.Created ? one : two;
+        var conflict = one.StatusCode == HttpStatusCode.Created ? two : one;
+        var winnerId = (await JsonOfAsync(created, HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        Assert.Equal("projects.project.quotation_has_project", (await ProblemOfAsync(conflict)).Code);
+        Assert.Equal(winnerId, (await ProblemExtensionAsync(conflict, "projectId")).GetGuid());
+    }
+
+    /// <summary>Corre <see cref="BeforeSave"/> una sola vez, en el primer guardado de <c>ProjectsDbContext</c> después de armarlo: ya con la
+    /// transacción abierta y el candado compartido del cliente tomado (el alta los toma antes de guardar), y antes de que EF mande los INSERT.</summary>
+    private sealed class BeforeSaveInterceptor : SaveChangesInterceptor
+    {
+        private Func<Task>? _beforeSave;
+
+        public Func<Task>? BeforeSave
+        {
+            set => _beforeSave = value;
+        }
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (Interlocked.Exchange(ref _beforeSave, null) is { } hook)
+            {
+                await hook();
+            }
+
+            return result;
+        }
+    }
+
+    private static async Task ExecuteOnAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, string sql, string? key = null)
+    {
+        await using var command = new NpgsqlCommand(sql, connection, transaction);
+        if (key is not null)
+        {
+            command.Parameters.AddWithValue("key", key);
+        }
+
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+    }
+
+    // Tarjeta 682, D-2: un interbloqueo real de Postgres al guardar. La rival escribió (sin confirmar) un proyecto de la misma cotización y pide
+    // el candado exclusivo del cliente; el alta, que ya tiene el compartido, espera a la fila de la rival en el índice único: cada una espera a
+    // la otra. La rival tiene un deadlock_timeout largo, así que Postgres aborta al alta.
+    [Fact]
+    public async Task ADeadlockWhileCreatingIsAConflictAndNotA500()
+    {
+        var interceptor = new BeforeSaveInterceptor();
+        var (database, factory) = await OpenAsync(
+            configureServices: services => services.ConfigureDbContext<ProjectsDbContext>(options => options.AddInterceptors(interceptor)));
+        await using var _ = database;
+        using var __ = factory;
+        var connectionString = database.GetConnectionString();
+        using var setup = await SetUpApprovedAsync(factory);
+        using var manager = CreateManager(factory);
+        var tenant = Guid.Parse(TenantId);
+        var key = CustomerReferenceLock.KeyFor(tenant, setup.CustomerId);
+        await using var rival = new NpgsqlConnection(connectionString);
+        await rival.OpenAsync(TestContext.Current.CancellationToken);
+        await using var rivalTransaction = await rival.BeginTransactionAsync(TestContext.Current.CancellationToken);
+        await ExecuteOnAsync(rival, rivalTransaction, "SET LOCAL deadlock_timeout = '60s'");
+        await ExecuteOnAsync(
+            rival,
+            rivalTransaction,
+            $"""
+            INSERT INTO projects.projects
+                (id, tenant_id, name, status, customer_id, customer_name, quotation_id, quotation_number, responsible_member_id,
+                 quoted_scope, version, created_at, updated_at)
+            VALUES
+                ('{Guid.CreateVersion7()}', '{TenantId}', 'Proyecto de la rival', 'Active', '{setup.CustomerId}', 'Verde Esencial S.A.S.',
+                 '{setup.Quotation.Id}', '{setup.Quotation.Number}', '{setup.Members.Lead.MembershipId}', NULL, 1, now(), now())
+            """);
+        Task? rivalLock = null;
+        interceptor.BeforeSave = async () =>
+        {
+            // Sin esperarla: la rival queda detrás del candado compartido del alta, y el alta detrás de la fila de la rival.
+            rivalLock = ExecuteOnAsync(
+                rival, rivalTransaction, "SELECT pg_advisory_xact_lock(hashtextextended(@key, 0))", key);
+            await AdvisoryLockQueue.WaitAsync(connectionString, key, 1, rivalLock);
+        };
+
+        using var response = await SendAsync(
+            manager, HttpMethod.Post, FromQuotation, CreateBody(setup.Quotation.Id, setup.Members.Lead.MembershipId));
+        await (rivalLock ?? Task.CompletedTask);
+        await rivalTransaction.RollbackAsync(TestContext.Current.CancellationToken);
+
+        await AssertRaceStatusesAsync(factory, [HttpStatusCode.PreconditionFailed], response);
+        Assert.Equal("concurrency.conflict", (await ProblemOfAsync(response)).Code);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var rows = await scope.ServiceProvider.GetRequiredService<IProjectRepository>()
+            .ListAsync(tenant, null, null, TestContext.Current.CancellationToken);
+        Assert.DoesNotContain(rows, row => row.QuotationId == setup.Quotation.Id);
     }
 
     [Fact]
