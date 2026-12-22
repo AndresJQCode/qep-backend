@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -25,45 +26,30 @@ internal sealed partial class PaymentProofMoveWorker(
     [LoggerMessage(Level = LogLevel.Error, Message = "Payment proof detach tick failed.")]
     private static partial void LogDetachTickFailed(ILogger logger, Exception exception);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        using var timer = new PeriodicTimer(PollInterval);
-        do
-        {
-            try
+    // Tarjeta 594: el ciclo es el común (PeriodicLoop). Sólo el apagado del host detiene el worker. Otra
+    // cancelación (un timeout de R2 que llega como TaskCanceledException) es un tick fallido más: se
+    // registra y el siguiente reintenta. El movimiento conserva su propio try para que un fallo suyo no
+    // frene el retiro; el del retiro sube al ciclo, que lo registra con LogDetachTickFailed.
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        PeriodicLoop.RunAsync(
+            PeriodicSchedule.Immediately(nameof(PaymentProofMoveWorker), PollInterval),
+            async cancellationToken =>
             {
-                await using (var moveScope = scopeFactory.CreateAsyncScope())
+                try
                 {
+                    await using var moveScope = scopeFactory.CreateAsyncScope();
                     await moveScope.ServiceProvider.GetRequiredService<IPaymentProofMoveProcessor>()
-                        .ProcessPendingAsync(stoppingToken);
+                        .ProcessPendingAsync(cancellationToken);
                 }
-            }
-            // Sólo el apagado del host detiene el worker. Otra cancelación (un timeout de R2 que llega
-            // como TaskCanceledException) es un tick fallido más: se registra y el siguiente reintenta.
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception exception)
-            {
-                LogTickFailed(logger, exception);
-            }
+                catch (Exception exception) when (!(exception is OperationCanceledException && cancellationToken.IsCancellationRequested))
+                {
+                    LogTickFailed(logger, exception);
+                }
 
-            try
-            {
                 await using var detachScope = scopeFactory.CreateAsyncScope();
                 await detachScope.ServiceProvider.GetRequiredService<IPaymentProofDetachProcessor>()
-                    .ProcessPendingAsync(stoppingToken);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception exception)
-            {
-                LogDetachTickFailed(logger, exception);
-            }
-        }
-        while (await timer.WaitForNextTickAsync(stoppingToken));
-    }
+                    .ProcessPendingAsync(cancellationToken);
+            },
+            exception => LogDetachTickFailed(logger, exception),
+            stoppingToken);
 }

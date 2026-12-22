@@ -220,14 +220,26 @@ internal sealed class FakeWholesaleCatalog : IWholesaleCatalog
 
     public Dictionary<Guid, PurchasesLineImage> Images { get; } = [];
 
+    /// <summary>La foto del producto del mayorista de esa línea, visible para el comprador (mientras <see cref="Forbidden"/> sea falso).</summary>
+    public void ShowPhotoOf(PurchaseOrderLine line) =>
+        Images[line.SupplierVariantId!.Value] = new PurchasesLineImage(null, null);
+
     /// <summary>Cada lectura de fotos, una entrada por llamada al puerto.</summary>
     public List<(Guid BuyerTenantId, Guid WholesalerTenantId, IReadOnlyCollection<Guid> VariantIds)> ImageRequests { get; } = [];
+
+    /// <summary>Con valor, la lectura de fotos visibles lanza esto (una caída de la base o del adaptador).</summary>
+    public Exception? ImagesFailure { get; set; }
 
     // Como el adaptador: sin relación no lanza, no devuelve nada.
     public Task<IReadOnlyDictionary<Guid, PurchasesLineImage>> FindVisibleImagesAsync(
         Guid buyerTenantId, Guid wholesalerTenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken)
     {
         ImageRequests.Add((buyerTenantId, wholesalerTenantId, variantIds.ToArray()));
+        if (ImagesFailure is { } failure)
+        {
+            throw failure;
+        }
+
         IReadOnlyDictionary<Guid, PurchasesLineImage> found = Forbidden
             ? new Dictionary<Guid, PurchasesLineImage>()
             : variantIds.Where(Images.ContainsKey).Distinct().ToDictionary(id => id, id => Images[id]);
@@ -352,7 +364,7 @@ internal sealed class FakePurchasesCatalogWriter : IPurchasesCatalogWriter
 
         var created = Guid.CreateVersion7();
         Existing[draft.Code] = created;
-        return Task.FromResult(new PurchasesCatalogEntry(created, Created: true, ProductId: created));
+        return Task.FromResult(new PurchasesCatalogEntry(created, ProductId: created));
     }
 }
 

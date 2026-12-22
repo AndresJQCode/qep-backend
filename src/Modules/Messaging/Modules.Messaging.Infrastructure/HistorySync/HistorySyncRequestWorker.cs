@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -20,26 +21,13 @@ internal sealed partial class HistorySyncRequestWorker(
     [LoggerMessage(Level = LogLevel.Error, Message = "Messaging history sync request tick failed.")]
     private static partial void LogTickFailed(ILogger logger, Exception exception);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        using var timer = new PeriodicTimer(schedule.PollInterval);
-        do
-        {
-            try
-            {
-                await DrainAsync(stoppingToken);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception exception)
-            {
-                LogTickFailed(logger, exception);
-            }
-        }
-        while (await timer.WaitForNextTickAsync(stoppingToken));
-    }
+    // Card 594: the loop is the shared one (PeriodicLoop).
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        PeriodicLoop.RunAsync(
+            PeriodicSchedule.Immediately(nameof(HistorySyncRequestWorker), schedule.PollInterval),
+            DrainAsync,
+            exception => LogTickFailed(logger, exception),
+            stoppingToken);
 
     /// <summary>Una pasada: internal para las pruebas.</summary>
     internal Task DrainAsync(CancellationToken cancellationToken) => processor.ProcessBatchAsync(cancellationToken);

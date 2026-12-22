@@ -90,11 +90,11 @@ internal sealed class QuotationsUnitOfWork(QuotationsDbContext dbContext) : IQuo
 
     public void DiscardPendingChanges() => dbContext.ChangeTracker.Clear();
 
-    // Borrar clientes (spec 2026-11-10, P1/P2): guardar una cotización o un pedido con cliente es escribir una
+    // Borrar y fusionar clientes (spec 2026-11-10, P1/P2; tarjeta 587): guardar una cotización o un pedido con cliente es escribir una
     // referencia a customers.customers, que no tiene FK. CustomerReferenceWrites toma el candado compartido de cada
-    // cliente y, ya con él, comprueba que la fila exista, todo dentro de la transacción que guarda (con transacción
-    // abierta, la del handler que trajo el contador de numeración). Si el borrado ganó la carrera, el candado espera a
-    // su commit y la comprobación ve el cliente ya borrado. Pasan por aquí todos los caminos de escritura, incluido el
+    // cliente y, ya con él, comprueba que la fila exista y siga activa, todo dentro de la transacción que guarda (con transacción
+    // abierta, la del handler que trajo el contador de numeración). Si el borrado o la fusión ganaron la carrera, el candado espera a
+    // su commit y la comprobación ve el cliente ya borrado, o fusionado (inactivo). Pasan por aquí todos los caminos de escritura, incluido el
     // IExternalOrderWriter (Shopify y tienda pública), porque comparten esta unidad de trabajo. Un pedido manual sin
     // cliente (Guid.Empty) no referencia a nadie. Si el mismo cliente aparece en una cotización y en un pedido, gana el
     // código de la cotización (prioridad más alta).

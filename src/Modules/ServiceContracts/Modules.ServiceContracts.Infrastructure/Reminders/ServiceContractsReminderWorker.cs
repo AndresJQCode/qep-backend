@@ -1,3 +1,5 @@
+using BuildingBlocks.Application;
+using BuildingBlocks.Infrastructure.Workers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -5,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Modules.ServiceContracts.Application;
 using Modules.ServiceContracts.Infrastructure.Persistence;
+using Modules.Tenancy.Domain;
 
 namespace Modules.ServiceContracts.Infrastructure.Reminders;
 
@@ -24,27 +27,29 @@ internal sealed partial class ServiceContractsReminderWorker(
     [LoggerMessage(Level = LogLevel.Error, Message = "Billing reminder run failed for tenant {TenantId}.")]
     private static partial void LogTenantFailed(ILogger logger, Exception exception, Guid tenantId);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    // Tarjeta 594: el ciclo es el común (PeriodicLoop) y el recorrido por tenant, el común (TenantSweep).
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        PeriodicLoop.RunAsync(
+            PeriodicSchedule.AfterInterval(nameof(ServiceContractsReminderWorker), TimeSpan.FromMinutes(options.Value.SweepMinutes)),
+            RunOnceAsync,
+            exception => LogTickFailed(logger, exception),
+            stoppingToken);
+
+    /// <summary>Una pasada por cada tenant con servicios. Interna para que las pruebas la llamen sin el temporizador.</summary>
+    internal async Task RunOnceAsync(CancellationToken cancellationToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(options.Value.SweepMinutes));
-        while (await timer.WaitForNextTickAsync(stoppingToken))
-        {
-            try
-            {
-                foreach (var tenantId in await ListTenantsAsync(stoppingToken))
-                {
-                    await ProcessTenantAsync(tenantId, stoppingToken);
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                break;
-            }
-            catch (Exception exception)
-            {
-                LogTickFailed(logger, exception);
-            }
-        }
+        var tenantIds = await ListTenantsAsync(cancellationToken);
+
+        // Las dos guardas son las del recorrido común, sin caché. El procesador conserva su revisión de Active y de módulo, que es más
+        // estricta (un conjunto de módulos null bloquea) y que sus pruebas llaman directo.
+        await TenantSweep.RunAsync(
+            scopeFactory,
+            tenantIds,
+            tenantId => tenantId,
+            TenantSweepGuards.ForModule(TenantModuleKeys.ServiceContracts.Value),
+            ProcessTenantAsync,
+            (tenantId, exception) => LogTenantFailed(logger, exception, tenantId),
+            cancellationToken);
     }
 
     /// <summary>
@@ -62,16 +67,9 @@ internal sealed partial class ServiceContractsReminderWorker(
             .ToListAsync(cancellationToken);
     }
 
-    private async Task ProcessTenantAsync(Guid tenantId, CancellationToken cancellationToken)
+    private static async Task<int> ProcessTenantAsync(IServiceProvider services, Guid tenantId, CancellationToken cancellationToken)
     {
-        try
-        {
-            await using var scope = scopeFactory.CreateAsyncScope();
-            await scope.ServiceProvider.GetRequiredService<IServiceContractsReminderProcessor>().ProcessTenantAsync(tenantId, cancellationToken);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            LogTenantFailed(logger, exception, tenantId);
-        }
+        await services.GetRequiredService<IServiceContractsReminderProcessor>().ProcessTenantAsync(tenantId, cancellationToken);
+        return 1;
     }
 }

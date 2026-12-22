@@ -69,9 +69,10 @@ internal sealed partial class ConversationCustomerResolver(
             return new ConversationCustomer.Unavailable();
         }
 
-        // The conversation had no customer when read and now has this one: this call linked it (or the ingestion did, at the same
-        // time and with the same one, and then the notice repeats harmlessly). The inbox learns it as when the ingestion links it.
-        if (current == ensured.CustomerId)
+        // The conversation had no customer when read and now has one: this call linked it (the one it asked for or, if that one was merged
+        // meanwhile, the survivor), or the ingestion did at the same time, and then the notice repeats harmlessly. The inbox learns it as
+        // when the ingestion links it.
+        if (current is not null)
         {
             await NotifyAsync(row.TenantId, row.Id, cancellationToken);
         }

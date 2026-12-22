@@ -395,9 +395,9 @@ public sealed class PurchaseOrder
     /// Tarjeta 613: vincula una línea por vincular con un producto propio y, en la misma operación, resuelve las demás líneas por
     /// vincular que tengan el mismo producto del proveedor. <paramref name="created"/> marca sólo la línea pedida: es un producto,
     /// no uno por línea. Sube <see cref="Version"/> una vez y no escribe historial (el estado no cambia). Una línea que ya tiene
-    /// producto propio no se toca; devuelve <c>false</c> si ninguna cambió.
+    /// producto propio no se toca, y si ninguna cambia la versión tampoco.
     /// </summary>
-    public bool LinkSupplierProduct(
+    public void LinkSupplierProduct(
         Guid lineId, Guid variantId, bool created, IReadOnlySet<Guid> ownVariantIds, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(ownVariantIds);
@@ -428,8 +428,6 @@ public sealed class PurchaseOrder
         {
             Touch(now);
         }
-
-        return changed;
     }
 
     /// <summary>

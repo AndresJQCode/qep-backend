@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -18,28 +19,13 @@ internal sealed partial class RealtimePresenceSweeper(
     [LoggerMessage(Level = LogLevel.Warning, Message = "The realtime presence sweep failed; it runs again on the next interval.")]
     private static partial void LogSweepFailed(ILogger logger, Exception exception);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        using var timer = new PeriodicTimer(RealtimePresence.SweepInterval);
-        try
-        {
-            while (await timer.WaitForNextTickAsync(stoppingToken))
-            {
-                try
-                {
-                    await SweepOnceAsync(stoppingToken);
-                }
-                catch (Exception exception) when (exception is not OperationCanceledException)
-                {
-                    LogSweepFailed(logger, exception);
-                }
-            }
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-            // Shutting down.
-        }
-    }
+    // Card 594: the loop is the shared one (PeriodicLoop). A failed sweep is logged and the next interval retries.
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        PeriodicLoop.RunAsync(
+            PeriodicSchedule.AfterInterval(nameof(RealtimePresenceSweeper), RealtimePresence.SweepInterval),
+            SweepOnceAsync,
+            exception => LogSweepFailed(logger, exception),
+            stoppingToken);
 
     public async Task SweepOnceAsync(CancellationToken cancellationToken)
     {

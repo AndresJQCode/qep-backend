@@ -255,7 +255,9 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   ya lo usa otro producto, la línea no se podría resolver nunca). La relación activa con el mayorista no se exige (la orden está
   confirmada). Dos personas a la vez: la versión de la orden y el índice único del vínculo deciden; el handler atrapa
   `RequestConcurrencyException`, `SupplierProductLinkConflictException` y `OwnCodeTakenException` **fuera** de la transacción y relee el
-  vínculo (409 con su producto si es otro del pedido, 412 si es el mismo).
+  vínculo (409 con su producto si es otro del pedido, 412 si es el mismo). **La línea con producto propio vivo se resuelve antes de la
+  transacción** (tarjeta 628): su 409 o su 412 no pasan por esa relectura, y meterla de nuevo en el `try` convierte la versión vieja de
+  una línea con X y un vínculo en Y en un 409 con un producto ajeno.
 - **Los vínculos que completa la confirmación (sólo los pendientes) no emiten `purchases.supplier_product.linked`** (tarjeta 627, decisión: esa acción
   registra sólo los que hace una persona). La confirmación ya audita `purchases.order.confirmed` y crear el producto audita
   `catalog.product.created`, las dos firmadas por el sistema, así que otra entrada no dice quién decidió; el vínculo pendiente que se
@@ -274,7 +276,10 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **La foto del producto creado por Compras se copia después del commit, nunca dentro de él** (spec 2026-11-21). El evento de
   aprobación no lleva imagen: `WholesaleOrderEventApplier` anota un `PendingProductImage` por producto **creado** con el
   `SupplierVariantId` de la línea y el `SupplierTenantId` de la orden, y el procesador llama `CopyPendingImagesAsync` ya confirmado
-  (`CreatedProductImageCopier`, que nunca lanza; el handler de vincular una línea lo usa igual, tarjeta 613). `PurchasesProductImages` (Bootstrapper) busca la foto en el catálogo del **mayorista**, baja
+  (`CreatedProductImageCopier`, que nunca lanza; el handler de vincular una línea lo usa igual, tarjeta 613). **La foto se copia sólo
+  si `IWholesaleCatalog.FindVisibleImagesAsync` trae la variante** (tarjeta 628), al vincular y al confirmar: con la relación bloqueada,
+  el producto oculto por la lista o la lectura fallando, el producto queda sin imagen y ni el vínculo ni la confirmación se frenan; la
+  regla de «visible» vive en esa lectura y no se repite en Compras. `PurchasesProductImages` (Bootstrapper) busca la foto en el catálogo del **mayorista**, baja
   los bytes y los sube como archivo propio del distribuidor: no guardes la URL del mayorista. No lo muevas a la transacción del
   inbox: el archivo de Storage no se deshace con ella y un reintento dejaría archivos `Available` sin dueño. Una falla de la foto
   se registra y el producto queda sin imagen; no frena la confirmación ni se reintenta. **El adaptador no tiene prueba automática**
@@ -289,6 +294,41 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **Prender `wholesale` siembra «Lista base» si el tenant no tiene ninguna lista** (spec 2026-12-18, maestros por defecto;
   `WholesaleBasePriceListActivation`), con ajuste 0 % y sólo en ese caso. Los que ya tenían el módulo prendido la recibieron por
   `AddBasePriceListsForWholesaleTenants`.
+- **El arranque repara a todo tenant con `wholesale` activo y sin marca** (spec 2026-12-22, tarjeta 596):
+  `WholesaleBasePriceListStartupSeeding.SeedBasePriceListsAsync`, bajo el candado de arranque y después de `SeedTenantRolesAsync`
+  (`TheBasePriceListSeedRunsUnderTheLockAfterTheQepSeed`). Cubre al tenant de la semilla (`TenancySeeder` inserta los módulos sin
+  disparar `ITenantModulesActivated`), al que prendió un pod viejo después de la migración y al que el gancho de activación dejó
+  fallar. La **marca** es una fila por tenant en `catalog.base_price_list_seeds` (`IBasePriceListSeedStore`, como `role_seeds`): con
+  ella `SeedBaseListOnceAsync` no crea nada, así que **una lista borrada a propósito no revive en cada despliegue**. No quites la
+  marca ni el filtro del reparador «para simplificar»: `ABaseListDeletedByTheTenantIsNotRevivedAtTheNextStartup` nace en verde y sólo
+  se pone roja si se quitan las dos comprobaciones. **Prender el módulo sí vuelve a crear la lista** si el tenant no tiene ninguna
+  (`EnsureBaseListAsync` ignora la marca: es una acción explícita del operador). Las dos entradas toman el mismo candado por tenant y
+  marcan al tenant que ya tiene listas sin crear nada. El fallo de un tenant se registra como `Error` con su id y no tumba el arranque
+  (el siguiente lo reintenta si el tenant no tiene marca; el caso del tenant con marca está en «Riesgo aceptado (tarjeta 622)»,
+  abajo); la tabla entra en `CatalogTenantDataPurger`. **El reparador pregunta `ITenantDeletionState` por tenant, justo antes de
+  provisionar** y antes de abrir la transacción (tarjeta 622): la lista de tenants se lee una vez, y una eliminación pedida después de
+  esa lectura no la excluye. Con la eliminación pedida salta al tenant sin escribir nada; si la pregunta falla, `Error` con el id y
+  sigue con los demás. Lo prueba `ATenantWhoseDeletionIsRequestedDuringTheRepairIsLeftUntouched`, que pide la eliminación por el
+  agregado, a mitad del recorrido; pedirla antes de la lectura no sirve, porque ahí ya la excluye la fuente. Queda la carrera de
+  milisegundos entre la pregunta y la escritura (R1 del spec 2026-12-09). El puerto de la fuente de tenants es
+  `IStartupSeedTenantSource` (lo usan la siembra de roles y esta). La carga de exportación
+  (`carga-export`) la recibe en el arranque siguiente a su siembra, no de `ExportLoadSeeder` (escribiría auditoría en el outbox), y
+  `ops/export-load-cleanup.sql` borra la lista y la marca.
+- **Riesgo aceptado (tarjeta 622): un tenant con marca cuya activación de `wholesale` falló no se repara solo.** Exige cuatro hechos
+  seguidos: borrar todas sus listas, apagar el módulo, volver a prenderlo y que justo ahí falle la base al crear la lista. **Qué
+  pasa:** el módulo queda prendido y el tenant sin listas; el arranque filtra por marca y no lo ve. No se pierden datos; sólo no hay
+  lista que elegir al dar de alta un distribuidor. **Cómo se ve:** el `Error` de `WholesaleBasePriceListActivation`, con el id del
+  tenant y la instrucción de crearla a mano. **Cómo se sale:** crear una lista a mano, o apagar y volver a prender `wholesale`, que
+  reintenta `EnsureBaseListAsync`. **Por qué no se resuelve:** el diseño que lo cubre cambia qué significa la marca en dos módulos
+  para un caso raro; escribir un «pendiente» desde el gancho es otra escritura en la base que acaba de fallar, y comparar
+  `status_changed_at` con `seeded_at` revive una vez la lista que el tenant borre después de una activación fallida con listas. **No
+  quites la marca ni el filtro del reparador para resolverlo** (revive en cada despliegue la lista borrada a propósito;
+  `SeedingOnceDoesNotReviveADeletedList` lo fija). **Cuándo se revisa:** si ese `Error` aparece en producción para un tenant con
+  marca; el punto de partida es comparar `status_changed_at` con `seeded_at`.
+- **Límite conocido de la marca:** sólo sabe lo ocurrido desde que existe. Un tenant con `wholesale` activo que quede sin listas
+  **antes** de recibirla obtiene «Lista base» una única vez; si la borra, no vuelve. Pasa si borró todas sus listas entre
+  `AddBasePriceListsForWholesaleTenants` y esta migración, o si cayó en el hueco del pod viejo, creó una lista a mano y la borró antes
+  del siguiente arranque. Si las dos migraciones llegan juntas a producción, el primer caso no se da allá.
 - **Eliminar una empresa vinculada no borra lo de la otra: lo desvincula por el agregado** (spec 2026-12-09, rebanada 2). Si la
   eliminada es el distribuidor, `WholesaleBuyerRelease` deja el pedido `Wholesale` del mayorista con `BuyerTenantId` y
   `PurchaseOrderId` en `null` (`Order.ReleaseWholesaleBuyer`) y `DistributorTenantRelease` deja la relación sin tenant

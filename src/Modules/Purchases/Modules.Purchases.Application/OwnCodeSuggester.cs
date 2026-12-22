@@ -22,7 +22,7 @@ public sealed class OwnCodeSuggester(IPurchasesCatalogLookup catalog, ISupplierP
         for (var first = 1; ; first += BatchSize)
         {
             var candidates = Enumerable.Range(first, BatchSize).Select(number => Candidate(code, number)).ToArray();
-            var taken = await TakenAsync(tenantId, candidates, cancellationToken);
+            var taken = await TakenAsync(tenantId, candidates, except: null, cancellationToken);
             if (candidates.FirstOrDefault(candidate => !taken.Contains(candidate)) is { } free)
             {
                 return free;
@@ -30,13 +30,20 @@ public sealed class OwnCodeSuggester(IPurchasesCatalogLookup catalog, ISupplierP
         }
     }
 
-    /// <summary>Cuáles de esos códigos ya usa una variante propia o un vínculo pendiente del tenant.</summary>
+    /// <summary>
+    /// Cuáles de esos códigos ya usa una variante propia o un vínculo pendiente del tenant. El código que eligió <paramref name="except"/>
+    /// (el vínculo pendiente que se está completando, tarjeta 628) no cuenta como ocupado por los pendientes: es el que se va a crear.
+    /// Una variante propia que ya lo usa sí lo ocupa.
+    /// </summary>
     public async Task<IReadOnlySet<string>> TakenAsync(
-        Guid tenantId, IReadOnlyCollection<string> codes, CancellationToken cancellationToken)
+        Guid tenantId, IReadOnlyCollection<string> codes, SupplierProduct? except, CancellationToken cancellationToken)
     {
         var inCatalog = await catalog.FindExistingCodesAsync(tenantId, codes, cancellationToken);
         var pending = await supplierProducts.FindPendingCodesAsync(tenantId, codes, cancellationToken);
-        return inCatalog.Union(pending).ToHashSet(StringComparer.Ordinal);
+        var ownChoice = except is { IsPending: true } ? except.NewProductCode : null;
+        return inCatalog
+            .Union(pending.Where(code => !string.Equals(code, ownChoice, StringComparison.Ordinal)))
+            .ToHashSet(StringComparer.Ordinal);
     }
 
     // El primero es el código tal cual; el n-ésimo, con «-n». La base se recorta para que el sufijo quepa.

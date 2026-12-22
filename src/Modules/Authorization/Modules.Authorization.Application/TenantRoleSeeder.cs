@@ -39,18 +39,6 @@ public interface ITenantRoleSeedStore
         CancellationToken cancellationToken);
 }
 
-/// <summary>
-/// Los tenants que hay que revisar al arrancar. Lo implementa Bootstrapper: Authorization no lee las tablas de Tenancy.
-/// </summary>
-public interface IRoleSeedTenantSource
-{
-    /// <summary>Todos los tenants, en cualquier estado.</summary>
-    Task<IReadOnlyCollection<Guid>> ListTenantIdsAsync(CancellationToken cancellationToken);
-
-    /// <summary>Los tenants que tienen ese módulo en estado <c>Active</c> (spec 2026-11-28).</summary>
-    Task<IReadOnlyCollection<Guid>> ListTenantIdsWithModuleAsync(TenantModuleKey moduleKey, CancellationToken cancellationToken);
-}
-
 public interface ITenantRoleSeeder
 {
     /// <summary>Siembra el tenant si no tiene la marca. <c>true</c> si esta llamada lo sembró.</summary>
@@ -90,7 +78,7 @@ public interface ITenantRoleSeeder
 public sealed class TenantRoleSeeder(
     IEnumerable<RoleTemplate> templates,
     ITenantRoleSeedStore store,
-    IRoleSeedTenantSource tenants,
+    IStartupSeedTenantSource tenants,
     IClock clock) : ITenantRoleSeeder
 {
     public async Task<bool> SeedAsync(Guid tenantId, CancellationToken cancellationToken)

@@ -45,7 +45,8 @@ public sealed class LinkPurchaseOrderLineHandlerTests
         _audit,
         new OwnProductResolver(_catalog),
         new SupplierProductPreference(_links),
-        new CreatedProductImageCopier(_images, NullLogger<CreatedProductImageCopier>.Instance),
+        new OwnCodeSuggester(_catalog, _links),
+        new CreatedProductImageCopier(_images, _wholesale, NullLogger<CreatedProductImageCopier>.Instance),
         new PurchaseOrderComposer(_context, _suppliers, new FakeMemberDirectory(), new FakeReceivingModeReader(), _catalog, _wholesale),
         new LinkPurchaseOrderLineValidator());
 
@@ -119,6 +120,7 @@ public sealed class LinkPurchaseOrderLineHandlerTests
     public async Task ANewProductIsCreatedNowWithTheConfirmedCostAndItsPhotoIsCopiedAfterTheCommit()
     {
         var (order, first, sibling, _) = SeedOrder();
+        _wholesale.ShowPhotoOf(first);
         var copiesWhenSaving = -1;
         _unitOfWork.OnSave = () => copiesWhenSaving = _images.Copies.Count;
 
@@ -137,10 +139,34 @@ public sealed class LinkPurchaseOrderLineHandlerTests
             (copy.BuyerTenantId, copy.SupplierTenantId, copy.SupplierVariantId, copy.ProductId));
     }
 
+    // La foto sólo se copia si el comprador la puede ver: el vínculo se guarda igual. Con la relación bloqueada la foto existe y el
+    // bloqueo la oculta; sin bloqueo, la lista del mayorista ya no trae la variante.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task APhotoTheBuyerCanNoLongerSeeIsNotCopiedAndTheLinkIsSaved(bool relationshipBlocked)
+    {
+        var (order, first, _, _) = SeedOrder();
+        if (relationshipBlocked)
+        {
+            _wholesale.ShowPhotoOf(first);
+            _wholesale.Forbidden = true;
+        }
+
+        await Handler().HandleAsync(Command(order, first, name: "Guante nuevo", code: "001-2"), Ct);
+
+        Assert.Empty(_images.Copies);
+        Assert.Equal(1, _unitOfWork.Saves);
+        var link = Assert.Single(_links.Links);
+        Assert.Equal(_writer.Existing["001-2"], link.VariantId);
+        Assert.Equal(_writer.Existing["001-2"], first.VariantId);
+    }
+
     [Fact]
     public async Task AFailedPhotoDoesNotFailTheLink()
     {
         var (order, first, _, _) = SeedOrder();
+        _wholesale.ShowPhotoOf(first);
         _images.Fails = true;
 
         await Handler().HandleAsync(Command(order, first, name: "Guante nuevo", code: "001-2"), Ct);
@@ -156,6 +182,7 @@ public sealed class LinkPurchaseOrderLineHandlerTests
     public async Task AStorageTimeoutAfterTheCommitDoesNotFailTheLink()
     {
         var (order, first, _, _) = SeedOrder();
+        _wholesale.ShowPhotoOf(first);
         _images.TimesOut = true;
 
         var detail = await Handler().HandleAsync(Command(order, first, name: "Guante nuevo", code: "001-2"), Ct);
@@ -232,6 +259,27 @@ public sealed class LinkPurchaseOrderLineHandlerTests
 
         Assert.Equal(new OwnProductDto(own.VariantId, "SEG-008", "Guante nitrilo M (par)", false), error.OwnProduct);
         Assert.Equal((own.VariantId, 0), (first.VariantId!.Value, _unitOfWork.Saves));
+    }
+
+    // La línea ya tiene su producto (X) y el vínculo apunta a otro (Y): una versión vieja es un 412 de la propia línea, no una carrera
+    // perdida; responder el 409 con Y mostraría un producto que no es el de la línea.
+    [Fact]
+    public async Task AnOldVersionOnALineWithItsOwnProductIs412EvenIfTheLinkPointsToAnother()
+    {
+        var (order, first, _, _) = SeedOrder();
+        var lineProduct = _catalog.Add("SEG-008", "Guante nitrilo M (par)", 19m);
+        var linkedTo = _catalog.Add("SEG-009", "Guante nitrilo L (par)", 19m);
+        order.LinkLineToCatalog(first.Id, lineProduct.VariantId, created: false);
+        var link = _links.Seed(SupplierProduct.LinkedTo(
+            TenantId, order.SupplierId, first.SupplierVariantId!.Value, "SKU-1", linkedTo.VariantId, PurchaseOrderTestData.Now));
+
+        var error = await Assert.ThrowsAsync<RequestConcurrencyException>(() =>
+            Handler().HandleAsync(Command(order, first, lineProduct.VariantId, version: order.Version - 1), Ct));
+
+        Assert.Equal("concurrency.conflict", error.Code);
+        Assert.Equal(0, _unitOfWork.Saves);
+        Assert.Empty(_audit.Entries);
+        Assert.Equal(((Guid?)lineProduct.VariantId, (Guid?)linkedTo.VariantId), (first.VariantId, link.VariantId));
     }
 
     [Fact]

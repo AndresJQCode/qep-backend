@@ -1,10 +1,12 @@
 using System.Text.Json;
+using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Modules.Notifications.Application;
 using Modules.Notifications.Domain;
 using Modules.Notifications.Infrastructure.Persistence;
+using Modules.Tenancy.Application;
 
 namespace Modules.Notifications.Infrastructure.HrBirthdays;
 
@@ -15,7 +17,7 @@ namespace Modules.Notifications.Infrastructure.HrBirthdays;
 ///
 /// <para>Unlike a task notice there is no presence deferral, no read check and no fallback between channels: the owner wants both channels
 /// regardless of the bell, and one failing never blocks the other (they are different rows). The checks, in order: a row whose attempts ran out
-/// is <c>Failed attempts_exhausted</c>; one past its <c>expires_at</c> (the end of the run date in the tenant's time zone) is <c>Skipped stale</c>,
+/// is <c>Failed attempts_exhausted</c> (but before that, a row of a tenant with a requested deletion is left untouched, <see cref="ITenantDeletionState"/>, no cache, and its tenant is left out of the claim for the rest of the pass so it cannot fill the batches of the others: <see cref="LeasedClaimLoop"/>, which also takes a fresh lease on every lap); one past its <c>expires_at</c> (the end of the run date in the tenant's time zone) is <c>Skipped stale</c>,
 /// because a «Hoy» sent the next day would be wrong; the recipient is resolved only then (a call into another module) and an inactive or missing
 /// member is <c>Skipped member_inactive</c>; a manager who lost <c>hr.employee.read</c> is <c>Skipped access_revoked</c>; WhatsApp needs a phone and email needs an address, else <c>Skipped no_phone</c> / <c>no_email</c>.</para>
 ///
@@ -26,6 +28,8 @@ namespace Modules.Notifications.Infrastructure.HrBirthdays;
 /// </summary>
 internal sealed partial class HrBirthdayDeliveryProcessor(
     NotificationsDbContext dbContext,
+    ITenantDeletionState deletionState,
+    IClock clock,
     ITaskNoticeRecipients recipients,
     IHrBirthdayAccess access,
     IHrBirthdayWhatsApp whatsApp,
@@ -48,48 +52,38 @@ internal sealed partial class HrBirthdayDeliveryProcessor(
     [LoggerMessage(EventId = 3, Level = LogLevel.Warning, Message = "Birthday delivery {DeliveryId} email send threw; it is retried or recorded as failed.")]
     private static partial void LogEmailFailed(ILogger logger, Guid deliveryId, Exception exception);
 
-    /// <returns>How many rows this pass claimed. Internal for the tests.</returns>
+    /// <returns>How many rows the last claim of this pass took; a full batch means there may be more. Internal for the tests.</returns>
     internal async Task<int> RunAsync(DateTimeOffset now, CancellationToken cancellationToken)
     {
-        // The lease end doubles as this pass's ownership token: a replica that takes a row over after the lease expired writes its own
-        // value, and the token check before sending sees it. Truncated to microseconds, the precision Postgres stores, so it compares.
-        var leaseEnd = ToMicroseconds((now + Lease).ToUniversalTime());
-        var claimed = await ClaimAsync(now, leaseEnd, cancellationToken);
-        foreach (var id in claimed)
-        {
-            try
-            {
-                await ProcessAsync(id, now, leaseEnd, cancellationToken);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception exception)
-            {
-                LogRowFailed(logger, id, exception);
-            }
-            finally
-            {
-                dbContext.ChangeTracker.Clear();
-            }
-        }
-
-        return claimed.Count;
+        // The pass's clock only measures how long it has taken (see LeasedClaimLoop): `now` is the caller's.
+        var startedAt = clock.UtcNow;
+        return await LeasedClaimLoop.RunAsync(
+            deletionState,
+            BatchSize,
+            now,
+            () => clock.UtcNow - startedAt,
+            Lease,
+            (lapNow, leaseEnd, excluded, token) => ClaimAsync(lapNow, leaseEnd, excluded, token),
+            ProcessAsync,
+            (id, exception) => LogRowFailed(logger, id, exception),
+            dbContext.ChangeTracker.Clear,
+            cancellationToken);
     }
 
     // The attempt is counted at claim time, so a row that crashes the worker every time cannot loop forever.
-    private async Task<IReadOnlyList<Guid>> ClaimAsync(DateTimeOffset now, DateTimeOffset leaseEnd, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<LeasedClaimLoop.ClaimedRow>> ClaimAsync(
+        DateTimeOffset now, DateTimeOffset leaseEnd, Guid[] excludedTenants, CancellationToken cancellationToken)
     {
         var utcNow = now.ToUniversalTime();
         return await dbContext.Database
-            .SqlQuery<Guid>(
+            .SqlQuery<LeasedClaimLoop.ClaimedRow>(
                 $"""
                 UPDATE notifications.hr_birthday_deliveries SET claimed_until = {leaseEnd}, attempts = attempts + 1
                 WHERE id IN (SELECT id FROM notifications.hr_birthday_deliveries
                              WHERE status = 'Pending' AND (claimed_until IS NULL OR claimed_until < {utcNow})
+                               AND tenant_id <> ALL({excludedTenants})
                              ORDER BY created_at LIMIT {BatchSize} FOR UPDATE SKIP LOCKED)
-                RETURNING id AS "Value"
+                RETURNING id AS "Id", tenant_id AS "TenantId"
                 """)
             .ToListAsync(cancellationToken);
     }
@@ -182,9 +176,6 @@ internal sealed partial class HrBirthdayDeliveryProcessor(
             cancellationToken);
         return affected == 1;
     }
-
-    private static DateTimeOffset ToMicroseconds(DateTimeOffset value) =>
-        new(value.UtcTicks - (value.UtcTicks % 10), TimeSpan.Zero);
 
     // A transient failure (the send threw, Meta or the provider answered with an error, the email channel threw) keeps the row Pending with its
     // lease dropped, so the next pass tries again; the attempt was counted at claim time, so it ends at MaxAttempts. A permanent one (template not

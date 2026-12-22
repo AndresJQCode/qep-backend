@@ -16,7 +16,7 @@ public sealed record LinkPurchaseOrderLineCommand(
     Guid LineId,
     long ExpectedVersion,
     Guid? VariantId,
-    NewSupplierProductRequest? NewProduct) : ICommand<PurchaseOrderDetailDto>
+    NewSupplierProductRequest? NewProduct) : ICommand<PurchaseOrderDetailDto>, ISupplierProductTarget
 {
     public static LinkPurchaseOrderLineCommand From(
         Guid tenantId, Guid orderId, Guid lineId, long expectedVersion, LinkPurchaseOrderLineRequest request)
@@ -35,13 +35,7 @@ public sealed class LinkPurchaseOrderLineValidator : AbstractValidator<LinkPurch
 {
     public LinkPurchaseOrderLineValidator()
     {
-        RuleFor(command => command.VariantId)
-            .Must((command, variantId) => variantId is not null != (command.NewProduct is not null))
-            .WithMessage("Exactly one of variantId or newProduct is required.");
-        RuleFor(command => command.VariantId).NotEqual(Guid.Empty).When(command => command.VariantId is not null);
-        When(
-            command => command.NewProduct is not null,
-            () => SupplierProductTargetRules.AddTo(this, command => command.NewProduct!.Name, command => command.NewProduct!.Code));
+        SupplierProductTargetRules.AddTo(this);
     }
 }
 
@@ -50,10 +44,12 @@ public sealed class LinkPurchaseOrderLineValidator : AbstractValidator<LinkPurch
 /// guarda ese vínculo para las próximas compras. Las demás líneas por vincular con el mismo producto del proveedor quedan resueltas
 /// en la misma operación (<see cref="PurchaseOrder.LinkSupplierProduct"/>).
 /// <para>Orden de las guardas: 403 (<c>purchases.order.manage</c> en el tenant activo), 422 de forma, 404 de la orden y de la línea,
-/// 422 <c>supplier_not_linked</c> si es externa, 409 <c>invalid_transition</c> si no está <c>Confirmed</c> o la línea está rechazada y,
-/// ya en la transacción con el vínculo bloqueado (<c>FOR UPDATE</c>): 409 <c>already_linked</c> con el producto que ya hay, <b>después</b>
-/// 412 de versión y antes de escribir 422 si la variante no es del tenant y 409 <c>catalog.product.code_taken</c>. El 409 va antes que
-/// el 412 porque quien llega con una versión vieja suele ser quien se enteró, por esta respuesta, de que otra persona vinculó.</para>
+/// 422 <c>supplier_not_linked</c> si es externa, 409 <c>invalid_transition</c> si no está <c>Confirmed</c> o la línea está rechazada,
+/// fuera de la transacción la línea que ya tiene un producto propio vivo (409 <c>already_linked</c> con ése, o el 412 de versión si
+/// pide el mismo) y, ya en la transacción con el vínculo bloqueado (<c>FOR UPDATE</c>): 409 <c>already_linked</c> con el producto que ya
+/// hay, <b>después</b> 412 de versión y antes de escribir 422 si la variante no es del tenant y 409 <c>catalog.product.code_taken</c>.
+/// El 409 va antes que el 412 porque quien llega con una versión vieja suele ser quien se enteró, por esta respuesta, de que otra
+/// persona vinculó.</para>
 /// <para>No llama a <see cref="LinkedSupplierGuard"/> ni a <see cref="IWholesaleCatalog.PriceAsync"/>: la orden ya está confirmada y
 /// la línea trae el código y el costo. Exigir la relación activa dejaría sin poder recibir una orden cuyo distribuidor se bloqueó.</para>
 /// <para>Un vínculo pendiente, o huérfano (su variante propia ya no existe), no responde 409: todavía no hay un producto propio, y se
@@ -71,6 +67,7 @@ public sealed class LinkPurchaseOrderLineHandler(
     IPurchasesAuditPublisher auditPublisher,
     OwnProductResolver ownProducts,
     SupplierProductPreference preference,
+    OwnCodeSuggester codes,
     CreatedProductImageCopier imageCopier,
     PurchaseOrderComposer composer,
     IValidator<LinkPurchaseOrderLineCommand> validator)
@@ -98,9 +95,26 @@ public sealed class LinkPurchaseOrderLineHandler(
             throw PurchasesConflicts.InvalidTransition();
         }
 
+        // Una sola lectura de las variantes propias, que sirve a la guarda de la línea y a LinkAsync.
+        var ownVariants = await PurchaseOrderComposer.OwnVariantsAsync(catalog, order, cancellationToken);
+
+        // La línea ya tiene un producto propio vivo: el mismo es un 200 sin cambios; otro, el 409 con el que tiene. Va antes del try:
+        // su 412 es de la línea y no una carrera perdida, y la relectura del vínculo lo volvería un 409 con un producto ajeno.
+        if (line.VariantId is { } lineVariantId && ownVariants.TryGetValue(lineVariantId, out var lineOwn))
+        {
+            if (command.VariantId != lineVariantId)
+            {
+                throw new SupplierProductAlreadyLinkedException(
+                    new OwnProductDto(lineOwn.VariantId, lineOwn.Code, lineOwn.Name, Pending: false));
+            }
+
+            PurchasesConflicts.EnsureVersion(order, command.ExpectedVersion);
+            return await composer.DetailAsync(order, cancellationToken);
+        }
+
         try
         {
-            return await LinkAsync(command, order, line, cancellationToken);
+            return await LinkAsync(command, order, line, ownVariants, cancellationToken);
         }
         catch (Exception exception) when (exception is RequestConcurrencyException
             or SupplierProductLinkConflictException or OwnCodeTakenException)
@@ -128,28 +142,17 @@ public sealed class LinkPurchaseOrderLineHandler(
     }
 
     private async Task<PurchaseOrderDetailDto> LinkAsync(
-        LinkPurchaseOrderLineCommand command, PurchaseOrder order, PurchaseOrderLine line, CancellationToken cancellationToken)
+        LinkPurchaseOrderLineCommand command,
+        PurchaseOrder order,
+        PurchaseOrderLine line,
+        IReadOnlyDictionary<Guid, PurchasesVariantRef> ownVariants,
+        CancellationToken cancellationToken)
     {
         var supplierVariantId = SupplierVariantOf(line);
         // Sin confirmar la transacción, liberarla deshace todo: un 409 o un 412 no dejan nada a medias.
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         var existing = (await supplierProducts.FindManyForUpdateAsync(
             command.TenantId, order.SupplierId, [supplierVariantId], cancellationToken)).SingleOrDefault();
-        var ownVariants = await PurchaseOrderComposer.OwnVariantsAsync(catalog, order, cancellationToken);
-
-        // La línea ya tiene un producto propio vivo: el mismo es un 200 sin cambios; otro, el 409 con el que tiene.
-        if (line.VariantId is { } lineVariantId && ownVariants.TryGetValue(lineVariantId, out var lineOwn))
-        {
-            if (command.VariantId != lineVariantId)
-            {
-                throw new SupplierProductAlreadyLinkedException(
-                    new OwnProductDto(lineOwn.VariantId, lineOwn.Code, lineOwn.Name, Pending: false));
-            }
-
-            PurchasesConflicts.EnsureVersion(order, command.ExpectedVersion);
-            return await composer.DetailAsync(order, cancellationToken);
-        }
-
         var now = clock.UtcNow;
         var ownVariantIds = ownVariants.Keys.ToHashSet();
         var created = false;
@@ -190,12 +193,17 @@ public sealed class LinkPurchaseOrderLineHandler(
             {
                 var newProduct = command.NewProduct!;
                 var code = newProduct.Code!.Trim();
-                await EnsureCodeIsFreeAsync(command.TenantId, code, existing, cancellationToken);
+                // El código que eligió el propio vínculo pendiente no cuenta como ocupado: es el que se va a crear.
+                if ((await codes.TakenAsync(command.TenantId, [code], existing, cancellationToken)).Contains(code))
+                {
+                    throw new OwnCodeTakenException();
+                }
+
                 var entry = await CreateProductAsync(command.TenantId, order, line, newProduct.Name!.Trim(), code, now, cancellationToken);
                 variantId = entry.VariantId;
                 created = true;
-                image = entry.ProductId is { } productId && order.SupplierTenantId is { } supplierTenantId
-                    ? new PendingProductImage(command.TenantId, supplierTenantId, supplierVariantId, productId)
+                image = order.SupplierTenantId is { } supplierTenantId
+                    ? new PendingProductImage(command.TenantId, supplierTenantId, supplierVariantId, entry.ProductId)
                     : null;
             }
 
@@ -247,19 +255,6 @@ public sealed class LinkPurchaseOrderLineHandler(
         }
 
         return await composer.DetailAsync(order, cancellationToken);
-    }
-
-    // El código que eligió el propio vínculo pendiente no cuenta como ocupado: es el que se va a crear.
-    private async Task EnsureCodeIsFreeAsync(
-        Guid tenantId, string code, SupplierProduct? existing, CancellationToken cancellationToken)
-    {
-        var inCatalog = await catalog.FindExistingCodesAsync(tenantId, [code], cancellationToken);
-        var pending = await supplierProducts.FindPendingCodesAsync(tenantId, [code], cancellationToken);
-        var ownChoice = existing is { IsPending: true } && string.Equals(existing.NewProductCode, code, StringComparison.Ordinal);
-        if (inCatalog.Contains(code) || (pending.Contains(code) && !ownChoice))
-        {
-            throw new OwnCodeTakenException();
-        }
     }
 
     // Aquí no se busca un código libre: hay una persona que lo corrige. Catalog responde 422 si otro producto lo tomó entre la

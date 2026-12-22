@@ -190,7 +190,7 @@ public sealed class ProjectTimerHandlerTests
     {
         var project = StoredProject();
         project.PullActivity();
-        _entries.Stored.Add(project.LogTime(project.Stories[0].Id, Walter, new DateOnly(2026, 12, 18), 15, null, new DateOnly(2026, 12, 20), Now));
+        _entries.Stored.Add(project.LogTime(project.Stories[0].Id, Walter, new TimeEntryValues(new DateOnly(2026, 12, 18), 15, null), new DateOnly(2026, 12, 20), Now));
         var started = new DateTimeOffset(2026, 12, 20, 4, 30, 0, TimeSpan.Zero);
         var timer = project.StartTimer(project.Stories[0].Id, Walter, started);
         _timers.Stored.Add(timer);

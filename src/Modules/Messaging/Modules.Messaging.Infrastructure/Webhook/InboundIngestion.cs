@@ -52,7 +52,10 @@ internal static class InboundIngestion
         ConversationChannel channel, CancellationToken cancellationToken)
     {
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-        var (conversationId, _) = await ResolveHoldingCustomerAsync(dbContext, tenantId, connectionId, message, context, now, channel, cancellationToken);
+        var resolved = await ResolveHoldingCustomerAsync(dbContext, tenantId, connectionId, message, context, now, channel, cancellationToken);
+        var conversationId = resolved.Id;
+        // El cliente que quedó sostenido: si fusionaron al resuelto afuera, es el que queda.
+        context = resolved.Context;
         var messageId = Guid.CreateVersion7();
         var kind = MessageColumnCodes.ToCode(message.Kind);
         var inserted = await dbContext.Database.SqlQuery<Guid>(
@@ -106,6 +109,8 @@ internal static class InboundIngestion
         // 1. La conversación (spec 2026-10-10 §8.1), con el candado de su cliente tomado (A-12 y P4).
         var conversation = await ResolveHoldingCustomerAsync(dbContext, tenantId, connectionId, message, context, now, channel, cancellationToken);
         var conversationId = conversation.Id;
+        // El cliente que quedó sostenido: si fusionaron al resuelto afuera, es el que queda, y de él salen el COALESCE y el evento.
+        context = conversation.Context;
 
         // 2. El mensaje; un reenvío no inserta nada. reply_to_wamid guarda la cita tal cual y reply_to_message_id la
         // resuelve contra un mensaje de la misma conexión (IX_messages_connection_wamid); sin cita, o si no está, NULL.
@@ -350,15 +355,27 @@ internal static class InboundIngestion
     /// <see cref="CustomerVanishedException"/> deshace la transacción entera y la entrega se reintenta: el reintento ya no encuentra ni la
     /// conversación ni el cliente, y crea los nuevos (D-4).
     /// </summary>
-    private static async Task<(Guid Id, bool Created)> ResolveHoldingCustomerAsync(
+    private static async Task<ResolvedConversation> ResolveHoldingCustomerAsync(
         MessagingDbContext dbContext, Guid tenantId, Guid connectionId, InboundMessage message, InboundContext context, DateTimeOffset now,
         ConversationChannel channel, CancellationToken cancellationToken)
     {
         var candidate = await FindCandidateAsync(dbContext, connectionId, message, cancellationToken);
-        var held = candidate?.CustomerId ?? context.CustomerId;
-        if (held is { } customerId)
+        // Tarjeta 602: si fusionaron al cliente mientras esto esperaba el candado, se sigue con el que queda. Si era el dueño de la
+        // conversación, ésta pasa a él antes de resolverla (la adopción de una fila vieja compara customer_id); si lo resolvió el
+        // contexto de afuera, el contexto pasa a él.
+        var heldCustomer = await MessagingCustomerReferenceLock.HoldForThreadAsync(
+            dbContext, tenantId,
+            candidate is { CustomerId: { } candidateCustomer } ? new MessagingCustomerReferenceLock.ThreadOwner(candidate.Id, candidateCustomer) : null,
+            context.CustomerId, cancellationToken);
+        var held = heldCustomer.Held;
+        if (candidate is not null && candidate.CustomerId != heldCustomer.Owner)
         {
-            await MessagingCustomerReferenceLock.HoldOrVanishAsync(dbContext, tenantId, customerId, cancellationToken);
+            candidate = candidate with { CustomerId = heldCustomer.Owner };
+        }
+
+        if (heldCustomer.Resolved != context.CustomerId)
+        {
+            context = context with { CustomerId = heldCustomer.Resolved, CustomerCreated = false };
         }
 
         var conversation = await ResolveConversationAsync(dbContext, tenantId, connectionId, message, context, candidate, now, channel, cancellationToken);
@@ -374,8 +391,11 @@ internal static class InboundIngestion
             ? context.CustomerId
             : await MessagingCustomerReferenceLock.OwnerOfAsync(dbContext, conversation.Id, cancellationToken) ?? context.CustomerId;
         MessagingCustomerReferenceLock.EnsureAttachedIsHeld(attached, held);
-        return conversation;
+        return new ResolvedConversation(conversation.Id, conversation.Created, context);
     }
+
+    /// <summary>La conversación y el contexto con el cliente que quedó sostenido (el resuelto afuera, o el que queda si lo fusionaron).</summary>
+    private sealed record ResolvedConversation(Guid Id, bool Created, InboundContext Context);
 
     /// <summary>La conversación que el mensaje va a tocar, leída sin candados: la del BSUID o, si no hay, la fila vieja del teléfono que
     /// adoptaría (paso 1a). <c>null</c> si va a crear una.</summary>

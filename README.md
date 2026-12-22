@@ -483,6 +483,9 @@ con todos los módulos del catálogo y una membresía `admin` para `Seed:Operato
 desplegado durante el desarrollo, donde la base se borra y se vuelve a crear: después
 de un borrado no hay ningún paso manual, alcanza con que la aplicación reinicie.
 
+Los tenants sembrados con `wholesale` reciben «Lista base» (ajuste 0 %) en ese mismo arranque, por el reparador de
+`WholesaleBasePriceListStartupSeeding`: el arranque no revive una lista que el tenant borró; volver a prender el módulo sí la crea de nuevo.
+
 | Clave                          | Por defecto | Qué hace                                                                                                         |
 | ------------------------------ | ----------- | ---------------------------------------------------------------------------------------------------------------- |
 | `Seed__Enabled`                | `false`     | Interruptor de la semilla de arranque. Apagado, no se siembra nada                                               |
@@ -3174,7 +3177,7 @@ purchases.order.wholesaler_rejected` (el código interno queda en el log).
   - `POST /orders/{orderId}/lines/{lineId}/link` (`purchases.order.manage`, `If-Match`; cuerpo `{ variantId }` o
     `{ newProduct: { name, code } }`, uno solo): **200 con el detalle de la orden**. Guarda el vínculo para las próximas compras y
     resuelve las demás líneas por vincular con el mismo producto del proveedor (versión +1 una sola vez, sin historial). Un producto
-    nuevo **se crea en el momento**, con el costo confirmado y la moneda de la orden, y su foto se copia después del commit. Errores:
+    nuevo **se crea en el momento**, con el costo confirmado y la moneda de la orden, y su foto se copia después del commit, sólo si el comprador puede verla (relación activa y producto visible); si no, el producto queda sin imagen y el vínculo se guarda igual. Errores:
     `404 purchases.order.not_found` / `.line_not_found`, `422 purchases.order.supplier_not_linked` (orden externa),
     `409 purchases.order.invalid_transition` (no `Confirmed` o línea rechazada), `409 purchases.supplier_product.already_linked` con
     `ownProduct` (el producto de la línea o el del vínculo vigente: **el 409 va antes que el 412**; repetir con ese mismo `variantId`
@@ -7577,11 +7580,11 @@ devuelve el cronómetro actual sin tocarlo (no deja un registro de un minuto con
 detener el cronómetro anterior, que sigue corriendo.
 
 **Detener.** Minutos redondeados **hacia arriba**, mínimo 1 (61 s son 2), con aritmética de ticks; la fecha es la local del **inicio**. Un registro del
-cronómetro **no tiene tope de minutos** (el aviso del cronómetro largo es la [rebanada 8](#proyectos-aviso-del-cronómetro-de-8-horas)); el tope 1 a 1440 es de la entrada a mano. Detener no
+cronómetro **no tiene tope de minutos** (el aviso del cronómetro largo es la [rebanada 8](#proyectos-aviso-del-cronómetro-de-8-horas)); el tope 1 a 1440 es de la entrada a mano. Ese registro se edita sin tocar sus minutos (ver «Registro a mano»). Detener no
 carga el proyecto: funciona con el proyecto pausado.
 
 **Registro a mano.** `date` es la fecha local del tenant: una posterior a hoy responde `422 projects.time_entry.future_date` con `errors.date`;
-`minutes` entre 1 y 1440 y `note` de hasta 500 caracteres recortada (vacía queda `null`) responden `422 validation.failed` con su campo.
+`minutes` entre 1 y 1440 (en el `PUT`, unos minutos **sin cambios** respecto a los guardados pasan aunque superen 1440, para corregir la nota de un registro del cronómetro; los que cambian quedan entre 1 y 1440, con el 422 de siempre) y `note` de hasta 500 caracteres recortada (vacía queda `null`) responden `422 validation.failed` con su campo.
 **Dueño:** editar o borrar el registro de otra persona sin `projects.manage` responde `403 projects.time_entry.not_owner` (nunca 404); uno que no es
 de esa historia, `404 projects.time_entry.not_found`. La política compuesta `projects.time_entry.write` (`work` o `manage`) deja pasar a un gestor sin
 `work`; no es un permiso y no se asigna a roles. `canEdit` es verdadero para el autor con `work` o para quien gestiona, y **falso con el proyecto
@@ -7589,7 +7592,7 @@ pausado**.
 
 **Pausa.** Arrancar, registrar, editar y borrar responden `422 projects.project.paused` (antes que `future_date`); detener funciona. **Orden de los
 errores:** 403 permiso o tenant, 422 `validation.failed`, 403 sin membresía (arrancar y registrar), 404 proyecto, historia y registro, 403
-`not_owner`, 422 `paused` y 422 `future_date`. Registrar tiempo no sube la `version` del proyecto ni pide `If-Match`. Un `412` también sale al borrar
+`not_owner`, 422 `paused` y 422 `future_date` (el 422 de minutos que cambian a más de 1440 en el `PUT` sale aquí, después de `future_date`). Registrar tiempo no sube la `version` del proyecto ni pide `If-Match`. Un `412` también sale al borrar
 la historia mientras alguien registra o arranca en ella (FK `NoAction`).
 
 **Borrar una historia** con registros **o con un cronómetro corriendo** responde `422 projects.story.has_time` (`ProjectStoryTimeProbe`, consulta

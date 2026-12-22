@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -16,28 +17,18 @@ internal sealed partial class ProductImageReleaseWorker(
     [LoggerMessage(Level = LogLevel.Error, Message = "Product image release tick failed.")]
     private static partial void LogTickFailed(ILogger logger, Exception exception);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        using var timer = new PeriodicTimer(PollInterval);
-        do
-        {
-            try
+    // Tarjeta 594: el ciclo es el común (PeriodicLoop). Sólo el apagado del host detiene el worker. Otra
+    // cancelación (un timeout de R2 que llega como TaskCanceledException) es un tick fallido más: se
+    // registra y el siguiente reintenta.
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        PeriodicLoop.RunAsync(
+            PeriodicSchedule.Immediately(nameof(ProductImageReleaseWorker), PollInterval),
+            async cancellationToken =>
             {
                 await using var scope = scopeFactory.CreateAsyncScope();
                 await scope.ServiceProvider.GetRequiredService<IProductImageReleaseProcessor>()
-                    .ProcessPendingAsync(stoppingToken);
-            }
-            // Sólo el apagado del host detiene el worker. Otra cancelación (un timeout de R2 que llega
-            // como TaskCanceledException) es un tick fallido más: se registra y el siguiente reintenta.
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception exception)
-            {
-                LogTickFailed(logger, exception);
-            }
-        }
-        while (await timer.WaitForNextTickAsync(stoppingToken));
-    }
+                    .ProcessPendingAsync(cancellationToken);
+            },
+            exception => LogTickFailed(logger, exception),
+            stoppingToken);
 }

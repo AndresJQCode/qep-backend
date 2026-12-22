@@ -65,15 +65,30 @@ public sealed class PurchaseOrderLinkingTests
         var version = order.Version;
         var variant = Guid.CreateVersion7();
 
-        var changed = order.LinkSupplierProduct(first.Id, variant, created: true, NoOwnVariants, Now.AddMinutes(5));
+        order.LinkSupplierProduct(first.Id, variant, created: true, NoOwnVariants, Now.AddMinutes(5));
 
-        Assert.True(changed);
         Assert.Equal((variant, true), (first.VariantId!.Value, first.CreatedInCatalog));
         Assert.Equal((variant, false), (added.VariantId!.Value, added.CreatedInCatalog));
         Assert.Null(other.VariantId);
         Assert.Equal(version + 1, order.Version);
         Assert.Equal(Now.AddMinutes(5), order.UpdatedAt);
         Assert.Equal(PurchaseOrderStatus.Confirmed, order.Status);
+    }
+
+    [Fact]
+    public void LinkingALineThatAlreadyHasAProductChangesNothing()
+    {
+        var order = SentLinkedOrder([LinkedLine(code: "A")]);
+        order.ApplyWholesalerApproval([FinalOf(order.Lines[0])], Now);
+        var line = order.Lines[0];
+        var existing = Guid.CreateVersion7();
+        order.LinkLineToCatalog(line.Id, existing, created: false);
+        var (version, updatedAt) = (order.Version, order.UpdatedAt);
+
+        order.LinkSupplierProduct(line.Id, Guid.CreateVersion7(), created: true, new HashSet<Guid> { existing }, Now.AddMinutes(5));
+
+        Assert.Equal((existing, false), (line.VariantId!.Value, line.CreatedInCatalog));
+        Assert.Equal((version, updatedAt), (order.Version, order.UpdatedAt));
     }
 
     [Fact]

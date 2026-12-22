@@ -7,7 +7,9 @@ namespace Modules.Projects.Application;
 /// <summary>
 /// El cuerpo de <c>POST</c> y <c>PUT</c> de un registro de tiempo, tal como llega por el cable. Todo es anulable para que la ausencia de
 /// un campo sea 422 <c>validation.failed</c> con su clave en <c>errors</c> (<c>date</c>, <c>minutes</c>) y no un 400 del binding, que es el
-/// único 422 que el formulario sabe leer para marcar el input. <c>Date</c> es la fecha local del tenant.
+/// único 422 que el formulario sabe leer para marcar el input. <c>Date</c> es la fecha local del tenant. El <c>PUT</c> manda el cuerpo entero
+/// (la pantalla manda lo que tiene), y unos <c>Minutes</c> iguales a los guardados no se validan contra el tope de 1440: así la pantalla
+/// corrige la nota de un registro del cronómetro de más de 1440 minutos sin inventar minutos. Los minutos que cambian sí quedan entre 1 y 1440.
 /// </summary>
 public sealed record TimeEntryWriteRequest(DateOnly? Date, int? Minutes, string? Note);
 

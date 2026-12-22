@@ -11,10 +11,11 @@ namespace Modules.Scheduling.Infrastructure.Persistence;
 
 internal sealed class SchedulingUnitOfWork(SchedulingDbContext dbContext) : ISchedulingUnitOfWork
 {
-    // Deleting customers (spec 2026-11-10, P1/P2): an appointment holds a loose reference to customers.customers (no FK). Saving a new
-    // one takes the customer's shared CustomerReferenceLock and, holding it, checks the row still exists, all inside the transaction that
-    // saves: if the deletion won the race, the lock waits for its commit and the check sees the customer gone. The "code" is the field the
-    // screen marks (the booking handler answers the same 422 for a customer that does not exist).
+    // Deleting and merging customers (spec 2026-11-10, P1/P2; card 587): an appointment holds a loose reference to customers.customers (no
+    // FK). Saving a new one takes the customer's shared CustomerReferenceLock and, holding it, checks the row still exists and is still
+    // active, all inside the transaction that saves: if the deletion or the merge won the race, the lock waits for its commit and the
+    // check sees the customer gone, or merged (inactive). The "code" is the field the screen marks (the booking handler answers the same
+    // 422 for a customer that does not exist).
     private const string CustomerField = "customerId";
 
     private static readonly CustomerReferenceSource AppointmentCustomer =

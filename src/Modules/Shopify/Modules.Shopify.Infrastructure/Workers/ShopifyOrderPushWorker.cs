@@ -55,26 +55,13 @@ internal sealed partial class ShopifyOrderPushWorker(
     [LoggerMessage(Level = LogLevel.Error, Message = "Shopify order push {PushId} gave up on its last attempt ({Attempt}): retries_exhausted.")]
     private static partial void LogGaveUp(ILogger logger, Guid pushId, int attempt);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        using var timer = new PeriodicTimer(PollInterval);
-        do
-        {
-            try
-            {
-                await DrainAsync(stoppingToken);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception exception)
-            {
-                LogTickFailed(logger, exception);
-            }
-        }
-        while (await timer.WaitForNextTickAsync(stoppingToken));
-    }
+    // Card 594: the loop is the shared one (PeriodicLoop).
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        PeriodicLoop.RunAsync(
+            PeriodicSchedule.Immediately(nameof(ShopifyOrderPushWorker), PollInterval),
+            DrainAsync,
+            exception => LogTickFailed(logger, exception),
+            stoppingToken);
 
     /// <summary>Una pasada (internal para las pruebas): mientras el lote vuelve lleno, sigue en el acto.</summary>
     internal async Task DrainAsync(CancellationToken cancellationToken)

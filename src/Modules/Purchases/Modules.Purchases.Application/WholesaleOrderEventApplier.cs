@@ -223,12 +223,12 @@ public sealed partial class WholesaleOrderEventApplier(
             await preference.MarkIfFirstAsync(link, now, cancellationToken);
             foreach (var line in group)
             {
-                order.LinkLineToCatalog(line.Id, entry.VariantId, entry.Created && line.Id == first.Id);
+                order.LinkLineToCatalog(line.Id, entry.VariantId, line.Id == first.Id);
             }
 
-            if (entry.ProductId is { } productId && order.SupplierTenantId is { } supplierTenant)
+            if (order.SupplierTenantId is { } supplierTenant)
             {
-                _pendingImages.Add(new PendingProductImage(order.TenantId, supplierTenant, group.Key, productId));
+                _pendingImages.Add(new PendingProductImage(order.TenantId, supplierTenant, group.Key, entry.ProductId));
             }
         }
     }
