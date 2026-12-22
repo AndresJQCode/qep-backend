@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-22 — **Proyectos en blanco: cada historia nueva guarda su tipo de servicio (el enviado o el de por defecto; sin ninguno, 422 `projects.story.service_type_required`) y el `PUT` de la historia completa el de las viejas, para poder cobrar sus horas con su IVA.**
+  Sin ruta, permiso ni migración nuevos; rama `feature/blank-story-service-type-643`, tarjeta https://trello.com/c/ZL60PV3B.
 - 2026-12-22 — **Campana: cuando un hito por fecha queda listo para cobrar, cada miembro activo con `projects.billing.manage` recibe un aviso `ProjectMilestoneDue` (proyecto, hito, cobro y fecha, sin montos); un evento repetido no lo duplica.**
   Sin ruta, permiso ni migración nuevos; rama `feature/milestone-due-notice-641`, tarjeta https://trello.com/c/0v6YPCLC.
 - 2026-12-22 — **La suite completa pasa el motor de contenedores a todos los proyectos (688): `-e DOCKER_HOST` quedaba después de `--`, `dotnet test` lo ignoraba y con Kiri caían 23 proyectos; la prueba del timbre del bot ya no depende de cuándo se suscribe el worker.**
