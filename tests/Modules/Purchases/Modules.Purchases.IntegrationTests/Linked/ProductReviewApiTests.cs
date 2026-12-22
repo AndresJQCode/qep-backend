@@ -397,10 +397,8 @@ public sealed class ProductReviewApiTests(SharedPurchasesHost host) : IClassFixt
             (await ScalarAsync<int>(Factory, $"""SELECT count(*)::int AS "Value" FROM catalog.product_prices WHERE variant_id = {created}"""),
              await ScalarAsync<int>(Factory, $"""SELECT count(*)::int AS "Value" FROM catalog.product_variant_costs WHERE variant_id = {created}""")));
         // Cada mayorista está en su producto.
-        Assert.Equal(
-            ([seeded.Central.SupplierId], [seeded.Andina.SupplierId]),
-            (await LinkedSuppliersAsync(seeded.Central.Buyer, seeded.TenantId, seeded.SharedVariantId),
-             await LinkedSuppliersAsync(seeded.Central.Buyer, seeded.TenantId, created)));
+        Assert.Equal([seeded.Central.SupplierId], await LinkedSuppliersAsync(seeded.Central.Buyer, seeded.TenantId, seeded.SharedVariantId));
+        Assert.Equal([seeded.Andina.SupplierId], await LinkedSuppliersAsync(seeded.Central.Buyer, seeded.TenantId, created));
         var (_, list) = await ListAsync(seeded.Central.Buyer, seeded.TenantId);
         Assert.Equal(seeded.ExistingVariantId, Assert.Single(list!.Items).VariantId);
     }
