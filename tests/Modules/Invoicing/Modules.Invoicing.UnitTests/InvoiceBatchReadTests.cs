@@ -296,7 +296,7 @@ public sealed class InvoiceBatchReadTests
             Guid tenantId, IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<Invoice>>(
                 [
-                    .. _rows.Where(row => row.TenantId == tenantId && orderIds.Contains(row.OrderId)
+                    .. _rows.Where(row => row.TenantId == tenantId && row.OrderId.HasValue && orderIds.Contains(row.OrderId.Value)
                         && row.Kind == InvoiceKind.Freight),
                 ]);
 

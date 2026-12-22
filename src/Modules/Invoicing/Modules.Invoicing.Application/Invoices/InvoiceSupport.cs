@@ -115,8 +115,10 @@ internal static class InvoiceSupport
     public static InvoiceKind ParseKind(string? kind) =>
         string.IsNullOrWhiteSpace(kind) ? InvoiceKind.Order : Enum.Parse<InvoiceKind>(kind, ignoreCase: true);
 
+    // Sólo los tipos de un pedido: a la factura de un Cobro de proyecto no se llega por un pedido.
     public static bool IsKind(string? kind) =>
-        string.IsNullOrWhiteSpace(kind) || Enum.TryParse<InvoiceKind>(kind, ignoreCase: true, out _);
+        string.IsNullOrWhiteSpace(kind)
+        || (Enum.TryParse<InvoiceKind>(kind, ignoreCase: true, out var parsed) && parsed != InvoiceKind.ProjectCharge);
 
     /// <summary>La fila que cuenta de cada tipo: la vigente si la hay y, si no, la última (una <c>Rejected</c> sigue a la vista para que la
     /// pantalla muestre el rechazo). Primero la del pedido.</summary>

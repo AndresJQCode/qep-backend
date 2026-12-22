@@ -89,7 +89,7 @@ Decisión propia de una incapacidad común que reemplaza, en sus días 1 y 2, el
 _Evitar:_ excepción por empleado.
 
 **Facturación electrónica** (`Invoicing`):
-Emisión y seguimiento de las facturas legales de los pedidos.
+Emisión y seguimiento de las facturas legales de pedidos y de **Cobros** de proyectos.
 
 **Fase** (`ProjectPlanPhase`) e **Ítem** (`ProjectPlanItem`):
 Etapa del alcance y cada trabajo que contiene.

@@ -105,6 +105,7 @@ public sealed class InvoicingTenantDataPurgerTests
         await world.AssignAsync(world.CafeCompany, world.MainConnection, expectedVersion: 0);
         await world.SeedInvoiceAsync(world.MainConnection, "Pending");
         await world.SeedInvoiceAsync(world.MainConnection, "Unknown");
+        await world.SeedProjectChargeInvoiceAsync(world.MainConnection, "Created");
         await SeedBatchAsync(world, world.TenantId);
         var witnessId = Guid.CreateVersion7();
         await SeedBatchAsync(world, witnessId);
@@ -120,7 +121,7 @@ public sealed class InvoicingTenantDataPurgerTests
         var counts = await purger.CountAsync(world.TenantId, Ct);
         await purger.PurgeAsync(world.TenantId, Ct);
 
-        Assert.Equal(TenantDataCounts.Zero with { Invoices = 2 }, counts);
+        Assert.Equal(TenantDataCounts.Zero with { Invoices = 3 }, counts);
         Assert.All(await TenantDataPurgerRows.OfAsync(world.ConnectionString, purger, world.TenantId), row => Assert.Equal(0, row.Value));
         Assert.Equal(witnessBefore, await TenantDataPurgerRows.OfAsync(world.ConnectionString, purger, witnessId));
         Assert.Equal(0, await purger.PurgeAsync(world.TenantId, Ct));

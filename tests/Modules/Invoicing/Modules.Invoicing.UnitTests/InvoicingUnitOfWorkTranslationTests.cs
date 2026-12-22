@@ -24,6 +24,15 @@ public sealed class InvoicingUnitOfWorkTranslationTests
         Assert.Equal("invoicing.invoice.already_exists", conflict.Code);
     }
 
+    [Fact]
+    public void ASecondCurrentInvoiceOfTheSameProjectChargeIsAlreadyExists()
+    {
+        var translated = InvoicingUnitOfWork.Translate(UniqueViolation(InvoicingDbContext.InvoicesTenantProjectChargeIndex));
+
+        var conflict = Assert.IsType<ResourceConflictException>(translated);
+        Assert.Equal("invoicing.invoice.already_exists", conflict.Code);
+    }
+
     // Dos tandas a la vez con el mismo pedido: el índice cierra la carrera con el mismo 409 que da la consulta del handler.
     [Fact]
     public void AnOpenItemOfTheSameOrderIsOrderInProgress()
