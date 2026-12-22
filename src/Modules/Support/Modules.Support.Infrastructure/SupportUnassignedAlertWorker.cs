@@ -8,6 +8,7 @@ using Modules.Support.Application;
 using Modules.Support.Domain;
 using Modules.Support.Infrastructure.Persistence;
 using Modules.Tenancy.Application;
+using Modules.Tenancy.Domain;
 
 namespace Modules.Support.Infrastructure;
 
@@ -23,6 +24,8 @@ namespace Modules.Support.Infrastructure;
 /// <c>(ticket_id, unassigned_since)</c> in the same transaction as the event, so the loser of a race inserts nothing and publishes nothing.
 /// The ticket row is never written, so an alert can never give a 412 to whoever is editing the ticket. One tenant's or one ticket's
 /// failure is logged and the rest go on.</para>
+/// <para>A tenant with the Support module off gets no alert and none of its marks change (no healing, no claim, no event), so the pending
+/// alert goes out on the next pass after the module is turned on.</para>
 /// </summary>
 internal sealed partial class SupportUnassignedAlertWorker(
     IServiceScopeFactory scopeFactory,
@@ -116,6 +119,14 @@ internal sealed partial class SupportUnassignedAlertWorker(
             // Spec 2026-12-09 §2.6 (Q6): una empresa con la eliminación pedida no recibe el aviso: ni curación, ni reclamo, ni evento. Sin
             // caché.
             if (await scope.ServiceProvider.GetRequiredService<ITenantDeletionState>().IsDeletionRequestedAsync(tenantId, cancellationToken))
+            {
+                return 0;
+            }
+
+            // Card 599: a tenant with Support off gets no alert and no mark changes, so the pending alert goes out when it is turned on.
+            // A null set (a stub-dev tenant with no row) does not block, same as TenantModuleGuard.
+            var modules = await scope.ServiceProvider.GetRequiredService<ITenantModules>().FindAsync(tenantId, cancellationToken);
+            if (modules is not null && !modules.IsEnabled(TenantModuleKeys.Support))
             {
                 return 0;
             }
