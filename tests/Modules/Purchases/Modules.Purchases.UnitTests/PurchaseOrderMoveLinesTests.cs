@@ -49,6 +49,24 @@ public sealed class PurchaseOrderMoveLinesTests
             order.Lines.Select(line => (line.Quantity, line.UnitCost, line.ConfirmedQuantity, line.ConfirmedUnitCost)).ToList());
     }
 
+    // G-1: el mayorista se eliminó; la orden Confirmed conserva estado y líneas con su supplierVariantId y también se corrige.
+    [Fact]
+    public void AConfirmedOrderWhoseWholesalerWasReleasedIsCorrected()
+    {
+        var (order, from) = ConfirmedWithLinesOn();
+        Assert.True(order.ReleaseSupplierTenant(Now.AddMinutes(30)));
+        Assert.False(order.IsLinked);
+        var target = Guid.CreateVersion7();
+        var movedSupplierVariant = order.Lines[0].SupplierVariantId!.Value;
+
+        var changed = order.MoveLinesToVariants(from, new Dictionary<Guid, Guid> { [movedSupplierVariant] = target }, Now.AddHours(1));
+
+        Assert.True(changed);
+        Assert.All(
+            order.Lines.Where(line => line.SupplierVariantId == movedSupplierVariant),
+            line => Assert.Equal(target, line.VariantId!.Value));
+    }
+
     [Fact]
     public void AnOrderThatIsNotConfirmedDoesNotChange()
     {

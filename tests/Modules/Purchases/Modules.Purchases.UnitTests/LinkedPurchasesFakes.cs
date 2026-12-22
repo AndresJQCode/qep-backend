@@ -103,7 +103,7 @@ internal sealed class FakePurchaseOrderRepository : IPurchaseOrderRepository
     /// <summary>Cada bloqueo de órdenes confirmadas por variante (tarjeta 619), con la variante pedida.</summary>
     public List<Guid> ConfirmedByVariantRequests { get; } = [];
 
-    // Las mismas reglas que la consulta real: Confirmed, vinculada y con una línea de mayorista en esa variante, en orden de id.
+    // Las mismas reglas que la consulta real: Confirmed (vinculada o no) y con una línea de mayorista en esa variante, en orden de id.
     public Task<IReadOnlyList<PurchaseOrder>> ListConfirmedByVariantForUpdateAsync(
         Guid tenantId, Guid variantId, CancellationToken cancellationToken)
     {
@@ -111,7 +111,6 @@ internal sealed class FakePurchaseOrderRepository : IPurchaseOrderRepository
         return Task.FromResult<IReadOnlyList<PurchaseOrder>>(
             Orders
                 .Where(order => order.TenantId == tenantId
-                    && order.IsLinked
                     && order.Status == PurchaseOrderStatus.Confirmed
                     && order.Lines.Any(line => line.VariantId == variantId && line.SupplierVariantId is not null))
                 .OrderBy(order => order.Id.Value)

@@ -392,7 +392,9 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   transacción y responde el mismo 409 de «ya resuelto».
 - **Separar corrige las órdenes confirmadas sin mover stock** (tarjeta 619, CA-4 y CA-5). `IPurchaseOrderRepository
   .ListConfirmedByVariantForUpdateAsync` bloquea `FOR UPDATE OF o`, en orden de id, las órdenes `Confirmed` con una línea de mayorista
-  en esa variante y las carga **en otra sentencia** (si la recepción ganó, la orden ya no es `Confirmed` y no sale: `split` no responde
+  en esa variante **(vinculadas o no: si el mayorista se eliminó, `SupplierTenantId` queda en `null` pero la orden conserva estado y
+  líneas con `SupplierVariantId`, y la línea se identifica por ese campo; no pidas `IsLinked` ni `supplier_tenant_id IS NOT NULL`)** y
+  las carga **en otra sentencia** (si la recepción ganó, la orden ya no es `Confirmed` y no sale: `split` no responde
   412). `PurchaseOrder.MoveLinesToVariants` cambia sólo `VariantId` de las líneas de ese origen en esa variante, las deja como no creadas
   y sube `Version` una vez; **una orden `Received` no se toca** (su stock ya entró con esa variante) y Compras **nunca escribe en `wms`**
   ni publica un evento de inventario para «repartir» el stock: se hace con un ajuste en Bodega. «La recepción empezó» es que la orden

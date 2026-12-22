@@ -198,7 +198,7 @@ internal sealed class PurchaseOrderRepository(PurchasesDbContext dbContext) : IP
     }
 
     // Dos sentencias, en este orden y por esta razón (tarjeta 619):
-    // 1. Las filas de las órdenes Confirmed vinculadas con esa variante, FOR UPDATE OF o y en orden de id. Si una fila cambia de estado
+    // 1. Las filas de las órdenes Confirmed con esa variante (también las del mayorista ya eliminado: la línea se identifica por supplier_variant_id), FOR UPDATE OF o y en orden de id. Si una fila cambia de estado
     //    mientras se espera, PostgreSQL vuelve a evaluar el WHERE con la versión nueva y la descarta: la recepción que ganó no sale.
     // 2. Las órdenes con sus líneas, aparte: traerlas en la sentencia del FOR UPDATE leería las de antes de la espera.
     public async Task<IReadOnlyList<PurchaseOrder>> ListConfirmedByVariantForUpdateAsync(
@@ -216,7 +216,7 @@ internal sealed class PurchaseOrderRepository(PurchasesDbContext dbContext) : IP
                 $"""
                  SELECT o.id AS "Id", o.created_at AS "CreatedAt"
                  FROM purchases.purchase_orders o
-                 WHERE o.tenant_id = {tenantId} AND o.status = 'Confirmed' AND o.supplier_tenant_id IS NOT NULL
+                 WHERE o.tenant_id = {tenantId} AND o.status = 'Confirmed'
                    AND EXISTS (SELECT 1 FROM purchases.purchase_order_lines l
                                WHERE l.order_id = o.id AND l.variant_id = {variantId} AND l.supplier_variant_id IS NOT NULL)
                  ORDER BY o.id

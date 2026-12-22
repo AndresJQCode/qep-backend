@@ -266,6 +266,23 @@ public sealed class ProductReviewPersistenceTests(SharedPurchasesHost host) : IC
         Assert.Equal(2, orders.Single(order => order.Id.Value == first).Lines.Count);
     }
 
+    // G-1: el mayorista se eliminó (supplier_tenant_id en null) y la orden conserva estado y líneas: también se bloquea y se lista.
+    [Fact]
+    public async Task AConfirmedOrderWhoseWholesalerWasReleasedIsLocked()
+    {
+        using var scenario = await NewScenarioAsync(Factory);
+        var released = await SeedOrderAsync(
+            scenario.TenantId, scenario.SupplierId, Now, "Confirmed", "COP", new SeedLine(Guid.CreateVersion7(), scenario.VariantA));
+        await ExecuteAsync(Factory, $"UPDATE purchases.purchase_orders SET supplier_tenant_id = NULL, linked_order_id = NULL WHERE id = {released}");
+        var isLocked = false;
+
+        var orders = await LockedOrdersAsync(scenario.TenantId, scenario.VariantA, async () => isLocked = await IsLockedAsync(released));
+
+        Assert.Equal([released], orders.Select(order => order.Id.Value));
+        Assert.Null(orders.Single().SupplierTenantId);
+        Assert.True(isLocked);
+    }
+
     // Con la fila bloqueada por quien recibe, esta espera; cuando la recepción gana, la orden ya no es Confirmed y no sale.
     [Fact]
     public async Task AnOrderReceivedWhileWaitingIsLeftOut()
