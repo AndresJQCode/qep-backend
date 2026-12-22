@@ -141,6 +141,15 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
                 "The charge number was taken while the charge was being saved.",
                 exception);
         }
+        // Dos quitas de la exigencia del anticipo a la vez sobre el mismo proyecto: la comprobación previa del handler no las separa, la llave
+        // primaria sí. La segunda ya no encuentra nada pendiente.
+        catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.AdvanceWaiverPrimaryKey))
+        {
+            throw new ProjectsDomainException(
+                ProjectsErrorCodes.AdvanceNotPending,
+                "The advance requirement of this project was already waived.",
+                exception);
+        }
         catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.ProjectQuotationIndex))
         {
             // Dos creaciones a la vez sobre la misma cotización: la comprobación previa de Application no las separa, el índice único sí.
@@ -178,6 +187,31 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
                     ["Roles"] = ["Uno de los roles tiene un identificador que ya está en uso."],
                 });
         }
+        // Al final, para no tapar las ramas por nombre de índice. Un interbloqueo o una falla de serialización no llegan como
+        // DbUpdateException: la estrategia de ejecución de Npgsql los envuelve en InvalidOperationException (falla transitoria). Es una
+        // carrera de escritura (412), no un error del servidor; esta unidad de trabajo no sabe si ya hay un ganador que nombrar.
+        catch (Exception exception) when (IsWriteRace(exception))
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict",
+                "The project changed while the operation was being committed.",
+                exception);
+        }
+    }
+
+    /// <summary>Un interbloqueo (<c>40P01</c>) o una falla de serialización (<c>40001</c>) en cualquier punto de la cadena de excepciones.
+    /// Réplica de <c>AutomationsUnitOfWork.IsWriteRace</c>: los módulos no se ven entre sí.</summary>
+    internal static bool IsWriteRace(Exception exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is PostgresException { SqlState: PostgresErrorCodes.DeadlockDetected or PostgresErrorCodes.SerializationFailure })
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool IsUniqueViolationOf(DbUpdateException exception, string indexName) =>

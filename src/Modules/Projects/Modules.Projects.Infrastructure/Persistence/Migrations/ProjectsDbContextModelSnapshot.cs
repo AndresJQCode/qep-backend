@@ -216,6 +216,32 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                     b.ToTable("projects", "projects");
                 });
 
+            modelBuilder.Entity("Modules.Projects.Domain.ProjectAdvanceWaiver", b =>
+                {
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_id");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("WaivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("waived_at");
+
+                    b.HasKey("ProjectId")
+                        .HasName("PK_project_advance_waivers");
+
+                    b.ToTable("project_advance_waivers", "projects");
+                });
+
             modelBuilder.Entity("Modules.Projects.Domain.ProjectCharge", b =>
                 {
                     b.Property<Guid>("Id")
@@ -879,6 +905,15 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                     b.HasOne("Modules.Projects.Domain.ProjectStory", null)
                         .WithMany("Criteria")
                         .HasForeignKey("StoryId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Projects.Domain.ProjectAdvanceWaiver", b =>
+                {
+                    b.HasOne("Modules.Projects.Domain.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

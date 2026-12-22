@@ -35,5 +35,17 @@ internal sealed class ProjectChargeRepository(ProjectsDbContext dbContext) : IPr
             .OrderByDescending(charge => charge.Number)
             .FirstOrDefaultAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<ProjectPaidMilestone>> ListPaidMilestonesAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken) =>
+        await dbContext.Charges
+            .AsNoTracking()
+            .Where(charge => charge.TenantId == tenantId
+                && projectIds.Contains(charge.ProjectId)
+                && charge.Status == ProjectChargeStatus.Paid
+                && charge.MilestoneId != null)
+            .Select(charge => new ProjectPaidMilestone(charge.ProjectId, charge.MilestoneId!.Value))
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
     public void Add(ProjectCharge charge) => dbContext.Charges.Add(charge);
 }

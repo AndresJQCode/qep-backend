@@ -67,7 +67,8 @@ public sealed class ProjectStoriesHandlerTests
             _audit,
             new MoveProjectStoryValidator(),
             new ProjectsCaller(new FakeMembershipDirectory(Lina), _context),
-            Composer());
+            Composer(),
+            TestAdvanceReader.Create());
 
     private static UpdateProjectStoryRequest SameStoryWith(string title, Guid? assignee, IReadOnlyList<AcceptanceCriterionRequest> criteria) =>
         new(title, null, assignee, null, null, criteria);

@@ -284,11 +284,8 @@ public sealed class PublicProjectApprovalApiTests(SharedQuotationsHost sharedHos
         Assert.Equal("Approved", (await JsonOfAsync(lookup, HttpStatusCode.OK)).GetProperty("state").GetString());
     }
 
-    // Un token del formato de hoy (bytes 0xE0..0xFF, con `-` y `_`) y su SHA-256, calculados fuera de QEP: un enlace emitido antes de
-    // compartir el código de los tokens sigue abriendo y aprobando. Los literales no se tocan al mover el código.
-    private const string IssuedBeforeToken = "4OHi4-Tl5ufo6err7O3u7_Dx8vP09fb3-Pn6-_z9_v8";
-    private const string IssuedBeforeTokenSha256 = "d90bad97384181273203dd0f8cc30e16a817bef7a51b026eb6bf0a7fcba3312a";
-
+    // Un enlace emitido antes de compartir el código de los tokens sigue abriendo y aprobando. El token y su SHA-256 son literales
+    // (IssuedPublicLinkToken, una sola copia con las pruebas de Soporte y de PublicLinkTokens): no se tocan al mover el código.
     [Fact]
     public async Task ALinkIssuedBeforeTheSharedCodeStillOpensAndApproves()
     {
@@ -300,13 +297,13 @@ public sealed class PublicProjectApprovalApiTests(SharedQuotationsHost sharedHos
             1,
             await ExecuteSqlAsync(
                 setup.Factory,
-                $"UPDATE quotations.project_approval_links SET token_hash = decode('{IssuedBeforeTokenSha256}', 'hex') WHERE quotation_id = '{sent.Quotation.Id}'"));
+                $"UPDATE quotations.project_approval_links SET token_hash = decode('{IssuedPublicLinkToken.TokenSha256}', 'hex') WHERE quotation_id = '{sent.Quotation.Id}'"));
         using var client = PublicClient(setup.Factory);
 
-        using var lookup = await LookupAsync(client, sent.Slug, IssuedBeforeToken);
+        using var lookup = await LookupAsync(client, sent.Slug, IssuedPublicLinkToken.Token);
 
         Assert.Equal("Open", (await JsonOfAsync(lookup, HttpStatusCode.OK)).GetProperty("state").GetString());
-        using var approve = await PublicApproveAsync(client, sent.Slug, IssuedBeforeToken);
+        using var approve = await PublicApproveAsync(client, sent.Slug, IssuedPublicLinkToken.Token);
         Assert.Equal("Approved", (await JsonOfAsync(approve, HttpStatusCode.OK)).GetProperty("state").GetString());
     }
 

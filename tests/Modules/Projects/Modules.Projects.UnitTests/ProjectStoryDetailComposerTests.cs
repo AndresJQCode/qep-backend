@@ -43,7 +43,7 @@ public sealed class ProjectStoryDetailComposerTests
             Lina,
             Now);
         var story = project.Stories[0];
-        project.MoveStory(story.Id, StoryColumn.InProgress, Lina, Now.AddMinutes(1));
+        project.MoveStory(story.Id, StoryColumn.InProgress, false, Lina, Now.AddMinutes(1));
         project.EditStory(
             story.Id,
             Walter,

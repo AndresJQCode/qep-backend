@@ -3,6 +3,11 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-22 — **Proyectos bloquea «En progreso» mientras no se pague el anticipo (638): 422 `projects.project.advance_unpaid` al mover, `advanceHold` en el tablero, `waitingAdvance` en la lista y `POST …/advance-requirement/waive` para quitar la exigencia con motivo.**
+  El estado se calcula al leer; migración aditiva `AddProjectAdvanceWaivers`; rama `feature/project-advance-block-638`, tarjeta https://trello.com/c/3CKOJYZ7.
+- 2026-12-22 — **Projects traduce el interbloqueo (`40P01`) y el fallo de serialización (`40001`) al guardar: 412 `concurrency.conflict`, o 409 `quotation_has_project` con el `projectId` si ya hay ganador, en vez de 500.** Causa del 500 intermitente original sin confirmar; sin migración; rama `fix/two-creations-409-682`, tarjeta https://trello.com/c/47bOcMKv.
+- 2026-12-22 — **Soporte deja de repetir el código del token de las encuestas (684): `SupportSurveySender` y `SupportPublicSurveys` llaman a `PublicLinkTokens`, y el par literal token/hash de las pruebas vive en `tests/Shared/IssuedPublicLinkToken.cs`.**
+  Sin cambio de contrato, migración ni ruta; los enlaces ya enviados siguen abriendo (prueba con token y hash literales); rama `chore/survey-tokens-684`, tarjeta https://trello.com/c/8L5h54OG.
 - 2026-12-22 — **Proyectos cierra la deuda del plan de cobro (631): hito y soporte comparten `ProjectBillingAmountsDto` y el disparador cruza el puerto como el enum `ProjectMilestoneTrigger`, traducido por nombre en `ProjectsBillingPlanSource.TriggerOf`.**
   Sin cambio de JSON, migración ni ruta; dos pruebas HTTP nuevas; rama `chore/project-billing-plan-debt-681`, tarjeta https://trello.com/c/7CA6aWNo.
 - 2026-12-22 — **Compras cierra la deuda de la 615: el costo externo mira el vínculo vigente del proveedor, el alta de mayorista responde `cost_from_wholesaler` antes de la forma del cuerpo, el `DELETE` de un vínculo toma el candado de la variante y `SupplierCost` agrupa costo y moneda.**
