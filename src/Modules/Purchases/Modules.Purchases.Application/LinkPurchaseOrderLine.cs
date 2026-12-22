@@ -201,8 +201,8 @@ public sealed class LinkPurchaseOrderLineHandler(
                 var entry = await CreateProductAsync(command.TenantId, order, line, newProduct.Name!.Trim(), code, now, cancellationToken);
                 variantId = entry.VariantId;
                 created = true;
-                image = entry.ProductId is { } productId && order.SupplierTenantId is { } supplierTenantId
-                    ? new PendingProductImage(command.TenantId, supplierTenantId, supplierVariantId, productId)
+                image = order.SupplierTenantId is { } supplierTenantId
+                    ? new PendingProductImage(command.TenantId, supplierTenantId, supplierVariantId, entry.ProductId)
                     : null;
             }
 

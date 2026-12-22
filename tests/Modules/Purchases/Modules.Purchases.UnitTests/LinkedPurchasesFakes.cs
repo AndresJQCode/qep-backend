@@ -322,7 +322,7 @@ internal sealed class FakePurchasesCatalogWriter : IPurchasesCatalogWriter
 
         var created = Guid.CreateVersion7();
         Existing[draft.Code] = created;
-        return Task.FromResult(new PurchasesCatalogEntry(created, Created: true, ProductId: created));
+        return Task.FromResult(new PurchasesCatalogEntry(created, ProductId: created));
     }
 }
 

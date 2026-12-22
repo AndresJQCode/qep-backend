@@ -133,9 +133,9 @@ public interface IWholesaleOrderIntake
         CancellationToken cancellationToken);
 }
 
-/// <summary>La variante del catálogo propio que se creó (D-18). <c>Created</c> es siempre <c>true</c> y <c>ProductId</c> es el del
-/// producto nuevo, el que recibe la foto del mayorista.</summary>
-public sealed record PurchasesCatalogEntry(Guid VariantId, bool Created, Guid? ProductId);
+/// <summary>La variante del catálogo propio que se creó (D-18) y su producto, el que recibe la foto del mayorista. Siempre es un
+/// producto nuevo: el puerto nunca reutiliza una variante por código (tarjeta 613).</summary>
+public sealed record PurchasesCatalogEntry(Guid VariantId, Guid ProductId);
 
 /// <summary>
 /// La foto de un producto que Compras acaba de crear y falta copiar del catálogo del mayorista (spec 2026-11-21): de qué
