@@ -1,0 +1,142 @@
+using System.Text.Json;
+using Modules.Notifications.Domain;
+using Npgsql;
+using static Modules.Notifications.IntegrationTests.InAppTestSupport;
+using static Modules.Notifications.IntegrationTests.NotificationsDeliveryHarness;
+
+namespace Modules.Notifications.IntegrationTests;
+
+/// <summary>
+/// Spec 2026-12-22 §2 (tarjeta 641): the bell of whoever administers billing when a milestone by date becomes due.
+/// <c>projects.milestone.due.v1</c> is armed the way Projects writes it (no recipients: the consumer resolves them) and drained by the
+/// real consumer with the real adapter of Bootstrapper, so who gets the entry is decided by the real roles of Tenancy and Authorization.
+/// The key of the entry is the charge, never the message.
+/// </summary>
+public sealed class InAppProjectMilestoneDueTests
+{
+    private const string Consumer = "notifications.in-app.projects";
+    private const string DueEvent = "projects.milestone.due.v1";
+
+    private static IEnumerable<string> KeysOf(JsonElement data) =>
+        data.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal);
+
+    private static string DuePayload(
+        Guid tenantId, Guid chargeId, Guid? projectId = null, Guid? milestoneId = null, string milestoneName = "Cierre") =>
+        JsonSerializer.Serialize(new
+        {
+            tenantId,
+            projectId = projectId ?? Guid.CreateVersion7(),
+            projectName = "Portal de pacientes",
+            milestoneId = milestoneId ?? Guid.CreateVersion7(),
+            milestoneName,
+            chargeId,
+            dueOn = "2027-03-31",
+            occurredAt = DateTimeOffset.UtcNow,
+        });
+
+    /// <summary>A role of the company (a row of <c>authorization.roles</c>) that grants only what is given.</summary>
+    private static async Task SeedRoleAsync(string connectionString, Guid tenantId, string key, params string[] permissions)
+    {
+        await ExecuteAsync(
+            connectionString,
+            """
+            INSERT INTO "authorization".roles (id, tenant_id, key, display_name, description, version, created_at, updated_at, permissions)
+            VALUES (@id, @tenant, @key, @key, 'Rol de la prueba', 1, now(), now(), @permissions)
+            """,
+            command =>
+            {
+                command.Parameters.AddWithValue("id", Guid.CreateVersion7());
+                command.Parameters.AddWithValue("tenant", tenantId);
+                command.Parameters.AddWithValue("key", key);
+                command.Parameters.AddWithValue("permissions", permissions);
+            });
+    }
+
+    private static Task SetMembershipAsync(string connectionString, Guid memberId, string role, string state) =>
+        ExecuteAsync(
+            connectionString,
+            "UPDATE tenancy.memberships SET roles = ARRAY[@role]::text[], state = @state WHERE id = @id",
+            command =>
+            {
+                command.Parameters.AddWithValue("id", memberId);
+                command.Parameters.AddWithValue("role", role);
+                command.Parameters.AddWithValue("state", state);
+            });
+
+    private static async Task ExecuteAsync(string connectionString, string sql, Action<NpgsqlCommand> bind)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = new NpgsqlCommand(sql, connection);
+        bind(command);
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+    }
+
+    // CA-1: the owner (admin) and a member whose own role grants projects.billing.manage; not an advisor, not a suspended or removed
+    // membership even with the admin role.
+    [Fact]
+    public async Task EveryActiveMemberWhoManagesBillingGetsOneEntryAndNobodyElse()
+    {
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        var publisher = new RecordingMemberPublisher();
+        using var factory = NewFactory(connectionString, publisher);
+        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var owner = await MemberIdOfAsync(connectionString, tenantId, ownerUserId);
+        await SeedRoleAsync(connectionString, tenantId, "cobranza", "projects.billing.manage");
+        var (billing, _) = await SeedMemberAsync(connectionString, tenantId, "Cobranza");
+        await SetMembershipAsync(connectionString, billing, "cobranza", "Active");
+        await SeedMemberAsync(connectionString, tenantId, "Asesora");
+        var (suspended, _) = await SeedMemberAsync(connectionString, tenantId, "Suspendido");
+        await SetMembershipAsync(connectionString, suspended, "admin", "Suspended");
+        var (removed, _) = await SeedMemberAsync(connectionString, tenantId, "Retirado");
+        await SetMembershipAsync(connectionString, removed, "admin", "Removed");
+        var chargeId = Guid.CreateVersion7();
+        var projectId = Guid.CreateVersion7();
+        var milestoneId = Guid.CreateVersion7();
+        var messageId = await InsertOutboxAsync(
+            connectionString, DueEvent, DuePayload(tenantId, chargeId, projectId, milestoneId));
+
+        await DrainAsync(factory, Consumer);
+
+        var entries = await EntriesAsync(connectionString, tenantId);
+        Assert.Equal(new[] { owner, billing }.Order(), entries.Select(entry => entry.MemberId).Order());
+        Assert.All(entries, entry =>
+        {
+            Assert.Equal(nameof(InAppNotificationKind.ProjectMilestoneDue), entry.Kind);
+            Assert.Equal(chargeId, entry.ResourceId);
+            Assert.Equal(["chargeId", "dueOn", "milestoneId", "milestoneName", "projectId", "projectName"], KeysOf(entry.Data));
+            Assert.Equal(chargeId, entry.Data.GetProperty("chargeId").GetGuid());
+            Assert.Equal("2027-03-31", entry.Data.GetProperty("dueOn").GetString());
+            Assert.Equal(milestoneId, entry.Data.GetProperty("milestoneId").GetGuid());
+            Assert.Equal("Cierre", entry.Data.GetProperty("milestoneName").GetString());
+            Assert.Equal(projectId, entry.Data.GetProperty("projectId").GetGuid());
+            Assert.Equal("Portal de pacientes", entry.Data.GetProperty("projectName").GetString());
+            Assert.Equal($"project-milestone-due:{chargeId:D}", entry.DedupeKey);
+            Assert.Equal(messageId, entry.SourceMessageId);
+        });
+        Assert.Equal(
+            new[] { owner, billing }.Order(),
+            publisher.Published.Select(notice => notice.MemberId).Order());
+        Assert.All(publisher.Published, notice => Assert.Equal((tenantId, "notificationsChanged"), (notice.TenantId, notice.Kind)));
+    }
+
+    [Fact]
+    public async Task WithNobodyToTellTheMessageIsProcessedWithNoEntry()
+    {
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        var publisher = new RecordingMemberPublisher();
+        using var factory = NewFactory(connectionString, publisher);
+        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var owner = await MemberIdOfAsync(connectionString, tenantId, ownerUserId);
+        await SetMembershipAsync(connectionString, owner, "advisor", "Active");
+        var messageId = await InsertOutboxAsync(connectionString, DueEvent, DuePayload(tenantId, Guid.CreateVersion7()));
+
+        await DrainAsync(factory, Consumer);
+
+        Assert.Empty(await EntriesAsync(connectionString, tenantId));
+        Assert.Empty(publisher.Published);
+        Assert.NotNull((await FindInboxAsync(connectionString, Consumer, messageId))!.ProcessedAt);
+    }
+}
