@@ -90,5 +90,9 @@ public static class ProjectsErrorCodes
     /// <c>chargeId</c>) e Infrastructure (el índice de la carrera).</summary>
     public const string ChargeDraftOpen = "projects.charge.draft_open";
 
+    /// <summary>422: la empresa o la cuenta de cobro no sirven (tarjeta 650). Lo usan Application (la consulta de la empresa) e Infrastructure
+    /// (la carrera con el borrado de la empresa).</summary>
+    public const string BillingCompanyInvalid = "projects.billing.company_invalid";
+
     public const string ValidationFailed = "validation.failed";
 }

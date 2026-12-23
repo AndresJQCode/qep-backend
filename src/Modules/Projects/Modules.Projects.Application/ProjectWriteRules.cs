@@ -68,4 +68,14 @@ public static class ProjectWriteRules
         {
             ["QuotationId"] = ["El cliente de esta cotización no está disponible."],
         });
+
+    /// <summary>422 <c>company_invalid</c> en <c>billingCompanyId</c> (tarjeta 650): la empresa no existe en este espacio de trabajo o se está
+    /// eligiendo una inactiva. Público porque Infrastructure lo usa cuando el borrado de la empresa gana la carrera.</summary>
+    public static ProjectsDomainException BillingCompanyInvalid() => new(
+        ProjectsErrorCodes.BillingCompanyInvalid,
+        "The billing company does not exist in this tenant or cannot be chosen.",
+        new Dictionary<string, string[]>(StringComparer.Ordinal)
+        {
+            ["BillingCompanyId"] = ["Esa empresa no está disponible; elige otra."],
+        });
 }
