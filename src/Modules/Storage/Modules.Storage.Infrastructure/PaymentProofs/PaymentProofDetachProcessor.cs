@@ -279,10 +279,10 @@ internal sealed partial class PaymentProofDetachProcessor(
     // exigiera por referencia un mismo PaymentProof podía tener varias copias, una por adjunto. La clave que
     // trae el evento es la de un adjunto que ningún comprobante conserva (Quotations lo garantiza en la
     // misma transacción), así que, si es distinta de la del archivo, esa copia se borra aunque el archivo
-    // se quede —retenido, ya purgado o en otro estado— o que ya no tenga fila (<c>registeredKey</c> nulo).
-    // Antes se consulta a las sondas de claves públicas,
-    // por si otra cosa la usa, y sin ninguna sonda no se borra: falla cerrado, igual que la reconciliación
-    // (D12), que después la recoge. La clave del propio archivo no se toca acá: es la de su purga.
+    // se quede (retenido, ya purgado o en otro estado) y también si ya no tiene fila (`registeredKey` nulo).
+    // Antes se consulta a las sondas de claves públicas, por si otra cosa la usa, y sin ninguna sonda no se
+    // borra: falla cerrado, igual que la reconciliación (D12), que después la recoge. La clave del propio
+    // archivo no se toca acá: es la de su purga.
     private async Task DeleteExtraAttachmentCopyAsync(
         StorageOutboxMessage record,
         Guid tenantId,
