@@ -184,7 +184,7 @@ public static class MultiReplicaInventory
         new("Modules.Customers.Infrastructure.Phones.CustomerPhoneBackfillWorker", WorkerClassification.Idempotent,
             "Modules/Customers/Modules.Customers.Infrastructure/Phones/CustomerPhoneBackfillWorker.cs:11-13 — recalcula phone_e164 donde es NULL; el resultado es determinista"),
         new("Modules.Storage.Infrastructure.ObjectStorage.StagingCleanupWorker", WorkerClassification.Idempotent,
-            "Modules/Storage/Modules.Storage.Infrastructure/ObjectStorage/StagingCleanupProcessor.cs:81-87 — borrado por corte de edad; borrar en R2 lo que ya no está no falla"),
+            "Modules/Storage/Modules.Storage.Infrastructure/ObjectStorage/StagingCleanupProcessor.cs:86-92 — borrado por corte de edad; borrar en R2 lo que ya no está no falla"),
         new("Modules.Storage.Infrastructure.PaymentProofs.PaymentProofOrphanCleanupWorker", WorkerClassification.Idempotent,
             "Modules/Storage/Modules.Storage.Infrastructure/PaymentProofs/PaymentProofOrphanCleanupProcessor.cs:105-143 — borrado de huérfanos por corte de edad, cada 24 h"),
         new("Modules.Messaging.Infrastructure.Webhook.WebhookPurgeWorker", WorkerClassification.Idempotent,

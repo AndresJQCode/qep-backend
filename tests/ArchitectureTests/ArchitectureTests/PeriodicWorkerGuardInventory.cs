@@ -160,9 +160,7 @@ public static class PeriodicWorkerGuardInventory
             GuardAnswer.Gap(UndecidedCard)),
         new("Modules.Quotations.Infrastructure.Retention.OrderBrowserIpPurgeWorker", GuardAnswer.NotNeeded(Retention), GuardAnswer.NotNeeded(Retention)),
         new("Modules.Storage.Infrastructure.ObjectStorage.StagingCleanupWorker",
-            GuardAnswer.Gap(
-                "StagingCleanupProcessor purga adjuntos de Soporte y comprobantes sin vincular y publica auditoría (storage.file.purged) con el tenant, "
-                + "con la eliminación pedida. " + GapCard),
+            GuardAnswer.AppliedBy(Deletion, "Modules.Storage.Infrastructure.ObjectStorage.StagingCleanupProcessor"),
             GuardAnswer.NotNeeded("Retención: borra por edad lo que quedó en el área de paso; no depende de un módulo.")),
         new("Modules.Storage.Infrastructure.PaymentProofs.PaymentProofMoveWorker",
             // El movimiento pregunta. El retiro (PaymentProofDetachProcessor, mismo worker) está eximido: ejecuta algo que Quotations ya
@@ -211,7 +209,6 @@ public static class PeriodicWorkerGuardInventory
         "Modules.Notifications.Infrastructure.HrBirthdays.HrBirthdayDeliveryWorker:module",
         "Modules.Notifications.Infrastructure.TaskNotices.TaskNoticeEscalationWorker:module",
         "Modules.Quotations.Infrastructure.Expiration.QuotationExpirationWorker:module",
-        "Modules.Storage.Infrastructure.ObjectStorage.StagingCleanupWorker:deletion",
         "Modules.Storage.Infrastructure.ProductImages.ProductImageReleaseWorker:deletion",
         "Modules.Storage.Infrastructure.UnreferencedFiles.UnreferencedFileSweepWorker:deletion",
     };
