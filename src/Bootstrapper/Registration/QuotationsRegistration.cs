@@ -82,6 +82,10 @@ internal static class QuotationsRegistration
         services.AddScoped<
             ICommandHandler<VoidQuotationCommand, QuotationDto>,
             VoidQuotationHandler>();
+        // Tarjeta 604: eliminar una cotización en borrador (borrado lógico). Sin esta línea compila y la ruta responde 500.
+        services.AddScoped<
+            ICommandHandler<DeleteQuotationCommand, bool>,
+            DeleteQuotationHandler>();
         services.AddScoped<
             ICommandHandler<ExportQuotationPdfCommand, QuotationPdfExportDto>,
             ExportQuotationPdfHandler>();
@@ -115,6 +119,8 @@ internal static class QuotationsRegistration
         services.AddScoped<ICommandHandler<PrepareOrderCommand, OrderDto>, PrepareOrderHandler>();
         // Spec WMS T7 §5.6: lo que hace el empaque terminado del WMS (lo usa QuotationsWmsEventsProcessor).
         services.AddScoped<WmsOrderPackedApplier>();
+        // Spec 2026-12-15 (CA-3): lo que hace la reasignación de la tarea de estimación en Soporte (lo usa QuotationsSupportEventsProcessor).
+        services.AddScoped<ProjectEstimationTaskReassignedApplier>();
         // Mayorista fase 3 (D-1, D-2): aprobar el pedido de un distribuidor.
         services.AddScoped<ICommandHandler<ApproveWholesaleOrderCommand, OrderDto>, ApproveWholesaleOrderHandler>();
         services.AddScoped<ICommandHandler<UndoOrderPreparationCommand, OrderDto>, UndoOrderPreparationHandler>();
@@ -173,9 +179,9 @@ internal static class QuotationsRegistration
         // consume; ningún consumidor referencia Modules.Quotations.Application.
         services.AddScoped<IExternalOrderWriter, ExternalOrderService>();
         // Spec 2026-11-18 §5.5: el pedido visto por un facturador externo (Siigo) y la pregunta «¿hay una factura externa abierta?» que
-        // la marca manual hace antes de marcar. Quotations declara los dos puertos; el segundo lo implementa Bootstrapper sobre siigo.invoices.
+        // la marca manual hace antes de marcar. Quotations declara los dos puertos; el segundo lo implementa Bootstrapper sobre invoicing.invoices.
         services.AddScoped<IExternalOrderInvoicing, ExternalOrderInvoicingService>();
-        services.AddScoped<IExternalInvoiceStatus, SiigoOpenInvoiceCheck>();
+        services.AddScoped<IExternalInvoiceStatus, InvoicingOpenInvoiceCheck>();
         // Spec 2026-11-21 §5.7: el pedido visto por una transportadora externa (Coordinadora). Sólo lectura: el pedido no cambia por tener guía.
         services.AddScoped<IExternalOrderShipping, ExternalOrderShippingService>();
         // Spec 2026-10-29 §8.3: el borrador de cotización sin sesión que pide un agente IA (create_quotation_draft); Ai lo
@@ -234,6 +240,103 @@ internal static class QuotationsRegistration
         services.AddScoped<ICommandHandler<SetFreightTaxRateCommand, CarrierSettingsDto>, SetFreightTaxRateHandler>();
         services.AddScoped<ICommandHandler<SetFreightChargeModesCommand, CarrierSettingsDto>, SetFreightChargeModesHandler>();
         services.AddScoped<IQueryHandler<GetShippingOptionsQuery, ShippingOptionsDto>, GetShippingOptionsHandler>();
+        // Spec 2026-12-15 §2: la cotización de proyecto con plan, en las rutas de Proyectos. A mano, como el resto: un handler que falte
+        // compila, mapea su endpoint y responde 500. Los validadores entran con AddValidatorsFromAssemblyContaining de abajo.
+        services.AddScoped<
+            ICommandHandler<CreateProjectQuotationCommand, ProjectQuotationDto>,
+            CreateProjectQuotationHandler>();
+        services.AddScoped<
+            IQueryHandler<GetProjectQuotationQuery, ProjectQuotationDto>,
+            GetProjectQuotationHandler>();
+        services.AddScoped<
+            ICommandHandler<UpdateProjectQuotationCommand, ProjectQuotationDto>,
+            UpdateProjectQuotationHandler>();
+        services.AddScoped<
+            IQueryHandler<ListProjectQuotationsQuery, ProjectQuotationPage>,
+            ListProjectQuotationsHandler>();
+        services.AddScoped<
+            ICommandHandler<SaveProjectScopeCommand, ProjectQuotationDto>,
+            SaveProjectScopeHandler>();
+        services.AddScoped<
+            ICommandHandler<SubmitProjectScopeCommand, ProjectQuotationDto>,
+            SubmitProjectScopeHandler>();
+        services.AddScoped<
+            ICommandHandler<ReturnProjectToEstimationCommand, ProjectQuotationDto>,
+            ReturnProjectToEstimationHandler>();
+        services.AddScoped<
+            ICommandHandler<VoidProjectQuotationCommand, ProjectQuotationDto>,
+            VoidProjectQuotationHandler>();
+        services.AddScoped<
+            IQueryHandler<ListProjectQuotationHistoryQuery, IReadOnlyList<QuotationHistoryEntryDto>>,
+            ListProjectQuotationHistoryHandler>();
+        // El precio del líder, su vista previa y «lista para enviar» (spec 2026-12-15 de precio).
+        services.AddScoped<
+            ICommandHandler<SaveProjectPricingCommand, ProjectQuotationDto>,
+            SaveProjectPricingHandler>();
+        services.AddScoped<
+            IQueryHandler<PreviewProjectPricingQuery, ProjectPlanPricingDto>,
+            PreviewProjectPricingHandler>();
+        services.AddScoped<
+            ICommandHandler<MarkProjectReadyCommand, ProjectQuotationDto>,
+            MarkProjectReadyHandler>();
+        // Aprobar a mano (spec 2026-12-15 de aprobación).
+        services.AddScoped<
+            ICommandHandler<ApproveProjectQuotationCommand, ProjectQuotationDto>,
+            ApproveProjectQuotationHandler>();
+        services.AddScoped<
+            IQueryHandler<PreviewProjectApprovalQuery, ProjectPlanPricingDto>,
+            PreviewProjectApprovalHandler>();
+        // Enviar o reenviar por correo, con el enlace de aprobación del cliente (spec 2026-12-15 de envío).
+        services.AddScoped<
+            ICommandHandler<SendProjectQuotationCommand, ProjectQuotationDto>,
+            SendProjectQuotationHandler>();
+        // La página pública del cliente (spec 2026-12-15 de envío): consultar y aprobar por el enlace del correo, sin sesión.
+        services.AddScoped<ProjectPublicResolver>();
+        services.AddScoped<PublicProjectApprovals>();
+        services.AddScoped<
+            IQueryHandler<LookupPublicProjectQuotationQuery, PublicProjectQuotationDto>,
+            LookupPublicProjectQuotationHandler>();
+        services.AddScoped<
+            ICommandHandler<ApprovePublicProjectQuotationCommand, PublicProjectQuotationDto>,
+            ApprovePublicProjectQuotationHandler>();
+        // El total que ve el cliente al marcar fases opcionales, sin escribir (tarjeta 529).
+        services.AddScoped<
+            IQueryHandler<PreviewPublicProjectQuotationQuery, PublicProjectQuotationPreviewDto>,
+            PreviewPublicProjectQuotationHandler>();
+        // Lo que ve el cliente y su PDF (spec 2026-12-15 de precio).
+        services.AddScoped<
+            IQueryHandler<GetProjectClientViewQuery, ProjectClientViewDto>,
+            GetProjectClientViewHandler>();
+        services.AddScoped<
+            ICommandHandler<SaveProjectClientViewCommand, ProjectClientViewDto>,
+            SaveProjectClientViewHandler>();
+        services.AddScoped<
+            ICommandHandler<ExportProjectQuotationPdfCommand, QuotationPdfExportDto>,
+            ExportProjectQuotationPdfHandler>();
+        // Las tareas que se generan desde la cotización (spec 2026-12-15 §2): se leen y se radican por IProjectQuotationTasks.
+        services.AddScoped<
+            IQueryHandler<ListProjectQuotationTasksQuery, ProjectQuotationTasksDto>,
+            ListProjectQuotationTasksHandler>();
+        services.AddScoped<
+            ICommandHandler<CreateProjectQuotationTaskCommand, ProjectQuotationTaskDto>,
+            CreateProjectQuotationTaskHandler>();
+        // Los comentarios del hilo y sus archivos (D-14).
+        services.AddScoped<
+            IQueryHandler<ListProjectCommentsQuery, IReadOnlyList<ProjectQuotationCommentDto>>,
+            ListProjectCommentsHandler>();
+        services.AddScoped<
+            ICommandHandler<AddProjectCommentCommand, ProjectQuotationCommentDto>,
+            AddProjectCommentHandler>();
+        services.AddScoped<
+            ICommandHandler<OpenProjectCommentAttachmentCommand, ProjectCommentAttachmentSessionDto>,
+            OpenProjectCommentAttachmentHandler>();
+        services.AddScoped<
+            ICommandHandler<CompleteProjectCommentAttachmentCommand, ProjectCommentAttachmentStatusDto>,
+            CompleteProjectCommentAttachmentHandler>();
+        services.AddScoped<
+            IQueryHandler<GetProjectCommentFileDownloadQuery, ProjectCommentDownloadDto>,
+            GetProjectCommentFileDownloadHandler>();
+        services.AddScoped<ProjectQuotationComposer>();
         services.AddValidatorsFromAssemblyContaining<CreateQuotationValidator>();
         return services;
     }
@@ -246,6 +349,12 @@ internal static class QuotationsRegistration
         services.AddScoped<IExternalOrderDeliveryCheck, ExternalOrderDeliveryCheck>();
         // El pedido congela el mismo costo con su propio puerto (spec costo de producto §4.3); mismo adaptador.
         services.AddScoped<IOrderVariantCostLookup, CatalogVariantCostLookup>();
+
+        // Spec 2026-12-15 de envío: la cotización de proyecto al cliente por correo, el enlace de aprobación sobre la base de la SPA y
+        // el logo público de la página del cliente, sobre Notifications, Tenancy y Storage, que Quotations no ve.
+        services.AddScoped<IProjectQuotationEmail, ProjectQuotationEmailSender>();
+        services.AddScoped<IProjectApprovalUrls, ProjectApprovalUrls>();
+        services.AddScoped<IProjectQuotationBranding, ProjectQuotationBranding>();
 
         // Y entre `quotations` y `storage`, para el Excel de las exportaciones asíncronas.
         services.AddScoped<IExportFileStorage, ExportFileStorage>();
@@ -262,8 +371,24 @@ internal static class QuotationsRegistration
         // lo impide a proposito — y el composition root cablea los puertos que declara
         // `quotations` contra los repositorios que ya registraron AddCustomersInfrastructure y
         // AddCatalogInfrastructure.
+        // El cliente y la empresa que leen los adaptadores de abajo se memoizan por request en un solo lugar: sin él, la
+        // misma fila viaja una vez por adaptador.
+        services.AddScoped<QuotationRequestMemo>();
         services.AddScoped<IQuotationCustomerLookup, QuotationCustomerLookup>();
         services.AddScoped<IQuotationAdvisorLookup, QuotationAdvisorLookup>();
+        // Spec 2026-12-15 §2: los roles y las tarifas de Proyectos para estimar y sugerir (Quotations no referencia Projects), y la regla
+        // «miembro elegible de Proyectos» (spec 2026-12-19) para el líder y el estimador, en `QuotationProjectMembers`.
+        services.AddScoped<IProjectRoleDirectory, ProjectRoleDirectory>();
+        // Tarjeta 575, D-3: el proyecto que nació de la cotización, para el detalle (Quotations no referencia Projects).
+        services.AddScoped<IQuotationProjectLookup, QuotationProjectLookup>();
+        // Spec 2026-12-15 de precio: los tipos de servicio de Proyectos para facturar cada ítem (Quotations no referencia Projects).
+        services.AddScoped<IProjectServiceTypeDirectory, ProjectServiceTypeDirectory>();
+        // Spec 2026-12-15 §2: las tareas de una cotización de proyecto sobre el motor de Soporte (Quotations no referencia Support).
+        services.AddScoped<IProjectQuotationTasks, ProjectQuotationTasks>();
+        services.AddScoped<IQuotationProjectMembers, QuotationProjectMembers>();
+        // Spec 2026-12-15 §2: los adjuntos de los comentarios de una cotización de proyecto sobre la subida sin miembro de Storage
+        // (Quotations no referencia Storage). El dueño del archivo es la cotización.
+        services.AddScoped<IProjectCommentAttachmentStorage, ProjectCommentAttachmentStorage>();
         services.AddScoped<IQuotationProductLookup, QuotationProductLookup>();
         services.AddScoped<IQuotationCompanyLookup, QuotationCompanyLookup>();
         // Mismo patron (CAT-05) entre `quotations` y `geography`: resuelve la ciudad de una parte

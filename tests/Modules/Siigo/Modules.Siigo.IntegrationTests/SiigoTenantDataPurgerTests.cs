@@ -7,8 +7,8 @@ using static Modules.Siigo.IntegrationTests.SiigoInvoicingHarness;
 namespace Modules.Siigo.IntegrationTests;
 
 /// <summary>
-/// Spec 2026-12-09 §2.3 y D2: el purgador de Siigo deja sin filas la configuración, las tandas y las facturas de la empresa que se
-/// elimina y no toca las de la otra. Se siembra por el mundo de facturación (pedido, vínculos, una tanda con su factura creada en el
+/// Spec 2026-12-09 §2.3 y D2: el purgador de Siigo deja sin filas la configuración de la empresa que se elimina y no toca la de la otra. Las
+/// facturas y las tandas son de Facturación electrónica y las purga su purgador (spec 2026-12-15). Se siembra por el mundo de facturación (pedido, vínculos, una tanda con su factura creada en el
 /// doble <see cref="FakeSiigoApi"/>) con «Enviar a la DIAN» apagado, y se mira la base.
 /// </summary>
 public sealed class SiigoTenantDataPurgerTests
@@ -30,7 +30,7 @@ public sealed class SiigoTenantDataPurgerTests
         var witnessBefore = await TenantDataPurgerRows.OfAsync(connectionString, purger, witness.TenantId);
         var before = await TenantDataPurgerRows.OfAsync(connectionString, purger, world.TenantId);
         // Sin esto la prueba afirmaría ceros sobre tablas que nunca tuvieron filas.
-        foreach (var seeded in new[] { "invoice_batch_items", "invoice_batches", "invoices", "settings", "variant_links" })
+        foreach (var seeded in new[] { "settings", "variant_links" })
         {
             Assert.True(before[seeded] > 0, $"{seeded} was not seeded");
         }
@@ -44,7 +44,7 @@ public sealed class SiigoTenantDataPurgerTests
     }
 
     [Fact]
-    public async Task TheCountIsTheTenantInvoices()
+    public async Task TheCountHasNoInvoicesBecauseInvoicingCountsThem()
     {
         await using var database = await StartDatabaseAsync();
         using var world = await ArrangeAsync(database);
@@ -55,7 +55,7 @@ public sealed class SiigoTenantDataPurgerTests
 
         var counts = await PurgerOf(scope).CountAsync(world.TenantId, Ct);
 
-        Assert.Equal(TenantDataCounts.Zero with { Invoices = 1 }, counts);
+        Assert.Equal(TenantDataCounts.Zero, counts);
     }
 
     private static ITenantDataPurger PurgerOf(IServiceScope scope) =>

@@ -1076,9 +1076,10 @@ public sealed class AgentSessionProcessorTests
         public Task<ModelJob?> FindPendingJobAsync(Guid sessionId, CancellationToken cancellationToken) => Task.FromResult(Pending);
 
         /// <summary>Todas las vivas como candidatas: el corte por sesión lo vuelve a mirar el barrido con el candado.</summary>
-        public Task<IReadOnlyList<AgentSessionRef>> ListIdleAsync(DateTimeOffset now, TimeSpan defaultIdle, int batch, CancellationToken cancellationToken) =>
+        public Task<IReadOnlyList<AgentSessionRef>> ListIdleAsync(
+            DateTimeOffset now, TimeSpan defaultIdle, IReadOnlyCollection<Guid> excludedTenants, int batch, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<AgentSessionRef>>(
-                [.. All.Where(session => session.IsLive).Select(session => new AgentSessionRef(session.TenantId, session.ConversationId))]);
+                [.. All.Where(session => session.IsLive && !excludedTenants.Contains(session.TenantId)).Select(session => new AgentSessionRef(session.TenantId, session.ConversationId))]);
 
         public Task<IReadOnlyList<AgentSessionRef>> ListLiveAsync(Guid tenantId, int batch, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<AgentSessionRef>>(

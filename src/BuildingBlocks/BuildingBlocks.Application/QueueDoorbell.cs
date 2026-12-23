@@ -23,15 +23,15 @@ public static class DoorbellQueues
     /// <summary>Spec 2026-11-17 §5.2: las importaciones de productos de Shopify.</summary>
     public const string ShopifyProducts = "shopify_products";
 
-    /// <summary>Las tandas de facturación con Siigo: un <c>INSERT</c> en <c>siigo.invoice_batch_items</c> timbra.</summary>
-    public const string SiigoInvoice = "siigo_invoice";
+    /// <summary>Las tandas de facturación electrónica: un <c>INSERT</c> en <c>invoicing.invoice_batch_items</c> timbra.</summary>
+    public const string Invoicing = "invoicing";
 
     /// <summary>Spec WMS 2026-11-30 §5.4 y §6.3: el barrido de señal de los operarios (R3) y, con R4, el motor de asignación, que la timbra
     /// al escribir en <c>wms.assignment_wakeups</c>. Hoy nadie timbra: el barrido despierta por su red o por el próximo vencimiento.</summary>
     public const string WmsAssignment = "wms_assignment";
 
     public static IReadOnlyList<string> All { get; } =
-        [Automation, Webhook, ShopifyWebhook, Media, Scheduled, Campaign, Export, Outbox, SupportSurvey, ShopifyProducts, SiigoInvoice, WmsAssignment];
+        [Automation, Webhook, ShopifyWebhook, Media, Scheduled, Campaign, Export, Outbox, SupportSurvey, ShopifyProducts, Invoicing, WmsAssignment];
 
     public static TimeSpan SafetyNet(string queue) => queue switch
     {
@@ -45,7 +45,7 @@ public static class DoorbellQueues
         Outbox => TimeSpan.FromSeconds(30),
         SupportSurvey => TimeSpan.FromSeconds(30),
         ShopifyProducts => TimeSpan.FromSeconds(30),
-        SiigoInvoice => TimeSpan.FromSeconds(30),
+        Invoicing => TimeSpan.FromSeconds(30),
         WmsAssignment => TimeSpan.FromSeconds(15),
         _ => throw new ArgumentOutOfRangeException(nameof(queue), queue, "Unknown doorbell queue."),
     };

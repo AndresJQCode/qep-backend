@@ -317,6 +317,8 @@ public sealed class CustomerDeletionAcrossModulesTests(CustomerDeletionDatabase 
         { "loan+supportTicket", [CustomerDeletionBlockReasons.Loans, CustomerDeletionBlockReasons.SupportTickets] },
         { "appointment", [CustomerDeletionBlockReasons.SchedulingAppointments] },
         { "supportTicket+appointment", [CustomerDeletionBlockReasons.SupportTickets, CustomerDeletionBlockReasons.SchedulingAppointments] },
+        { "project", [CustomerDeletionBlockReasons.Projects] },
+        { "quotation+project", [CustomerDeletionBlockReasons.Quotations, CustomerDeletionBlockReasons.Projects] },
     };
 
     // PD-6 (plan de la Agenda): una cita en cualquier estado bloquea el borrado, también la cancelada o la que ya pasó. Para limpiar
@@ -345,6 +347,36 @@ public sealed class CustomerDeletionAcrossModulesTests(CustomerDeletionDatabase 
         var only = Assert.Single(blockers);
         Assert.Equal(customer, only.Key);
         Assert.Equal([CustomerDeletionBlockReasons.SchedulingAppointments], only.Value);
+    }
+
+    // Tarjeta 604: una cotización eliminada ya no bloquea borrar a su cliente; con otra viva del mismo cliente sí bloquea.
+    [Fact]
+    public async Task ADeletedQuotationDoesNotBlockTheDeletion()
+    {
+        var tenant = Guid.CreateVersion7();
+        var onlyDeleted = await InsertCustomerAsync(tenant, Name, Phone);
+        var alsoLive = await InsertCustomerAsync(tenant, "Con una viva", null);
+        await SeedBlockerAsync(tenant, onlyDeleted, "quotation");
+        await SeedBlockerAsync(tenant, alsoLive, "quotation");
+        await SeedBlockerAsync(tenant, alsoLive, "quotation");
+        await SeedAsync(
+            """
+            UPDATE quotations.quotations SET deleted_at = now()
+            WHERE tenant_id = @tenant AND (client_id = @onlyDeleted
+                OR id = (SELECT id FROM quotations.quotations WHERE tenant_id = @tenant AND client_id = @alsoLive LIMIT 1));
+            """,
+            ("tenant", tenant), ("onlyDeleted", onlyDeleted), ("alsoLive", alsoLive));
+
+        await using var scope = fixture.Services.CreateAsyncScope();
+        var references = scope.ServiceProvider.GetRequiredService<ICustomerDeletionReferences>();
+        await using var transaction = await scope.ServiceProvider.GetRequiredService<ICustomersUnitOfWork>().BeginTransactionAsync(Ct);
+        await references.LockAsync(tenant, [onlyDeleted, alsoLive], Ct);
+
+        var blockers = await references.FindBlockersAsync(tenant, [onlyDeleted, alsoLive], Ct);
+
+        var only = Assert.Single(blockers);
+        Assert.Equal(alsoLive, only.Key);
+        Assert.Equal([CustomerDeletionBlockReasons.Quotations], only.Value);
     }
 
     // §4.2: cada motivo, con el orden del contrato. El otro cliente del lote, con una conversación sin bloquear, no aparece.
@@ -1136,6 +1168,17 @@ public sealed class CustomerDeletionAcrossModulesTests(CustomerDeletionDatabase 
                 break;
             case "appointment":
                 await SeedAppointmentAsync(tenant, customer, "Cancelled");
+                break;
+            case "project":
+                // Un proyecto en blanco (sin cotización detrás): cualquier proyecto, en cualquier estado, bloquea el borrado.
+                await SeedAsync(
+                    """
+                    INSERT INTO projects.projects (id, tenant_id, name, status, customer_id, customer_name, quotation_id, quotation_number,
+                        responsible_member_id, quoted_scope, version, created_at, updated_at)
+                    VALUES (gen_random_uuid(), @tenant, 'Mantenimiento del portal', 'Active', @customer, 'Cliente de seed', NULL, NULL,
+                        @member, NULL, 1, now(), now());
+                    """,
+                    ("tenant", tenant), ("customer", customer), ("member", member));
                 break;
             case "blockedConversation":
                 await InsertConversationAsync(tenant, customer, blocked: true);

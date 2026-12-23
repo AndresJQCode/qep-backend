@@ -41,7 +41,7 @@ public sealed class LiquidatePeriodHandler(
         await PayrollAuthorization.EnsureAsync(
             executionContext, tenantModules, command.TenantId, cancellationToken,
             PayrollPermissions.PeriodRead, PayrollPermissions.PeriodManage);
-        var expectedVersion = PayrollIfMatch.Require(command.IfMatch);
+        var expectedVersion = PayrollSupport.RequireVersion(command.IfMatch);
 
         var period = await periods.FindAsync(command.TenantId, new PayrollPeriodId(command.PeriodId), cancellationToken)
             ?? throw PayrollNotFound.Period(command.PeriodId);

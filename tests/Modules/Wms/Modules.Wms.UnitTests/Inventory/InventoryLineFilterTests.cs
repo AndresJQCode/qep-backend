@@ -14,8 +14,10 @@ public sealed class InventoryLineFilterTests
     private static InventoryEventLine Line(Guid? variant, decimal quantity = 1m, ProductKind? kind = null) =>
         new(Guid.CreateVersion7(), variant, quantity, kind);
 
-    private static WmsVariantSnapshot Snapshot(Guid variant, ProductKind kind = ProductKind.Physical, SalesUnit unit = SalesUnit.Unit) =>
-        new(variant, Guid.CreateVersion7(), "Producto", "Variante", "V-" + variant.ToString("N")[..6], null, [], true, kind, unit);
+    private static WmsVariantSnapshot Snapshot(
+        Guid variant, ProductKind kind = ProductKind.Physical, SalesUnit unit = SalesUnit.Unit, bool tracksInventory = true) =>
+        new(variant, Guid.CreateVersion7(), "Producto", "Variante", "V-" + variant.ToString("N")[..6], null, [], true, kind, unit,
+            tracksInventory);
 
     private static VariantLogisticsProfile Profile(Guid variant, TrackingPolicy tracking = TrackingPolicy.None, int precision = 0) =>
         VariantLogisticsProfile.Create(
@@ -136,6 +138,53 @@ public sealed class InventoryLineFilterTests
 
         Assert.Equal(kilos, Assert.Single(movable).VariantId);
         Assert.Equal(SkipReason.Precision, Assert.Single(skipped).Reason);
+    }
+
+    [Fact]
+    public void AnUntrackedProductLineIsSkipped()
+    {
+        var variant = Guid.CreateVersion7();
+
+        var (movable, skipped) = Split([Line(variant)], [Snapshot(variant, tracksInventory: false)], []);
+
+        Assert.Empty(movable);
+        Assert.Equal(SkipReason.UntrackedProduct, Assert.Single(skipped).Reason);
+    }
+
+    [Fact]
+    public void TheCatalogDecidesEvenWhenTheEventSaysPhysical()
+    {
+        var variant = Guid.CreateVersion7();
+
+        var (movable, skipped) = Split(
+            [Line(variant, kind: ProductKind.Physical)], [Snapshot(variant, tracksInventory: false)], []);
+
+        Assert.Empty(movable);
+        Assert.Equal(SkipReason.UntrackedProduct, Assert.Single(skipped).Reason);
+    }
+
+    [Fact]
+    public void AServiceIsReportedAsServiceEvenIfUntracked()
+    {
+        var variant = Guid.CreateVersion7();
+
+        var (movable, skipped) = Split(
+            [Line(variant, kind: ProductKind.Service)], [Snapshot(variant, tracksInventory: false)], []);
+
+        Assert.Empty(movable);
+        Assert.Equal(SkipReason.Service, Assert.Single(skipped).Reason);
+    }
+
+    [Fact]
+    public void AnUntrackedLotTrackedVariantIsReportedAsUntracked()
+    {
+        var variant = Guid.CreateVersion7();
+
+        var (movable, skipped) = Split(
+            [Line(variant)], [Snapshot(variant, tracksInventory: false)], [Profile(variant, TrackingPolicy.Lot)]);
+
+        Assert.Empty(movable);
+        Assert.Equal(SkipReason.UntrackedProduct, Assert.Single(skipped).Reason);
     }
 
     [Fact]

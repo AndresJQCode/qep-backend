@@ -1,0 +1,261 @@
+using Modules.Projects.Application;
+using Modules.Projects.Domain;
+
+namespace Modules.Projects.UnitTests;
+
+/// <summary>Spec 2026-12-19 (limpieza tras la cotización), pasos 1 y 2: el texto de respaldo «Sin nombre» que viaja a la pantalla y el
+/// bloque de cotizaciones sin proyecto, que sólo ve quien gestiona. Los puertos hacia otros módulos son dobles.</summary>
+public sealed class ProjectReadsHandlerTests
+{
+    private static readonly Guid Tenant = Guid.Parse("01900000-0000-7000-8000-000000000001");
+    private static readonly Guid QuotationId = Guid.Parse("01900000-0000-7000-8000-000000000f01");
+    private static readonly Guid MemberId = Guid.Parse("01900000-0000-7000-8000-000000000a01");
+    private static readonly Guid ClientId = Guid.Parse("01900000-0000-7000-8000-000000000f02");
+
+    private readonly FakeProjectRepository _projects = new();
+    private readonly FakeProjectsQuotationSource _quotations = new();
+    private readonly FakeProjectsMemberDirectory _members = new();
+    private readonly FakeTimeEntryRepository _entries = new();
+    private readonly FakeStoryTimerRepository _timers;
+
+    public ProjectReadsHandlerTests() => _timers = new FakeStoryTimerRepository(_projects);
+
+    private ListProjectsHandler ListHandler(params string[] permissions) => new(
+        new FakeExecutionContext(Tenant, permissions),
+        new FakeTenantModules(),
+        _projects,
+        _members,
+        _quotations,
+        TestAdvanceReader.Create(),
+        new ListProjectsValidator());
+
+    private Project Stored()
+    {
+        var project = Project.CreateFromQuotation(
+            Tenant,
+            "Portal",
+            MemberId,
+            new ProjectQuotationOrigin(Guid.CreateVersion7(), "COT-0002", ClientId, "Verde Esencial S.A.S."),
+            new QuotedScope([], [], string.Empty, string.Empty),
+            null,
+            DateTimeOffset.UtcNow);
+        _projects.Add(project);
+        return project;
+    }
+
+    [Fact]
+    public async Task AMissingResponsibleOrCustomerNameShowsSinNombreInTheList()
+    {
+        Stored();
+        _quotations.Approved.Add(new ProjectsApprovedQuotation(QuotationId, "COT-0001", "Portal de pacientes", null));
+
+        var list = await ListHandler(ProjectsPermissions.Read, ProjectsPermissions.Manage)
+            .HandleAsync(new ListProjectsQuery(Tenant, null, null, null), CancellationToken.None);
+
+        Assert.Equal("Sin nombre", Assert.Single(list.Items).ResponsibleName);
+        Assert.Equal("Sin nombre", Assert.Single(list.QuotationsWithoutProject!).CustomerName);
+    }
+
+    [Fact]
+    public async Task AMissingResponsibleNameShowsSinNombreOnTheBoard()
+    {
+        var project = Stored();
+        var handler = new GetProjectHandler(
+            new FakeExecutionContext(Tenant, ProjectsPermissions.Read),
+            new FakeTenantModules(),
+            _projects,
+            TestBoardComposer.Create(new FakeExecutionContext(Tenant, ProjectsPermissions.Read), _members));
+
+        var board = await handler.HandleAsync(new GetProjectQuery(Tenant, project.Id), CancellationToken.None);
+
+        Assert.Equal("Sin nombre", board.ResponsibleName);
+    }
+
+    [Fact]
+    public async Task TheBoardCarriesStoriesDoneAndStoriesTotal()
+    {
+        var project = Project.CreateFromQuotation(
+            Tenant,
+            "Portal",
+            MemberId,
+            new ProjectQuotationOrigin(Guid.CreateVersion7(), "COT-0003", ClientId, "Verde Esencial S.A.S."),
+            new QuotedScope(
+                [],
+                [
+                    new QuotedItem(Guid.CreateVersion7(), "Uno", null, null, []),
+                    new QuotedItem(Guid.CreateVersion7(), "Dos", null, null, []),
+                    new QuotedItem(Guid.CreateVersion7(), "Tres", null, null, []),
+                ],
+                string.Empty,
+                string.Empty),
+            null,
+            DateTimeOffset.UtcNow);
+        _projects.Add(project);
+        var handler = new GetProjectHandler(
+            new FakeExecutionContext(Tenant, ProjectsPermissions.Read),
+            new FakeTenantModules(),
+            _projects,
+            TestBoardComposer.Create(new FakeExecutionContext(Tenant, ProjectsPermissions.Read), _members));
+
+        var board = await handler.HandleAsync(new GetProjectQuery(Tenant, project.Id), CancellationToken.None);
+
+        Assert.Equal(0, board.StoriesDone);
+        Assert.Equal(3, board.StoriesTotal);
+    }
+
+    [Fact]
+    public async Task AReaderGetsNullQuotationsWithoutProjectAndAManagerGetsThem()
+    {
+        _quotations.Approved.Add(new ProjectsApprovedQuotation(QuotationId, "COT-0001", "Portal de pacientes", "Verde Esencial S.A.S."));
+
+        var asReader = await ListHandler(ProjectsPermissions.Read)
+            .HandleAsync(new ListProjectsQuery(Tenant, null, null, null), CancellationToken.None);
+        var asManager = await ListHandler(ProjectsPermissions.Read, ProjectsPermissions.Manage)
+            .HandleAsync(new ListProjectsQuery(Tenant, null, null, null), CancellationToken.None);
+
+        Assert.Null(asReader.QuotationsWithoutProject);
+        Assert.Equal([QuotationId], asManager.QuotationsWithoutProject!.Select(quotation => quotation.Id));
+    }
+
+    private async Task<ProjectBoardDto> BoardAsync(Project project, params string[] permissions)
+    {
+        var context = new FakeExecutionContext(Tenant, permissions);
+        return await new GetProjectHandler(context, new FakeTenantModules(), _projects, TestBoardComposer.Create(context, _members))
+            .HandleAsync(new GetProjectQuery(Tenant, project.Id), CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TheBoardOfAnActiveProjectHasNoPauseAndOffersPause()
+    {
+        var project = Stored();
+
+        var board = await BoardAsync(project, ProjectsPermissions.Read, ProjectsPermissions.Work, ProjectsPermissions.Manage);
+
+        Assert.Null(board.PausedAt);
+        Assert.Null(board.PausedByName);
+        Assert.Equal(
+            ["MoveStory", "EditStory", "LogTime", "CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase", "Pause"],
+            board.AllowedActions);
+    }
+
+    private static Project WithThreeStories(Guid tenant) =>
+        Project.CreateFromQuotation(
+            tenant,
+            "Portal",
+            MemberId,
+            new ProjectQuotationOrigin(Guid.CreateVersion7(), "COT-0004", ClientId, "Verde Esencial S.A.S."),
+            new QuotedScope(
+                [],
+                [
+                    new QuotedItem(Guid.CreateVersion7(), "Uno", null, null, []),
+                    new QuotedItem(Guid.CreateVersion7(), "Dos", null, null, []),
+                    new QuotedItem(Guid.CreateVersion7(), "Tres", null, null, []),
+                ],
+                string.Empty,
+                string.Empty),
+            null,
+            DateTimeOffset.UtcNow);
+
+    private async Task<ProjectBoardDto> BoardWithTimeAsync(Project project, Guid? memberId)
+    {
+        var context = new FakeExecutionContext(Tenant, ProjectsPermissions.Read, ProjectsPermissions.Work);
+        return await new GetProjectHandler(
+                context, new FakeTenantModules(), _projects, TestBoardComposer.Create(context, _members, _entries, _timers, memberId))
+            .HandleAsync(new GetProjectQuery(Tenant, project.Id), CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TheBoardCarriesLoggedMinutesPerStory()
+    {
+        var project = WithThreeStories(Tenant);
+        _projects.Add(project);
+        var today = new DateOnly(2026, 12, 20);
+        _entries.Stored.Add(project.LogTime(project.Stories[0].Id, MemberId, new TimeEntryValues(today, 30, null), today, DateTimeOffset.UtcNow));
+        _entries.Stored.Add(project.LogTime(project.Stories[0].Id, MemberId, new TimeEntryValues(today, 45, null), today, DateTimeOffset.UtcNow));
+
+        var board = await BoardWithTimeAsync(project, MemberId);
+
+        Assert.Equal([75, 0, 0], board.Stories.OrderBy(story => story.Key).Select(story => story.LoggedMinutes));
+    }
+
+    [Fact]
+    public async Task TheBoardShowsMyRunningTimerOnlyForThisProject()
+    {
+        var project = WithThreeStories(Tenant);
+        var other = WithThreeStories(Tenant);
+        _projects.Add(project);
+        _projects.Add(other);
+        var startedAt = new DateTimeOffset(2026, 12, 20, 15, 0, 0, TimeSpan.Zero);
+        _timers.Stored.Add(project.StartTimer(project.Stories[1].Id, MemberId, startedAt));
+
+        var mine = await BoardWithTimeAsync(project, MemberId);
+        var elsewhere = await BoardWithTimeAsync(other, MemberId);
+        var withoutMembership = await BoardWithTimeAsync(project, null);
+
+        Assert.Equal(new MyRunningTimerDto(project.Stories[1].Id, startedAt), mine.MyRunningTimer);
+        Assert.Null(elsewhere.MyRunningTimer);
+        Assert.Null(withoutMembership.MyRunningTimer);
+    }
+
+    [Fact]
+    public async Task ThePausedBoardShowsWhoAndWhenAndOffersOnlyResume()
+    {
+        var project = Stored();
+        var pausedAt = DateTimeOffset.UtcNow;
+        project.Pause(MemberId, pausedAt);
+        _members.Names[MemberId] = "Lina Líder";
+
+        var manager = await BoardAsync(project, ProjectsPermissions.Read, ProjectsPermissions.Work, ProjectsPermissions.Manage);
+        var worker = await BoardAsync(project, ProjectsPermissions.Read, ProjectsPermissions.Work);
+        var reader = await BoardAsync(project, ProjectsPermissions.Read);
+
+        Assert.Equal(pausedAt, manager.PausedAt);
+        Assert.Equal("Lina Líder", manager.PausedByName);
+        Assert.Equal(["Resume"], manager.AllowedActions);
+        Assert.Empty(worker.AllowedActions);
+        Assert.Empty(reader.AllowedActions);
+    }
+
+    [Fact]
+    public async Task TheBoardOfAnActiveProjectHasNoPausedActions()
+    {
+        var project = Stored();
+
+        var board = await BoardAsync(project, ProjectsPermissions.Read, ProjectsPermissions.Work, ProjectsPermissions.Manage);
+
+        Assert.NotNull(board.PausedActions);
+        Assert.Empty(board.PausedActions);
+    }
+
+    [Fact]
+    public async Task ThePausedBoardListsWhatEachCallerCouldDoOnceResumed()
+    {
+        var project = Stored();
+        project.Pause(MemberId, DateTimeOffset.UtcNow);
+
+        var manager = await BoardAsync(project, ProjectsPermissions.Read, ProjectsPermissions.Work, ProjectsPermissions.Manage);
+        var onlyManage = await BoardAsync(project, ProjectsPermissions.Read, ProjectsPermissions.Manage);
+        var worker = await BoardAsync(project, ProjectsPermissions.Read, ProjectsPermissions.Work);
+        var reader = await BoardAsync(project, ProjectsPermissions.Read);
+
+        Assert.Equal(["MoveStory", "EditStory", "LogTime", "CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase"], manager.PausedActions);
+        Assert.Equal(["Resume"], manager.AllowedActions);
+        Assert.Equal(["CreateStory", "CreateEpic", "RenameEpic", "AddOptionalPhase"], onlyManage.PausedActions);
+        Assert.Equal(["Resume"], onlyManage.AllowedActions);
+        Assert.Equal(["MoveStory", "EditStory", "LogTime"], worker.PausedActions);
+        Assert.Empty(worker.AllowedActions);
+        Assert.Empty(reader.PausedActions);
+        Assert.Empty(reader.AllowedActions);
+    }
+
+    [Fact]
+    public async Task APauserWithoutNameShowsSinNombre()
+    {
+        var project = Stored();
+        project.Pause(MemberId, DateTimeOffset.UtcNow);
+
+        var board = await BoardAsync(project, ProjectsPermissions.Read);
+
+        Assert.Equal("Sin nombre", board.PausedByName);
+    }
+}

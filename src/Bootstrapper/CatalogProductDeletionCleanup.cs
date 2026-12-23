@@ -24,6 +24,10 @@ namespace Bootstrapper;
 /// Un pedido de la tienda ya es un <c>Order</c> (spec 2026-11-09), así que sus líneas las cubre
 /// <c>DeletedVariantLineStore</c> como las de cualquier otro pedido; Store no guarda líneas propias.
 ///
+/// Además borra, con SQL por nombre, los <c>purchases.supplier_products (tenant_id, variant_id)</c> de las variantes que se van
+/// (tarjeta 611): renombrar esas columnas compila y deja el borrado del producto en 500; lo amarra
+/// <c>SupplierProductCleanupTests</c> (Purchases).
+///
 /// **El costo de este camino.** Conoce, a través de su servicio, las columnas de <c>quotations.quotation_items</c> y
 /// <c>quotations.order_items</c> que toca <c>DeletedVariantLineStore</c>. Renombrar cualquiera compila y deja el
 /// <c>DELETE</c> en 500 con <c>42703 undefined_column</c>. Lo amarra <c>ProductDeletionCleanupTests</c> (Quotations), que
@@ -44,6 +48,13 @@ internal sealed class CatalogProductDeletionCleanup(
         {
             return;
         }
+
+        // Tarjeta 611: los vínculos de proveedores con estas variantes (purchases.supplier_products) se borran con el producto; no lo
+        // impiden. Va por el contexto de Catalog, en su transacción: si el borrado se deshace, los vínculos vuelven.
+        var ids = variantIds.Distinct().ToArray();
+        await catalog.Database.ExecuteSqlAsync(
+            $"DELETE FROM purchases.supplier_products WHERE tenant_id = {tenantId} AND variant_id = ANY({ids})",
+            cancellationToken);
 
         quotations.Database.SetDbConnection(catalog.Database.GetDbConnection(), contextOwnsConnection: false);
         await quotations.Database.UseTransactionAsync(transaction.GetDbTransaction(), cancellationToken);

@@ -17,5 +17,7 @@
     <ProjectReference Include="..\..\..\..\src\Modules\Siigo\Modules.Siigo.Domain\Modules.Siigo.Domain.csproj" />
     <ProjectReference Include="..\..\..\..\src\Modules\Siigo\Modules.Siigo.Application\Modules.Siigo.Application.csproj" />
     <ProjectReference Include="..\..\..\..\src\Modules\Siigo\Modules.Siigo.Infrastructure\Modules.Siigo.Infrastructure.csproj" />
+    <!-- El presupuesto de plazos de Siigo se mide contra el lease del worker de las tandas, que vive en Facturación electrónica. -->
+    <ProjectReference Include="..\..\..\..\src\Modules\Invoicing\Modules.Invoicing.Infrastructure\Modules.Invoicing.Infrastructure.csproj" />
   </ItemGroup>
 </Project>

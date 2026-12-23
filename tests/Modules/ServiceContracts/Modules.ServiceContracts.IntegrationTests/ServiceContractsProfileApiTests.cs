@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.ServiceContracts.Application;
 using Modules.Tenancy.Domain;
 using Npgsql;
+using Qep.Testing;
 using static Modules.ServiceContracts.IntegrationTests.ServiceContractsApiHarness;
 
 namespace Modules.ServiceContracts.IntegrationTests;
@@ -194,6 +195,28 @@ public sealed class ServiceContractsProfileApiTests
         Assert.Equal("billing.customer.not_found", await CodeOfAsync(unknown));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, other.StatusCode);
         Assert.Equal("billing.customer.not_found", await CodeOfAsync(other));
+    }
+
+    // La guarda de «un cliente inactivo no recibe un perfil nuevo» (billing.customer.inactive) es del handler y se prueba sin host en
+    // UpsertCustomerProfileHandlerTests (Modules.ServiceContracts.UnitTests). Esta prueba comprueba, con el host real, que editar el perfil
+    // que ya existía de un cliente inactivo sigue funcionando (no hay referencia nueva, así que el segundo PUT no toma el candado).
+    [Fact]
+    public async Task PutOnTheExistingProfileOfAnInactiveCustomerStillWorks()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var customerId = await SeedCustomerAsync(factory, Tenant, "Panadería La Esquina", "+573001234567", "pan@example.com");
+        var admin = await SeedMemberAsync(factory, "ana@example.com", "Ana Admin", "admin");
+        using var manager = CreateManager(factory);
+        using var created = await manager.PutAsJsonAsync(ProfileUrl(customerId), Body("WhatsApp", admin), Ct);
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        await DeactivateCustomerAsync(factory, customerId);
+
+        using var put = await manager.PutAsJsonAsync(ProfileUrl(customerId), Body("Email", admin), Ct);
+
+        Assert.True(put.StatusCode == HttpStatusCode.OK, $"{(int)put.StatusCode}: {await BodyAsync(put)}");
+        Assert.Equal("Email", (await put.Content.ReadFromJsonAsync<ProfileDto>(Ct))!.Channel);
     }
 
     [Theory]

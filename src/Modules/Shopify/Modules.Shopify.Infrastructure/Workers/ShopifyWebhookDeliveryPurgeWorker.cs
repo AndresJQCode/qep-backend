@@ -26,27 +26,13 @@ internal sealed partial class ShopifyWebhookDeliveryPurgeWorker(
     [LoggerMessage(Level = LogLevel.Error, Message = "Shopify webhook delivery purge failed; it runs again on the next interval.")]
     private static partial void LogFailed(ILogger logger, Exception exception);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        using var timer = new PeriodicTimer(TimeSpan.FromHours(IntervalHours));
-        do
-        {
-            try
-            {
-                await Task.Yield();
-                await DrainAsync(stoppingToken);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception exception)
-            {
-                LogFailed(logger, exception);
-            }
-        }
-        while (await timer.WaitForNextTickAsync(stoppingToken));
-    }
+    // Card 594: the loop is the shared one (PeriodicLoop, which also yields before the first tick).
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        PeriodicLoop.RunAsync(
+            PeriodicSchedule.Immediately(nameof(ShopifyWebhookDeliveryPurgeWorker), TimeSpan.FromHours(IntervalHours)),
+            DrainAsync,
+            exception => LogFailed(logger, exception),
+            stoppingToken);
 
     /// <summary>Una pasada completa, lote por lote hasta que un lote sale incompleto: internal para las pruebas.</summary>
     internal async Task DrainAsync(CancellationToken cancellationToken)

@@ -17,6 +17,7 @@ using Modules.Customers.Application;
 using Modules.Geography.Application;
 using Modules.Hr.Application;
 using Modules.Integrations.Application;
+using Modules.Invoicing.Application;
 using Modules.Messaging.Application;
 using Modules.Payroll.Application;
 using Modules.Pipeline.Application;
@@ -32,6 +33,7 @@ using Modules.Suppliers.Application;
 using Modules.Tenancy.Application;
 using Modules.Wholesale.Application;
 using LoansPermissions = Modules.Loans.Application.LoansPermissions;
+using ProjectsPermissions = Modules.Projects.Application.ProjectsPermissions;
 using WmsPermissions = Modules.Wms.Application.WmsPermissions;
 using ModuleKeys = Modules.Tenancy.Domain.TenantModuleKeys;
 using ServiceContractsPermissions = Modules.ServiceContracts.Application.ServiceContractsPermissions;
@@ -81,7 +83,7 @@ internal static class AuthorizationRegistration
         // Spec 2026-11-25 (roles por tenant): se llaman en el alta del tenant y al arrancar, nunca al resolver permisos. La lista
         // de tenants sale de Tenancy por este adaptador: Authorization no lee sus tablas.
         services.AddScoped<ITenantRoleSeeder, TenantRoleSeeder>();
-        services.AddScoped<IRoleSeedTenantSource, TenancyRoleSeedTenantSource>();
+        services.AddScoped<IStartupSeedTenantSource, TenancyStartupSeedTenantSource>();
         // IAuthorizationService lo registra AddQepValkey (spec 2026-11-13, D-5): AuthorizationService tal cual con
         // Valkey:Areas:Permissions apagado, o decorado por la caché de permisos con el área prendida.
         services.AddScoped<IRolePermissionChecker, RolePermissionChecker>();
@@ -237,6 +239,10 @@ internal static class AuthorizationRegistration
                 SiigoPermissions.InvoiceIssue,
                 // Spec 2026-11-21: ver las llamadas a Siigo que fallaron; el cuerpo lleva datos del cliente.
                 SiigoPermissions.CallsRead,
+                // Spec 2026-12-15 (facturación electrónica): los equivalentes nuevos de los tres de Siigo; admin los lleva todos.
+                InvoicingPermissions.SettingsManage,
+                InvoicingPermissions.InvoiceIssue,
+                InvoicingPermissions.CallsRead,
                 // Spec 2026-11-21 (integración Coordinadora) §5.6: configurar la conexión y generar guías.
                 CoordinadoraPermissions.SettingsManage,
                 CoordinadoraPermissions.ShipmentManage,
@@ -246,6 +252,11 @@ internal static class AuthorizationRegistration
                 // Spec de préstamos (2026-10-31): los préstamos que la empresa otorga los administra quien administra la empresa.
                 LoansPermissions.Read,
                 LoansPermissions.Manage,
+                // Spec 2026-12-15 (proyectos, rebanada 1): de núcleo; la capacidad projects la revisa cada handler. De fábrica sólo en admin.
+                ProjectsPermissions.Read,
+                ProjectsPermissions.Manage,
+                ProjectsPermissions.Work,
+                ProjectsPermissions.BillingManage,
                 // Spec 2026-11-20 (RRHH fase 1): empleados y contratos los administra quien administra la empresa; ningún otro rol de
                 // sistema los lleva (el salario y los datos bancarios son sensibles).
                 HrPermissions.EmployeeRead,
@@ -432,6 +443,10 @@ internal static class AuthorizationRegistration
                 // Decisión del owner (2026-11-25): facturación ve las fallas de las llamadas a Siigo para saber por qué no salió
                 // su factura, aunque la petición y la respuesta lleven datos del cliente.
                 SiigoPermissions.CallsRead,
+                // Spec 2026-12-15 (facturación electrónica): facturación recibe los equivalentes nuevos de sus tres permisos de Siigo.
+                InvoicingPermissions.SettingsManage,
+                InvoicingPermissions.InvoiceIssue,
+                InvoicingPermissions.CallsRead,
                 // Spec 2026-11-22 (tareas internas) D-4: cualquier miembro crea y trabaja tareas; no ve tickets de clientes.
                 SupportPermissions.TaskUse
             ]));
@@ -557,10 +572,12 @@ internal static class AuthorizationRegistration
         services.AddPurchasesModulePermissions();
         services.AddWholesaleModulePermissions();
         services.AddSiigoModulePermissions();
+        services.AddInvoicingModulePermissions();
         services.AddCoordinadoraModulePermissions();
         services.AddApiAccessModulePermissions();
         services.AddServiceContractsModulePermissions();
         services.AddLoansModulePermissions();
+        services.AddProjectsModulePermissions();
         services.AddHrModulePermissions();
         services.AddPayrollModulePermissions();
         services.AddSchedulingModulePermissions();
@@ -604,9 +621,11 @@ internal static class AuthorizationRegistration
             .AddPurchasesModulePolicies()
             .AddWholesaleModulePolicies()
             .AddSiigoModulePolicies()
+            .AddInvoicingModulePolicies()
             .AddCoordinadoraModulePolicies()
             .AddServiceContractsModulePolicies()
             .AddLoansModulePolicies()
+            .AddProjectsModulePolicies()
             .AddPayrollModulePolicies()
             .AddSchedulingModulePolicies()
             .AddSupportModulePolicies()

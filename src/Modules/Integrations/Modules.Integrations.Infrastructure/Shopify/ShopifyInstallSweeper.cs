@@ -42,32 +42,24 @@ internal sealed partial class ShopifyInstallSweeper(IServiceScopeFactory scopeFa
     [LoggerMessage(Level = LogLevel.Error, Message = "Shopify install sweep failed; it runs again on the next interval.")]
     private static partial void LogFailed(ILogger logger, Exception exception);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        try
-        {
-            // Como el worker de re-cifrado: una base lenta no frena el arranque del host.
-            await Task.Yield();
-            try
+    // Card 594: the loop is the shared one (PeriodicLoop; like the re-key worker, a slow database does not hold back the host start).
+    // FirstRunCompletion completes in a finally of the tick, so it also does when the first run fails.
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        PeriodicLoop.RunAsync(
+            PeriodicSchedule.Immediately(nameof(ShopifyInstallSweeper), Interval),
+            async cancellationToken =>
             {
-                await RunSafelyAsync(stoppingToken);
-            }
-            finally
-            {
-                _firstRun.TrySetResult();
-            }
-
-            using var timer = new PeriodicTimer(Interval);
-            while (await timer.WaitForNextTickAsync(stoppingToken))
-            {
-                await RunSafelyAsync(stoppingToken);
-            }
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-            // El host se apaga: no es una falla.
-        }
-    }
+                try
+                {
+                    await RunOnceAsync(cancellationToken);
+                }
+                finally
+                {
+                    _firstRun.TrySetResult();
+                }
+            },
+            exception => LogFailed(logger, exception),
+            stoppingToken);
 
     /// <returns>Cuántas filas borró.</returns>
     internal async Task<int> RunOnceAsync(CancellationToken cancellationToken)
@@ -86,17 +78,5 @@ internal sealed partial class ShopifyInstallSweeper(IServiceScopeFactory scopeFa
             .ExecuteDeleteAsync(cancellationToken);
         LogSwept(logger, removed);
         return removed;
-    }
-
-    private async Task RunSafelyAsync(CancellationToken cancellationToken)
-    {
-        try
-        {
-            await RunOnceAsync(cancellationToken);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-        {
-            LogFailed(logger, exception);
-        }
     }
 }

@@ -23,9 +23,8 @@ internal sealed partial class TaskLeaseSweeper(
     private static partial void LogTickFailed(ILogger logger, Exception exception);
 
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
-        WorkerLoop.RunAsync(
-            TimeSpan.FromSeconds(options.Value.WorkerStartupSeconds),
-            TimeSpan.FromSeconds(options.Value.TaskLeaseSweepSeconds),
+        PeriodicLoop.RunAsync(
+            PeriodicSchedule.AfterDelay(nameof(TaskLeaseSweeper), TimeSpan.FromSeconds(options.Value.WorkerStartupSeconds), TimeSpan.FromSeconds(options.Value.TaskLeaseSweepSeconds)),
             async token =>
             {
                 // El reloj es scoped en el composition root: se resuelve por pasada, no en el constructor del singleton.

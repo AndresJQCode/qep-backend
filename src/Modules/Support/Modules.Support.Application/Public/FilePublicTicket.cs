@@ -343,9 +343,11 @@ public sealed class FilePublicTicketHandler(
         {
             await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
             // El candado del cliente antes que la fila del radicado, como el alta manual (revisión final de la fase 1, m1).
-            if (customerId is { } heldCustomerId)
+            if (customerId is { } heldCustomerId
+                && !await SupportTicketRules.TryHoldCustomerAsync(unitOfWork, tenant.TenantId, heldCustomerId, cancellationToken))
             {
-                await unitOfWork.HoldCustomerReferenceAsync(tenant.TenantId, heldCustomerId, cancellationToken);
+                // La persona no eligió cliente: si la fusión ganó la carrera, el caso se radica sin él.
+                customerId = null;
             }
 
             var number = await numbers.NextAsync(tenant.TenantId, cancellationToken);

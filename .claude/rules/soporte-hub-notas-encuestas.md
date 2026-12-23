@@ -21,7 +21,8 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   responsable, `Assign(null)`, un `ChangeStatus` hacia un estado que cuenta, incluido el que hace `ReopenIfWaiting`) y se borra al asignarse o al salir;
   entre dos estados que cuentan no cambia. Por eso un ticket que esperó días al cliente y vuelve a `Open` empieza de cero y no avisa en el acto. Un
   `UPDATE` o un alta por SQL crudo que no pase por el dominio deja `unassigned_since` en null: el worker (`SupportUnassignedAlertWorker`) lo sana con
-  un `UPDATE` que no toca `version`. El reloj arranca en `max(unassigned_since, unassigned_alert_enabled_at)`, así que prender el aviso no dispara
+  un `UPDATE` que no toca `version`. Con el módulo Soporte apagado en el tenant el worker no sana, no reclama ni avisa (tarjeta 599): el aviso
+  pendiente sale en la pasada siguiente a prenderlo; un conjunto de módulos null no bloquea. El reloj arranca en `max(unassigned_since, unassigned_alert_enabled_at)`, así que prender el aviso no dispara
   por tickets viejos; las horas las cuenta `IBusinessHoursProvider` (contrato de BuildingBlocks que implementa Mensajería, no un puerto `ISupport*`:
   desvío deliberado, D-14). El reclamo es `INSERT … ON CONFLICT DO NOTHING` sobre `support.unassigned_alerts (ticket_id, unassigned_since)` en la misma
   transacción que el evento: un aviso por ticket y por tramo, y una fila con `recipient_count = 0` es «no había a quién avisar» y no se reintenta.
@@ -72,7 +73,9 @@ support.reply.formal_signer_required`. `ticket_reply_documents.signer_member_id`
   conversación, y un tick repetido recibe de Mensajería el mismo mensaje. Sin reintento ni recordatorio: un fallo queda en
   `prompt_failure_code`. No lo «arregles» reintentando.
 - **El token del enlace de calificación viaja en el cuerpo, nunca en una ruta**, y sólo se guarda su SHA-256 (`UX_ticket_surveys_token`).
-  Lo amarra `TheSurveyTokenNeverReachesLogsAuditOrEvents` (host en `Trace`).
+  Lo amarra `TheSurveyTokenNeverReachesLogsAuditOrEvents` (host en `Trace`). El formato y el hash son los de `PublicLinkTokens`
+  (`BuildingBlocks.Application`), sin copia en Soporte, y no cambian: los enlaces ya enviados se buscan por ese hash
+  (`ALinkIssuedBeforeTheSharedCodeStillOpensAndAnswers`, con el par literal de `tests/Shared/IssuedPublicLinkToken.cs`).
 - **El cierre automático cuenta sólo las respuestas del cliente cuyo vínculo es `Linked` o `Pinned` ahora** (owner 2026-11-16, Q-4).
   Soltar una devuelve la fecha; el toque y el comentario de **cualquier** encuesta del tenant nunca cuentan, no sólo los de la del ticket:
   el seguimiento del hilo vincula cada entrante a todos los tickets abiertos de la conversación. `clock.autoCloseOn` se recalcula en cada lectura y

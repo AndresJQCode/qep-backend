@@ -9,6 +9,12 @@ namespace Modules.Tenancy.Api;
 
 public static class TenantSettingsEndpoints
 {
+    private const string IfMatchRequired = "A valid If-Match header containing the loaded version is required.";
+    private const string ETagRequired = "A valid If-Match header containing the loaded section etag is required.";
+
+    private static string RequireETag(HttpContext httpContext) =>
+        IfMatchPrecondition.RequireOpaque(httpContext.Request.Headers.IfMatch, ETagRequired);
+
     public static IEndpointRouteBuilder MapTenantSettingsEndpoints(
         this IEndpointRouteBuilder endpoints)
     {
@@ -131,7 +137,7 @@ public static class TenantSettingsEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        var expectedVersion = IfMatchHeader.RequireVersion(httpContext);
+        var expectedVersion = TenancyPreconditions.RequireVersion(httpContext, IfMatchRequired);
 
         // Ventana de despliegue: un frontend anterior a la moneda y al formato de número no manda
         // esos dos campos. Sin ellos se conserva lo guardado, en vez de un 422 que esa versión no
@@ -180,7 +186,7 @@ public static class TenantSettingsEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        var expectedVersion = IfMatchHeader.RequireVersion(httpContext);
+        var expectedVersion = TenancyPreconditions.RequireVersion(httpContext, IfMatchRequired);
 
         var settings = await dispatcher.SendAsync(
             new SetTenantLogoCommand(
@@ -195,7 +201,7 @@ public static class TenantSettingsEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        var expectedVersion = IfMatchHeader.RequireVersion(httpContext);
+        var expectedVersion = TenancyPreconditions.RequireVersion(httpContext, IfMatchRequired);
 
         var settings = await dispatcher.SendAsync(
             new RemoveTenantLogoCommand(new TenantId(tenantId), expectedVersion, httpContext.TraceIdentifier),
@@ -219,7 +225,7 @@ public static class TenantSettingsEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        var etag = IfMatchHeader.RequireETag(httpContext);
+        var etag = RequireETag(httpContext);
         var settings = await dispatcher.SendAsync(
             new UpdateTenantIdentityCommand(
                 new TenantId(tenantId),
@@ -237,7 +243,7 @@ public static class TenantSettingsEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        var etag = IfMatchHeader.RequireETag(httpContext);
+        var etag = RequireETag(httpContext);
         // ExpectedVersion 0: with the identity etag the handler ignores the version (SetTenantLogoCommand).
         var settings = await dispatcher.SendAsync(
             new SetTenantLogoCommand(
@@ -252,7 +258,7 @@ public static class TenantSettingsEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        var etag = IfMatchHeader.RequireETag(httpContext);
+        var etag = RequireETag(httpContext);
         var settings = await dispatcher.SendAsync(
             new RemoveTenantLogoCommand(
                 new TenantId(tenantId), 0, httpContext.TraceIdentifier, ExpectedIdentityETag: etag),
@@ -267,7 +273,7 @@ public static class TenantSettingsEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        var etag = IfMatchHeader.RequireETag(httpContext);
+        var etag = RequireETag(httpContext);
         var settings = await dispatcher.SendAsync(
             new UpdateTenantRegionalSettingsCommand(
                 new TenantId(tenantId),
@@ -290,7 +296,7 @@ public static class TenantSettingsEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        var etag = IfMatchHeader.RequireETag(httpContext);
+        var etag = RequireETag(httpContext);
         var settings = await dispatcher.SendAsync(
             new UpdateTenantCustomerRequirementsCommand(
                 new TenantId(tenantId),
@@ -309,7 +315,7 @@ public static class TenantSettingsEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        var etag = IfMatchHeader.RequireETag(httpContext);
+        var etag = RequireETag(httpContext);
         var settings = await dispatcher.SendAsync(
             new UpdateTenantAppearanceCommand(
                 new TenantId(tenantId),

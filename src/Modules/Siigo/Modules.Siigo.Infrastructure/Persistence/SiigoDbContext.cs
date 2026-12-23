@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Modules.Audit.Domain;
 using Modules.Audit.Infrastructure.Persistence;
 using Modules.Siigo.Domain;
@@ -7,8 +6,8 @@ using Modules.Siigo.Domain;
 namespace Modules.Siigo.Infrastructure.Persistence;
 
 /// <summary>
-/// Esquema <c>siigo</c> (spec 2026-11-18 §5.1). Todavía sin tablas propias: la configuración por conexión, los vínculos y las facturas
-/// llegan con la migración <c>InitialSiigo</c>. Proyecta <c>audit.entries</c> y <c>platform.outbox_messages</c> sin ser su dueño
+/// Esquema <c>siigo</c> (spec 2026-11-18 §5.1): la configuración por conexión, los vínculos y las llamadas fallidas. Las facturas y las
+/// tandas se movieron a <c>invoicing</c> (spec 2026-12-15). Proyecta <c>audit.entries</c> y <c>platform.outbox_messages</c> sin ser su dueño
 /// (<c>ExcludeFromMigrations</c>, H19), como Shopify. Sin FKs a otros esquemas: conexión, pedido, cliente, producto y empresa son
 /// referencias blandas.
 /// </summary>
@@ -20,23 +19,7 @@ public sealed class SiigoDbContext(DbContextOptions<SiigoDbContext> options) : D
     /// traduce por nombre a <c>409 siigo.settings.company_taken</c>.</summary>
     public const string SettingsTenantCompanyIndex = "IX_settings_tenant_company";
 
-    /// <summary>Spec 2026-11-18 §5.6: una factura vigente por pedido y tipo (todo menos <c>Rejected</c>, <c>Failed</c> y
-    /// <c>Annulled</c>). El candado del pedido da la respuesta amable; este índice cierra la carrera. <c>SiigoUnitOfWork</c> lo traduce
-    /// por nombre a <c>409 siigo.invoice.already_exists</c>.</summary>
-    public const string InvoicesTenantOrderKindIndex = "IX_invoices_tenant_order_kind";
-
-    /// <summary>Spec 2026-11-24 §1: un pedido está a lo sumo en un ítem sin terminar (<c>Pending</c> o <c>Sending</c>). El handler
-    /// consulta antes para decir cuáles chocan; este índice cierra la carrera. <c>SiigoUnitOfWork</c> lo traduce por nombre a
-    /// <c>409 siigo.invoice_batch.order_in_progress</c>.</summary>
-    internal const string InvoiceBatchItemsTenantOrderOpenIndex = "IX_invoice_batch_items_tenant_order_open";
-
     internal DbSet<SiigoSettings> Settings => Set<SiigoSettings>();
-
-    internal DbSet<SiigoInvoice> Invoices => Set<SiigoInvoice>();
-
-    internal DbSet<SiigoInvoiceBatch> InvoiceBatches => Set<SiigoInvoiceBatch>();
-
-    internal DbSet<SiigoInvoiceBatchItem> InvoiceBatchItems => Set<SiigoInvoiceBatchItem>();
 
     internal DbSet<SiigoVariantLink> VariantLinks => Set<SiigoVariantLink>();
 
@@ -45,8 +28,6 @@ public sealed class SiigoDbContext(DbContextOptions<SiigoDbContext> options) : D
     internal DbSet<SiigoWithholdingLink> WithholdingLinks => Set<SiigoWithholdingLink>();
 
     internal DbSet<SiigoPaymentLink> PaymentLinks => Set<SiigoPaymentLink>();
-
-    internal DbSet<SiigoCallFailure> CallFailures => Set<SiigoCallFailure>();
 
     // Proyecciones de escritura (ExcludeFromMigrations): Audit es dueño de audit.entries y Tenancy de platform.outbox_messages.
     internal DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
@@ -63,9 +44,6 @@ public sealed class SiigoDbContext(DbContextOptions<SiigoDbContext> options) : D
         ConfigureSellerLink(modelBuilder);
         ConfigureWithholdingLink(modelBuilder);
         ConfigurePaymentLink(modelBuilder);
-        ConfigureInvoice(modelBuilder);
-        ConfigureCallFailure(modelBuilder);
-        ConfigureInvoiceBatch(modelBuilder);
     }
 
     private static void ConfigureSettings(ModelBuilder modelBuilder)
@@ -187,132 +165,6 @@ public sealed class SiigoDbContext(DbContextOptions<SiigoDbContext> options) : D
         link.Property(value => value.BankAccountKey).HasColumnName("bank_account_key").HasMaxLength(BankAccountKey.MaxLength);
         link.Property(value => value.TenantId).HasColumnName("tenant_id");
         link.Property(value => value.SiigoPaymentTypeId).HasColumnName("siigo_payment_type_id").HasMaxLength(SiigoTaxLink.TaxIdMaxLength);
-    }
-
-    // Las tandas de facturación (spec 2026-11-21): una fila por tanda y una por pedido. Sin FKs a otros esquemas (pedido y usuario son
-    // referencias blandas); los ítems se borran con su tanda.
-    private static void ConfigureInvoiceBatch(ModelBuilder modelBuilder)
-    {
-        var batch = modelBuilder.Entity<SiigoInvoiceBatch>();
-        batch.ToTable("invoice_batches", Schema);
-        batch.HasKey(value => value.Id).HasName("PK_invoice_batches");
-        batch.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
-        batch.Property(value => value.TenantId).HasColumnName("tenant_id");
-        batch.Property(value => value.RequestedBy).HasColumnName("requested_by");
-        batch.Property(value => value.CreatedAt).HasColumnName("created_at");
-        batch.Property(value => value.FinishedAt).HasColumnName("finished_at");
-        batch.Ignore(value => value.IsFinished);
-        batch.HasIndex(value => new { value.TenantId, value.CreatedAt }).HasDatabaseName("IX_invoice_batches_tenant_created");
-        batch.HasMany(value => value.Items).WithOne().HasForeignKey(item => item.BatchId).OnDelete(DeleteBehavior.Cascade);
-        batch.Navigation(value => value.Items).UsePropertyAccessMode(PropertyAccessMode.Field);
-
-        var item = modelBuilder.Entity<SiigoInvoiceBatchItem>();
-        item.ToTable("invoice_batch_items", Schema);
-        item.HasKey(value => value.Id).HasName("PK_invoice_batch_items");
-        item.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
-        item.Property(value => value.BatchId).HasColumnName("batch_id");
-        item.Property(value => value.TenantId).HasColumnName("tenant_id");
-        item.Property(value => value.OrderId).HasColumnName("order_id");
-        item.Property(value => value.Position).HasColumnName("position");
-        item.Property(value => value.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(16);
-        item.Property(value => value.ErrorCode).HasColumnName("error_code").HasMaxLength(SiigoInvoiceBatchItem.ErrorCodeMaxLength);
-        item.Property(value => value.MissingCodes)
-            .HasColumnName("missing_codes")
-            .HasMaxLength(SiigoInvoiceBatchItem.MissingCodesMaxLength)
-            .HasConversion(
-                codes => string.Join(',', codes),
-                text => text.Length == 0 ? Array.Empty<string>() : text.Split(',', StringSplitOptions.None),
-                new ValueComparer<IReadOnlyList<string>>(
-                    (left, right) => left!.SequenceEqual(right!),
-                    codes => codes.Aggregate(0, (hash, code) => HashCode.Combine(hash, code)),
-                    codes => codes.ToArray()));
-        item.Property(value => value.InvoiceNumber).HasColumnName("invoice_number").HasMaxLength(SiigoInvoiceBatchItem.InvoiceNumberMaxLength);
-        // Referencia blanda a siigo.invoices, como order_id: sin FK.
-        item.Property(value => value.InvoiceId).HasColumnName("invoice_id");
-        item.Property(value => value.PaymentsJson).HasColumnName("payments_json").HasColumnType("text");
-        // Con valor por defecto en la columna: durante el rollout el código anterior inserta ítems sin nombrarla.
-        item.Property(value => value.OrderMarkFailed).HasColumnName("order_mark_failed").HasDefaultValue(false);
-        item.Property(value => value.Attempts).HasColumnName("attempts");
-        item.Property(value => value.AvailableAt).HasColumnName("available_at");
-        item.Property(value => value.LeaseUntil).HasColumnName("lease_until");
-        item.Property(value => value.UpdatedAt).HasColumnName("updated_at");
-        // Un pedido una sola vez por tanda.
-        item.HasIndex(value => new { value.BatchId, value.OrderId }).IsUnique().HasDatabaseName("IX_invoice_batch_items_batch_order");
-        // El reclamo del worker: lo pendiente por hora y lo reclamado por vencimiento del lease. Sólo lo no resuelto.
-        item.HasIndex(value => new { value.Status, value.AvailableAt })
-            .HasDatabaseName("IX_invoice_batch_items_claim")
-            .HasFilter("status IN ('Pending', 'Sending')");
-        // Un pedido en una sola tanda sin terminar.
-        item.HasIndex(value => new { value.TenantId, value.OrderId })
-            .IsUnique()
-            .HasDatabaseName(InvoiceBatchItemsTenantOrderOpenIndex)
-            .HasFilter("status IN ('Pending', 'Sending')");
-        item.Ignore(value => value.IsSettled);
-    }
-
-    private static void ConfigureInvoice(ModelBuilder modelBuilder)
-    {
-        var invoice = modelBuilder.Entity<SiigoInvoice>();
-        invoice.ToTable("invoices", Schema);
-        invoice.HasKey(value => value.Id).HasName("PK_invoices");
-        invoice.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
-        invoice.Property(value => value.TenantId).HasColumnName("tenant_id");
-        invoice.Property(value => value.ConnectionId).HasColumnName("connection_id");
-        invoice.Property(value => value.OrderId).HasColumnName("order_id");
-        invoice.Property(value => value.Kind).HasColumnName("kind").HasConversion<string>().HasMaxLength(16);
-        invoice.Property(value => value.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(16);
-        invoice.Property(value => value.IdempotencyKey).HasColumnName("idempotency_key").HasMaxLength(SiigoInvoice.KeyMaxLength);
-        // La petición entera, tal como salió: un reintento manda estos bytes. Texto y no jsonb: jsonb la normalizaría y cambiaría los bytes.
-        invoice.Property(value => value.RequestJson).HasColumnName("request_json").HasColumnType("text");
-        invoice.Property(value => value.SiigoInvoiceId).HasColumnName("siigo_invoice_id").HasMaxLength(SiigoInvoice.SiigoIdMaxLength);
-        invoice.Property(value => value.Number).HasColumnName("number").HasMaxLength(SiigoInvoice.NumberMaxLength);
-        invoice.Property(value => value.Cufe).HasColumnName("cufe").HasMaxLength(SiigoInvoice.CufeMaxLength);
-        invoice.Property(value => value.SiigoTotal).HasColumnName("siigo_total").HasPrecision(18, 2);
-        invoice.Property(value => value.ExpectedPaymentsTotal).HasColumnName("expected_payments_total").HasPrecision(18, 2);
-        invoice.Property(value => value.ErrorCode).HasColumnName("error_code").HasMaxLength(SiigoInvoice.ErrorCodeMaxLength);
-        invoice.Property(value => value.ErrorDetail).HasColumnName("error_detail").HasMaxLength(SiigoInvoice.ErrorDetailMaxLength);
-        invoice.Property(value => value.Attempts).HasColumnName("attempts");
-        invoice.Property(value => value.OrderVersion).HasColumnName("order_version");
-        invoice.Property(value => value.OrderChanged).HasColumnName("order_changed");
-        invoice.Property(value => value.SendingSince).HasColumnName("sending_since");
-        invoice.Property(value => value.UnansweredAt).HasColumnName("unanswered_at");
-        invoice.Property(value => value.LastUnansweredAt).HasColumnName("last_unanswered_at");
-        invoice.Property(value => value.CreatedBy).HasColumnName("created_by");
-        invoice.Property(value => value.CreatedAt).HasColumnName("created_at");
-        invoice.Property(value => value.UpdatedAt).HasColumnName("updated_at");
-        // Una vigente por pedido y tipo. Parcial por el texto del estado: Rejected, Failed y Annulled liberan el pedido.
-        invoice.HasIndex(value => new { value.TenantId, value.OrderId, value.Kind })
-            .IsUnique()
-            .HasDatabaseName(InvoicesTenantOrderKindIndex)
-            .HasFilter("status NOT IN ('Rejected', 'Failed', 'Annulled')");
-        // La consulta de «¿hay una abierta?» de la marca manual (Pending y Unknown), por pedido.
-        invoice.HasIndex(value => new { value.TenantId, value.OrderId }).HasDatabaseName("IX_invoices_tenant_order");
-    }
-
-    // Spec 2026-11-21: las llamadas a Siigo que fallaron. Append-only; la expiración (7 días) la hace SiigoCallFailureLog al escribir.
-    private static void ConfigureCallFailure(ModelBuilder modelBuilder)
-    {
-        var failure = modelBuilder.Entity<SiigoCallFailure>();
-        failure.ToTable("call_failures", Schema);
-        failure.HasKey(value => value.Id).HasName("PK_call_failures");
-        failure.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
-        failure.Property(value => value.TenantId).HasColumnName("tenant_id");
-        failure.Property(value => value.ConnectionId).HasColumnName("connection_id");
-        failure.Property(value => value.Operation).HasColumnName("operation").HasConversion<string>().HasMaxLength(SiigoCallFailure.OperationMaxLength);
-        failure.Property(value => value.Method).HasColumnName("method").HasMaxLength(SiigoCallFailure.MethodMaxLength);
-        failure.Property(value => value.Path).HasColumnName("path").HasMaxLength(SiigoCallFailure.PathMaxLength);
-        failure.Property(value => value.Status).HasColumnName("status");
-        failure.Property(value => value.Reason).HasColumnName("reason").HasMaxLength(SiigoCallFailure.ReasonMaxLength);
-        failure.Property(value => value.IdempotencyKey).HasColumnName("idempotency_key").HasMaxLength(SiigoInvoice.KeyMaxLength);
-        failure.Property(value => value.SiigoInvoiceId).HasColumnName("siigo_invoice_id").HasMaxLength(SiigoInvoice.SiigoIdMaxLength);
-        failure.Property(value => value.RequestCurl).HasColumnName("request_curl").HasColumnType("text");
-        failure.Property(value => value.ResponseBody).HasColumnName("response_body").HasColumnType("text");
-        failure.Property(value => value.SubjectId).HasColumnName("subject_id");
-        failure.Property(value => value.TraceId).HasColumnName("trace_id").HasMaxLength(SiigoCallFailure.TraceIdMaxLength);
-        failure.Property(value => value.OccurredAt).HasColumnName("occurred_at");
-        // La lista del tenant, de la más nueva a la más vieja; y la expiración, que busca lo vencido de todos los tenants.
-        failure.HasIndex(value => new { value.TenantId, value.OccurredAt }).IsDescending(false, true).HasDatabaseName("IX_call_failures_tenant_occurred");
-        failure.HasIndex(value => value.OccurredAt).HasDatabaseName("IX_call_failures_occurred");
     }
 
     private static void ConfigureOutboxProjection(ModelBuilder modelBuilder)

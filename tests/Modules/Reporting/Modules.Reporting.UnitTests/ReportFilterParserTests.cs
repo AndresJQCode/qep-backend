@@ -15,22 +15,23 @@ public sealed class ReportFilterParserTests
     [InlineData("Expired", QuotationStatusFilter.Expired)]
     [InlineData("Voided", QuotationStatusFilter.Voided)]
     [InlineData("Converted", QuotationStatusFilter.Converted)]
-    public void ParsesTheFiveQuotationStatuses(string value, QuotationStatusFilter expected) =>
+    [InlineData("Approved", QuotationStatusFilter.Approved)]
+    public void ParsesTheSixQuotationStatuses(string value, QuotationStatusFilter expected) =>
         Assert.Equal(expected, ReportFilterParser.ParseQuotationStatus(value));
 
     /// <summary>
-    /// `Approved` dejó de ser un estado de cotización: convertirla en pedido la deja en
-    /// `Converted`. `Approved` es un estado del pedido (`OrderStatus`), no de la cotización.
+    /// `Approved` vuelve a ser un estado de cotización (spec 2026-12-15, Proyectos): es el de la cotización de proyecto que el cliente
+    /// aprobó, y lo escribirá la rebanada 5. Un valor que no es de la lista sigue siendo un error y no un filtro vacío.
     ///
     /// Esta prueba existe porque el enum del filtro se redeclara acá en vez de referenciar
     /// `QuotationStatus` —el dominio de un módulo no referencia el de otro—, así que el
-    /// compilador no puede avisar cuando los dos se desalinean. Y ya se desalinearon una vez: el
+    /// compilador no puede avisar cuando los dos se desalinean. Ya se desalinearon una vez: el
     /// módulo nació con los cinco estados y una rama paralela bajó el quinto.
     /// </summary>
     [Fact]
-    public void ApprovedIsNotAQuotationStatusAnyMore() =>
+    public void AStatusThatDoesNotExistIsRejected() =>
         Assert.Throws<ReportingDomainException>(
-            () => ReportFilterParser.ParseQuotationStatus("Approved"));
+            () => ReportFilterParser.ParseQuotationStatus("Other"));
 
     [Fact]
     public void AnAbsentFilterParsesToNull() =>
@@ -109,15 +110,23 @@ public sealed class ReportFilterParserTests
         Assert.False(ReportFilterParser.TryParsePriceChangeField(value, out _));
 
     // El orden del enum es el de bySource en el resumen: un origen nuevo va al final (Store después de Pos, Wholesale
-    // después de Store).
+    // después de Store, Project después de Wholesale).
     [Fact]
-    public void WholesaleIsTheLastSourceAfterStore()
+    public void ProjectIsTheLastSourceAfterWholesale()
     {
         var sources = Enum.GetValues<OrderSourceFilter>();
 
         Assert.Equal(
-            (OrderSourceFilter.Pos, OrderSourceFilter.Store, OrderSourceFilter.Wholesale),
+            (OrderSourceFilter.Store, OrderSourceFilter.Wholesale, OrderSourceFilter.Project),
             (sources[^3], sources[^2], sources[^1]));
+    }
+
+    [Fact]
+    public void ProjectParsesAsASource()
+    {
+        Assert.True(ReportFilterParser.TryParseSource("Project", out var parsed));
+        Assert.Equal(OrderSourceFilter.Project, parsed);
+        Assert.False(ReportFilterParser.TryParseSource("project", out _));
     }
 
     [Fact]

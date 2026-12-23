@@ -19,6 +19,12 @@ public interface IPurchaseOrderWriteCommand
     string? Notes { get; }
 
     IReadOnlyList<PurchaseOrderLineInput> Lines { get; }
+
+    /// <summary>Spec 2026-12-18 R1: el envío escrito a mano de una orden externa; ausente = sin envío.</summary>
+    PurchaseOrderFreightInput? Freight { get; }
+
+    /// <summary>Spec 2026-12-18 R1: las retenciones escritas a mano de una orden externa; ausente o vacío = sin retenciones.</summary>
+    IReadOnlyList<PurchaseOrderWithholdingInput>? Withholdings { get; }
 }
 
 /// <summary>
@@ -37,6 +43,37 @@ internal sealed class PurchaseOrderWriteRules : AbstractValidator<IPurchaseOrder
 
     public const int Scale = 2;
 
+    /// <summary>
+    /// El tope de una cantidad (y de la suma de una línea): <c>numeric(10,2)</c> deja 8 enteros, así que 10^8 ya no cabe. Se deriva
+    /// de la precisión y la escala para no repetir el 100 000 000 a mano.
+    /// </summary>
+    public static readonly decimal QuantityLimit = (decimal)Math.Pow(10, QuantityPrecision - Scale);
+
+    /// <summary>La tasa de una retención: <c>numeric(6,3)</c>, de 0 a 100 con hasta tres decimales (0,966 %).</summary>
+    public const int RatePrecision = 6;
+
+    public const int RateScale = 3;
+
+    public const int WithholdingNameMaxLength = 120;
+
+    /// <summary>
+    /// Lo escrito a mano como lo recibe el dominio, o nulo si el cuerpo no trae envío ni retenciones (spec 2026-12-18, R1).
+    /// </summary>
+    internal static ManualCharges? ChargesOf(IPurchaseOrderWriteCommand command)
+    {
+        var withholdings = command.Withholdings ?? [];
+        if (command.Freight is null && withholdings.Count == 0)
+        {
+            return null;
+        }
+
+        return new ManualCharges(
+            command.Freight?.Subtotal ?? 0m,
+            command.Freight?.Tax ?? 0m,
+            [.. withholdings.Select(withholding => new WholesalerWithholding(
+                withholding.Name.Trim(), withholding.RatePercent, withholding.Base, withholding.Amount))]);
+    }
+
     public PurchaseOrderWriteRules()
     {
         RuleFor(command => command.Notes).MaximumLength(PurchaseOrder.NotesMaxLength);
@@ -54,6 +91,30 @@ internal sealed class PurchaseOrderWriteRules : AbstractValidator<IPurchaseOrder
                 .GreaterThan(0m)
                 .PrecisionScale(CostPrecision, Scale, ignoreTrailingZeros: true)
                 .When(input => input.UnitCost is not null);
+        });
+        // Spec 2026-12-18 R3: los montos escritos a mano caben en sus columnas (numeric(14,2); tasa numeric(6,3)) y no son negativos.
+        RuleFor(command => command.Freight!).ChildRules(freight =>
+        {
+            freight.RuleFor(input => input.Subtotal)
+                .GreaterThanOrEqualTo(0m)
+                .PrecisionScale(CostPrecision, Scale, ignoreTrailingZeros: true);
+            freight.RuleFor(input => input.Tax)
+                .GreaterThanOrEqualTo(0m)
+                .PrecisionScale(CostPrecision, Scale, ignoreTrailingZeros: true);
+        }).When(command => command.Freight is not null);
+        // Un elemento nulo se saltaba ChildRules y reventaba en ChargesOf (500): NotNull lo vuelve un 422 en `Withholdings[i]`.
+        RuleForEach(command => command.Withholdings).NotNull().ChildRules(withholding =>
+        {
+            withholding.RuleFor(input => input.Name).NotEmpty().MaximumLength(WithholdingNameMaxLength);
+            withholding.RuleFor(input => input.RatePercent)
+                .InclusiveBetween(0m, 100m)
+                .PrecisionScale(RatePrecision, RateScale, ignoreTrailingZeros: true);
+            withholding.RuleFor(input => input.Base)
+                .GreaterThanOrEqualTo(0m)
+                .PrecisionScale(CostPrecision, Scale, ignoreTrailingZeros: true);
+            withholding.RuleFor(input => input.Amount)
+                .GreaterThanOrEqualTo(0m)
+                .PrecisionScale(CostPrecision, Scale, ignoreTrailingZeros: true);
         });
         // La segunda aparición es la que sobra: la primera queda como la buena, igual que en la pantalla.
         RuleFor(command => command.Lines).Custom((lines, context) =>

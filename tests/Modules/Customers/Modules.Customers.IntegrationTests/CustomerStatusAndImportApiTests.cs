@@ -1926,4 +1926,26 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
         Assert.Empty(updated.Errors);
         Assert.Equal(retefuente, Assert.Single((await GetAsync(client, customer.Id)).WithholdingTaxRates).Id);
     }
+
+    // ImportCustomers rechaza archivos de más de 10 MB (ImportCustomers.MaxSizeInBytes, privada) después de que
+    // el formulario se bufferizó entero, así que la ruta lleva su propio límite de cuerpo: el límite del handler
+    // + 1 MB de margen del formulario. Kestrel convierte el metadata en el límite real; el servidor de pruebas en
+    // memoria no lo aplica, así que se asevera sobre el metadata.
+    [Fact]
+    public void TheImportRouteCarriesARequestSizeLimit()
+    {
+        const long HandlerMaxBytes = 10 * 1024 * 1024; // ImportCustomers.MaxSizeInBytes
+
+        var limits = sharedHost.Factory.Services.GetRequiredService<Microsoft.AspNetCore.Routing.EndpointDataSource>().Endpoints
+            .OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>()
+            .Where(endpoint => endpoint.RoutePattern.RawText?.EndsWith("/customers/import", StringComparison.Ordinal) == true
+                && endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Routing.HttpMethodMetadata>()?.HttpMethods.Contains("POST") == true)
+            .Select(endpoint => endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Http.Metadata.IRequestSizeLimitMetadata>())
+            .ToList();
+
+        var limit = Assert.Single(limits);
+        Assert.NotNull(limit);
+        Assert.True(limit.MaxRequestBodySize > HandlerMaxBytes);
+        Assert.True(limit.MaxRequestBodySize <= 2 * HandlerMaxBytes);
+    }
 }

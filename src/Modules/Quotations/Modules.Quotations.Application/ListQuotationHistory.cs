@@ -47,43 +47,15 @@ public sealed class ListQuotationHistoryHandler(
         QuotationsAuthorization.EnsureAuthorized(
             executionContext, query.TenantId, QuotationsPermissions.QuotationRead);
 
-        // Sólo el tipo, para la guarda de módulo. Un id que no existe sigue respondiendo un historial vacío.
-        if (await repository.FindKindAsync(query.TenantId, new QuotationId(query.QuotationId), cancellationToken)
-            is { } kind)
+        // Sólo el encabezado, para las guardas de módulo y de plan. Un id que no existe sigue respondiendo un historial vacío.
+        if (await repository.FindHeaderAsync(query.TenantId, new QuotationId(query.QuotationId), cancellationToken)
+            is { } header)
         {
-            await ProjectModuleGuard.EnsureAsync(tenantModules, query.TenantId, kind, cancellationToken);
+            await ProjectModuleGuard.EnsureAsync(tenantModules, query.TenantId, header.Kind, cancellationToken);
+            ProjectPlanGuard.EnsureNone(header);
         }
 
-        var entries = await repository.ListHistoryAsync(
-            query.TenantId, new QuotationId(query.QuotationId), cancellationToken);
-
-        // Una consulta para todos los correos y no uno por entrada: un historial largo repite las
-        // mismas dos o tres personas. El historial muestra el correo, no el nombre (D1).
-        var memberIds = entries
-            .Where(entry => entry.MemberId.HasValue)
-            .Select(entry => entry.MemberId!.Value.Value)
-            .Distinct()
-            .ToArray();
-        var advisors = memberIds.Length == 0
-            ? new Dictionary<Guid, QuotationAdvisor>()
-            : await advisorLookup.FindAsync(query.TenantId, memberIds, cancellationToken);
-
-        // Un guardado con varias líneas deja una fila por línea: aquí se une en una sola entrada `Edited` (spec 2026-12-03).
-        var rows = HistoryGrouping.Merge(
-            entries.Select(entry => new HistoryGrouping.Row(
-                entry.Id.Value, entry.EventType.ToString(), entry.EventAt, entry.MemberId?.Value, entry.Details)),
-            QuotationHistoryEventType.Edited.ToString());
-
-        return rows
-            .Select(row => new QuotationHistoryEntryDto(
-                row.Id,
-                row.EventType,
-                row.EventAt,
-                row.MemberId,
-                row.MemberId is { } memberId
-                    ? advisors.GetValueOrDefault(memberId)?.Email
-                    : null,
-                row.Details))
-            .ToArray();
+        return await QuotationHistoryReader.ReadAsync(
+            repository, advisorLookup, query.TenantId, new QuotationId(query.QuotationId), cancellationToken);
     }
 }

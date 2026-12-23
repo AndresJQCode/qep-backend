@@ -40,8 +40,10 @@ public static class AdvisoryLockNamespaces
     /// <c>hashtext(connectionId:shopifyProductId)</c>.</summary>
     public const int ShopifyProduct = 20261118;
 
-    /// <summary>Factura de un pedido en Siigo (Siigo, <c>SiigoInvoiceLock</c>): segunda clave <c>hashtext(orderId)</c>.</summary>
-    public const int SiigoInvoice = 20261119;
+    /// <summary>Factura electrónica de un pedido (el candado del pedido al emitir, sellar o anular): segunda clave
+    /// <c>hashtext(orderId)</c>. Conserva el valor de cuando la facturación vivía en Siigo: dos versiones del backend no pueden tomar
+    /// candados distintos para el mismo pedido.</summary>
+    public const int OrderInvoice = 20261119;
 
     /// <summary>Guía de un pedido en Coordinadora (Coordinadora, <c>CoordinadoraShipmentLock</c>): segunda clave <c>hashtext(orderId)</c>.</summary>
     public const int CoordinadoraShipment = 20261121;
@@ -61,6 +63,22 @@ public static class AdvisoryLockNamespaces
     /// <c>hashtext(tenantId:companyId:employeeId)</c>. Serializa las altas de un empleado en una compañía para que el tope de la mitad
     /// no se pase leyendo el saldo a la vez. Sigue la serie que no es fecha.</summary>
     public const int PayrollCompensationRequest = 20261134;
+
+    /// <summary>Alta del sistema de la lista de precios base (Catalog, <c>PriceListProvisioningLock</c>): segunda clave
+    /// <c>hashtext(tenantId)</c>. Sigue la serie que no es fecha.</summary>
+    public const int PriceListProvisioning = 20261135;
+
+    /// <summary>Variante propia de un producto del proveedor (Purchases, <c>SupplierProductVariantLock</c>): segunda clave
+    /// <c>hashtext(tenantId:variantId)</c>. Serializa quién queda como proveedor preferido de la variante (tarjeta 615): sin él, dos
+    /// primeros vínculos a la vez se creen los dos el primero. Lo toman el primer vínculo, cambiar el preferido, quitar un vínculo,
+    /// guardar el costo confirmado, resolver una revisión y eliminar un proveedor (tarjeta 690), siempre antes que las filas de los
+    /// vínculos y que el candado del proveedor. Sigue la serie que no es fecha.</summary>
+    public const int SupplierProductVariant = 20261136;
+
+    /// <summary>Borrador de una orden de compra de una persona para un proveedor (Purchases, <c>PurchaseOrderDraftLock</c>): segunda clave
+    /// <c>hashtext(tenantId:memberId:supplierId)</c>. Serializa «buscar el borrador más reciente o crear uno» de <c>draft-lines</c> (tarjeta
+    /// 617): sin borrador no hay fila que bloquear, y dos llamadas a la vez crearían dos. Sigue la serie que no es fecha.</summary>
+    public const int PurchaseOrderDraft = 20261137;
 
     /// <summary>Bodegas (Wms, <c>WmsUnitOfWork</c>): la numeración de ajustes la comparte con su propio candado bloqueante.</summary>
     public const int Wms = 7401;

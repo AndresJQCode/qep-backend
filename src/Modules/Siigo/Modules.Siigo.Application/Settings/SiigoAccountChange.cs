@@ -45,6 +45,14 @@ public interface ISiigoAccountChange
     Task<bool> MustResetAsync(
         Guid tenantId, Guid connectionId, SiigoCredentials credentials, bool confirmed, CancellationToken cancellationToken);
 
+    /// <summary>Si la cuenta de <paramref name="credentials"/> tiene alguna de esas facturas (ids de Siigo), en el orden dado: la primera
+    /// que Siigo devuelve (<c>GET /v1/invoices/{id}</c>, <see cref="SiigoInvoiceLookup.Found"/>, anulada o no) responde <c>true</c> y no se
+    /// pregunta por las demás. <see cref="SiigoInvoiceLookup.NotFound"/> y <see cref="SiigoInvoiceLookup.Unrecognized"/> no prueban nada y
+    /// pasan a la siguiente; sin ninguna encontrada, <c>false</c>. Una falla transitoria o de credenciales sube tal cual: no se decide con
+    /// una lectura que no se pudo hacer. Nunca imprime ni guarda las credenciales.</summary>
+    Task<bool> HoldsAnyInvoiceAsync(
+        SiigoCredentials credentials, IReadOnlyList<string> siigoInvoiceIds, CancellationToken cancellationToken);
+
     /// <summary>Borra la configuración de la cuenta anterior, la audita y guarda, <b>en la transacción que el llamador ya abrió</b> sobre
     /// la base del módulo.</summary>
     Task ResetAsync(Guid tenantId, Guid connectionId, CancellationToken cancellationToken);
@@ -94,6 +102,22 @@ public sealed class SiigoAccountChange(
             : confirmed
                 ? true
                 : throw new SiigoAccountChangedException(mismatches);
+    }
+
+    public async Task<bool> HoldsAnyInvoiceAsync(
+        SiigoCredentials credentials, IReadOnlyList<string> siigoInvoiceIds, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(credentials);
+        ArgumentNullException.ThrowIfNull(siigoInvoiceIds);
+        foreach (var siigoInvoiceId in siigoInvoiceIds)
+        {
+            if (await api.GetInvoiceAsync(credentials, siigoInvoiceId, cancellationToken) is SiigoInvoiceLookup.Found)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public async Task ResetAsync(Guid tenantId, Guid connectionId, CancellationToken cancellationToken)

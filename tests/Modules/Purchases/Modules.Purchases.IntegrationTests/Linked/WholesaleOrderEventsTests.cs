@@ -59,7 +59,8 @@ public sealed class WholesaleOrderEventsTests(SharedPurchasesHost host) : IClass
         Assert.Equal(("Changed", 3m, PurchaseOrderMath.NetOfVat(8000m, 19m)), (a.LineStatus, a.ConfirmedQuantity!.Value, a.ConfirmedUnitCost!.Value));
         Assert.Equal(("Rejected", 0m), (b.LineStatus, b.ConfirmedQuantity!.Value));
         Assert.Equal(("Added", (decimal?)null, 4m), (c.LineStatus, c.Quantity, c.ConfirmedQuantity!.Value));
-        Assert.Equal(new Application.PurchaseOrderChangesDto(1, 1, 1, 2), confirmed.Changes);
+        // Tarjeta 613: «productos creados» sólo cuenta los que nacen de un vínculo; aquí ninguna línea tenía uno.
+        Assert.Equal(new Application.PurchaseOrderChangesDto(1, 1, 1, 0), confirmed.Changes);
         Assert.Equal("El mayorista", confirmed.History[^1].ActorName);
     }
 
@@ -67,6 +68,7 @@ public sealed class WholesaleOrderEventsTests(SharedPurchasesHost host) : IClass
     public async Task MissingProductsAreCreatedWithCostAndNoPrice()
     {
         using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        await world.LinkNewProductAsync(world.VariantA, "Aceite", "ACE-1");
         var draft = await world.CreateDraftAsync((world.VariantA, 2m));
         var sent = await PurchasesApiHarness.TransitionAsync(world.Buyer, world.BuyerTenant.TenantId, draft, "send");
 
@@ -93,12 +95,13 @@ public sealed class WholesaleOrderEventsTests(SharedPurchasesHost host) : IClass
         Assert.Empty(source);
     }
 
-    // Review Focus 4: un producto que ya tiene ese código se usa y no se toca: misma fila y misma versión.
+    // Review Focus 4: un producto propio vinculado se usa y no se toca: misma fila y misma versión.
     [Fact]
     public async Task ExistingProductsStayByteForByte()
     {
         using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
         var own = await PurchasesApiHarness.CreateVariantAsync(world.Buyer, world.BuyerTenant.TenantId, "ACE-1", "Aceite propio", null);
+        await world.LinkOwnProductAsync(world.VariantA, own);
         var before = await world.ProductRowAsync(own);
         var draft = await world.CreateDraftAsync((world.VariantA, 2m));
         var sent = await PurchasesApiHarness.TransitionAsync(world.Buyer, world.BuyerTenant.TenantId, draft, "send");
@@ -112,6 +115,50 @@ public sealed class WholesaleOrderEventsTests(SharedPurchasesHost host) : IClass
         Assert.Equal(before, await world.ProductRowAsync(own));
     }
 
+    // Spec 2026-12-17 rama 1 (R2/R6/R7): la migración agrega las columnas con 0 (una orden aprobada sin envío ni retenciones
+    // queda en cero y sin desglose) y el detalle lee de la tabla hija el desglose que guarda la aprobación.
+    [Fact]
+    public async Task TheApprovalPhotoColumnsDefaultToZeroAndTheWithholdingBreakdownReachesTheDetail()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        var sent = await PurchasesApiHarness.TransitionAsync(
+            world.Buyer, world.BuyerTenant.TenantId, await world.CreateDraftAsync((world.VariantA, 2m)), "send");
+        await world.ApproveAsync(sent.Id);
+        await world.ProcessEventsAsync();
+
+        var zeros = await PurchasesApiHarness.ScalarAsync<string>(
+            Factory,
+            $"""
+            SELECT freight_subtotal::text || '|' || freight_tax_amount::text || '|' || vat_surplus::text || '|' || retention_amount::text AS "Value"
+            FROM purchases.purchase_orders WHERE id = {sent.Id}
+            """);
+        Assert.Equal("0.00|0.00|false|0.00", zeros);
+        var withoutPhoto = await PurchasesApiHarness.GetOrderAsync(world.Buyer, world.BuyerTenant.TenantId, sent.Id);
+        Assert.Null(withoutPhoto.Totals!.NetTotal);
+        Assert.Null(withoutPhoto.Totals.Withholdings);
+
+        await PurchasesApiHarness.ExecuteAsync(
+            Factory,
+            $"""
+            UPDATE purchases.purchase_orders
+            SET freight_subtotal = 8403.36, freight_tax_amount = 1596.64, retention_amount = 1470.59
+            WHERE id = {sent.Id}
+            """);
+        await PurchasesApiHarness.ExecuteAsync(
+            Factory,
+            $"""
+            INSERT INTO purchases.purchase_order_withholdings (order_id, sequence, name, tax_rate_percent, base, amount)
+            VALUES ({sent.Id}, 0, 'Retefuente', 2.5, 58823.53, 1470.59)
+            """);
+        var withPhoto = await PurchasesApiHarness.GetOrderAsync(world.Buyer, world.BuyerTenant.TenantId, sent.Id);
+
+        var totals = withPhoto.Totals!;
+        Assert.Equal((8403.36m, 1596.64m, 1470.59m), (totals.FreightSubtotal, totals.FreightTax, totals.RetentionAmount));
+        Assert.Equal(totals.Total - 1470.59m, totals.NetTotal);
+        var withholding = Assert.Single(totals.Withholdings!);
+        Assert.Equal(("Retefuente", 2.5m, 58823.53m, 1470.59m), (withholding.Name, withholding.RatePercent, withholding.Base, withholding.Amount));
+    }
+
     // D-21: la anulación del mayorista cancela la orden salvo si ya se recibió.
     [Fact]
     public async Task WholesalerCancelAfterApprovalCancelsUnlessReceived()
@@ -119,6 +166,8 @@ public sealed class WholesaleOrderEventsTests(SharedPurchasesHost host) : IClass
         using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
         var toCancel = await PurchasesApiHarness.TransitionAsync(
             world.Buyer, world.BuyerTenant.TenantId, await world.CreateDraftAsync((world.VariantA, 2m)), "send");
+        // Tarjeta 613: sólo se recibe una orden con todas sus líneas vinculadas.
+        await world.LinkNewProductAsync(world.VariantB, "Jabón", "JAB-2");
         var toReceive = await PurchasesApiHarness.TransitionAsync(
             world.Buyer, world.BuyerTenant.TenantId, await world.CreateDraftAsync((world.VariantB, 1m)), "send");
         await world.ApproveAsync(toCancel.Id);

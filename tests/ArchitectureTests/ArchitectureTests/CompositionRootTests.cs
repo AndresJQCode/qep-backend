@@ -17,11 +17,13 @@ using Modules.Customers.Application;
 using Modules.Geography.Application;
 using Modules.Hr.Application;
 using Modules.Integrations.Application;
+using Modules.Invoicing.Application;
 using Modules.Loans.Application;
 using Modules.Messaging.Application;
 using Modules.Payroll.Application;
 using Modules.Pipeline.Application;
 using Modules.Pos.Application;
+using Modules.Projects.Application;
 using Modules.Purchases.Application;
 using Modules.Reporting.Application;
 using Modules.Scheduling.Application;
@@ -167,6 +169,23 @@ public sealed class CompositionRootTests
         // Both classes are internal: told by name.
         Assert.Equal("LogPushSender", sender.GetType().Name);
         Assert.Equal("PushRecipientGate", gate.GetType().Name);
+    }
+
+    /// <summary>
+    /// Spec 2026-12-22 §2 (tarjeta 641): el aviso de hito por fecha pregunta a quién llega por un puerto de Notifications que adapta
+    /// Bootstrapper (Notifications no ve Tenancy ni Projects); si faltara el registro, el consumidor lanzaría en su primer mensaje y el
+    /// aviso se reintentaría sin llegar nunca.
+    /// </summary>
+    [Fact]
+    public void TheProjectBillingNoticeRecipientsResolve()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+        using var scope = provider.CreateScope();
+
+        var recipients = scope.ServiceProvider.GetRequiredService<Modules.Notifications.Application.IProjectBillingNoticeRecipients>();
+
+        // La clase es internal: se dice por nombre.
+        Assert.Equal("ProjectBillingNoticeRecipients", recipients.GetType().Name);
     }
 
     /// <summary>
@@ -479,7 +498,12 @@ public sealed class CompositionRootTests
         // + el de eliminar empresas (operator.tenants.delete, spec 2026-12-08, contrato aprobado por el owner).
         // + el de las solicitudes propias del empleado (payroll.request.own, spec 2026-12-13).
         // + el de gestionar el saldo y las solicitudes de los empleados (payroll.request.manage, spec 2026-12-13).
-        Assert.Equal(148, PermissionConstants().Length);
+        // + los dos de Proyectos (projects.read, projects.manage, spec 2026-12-15, rebanada 1).
+        // + el de trabajar el tablero de Proyectos (projects.work, spec 2026-12-19, rebanada 1 de la entrega 2).
+        // + los tres de Facturación electrónica (invoicing.settings.manage, invoicing.invoice.issue, invoicing.calls.read, spec 2026-12-15, rebanada 1).
+        // + el de los cobros de proyectos (projects.billing.manage, spec 2026-12-22, tarjeta 631, contrato aprobado por el owner).
+        // Los tres equivalentes de SiigoPermissions repiten esos códigos y .Distinct no los cuenta dos veces.
+        Assert.Equal(155, PermissionConstants().Length);
     }
 
     /// <summary>Spec 2026-10-26 §6: categoría <c>Operator</c> y de núcleo, como las tres <c>operator.*</c> de la consola. Las lleva
@@ -933,6 +957,87 @@ public sealed class CompositionRootTests
         }
     }
 
+    /// <summary>Spec 2026-12-15 (proyectos, rebanada 1): de núcleo (con <c>[projects]</c> el 403 con el módulo apagado saldría
+    /// <c>authorization.denied</c> y no <c>tenancy.module_not_enabled</c>; cada handler revisa la capacidad) y de fábrica sólo en
+    /// <c>admin</c>: la tarifa por hora de un rol es dato comercial sensible. Ninguna plantilla de rol los lleva.</summary>
+    [Fact]
+    public void TheProjectsPermissionsAreCoreAndGoOnlyToAdmin()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+        var catalog = provider.GetRequiredService<IRoleCatalog>();
+        string[] projectsPermissions = [ProjectsPermissions.Read, ProjectsPermissions.Manage, ProjectsPermissions.Work];
+
+        Assert.Equal(["projects.read", "projects.manage", "projects.work"], projectsPermissions);
+        Assert.All(projectsPermissions, permission => Assert.Contains(permission, FactoryPermissions(provider, "admin")));
+        foreach (var role in new[]
+        {
+            "advisor", "billing", "cashier", "scheduling_manager", "scheduling_provider", "warehouse_supervisor",
+            "warehouse_operator", "employee",
+        })
+        {
+            Assert.All(projectsPermissions, permission => Assert.DoesNotContain(permission, FactoryPermissions(provider, role)));
+        }
+
+        var definitions = catalog.ListPermissions()
+            .Where(definition => projectsPermissions.Contains(definition.Permission))
+            .ToArray();
+        Assert.Equal(3, definitions.Length);
+        var work = Assert.Single(definitions, definition => definition.Permission == ProjectsPermissions.Work);
+        Assert.Equal("Trabajar el tablero", work.DisplayName);
+        Assert.Equal("work", work.Shape!.Action);
+        Assert.All(definitions, definition =>
+        {
+            Assert.Equal("Proyectos", definition.Category);
+            Assert.Empty(definition.RequiredModules!);
+            Assert.Equal("projects.project", definition.Shape!.Entity);
+        });
+    }
+
+    /// <summary>Spec 2026-12-22 (tarjeta 631): el permiso de los cobros de proyectos es de núcleo, de fábrica sólo en <c>admin</c> y con su
+    /// propia fila en la matriz de roles (<c>projects.project/manage</c> ya está ocupada).</summary>
+    [Fact]
+    public void TheProjectBillingPermissionIsCoreAndGoesOnlyToAdmin()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+        var catalog = provider.GetRequiredService<IRoleCatalog>();
+
+        Assert.Equal("projects.billing.manage", ProjectsPermissions.BillingManage);
+        Assert.Contains(ProjectsPermissions.BillingManage, FactoryPermissions(provider, "admin"));
+        foreach (var role in new[]
+        {
+            "advisor", "billing", "cashier", "scheduling_manager", "scheduling_provider", "warehouse_supervisor",
+            "warehouse_operator", "employee",
+        })
+        {
+            Assert.DoesNotContain(ProjectsPermissions.BillingManage, FactoryPermissions(provider, role));
+        }
+
+        var definition = Assert.Single(
+            catalog.ListPermissions(), candidate => candidate.Permission == ProjectsPermissions.BillingManage);
+        Assert.Equal("Proyectos", definition.Category);
+        Assert.Empty(definition.RequiredModules!);
+        Assert.Equal("projects.billing", definition.Shape!.Entity);
+        Assert.Equal("Cobros de proyectos", definition.Shape.EntityLabel);
+        Assert.Equal("manage", definition.Shape.Action);
+        Assert.Equal("medium", definition.RiskLevel);
+    }
+
+    /// <summary>La otra mitad de los permisos de Proyectos: sin su política la ruta responde 500, no 403.</summary>
+    [Fact]
+    public async Task TheProjectsPermissionsHaveTheirPolicies()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+        var policies = provider.GetRequiredService<Microsoft.AspNetCore.Authorization.IAuthorizationPolicyProvider>();
+
+        foreach (var permission in new[]
+        {
+            ProjectsPermissions.Read, ProjectsPermissions.Manage, ProjectsPermissions.Work, ProjectsPermissions.BillingManage,
+        })
+        {
+            Assert.NotNull(await policies.GetPolicyAsync(permission));
+        }
+    }
+
     /// <summary>Spec 2026-12-08: son de núcleo para la autorización (el 403 sale con su código) y el catálogo de roles sólo
     /// los ofrece con la capacidad prendida.</summary>
     [Theory]
@@ -953,6 +1058,10 @@ public sealed class CompositionRootTests
     [InlineData("ai.agent.manage", "ai")]
     [InlineData("ai.copilot.use", "copilot")]
     [InlineData("ai.copilot.manage", "copilot")]
+    [InlineData("projects.read", "projects")]
+    [InlineData("projects.manage", "projects")]
+    [InlineData("projects.work", "projects")]
+    [InlineData("projects.billing.manage", "projects")]
     public void TheCorePermissionsOfACapabilityAreOfferedOnlyWithIt(string permission, string capability)
     {
         var definition = RegisteredPermissionDefinitions().Single(item => item.Permission == permission);
@@ -1614,6 +1723,94 @@ public sealed class CompositionRootTests
         Assert.Contains(SiigoPermissions.SettingsManage, FactoryPermissions(provider, "billing"));
         // Decisión del owner (2026-11-25): quien factura ve las fallas de sus llamadas, aunque lleven datos del cliente.
         Assert.Contains(SiigoPermissions.CallsRead, FactoryPermissions(provider, "billing"));
+    }
+
+    /// <summary>
+    /// Spec 2026-12-15 (facturación electrónica, rebanada 1): los tres permisos exigen el módulo <c>invoicing</c>; admin y facturación
+    /// los llevan todos, como sus equivalentes de Siigo. Asesor y cajero, ninguno. Los códigos van literales: son el contrato con el
+    /// frontend y con los roles guardados (los copia la migración <c>GrantInvoicingPermissions</c>).
+    /// </summary>
+    [Fact]
+    public void TheInvoicingPermissionsRequireTheModuleAndGoToAdminAndBilling()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+        var definitions = RegisteredPermissionDefinitions()
+            .ToDictionary(definition => definition.Permission, StringComparer.Ordinal);
+        var all = new[] { InvoicingPermissions.SettingsManage, InvoicingPermissions.InvoiceIssue, InvoicingPermissions.CallsRead };
+
+        Assert.Equal(["invoicing.settings.manage", "invoicing.invoice.issue", "invoicing.calls.read"], all);
+        foreach (var permission in all)
+        {
+            Assert.Equal([ModuleKeys.Invoicing], definitions[permission].RequiredModules!.ToArray());
+            Assert.Equal("Facturación electrónica", definitions[permission].Category);
+            Assert.Contains(permission, FactoryPermissions(provider, "admin"));
+            Assert.Contains(permission, FactoryPermissions(provider, "billing"));
+            Assert.DoesNotContain(permission, FactoryPermissions(provider, "advisor"));
+            Assert.DoesNotContain(permission, FactoryPermissions(provider, "cashier"));
+        }
+    }
+
+    /// <summary>La otra mitad de cada permiso: sin la política, <c>RequireAuthorization</c> no resuelve y el síntoma es 500, no 403.</summary>
+    [Fact]
+    public async Task TheInvoicingPermissionsHaveTheirPolicies()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+        var policies = provider.GetRequiredService<IAuthorizationPolicyProvider>();
+
+        foreach (var permission in new[] { "invoicing.settings.manage", "invoicing.invoice.issue", "invoicing.calls.read" })
+        {
+            var policy = await policies.GetPolicyAsync(permission);
+            Assert.NotNull(policy);
+            Assert.Equal([permission], AcceptedPermissions(policy));
+        }
+    }
+
+    /// <summary>Siigo no ve a Invoicing (<c>SiigoLayerTests</c>), así que sus equivalentes son literales propios. Esta prueba los amarra
+    /// a los permisos de Invoicing: si uno cambia, el otro lado no se queda aceptando un código que ya no existe.</summary>
+    [Fact]
+    public void TheSiigoEquivalentsAreTheInvoicingPermissions()
+    {
+        Assert.Equal(InvoicingPermissions.SettingsManage, SiigoPermissions.SettingsManageEquivalent);
+        Assert.Equal(InvoicingPermissions.InvoiceIssue, SiigoPermissions.InvoiceIssueEquivalent);
+        Assert.Equal(InvoicingPermissions.CallsRead, SiigoPermissions.CallsReadEquivalent);
+    }
+
+    /// <summary>CA-2: las políticas de las rutas <c>/siigo</c> conservan su nombre y aceptan el permiso viejo o su equivalente nuevo.</summary>
+    [Theory]
+    [InlineData("siigo.settings.manage", "invoicing.settings.manage")]
+    [InlineData("siigo.invoice.issue", "invoicing.invoice.issue")]
+    [InlineData("siigo.calls.read", "invoicing.calls.read")]
+    public async Task TheSiigoPoliciesAcceptTheInvoicingEquivalent(string siigoPermission, string invoicingPermission)
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+        var policies = provider.GetRequiredService<IAuthorizationPolicyProvider>();
+
+        var policy = await policies.GetPolicyAsync(siigoPermission);
+
+        Assert.NotNull(policy);
+        Assert.Equal([siigoPermission, invoicingPermission], AcceptedPermissions(policy));
+    }
+
+    /// <summary>
+    /// Tarjeta 516: mientras la política <c>siigo.settings.manage</c> acepte <c>invoicing.settings.manage</c>, quien tiene este permiso
+    /// configura TODO Siigo (empresa, documento, impuestos, formas de pago, vendedores, vínculos de productos), no sólo elige proveedor y
+    /// conexión. La descripción que ve quien arma un rol lo dice. Cuando la rebanada 7 quite la equivalencia, la prueba deja de exigirlo.
+    /// </summary>
+    [Fact]
+    public async Task TheInvoicingSettingsPermissionNamesTheSiigoSettingsWhileThePoliciesAreEquivalent()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+        var policies = provider.GetRequiredService<IAuthorizationPolicyProvider>();
+        var siigoPolicy = await policies.GetPolicyAsync("siigo.settings.manage");
+        Assert.NotNull(siigoPolicy);
+        if (!AcceptedPermissions(siigoPolicy).Contains(InvoicingPermissions.SettingsManage))
+        {
+            return;
+        }
+
+        var definition = RegisteredPermissionDefinitions().Single(value => value.Permission == InvoicingPermissions.SettingsManage);
+
+        Assert.Contains("Siigo", definition.Description, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -2307,7 +2504,7 @@ public sealed class CompositionRootTests
     /// con los permisos de alguien que no las pidió. Se lee del IL: un <c>new</c> o un <c>Enter</c> en otro tipo pone esto en rojo.
     /// </summary>
     [Fact]
-    public void OnlyTheCopilotExecutorAndTheSiigoBatchInvokerCreateADelegatedContext()
+    public void OnlyTheCopilotExecutorAndTheInvoicingBatchInvokerCreateADelegatedContext()
     {
         var bootstrapper = typeof(QepServiceCollectionExtensions).Assembly;
         var delegated = bootstrapper.GetType("Bootstrapper.Copilot.DelegatedExecutionContext", throwOnError: true)!;
@@ -2315,7 +2512,7 @@ public sealed class CompositionRootTests
         var executor = bootstrapper.GetType("Bootstrapper.Copilot.CopilotToolExecutor", throwOnError: true)!;
         // Spec 2026-11-21: el único otro que corre un handler como un miembro fuera de un request. Factura cada pedido de una tanda con
         // los permisos que quien la pidió tiene al procesarlo.
-        var siigoBatchInvoker = bootstrapper.GetType("Bootstrapper.SiigoBatchItemInvoker", throwOnError: true)!;
+        var batchInvoker = bootstrapper.GetType("Bootstrapper.InvoicingBatchItemInvoker", throwOnError: true)!;
 
         var creators = IlScanner.CallersOf(bootstrapper, method => method is ConstructorInfo && method.DeclaringType == delegated);
         var enterers = IlScanner.CallersOf(bootstrapper, method => method.DeclaringType == scope && method.Name == "Enter");
@@ -2323,8 +2520,32 @@ public sealed class CompositionRootTests
         Assert.NotEmpty(creators);
         Assert.NotEmpty(enterers);
         Assert.All(creators.Concat(enterers), caller => Assert.True(
-            IlScanner.IsWithin(caller, executor) || IlScanner.IsWithin(caller, siigoBatchInvoker),
+            IlScanner.IsWithin(caller, executor) || IlScanner.IsWithin(caller, batchInvoker),
             $"{caller.DeclaringType?.FullName}.{caller.Name} creates or installs a delegated context."));
+    }
+
+    /// <summary>
+    /// Spec 2026-12-15 (facturas y tandas): el lease del worker de las tandas tiene que durar más que el reclamo de envío de <b>todo</b>
+    /// proveedor de facturación registrado; si no, el pedido se recupera mientras su factura todavía se considera en envío.
+    /// </summary>
+    [Fact]
+    public void TheBatchLeaseOutlastsEveryProviderSendLease()
+    {
+        var services = BuildPlatformServices();
+        services.AddLogging();
+        services.AddSingleton<IHostEnvironment>(new TestHostEnvironment());
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var worker = typeof(Modules.Invoicing.Infrastructure.InvoicingInfrastructureExtensions).Assembly
+            .GetType("Modules.Invoicing.Infrastructure.Batches.InvoiceBatchWorker", throwOnError: true)!;
+        var lease = (TimeSpan)worker.GetField("Lease", BindingFlags.Static | BindingFlags.Public)!.GetValue(null)!;
+
+        var providers = scope.ServiceProvider.GetServices<Modules.Invoicing.Application.IInvoicingProvider>().ToList();
+
+        Assert.NotEmpty(providers);
+        Assert.All(providers, registered => Assert.True(
+            lease > registered.Timings.SendLease,
+            $"El lease de la tanda ({lease}) no supera el reclamo de envío de {registered.Key} ({registered.Timings.SendLease})."));
     }
 
     /// <summary>Plan fase 2, C2.4: fuera de un scope del ejecutor del copiloto, <c>IExecutionContext</c> sigue siendo el de los claims del

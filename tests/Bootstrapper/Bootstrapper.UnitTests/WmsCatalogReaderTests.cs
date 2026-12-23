@@ -40,6 +40,7 @@ public sealed class WmsCatalogReaderTests
         Assert.Equal("7701234567890", variant.Barcode);
         Assert.Equal([12], variant.PackagingUnits);
         Assert.True(variant.IsActive);
+        Assert.True(variant.TracksInventory);
     }
 
     [Fact]
@@ -82,6 +83,16 @@ public sealed class WmsCatalogReaderTests
         var found = await ReaderFor(world).GetVariantsAsync(TenantId, [world.Medium.Id.Value], Ct);
 
         Assert.False(Assert.Single(found).IsActive);
+    }
+
+    [Fact]
+    public async Task AProductThatDoesNotTrackInventoryGivesTracksInventoryFalse()
+    {
+        var world = VariantWorld.Create(TenantId, Now, tracksInventory: false);
+
+        var found = await ReaderFor(world).GetVariantsAsync(TenantId, [world.Medium.Id.Value], Ct);
+
+        Assert.False(Assert.Single(found).TracksInventory);
     }
 
     [Fact]

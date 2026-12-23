@@ -40,7 +40,7 @@ public sealed class DistributorApiTests(SharedWholesaleHost host) : IClassFixtur
             Ct);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Contains("IdentificationType", await WholesaleApiHarness.BodyAsync(response), StringComparison.Ordinal);
+        Assert.Contains("identificationType", await WholesaleApiHarness.BodyAsync(response), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -137,7 +137,7 @@ public sealed class DistributorApiTests(SharedWholesaleHost host) : IClassFixtur
         var response = await PostInviteAsync(manager, tenant, list.Id, company, cityId: null);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Contains("CityId", await WholesaleApiHarness.BodyAsync(response), StringComparison.Ordinal);
+        Assert.Contains("cityId", await WholesaleApiHarness.BodyAsync(response), StringComparison.Ordinal);
     }
 
     [Fact]

@@ -137,6 +137,20 @@ public sealed class ExternallyManagedProductsTests
         Assert.Equal(["Variants[1].Pricing.Prices"], error.FieldErrors.Keys);
     }
 
+    // La moneda llega normalizada: «cop» es la misma que «COP» guardada, no un cambio.
+    [Fact]
+    public void APriceWrittenWithALowercaseCurrencyIsNotAChange()
+    {
+        var product = NewProduct(Product.ShopifySource);
+        var rows = product.Variants.Select(RowOf).ToArray();
+        rows[0] = rows[0] with
+        {
+            Pricing = new ProductPricingRequest(new Dictionary<string, decimal> { ["cop"] = 50_000m }, null, null)
+        };
+
+        ExternallyManagedProducts.EnsureAllowed(product, CommandFor(product, variants: rows));
+    }
+
     [Fact]
     public void ChangingCodeBarcodeOrActiveOfAnImportedVariantPointsAtEachField()
     {

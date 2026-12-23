@@ -17,7 +17,7 @@ namespace Modules.Siigo.IntegrationTests;
 /// la prueba; así esos ayudantes no cambian.</para>
 ///
 /// <para><b>Tenants fijos: ninguno.</b> Las pruebas que pasan al pool registran un tenant nuevo por prueba
-/// (<c>RegisterTenantAsync</c>); los ids constantes de <c>SiigoCallFailureLogTests</c> van sobre una base propia sin host.</para>
+/// (<c>RegisterTenantAsync</c>).</para>
 ///
 /// <para><b>Dobles:</b> el doble de Siigo del host y la entrega de <c>FactoryFor</c>; al devolver el par se dejan como nuevos
 /// (<see cref="SiigoApiHarness.QepApiFactory.ResetTestDoubles"/>). Lo que <c>SiigoApiClient</c> cachea vive en el

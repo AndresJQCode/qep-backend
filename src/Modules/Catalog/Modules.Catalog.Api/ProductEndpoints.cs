@@ -11,6 +11,8 @@ namespace Modules.Catalog.Api;
 
 public static class ProductEndpoints
 {
+    private const string IfMatchRequired = "A valid If-Match header containing the loaded product version is required.";
+
     public static IEndpointRouteBuilder MapCatalogEndpoints(this IEndpointRouteBuilder endpoints)
     {
         var group = endpoints
@@ -37,6 +39,30 @@ public static class ProductEndpoints
             .Produces<ProductExportResponse>(StatusCodes.Status202Accepted)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        // Tarjeta 549: importar productos desde Excel, en tres pasos como Empleados y Contratos de servicio: se baja la plantilla, se
+        // sube el archivo y se pide una vista previa que no escribe nada, y se confirma reenviando el mismo archivo (todo o nada). Las tres
+        // con catalog.product.manage, también la plantilla: quien la baja es quien va a subirla. Antiforgery apagado como en los demás
+        // importadores: el CSRF lo frena X-Qep-Client, no el token de formulario.
+        group.MapGet("/products/import/template", GetProductImportTemplateAsync)
+            .RequireAuthorization(CatalogPermissions.ProductManage)
+            .Produces(StatusCodes.Status200OK, contentType: ExcelContentType)
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
+        group.MapPost("/products/import/preview", PreviewProductImportAsync)
+            .RequireAuthorization(CatalogPermissions.ProductManage)
+            .Produces<ProductImportPreviewDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .DisableAntiforgery();
+
+        group.MapPost("/products/import", ImportProductsAsync)
+            .RequireAuthorization(CatalogPermissions.ProductManage)
+            .Produces<ProductImportResultDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .DisableAntiforgery();
 
         // Tarjeta JOCs7vNS: el formulario avisa mientras se escribe si el código o el código de barras ya es de otro
         // producto. ProductManage y no ProductRead: es ayuda de quien crea o edita, no una búsqueda del catálogo.
@@ -130,6 +156,39 @@ public static class ProductEndpoints
     private static async Task<IResult> GetCurrenciesInUseAsync(
         Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(new GetCurrenciesInUseQuery(tenantId), cancellationToken));
+
+    private const string ExcelContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+    private static async Task<IResult> GetProductImportTemplateAsync(
+        Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var template = await dispatcher.QueryAsync(new GetProductImportTemplateQuery(tenantId), cancellationToken);
+
+        return Results.File(template.Content, ExcelContentType, template.FileName);
+    }
+
+    // IFormFile anulable: sin archivo el handler responde 422 catalog.import.file_required y no un 400 del binding.
+    private static async Task<IResult> PreviewProductImportAsync(
+        Guid tenantId, IFormFile? file, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        await using var content = file?.OpenReadStream() ?? Stream.Null;
+        var preview = await dispatcher.SendAsync(
+            new PreviewProductImportCommand(tenantId, new ProductImportFile(file?.FileName ?? string.Empty, file?.Length ?? 0, content)),
+            cancellationToken);
+
+        return Results.Ok(preview);
+    }
+
+    private static async Task<IResult> ImportProductsAsync(
+        Guid tenantId, IFormFile? file, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        await using var content = file?.OpenReadStream() ?? Stream.Null;
+        var result = await dispatcher.SendAsync(
+            new ImportProductsCommand(tenantId, new ProductImportFile(file?.FileName ?? string.Empty, file?.Length ?? 0, content)),
+            cancellationToken);
+
+        return Results.Ok(result);
+    }
 
     private static async Task<IResult> ExportProductsAsync(
         Guid tenantId,
@@ -227,7 +286,8 @@ public static class ProductEndpoints
                 request.Gallery,
                 request.VisibleInStore,
                 CatalogEnumParsing.ParseOptional<ProductKind>(request.Kind, nameof(request.Kind)),
-                CatalogEnumParsing.ParseOptional<SalesUnit>(request.SalesUnit, nameof(request.SalesUnit))),
+                CatalogEnumParsing.ParseOptional<SalesUnit>(request.SalesUnit, nameof(request.SalesUnit)),
+                request.TracksInventory),
             cancellationToken);
 
         return Results.Created(
@@ -257,7 +317,8 @@ public static class ProductEndpoints
                 request.DeletedVariantIds,
                 request.VisibleInStore,
                 CatalogEnumParsing.ParseOptional<ProductKind>(request.Kind, nameof(request.Kind)),
-                CatalogEnumParsing.ParseOptional<SalesUnit>(request.SalesUnit, nameof(request.SalesUnit))),
+                CatalogEnumParsing.ParseOptional<SalesUnit>(request.SalesUnit, nameof(request.SalesUnit)),
+                request.TracksInventory),
             cancellationToken);
 
         return Results.Ok(ToResponse(product));
@@ -271,7 +332,7 @@ public static class ProductEndpoints
         CancellationToken cancellationToken)
     {
         await dispatcher.SendAsync(
-            new DeleteProductCommand(tenantId, productId, CatalogIfMatch.RequireVersion(httpContext, "product")),
+            new DeleteProductCommand(tenantId, productId, CatalogPreconditions.RequireVersion(httpContext, IfMatchRequired)),
             cancellationToken);
 
         return Results.NoContent();
@@ -357,6 +418,7 @@ public static class ProductEndpoints
         product.CategoryId,
         product.Kind,
         product.SalesUnit,
+        product.TracksInventory,
         product.Options,
         product.Variants,
         product.Gallery,

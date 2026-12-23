@@ -39,8 +39,8 @@ internal static class WebhookBodyReader
         catch (BadHttpRequestException exception)
         {
             // Lo que Kestrel corta al leer: el tope superado en chunked (413) o un cuerpo más corto que su
-            // Content-Length (400). Es un request malo, no una falla nuestra: sin esto el ApiExceptionHandler
-            // lo volvería un 500 con log de error.
+            // Content-Length (400). Es un request malo, no una falla nuestra: se responde acá con su
+            // status, sin pasar por el ApiExceptionHandler.
             return new(null, exception.StatusCode);
         }
 

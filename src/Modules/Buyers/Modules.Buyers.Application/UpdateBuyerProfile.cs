@@ -29,7 +29,7 @@ public sealed class UpdateBuyerProfileHandler(
         var session = await sessions.RequireAsync(storefront.Host, command.Token, cancellationToken);
         var account = await accounts.FindAsync(session.AccountId, cancellationToken)
             ?? throw new RequestUnauthorizedException(BuyerErrorCodes.SessionInvalid, "The buyer session is not valid.");
-        await validator.ValidateAndThrowAsync(command.Body, cancellationToken);
+        await BuyerProfileValidation.ValidateAsync(validator, command.Body, storefront.DocumentRequired, cancellationToken);
 
         await writer.UpsertAsync(account.Id, command.Body, clock.UtcNow, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);

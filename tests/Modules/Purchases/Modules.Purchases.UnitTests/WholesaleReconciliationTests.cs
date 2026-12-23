@@ -158,6 +158,11 @@ public sealed class WholesaleReconciliationTests
     {
         var order = SentLinkedOrder();
         order.ApplyWholesalerApproval(AsSent(order), Later);
+        foreach (var line in order.Lines)
+        {
+            order.LinkLineToCatalog(line.Id, Guid.CreateVersion7(), created: false);
+        }
+
         order.Receive(MemberId, Later);
         var version = order.Version;
 

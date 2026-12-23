@@ -36,26 +36,13 @@ internal sealed partial class ShopifyReconcileWorker(
     [LoggerMessage(Level = LogLevel.Warning, Message = "Shopify store {ConnectionId} of tenant {TenantId} was not reconciled: {Code}.")]
     private static partial void LogStoreFailed(ILogger logger, Guid connectionId, Guid tenantId, string code);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(Math.Max(1, options.Value.IntervalMinutes)));
-        do
-        {
-            try
-            {
-                await RunOnceAsync(stoppingToken);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception exception)
-            {
-                LogTickFailed(logger, exception);
-            }
-        }
-        while (await timer.WaitForNextTickAsync(stoppingToken));
-    }
+    // Card 594: the loop is the shared one (PeriodicLoop).
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        PeriodicLoop.RunAsync(
+            PeriodicSchedule.Immediately(nameof(ShopifyReconcileWorker), TimeSpan.FromMinutes(Math.Max(1, options.Value.IntervalMinutes))),
+            RunOnceAsync,
+            exception => LogTickFailed(logger, exception),
+            stoppingToken);
 
     /// <summary>Una pasada sobre todas las tiendas operativas (internal para las pruebas).</summary>
     internal async Task RunOnceAsync(CancellationToken cancellationToken)

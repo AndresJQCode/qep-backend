@@ -101,6 +101,10 @@ internal sealed class RecordingExportAuditPublisher : IQuotationAuditPublisher
     public void PublishByIntegration(
         Guid tenantId, string action, string resourceId, string outcome, DateTimeOffset occurredAt) =>
         Entries.Add(new RecordedAuditEntry(tenantId, Guid.Empty, action, resourceId, outcome));
+
+    public void PublishBySystem(
+        Guid tenantId, string action, string resourceId, string outcome, DateTimeOffset occurredAt) =>
+        Entries.Add(new RecordedAuditEntry(tenantId, Guid.Empty, action, resourceId, outcome));
 }
 
 internal sealed class StubExportJobProcessor(

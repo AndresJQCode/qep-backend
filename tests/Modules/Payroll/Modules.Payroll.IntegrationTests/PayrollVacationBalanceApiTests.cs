@@ -278,6 +278,9 @@ public sealed class PayrollVacationBalanceApiTests : IClassFixture<PayrollApiFix
             await SaveAsync(scene, Body(second.Company.Id, 10m, "2026-06-13"), "\"0\""), HttpStatusCode.UnprocessableEntity);
 
         Assert.True(HasError(problem, "companyId"), problem.GetRawText());
+        Assert.Equal(
+            "El empleado no tiene contrato con esa empresa.",
+            problem.GetProperty("errors").GetProperty("companyId")[0].GetString());
     }
 
     [Fact]

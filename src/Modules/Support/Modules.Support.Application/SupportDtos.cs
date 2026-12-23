@@ -233,7 +233,17 @@ public sealed record SupportTicketListItemDto(
     string DueState,
     int? BusinessDaysLeft,
     bool IsInternal = false,
-    SupportMemberDto? CreatedBy = null);
+    SupportMemberDto? CreatedBy = null,
+    SupportTaskOriginDto? Origin = null);
+
+/// <summary>
+/// De qué cosa de otro módulo nació una tarea (spec 2026-12-15), para que «Tareas» dibuje el enlace de vuelta. <c>Kind</c> es el nombre
+/// del enum (<c>ProjectQuotation</c>): el frontend arma el enlace con <c>Kind</c> e <c>Id</c> y no necesita pedir nada más. <c>Label</c>
+/// es la foto del nombre al crear la tarea (<c>QUO-0001 · Portal de pacientes</c>): renombrar la cosa no la cambia, y por eso la fila
+/// no tiene que resolverlo en otro módulo. Un ticket de cliente, o una tarea sin origen, trae <c>Origin</c> en <c>null</c> (presente,
+/// no omitido).
+/// </summary>
+public sealed record SupportTaskOriginDto(string Kind, Guid Id, string Label);
 
 /// <summary>El detalle del ticket. <c>AllowedTransitions</c> sale de la máquina de estados del dominio: el selector de estado no la
 /// repite. <c>Version</c> va en el <c>If-Match</c> de las acciones. <c>IssuedPin</c> (fase 4a, plan G3) trae el PIN de consulta sólo
@@ -277,7 +287,8 @@ public sealed record SupportTicketDetailDto(
     IReadOnlyList<SupportSurveyDto> Surveys,
     string? ConsultUrl = null,
     bool IsInternal = false,
-    SupportMemberDto? CreatedBy = null);
+    SupportMemberDto? CreatedBy = null,
+    SupportTaskOriginDto? Origin = null);
 
 /// <summary>
 /// One legal acceptance of a public filing (spec 2026-11-15 §7, plan L19), in the order <c>PrivacyNotice</c>, <c>AnonymousNotice</c>,

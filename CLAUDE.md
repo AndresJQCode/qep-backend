@@ -100,13 +100,13 @@ en [`.claude/flujo.md`](.claude/flujo.md) y lo anuncia en `.claude/settings.json
   el código. Lo que falte se registra explícitamente como decisión pendiente, no se asume.
 - **La autoridad es el código.** Ante discrepancia entre el código y un documento, gana el
   código y el documento se corrige.
-- **Commits:** conventional commits. **Cada commit hecho por un agente declara sesión y
-  autoría** (decisión del owner, 2026-11-26; en este repo manda sobre la regla global «sin
-  atribución de IA»). El mensaje termina con estas dos líneas, juntas y tras una línea en blanco:
+- **Commits:** conventional commits. **Cada commit hecho por un agente declara la sesión**
+  (decisión del owner, 2026-11-26, modificada el 2026-12-19: se quitó la línea `Co-Authored-By:`;
+  en este repo manda sobre la regla global «sin atribución de IA»). El mensaje termina con esta
+  línea, tras una línea en blanco:
 
   ```
   Session: <nombre de la sesión>
-  Co-Authored-By: Claude <modelo que escribió el cambio> <noreply@anthropic.com>
   ```
 
   El nombre de la sesión es el título que el owner ve en su pestaña. Se lee **justo antes de cada
@@ -119,8 +119,8 @@ en [`.claude/flujo.md`](.claude/flujo.md) y lo anuncia en `.claude/settings.json
   ```
 
   Si no devuelve nada, se usa el nombre de la primera línea de `ListAgents` («This session is …»).
-  Un subagente no lo deduce: quien lo lanza le pasa las líneas `Session:` y `Co-Authored-By:` en el
-  encargo. El autor de Git no se cambia. Los commits ya hechos no se reescriben.
+  Un subagente no lo deduce: quien lo lanza le pasa la línea `Session:` en el encargo. El autor de
+  Git no se cambia. Los commits ya hechos no se reescriben.
 - **Antes de commitear se comprueba la rama, y si es la por defecto (`main`) se crea una
   primero.** La comprobación es `git branch --show-current` **en ese momento**, no lo que se
   haya leído al abrir la sesión: el 2026-09-05 el snapshot del arranque decía `main` mientras
@@ -338,6 +338,7 @@ si vas a tocar un módulo, abre su regla antes (o lee primero un archivo del mó
 | [`companies`](.claude/rules/companies.md) | Compañías: borrar una compañía sin referencias colgando: candado exclusivo de `CompanyReferenceLock` y segunda consulta, escritores sin FK que toman el compartido, `Hold` temprano de Wholesale, por qué `ai` no lo toma |
 | [`customers`](.claude/rules/customers.md) | Clientes: incompletos, fusión, identificación, importación por Excel, candado de referencias |
 | [`pipeline`](.claude/rules/pipeline.md) | Pipeline (embudo de ventas): embudo, dueños de negocio, historial, triage |
+| [`projects`](.claude/rules/projects.md) | Proyectos: el permiso del alta en blanco y la clave del 422 del cliente según el formulario |
 | [`soporte-tickets`](.claude/rules/soporte-tickets.md) | Soporte: tickets, respuestas, plazos y vínculos al hilo: política de lectura, estados, prórroga, PIN, retomado de respuestas, seguimiento del hilo |
 | [`soporte-formulario-publico`](.claude/rules/soporte-formulario-publico.md) | Soporte: formulario público, adjuntos y documentos legales: PIN de consulta, radicado, adjuntos anónimos, CORS de R2, pruebas legales |
 | [`soporte-hub-notas-encuestas`](.claude/rules/soporte-hub-notas-encuestas.md) | Soporte: hub en tiempo real, notas, respuesta formal y encuestas: avisos por el hub, presencia, notas internas, PDF formal, encuesta y cierre automático |
@@ -347,7 +348,8 @@ si vas a tocar un módulo, abre su regla antes (o lee primero un archivo del mó
 | [`infra-valkey-sesiones`](.claude/rules/infra-valkey-sesiones.md) | Valkey, sesiones, permisos, timbres y tiempo real: limitadores, ACL, cachés de sesión y permisos, colas con timbre, listener y presencia |
 | [`storage-r2`](.claude/rules/storage-r2.md) | Storage y Cloudflare R2: AWSSDK v4, CORS del bucket privado, `AccessDenied` por la IP del token, URLs prefirmadas (`AbsoluteUri`, escapado en HTML) |
 | [`tenancy-y-servicios`](.claude/rules/tenancy-y-servicios.md) | Tenancy, Identidad, contratos de servicio y API externa: registro de tenant, roles asignables, módulo billing, claves de API |
-| [`siigo`](.claude/rules/siigo.md) | Siigo (facturación de pedidos): registro legal de facturas, DIAN apagado por defecto, retenciones, `error_detail`, bloqueo de marca manual y anulación |
+| [`siigo`](.claude/rules/siigo.md) | Siigo (facturación de pedidos): su configuración y el cuerpo de la factura, DIAN apagado por defecto, retenciones, `error_detail`, errores y plazos de su API |
+| [`invoicing`](.claude/rules/invoicing.md) | Facturación electrónica (facturas y tandas): puerto del proveedor, registro legal, candados del pedido y de la asignación, por confirmar, anulación, worker de tandas, PDF y WhatsApp |
 | [`coordinadora`](.claude/rules/coordinadora.md) | Coordinadora (guías de un pedido): contrato legacy sin verificar (V-1 a V-5), sin reenvío de guías, una cuenta por tenant, probador sin credenciales, recaudo apagado |
 | [`wms`](.claude/rules/wms.md) | WMS (bodegas, ledger y saldos): ledger inmutable, clave de `stock_balances`, particiones, ventana de `occurredAt`, idempotencia |
 | [`rrhh`](.claude/rules/rrhh.md) | RRHH (empleados, contratos y sus PDF): tablas con `document_file_id` en `IHrDocumentUsage`, `HrDocument` sólo `Deleted` por la purga, caminos que sueltan un PDF |

@@ -157,6 +157,8 @@ public sealed class SupportLayerTests
         ("SupportSurveyAnswers", "survey answers service, no member"),
         ("SupportSurveySender", "system worker: sends the survey, no member"),
         ("SendTicketReplyHandler", "re-reads after the gate already admitted the member (SendTicketReply.cs:248 and :551)"),
+        ("SupportOriginTaskApplier", "system consumer (spec 2026-12-15): the quotation moves its estimation task, no member involved"),
+        ("SupportOriginTasks", "service contract (spec 2026-12-15): the calling module authorizes (projects.read / projects.manage); finds by tenant and id"),
     ];
 
     [Fact]

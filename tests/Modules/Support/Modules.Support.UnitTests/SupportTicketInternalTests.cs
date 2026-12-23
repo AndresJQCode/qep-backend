@@ -257,4 +257,84 @@ public sealed class SupportTicketInternalTests
             Clock);
         Assert.Null(fromForm.CreatedByMemberId);
     }
+
+    private static readonly Guid OriginQuotation = Guid.Parse("0193a000-0000-7000-8000-0000000000b1");
+    private static readonly Guid RequestKey = Guid.Parse("0193a000-0000-7000-8000-0000000000d1");
+
+    private static SupportTicket NewOriginTask(SupportTaskOrigin? origin, Guid? clientRequestId) =>
+        SupportTicket.CreateInternal(
+            SupportTicketId.New(), TenantId, 5, Task, "Estimar alcance y horas", "Estimar el alcance.", SupportTicketPriority.Medium,
+            OtherMember, dueOn: null, Actor, Received, Clock, origin, clientRequestId);
+
+    [Fact]
+    public void ATaskCanCarryAnOriginAndAClientRequestId()
+    {
+        var origin = SupportTaskOrigin.Create(SupportTaskOriginKind.ProjectQuotation, OriginQuotation, "QUO-0001 · Portal de pacientes");
+
+        var withOrigin = NewOriginTask(origin, RequestKey);
+        var without = NewOriginTask(null, null);
+
+        Assert.Equal(origin, withOrigin.Origin);
+        Assert.Equal(SupportTaskOriginKind.ProjectQuotation, withOrigin.Origin!.Kind);
+        Assert.Equal(OriginQuotation, withOrigin.Origin.Id);
+        Assert.Equal("QUO-0001 · Portal de pacientes", withOrigin.Origin.Label);
+        Assert.Equal(RequestKey, withOrigin.ClientRequestId);
+        Assert.Null(without.Origin);
+        Assert.Null(without.ClientRequestId);
+    }
+
+    // D-17: sólo una versión mayor que la última anotada pasa; una menor o igual es un mensaje viejo o repetido. Anotarla no edita el ticket.
+    [Fact]
+    public void AnOriginEventVersionIsRecordedOnlyWhenItIsNewer()
+    {
+        var task = NewOriginTask(null, null);
+        var version = task.Version;
+
+        Assert.Null(task.OriginEventVersion);
+        Assert.True(task.TryRecordOriginEventVersion(4));
+        Assert.False(task.TryRecordOriginEventVersion(3));
+        Assert.False(task.TryRecordOriginEventVersion(4));
+        Assert.True(task.TryRecordOriginEventVersion(5));
+
+        Assert.Equal(5L, task.OriginEventVersion);
+        Assert.Equal(version, task.Version);
+    }
+
+    // D-3: una tarea radicada para seguir los eventos de su origen arranca en la versión 0; las demás, sin versión.
+    [Fact]
+    public void ATaskCanBeFiledToFollowTheEventsOfItsOrigin()
+    {
+        var origin = SupportTaskOrigin.Create(SupportTaskOriginKind.ProjectQuotation, OriginQuotation, "QUO-0001 · Portal de pacientes");
+        SupportTicket File(SupportTaskOrigin? taskOrigin, bool follows) =>
+            SupportTicket.CreateInternal(
+                SupportTicketId.New(), TenantId, 5, Task, "Estimar alcance y horas", "Estimar el alcance.", SupportTicketPriority.Medium,
+                OtherMember, dueOn: null, Actor, Received, Clock, taskOrigin, RequestKey, follows);
+
+        var following = File(origin, true);
+        var common = File(origin, false);
+
+        Assert.True(following.FollowsOriginEvents);
+        Assert.Equal(0L, following.OriginEventVersion);
+        Assert.False(common.FollowsOriginEvents);
+        Assert.Null(common.OriginEventVersion);
+        Assert.Throws<ArgumentException>(() => File(null, true));
+    }
+
+    [Fact]
+    public void AnOriginLabelLongerThanItsLimitIsCut()
+    {
+        var origin = SupportTaskOrigin.Create(SupportTaskOriginKind.ProjectQuotation, OriginQuotation, new string('x', 250));
+
+        Assert.Equal(200, origin.Label.Length);
+        Assert.Equal(SupportTaskOrigin.LabelMaxLength, origin.Label.Length);
+    }
+
+    [Fact]
+    public void AnOriginWithoutIdOrLabelIsRejected()
+    {
+        Assert.Throws<ArgumentException>(
+            () => SupportTaskOrigin.Create(SupportTaskOriginKind.ProjectQuotation, Guid.Empty, "QUO-0001 · Portal de pacientes"));
+        Assert.Throws<ArgumentException>(
+            () => SupportTaskOrigin.Create(SupportTaskOriginKind.ProjectQuotation, OriginQuotation, "   "));
+    }
 }

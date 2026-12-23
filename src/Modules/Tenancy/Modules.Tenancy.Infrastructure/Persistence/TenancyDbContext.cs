@@ -61,7 +61,7 @@ public sealed class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
             .ValueGeneratedNever();
         tenant.Property(value => value.Slug)
             .HasColumnName("slug")
-            .HasMaxLength(63);
+            .HasMaxLength(Tenant.SlugMaxLength);
         tenant.HasIndex(value => value.Slug).IsUnique();
         tenant.Property(value => value.Status)
             .HasColumnName("status")
@@ -162,7 +162,7 @@ public sealed class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
         {
             table.HasCheckConstraint(
                 "CK_tenant_modules_module_key",
-                "module_key IN ('catalog','customers','companies','quotations','orders','reporting','pos','messaging','pipeline','shopify','automations','suppliers','billing','developer','loans','store','ai','copilot','support','purchases','wholesale','siigo','hr','payroll','scheduling','wms','projects','coordinadora')");
+                "module_key IN ('catalog','customers','companies','quotations','orders','reporting','pos','messaging','pipeline','shopify','automations','suppliers','billing','developer','loans','store','ai','copilot','support','purchases','wholesale','siigo','hr','payroll','scheduling','wms','projects','coordinadora','invoicing')");
             table.HasCheckConstraint(
                 "CK_tenant_modules_source",
                 "source IN ('backfill','signup','seed','manual','operator','invitation')");
@@ -405,7 +405,7 @@ public sealed class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
         deletion.Property(value => value.TenantId)
             .HasColumnName("tenant_id")
             .HasConversion(id => id.Value, value => new TenantId(value));
-        deletion.Property(value => value.Slug).HasColumnName("slug").HasMaxLength(63);
+        deletion.Property(value => value.Slug).HasColumnName("slug").HasMaxLength(Tenant.SlugMaxLength);
         deletion.Property(value => value.DisplayName).HasColumnName("display_name").HasMaxLength(120);
         deletion.Property(value => value.Note).HasColumnName("note").HasMaxLength(TenantDeletion.NoteMaxLength);
         deletion.Property(value => value.RequestedBy).HasColumnName("requested_by");

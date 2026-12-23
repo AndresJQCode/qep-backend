@@ -1,3 +1,4 @@
+using FluentValidation;
 using FluentValidation.Results;
 using Modules.Buyers.Api;
 using Modules.Buyers.Application;
@@ -171,6 +172,32 @@ public sealed class BuyerParityTests
         AssertSameVerdict(
             label, new BuyerProfileValidator().Validate(profile), new PublicOrderRequestBodyValidator().Validate(order), "Billing", expectValid);
         AssertNormalizedProfileVerdict(label, profile, "Billing", expectValid);
+    }
+
+    public static TheoryData<string, string?, string?, bool> OptionalDocumentCases => new()
+    {
+        { "no document", null, null, true },
+        { "type only", "CC", null, false },
+        { "number only", null, "123", false },
+        { "full", "CC", "123", true },
+    };
+
+    [Theory]
+    [MemberData(nameof(OptionalDocumentCases))]
+    public void TheProfileRulesMatchTheOrderRulesWithTheDocumentOptional(string label, string? type, string? number, bool expectValid)
+    {
+        var billing = Co() with { IdentificationType = type, IdentificationNumber = number };
+        var profile = new ValidationContext<BuyerProfileDto>(new BuyerProfileDto(billing, null, true));
+        profile.RootContextData[BuyerProfileValidation.DocumentOptionalKey] = true;
+        var order = new ValidationContext<PublicOrderRequestBody>(Order(
+            new PublicBillingInput(
+                billing.Name, billing.IdentificationType, billing.IdentificationNumber, billing.Phone, billing.Email,
+                billing.Address, billing.Country, billing.DepartmentId, billing.CityId, billing.CityName),
+            null));
+        order.RootContextData[PublicOrderRequestValidation.DocumentOptionalKey] = true;
+
+        AssertSameVerdict(
+            label, new BuyerProfileValidator().Validate(profile), new PublicOrderRequestBodyValidator().Validate(order), "Billing", expectValid);
     }
 
     [Theory]

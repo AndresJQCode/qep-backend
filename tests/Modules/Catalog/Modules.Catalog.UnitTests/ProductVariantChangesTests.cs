@@ -343,6 +343,42 @@ public sealed class ProductVariantChangesTests
             Now);
     }
 
+    // La foto propia que una variante guardada hereda cuando el pedido no la menciona.
+    [Fact]
+    public void GalleryFileOfIsTheFileOfTheVariantsOwnPhotoOrNull()
+    {
+        var firstPhoto = Guid.CreateVersion7();
+        var secondPhoto = Guid.CreateVersion7();
+        var product = Product.Create(
+            ProductId.New(),
+            TenantId,
+            "Camiseta",
+            ProductDetails.Empty,
+            [_talla.Id.Value],
+            [
+                new ProductVariantInput
+                {
+                    Code = "CAM-S",
+                    OptionValueIds = [ValueOf(_talla, "S")],
+                    Pricing = Pricing(20m, packagingUnits: []),
+                    GalleryFileId = secondPhoto,
+                },
+                new ProductVariantInput
+                {
+                    Code = "CAM-M",
+                    OptionValueIds = [ValueOf(_talla, "M")],
+                    Pricing = Pricing(20m, packagingUnits: []),
+                },
+            ],
+            [firstPhoto, secondPhoto],
+            Now);
+
+        Assert.Equal(secondPhoto, ProductVariantChanges.GalleryFileOf(product, product.Variants[0].Id.Value));
+        Assert.Null(ProductVariantChanges.GalleryFileOf(product, product.Variants[1].Id.Value));
+        Assert.Null(ProductVariantChanges.GalleryFileOf(product, null));
+        Assert.Null(ProductVariantChanges.GalleryFileOf(product, Guid.CreateVersion7()));
+    }
+
     private static Guid ValueOf(OptionDefinition option, string value) =>
         option.Values.Single(candidate => candidate.Value == value).Id;
 

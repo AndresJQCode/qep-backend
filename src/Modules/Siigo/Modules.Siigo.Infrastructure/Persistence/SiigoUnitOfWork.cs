@@ -45,19 +45,6 @@ internal sealed class SiigoUnitOfWork(SiigoDbContext dbContext) : ISiigoUnitOfWo
     public async Task<ISiigoTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
         new SiigoTransaction(await dbContext.Database.BeginTransactionAsync(cancellationToken));
 
-    public Task LockOrderAsync(Guid orderId, CancellationToken cancellationToken)
-    {
-        // Fuera de una transacción el candado se soltaría al terminar la sentencia y no serializaría nada.
-        if (dbContext.Database.CurrentTransaction is null)
-        {
-            throw new InvalidOperationException("LockOrderAsync requires an open transaction (BeginTransactionAsync).");
-        }
-
-        var key = SiigoInvoiceLock.Key(orderId);
-        return dbContext.Database.ExecuteSqlAsync(
-            $"SELECT pg_advisory_xact_lock({SiigoInvoiceLock.Namespace}, hashtext({key}))", cancellationToken);
-    }
-
     /// <summary>La traducción sola, para probarla sin base. <c>null</c>: no es nuestra y sube tal cual.</summary>
     internal static Exception? Translate(Exception exception) => exception switch
     {
@@ -67,13 +54,6 @@ internal sealed class SiigoUnitOfWork(SiigoDbContext dbContext) : ISiigoUnitOfWo
         // §5.3: otra conexión del tenant ya factura con esa empresa. Es un 409 al asesor, no una carrera que se reintente.
         DbUpdateException update when IsUniqueViolation(update, SiigoDbContext.SettingsTenantCompanyIndex) => new ResourceConflictException(
             SiigoErrorCodes.SettingsCompanyTaken, "Another Siigo connection of this tenant already invoices with that company.", exception),
-        // §5.6: ya hay una factura vigente de ese tipo para el pedido; el candado da la respuesta amable y el índice cierra la carrera.
-        DbUpdateException update when IsUniqueViolation(update, SiigoDbContext.InvoicesTenantOrderKindIndex) => new ResourceConflictException(
-            SiigoErrorCodes.InvoiceAlreadyExists, "The order already has a current Siigo invoice of that kind.", exception),
-        // Spec 2026-11-24 §1: otra tanda tomó el pedido entre la consulta del handler y este guardado.
-        DbUpdateException update when IsUniqueViolation(update, SiigoDbContext.InvoiceBatchItemsTenantOrderOpenIndex) =>
-            new ResourceConflictException(
-                SiigoErrorCodes.InvoiceBatchOrderInProgress, "An order is already in an unfinished invoice batch.", exception),
         _ => null,
     };
 

@@ -45,7 +45,11 @@ public sealed class ListQuotationsReportHandler(
         // El rango se corta en el día del tenant (spec 2026-09-17, punto 4).
         var calendar = await tenantClock.GetAsync(filter.TenantId, cancellationToken);
         var (items, total) = await source.ListAsync(
-            filter.ToCriteria(calendar), page, pageSize, cancellationToken);
+            // Sin projects.manage no entran las de proyecto con plan (tarjeta 518).
+            filter.ToCriteria(calendar, ReportingAuthorization.CanSeeProjectPlans(executionContext)),
+            page,
+            pageSize,
+            cancellationToken);
 
         return new ReportPage<QuotationsReportItemDto>(items, total, page, pageSize);
     }

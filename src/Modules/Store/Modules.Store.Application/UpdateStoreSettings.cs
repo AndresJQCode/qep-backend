@@ -264,7 +264,9 @@ public sealed class UpdateStoreSettingsHandler(
                 requested.PayInStore ?? store.PaymentMethods.PayInStore)
             : store.PaymentMethods;
         var checkoutFields = body.CheckoutFields is { } fields
-            ? new StoreCheckoutFields(fields.EmailRequired ?? store.CheckoutFields.EmailRequired)
+            ? new StoreCheckoutFields(
+                fields.EmailRequired ?? store.CheckoutFields.EmailRequired,
+                fields.DocumentRequired ?? store.CheckoutFields.DocumentRequired)
             : store.CheckoutFields;
         var pickupPoints = body.PickupPoints is null
             ? store.PickupPoints

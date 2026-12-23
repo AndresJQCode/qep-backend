@@ -253,7 +253,7 @@ public sealed class LoanApiTests
         // Un campo ausente es validation.failed con el campo, no un 400 del binding.
         Assert.Equal(HttpStatusCode.UnprocessableEntity, withoutName.StatusCode);
         Assert.Equal("validation.failed", await CodeOfAsync(withoutName));
-        Assert.Contains("Name", await BodyAsync(withoutName));
+        Assert.Contains("\"name\"", await BodyAsync(withoutName), StringComparison.Ordinal);
     }
 
     [Fact]

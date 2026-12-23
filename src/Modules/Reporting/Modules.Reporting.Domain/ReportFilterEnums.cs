@@ -18,11 +18,15 @@ public enum OrderPaymentStatusFilter
 /// <summary>
 /// El origen por el que se puede filtrar el reporte de pedidos: los tres valores de
 /// <c>OrderSource</c> en Quotations más <see cref="Pos"/>, que no es un pedido sino una venta de
-/// mostrador de <c>pos.sales</c> (spec 2026-10-23 §2). Ver <see cref="OrderPaymentStatusFilter"/>
-/// sobre por qué se redeclara.
+/// mostrador de <c>pos.sales</c> (spec 2026-10-23 §2), y <see cref="Project"/>, que tampoco lo es: es un
+/// cobro facturado de un proyecto (<c>projects.project_charges</c>, spec 2026-12-22, tarjeta 666). Ver
+/// <see cref="OrderPaymentStatusFilter"/> sobre por qué se redeclara.
 ///
 /// **El orden de los valores es contrato** (Store va después de Pos para no mover el de <c>bySource</c>): es el orden fijo en que viaja <c>bySource</c> en el
 /// resumen. Agregar un origen es agregarlo al final.
+///
+/// <see cref="Project"/> sólo lo aceptan los informes de ventas (pedidos y su resumen); el de margen lo rechaza
+/// porque la rentabilidad de un proyecto es de otra rebanada.
 /// </summary>
 public enum OrderSourceFilter
 {
@@ -31,17 +35,20 @@ public enum OrderSourceFilter
     Shopify,
     Pos,
     Store,
-    Wholesale
+    Wholesale,
+    Project
 }
 
 /// <summary>
-/// Los cinco estados de <c>QuotationStatus</c>. Ver <see cref="OrderPaymentStatusFilter"/> sobre
+/// Los seis estados de <c>QuotationStatus</c>. Ver <see cref="OrderPaymentStatusFilter"/> sobre
 /// por qué se redeclaran.
 ///
-/// <see cref="Converted"/> es la cotización que ya terminó en pedido. **No hay "Approved"**: ése
-/// es un estado del pedido, no de la cotización. Las que se convirtieron antes de que existiera
-/// <see cref="Converted"/> siguen en <see cref="Sent"/> (no hubo backfill), así que para "las
-/// cotizaciones que terminaron en pedido" el reporte que no se equivoca sigue siendo el de pedidos.
+/// <see cref="Converted"/> es la cotización que ya terminó en pedido. Las que se convirtieron antes de
+/// que existiera <see cref="Converted"/> siguen en <see cref="Sent"/> (no hubo backfill), así que para
+/// "las cotizaciones que terminaron en pedido" el reporte que no se equivoca sigue siendo el de pedidos.
+/// <see cref="Approved"/> (spec 2026-12-15, Proyectos) es la cotización de proyecto que el cliente aprobó:
+/// la escribirá la rebanada 5, y el informe ya la cuenta para que un pod de esta versión pueda leerla.
+/// No es el «Approved» del pedido.
 /// </summary>
 public enum QuotationStatusFilter
 {
@@ -49,7 +56,8 @@ public enum QuotationStatusFilter
     Sent,
     Expired,
     Voided,
-    Converted
+    Converted,
+    Approved
 }
 
 /// <summary>The two values of Catalog's <c>ProductPriceField</c>; a base-price row says its

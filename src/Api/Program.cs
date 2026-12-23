@@ -55,6 +55,8 @@ using Modules.Platform.Api;
 using Modules.Platform.Infrastructure;
 using Modules.Pos.Api;
 using Modules.Pos.Infrastructure;
+using Modules.Projects.Api;
+using Modules.Projects.Infrastructure;
 using Modules.Purchases.Api;
 using Modules.Purchases.Infrastructure;
 using Modules.Quotations.Api;
@@ -66,6 +68,8 @@ using Modules.ServiceContracts.Api;
 using Modules.ServiceContracts.Infrastructure;
 using Modules.Shopify.Api;
 using Modules.Shopify.Infrastructure;
+using Modules.Invoicing.Api;
+using Modules.Invoicing.Infrastructure;
 using Modules.Siigo.Api;
 using Modules.Siigo.Infrastructure;
 using Modules.Storage.Api;
@@ -291,6 +295,44 @@ builder.Services.AddRateLimiter(options =>
                 QueueLimit = 0,
             }));
 
+    // Página pública de las cotizaciones de proyecto (spec 2026-12-15 de envío): como la de Soporte, el navegador llama directo y la
+    // cubeta es RemoteIpAddress, que UseForwardedHeaders ya corrigió con X-Real-IP detrás del ingress. Aprobar es más estricto que
+    // consultar: es la acción que cierra el negocio.
+    options.AddPolicy(
+        RateLimiterPolicies.ProjectPublicLookup,
+        httpContext => Shared(httpContext).FixedWindow(
+            RateLimiterPolicies.ProjectPublicLookup,
+            httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 30,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+            }));
+    options.AddPolicy(
+        RateLimiterPolicies.ProjectPublicApprove,
+        httpContext => Shared(httpContext).FixedWindow(
+            RateLimiterPolicies.ProjectPublicApprove,
+            httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 10,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+            }));
+    // La vista previa del total se llama en cada casilla que el cliente marca: su cubeta va aparte de la de consultar.
+    options.AddPolicy(
+        RateLimiterPolicies.ProjectPublicPreview,
+        httpContext => Shared(httpContext).FixedWindow(
+            RateLimiterPolicies.ProjectPublicPreview,
+            httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 60,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+            }));
+
     static string? StorefrontSecret(HttpContext httpContext) =>
         httpContext.RequestServices.GetRequiredService<IOptions<StoreOptions>>().Value.Storefront.SharedSecret;
 });
@@ -393,6 +435,7 @@ app.MapTaxUnitOperatorEndpoints();
 // Spec 2026-11-22: la consola de valores legales de nómina del operador.
 app.MapLegalParameterOperatorEndpoints();
 app.MapQuotationEndpoints();
+app.MapProjectQuotationEndpoints();
 app.MapOrderEndpoints();
 app.MapOrdersExportLayoutEndpoints();
 app.MapOrderSettingsEndpoints();
@@ -420,6 +463,12 @@ app.MapShopifyProductEndpoints();
 app.MapShopifyOrderEditEndpoints();
 // Spec 2026-11-18: Siigo (configuración por conexión y factura electrónica de un pedido).
 app.MapSiigoEndpoints();
+// Spec 2026-12-15: Facturación electrónica (con qué proveedor y conexión factura cada empresa).
+app.MapInvoicingEndpoints();
+// Spec 2026-12-15: la factura del pedido y la tanda de facturación, sin nombrar al proveedor.
+app.MapElectronicInvoiceEndpoints();
+// Spec 2026-12-16: las llamadas fallidas de cualquier Proveedor de facturación.
+app.MapInvoicingCallFailureEndpoints();
 // Spec 2026-11-21: Coordinadora (configuración de la conexión y guía de un pedido).
 app.MapCoordinadoraEndpoints();
 app.MapMessagingEndpoints();
@@ -436,6 +485,10 @@ app.MapAiEndpoints();
 app.MapSupplierEndpoints();
 // Spec 2026-11-17: órdenes de compra a proveedores.
 app.MapPurchaseOrderEndpoints();
+// Tarjeta 611: vincular el producto de un proveedor con uno propio.
+app.MapSupplierProductEndpoints();
+// Tarjeta 619: revisar y separar los productos emparejados sólo por código.
+app.MapProductReviewEndpoints();
 // Spec 2026-11-17: mayorista (listas de precios, distribuidores y la invitación desde el link).
 app.MapWholesaleEndpoints();
 app.MapWholesaleInvitationEndpoints();
@@ -443,6 +496,7 @@ app.MapWholesaleInvitationEndpoints();
 app.MapApiKeyEndpoints();
 app.MapServiceContractsEndpoints();
 app.MapLoansEndpoints();
+app.MapProjectsEndpoints();
 // Spec 2026-11-20: recursos humanos (empleados, contratos y su configuración).
 app.MapHrEndpoints();
 app.MapPayrollEndpoints();
@@ -463,6 +517,10 @@ app.MapPublicSupportEndpoints(
     RateLimiterPolicies.SupportPublicSubmit,
     RateLimiterPolicies.SupportPublicLookup,
     RateLimiterPolicies.SupportPublicUpload);
+// Página pública del cliente de una cotización de proyecto (spec 2026-12-15 de envío): anónima, con la defensa CSRF puesta y
+// limitadores por IP.
+app.MapPublicProjectQuotationEndpoints(
+    RateLimiterPolicies.ProjectPublicLookup, RateLimiterPolicies.ProjectPublicApprove, RateLimiterPolicies.ProjectPublicPreview);
 // Spec WMS 2026-10-31: bodegas, ubicaciones, dueños, unidades y perfiles de variante.
 app.MapWmsEndpoints();
 
@@ -548,6 +606,11 @@ await app.Services.RunUnderStartupLockAsync(async (services, cancellationToken) 
     await services.InitializeSiigoDatabaseAsync(
         cancellationToken);
 
+    // Invoicing (spec 2026-12-15): después de Audit (escribe en audit.entries) y de Siigo, de cuyo siigo.settings lee la migración
+    // InitialInvoicing para sembrar las asignaciones. Sin FKs a otros esquemas: empresa y conexión son referencias blandas.
+    await services.InitializeInvoicingDatabaseAsync(
+        cancellationToken);
+
     // Coordinadora (spec 2026-11-21): después de Audit (escribe en audit.entries). Sin FKs a otros esquemas: conexión, pedido y ciudad son
     // referencias blandas.
     await services.InitializeCoordinadoraDatabaseAsync(
@@ -570,6 +633,11 @@ await app.Services.RunUnderStartupLockAsync(async (services, cancellationToken) 
     // Loans (spec 2026-10-31): después de Audit (escribe en audit.entries). Sin FKs a otros esquemas; clientes y membresías son
     // referencias blandas.
     await services.InitializeLoansDatabaseAsync(
+        cancellationToken);
+
+    // Projects (spec 2026-12-15): después de Audit (escribe en audit.entries). Sin FKs a otros esquemas; el catálogo y Siigo son
+    // referencias blandas.
+    await services.InitializeProjectsDatabaseAsync(
         cancellationToken);
 
     // Hr (spec 2026-11-20): after Audit (writes audit.entries) and after Companies (hr.sites and hr.employment_contracts have FKs to
@@ -627,6 +695,10 @@ await app.Services.RunUnderStartupLockAsync(async (services, cancellationToken) 
     // Spec 2026-11-25 (roles por tenant): después de la semilla, que crea tenants. Siembra los roles de las plantillas en todo
     // tenant sin la marca; si falla, el arranque falla.
     await services.SeedTenantRolesAsync(cancellationToken);
+
+    // Spec 2026-12-22 (tarjeta 596): «Lista base» de los tenants con `wholesale` y sin marca, también los de la semilla. Después de
+    // la semilla, que crea tenants; un fallo de un tenant se registra y no tumba el arranque.
+    await services.SeedBasePriceListsAsync(cancellationToken);
 }, app.Lifetime.ApplicationStopping);
 
 await app.RunAsync();

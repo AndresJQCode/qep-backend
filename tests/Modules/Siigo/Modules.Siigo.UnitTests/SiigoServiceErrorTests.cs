@@ -40,12 +40,6 @@ public sealed class SiigoServiceErrorTests
     public void NoErrorsIsNotAnOutage() => Assert.False(SiigoApiErrors.IsServiceUnavailable([]));
 
     [Fact]
-    public void ARejectedInvoiceWithAServiceErrorGetsTheSiigoServiceCode() =>
-        Assert.Equal(
-            "siigo.invoice.siigo_service",
-            SiigoInvoiceSupport.ErrorCodeOf([new SiigoError("documents_service", "Your request could not be completed")]));
-
-    [Fact]
     public void TheRealSiigoBodyParsesAsAnOutage()
     {
         var errors = SiigoJson.Errors(DocumentsServiceBody, System.Net.HttpStatusCode.BadRequest);

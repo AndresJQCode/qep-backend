@@ -69,4 +69,47 @@ public sealed class WholesaleOrderEventPayloadsTests
     [InlineData("""{"tenantId":1,"orderId":"0196f1a0-0000-7000-8000-000000000002"}""")]
     public void AMalformedCancellationIsNotReadable(string json) =>
         Assert.False(WholesaleOrderEventPayloads.TryReadCancelled(json, out _));
+
+    // Spec 2026-12-17 rama 1 (R1): el evento de aprobación trae la foto de los totales del pedido del mayorista —
+    // envío, excedente de IVA y retenciones con desglose— y Compras la guarda sin recalcar (R2).
+    [Fact]
+    public void ReadsTheTotalsPhotoOfAnApproval()
+    {
+        var json = $$"""
+            {"tenantId":"{{Wholesaler}}","orderId":"{{Order}}","buyerTenantId":"{{Buyer}}","purchaseOrderId":"{{PurchaseOrder}}",
+             "currency":"COP","freightSubtotal":8403.36,"freightTaxAmount":1596.64,"vatSurplus":false,
+             "taxAmount":11176.47,"total":80000.00,"retentionAmount":1470.59,"netTotal":78529.41,
+             "withholdings":[{"name":"Retefuente","ratePercent":2.5,"base":58823.53,"amount":1470.59}],
+             "lines":[{"sourcePurchaseOrderLineId":"{{SourceLine}}","variantId":"{{VariantA}}","code":"ACE-1","name":"Aceite",
+              "quantity":7,"unitPrice":10000,"taxPercentage":19}]}
+            """;
+
+        Assert.True(WholesaleOrderEventPayloads.TryReadApproved(json, out var approval));
+
+        Assert.NotNull(approval!.Totals);
+        var totals = approval.Totals;
+        Assert.Equal((8403.36m, 1596.64m, false, 1470.59m), (totals.FreightSubtotal, totals.FreightTaxAmount, totals.VatSurplus, totals.RetentionAmount));
+        var withholding = Assert.Single(totals.Withholdings);
+        Assert.Equal(("Retefuente", 2.5m, 58823.53m, 1470.59m), (withholding.Name, withholding.TaxRatePercent, withholding.Base, withholding.Amount));
+    }
+
+    // R1/R6: un evento publicado antes del cambio no trae los campos nuevos: se lee igual y la foto queda en cero,
+    // que es como quedan las órdenes aprobadas antes del cambio.
+    [Fact]
+    public void AnApprovalWithoutTheTotalsFieldsIsReadWithAnEmptyPhoto()
+    {
+        var json = $$"""
+            {"tenantId":"{{Wholesaler}}","orderId":"{{Order}}","buyerTenantId":"{{Buyer}}","purchaseOrderId":"{{PurchaseOrder}}",
+             "currency":"COP",
+             "lines":[{"sourcePurchaseOrderLineId":"{{SourceLine}}","variantId":"{{VariantA}}","code":"ACE-1","name":"Aceite",
+              "quantity":3,"unitPrice":11900,"taxPercentage":19}]}
+            """;
+
+        Assert.True(WholesaleOrderEventPayloads.TryReadApproved(json, out var approval));
+
+        Assert.NotNull(approval!.Totals);
+        var totals = approval.Totals;
+        Assert.Equal((0m, 0m, false, 0m), (totals.FreightSubtotal, totals.FreightTaxAmount, totals.VatSurplus, totals.RetentionAmount));
+        Assert.Empty(totals.Withholdings);
+    }
 }

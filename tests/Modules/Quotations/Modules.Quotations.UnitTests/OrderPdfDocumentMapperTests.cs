@@ -80,6 +80,12 @@ public sealed class OrderPdfDocumentMapperTests
         Assert.Null(document.ValidUntil);
     }
 
+    [Fact]
+    public void AnOrderAlwaysShowsItsLines()
+    {
+        Assert.True(Map(Detail()).ShowItems);
+    }
+
     // Spec 2026-11-16 §5: el documento imprime la fecha del pedido, que el asesor puede corregir, y no el día en que se
     // creó. Ya es un día del tenant: no pasa por el calendario.
     [Fact]

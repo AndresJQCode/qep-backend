@@ -11,21 +11,34 @@ public enum QuotationKindFilter
     All
 }
 
+/// <summary>Lo que se sabe de una cotización sin cargarla: su tipo y si es de las que tienen plan (<c>project_stage IS NOT NULL</c>).</summary>
+public sealed record QuotationHeader(QuotationKind Kind, bool HasProjectPlan);
+
 // Todo metodo recibe tenantId primero: el filtro de tenant es parte de la consulta, nunca un
 // argumento opcional que el llamador se pueda olvidar. Mismo criterio que ICustomerRepository.
 //
 // Las fechas de los filtros llegan como instantes: `createdFrom` inclusivo y `createdBefore`
 // exclusivo, ya cortados en el día del tenant por quien llama (spec 2026-09-17, punto 3). El
 // repositorio no decide husos.
+//
+// Cotizaciones eliminadas (tarjeta 604, spec §2.5): el borrado es lógico (<c>DeletedAt != null</c>) y todo lector de este puerto las
+// excluye, salvo lo que se dice aparte: <see cref="FindByExternalKeyAsync"/> las devuelve; <see cref="CountProjectPlansByRoleAsync"/>
+// y <see cref="FindPdfAsync"/> no filtran a propósito (una cotización con plan no se elimina, y el PDF se pide por una cotización
+// ya cargada).
 public interface IQuotationRepository
 {
-    /// <summary>Sólo el tipo de la cotización, sin cargarla; <c>null</c> si no existe en el tenant. Lo usa el historial
-    /// para la guarda de módulo (spec 2026-11-26 §7).</summary>
-    Task<QuotationKind?> FindKindAsync(
+    /// <summary>El tipo de la cotización y si tiene plan, sin cargarla; <c>null</c> si no existe en el tenant. Lo usa el historial
+    /// para la guarda de módulo (spec 2026-11-26 §7) y la de plan (spec 2026-12-15 §2).</summary>
+    Task<QuotationHeader?> FindHeaderAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken);
 
     Task<Quotation?> FindAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken);
+
+    /// <summary>La cotización con plan cuya tarea de estimación es esa (spec 2026-12-15 §2), rastreada y sin líneas ni partes
+    /// (el plan no las usa), o <c>null</c>. Sólo ve el tenant pedido.</summary>
+    Task<Quotation?> FindByEstimationTaskAsync(
+        Guid tenantId, Guid taskId, CancellationToken cancellationToken);
 
     /// <summary>
     /// Igual que <see cref="FindAsync"/> —con líneas y partes— pero sin rastreo (spec 2026-09-17,
@@ -120,7 +133,8 @@ public interface IQuotationRepository
         CancellationToken cancellationToken);
 
     /// <summary>La cotización que creó una integración con esa clave (spec 2026-10-29 §8.3), sin rastreo, o <c>null</c>.
-    /// Sólo ve el tenant pedido.</summary>
+    /// Sólo ve el tenant pedido. <b>Devuelve también las eliminadas</b> (<c>DeletedAt != null</c>; spec 604 §2.5): la idempotencia de
+    /// la IA tiene que ver la eliminada, o su reintento chocaría con <c>IX_quotations_tenant_external_key</c> y saldría un 500.</summary>
     Task<Quotation?> FindByExternalKeyAsync(
         Guid tenantId, string externalKey, CancellationToken cancellationToken);
 
@@ -130,6 +144,39 @@ public interface IQuotationRepository
         Guid tenantId,
         IReadOnlyCollection<QuotationId> quotationIds,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Una página de las cotizaciones con plan (spec 2026-12-15 §2), de la más nueva a la más vieja, y el total que la acompaña.
+    /// Sólo las que tienen etapa (<c>project_stage IS NOT NULL</c>): las de noviembre no están. <paramref name="search"/> busca en
+    /// el número y en el nombre del proyecto, sin comodines. Cada filtro es opcional y se combinan con AND. Sin las líneas ni las
+    /// partes: la fila no las pinta.
+    /// </summary>
+    Task<(IReadOnlyList<Quotation> Items, int Total)> SearchProjectPlansAsync(
+        Guid tenantId,
+        string? search,
+        ProjectQuotationStage? stage,
+        QuotationStatus? status,
+        MemberId? leadId,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Cuántas cotizaciones con plan <b>no anuladas</b> usan cada rol en alguna estimación, de una fase o suelta (spec 2026-12-15 §2,
+    /// D-17): el diccionario es <c>roleId → cotizaciones</c> y un rol que ninguna usa no aparece. Cuenta cotizaciones y no estimaciones:
+    /// un rol en varios ítems de la misma cotización suma uno. Sin filtro de eliminadas, a propósito (spec 604 §2.5): una cotización con plan no
+    /// se elimina. Sólo las del tenant. Lo pide Projects por el puerto
+    /// <c>IProjectRoleQuotationCounts</c> para la columna «cotizaciones» de su tabla de roles.
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, int>> CountProjectPlansByRoleAsync(Guid tenantId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Las cotizaciones con plan (<c>project_stage IS NOT NULL</c>) en <c>Approved</c> del tenant, sin rastreo y sin líneas ni partes, de
+    /// la más nueva a la más vieja (spec 2026-12-19). Las pide Projects por el puerto <c>IProjectsQuotationSource</c> para el bloque
+    /// «cotizaciones sin proyecto» de su lista; como <see cref="CountProjectPlansByRoleAsync"/>, existe para Projects. No pagina: un método
+    /// propio es lo correcto, no un bucle de páginas de <see cref="SearchProjectPlansAsync"/> para esquivar <c>MaxPageSize</c>.
+    /// </summary>
+    Task<IReadOnlyList<Quotation>> ListApprovedProjectPlansAsync(Guid tenantId, CancellationToken cancellationToken);
 
     void Add(Quotation quotation);
 
@@ -143,7 +190,8 @@ public interface IQuotationRepository
     /// <summary>
     /// El PDF ya generado de una cotización, si existe. Vive en este repositorio y no en uno
     /// propio por el mismo motivo que <see cref="AddHistoryEntry"/>: se escribe en la misma
-    /// unidad de trabajo que la operación que lo produjo -- exportar o enviar.
+    /// unidad de trabajo que la operación que lo produjo -- exportar o enviar. Sin filtro de eliminadas, a propósito (spec 604 §2.5):
+    /// el PDF se pide por una cotización que el llamador ya cargó.
     /// </summary>
     Task<QuotationPdf?> FindPdfAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken);

@@ -20,6 +20,7 @@ using Modules.Tenancy.Domain;
 using Modules.Tenancy.Infrastructure.Persistence;
 using Modules.Tenancy.Infrastructure.Seed;
 using Npgsql;
+using static Modules.Tenancy.IntegrationTests.RoleTemplateTestSupport;
 using static Modules.Tenancy.IntegrationTests.TenancyTestDatabase;
 
 namespace Modules.Tenancy.IntegrationTests;
@@ -214,8 +215,24 @@ public sealed class SeedStartupTests
         using var client = factory.CreateClient();
 
         Assert.Equal(
-            ["ai", "automations", "billing", "catalog", "companies", "coordinadora", "copilot", "customers", "developer", "hr", "loans", "messaging", "orders", "payroll", "pipeline", "pos", "projects", "purchases", "quotations", "reporting", "scheduling", "shopify", "siigo", "store", "suppliers", "support", "wholesale", "wms"],
+            ["ai", "automations", "billing", "catalog", "companies", "coordinadora", "copilot", "customers", "developer", "hr", "invoicing", "loans", "messaging", "orders", "payroll", "pipeline", "pos", "projects", "purchases", "quotations", "reporting", "scheduling", "shopify", "siigo", "store", "suppliers", "support", "wholesale", "wms"],
             await SeedModuleKeysAsync(factory, expectedSource: TenantModuleSources.Seed));
+    }
+
+    // Tarjeta 596, criterio (A): TenancySeeder inserta los módulos sin disparar el gancho de activación, así que la lista base la
+    // crea el reparador del arranque. Por la API, que es lo que ve quien usa el producto.
+    [Fact]
+    public async Task TheSeededTenantsHaveTheBasePriceList()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString(), seedEnabled: true);
+        using var client = factory.CreateClient();
+
+        foreach (var tenantId in new[] { TenancySeeder.SeedTenantId, OperatorTenantId })
+        {
+            var list = Assert.Single(await ListPriceListsAsync(factory, tenantId));
+            Assert.Equal(("Lista base", 0m), (list.Name, list.AdjustmentPercent));
+        }
     }
 
     // Sólo al crear: el seeder devuelve antes si el tenant ya existe, así que correrlo otra vez no
@@ -247,7 +264,7 @@ public sealed class SeedStartupTests
             Guid.CreateVersion7(), TestContext.Current.CancellationToken);
 
         Assert.Equal(
-            ["ai", "automations", "billing", "catalog", "companies", "coordinadora", "copilot", "customers", "developer", "hr", "loans", "messaging", "orders", "payroll", "pipeline", "projects", "purchases", "quotations", "reporting", "scheduling", "shopify", "siigo", "store", "suppliers", "support", "wholesale", "wms"],
+            ["ai", "automations", "billing", "catalog", "companies", "coordinadora", "copilot", "customers", "developer", "hr", "invoicing", "loans", "messaging", "orders", "payroll", "pipeline", "projects", "purchases", "quotations", "reporting", "scheduling", "shopify", "siigo", "store", "suppliers", "support", "wholesale", "wms"],
             await SeedModuleKeysAsync(factory, expectedSource: TenantModuleSources.Seed));
     }
 
@@ -309,7 +326,7 @@ public sealed class SeedStartupTests
         using var client = factory.CreateClient();
 
         Assert.Equal(
-            ["ai", "automations", "billing", "catalog", "companies", "coordinadora", "copilot", "customers", "developer", "hr", "loans", "messaging", "orders", "payroll", "pipeline", "pos", "projects", "purchases", "quotations", "reporting", "scheduling", "shopify", "siigo", "store", "suppliers", "support", "wholesale", "wms"],
+            ["ai", "automations", "billing", "catalog", "companies", "coordinadora", "copilot", "customers", "developer", "hr", "invoicing", "loans", "messaging", "orders", "payroll", "pipeline", "pos", "projects", "purchases", "quotations", "reporting", "scheduling", "shopify", "siigo", "store", "suppliers", "support", "wholesale", "wms"],
             await SeedModuleKeysAsync(factory, expectedSource: TenantModuleSources.Seed, OperatorTenantId));
     }
 
@@ -336,7 +353,7 @@ public sealed class SeedStartupTests
         Assert.Equal(ownerUserId, membership.UserId);
         Assert.NotEqual(operatorUserId, membership.UserId);
         Assert.Equal(
-            ["ai", "automations", "billing", "catalog", "companies", "coordinadora", "copilot", "customers", "developer", "hr", "loans", "messaging", "orders", "payroll", "pipeline", "pos", "projects", "purchases", "quotations", "reporting", "scheduling", "shopify", "siigo", "store", "suppliers", "support", "wholesale", "wms"],
+            ["ai", "automations", "billing", "catalog", "companies", "coordinadora", "copilot", "customers", "developer", "hr", "invoicing", "loans", "messaging", "orders", "payroll", "pipeline", "pos", "projects", "purchases", "quotations", "reporting", "scheduling", "shopify", "siigo", "store", "suppliers", "support", "wholesale", "wms"],
             await SeedModuleKeysAsync(factory, expectedSource: TenantModuleSources.Seed));
     }
 
@@ -416,7 +433,7 @@ public sealed class SeedStartupTests
             membership => membership.TenantId == new TenantId(OperatorTenantId),
             TestContext.Current.CancellationToken));
         Assert.Equal(
-            ["ai", "automations", "billing", "catalog", "companies", "coordinadora", "copilot", "customers", "developer", "hr", "loans", "messaging", "orders", "payroll", "pipeline", "pos", "projects", "purchases", "quotations", "reporting", "scheduling", "shopify", "siigo", "store", "suppliers", "support", "wholesale", "wms"],
+            ["ai", "automations", "billing", "catalog", "companies", "coordinadora", "copilot", "customers", "developer", "hr", "invoicing", "loans", "messaging", "orders", "payroll", "pipeline", "pos", "projects", "purchases", "quotations", "reporting", "scheduling", "shopify", "siigo", "store", "suppliers", "support", "wholesale", "wms"],
             await SeedModuleKeysAsync(factory, expectedSource: TenantModuleSources.Seed, OperatorTenantId));
     }
 

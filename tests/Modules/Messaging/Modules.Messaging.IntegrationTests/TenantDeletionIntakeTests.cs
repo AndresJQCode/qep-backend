@@ -8,11 +8,8 @@ using BuildingBlocks.Application;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Modules.Messaging.Application;
 using Modules.Messaging.Domain;
-using Modules.Tenancy.Application;
-using Modules.Tenancy.Domain;
 using Qep.Testing;
 using static Modules.Messaging.IntegrationTests.MessagingApiHarness;
 
@@ -44,7 +41,7 @@ public sealed class TenantDeletionIntakeTests
     {
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeWhatsAppAsync(database.GetConnectionString());
-        await RequestDeletionAsync(f.Host, f.TenantId);
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(f.Host.Services, f.TenantId);
         var before = await FingerprintAsync(f, f.TenantId);
 
         await PostAndDrainAsync(f, MetaPayloads.InboundText(PhoneNumberId, "573001110002", "wamid.2", NowSeconds, "hola"));
@@ -76,7 +73,7 @@ public sealed class TenantDeletionIntakeTests
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeWhatsAppAsync(database.GetConnectionString());
         var payload = await PrepareChangeAsync(f, change);
-        await RequestDeletionAsync(f.Host, f.TenantId);
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(f.Host.Services, f.TenantId);
         var before = await FingerprintAsync(f, f.TenantId);
 
         await PostAndDrainAsync(f, payload);
@@ -95,7 +92,7 @@ public sealed class TenantDeletionIntakeTests
         f.Factory.MetaHandler.Respond(@"^/v24\.0/\d+\?", HttpStatusCode.OK, """{"name":"Laura Pérez","username":"laura.perez","id":"1"}""");
         await PostInstagramAndDrainAsync(f, InstagramPayloads.Text("m1", NowSeconds, "hola"));
         Assert.Equal(1L, await CountAsync(connectionString, "SELECT count(*) FROM messaging.conversations WHERE tenant_id = @t", ("t", f.TenantId)));
-        await RequestDeletionAsync(f.Host, f.TenantId);
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(f.Host.Services, f.TenantId);
         var before = await FingerprintAsync(f, f.TenantId);
 
         await PostInstagramAndDrainAsync(f, InstagramPayloads.Text("m2", NowSeconds, "hola", userId: "6543210987654321"));
@@ -122,7 +119,7 @@ public sealed class TenantDeletionIntakeTests
             }
         }
 
-        await RequestDeletionAsync(f.Host, f.TenantId, completed: true);
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(f.Host.Services, f.TenantId, completed: true);
         var before = await FingerprintAsync(f, f.TenantId);
 
         await PostAndDrainAsync(f, MetaPayloads.InboundText(PhoneNumberId, FirstWaId, "wamid.after", NowSeconds, "¿siguen ahí?"));
@@ -158,7 +155,7 @@ public sealed class TenantDeletionIntakeTests
             Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync($"{campaignsUrl}/{campaignId}/launch", new { expectedVersion = 1 }, Ct)).StatusCode);
         }
 
-        await RequestDeletionAsync(f.Host, f.TenantId);
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(f.Host.Services, f.TenantId);
         var before = await FingerprintAsync(f, f.TenantId);
 
         await DrainCampaignsAsync(f.Host);
@@ -188,7 +185,7 @@ public sealed class TenantDeletionIntakeTests
                 Ct);
         }
 
-        await RequestDeletionAsync(f.Host, f.TenantId);
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(f.Host.Services, f.TenantId);
         var before = await FingerprintAsync(f, f.TenantId);
 
         await DrainScheduledMessagesAsync(f.Host);
@@ -214,7 +211,7 @@ public sealed class TenantDeletionIntakeTests
             f.ConnectionString,
             "SELECT m.id FROM messaging.messages m JOIN messaging.message_media media ON media.message_id = m.id WHERE m.tenant_id = @t",
             ("t", f.TenantId));
-        await RequestDeletionAsync(f.Host, f.TenantId);
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(f.Host.Services, f.TenantId);
         var before = await FingerprintAsync(f, f.TenantId);
 
         await DrainMediaAsync(f.Host);
@@ -236,7 +233,7 @@ public sealed class TenantDeletionIntakeTests
         Assert.Equal(1L, await CountAsync(
             f.ConnectionString, "SELECT count(*) FROM messaging.history_syncs WHERE tenant_id = @t", ("t", f.TenantId)));
         f.Factory.MetaHandler.Respond($"/{PhoneNumberId}/smb_app_data", HttpStatusCode.OK, """{"request_id":"R-1"}""");
-        await RequestDeletionAsync(f.Host, f.TenantId);
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(f.Host.Services, f.TenantId);
         var before = await FingerprintAsync(f, f.TenantId);
 
         await DrainHistorySyncRequestsAsync(f.Host);
@@ -263,7 +260,7 @@ public sealed class TenantDeletionIntakeTests
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeWhatsAppAsync(database.GetConnectionString());
         await InsertCoexistenceEventAsync(f);
-        await RequestDeletionAsync(f.Host, f.TenantId);
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(f.Host.Services, f.TenantId);
         var before = await FingerprintAsync(f, f.TenantId);
 
         await DrainCoexistenceEventsAsync(f.Host);
@@ -326,15 +323,7 @@ public sealed class TenantDeletionIntakeTests
         {
             services.AddSingleton<IMessagingMediaStore>(bucket);
             services.AddSingleton<IMessagingUploadStaging>(bucket);
-            var workers = services
-                .Where(descriptor => descriptor.ServiceType == typeof(IHostedService)
-                    && descriptor.ImplementationType?.Name == "TenantDeletionWorker")
-                .ToList();
-            Assert.Single(workers);
-            foreach (var descriptor in workers)
-            {
-                services.Remove(descriptor);
-            }
+            TenantDeletionTestSupport.RemoveTenantDeletionWorker(services);
         }));
         var tenant = await RegisterTenantAsync(host);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
@@ -407,22 +396,6 @@ public sealed class TenantDeletionIntakeTests
         using var anonymous = f.Host.CreateClient();
         Assert.Equal(HttpStatusCode.OK, (await PostInstagramWebhookAsync(anonymous, body)).StatusCode);
         await DrainDeliveriesAsync(f.Host);
-    }
-
-    /// <summary>La eliminación pedida por el agregado y la unidad de trabajo de Tenancy del host; con <paramref name="completed"/>,
-    /// ya terminada.</summary>
-    private static async Task RequestDeletionAsync(WebApplicationFactory<Program> host, Guid tenantId, bool completed = false)
-    {
-        using var scope = host.Services.CreateScope();
-        var deletion = TenantDeletion.Request(
-            new TenantId(tenantId), "empresa-eliminada", "Empresa eliminada", null, Guid.CreateVersion7(), DateTimeOffset.UtcNow);
-        if (completed)
-        {
-            deletion.Complete(DateTimeOffset.UtcNow, new Dictionary<string, int>());
-        }
-
-        scope.ServiceProvider.GetRequiredService<ITenantDeletionRepository>().Add(deletion);
-        await scope.ServiceProvider.GetRequiredService<ITenancyUnitOfWork>().SaveChangesAsync(Ct);
     }
 
     /// <summary>Las filas de la empresa en todas las columnas de todos los purgadores del host (<see cref="TenantDataPurgerRows"/>).</summary>

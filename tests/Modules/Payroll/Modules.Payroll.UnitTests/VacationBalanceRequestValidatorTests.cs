@@ -26,6 +26,14 @@ public sealed class VacationBalanceRequestValidatorTests
         Assert.Equal(["CompanyId"], Failed(Valid() with { CompanyId = null }));
 
     [Fact]
+    public void WithoutCompanyTheMessageAsksForTheEmpresa()
+    {
+        var result = new VacationBalanceRequestValidator().Validate(Valid() with { CompanyId = null });
+
+        Assert.Equal("Elige la empresa.", Assert.Single(result.Errors).ErrorMessage);
+    }
+
+    [Fact]
     public void WithoutInitialDaysFailsOnInitialDays() =>
         Assert.Equal(["InitialDays"], Failed(Valid() with { InitialDays = null }));
 

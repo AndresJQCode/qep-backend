@@ -18,5 +18,8 @@
     <ProjectReference Include="..\..\..\..\src\Modules\Purchases\Modules.Purchases.Application\Modules.Purchases.Application.csproj" />
     <ProjectReference Include="..\..\..\..\src\Modules\Purchases\Modules.Purchases.Infrastructure\Modules.Purchases.Infrastructure.csproj" />
     <ProjectReference Include="..\..\..\..\src\Modules\Wms\Modules.Wms.Application\Modules.Wms.Application.csproj" />
+    <!-- Spec 2026-12-17 rama 1 (R3): las pruebas de totales comparan contra DocumentTotals, FreightAmounts y
+         VatIncludedLine, el cálculo real del pedido del mayorista. Referencia sólo de pruebas: no cambia src. -->
+    <ProjectReference Include="..\..\..\..\src\Modules\Quotations\Modules.Quotations.Domain\Modules.Quotations.Domain.csproj" />
   </ItemGroup>
 </Project>

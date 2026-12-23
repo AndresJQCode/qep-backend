@@ -400,7 +400,9 @@ public sealed record WmsVariantSnapshot(
     // Inventario básico (§5.6): el tipo de producto y la unidad de venta que el consumidor necesita para POS y compras, que no los
     // traen en el evento. Al final y con default para no romper a quien ya construye el snapshot.
     ProductKind Kind = ProductKind.Physical,
-    SalesUnit SalesUnit = SalesUnit.Unit);
+    SalesUnit SalesUnit = SalesUnit.Unit,
+    // Si el producto mueve stock en el inventario básico. Al final y con default, como Kind y SalesUnit.
+    bool TracksInventory = true);
 
 /// <summary>Una página de la búsqueda de variantes: los snapshots de la página y cuántas variantes coinciden en total.</summary>
 public sealed record WmsVariantPage(IReadOnlyList<WmsVariantSnapshot> Items, int TotalCount);

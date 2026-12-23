@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using Npgsql;
 using Testcontainers.PostgreSql;
 
 namespace Qep.Testing;
@@ -52,14 +53,126 @@ internal static class MigratedPostgres
     {
         ArgumentNullException.ThrowIfNull(migrate);
         var image = Enabled ? await ImageAsync(migrate, cancellationToken) : BaseImage;
-        var database = new PostgreSqlBuilder(image)
-            .WithDatabase(Database)
-            .WithUsername(Username)
-            .WithPassword(Password)
-            .Build();
-        await database.StartAsync(cancellationToken);
-        return database;
+        return await StartVerifiedAsync(
+            create: () => new PostgreSqlBuilder(image)
+                .WithDatabase(Database)
+                .WithUsername(Username)
+                .WithPassword(Password)
+                .Build(),
+            start: (container, token) => container.StartAsync(token),
+            verify: AnswersPostgresAsync,
+            describe: DescribeAsync,
+            dispose: container => container.DisposeAsync(),
+            attempts: 2,
+            cancellationToken);
     }
+
+    /// <summary>Tope de la comprobación del puerto publicado: un Postgres sano contesta el <c>SELECT 1</c> en milisegundos.</summary>
+    internal static readonly TimeSpan VerifyTimeout = TimeSpan.FromSeconds(15);
+
+    /// <summary>
+    /// El núcleo, sin Docker (tarjeta 579). La espera de listo de Testcontainers para Postgres es un <c>pg_isready</c> que corre
+    /// <b>dentro</b> del contenedor (por exec) y no pasa por el puerto publicado del host: un puerto que no llega al Postgres (en la
+    /// suite completa del Mac se vio <c>Received unknown response H for SSLRequest</c>, un servidor HTTP contestando) no se detecta
+    /// al arrancar y la prueba cae en su primer contacto con la base. Acá, tras arrancar, <paramref name="verify"/> se conecta por el
+    /// puerto publicado; si falla, el intento queda en el reporte (excepción, puerto y estado), el contenedor se suelta y se arranca
+    /// uno nuevo, una sola vez. Si todos fallan, el reporte de cada intento viaja en la excepción. Un fallo de
+    /// <paramref name="start"/> no se reintenta (ya lo trata Testcontainers y se quiere ver tal cual), pero el contenedor se suelta.
+    /// </summary>
+    internal static async Task<T> StartVerifiedAsync<T>(
+        Func<T> create,
+        Func<T, CancellationToken, Task> start,
+        Func<T, CancellationToken, Task> verify,
+        Func<T, Task<string>> describe,
+        Func<T, ValueTask> dispose,
+        int attempts,
+        CancellationToken cancellationToken,
+        Action<string>? report = null)
+    {
+        // Un intento fallido que el siguiente repara también queda a la vista: sin esto el reporte sólo existía si fallaban todos y el
+        // flake que el reintento tapa nunca dejaba rastro. Por defecto va a la salida de error del proceso de pruebas.
+        report ??= line => Console.Error.WriteLine(line);
+        var failures = new StringBuilder();
+        Exception? last = null;
+
+        for (var attempt = 1; attempt <= attempts; attempt++)
+        {
+            var container = create();
+            try
+            {
+                await start(container, cancellationToken);
+            }
+            catch
+            {
+                // Un fallo (o cancelación) de start no se reintenta, pero el contenedor a medio arrancar se suelta siempre.
+                await SafeDisposeAsync(container, dispose);
+                throw;
+            }
+
+            try
+            {
+                await verify(container, cancellationToken);
+                return container;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                await SafeDisposeAsync(container, dispose);
+                throw;
+            }
+            catch (Exception exception)
+            {
+                last = exception;
+                var attemptReport = new StringBuilder();
+                attemptReport.AppendLine(CultureInfo.InvariantCulture, $"--- Intento {attempt} de {attempts}: {exception.GetType().Name}: {exception.Message}");
+                try
+                {
+                    attemptReport.AppendLine(await describe(container));
+                }
+                catch (Exception describeException)
+                {
+                    attemptReport.AppendLine(CultureInfo.InvariantCulture, $"(no se pudo describir el contenedor: {describeException.Message})");
+                }
+
+                failures.Append(attemptReport);
+                report($"[MigratedPostgres] {attemptReport.ToString().TrimEnd()}");
+                await SafeDisposeAsync(container, dispose);
+            }
+        }
+
+        throw new InvalidOperationException(
+            $"The test Postgres started but its published port did not answer Postgres after {attempts} attempts "
+            + $"(limit per attempt {VerifyTimeout.TotalSeconds:0} s).\n{failures}",
+            last);
+    }
+
+    private static async Task SafeDisposeAsync<T>(T container, Func<T, ValueTask> dispose)
+    {
+        try
+        {
+            await dispose(container);
+        }
+        catch
+        {
+            // Soltar un contenedor que ya falló no debe tapar la causa original.
+        }
+    }
+
+    // Un SELECT 1 por el puerto publicado, con el mismo camino que usará el host de la prueba. Sin pool: no deja conexiones que
+    // sobrevivan al contenedor si se lo cambia. El tope propio se vuelve fallo del intento (OperationCanceledException sin que el
+    // llamador haya cancelado), no cancelación de la prueba.
+    private static async Task AnswersPostgresAsync(PostgreSqlContainer container, CancellationToken cancellationToken)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limit.CancelAfter(VerifyTimeout);
+        var connectionString = new NpgsqlConnectionStringBuilder(container.GetConnectionString()) { Pooling = false }.ConnectionString;
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(limit.Token);
+        await using var command = new NpgsqlCommand("SELECT 1", connection);
+        await command.ExecuteScalarAsync(limit.Token);
+    }
+
+    private static Task<string> DescribeAsync(PostgreSqlContainer container) =>
+        Task.FromResult($"host {container.Hostname}, puerto publicado {container.GetMappedPublicPort(5432)}, estado {container.State}, contenedor {container.Id}");
 
     /// <summary>
     /// La etiqueta de la imagen para los assemblies de <paramref name="directory"/>: los de producción (Api, Bootstrapper,

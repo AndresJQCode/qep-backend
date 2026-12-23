@@ -42,26 +42,14 @@ internal sealed partial class TenantDeletionWorker(
     [LoggerMessage(Level = LogLevel.Error, Message = "Tenant deletion {DeletionId} failed on its last attempt ({Attempt}); closing it as Failed: {Reason}.")]
     private static partial void LogGaveUp(ILogger logger, Exception exception, Guid deletionId, int attempt, string reason);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        using var timer = new PeriodicTimer(PollInterval);
-        do
-        {
-            try
-            {
-                await DrainAsync(stoppingToken);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception exception)
-            {
-                LogTickFailed(logger, exception);
-            }
-        }
-        while (await timer.WaitForNextTickAsync(stoppingToken));
-    }
+    // Tarjeta 594: el ciclo es el común (PeriodicLoop). Es el worker que ejecuta la eliminación: no pregunta la guarda de eliminación
+    // (con ella no haría nada) y no es de ningún módulo.
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        PeriodicLoop.RunAsync(
+            PeriodicSchedule.Immediately(nameof(TenantDeletionWorker), PollInterval),
+            DrainAsync,
+            exception => LogTickFailed(logger, exception),
+            stoppingToken);
 
     /// <summary>Una pasada (internal para las pruebas).</summary>
     internal async Task DrainAsync(CancellationToken cancellationToken)

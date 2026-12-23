@@ -306,10 +306,12 @@ internal sealed class FakeBuyerStorefronts : IBuyerStorefronts
 
     public const string MissingHost = "no-existe.lulocrm.com";
 
+    public bool DocumentRequired { get; init; } = true;
+
     public Task<BuyerStorefront> ResolveAsync(string host, CancellationToken cancellationToken) =>
         string.Equals(host.Trim(), MissingHost, StringComparison.OrdinalIgnoreCase)
             ? throw new ResourceNotFoundException(BuyerErrorCodes.StoreNotFound, "The store was not found.")
-            : Task.FromResult(new BuyerStorefront(host.Trim().ToLowerInvariant(), "Tienda Demo", TenantId));
+            : Task.FromResult(new BuyerStorefront(host.Trim().ToLowerInvariant(), "Tienda Demo", TenantId, DocumentRequired));
 }
 
 /// <summary>El desafío controlable por prueba: nunca sale a Cloudflare.</summary>

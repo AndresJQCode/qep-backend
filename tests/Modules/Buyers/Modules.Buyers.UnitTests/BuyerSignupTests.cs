@@ -56,6 +56,21 @@ public sealed class BuyerSignupTests
     }
 
     [Fact]
+    public async Task ANewEmailWithAProfileWithoutDocumentStoresIt()
+    {
+        var world = new BuyersWorld();
+        var profile = Profile("Ana");
+        profile = profile with { Billing = profile.Billing with { IdentificationType = null, IdentificationNumber = null } };
+
+        await world.Signup.SignUpAsync(Request("hash-1", profile), TestContext.Current.CancellationToken);
+
+        var saved = Assert.Single(world.SavedProfiles).Data.Billing;
+        Assert.Equal("Ana", saved.Name);
+        Assert.Null(saved.IdentificationType);
+        Assert.Null(saved.IdentificationNumber);
+    }
+
+    [Fact]
     public async Task ANewEmailWithoutAProfileStoresNoProfile()
     {
         var world = new BuyersWorld();

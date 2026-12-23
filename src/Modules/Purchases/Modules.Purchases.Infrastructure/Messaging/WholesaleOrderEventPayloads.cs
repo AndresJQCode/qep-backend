@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Modules.Purchases.Application;
+using Modules.Purchases.Domain;
 
 namespace Modules.Purchases.Infrastructure.Messaging;
 
@@ -45,7 +46,8 @@ internal static class WholesaleOrderEventPayloads
                 root.GetProperty("buyerTenantId").GetGuid(),
                 root.GetProperty("purchaseOrderId").GetGuid(),
                 lines,
-                currency);
+                currency,
+                ReadTotalsPhoto(root));
             return true;
         }
         catch (Exception exception) when (exception is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
@@ -76,4 +78,40 @@ internal static class WholesaleOrderEventPayloads
 
     private static Guid? OptionalGuid(JsonElement root, string name) =>
         root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetGuid() : null;
+
+    // Spec 2026-12-17 rama 1 (R1/R6): la foto de los totales (envío, excedente de IVA, retenciones y desglose). Un evento
+    // publicado antes del cambio no trae esos campos: la foto queda en cero. Un campo con tipo equivocado se lee como
+    // ausente, como los opcionales.
+    private static WholesalerApprovalHeader ReadTotalsPhoto(JsonElement root)
+    {
+        var withholdings = new List<WholesalerWithholding>();
+        if (root.TryGetProperty("withholdings", out var list) && list.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in list.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+
+                withholdings.Add(new WholesalerWithholding(
+                    item.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String
+                        ? name.GetString() ?? string.Empty
+                        : string.Empty,
+                    OptionalDecimal(item, "ratePercent"),
+                    OptionalDecimal(item, "base"),
+                    OptionalDecimal(item, "amount")));
+            }
+        }
+
+        return new WholesalerApprovalHeader(
+            OptionalDecimal(root, "freightSubtotal"),
+            OptionalDecimal(root, "freightTaxAmount"),
+            root.TryGetProperty("vatSurplus", out var surplus) && surplus.ValueKind == JsonValueKind.True,
+            OptionalDecimal(root, "retentionAmount"),
+            withholdings);
+    }
+
+    private static decimal OptionalDecimal(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number ? value.GetDecimal() : 0m;
 }

@@ -520,4 +520,31 @@ public sealed class ServiceContractsImportApiTests
             [HttpStatusCode.Forbidden, HttpStatusCode.Forbidden, HttpStatusCode.Forbidden],
             [preview.StatusCode, import.StatusCode, template.StatusCode]);
     }
+
+    // El chequeo de 10 MB del analizador (ServiceContractsImportAnalyzer.MaxSizeInBytes) corre después de que el formulario se
+    // bufferizó entero, así que las rutas llevan su propio límite de cuerpo: el límite del handler + 1 MB de margen del
+    // formulario. Kestrel convierte el metadata en el límite real; el servidor de pruebas en memoria no lo aplica, así que se
+    // asevera sobre el metadata.
+    [Fact]
+    public async Task TheImportRoutesCarryARequestSizeLimit()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+
+        var limits = factory.Services.GetRequiredService<Microsoft.AspNetCore.Routing.EndpointDataSource>().Endpoints
+            .OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>()
+            .Where(endpoint => endpoint.RoutePattern.RawText?.Contains("/billing/import", StringComparison.Ordinal) == true
+                && endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Routing.HttpMethodMetadata>()?.HttpMethods.Contains("POST") == true)
+            .Select(endpoint => endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Http.Metadata.IRequestSizeLimitMetadata>())
+            .ToList();
+
+        Assert.Equal(2, limits.Count);
+        Assert.All(limits, limit =>
+        {
+            Assert.NotNull(limit);
+            Assert.True(limit.MaxRequestBodySize > ServiceContractsImportAnalyzer.MaxSizeInBytes);
+            Assert.True(limit.MaxRequestBodySize <= 2 * ServiceContractsImportAnalyzer.MaxSizeInBytes);
+        });
+    }
 }

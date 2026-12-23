@@ -302,6 +302,23 @@ internal sealed class FakeConnectionBotOccupancy : IConnectionBotOccupancy
     }
 }
 
+internal sealed class FakeConnectionInvoiceUsage : IConnectionInvoiceUsage
+{
+    public bool HasInvoices { get; set; }
+
+    /// <summary>Runs on every lookup with the lock, before answering: lets a test observe the state of the unit of work at check time.</summary>
+    public Action? OnHolding { get; set; }
+
+    public Task<bool> HasInvoicesAsync(Guid tenantId, Guid connectionId, CancellationToken cancellationToken) =>
+        Task.FromResult(HasInvoices);
+
+    public Task<bool> HasInvoicesHoldingAssignmentAsync(Guid tenantId, Guid connectionId, CancellationToken cancellationToken)
+    {
+        OnHolding?.Invoke();
+        return Task.FromResult(HasInvoices);
+    }
+}
+
 /// <summary>
 /// Todo lo que un handler necesita, con valores por defecto: un tenant, un sujeto con membresía activa
 /// y los dos permisos. Clase partial: las Tasks 7, 8 y 9 suman su parte en archivos propios.

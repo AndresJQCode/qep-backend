@@ -48,6 +48,19 @@ public sealed class QuotationsDbContextMappingTests
         Assert.False(property.IsNullable);
     }
 
+    /// <summary>Tarjeta 555: si el PDF oculta las líneas se calcula del plan y del precio guardado; no es columna ni va en el
+    /// <c>jsonb</c>. Guardarla congelaría una decisión que cambia cuando el asesor cambia la vista del cliente.</summary>
+    [Fact]
+    public void PdfHidesItemsIsDerivedAndNeverPersisted()
+    {
+        using var context = new QuotationsDbContextFactory().CreateDbContext([]);
+        var model = context.GetService<IDesignTimeModel>().Model;
+
+        var quotation = model.FindEntityType(typeof(Quotation))!;
+
+        Assert.Null(quotation.FindProperty(nameof(Quotation.PdfHidesItems)));
+    }
+
     /// <summary>
     /// El unitario con descuento se deriva de cantidad, precio y descuento cada vez que se lee:
     /// no hay columna, no hay migracion, y una linea guardada antes de que el campo existiera lo
@@ -698,6 +711,63 @@ public sealed class QuotationsDbContextMappingTests
         using var context = new QuotationsDbContextFactory().CreateDbContext([]);
 
         Assert.False(context.Database.HasPendingModelChanges());
+    }
+
+    /// <summary>
+    /// Spec 2026-12-15 de deuda de aprobar, CA-2: las cinco columnas <c>jsonb</c> del proyecto (alcance de cotización y de pedido,
+    /// plan, precio y aprobación) son nulas, viajan por el JSON con las enums por nombre y su comparador dice igual a dos
+    /// instancias distintas con el mismo contenido y distinto a una con un campo cambiado. Protege el mapeo común, que no tiene
+    /// que cambiar el modelo ni pedir migración.
+    /// </summary>
+    [Fact]
+    public void TheProjectJsonbColumnsKeepTheirTypeAndCompareByContent()
+    {
+        using var context = new QuotationsDbContextFactory().CreateDbContext([]);
+        var model = context.GetService<IDesignTimeModel>().Model;
+        var quotation = model.FindEntityType(typeof(Quotation))!;
+
+        static ProjectPlan Plan(string name) => new(
+            name, "pedido", Guid.Parse("00000000-0000-0000-0000-000000000001"), null, ProjectQuotationStage.Pricing,
+            new ProjectPlanScope([], [], "supuestos", "exclusiones"));
+        static ProjectApproval Approval(DateOnly approvedOn) => new(
+            approvedOn, ProjectApprovalChannel.Link, null, new DateTimeOffset(2026, 12, 15, 10, 0, 0, TimeSpan.Zero), [], [], null);
+
+        var cases = new (IReadOnlyProperty Property, object Value, object Equal, object Different, string Json)[]
+        {
+            (quotation.FindProperty(nameof(Quotation.ProjectScope))!, ProjectScope.Empty with { GlobalPrice = 10m },
+                ProjectScope.Empty with { GlobalPrice = 10m }, ProjectScope.Empty with { GlobalPrice = 11m },
+                "\"pricingMode\":\"Global\""),
+            (model.FindEntityType(typeof(Order))!.FindProperty(nameof(Order.ProjectScope))!, ProjectScope.Empty with { GlobalPrice = 10m },
+                ProjectScope.Empty with { GlobalPrice = 10m }, ProjectScope.Empty with { GlobalPrice = 11m },
+                "\"pricingMode\":\"Global\""),
+            (quotation.FindProperty(nameof(Quotation.ProjectPlan))!, Plan("Uno"), Plan("Uno"), Plan("Dos"), "\"stage\":\"Pricing\""),
+            (quotation.FindProperty(nameof(Quotation.ProjectPricing))!, ProjectPricing.Initial,
+                ProjectPricing.Initial with { Rates = [] }, ProjectPricing.Initial with { GlobalPrice = 5m },
+                "\"billingMode\":\"Fixed\""),
+            (quotation.FindProperty(nameof(Quotation.ProjectApproval))!, Approval(new DateOnly(2026, 12, 15)),
+                Approval(new DateOnly(2026, 12, 15)), Approval(new DateOnly(2026, 12, 16)), "\"channel\":\"Link\""),
+        };
+
+        foreach (var (property, value, equal, different, json) in cases)
+        {
+            var label = $"{property.DeclaringType.ClrType.Name}.{property.Name}";
+            Assert.True(property.IsNullable, label);
+            var converter = property.GetValueConverter()!;
+            Assert.Equal(("jsonb", typeof(string)), (property.GetColumnType(), converter.ProviderClrType));
+            var comparer = property.GetValueComparer()!;
+            Assert.True(comparer.Equals(value, equal), label);
+            Assert.False(comparer.Equals(value, different), label);
+            Assert.Equal(comparer.GetHashCode(value), comparer.GetHashCode(equal));
+            var snapshot = comparer.Snapshot(value)!;
+            Assert.NotSame(value, snapshot);
+            Assert.True(comparer.Equals(value, snapshot), label);
+
+            var stored = (string)converter.ConvertToProvider(value)!;
+            Assert.Contains(json, stored, StringComparison.Ordinal);
+            Assert.True(comparer.Equals(value, converter.ConvertFromProvider(stored)), label);
+            Assert.Null(converter.ConvertToProvider(null));
+            Assert.Null(converter.ConvertFromProvider(null));
+        }
     }
 
     /// <summary>

@@ -8,7 +8,7 @@ namespace Modules.Siigo.Infrastructure.Api;
 /// <summary>
 /// Spec 2026-11-21: <c>qep_siigo_call_failures_total{operation,reason}</c>, una por cada llamada a Siigo que falla. El meter lleva el
 /// prefijo <c>Qep.</c>, que el exportador ya recoge (como <c>ShopifyMetrics</c>): el módulo no referencia la infraestructura de
-/// observabilidad. <b>Sin tenant, conexión, factura ni ruta</b> (cardinalidad): el tenant se busca en <c>siigo.call_failures</c> o por
+/// observabilidad. <b>Sin tenant, conexión, factura ni ruta</b> (cardinalidad): el tenant se busca en <c>invoicing.call_failures</c> o por
 /// <c>TraceId</c>.
 /// <para>
 /// Es un <see cref="ObservableCounter{T}"/> sembrado en cero para cada operación × los motivos fijos: <c>increase()</c> de Prometheus

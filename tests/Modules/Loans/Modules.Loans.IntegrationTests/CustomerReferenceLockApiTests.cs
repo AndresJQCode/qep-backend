@@ -11,7 +11,8 @@ namespace Modules.Loans.IntegrationTests;
 /// <summary>
 /// Borrar clientes (P1/P2): quien escribe una referencia a un cliente toma el candado compartido y comprueba que el
 /// cliente exista dentro de su transacción. Aquí el borrado se simula con el candado exclusivo tomado a mano: la
-/// escritura tiene que esperar, y al despertar ver el cliente ya borrado.
+/// escritura tiene que esperar, y al despertar ver el cliente ya borrado. Igual con la fusión (spec 2026-12-21), que no borra al fusionado sino
+/// que lo deja inactivo.
 /// </summary>
 public sealed class CustomerReferenceLockApiTests
 {
@@ -45,6 +46,21 @@ public sealed class CustomerReferenceLockApiTests
         await transaction.CommitAsync(TestContext.Current.CancellationToken);
     }
 
+    /// <summary>Lo que la fusión le hace al fusionado, en la transacción que tiene el candado exclusivo.</summary>
+    private static async Task MergeCustomerAndCommitAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, Guid customerId, Guid survivorId)
+    {
+        await using (var merge = new NpgsqlCommand(
+            "UPDATE customers.customers SET is_active = false, merged_into_id = @survivor WHERE id = @id", connection, transaction))
+        {
+            merge.Parameters.AddWithValue("id", customerId);
+            merge.Parameters.AddWithValue("survivor", survivorId);
+            Assert.Equal(1, await merge.ExecuteNonQueryAsync(TestContext.Current.CancellationToken));
+        }
+
+        await transaction.CommitAsync(TestContext.Current.CancellationToken);
+    }
+
     private static async Task<long> CountAsync(string connectionString, string sql, Guid customerId)
     {
         await using var connection = new NpgsqlConnection(connectionString);
@@ -73,15 +89,20 @@ public sealed class CustomerReferenceLockApiTests
         ["note"] = null,
     };
 
-    [Fact]
-    public async Task CreatingALoanWaitsForTheDeletionAndThenFails()
+    /// <summary>La carrera de un préstamo contra lo que le pase a su cliente: el alta espera el candado exclusivo que tiene
+    /// <paramref name="finish"/> (borrar o fusionar al cliente y confirmar) y, al despertar, no puede apuntar a él. Recibe la conexión y
+    /// la transacción que tienen el candado, el cliente del préstamo y otro cliente que queda, sembrado también. El 422 es el mismo para
+    /// los dos: el candado sólo dice sí o no.</summary>
+    private static async Task AssertCreatingALoanFailsAfterAsync(
+        Func<NpgsqlConnection, NpgsqlTransaction, Guid, Guid, Task> finish)
     {
         var (database, factory) = await OpenAsync();
         await using var _d = database;
         using var _f = factory;
         var connectionString = database.GetConnectionString();
         using var manager = CreateManager(factory);
-        var customerId = await SeedCustomerAsync(factory, Tenant, "Novasteel SAS", "+573001112233", "pagos@novasteel.test");
+        var customerId = await SeedCustomerAsync(factory, Tenant, "Novasteel", "+573001112233", "pagos@novasteel.test");
+        var otherId = await SeedCustomerAsync(factory, Tenant, "Novasteel SAS");
         // Calentamiento: la primera petición de una fábrica nueva tarda más que la ventana de espera, y sin él la prueba
         // pasaría aunque el candado no existiera (la escritura "esperaría" por arranque en frío, no por el candado).
         (await manager.GetAsync(LoansUrl(), TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
@@ -92,7 +113,7 @@ public sealed class CustomerReferenceLockApiTests
         var post = manager.PostAsJsonAsync(LoansUrl(), LoanBody(customerId), TestContext.Current.CancellationToken);
 
         Assert.NotSame(post, await Task.WhenAny(post, Task.Delay(NoAnswerWindow, TestContext.Current.CancellationToken)));
-        await DeleteCustomerAndCommitAsync(connection, transaction, customerId);
+        await finish(connection, transaction, customerId, otherId);
 
         var response = await post;
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
@@ -100,6 +121,16 @@ public sealed class CustomerReferenceLockApiTests
         Assert.Equal(0, await CountAsync(
             connectionString, "SELECT count(*) FROM loans.loans WHERE customer_id = @id", customerId));
     }
+
+    [Fact]
+    public Task CreatingALoanWaitsForTheDeletionAndThenFails() =>
+        AssertCreatingALoanFailsAfterAsync((connection, transaction, customerId, _) =>
+            DeleteCustomerAndCommitAsync(connection, transaction, customerId));
+
+    [Fact]
+    public Task CreatingALoanWaitsForTheMergeAndThenFails() =>
+        AssertCreatingALoanFailsAfterAsync((connection, transaction, mergedId, survivorId) =>
+            MergeCustomerAndCommitAsync(connection, transaction, mergedId, survivorId));
 
     [Fact]
     public async Task WithoutADeletionNothingChanges()

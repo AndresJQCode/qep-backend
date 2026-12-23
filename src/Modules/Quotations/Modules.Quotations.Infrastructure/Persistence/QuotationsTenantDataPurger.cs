@@ -38,6 +38,12 @@ internal sealed class QuotationsTenantDataPurger(
         new("quotations", "orders_export_layouts"),
         new("quotations", "pdf_payment_account"),
         new("quotations", "pdf_sections"),
+        // Spec 2026-12-15 §2: el hilo de comentarios de una cotización con plan. Lleva tenant_id, así que se declara; el borrado de
+        // quotations.quotations lo arrastra en cascada (y sus archivos con él), sin DELETE propio.
+        new("quotations", "project_quotation_comments"),
+        // Spec 2026-12-15 de envío: los enlaces de aprobación llevan tenant_id; el borrado de quotations.quotations los arrastra en
+        // cascada, sin DELETE propio.
+        new("quotations", "project_approval_links"),
         new("quotations", "quotation_number_counters"),
         new("quotations", "quotation_pdfs"),
         new("quotations", "quotations"),
@@ -55,7 +61,7 @@ internal sealed class QuotationsTenantDataPurger(
                 (SELECT count(*) FROM quotations.orders WHERE tenant_id = {tenantId})::int AS "Orders",
                 (SELECT count(*) FROM quotations.order_payment_proofs p
                     JOIN quotations.orders o ON o.id = p.order_id WHERE o.tenant_id = {tenantId})::int AS "Payments",
-                (SELECT count(*) FROM quotations.quotations WHERE tenant_id = {tenantId})::int AS "Quotations"
+                (SELECT count(*) FROM quotations.quotations WHERE tenant_id = {tenantId} AND deleted_at IS NULL)::int AS "Quotations"
             """).SingleAsync(cancellationToken);
         return TenantDataCounts.Zero with { Orders = row.Orders, Payments = row.Payments, Quotations = row.Quotations };
     }
@@ -74,7 +80,8 @@ internal sealed class QuotationsTenantDataPurger(
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM quotations.orders WHERE tenant_id = {tenantId}", cancellationToken);
 
-        // RESTRICT desde orders: por eso va después. Cascada a ítems, partes, historial y quotation_pdfs.
+        // RESTRICT desde orders: por eso va después. Cascada a ítems, partes, historial, quotation_pdfs y el hilo de comentarios con
+        // sus archivos (project_quotation_comments y project_quotation_comment_files).
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM quotations.quotations WHERE tenant_id = {tenantId}", cancellationToken);
 

@@ -176,6 +176,7 @@ public sealed class ListProductsHandler(
                 product.CategoryId?.Value,
                 product.Kind.ToString(),
                 product.SalesUnit.ToString(),
+                product.TracksInventory,
                 product.VariantCount,
                 // Catalogue order (spec D10), como los precios del detalle.
                 product.PriceRanges

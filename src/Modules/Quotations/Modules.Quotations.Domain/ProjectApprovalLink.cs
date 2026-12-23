@@ -1,0 +1,102 @@
+namespace Modules.Quotations.Domain;
+
+/// <summary>
+/// Cómo estaba la cotización antes de <see cref="Quotation.SendProject"/>: lo que <see cref="Quotation.RevertProjectSend"/> devuelve
+/// cuando el proveedor rechaza el correo (spec 2026-12-15 de envío, D-4).
+/// </summary>
+public readonly record struct ProjectSendUndo(QuotationStatus Status, DateTimeOffset? SentAt);
+
+/// <summary>
+/// El enlace de aprobación (<c>ProjectApprovalLink</c>, spec 2026-12-15 de envío): la dirección secreta con que el cliente lee y aprueba
+/// la versión de la cotización de proyecto que se le envió. Sólo guarda el SHA-256 del token (el token vive en el correo), la versión
+/// de la cotización para la que se emitió y cuándo se revocó o aprobó. No es parte del agregado <see cref="Quotation"/>: emitirlo no
+/// sube su versión por sí mismo.
+///
+/// <b>Cuándo está abierto</b> (D-2): mientras la cotización siga <see cref="QuotationStatus.Sent"/> y en la versión que lo emitió. Editar,
+/// anular, vencer, aprobar a mano o cualquier otro cambio sube la versión o cambia el estado, y el enlace queda cerrado sin que nadie
+/// tenga que acordarse de revocarlo: hay un camino que se olvida y deja aprobar una versión que el cliente no recibió. Sólo reenviar y
+/// el correo rechazado lo revocan, de forma explícita.
+/// </summary>
+public sealed class ProjectApprovalLink
+{
+    // EF Core materializa por acá; Issue es la única entrada para el código.
+    private ProjectApprovalLink()
+    {
+        TokenHash = [];
+    }
+
+    public Guid Id { get; private set; }
+
+    public Guid TenantId { get; private set; }
+
+    public QuotationId QuotationId { get; private set; }
+
+    /// <summary>SHA-256 del token (<c>PublicLinkTokens.HashOf</c> de BuildingBlocks.Application): el token nunca se guarda.</summary>
+    public byte[] TokenHash { get; private set; }
+
+    /// <summary>La <see cref="Quotation.Version"/> que tenía la cotización una vez enviada: la que el cliente recibió.</summary>
+    public long QuotationVersion { get; private set; }
+
+    public DateTimeOffset CreatedAt { get; private set; }
+
+    public DateTimeOffset? RevokedAt { get; private set; }
+
+    /// <summary>Cuándo el cliente aprobó por este enlace; el enlace sigue mostrando esa aprobación en sólo lectura.</summary>
+    public DateTimeOffset? ApprovedAt { get; private set; }
+
+    /// <summary>Un enlace nuevo para la versión <paramref name="quotationVersion"/> (la de después de enviar), sin revocar ni aprobar.</summary>
+    public static ProjectApprovalLink Issue(
+        Guid tenantId, QuotationId quotationId, byte[] tokenHash, long quotationVersion, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(tokenHash);
+        if (tenantId == Guid.Empty)
+        {
+            throw new ArgumentException("An approval link needs its tenant.", nameof(tenantId));
+        }
+
+        if (tokenHash.Length == 0)
+        {
+            throw new ArgumentException("An approval link needs the hash of its token.", nameof(tokenHash));
+        }
+
+        return new ProjectApprovalLink
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = tenantId,
+            QuotationId = quotationId,
+            TokenHash = tokenHash,
+            QuotationVersion = quotationVersion,
+            CreatedAt = now,
+        };
+    }
+
+    /// <summary>Lo cierra para siempre (reenvío o correo rechazado). Idempotente: el primer instante gana y nunca se reabre.</summary>
+    public void Revoke(DateTimeOffset now) => RevokedAt ??= now;
+
+    /// <summary>El cliente aprobó por este enlace. El historial, el evento y el estado de la cotización los pone quien llama.</summary>
+    public void MarkApproved(DateTimeOffset now) => ApprovedAt ??= now;
+
+    /// <summary>
+    /// El enlace abre la cotización para leerla y aprobarla: sin revocar ni aprobar, de esta misma cotización y empresa, enviada y en
+    /// la versión para la que se emitió.
+    /// </summary>
+    public bool IsOpenFor(Quotation quotation)
+    {
+        ArgumentNullException.ThrowIfNull(quotation);
+        return RevokedAt is null
+            && ApprovedAt is null
+            && Belongs(quotation)
+            && quotation.Status == QuotationStatus.Sent
+            && quotation.Version == QuotationVersion;
+    }
+
+    /// <summary>Este enlace fue el que aprobó la cotización y ella sigue aprobada: la página lo muestra en sólo lectura. Cualquier otro
+    /// enlace de una aprobada está cerrado.</summary>
+    public bool Approved(Quotation quotation)
+    {
+        ArgumentNullException.ThrowIfNull(quotation);
+        return ApprovedAt is not null && Belongs(quotation) && quotation.Status == QuotationStatus.Approved;
+    }
+
+    private bool Belongs(Quotation quotation) => quotation.TenantId == TenantId && quotation.Id == QuotationId;
+}

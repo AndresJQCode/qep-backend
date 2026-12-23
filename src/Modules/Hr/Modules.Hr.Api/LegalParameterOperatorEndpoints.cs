@@ -2,6 +2,7 @@ using System.Globalization;
 using BuildingBlocks.Application;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Modules.Hr.Application;
 using Modules.Tenancy.Domain;
@@ -17,6 +18,9 @@ public static class LegalParameterOperatorEndpoints
 {
     private const int DefaultPageSize = 50;
     private const string ExcelContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+    // Refleja el límite del handler (LegalParameterImportColumns: 1 MB) + 1 MB de margen del formulario; el binder bufferiza el cuerpo antes del chequeo del handler.
+    private const long ImportBodyMaxBytes = LegalParameterImportColumns.MaxSizeInBytes + (1024 * 1024);
 
     public static IEndpointRouteBuilder MapLegalParameterOperatorEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -78,6 +82,7 @@ public static class LegalParameterOperatorEndpoints
             .Produces<LegalParameterImportPreviewDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .WithMetadata(new RequestSizeLimitAttribute(ImportBodyMaxBytes))
             .DisableAntiforgery();
 
         group.MapPost("/import", ImportAsync)
@@ -86,6 +91,7 @@ public static class LegalParameterOperatorEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .WithMetadata(new RequestSizeLimitAttribute(ImportBodyMaxBytes))
             .DisableAntiforgery();
 
         return endpoints;
@@ -95,8 +101,8 @@ public static class LegalParameterOperatorEndpoints
         Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(new ListLegalParametersQuery(new TenantId(tenantId)), cancellationToken));
 
-    // La página llega como texto: un valor que el binder no entiende lanzaría una BadHttpRequestException y ApiExceptionHandler la
-    // reduce a 500. Uno ilegible vuelve al valor por defecto; el handler acota el rango.
+    // La página llega como texto: un valor que el binder no entiende respondería un 400 sin
+    // el mapa `errors`. Uno ilegible vuelve al valor por defecto; el handler acota el rango.
     private static async Task<IResult> HistoryAsync(
         Guid tenantId, string? page, string? pageSize, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(

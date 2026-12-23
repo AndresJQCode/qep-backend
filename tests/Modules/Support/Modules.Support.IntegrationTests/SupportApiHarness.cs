@@ -235,6 +235,81 @@ internal static class SupportApiHarness
         return membership.Id.Value;
     }
 
+    /// <summary>Spec 2026-12-15: una tarea con origen sembrada por el contrato de servicio (<see cref="ISupportOriginTasks"/>), como la
+    /// radica la cotización de proyecto: el radicado, la auditoría, el <c>task-assigned</c> y el origen son los reales.</summary>
+    public static async Task<SupportOriginTaskView> SeedOriginTaskAsync(
+        QepApiFactory factory,
+        Guid tenantId,
+        Guid creatorMemberId,
+        Guid assigneeMemberId,
+        Guid originId,
+        string subject = "Estimar alcance y horas",
+        Guid? clientRequestId = null)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var result = await scope.ServiceProvider.GetRequiredService<ISupportOriginTasks>().CreateAsync(
+            new SupportOriginTaskDraft(
+                tenantId,
+                clientRequestId ?? Guid.NewGuid(),
+                Modules.Support.Domain.SupportTaskOriginKind.ProjectQuotation,
+                originId,
+                "QUO-0001 · Portal de pacientes",
+                subject,
+                "Estimar el alcance y las horas del proyecto.",
+                assigneeMemberId,
+                null,
+                creatorMemberId,
+                Guid.CreateVersion7()),
+            TestContext.Current.CancellationToken);
+        Assert.Equal(SupportOriginTaskOutcome.Created, result.Outcome);
+        return result.Task!;
+    }
+
+    /// <summary>Spec 2026-12-15: escribe un mensaje en <c>platform.outbox_messages</c> como lo dejaría un productor: el payload es el
+    /// del contrato, escrito a mano por la prueba. Devuelve el id del mensaje.</summary>
+    public static async Task<Guid> SeedOutboxMessageAsync(
+        QepApiFactory factory, string eventName, string payloadJson, string correlationId = "test")
+    {
+        var id = Guid.CreateVersion7();
+        var connectionString = factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var insert = new NpgsqlCommand(
+            """
+            INSERT INTO platform.outbox_messages (id, event_name, payload, correlation_id, occurred_at, attempts)
+            VALUES (@id, @eventName, @payload::jsonb, @correlationId, now(), 0)
+            """,
+            connection);
+        insert.Parameters.AddWithValue("id", id);
+        insert.Parameters.AddWithValue("eventName", eventName);
+        insert.Parameters.AddWithValue("payload", payloadJson);
+        insert.Parameters.AddWithValue("correlationId", correlationId);
+        await insert.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        return id;
+    }
+
+    /// <summary>Spec 2026-12-15: <c>nombre|payload</c> de los eventos de Soporte que el outbox guarda de un ticket (su correlación es el
+    /// id del ticket).</summary>
+    public static async Task<IReadOnlyList<string>> SupportOutboxRowsAsync(QepApiFactory factory, Guid ticketId)
+    {
+        var connectionString = factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = new NpgsqlCommand(
+            "SELECT event_name || '|' || payload::text FROM platform.outbox_messages "
+            + "WHERE correlation_id = @id AND event_name LIKE 'support.%' ORDER BY occurred_at, id",
+            connection);
+        command.Parameters.AddWithValue("id", ticketId.ToString("D"));
+        var rows = new List<string>();
+        await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
+        while (await reader.ReadAsync(TestContext.Current.CancellationToken))
+        {
+            rows.Add(reader.GetString(0));
+        }
+
+        return rows;
+    }
+
     /// <summary>La cantidad de filas de <c>audit.entries</c> de una acción sobre un recurso: la auditoría atómica no tiene API de lectura acá.</summary>
     public static async Task<int> CountAuditEntriesAsync(QepApiFactory factory, string action, string resourceId)
     {
@@ -302,35 +377,11 @@ internal static class SupportApiHarness
             services =>
             {
                 RemoveThreadFollowWorker(services);
-                RemoveTenantDeletionWorker(services);
+                TenantDeletionTestSupport.RemoveTenantDeletionWorker(services);
                 configureServices?.Invoke(services);
             },
             WorkersOff);
         return (database, factory);
-    }
-
-    /// <summary>Spec 2026-12-09 §2.6: saca el worker de la eliminación de empresas. Una prueba de la guarda registra una eliminación
-    /// (<see cref="RequestTenantDeletionAsync"/>) y compara filas que ese worker purgaría por detrás.</summary>
-    public static void RemoveTenantDeletionWorker(IServiceCollection services)
-    {
-        var workers = services
-            .Where(descriptor => descriptor.ServiceType == typeof(IHostedService)
-                && descriptor.ImplementationType?.Name == "TenantDeletionWorker")
-            .ToList();
-        foreach (var descriptor in workers)
-        {
-            services.Remove(descriptor);
-        }
-    }
-
-    /// <summary>Spec 2026-12-09 §2.5: la eliminación de la empresa pedida (<c>Running</c>) por el agregado y la unidad de trabajo de
-    /// Tenancy del host, no por <c>INSERT</c>.</summary>
-    public static async Task RequestTenantDeletionAsync(QepApiFactory factory, Guid tenantId)
-    {
-        await using var scope = factory.Services.CreateAsyncScope();
-        scope.ServiceProvider.GetRequiredService<ITenantDeletionRepository>().Add(TenantDeletion.Request(
-            new Modules.Tenancy.Domain.TenantId(tenantId), "empresa-eliminada", "Empresa eliminada", null, Guid.CreateVersion7(), DateTimeOffset.UtcNow));
-        await scope.ServiceProvider.GetRequiredService<ITenancyUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
     /// <summary>Saca los hosted services de Soporte por su tipo (precedente <c>PipelineApiHarness</c>), además de la bandera

@@ -10,6 +10,8 @@ namespace Modules.Tenancy.Api;
 
 public static class MembershipEndpoints
 {
+    private const string IfMatchRequired = "A valid If-Match header containing the loaded membership version is required.";
+
     public static IEndpointRouteBuilder MapMembershipEndpoints(
         this IEndpointRouteBuilder endpoints)
     {
@@ -131,12 +133,7 @@ public static class MembershipEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        if (!TryParseVersion(httpContext.Request.Headers.IfMatch, out var expectedVersion))
-        {
-            throw new PreconditionRequiredException(
-                "precondition.if_match_required",
-                "A valid If-Match header containing the loaded membership version is required.");
-        }
+        var expectedVersion = TenancyPreconditions.RequireVersion(httpContext, IfMatchRequired);
 
         var membership = await dispatcher.SendAsync(
             new UpdateMemberRolesCommand(
@@ -158,12 +155,7 @@ public static class MembershipEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        if (!TryParseVersion(httpContext.Request.Headers.IfMatch, out var expectedVersion))
-        {
-            throw new PreconditionRequiredException(
-                "precondition.if_match_required",
-                "A valid If-Match header containing the loaded membership version is required.");
-        }
+        var expectedVersion = TenancyPreconditions.RequireVersion(httpContext, IfMatchRequired);
 
         var membership = await dispatcher.SendAsync(
             new UpdateMemberProfileCommand(
@@ -308,24 +300,6 @@ public static class MembershipEndpoints
             membership.IsOwner,
             membership.Phone,
             membership.PhoneSource);
-
-    private static bool TryParseVersion(string? etag, out long version)
-    {
-        version = 0;
-        if (string.IsNullOrWhiteSpace(etag))
-        {
-            return false;
-        }
-
-        var normalized = etag.Trim();
-        if (normalized.StartsWith("W/", StringComparison.OrdinalIgnoreCase))
-        {
-            normalized = normalized[2..].Trim();
-        }
-
-        normalized = normalized.Trim('"');
-        return long.TryParse(normalized, out version) && version > 0;
-    }
 }
 
 /// <param name="DisplayName">

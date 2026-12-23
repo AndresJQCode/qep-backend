@@ -206,6 +206,26 @@ public sealed class QuotationPdfSectionsTests
             QuotationPdfSectionsBuilder.Fingerprint(editedOrderOnly, QuotationPdfKind.Order));
     }
 
+    // Spec 2026-12-15 de precio, D-9: el plan de una cotización de proyecto no entra a la huella (lo cubre su Version), así que la
+    // huella de un PDF ya guardado no cambia y el despliegue no regenera ninguno. El literal es el que daba este contenido conocido en
+    // `develop` antes del cambio: si alguien le agrega algo a la huella, esta prueba lo dice.
+    [Fact]
+    public void TheFingerprintOfAQuotationWithoutAPlanDoesNotChange()
+    {
+        var content = PdfContent.Empty with
+        {
+            Terms = Section(PdfSectionKey.Terms),
+            DeliveryProcess = Section(PdfSectionKey.DeliveryProcess, inQuotation: false, inOrder: true),
+        };
+
+        Assert.Equal(
+            "51c7acb0f80b2e1371ef643e1eaf1186a26a93d18867e375ae0dae07a1302512",
+            QuotationPdfSectionsBuilder.Fingerprint(content, QuotationPdfKind.Quotation));
+        Assert.Equal(
+            "0d7b60abd922fb50576f1c5c3c7b0779eb958f95bd7772227647ad2639ebb574",
+            QuotationPdfSectionsBuilder.Fingerprint(content, QuotationPdfKind.Order, "es-ES"));
+    }
+
     // Apagar una sección cambia lo que se imprime aunque el texto siga guardado: la huella también cambia.
     [Fact]
     public void TurningASectionOffChangesTheFingerprint()

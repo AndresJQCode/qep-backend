@@ -1,0 +1,96 @@
+namespace Modules.Projects.Application;
+
+/// <summary>Las acciones y los recursos que Proyectos escribe en <c>audit.entries</c>.</summary>
+internal static class ProjectsAuditActions
+{
+    public const string RolesReplaced = "projects.roles.replaced";
+
+    public const string ServiceTypeCreated = "projects.service_type.created";
+
+    public const string ServiceTypeUpdated = "projects.service_type.updated";
+
+    public const string ServiceTypeArchived = "projects.service_type.archived";
+
+    public const string ServiceTypeRestored = "projects.service_type.restored";
+
+    public const string ScopeTemplateCreated = "projects.scope_template.created";
+
+    public const string ScopeTemplateUpdated = "projects.scope_template.updated";
+
+    public const string ScopeTemplateDeleted = "projects.scope_template.deleted";
+
+    public const string ProjectCreated = "projects.project.created";
+
+    public const string ProjectPaused = "projects.project.paused";
+
+    public const string ProjectResumed = "projects.project.resumed";
+
+    public const string OptionalPhaseAdded = "projects.project.optional_phase_added";
+
+    // Tarjeta 638. No se llama como el código de error projects.project.advance_not_pending; el motivo no viaja: queda en project_advance_waivers.
+    public const string ProjectAdvanceWaived = "projects.project.advance_waived";
+
+    // Tarjeta 645. Sólo lleva el nombre del campo «team»: ni las tarifas ni los nombres de las personas.
+    public const string TeamReplaced = "projects.team.replaced";
+
+    public const string StoryUpdated = "projects.story.updated";
+
+    public const string StoryMoved = "projects.story.moved";
+
+    public const string StoryCreated = "projects.story.created";
+
+    public const string StoryDeleted = "projects.story.deleted";
+
+    public const string EpicCreated = "projects.epic.created";
+
+    public const string EpicRenamed = "projects.epic.renamed";
+
+    public const string TimerStarted = "projects.timer.started";
+
+    public const string TimerStopped = "projects.timer.stopped";
+
+    public const string TimeEntryCreated = "projects.time_entry.created";
+
+    public const string TimeEntryUpdated = "projects.time_entry.updated";
+
+    public const string TimeEntryDeleted = "projects.time_entry.deleted";
+
+    public const string ChargeCreated = "projects.charge.created";
+
+    public const string ChargeVoided = "projects.charge.voided";
+
+    public const string MilestoneVoided = "projects.milestone.voided";
+
+    // No se llaman projects.charge.invoiced ni projects.charge.paid: esos textos ya son códigos de error.
+    public const string ChargeInvoiceSet = "projects.charge.invoice_set";
+
+    public const string ChargeInvoiceRemoved = "projects.charge.invoice_removed";
+
+    public const string ChargePaymentSet = "projects.charge.payment_set";
+
+    public const string ChargePaymentRemoved = "projects.charge.payment_removed";
+
+    public static class Resources
+    {
+        // La lista de roles es un solo recurso por tenant: el resourceId es el tenant.
+        public const string RoleList = "role_list";
+
+        public const string ServiceType = "service_type";
+
+        public const string ScopeTemplate = "scope_template";
+
+        public const string Project = "project";
+
+        public const string Story = "story";
+
+        public const string Epic = "epic";
+
+        public const string Timer = "timer";
+
+        public const string TimeEntry = "time_entry";
+
+        public const string Charge = "charge";
+
+        public const string Milestone = "milestone";
+    }
+}

@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Purchases.Application;
 using Modules.Tenancy.Infrastructure;
+using Qep.Testing;
 using static Modules.Purchases.IntegrationTests.PurchasesApiHarness;
 
 namespace Modules.Purchases.IntegrationTests.Linked;
@@ -132,7 +133,7 @@ public sealed class TenantDeletionLinkedApiTests
     private static QepApiFactory Host(string connectionString) =>
         new(
             connectionString,
-            services => services.Remove(services.Single(descriptor => descriptor.ImplementationType == typeof(TenantDeletionWorker))),
+            TenantDeletionTestSupport.RemoveTenantDeletionWorker,
             OperatorTenantId);
 
     private static string OperatorUrl(string path) => $"/api/v1/tenants/{OperatorTenantId}/operator/{path}";

@@ -304,6 +304,9 @@ public sealed class PayrollBankFileApiTests : IClassFixture<PayrollApiFixture>
         var tooLong = FileRequest(accountNumber: "123456789012");
         var (request, response) = await DownloadAsync(scene, tooLong);
         await AssertFieldProblemAsync(response, "payroll.bank_file.account_invalid", "accountNumber");
+        Assert.Equal(
+            "Elige una cuenta pagadora de Bancolombia de la empresa, de máximo 11 dígitos.",
+            (await JsonOfAsync(response)).GetProperty("errors").GetProperty("accountNumber")[0].GetString());
         await ApiEvidence.WriteAsync("Payroll_bank_file_post_cuenta_invalida_devuelve_422.json", request, tooLong, response);
 
         // Davivienda, sin tipo, en dólares, de nadie y ninguna.
@@ -326,6 +329,9 @@ public sealed class PayrollBankFileApiTests : IClassFixture<PayrollApiFixture>
         var (_, response) = await DownloadAsync(scene);
 
         await AssertProblemAsync(response, (HttpStatusCode)422, "payroll.bank_file.company_data_invalid");
+        Assert.Equal(
+            "Revisa el número de identificación y el nombre de la empresa antes de descargar el archivo.",
+            (await JsonOfAsync(response)).GetProperty("detail").GetString());
         scene.Tenant.Dispose();
     }
 

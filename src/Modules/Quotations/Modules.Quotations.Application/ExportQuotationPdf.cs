@@ -34,6 +34,7 @@ public sealed class ExportQuotationPdfHandler(
             ?? throw QuotationNotFound.For(command.QuotationId);
         await ProjectModuleGuard.EnsureAsync(
             tenantModules, command.TenantId, quotation.Kind, cancellationToken);
+        ProjectPlanGuard.EnsureNone(quotation);
 
         var pdf = await pdfProvider.EnsureCurrentAsync(quotation, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);

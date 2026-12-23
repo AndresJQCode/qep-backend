@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using BuildingBlocks.Application;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -16,6 +17,7 @@ using Microsoft.Extensions.Hosting;
 using Modules.Catalog.Application;
 using Modules.Companies.Application;
 using Modules.Customers.Application;
+using Modules.Notifications.Application;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
 using Modules.Quotations.Infrastructure.Exports;
@@ -141,6 +143,354 @@ internal static class QuotationsApiHarness
     public static readonly DateTimeOffset NewYearsEveInBogota = new(2027, 1, 1, 4, 0, 0, TimeSpan.Zero);
 
     public static string QuotationsUrl(Guid tenantId) => $"/api/v1/tenants/{tenantId}/quotations";
+
+    /// <summary>Las rutas de Proyectos (spec 2026-12-15): <c>{ProjectsUrl}/quotations</c> y <c>{ProjectsUrl}/roles</c>.</summary>
+    public static string ProjectsUrl(Guid tenantId) => $"/api/v1/tenants/{tenantId}/projects";
+
+    /// <summary>
+    /// Una membresía más del tenant, escrita directo (sin invitación), como <c>PipelineApiHarness.SeedMemberAsync</c>: lo que
+    /// necesita una cotización de proyecto para tener un estimador distinto del dueño. Con <paramref name="state"/> distinto de
+    /// <c>Active</c> sirve para la que no puede ser líder ni estimador.
+    /// </summary>
+    public static async Task<(Guid MembershipId, Guid UserId)> SeedMemberAsync(
+        QepApiFactory factory, Guid tenantId, string? displayName, string state = "Active", string[]? roles = null)
+    {
+        var membershipId = Guid.CreateVersion7();
+        var userId = Guid.CreateVersion7();
+        var name = displayName is null ? "NULL" : $"'{displayName.Replace("'", "''", StringComparison.Ordinal)}'";
+        var roleList = string.Join(", ", (roles ?? ["advisor"]).Select(role => $"'{role.Replace("'", "''", StringComparison.Ordinal)}'"));
+        await ExecuteSqlAsync(
+            factory,
+            $"""
+            INSERT INTO tenancy.memberships (id, user_id, tenant_id, state, roles, origin, invited_at, accepted_at, expires_at, version, created_at, updated_at, display_name)
+            VALUES ('{membershipId}', '{userId}', '{tenantId}', '{state}', ARRAY[{roleList}]::text[], 'invitation', now(), now(), now() + interval '3 days', 1, now(), now(), {name})
+            """);
+        return (membershipId, userId);
+    }
+
+    /// <summary>Un rol propio del tenant con esos permisos, guardado directo (spec 2026-12-15 §4): quién puede recibir tareas y tiene
+    /// <c>projects.read</c> se calcula con los roles de la base, no con los permisos del stub, así que cada prueba siembra los suyos y
+    /// se los da a un miembro con <see cref="SeedMemberAsync"/>.</summary>
+    public static async Task SeedCustomRoleAsync(
+        QepApiFactory factory, Guid tenantId, string key, string displayName, params string[] permissions)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<Modules.Authorization.Application.IRoleRepository>().Add(
+            Modules.Authorization.Domain.Role.Create(
+                Modules.Authorization.Domain.RoleId.New(), tenantId, key, displayName, string.Empty, permissions, DateTimeOffset.UtcNow));
+        await scope.ServiceProvider.GetRequiredService<Modules.Authorization.Application.IAuthorizationUnitOfWork>()
+            .SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Una membresía activa que puede ser líder o estimador de una cotización de proyecto (spec 2026-12-19): Proyectos acepta
+    /// a quien concede <c>projects.work</c> o <c>projects.manage</c> por sus roles de la base. Asegura una sola vez por tenant el rol
+    /// propio <c>project-worker</c> con sólo <c>projects.work</c> y siembra la membresía con él.</summary>
+    public static async Task<(Guid MembershipId, Guid UserId)> SeedProjectMemberAsync(
+        QepApiFactory factory, Guid tenantId, string? displayName)
+    {
+        const string roleKey = "project-worker";
+        bool exists;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            exists = await scope.ServiceProvider.GetRequiredService<Modules.Authorization.Application.IRoleRepository>()
+                .FindByKeyAsync(tenantId, roleKey, TestContext.Current.CancellationToken) is not null;
+        }
+
+        if (!exists)
+        {
+            await SeedCustomRoleAsync(factory, tenantId, roleKey, "Trabajador de proyectos", Modules.Projects.Application.ProjectsPermissions.Work);
+        }
+
+        return await SeedMemberAsync(factory, tenantId, displayName, roles: [roleKey]);
+    }
+
+    // Las opciones del DbContext (QuotationsDbContext.ProjectPlanJson): Web y enums por nombre.
+    private static readonly JsonSerializerOptions ProjectPlanJson =
+        new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
+
+    /// <summary>
+    /// Pone el plan de una cotización con plan por SQL, como lo guardaría una rebanada que todavía no existe (los precios los
+    /// escribe la 4) o un estado que ninguna ruta de esta rebanada alcanza: el <c>jsonb</c> con la forma camelCase que serializa el
+    /// <c>DbContext</c> y los espejos (<c>project_stage</c>, <c>project_name</c>, <c>project_estimator_id</c>) coherentes con él.
+    /// </summary>
+    public static async Task SeedProjectPlanAsync(QepApiFactory factory, Guid quotationId, ProjectPlan plan)
+    {
+        var json = JsonSerializer.Serialize(plan, ProjectPlanJson);
+        var stage = plan.Stage.ToString();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<QuotationsDbContext>();
+        var updated = await dbContext.Database.ExecuteSqlAsync(
+            $"""
+            UPDATE quotations.quotations
+            SET project_plan = {json}::jsonb, project_stage = {stage}, project_name = {plan.Name},
+                project_estimator_id = {plan.EstimatorMemberId}
+            WHERE id = {quotationId}
+            """,
+            TestContext.Current.CancellationToken);
+        Assert.Equal(1, updated);
+    }
+
+    /// <summary>Guarda la lista de roles del tenant (<c>PUT /projects/roles</c>, con <c>projects.manage</c>): «Desarrollo»
+    /// 120000 y «Diseño» 110000, los dos de la evidencia, con los ids que devuelve.</summary>
+    public static async Task<(Guid Development, Guid Design)> SaveProjectRolesAsync(HttpClient manager, Guid tenantId)
+    {
+        var development = Guid.CreateVersion7();
+        var design = Guid.CreateVersion7();
+        using var response = await manager.PutAsJsonAsync(
+            $"{ProjectsUrl(tenantId)}/roles",
+            new
+            {
+                roles = new[]
+                {
+                    new { id = development, name = "Desarrollo", hourlyRate = 120_000m, archived = false },
+                    new { id = design, name = "Diseño", hourlyRate = 110_000m, archived = false },
+                },
+            },
+            TestContext.Current.CancellationToken);
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        return (development, design);
+    }
+
+    /// <summary>Un servicio del catálogo (producto de tipo <c>Service</c> con su única variante, que lleva el id del producto) con la tasa
+    /// de IVA dada; sin tasa, exento. Devuelve el id de la variante.</summary>
+    public static async Task<Guid> CreateServiceVariantAsync(HttpClient client, Guid tenantId, string name, Guid? taxRateId = null)
+    {
+        var response = await client.PostAsJsonAsync(
+            $"/api/v1/tenants/{tenantId}/catalog/products",
+            new
+            {
+                name,
+                kind = "Service",
+                salesUnit = "Hour",
+                taxRateId,
+                variants = new[]
+                {
+                    new
+                    {
+                        code = $"SRV-{Guid.NewGuid():N}"[..12],
+                        pricing = new
+                        {
+                            prices = new Dictionary<string, decimal> { ["COP"] = 100_000m },
+                            scales = DefaultScales(100_000m),
+                            packagingUnits = Array.Empty<int>(),
+                        },
+                    },
+                },
+            },
+            TestContext.Current.CancellationToken);
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        var body = await response.Content.ReadFromJsonAsync<ProductResponseDto>(TestContext.Current.CancellationToken);
+        Assert.NotNull(body);
+        return body.Id;
+    }
+
+    /// <summary>Un tipo de servicio de la configuración de Proyectos (<c>POST /projects/service-types</c>) sobre una variante de servicio
+    /// del catálogo; devuelve su id.</summary>
+    public static async Task<Guid> SaveProjectServiceTypeAsync(
+        HttpClient manager, Guid tenantId, string name, Guid variantId, bool isDefault)
+    {
+        var response = await manager.PostAsJsonAsync(
+            $"{ProjectsUrl(tenantId)}/service-types",
+            new { name, variantId, isDefault },
+            TestContext.Current.CancellationToken);
+        var text = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.True(response.IsSuccessStatusCode, text);
+        return JsonDocument.Parse(text).RootElement.GetProperty("id").GetGuid();
+    }
+
+    /// <summary>El caso del prototipo de precio (spec 2026-12-15 de precio, §6): roles «Desarrollo» y «Diseño» en la configuración,
+    /// los tipos «Desarrollo» (servicio exento, el de por defecto) e «Implantación» (servicio al 19 %) y las siete filas del alcance
+    /// con sus ids. Con <see cref="ScopeBody"/> y <see cref="PricingBody"/> arma lo que las rutas esperan; los montos son los de la
+    /// tarjeta: total 68.000.000, gravado 7.000.000, exento 61.000.000, IVA 1.330.000, con opcional 77.500.000.</summary>
+    public sealed class ProjectPrototype
+    {
+        public Guid Development { get; init; }
+
+        public Guid Design { get; init; }
+
+        /// <summary>La tasa de IVA del catálogo de «Implantación» (19 %): las pruebas la cambian después de guardar el precio.</summary>
+        public Guid TaxRateId { get; init; }
+
+        public Guid DevelopmentType { get; init; }
+
+        public Guid ImplantationType { get; init; }
+
+        public Guid DevelopmentVariant { get; init; }
+
+        public Guid ImplantationVariant { get; init; }
+
+        public Guid Discovery { get; } = Guid.CreateVersion7();
+
+        public Guid Build { get; } = Guid.CreateVersion7();
+
+        public Guid Testing { get; } = Guid.CreateVersion7();
+
+        public Guid GoLive { get; } = Guid.CreateVersion7();
+
+        public Guid Mobile { get; } = Guid.CreateVersion7();
+
+        public Guid Workshops { get; } = Guid.CreateVersion7();
+
+        public Guid Survey { get; } = Guid.CreateVersion7();
+
+        public Guid Modules { get; } = Guid.CreateVersion7();
+
+        public Guid TestPlan { get; } = Guid.CreateVersion7();
+
+        public Guid Training { get; } = Guid.CreateVersion7();
+
+        public Guid InitialSupport { get; } = Guid.CreateVersion7();
+
+        public Guid App { get; } = Guid.CreateVersion7();
+
+        /// <summary>Roles, servicios y tipos de la configuración del tenant.</summary>
+        public static async Task<ProjectPrototype> SaveAsync(HttpClient manager, Guid tenantId)
+        {
+            var (development, design) = await SaveProjectRolesAsync(manager, tenantId);
+            var vat = await CreateTaxRateAsync(manager, tenantId, "IVA 19 %", 19);
+            var developmentVariant = await CreateServiceVariantAsync(manager, tenantId, "Desarrollo a la medida");
+            var implantationVariant = await CreateServiceVariantAsync(manager, tenantId, "Implantación del portal", vat);
+            return new ProjectPrototype
+            {
+                Development = development,
+                Design = design,
+                TaxRateId = vat,
+                DevelopmentVariant = developmentVariant,
+                ImplantationVariant = implantationVariant,
+                DevelopmentType = await SaveProjectServiceTypeAsync(manager, tenantId, "Desarrollo", developmentVariant, isDefault: true),
+                ImplantationType = await SaveProjectServiceTypeAsync(manager, tenantId, "Implantación", implantationVariant, isDefault: false),
+            };
+        }
+
+        /// <summary>El alcance que arma el estimador: sólo texto y horas (las de «Desarrollo» suman 300). Con
+        /// <paramref name="withoutDiscovery"/> sin la fase «Descubrimiento»: el alcance que queda tras quitarla al devolver a
+        /// estimación.</summary>
+        public object ScopeBody(bool withoutDiscovery = false) => new
+        {
+            phases = new[]
+            {
+                withoutDiscovery
+                    ? null
+                    : Phase(Discovery, "Descubrimiento", false, Item(Workshops, "Talleres", 20m), Item(Survey, "Levantamiento", 40m)),
+                Phase(Build, "Construcción", false, Item(Modules, "Módulos", 100m)),
+                Phase(Testing, "Pruebas", false, Item(TestPlan, "Plan de pruebas", 60m)),
+                Phase(GoLive, "Salida a producción", false, Item(Training, "Capacitación", 10m), Item(InitialSupport, "Soporte inicial", 20m)),
+                Phase(Mobile, "App móvil", true, Item(App, "App", 50m)),
+            }.OfType<object>().ToArray(),
+            items = Array.Empty<object>(),
+            assumptions = "El cliente entrega los textos.",
+            exclusions = "Sin hosting.",
+        };
+
+        /// <summary>El cuerpo del precio del prototipo: 12.000.000 + 31.000.000 + 16.000.000 + 9.000.000 y la opcional de 9.500.000;
+        /// los valores de la fase 1 y la 4 escritos (gravado y exento) y los de «Construcción», «Pruebas» y la opcional por repartir.</summary>
+        public object PricingBody(
+            object[]? milestones = null,
+            object? billingAccount = null,
+            string? validUntil = null,
+            string currency = "COP",
+            decimal developmentRate = 120_000m,
+            ProjectBillingModeBody billing = ProjectBillingModeBody.Fixed,
+            object? support = null) => new
+            {
+                pricingMode = "PerPhase",
+                globalPrice = (decimal?)null,
+                defaultServiceTypeId = DevelopmentType,
+                billingMode = billing.ToString(),
+                rates = new object[]
+                {
+                    new { roleId = Development, hourlyRate = developmentRate },
+                },
+                phases = new object[]
+                {
+                    new { id = Discovery, optional = false, price = 12_000_000m },
+                    new { id = Build, optional = false, price = 31_000_000m },
+                    new { id = Testing, optional = false, price = 16_000_000m },
+                    new { id = GoLive, optional = false, price = 9_000_000m },
+                    new { id = Mobile, optional = true, price = 9_500_000m },
+                },
+                items = new object[]
+                {
+                    new { id = Workshops, serviceTypeId = (Guid?)ImplantationType, value = (decimal?)4_000_000m },
+                    new { id = Survey, serviceTypeId = (Guid?)null, value = (decimal?)8_000_000m },
+                    new { id = Modules, serviceTypeId = (Guid?)null, value = (decimal?)null },
+                    new { id = TestPlan, serviceTypeId = (Guid?)null, value = (decimal?)null },
+                    new { id = Training, serviceTypeId = (Guid?)ImplantationType, value = (decimal?)3_000_000m },
+                    new { id = InitialSupport, serviceTypeId = (Guid?)null, value = (decimal?)6_000_000m },
+                    new { id = App, serviceTypeId = (Guid?)null, value = (decimal?)null },
+                },
+                support = support ?? new { days = 0, price = (decimal?)null, serviceTypeId = (Guid?)null },
+                milestones = milestones ?? [],
+                billingAccount,
+                validUntil,
+                pricesCurrency = currency,
+            };
+
+        /// <summary>El precio global del prototipo: 77.500.000 por todo el alcance, con la «App móvil» como una fase más (ninguna es
+        /// opcional ni trae precio) y los valores de todos los ítems escritos, con la suma del precio.</summary>
+        public object GlobalPricingBody(object[]? milestones = null) => new
+        {
+            pricingMode = "Global",
+            globalPrice = (decimal?)77_500_000m,
+            defaultServiceTypeId = DevelopmentType,
+            billingMode = ProjectBillingModeBody.Fixed.ToString(),
+            rates = new object[]
+            {
+                new { roleId = Development, hourlyRate = 120_000m },
+            },
+            phases = new object[]
+            {
+                new { id = Discovery, optional = false, price = (decimal?)null },
+                new { id = Build, optional = false, price = (decimal?)null },
+                new { id = Testing, optional = false, price = (decimal?)null },
+                new { id = GoLive, optional = false, price = (decimal?)null },
+                new { id = Mobile, optional = false, price = (decimal?)null },
+            },
+            items = new object[]
+            {
+                new { id = Workshops, serviceTypeId = (Guid?)ImplantationType, value = (decimal?)4_000_000m },
+                new { id = Survey, serviceTypeId = (Guid?)null, value = (decimal?)8_000_000m },
+                new { id = Modules, serviceTypeId = (Guid?)null, value = (decimal?)31_000_000m },
+                new { id = TestPlan, serviceTypeId = (Guid?)null, value = (decimal?)16_000_000m },
+                new { id = Training, serviceTypeId = (Guid?)ImplantationType, value = (decimal?)3_000_000m },
+                new { id = InitialSupport, serviceTypeId = (Guid?)null, value = (decimal?)6_000_000m },
+                new { id = App, serviceTypeId = (Guid?)null, value = (decimal?)9_500_000m },
+            },
+            support = new { days = 0, price = (decimal?)null, serviceTypeId = (Guid?)null },
+            milestones = milestones ?? [],
+            billingAccount = (object?)null,
+            validUntil = (string?)null,
+            pricesCurrency = "COP",
+        };
+
+        /// <summary>Los tres hitos de la tarjeta: 40 % al aprobar, 30 % al entregar «Construcción» y 30 % al cierre.</summary>
+        public object[] FortyThirtyThirty() =>
+        [
+            Milestone("Al aprobar", "Approval", null, "Percent", 40m),
+            Milestone("Al entregar construcción", "PhaseDelivery", Build, "Percent", 30m),
+            Milestone("Al cierre", "Closing", null, "Percent", 30m),
+        ];
+
+        public static object Milestone(string name, string trigger, Guid? phaseId, string unit, decimal amount) =>
+            new { id = Guid.CreateVersion7(), name, trigger, phaseId, date = (string?)null, unit, amount };
+
+        private static object Phase(Guid id, string name, bool optional, params object[] items) =>
+            new { id, name, optional, items };
+
+        private object Item(Guid id, string text, decimal hours) => new
+        {
+            id,
+            text,
+            detail = $"{text}: entregable acordado con el cliente",
+            estimates = new object[] { new { roleId = Development, hours } },
+        };
+    }
+
+    public enum ProjectBillingModeBody
+    {
+        Fixed,
+        Executed,
+    }
 
     /// <summary>
     /// Spec 2026-10-08 §3: apaga un módulo dejando su fila en <c>inactive</c>, como el SQL de respaldo
@@ -456,6 +806,15 @@ internal static class QuotationsApiHarness
     /// que sólo convierte no tiene por qué poder aprobar.</summary>
     public static readonly string[] ApproverPermissions =
         [.. ManagerPermissions, OrdersPermissions.OrderApprove];
+
+    /// <summary>Quien gestiona cotizaciones de proyecto: lo de <see cref="ManagerPermissions"/> más <c>projects.read</c> y
+    /// <c>projects.manage</c>. El stub concede sólo lo que dice <c>X-Permissions</c>: cada prueba pide los suyos.</summary>
+    public static readonly string[] ProjectManagerPermissions =
+        [.. ManagerPermissions, QuotationsPermissions.ProjectRead, QuotationsPermissions.ProjectManage];
+
+    /// <summary>Quien sólo lee (el estimador, otro compañero): <c>projects.read</c> y leer cotizaciones, sin <c>projects.manage</c>.</summary>
+    public static readonly string[] ProjectReaderPermissions =
+        [QuotationsPermissions.ProjectRead, QuotationsPermissions.QuotationRead];
 
     /// <summary>Registra un tenant nuevo (signup publico) para conseguir una Membership de dueño
     /// ya en estado Active, y devuelve un cliente autenticado como ese dueño con los permisos
@@ -1682,6 +2041,10 @@ internal static class QuotationsApiHarness
         /// <summary>Lo que el envío le entregó al sender, sin salir a Zenvia.</summary>
         public RecordingWhatsAppSender WhatsAppSender { get; } = new();
 
+        /// <summary>El canal de correo (spec 2026-12-15 de envío): anota los correos de las cotizaciones de proyecto sin salir a ningún
+        /// proveedor, y falla o se retiene por dirección.</summary>
+        internal RecordingEmailChannel Email { get; } = new();
+
         /// <summary>Sólo en el host compartido de una clase: los eventos del outbox que existían cuando empezó la
         /// prueba en curso, que <see cref="OutboxMessagesAsync"/> descarta. <c>null</c> en un host propio.</summary>
         internal IReadOnlySet<Guid>? OutboxBaseline { get; set; }
@@ -1697,6 +2060,7 @@ internal static class QuotationsApiHarness
             PublicObjectStorage.Reset();
             WhatsAppChannels.Reset();
             WhatsAppSender.Reset();
+            Email.Reset();
             OutboxBaseline = null;
         }
 
@@ -1742,6 +2106,11 @@ internal static class QuotationsApiHarness
             // export-load one. The seed tests turn it on with WithWebHostBuilder, which wins.
             builder.UseSetting("Seed:Enabled", "false");
 
+            // Las páginas públicas de proyectos (spec 2026-12-15 de envío) limitan por la IP del visitante, que detrás del ingress de
+            // confianza llega en X-Real-IP: con la red del ingress de las pruebas cada cliente público tiene su propia cubeta (mismo
+            // valor que SupportPublicHarness). Ningún otro cliente de este harness llega desde esa red.
+            builder.UseSetting("ForwardedHeaders:KnownNetworks:0", "10.50.0.0/24");
+
             builder.ConfigureServices(services =>
             {
                 // El envío sale por la conexión de Zenvia del tenant (plan 2026-10-21), y ninguna prueba llama a
@@ -1753,6 +2122,11 @@ internal static class QuotationsApiHarness
 
                 services.RemoveAll<IObjectStorage>();
                 services.AddSingleton<IObjectStorage>(ObjectStorage);
+
+                // El correo de la cotización de proyecto no sale a ningún proveedor (spec 2026-12-15 de envío): el doble anota cada
+                // intento, y la prueba saca de él el enlace que le llegaría al cliente.
+                services.RemoveAll<IEmailChannel>();
+                services.AddSingleton<IEmailChannel>(Email);
 
                 // Reloj fijo sólo para las pruebas que lo piden (spec 2026-09-17): cortar un instante
                 // en días se prueba en la frontera, y el reloj real la cruza cuando quiere. Scoped,

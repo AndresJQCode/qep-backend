@@ -44,26 +44,13 @@ internal sealed partial class ShopifyCityCorrectionWorker(
     [LoggerMessage(Level = LogLevel.Error, Message = "Shopify city correction job {JobId} failed on its last attempt ({Attempt}); closing it as Failed unless another replica already finished it: {Reason}.")]
     private static partial void LogGaveUp(ILogger logger, Exception exception, Guid jobId, int attempt, string reason);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        using var timer = new PeriodicTimer(PollInterval);
-        do
-        {
-            try
-            {
-                await DrainAsync(stoppingToken);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception exception)
-            {
-                LogTickFailed(logger, exception);
-            }
-        }
-        while (await timer.WaitForNextTickAsync(stoppingToken));
-    }
+    // Card 594: the loop is the shared one (PeriodicLoop).
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        PeriodicLoop.RunAsync(
+            PeriodicSchedule.Immediately(nameof(ShopifyCityCorrectionWorker), PollInterval),
+            DrainAsync,
+            exception => LogTickFailed(logger, exception),
+            stoppingToken);
 
     /// <summary>Una pasada (internal para las pruebas): mientras el lote vuelve lleno, sigue en el acto.</summary>
     internal async Task DrainAsync(CancellationToken cancellationToken)

@@ -11,6 +11,12 @@ public interface IQuotationLifecycleEventPublisher
 {
     void PublishSent(Quotation quotation, DateTimeOffset occurredAt);
 
+    /// <summary>
+    /// <c>quotations.quotation.deleted.v1</c> (tarjeta 604): la cotización se eliminó (borrado lógico). Lleva sólo
+    /// <c>tenantId</c>, <c>quotationId</c> y <c>occurredAt</c>: Pipeline necesita saber cuál vínculo quitar y nada más.
+    /// </summary>
+    void PublishDeleted(Quotation quotation, DateTimeOffset occurredAt);
+
     void PublishConverted(Quotation quotation, Order order, DateTimeOffset occurredAt);
 
     /// <summary>Spec 2026-10-15 §7: todo pedido nuevo, venga de una cotización, de la pantalla o de una
@@ -57,6 +63,32 @@ public interface IQuotationLifecycleEventPublisher
     /// <summary><c>quotations.order.unarchived.v1</c>, con el mismo <c>isPrepared</c> de su archivo: un archivado no puede
     /// prepararse ni deshacerse, así que la marca no cambia mientras está archivado.</summary>
     void PublishOrderUnarchived(Order order, DateTimeOffset occurredAt);
+
+    /// <summary>
+    /// <see cref="ProjectQuotationEventNames.ScopeSubmitted"/> (spec 2026-12-15 §2): el estimador pasó el alcance a precio. Lo consume la
+    /// campanita del líder de Notifications; <c>version</c> es la que dejó «Pasar a precio» y deduplica el aviso, así que una segunda
+    /// entrega tras devolver la cotización avisa de nuevo.
+    /// </summary>
+    void PublishProjectScopeSubmitted(Quotation quotation, MemberId submittedBy, DateTimeOffset occurredAt);
+
+    /// <summary>
+    /// <see cref="ProjectQuotationEventNames.EstimationStarted"/> (spec 2026-12-15 §2): el primer guardado con horas del alcance con
+    /// tarea de estimación. Exige que la cotización tenga <c>EstimationTaskId</c>; la versión es la que dejó el guardado.
+    /// </summary>
+    void PublishProjectEstimationStarted(Quotation quotation, DateTimeOffset occurredAt);
+
+    /// <summary>
+    /// <see cref="ProjectQuotationEventNames.ReturnedToEstimation"/> (spec 2026-12-15 §2): el líder la devolvió a estimación. Exige que
+    /// la cotización tenga <c>EstimationTaskId</c>; la versión es la que dejó la devolución.
+    /// </summary>
+    void PublishProjectReturnedToEstimation(Quotation quotation, DateTimeOffset occurredAt);
+
+    /// <summary>
+    /// <see cref="ProjectQuotationEventNames.Approved"/> (spec 2026-12-15 de aprobación): el líder registró que el cliente aprobó. Mismo
+    /// payload que <see cref="PublishSent"/>, con el total del documento aprobado (las fases opcionales aceptadas ya suman). No es un
+    /// pedido: no hay <c>converted</c> ni <c>order.created</c>.
+    /// </summary>
+    void PublishProjectApproved(Quotation quotation, DateTimeOffset occurredAt);
 }
 
 /// <summary>Quién originó el <c>prepared</c>: la consola (<c>Manual</c>) o el empaque con la app del WMS (<c>WmsPacking</c>, T7).</summary>

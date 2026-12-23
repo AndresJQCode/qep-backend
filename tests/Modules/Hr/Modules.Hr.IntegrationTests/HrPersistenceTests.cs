@@ -138,8 +138,9 @@ public sealed class HrPersistenceTests : IClassFixture<HrPersistenceTests.World>
         ContractDuration duration = ContractDuration.FixedTerm,
         DateOnly? end = null,
         DateOnly? start = null,
-        PaymentDetails? payment = null) => Employee.Hire(
-            EmployeeId.New(),
+        PaymentDetails? payment = null,
+        EmployeeId? id = null) => Employee.Hire(
+            id ?? EmployeeId.New(),
             tenantId,
             Profile(document, first, last, memberId, "VE"),
             payment,
@@ -197,16 +198,23 @@ public sealed class HrPersistenceTests : IClassFixture<HrPersistenceTests.World>
         var otherTenant = Guid.NewGuid();
         var settings = await SeedSettingsAsync(tenant);
         var paid = PaymentDetails.BankTransfer("1007", null, BankAccountType.Savings, "40512345678");
-        var first = Hire(tenant, settings, "1001", "Ana", "Alvarez", payment: paid);
+        var first = Hire(tenant, settings, "1001", "Ana", "Alvarez", payment: paid,
+            id: new EmployeeId(Guid.CreateVersion7(Now.AddMilliseconds(1))));
         var skipped = Hire(tenant, settings, "1002", "Beto", "Benitez");
-        var third = Hire(tenant, settings, "1003", "Carla", "Cardona");
+        var third = Hire(tenant, settings, "1003", "Carla", "Cardona",
+            id: new EmployeeId(Guid.CreateVersion7(Now)));
         var foreign = Hire(otherTenant, await SeedSettingsAsync(otherTenant), "1001", "Ana", "Alvarez");
         await AddAsync(first, skipped, third, foreign);
 
         var found = await InScopeAsync(provider => provider.GetRequiredService<IEmployeeRepository>()
             .ListByIdsAsync(tenant, [first.Id, third.Id, foreign.Id, EmployeeId.New()], Ct));
 
-        Assert.Equal([first.Id, third.Id], found.Select(employee => employee.Id).OrderBy(id => id.Value));
+        // El repositorio no promete orden, así que se ordenan los dos lados con la misma clave. Los ids de arriba
+        // quedan con el orden de Guid inverso al del pedido a propósito: si la aserción vuelve a depender del orden,
+        // falla siempre y no según el reloj.
+        Assert.Equal(
+            new[] { first.Id, third.Id }.OrderBy(id => id.Value),
+            found.Select(employee => employee.Id).OrderBy(id => id.Value));
         var read = found.Single(employee => employee.Id == first.Id);
         Assert.Equal(PaymentMethod.BankTransfer, read.PaymentMethod);
         Assert.Equal("1007", read.BankCode);

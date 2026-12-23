@@ -1,13 +1,18 @@
+using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Modules.Loans.Application;
 using Modules.Loans.Domain;
+using Modules.Loans.Infrastructure.Generation;
 using Modules.Loans.Infrastructure.Persistence;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 using Modules.Tenancy.Infrastructure.Persistence;
 using Npgsql;
+using Qep.Testing;
 using Testcontainers.PostgreSql;
 using static Modules.Loans.IntegrationTests.LoansApiHarness;
 
@@ -214,6 +219,36 @@ public sealed class LoansGenerationProcessorTests : IAsyncLifetime
         Assert.Equal(before, await OutboxCountAsync());
     }
 
+    /// <summary>
+    /// Tarjeta 594: una cancelación que no viene del apagado (un timeout HTTP que llega como <see cref="TaskCanceledException"/>) corta la
+    /// corrida de un tenant, no la pasada. Antes terminaba el worker en silencio hasta reiniciar el pod.
+    /// </summary>
+    [Fact]
+    public async Task ACancelledTenantDoesNotStopTheOthers()
+    {
+        var other = Guid.Parse(LoansApiHarness.OtherTenantId);
+        await SeedLoanAsync("2026-10-01");
+        await SeedLoanAsync("2026-10-01", tenantId: other);
+        var processor = new CancellingProcessor();
+        var worker = new LoansGenerationWorker(
+            OverridingScopeFactory.With<ILoansGenerationProcessor>(factory.Services.GetRequiredService<IServiceScopeFactory>(), processor),
+            Options.Create(new LoansOptions()),
+            NullLogger<LoansGenerationWorker>.Instance);
+
+        await worker.RunOnceAsync(Ct);
+
+        Assert.Equal(new[] { Tenant, other }.Order(), processor.Attempts.Order());
+    }
+
+    private sealed class CancellingProcessor : ILoansGenerationProcessor
+    {
+        private readonly FirstTenantTimesOut _inner = new();
+
+        public ConcurrentQueue<Guid> Attempts => _inner.Attempts;
+
+        public Task ProcessTenantAsync(Guid tenantId, CancellationToken cancellationToken) => _inner.ProcessTenantAsync(tenantId);
+    }
+
     private static DateOnly Date(string value) => DateOnly.ParseExact(value, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 
     private async Task ProcessAsync()
@@ -244,13 +279,14 @@ public sealed class LoansGenerationProcessorTests : IAsyncLifetime
     /// Un préstamo de sólo interés de 100.000.000 al 1,5 % que cierra a fin de mes. Se crea «hoy» = su desembolso (la fecha de la
     /// prueba no importa para sembrar) y, con <paramref name="outstanding"/> en cero, queda sin capital como tras un abono total.
     /// </summary>
-    private Task<LoanId> SeedLoanAsync(string disbursedOn, decimal? outstanding = null, decimal principal = 100_000_000m) =>
+    private Task<LoanId> SeedLoanAsync(
+        string disbursedOn, decimal? outstanding = null, decimal principal = 100_000_000m, Guid? tenantId = null) =>
         WithDbAsync(async db =>
         {
             var now = new DateTimeOffset(2026, 10, 31, 15, 0, 0, TimeSpan.Zero);
             var terms = new LoanTerms(
                 Guid.NewGuid(), principal, "COP", 1.5m, Date(disbursedOn), LoanCutoffRule.EndOfMonth);
-            var loan = Loan.Create(LoanId.New(), Tenant, terms, "Novasteel", null, null, Date(disbursedOn), now);
+            var loan = Loan.Create(LoanId.New(), tenantId ?? Tenant, terms, "Novasteel", null, null, Date(disbursedOn), now);
             if (outstanding is { } remaining)
             {
                 loan.SetOutstanding(remaining, now);

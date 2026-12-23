@@ -8,6 +8,11 @@ namespace Modules.Companies.Api;
 
 public static class CompanyEndpoints
 {
+    private const string IfMatchRequired = "A valid If-Match header containing the loaded company version is required.";
+
+    private static long RequireVersion(HttpContext httpContext) =>
+        IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, IfMatchRequired);
+
     public static IEndpointRouteBuilder MapCompanyEndpoints(this IEndpointRouteBuilder endpoints)
     {
         // Tenant en la ruta, como catalog, storage y tenancy. El consumidor llamaba a
@@ -150,7 +155,7 @@ public static class CompanyEndpoints
         CancellationToken cancellationToken)
     {
         // El If-Match es obligatorio: sin él, la última escritura gana (tarjeta gXTzsqKn). El 428 y el 412 los arma el manejador central.
-        var expectedVersion = CompaniesIfMatch.RequireVersion(httpContext);
+        var expectedVersion = RequireVersion(httpContext);
         var company = await dispatcher.SendAsync(
             new UpdateCompanyCommand(
                 tenantId,

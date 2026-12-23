@@ -1,0 +1,246 @@
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
+using Modules.Projects.Infrastructure.Persistence.Migrations;
+
+namespace Modules.Projects.IntegrationTests;
+
+/// <summary>La migración <c>AddProjects</c> (spec 2026-12-19, rebanada 1 de la entrega 2): su <c>Up</c> es lo que corre en un despliegue y
+/// sólo crea las tres tablas nuevas con sus índices y llaves; no toca ni borra nada de lo que ya existía.</summary>
+public sealed class ProjectsMigrationTests
+{
+    [Fact]
+    public void TheUpOnlyCreatesTheThreeProjectTables()
+    {
+        string[] tables = ["projects", "project_epics", "project_stories"];
+
+        var touched = new AddProjects().UpOperations.Select(operation => operation switch
+        {
+            CreateTableOperation create => create.Name,
+            CreateIndexOperation index => index.Table,
+            AddForeignKeyOperation foreignKey => foreignKey.Table,
+            _ => operation.GetType().Name,
+        }).ToList();
+
+        Assert.NotEmpty(touched);
+        Assert.All(touched, name => Assert.Contains(name, tables));
+        Assert.Equal(tables.Order(), touched.Distinct().Order());
+    }
+
+    /// <summary>La migración <c>AddStoryDetail</c> (spec 2026-12-19, rebanada 2): su <c>Up</c> sólo agrega columnas nulas o con default a
+    /// <c>project_stories</c> y crea las dos tablas nuevas con sus índices y llaves. Nada se borra ni se reescribe.</summary>
+    [Fact]
+    public void TheStoryDetailUpOnlyAddsColumnsAndCreatesTheTwoTables()
+    {
+        string[] newTables = ["project_story_criteria", "project_story_activities"];
+        string[] newColumns = ["description", "due_date", "activity_count"];
+
+        var operations = new AddStoryDetail().UpOperations;
+
+        Assert.NotEmpty(operations);
+        var columns = new List<string>();
+        foreach (var operation in operations)
+        {
+            switch (operation)
+            {
+                case AddColumnOperation column:
+                    Assert.Equal("project_stories", column.Table);
+                    Assert.True(column.IsNullable || column.DefaultValue is not null, $"{column.Name} must be nullable or have a default");
+                    columns.Add(column.Name);
+                    break;
+                case CreateTableOperation create:
+                    Assert.Contains(create.Name, newTables);
+                    break;
+                case CreateIndexOperation index:
+                    Assert.Contains(index.Table, newTables);
+                    break;
+                case AddForeignKeyOperation foreignKey:
+                    Assert.Contains(foreignKey.Table, newTables);
+                    break;
+                default:
+                    Assert.Fail($"Unexpected operation in the Up: {operation.GetType().Name}");
+                    break;
+            }
+        }
+
+        Assert.Equal(newColumns.Order(), columns.Order());
+        Assert.Equal(
+            newTables.Order(),
+            operations.OfType<CreateTableOperation>().Select(create => create.Name).Order());
+    }
+
+    /// <summary>La migración <c>AddStoryNumberCounter</c> (spec 2026-12-19, rebanada 3): su <c>Up</c> agrega la columna no nula con default
+    /// 0 y la rellena con un <c>UPDATE</c> que escribe sólo esa columna recién creada. Ni un <c>DELETE</c>, <c>TRUNCATE</c> o <c>DROP</c>.</summary>
+    [Fact]
+    public void TheStoryNumberCounterUpOnlyAddsTheColumnAndFillsIt()
+    {
+        var operations = new AddStoryNumberCounter().UpOperations;
+
+        Assert.Equal(2, operations.Count);
+        var column = Assert.IsType<AddColumnOperation>(operations[0]);
+        Assert.Equal("projects", column.Schema);
+        Assert.Equal("projects", column.Table);
+        Assert.Equal("last_story_number", column.Name);
+        Assert.False(column.IsNullable);
+        Assert.Equal(0, column.DefaultValue);
+        var sql = Assert.IsType<SqlOperation>(operations[1]).Sql;
+        Assert.StartsWith("UPDATE projects.projects", sql.TrimStart(), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(["last_story_number"], SetColumns(sql));
+        Assert.DoesNotContain("DELETE", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("TRUNCATE", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("DROP", sql, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>La migración <c>AddTimeTracking</c> (spec 2026-12-20, rebanada 7): su <c>Up</c> sólo crea las dos tablas nuevas del tiempo con
+    /// sus índices, su CHECK y sus llaves. Ni toca ni borra nada de lo que ya existía.</summary>
+    [Fact]
+    public void TheTimeTrackingUpOnlyCreatesTheTwoTimeTables()
+    {
+        string[] newTables = ["project_time_entries", "project_story_timers"];
+
+        var operations = new AddTimeTracking().UpOperations;
+
+        Assert.NotEmpty(operations);
+        foreach (var operation in operations)
+        {
+            var table = operation switch
+            {
+                CreateTableOperation create => create.Name,
+                CreateIndexOperation index => index.Table,
+                AddForeignKeyOperation foreignKey => foreignKey.Table,
+                AddCheckConstraintOperation check => check.Table,
+                _ => null,
+            };
+            Assert.True(table is not null, $"Unexpected operation in the Up: {operation.GetType().Name}");
+            Assert.Contains(table, newTables);
+        }
+
+        Assert.Equal(newTables.Order(), operations.OfType<CreateTableOperation>().Select(create => create.Name).Order());
+        Assert.DoesNotContain(operations, operation => operation is DropTableOperation or DropColumnOperation or AlterColumnOperation or SqlOperation);
+    }
+
+    /// <summary>La migración <c>AddTimerRunningLongNotice</c> (spec 2026-12-20, rebanada 8): su <c>Up</c> sólo agrega una columna nullable al
+    /// cronómetro. No borra, no convierte ni pisa ningún valor: las filas que ya existen quedan con <c>NULL</c> («no avisado»).</summary>
+    [Fact]
+    public void TheRunningLongNoticeUpOnlyAddsOneNullableColumn()
+    {
+        var operations = new AddTimerRunningLongNotice().UpOperations;
+
+        var column = Assert.IsType<AddColumnOperation>(Assert.Single(operations));
+        Assert.Equal("project_story_timers", column.Table);
+        Assert.Equal("projects", column.Schema);
+        Assert.Equal("running_long_notified_at", column.Name);
+        Assert.True(column.IsNullable);
+        Assert.DoesNotContain(
+            operations,
+            operation => operation is DropTableOperation or DropColumnOperation or AlterColumnOperation or CreateTableOperation or SqlOperation);
+    }
+
+    /// <summary>La migración <c>AddProjectCharges</c> (spec 2026-12-22, tarjeta 633): su <c>Up</c> sólo crea las dos tablas nuevas de los cobros
+    /// con sus índices y su llave. Ni toca ni borra nada de lo que ya existía, y no corre SQL.</summary>
+    [Fact]
+    public void TheProjectChargesUpOnlyCreatesTheTwoChargeTables()
+    {
+        string[] newTables = ["project_charges", "project_charge_number_counters"];
+
+        var operations = new AddProjectCharges().UpOperations;
+
+        Assert.NotEmpty(operations);
+        foreach (var operation in operations)
+        {
+            var table = operation switch
+            {
+                CreateTableOperation create => create.Name,
+                CreateIndexOperation index => index.Table,
+                AddForeignKeyOperation foreignKey => foreignKey.Table,
+                _ => null,
+            };
+            Assert.True(table is not null, $"Unexpected operation in the Up: {operation.GetType().Name}");
+            Assert.Contains(table, newTables);
+        }
+
+        Assert.Equal(newTables.Order(), operations.OfType<CreateTableOperation>().Select(create => create.Name).Order());
+        Assert.DoesNotContain(
+            operations,
+            operation => operation is DropTableOperation or DropColumnOperation or DropIndexOperation or AlterColumnOperation or AddColumnOperation or SqlOperation);
+    }
+
+    /// <summary>La migración <c>AddProjectChargeInvoiceAndPayment</c> (spec 2026-12-22, tarjeta 635): su <c>Up</c> sólo agrega siete columnas que
+    /// admiten nulo, sin valor por defecto, a <c>project_charges</c>. No borra, no altera, no crea índices ni corre SQL, y las filas que ya existen
+    /// quedan con <c>NULL</c> («sin factura y sin pago»).</summary>
+    [Fact]
+    public void TheChargeInvoiceAndPaymentUpOnlyAddsNullableColumns()
+    {
+        string[] newColumns =
+        [
+            "invoice_number", "invoice_issued_on", "invoice_source", "invoice_removed_reason", "invoice_removed_at", "paid_on", "payment_note",
+        ];
+
+        var operations = new AddProjectChargeInvoiceAndPayment().UpOperations;
+
+        Assert.Equal(7, operations.Count);
+        var columns = operations.Select(operation => Assert.IsType<AddColumnOperation>(operation)).ToList();
+        Assert.All(columns, column =>
+        {
+            Assert.Equal("projects", column.Schema);
+            Assert.Equal("project_charges", column.Table);
+            Assert.True(column.IsNullable, $"{column.Name} must admit null");
+            Assert.Null(column.DefaultValue);
+        });
+        Assert.Equal(newColumns.Order(), columns.Select(column => column.Name).Order());
+        Assert.DoesNotContain(
+            operations,
+            operation => operation is DropTableOperation or DropColumnOperation or DropIndexOperation or AlterColumnOperation or CreateTableOperation or CreateIndexOperation or SqlOperation);
+    }
+
+    /// <summary>La migración <c>AddProjectAdvanceWaivers</c> (spec 2026-12-22, tarjeta 638): su <c>Up</c> es una sola operación, crear la tabla
+    /// de las exigencias quitadas. No agrega columnas a lo que ya existía, no corre SQL y no borra nada.</summary>
+    [Fact]
+    public void TheAdvanceWaiversUpOnlyCreatesItsTable()
+    {
+        var operations = new AddProjectAdvanceWaivers().UpOperations;
+
+        var create = Assert.IsType<CreateTableOperation>(Assert.Single(operations));
+        Assert.Equal("projects", create.Schema);
+        Assert.Equal("project_advance_waivers", create.Name);
+    }
+
+    /// <summary>La migración <c>AddProjectBillingSettings</c> (spec 2026-12-22, tarjeta 645): su <c>Up</c> sólo crea las dos tablas nuevas (los
+    /// ajustes de cobro y el equipo) con sus llaves e índices. No agrega columnas a lo que ya existía, no corre SQL y no borra nada.</summary>
+    [Fact]
+    public void AddProjectBillingSettingsOnlyCreatesItsTables()
+    {
+        string[] newTables = ["project_billing_settings", "project_team_members"];
+
+        var operations = new AddProjectBillingSettings().UpOperations;
+
+        Assert.NotEmpty(operations);
+        foreach (var operation in operations)
+        {
+            var table = operation switch
+            {
+                CreateTableOperation create => create.Name,
+                CreateIndexOperation index => index.Table,
+                AddForeignKeyOperation foreignKey => foreignKey.Table,
+                _ => null,
+            };
+            Assert.True(table is not null, $"Unexpected operation in the Up: {operation.GetType().Name}");
+            Assert.Contains(table, newTables);
+        }
+
+        Assert.Equal(newTables.Order(), operations.OfType<CreateTableOperation>().Select(create => create.Name).Order());
+        Assert.DoesNotContain(
+            operations,
+            operation => operation is DropTableOperation or DropColumnOperation or DropIndexOperation or AlterColumnOperation or AddColumnOperation or SqlOperation);
+    }
+
+    /// <summary>Las columnas que asigna el <c>SET</c> del <c>UPDATE</c>, sin el prefijo del alias.</summary>
+    private static string[] SetColumns(string sql)
+    {
+        var set = System.Text.RegularExpressions.Regex.Match(
+            sql, @"\bSET\b(?<assignments>.*?)\bFROM\b", System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        Assert.True(set.Success, "The UPDATE must have a SET ... FROM");
+        return set.Groups["assignments"].Value
+            .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Select(assignment => assignment.Split('=')[0].Trim())
+            .ToArray();
+    }
+}

@@ -732,7 +732,19 @@ public sealed class ShopifyImportFlowTests
                 Assert.Equal(ExportJobRunOutcome.Completed, await scope.ServiceProvider.GetRequiredService<ExportJobRunner>().RunNextAsync(Ct));
             }
 
-            return ExportWorkbookReader.Read(await Storage.DownloadAsync($"exports/tenants/{World.TenantId:N}/jobs/{jobId:N}.xlsx", Ct));
+            // Desde d670704fc7 cada intento sube su propio archivo a Storage: la clave ya no es función del id del job. El fileId sale del
+            // evento quotations.export-ready.v1 de ese job (su correlación) y la clave, de la fila que Storage registró.
+            var key = await ScalarAsync<string>(
+                ConnectionString,
+                """
+                SELECT f.storage_key FROM storage.file_resources f
+                WHERE f.id = (
+                    SELECT (m.payload ->> 'fileId')::uuid FROM platform.outbox_messages m
+                    WHERE m.event_name = 'quotations.export-ready.v1' AND m.correlation_id = @jobId
+                    ORDER BY m.occurred_at DESC LIMIT 1)
+                """,
+                ("jobId", jobId.ToString("D")));
+            return ExportWorkbookReader.Read(await Storage.DownloadAsync(key, Ct));
         }
 
         public async ValueTask DisposeAsync()

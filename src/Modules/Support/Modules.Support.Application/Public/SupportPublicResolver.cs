@@ -33,11 +33,6 @@ public sealed class SupportPublicResolver(
     ITenantModules tenantModules,
     ISupportFormRepository forms)
 {
-    // Los límites de Tenant.ValidateSlug: un slug fuera de ellos no puede existir y no vale una consulta.
-    private const int SlugMinLength = 3;
-
-    private const int SlugMaxLength = 63;
-
     /// <summary>La entrada del formulario: exige la versión vigente publicada.</summary>
     public async Task<SupportPublicTenant> ResolveAsync(string? slug, CancellationToken cancellationToken)
     {
@@ -64,8 +59,9 @@ public sealed class SupportPublicResolver(
     // Lo común a las dos entradas: slug válido, tenant activo y módulo prendido.
     private async Task<(TenantId TenantId, string Slug)> ServedTenantAsync(string? slug, CancellationToken cancellationToken)
     {
+        // Un slug fuera de los límites de Tenancy no puede existir y no vale una consulta.
         var normalized = slug?.Trim().ToLowerInvariant();
-        if (string.IsNullOrEmpty(normalized) || normalized.Length is < SlugMinLength or > SlugMaxLength)
+        if (string.IsNullOrEmpty(normalized) || normalized.Length is < TenantSlugs.MinLength or > TenantSlugs.MaxLength)
         {
             throw NotFound();
         }

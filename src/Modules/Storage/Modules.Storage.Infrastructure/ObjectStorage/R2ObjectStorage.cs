@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text;
 using Amazon.S3;
 using Amazon.S3.Model;
 using Microsoft.Extensions.Options;
@@ -54,11 +55,36 @@ internal sealed class R2ObjectStorage(IAmazonS3 client, IOptions<StorageOptions>
             // Va firmado como override de cabecera de respuesta: sin esto el navegador nombra la
             // descarga con el último segmento de la clave, que es un identificador opaco.
             request.ResponseHeaderOverrides.ContentDisposition =
-                $"attachment; filename=\"{downloadFileName}\"";
+                $"attachment; filename=\"{EscapeContentDispositionFileName(downloadFileName)}\"";
         }
 
         var url = await client.GetPreSignedURLAsync(request);
         return new Uri(url);
+    }
+
+    // Los nombres pasan FileUploadPolicy (Path.GetFileName, ≤ 260) pero pueden traer comillas o caracteres de
+    // control. En la quoted-string de Content-Disposition (RFC 6266) se escapan `\` y `"`, y los caracteres de
+    // control (< 0x20 y 0x7F) se quitan: un CR/LF sin escapar partiría la cabecera. Con nombres sin ninguno de
+    // esos caracteres la salida es idéntica a la de antes.
+    private static string EscapeContentDispositionFileName(string fileName)
+    {
+        var escaped = new StringBuilder(fileName.Length);
+        foreach (var character in fileName)
+        {
+            if (character < 0x20 || character == 0x7F)
+            {
+                continue;
+            }
+
+            escaped.Append(character switch
+            {
+                '\\' => "\\\\",
+                '"' => "\\\"",
+                _ => character.ToString(),
+            });
+        }
+
+        return escaped.ToString();
     }
 
     public async Task<StoredObject?> StatAsync(string key, CancellationToken cancellationToken)

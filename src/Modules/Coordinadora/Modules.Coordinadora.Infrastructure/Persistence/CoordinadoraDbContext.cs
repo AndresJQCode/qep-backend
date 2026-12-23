@@ -59,7 +59,9 @@ public sealed class CoordinadoraDbContext(DbContextOptions<CoordinadoraDbContext
         settings.Property(value => value.PackagingType).HasColumnName("packaging_type").HasDefaultValue(CoordinadoraSettings.PackagingAutomatic);
         settings.Property(value => value.DeclaredValueMinimum).HasColumnName("declared_value_minimum").HasPrecision(18, 2).HasDefaultValue(0m);
         settings.Property(value => value.CollectOnDelivery).HasColumnName("collect_on_delivery").HasDefaultValue(false);
-        settings.Property(value => value.LabelFormat).HasColumnName("label_format").HasMaxLength(CoordinadoraSettings.LabelFormatMaxLength);
+        // La columna conserva su nombre de cuando el campo era el formato de impresión: renombrarla exige expand/contract (los pods viejos
+        // seguirían leyendo `label_format`) y ningún consumidor la ve. Hoy guarda el id_rotulo (spec 2026-12-17 deuda, D-3).
+        settings.Property(value => value.LabelId).HasColumnName("label_format").HasMaxLength(CoordinadoraSettings.LabelIdMaxLength);
         settings.Property(value => value.Version).HasColumnName("version").HasDefaultValue(0L).IsConcurrencyToken();
         settings.Ignore(value => value.DefaultPackage);
         settings.HasIndex(value => value.TenantId).HasDatabaseName("IX_settings_tenant");

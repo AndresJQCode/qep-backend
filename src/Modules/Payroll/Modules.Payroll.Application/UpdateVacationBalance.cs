@@ -32,7 +32,7 @@ public sealed class UpdateVacationBalanceHandler(
     {
         await PayrollAuthorization.EnsureAsync(
             executionContext, tenantModules, command.TenantId, cancellationToken, PayrollPermissions.RequestManage);
-        var expectedVersion = PayrollIfMatch.RequireAllowingZero(command.IfMatch);
+        var expectedVersion = PayrollSupport.RequireVersionOrZero(command.IfMatch);
         await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
 
         var employee = await hr.FindEmployeeContractsAsync(command.TenantId, command.EmployeeId, cancellationToken)
@@ -83,7 +83,7 @@ public sealed class UpdateVacationBalanceHandler(
             .ToList();
         if (starts.Count == 0)
         {
-            throw Invalid("companyId", "El empleado no tiene contrato con esa compañía.");
+            throw Invalid("companyId", "El empleado no tiene contrato con esa empresa.");
         }
 
         if (asOfDate > today)

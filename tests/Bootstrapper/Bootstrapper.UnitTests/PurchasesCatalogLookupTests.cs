@@ -1,4 +1,6 @@
+using Microsoft.EntityFrameworkCore;
 using Modules.Catalog.Domain;
+using Modules.Catalog.Infrastructure.Persistence;
 
 namespace Bootstrapper.UnitTests;
 
@@ -39,11 +41,7 @@ public sealed class PurchasesCatalogLookupTests
             [],
             Now);
         var variantId = product.Variants.Single().Id.Value;
-        var lookup = new PurchasesCatalogLookup(
-            new FakeProductRepository(product),
-            new FakeOptionDefinitionRepository(options),
-            new FakeTaxRateRepository(),
-            new FakeProductImageLookup());
+        var lookup = LookupOf(product, options);
 
         var first = (await lookup.FindVariantsAsync(TenantId, [variantId], Ct))[variantId].Name;
         var second = (await lookup.FindVariantsAsync(TenantId, [variantId], Ct))[variantId].Name;
@@ -52,4 +50,71 @@ public sealed class PurchasesCatalogLookupTests
         Assert.EndsWith("…", first);
         Assert.Equal(first, second);
     }
+
+    // Tarjeta 611: el stock propio sólo se muestra a quien maneja inventario, así que la referencia lo dice.
+    [Fact]
+    public async Task TheRefSaysWhetherTheProductTracksInventory()
+    {
+        var tracked = ProductWith("TRACKED-1", tracksInventory: true);
+        var untracked = ProductWith("UNTRACKED-1", tracksInventory: false);
+        var lookup = LookupOf(tracked, untracked);
+
+        var refs = await lookup.FindVariantsAsync(
+            TenantId, [tracked.Variants.Single().Id.Value, untracked.Variants.Single().Id.Value], Ct);
+
+        Assert.True(refs[tracked.Variants.Single().Id.Value].TracksInventory);
+        Assert.False(refs[untracked.Variants.Single().Id.Value].TracksInventory);
+    }
+
+    // El índice único de Catalog distingue mayúsculas: «abc» y «ABC» son dos variantes distintas y se encuentra la exacta.
+    [Fact]
+    public async Task FindingByCodeIsExact()
+    {
+        var lower = ProductWith("abc", tracksInventory: true);
+        var upper = ProductWith("ABC", tracksInventory: true);
+        var lookup = LookupOf(lower, upper);
+
+        var found = await lookup.FindVariantByCodeAsync(TenantId, "ABC", Ct);
+
+        Assert.Equal(upper.Variants.Single().Id.Value, found?.VariantId);
+        Assert.Null(await lookup.FindVariantByCodeAsync(TenantId, "abd", Ct));
+    }
+
+    // Sólo el SQL de FindExistingCodesAsync toca el contexto; la prueba de punta a punta lo ejerce contra el esquema migrado.
+    private static PurchasesCatalogLookup LookupOf(Product product, OptionDefinition[] options) =>
+        new(
+            new FakeProductRepository(product),
+            new FakeOptionDefinitionRepository(options),
+            new FakeTaxRateRepository(),
+            new FakeProductImageLookup(),
+            UnusedCatalog());
+
+    private static PurchasesCatalogLookup LookupOf(params Product[] products) =>
+        new(
+            new FakeProductRepository(products),
+            new FakeOptionDefinitionRepository(),
+            new FakeTaxRateRepository(),
+            new FakeProductImageLookup(),
+            UnusedCatalog());
+
+    private static CatalogDbContext UnusedCatalog() =>
+        new(new DbContextOptionsBuilder<CatalogDbContext>().UseNpgsql("Host=localhost;Database=unused").Options);
+
+    private static Product ProductWith(string code, bool tracksInventory) =>
+        Product.Create(
+            ProductId.New(),
+            TenantId,
+            "Producto " + code,
+            new ProductDetails(),
+            [],
+            [
+                new ProductVariantInput
+                {
+                    Code = code,
+                    Pricing = new ProductPricing { Prices = new Dictionary<string, decimal> { ["COP"] = 1_000m } },
+                },
+            ],
+            [],
+            Now,
+            tracksInventory: tracksInventory);
 }

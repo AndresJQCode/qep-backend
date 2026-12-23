@@ -17,9 +17,6 @@ namespace Bootstrapper;
 internal sealed class SiigoOrderSource(IExternalOrderInvoicing invoicing, ISiigoGeographyLookup geography, IPhoneNumberSplitter phones)
     : ISiigoOrderSource
 {
-    /// <summary>El proveedor con que se marca el pedido: columna <c>quotations.orders.invoice_provider</c>.</summary>
-    public const string Provider = "siigo";
-
     public async Task<SiigoInvoiceInput?> GetAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken)
     {
         var order = await invoicing.GetForInvoicingAsync(tenantId, orderId, cancellationToken);
@@ -71,25 +68,6 @@ internal sealed class SiigoOrderSource(IExternalOrderInvoicing invoicing, ISiigo
             order.ShippingAddress,
             order.ShippingCity);
     }
-
-    public Task<long?> GetVersionAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
-        invoicing.GetVersionAsync(tenantId, orderId, cancellationToken);
-
-    public Task MarkInvoicedAsync(
-        Guid tenantId, Guid orderId, string number, string siigoInvoiceId, Guid memberId, CancellationToken cancellationToken) =>
-        invoicing.MarkInvoicedAsync(tenantId, orderId, Provider, number, siigoInvoiceId, memberId, cancellationToken);
-
-    public Task<bool> IsMarkedInvoicedAsync(Guid tenantId, Guid orderId, string number, CancellationToken cancellationToken) =>
-        invoicing.IsMarkedAsync(tenantId, orderId, Provider, number, cancellationToken);
-
-    public Task<bool> UnmarkInvoicedAsync(
-        Guid tenantId, Guid orderId, string number, Guid memberId, CancellationToken cancellationToken) =>
-        invoicing.RevertExternalInvoicingAsync(tenantId, orderId, Provider, number, memberId, cancellationToken);
-
-    public async Task<IReadOnlyDictionary<Guid, SiigoOrderLabel>> ListLabelsAsync(
-        Guid tenantId, IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken) =>
-        (await invoicing.ListLabelsAsync(tenantId, orderIds, cancellationToken)).ToDictionary(
-            label => label.Key, label => new SiigoOrderLabel(label.Value.OrderNumber, label.Value.CustomerName));
 
     // Dónde se factura. Colombia: los códigos DANE de la ciudad por id. Otro país con ciudad escrita (spec 2026-11-26): se pregunta a la
     // lista de Siigo (sólo lectura; anotar en la bandeja es de SiigoForeignCityInbox, que llaman la vista previa y la emisión). El país va

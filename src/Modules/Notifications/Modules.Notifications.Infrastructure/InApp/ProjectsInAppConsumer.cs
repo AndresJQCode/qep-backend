@@ -1,0 +1,153 @@
+using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Modules.Notifications.Application;
+using Modules.Notifications.Domain;
+using Modules.Notifications.Infrastructure.Persistence;
+
+namespace Modules.Notifications.Infrastructure.InApp;
+
+/// <summary>
+/// Spec 2026-12-15 §2 (Proyectos, rebanada 2): the bell of the lead of a project quotation. <c>quotations.project-quotation.scope-submitted.v1</c>
+/// becomes <see cref="InAppNotificationKind.ProjectQuotationScopeSubmitted"/> for <c>leadMemberId</c>, one per «Pasar a precio». The event
+/// already carries <b>members</b> (not users), so there is nothing to translate. The key of the entry is semantic (the quotation and the
+/// version the step left), never the message: a republished message finds the entry already there, and a second pass after the lead
+/// returned the quotation (a higher version) notifies again. When the lead is the one who passed it, there is nobody to tell: the message is
+/// processed with no entry, as Support does with a self-assignment. Only the keys the screen draws are copied.
+/// <para>
+/// Spec 2026-12-20 §2 (rebanada 8): <c>projects.timer.running-long.v1</c> becomes <see cref="InAppNotificationKind.ProjectTimerRunningLong"/>
+/// for <c>memberId</c>, the owner of the timer (already a member). The key is per timer (<c>timerId</c>), never per message: a republished
+/// event finds the entry, a new timer notifies again. Stopping the timer resolves nothing (contract).
+/// </para>
+/// <para>
+/// Spec 2026-12-22 §2 (tarjeta 641): <c>projects.milestone.due.v1</c> becomes <see cref="InAppNotificationKind.ProjectMilestoneDue"/> for
+/// every active member whose roles grant <c>projects.billing.manage</c> (<see cref="IProjectBillingNoticeRecipients"/>); the event names no
+/// recipient. The key is the <b>charge</b> (<c>chargeId</c>), per member, never the message and never only the milestone: the same message
+/// delivered twice stops at the inbox, the same fact in another message stops at the unique index, and milestone ids repeat between
+/// quotations. A deleted entry is not revived by a repeated event. No amounts travel: the permission is checked when the entry is created,
+/// not when it is read. The charge being invoiced, paid or annulled resolves nothing (the contract does not ask for it).
+/// </para>
+/// </summary>
+internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, ILogger<ProjectsInAppConsumer> logger)
+    : InAppOutboxConsumer(scopeFactory, logger)
+{
+    private readonly IServiceScopeFactory _scopeFactory = scopeFactory;
+
+    protected override string Consumer => "notifications.in-app.projects";
+
+    protected override IReadOnlyCollection<string> EventNames =>
+        [ProjectQuotationEvents.ScopeSubmitted, ProjectTimerEvents.RunningLong, ProjectMilestoneEvents.Due];
+
+    protected override async Task<IReadOnlyList<InAppNotification>> BuildAsync(
+        OutboxRecord record, InAppContext context, CancellationToken cancellationToken)
+    {
+        using var document = JsonDocument.Parse(record.PayloadJson);
+        var root = document.RootElement;
+        if (record.EventName == ProjectMilestoneEvents.Due)
+        {
+            return await BuildMilestoneDueAsync(record, root, context, cancellationToken);
+        }
+
+        if (record.EventName == ProjectTimerEvents.RunningLong)
+        {
+            return BuildTimerRunningLong(record, root, context);
+        }
+
+        var leadMemberId = root.GetProperty("leadMemberId").GetGuid();
+        var submittedByMemberId = root.GetProperty("submittedByMemberId").GetGuid();
+        if (leadMemberId == submittedByMemberId)
+        {
+            return [];
+        }
+
+        var quotationId = root.GetProperty("quotationId").GetGuid();
+        var version = root.GetProperty("version").GetInt64();
+        var data = JsonSerializer.Serialize(new
+        {
+            quotationId,
+            quotationNumber = root.GetProperty("quotationNumber").GetString(),
+            name = root.GetProperty("name").GetString(),
+            submittedByMemberId,
+        });
+        return
+        [
+            InAppNotification.Create(
+                root.GetProperty("tenantId").GetGuid(),
+                leadMemberId,
+                InAppNotificationKind.ProjectQuotationScopeSubmitted,
+                resourceId: quotationId,
+                data,
+                dedupeKey: $"project-quotation:{quotationId:D}:scope-submitted:{version}",
+                sourceMessageId: record.Id,
+                createdAt: context.Clock.UtcNow),
+        ];
+    }
+
+    /// <summary>
+    /// The recipients are asked in a scope of their own, one per message: <c>TenantRoleCatalog</c> remembers the roles for the life of its
+    /// scope, and the one of the tick lasts a whole batch. It runs before the transaction of Notifications opens and it throws if the read
+    /// fails (the claim expires and the message is retried). Only by the tenant of the event (never another), with no cap: every member
+    /// who administers billing is told. Nobody with the permission is a message processed with no entry.
+    /// </summary>
+    private async Task<IReadOnlyList<InAppNotification>> BuildMilestoneDueAsync(
+        OutboxRecord record, JsonElement root, InAppContext context, CancellationToken cancellationToken)
+    {
+        var tenantId = root.GetProperty("tenantId").GetGuid();
+        var chargeId = root.GetProperty("chargeId").GetGuid();
+        var data = JsonSerializer.Serialize(new
+        {
+            projectId = root.GetProperty("projectId").GetGuid(),
+            projectName = root.GetProperty("projectName").GetString(),
+            milestoneId = root.GetProperty("milestoneId").GetGuid(),
+            milestoneName = root.GetProperty("milestoneName").GetString(),
+            chargeId,
+            dueOn = root.GetProperty("dueOn").GetString(),
+        });
+
+        IReadOnlyList<Guid> recipients;
+        await using (var scope = _scopeFactory.CreateAsyncScope())
+        {
+            recipients = await scope.ServiceProvider.GetRequiredService<IProjectBillingNoticeRecipients>()
+                .ListAsync(tenantId, cancellationToken);
+        }
+
+        var dedupeKey = $"project-milestone-due:{chargeId:D}";
+        var createdAt = context.Clock.UtcNow;
+        return
+        [
+            .. recipients.Select(memberId => InAppNotification.Create(
+                tenantId,
+                memberId,
+                InAppNotificationKind.ProjectMilestoneDue,
+                resourceId: chargeId,
+                data,
+                dedupeKey,
+                sourceMessageId: record.Id,
+                createdAt)),
+        ];
+    }
+
+    private static IReadOnlyList<InAppNotification> BuildTimerRunningLong(OutboxRecord record, JsonElement root, InAppContext context)
+    {
+        var storyId = root.GetProperty("storyId").GetGuid();
+        var data = JsonSerializer.Serialize(new
+        {
+            projectId = root.GetProperty("projectId").GetGuid(),
+            storyId,
+            storyKey = root.GetProperty("storyKey").GetString(),
+            startedAt = root.GetProperty("startedAt").GetDateTimeOffset(),
+        });
+        return
+        [
+            InAppNotification.Create(
+                root.GetProperty("tenantId").GetGuid(),
+                root.GetProperty("memberId").GetGuid(),
+                InAppNotificationKind.ProjectTimerRunningLong,
+                resourceId: storyId,
+                data,
+                dedupeKey: $"project-timer-running-long:{root.GetProperty("timerId").GetGuid():D}",
+                sourceMessageId: record.Id,
+                createdAt: context.Clock.UtcNow),
+        ];
+    }
+}

@@ -25,11 +25,15 @@
     <ProjectReference Include="..\Modules\Scheduling\Modules.Scheduling.Infrastructure\Modules.Scheduling.Infrastructure.csproj" />
     <ProjectReference Include="..\Modules\Loans\Modules.Loans.Application\Modules.Loans.Application.csproj" />
     <ProjectReference Include="..\Modules\Loans\Modules.Loans.Infrastructure\Modules.Loans.Infrastructure.csproj" />
+    <ProjectReference Include="..\Modules\Projects\Modules.Projects.Application\Modules.Projects.Application.csproj" />
+    <ProjectReference Include="..\Modules\Projects\Modules.Projects.Infrastructure\Modules.Projects.Infrastructure.csproj" />
     <ProjectReference Include="..\Modules\Purchases\Modules.Purchases.Application\Modules.Purchases.Application.csproj" />
     <ProjectReference Include="..\Modules\Purchases\Modules.Purchases.Infrastructure\Modules.Purchases.Infrastructure.csproj" />
     <ProjectReference Include="..\Modules\Wholesale\Modules.Wholesale.Application\Modules.Wholesale.Application.csproj" />
     <ProjectReference Include="..\Modules\Wholesale\Modules.Wholesale.Infrastructure\Modules.Wholesale.Infrastructure.csproj" />
     <ProjectReference Include="..\Modules\Coordinadora\Modules.Coordinadora.Application\Modules.Coordinadora.Application.csproj" />
+    <ProjectReference Include="..\Modules\Invoicing\Modules.Invoicing.Application\Modules.Invoicing.Application.csproj" />
+    <ProjectReference Include="..\Modules\Invoicing\Modules.Invoicing.Infrastructure\Modules.Invoicing.Infrastructure.csproj" />
     <ProjectReference Include="..\Modules\Coordinadora\Modules.Coordinadora.Infrastructure\Modules.Coordinadora.Infrastructure.csproj" />
     <ProjectReference Include="..\Modules\Siigo\Modules.Siigo.Application\Modules.Siigo.Application.csproj" />
     <ProjectReference Include="..\Modules\Siigo\Modules.Siigo.Infrastructure\Modules.Siigo.Infrastructure.csproj" />

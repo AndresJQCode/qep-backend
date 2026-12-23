@@ -124,6 +124,14 @@ public sealed class SiigoSettings
         Touch();
     }
 
+    /// <summary>Spec 2026-12-15: la empresa deja de facturar con esta conexión (Invoicing es la fuente; <c>company_id</c> es el espejo que la
+    /// emisión todavía lee). Sube la versión como cualquier cambio de la configuración.</summary>
+    public void ReleaseCompany()
+    {
+        CompanyId = null;
+        Touch();
+    }
+
     public void UpdateDocument(SiigoDocumentSettings document)
     {
         ArgumentNullException.ThrowIfNull(document);

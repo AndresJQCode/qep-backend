@@ -50,7 +50,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **`MergeForStore` toma el país de la solicitud junto con su documento cuando el cliente no tiene documento** (la dirección sale de la solicitud y el teléfono conserva su E.164
   anterior cuando se reemplaza el país); `CustomerMergePlan` rellena documento y país como un par.
 - **`CustomerReferenceLock` serializa el borrado contra quien referencia al cliente** (advisory lock por cliente, `Exclusive` para el
-  borrado, `Shared` para escritores). Lo toman las unidades de trabajo de Quotations, Loans, ServiceContracts y Support; en Messaging, el ingreso
+  borrado, `Shared` para escritores). Lo toman las unidades de trabajo de Quotations, Loans, ServiceContracts, Support, Scheduling y Projects (`ProjectsUnitOfWork`: toda alta de proyecto, no sólo el proyecto en blanco); en Messaging, el ingreso
   (entrante y coexistencia), el opener, el cambio de cliente y el despacho de campañas, con **un solo candado compartido antes de
   cualquier candado de fila de conversación**. El borrado además toma el candado por conversación del runner de Automations
   (`AutomationsConversationLock.Namespace`) antes del `FOR UPDATE` de `conversations`: sin ese orden hay un ciclo de espera que la base
@@ -62,3 +62,24 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   protocolo; no cambies un prefijo de clave: en un rollout las réplicas viejas dejarían de excluirse. `ReferenceLock` también recoge
   referencias que viven en una dependiente (`OwnedReferenceSource`) y guarda con los candados de varios protocolos a la vez
   (`ReferenceLock.SaveHoldingAsync` con `ReferenceGroup`): lo usa `QuotationsUnitOfWork`, que sostiene cliente y compañía.
+- **Bajo el candado compartido se exige que el cliente esté activo; Mensajería, en cambio, sigue al fusionado hasta el que queda** (tarjetas
+  587 y 602). La fusión no borra al fusionado: lo deja con `is_active = false` y `merged_into_id`, así que comprobar sólo que la fila
+  exista deja escribir una referencia al fusionado. `CustomerReferenceLock` tiene instancias con el **mismo** prefijo (el mismo candado):
+  `Protocol` suma `AND is_active` (lo usan `SaveHoldingAsync` y `HoldAsync` de `CustomerReferenceWrites`, y `QuotationsUnitOfWork`), y
+  `NotMerged` suma `AND merged_into_id IS NULL` y no `is_active`: `CustomerReferenceWrites.HoldSurvivorAsync`, sólo en
+  `MessagingCustomerReferenceLock`, devuelve el cliente que quedó sostenido (el mismo, o el que queda si lo fusionaron, con un savepoint
+  que suelta el candado del fusionado antes de pedir el del que queda: un solo candado de cliente a la vez) y `null` si no existe. Sigue los
+  saltos que haya (el que queda también pudo fusionarse mientras se esperaba) y corta un ciclo de `merged_into_id` con
+  `InvalidOperationException`: volver a un id ya visto es siempre un ciclo, porque un fusionado no vuelve a quedar libre; no lo atrapes ni lo
+  conviertas en `null` o en `CustomerVanishedException`, que taparían datos dañados.
+  Mensajería no exige `is_active` porque un cliente desactivado a mano conserva su conversación: con la regla estricta, su entrante se
+  reintentaría y se perdería; y tampoco rechaza al fusionado, porque perdería su entrante: lo escribe con el que queda. No pases otro
+  escritor a `NotMerged`. En la carrera cada módulo responde su `…_not_found`, no su código de inactivo (el candado sólo dice sí o no); por eso
+  un caso de uso que escribe una referencia **nueva** comprueba antes `IsActive` para dar el código correcto. Editar, pagar o mover un registro
+  de un cliente inactivo sigue funcionando: `Collect` sólo junta entidades nuevas o con la referencia cambiada. Un destinatario de campaña
+  fusionado conserva el id del fusionado a propósito. Con una plantilla MARKETING el despacho lo descarta como `inactive` antes de abrirle
+  una conversación; con una UTILITY no se descarta (sólo se salta por inactivo en MARKETING) y llega al abridor, que abre la conversación del
+  que queda gracias a `HoldOrNotFoundAsync`.
+  **Cuando la persona no eligió al cliente, la carrera no se le devuelve:** el formulario público de Soporte y el alta de ticket desde
+  conversación siguen sin cliente (`SupportTicketRules.TryHoldCustomerAsync`), y la Tienda vuelve a resolverlo y reintenta una vez
+  (`StoreDomainException.CustomerUnavailable`).

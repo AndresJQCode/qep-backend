@@ -64,6 +64,30 @@ public sealed class ClosedXmlCustomerImporterLimitsTests
         Assert.Equal([2, 5, 8], file.Rows.Select(row => row.RowNumber));
     }
 
+    // Una celda suelta en la última fila de la hoja: se rechaza sin recorrerla (un millón de filas para encontrar tres con datos).
+    [Fact]
+    public void ASheetWhoseLastUsedRowIsFarBelowTheLimitIsFlaggedWithoutReadingIt()
+    {
+        using var workbook = new XLWorkbook();
+        var sheet = workbook.Worksheets.Add("Clientes");
+        for (var column = 0; column < CustomerImportColumns.Ordered.Count; column++)
+        {
+            sheet.Cell(1, column + 1).Value = CustomerImportColumns.Ordered[column];
+        }
+
+        sheet.Cell(2, CustomerImportColumns.Ordered.ToList().IndexOf(CustomerImportColumns.Name) + 1).Value = "Cliente 1";
+        sheet.Cell(1_048_576, CustomerImportColumns.Ordered.Count + 2).Value = "olvidado";
+        using var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+        stream.Position = 0;
+
+        var file = new ClosedXmlCustomerImporter().Parse(stream, maxRows: 3, Ct);
+
+        Assert.True(file.ExceedsRowLimit);
+        Assert.True(file.HasExpectedColumns);
+        Assert.Empty(file.Rows);
+    }
+
     [Fact]
     public void AFileWithExactlyMaxRowsIsNotFlagged()
     {

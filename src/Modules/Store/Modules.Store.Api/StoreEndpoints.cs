@@ -111,30 +111,11 @@ public static class StoreEndpoints
         return Results.Ok(settings);
     }
 
+    // Sin If-Match válido, 428 con el mensaje de este módulo; la versión vieja es 412 en el handler. A diferencia de otras
+    // entidades, 0 es la versión de una tienda que nunca se guardó, y con ella se crea.
     private static long RequireVersion(HttpContext httpContext) =>
-        TryParseVersion(httpContext.Request.Headers.IfMatch, out var version)
-            ? version
-            : throw new PreconditionRequiredException(
-                "precondition.if_match_required",
-                "A valid If-Match header containing the loaded store version is required.");
-
-    // Acepta lo que la SPA ya manda en el resto del repo: "7" y también el débil W/"7". A diferencia de los demás, 0 es válido:
-    // es la versión de una tienda que nunca se guardó, y con ella se crea.
-    private static bool TryParseVersion(string? etag, out long version)
-    {
-        version = 0;
-        if (string.IsNullOrWhiteSpace(etag))
-        {
-            return false;
-        }
-
-        var normalized = etag.Trim();
-        if (normalized.StartsWith("W/", StringComparison.OrdinalIgnoreCase))
-        {
-            normalized = normalized[2..].Trim();
-        }
-
-        normalized = normalized.Trim('"');
-        return long.TryParse(normalized, out version) && version >= 0;
-    }
+        IfMatchPrecondition.RequireVersion(
+            httpContext.Request.Headers.IfMatch,
+            IfMatchZero.Accepted,
+            "A valid If-Match header containing the loaded store version is required.");
 }

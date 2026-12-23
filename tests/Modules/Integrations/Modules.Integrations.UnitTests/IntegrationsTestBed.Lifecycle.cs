@@ -19,8 +19,10 @@ internal sealed partial class IntegrationsTestBed
 
     public FakeConnectionBotOccupancy BotOccupancy { get; } = new();
 
+    public FakeConnectionInvoiceUsage InvoiceUsage { get; } = new();
+
     public DeleteConnectionHandler DeleteHandler(IExecutionContext? context = null) =>
-        new(Catalog, Repository, UnitOfWork, Audit, Events, BotOccupancy, Modules, context ?? Context(), Clock);
+        new(Catalog, Repository, UnitOfWork, Audit, Events, BotOccupancy, InvoiceUsage, Modules, context ?? Context(), Clock);
 }
 
 internal sealed record PublishedEvent(

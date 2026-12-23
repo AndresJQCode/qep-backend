@@ -72,6 +72,19 @@ public sealed class ApiExceptionDetailTests
         Assert.Equal("Taken.", problem.Detail);
     }
 
+    // El binder y Kestrel lanzan con su propio 4xx: se conserva cada uno, no sólo el 400, y su texto en inglés no sale.
+    [Theory]
+    [InlineData(StatusCodes.Status400BadRequest)]
+    [InlineData(StatusCodes.Status413PayloadTooLarge)]
+    public async Task AnUnreadableRequestKeepsItsStatusAndAnswersAFixedDetail(int statusCode)
+    {
+        var problem = await HandleAsync(new BadHttpRequestException("Failed to bind parameter \"Guid id\" from \"abc\".", statusCode));
+
+        Assert.Equal(statusCode, problem.Status);
+        Assert.Equal("La solicitud no se pudo leer. Revisa los datos e intenta de nuevo.", problem.Detail);
+        Assert.Equal("request.failed", problem.Extensions["code"]);
+    }
+
     // Criterio 3: cambiar lo que viaja al cliente no pierde el diagnóstico. La fila de `platform.request_failures` guarda el Message
     // y el ToString(); el log guarda la excepción entera.
     [Fact]

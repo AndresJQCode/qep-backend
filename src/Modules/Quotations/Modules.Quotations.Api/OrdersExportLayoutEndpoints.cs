@@ -16,6 +16,8 @@ namespace Modules.Quotations.Api;
 /// </summary>
 public static class OrdersExportLayoutEndpoints
 {
+    private const string IfMatchRequired = "A valid If-Match header containing the loaded layout version is required.";
+
     public static IEndpointRouteBuilder MapOrdersExportLayoutEndpoints(this IEndpointRouteBuilder endpoints)
     {
         var group = endpoints
@@ -57,12 +59,7 @@ public static class OrdersExportLayoutEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        if (!TryParseVersion(httpContext.Request.Headers.IfMatch, out var expectedVersion))
-        {
-            throw new PreconditionRequiredException(
-                "precondition.if_match_required",
-                "A valid If-Match header containing the loaded layout version is required.");
-        }
+        var expectedVersion = QuotationsPreconditions.RequireVersion(httpContext, IfMatchRequired);
 
         // Columns nula viaja nula: es el validador el que la rechaza con errors.Columns.
         var layout = await dispatcher.SendAsync(
@@ -100,26 +97,6 @@ public static class OrdersExportLayoutEndpoints
             layout.SheetName,
             layout.DefaultSheetName,
             layout.IncludePhoneDialCode));
-    }
-
-    // Copia de OrderEndpoints.TryParseVersion (mismo proyecto, privado allá): acepta "3", 3 y
-    // W/"3" (Review Focus 2).
-    private static bool TryParseVersion(string? etag, out long version)
-    {
-        version = 0;
-        if (string.IsNullOrWhiteSpace(etag))
-        {
-            return false;
-        }
-
-        var normalized = etag.Trim();
-        if (normalized.StartsWith("W/", StringComparison.OrdinalIgnoreCase))
-        {
-            normalized = normalized[2..].Trim();
-        }
-
-        normalized = normalized.Trim('"');
-        return long.TryParse(normalized, out version) && version > 0;
     }
 }
 

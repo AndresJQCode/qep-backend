@@ -2,11 +2,13 @@ using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Store.Application;
 using Modules.Store.Domain;
 using Modules.Store.Infrastructure.Persistence;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Store.IntegrationTests.StoreApiHarness;
 
 namespace Modules.Store.IntegrationTests;
@@ -89,8 +91,22 @@ public sealed class StorePersistenceTests
             Caller,
             Now);
 
+    /// <summary>Guardar una tienda toma el candado de la empresa de cada cuenta de cobro y exige que exista en el tenant
+    /// (<c>StoreUnitOfWork</c>, 7863a8803): las pruebas que inventaban el id de la empresa la siembran antes.</summary>
+    private static async Task SeedCompaniesOfAsync(QepApiFactory factory, OnlineStore store)
+    {
+        var connectionString = factory.Services
+            .GetRequiredService<IConfiguration>()
+            .GetConnectionString("QepDatabase")!;
+        foreach (var companyId in store.Currencies.Select(c => c.BillingAccount.CompanyId).Distinct())
+        {
+            await CompanySeed.InsertAsync(connectionString, store.TenantId, companyId);
+        }
+    }
+
     private static async Task SaveStoreAsync(QepApiFactory factory, OnlineStore store)
     {
+        await SeedCompaniesOfAsync(factory, store);
         await using var scope = factory.Services.CreateAsyncScope();
         scope.ServiceProvider.GetRequiredService<IOnlineStoreRepository>().Add(store);
         await scope.ServiceProvider.GetRequiredService<IStoreUnitOfWork>().SaveChangesAsync(Ct);
@@ -244,6 +260,48 @@ public sealed class StorePersistenceTests
         await InsertBareStoreAsync(factory, Tenant);
 
         Assert.True((await ReloadStoreAsync(factory, Tenant)).CheckoutFields.EmailRequired);
+    }
+
+    // Spec 2026-12-14 (documento opcional): mismo riesgo que el correo, en su propia columna.
+    [Fact]
+    public async Task CheckoutDocumentRoundTripsAndANewStoreSavesFalse()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+
+        await SaveStoreAsync(
+            factory,
+            ConfiguredStore(
+                Tenant,
+                currencies: [],
+                primaryCurrency: null,
+                checkoutFields: new StoreCheckoutFields(true, DocumentRequired: false)));
+
+        Assert.False((await ReloadStoreAsync(factory, Tenant)).CheckoutFields.DocumentRequired);
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var store = await scope.ServiceProvider.GetRequiredService<IOnlineStoreRepository>().FindAsync(Tenant, Ct);
+            Configure(store!, currencies: [], primaryCurrency: null, checkoutFields: new StoreCheckoutFields(true, true));
+            await scope.ServiceProvider.GetRequiredService<IStoreUnitOfWork>().SaveChangesAsync(Ct);
+        }
+
+        var reloaded = await ReloadStoreAsync(factory, Tenant);
+        Assert.True(reloaded.CheckoutFields.DocumentRequired);
+        Assert.True(reloaded.CheckoutFields.EmailRequired);
+    }
+
+    [Fact]
+    public async Task APreExistingStoreRowRequiresTheDocument()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+
+        await InsertBareStoreAsync(factory, Tenant);
+
+        Assert.True((await ReloadStoreAsync(factory, Tenant)).CheckoutFields.DocumentRequired);
     }
 
     [Fact]
@@ -425,6 +483,7 @@ public sealed class StorePersistenceTests
         {
             var store = await scope.ServiceProvider.GetRequiredService<IOnlineStoreRepository>().FindAsync(Tenant, Ct);
             Configure(store!, currencies: [Currency("EUR", "Banco C", "C-333")], primaryCurrency: "EUR");
+            await SeedCompaniesOfAsync(factory, store!);
             await scope.ServiceProvider.GetRequiredService<IStoreUnitOfWork>().SaveChangesAsync(Ct);
         }
 
@@ -469,7 +528,9 @@ public sealed class StorePersistenceTests
 
         await using var scope = factory.Services.CreateAsyncScope();
         await SaveStoreAsync(factory, ConfiguredStore(Tenant, slug: "acme"));
-        scope.ServiceProvider.GetRequiredService<IOnlineStoreRepository>().Add(ConfiguredStore(Tenant, slug: "acme-2"));
+        var second = ConfiguredStore(Tenant, slug: "acme-2");
+        await SeedCompaniesOfAsync(factory, second);
+        scope.ServiceProvider.GetRequiredService<IOnlineStoreRepository>().Add(second);
         var exception = await Assert.ThrowsAsync<RequestConcurrencyException>(
             () => scope.ServiceProvider.GetRequiredService<IStoreUnitOfWork>().SaveChangesAsync(Ct));
 
@@ -486,7 +547,9 @@ public sealed class StorePersistenceTests
         await SaveStoreAsync(factory, ConfiguredStore(Tenant, slug: "acme"));
 
         await using var scope = factory.Services.CreateAsyncScope();
-        scope.ServiceProvider.GetRequiredService<IOnlineStoreRepository>().Add(ConfiguredStore(OtherTenant, slug: "acme"));
+        var other = ConfiguredStore(OtherTenant, slug: "acme");
+        await SeedCompaniesOfAsync(factory, other);
+        scope.ServiceProvider.GetRequiredService<IOnlineStoreRepository>().Add(other);
         var exception = await Assert.ThrowsAsync<ResourceConflictException>(
             () => scope.ServiceProvider.GetRequiredService<IStoreUnitOfWork>().SaveChangesAsync(Ct));
 

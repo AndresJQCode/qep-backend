@@ -86,7 +86,6 @@ internal sealed class CoordinadoraOrderSource(IExternalOrderShipping shipping) :
         new(
             order.OrderId,
             order.OrderNumber,
-            order.Today,
             order.IsCancelled,
             order.IsStorePickup,
             order.RequiresShipping,

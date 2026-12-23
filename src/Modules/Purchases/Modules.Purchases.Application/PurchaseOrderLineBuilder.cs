@@ -21,7 +21,8 @@ public sealed record PurchaseOrderLineBuild(
 /// total distinto del que el alta guarda.
 /// <para>Mayorista fase 3: con un proveedor vinculado (<see cref="PurchasesSupplierRef.LinkedTenantId"/>) las variantes son del
 /// mayorista y el precio sale de su lista (<see cref="IWholesaleCatalog"/>, que verifica la relación); la moneda y el costo del
-/// cuerpo se ignoran (D-11) y el costo guardado es la lista sin IVA (D-9).</para>
+/// cuerpo se ignoran (D-11) y el costo guardado es la lista sin IVA (D-9). Los importes no salen de ese costo sino del precio
+/// de lista con IVA, con la cuenta del pedido del mayorista (spec 2026-12-17, <see cref="PurchaseOrderMath.Line"/>).</para>
 /// </summary>
 public sealed class PurchaseOrderLineBuilder(
     IPurchasesSupplierLookup suppliers,
@@ -63,10 +64,45 @@ public sealed class PurchaseOrderLineBuilder(
             throw new PurchasesDomainException(PurchasesErrorCodes.Empty, "A purchase order needs at least one line.");
         }
 
+        // Spec 2026-12-18 (R4): el envío y las retenciones de una vinculada vienen sólo de la aprobación del mayorista (rama 1).
+        if (wholesalerTenantId is not null)
+        {
+            EnsureNoWrittenCharges(command);
+        }
+
         return wholesalerTenantId is { } wholesaler
             ? await BuildLinkedAsync(tenantId, wholesaler, lines, cancellationToken)
             : new PurchaseOrderLineBuild(command.Currency, null, await BuildExternalAsync(tenantId, lines, cancellationToken));
     }
+
+    /// <summary>R4: el 422 de una orden vinculada con <c>freight</c> o <c>withholdings</c> en el cuerpo, con el mapa <c>errors</c>.</summary>
+    public const string LinkedFreightMessage =
+        "Freight is only written on an order to an external supplier; a linked order receives it from the wholesaler's approval.";
+
+    public const string LinkedWithholdingsMessage =
+        "Withholdings are only written on an order to an external supplier; a linked order receives them from the wholesaler's approval.";
+
+    private static void EnsureNoWrittenCharges(IPurchaseOrderWriteCommand command)
+    {
+        var failures = new List<ValidationFailure>();
+        if (command.Freight is not null)
+        {
+            failures.Add(new ValidationFailure("Freight", LinkedFreightMessage));
+        }
+
+        if (command.Withholdings is { Count: > 0 })
+        {
+            failures.Add(new ValidationFailure("Withholdings", LinkedWithholdingsMessage));
+        }
+
+        if (failures.Count > 0)
+        {
+            throw new ValidationException(failures);
+        }
+    }
+
+    internal static PurchasesDomainException LineNotInCatalog(Guid variantId) =>
+        new(PurchasesErrorCodes.LineNotInCatalog, $"Variant '{variantId}' is not in the catalog.");
 
     internal static PurchasesDomainException SupplierInactive() =>
         new(PurchasesErrorCodes.SupplierInactive, "The supplier is inactive.");
@@ -93,8 +129,7 @@ public sealed class PurchaseOrderLineBuilder(
         {
             if (!variants.TryGetValue(line.VariantId, out var variant))
             {
-                throw new PurchasesDomainException(
-                    PurchasesErrorCodes.LineNotInCatalog, $"Variant '{line.VariantId}' is not in the catalog.");
+                throw LineNotInCatalog(line.VariantId);
             }
 
             drafts.Add(new PurchaseOrderLineDraft(

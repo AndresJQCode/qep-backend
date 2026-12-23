@@ -43,6 +43,8 @@ public sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> options)
 
     public DbSet<ChannelPriceList> ChannelPriceLists => Set<ChannelPriceList>();
 
+    internal DbSet<BasePriceListSeed> BasePriceListSeeds => Set<BasePriceListSeed>();
+
     /// <summary>La llave del índice único del nombre de una lista: <c>lower(name)</c>, calculada por la base.</summary>
     internal const string PriceListNormalizedName = "NormalizedName";
 
@@ -114,6 +116,15 @@ public sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> options)
         list.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
         list.HasIndex(nameof(PriceList.TenantId), PriceListNormalizedName).IsUnique().HasDatabaseName(PriceListNameIndex);
 
+        // Una fila por tenant ya sembrado con «Lista base» (spec 2026-12-22, tarjeta 596). Sin FK: el tenant vive en otro módulo.
+        var seed = modelBuilder.Entity<BasePriceListSeed>();
+        seed.ToTable("base_price_list_seeds", "catalog");
+        seed.HasKey(value => value.TenantId).HasName("PK_base_price_list_seeds");
+        seed.Property(value => value.TenantId)
+            .HasColumnName("tenant_id")
+            .ValueGeneratedNever();
+        seed.Property(value => value.SeededAt).HasColumnName("seeded_at");
+
         var item = modelBuilder.Entity<PriceListOverride>();
         item.ToTable("price_list_overrides", "catalog", table =>
             table.HasCheckConstraint("CK_price_list_overrides_amount_positive", "amount > 0"));
@@ -168,6 +179,15 @@ public sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> options)
         product.Property(value => value.VisibleInStore)
             .HasColumnName("visible_in_store")
             .HasDefaultValue(false);
+        // Maneja inventario (spec 2026-12-15). Default de base true: es lo que son los productos de
+        // antes y lo que toma el INSERT de un pod viejo. Sin ValueGeneratedNever, EF omite el false
+        // (el default CLR) y la base guarda true.
+        product.Property(value => value.TracksInventory)
+            .HasField("_tracksInventory")
+            .UsePropertyAccessMode(PropertyAccessMode.Field)
+            .HasColumnName("tracks_inventory")
+            .HasDefaultValue(true)
+            .ValueGeneratedNever();
         // Productos desde Shopify (spec 2026-11-17 §5.4). Nullable: null es un producto propio, que
         // es lo que son todos los de antes de la importación.
         product.Property(value => value.ExternalSource)

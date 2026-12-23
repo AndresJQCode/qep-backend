@@ -7,6 +7,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using Modules.Audit.Domain;
+using Modules.Audit.Infrastructure.Persistence;
 using Modules.Quotations.Domain;
 
 namespace Modules.Quotations.Infrastructure.Persistence;
@@ -21,6 +23,10 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
     internal DbSet<QuotationItem> QuotationItems => Set<QuotationItem>();
 
     internal DbSet<QuotationParty> QuotationParties => Set<QuotationParty>();
+
+    internal DbSet<ProjectQuotationComment> ProjectQuotationComments => Set<ProjectQuotationComment>();
+
+    internal DbSet<ProjectApprovalLink> ProjectApprovalLinks => Set<ProjectApprovalLink>();
 
     internal DbSet<QuotationNumberCounter> QuotationNumberCounters => Set<QuotationNumberCounter>();
 
@@ -39,6 +45,9 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
     internal DbSet<OrderNumberCounter> OrderNumberCounters => Set<OrderNumberCounter>();
 
     internal DbSet<QuotationPdf> QuotationPdfs => Set<QuotationPdf>();
+
+    // Proyección de escritura de audit.entries (ExcludeFromMigrations): el módulo Audit es dueño de la tabla. Tarjeta 604, D-2.
+    internal DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
 
     internal DbSet<QuotationsOutboxMessage> Outbox => Set<QuotationsOutboxMessage>();
 
@@ -64,10 +73,13 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        AuditDbContext.ConfigureEntry(modelBuilder, ownsTable: false);
         ConfigureQuotation(modelBuilder);
         ConfigureQuotationItem(modelBuilder);
         ConfigureQuotationParty(modelBuilder);
         ConfigureQuotationHistoryEntry(modelBuilder);
+        ConfigureProjectQuotationComment(modelBuilder);
+        ConfigureProjectApprovalLink(modelBuilder);
         ConfigureQuotationPdf(modelBuilder);
         ConfigureQuotationNumberCounter(modelBuilder);
         ConfigureDocumentNumberingFormat(modelBuilder);
@@ -112,6 +124,8 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
             table.HasCheckConstraint("CK_quotations_kind", DocumentKindCheck);
             table.HasCheckConstraint(
                 "CK_quotations_project_pricing_mode", "project_pricing_mode IN ('Global','PerPhase')");
+            table.HasCheckConstraint(
+                "CK_quotations_project_stage", "project_stage IN ('Estimating','Pricing','Ready')");
         });
         quotation.HasKey(value => value.Id);
         quotation.Property(value => value.Id)
@@ -138,6 +152,7 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
         quotation.Property(value => value.ProjectPricingMode)
             .HasColumnName("project_pricing_mode")
             .HasConversion<string>();
+        ConfigureProjectPlan(quotation);
         quotation.Property(value => value.GlobalScaleFloor)
             .HasColumnName("global_scale_floor");
         quotation.Property(value => value.CreatedAt).HasColumnName("created_at");
@@ -205,6 +220,7 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
                 value => value.HasValue ? new MemberId(value.Value) : null);
         quotation.Property(value => value.UpdatedAt).HasColumnName("updated_at");
         quotation.Property(value => value.SentAt).HasColumnName("sent_at");
+        quotation.Property(value => value.DeletedAt).HasColumnName("deleted_at");
         quotation.Property(value => value.PdfFileId).HasColumnName("pdf_file_id");
         quotation.Property(value => value.Version)
             .HasColumnName("version")
@@ -392,9 +408,29 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
 
     private const string DocumentKindCheck = "kind IN ('Standard','Project')";
 
-    // El alcance viaja entero y con los modos por nombre. Los derivados (total, completitud) no se guardan.
-    private static readonly JsonSerializerOptions ProjectScopeJson =
+    // El alcance, el plan, el precio y la aprobación viajan enteros y con las enums por nombre. Los derivados (total,
+    // completitud) no se guardan. Un solo serializador para las cuatro columnas jsonb del proyecto.
+    private static readonly JsonSerializerOptions ProjectJson =
         new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
+
+    // Mapeo común de una columna jsonb del proyecto: el valor viaja como JSON (nulo es nulo) y el comparador también va por el
+    // JSON, porque son records con listas y la igualdad por referencia no vería un cambio dentro de ellas. Es el patrón de
+    // RelocationProposalModel.Jsonb de Wms, para propiedades nulas.
+    private static PropertyBuilder<T?> Jsonb<T>(PropertyBuilder<T?> property)
+        where T : class =>
+        property
+            .HasColumnType("jsonb")
+            .HasConversion(
+                new ValueConverter<T?, string?>(
+                    value => value == null ? null : JsonSerializer.Serialize(value, ProjectJson),
+                    json => json == null ? null : JsonSerializer.Deserialize<T>(json, ProjectJson)),
+                new ValueComparer<T?>(
+                    (left, right) => JsonSerializer.Serialize(left, ProjectJson)
+                        == JsonSerializer.Serialize(right, ProjectJson),
+                    value => JsonSerializer.Serialize(value, ProjectJson).GetHashCode(StringComparison.Ordinal),
+                    value => value == null
+                        ? null
+                        : JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(value, ProjectJson), ProjectJson)));
 
     // Spec 2026-11-26 §5: tipo del documento y alcance, igual en quotations y orders. El default de la base es el valor de
     // todo documento de antes y de lo que inserte un pod viejo o un INSERT crudo (expand/contract), y coincide con el
@@ -404,20 +440,44 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
         PropertyBuilder<QuotationKind> kind, PropertyBuilder<ProjectScope?> scope)
     {
         kind.HasColumnName("kind").HasConversion<string>().HasDefaultValue(QuotationKind.Standard);
-        scope.HasColumnName("project_scope")
-            .HasColumnType("jsonb")
+        Jsonb(scope.HasColumnName("project_scope"));
+    }
+
+    // Spec 2026-12-15 §2: el plan de una cotización de proyecto con alcance en horas. Foto jsonb (cabecera, etapa y alcance,
+    // enums por nombre) con tres espejos que sólo escribe el agregado: project_stage (discriminador y filtro, con CHECK),
+    // project_name (búsqueda y fila) y project_estimator_id (sonda de usuarios). Todas nulas y sin default: una cotización
+    // de antes, y lo que escriba un pod viejo, no tiene plan. El comparador va por el JSON, como el del alcance.
+    private static void ConfigureProjectPlan(EntityTypeBuilder<Quotation> quotation)
+    {
+        Jsonb(quotation.Property(value => value.ProjectPlan).HasColumnName("project_plan"));
+        // Spec 2026-12-15 de precio, D-1: el precio del líder va en su propia columna jsonb, nula y sin default, y no dentro de
+        // project_plan: un pod de la rebanada anterior que reescriba el plan no puede perderlo. Mismo conversor y comparador por JSON.
+        Jsonb(quotation.Property(value => value.ProjectPricing).HasColumnName("project_plan_pricing"));
+        // Spec 2026-12-15 de aprobación: la aprobación a mano (fecha, medio, fases aceptadas y los hitos congelados) va en su propia
+        // columna jsonb, nula y sin default, por el mismo motivo que el precio: ReassignEstimator reescribe project_plan «en cualquier
+        // estado», y un pod anterior que lo haga sobre una aprobada perdería la aprobación si viviera dentro del plan. Una columna que
+        // el pod viejo no mapea, EF no la toca al guardar. Mismo conversor y comparador por JSON.
+        Jsonb(quotation.Property(value => value.ProjectApproval).HasColumnName("project_approval"));
+        quotation.Property(value => value.ProjectStage)
+            .HasColumnName("project_stage")
+            .HasConversion<string>();
+        quotation.Property(value => value.ProjectName)
+            .HasColumnName("project_name")
+            .HasMaxLength(ProjectPlanLimits.NameMaxLength);
+        quotation.Property(value => value.ProjectEstimatorId)
+            .HasColumnName("project_estimator_id")
             .HasConversion(
-                new ValueConverter<ProjectScope?, string?>(
-                    value => value == null ? null : JsonSerializer.Serialize(value, ProjectScopeJson),
-                    json => json == null ? null : JsonSerializer.Deserialize<ProjectScope>(json, ProjectScopeJson)),
-                new ValueComparer<ProjectScope?>(
-                    (left, right) => JsonSerializer.Serialize(left, ProjectScopeJson)
-                        == JsonSerializer.Serialize(right, ProjectScopeJson),
-                    value => JsonSerializer.Serialize(value, ProjectScopeJson).GetHashCode(StringComparison.Ordinal),
-                    value => value == null
-                        ? null
-                        : JsonSerializer.Deserialize<ProjectScope>(
-                            JsonSerializer.Serialize(value, ProjectScopeJson), ProjectScopeJson)));
+                id => id.HasValue ? id.Value.Value : (Guid?)null,
+                value => value.HasValue ? new MemberId(value.Value) : null);
+        // Espejo de ProjectPlan.EstimationTaskId (spec 2026-12-15 §2): el consumidor de Soporte busca la cotización por la
+        // tarea. Nula y sin default; el índice único parcial impide que dos cotizaciones compartan tarea.
+        quotation.Property(value => value.ProjectEstimationTaskId).HasColumnName("project_estimation_task_id");
+        quotation.HasIndex(value => new { value.TenantId, value.ProjectEstimationTaskId })
+            .IsUnique()
+            .HasFilter("project_estimation_task_id IS NOT NULL")
+            .HasDatabaseName("IX_quotations_tenant_estimation_task");
+        quotation.Ignore(value => value.HasProjectPlan);
+        quotation.Ignore(value => value.PdfHidesItems);
     }
 
     // Spec 2026-11-18 §3.4: tipo y unidad de la línea, por nombre, text not null. El default de la base es el valor de
@@ -596,6 +656,88 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
             .WithMany()
             .HasForeignKey(value => value.QuotationId)
             .OnDelete(DeleteBehavior.Cascade);
+    }
+
+    // Spec 2026-12-15 §2 (D-14): los comentarios del hilo de una cotización con plan y sus archivos, dos tablas que sólo se insertan
+    // (calco de ConfigureTicketNote de Soporte). La cotización los lleva en cascada; el autor es una referencia blanda a una
+    // membresía (la sonda de usuarios lo cubre, QuotationUserReferenceProbe). El archivo es una referencia blanda a
+    // storage.file_resources (otro esquema, sin FK): guarda la foto del nombre, el tipo y el tamaño, y un único sobre file_id impide
+    // que un archivo esté en dos comentarios (QuotationsUnitOfWork lo traduce por nombre de índice).
+    internal const string CommentFileIndex = "IX_project_quotation_comment_files_file";
+
+    private static void ConfigureProjectQuotationComment(ModelBuilder modelBuilder)
+    {
+        var comment = modelBuilder.Entity<ProjectQuotationComment>();
+        comment.ToTable("project_quotation_comments", "quotations");
+        comment.HasKey(value => value.Id).HasName("PK_project_quotation_comments");
+        comment.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        comment.Property(value => value.TenantId).HasColumnName("tenant_id");
+        comment.Property(value => value.QuotationId)
+            .HasColumnName("quotation_id")
+            .HasConversion(id => id.Value, value => new QuotationId(value));
+        comment.Property(value => value.AuthorMemberId).HasColumnName("author_member_id");
+        comment.Property(value => value.Text).HasColumnName("text").HasMaxLength(ProjectPlanLimits.CommentTextMaxLength);
+        comment.Property(value => value.CreatedAt).HasColumnName("created_at");
+        comment.HasOne<Quotation>()
+            .WithMany()
+            .HasForeignKey(value => value.QuotationId)
+            .OnDelete(DeleteBehavior.Cascade);
+        comment.HasMany(value => value.Files)
+            .WithOne()
+            .HasForeignKey(file => file.CommentId)
+            .OnDelete(DeleteBehavior.Cascade);
+        comment.Navigation(value => value.Files).UsePropertyAccessMode(PropertyAccessMode.Field);
+        comment.HasIndex(value => new { value.TenantId, value.QuotationId, value.CreatedAt, value.Id })
+            .IsDescending(false, false, true, true)
+            .HasDatabaseName("IX_project_quotation_comments_tenant_quotation_created");
+        // Para QuotationUserReferenceProbe, que busca sólo por la membresía.
+        comment.HasIndex(value => value.AuthorMemberId).HasDatabaseName("IX_project_quotation_comments_author");
+
+        var file = modelBuilder.Entity<ProjectQuotationCommentFile>();
+        file.ToTable("project_quotation_comment_files", "quotations", table =>
+        {
+            table.HasCheckConstraint("CK_project_quotation_comment_files_size", "size_bytes > 0");
+            table.HasCheckConstraint(
+                "CK_project_quotation_comment_files_position",
+                $"position BETWEEN 0 AND {ProjectPlanLimits.CommentMaxFiles - 1}");
+        });
+        file.HasKey(value => new { value.CommentId, value.FileId });
+        file.Property(value => value.CommentId).HasColumnName("comment_id");
+        file.Property(value => value.FileId).HasColumnName("file_id");
+        file.Property(value => value.Position).HasColumnName("position");
+        file.Property(value => value.FileName)
+            .HasColumnName("file_name")
+            .HasMaxLength(ProjectCommentAttachmentRules.NameMaxLength);
+        file.Property(value => value.MimeType)
+            .HasColumnName("mime_type")
+            .HasMaxLength(ProjectCommentAttachmentRules.MimeTypeMaxLength);
+        file.Property(value => value.SizeBytes).HasColumnName("size_bytes");
+        file.HasIndex(value => value.FileId).IsUnique().HasDatabaseName(CommentFileIndex);
+    }
+
+    // Spec 2026-12-15 de envío, D-9: el enlace de aprobación guarda sólo el hash del token; sin columna de IP ni de navegador.
+    private static void ConfigureProjectApprovalLink(ModelBuilder modelBuilder)
+    {
+        var link = modelBuilder.Entity<ProjectApprovalLink>();
+        link.ToTable("project_approval_links", "quotations");
+        link.HasKey(value => value.Id).HasName("PK_project_approval_links");
+        link.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        link.Property(value => value.TenantId).HasColumnName("tenant_id");
+        link.Property(value => value.QuotationId)
+            .HasColumnName("quotation_id")
+            .HasConversion(id => id.Value, value => new QuotationId(value));
+        link.Property(value => value.TokenHash).HasColumnName("token_hash");
+        link.Property(value => value.QuotationVersion).HasColumnName("quotation_version");
+        link.Property(value => value.CreatedAt).HasColumnName("created_at");
+        link.Property(value => value.RevokedAt).HasColumnName("revoked_at");
+        link.Property(value => value.ApprovedAt).HasColumnName("approved_at");
+        link.HasOne<Quotation>()
+            .WithMany()
+            .HasForeignKey(value => value.QuotationId)
+            .OnDelete(DeleteBehavior.Cascade);
+        link.HasIndex(value => value.TokenHash).IsUnique().HasDatabaseName("IX_project_approval_links_token_hash");
+        link.HasIndex(value => new { value.TenantId, value.QuotationId })
+            .HasDatabaseName("IX_project_approval_links_tenant_quotation");
     }
 
     /// <summary>

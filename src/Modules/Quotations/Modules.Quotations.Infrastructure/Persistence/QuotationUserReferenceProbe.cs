@@ -18,7 +18,9 @@ namespace Modules.Quotations.Infrastructure.Persistence;
 /// <c>quotation_history.member_id</c>; <c>orders.advisor_id</c>, <c>orders.converted_by</c>,
 /// <c>orders.paid_marked_by</c>, <c>orders.prepared_by</c>, <c>orders.archived_by</c>, <c>orders.cancelled_by</c>
 /// y <c>orders.invoiced_by</c>;
-/// <c>order_history.member_id</c>; y <c>order_payment_proofs.uploaded_by</c>. Desde el spec
+/// <c>order_history.member_id</c>; <c>order_payment_proofs.uploaded_by</c>; y, desde el spec 2026-12-15, el estimador de una
+/// cotización con plan (<c>quotations.project_estimator_id</c>) y el autor de un comentario
+/// (<c>project_quotation_comments.author_member_id</c>). Desde el spec
 /// 2026-10-15 el pedido tiene asesor e historial propios: un pedido manual o de una integración
 /// referencia a su asesor sin pasar por una cotización, y quien edita un pedido pendiente sólo
 /// queda en su historial. Una columna nueva con <see cref="MemberId"/> tiene que
@@ -45,7 +47,11 @@ internal sealed class QuotationUserReferenceProbe(
             if (await dbContext.Quotations.AnyAsync(
                     quotation => quotation.AdvisorId == member ||
                         quotation.CreatedBy == member ||
-                        quotation.UpdatedBy == member,
+                        quotation.UpdatedBy == member ||
+                        quotation.ProjectEstimatorId == member,
+                    cancellationToken) ||
+                await dbContext.ProjectQuotationComments.AnyAsync(
+                    comment => comment.AuthorMemberId == member.Value,
                     cancellationToken) ||
                 await dbContext.QuotationHistoryEntries.AnyAsync(
                     entry => entry.MemberId == member,

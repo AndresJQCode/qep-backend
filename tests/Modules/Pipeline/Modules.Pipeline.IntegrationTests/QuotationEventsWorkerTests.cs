@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -6,6 +7,7 @@ using Modules.Pipeline.Application;
 using Modules.Pipeline.Domain;
 using Modules.Pipeline.Infrastructure.Messaging;
 using Modules.Pipeline.Infrastructure.Persistence;
+using Qep.Testing;
 using static Modules.Pipeline.IntegrationTests.PipelineApiHarness;
 
 namespace Modules.Pipeline.IntegrationTests;
@@ -16,6 +18,8 @@ public sealed class QuotationEventsWorkerTests
 {
     private const string Sent = "quotations.quotation.sent.v1";
     private const string Converted = "quotations.quotation.converted.v1";
+    private const string Deleted = "quotations.quotation.deleted.v1";
+    private const string ProjectApproved = "quotations.project-quotation.approved.v1";
     private const string OrderCreated = "quotations.order.created.v1";
     private const string Cancelled = "quotations.order.cancelled.v1";
 
@@ -80,6 +84,96 @@ public sealed class QuotationEventsWorkerTests
             "SELECT count(*) FROM pipeline.deal_stage_history WHERE tenant_id = @t AND actor_kind = 'System'", ("t", tenant.TenantId)));
         Assert.Equal(1L, await CountAsync(connectionString,
             "SELECT count(*) FROM audit.entries WHERE tenant_id = @t AND action = 'pipeline.deal.reopened' AND actor_type = 'System'", ("t", tenant.TenantId)));
+    }
+
+    // Spec 2026-12-15 de aprobación (CA-3): una cotización de proyecto aprobada a mano gana el negocio sin pedido. La foto queda
+    // Approved (el CHECK la admite), el mensaje queda procesado y el detalle del negocio la muestra sin pedido.
+    [Fact]
+    public async Task AnApprovedProjectQuotationWinsItsDealThroughTheWorker()
+    {
+        await using var lease = await RentAsync();
+        var connectionString = lease.Database.GetConnectionString();
+        var factory = lease.Factory;
+        var tenant = await RegisterTenantAsync(factory);
+        await EnablePipelineAsync(connectionString, tenant.TenantId);
+        var (customerId, _) = await SeedCustomerAsync(factory, tenant.TenantId, "Laura");
+        var advisorId = await OwnerMembershipIdAsync(connectionString, tenant);
+        var quotationId = Guid.CreateVersion7();
+
+        await InsertOutboxAsync(connectionString, ProjectApproved, new
+        {
+            tenantId = tenant.TenantId,
+            quotationId,
+            quotationNumber = "COT-0001",
+            clientId = customerId,
+            advisorMemberId = advisorId,
+            total = 78_830_000m,
+            currency = "COP",
+            occurredAt = DateTimeOffset.UtcNow,
+        });
+        await DrainQuotationEventsAsync(factory);
+
+        Assert.Equal("Ganado", await StageOfAsync(connectionString, tenant.TenantId, customerId));
+        Assert.Equal(1L, await CountAsync(connectionString,
+            "SELECT count(*) FROM pipeline.deal_quotations WHERE tenant_id = @t AND quotation_id = @q AND status = 'Approved' AND order_id IS NULL AND deal_id IS NOT NULL",
+            ("t", tenant.TenantId), ("q", quotationId)));
+        Assert.Equal(1L, await CountAsync(connectionString,
+            "SELECT count(*) FROM pipeline.inbox_messages WHERE consumer = 'pipeline.quotation-events' AND processed_at IS NOT NULL"));
+        Assert.Equal(1L, await CountAsync(connectionString,
+            "SELECT count(*) FROM audit.entries WHERE tenant_id = @t AND action = 'pipeline.deal.won' AND actor_type = 'System'", ("t", tenant.TenantId)));
+        var dealId = await ScalarAsync<Guid>(connectionString,
+            "SELECT id FROM pipeline.deals WHERE tenant_id = @t AND customer_id = @c", ("t", tenant.TenantId), ("c", customerId));
+        using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"{PipelineUrl(tenant.TenantId)}/deals/{dealId}");
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+        await ApiEvidence.WriteAsync("pipeline_deal_won_by_approved_quotation.json", request, null, response);
+        Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
+        var detail = (await response.Content.ReadFromJsonAsync<DealDetailDto>(TestContext.Current.CancellationToken))!;
+        Assert.Equal(("Won", (decimal?)78_830_000m), (detail.StageKind, detail.Amount));
+        var linked = Assert.Single(detail.Quotations);
+        Assert.Equal((quotationId, "Approved", (Guid?)null, false), (linked.QuotationId, linked.Status, linked.OrderId, linked.OrderCancelled));
+    }
+
+    // Tarjeta 604: eliminar una cotización por el outbox. El negocio queda (sin etapa nueva ni monto distinto), sin la cotización ni como
+    // principal ni como candidata a enlazar; entregar el mismo evento otra vez no cambia nada.
+    [Fact]
+    public async Task ADeletedQuotationLeavesItsDealThroughTheWorker()
+    {
+        await using var lease = await RentAsync();
+        var connectionString = lease.Database.GetConnectionString();
+        var factory = lease.Factory;
+        var tenant = await RegisterTenantAsync(factory);
+        await EnablePipelineAsync(connectionString, tenant.TenantId);
+        var (customerId, _) = await SeedCustomerAsync(factory, tenant.TenantId, "Laura");
+        var quotationId = Guid.CreateVersion7();
+        await InsertOutboxAsync(connectionString, Sent, SentPayload(tenant.TenantId, quotationId, customerId, 1_500m));
+        await DrainQuotationEventsAsync(factory);
+        Assert.Equal("Cotizado", await StageOfAsync(connectionString, tenant.TenantId, customerId));
+        var dealId = await ScalarAsync<Guid>(connectionString,
+            "SELECT id FROM pipeline.deals WHERE tenant_id = @t AND customer_id = @c", ("t", tenant.TenantId), ("c", customerId));
+
+        await InsertOutboxAsync(connectionString, Deleted, new { tenantId = tenant.TenantId, quotationId, occurredAt = DateTimeOffset.UtcNow });
+        await DrainQuotationEventsAsync(factory);
+        var inboxAfterFirst = await CountAsync(connectionString,
+            "SELECT count(*) FROM pipeline.inbox_messages WHERE consumer = 'pipeline.quotation-events' AND processed_at IS NOT NULL");
+        var auditAfterFirst = await CountAsync(connectionString,
+            "SELECT count(*) FROM audit.entries WHERE tenant_id = @t AND action = 'pipeline.deal.quotation_unlinked'", ("t", tenant.TenantId));
+        await DrainQuotationEventsAsync(factory);
+
+        using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
+        using var response = await client.GetAsync($"{PipelineUrl(tenant.TenantId)}/deals/{dealId}", TestContext.Current.CancellationToken);
+        Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
+        var detail = (await response.Content.ReadFromJsonAsync<DealDetailDto>(TestContext.Current.CancellationToken))!;
+        Assert.Empty(detail.Quotations);
+        Assert.Empty(detail.UnlinkedCustomerQuotations);
+        Assert.Null(detail.PrimaryQuotationId);
+        Assert.Equal(("Cotizado", (decimal?)1_500m), (detail.StageName, detail.Amount));
+        Assert.Equal(2L, inboxAfterFirst);
+        Assert.Equal(1L, auditAfterFirst);
+        Assert.Equal(0L, await CountAsync(connectionString,
+            "SELECT count(*) FROM pipeline.deal_quotations WHERE tenant_id = @t AND quotation_id = @q", ("t", tenant.TenantId), ("q", quotationId)));
+        Assert.Equal(inboxAfterFirst, await CountAsync(connectionString,
+            "SELECT count(*) FROM pipeline.inbox_messages WHERE consumer = 'pipeline.quotation-events' AND processed_at IS NOT NULL"));
     }
 
     // Spec 2026-10-15 §7: un pedido sin cotización crea el negocio ganado con su foto, y su anulación lo reabre.
