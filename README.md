@@ -4552,15 +4552,16 @@ con otras aplicaciones de QCode: no conoce la cotización, así que el markup vi
 cuerpo de cada request. Todo `POST {BaseUrl}/pdf` sale por **un solo cliente**, `IQCodePdfClient`
 (`BuildingBlocks.Application.Pdf`), que implementa `QCodePdfClient` (`BuildingBlocks.Infrastructure.Pdf`) sobre un cliente HTTP nombrado
 (`qcode-pdf`: sin redirecciones, sin los loggers de `HttpClient`, que escribirían la clave de `X-Api-Key`). Cada módulo conserva su
-puerto y su adaptador (`QCodePdfRenderer` de Cotizaciones, `SupportPdfRenderer`, `PurchaseOrderPdfRenderer` y `WmsPdfGateway`), que sólo
+puerto y su adaptador (`QCodePdfRenderer` de Cotizaciones, `SupportPdfRenderer`, `PurchaseOrderPdfRenderer`, `WmsPdfGateway` y
+`ProjectsPdfGateway`), que sólo
 arma la plantilla, los datos, el nombre del archivo, el logo, el destino (su sección de configuración) y el código de falla.
 
 **Una sola política de error.** Respuesta no 2xx, red caída, tiempo agotado y PDF vacío son una `UpstreamServiceException` con el código
 del módulo (`quotation.pdf.render_failed`, `support.reply.document_render_failed`, `purchases.order.pdf_render_failed`,
-`wms.label.render_failed`), que `ApiExceptionHandler` responde **502**. El `detail` es uno de cuatro textos fijos
+`wms.label.render_failed`, `projects.pre_invoice.pdf_render_failed`), que `ApiExceptionHandler` responde **502**. El `detail` es uno de cuatro textos fijos
 (`qcode-pdf responded <status>.`, `qcode-pdf could not be reached.`, `qcode-pdf did not answer before the timeout.`,
 `qcode-pdf returned an empty document.`): nunca el host ni el cuerpo `{error, details}` del compilador, que no se lee. Sin reintentos
-automáticos. El tope de cada llamada es el de cada módulo: 30 s en Cotizaciones y Bodegas, y `Support:Pdf:TimeoutSeconds` /
+automáticos. El tope de cada llamada es el de cada módulo: 30 s en Cotizaciones, Bodegas y Proyectos, y `Support:Pdf:TimeoutSeconds` /
 `Purchases:Pdf:TimeoutSeconds` en los otros dos. Una cancelación del llamador sigue siendo cancelación.
 
 | Clave                      | Manifiesto                                           | Token del pipeline        |
@@ -4586,6 +4587,9 @@ La respuesta formal de Soporte (fase 4b) usa `Support:Pdf` y `SupportPdfRenderer
 (`GET …/purchases/orders/{id}/pdf`) usa `Purchases:Pdf` (`TimeoutSeconds` por defecto 30), `PurchaseOrderPdfRenderer` y la plantilla
 `purchase-order.typ` incrustada. Si `qcode-pdf` no devuelve el PDF de compras, la respuesta es `502 purchases.order.pdf_render_failed`,
 sin el cuerpo del servicio.
+
+Proyectos (la [prefactura](#pdf-de-la-prefactura-tarjeta-660)) no tiene sección propia: `ProjectsPdfGateway`, en Bootstrapper, usa
+`Quotations:Pdf`, como Bodegas.
 
 **Sin la API key el pod no arranca en producción.** A diferencia de WhatsApp, acá no hay
 fallback: `qcode-pdf` respondería 401 y todo envío moriría con `quotation.pdf.render_failed` (502).
@@ -8245,6 +8249,17 @@ avisos ni eventos nuevos.
 **Migración `AddProjectPreInvoices`:** aditiva. Nadie puede activar la opción hasta que haya pods nuevos; si se activa durante el despliegue, un pod
 viejo puede marcar un cobro sin prefactura, facturar sin aceptación o anular un cobro dejando su prefactura sin anular (queda cerrada igual). El
 backend se despliega antes que el frontend.
+
+##### PDF de la prefactura (tarjeta 660)
+
+`GET /projects/{id}/charges/{chargeId}/pre-invoice/pdf` (spec `docs/superpowers/specs/2026-12-23-project-pre-invoice-pdf-660-design.md`) pide
+`projects.billing.manage` y responde `200 application/pdf`, con el archivo `Prefactura-{número}.pdf`. Imprime la prefactura de número mayor del
+cobro, **también si ya no es válida** (con cambios pedidos o anulada sale con aviso y marca de agua). Funciona con el proyecto pausado, no genera
+una al descargar, no guarda el PDF, no audita y no cambia la `version` del cobro. Los montos son los del detalle del cobro, el número, la fecha y
+la cuenta los de la prefactura; sin cuenta sale sin el bloque de transferencia y un logo ilegible no bloquea la descarga.
+
+Orden de los errores: `403`, `404 projects.project.not_found`, `404 projects.charge.not_found`, `404 projects.pre_invoice.not_found` (el cobro nunca
+tuvo prefactura) y `502 projects.pre_invoice.pdf_render_failed` (sin el cuerpo del servicio).
 
 ### Soporte
 

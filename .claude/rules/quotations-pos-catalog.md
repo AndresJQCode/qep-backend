@@ -169,7 +169,7 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   Typst 0.13.1 y compila desde 0.15.1 (desplegado 2026-09-20). Desde el 2026-12-11 toda falla de `qcode-pdf` (rechazo, red caída, tiempo
   agotado, PDF vacío) es una `UpstreamServiceException` que sale como **502** y lleva **sólo el status** (`qcode-pdf responded 400.`):
   el cuerpo `{error, details}` ya no viaja al cliente ni se loguea, porque el error del compilador puede repetir el nombre, el NIT o la
-  dirección del cliente. Los cuatro módulos (Cotizaciones, Soporte, Compras y Bodegas) salen por **un solo cliente**,
+  dirección del cliente. Los cinco módulos (Cotizaciones, Soporte, Compras, Bodegas y Proyectos) salen por **un solo cliente**,
   `IQCodePdfClient` en BuildingBlocks: ningún adaptador arma su propio `HttpClient` ni captura errores de transporte, y cada uno
   conserva su código de falla. No hay endpoint de versión (`/health` sólo da
   `{"status":"ok"}`): se le pregunta al compilador haciéndolo fallar, con `#panic("V=" + repr(sys.version))` como `source` (la versión

@@ -4,6 +4,8 @@ paths:
   - "tests/Modules/Projects/**"
   - "src/Modules/Notifications/Modules.Notifications.Infrastructure/InApp/ProjectsInAppConsumer.cs"
   - "src/Bootstrapper/ProjectBillingNoticeRecipients.cs"
+  - "src/Bootstrapper/ProjectsPdfGateway.cs"
+  - "src/Bootstrapper/ProjectsTenantLogo.cs"
 ---
 
 # Proyectos
@@ -182,3 +184,8 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   contador de cobros, contador de prefacturas y filas, y con la opción apagada no se pide número. Todo cambio va por el agregado y sube la `Version`
   del cobro (nunca SQL ni `ExecuteUpdate`), y quien cambie un cobro lo carga con sus prefacturas, o anularlo deja una vigente. La que nació sin
   cuenta (incluida la que se generó mientras alguien la elegía) la completa volver a guardar los ajustes.
+- **El PDF de la prefactura se arma al descargarlo y no calcula montos** (spec `2026-12-23-project-pre-invoice-pdf-660-design.md`, tarjeta 660).
+  Número, estado, fecha y cuenta salen de `ProjectPreInvoice` (sin cuenta no se muestra la de los ajustes); montos, líneas, IVA y empresa del mismo
+  `ProjectChargeDetailComposer` que dibuja la pantalla. **No sumes las líneas:** van sin el anticipo descontado y el cobro ya viene descontado. Un
+  cobro en pesos puede traer centavos y entonces todo el documento va con dos decimales. No viajan al servicio la tarifa, la persona, el
+  comentario del cliente ni el motivo de anulación.
