@@ -36,6 +36,9 @@ internal sealed partial class ProjectsBillingCutWorker(
     [LoggerMessage(Level = LogLevel.Error, Message = "The billing cuts of tenant {TenantId} failed with {ExceptionType}; they are tried again on the next tick.")]
     private static partial void LogTenantFailed(ILogger logger, Guid tenantId, string exceptionType);
 
+    [LoggerMessage(Level = LogLevel.Error, Message = "Drafting the billing cut of project {ProjectId} failed with {ExceptionType}; it is tried again on the next tick.")]
+    private static partial void LogCutFailed(ILogger logger, Guid projectId, string exceptionType);
+
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
         PeriodicLoop.RunAsync(
             PeriodicSchedule.Immediately(
@@ -69,6 +72,13 @@ internal sealed partial class ProjectsBillingCutWorker(
 
     private async Task<int> RunTenantAsync(IServiceProvider services, Guid tenantId, DateTimeOffset now, CancellationToken cancellationToken)
     {
+        // Una empresa que no está activa (suspendida, o el tenant del stub sin fila) no recibe servicio ni se le marca el corte: al reactivarla, la
+        // corrida siguiente recupera el último. El mismo criterio de ProjectsMilestoneDueWorker.
+        if (await services.GetRequiredService<ITenantDirectory>().GetStatusAsync(new TenantId(tenantId), cancellationToken) != TenantStatus.Active)
+        {
+            return 0;
+        }
+
         var feed = services.GetRequiredService<IProjectBillingCutFeed>();
         var reader = services.GetRequiredService<ProjectDueCutReader>();
         var created = 0;
@@ -94,14 +104,28 @@ internal sealed partial class ProjectsBillingCutWorker(
     }
 
     // Un corte en su propio scope y transacción: la marca, el borrador, sus horas, la auditoría y el evento se confirman juntos o ninguno.
+    // El fallo de uno se registra con el id del proyecto y el tipo de la excepción (sin nombres ni montos) y los demás siguen; como su marca no
+    // avanzó, el tick siguiente lo reintenta.
     private async Task<bool> DraftAsync(Guid tenantId, ProjectDueCut due, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        await using var scope = scopeFactory.CreateAsyncScope();
-        var project = await scope.ServiceProvider.GetRequiredService<IProjectRepository>()
-            .FindAsync(tenantId, due.ProjectId, cancellationToken);
-        // Borrado entre la lectura de la página y ahora: no hay nada que cortar.
-        return project is not null
-            && await scope.ServiceProvider.GetRequiredService<ProjectChargeWriter>()
-                .CreateCutDraftAsync(tenantId, project, due, now, cancellationToken);
+        try
+        {
+            await using var scope = scopeFactory.CreateAsyncScope();
+            var project = await scope.ServiceProvider.GetRequiredService<IProjectRepository>()
+                .FindAsync(tenantId, due.ProjectId, cancellationToken);
+            // Borrado entre la lectura de la página y ahora: no hay nada que cortar.
+            return project is not null
+                && await scope.ServiceProvider.GetRequiredService<ProjectChargeWriter>()
+                    .CreateCutDraftAsync(tenantId, project, due, now, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            LogCutFailed(logger, due.ProjectId, exception.GetType().Name);
+            return false;
+        }
     }
 }

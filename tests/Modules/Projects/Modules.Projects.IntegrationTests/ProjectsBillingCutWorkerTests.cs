@@ -322,6 +322,137 @@ public sealed class ProjectsBillingCutWorkerTests
     }
 
     [Fact]
+    public async Task AFailingProjectDoesNotStopTheOthers()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var members = await SeedMembersAsync(factory);
+        var first = await SeedBlankAsync(factory, members);
+        var second = await SeedBlankAsync(factory, members);
+        await LogAsync(factory, members, first, "2027-02-28");
+        await LogAsync(factory, members, second, "2027-02-28");
+        // El alta del que se atiende primero falla en la base: un disparador rechaza el cobro de ese proyecto. Es un borde, no un doble.
+        var failing = new[] { first.Project, second.Project }.Order().First();
+        var healthy = failing == first.Project ? second.Project : first.Project;
+        await ExecuteSqlAsync(
+            factory,
+            $"""
+            CREATE FUNCTION projects.refuse_charge() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'charge refused'; END; $$;
+            CREATE TRIGGER refuse_charge BEFORE INSERT ON projects.project_charges
+                FOR EACH ROW WHEN (NEW.project_id = '{failing}') EXECUTE FUNCTION projects.refuse_charge();
+            """);
+        var logger = new CapturingLogger<ProjectsBillingCutWorker>();
+
+        var created = await ActivatorUtilities.CreateInstance<ProjectsBillingCutWorker>(factory.Services, logger)
+            .RunOnceAsync(Midnight, TestContext.Current.CancellationToken);
+
+        // El otro quedó con su borrador y el que falló se registró con su id y el tipo de la excepción, sin nombres.
+        Assert.Equal(1, created);
+        Assert.Single(await ChargesOfAsync(factory, healthy));
+        Assert.Empty(await ChargesOfAsync(factory, failing));
+        var error = Assert.Single(logger.Errors);
+        Assert.Contains(failing.ToString(), error, StringComparison.Ordinal);
+        Assert.Contains("DbUpdateException", error, StringComparison.Ordinal);
+        Assert.DoesNotContain("Proyecto en blanco", error, StringComparison.Ordinal);
+        Assert.DoesNotContain("Verde Esencial", error, StringComparison.Ordinal);
+
+        // Su marca no avanzó: se reintenta en la corrida siguiente.
+        await ExecuteSqlAsync(factory, "DROP TRIGGER refuse_charge ON projects.project_charges");
+        Assert.Equal(1, await RunAsync(factory, Midnight.AddMinutes(15)));
+        Assert.Single(await ChargesOfAsync(factory, failing));
+        Assert.Equal(2, (await EventsAsync(factory)).Count);
+    }
+
+    [Fact]
+    public async Task ACutWaitsForTheBillingCompany()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var members = await SeedMembersAsync(factory);
+        var blank = await SeedBlankAsync(factory, members, withCompany: false);
+        await LogAsync(factory, members, blank, "2027-02-28");
+
+        Assert.Equal(0, await RunAsync(factory, Midnight));
+        Assert.Empty(await ChargesOfAsync(factory, blank.Project));
+
+        var company = await SeedCompanyAsync(factory, Tenant);
+        using var biller = CreateBillingClient(factory);
+        using var chosen = await SendAsync(
+            biller, HttpMethod.Put, $"{ProjectsUrl()}/{blank.Project}/billing/settings",
+            new { cutDay = (int?)null, billingCompanyId = company, billingAccount = (object?)null }, ifMatch: "\"0\"");
+        Assert.Equal(HttpStatusCode.OK, chosen.StatusCode);
+
+        Assert.Equal(1, await RunAsync(factory, Midnight.AddDays(10)));
+
+        var charge = Assert.Single(await ChargesOfAsync(factory, blank.Project));
+        Assert.Equal(("Draft", "2027-02-01", "2027-02-28"), DraftOf(charge));
+    }
+
+    [Fact]
+    public async Task ASuspendedTenantIsCutWhenItIsActiveAgain()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var members = await SeedMembersAsync(factory);
+        var blank = await SeedBlankAsync(factory, members);
+        await LogAsync(factory, members, blank, "2027-02-28");
+        await ChangeTenantStatusAsync(factory, suspend: true);
+
+        // Suspendida no recibe servicio: ni borrador ni evento. (La API no la atiende: el cobro se mira después de reactivarla.)
+        Assert.Equal(0, await RunAsync(factory, Midnight));
+        Assert.Empty(await EventsAsync(factory));
+
+        await ChangeTenantStatusAsync(factory, suspend: false);
+        Assert.Empty(await ChargesOfAsync(factory, blank.Project));
+        Assert.Equal(1, await RunAsync(factory, Midnight.AddMinutes(15)));
+        Assert.Single(await ChargesOfAsync(factory, blank.Project));
+        Assert.Single(await EventsAsync(factory));
+    }
+
+    private static async Task ChangeTenantStatusAsync(QepApiFactory factory, bool suspend)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var tenancy = scope.ServiceProvider.GetRequiredService<Modules.Tenancy.Infrastructure.Persistence.TenancyDbContext>();
+        var tenant = await tenancy.Tenants.FindAsync(
+            [new Modules.Tenancy.Domain.TenantId(Tenant)], TestContext.Current.CancellationToken);
+        Assert.NotNull(tenant);
+        if (suspend)
+        {
+            tenant.Suspend(Modules.Tenancy.Domain.ChangeReason.Nonpayment, Midnight);
+        }
+        else
+        {
+            tenant.Reactivate(Modules.Tenancy.Domain.ChangeReason.Correction, Midnight);
+        }
+
+        await tenancy.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task ATenantBeingDeletedGetsNoDraft()
+    {
+        var (database, factory) = await OpenAsync(configureServices: TenantDeletionTestSupport.RemoveTenantDeletionWorker);
+        await using var _ = database;
+        using var __ = factory;
+        var members = await SeedMembersAsync(factory);
+        var blank = await SeedBlankAsync(factory, members);
+        await LogAsync(factory, members, blank, "2027-02-28");
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, Tenant);
+
+        Assert.Equal(0, await RunAsync(factory, Midnight));
+
+        Assert.Empty(await EventsAsync(factory));
+        var connectionString = factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var count = new NpgsqlCommand("SELECT count(*) FROM projects.project_charges", connection);
+        Assert.Equal(0L, await count.ExecuteScalarAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task EveryProjectOfTheCompanyIsCutAcrossPages()
     {
         var (database, factory) = await OpenAsync();
