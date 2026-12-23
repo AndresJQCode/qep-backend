@@ -293,19 +293,6 @@ public interface IWholesaleEventPublisher
         int generation,
         string correlationId,
         DateTimeOffset occurredAt);
-
-    /// <summary>
-    /// Spec 2026-11-19 §6: <c>wholesale.distributor-email-changed.v1</c>. Al aceptar quedó el correo de la cuenta en lugar del que
-    /// escribió el mayorista; Notifications avisa a las dos direcciones. Sale en el mismo commit que la aceptación. Sin token.
-    /// </summary>
-    void DistributorEmailChanged(
-        Guid tenantId,
-        Guid distributorId,
-        string previousEmail,
-        string newEmail,
-        string businessName,
-        string correlationId,
-        DateTimeOffset now);
 }
 
 /// <summary>
@@ -367,6 +354,10 @@ public interface IWholesaleMemberDirectory
     /// <summary>Nombres visibles en cualquier estado (sin nombre, el correo); una membresía sin ninguno o que no existe no viene.</summary>
     Task<IReadOnlyDictionary<Guid, string>> FindNamesAsync(
         Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken);
+
+    /// <summary>La cuenta con ese correo (Identity, sin importar mayúsculas ni espacios), o <c>null</c> si no existe. Sirve para
+    /// saber si el correo nuevo de una invitación a medias es el de la cuenta dueña del tenant reservado (D-7).</summary>
+    Task<Guid?> FindUserIdByEmailAsync(string email, CancellationToken cancellationToken);
 }
 
 /// <summary>
