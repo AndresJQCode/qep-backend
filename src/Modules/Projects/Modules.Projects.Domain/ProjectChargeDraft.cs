@@ -81,11 +81,7 @@ public static class ChargeDraftCalculator
 
         var lines = new List<ChargeDraftLine>();
         var unpriceable = new List<UnpriceableHour>();
-        foreach (var hour in hours
-            .OrderBy(hour => hour.Date)
-            .ThenBy(hour => hour.StoryNumber)
-            .ThenBy(hour => hour.MemberId)
-            .ThenBy(hour => hour.EntryId))
+        foreach (var hour in hours)
         {
             var role = rates.RoleOf(hour.MemberId);
             if (role is null)

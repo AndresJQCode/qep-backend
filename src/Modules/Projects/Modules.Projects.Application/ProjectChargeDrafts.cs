@@ -143,11 +143,7 @@ public sealed class ProjectChargeDetailComposer(
             dto,
             charge.Currency,
             company,
-            [.. draft.Lines
-                .OrderBy(line => line.Hour.Date)
-                .ThenBy(line => line.Hour.StoryNumber)
-                .ThenBy(line => NameOf(line.Hour.MemberId), StringComparer.OrdinalIgnoreCase)
-                .ThenBy(line => line.Hour.EntryId)
+            [.. InReadingOrder(draft.Lines, line => line.Hour, NameOf)
                 .Select(line => new ProjectChargeLineDto(
                     line.Hour.EntryId,
                     line.Hour.StoryId,
@@ -169,11 +165,7 @@ public sealed class ProjectChargeDetailComposer(
                     line.Value,
                     true,
                     line.Late))],
-            [.. draft.Unpriceable
-                .OrderBy(hour => hour.Hour.Date)
-                .ThenBy(hour => hour.Hour.StoryNumber)
-                .ThenBy(hour => NameOf(hour.Hour.MemberId), StringComparer.OrdinalIgnoreCase)
-                .ThenBy(hour => hour.Hour.EntryId)
+            [.. InReadingOrder(draft.Unpriceable, hour => hour.Hour, NameOf)
                 .Select(hour => new ProjectChargeUnpriceableDto(
                     hour.Hour.EntryId,
                     hour.Hour.StoryId,
@@ -188,4 +180,12 @@ public sealed class ProjectChargeDetailComposer(
                 phase.EpicId, phase.Name, phase.Estimated, phase.Billed, phase.ThisCharge, phase.Percent, phase.OverEstimate))],
             [.. draft.Taxes.Select(tax => new ProjectChargeTaxDto(tax.TaxPercentage, tax.Base, tax.TaxAmount))]);
     }
+
+    // El orden de las horas del detalle: fecha, historia por número, persona por nombre e id. Sólo aquí: el cálculo no ordena.
+    private static IOrderedEnumerable<T> InReadingOrder<T>(
+        IEnumerable<T> rows, Func<T, ClaimedHour> hourOf, Func<Guid, string> nameOf) =>
+        rows.OrderBy(row => hourOf(row).Date)
+            .ThenBy(row => hourOf(row).StoryNumber)
+            .ThenBy(row => nameOf(hourOf(row).MemberId), StringComparer.OrdinalIgnoreCase)
+            .ThenBy(row => hourOf(row).EntryId);
 }
