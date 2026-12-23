@@ -37,6 +37,9 @@ public sealed record ProjectChargeAmounts(decimal Base, decimal TaxableBase, dec
     public decimal Total => Base + TaxAmount;
 }
 
+/// <summary>La empresa que factura un cobro por horas, tal como se congela al confirmarlo (tarjeta 651).</summary>
+public sealed record ProjectChargeIssuer(Guid CompanyId, string Name, bool ChargesVat);
+
 /// <summary>
 /// Cobro (<c>ProjectCharge</c>): lo que se le cobra al cliente de un proyecto en un momento dado (spec 2026-12-22, tarjeta 633). Vive fuera
 /// del agregado <see cref="Project"/>, como <see cref="TimeEntry"/>: marcar o anular un cobro no sube la versión del proyecto, o cada
@@ -44,7 +47,8 @@ public sealed record ProjectChargeAmounts(decimal Base, decimal TaxableBase, dec
 /// (<see cref="Mark"/>), la del hito anulado sin haberlo cobrado (<see cref="BornVoided"/>) y la del borrador por horas
 /// (<see cref="StartDraft"/>), y cambia con <see cref="Void"/> y, desde la
 /// tarjeta 635, con la factura escrita a mano (<see cref="SetInvoice"/>, <see cref="RemoveInvoice"/>) y el pago (<see cref="SetPayment"/>,
-/// <see cref="RemovePayment"/>). Un cobro anulado no se toca más: volver a marcar el hito crea otro.
+/// <see cref="RemovePayment"/>). El borrador, además, se edita con <see cref="ExcludeEntries"/> y se confirma con <see cref="Confirm"/>
+/// (tarjeta 651). Un cobro anulado no se toca más: volver a marcar el hito crea otro.
 /// </summary>
 public sealed class ProjectCharge
 {
@@ -57,6 +61,11 @@ public sealed class ProjectCharge
 
     /// <summary>El tope de la nota del pago, el de <c>TimeEntry.NoteMaxLength</c>.</summary>
     public const int PaymentNoteMaxLength = 500;
+
+    /// <summary>El tope del nombre de la empresa congelada: el de <c>Company.NameMaxLength</c>.</summary>
+    public const int BillingCompanyNameMaxLength = 160;
+
+    private List<Guid> _excludedEntryIds = [];
 
     private ProjectCharge()
     {
@@ -96,6 +105,19 @@ public sealed class ProjectCharge
     public DateOnly? PeriodFrom { get; private set; }
 
     public DateOnly? PeriodTo { get; private set; }
+
+    /// <summary>Las horas que la persona desmarcó del borrador (tarjeta 651): salen en él pero no suman. Vacía en todo lo que no es un borrador.</summary>
+    public IReadOnlyList<Guid> ExcludedEntryIds => _excludedEntryIds;
+
+    /// <summary>La empresa que factura y su «cobra IVA», congelados al confirmar un cobro por horas; <c>null</c> en los demás.</summary>
+    public Guid? BillingCompanyId { get; private set; }
+
+    public string? BillingCompanyName { get; private set; }
+
+    public bool? BillingChargesVat { get; private set; }
+
+    /// <summary>Las fases tal como iban al confirmar (tarjeta 651): una foto que no se consulta por campo. <c>null</c> en los demás cobros.</summary>
+    public IReadOnlyList<ChargeDraftPhase>? Phases { get; private set; }
 
     /// <summary>Referencia blanda al hito congelado en la cotización; <c>null</c> en el soporte.</summary>
     public Guid? MilestoneId { get; private set; }
@@ -138,6 +160,15 @@ public sealed class ProjectCharge
 
     /// <summary>Un borrador abierto: a lo sumo uno por proyecto (<c>IX_project_charges_open_draft</c>).</summary>
     public bool IsOpenDraft => Status == ProjectChargeStatus.Draft;
+
+    /// <summary>Desmarcar horas: sólo un borrador.</summary>
+    public bool CanEditLines => IsOpenDraft;
+
+    /// <summary>Confirmar: sólo un borrador. Que tenga líneas incluidas lo mira <see cref="Confirm"/>, que es quien las recibe.</summary>
+    public bool CanConfirm => IsOpenDraft;
+
+    /// <summary>Borrar: sólo un borrador.</summary>
+    public bool CanDelete => IsOpenDraft;
 
     /// <summary>Anular: sólo un cobro <see cref="ProjectChargeStatus.Confirmed"/>.</summary>
     public bool CanVoid => Status == ProjectChargeStatus.Confirmed;
@@ -227,6 +258,62 @@ public sealed class ProjectCharge
         charge.PeriodFrom = periodFrom;
         charge.PeriodTo = periodTo;
         return charge;
+    }
+
+    /// <summary>Un cobro que no es borrador es 422 <c>not_draft</c>.</summary>
+    public void EnsureDraft()
+    {
+        if (!IsOpenDraft)
+        {
+            throw new ProjectsDomainException(ProjectsErrorCodes.ChargeNotDraft, "Only a draft charge can be changed.");
+        }
+    }
+
+    /// <summary>Reemplaza la lista completa de horas desmarcadas (tarjeta 651). La misma lista, sin importar el orden ni los repetidos,
+    /// devuelve <c>false</c> sin tocar nada. Que cada id sea del borrador lo comprueba quien llama, que ve las horas.</summary>
+    public bool ExcludeEntries(IReadOnlyCollection<Guid> entryIds, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(entryIds);
+        EnsureDraft();
+        var next = entryIds.Distinct().ToList();
+        if (next.Count == _excludedEntryIds.Count && next.ToHashSet().SetEquals(_excludedEntryIds))
+        {
+            return false;
+        }
+
+        _excludedEntryIds = next;
+        Touch(now);
+        return true;
+    }
+
+    /// <summary>
+    /// Confirma el borrador (tarjeta 651): escribe los montos, la empresa y las fases de <paramref name="draft"/>, pasa a
+    /// <see cref="ProjectChargeStatus.Confirmed"/>, vacía las desmarcadas y devuelve las líneas congeladas de las incluidas. Sin ninguna línea
+    /// incluida es 422 <c>empty</c>. Pasar el estimado de una fase no lo frena. Falla antes de tocar nada.
+    /// </summary>
+    public IReadOnlyList<ProjectChargeLine> Confirm(ProjectChargeDraft draft, ProjectChargeIssuer issuer, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        ArgumentNullException.ThrowIfNull(issuer);
+        EnsureDraft();
+        var lines = draft.Lines.Where(line => line.Included).Select(line => ProjectChargeLine.From(this, line)).ToList();
+        if (lines.Count == 0)
+        {
+            throw new ProjectsDomainException(ProjectsErrorCodes.ChargeEmpty, "A draft without included lines cannot be confirmed.");
+        }
+
+        Status = ProjectChargeStatus.Confirmed;
+        Base = draft.Amounts.Base;
+        TaxableBase = draft.Amounts.TaxableBase;
+        ExemptBase = draft.Amounts.ExemptBase;
+        TaxAmount = draft.Amounts.TaxAmount;
+        BillingCompanyId = issuer.CompanyId;
+        BillingCompanyName = issuer.Name;
+        BillingChargesVat = issuer.ChargesVat;
+        Phases = draft.Phases;
+        _excludedEntryIds = [];
+        Touch(now);
+        return lines;
     }
 
     /// <summary>Anula el cobro con su motivo (recortado). Sólo se anula uno <see cref="ProjectChargeStatus.Confirmed"/>: uno ya anulado es 422
@@ -365,7 +452,7 @@ public sealed class ProjectCharge
         ProjectChargeStatus.Voided => new ProjectsDomainException(ProjectsErrorCodes.ChargeAlreadyVoided, "The charge is already voided."),
         ProjectChargeStatus.Invoiced => new ProjectsDomainException(ProjectsErrorCodes.ChargeInvoiced, "An invoiced charge cannot be voided."),
         ProjectChargeStatus.Paid => new ProjectsDomainException(ProjectsErrorCodes.ChargePaid, "A paid charge cannot be voided."),
-        // Un borrador no se anula: se borra, y eso lo trae la rebanada que lo confirma (651). Igual que facturarlo, es «no confirmado».
+        // Un borrador no se anula: se borra (tarjeta 651). Igual que facturarlo, es «no confirmado».
         ProjectChargeStatus.Draft => new ProjectsDomainException(ProjectsErrorCodes.ChargeNotConfirmed, "A draft charge cannot be voided."),
         _ => new InvalidOperationException($"A charge in status '{Status}' cannot be voided."),
     };
