@@ -49,6 +49,12 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
     /// <summary>La llave primaria de la exigencia quitada: dos quitas a la vez del mismo proyecto chocan aquí y es 422 <c>advance_not_pending</c>.</summary>
     internal const string AdvanceWaiverPrimaryKey = "PK_project_advance_waivers";
 
+    /// <summary>La llave primaria de los ajustes de cobro (tarjeta 645): dos primeros guardados a la vez del mismo proyecto chocan aquí y son 412.</summary>
+    internal const string BillingSettingsPrimaryKey = "PK_project_billing_settings";
+
+    /// <summary>La llave primaria del equipo: red de seguridad. Con la llave foránea a los ajustes EF inserta primero el padre, así que el choque del primer guardado sale por la anterior.</summary>
+    internal const string TeamMemberPrimaryKey = "PK_project_team_members";
+
     public DbSet<ProjectRole> Roles => Set<ProjectRole>();
 
     public DbSet<ServiceType> ServiceTypes => Set<ServiceType>();
@@ -75,6 +81,10 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
 
     public DbSet<ProjectAdvanceWaiver> AdvanceWaivers => Set<ProjectAdvanceWaiver>();
 
+    public DbSet<ProjectBillingSettings> BillingSettings => Set<ProjectBillingSettings>();
+
+    public DbSet<ProjectTeamMember> TeamMembers => Set<ProjectTeamMember>();
+
     // Proyección de escritura de audit.entries (ExcludeFromMigrations): el módulo Audit es dueño de la tabla.
     internal DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
 
@@ -98,6 +108,7 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         ConfigureCharge(modelBuilder);
         ConfigureChargeNumberCounter(modelBuilder);
         ConfigureAdvanceWaiver(modelBuilder);
+        ConfigureBillingSettings(modelBuilder);
     }
 
     private static void ConfigureOutboxProjection(ModelBuilder modelBuilder)
@@ -462,6 +473,37 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         waiver.Property(value => value.Reason).HasColumnName("reason").HasMaxLength(ProjectAdvanceWaiver.ReasonMaxLength);
         waiver.Property(value => value.WaivedAt).HasColumnName("waived_at");
         waiver.HasOne<Project>().WithMany().HasForeignKey(value => value.ProjectId).OnDelete(DeleteBehavior.Cascade);
+    }
+
+    // Los ajustes de cobro viven fuera del agregado Project (tarjeta 645), con su propia versión: guardar el equipo no choca con quien mueve
+    // historias. La llave primaria es el proyecto: a lo sumo una fila por proyecto, y dos primeros guardados a la vez los separa la base. CASCADE
+    // hasta projects porque el purgador de un pod viejo no conoce las tablas y borra los proyectos. El rol y la persona del equipo son referencias
+    // blandas, sin FK: el purgador borra los roles primero (también el de un pod viejo) y los roles nunca se borran, sólo se archivan. La tarifa
+    // no se guarda: la cotizada ya está congelada en su fuente y la de la configuración debe seguir a la configuración.
+    private static void ConfigureBillingSettings(ModelBuilder modelBuilder)
+    {
+        var settings = modelBuilder.Entity<ProjectBillingSettings>();
+        settings.ToTable("project_billing_settings", Schema);
+        settings.HasKey(value => value.ProjectId).HasName(BillingSettingsPrimaryKey);
+        settings.Property(value => value.ProjectId).HasColumnName("project_id").ValueGeneratedNever();
+        settings.Property(value => value.TenantId).HasColumnName("tenant_id");
+        settings.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
+        settings.Property(value => value.CreatedAt).HasColumnName("created_at");
+        settings.Property(value => value.UpdatedAt).HasColumnName("updated_at");
+        settings.HasOne<Project>().WithMany().HasForeignKey(value => value.ProjectId).OnDelete(DeleteBehavior.Cascade);
+        settings.HasMany(value => value.Team)
+            .WithOne()
+            .HasForeignKey(value => value.ProjectId)
+            .OnDelete(DeleteBehavior.Cascade);
+        settings.Navigation(value => value.Team).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        var member = modelBuilder.Entity<ProjectTeamMember>();
+        member.ToTable("project_team_members", Schema);
+        member.HasKey(value => new { value.ProjectId, value.MemberId }).HasName(TeamMemberPrimaryKey);
+        member.Property(value => value.ProjectId).HasColumnName("project_id").ValueGeneratedNever();
+        member.Property(value => value.MemberId).HasColumnName("member_id").ValueGeneratedNever();
+        member.Property(value => value.TenantId).HasColumnName("tenant_id");
+        member.Property(value => value.RoleId).HasColumnName("role_id");
     }
 
     private static void ConfigureChargeNumberCounter(ModelBuilder modelBuilder)

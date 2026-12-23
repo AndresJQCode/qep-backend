@@ -13,6 +13,9 @@ public static class ProjectsEndpoints
 
     private const string ChargeIfMatchRequired = "A valid If-Match header containing the loaded charge version is required.";
 
+    private const string TeamIfMatchRequired =
+        "A valid If-Match header containing the loaded version of the project billing settings is required (0 if it has none).";
+
     private static long RequireVersion(HttpContext httpContext) =>
         IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, IfMatchRequired);
 
@@ -86,6 +89,25 @@ public static class ProjectsEndpoints
             .Produces<ProjectBillingDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
+
+        // Spec 2026-12-22 (tarjeta 645): el equipo del proyecto con el rol de cada persona. Leerlo pide projects.read (la tarifa sólo viaja con
+        // projects.billing.manage, lo decide el compositor); guardarlo es dinero y pide projects.billing.manage. Reemplaza la lista entera, con el
+        // If-Match de la versión de los ajustes de cobro (la de GET …/billing, 0 si no tienen fila) y no la del tablero.
+        group.MapGet("/{id:guid}/team", GetTeamAsync)
+            .RequireAuthorization(ProjectsPermissions.Read)
+            .Produces<ProjectTeamDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPut("/{id:guid}/team", ReplaceTeamAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Accepts<ReplaceProjectTeamRequest>("application/json")
+            .Produces<ProjectTeamDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
         // Spec 2026-12-22 (tarjeta 633): marcar un hito o el soporte como cobrable. Dinero: mismo permiso que el plan de cobro. Sin cuerpo y sin
         // If-Match: no crean nada del tablero y la carrera la cierran el candado del consecutivo y los índices únicos.
@@ -473,6 +495,27 @@ public static class ProjectsEndpoints
     private static async Task<IResult> GetBillingAsync(
         Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(new GetProjectBillingQuery(tenantId, id), cancellationToken));
+
+    private static async Task<IResult> GetTeamAsync(
+        Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetProjectTeamQuery(tenantId, id), cancellationToken));
+
+    /// <summary>Reemplaza el equipo con el <c>If-Match</c> de la versión de los ajustes de cobro (428 sin él, antes del handler; el 0 vale: sin fila
+    /// es la versión que <c>GET …/billing</c> anuncia) y devuelve el equipo guardado con 200, el mismo cuerpo del <c>GET</c>.</summary>
+    private static async Task<IResult> ReplaceTeamAsync(
+        Guid tenantId,
+        Guid id,
+        ReplaceProjectTeamRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new ReplaceProjectTeamCommand(
+                tenantId,
+                id,
+                IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Accepted, TeamIfMatchRequired),
+                request),
+            cancellationToken));
 
     /// <summary>Marca un hito (cualquier disparador) y devuelve su cobro con 201. El <c>Location</c> es el plan de cobro (<c>GET …/billing</c>), que ya
     /// lista el cobro nuevo: <c>GET …/charges/{chargeId}</c> llega en otra rebanada (D-14).</summary>

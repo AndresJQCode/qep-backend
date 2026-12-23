@@ -11,9 +11,10 @@ namespace Modules.Projects.Application;
 /// <c>Milestones</c>, <c>Charges</c> y <c>AllowedActions</c> viajan completas, también vacías. <c>Charges</c> trae todos los cobros del
 /// proyecto, también los anulados, del más nuevo al más viejo: lo anulado es historial, con su motivo. <c>AllowedActions</c> (<c>ChargeMilestone</c>,
 /// <c>VoidMilestone</c>, <c>ChargeSupport</c>) es lo que se puede hacer con lo que nadie ha tocado todavía (<c>ChargeId</c> en <c>null</c>), y
-/// sale vacía si no queda nada así; las acciones de un cobro viajan en el cobro. <c>Version</c> es la de los ajustes de cobro, que todavía no
-/// tienen fila, así que es 0 (convención <c>IfMatchZero</c>); no es la versión del tablero ni la de un cobro (esa va en cada cobro), para que
-/// cobrar no choque con mover historias.
+/// sale vacía si no queda nada así; las acciones de un cobro viajan en el cobro. <c>Version</c> es la de los ajustes de cobro del proyecto: 0
+/// mientras no tengan fila (convención <c>IfMatchZero</c>) y la que sube cada vez que se guarda el equipo (<c>PUT …/team</c>, que la pide en el
+/// <c>If-Match</c> y la devuelve igual en su cuerpo); no es la versión del tablero ni la de un cobro (esa va en cada cobro), para que cobrar no
+/// choque con mover historias.
 /// </summary>
 public sealed record ProjectBillingDto(
     string BillingMode,
@@ -25,7 +26,7 @@ public sealed record ProjectBillingDto(
     IReadOnlyList<ProjectChargeDto> Charges,
     ProjectBillingTotalsDto Totals,
     IReadOnlyList<string> AllowedActions,
-    int Version);
+    long Version);
 
 /// <summary>
 /// Los montos de lo que se cobra del plan (un hito o el soporte), congelados al aprobar la cotización: no se recalculan aunque el precio guardado

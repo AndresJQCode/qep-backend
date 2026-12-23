@@ -38,7 +38,8 @@ public sealed class ProjectDueMilestoneReaderTests
                 MarchCutId, "Corte de marzo", ProjectMilestoneTrigger.Date, null, new DateOnly(2027, 3, 31), null,
                 new ProjectsBillingAmounts(2000000m, 2000000m, 0m, 380000m)),
         ],
-        null);
+        null,
+        []);
 
     private static ProjectDueMilestoneProject ProjectOf(Guid id, Guid quotationId) => new(id, quotationId, "Portal de pacientes");
 

@@ -87,7 +87,8 @@ public sealed class ProjectChargeInvoicePaymentHandlerTests
                     DeliveryId, "Entrega de Descubrimiento", ProjectMilestoneTrigger.PhaseDelivery, null, null, null,
                     new ProjectsBillingAmounts(5000000m, 5000000m, 0m, 950000m)),
             ],
-            null);
+            null,
+            []);
         var project = Project.CreateFromQuotation(
             Tenant,
             "Portal",

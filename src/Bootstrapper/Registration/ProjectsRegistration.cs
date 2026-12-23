@@ -73,6 +73,14 @@ internal static class ProjectsRegistration
         services.AddScoped<
             IQueryHandler<Modules.Projects.Application.GetProjectBillingQuery, Modules.Projects.Application.ProjectBillingDto>,
             Modules.Projects.Application.GetProjectBillingHandler>();
+        // Spec 2026-12-22 (tarjeta 645): el equipo del proyecto con el rol y la tarifa de cada persona. El compositor lo comparten leer y guardar.
+        services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.GetProjectTeamQuery, Modules.Projects.Application.ProjectTeamDto>,
+            Modules.Projects.Application.GetProjectTeamHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.ReplaceProjectTeamCommand, Modules.Projects.Application.ProjectTeamDto>,
+            Modules.Projects.Application.ReplaceProjectTeamHandler>();
+        services.AddScoped<Modules.Projects.Application.ProjectTeamComposer>();
         // Spec 2026-12-22 (tarjeta 633): marcar un hito o el soporte como cobrable. Lo comparten los casos de uso de cobros: el plan de un proyecto
         // (en blanco o congelado), el cobro armado para la pantalla y quien lo escribe bajo el candado del consecutivo.
         services.AddScoped<

@@ -1148,6 +1148,12 @@ Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules |
 Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules | hourlyRate
 Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules | id
 Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules | name
+Modules.Projects.Application.ReplaceProjectTeamValidator | . | members
+Modules.Projects.Application.ReplaceProjectTeamValidator | . | members
+Modules.Projects.Application.ReplaceProjectTeamValidator | . | members
+Modules.Projects.Application.ReplaceProjectTeamValidator | . | members[]
+Modules.Projects.Application.ReplaceProjectTeamValidator | members[] ChildRules | memberId
+Modules.Projects.Application.ReplaceProjectTeamValidator | members[] ChildRules | roleId
 Modules.Projects.Application.ScopeTemplateWriteValidator | . | content
 Modules.Projects.Application.ScopeTemplateWriteValidator | . | content
 Modules.Projects.Application.ScopeTemplateWriteValidator | . | content.assumptions

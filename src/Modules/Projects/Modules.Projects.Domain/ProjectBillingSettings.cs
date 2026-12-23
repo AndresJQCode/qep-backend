@@ -1,0 +1,115 @@
+namespace Modules.Projects.Domain;
+
+/// <summary>Quién cumple qué rol en el equipo de un proyecto (spec 2026-12-22, tarjeta 645). Una persona tiene un solo rol por proyecto.</summary>
+public sealed record ProjectTeamAssignment(Guid MemberId, Guid RoleId);
+
+/// <summary>
+/// Una persona del equipo de un proyecto con su rol (<c>ProjectTeam</c>). Sólo <see cref="ProjectBillingSettings"/> la crea. Ni la persona ni el rol
+/// son llaves foráneas: el purgador de una empresa borra los roles primero (también el de un pod viejo) y los roles nunca se borran, sólo se
+/// archivan. La tarifa no se copia aquí: la cotizada ya está congelada en su fuente y la de la configuración debe seguir a la configuración.
+/// </summary>
+public sealed class ProjectTeamMember
+{
+    private ProjectTeamMember()
+    {
+    }
+
+    public Guid TenantId { get; private set; }
+
+    public Guid ProjectId { get; private set; }
+
+    public Guid MemberId { get; private set; }
+
+    public Guid RoleId { get; private set; }
+
+    internal static ProjectTeamMember Create(Guid tenantId, Guid projectId, Guid memberId, Guid roleId) =>
+        new() { TenantId = tenantId, ProjectId = projectId, MemberId = memberId, RoleId = roleId };
+
+    internal bool ChangeRole(Guid roleId)
+    {
+        if (RoleId == roleId)
+        {
+            return false;
+        }
+
+        RoleId = roleId;
+        return true;
+    }
+}
+
+/// <summary>
+/// Los ajustes de cobro de un proyecto (spec 2026-12-22, tarjeta 645): raíz propia fuera de <see cref="Project"/>, como
+/// <see cref="ProjectAdvanceWaiver"/> y <see cref="ProjectCharge"/>, para no usar el token de versión del tablero: guardar el equipo no choca con
+/// quien mueve historias. Hoy sólo tiene el equipo; la rebanada 9 le suma sus columnas y usa la misma <see cref="Version"/>. Sin fila la versión
+/// es 0 (la convención <c>IfMatchZero</c> de <c>GET …/billing</c>); el primer guardado la deja en 1.
+/// </summary>
+public sealed class ProjectBillingSettings
+{
+    /// <summary>Tope de personas en un <c>PUT …/team</c> (hallazgo de seguridad de la revisión de la tarjeta 645; precedente
+    /// <c>ProjectRoleCatalog.MaxRoles</c>): sin él, una lista enorme paga un mapa <c>errors</c> enorme y una validación por fila.</summary>
+    public const int MaxTeamMembers = 500;
+
+    private readonly List<ProjectTeamMember> _team = [];
+
+    private ProjectBillingSettings()
+    {
+    }
+
+    public Guid TenantId { get; private set; }
+
+    public Guid ProjectId { get; private set; }
+
+    /// <summary>Token de concurrencia: sube una vez por cada guardado que cambia algo.</summary>
+    public long Version { get; private set; }
+
+    public DateTimeOffset CreatedAt { get; private set; }
+
+    public DateTimeOffset UpdatedAt { get; private set; }
+
+    public IReadOnlyList<ProjectTeamMember> Team => _team;
+
+    /// <summary>Ajustes nuevos, en versión 0 y sin equipo. Quien los guarda decide si hay algo que escribir (<see cref="ReplaceTeam"/>).</summary>
+    public static ProjectBillingSettings Create(Guid tenantId, Guid projectId, DateTimeOffset now) =>
+        new() { TenantId = tenantId, ProjectId = projectId, Version = 0, CreatedAt = now, UpdatedAt = now };
+
+    /// <summary>
+    /// Deja el equipo igual a la lista: agrega, cambia el rol en la misma fila y quita. Si no cambia nada devuelve <c>false</c> y no toca nada; si
+    /// cambia, sube <see cref="Version"/> una vez (el orden de la lista no cuenta). Quién puede estar y qué roles valen lo decide Application.
+    /// </summary>
+    public bool ReplaceTeam(IReadOnlyList<ProjectTeamAssignment> members, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+
+        var wanted = members.ToDictionary(member => member.MemberId, member => member.RoleId);
+        var changed = false;
+
+        foreach (var removed in _team.Where(member => !wanted.ContainsKey(member.MemberId)).ToList())
+        {
+            _team.Remove(removed);
+            changed = true;
+        }
+
+        foreach (var (memberId, roleId) in wanted)
+        {
+            var current = _team.FirstOrDefault(member => member.MemberId == memberId);
+            if (current is null)
+            {
+                _team.Add(ProjectTeamMember.Create(TenantId, ProjectId, memberId, roleId));
+                changed = true;
+            }
+            else if (current.ChangeRole(roleId))
+            {
+                changed = true;
+            }
+        }
+
+        if (!changed)
+        {
+            return false;
+        }
+
+        Version++;
+        UpdatedAt = now;
+        return true;
+    }
+}

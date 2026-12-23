@@ -172,6 +172,10 @@ public interface ITimeEntryRepository
     /// aparece.</summary>
     Task<IReadOnlyDictionary<Guid, int>> SumMinutesByStoryAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
 
+    /// <summary>Una sola consulta (tarjeta 645): quién registró tiempo en el proyecto, sin repetir a nadie. Un cronómetro corriendo todavía no es un
+    /// registro y no cuenta. Es el «quién trabajó» del equipo, no la suma de nadie.</summary>
+    Task<IReadOnlyList<Guid>> ListMemberIdsByProjectAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+
     void Add(TimeEntry entry);
 
     void Remove(TimeEntry entry);
@@ -284,15 +288,22 @@ public sealed record ProjectsBillingMilestone(
     decimal? Percent,
     ProjectsBillingAmounts Amounts);
 
+/// <summary>La tarifa por hora de un rol que el líder congeló al cotizar (<c>ProjectPricing.Rates</c>, tarjeta 645). Es la tarifa, no el nombre: el
+/// nombre del rol es siempre el actual de la configuración.</summary>
+public sealed record ProjectsQuotedRate(Guid RoleId, decimal HourlyRate);
+
 /// <summary>Lo que Proyectos lee del cobro de una cotización aprobada: la forma de cobro y la moneda, y los hitos y el soporte congelados al
 /// aprobar. <c>Support</c> es <c>null</c> sin soporte con precio. <c>AdvanceRequired</c> (tarjeta 638) es si la cotización exige el anticipo:
-/// se lee de <c>ProjectPricing</c> y no se copia al proyecto. No lleva valor por defecto: quien arme un plan sin decirlo no compila.</summary>
+/// se lee de <c>ProjectPricing</c> y no se copia al proyecto. <c>RoleRates</c> (tarjeta 645) son las tarifas por rol congeladas al cotizar, una
+/// por rol para todo el alcance; un proyecto en blanco lleva <c>[]</c>. Ni <c>AdvanceRequired</c> ni <c>RoleRates</c> llevan valor por defecto:
+/// quien arme un plan sin decirlo no compila (un plan sin tarifas sería silenciosamente «todo es de la configuración»).</summary>
 public sealed record ProjectsBillingPlan(
     ProjectBillingMode BillingMode,
     string Currency,
     bool AdvanceRequired,
     IReadOnlyList<ProjectsBillingMilestone> Milestones,
-    ProjectsBillingAmounts? Support)
+    ProjectsBillingAmounts? Support,
+    IReadOnlyList<ProjectsQuotedRate> RoleRates)
 {
     /// <summary>El anticipo: los hitos congelados que se cobran al aprobar la cotización, en el orden del plan. Nunca sale de
     /// <c>ProjectPricing.Milestones</c>.</summary>
@@ -363,6 +374,20 @@ public interface IProjectAdvanceWaiverRepository
     Task<IReadOnlySet<Guid>> ListProjectIdsAsync(Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken);
 
     void Add(ProjectAdvanceWaiver waiver);
+}
+
+/// <summary>Los ajustes de cobro de los proyectos (spec 2026-12-22, tarjeta 645). Todo método recibe <c>tenantId</c>: unos ajustes de otra empresa
+/// no se alcanzan ni por error.</summary>
+public interface IProjectBillingSettingsRepository
+{
+    /// <summary>Con seguimiento y con su equipo. <c>null</c> si el proyecto de esa empresa no tiene fila (versión 0, sin equipo).</summary>
+    Task<ProjectBillingSettings?> FindAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+
+    /// <summary>Sólo la versión, sin seguimiento ni equipo: lo que <c>GET …/billing</c> necesita y nada más. 0 si el proyecto de esa empresa no tiene
+    /// fila.</summary>
+    Task<long> FindVersionAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+
+    void Add(ProjectBillingSettings settings);
 }
 
 /// <summary>El consecutivo del cobro, por empresa. Copia de <c>IPurchaseOrderNumberGenerator</c>.</summary>

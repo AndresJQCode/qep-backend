@@ -89,6 +89,20 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   se resuelve solo. Una prueba de destinatarios no usa un doble del puerto (seguiría en verde con el adaptador roto) y la de otra empresa necesita que esa empresa tenga a
   alguien con el permiso.
 
+- **Las tarifas de los roles de un proyecto salen congeladas del plan y se calculan al leer; el equipo vive en ajustes con versión propia** (spec
+  `2026-12-22-project-team-645-design.md`, tarjeta 645). La tarifa cotizada llega por `ProjectsBillingPlan.RoleRates` (`IProjectsBillingPlanSource`, de
+  `ProjectPricing.Rates`) y la decide `ProjectRateCard`: un rol cotizado usa la congelada (`Quoted`), uno que no, y todo proyecto en blanco, la de la
+  configuración al leer (`Settings`). **Nunca copies la tarifa en `project_team_members`** (la cotizada ya está congelada en su fuente y la de la
+  configuración debe seguir a la configuración), ni la pases por `IProjectsQuotationSource`, `ProjectsQuotationFacts` o el tablero (lo fija
+  `TheBoardRoutesStillCarryNoMoney` con una tarifa trampa). `RoleRates` no lleva valor por defecto: un plan sin tarifas sería en silencio «todo es de la
+  configuración». La tarifa se oculta en `ProjectTeamComposer` con `projects.billing.manage`, no con `CanSeeRates` (que es `projects.manage`) ni en el
+  endpoint. El equipo y su `version` viven en `ProjectBillingSettings`, **no en `Project`**: guardar el equipo no choca con quien mueve historias, y la
+  rebanada 9 suma ahí sus columnas con la misma versión (`GET …/billing` devuelve la real; sin fila, 0). `member_id` y `role_id` son referencias blandas,
+  sin llave foránea (el purgador borra los roles primero y los roles sólo se archivan); `ProjectsTenantDataPurger` y `ProjectsUserReferenceProbe` conocen
+  las dos tablas. El primer guardado a la vez lo separa la llave primaria de los ajustes (`PK_project_billing_settings`: con la llave foránea del equipo EF
+  inserta primero el padre; la del equipo queda traducida como red de seguridad) y `ProjectsUnitOfWork` la traduce por **nombre de índice** a 412: no lo
+  captures en Application ni por `SqlState`.
+
 - **El tipo de servicio de una historia es obligatorio al crearla en todo proyecto, y `null` en el `PUT` no completa ni borra** (spec `2026-12-22-blank-story-service-type-643-design.md`, tarjeta 643).
   `POST /stories` busca el tipo enviado en cualquier proyecto (`ProjectStoryServiceTypes.EnsureUsableAsync`, con `tenantId`: uno de otra empresa es `service_type_not_found`, no 403);
   sin él, **sólo un proyecto en blanco** toma el de por defecto (`FindDefaultAsync`) y uno con cotización sigue en `service_type_required`; el agregado exige el tipo en un solo sitio y
