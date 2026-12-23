@@ -99,6 +99,7 @@ internal static class TenancyRegistration
             ICommandHandler<RetryTenantDeletionCommand, OperatorTenantDetailDto>,
             RetryTenantDeletionHandler>();
         services.AddScoped<ITenantPendingData, TenantDeletionPendingData>();
+        services.AddScoped<ITenantOutboxPurge, TenantOutboxPurge>();
         services.AddScoped<
             IQueryHandler<ListTenantHistoryQuery, OperatorHistoryPageDto>,
             ListTenantHistoryHandler>();
