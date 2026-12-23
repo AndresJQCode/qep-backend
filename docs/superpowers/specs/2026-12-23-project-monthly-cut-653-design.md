@@ -271,6 +271,16 @@ Desviaciones del contrato: ninguna. El `kind` queda con el nombre propuesto. Dec
 - **Que la migración calcule el corte de cada proyecto.** Tendría que leer por SQL la zona de Tenancy y el plan de Cotizaciones.
 - **Candado en Valkey o en memoria.** El del consecutivo ya ordena esta carrera y la de quien crea a mano.
 
+**Corrección tras la revisión (sobre 2.1 a 2.12).**
+
+- `periodFrom` de un corte pendiente salía mal si el día cambiaba antes de atenderlo: el corte anterior a `CutBeforeChange` se calculaba con el día
+  nuevo. `ProjectBillingSettings.PreviousCutBeforeChange` (columna `previous_cut_before_change`, `date` nula) lo guarda con el calendario de antes del
+  cambio y `BillingCutSchedule.LastBefore` lo devuelve. Migración aparte `AddPreviousCutBeforeChange`: el `Up` sólo agrega la columna. Las filas
+  anteriores quedan en `null` y siguen como antes. Lo usan también el borrador a mano y no cambia ningún contrato HTTP.
+- Los dos workers que crean cobros comparten el recorrido dentro de una empresa (`ProjectDueSweep`: estado `Active`, páginas por `Id`, un scope por
+  vencido, aislamiento del fallo) y los dos feeds, la paginación (`ProjectPaging.PageAfter`). El ciclo, `TenantSweep`, el intervalo y los mensajes de
+  log siguen en cada worker.
+
 ## 3. Código a imitar
 
 | Pieza nueva | Se imita de |
@@ -362,6 +372,10 @@ Desviaciones del contrato: ninguna. El `kind` queda con el nombre propuesto. Dec
 
 Proyectos de prueba con cambios: seis. `CompositionRootTests` y `ValidationErrorKeys.snapshot.txt` no cambian: no hay puertos entre módulos ni validadores
 nuevos.
+
+**Corrección tras la revisión (archivos añadidos).** `P.Domain/ProjectBillingSettings.cs`, `P.Infrastructure/ProjectDueSweep.cs`,
+`P.Infrastructure/ProjectsMilestoneDueWorker.cs`, `P.Infrastructure/Persistence/ProjectPaging.cs`, `ProjectDueMilestoneFeed.cs`, la migración
+`AddPreviousCutBeforeChange` y sus pruebas en `T.UnitTests` e `T.IntegrationTests`.
 
 ## 6. Pasos
 

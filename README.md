@@ -7842,7 +7842,9 @@ cuenta son las de la cotización: otras dan `422 projects.billing.from_quotation
 elegida, no se quita (`422 projects.charge.company_required`).
 
 **Corte.** El corte vigente sale sólo de `BillingCutSchedule` (plan de cobro, horas sin cobrar y borrador). Un día cambiado rige desde el
-siguiente corte: se guarda el último que de verdad pasó.
+siguiente corte: se guarda el último que de verdad pasó (`cut_before_change`) y el anterior a ése con el día que regía antes del cambio
+(`previous_cut_before_change`, migración aditiva `AddPreviousCutBeforeChange`), para que un corte aún pendiente conserve su período. Una fila guardada
+antes de esa columna la tiene en `null` y calcula el anterior con el día vigente.
 
 **`POST …/charges/drafts`.** Orden: 403, `422 validation.failed` (`through` ausente o anterior a 2000-01-01), 404, `mode_invalid`, `validation.failed` (`through` posterior a
 hoy), `422 projects.charge.company_required`, y bajo el candado del consecutivo `409 projects.charge.draft_open` (con `chargeId`) y
@@ -8032,7 +8034,7 @@ plataforma con `correlation_id` igual al id del cobro y un cuerpo `{ tenantId, p
 occurredAt }`; `dueOn` es la fecha del hito (`yyyy-MM-dd`), no el día en que corrió. No lleva montos ni destinatarios.
 
 **El aviso de la campana (tarjeta 641).** `ProjectsInAppConsumer` (`notifications.in-app.projects`) lee ese evento y crea un aviso
-`ProjectMilestoneDue` (último valor del enum, sin migración: `kind` es `varchar(64)` sin `CHECK`) para **cada miembro activo con
+`ProjectMilestoneDue` (sin migración: `kind` es `varchar(64)` sin `CHECK`) para **cada miembro activo con
 `projects.billing.manage`**, sin tope. Los destinatarios salen del puerto `IProjectBillingNoticeRecipients`, que adapta Bootstrapper
 (`ProjectBillingNoticeRecipients`) con el algoritmo compartido `ActiveMembersWithPermission` (membresías `Active` del tenant del evento más
 `IRolePermissionChecker`): cubre al dueño (`admin`) y a cualquier rol de la empresa que conceda el permiso, nunca por nombre de rol. El
