@@ -169,6 +169,40 @@ public sealed class ProjectsBillingCutWorkerTests
         Assert.Single(await EventsAsync(factory));
     }
 
+    // Tarjeta 655: el borrador del corte pasa por el mismo cálculo que el manual. El proyecto es el cotizado, con su anticipo de 2.000.000
+    // marcado, facturado y pagado por sus rutas.
+    [Fact]
+    public async Task TheCutDraftDiscountsThePaidAdvance()
+    {
+        var (database, factory) = await OpenWithClockAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var quoted = await OpenQuotedAsync(factory);
+        using var ___ = quoted.Setup;
+        using var biller = CreateBillingClient(factory);
+        using var marked = await SendAsync(
+            biller, HttpMethod.Post, $"{ProjectsUrl()}/{quoted.Project}/milestones/{AdvanceMilestone}/charge");
+        var advance = (await JsonOfAsync(marked, HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        var advanceUrl = $"{ProjectsUrl()}/{quoted.Project}/charges/{advance}";
+        using var invoiced = await SendAsync(
+            biller, HttpMethod.Put, $"{advanceUrl}/invoice", new { number = "FV-1024", issuedOn = "2026-12-20" }, ifMatch: "\"1\"");
+        Assert.Equal(HttpStatusCode.OK, invoiced.StatusCode);
+        using var paid = await SendAsync(
+            biller, HttpMethod.Put, $"{advanceUrl}/payment", new { paidOn = "2026-12-21" }, ifMatch: "\"2\"");
+        Assert.Equal(HttpStatusCode.OK, paid.StatusCode);
+        await SeedEntryAsync(factory, quoted.Project, quoted.Map, quoted.Lina, "2027-02-10", 60);
+
+        Assert.Equal(1, await RunAsync(factory, Midnight));
+
+        var charge = Assert.Single(
+            await ChargesOfAsync(factory, quoted.Project), listed => listed.GetProperty("status").GetString() == "Draft");
+        Assert.Equal(JsonValueKind.Null, charge.GetProperty("createdByName").ValueKind);
+        var detail = await ChargeAsync(biller, quoted.Project, charge.GetProperty("id").GetGuid());
+        Assert.Equal(80_000m, Money(detail.GetProperty("advance"), "appliedHere"));
+        Assert.Equal(1_920_000m, Money(detail.GetProperty("advance"), "balance"));
+        Assert.Equal(0m, Money(detail.GetProperty("charge"), "total"));
+    }
+
     [Fact]
     public async Task ALateHourGoesInTheNextCut()
     {
