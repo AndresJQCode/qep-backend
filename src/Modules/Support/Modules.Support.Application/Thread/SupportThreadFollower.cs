@@ -1,7 +1,6 @@
 using BuildingBlocks.Application;
 using Microsoft.Extensions.Logging;
 using Modules.Support.Domain;
-using Modules.Tenancy.Application;
 
 namespace Modules.Support.Application;
 
@@ -27,7 +26,7 @@ public sealed partial class SupportThreadFollower(
     ISupportIntegrationEvents integrationEvents,
     ISupportRealtime realtime,
     SupportTicketDtoComposer composer,
-    ITenantDeletionState deletionState,
+    SupportWorkGuard guard,
     ILogger<SupportThreadFollower> logger)
 {
     /// <summary>Entrantes por pasada cuando quien llama no dice otro (<c>Support:Workers:BatchSize</c>).</summary>
@@ -40,7 +39,8 @@ public sealed partial class SupportThreadFollower(
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(batchSize);
         var resolved = 0;
-        foreach (var inbound in await feed.ListPendingAsync(batchSize, [], cancellationToken))
+        foreach (var inbound in await guard.ListRunnableAsync(
+            batchSize, excluded => feed.ListPendingAsync(batchSize, excluded, cancellationToken), item => item.TenantId, cancellationToken))
         {
             if (await TryAsync(inbound, () => FollowAsync(inbound, cancellationToken)))
             {
@@ -48,7 +48,9 @@ public sealed partial class SupportThreadFollower(
             }
         }
 
-        foreach (var row in await feed.ListReassignableUnclassifiedAsync(batchSize, [], cancellationToken))
+        foreach (var row in await guard.ListRunnableAsync(
+            batchSize, excluded => feed.ListReassignableUnclassifiedAsync(batchSize, excluded, cancellationToken), item => item.TenantId,
+            cancellationToken))
         {
             if (await TryAsync(row, () => ReassignAsync(row.TenantId, row.MessageId, cancellationToken)))
             {
@@ -61,9 +63,9 @@ public sealed partial class SupportThreadFollower(
 
     private async Task<bool> FollowAsync(SupportPendingInbound inbound, CancellationToken cancellationToken)
     {
-        // Spec 2026-12-09 §2.6 (Q6): el entrante de una empresa con la eliminación pedida no se vincula, no reabre el ticket ni queda sin
-        // clasificar; el purgador se lleva el ticket y el mensaje. Sin caché.
-        if (await deletionState.IsDeletionRequestedAsync(inbound.TenantId, cancellationToken))
+        // Spec 2026-12-09 §2.6 (Q6) y tarjeta 623: el entrante de una empresa con la eliminación pedida o con Soporte apagado no se vincula,
+        // no reabre el ticket ni queda sin clasificar. Sin caché: entre la lectura y este entrante pasan los demás del lote.
+        if (!await guard.CanRunAsync(inbound.TenantId, cancellationToken))
         {
             return false;
         }
@@ -96,7 +98,7 @@ public sealed partial class SupportThreadFollower(
     // Plan E5: la fila pendiente pasa sola cuando queda exactamente un candidato (el otro se cerró o dejó de cubrirla).
     private async Task<bool> ReassignAsync(Guid tenantId, Guid messageId, CancellationToken cancellationToken)
     {
-        if (await deletionState.IsDeletionRequestedAsync(tenantId, cancellationToken))
+        if (!await guard.CanRunAsync(tenantId, cancellationToken))
         {
             return false;
         }

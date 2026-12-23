@@ -49,6 +49,7 @@ public static class PeriodicWorkerGuardInventory
 {
     private const string Deletion = "ITenantDeletionState.IsDeletionRequestedAsync";
     private const string Modules = "ITenantModules.FindAsync";
+    private const string SupportGuard = "SupportWorkGuard.CanRunAsync";
 
     private const string Retention =
         "Retención: un DELETE o UPDATE por fecha sobre filas viejas; correr sobre una empresa con la eliminación pedida no escribe nada nuevo de ella.";
@@ -104,8 +105,8 @@ public static class PeriodicWorkerGuardInventory
             GuardAnswer.AppliedBy(Deletion, "Modules.Support.Application.SupportAutoCloser"),
             GuardAnswer.Gap("SupportAutoCloser cierra tickets y publica en el hilo con el módulo Soporte apagado. " + GapCard)),
         new("Modules.Support.Infrastructure.SupportThreadFollowWorker",
-            GuardAnswer.AppliedBy(Deletion, "Modules.Support.Application.SupportThreadFollower"),
-            GuardAnswer.Gap("SupportThreadFollower vincula mensajes y reabre tickets con el módulo Soporte apagado. " + GapCard)),
+            GuardAnswer.AppliedBy(SupportGuard, "Modules.Support.Application.SupportThreadFollower"),
+            GuardAnswer.AppliedBy(SupportGuard, "Modules.Support.Application.SupportThreadFollower")),
 
         // --- Integrations y Shopify ---
         new("Modules.Integrations.Infrastructure.Meta.InstagramTokenRefreshWorker",
@@ -204,7 +205,6 @@ public static class PeriodicWorkerGuardInventory
     public static readonly IReadOnlySet<string> FrozenGaps = new HashSet<string>(StringComparer.Ordinal)
     {
         "Modules.Support.Infrastructure.SupportAutoCloseWorker:module",
-        "Modules.Support.Infrastructure.SupportThreadFollowWorker:module",
         "Modules.Integrations.Infrastructure.Meta.InstagramTokenRefreshWorker:deletion",
         "Modules.Integrations.Infrastructure.Shopify.ShopifyTokenRefreshWorker:deletion",
         "Modules.Shopify.Infrastructure.Workers.ShopifyCityCorrectionWorker:module",
