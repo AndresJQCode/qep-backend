@@ -26,7 +26,7 @@ public sealed record ProjectTeamMemberDto(
 
 /// <summary>El cuerpo de <c>PUT …/team</c>: la lista entera, que es lo que el formulario repinta (reemplazo, como <c>PUT /projects/roles</c>).
 /// Una persona omitida pierde el rol. <c>RoleId</c> <c>null</c> o ausente vale «sin rol» y no se guarda: así la pantalla puede devolver todo lo
-/// que leyó, también a quien todavía no tiene rol. <c>members</c> vacío es válido y quita todos los roles. Los campos son anulables para que
+/// que leyó, también a quien todavía no tiene rol. <c>members</c> vacío es válido y quita todos los roles, y tiene tope de 500 personas (<c>ProjectBillingSettings.MaxTeamMembers</c>, hallazgo de seguridad: con más, un solo 422 en <c>members</c>). Los campos son anulables para que
 /// una ausencia sea un 422 con campo y no un valor por defecto.</summary>
 public sealed record ReplaceProjectTeamRequest(IReadOnlyList<ProjectTeamMemberRequest?>? Members);
 

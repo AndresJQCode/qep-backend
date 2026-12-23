@@ -45,6 +45,10 @@ public sealed class ProjectTeamMember
 /// </summary>
 public sealed class ProjectBillingSettings
 {
+    /// <summary>Tope de personas en un <c>PUT …/team</c> (hallazgo de seguridad de la revisión de la tarjeta 645; precedente
+    /// <c>ProjectRoleCatalog.MaxRoles</c>): sin él, una lista enorme paga un mapa <c>errors</c> enorme y una validación por fila.</summary>
+    public const int MaxTeamMembers = 500;
+
     private readonly List<ProjectTeamMember> _team = [];
 
     private ProjectBillingSettings()

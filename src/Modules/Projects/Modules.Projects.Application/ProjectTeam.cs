@@ -10,14 +10,21 @@ public sealed record GetProjectTeamQuery(Guid TenantId, Guid ProjectId) : IQuery
 /// <summary>
 /// La forma del cuerpo de <c>PUT …/team</c> (spec 2026-12-22, tarjeta 645). Valida el cuerpo y no el comando para que la ruta del error sea
 /// <c>Members[i].Campo</c>. Sólo mira lo que cualquiera puede comprobar sin la base: <c>members</c> presente (vacío vale), cada fila con persona,
-/// la persona sin repetir (el 422 marca la fila repetida, no la primera) y un <c>roleId</c> que, si viene, no sea vacío. <c>roleId</c>
-/// <c>null</c> es «sin rol». Quién puede estar en el equipo y qué roles valen lo decide el handler: depende de la empresa y del proyecto.
+/// la persona sin repetir (el 422 marca la fila repetida, no la primera, en una sola pasada) y un <c>roleId</c> que, si viene, no sea vacío.
+/// <c>roleId</c> <c>null</c> es «sin rol». La lista tiene tope (<see cref="ProjectBillingSettings.MaxTeamMembers"/>): con más sale un solo
+/// error en <c>Members</c> y no se mira ninguna fila (hallazgo de seguridad de la revisión). Quién puede estar en el equipo y qué roles valen lo decide el handler: depende de la empresa y del proyecto.
 /// </summary>
 public sealed class ReplaceProjectTeamValidator : AbstractValidator<ReplaceProjectTeamRequest>
 {
     public ReplaceProjectTeamValidator()
     {
         RuleFor(request => request.Members).NotNull();
+
+        // El tope se evalúa antes de recorrer filas: con más de MaxTeamMembers sale un solo error y ninguna regla por fila corre.
+        RuleFor(request => request.Members)
+            .Must(members => members is null || members.Count <= ProjectBillingSettings.MaxTeamMembers)
+            .WithMessage($"Puedes guardar hasta {ProjectBillingSettings.MaxTeamMembers} personas en el equipo.");
+
         RuleForEach(request => request.Members)
             .NotNull()
             .ChildRules(row =>
@@ -28,21 +35,31 @@ public sealed class ReplaceProjectTeamValidator : AbstractValidator<ReplaceProje
                 row.RuleFor(item => item!.RoleId)
                     .NotEqual(Guid.Empty);
             })
-            .Custom((row, context) =>
+            .When(WithinTheLimit);
+
+        // Una sola pasada: la primera fila de cada persona vale; las siguientes se marcan con su propia fila.
+        RuleFor(request => request.Members)
+            .Custom((members, context) =>
             {
-                // La primera fila de cada persona vale; las siguientes se marcan. Se compara por referencia: dos filas iguales siguen siendo dos.
-                if (row?.MemberId is not { } memberId || memberId == Guid.Empty)
+                if (members is null)
                 {
                     return;
                 }
 
-                var first = context.InstanceToValidate.Members!.First(item => item?.MemberId == memberId);
-                if (!ReferenceEquals(first, row))
+                var seen = new HashSet<Guid>();
+                for (var index = 0; index < members.Count; index++)
                 {
-                    context.AddFailure("MemberId", "Esta persona ya está en la lista.");
+                    if (members[index]?.MemberId is { } memberId && memberId != Guid.Empty && !seen.Add(memberId))
+                    {
+                        context.AddFailure($"Members[{index}].MemberId", "Esta persona ya está en la lista.");
+                    }
                 }
-            });
+            })
+            .When(WithinTheLimit);
     }
+
+    private static bool WithinTheLimit(ReplaceProjectTeamRequest request) =>
+        request.Members is null || request.Members.Count <= ProjectBillingSettings.MaxTeamMembers;
 }
 
 /// <summary>

@@ -7977,7 +7977,8 @@ authorization.denied` o `tenancy.module_not_enabled`), validador (`422 validatio
 projects.project.not_found`), versión (`412 concurrency.conflict`), personas (`422 projects.team.member_not_eligible`, todas las filas malas en
 `members[i].memberId`) y roles (`422 projects.team.role_invalid`, todas las filas malas en `members[i].roleId`). Sin cambios no hay auditoría, guardado
 ni versión nueva; con cambios, la auditoría `projects.team.replaced` (recurso `project`, campos `["team"]`, sin tarifas ni nombres) y los datos van en el
-mismo `SaveChanges`. `members` vacío es válido y quita todos los roles; `roleId` `null` o ausente vale «sin rol» y no se guarda; una persona omitida
+mismo `SaveChanges`. `members` vacío es válido y quita todos los roles; `members` tiene tope de 500 personas (`ProjectBillingSettings.MaxTeamMembers`): con más, un solo
+`422 validation.failed` en `members` y ninguna fila se valida; `roleId` `null` o ausente vale «sin rol» y no se guarda; una persona omitida
 pierde el rol (si registró tiempo, sigue saliendo con `roleId` `null`). Se puede con el proyecto pausado.
 
 *Persona elegible:* membresía activa con `projects.work` o `projects.manage` (la regla de `GET /projects/members`), o ya en el equipo guardado, o con

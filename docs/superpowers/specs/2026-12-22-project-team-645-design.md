@@ -143,7 +143,7 @@ Reemplazo completo de la lista, como `PUT /projects/roles`. Orden:
 - `memberId` ausente o `Guid.Empty`: 422. Repetido: 422 en la fila repetida. `roleId` `Guid.Empty`: 422.
 - `roleId` `null` o ausente vale «sin rol» y no se guarda. Así la pantalla puede devolver todo lo que leyó, incluidos los que aún no tienen rol.
 - Persona omitida: pierde el rol. Si registró tiempo, sigue saliendo con `roleId` `null`.
-- Sin tope de personas: el contrato no fija ninguno.
+- Tope de 500 personas (`ProjectBillingSettings.MaxTeamMembers`; hallazgo de seguridad de la revisión: sin tope, una lista enorme paga una validación por fila y un mapa `errors` enorme; precedente `ProjectRoleCatalog.MaxRoles`). Más de 500: un solo 422 `validation.failed` en `members`, y no se mira ninguna fila. Los repetidos se buscan en una sola pasada.
 
 **Persona elegible.** Cumple una de tres:
 
