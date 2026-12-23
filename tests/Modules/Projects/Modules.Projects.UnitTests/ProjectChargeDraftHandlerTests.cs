@@ -103,6 +103,17 @@ public sealed class ProjectChargeDraftHandlerTests
     }
 
     [Fact]
+    public async Task ADateBeforeTheYear2000IsAValidationError()
+    {
+        var project = Quoted();
+
+        var error = await Assert.ThrowsAsync<FluentValidation.ValidationException>(
+            () => CreateAsync(project, new DateOnly(1, 1, 1)));
+
+        Assert.Equal("Through", Assert.Single(error.Errors).PropertyName);
+    }
+
+    [Fact]
     public async Task ABlankProjectWithoutACompanyCannotDraft()
     {
         var project = Project.CreateBlank(Tenant, "Mantenimiento", MemberId, ClientId, "Verde Esencial S.A.S.", Now);

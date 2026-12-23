@@ -15,8 +15,13 @@ public sealed record GetProjectChargeQuery(Guid TenantId, Guid ProjectId, Guid C
 
 public sealed class CreateProjectChargeDraftValidator : AbstractValidator<CreateProjectChargeDraftRequest>
 {
+    // Sin piso, una fecha como el año 1 hace que el cálculo del corte se salga del rango de DateOnly (500).
+    private static readonly DateOnly Earliest = new(2000, 1, 1);
+
     public CreateProjectChargeDraftValidator() =>
-        RuleFor(request => request.Through).NotNull().WithMessage("Elige hasta qué fecha se cobran las horas.");
+        RuleFor(request => request.Through)
+            .NotNull().WithMessage("Elige hasta qué fecha se cobran las horas.")
+            .GreaterThanOrEqualTo(Earliest).WithMessage("La fecha no puede ser anterior al 1 de enero de 2000.");
 }
 
 /// <summary>
