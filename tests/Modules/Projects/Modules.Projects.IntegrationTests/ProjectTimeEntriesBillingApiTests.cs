@@ -363,6 +363,41 @@ public sealed class ProjectTimeEntriesBillingApiTests
         Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
     }
 
+    [Fact]
+    public async Task ABilledEntryIsNotEditedNorDeletedAndTheStoryListFlagsIt()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenQuotedAsync(factory);
+        var billed = await LogAsync(factory, opened, "HU-1", "2026-12-19", 30);
+        var free = await LogAsync(factory, opened, "HU-1", "2026-12-18", 45);
+        await ClaimAsync(factory, billed, await SeedChargeAsync(factory, opened.ProjectId, 1, ProjectChargeStatus.Paid));
+        await SetBillableAsync(factory, opened.ProjectId, false, free);
+        using var walter = CreateWorkerClient(factory, opened.Setup.Members.Worker);
+        var entriesUrl = $"{opened.StoryUrl("HU-1")}/time-entries";
+
+        using var edit = await SendAsync(
+            walter, HttpMethod.Put, $"{entriesUrl}/{billed}", new { date = "2026-12-19", minutes = 60, note = (string?)null },
+            evidenceFile: "projects_time_entry_update_billed_422.json");
+        using var delete = await SendAsync(walter, HttpMethod.Delete, $"{entriesUrl}/{billed}");
+        var list = await JsonOfAsync(await SendAsync(walter, HttpMethod.Get, entriesUrl));
+
+        Assert.Equal((HttpStatusCode)422, edit.StatusCode);
+        Assert.Equal("projects.time_entry.billed", (await ProblemOfAsync(edit)).Code);
+        Assert.Equal((HttpStatusCode)422, delete.StatusCode);
+        Assert.Equal("projects.time_entry.billed", (await ProblemOfAsync(delete)).Code);
+        var items = list.GetProperty("items").EnumerateArray().ToDictionary(item => item.GetProperty("id").GetGuid());
+        Assert.True(items[billed].GetProperty("billed").GetBoolean());
+        Assert.False(items[billed].GetProperty("canEdit").GetBoolean());
+        Assert.False(items[free].GetProperty("billable").GetBoolean());
+        Assert.True(items[free].GetProperty("canEdit").GetBoolean());
+        Assert.False(items[free].GetProperty("billed").GetBoolean());
+        // Un registro no facturable se edita y se borra como cualquier otro.
+        using var editFree = await SendAsync(walter, HttpMethod.Put, $"{entriesUrl}/{free}", new { date = "2026-12-18", minutes = 50, note = (string?)null });
+        Assert.Equal(HttpStatusCode.OK, editFree.StatusCode);
+    }
+
     private static async Task<int> ExecuteScalarAsync(QepApiFactory factory, string sql)
     {
         await using var scope = factory.Services.CreateAsyncScope();

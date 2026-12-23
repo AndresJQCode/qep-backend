@@ -4,8 +4,8 @@ using Modules.Projects.Domain;
 
 namespace Modules.Projects.UnitTests;
 
-/// <summary>Spec 2026-12-20 (cronómetro y registro de tiempo), paso 8: listar, registrar, editar y borrar un registro. El dueño, la pausa, la
-/// fecha del tenant, la auditoría y <c>canEdit</c>, con los puertos como dobles. La lista se compone con el compositor de verdad.</summary>
+/// <summary>Spec 2026-12-20 (cronÃ³metro y registro de tiempo), paso 8: listar, registrar, editar y borrar un registro. El dueÃ±o, la pausa, la
+/// fecha del tenant, la auditorÃ­a y <c>canEdit</c>, con los puertos como dobles. La lista se compone con el compositor de verdad.</summary>
 public sealed class ProjectTimeEntriesHandlerTests
 {
     private static readonly Guid Tenant = Guid.Parse("01900000-0000-7000-8000-0000000000f1");
@@ -27,7 +27,7 @@ public sealed class ProjectTimeEntriesHandlerTests
     public ProjectTimeEntriesHandlerTests()
     {
         _members.Names[Walter] = "Walter Trabajador";
-        _members.Names[Lina] = "Lina Líder";
+        _members.Names[Lina] = "Lina LÃ­der";
         _members.Names[Ada] = "Ada Asesora";
     }
 
@@ -63,7 +63,7 @@ public sealed class ProjectTimeEntriesHandlerTests
 
     private TimeEntry StoredEntry(Project project, Guid memberId, int minutes = 90, int storyIndex = 0, DateOnly? date = null)
     {
-        // Se crea antes de pausar o sin pausa: un registro viejo de un proyecto que se pausó después.
+        // Se crea antes de pausar o sin pausa: un registro viejo de un proyecto que se pausÃ³ despuÃ©s.
         var wasPaused = project.Status == ProjectStatus.Paused;
         if (wasPaused)
         {
@@ -80,7 +80,7 @@ public sealed class ProjectTimeEntriesHandlerTests
         return entry;
     }
 
-    /// <summary>Un registro del cronómetro de 1500 minutos (25 horas) de <paramref name="memberId"/>, fechado <c>Yesterday</c>.</summary>
+    /// <summary>Un registro del cronÃ³metro de 1500 minutos (25 horas) de <paramref name="memberId"/>, fechado <c>Yesterday</c>.</summary>
     private TimeEntry StoredTimerEntry(Project project, Guid memberId)
     {
         var timer = project.StartTimer(project.Stories[0].Id, memberId, Now.AddMinutes(-1500));
@@ -149,7 +149,7 @@ public sealed class ProjectTimeEntriesHandlerTests
         var created = Assert.Single(_entries.Added);
         var item = Assert.Single(list.Items);
         Assert.Equal(
-            new TimeEntryDto(created.Id, Walter, "Walter Trabajador", Yesterday, 90, "Taller con el cliente", "Manual", true), item);
+            new TimeEntryDto(created.Id, Walter, "Walter Trabajador", Yesterday, 90, "Taller con el cliente", "Manual", true, true, false), item);
         Assert.Equal(90, list.TotalMinutes);
         Assert.Equal((Tenant, "projects.time_entry.created", "time_entry", created.Id.ToString(), "success"), Assert.Single(_audit.Entries));
         Assert.Equal(["date", "minutes", "note"], Assert.Single(_audit.ChangedFields));
@@ -397,7 +397,7 @@ public sealed class ProjectTimeEntriesHandlerTests
         var list = await ListHandler(Walter, Work).HandleAsync(
             new ListStoryTimeEntriesQuery(Tenant, project.Id, project.Stories[0].Id), CancellationToken.None);
 
-        Assert.Equal(["Lina Líder", "Walter Trabajador"], list.Items.Select(item => item.MemberName));
+        Assert.Equal(["Lina LÃ­der", "Walter Trabajador"], list.Items.Select(item => item.MemberName));
         Assert.Equal(120, list.TotalMinutes);
     }
 
@@ -420,5 +420,68 @@ public sealed class ProjectTimeEntriesHandlerTests
 
         Assert.All([edit, log, list], error => Assert.Equal("authorization.denied", error.Code));
         AssertNothingHappened();
+    }
+
+    private static void ClaimedBy(TimeEntry entry, Guid chargeId) =>
+        typeof(TimeEntry).GetProperty(nameof(TimeEntry.ChargeId))!.SetValue(entry, chargeId);
+
+    [Theory]
+    [InlineData(ProjectChargeStatus.Confirmed)]
+    [InlineData(ProjectChargeStatus.Invoiced)]
+    [InlineData(ProjectChargeStatus.Paid)]
+    public async Task ABilledEntryIsNeitherEditedNorDeletedAndTheListSaysSo(ProjectChargeStatus status)
+    {
+        var project = StoredProject();
+        var entry = StoredEntry(project, Walter);
+        var open = StoredEntry(project, Walter, minutes: 30);
+        var charge = Guid.CreateVersion7();
+        ClaimedBy(entry, charge);
+        _entries.ChargeStatuses[charge] = status;
+        var story = project.Stories[0].Id;
+
+        var edit = await Assert.ThrowsAsync<ProjectsDomainException>(() => UpdateHandler(Walter, Work).HandleAsync(
+            new UpdateTimeEntryCommand(Tenant, project.Id, story, entry.Id, new TimeEntryWriteRequest(Yesterday, 120, "Taller")),
+            CancellationToken.None));
+        var delete = await Assert.ThrowsAsync<ProjectsDomainException>(() => DeleteHandler(Walter, Work).HandleAsync(
+            new DeleteTimeEntryCommand(Tenant, project.Id, story, entry.Id), CancellationToken.None));
+        var list = await ListHandler(Walter, Work).HandleAsync(new ListStoryTimeEntriesQuery(Tenant, project.Id, story), CancellationToken.None);
+
+        Assert.Equal("projects.time_entry.billed", edit.Code);
+        Assert.Equal("projects.time_entry.billed", delete.Code);
+        Assert.Equal(90, entry.Minutes);
+        AssertNothingHappened();
+        var billed = list.Items.Single(item => item.Id == entry.Id);
+        var free = list.Items.Single(item => item.Id == open.Id);
+        Assert.True(billed.Billed);
+        Assert.False(billed.CanEdit);
+        Assert.False(free.Billed);
+        Assert.True(free.Billable);
+    }
+
+    [Fact]
+    public async Task AnEntryInADraftIsStillEditableAndTheOrderOfErrorsPutsPausedFirst()
+    {
+        var project = StoredProject();
+        var entry = StoredEntry(project, Walter);
+        var charge = Guid.CreateVersion7();
+        ClaimedBy(entry, charge);
+        _entries.ChargeStatuses[charge] = ProjectChargeStatus.Paid;
+        var story = project.Stories[0].Id;
+        project.Pause(null, Now);
+
+        var paused = await Assert.ThrowsAsync<ProjectsDomainException>(() => UpdateHandler(Walter, Work).HandleAsync(
+            new UpdateTimeEntryCommand(Tenant, project.Id, story, entry.Id, new TimeEntryWriteRequest(Yesterday, 120, "Taller")),
+            CancellationToken.None));
+
+        Assert.Equal("projects.project.paused", paused.Code);
+
+        project.Resume(Now);
+        _entries.ChargeStatuses[charge] = ProjectChargeStatus.Draft;
+        var list = await UpdateHandler(Walter, Work).HandleAsync(
+            new UpdateTimeEntryCommand(Tenant, project.Id, story, entry.Id, new TimeEntryWriteRequest(Yesterday, 120, "Taller")),
+            CancellationToken.None);
+
+        Assert.Equal(120, Assert.Single(list.Items).Minutes);
+        Assert.False(list.Items[0].Billed);
     }
 }

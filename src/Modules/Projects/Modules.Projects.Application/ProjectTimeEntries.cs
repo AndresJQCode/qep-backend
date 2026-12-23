@@ -62,7 +62,8 @@ internal static class TimeEntryWriteValidation
 /// La lista de registros de una historia tal como la sección Tiempo la dibuja, compartida por leer, registrar, editar y borrar (calco de
 /// <see cref="ProjectStoryDetailComposer"/>): una consulta de lista y <b>una</b> llamada a <c>FindNamesAsync</c> con los autores, sin una
 /// consulta por fila. <c>TotalMinutes</c> es la suma de la lista. <c>CanEdit</c> lo decide el servidor: con el proyecto activo, quien gestiona
-/// o el autor con <c>projects.work</c>; con el proyecto pausado, nadie (editar respondería 422), aunque el registro sea suyo.
+/// o el autor con <c>projects.work</c>; con el proyecto pausado o el registro ya cobrado, nadie (editar respondería 422), aunque sea suyo.
+/// El estado de los cobros de la lista se pide en una sola consulta.
 /// </summary>
 public sealed class TimeEntryListComposer(
     IExecutionContext executionContext,
@@ -77,9 +78,20 @@ public sealed class TimeEntryListComposer(
         var callerMemberId = await caller.FindAsync(tenantId, cancellationToken);
         var manages = executionContext.HasPermission(ProjectsPermissions.Manage);
         var works = executionContext.HasPermission(ProjectsPermissions.Work);
+        var chargeIds = entries.Where(entry => entry.ChargeId is not null).Select(entry => entry.ChargeId!.Value).Distinct().ToList();
+        IReadOnlyDictionary<Guid, ProjectChargeStatus> statuses = chargeIds.Count == 0
+            ? new Dictionary<Guid, ProjectChargeStatus>()
+            : await timeEntries.FindChargeStatusesAsync(tenantId, chargeIds, cancellationToken);
+
+        bool Billed(TimeEntry entry)
+        {
+            ProjectChargeStatus? status = entry.ChargeId is { } id && statuses.TryGetValue(id, out var found) ? found : null;
+            return TimeEntryBilling.StateOf(entry.Billable, status) == TimeEntryState.Billed;
+        }
 
         bool CanEdit(TimeEntry entry) =>
             project.Status == ProjectStatus.Active
+            && !Billed(entry)
             && (manages || works)
             && TimeEntryAccess.CanWrite(manages, callerMemberId, entry.MemberId);
 
@@ -93,7 +105,9 @@ public sealed class TimeEntryListComposer(
                     entry.Minutes,
                     entry.Note,
                     entry.Source.ToString(),
-                    CanEdit(entry)))
+                    CanEdit(entry),
+                    entry.Billable,
+                    Billed(entry)))
                 .ToList(),
             entries.Sum(entry => entry.Minutes));
     }

@@ -24,10 +24,22 @@ public sealed record TimeEntryListDto(IReadOnlyList<TimeEntryDto> Items, int Tot
 /// <summary>
 /// Un registro de tiempo. <c>MemberName</c> viene resuelto (o «Sin nombre») para que la pantalla no cruce ids, y <c>Source</c> viaja por
 /// nombre (<c>Timer</c>, <c>Manual</c>). <c>CanEdit</c> dice si quien lo pide puede editarlo o borrarlo —el autor con <c>projects.work</c>
-/// o quien gestiona, y con el proyecto activo—, para que la pantalla no replique la regla del autor ni la del estado.
+/// o quien gestiona, y con el proyecto activo y el registro sin cobrar—, para que la pantalla no replique la regla del autor ni la del
+/// estado. Tarjeta 647: <c>Billable</c> dice si entra al cobro («Hora no facturable» es <c>false</c>) y <c>Billed</c> si un cobro confirmado,
+/// facturado o pagado ya lo reclama; con <c>Billed</c> el registro no se edita ni se borra, y <c>CanEdit</c> ya viene en <c>false</c>. Ninguno de los
+/// dos lleva dinero ni el id del cobro: el valor vive sólo en la tabla «Horas».
 /// </summary>
 public sealed record TimeEntryDto(
-    Guid Id, Guid MemberId, string MemberName, DateOnly Date, int Minutes, string? Note, string Source, bool CanEdit);
+    Guid Id,
+    Guid MemberId,
+    string MemberName,
+    DateOnly Date,
+    int Minutes,
+    string? Note,
+    string Source,
+    bool CanEdit,
+    bool Billable,
+    bool Billed);
 
 /// <summary>
 /// El cronómetro corriendo de quien llama: <c>GET /projects/timer</c> y arrancar. <c>StoryKey</c> (HU-n), los nombres del proyecto y de la
