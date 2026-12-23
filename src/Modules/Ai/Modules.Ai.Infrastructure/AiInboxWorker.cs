@@ -56,31 +56,23 @@ internal sealed partial class AiInboxWorker(
     [LoggerMessage(Level = LogLevel.Information, Message = "AI session sweep closed {Count} sessions ({Kind}).")]
     private static partial void LogSwept(ILogger logger, int count, string kind);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    // Card 594: the loop is the shared one (PeriodicLoop). With Enabled = false the worker does not start.
+    protected override Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (!options.Value.Enabled)
         {
-            return;
+            return Task.CompletedTask;
         }
 
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(Math.Max(1, options.Value.PollSeconds)));
-        do
-        {
-            try
+        return PeriodicLoop.RunAsync(
+            PeriodicSchedule.Immediately(nameof(AiInboxWorker), TimeSpan.FromSeconds(Math.Max(1, options.Value.PollSeconds))),
+            async cancellationToken =>
             {
-                await DrainAsync(stoppingToken);
-                await SweepAsync(stoppingToken);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception exception)
-            {
-                LogTickFailed(logger, exception);
-            }
-        }
-        while (await timer.WaitForNextTickAsync(stoppingToken));
+                await DrainAsync(cancellationToken);
+                await SweepAsync(cancellationToken);
+            },
+            exception => LogTickFailed(logger, exception),
+            stoppingToken);
     }
 
     /// <summary>Una pasada de la cola. Internal para las pruebas.</summary>

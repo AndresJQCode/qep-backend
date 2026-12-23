@@ -46,7 +46,8 @@ public static class WholesaleInvitationEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         // Spec 2026-11-19 §4: el código de un solo uso para el correo que escribió el distribuidor. Siempre 202: no dice si el
-        // correo tiene cuenta ni si la invitación sigue pendiente (eso ya lo dice el GET); sólo emite con la invitación pendiente.
+        // correo tiene cuenta ni si la invitación sigue pendiente (eso ya lo dice el GET); sólo emite con la invitación pendiente y
+        // para el correo invitado (spec 598).
         endpoints.MapPost($"{Route}/email-code", EmailCodeAsync)
             .AllowAnonymous()
             .RequireRateLimiting(RateLimiterPolicies.Credentials)
@@ -78,6 +79,7 @@ public static class WholesaleInvitationEndpoints
             .Produces<SessionResponse>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status410Gone)
@@ -155,8 +157,12 @@ public static class WholesaleInvitationEndpoints
 
         try
         {
-            await invitations.RequirePendingAsync(token, cancellationToken);
-            await emailChallenges.IssueAsync(request.Email, cancellationToken);
+            var invitation = await invitations.RequirePendingAsync(token, cancellationToken);
+            // Spec 598 D-5: sólo se emite para el correo invitado; para otro, el mismo 202 sin código.
+            if (invitation.InvitedEmailMatches(request.Email))
+            {
+                await emailChallenges.IssueAsync(request.Email, cancellationToken);
+            }
         }
         catch (Exception exception) when (exception is ResourceNotFoundException
             or ResourceGoneException
@@ -169,10 +175,9 @@ public static class WholesaleInvitationEndpoints
         return Results.Accepted();
     }
 
-    // Orden fijo: invitación aceptable (404 → 410 → 409) → correo del token verificado (403, sin tocar Identity) → bajo el lock
-    // de ciclo de vida de ese correo, vincular y, sólo si la identidad no tiene usuario, aprovisionarlo
-    // (WholesaleInvitationGoogleSession) → commit → sesión de ese usuario. Spec 2026-11-19: el correo no tiene que ser el
-    // invitado; si es otro, reemplaza al invitado al aceptar.
+    // Orden fijo: invitación aceptable (404 → 410 → 409) → correo del token verificado (403, sin tocar Identity) → el correo es el
+    // invitado (403 email_mismatch, spec 598) → bajo el lock de ciclo de vida de ese correo, vincular y, sólo si la identidad
+    // no tiene usuario, aprovisionarlo (WholesaleInvitationGoogleSession) → commit → sesión de ese usuario.
     private static async Task<IResult> SessionAsync(
         string token,
         HttpContext httpContext,
@@ -182,7 +187,7 @@ public static class WholesaleInvitationEndpoints
         SessionEstablisher establisher,
         CancellationToken cancellationToken)
     {
-        await invitations.RequirePendingAsync(token, cancellationToken);
+        var invitation = await invitations.RequirePendingAsync(token, cancellationToken);
 
         var principal = httpContext.User;
         var subject = principal.FindFirstValue("sub") ?? principal.FindFirstValue(ClaimTypes.NameIdentifier);
@@ -204,7 +209,7 @@ public static class WholesaleInvitationEndpoints
                 detail: "email_not_verified");
         }
 
-        var outcome = await googleSession.OpenAsync(email.Trim(), subject, cancellationToken);
+        var outcome = await googleSession.OpenAsync(invitation, email.Trim(), subject, cancellationToken);
         if (outcome.IsDenied)
         {
             return Results.Problem(
@@ -219,7 +224,8 @@ public static class WholesaleInvitationEndpoints
         return await establisher.EstablishAsync(httpContext, userId, accountEmail, cancellationToken);
     }
 
-    // Orden fijo: cuerpo (400) → invitación aceptable → si la prueba del link prueba el buzón de ese correo (Wholesale) →
+    // Orden fijo: cuerpo (400) → invitación aceptable → el correo es el invitado (403 email_mismatch) → si la prueba del link
+    // prueba el buzón de ese correo (Wholesale) →
     // contraseña con las reglas del registro (422, W17) → bajo el lock del correo, con contraseña ya creada sólo verificarla;
     // sin ella, prueba de buzón o código del correo (401) y después términos (422), y recién entonces aprovisionar, crear la
     // contraseña y registrar los términos (WholesaleInvitationPasswordSession) → commit → sesión. La contraseña, el código y
@@ -244,6 +250,9 @@ public static class WholesaleInvitationEndpoints
         // Sin correo en el cuerpo (un cliente anterior), el invitado. Ruling W17: valida la contraseña antes de crear al
         // usuario (WholesaleInvitationPasswordSession).
         var email = string.IsNullOrWhiteSpace(request.Email) ? invitation.Email : request.Email.Trim();
+        // Spec 598 D-5: sólo el correo invitado, antes de la prueba de buzón, de la contraseña y de Identity: con cuenta o sin
+        // ella, otro correo da el mismo 403.
+        DistributorInvitedEmail.Ensure(invitation, email);
         var emailProven = DistributorEmailProofs.Proves(invitation, request.EmailProof, email);
         var user = await passwordSession.OpenAsync(
             email,
@@ -321,10 +330,12 @@ public static class WholesaleInvitationEndpoints
                 token, userId, email, new LinkTenantChoice(request.TenantId!.Value), httpContext.TraceIdentifier, cancellationToken));
         }
 
-        // FindAsync y no RequirePendingAsync: repetir la aceptación ya hecha (D-16) tiene que seguir devolviendo el resultado.
-        // Los términos sólo se piden (y registran) con la invitación pendiente: una ya consumida o vencida responde su propio
-        // estado (409 para otra cuenta, el mismo resultado para quien la aceptó, 410), no un 422 de términos.
-        var summary = await invitations.FindAsync(token, cancellationToken);
+        // FindForAcceptanceAsync y no RequirePendingAsync: repetir la aceptación ya hecha (D-16) tiene que seguir devolviendo el
+        // resultado. Con la invitación pendiente compara el correo de la cuenta (spec 598: 403 email_mismatch) antes de pedir y
+        // registrar los términos, que se escriben en su propia conexión. Los términos sólo se piden con la invitación pendiente:
+        // una ya consumida o vencida responde su propio estado (409 para otra cuenta, el mismo resultado para quien la aceptó,
+        // 410), no un 422 de términos.
+        var summary = await invitations.FindForAcceptanceAsync(token, email, cancellationToken);
         if (string.Equals(summary.Status, PendingStatus, StringComparison.Ordinal))
         {
             await EnsureTermsAsync(userId, request.TermsVersion, termsAcceptances, cancellationToken);

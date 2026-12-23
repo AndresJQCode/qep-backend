@@ -802,19 +802,100 @@ internal static class ReportingApiHarness
     /// <summary>Copia de <c>PosApiHarness.EnablePosAsync</c>: ni el signup ni ninguna configuración
     /// prenden <c>pos</c>, y sin la fila todo <c>/pos/*</c> da 403 aunque el header pida los
     /// permisos (CLAUDE.md, «Pos necesita la capacidad pos»).</summary>
-    public static async Task EnablePosAsync(PostgreSqlContainer database, Guid tenantId)
+    public static Task EnablePosAsync(PostgreSqlContainer database, Guid tenantId) =>
+        EnableModuleAsync(database, tenantId, "pos");
+
+    /// <summary>Lo mismo para <c>projects</c> (tarjeta 666): los cobros de un proyecto sólo se facturan por HTTP con el módulo prendido.</summary>
+    public static Task EnableProjectsAsync(PostgreSqlContainer database, Guid tenantId) =>
+        EnableModuleAsync(database, tenantId, "projects");
+
+    private static async Task EnableModuleAsync(PostgreSqlContainer database, Guid tenantId, string moduleKey)
     {
         await using var connection = new NpgsqlConnection(database.GetConnectionString());
         await connection.OpenAsync(TestContext.Current.CancellationToken);
         await using var command = new NpgsqlCommand(
             """
             INSERT INTO tenancy.tenant_modules (tenant_id, module_key, enabled_at, source)
-            VALUES (@tenantId, 'pos', now(), 'manual')
+            VALUES (@tenantId, @moduleKey, now(), 'manual')
             ON CONFLICT (tenant_id, module_key) DO UPDATE SET status = 'active', status_changed_at = now()
             """,
             connection);
         command.Parameters.AddWithValue("tenantId", tenantId);
+        command.Parameters.AddWithValue("moduleKey", moduleKey);
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Quien factura, paga y anula los cobros de un proyecto: <b>sólo</b> <c>projects.billing.manage</c>, como en las pruebas de Proyectos.</summary>
+    public static readonly string[] ProjectBillingPermissions = [Modules.Projects.Application.ProjectsPermissions.BillingManage];
+
+    /// <summary>Un proyecto en blanco (sin cotización) guardado por el repositorio y la unidad de trabajo reales de Proyectos: no tiene hitos
+    /// que marcar por HTTP. <paramref name="responsibleMemberId"/> es una membresía, que es lo que el informe de ventas cuenta como vendedor.</summary>
+    public static async Task<Guid> SeedProjectAsync(
+        QepApiFactory factory, Guid tenantId, Guid responsibleMemberId, Guid customerId, string customerName)
+    {
+        var project = Modules.Projects.Domain.Project.CreateBlank(
+            tenantId, "Portal de pacientes", responsibleMemberId, customerId, customerName, DateTimeOffset.UtcNow);
+        await using var scope = factory.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<Modules.Projects.Application.IProjectRepository>().Add(project);
+        await scope.ServiceProvider.GetRequiredService<Modules.Projects.Application.IProjectsUnitOfWork>()
+            .SaveChangesAsync(TestContext.Current.CancellationToken);
+        return project.Id;
+    }
+
+    /// <summary>Un cobro <c>Confirmed</c> de un hito (el de un id nuevo), con los montos congelados que dan <paramref name="amounts"/>. Se guarda
+    /// con <c>ProjectCharge.Mark</c>: la fila es la que el sistema escribe, no un INSERT a mano.</summary>
+    public static async Task<Guid> SeedChargeAsync(
+        QepApiFactory factory,
+        Guid tenantId,
+        Guid projectId,
+        long number,
+        Modules.Projects.Domain.ProjectChargeAmounts amounts,
+        string currency = "COP")
+    {
+        var charge = Modules.Projects.Domain.ProjectCharge.Mark(
+            tenantId, projectId, number, Modules.Projects.Domain.ProjectChargeKind.Milestone, "Anticipo", currency, amounts,
+            Guid.CreateVersion7(), null, DateTimeOffset.UtcNow);
+        await using var scope = factory.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<Modules.Projects.Application.IProjectChargeRepository>().Add(charge);
+        await scope.ServiceProvider.GetRequiredService<Modules.Projects.Application.IProjectsUnitOfWork>()
+            .SaveChangesAsync(TestContext.Current.CancellationToken);
+        return charge.Id;
+    }
+
+    private static string ChargeUrl(Guid tenantId, Guid projectId, Guid chargeId, string action) =>
+        $"/api/v1/tenants/{tenantId}/projects/{projectId}/charges/{chargeId}/{action}";
+
+    /// <summary>La factura hecha por fuera (<c>PUT …/invoice</c>). Devuelve la versión nueva del cobro, que es el <c>If-Match</c> del siguiente paso.</summary>
+    public static Task<long> InvoiceChargeAsync(
+        HttpClient biller, Guid tenantId, Guid projectId, Guid chargeId, long version, string number, string issuedOn) =>
+        SendChargeAsync(biller, HttpMethod.Put, ChargeUrl(tenantId, projectId, chargeId, "invoice"), version, new { number, issuedOn });
+
+    /// <summary>El pago de un cobro facturado (<c>PUT …/payment</c>).</summary>
+    public static Task<long> PayChargeAsync(
+        HttpClient biller, Guid tenantId, Guid projectId, Guid chargeId, long version, string paidOn) =>
+        SendChargeAsync(biller, HttpMethod.Put, ChargeUrl(tenantId, projectId, chargeId, "payment"), version, new { paidOn, note = "Transferencia" });
+
+    /// <summary>Quita la factura (<c>DELETE …/invoice</c>, con su motivo): el cobro vuelve a <c>Confirmed</c>.</summary>
+    public static Task<long> RemoveChargeInvoiceAsync(
+        HttpClient biller, Guid tenantId, Guid projectId, Guid chargeId, long version) =>
+        SendChargeAsync(
+            biller, HttpMethod.Delete, ChargeUrl(tenantId, projectId, chargeId, "invoice"), version, new { reason = "Número mal digitado" });
+
+    /// <summary>Anula un cobro <c>Confirmed</c> (<c>POST …/void</c>).</summary>
+    public static Task<long> VoidChargeAsync(
+        HttpClient biller, Guid tenantId, Guid projectId, Guid chargeId, long version) =>
+        SendChargeAsync(
+            biller, HttpMethod.Post, ChargeUrl(tenantId, projectId, chargeId, "void"), version, new { reason = "Se marcó por error" });
+
+    private static async Task<long> SendChargeAsync(HttpClient biller, HttpMethod method, string url, long version, object body)
+    {
+        using var request = new HttpRequestMessage(method, url) { Content = JsonContent.Create(body) };
+        request.Headers.TryAddWithoutValidation("If-Match", $"\"{version}\"");
+        using var response = await biller.SendAsync(request, TestContext.Current.CancellationToken);
+        var text = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.True(response.IsSuccessStatusCode, $"{method} {url} → {(int)response.StatusCode}: {text}");
+        using var document = JsonDocument.Parse(text);
+        return document.RootElement.GetProperty("version").GetInt64();
     }
 
     /// <summary>

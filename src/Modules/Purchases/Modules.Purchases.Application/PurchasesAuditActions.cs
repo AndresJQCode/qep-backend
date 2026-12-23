@@ -27,8 +27,28 @@ public static class PurchasesAuditActions
     /// (<see cref="Guid.Empty"/>).</summary>
     public const string SupplierTenantReleased = "purchases.order.supplier_tenant_released";
 
+    /// <summary>
+    /// Tarjeta 611: una persona vinculó un producto del proveedor con uno propio (existente o por crear). Los vínculos que deja o
+    /// completa la confirmación del mayorista no la emiten (tarjeta 627): los cubre <c>purchases.order.confirmed</c>.
+    /// </summary>
+    public const string SupplierProductLinked = "purchases.supplier_product.linked";
+
+    /// <summary>Tarjeta 615: una persona cambió el código o el costo de un vínculo (los campos cambiados, sin valores).</summary>
+    public const string SupplierProductUpdated = "purchases.supplier_product.updated";
+
+    /// <summary>Tarjeta 615: una persona quitó un vínculo. No toca stock ni órdenes.</summary>
+    public const string SupplierProductDeleted = "purchases.supplier_product.deleted";
+
+    /// <summary>Tarjeta 615: una persona cambió el proveedor preferido de una variante; el recurso es el vínculo que queda marcado.</summary>
+    public const string SupplierProductPreferredChanged = "purchases.supplier_product.preferred_changed";
+
+    /// <summary>Tarjeta 613: se vinculó una línea de una orden confirmada con un producto propio (resuelve también sus hermanas).</summary>
+    public const string OrderLineLinked = "purchases.order.line_linked";
+
     public static class Resources
     {
+        public const string SupplierProduct = "supplier_product";
+
         public const string PurchaseOrder = "purchase_order";
 
         public const string PurchasesSettings = "purchases_settings";

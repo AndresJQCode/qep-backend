@@ -29,31 +29,20 @@ internal sealed partial class InAppNotificationRetentionWorker(
     [LoggerMessage(Level = LogLevel.Error, Message = "In-app notification retention failed; it runs again on the next period.")]
     private static partial void LogFailed(ILogger logger, Exception exception);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        using var timer = new PeriodicTimer(Period);
-        do
-        {
-            try
+    // Card 594: the loop is the shared one (PeriodicLoop); the first tick runs at startup.
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        PeriodicLoop.RunAsync(
+            PeriodicSchedule.Immediately(nameof(InAppNotificationRetentionWorker), Period),
+            async token =>
             {
-                await Task.Yield();
                 await using var scope = scopeFactory.CreateAsyncScope();
                 var now = scope.ServiceProvider.GetRequiredService<IClock>().UtcNow;
-                await PurgeAsync(now, stoppingToken);
-                await PurgeStaleDevicesAsync(now, stoppingToken);
-                await PurgeDeliveriesAsync(now, stoppingToken);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception exception)
-            {
-                LogFailed(logger, exception);
-            }
-        }
-        while (await timer.WaitForNextTickAsync(stoppingToken));
-    }
+                await PurgeAsync(now, token);
+                await PurgeStaleDevicesAsync(now, token);
+                await PurgeDeliveriesAsync(now, token);
+            },
+            exception => LogFailed(logger, exception),
+            stoppingToken);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Push device retention deleted {Deleted} devices not renewed in {Days} days.")]
     private static partial void LogDevicesPurged(ILogger logger, int deleted, int days);

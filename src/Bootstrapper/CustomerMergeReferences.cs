@@ -199,7 +199,7 @@ internal sealed class CustomerMergeReferences(CustomersDbContext customers) : IC
         var ids = mergedIds.Distinct().ToArray();
         var rows = await customers.Database.SqlQuery<CountsRow>($"""
             SELECT
-                (SELECT count(*)::int FROM quotations.quotations WHERE tenant_id = {tenantId} AND client_id = ANY({ids})) AS "Quotations",
+                (SELECT count(*)::int FROM quotations.quotations WHERE tenant_id = {tenantId} AND deleted_at IS NULL AND client_id = ANY({ids})) AS "Quotations",
                 (SELECT count(*)::int FROM quotations.orders WHERE tenant_id = {tenantId} AND client_id = ANY({ids})) AS "Orders",
                 (SELECT count(*)::int FROM messaging.conversations WHERE tenant_id = {tenantId} AND customer_id = ANY({ids})) AS "Conversations",
                 (SELECT count(*)::int FROM pos.sales WHERE tenant_id = {tenantId} AND customer_id = ANY({ids})) AS "PosSales",

@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
@@ -73,6 +74,34 @@ public sealed class ExternalQuotationServiceTests
         var page = await client.GetFromJsonAsync<QuotationsPageResponse>(QuotationsUrl(tenantId), TestContext.Current.CancellationToken);
         Assert.NotNull(page);
         Assert.Equal(2, page.Total);
+    }
+
+    // Tarjeta 604 (spec 2026-12-22 § 2.5): la idempotencia sí ve las eliminadas. Si FindByExternalKeyAsync las ocultara, el reintento
+    // del agente chocaría con IX_quotations_tenant_external_key y caería en un 500; devuelve la que creó y no la recrea.
+    [Fact]
+    public async Task TheSameExternalKeyReturnsADeletedQuotationWithoutRecreatingIt()
+    {
+        await using var lease = await RentAsync();
+        var factory = lease.Factory;
+        var (tenantId, ownerUserId, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        var customerId = await CreateActiveCustomerAsync(client, tenantId);
+        var variantId = await CreateProductWithScalesAsync(client, tenantId);
+        var billing = await CreateCompanyWithBankAccountAsync(client, tenantId);
+        var advisorId = await ExternalOrderServiceTests.OwnerMembershipIdAsync(factory, tenantId, ownerUserId);
+        var draft = Draft(tenantId, customerId, advisorId, billing, variantId, "ai:job-5:call-1");
+        var first = await CreateAsync(factory, draft);
+        await ExecuteSqlAsync(
+            factory, $"UPDATE quotations.quotations SET deleted_at = now() WHERE id = '{first.QuotationId}'");
+
+        var second = await CreateAsync(factory, draft);
+
+        Assert.Equal((first.QuotationId, first.QuotationNumber, true), (second.QuotationId, second.QuotationNumber, second.AlreadyExisted));
+        await using var scope = factory.Services.CreateAsyncScope();
+        Assert.Equal(
+            1,
+            await scope.ServiceProvider.GetRequiredService<Modules.Quotations.Infrastructure.Persistence.QuotationsDbContext>()
+                .Quotations.CountAsync(quotation => quotation.TenantId == tenantId, TestContext.Current.CancellationToken));
     }
 
     // P-4 y el orden de CLAUDE.md: el incompleto se rechaza con client_incomplete, antes que client_cuc_missing, y no queda nada.

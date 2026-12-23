@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Quotations.Application;
@@ -172,6 +173,22 @@ internal static class ProjectPricingSupport
             $"{QuotationsOf(setup.TenantId)}/{quotation.Id}/ready",
             ifMatch: saved.Version.ToString(CultureInfo.InvariantCulture));
         return await ReadAsync(response, HttpStatusCode.OK);
+    }
+
+    /// <summary>
+    /// El cuerpo del precio con sólo las condiciones que la prueba pide (tarjeta 637): lo serializa a un objeto JSON y le pone cada
+    /// <c>(nombre, valor)</c>; un valor nulo escribe <c>null</c>. Lo que no se nombra queda ausente, que es lo que manda el frontend
+    /// anterior y lo que el contrato dice que conserva.
+    /// </summary>
+    public static JsonObject WithTerms(object body, params (string Name, object? Value)[] terms)
+    {
+        var json = JsonSerializer.SerializeToNode(body, JsonSerializerOptions.Web)!.AsObject();
+        foreach (var (name, value) in terms)
+        {
+            json[name] = value is null ? null : JsonSerializer.SerializeToNode(value, JsonSerializerOptions.Web);
+        }
+
+        return json;
     }
 
     public static string InDays(int days) => TodayInBogota().AddDays(days).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);

@@ -7,6 +7,8 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 using Modules.Wholesale.Application;
+using Qep.Testing;
+using Testcontainers.PostgreSql;
 
 namespace Modules.Wholesale.IntegrationTests;
 
@@ -18,8 +20,6 @@ namespace Modules.Wholesale.IntegrationTests;
 public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : IClassFixture<SharedWholesaleHost>
 {
     private const string Password = "Distri-2026!";
-
-    private const string EmailChangedEvent = "wholesale.distributor-email-changed.v1";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -146,9 +146,9 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
         Assert.Equal(HttpStatusCode.OK, (await AcceptNewTenantAsync(session.UserId, token)).StatusCode);
     }
 
-    // La prueba sólo vale para el correo invitado, y una prueba errada responde lo mismo que un código errado.
+    // Spec 598: otro correo es 403 antes de mirar la prueba, y una prueba errada responde lo mismo que un código errado (401).
     [Fact]
-    public async Task AnEmailProofWithAnotherEmailOrAWrongProofIs401AndCreatesNoUser()
+    public async Task AnEmailProofWithAnotherEmailIs403AndAWrongProofIs401()
     {
         var email = NewEmail();
         var otherEmail = NewEmail();
@@ -168,7 +168,7 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
             Ct);
 
         Assert.Equal(
-            (HttpStatusCode.Unauthorized, "identity.credentials.invalid"),
+            (HttpStatusCode.Forbidden, "wholesale.invitation.email_mismatch"),
             (anotherEmail.StatusCode, await WholesaleApiHarness.CodeOfAsync(anotherEmail)));
         Assert.Equal(
             (HttpStatusCode.Unauthorized, "identity.credentials.invalid"),
@@ -223,19 +223,25 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
         Assert.Equal(userId, (await original.Content.ReadFromJsonAsync<SessionResponse>(Ct))!.UserId);
     }
 
-    // Revisión del bloque C: con el correo en el cuerpo, la respuesta sin código no puede decir si un correo cualquiera tiene
-    // contraseña. Un correo sin cuenta y una cuenta con contraseña y una clave errada responden igual.
+    // Revisión del bloque C: con el correo en el cuerpo, la respuesta sin código no puede decir si un correo tiene contraseña. Un
+    // correo invitado sin cuenta y otro invitado con una contraseña y una clave errada responden igual (spec 598: cada uno es el
+    // correo de su propia invitación).
     [Fact]
     public async Task SessionWithPasswordDoesNotTellWhetherAnEmailHasAPassword()
     {
         var withPassword = NewEmail();
-        var (_, _, token) = await WholesaleApiHarness.InvitedAsync(Factory, NewEmail());
-        await WholesaleApiHarness.PasswordSessionAsync(Factory, token, Password, withPassword);
+        var (_, _, token) = await WholesaleApiHarness.InvitedAsync(Factory, withPassword);
+        await WholesaleApiHarness.PasswordSessionAsync(Factory, token, Password);
+        var withoutAccount = NewEmail();
+        var (_, _, otherToken) = await WholesaleApiHarness.InvitedAsync(Factory, withoutAccount);
         using var anonymous = WholesaleApiHarness.CreateAnonymous(Factory);
-        var url = $"{WholesaleApiHarness.InvitationUrl(token)}/session-with-password";
 
-        var unknown = await anonymous.PostAsJsonAsync(url, new { email = NewEmail(), password = Password }, Ct);
-        var wrongPassword = await anonymous.PostAsJsonAsync(url, new { email = withPassword, password = "Otra-Clave-99" }, Ct);
+        var unknown = await anonymous.PostAsJsonAsync(
+            $"{WholesaleApiHarness.InvitationUrl(otherToken)}/session-with-password",
+            new { email = withoutAccount, password = Password }, Ct);
+        var wrongPassword = await anonymous.PostAsJsonAsync(
+            $"{WholesaleApiHarness.InvitationUrl(token)}/session-with-password",
+            new { email = withPassword, password = "Otra-Clave-99" }, Ct);
 
         Assert.Equal(
             (HttpStatusCode.Unauthorized, "identity.credentials.invalid"),
@@ -243,6 +249,41 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
         Assert.Equal(
             (unknown.StatusCode, await WholesaleApiHarness.CodeOfAsync(unknown)),
             (wrongPassword.StatusCode, await WholesaleApiHarness.CodeOfAsync(wrongPassword)));
+    }
+
+    // Spec 598 (CA1, CA5, D-5): otro correo es 403 con o sin cuenta, igual en status, código y detalle, sin sesión y sin crear
+    // usuario. Evidencia con el correo sin cuenta.
+    [Fact]
+    public async Task APasswordSessionWithAnotherEmailIs403WhetherOrNotItHasAnAccount()
+    {
+        var (_, _, token) = await WholesaleApiHarness.InvitedAsync(Factory, NewEmail());
+        var withAccount = NewEmail();
+        var (_, _, accountToken) = await WholesaleApiHarness.InvitedAsync(Factory, withAccount);
+        await WholesaleApiHarness.PasswordSessionAsync(Factory, accountToken, Password);
+        var withoutAccount = NewEmail();
+        using var anonymous = WholesaleApiHarness.CreateAnonymous(Factory);
+        var url = $"{WholesaleApiHarness.InvitationUrl(token)}/session-with-password";
+        var requestBody = new { email = withoutAccount, password = Password, termsVersion = WholesaleApiHarness.TermsVersion };
+        using var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = JsonContent.Create(requestBody) };
+
+        using var unknown = await anonymous.SendAsync(request, Ct);
+        var known = await anonymous.PostAsJsonAsync(url, new { email = withAccount, password = Password }, Ct);
+
+        await ApiEvidence.WriteAsync(
+            "Wholesale_session_with_password_otro_correo_devuelve_403.json", request, requestBody, unknown);
+        Assert.Equal(HttpStatusCode.Forbidden, unknown.StatusCode);
+        Assert.Equal(
+            (unknown.StatusCode, "wholesale.invitation.email_mismatch", await DetailOfAsync(unknown)),
+            (known.StatusCode, await WholesaleApiHarness.CodeOfAsync(known), await DetailOfAsync(known)));
+        Assert.False(unknown.Headers.Contains("Set-Cookie"));
+        Assert.False(known.Headers.Contains("Set-Cookie"));
+        Assert.Equal(0, await CountUsersAsync(withoutAccount));
+    }
+
+    private static async Task<string?> DetailOfAsync(HttpResponseMessage response)
+    {
+        using var document = JsonDocument.Parse(await WholesaleApiHarness.BodyAsync(response));
+        return document.RootElement.GetProperty("detail").GetString();
     }
 
     // Revisión del bloque C: las tres rutas anónimas que tocan credenciales llevan el limitador Credentials (10 por minuto por IP
@@ -265,26 +306,39 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
         }
     }
 
-    // Spec 2026-11-19: Google abre la sesión del correo verificado, sea o no el invitado; sin verificar no entra.
+    // Google abre la sesión sólo con el correo verificado y sólo si es el invitado, sin importar mayúsculas ni espacios.
     [Fact]
-    public async Task AGoogleSessionNeedsAVerifiedEmailButNotTheInvitedOne()
+    public async Task AGoogleSessionNeedsTheVerifiedInvitedEmail()
     {
         var email = NewEmail();
-        var otherEmail = NewEmail();
         var (_, _, token) = await WholesaleApiHarness.InvitedAsync(Factory, email);
-        using var other = WholesaleApiHarness.CreateGoogle(Factory, otherEmail);
-        using var unverified = WholesaleApiHarness.CreateGoogle(Factory, NewEmail(), verified: false);
+        using var unverified = WholesaleApiHarness.CreateGoogle(Factory, email, verified: false);
         using var invited = WholesaleApiHarness.CreateGoogle(Factory, $"  {email.ToUpperInvariant()} ");
 
-        var otherSession = await other.PostAsync($"{WholesaleApiHarness.InvitationUrl(token)}/session", null, Ct);
         var notVerified = await unverified.PostAsync($"{WholesaleApiHarness.InvitationUrl(token)}/session", null, Ct);
         var ok = await invited.PostAsync($"{WholesaleApiHarness.InvitationUrl(token)}/session", null, Ct);
 
-        Assert.Equal(HttpStatusCode.OK, otherSession.StatusCode);
-        Assert.Equal(otherEmail, (await otherSession.Content.ReadFromJsonAsync<SessionResponse>(Ct))!.Email);
         Assert.Equal(HttpStatusCode.Forbidden, notVerified.StatusCode);
         Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
         Assert.Equal(email, (await ok.Content.ReadFromJsonAsync<SessionResponse>(Ct))!.Email);
+    }
+
+    // Spec 598 (CA1, CA5): otro correo verificado no abre sesión ni crea el usuario, con evidencia de la respuesta.
+    [Fact]
+    public async Task AGoogleSessionWithAnotherEmailIs403AndCreatesNoUser()
+    {
+        var otherEmail = NewEmail();
+        var (_, _, token) = await WholesaleApiHarness.InvitedAsync(Factory, NewEmail());
+        using var other = WholesaleApiHarness.CreateGoogle(Factory, otherEmail);
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{WholesaleApiHarness.InvitationUrl(token)}/session");
+
+        using var response = await other.SendAsync(request, Ct);
+
+        await ApiEvidence.WriteAsync("Wholesale_session_otro_correo_devuelve_403.json", request, null, response);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal("wholesale.invitation.email_mismatch", await WholesaleApiHarness.CodeOfAsync(response));
+        Assert.False(response.Headers.Contains("Set-Cookie"));
+        Assert.Equal(0, await CountUsersAsync(otherEmail));
     }
 
     // D-21 y Review Focus: el alta del distribuidor no lee Registration:PublicTenantSignupEnabled. Host propio: cambia la
@@ -788,37 +842,72 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
         var detail = (await manager.GetFromJsonAsync<DistributorDetailDto>(
             $"{WholesaleApiHarness.DistributorsUrl(wholesaler.TenantId)}/{distributor.Id}", Ct))!;
         Assert.Equal(("Active", email), (detail.Status, detail.Email));
-        Assert.Equal(0, await EmailChangesAsync(wholesaler.TenantId, distributor.Id));
     }
 
-    // Decisión del owner (2026-11-19): prevalece el correo de la cuenta, sin aprobación y con aviso a las dos partes.
+    // Spec 598 (CA1, CA2, CA5): una cuenta con otro correo no acepta, ni creando un tenant ni vinculando el suyo, y no deja nada
+    // escrito: ni términos, ni marca de aceptación, ni el tenant reservado. La cuenta invitada sí acepta después.
     [Fact]
-    public async Task ADifferentEmailReplacesTheWholesalersRecordAndNotifiesBoth()
+    public async Task AcceptingWithAnotherAccountIs403AndWritesNothing()
     {
-        var invitedEmail = NewEmail();
-        var accountEmail = NewEmail();
-        var (wholesaler, distributor, token) = await WholesaleApiHarness.InvitedAsync(Factory, invitedEmail);
-        var userId = await WholesaleApiHarness.PasswordSessionAsync(Factory, token, Password, accountEmail);
+        var (wholesaler, distributor, token) = await WholesaleApiHarness.InvitedAsync(Factory, NewEmail());
+        var other = await WholesaleApiHarness.NewTenantAsync(Factory);
+        using var session = WholesaleApiHarness.CreateSession(Factory, other.SubjectId, other.TenantId);
+        var url = $"{WholesaleApiHarness.InvitationUrl(token)}/accept";
+        var newTenantBody = new { mode = "NewTenant", termsVersion = WholesaleApiHarness.TermsVersion };
+        using var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = JsonContent.Create(newTenantBody) };
 
-        var response = await AcceptNewTenantAsync(userId, token);
+        using var newTenant = await session.SendAsync(request, Ct);
+        var link = await session.PostAsJsonAsync(url, new { mode = "LinkTenant", tenantId = other.TenantId }, Ct);
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        await ApiEvidence.WriteAsync("Wholesale_accept_otro_correo_devuelve_403.json", request, newTenantBody, newTenant);
+        foreach (var response in new[] { newTenant, link })
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            Assert.Equal("wholesale.invitation.email_mismatch", await WholesaleApiHarness.CodeOfAsync(response));
+        }
+
+        var terms = await WholesaleApiHarness.RowsAsync<int>(
+            Factory, $"""SELECT count(*)::int AS "Value" FROM identity.terms_acceptances WHERE user_id = {other.SubjectId}""");
+        Assert.Equal(0, terms[0]);
+        var marked = await WholesaleApiHarness.RowsAsync<int>(
+            Factory,
+            $"""
+            SELECT count(*)::int AS "Value" FROM wholesale.distributors
+            WHERE id = {distributor.Id} AND acceptance_started_at IS NOT NULL
+            """);
+        Assert.Equal(0, marked[0]);
+        var reserved = await WholesaleApiHarness.RowsAsync<int>(
+            Factory,
+            $"""
+            SELECT count(*)::int AS "Value" FROM tenancy.tenants t
+            JOIN wholesale.distributor_invitations i ON i.reserved_tenant_id = t.id
+            WHERE i.distributor_id = {distributor.Id}
+            """);
+        Assert.Equal(0, reserved[0]);
         using var manager = WholesaleApiHarness.CreateManager(Factory, wholesaler);
         var detail = (await manager.GetFromJsonAsync<DistributorDetailDto>(
             $"{WholesaleApiHarness.DistributorsUrl(wholesaler.TenantId)}/{distributor.Id}", Ct))!;
-        Assert.Equal(accountEmail, detail.Email);
-        // La auditoría llega por outbox: se espera a que aparezca.
-        Assert.Equal(
-            2,
-            await WholesaleApiHarness.EventuallyAsync(
-                () => EmailChangesAsync(wholesaler.TenantId, distributor.Id), count => count >= 2));
-        var notice = await WholesaleApiHarness.RowsAsync<string>(
-            Factory,
-            $"""
-            SELECT (payload ->> 'previousEmail') || '>' || (payload ->> 'newEmail') AS "Value" FROM platform.outbox_messages
-            WHERE event_name = {EmailChangedEvent} AND payload ->> 'distributorId' = {distributor.Id.ToString()}
-            """);
-        Assert.Equal([$"{invitedEmail}>{accountEmail}"], notice);
+        Assert.Equal(("Invited", distributor.Email), (detail.Status, detail.Email));
+
+        var userId = await WholesaleApiHarness.PasswordSessionAsync(Factory, token, Password);
+        Assert.Equal(HttpStatusCode.OK, (await AcceptNewTenantAsync(userId, token)).StatusCode);
+    }
+
+    // Spec 598 (CA1, CA5): los tenants que se pueden vincular sólo los ve la cuenta del correo invitado.
+    [Fact]
+    public async Task LinkableTenantsWithAnotherAccountIs403()
+    {
+        var (_, _, token) = await WholesaleApiHarness.InvitedAsync(Factory, NewEmail());
+        var other = await WholesaleApiHarness.NewTenantAsync(Factory);
+        using var session = WholesaleApiHarness.CreateSession(Factory, other.SubjectId, other.TenantId);
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"{WholesaleApiHarness.InvitationUrl(token)}/linkable-tenants");
+
+        using var response = await session.SendAsync(request, Ct);
+
+        await ApiEvidence.WriteAsync("Wholesale_linkable_tenants_otro_correo_devuelve_403.json", request, null, response);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal("wholesale.invitation.email_mismatch", await WholesaleApiHarness.CodeOfAsync(response));
+        Assert.DoesNotContain("\"tenants\"", await WholesaleApiHarness.BodyAsync(response), StringComparison.Ordinal);
     }
 
     // Spec 2026-11-19 §5 y §7: billing no administra el tenant, así que no lo puede vincular (el código de siempre); sí puede
@@ -874,12 +963,13 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
         Assert.Equal(1, suppliers[0]);
     }
 
-    // Spec 2026-11-19: el link identifica la invitación, no el correo. Cualquier cuenta la acepta, una sola vez.
+    // Spec 598: la cuenta del correo invitado acepta una sola vez. Otra cuenta recibe 409 en `accept` y `linkable-tenants`: la
+    // invitación ya consumida responde antes que el 403.
     [Fact]
-    public async Task AnotherAccountAcceptsAndTheInvitationIsConsumedOnlyOnce()
+    public async Task TheInvitationIsConsumedOnlyOnce()
     {
-        var (wholesaler, distributor, token) = await WholesaleApiHarness.InvitedAsync(Factory, NewEmail());
         var first = await WholesaleApiHarness.NewTenantAsync(Factory);
+        var (wholesaler, distributor, token) = await WholesaleApiHarness.InvitedAsync(Factory, WholesaleApiHarness.EmailOf(first));
         var second = await WholesaleApiHarness.NewTenantAsync(Factory);
         using var firstSession = WholesaleApiHarness.CreateSession(Factory, first.SubjectId, first.TenantId);
         using var secondSession = WholesaleApiHarness.CreateSession(Factory, second.SubjectId, second.TenantId);
@@ -1169,6 +1259,56 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
         Assert.Equal((invited.IdentificationNumber, marked.Version), (stored.IdentificationNumber, stored.Version));
     }
 
+    // Spec 598 D-7: una aceptación NewTenant que falla a mitad deja el tenant reservado de la cuenta invitada. El mayorista ya no
+    // puede cambiar el correo a otro (nadie terminaría la aceptación), y la cuenta invitada sigue sin recibir email_mismatch.
+    [Fact]
+    public async Task AHalfDoneNewTenantClosesTheEmailOfTheDistributorToAnotherAccount()
+    {
+        await using var database = await WholesaleApiHarness.StartDatabaseAsync();
+        await using var factory = CustomersDownFactory(database);
+        var email = NewEmail();
+        var (wholesaler, invited, userId, token) = await HalfDoneNewTenantAsync(factory, email);
+        using var manager = WholesaleApiHarness.CreateManager(factory, wholesaler);
+        var url = $"{WholesaleApiHarness.DistributorsUrl(wholesaler.TenantId)}/{invited.Id}";
+        var current = (await manager.GetFromJsonAsync<DistributorDetailDto>(url, Ct))!;
+        var body = ChangeEmailBody(current, NewEmail());
+
+        using var request = ChangeEmailRequest(wholesaler, current, body);
+        using var refused = await manager.SendAsync(request, Ct);
+
+        await ApiEvidence.WriteAsync(
+            "Wholesale_put_correo_aceptacion_a_medias_devuelve_409.json", request, body, refused);
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Equal("wholesale.distributor.acceptance_in_progress", await WholesaleApiHarness.CodeOfAsync(refused));
+        var stored = (await manager.GetFromJsonAsync<DistributorDetailDto>(url, Ct))!;
+        Assert.Equal((email, current.Version), (stored.Email, stored.Version));
+        var retry = await AcceptNewTenantAsync(factory, userId, token);
+        Assert.Equal(HttpStatusCode.InternalServerError, retry.StatusCode);
+    }
+
+    // El camino de salida de una aceptación vieja: el reservado es de la cuenta X y el distribuidor quedó con otro correo; el
+    // mayorista lo devuelve al de X. Ejercita el adaptador real (Identity y Tenancy). El otro correo se pone por SQL.
+    [Fact]
+    public async Task ChangingTheEmailToTheOwnerOfTheReservedTenantIsAllowedAfterAHalfDoneAcceptance()
+    {
+        await using var database = await WholesaleApiHarness.StartDatabaseAsync();
+        await using var factory = CustomersDownFactory(database);
+        var ownerEmail = NewEmail();
+        var (wholesaler, invited, _, _) = await HalfDoneNewTenantAsync(factory, ownerEmail);
+        await WholesaleApiHarness.ExecuteAsync(
+            factory, $"UPDATE wholesale.distributors SET email = {NewEmail()} WHERE id = {invited.Id}");
+        using var manager = WholesaleApiHarness.CreateManager(factory, wholesaler);
+        var url = $"{WholesaleApiHarness.DistributorsUrl(wholesaler.TenantId)}/{invited.Id}";
+        var current = (await manager.GetFromJsonAsync<DistributorDetailDto>(url, Ct))!;
+
+        using var request = ChangeEmailRequest(wholesaler, current, ChangeEmailBody(current, $"  {ownerEmail.ToUpperInvariant()} "));
+        using var response = await manager.SendAsync(request, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var stored = (await manager.GetFromJsonAsync<DistributorDetailDto>(url, Ct))!;
+        Assert.Equal(ownerEmail, stored.Email);
+    }
+
     // La marca va después de todo lo que rechaza sin escribir: un accept rechazado no le bloquea el documento a nadie.
     [Fact]
     public async Task AnAcceptRejectedByValidationLeavesTheDocumentEditable()
@@ -1198,12 +1338,15 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
         Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
     }
 
-    // Spec 2026-11-19 §4: siempre 202, exista o no el correo o la invitación; sólo emite con la invitación pendiente.
+    // Spec 2026-11-19 §4 y spec 598: siempre 202, exista o no el correo o la invitación, pero sólo emite con la invitación pendiente
+    // y para el correo invitado.
     [Fact]
     public async Task EmailCodeAlwaysAnswers202()
     {
-        var (_, _, token) = await WholesaleApiHarness.InvitedAsync(Factory, NewEmail());
-        var (_, expiredDistributor, expiredToken) = await WholesaleApiHarness.InvitedAsync(Factory, NewEmail());
+        var invitedEmail = NewEmail();
+        var (_, _, token) = await WholesaleApiHarness.InvitedAsync(Factory, invitedEmail);
+        var expiredEmail = NewEmail();
+        var (_, expiredDistributor, expiredToken) = await WholesaleApiHarness.InvitedAsync(Factory, expiredEmail);
         await WholesaleApiHarness.ExecuteAsync(
             Factory,
             $"""
@@ -1211,11 +1354,12 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
             WHERE distributor_id = {expiredDistributor.Id}
             """);
         using var anonymous = WholesaleApiHarness.CreateAnonymous(Factory);
-        var anyEmail = NewEmail();
-        var expiredEmail = NewEmail();
+        var otherEmail = NewEmail();
 
         var pending = await anonymous.PostAsJsonAsync(
-            $"{WholesaleApiHarness.InvitationUrl(token)}/email-code", new { email = anyEmail }, Ct);
+            $"{WholesaleApiHarness.InvitationUrl(token)}/email-code", new { email = invitedEmail }, Ct);
+        var another = await anonymous.PostAsJsonAsync(
+            $"{WholesaleApiHarness.InvitationUrl(token)}/email-code", new { email = otherEmail }, Ct);
         var expired = await anonymous.PostAsJsonAsync(
             $"{WholesaleApiHarness.InvitationUrl(expiredToken)}/email-code", new { email = expiredEmail }, Ct);
         var unknown = await anonymous.PostAsJsonAsync(
@@ -1225,9 +1369,11 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
         var noBody = await anonymous.PostAsync($"{WholesaleApiHarness.InvitationUrl(token)}/email-code", null, Ct);
 
         Assert.All(
-            new[] { pending, expired, unknown, malformed, noBody },
+            new[] { pending, another, expired, unknown, malformed, noBody },
             response => Assert.Equal(HttpStatusCode.Accepted, response.StatusCode));
-        Assert.Matches("^[0-9]{6}$", await WholesaleApiHarness.LatestEmailCodeAsync(Factory, anyEmail));
+        Assert.Matches("^[0-9]{6}$", await WholesaleApiHarness.LatestEmailCodeAsync(Factory, invitedEmail));
+        Assert.Null(await WholesaleApiHarness.LatestEmailCodeAsync(Factory, otherEmail));
+        // La vencida se pidió con su propio correo invitado: el null prueba el vencimiento.
         Assert.Null(await WholesaleApiHarness.LatestEmailCodeAsync(Factory, expiredEmail));
     }
 
@@ -1240,10 +1386,10 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
         var stranger = await WholesaleApiHarness.NewTenantAsync(Factory);
         using (var session = WholesaleApiHarness.CreateSession(Factory, stranger.SubjectId, stranger.TenantId))
         {
-            // Sin términos aceptados: 422, una falla que el middleware guarda.
+            // Otra cuenta: 403, una falla que el middleware guarda por tener sesión.
             var refused = await session.PostAsJsonAsync(
                 $"{WholesaleApiHarness.InvitationUrl(token)}/accept", new { mode = "NewTenant" }, Ct);
-            Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
         }
 
         using (var anonymous = WholesaleApiHarness.CreateAnonymous(Factory))
@@ -1292,7 +1438,7 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
         var summary = await anonymous.GetStringAsync(WholesaleApiHarness.InvitationUrl(token), Ct);
         var detail = await manager.GetStringAsync(
             $"{WholesaleApiHarness.DistributorsUrl(wholesaler.TenantId)}/{distributor.Id}", Ct);
-        // Dos fallas con la prueba válida en el cuerpo, sin términos (422, que se guarda) y otro correo (401 anónimo, que no).
+        // Dos fallas con la prueba válida en el cuerpo, sin términos (422, que se guarda) y otro correo (403 anónimo, que no).
         var withoutTerms = await anonymous.PostAsJsonAsync(url, new { email, password = Password, emailProof }, Ct);
         var anotherEmail = await anonymous.PostAsJsonAsync(
             url, new { email = NewEmail(), password = Password, emailProof }, Ct);
@@ -1302,7 +1448,7 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
         var accepted = await AcceptNewTenantAsync(userId, token);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, withoutTerms.StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, anotherEmail.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, anotherEmail.StatusCode);
         Assert.Equal(HttpStatusCode.OK, opened.StatusCode);
         Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
         Assert.NotNull(distributor.InvitationUrl);
@@ -1310,7 +1456,7 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
         Assert.All(
             new[] { distributor.InvitationUrl, summary, detail, await WholesaleApiHarness.BodyAsync(accepted) },
             text => Assert.DoesNotContain(emailProof, text, StringComparison.Ordinal));
-        // La fila del 422 anónimo existe (control positivo) y la del 401 anónimo no (spec 2026-12-11, ruido anónimo), por su
+        // La fila del 422 anónimo existe (control positivo) y la del 403 anónimo no (spec 2026-12-11, ruido anónimo), por su
         // traceId: la ruta enmascarada es la misma para toda la clase.
         var withoutTermsTrace = await TraceIdOfAsync(withoutTerms);
         var anotherEmailTrace = await TraceIdOfAsync(anotherEmail);
@@ -1366,6 +1512,49 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
                 version),
             Ct);
 
+    private static object ChangeEmailBody(DistributorDetailDto distributor, string email) => new
+    {
+        priceListId = distributor.PriceList.Id,
+        advisorId = distributor.Advisor.MemberId,
+        billingCompanyId = distributor.BillingCompany.Id,
+        email,
+    };
+
+    private static HttpRequestMessage ChangeEmailRequest(WholesaleTestTenant wholesaler, DistributorDetailDto distributor, object body) =>
+        WholesaleApiHarness.WithIfMatch(
+            new HttpRequestMessage(HttpMethod.Put, $"{WholesaleApiHarness.DistributorsUrl(wholesaler.TenantId)}/{distributor.Id}")
+            {
+                Content = JsonContent.Create(body),
+            },
+            distributor.Version);
+
+    private static WholesaleApiHarness.QepApiFactory CustomersDownFactory(PostgreSqlContainer database) =>
+        new(
+            database.GetConnectionString(),
+            configureServices: services =>
+            {
+                services.RemoveAll<IWholesaleCustomerProvisioning>();
+                services.AddScoped<IWholesaleCustomerProvisioning, CustomersDown>();
+            });
+
+    // Una aceptación NewTenant que falla a mitad (Customers caído): deja el tenant reservado de la cuenta invitada.
+    private static async Task<(WholesaleTestTenant Wholesaler, DistributorDetailDto Distributor, Guid UserId, string Token)>
+        HalfDoneNewTenantAsync(WholesaleApiHarness.QepApiFactory factory, string email)
+    {
+        var (wholesaler, invited, token) = await WholesaleApiHarness.InvitedAsync(factory, email);
+        var userId = await WholesaleApiHarness.PasswordSessionAsync(factory, token, Password);
+        var halfDone = await AcceptNewTenantAsync(factory, userId, token);
+        Assert.Equal(HttpStatusCode.InternalServerError, halfDone.StatusCode);
+        var reserved = await WholesaleApiHarness.RowsAsync<int>(
+            factory,
+            $"""
+            SELECT count(*)::int AS "Value" FROM tenancy.tenants t
+            JOIN wholesale.distributor_invitations i ON i.reserved_tenant_id = t.id WHERE i.distributor_id = {invited.Id}
+            """);
+        Assert.Equal(1, reserved[0]);
+        return (wholesaler, invited, userId, token);
+    }
+
     // Customers caído: la aceptación se corta después de haber escrito en otros módulos.
     private sealed class CustomersDown : IWholesaleCustomerProvisioning
     {
@@ -1396,21 +1585,6 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
     {
         using var session = WholesaleApiHarness.CreateSession(factory, userId);
         return await session.PostAsJsonAsync($"{WholesaleApiHarness.InvitationUrl(token)}/accept", new { mode = "NewTenant" }, Ct);
-    }
-
-    /// <summary>La auditoría del cambio de correo y su evento para ese distribuidor.</summary>
-    private async Task<int> EmailChangesAsync(Guid wholesalerTenantId, Guid distributorId)
-    {
-        var rows = await WholesaleApiHarness.RowsAsync<int>(
-            Factory,
-            $"""
-            SELECT ((SELECT count(*) FROM audit.entries
-                     WHERE tenant_id = {wholesalerTenantId} AND resource_id = {distributorId.ToString()}
-                       AND action = 'wholesale.distributor.email_changed')
-                  + (SELECT count(*) FROM platform.outbox_messages
-                     WHERE event_name = {EmailChangedEvent} AND payload ->> 'distributorId' = {distributorId.ToString()}))::int AS "Value"
-            """);
-        return rows[0];
     }
 
     private async Task<int> CountUsersAsync(string email)

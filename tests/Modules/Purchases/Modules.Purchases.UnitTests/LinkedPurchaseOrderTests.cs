@@ -119,6 +119,11 @@ public sealed class LinkedPurchaseOrderTests
         order.ApplyWholesalerApproval(order.Lines.Select(line => FinalOf(line)).ToList(), Now);
 
         Assert.Equal([PurchaseOrderAction.Receive], order.AllowedActions());
+        foreach (var line in order.Lines)
+        {
+            order.LinkLineToCatalog(line.Id, Guid.CreateVersion7(), created: false);
+        }
+
         order.Receive(MemberId, Now);
         Assert.Empty(order.AllowedActions());
     }

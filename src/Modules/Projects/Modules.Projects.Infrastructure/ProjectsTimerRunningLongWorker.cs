@@ -1,4 +1,5 @@
 using BuildingBlocks.Application;
+using BuildingBlocks.Infrastructure.Workers;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -6,7 +7,6 @@ using Microsoft.Extensions.Options;
 using Modules.Projects.Application;
 using Modules.Projects.Domain;
 using Modules.Projects.Infrastructure.Persistence;
-using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 
 namespace Modules.Projects.Infrastructure;
@@ -36,33 +36,15 @@ internal sealed partial class ProjectsTimerRunningLongWorker(
     [LoggerMessage(Level = LogLevel.Error, Message = "The running-long notice of timer {TimerId} failed with {ExceptionType}; it is tried again on the next tick.")]
     private static partial void LogTimerFailed(ILogger logger, Guid timerId, string exceptionType);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(Math.Max(1, options.Value.RunningLongTimerIntervalMinutes)));
-        do
-        {
-            try
-            {
-                // IClock es scoped en esta aplicación: se lee desde un scope del tick.
-                DateTimeOffset now;
-                await using (var scope = scopeFactory.CreateAsyncScope())
-                {
-                    now = scope.ServiceProvider.GetRequiredService<IClock>().UtcNow;
-                }
-
-                await RunOnceAsync(now, stoppingToken);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                return;
-            }
-            catch (Exception exception)
-            {
-                LogTickFailed(logger, exception);
-            }
-        }
-        while (await timer.WaitForNextTickAsync(stoppingToken));
-    }
+    // Tarjeta 594: el ciclo es el común (PeriodicLoop) y la hora se lee por tick en su propio scope (PeriodicClock).
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        PeriodicLoop.RunAsync(
+            PeriodicSchedule.Immediately(
+                nameof(ProjectsTimerRunningLongWorker),
+                TimeSpan.FromMinutes(Math.Max(1, options.Value.RunningLongTimerIntervalMinutes))),
+            PeriodicClock.WithNow(scopeFactory, RunOnceAsync),
+            exception => LogTickFailed(logger, exception),
+            stoppingToken);
 
     /// <summary>Una pasada por cada tenant con un cronómetro que ya pasó el umbral. Devuelve cuántos avisos marcó.</summary>
     internal async Task<int> RunOnceAsync(DateTimeOffset now, CancellationToken cancellationToken)
@@ -75,48 +57,23 @@ internal sealed partial class ProjectsTimerRunningLongWorker(
             tenantIds = await scope.ServiceProvider.GetRequiredService<TimerRunningLongStore>().ListTenantIdsAsync(now, cancellationToken);
         }
 
-        var marked = 0;
-        foreach (var tenantId in tenantIds)
-        {
-            try
-            {
-                marked += await RunTenantAsync(tenantId, now, cancellationToken);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception exception)
-            {
-                LogTenantFailed(logger, tenantId, exception.GetType().Name);
-            }
-        }
-
-        return marked;
+        // Spec 2026-12-09 §2.6 y tarjeta iO8f9mKp: un tenant con la eliminación pedida no recibe avisos, y uno con Proyectos apagado tampoco, y
+        // no se marca nada: al prenderlo, el aviso pendiente sale solo. Las dos guardas son las del recorrido común, sin caché. Un conjunto
+        // de módulos null (tenant del stub, sin fila) no bloquea, igual que TenantModuleGuard y los handlers de Proyectos.
+        return await TenantSweep.RunAsync(
+            scopeFactory,
+            tenantIds,
+            tenantId => tenantId,
+            TenantSweepGuards.ForModule(TenantModuleKeys.Projects.Value),
+            (services, tenantId, token) => RunTenantAsync(services, tenantId, now, token),
+            (tenantId, exception) => LogTenantFailed(logger, tenantId, exception.GetType().Name),
+            cancellationToken);
     }
 
-    private async Task<int> RunTenantAsync(Guid tenantId, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task<int> RunTenantAsync(IServiceProvider services, Guid tenantId, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        IReadOnlyList<RunningLongTimer> candidates;
-        await using (var scope = scopeFactory.CreateAsyncScope())
-        {
-            // Spec 2026-12-09 §2.6: un tenant con la eliminación pedida no recibe avisos. Sin caché.
-            if (await scope.ServiceProvider.GetRequiredService<ITenantDeletionState>().IsDeletionRequestedAsync(tenantId, cancellationToken))
-            {
-                return 0;
-            }
-
-            // Un tenant con Proyectos apagado tampoco recibe avisos, y no se marca nada: al prenderlo, el aviso pendiente sale solo.
-            // Un conjunto null (tenant del stub, sin fila) no bloquea, igual que TenantModuleGuard y los handlers de Proyectos.
-            var modules = await scope.ServiceProvider.GetRequiredService<ITenantModules>().FindAsync(tenantId, cancellationToken);
-            if (modules is not null && !modules.IsEnabled(TenantModuleKeys.Projects))
-            {
-                return 0;
-            }
-
-            candidates = await scope.ServiceProvider.GetRequiredService<TimerRunningLongStore>()
-                .ListCandidatesAsync(tenantId, now, CandidatesPerTenant, cancellationToken);
-        }
+        var candidates = await services.GetRequiredService<TimerRunningLongStore>()
+            .ListCandidatesAsync(tenantId, now, CandidatesPerTenant, cancellationToken);
 
         var marked = 0;
         foreach (var candidate in candidates)

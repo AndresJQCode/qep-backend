@@ -300,5 +300,18 @@ try {
 }
 finally { Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue }
 
+# El separador «--» y lo que le sigue van al final: `dotnet test` ignora un `-e` que llega después de «--»
+# y Testcontainers cae a Docker Desktop.
+$base = @("test", "p.csproj", "--no-build")
+$hangArgs = @("--blame-hang-timeout", "5m")
+$withThreads = Get-SuiteTestArguments -Base $base -Hang $hangArgs -Threads @("--", "xUnit.MaxParallelThreads=4") -Containers $kiri
+Assert-Equal "suite con hilos y Kiri: -e antes de --" "test,p.csproj,--no-build,--blame-hang-timeout,5m,-e,DOCKER_HOST=npipe://./pipe/kiri,--,xUnit.MaxParallelThreads=4" ($withThreads -join ",")
+$withoutThreads = Get-SuiteTestArguments -Base $base -Hang $hangArgs -Threads @() -Containers $kiri
+Assert-Equal "suite sin hilos y Kiri" "test,p.csproj,--no-build,--blame-hang-timeout,5m,-e,DOCKER_HOST=npipe://./pipe/kiri" ($withoutThreads -join ",")
+$dockerThreads = Get-SuiteTestArguments -Base $base -Hang @() -Threads @("--", "xUnit.MaxParallelThreads=2") -Containers $docker
+Assert-Equal "suite con hilos y Docker" "test,p.csproj,--no-build,--,xUnit.MaxParallelThreads=2" ($dockerThreads -join ",")
+$dockerPlain = Get-SuiteTestArguments -Base $base -Hang @() -Threads @() -Containers $docker
+Assert-Equal "suite sin hilos y Docker" "test,p.csproj,--no-build" ($dockerPlain -join ",")
+
 if ($script:failed) { Write-Host "$($script:failed) fallas"; exit 1 }
 Write-Host "OK" -ForegroundColor Green

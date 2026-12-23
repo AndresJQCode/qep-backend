@@ -2,7 +2,8 @@ namespace Modules.Projects.Application;
 
 // Las APIs de este módulo son backend for frontend: la forma de cada respuesta es la que la pantalla dibuja, y el motivo de cada decisión
 // discutible va en el DTO, porque desde acá no se ve la pantalla que la obligó. Ningún DTO de este archivo trae un campo de precio, valor
-// o tarifa: el proyecto copia el alcance aprobado sin precios, y quien lee el tablero no tiene por qué verlos.
+// o tarifa: el proyecto copia el alcance aprobado sin precios, y quien lee el tablero no tiene por qué verlos. Una sola excepción
+// (tarjeta 638): ProjectAdvanceHoldDto lleva el porcentaje, el monto y la moneda del anticipo pendiente, y sólo con projects.billing.manage.
 
 /// <summary>
 /// El cuerpo de <c>POST /from-quotation</c> tal como llega por el cable: todo anulable para que un campo ausente responda 422
@@ -23,7 +24,10 @@ public sealed record ProjectListDto(
 /// <summary>
 /// Una fila de la lista. <c>Status</c> viaja por nombre (<c>Active</c>, <c>Paused</c>): el diccionario lo tiene el frontend. Los conteos
 /// <c>StoriesDone</c>, <c>StoriesTotal</c> y <c>EpicsTotal</c> los calcula el servidor porque la lista no trae las historias, y la barra
-/// de avance no se puede armar sin ellas. <c>ResponsibleName</c> viene resuelto para que la pantalla no cruce ids.
+/// de avance no se puede armar sin ellas. <c>ResponsibleName</c> viene resuelto para que la pantalla no cruce ids. <c>WaitingAdvance</c>
+/// (tarjeta 638) es si el proyecto espera el anticipo (ninguna historia entra a «En progreso» hasta que se pague o se quite la exigencia): un sí
+/// o no, sin dinero, en cualquier estado del proyecto y para cualquiera con <c>projects.read</c>. Lo calcula el servidor para toda la lista en un
+/// solo lote, porque la pantalla no tiene los cobros ni el plan para decidirlo, y la lista lo filtra por <c>?waitingAdvance=true|false</c>.
 /// </summary>
 public sealed record ProjectListItemDto(
     Guid Id,
@@ -35,7 +39,8 @@ public sealed record ProjectListItemDto(
     string Status,
     int StoriesDone,
     int StoriesTotal,
-    int EpicsTotal);
+    int EpicsTotal,
+    bool WaitingAdvance);
 
 /// <summary>Una cotización de proyecto aprobada que todavía no tiene proyecto. El nombre del cliente viene resuelto (no se cruza en la pantalla).</summary>
 /// <param name="Name">El nombre del plan de la cotización, obligatorio en Quotations. Si faltara, el adaptador
@@ -89,11 +94,15 @@ public sealed record ProjectPreviewPhaseDto(Guid PhaseId, string Name);
 /// cada quien lo dice <c>AllowedActions</c>. Agregar una fase opcional, pausar y reanudar devuelven este mismo tablero entero.
 /// <c>PausedAt</c> y <c>PausedByName</c> viajan siempre (nunca se omiten): <c>null</c> con el proyecto <c>Active</c>; con <c>Paused</c>, la fecha de
 /// la pausa y el nombre visible de quien pausó, para que la pantalla dibuje «Pausado por X el …» sin cruzar ids (BFF). <c>PausedByName</c> es
-/// <c>null</c> si se pausó sin membresía (o, desde la entrega 3, por el sistema) y «Sin nombre» si la membresía ya no tiene nombre, como el
+/// <c>null</c> si se pausó sin membresía y «Sin nombre» si la membresía ya no tiene nombre, como el
 /// responsable: así la pantalla distingue «sin quién» de «ya no está». <c>PausedActions</c> viaja siempre, vacía (<c>[]</c>, nunca <c>null</c> ni
 /// omitida) con el proyecto <c>Active</c>; con <c>Paused</c> trae lo que <c>AllowedActions</c> ofrecería con el proyecto activo, sin <c>Pause</c>,
 /// con los mismos nombres y según los permisos de quien lo pide. La pantalla dibuja esos controles apagados con su motivo en vez de esconderlos, y
 /// sin esta lista tendría que copiar la regla de permisos en el cliente (BFF); <c>AllowedActions</c> sigue diciendo qué se puede hacer ahora.
+/// <c>BillingMode</c> (<c>Fixed</c> o <c>Executed</c>, por nombre; un proyecto en blanco es <c>Executed</c>) y <c>AdvanceHold</c> (tarjeta 638,
+/// <see cref="ProjectAdvanceHoldDto"/>) viajan siempre y los ve cualquiera con <c>projects.read</c>: la pantalla escribe «Por lo ejecutado» o
+/// «Precio fijo» y dibuja el aviso del anticipo sin pedir Cobros. Esperar el anticipo no pausa el proyecto ni cambia <c>AllowedActions</c>: mover
+/// a «En progreso» responde 422 <c>advance_unpaid</c> y el aviso explica por qué.
 /// </summary>
 /// <param name="AllowedActions">El estado manda sobre el permiso: con el proyecto pausado sólo trae <c>Resume</c> (con <c>projects.manage</c>), sin
 /// ninguna escritura de historias, épicas ni fases (lo que se podría hacer al reanudar viaja en <c>PausedActions</c>). Activo: vacía sin <c>projects.work</c> ni <c>projects.manage</c>; <c>Pause</c> va al final, con
@@ -124,7 +133,23 @@ public sealed record ProjectBoardDto(
     MyRunningTimerDto? MyRunningTimer,
     IReadOnlyList<AvailableOptionalPhaseDto> AvailableOptionalPhases,
     IReadOnlyList<string> AllowedActions,
-    IReadOnlyList<string> PausedActions);
+    IReadOnlyList<string> PausedActions,
+    string BillingMode,
+    ProjectAdvanceHoldDto? AdvanceHold);
+
+/// <summary>
+/// Que el proyecto espera el anticipo (tarjeta 638): mientras viaje, ninguna historia pasa a «En progreso». <c>ProjectBoardDto.AdvanceHold</c> es
+/// <c>null</c> (viaja siempre, nunca se omite) cuando nada bloquea: la cotización no exige el anticipo, ya está pagado, se quitó la exigencia o el
+/// proyecto es en blanco. Así la pantalla dibuja el aviso, el botón de mover y el de quitar la exigencia sin replicar la regla ni cruzar con
+/// Cobros (BFF); registrar tiempo y mover entre las demás columnas no se ven afectados. <c>Percent</c> y <c>Amount</c> (la suma de los hitos
+/// del anticipo antes de IVA, también los ya pagados) son dinero y sólo viajan con <c>projects.billing.manage</c>: sin él, <c>null</c>, y la
+/// pantalla dibuja el aviso sin cifras. <c>Currency</c> (tarjeta 702) es la moneda de <c>Amount</c>, la congelada en la cotización: el tablero no
+/// trae la moneda en ningún otro sitio y la pantalla no puede suponerla; es <c>null</c> en los mismos casos que <c>Amount</c> (sin
+/// <c>projects.billing.manage</c>) y con el permiso viaja siempre, también si <c>Percent</c> es <c>null</c>. <c>Percent</c> también es <c>null</c> con <c>Amount</c> lleno cuando el anticipo se acordó por monto: no se
+/// deriva un porcentaje que nadie acordó. <c>Waivable</c> es si quien lo pide puede quitar la exigencia (con ese mismo permiso): el estado «está
+/// pendiente» ya lo dice la presencia del objeto, así que el permiso es lo único que falta saber.
+/// </summary>
+public sealed record ProjectAdvanceHoldDto(decimal? Percent, decimal? Amount, string? Currency, bool Waivable);
 
 /// <summary>Una fase opcional de la cotización que todavía no está en el proyecto: la pantalla la ofrece para agregarla. <c>ItemsCount</c>
 /// lo cuenta el servidor para el texto «N historias» sin mandar los ítems (BFF).</summary>

@@ -35,7 +35,8 @@ public sealed class PurchaseOrderLine
 
     /// <summary>
     /// FK blanda a la variante del catálogo propio: Guid y no un id tipado, como en el resto de módulos. Nula en una línea
-    /// vinculada hasta que la confirmación la encuentra o la crea (<see cref="PurchaseOrder.LinkLineToCatalog"/>).
+    /// vinculada: la confirmación la llena sólo con el vínculo vigente del producto del mayorista y nunca la busca por código, así que
+    /// puede quedar nula tras confirmar hasta que una persona vincula la línea (<see cref="PurchaseOrder.LinkLineToCatalog"/>).
     /// </summary>
     public Guid? VariantId { get; private set; }
 
@@ -76,7 +77,7 @@ public sealed class PurchaseOrderLine
     /// <summary>Precio de lista con el descuento, IVA incluido: de él sale <see cref="UnitCost"/>.</summary>
     public decimal? ListUnitPrice { get; private set; }
 
-    /// <summary>True si la confirmación creó el producto en el catálogo propio en vez de encontrarlo.</summary>
+    /// <summary>True si el producto de la línea lo creó en el catálogo propio la confirmación (con un vínculo pendiente) o el vínculo manual de la línea (<c>link</c>), y no uno que ya existía.</summary>
     public bool CreatedInCatalog { get; private set; }
 
     // D-12: sin precio pedido sólo se compara la cantidad; no hay un precio que haya «cambiado».
@@ -188,6 +189,9 @@ public sealed class PurchaseOrderLine
         ConfirmedUnitCost = unitCost;
         ConfirmedListUnitPrice = listUnitPrice;
     }
+
+    /// <summary>Tarjeta 617: suma cantidad pedida a la línea de un borrador; el costo y la foto de la lista no cambian.</summary>
+    internal void AddQuantity(decimal quantity) => Quantity = (Quantity ?? 0m) + quantity;
 
     internal void LinkToCatalog(Guid variantId, bool created)
     {

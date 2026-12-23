@@ -111,10 +111,4 @@ public interface IExternalProductWriter
         CancellationToken cancellationToken);
 
     Task<ExternalDefaultTaxRates> FindDefaultTaxRatesAsync(Guid tenantId, CancellationToken cancellationToken);
-
-    /// <summary>
-    /// La variante del tenant con ese código (D-18): recortado, igualdad exacta con mayúsculas como el índice único, y en
-    /// cualquier estado del producto y de la variante. Null si no hay, o si el código queda vacío.
-    /// </summary>
-    Task<Guid?> FindVariantIdByCodeAsync(Guid tenantId, string code, CancellationToken cancellationToken);
 }

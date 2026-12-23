@@ -48,5 +48,43 @@ public static class ProjectsErrorCodes
     /// <summary>La fecha de un registro de tiempo es posterior a «hoy» en la zona del tenant.</summary>
     public const string TimeEntryFutureDate = "projects.time_entry.future_date";
 
+    /// <summary>422: el registro de tiempo ya lo reclama un cobro confirmado, facturado o pagado (tarjeta 647). No se edita, no se borra y no se
+    /// aparta como no facturable; tampoco con <c>projects.manage</c>.</summary>
+    public const string TimeEntryBilled = "projects.time_entry.billed";
+
+    /// <summary>409: el hito o el soporte ya tiene un cobro vivo (no anulado). Lo usan Application (la comprobación bajo candado) e
+    /// Infrastructure (los índices únicos parciales de la carrera).</summary>
+    public const string ChargeMilestoneAlreadyCharged = "projects.charge.milestone_already_charged";
+
+    public const string ChargeInvoiced = "projects.charge.invoiced";
+
+    public const string ChargePaid = "projects.charge.paid";
+
+    public const string ChargeAlreadyVoided = "projects.charge.already_voided";
+
+    /// <summary>Facturar un cobro que no está <c>Confirmed</c> (en borrador o anulado).</summary>
+    public const string ChargeNotConfirmed = "projects.charge.not_confirmed";
+
+    /// <summary>Pagar o quitar la factura de un cobro que no está facturado.</summary>
+    public const string ChargeNotInvoiced = "projects.charge.not_invoiced";
+
+    /// <summary>Tocar a mano una factura que vino de la factura electrónica de QEP.</summary>
+    public const string ChargeInvoiceElectronic = "projects.charge.invoice_electronic";
+
+    /// <summary>Mover una historia a «En progreso» mientras el proyecto espera el anticipo (tarjeta 638). Marca el campo <c>Column</c>.</summary>
+    public const string AdvanceUnpaid = "projects.project.advance_unpaid";
+
+    /// <summary>Quitar la exigencia del anticipo de un proyecto que no la espera: en blanco, sin la exigencia, ya pagado o ya quitada. Lo usan
+    /// Application y Infrastructure (la llave primaria de la carrera).</summary>
+    public const string AdvanceNotPending = "projects.project.advance_not_pending";
+
+    /// <summary>Un rol del equipo que no existe en la empresa, o que está archivado y ni se cotizó en el proyecto ni esa persona lo tenía (tarjeta 645).
+    /// Marca <c>Members[i].RoleId</c>. Un rol inexistente, de otra empresa o archivado nuevo dan el mismo código y no se distinguen.</summary>
+    public const string TeamRoleInvalid = "projects.team.role_invalid";
+
+    /// <summary>Una persona del equipo que no puede estar: ni trabaja en proyectos, ni ya está en el equipo, ni registró tiempo aquí (tarjeta 645).
+    /// Marca <c>Members[i].MemberId</c>.</summary>
+    public const string TeamMemberNotEligible = "projects.team.member_not_eligible";
+
     public const string ValidationFailed = "validation.failed";
 }

@@ -464,6 +464,125 @@ public sealed class PurchaseOrderComposerTests
         Assert.Empty(_catalog.ImageRequests);
     }
 
+    // Tarjeta 613: lo que el detalle dice de las líneas por vincular y de «Recibir».
+    private static PurchaseOrder ConfirmedLinkedOrder(int lines, int rejected = 0)
+    {
+        var order = PurchaseOrderTestData.SentLinkedOrder(
+            [.. Enumerable.Range(1, lines).Select(index => PurchaseOrderTestData.LinkedLine(code: $"SKU-{index}"))]);
+        order.ApplyWholesalerApproval(
+            [.. order.Lines.Take(lines - rejected).Select(line => PurchaseOrderTestData.FinalOf(line))], PurchaseOrderTestData.Now);
+        return order;
+    }
+
+    private static Task<PurchaseOrderDetailDto> ManagerDetailAsync(PurchaseOrderComposer composer, PurchaseOrder order) =>
+        composer.DetailAsync(order, CancellationToken.None);
+
+    [Fact]
+    public async Task AConfirmedOrderTellsItsUnlinkedLinesAndDoesNotOfferReceive()
+    {
+        var order = ConfirmedLinkedOrder(lines: 2);
+        var own = _catalog.Add("NUEVO-1", "Producto propio", 19m);
+        order.LinkLineToCatalog(order.Lines[0].Id, own.VariantId, created: false);
+
+        var detail = await ManagerDetailAsync(Composer(PurchasesPermissions.OrderManage), order);
+
+        Assert.Equal((1, "UnlinkedLines"), (detail.UnlinkedLineCount, detail.ReceiveBlockedReason));
+        Assert.DoesNotContain("receive", detail.AllowedActions);
+    }
+
+    [Fact]
+    public async Task ALinkedLineCarriesItsOwnProductWithTheCurrentCodeAndName()
+    {
+        var order = ConfirmedLinkedOrder(lines: 2);
+        var own = _catalog.Add("NUEVO-1", "Nombre de hoy", 19m);
+        order.LinkLineToCatalog(order.Lines[0].Id, own.VariantId, created: false);
+
+        var detail = await ManagerDetailAsync(Composer(PurchasesPermissions.OrderManage), order);
+
+        Assert.Equal(new PurchaseOrderLineOwnProductDto(own.VariantId, "NUEVO-1", "Nombre de hoy"), detail.Lines[0].OwnProduct);
+        Assert.Null(detail.Lines[1].OwnProduct);
+    }
+
+    [Fact]
+    public async Task AFullyLinkedOrderHasNoBlockAndOffersReceive()
+    {
+        var order = ConfirmedLinkedOrder(lines: 1);
+        var own = _catalog.Add("NUEVO-1", "Producto propio", 19m);
+        order.LinkLineToCatalog(order.Lines[0].Id, own.VariantId, created: false);
+
+        var detail = await ManagerDetailAsync(Composer(PurchasesPermissions.OrderManage), order);
+
+        Assert.Equal((0, (string?)null), (detail.UnlinkedLineCount, detail.ReceiveBlockedReason));
+        Assert.Contains("receive", detail.AllowedActions);
+    }
+
+    [Fact]
+    public async Task ARejectedLineDoesNotCountAsUnlinked()
+    {
+        var order = ConfirmedLinkedOrder(lines: 2, rejected: 1);
+        var own = _catalog.Add("NUEVO-1", "Producto propio", 19m);
+        order.LinkLineToCatalog(order.Lines[0].Id, own.VariantId, created: false);
+
+        var detail = await ManagerDetailAsync(Composer(PurchasesPermissions.OrderManage), order);
+
+        Assert.Equal(PurchaseOrderLineStatus.Rejected.ToString(), detail.Lines[1].LineStatus);
+        Assert.Equal((0, (string?)null), (detail.UnlinkedLineCount, detail.ReceiveBlockedReason));
+        Assert.Contains("receive", detail.AllowedActions);
+    }
+
+    [Fact]
+    public async Task ALineWhoseProductWasDeletedCountsAsUnlinked()
+    {
+        var order = ConfirmedLinkedOrder(lines: 1);
+        order.LinkLineToCatalog(order.Lines[0].Id, Guid.CreateVersion7(), created: false);
+
+        var detail = await ManagerDetailAsync(Composer(PurchasesPermissions.OrderManage), order);
+
+        Assert.Null(Assert.Single(detail.Lines).OwnProduct);
+        Assert.Equal((1, "UnlinkedLines"), (detail.UnlinkedLineCount, detail.ReceiveBlockedReason));
+        Assert.DoesNotContain("receive", detail.AllowedActions);
+    }
+
+    [Fact]
+    public async Task AnExternalOrderIsNeverBlocked()
+    {
+        var detail = await ManagerDetailAsync(
+            Composer(PurchasesPermissions.OrderManage), PurchaseOrderTestData.OrderIn(PurchaseOrderStatus.Confirmed));
+
+        Assert.Equal((0, (string?)null), (detail.UnlinkedLineCount, detail.ReceiveBlockedReason));
+        Assert.Contains("receive", detail.AllowedActions);
+    }
+
+    [Fact]
+    public async Task AReaderSeesTheBlockWithoutActions()
+    {
+        var order = ConfirmedLinkedOrder(lines: 1);
+
+        var detail = await ManagerDetailAsync(Composer(PurchasesPermissions.OrderRead), order);
+
+        Assert.Equal((1, "UnlinkedLines"), (detail.UnlinkedLineCount, detail.ReceiveBlockedReason));
+        Assert.Empty(detail.AllowedActions);
+    }
+
+    [Fact]
+    public async Task WithTheWarehouseReceivingTheBlockIsStillTold()
+    {
+        _receivingMode.Enabled = true;
+        var blocked = ConfirmedLinkedOrder(lines: 1);
+        var linked = ConfirmedLinkedOrder(lines: 1);
+        var own = _catalog.Add("NUEVO-1", "Producto propio", 19m);
+        linked.LinkLineToCatalog(linked.Lines[0].Id, own.VariantId, created: false);
+        var composer = Composer(PurchasesPermissions.OrderManage);
+
+        var blockedDetail = await ManagerDetailAsync(composer, blocked);
+        var linkedDetail = await ManagerDetailAsync(composer, linked);
+
+        Assert.Equal((1, "UnlinkedLines"), (blockedDetail.UnlinkedLineCount, blockedDetail.ReceiveBlockedReason));
+        Assert.DoesNotContain("receive", blockedDetail.AllowedActions);
+        Assert.Equal((0, (string?)null), (linkedDetail.UnlinkedLineCount, linkedDetail.ReceiveBlockedReason));
+        Assert.DoesNotContain("receive", linkedDetail.AllowedActions);
+    }
+
     /// <summary>Una orden vinculada ya aprobada cuya única línea quedó ligada a <paramref name="variantId"/> del catálogo propio.</summary>
     private static PurchaseOrder ConfirmedLinkedOrderLinkedTo(Guid variantId)
     {

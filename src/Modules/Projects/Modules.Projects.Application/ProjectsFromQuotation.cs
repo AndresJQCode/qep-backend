@@ -116,7 +116,8 @@ public sealed record CreateProjectFromQuotationCommand(Guid TenantId, CreateProj
 /// inmutable, una épica por fase incluida y una historia por ítem en <c>ToDo</c>. El proyecto y su auditoría se guardan juntos por
 /// <see cref="IProjectsAuditPublisher"/> (la entrada se acumula en el <c>DbContext</c> del módulo): no por <c>IAuditRecorder</c>, cuya
 /// entrada se perdería sin error. Dos creaciones a la vez sobre la misma cotización las separa el índice único, que la unidad de trabajo
-/// traduce a 409.
+/// traduce a 409. Si en cambio el guardado pierde por un interbloqueo (la unidad de trabajo lo traduce a 412, tarjeta 682), se relee: con
+/// un proyecto de la cotización ya guardado responde el mismo 409 con su id; sin él relanza el 412.
 /// </summary>
 public sealed class CreateProjectFromQuotationHandler(
     IExecutionContext executionContext,
@@ -174,11 +175,15 @@ public sealed class CreateProjectFromQuotationHandler(
             when (conflict.Code == ProjectsErrorCodes.QuotationHasProject && conflict is not ProjectQuotationHasProjectException)
         {
             // El índice único separó dos creaciones a la vez: la ganadora ya está guardada; se relee por el repositorio para dar su id.
-            if (await projects.FindIdForQuotationAsync(command.TenantId, request.QuotationId!.Value, cancellationToken) is { } winner)
-            {
-                throw new ProjectQuotationHasProjectException(winner, conflict);
-            }
-
+            await ThrowIfSomeoneWonAsync(command.TenantId, request.QuotationId!.Value, conflict, cancellationToken);
+            throw;
+        }
+        catch (RequestConcurrencyException race)
+        {
+            // Un interbloqueo o una falla de serialización al guardar (la unidad de trabajo los traduce a 412, sin saber si hay ganador): si la
+            // otra creación ya dejó su proyecto, esta perdió la carrera y recibe el 409 con su id; si no, no hay proyecto que nombrar y el
+            // 412 sigue, porque quien llama puede reintentar.
+            await ThrowIfSomeoneWonAsync(command.TenantId, request.QuotationId!.Value, race, cancellationToken);
             throw;
         }
         catch (ProjectsDomainException missing) when (missing.Code == ProjectsErrorCodes.CustomerNotFound)
@@ -188,5 +193,15 @@ public sealed class CreateProjectFromQuotationHandler(
         }
 
         return await composer.ComposeAsync(command.TenantId, project, cancellationToken);
+    }
+
+    /// <summary>Relee al ganador de la carrera y, si ya hay un proyecto de la cotización, lanza el 409 con su id (la <paramref name="original"/>
+    /// queda como causa). Sin ganador vuelve sin lanzar: quien llama sigue con <c>throw;</c>, que conserva la traza del original.</summary>
+    private async Task ThrowIfSomeoneWonAsync(Guid tenantId, Guid quotationId, Exception original, CancellationToken cancellationToken)
+    {
+        if (await projects.FindIdForQuotationAsync(tenantId, quotationId, cancellationToken) is { } winner)
+        {
+            throw new ProjectQuotationHasProjectException(winner, original);
+        }
     }
 }

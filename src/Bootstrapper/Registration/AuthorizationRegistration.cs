@@ -83,7 +83,7 @@ internal static class AuthorizationRegistration
         // Spec 2026-11-25 (roles por tenant): se llaman en el alta del tenant y al arrancar, nunca al resolver permisos. La lista
         // de tenants sale de Tenancy por este adaptador: Authorization no lee sus tablas.
         services.AddScoped<ITenantRoleSeeder, TenantRoleSeeder>();
-        services.AddScoped<IRoleSeedTenantSource, TenancyRoleSeedTenantSource>();
+        services.AddScoped<IStartupSeedTenantSource, TenancyStartupSeedTenantSource>();
         // IAuthorizationService lo registra AddQepValkey (spec 2026-11-13, D-5): AuthorizationService tal cual con
         // Valkey:Areas:Permissions apagado, o decorado por la caché de permisos con el área prendida.
         services.AddScoped<IRolePermissionChecker, RolePermissionChecker>();
@@ -256,6 +256,7 @@ internal static class AuthorizationRegistration
                 ProjectsPermissions.Read,
                 ProjectsPermissions.Manage,
                 ProjectsPermissions.Work,
+                ProjectsPermissions.BillingManage,
                 // Spec 2026-11-20 (RRHH fase 1): empleados y contratos los administra quien administra la empresa; ningún otro rol de
                 // sistema los lleva (el salario y los datos bancarios son sensibles).
                 HrPermissions.EmployeeRead,

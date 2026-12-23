@@ -34,43 +34,22 @@ internal sealed partial class UnreferencedFileSweepWorker(
     [LoggerMessage(Level = LogLevel.Error, Message = "Unreferenced file sweeps could not start.")]
     private static partial void LogRunFailed(ILogger logger, Exception exception);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        using var timer = new PeriodicTimer(Interval);
-        try
-        {
-            await Task.Delay(InitialDelay, stoppingToken);
-            do
-            {
-                await RunOnceAsync(stoppingToken);
-            }
-            while (await timer.WaitForNextTickAsync(stoppingToken));
-        }
-        // El apagado del host, durante la espera inicial, entre corridas o en medio de una, termina el worker sin error.
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-        }
-    }
+    // Tarjeta 594: el ciclo es el común (PeriodicLoop). El apagado del host, durante la espera inicial, entre corridas o en medio de
+    // una, termina el worker sin error. Cualquier otro fallo (armar el scope) es una corrida perdida y mañana reintenta.
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        PeriodicLoop.RunAsync(
+            PeriodicSchedule.AfterDelay(nameof(UnreferencedFileSweepWorker), InitialDelay, Interval),
+            RunOnceAsync,
+            exception => LogRunFailed(logger, exception),
+            stoppingToken);
 
     private async Task RunOnceAsync(CancellationToken stoppingToken)
     {
-        try
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var clock = scope.ServiceProvider.GetRequiredService<IClock>();
+        foreach (var sweep in scope.ServiceProvider.GetServices<IUnreferencedFileSweep>())
         {
-            await using var scope = scopeFactory.CreateAsyncScope();
-            var clock = scope.ServiceProvider.GetRequiredService<IClock>();
-            foreach (var sweep in scope.ServiceProvider.GetServices<IUnreferencedFileSweep>())
-            {
-                await RunSweepAsync(sweep, clock.UtcNow, stoppingToken);
-            }
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        // Sólo el apagado del host detiene el worker: cualquier otro fallo (armar el scope) es una corrida perdida y mañana reintenta.
-        catch (Exception exception)
-        {
-            LogRunFailed(logger, exception);
+            await RunSweepAsync(sweep, clock.UtcNow, stoppingToken);
         }
     }
 

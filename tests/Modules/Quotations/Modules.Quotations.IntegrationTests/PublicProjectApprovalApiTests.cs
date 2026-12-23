@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using BuildingBlocks.Application;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -283,6 +284,29 @@ public sealed class PublicProjectApprovalApiTests(SharedQuotationsHost sharedHos
         Assert.Equal("Approved", (await JsonOfAsync(lookup, HttpStatusCode.OK)).GetProperty("state").GetString());
     }
 
+    // Un enlace emitido antes de compartir el código de los tokens sigue abriendo y aprobando. El token y su SHA-256 son literales
+    // (IssuedPublicLinkToken, una sola copia con las pruebas de Soporte y de PublicLinkTokens): no se tocan al mover el código.
+    [Fact]
+    public async Task ALinkIssuedBeforeTheSharedCodeStillOpensAndApproves()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        var sent = await SentToTheClientAsync(setup);
+        Assert.Equal(
+            1,
+            await ExecuteSqlAsync(
+                setup.Factory,
+                $"UPDATE quotations.project_approval_links SET token_hash = decode('{IssuedPublicLinkToken.TokenSha256}', 'hex') WHERE quotation_id = '{sent.Quotation.Id}'"));
+        using var client = PublicClient(setup.Factory);
+
+        using var lookup = await LookupAsync(client, sent.Slug, IssuedPublicLinkToken.Token);
+
+        Assert.Equal("Open", (await JsonOfAsync(lookup, HttpStatusCode.OK)).GetProperty("state").GetString());
+        using var approve = await PublicApproveAsync(client, sent.Slug, IssuedPublicLinkToken.Token);
+        Assert.Equal("Approved", (await JsonOfAsync(approve, HttpStatusCode.OK)).GetProperty("state").GetString());
+    }
+
     // CA-4: dos aprobaciones por el mismo enlace a la vez dejan una, y las dos respuestas son la misma aprobada.
     [Fact]
     public async Task TwoPublicApprovalsAtOnceLeaveOne()
@@ -493,7 +517,7 @@ public sealed class PublicProjectApprovalApiTests(SharedQuotationsHost sharedHos
         var cases = new (string Slug, string? Token)[]
         {
             (own.Slug, own.Token[..42]),
-            (own.Slug, ProjectApprovalTokens.NewToken()),
+            (own.Slug, PublicLinkTokens.NewToken()),
             (own.Slug, null),
             (own.Slug, other.Token),
             (other.Slug, own.Token),
@@ -568,7 +592,7 @@ public sealed class PublicProjectApprovalApiTests(SharedQuotationsHost sharedHos
         var factory = await sharedHost.StartTestAsync();
         using var visitor = PublicClient(factory);
         using var other = PublicClient(factory);
-        var token = ProjectApprovalTokens.NewToken();
+        var token = PublicLinkTokens.NewToken();
 
         for (var attempt = 0; attempt < 30; attempt++)
         {

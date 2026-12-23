@@ -318,7 +318,8 @@ public sealed class ValkeyAppMemberPresenceTests(ValkeyPlainServer server) : ICl
                 connection,
                 connections,
                 new ValkeyAppMemberPresence(new LocalAppMemberPresence(connections), connections, gateway, clock, presenceOptions),
-                new AppPresenceHeartbeatWorker(connections, gateway, clock, presenceOptions));
+                new AppPresenceHeartbeatWorker(
+                    connections, gateway, clock, presenceOptions, NullLogger<AppPresenceHeartbeatWorker>.Instance));
         }
 
         /// <summary>What the hub does on connect: register, then announce.</summary>

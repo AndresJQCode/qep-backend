@@ -3,6 +3,7 @@ using System.Text.Json;
 using Modules.Ai.Application;
 using Modules.Ai.Domain;
 using Modules.Reporting.Application;
+using Modules.Reporting.Domain;
 using Modules.Tenancy.Domain;
 
 namespace Bootstrapper.Copilot;
@@ -168,7 +169,7 @@ internal sealed class GetOrdersSummaryTool : ICopilotTool
         ReportingPermissions.OrdersRead,
         CopilotReportTools.Period,
         """
-        "advisorId":{"type":["string","null"],"description":"Id del asesor (uuid) o null para todos."},"clientId":{"type":["string","null"],"description":"Id del cliente (uuid) o null."},"paymentStatus":{"type":["string","null"],"description":"FullPaymentReceived, PartialPaymentReceived, PaymentPending o null."},"source":{"type":["string","null"],"description":"Quotation, Manual, Shopify, Pos, Store o null."}
+        "advisorId":{"type":["string","null"],"description":"Id del asesor (uuid) o null para todos."},"clientId":{"type":["string","null"],"description":"Id del cliente (uuid) o null."},"paymentStatus":{"type":["string","null"],"description":"FullPaymentReceived, PartialPaymentReceived, PaymentPending o null."},"source":{"type":["string","null"],"description":"Quotation, Manual, Shopify, Pos, Store, Wholesale, Project (cobros facturados de proyectos) o null."}
         """);
 
     public async Task<CopilotToolResult> ExecuteAsync(CopilotToolCall call, CancellationToken cancellationToken)
@@ -197,7 +198,7 @@ internal sealed class ListOrdersReportTool : ICopilotTool
         ReportingPermissions.OrdersRead,
         CopilotReportTools.Period,
         """
-        "advisorId":{"type":["string","null"],"description":"Id del asesor (uuid) o null."},"clientId":{"type":["string","null"],"description":"Id del cliente (uuid) o null."},"paymentStatus":{"type":["string","null"],"description":"FullPaymentReceived, PartialPaymentReceived, PaymentPending o null."},"source":{"type":["string","null"],"description":"Quotation, Manual, Shopify, Pos, Store o null."}
+        "advisorId":{"type":["string","null"],"description":"Id del asesor (uuid) o null."},"clientId":{"type":["string","null"],"description":"Id del cliente (uuid) o null."},"paymentStatus":{"type":["string","null"],"description":"FullPaymentReceived, PartialPaymentReceived, PaymentPending o null."},"source":{"type":["string","null"],"description":"Quotation, Manual, Shopify, Pos, Store, Wholesale, Project (cobros facturados de proyectos) o null."}
         """,
         CopilotReportTools.Page);
 
@@ -214,7 +215,7 @@ internal sealed class ListOrdersReportTool : ICopilotTool
             cancellationToken);
         var list = CopilotReportList<object>.Of(page, item => new
         {
-            @ref = Ref(item),
+            @ref = Cited(item) ? Ref(item) : null,
             item.OrderNumber,
             item.Source,
             item.QuotationNumber,
@@ -226,8 +227,11 @@ internal sealed class ListOrdersReportTool : ICopilotTool
             item.Currency,
             item.Total,
         });
-        return CopilotToolResult.Ok(list, [.. page.Items.Take(CopilotReportTools.PageSize).Select(Ref)]);
+        return CopilotToolResult.Ok(list, [.. page.Items.Take(CopilotReportTools.PageSize).Where(Cited).Select(Ref)]);
     }
+
+    // Un cobro de proyecto (origen Project) no es un pedido: su id no abre ningún pedido, así que no se cita como uno (tarjeta 666, D-11).
+    private static bool Cited(OrdersReportItemDto item) => item.Source != nameof(OrderSourceFilter.Project);
 
     private static CopilotCitation Ref(OrdersReportItemDto item) => new(CopilotCitationKinds.Order, item.OrderId.ToString(), item.OrderNumber);
 }

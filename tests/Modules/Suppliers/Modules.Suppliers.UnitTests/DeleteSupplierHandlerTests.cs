@@ -21,6 +21,7 @@ public sealed class DeleteSupplierHandlerTests
     private readonly List<string> _log = [];
     private readonly FakeRepository _repository = new();
     private readonly FakeOrders _orders;
+    private readonly FakeCleanup _cleanup;
     private readonly FakeUnitOfWork _unitOfWork;
     private readonly FakeAudit _audit = new();
     private readonly Context _context = new();
@@ -28,6 +29,7 @@ public sealed class DeleteSupplierHandlerTests
     public DeleteSupplierHandlerTests()
     {
         _orders = new FakeOrders(_log);
+        _cleanup = new FakeCleanup(_log);
         _unitOfWork = new FakeUnitOfWork(_log);
     }
 
@@ -42,8 +44,21 @@ public sealed class DeleteSupplierHandlerTests
     }
 
     private Task<bool> DeleteAsync(Guid supplierId) =>
-        new DeleteSupplierHandler(_context, new FixedClock(), _repository, _orders, _unitOfWork, _audit)
+        new DeleteSupplierHandler(_context, new FixedClock(), _repository, _orders, _cleanup, _unitOfWork, _audit)
             .HandleAsync(new DeleteSupplierCommand(Tenant, supplierId), Ct);
+
+    // Tarjeta 611: un vínculo no impide el borrado, sólo lo impiden las órdenes; con órdenes, los vínculos se quedan.
+    [Fact]
+    public async Task ASupplierWithOrdersKeepsItsLinks()
+    {
+        var supplier = SeedExternal();
+        _orders.Answers.Enqueue(false);
+        _orders.Answers.Enqueue(true);
+
+        await Assert.ThrowsAsync<ResourceConflictException>(() => DeleteAsync(supplier.Id.Value));
+
+        Assert.DoesNotContain(_log, entry => entry.StartsWith("RemoveLinks", StringComparison.Ordinal));
+    }
 
     [Fact]
     public async Task DeleteASupplierWithoutOrdersRemovesItInOneTransactionAndAudits()
@@ -54,7 +69,17 @@ public sealed class DeleteSupplierHandlerTests
 
         Assert.True(deleted);
         Assert.Equal(
-            ["AnyOrders", "Begin", $"LockSupplierReferences({Tenant}, {supplier.Id.Value})", "AnyOrders", "Save", "Commit", "Dispose"],
+            [
+                "AnyOrders",
+                "Begin",
+                $"LockLinkedVariants({Tenant}, {supplier.Id.Value})",
+                $"LockSupplierReferences({Tenant}, {supplier.Id.Value})",
+                "AnyOrders",
+                $"RemoveLinks({Tenant}, {supplier.Id.Value})",
+                "Save",
+                "Commit",
+                "Dispose",
+            ],
             _log);
         Assert.Empty(_repository.Stored);
         Assert.Equal(
@@ -88,7 +113,14 @@ public sealed class DeleteSupplierHandlerTests
 
         Assert.Equal("suppliers.supplier.in_use", failure.Code);
         Assert.Equal(
-            ["AnyOrders", "Begin", $"LockSupplierReferences({Tenant}, {supplier.Id.Value})", "AnyOrders", "Dispose"],
+            [
+                "AnyOrders",
+                "Begin",
+                $"LockLinkedVariants({Tenant}, {supplier.Id.Value})",
+                $"LockSupplierReferences({Tenant}, {supplier.Id.Value})",
+                "AnyOrders",
+                "Dispose",
+            ],
             _log);
         Assert.Same(supplier, Assert.Single(_repository.Stored));
         Assert.Empty(_audit.Entries);
@@ -182,6 +214,21 @@ public sealed class DeleteSupplierHandlerTests
         {
             log.Add("AnyOrders");
             return Task.FromResult(Answers.TryDequeue(out var answer) && answer);
+        }
+    }
+
+    private sealed class FakeCleanup(List<string> log) : ISupplierDeletionCleanup
+    {
+        public Task LockLinkedVariantsAsync(Guid tenantId, Guid supplierId, CancellationToken cancellationToken)
+        {
+            log.Add($"LockLinkedVariants({tenantId}, {supplierId})");
+            return Task.CompletedTask;
+        }
+
+        public Task RemoveLinksAsync(Guid tenantId, Guid supplierId, CancellationToken cancellationToken)
+        {
+            log.Add($"RemoveLinks({tenantId}, {supplierId})");
+            return Task.CompletedTask;
         }
     }
 

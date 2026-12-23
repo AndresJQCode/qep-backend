@@ -64,6 +64,8 @@ internal sealed class DeletedVariantLineStore(QuotationsDbContext dbContext) : I
             .Include(quotation => quotation.Parties)
             .AsSingleQuery()
             .Where(quotation => quotation.TenantId == tenantId
+                // Tarjeta 604: un borrador eliminado no se reprecia (nadie lo ve).
+                && quotation.DeletedAt == null
                 && quotation.Status == QuotationStatus.Draft
                 // Un proyecto no pierde su línea ni se reprecia: su precio lo escribió el asesor.
                 && quotation.Kind == QuotationKind.Standard

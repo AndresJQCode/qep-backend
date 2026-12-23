@@ -23,27 +23,13 @@ internal sealed partial class ApiKeyRequestPurgeWorker(
     [LoggerMessage(Level = LogLevel.Error, Message = "API request log purge failed; it runs again on the next interval.")]
     private static partial void LogFailed(ILogger logger, Exception exception);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        using var timer = new PeriodicTimer(TimeSpan.FromHours(IntervalHours));
-        do
-        {
-            try
-            {
-                await Task.Yield();
-                await DrainAsync(stoppingToken);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception exception)
-            {
-                LogFailed(logger, exception);
-            }
-        }
-        while (await timer.WaitForNextTickAsync(stoppingToken));
-    }
+    // Tarjeta 594: el ciclo es el común (PeriodicLoop), que también cede el hilo antes del primer tick.
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        PeriodicLoop.RunAsync(
+            PeriodicSchedule.Immediately(nameof(ApiKeyRequestPurgeWorker), TimeSpan.FromHours(IntervalHours)),
+            DrainAsync,
+            exception => LogFailed(logger, exception),
+            stoppingToken);
 
     /// <summary>Una pasada completa, lote por lote hasta que un lote sale incompleto: internal para las pruebas.</summary>
     internal async Task DrainAsync(CancellationToken cancellationToken)

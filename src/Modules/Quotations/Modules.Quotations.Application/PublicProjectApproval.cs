@@ -56,12 +56,12 @@ public sealed class PublicProjectApprovals(
         string? tenantSlug, string? token, bool tracked, CancellationToken cancellationToken)
     {
         var tenant = await resolver.ServedTenantAsync(tenantSlug, cancellationToken);
-        if (!ProjectApprovalTokens.IsWellFormed(token))
+        if (!PublicLinkTokens.IsWellFormed(token))
         {
             throw ProjectPublicResolver.ApprovalNotFound();
         }
 
-        var hash = ProjectApprovalTokens.HashOf(token!);
+        var hash = PublicLinkTokens.HashOf(token!);
         var link = (tracked
                 ? await links.FindByTokenHashAsync(tenant.TenantId, hash, cancellationToken)
                 : await links.FindUntrackedByTokenHashAsync(tenant.TenantId, hash, cancellationToken))

@@ -15,6 +15,24 @@ public static class ProjectWriteRules
             .Must(name => name is null || name.Trim().Length <= Project.NameMaxLength)
             .WithMessage($"El nombre del proyecto admite hasta {Project.NameMaxLength} caracteres.");
 
+    /// <summary>El motivo de anular un cobro, de quitar su factura y de quitar la exigencia del anticipo (tarjetas 633, 635 y 638): obligatorio y de
+    /// hasta <see cref="ProjectCharge.ReasonMaxLength"/> caracteres, medido recortado (el mismo tope que <see cref="ProjectAdvanceWaiver.ReasonMaxLength"/>).
+    /// Una sola regla y un solo texto para los tres validadores; la clave del 422 queda <c>reason</c>.</summary>
+    public static IRuleBuilderOptions<T, string?> ChargeReason<T>(this IRuleBuilder<T, string?> rule) =>
+        rule
+            .NotEmpty().WithMessage("Escribe el motivo.")
+            .Must(reason => reason is null || reason.Trim().Length <= ProjectCharge.ReasonMaxLength)
+            .WithMessage($"El motivo admite hasta {ProjectCharge.ReasonMaxLength} caracteres.")
+            .WithoutNullCharacter("El motivo tiene un carácter no permitido.");
+
+    /// <summary>Rechaza el carácter NUL, que PostgreSQL no guarda en un texto (sin esta regla el guardado falla y la persona ve un 500). Deja pasar
+    /// <c>null</c> y mira el texto sin recortar. Se encadena al final de la regla del campo, nunca en un <c>RuleFor</c> aparte: ese agregaría una
+    /// línea a <c>ValidationErrorKeys.snapshot.txt</c>. Una nota o un motivo con salto de línea sigue siendo válido (tarjeta 687).</summary>
+    public static IRuleBuilderOptions<T, string?> WithoutNullCharacter<T>(this IRuleBuilder<T, string?> rule, string message) =>
+        rule
+            .Must(text => text is null || !text.Contains('\0', StringComparison.Ordinal))
+            .WithMessage(message);
+
     public static IRuleBuilderOptions<T, Guid?> ResponsibleMember<T>(this IRuleBuilder<T, Guid?> rule) =>
         rule
             .Must(id => id is { } value && value != Guid.Empty)

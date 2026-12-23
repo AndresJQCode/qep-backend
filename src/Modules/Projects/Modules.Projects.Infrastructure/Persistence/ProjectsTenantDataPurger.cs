@@ -19,6 +19,11 @@ internal sealed class ProjectsTenantDataPurger(ProjectsDbContext dbContext) : IT
         new("projects", "roles"),
         new("projects", "service_types"),
         new("projects", "scope_templates"),
+        new("projects", "project_advance_waivers"),
+        new("projects", "project_team_members"),
+        new("projects", "project_billing_settings"),
+        new("projects", "project_charges"),
+        new("projects", "project_charge_number_counters"),
         new("projects", "project_time_entries"),
         new("projects", "project_story_timers"),
         new("projects", "project_story_activities"),
@@ -40,6 +45,19 @@ internal sealed class ProjectsTenantDataPurger(ProjectsDbContext dbContext) : IT
             $"DELETE FROM projects.service_types WHERE tenant_id = {tenantId}", cancellationToken);
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM projects.scope_templates WHERE tenant_id = {tenantId}", cancellationToken);
+        // Las exigencias del anticipo quitadas antes que los proyectos (su FK al proyecto).
+        rows += await dbContext.Database.ExecuteSqlAsync(
+            $"DELETE FROM projects.project_advance_waivers WHERE tenant_id = {tenantId}", cancellationToken);
+        // El equipo antes que los ajustes de cobro (su FK a los ajustes) y éstos antes que los proyectos (su FK al proyecto).
+        rows += await dbContext.Database.ExecuteSqlAsync(
+            $"DELETE FROM projects.project_team_members WHERE tenant_id = {tenantId}", cancellationToken);
+        rows += await dbContext.Database.ExecuteSqlAsync(
+            $"DELETE FROM projects.project_billing_settings WHERE tenant_id = {tenantId}", cancellationToken);
+        // Los cobros antes que los proyectos (su FK al proyecto); el contador no tiene llaves.
+        rows += await dbContext.Database.ExecuteSqlAsync(
+            $"DELETE FROM projects.project_charges WHERE tenant_id = {tenantId}", cancellationToken);
+        rows += await dbContext.Database.ExecuteSqlAsync(
+            $"DELETE FROM projects.project_charge_number_counters WHERE tenant_id = {tenantId}", cancellationToken);
         // Tiempo, cronómetros, actividad y criterios antes que historias (su FK a la historia).
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM projects.project_time_entries WHERE tenant_id = {tenantId}", cancellationToken);

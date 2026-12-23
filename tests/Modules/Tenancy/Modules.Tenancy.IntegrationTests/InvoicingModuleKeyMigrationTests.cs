@@ -171,14 +171,6 @@ public sealed class InvoicingModuleKeyMigrationTests
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
     }
 
-    private static async Task<long> CountAsync(string connectionString, string sql)
-    {
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(TestContext.Current.CancellationToken);
-        await using var command = new NpgsqlCommand(sql, connection);
-        return (long)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
-    }
-
     private static async Task<List<(string Status, string Source, bool Hidden)>> InvoicingRowsAsync(
         string connectionString, string tenantId)
     {

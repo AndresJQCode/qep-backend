@@ -82,6 +82,10 @@ internal static class QuotationsRegistration
         services.AddScoped<
             ICommandHandler<VoidQuotationCommand, QuotationDto>,
             VoidQuotationHandler>();
+        // Tarjeta 604: eliminar una cotización en borrador (borrado lógico). Sin esta línea compila y la ruta responde 500.
+        services.AddScoped<
+            ICommandHandler<DeleteQuotationCommand, bool>,
+            DeleteQuotationHandler>();
         services.AddScoped<
             ICommandHandler<ExportQuotationPdfCommand, QuotationPdfExportDto>,
             ExportQuotationPdfHandler>();

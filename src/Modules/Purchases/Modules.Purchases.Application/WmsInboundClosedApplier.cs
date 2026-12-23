@@ -49,7 +49,9 @@ public sealed partial class WmsInboundClosedApplier(
             return InboundClosedOutcome.Ignored;
         }
 
-        order.Receive(evt.ClosedBy, now);
+        // Tarjeta 613: contar en la bodega ya pasó. No pasa por la guarda de líneas por vincular de Receive, o el evento se
+        // reintentaría sin fin con la mercancía ya contada; la línea sin vincular viaja con variante nula y no suma stock.
+        order.ReceiveFromWarehouse(evt.ClosedBy, now);
         // Justo después de la mutación: la versión del evento es la que dejó Receive. Sale en el mismo SaveChanges.
         events.PublishReceived(order, PurchaseOrderEventOrigins.WmsReceipt, now);
         auditPublisher.Publish(

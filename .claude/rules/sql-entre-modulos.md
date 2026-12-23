@@ -13,11 +13,59 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **`CustomerMergeReferences` también escribe en `loans.loans`** (`customer_id`, sin subir versión; las cuotas no guardan cliente). Es
   una sentencia más antes de la de Shopify, que sigue siendo la última. Renombrar esa columna compila y rompe la fusión en
   ejecución; la amarran `CustomerMergeReferencesTests` y `CustomerMergeAcrossModulesApiTests.TheRealAdapterRunsAgainstTheMigratedSchema`.
-- **`WmsCatalogReader.SearchVariantsAsync` lee `catalog.product_variants` y `catalog.products` por nombre** (`name`, `code`,
-  `barcode`, `is_active`, `position`, `tenant_id`, `v.id`; brechas de la consola G-1/G-2, spec 2026-11-28 bloques 2-3). Es SQL crudo en
-  Bootstrapper, con ILIKE escapado (`\`, `%`, `_`) y los dos `tenant_id` filtrados. Renombrar una columna compila y deja
-  `GET /wms/variants`, `/wms/variant-profiles/list` y `layout/products` en 500; lo amarran `VariantSearchApiTests` y
-  `WarehouseLayoutProductsApiTests`, que corren contra el esquema migrado.
+- **`CatalogVariantSearch` lee `catalog.product_variants` y `catalog.products` por nombre** (`name`, `code`,
+  `barcode`, `is_active`, `position`, `tenant_id`, `v.id`; brechas de la consola G-1/G-2, spec 2026-11-28 bloques 2-3; extraído de
+  `WmsCatalogReader.SearchVariantsAsync` en la tarjeta 611). Es SQL crudo en Bootstrapper, con ILIKE escapado (`\`, `%`, `_`) y los dos
+  `tenant_id` filtrados, y lo usan **dos** lectores: `WmsCatalogReader` (selector del WMS) y `PurchasesCatalogLookup.SearchVariantsAsync`
+  (candidatos de Compras, en cualquier estado). Renombrar una columna compila y deja `GET /wms/variants`, `/wms/variant-profiles/list`,
+  `layout/products` y `link-candidates` en 500; lo amarran `VariantSearchApiTests` y `WarehouseLayoutProductsApiTests`, que corren
+  contra el esquema migrado, y `SupplierProductApiTests.CandidatesMarkTheSameCodeAndSuggestAFreeOne` para la de Compras.
+- **`PurchasesCatalogLookup.FindExistingCodesAsync` lee `catalog.product_variants (tenant_id, code)` por nombre** (tarjeta 611,
+  `= ANY(...)` exacto y con mayúsculas, como el índice único de Catalog). Es SQL crudo en Bootstrapper sobre la conexión del
+  `CatalogDbContext`: lo usan `OwnCodeSuggester` (código sugerido y reintento al confirmar) y el alta del vínculo (409
+  `catalog.product.code_taken`). Renombrar una de esas columnas compila y deja `link-candidates` y `POST /supplier-products` en 500
+  (`42703`); lo amarran `SupplierProductApiTests.CandidatesMarkTheSameCodeAndSuggestAFreeOne` y `ACodeInUseIs409OnNewProductCode`.
+- **`PurchasesStockReader` lee `wms.v_stock_summary (tenant_id, variant_id, owner_id, on_hand)` y `wms.owners (id, tenant_id, kind)` por
+  nombre** (tarjeta 611). Es SQL crudo en Bootstrapper sobre la conexión del `PurchasesDbContext`: el existente de cada variante
+  propia es la suma entre bodegas del dueño `kind = 'Self'`, y con el módulo `wms` apagado devuelve `null` (no consulta). Renombrar
+  una de esas columnas, o el valor `'Self'`, compila y deja `link-candidates` en 500 (`42703`) con `wms` prendido, o el stock en 0 sin
+  error; lo amarran `SupplierProductApiTests.CandidatesMarkTheSameCodeAndSuggestAFreeOne` (WMS real, ajuste contabilizado) y
+  `SupplierProductConfirmationTests.TwoWholesalersWithTheSameCodeEndInTwoVariantsAndSeparateStocks` (recepción real).
+- **`PurchasesReceiptsReader` lee `wms.stock_movements (tenant_id, variant_id, reason, quantity, document_type, document_id)`,
+  `wms.receipts (id, tenant_id, inbound_document_id)`, `wms.inbound_documents (id, tenant_id, source_type, source_id)` y
+  `purchases.purchase_orders (id, tenant_id, supplier_id)` por nombre** (tarjeta 615, `receivedQuantity` de «Proveedores del
+  producto»). Es SQL crudo en Bootstrapper sobre la conexión del `PurchasesDbContext`, en una sola consulta para todas las variantes, y
+  **no va por contrato de servicio** porque Compras no referencia al WMS ni el WMS a Compras (`WmsLayerTests`) y el dato cruza los dos
+  esquemas en una suma. El ledger guarda la orden de **dos formas y las dos cuentan**: el inventario básico
+  (`document_type = 'PurchaseOrder'`, `document_id` = la orden) y la recepción del WMS (`'InboundDocument'`, `document_id` =
+  `wms.receipts.id`, que llega a la orden por `inbound_documents.source_id`). `reason = 'Receipt'` suma y `'ReturnToSupplier'` resta; lo
+  dañado o dado de baja no resta (entró, y el WMS ya lo cuenta como llegado). Una sola de las dos formas daría 0 o la mitad sin error.
+  Con el módulo `wms` apagado devuelve `null` y el lector de la lista cae a lo confirmado en las órdenes recibidas. Renombrar una de
+  esas columnas, el valor `'Receipt'`/`'ReturnToSupplier'` o un `document_type` compila y deja `GET …/products/{id}/suppliers` en 500
+  (`42703`) o el total en 0; lo amarra `PurchasesReceiptsReaderTests` del WMS (recepción real, devolución real, inventario básico por el
+  ledger, otro tenant y el módulo apagado).
+- **`PurchasesStartedReceptions` lee `wms.inbound_documents (tenant_id, source_type, source_id)` por nombre y toma el candado del WMS**
+  (tarjeta 619, CA-5: separar productos corrige las órdenes confirmadas sin recepción empezada). Es SQL crudo en Bootstrapper sobre la
+  conexión del `PurchasesDbContext`, por la misma razón que `PurchasesReceiptsReader` (Compras no referencia al WMS ni el WMS a
+  Compras). **Antes de leer** toma, por cada orden y en orden de id, `pg_advisory_xact_lock(AdvisoryLockNamespaces.Wms,
+  hashtext(InboundSourceLock.KeyFor("PurchaseOrder", id)))`, la misma clave que toma `OpenInboundDocumentHandler`: sin ella, el WMS
+  podría copiar la variante vieja justo mientras Compras la cambia. El candado es de transacción (lo suelta el commit de Compras) y el
+  adaptador lanza si no hay una. Renombrar una de esas columnas compila y deja `split` en 500 (`42703`); cambiar el texto de la clave o
+  su espacio de nombres deja correr la carrera sin avisar. Lo amarra `PurchasesStartedReceptionsTests` del WMS (documento abierto o
+  cerrado, otra orden u otro tenant, y que abrir el documento espera mientras el candado está tomado).
+- **`CatalogProductDeletionCleanup` y `SupplierDeletionCleanup` borran `purchases.supplier_products` por nombre** (tarjeta 611): el
+  primero por `(tenant_id, variant_id)` en la transacción de Catalog, el segundo por `(tenant_id, supplier_id)` sobre la conexión del
+  `SuppliersDbContext`, ya con el candado exclusivo del proveedor. `SupplierDeletionCleanup` además **lee `variant_id` por nombre**
+  (`SELECT DISTINCT variant_id … WHERE tenant_id, supplier_id AND variant_id IS NOT NULL`, tarjeta 690) para tomar el candado de cada
+  variante con `SupplierProductVariantLock.TakeAsync` antes del `DELETE`: la clave no se escribe en Bootstrapper. Renombrar una de esas
+  columnas compila y deja el `DELETE` del producto o del proveedor en 500 (`42703`); los amarran `SupplierProductCleanupTests` (esquema migrado). `supplier_products` también
+  está en `PurchasesTenantDataPurger` (`TenantDeletionCoverageTests`). Los dos borran por `(tenant_id, variant_id)` y por
+  `(tenant_id, supplier_id)`, así que alcanzan también a los vínculos de un proveedor **externo** (`supplier_variant_id` nulo; tarjeta
+  615): una columna nula no los deja fuera, y `SupplierProductCleanupTests` los siembra por el `POST` real.
+- **La migración `AddSupplierProducts` (Purchases) lee `catalog.product_variants (tenant_id, id)` por nombre** (tarjeta 611), con
+  guarda `to_regclass` (Catalog migra antes en `Program.cs`) y sólo en un `INSERT … SELECT`: el `Up` no tiene `DELETE`, `UPDATE`,
+  `DROP` ni `ALTER` sobre datos. Ya aplicada no vuelve a correr; renombrar las columnas sólo rompe una base nueva que la aplique
+  después. La amarra `SupplierProductsMigrationTests`, con una réplica a mano de `catalog.product_variants`.
 - **`WmsOperatorReachability` lee `notifications.push_devices (tenant_id, member_id)` por nombre** (spec WMS 2026-11-30 §5.2.4, R3), en SQL
   crudo sobre la conexión del `NotificationsDbContext` y sólo con `Notifications:Push:Provider = fcm`. Renombrar esas columnas compila y deja
   a todo operario sin hub como «no alcanzable» (con R4, sin ofertas), sin error: lo amarra
@@ -31,12 +79,14 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   del `SuppliersDbContext`; el segundo corre en la de Purchases, dentro del guardado de la orden. Renombrar una de esas columnas
   compila y deja en 500 el detalle y el `DELETE` del proveedor, o las altas y ediciones de órdenes. Los amarran
   `DeleteSupplierApiTests` (Purchases.IntegrationTests) y `SupplierDeleteApiTests`, que corren contra el esquema migrado.
-- **`CustomerReferenceLock` lee `customers.customers (tenant_id, id, is_active)` por nombre** (tarjeta 587): `Protocol.Exists` corre en la
-  conexión de cada escritor (Quotations, Loans, ServiceContracts, Support, Scheduling, Projects) y `ExistenceOnly.Exists` (sin `is_active`)
-  en la de Messaging, dentro del guardado y ya con el candado compartido. Renombrar esas columnas compila y rompe en ejecución esos guardados
+- **`CustomerReferenceLock` lee `customers.customers (tenant_id, id, is_active, merged_into_id)` por nombre** (tarjetas 587 y 602):
+  `Protocol.Exists` (con `is_active`) corre en la conexión de cada escritor (Quotations, Loans, ServiceContracts, Support, Scheduling,
+  Projects); `NotMerged.Exists` (con `merged_into_id IS NULL`, sin `is_active`) y `MergedInto` (lee `merged_into_id`, por
+  `CustomerReferenceWrites.HoldSurvivorAsync`) corren en la de Messaging, dentro del guardado y ya con el candado compartido. Renombrar esas columnas compila y rompe en ejecución esos guardados
   con `42703`. Las pruebas con réplica a mano de la tabla (`CustomerReferenceLockTests`, `CustomerReferenceWritesTests`,
-  `ReferenceLockOwnedSourcesTests`, `CustomerReferenceReplica`, `SchedulingPersistenceTests`) declaran `is_active`: una columna nueva en la
-  consulta se agrega en las cinco.
+  `ReferenceLockOwnedSourcesTests`, `CustomerReferenceReplica`, `SchedulingPersistenceTests`) declaran `is_active` (la consulta de `Protocol`) y sólo
+  `CustomerReferenceWritesTests` declara además `merged_into_id` (la de `NotMerged` y `MergedInto`): una columna nueva en una consulta se agrega
+  en las réplicas que la corran.
 - **`PurchasesReceivingModeReader` lee `wms.settings (tenant_id, receiving_enabled)` por nombre.** Es SQL crudo en Bootstrapper sobre la conexión del `PurchasesDbContext` (sin fila, apagado; el módulo `wms` apagado también lo apaga). Renombrar esas columnas compila y deja pasar la recepción manual de Compras cuando el tenant recibe con el WMS, sin ningún error: lo amarra `ReceivingModeReaderTests`, que resuelve el adaptador real contra el esquema migrado.
 - **`CompanyUsageChecker` también lee `invoicing.company_providers (tenant_id, company_id, connection_id)`** (spec 2026-12-15): la
   empresa cuenta como usada sólo si la fila tiene `connection_id` (`IS NOT NULL`); una fila «Sin proveedor» es historial de versión y no
@@ -119,10 +169,15 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   (Quotations) y `ProductDeletionStoreCleanupTests` (Store), que resuelven el adaptador real y lo corren contra el esquema migrado.
   Tras confirmar, ese `QuotationsDbContext` queda apuntando a una transacción terminada: nada más en el scope debe usarlo.
 - **`MarginReportSource` lee `quotations.order_items`/`orders` (`unit_cost`, `paid_at`), `pos.sale_lines`/`sales` y `catalog.products`/`product_variants` por nombre.** Renombrar una columna compila y deja `/reports/margin` en 500; lo amarra `MarginReportApiTests`. Una vía nueva a `FullPaymentReceived` pasa `OrderLineCosts` al dominio: si no, el pedido cuenta en el reporte con líneas «sin costo».
-- **`OrdersReportSource` lee `quotations.orders` y `pos.sales` por nombre** (spec 2026-10-23). Es SQL crudo en
-  Bootstrapper, un `UNION ALL` de las dos tablas (`ReportRowsSql`), porque son de `DbContext` distintos y EF no los une.
-  Renombrar una columna de cualquiera de las dos compila y deja `/reports/orders` y `/summary` respondiendo 500: lo amarran
-  `OrdersReportPosApiTests` y las demás pruebas `OrdersReport*`, que corren contra el esquema migrado. Un estado nuevo de
+- **`OrdersReportSource` lee `quotations.orders`, `pos.sales` y, desde la tarjeta 666, `projects.project_charges` unida a
+  `projects.projects` por nombre** (spec 2026-10-23). Es SQL crudo en Bootstrapper, un `UNION ALL` de las tres ramas
+  (`ReportRowsSql`), porque son de `DbContext` distintos y EF no los une. De Proyectos lee `project_charges` (`id`, `tenant_id`,
+  `project_id`, `number`, `status`, `currency`, `base`, `tax_amount`, `invoice_issued_on`) y `projects` (`id`, `tenant_id`,
+  `responsible_member_id`, `customer_id`). Un cobro es venta sólo con `status` en la lista **positiva** `Invoiced`/`Paid`
+  (nombres sacados de `ProjectChargeStatus`): un estado nuevo de ese enum que sea venta se agrega a mano a la lista, y uno que
+  no lo es no puede sumar por una lista negativa. La fecha de la venta es `invoice_issued_on`, nunca `paid_on`.
+  Renombrar una columna de cualquiera de las tablas compila y deja `/reports/orders` y `/summary` respondiendo 500: lo amarran
+  `OrdersReportPosApiTests`, `OrdersReportProjectApiTests` y las demás pruebas `OrdersReport*`, que corren contra el esquema migrado. Un estado nuevo de
   `PosSaleStatus` u `OrderStatus` que no sea venta tiene que entrar en `is_void`, o empieza a sumar en el resumen y a
   aparecer en el listado sin error (los dos filtran con `WHERE NOT r.is_void`; spec 2026-12-08). Y un filtro opcional
   nuevo se omite del texto cuando no viene, no se manda como parámetro nulo: PostgreSQL no tipa un `NULL` suelto
@@ -202,7 +257,9 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **`InvoicingOpenInvoiceCheck` lee `invoicing.invoices (tenant_id, order_id, status)` por nombre** (spec 2026-12-15 facturas y
   tandas). Es SQL crudo en Bootstrapper sobre la conexión del `InvoicingDbContext`; renombrar una de esas columnas compila y deja en
   500 la marca manual y la anulación del pedido. Lo amarra `SiigoInvoiceApiTests.TheRealStatusAdapterSeesOpenInvoices`. La lista de
-  estados va también en el filtro de `IX_invoices_tenant_order_kind` y en `Invoice.IsLive`.
+  estados va también en el filtro de `IX_invoices_tenant_order_kind` y de `IX_invoices_tenant_project_charge` (el que impide dos
+  facturas vivas de un mismo Cobro de proyecto) y en `Invoice.IsLive`. La factura de un Cobro no tiene `order_id`, así que esta
+  consulta no la ve y no bloquea ningún pedido.
 - **`IntegrationsConnectionInvoiceUsage` lee `invoicing.company_providers (tenant_id, connection_id, company_id)` e
   `invoicing.invoices (tenant_id, connection_id, status)` por nombre** (spec 2026-12-15 cambiar de proveedor). Es SQL crudo en
   Bootstrapper sobre la conexión del `IntegrationsDbContext`; renombrar una de esas columnas compila y deja en 500 (`42703`) el
@@ -224,3 +281,11 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **La migración `AddBasePriceListsForWholesaleTenants` (Catalog) lee `tenancy.tenant_modules (tenant_id, module_key, status)` y
   `tenancy.tenant_deletions (tenant_id)` por nombre** (spec 2026-12-18, maestros por defecto), con guardas `to_regclass`. La amarra
   `BasePriceListBackfillMigrationTests`, que crea réplicas a mano de las dos tablas.
+- **Cuatro lectores leen también `quotations.quotations.deleted_at`** (tarjeta 604, borrado lógico de cotizaciones): `CatalogVariantUsageChecker` (la línea de una eliminada no cuenta como uso de la variante), `CompanyUsageChecker` (no hace usada a su compañía), `CustomerDeletionReferences` (no bloquea borrar su cliente) y `CustomerMergeReferences.CountAsync` (la vista previa de la fusión no la cuenta; `MoveAsync` sí la mueve, para que ninguna fila apunte a un cliente fusionado). Renombrar la columna compila y rompe en ejecución con `42703`. Las réplicas a mano de `CatalogVariantUsageCheckerTests`, `CompanyUsageCheckerTests` y `CustomerMergeReferencesTests` la declaran, y las gemelas contra el esquema migrado (`CompanyDeletionApiTests.TheRealUsageCheckerRunsAgainstTheMigratedSchema`, `CustomerMergeAcrossModulesApiTests.TheRealAdapterRunsAgainstTheMigratedSchema`, `VariantLinesMigrationTests.TheCatalogUsageQueryFindsTheBackfilledVariant`) las amarran. `QuotationsReportSource` la lee por LINQ y la ata el compilador.
+- **`AiDelegationSweep` lee `tenancy.tenant_deletions (tenant_id)` por nombre** (tarjeta 600): el `SELECT` de las delegaciones huérfanas
+  suma `NOT EXISTS` sobre esa tabla (cualquier fila, en cualquier estado, como `TenantDeletionStateReader`) antes del `LIMIT`, para no
+  interrumpir ni encolar `ReleaseRun` de una empresa con la eliminación pedida (la señal sale de la misma sentencia `FROM interrupted`,
+  así que el `NOT EXISTS` cubre las dos). Lo amarran dos pruebas de `AiSessionSweeperTenantDeletionTests`:
+  `AnOrphanDelegationOfATenantBeingDeletedIsNotInterrupted` (la delegación sigue `Live` y no se encola su `ReleaseRun`, con una
+  conversación real que no la apunta y la otra empresa como control) y
+  `ManyOrphanDelegationsOfATenantBeingDeletedDoNotHoldBackTheOthers` (un lote lleno de esa empresa no retrasa a la otra).

@@ -8,6 +8,9 @@ namespace Modules.Invoicing.Domain;
 /// pagos). <see cref="RequestJson"/> lleva datos del cliente: sólo lo leen los handlers del módulo, nunca sale en
 /// un <c>GET</c> ni en un log, y el <c>ToString</c> no lo escribe. Una fila por pedido y tipo está «vigente» salvo que esté
 /// <c>Rejected</c>, <c>Failed</c> o <c>Annulled</c> (índice único parcial <c>IX_invoices_tenant_order_kind</c>).
+/// <para>Una factura nace de un solo origen: un pedido (<see cref="OrderId"/>) o un Cobro de proyecto (<see cref="ProjectChargeId"/>),
+/// nunca de los dos ni de ninguno (<c>CK_invoices_source</c>). La de un cobro es <see cref="InvoiceKind.ProjectCharge"/> y su
+/// vigente es una por cobro (<c>IX_invoices_tenant_project_charge</c>).</para>
 /// <para>«Por confirmar» (spec 2026-11-24 §3) no es un estado aparte: es una <c>Pending</c> con <see cref="UnansweredAt"/>, es decir,
 /// con un envío del que no se sabe si el proveedor creó la factura. Una así nunca pasa a <c>Rejected</c>: la reenvía una persona con la misma
 /// clave o declara si existe en el proveedor.</para>
@@ -55,7 +58,11 @@ public sealed class Invoice
     /// otra clave.</summary>
     public TimeSpan MissingResolutionDelay { get; private set; }
 
-    public Guid OrderId { get; private set; }
+    /// <summary>El pedido que factura, o <c>null</c> en la factura de un Cobro de proyecto. Referencia blanda.</summary>
+    public Guid? OrderId { get; private set; }
+
+    /// <summary>El Cobro de proyecto que factura, o <c>null</c> en la de un pedido. Referencia blanda a Projects.</summary>
+    public Guid? ProjectChargeId { get; private set; }
 
     public InvoiceKind Kind { get; private set; }
 
@@ -87,7 +94,7 @@ public sealed class Invoice
 
     public int Attempts { get; private set; }
 
-    /// <summary>La versión del pedido al armar la petición.</summary>
+    /// <summary>La versión del pedido al armar la petición; en la factura de un Cobro de proyecto, la versión del cobro.</summary>
     public long OrderVersion { get; private set; }
 
     /// <summary>El pedido ya no estaba en <see cref="OrderVersion"/> cuando el proveedor la creó: la pantalla lo avisa.</summary>
@@ -129,6 +136,7 @@ public sealed class Invoice
     public bool IsAnnulmentVerifiable =>
         Status is (InvoiceStatus.Created or InvoiceStatus.Stamped or InvoiceStatus.StampRejected) && ProviderInvoiceId is not null;
 
+    /// <summary>La factura de un pedido (la suya o la de su flete).</summary>
     /// <param name="providerKey">El proveedor con que se pide; queda fijo en la fila.</param>
     /// <param name="timings">Los plazos que ese proveedor declara; se copian a la fila y la acompañan siempre.</param>
     public static Invoice PendingFor(
@@ -140,6 +148,47 @@ public sealed class Invoice
         InvoiceKind kind,
         string requestJson,
         long orderVersion,
+        Guid createdBy,
+        DateTimeOffset now,
+        InvoiceTimings timings)
+    {
+        ArgumentOutOfRangeException.ThrowIfEqual(kind, InvoiceKind.ProjectCharge);
+        var invoice = NewPending(id, tenantId, providerKey, connectionId, kind, requestJson, orderVersion, createdBy, now, timings);
+        invoice.OrderId = orderId;
+        return invoice;
+    }
+
+    /// <summary>La factura de un Cobro de proyecto: sin pedido.</summary>
+    /// <param name="providerKey">El proveedor con que se pide; queda fijo en la fila.</param>
+    /// <param name="chargeVersion">La versión del cobro al armar la petición (<see cref="OrderVersion"/>).</param>
+    /// <param name="timings">Los plazos que ese proveedor declara; se copian a la fila y la acompañan siempre.</param>
+    public static Invoice PendingForProjectCharge(
+        Guid id,
+        Guid tenantId,
+        string providerKey,
+        Guid connectionId,
+        Guid projectChargeId,
+        string requestJson,
+        long chargeVersion,
+        Guid createdBy,
+        DateTimeOffset now,
+        InvoiceTimings timings)
+    {
+        var invoice = NewPending(
+            id, tenantId, providerKey, connectionId, InvoiceKind.ProjectCharge, requestJson, chargeVersion, createdBy, now, timings);
+        invoice.ProjectChargeId = projectChargeId;
+        return invoice;
+    }
+
+    // Lo común de las dos fábricas; cada una pone después su único origen.
+    private static Invoice NewPending(
+        Guid id,
+        Guid tenantId,
+        string providerKey,
+        Guid connectionId,
+        InvoiceKind kind,
+        string requestJson,
+        long sourceVersion,
         Guid createdBy,
         DateTimeOffset now,
         InvoiceTimings timings)
@@ -160,12 +209,11 @@ public sealed class Invoice
             StaleAfter = timings.SafeResendWindow,
             SendLease = timings.SendLease,
             MissingResolutionDelay = timings.MissingResolutionDelay,
-            OrderId = orderId,
             Kind = kind,
             Status = InvoiceStatus.Pending,
             IdempotencyKey = InvoiceIdempotencyKey.For(id),
             RequestJson = requestJson,
-            OrderVersion = orderVersion,
+            OrderVersion = sourceVersion,
             CreatedBy = createdBy,
             CreatedAt = now,
             UpdatedAt = now,

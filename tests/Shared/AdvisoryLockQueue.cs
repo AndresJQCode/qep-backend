@@ -8,8 +8,8 @@ namespace Qep.Testing;
 internal static class AdvisoryLockQueue
 {
     /// <summary>Espera a que <paramref name="count"/> transacciones esperen el candado de <paramref name="key"/>. Si
-    /// <paramref name="request"/> contesta antes de encolarse, la prueba falla con su respuesta.</summary>
-    public static async Task WaitAsync(string connectionString, string key, long count, Task<HttpResponseMessage> request)
+    /// <paramref name="request"/> termina antes de encolarse, la prueba falla; si es una petición HTTP, con su respuesta.</summary>
+    public static async Task WaitAsync(string connectionString, string key, long count, Task request)
     {
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(TestContext.Current.CancellationToken);
@@ -26,9 +26,15 @@ internal static class AdvisoryLockQueue
         {
             if (request.IsCompleted)
             {
-                var early = await request;
-                Assert.Fail($"The request answered before queueing: {(int)early.StatusCode} " +
-                    await early.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+                if (request is Task<HttpResponseMessage> http)
+                {
+                    var early = await http;
+                    Assert.Fail($"The request answered before queueing: {(int)early.StatusCode} " +
+                        await early.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+                }
+
+                await request;
+                Assert.Fail("The request finished before queueing.");
             }
 
             Assert.True(clock.Elapsed < TimeSpan.FromSeconds(30), "The request never queued on the lock.");

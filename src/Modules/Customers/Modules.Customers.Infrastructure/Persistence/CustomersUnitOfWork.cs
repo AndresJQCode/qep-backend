@@ -1,4 +1,5 @@
 using BuildingBlocks.Application;
+using BuildingBlocks.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Modules.Customers.Application;
@@ -47,7 +48,7 @@ internal sealed class CustomersUnitOfWork(CustomersDbContext dbContext) : ICusto
         }
         // Un deadlock o una falla de serialización (CustomersWriteRaces): 412, no 500 ni 409. La estrategia de Npgsql lo
         // envuelve en un InvalidOperationException, así que no lo atrapa ninguna rama de DbUpdateException de abajo.
-        catch (Exception exception) when (CustomersWriteRaces.IsRace(exception))
+        catch (Exception exception) when (WriteRaces.IsRace(exception))
         {
             throw CustomersWriteRaces.ToConflict(exception);
         }

@@ -26,9 +26,8 @@ internal sealed partial class PartitionMaintenanceWorker(
     private static partial void LogEnsureFailed(ILogger logger, Exception exception, DateOnly month);
 
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
-        WorkerLoop.RunAsync(
-            TimeSpan.FromSeconds(options.Value.WorkerStartupSeconds),
-            TimeSpan.FromHours(options.Value.PartitionSweepHours),
+        PeriodicLoop.RunAsync(
+            PeriodicSchedule.AfterDelay(nameof(PartitionMaintenanceWorker), TimeSpan.FromSeconds(options.Value.WorkerStartupSeconds), TimeSpan.FromHours(options.Value.PartitionSweepHours)),
             RunOnceAsync,
             exception => LogTickFailed(logger, exception),
             stoppingToken);
