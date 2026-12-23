@@ -85,6 +85,10 @@ internal static class ProjectsAuditActions
 
     public const string PreInvoiceAccountSet = "projects.pre_invoice.account_set";
 
+    public const string PreInvoiceResponded = "projects.pre_invoice.responded";
+
+    public const string PreInvoiceVoided = "projects.pre_invoice.voided";
+
     public static class Resources
     {
         // La lista de roles es un solo recurso por tenant: el resourceId es el tenant.

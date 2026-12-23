@@ -207,6 +207,10 @@ public sealed class ProjectChargeWriter(
     // La prefactura (tarjeta 658): ni la cuenta, ni el comentario, ni el motivo viajan a la auditoría.
     private static readonly string[] PreInvoiceGeneratedFields = ["number", "status", "billingAccount"];
 
+    private static readonly string[] PreInvoiceRespondedFields = ["status", "respondedAt", "respondedBy", "comment"];
+
+    private static readonly string[] PreInvoiceVoidedFields = ["status", "voidReason", "voidedAt"];
+
     internal Task<ProjectChargeDto> MarkAsync(
         Guid tenantId, Project project, ProjectChargeTarget target, CancellationToken cancellationToken) =>
         CreateUnderLockAsync(
@@ -531,11 +535,15 @@ public sealed class ProjectChargeWriter(
     /// reclama (tarjeta 651), subiendo su <c>Version</c>; no mira el tipo: uno de hito no tiene horas y no suelta nada. Las líneas congeladas se
     /// quedan.</summary>
     internal Task<ProjectChargeDto> VoidChargeAsync(
-        ProjectChargeReference reference, string reason, CancellationToken cancellationToken) =>
-        ChangeChargeAsync(
+        ProjectChargeReference reference, string reason, CancellationToken cancellationToken)
+    {
+        // La vigente se mira antes de anular: con el cobro anulado ya no lo está.
+        ProjectPreInvoice? live = null;
+        return ChangeChargeAsync(
             reference,
             (charge, now) =>
             {
+                live = charge.PreInvoices.FirstOrDefault(preInvoice => preInvoice.IsLive);
                 charge.Void(reason, now);
                 return true;
             },
@@ -544,11 +552,73 @@ public sealed class ProjectChargeWriter(
             cancellationToken,
             async (charge, now) =>
             {
+                if (live is not null)
+                {
+                    PublishPreInvoice(reference.TenantId, ProjectsAuditActions.PreInvoiceVoided, live, PreInvoiceVoidedFields, now);
+                }
+
                 foreach (var entry in await timeEntries.ListByChargeForUpdateAsync(reference.TenantId, charge.Id, cancellationToken))
                 {
                     reference.Project.ReleaseTimeEntry(entry, charge.Id, now);
                 }
             });
+    }
+
+    /// <summary>Genera la prefactura que pide una persona (tarjeta 658): 404 y 412 antes de abrir la transacción, y el número se pide dentro de
+    /// ella para que vuelva si el agregado la rechaza.</summary>
+    internal async Task<ProjectChargeDto> GeneratePreInvoiceAsync(
+        ProjectChargeReference reference, ProjectsBillingIssuer? issuer, CancellationToken cancellationToken)
+    {
+        var (tenantId, project, _, _) = reference;
+        var charge = await FindExpectedAsync(charges, reference, cancellationToken);
+        var now = clock.UtcNow;
+        await using (var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken))
+        {
+            var preInvoice = await preInvoices.GenerateOnDemandAsync(
+                tenantId, project.QuotationId is not null, issuer, charge, now, cancellationToken);
+            PublishPreInvoice(tenantId, ProjectsAuditActions.PreInvoiceGenerated, preInvoice, PreInvoiceGeneratedFields, now);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        return await composer.ComposeOneAsync(tenantId, project, charge.Id, cancellationToken);
+    }
+
+    /// <summary>La respuesta que registra una persona del equipo.</summary>
+    internal Task<ProjectChargeDto> RespondPreInvoiceAsync(
+        ProjectChargeReference reference, ProjectPreInvoiceAnswer answer, string? comment, CancellationToken cancellationToken) =>
+        ChangePreInvoiceAsync(
+            reference,
+            (charge, now) => charge.RespondPreInvoice(answer, comment, ProjectPreInvoiceResponder.Member, now),
+            ProjectsAuditActions.PreInvoiceResponded,
+            PreInvoiceRespondedFields,
+            cancellationToken);
+
+    internal Task<ProjectChargeDto> VoidPreInvoiceAsync(
+        ProjectChargeReference reference, string reason, CancellationToken cancellationToken) =>
+        ChangePreInvoiceAsync(
+            reference,
+            (charge, now) => charge.VoidPreInvoice(reason, now),
+            ProjectsAuditActions.PreInvoiceVoided,
+            PreInvoiceVoidedFields,
+            cancellationToken);
+
+    /// <summary>Como <see cref="ChangeChargeAsync"/>, pero lo que se audita es la prefactura vigente, que es la de número mayor.</summary>
+    private async Task<ProjectChargeDto> ChangePreInvoiceAsync(
+        ProjectChargeReference reference,
+        Action<ProjectCharge, DateTimeOffset> change,
+        string auditAction,
+        string[] auditFields,
+        CancellationToken cancellationToken)
+    {
+        var (tenantId, project, _, _) = reference;
+        var charge = await FindExpectedAsync(charges, reference, cancellationToken);
+        var now = clock.UtcNow;
+        change(charge, now);
+        PublishPreInvoice(tenantId, auditAction, charge.LatestPreInvoice!, auditFields, now);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        return await composer.ComposeOneAsync(tenantId, project, charge.Id, cancellationToken);
+    }
 
     /// <summary>Escribe o corrige la factura hecha por fuera (spec 2026-12-22, tarjeta 635): 404, 412 y la regla del agregado. Los mismos valores
     /// responden 200 sin versión nueva ni auditoría.</summary>

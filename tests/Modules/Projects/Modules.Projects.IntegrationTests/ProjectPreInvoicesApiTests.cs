@@ -1,6 +1,10 @@
 using System.Net;
 using System.Text.Json;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Projects.Application;
 using Modules.Quotations.Domain;
+using Npgsql;
 using static Modules.Projects.IntegrationTests.ProjectBillingApiTests;
 using static Modules.Projects.IntegrationTests.ProjectChargesApiTests;
 using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
@@ -245,6 +249,261 @@ public sealed class ProjectPreInvoicesApiTests
 
         var confirmed = (await JsonOfAsync(response, HttpStatusCode.OK)).GetProperty("charge");
         Assert.Equal(1, confirmed.GetProperty("preInvoice").GetProperty("number").GetInt64());
+    }
+
+    private static string PreInvoiceUrl(Guid projectId, Guid chargeId) => $"{ChargeUrl(projectId, chargeId)}/pre-invoice";
+
+    private static Guid IdOf(JsonElement charge) => charge.GetProperty("id").GetGuid();
+
+    private static long VersionOf(JsonElement charge) => charge.GetProperty("version").GetInt64();
+
+    private static Task<HttpResponseMessage> GenerateAsync(HttpClient client, Guid projectId, JsonElement charge) =>
+        SendAsync(client, HttpMethod.Post, PreInvoiceUrl(projectId, IdOf(charge)), ifMatch: IfMatch(VersionOf(charge)));
+
+    private static async Task<JsonElement> GeneratedAsync(HttpClient client, Guid projectId, JsonElement charge)
+    {
+        using var response = await GenerateAsync(client, projectId, charge);
+        return await JsonOfAsync(response, HttpStatusCode.OK);
+    }
+
+    private static Task<HttpResponseMessage> RespondAsync(
+        HttpClient client, Guid projectId, JsonElement charge, string answer, string? comment = null) =>
+        SendAsync(
+            client, HttpMethod.Post, $"{PreInvoiceUrl(projectId, IdOf(charge))}/respond", new { answer, comment },
+            ifMatch: IfMatch(VersionOf(charge)));
+
+    private static async Task<JsonElement> RespondedAsync(
+        HttpClient client, Guid projectId, JsonElement charge, string answer, string? comment = null)
+    {
+        using var response = await RespondAsync(client, projectId, charge, answer, comment);
+        return await JsonOfAsync(response, HttpStatusCode.OK);
+    }
+
+    private static Task<HttpResponseMessage> InvoiceAsync(HttpClient client, Guid projectId, JsonElement charge) =>
+        SendAsync(
+            client, HttpMethod.Put, $"{ChargeUrl(projectId, IdOf(charge))}/invoice",
+            new { number = "FV-1024", issuedOn = "2026-12-20" }, ifMatch: IfMatch(VersionOf(charge)));
+
+    private static async Task<JsonElement> InvoicedAsync(HttpClient client, Guid projectId, JsonElement charge)
+    {
+        using var response = await InvoiceAsync(client, projectId, charge);
+        return await JsonOfAsync(response, HttpStatusCode.OK);
+    }
+
+    private static async Task<JsonElement> PaidAsync(HttpClient client, Guid projectId, JsonElement charge)
+    {
+        using var response = await SendAsync(
+            client, HttpMethod.Put, $"{ChargeUrl(projectId, IdOf(charge))}/payment", new { paidOn = "2026-12-21", note = (string?)null },
+            ifMatch: IfMatch(VersionOf(charge)));
+        return await JsonOfAsync(response, HttpStatusCode.OK);
+    }
+
+    private static async Task<long> ScalarAsync(QepApiFactory factory, string sql)
+    {
+        var connectionString = factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = new NpgsqlCommand(sql, connection);
+        return (long)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+    }
+
+    [Fact]
+    public async Task AcceptingOpensTheInvoice()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, ProjectBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        using var biller = CreateBiller(factory, setup);
+        await EnableAsync(biller, projectId);
+        var charge = await ChargeAsync(biller, projectId, AdvanceMilestone);
+        using var before = await InvoiceAsync(biller, projectId, charge);
+        Assert.Equal("projects.charge.pre_invoice_not_accepted", (await ProblemOfAsync(before)).Code);
+
+        var accepted = await RespondedAsync(biller, projectId, charge, "Accepted");
+
+        var preInvoice = accepted.GetProperty("preInvoice");
+        Assert.Equal("Accepted", preInvoice.GetProperty("status").GetString());
+        Assert.Equal("Member", preInvoice.GetProperty("respondedBy").GetString());
+        Assert.NotEqual(default, preInvoice.GetProperty("respondedAt").GetDateTimeOffset());
+        Assert.Equal(JsonValueKind.Null, preInvoice.GetProperty("comment").ValueKind);
+        Assert.Equal(["Void", "VoidPreInvoice", "Invoice"], Actions(accepted));
+        // Quién fue queda en la auditoría: la persona que llamó.
+        Assert.Equal(
+            1,
+            await ScalarAsync(
+                factory,
+                $"SELECT count(*) FROM audit.entries WHERE action = 'projects.pre_invoice.responded' AND actor_id = '{setup.Members.Lead.UserId}'"));
+        var invoiced = await InvoicedAsync(biller, projectId, accepted);
+        Assert.Equal("Invoiced", invoiced.GetProperty("status").GetString());
+        using var late = await SendAsync(
+            biller, HttpMethod.Post, $"{PreInvoiceUrl(projectId, IdOf(invoiced))}/void", Reason, ifMatch: IfMatch(VersionOf(invoiced)));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, late.StatusCode);
+        Assert.Equal("projects.pre_invoice.closed", (await ProblemOfAsync(late)).Code);
+    }
+
+    [Fact]
+    public async Task AskingForChangesNeedsAnotherNumber()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, ProjectBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        var other = await CreateQuotationWithPlanAsync(factory, setup.Lead, setup.Members, setup.CustomerId);
+        await ApproveWithBillingAsync(factory, other.Id, ProjectBillingMode.Fixed);
+        using var manager = CreateManager(factory);
+        using var created = await SendAsync(
+            manager, HttpMethod.Post, $"{ProjectsUrl()}/from-quotation",
+            new { quotationId = other.Id, name = "Tienda en línea", responsibleMemberId = setup.Members.Worker.MembershipId });
+        var otherId = (await JsonOfAsync(created, HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        using var biller = CreateBiller(factory, setup);
+        await EnableAsync(biller, projectId);
+        await EnableAsync(biller, otherId);
+        var charge = await ChargeAsync(biller, projectId, AdvanceMilestone);
+
+        var changes = await RespondedAsync(biller, projectId, charge, "ChangesRequested", "Falta la orden de compra");
+
+        Assert.Equal("ChangesRequested", changes.GetProperty("preInvoice").GetProperty("status").GetString());
+        Assert.Equal("Falta la orden de compra", changes.GetProperty("preInvoice").GetProperty("comment").GetString());
+        Assert.Equal(["Void", "GeneratePreInvoice"], Actions(changes));
+        var again = await GeneratedAsync(biller, projectId, changes);
+        Assert.Equal(2, again.GetProperty("preInvoice").GetProperty("number").GetInt64());
+        Assert.Equal("Generated", again.GetProperty("preInvoice").GetProperty("status").GetString());
+        var elsewhere = await ChargeAsync(biller, otherId, AdvanceMilestone);
+        Assert.Equal(3, elsewhere.GetProperty("preInvoice").GetProperty("number").GetInt64());
+    }
+
+    [Fact]
+    public async Task VoidingTheChargeVoidsItsPreInvoice()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, ProjectBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        using var biller = CreateBiller(factory, setup);
+        await EnableAsync(biller, projectId);
+        var charge = await ChargeAsync(biller, projectId, AdvanceMilestone);
+
+        using var response = await VoidChargeAsync(biller, projectId, IdOf(charge), Reason, IfMatch(VersionOf(charge)));
+
+        var voided = await JsonOfAsync(response, HttpStatusCode.OK);
+        Assert.Equal("Voided", voided.GetProperty("preInvoice").GetProperty("status").GetString());
+        Assert.Equal(1, await CountAuditEntriesByActionAsync(factory, "projects.pre_invoice.voided"));
+        var marked = await ChargeAsync(biller, projectId, AdvanceMilestone);
+        Assert.Equal(2, marked.GetProperty("preInvoice").GetProperty("number").GetInt64());
+        Assert.Equal("Generated", marked.GetProperty("preInvoice").GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task TurningTheOptionOnDoesNotTouchWhatWasThere()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, ProjectBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        using var biller = CreateBiller(factory, setup);
+        var invoiced = await InvoicedAsync(biller, projectId, await ChargeAsync(biller, projectId, AdvanceMilestone));
+        var paid = await PaidAsync(
+            biller, projectId, await InvoicedAsync(biller, projectId, await ChargeAsync(biller, projectId, ClosingMilestone)));
+        var ready = await MarkSupportAsync(biller, projectId);
+
+        await EnableAsync(biller, projectId);
+
+        var charges = (await GetBillingAsync(biller, projectId)).GetProperty("charges").EnumerateArray().ToList();
+        JsonElement Now(JsonElement charge) => charges.Single(listed => IdOf(listed) == IdOf(charge));
+        Assert.Equal(invoiced.GetRawText(), Now(invoiced).GetRawText());
+        Assert.Equal(paid.GetRawText(), Now(paid).GetRawText());
+        Assert.Equal(["Void", "GeneratePreInvoice"], Actions(Now(ready)));
+        Assert.Equal("Paid", (await PaidAsync(biller, projectId, invoiced)).GetProperty("status").GetString());
+        var generated = await GeneratedAsync(biller, projectId, Now(ready));
+        Assert.Equal(1, generated.GetProperty("preInvoice").GetProperty("number").GetInt64());
+    }
+
+    [Fact]
+    public async Task TurningTheOptionOffLetsItInvoice()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, ProjectBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        using var biller = CreateBiller(factory, setup);
+        await EnableAsync(biller, projectId);
+        var charge = await ChargeAsync(biller, projectId, AdvanceMilestone);
+        using var disabled = await SendAsync(
+            biller, HttpMethod.Put, SettingsUrl(projectId),
+            new { cutDay = (int?)null, billingCompanyId = (Guid?)null, billingAccount = (object?)null, preInvoiceEnabled = false },
+            ifMatch: IfMatch(1));
+        Assert.Equal(HttpStatusCode.OK, disabled.StatusCode);
+
+        var invoiced = await InvoicedAsync(biller, projectId, charge);
+
+        Assert.Equal("Invoiced", invoiced.GetProperty("status").GetString());
+        Assert.Equal("Generated", invoiced.GetProperty("preInvoice").GetProperty("status").GetString());
+    }
+
+    private static IEnumerable<(string Url, object? Body)> Routes(Guid projectId, Guid chargeId) =>
+    [
+        (PreInvoiceUrl(projectId, chargeId), null),
+        ($"{PreInvoiceUrl(projectId, chargeId)}/respond", new { answer = "Accepted", comment = (string?)null }),
+        ($"{PreInvoiceUrl(projectId, chargeId)}/void", Reason),
+    ];
+
+    [Fact]
+    public async Task TheVersionOfTheChargeIsRequired()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, ProjectBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        using var biller = CreateBiller(factory, setup);
+        await EnableAsync(biller, projectId);
+        var charge = await ChargeAsync(biller, projectId, AdvanceMilestone);
+
+        foreach (var (url, body) in Routes(projectId, IdOf(charge)))
+        {
+            using var missing = await SendAsync(biller, HttpMethod.Post, url, body);
+            using var stale = await SendAsync(biller, HttpMethod.Post, url, body, ifMatch: IfMatch(9));
+            Assert.Equal(HttpStatusCode.PreconditionRequired, missing.StatusCode);
+            Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task WithoutThePermissionOrFromAnotherCompanyItIs403()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        await SeedTenantAsync(factory, OtherTenantId);
+        using var setup = await SetUpApprovedWithBillingAsync(factory, ProjectBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        var otherProject = await InsertBlankProjectAsync(factory, setup.Members.Lead.MembershipId);
+        using var biller = CreateBiller(factory, setup);
+        await EnableAsync(biller, projectId);
+        var charge = await ChargeAsync(biller, projectId, AdvanceMilestone);
+        using var manager = CreateManager(factory);
+        using var stranger = CreateClient(factory, OtherSubjectId, OtherTenantId, ProjectsPermissions.BillingManage);
+
+        foreach (var (url, body) in Routes(projectId, IdOf(charge)))
+        {
+            using var withoutPermission = await SendAsync(manager, HttpMethod.Post, url, body, ifMatch: IfMatch(2));
+            using var otherTenant = await SendAsync(stranger, HttpMethod.Post, url, body, ifMatch: IfMatch(2));
+            Assert.Equal(HttpStatusCode.Forbidden, withoutPermission.StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, otherTenant.StatusCode);
+        }
+
+        foreach (var (url, body) in Routes(otherProject, IdOf(charge)))
+        {
+            using var notThere = await SendAsync(biller, HttpMethod.Post, url, body, ifMatch: IfMatch(2));
+            Assert.Equal(HttpStatusCode.NotFound, notThere.StatusCode);
+            Assert.Equal("projects.charge.not_found", (await ProblemOfAsync(notThere)).Code);
+        }
     }
 
     [Fact]
