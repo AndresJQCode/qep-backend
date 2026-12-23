@@ -752,7 +752,8 @@ public sealed class ProjectQuotationHandlerTests
         IQuotationCompanyLookup companies,
         IExecutionContext context,
         IQuotationsUnitOfWork? unitOfWork = null,
-        IQuotationAuditPublisher? audit = null) =>
+        IQuotationAuditPublisher? audit = null,
+        ProjectRoleFacts[]? roles = null) =>
         new(
             new StubQuotationRepository(quotation),
             unitOfWork ?? new TokenAwareQuotationsUnitOfWork(),
@@ -760,9 +761,11 @@ public sealed class ProjectQuotationHandlerTests
             companies,
             products,
             types,
-            new StubProjectRoleDirectory(
+            new StubProjectRoleDirectory(roles ??
+            [
                 RoleFacts.Of(prices.DevelopmentRole, "Desarrollo", 120_000m, false, 1),
-                RoleFacts.Of(prices.DesignRole, "Diseño", 110_000m, false, 2)),
+                RoleFacts.Of(prices.DesignRole, "Diseño", 110_000m, false, 2),
+            ]),
             new StubQuotationWithholdingLookup(),
             new StubQuotationGeographyLookup(new Dictionary<Guid, string>()),
             new FixedTenantClock(Now),
@@ -1282,5 +1285,134 @@ public sealed class ProjectQuotationHandlerTests
         // El alcance de la fixture sólo estima horas de Desarrollo: su tarifa congelada (120000) no es la de la configuración (999000 ni 35).
         var rate = Assert.Single(pricing.Rates);
         Assert.Equal((_prices.DevelopmentRole, 120_000m, false), (rate.RoleId, rate.HourlyRate, rate.RateMissing));
+    }
+
+    // --- Una tarifa faltante no se congela como 0 (tarjeta 713) ---
+
+    private ProjectRoleFacts[] CatalogWith(decimal developmentPesos, decimal? developmentDollars) =>
+    [
+        RoleFacts.Of(_prices.DevelopmentRole, "Desarrollo", developmentPesos, false, 1, developmentDollars),
+        RoleFacts.Of(_prices.DesignRole, "Diseño", 110_000m, false, 2, 28m),
+    ];
+
+    private SaveProjectPricingRequest PricingWithDevelopmentRate(
+        decimal rate, string currency, QuotationBillingAccountRequest? account = null)
+    {
+        var request = PricingRequest(currency, account);
+        return request with
+        {
+            Rates = [new ProjectRoleRateRequest(_prices.DevelopmentRole, rate), new ProjectRoleRateRequest(_prices.DesignRole, 28m)],
+        };
+    }
+
+    private async Task<ProjectPlanPricingDto> SaveWithCatalogAsync(
+        Quotation quotation, ProjectRoleFacts[] catalog, SaveProjectPricingRequest request,
+        StubQuotationCompanyLookup companies, TokenAwareQuotationsUnitOfWork? unitOfWork = null)
+    {
+        var handler = NewPricingHandler(
+            _prices, quotation, new StubProjectServiceTypeDirectory(ConfiguredTypes()),
+            new StubQuotationProductPricingLookup(CatalogVariants()), companies,
+            new StubExecutionContext(SubjectId, TenantId), unitOfWork, roles: catalog);
+        var saved = await handler.HandleAsync(
+            new SaveProjectPricingCommand(TenantId, quotation.Id.Value, quotation.Version, request),
+            TestContext.Current.CancellationToken);
+        return saved.Pricing!;
+    }
+
+    private async Task PreviewWithCatalogAsync(
+        Quotation quotation, ProjectRoleFacts[] catalog, SaveProjectPricingRequest request, StubQuotationCompanyLookup companies)
+    {
+        var context = new StubExecutionContext(SubjectId, TenantId);
+        var handler = new PreviewProjectPricingHandler(
+            new StubQuotationRepository(quotation), companies, new StubQuotationProductPricingLookup(CatalogVariants()),
+            new StubProjectServiceTypeDirectory(ConfiguredTypes()), new StubProjectRoleDirectory(catalog),
+            new StubQuotationWithholdingLookup(), new StubQuotationGeographyLookup(new Dictionary<Guid, string>()),
+            new FixedTenantClock(Now), new StubMembershipDirectory(Lead.Value), context, new FixedClock(Now),
+            FixedTenantModules.Simulated, new ProjectPricingValidator(), NewComposer(context, roles: catalog));
+        await handler.HandleAsync(
+            new PreviewProjectPricingQuery(TenantId, quotation.Id.Value, request), TestContext.Current.CancellationToken);
+    }
+
+    private static StubQuotationCompanyLookup NoCompanies() => new(new Dictionary<Guid, QuotationCompanyRef>());
+
+    [Fact]
+    public async Task ADollarDocumentRejectsAZeroRateForARoleWithoutADollarRateInSaveAndPreview()
+    {
+        var company = Guid.CreateVersion7();
+        var account = new QuotationBillingAccountRequest(company, "Bancolombia", "000123", "USD");
+        var request = PricingWithDevelopmentRate(0m, "USD", account);
+        var catalog = CatalogWith(120_000m, null);
+        var quotation = InPricing();
+        var unitOfWork = new TokenAwareQuotationsUnitOfWork();
+
+        var saving = await Assert.ThrowsAsync<ValidationException>(() =>
+            SaveWithCatalogAsync(quotation, catalog, request, CompanyWithAccount(company, "USD"), unitOfWork));
+        var previewing = await Assert.ThrowsAsync<ValidationException>(() =>
+            PreviewWithCatalogAsync(InPricing(), catalog, request, CompanyWithAccount(company, "USD")));
+
+        foreach (var error in new[] { saving, previewing })
+        {
+            var failure = Assert.Single(error.Errors);
+            Assert.Equal(
+                ("Rates[0].HourlyRate", "Escribe la tarifa de este rol en USD: la configuración no tiene una en esa moneda."),
+                (failure.PropertyName, failure.ErrorMessage));
+        }
+
+        Assert.Equal(0, unitOfWork.Saves);
+        Assert.Null(quotation.ProjectPricing);
+    }
+
+    [Fact]
+    public async Task AWrittenRateForARoleWithoutADollarRateIsSaved()
+    {
+        var company = Guid.CreateVersion7();
+        var account = new QuotationBillingAccountRequest(company, "Bancolombia", "000123", "USD");
+
+        var pricing = await SaveWithCatalogAsync(
+            InPricing(), CatalogWith(120_000m, null), PricingWithDevelopmentRate(35m, "USD", account), CompanyWithAccount(company, "USD"));
+
+        var rate = Assert.Single(pricing.Rates);
+        Assert.Equal((35m, false), (rate.HourlyRate, rate.RateMissing));
+    }
+
+    [Fact]
+    public async Task AZeroRateThatTheSettingsSayInThatCurrencyIsSaved()
+    {
+        var pricing = await SaveWithCatalogAsync(
+            InPricing(), CatalogWith(0m, null), PricingWithDevelopmentRate(0m, "COP"), NoCompanies());
+
+        Assert.Equal(0m, Assert.Single(pricing.Rates).HourlyRate);
+    }
+
+    [Fact]
+    public async Task AZeroRateAlreadyFrozenInThatCurrencyIsSavedEvenWithoutOneInTheSettings()
+    {
+        var quotation = InPricing();
+        await SaveWithCatalogAsync(quotation, CatalogWith(0m, null), PricingWithDevelopmentRate(0m, "COP"), NoCompanies());
+        ProjectRoleFacts[] withoutPesos =
+        [
+            new(_prices.DevelopmentRole, "Desarrollo", new Dictionary<string, decimal> { ["USD"] = 35m }, false, 1),
+            RoleFacts.Of(_prices.DesignRole, "Diseño", 110_000m, false, 2),
+        ];
+
+        var pricing = await SaveWithCatalogAsync(quotation, withoutPesos, PricingWithDevelopmentRate(0m, "COP"), NoCompanies());
+
+        var rate = Assert.Single(pricing.Rates);
+        Assert.Equal((0m, false), (rate.HourlyRate, rate.RateMissing));
+    }
+
+    [Fact]
+    public async Task AZeroFrozenInTheOldCurrencyDoesNotPassWhenTheAccountChangesTheCurrency()
+    {
+        var company = Guid.CreateVersion7();
+        var account = new QuotationBillingAccountRequest(company, "Bancolombia", "000123", "USD");
+        var quotation = InPricing();
+        await SaveWithCatalogAsync(quotation, CatalogWith(0m, null), PricingWithDevelopmentRate(0m, "COP"), NoCompanies());
+
+        var error = await Assert.ThrowsAsync<ValidationException>(() => SaveWithCatalogAsync(
+            quotation, CatalogWith(0m, null), PricingWithDevelopmentRate(0m, "USD", account), CompanyWithAccount(company, "USD")));
+
+        Assert.Equal("Rates[0].HourlyRate", Assert.Single(error.Errors).PropertyName);
+        Assert.Equal("COP", quotation.Currency);
     }
 }

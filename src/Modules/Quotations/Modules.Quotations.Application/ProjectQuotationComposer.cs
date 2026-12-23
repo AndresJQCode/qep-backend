@@ -323,8 +323,9 @@ public sealed class ProjectQuotationComposer(
         return scope.Progress().HoursByRole.Sum(role => Suggested(role.Hours, RateFor(role.RoleId, frozen, catalog, currency) ?? 0m));
     }
 
-    // La congelada manda y nunca falta (se guardó en la moneda de la cotización); si no, la de la configuración EN la moneda de la cotización, o
-    // null si el rol no tiene una (spec 2026-12-22): sin conversión ni tarifa de otra moneda de reemplazo.
+    // La congelada manda (se guardó en la moneda que tenía la cotización al guardar el precio, y guardar rechaza un 0 que nadie escribió en esa moneda);
+    // si no la hay, la de la configuración EN la moneda de la cotización, o null si el rol no tiene una (spec 2026-12-22): sin conversión ni tarifa de
+    // otra moneda de reemplazo.
     private static decimal? RateFor(
         Guid roleId, Dictionary<Guid, ProjectRoleRate> frozen, IReadOnlyList<ProjectRoleFacts> catalog, string currency) =>
         frozen.TryGetValue(roleId, out var photo) ? photo.HourlyRate : CatalogRateOf(roleId, catalog, currency);

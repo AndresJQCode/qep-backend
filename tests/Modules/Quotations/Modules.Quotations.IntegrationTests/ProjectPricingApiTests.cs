@@ -248,6 +248,34 @@ public sealed class ProjectPricingApiTests(SharedQuotationsHost sharedHost) : IC
         Assert.Equal(0m, without.SuggestedTotal);
     }
 
+    // Tarjeta 713: una tarifa en 0 que nadie configuró en la moneda del documento no se congela: 422 en la fila de la tarifa y no se guarda nada.
+    [Fact]
+    public async Task AZeroRateWithoutOneInTheDocumentCurrencyIs422OnThatRate()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        var quotation = await InPricingAsync(setup);
+        await using (var scope = setup.Factory.Services.CreateAsyncScope())
+        {
+            var updated = await scope.ServiceProvider.GetRequiredService<QuotationsDbContext>().Database.ExecuteSqlAsync(
+                $"UPDATE quotations.quotations SET currency = 'USD' WHERE id = {quotation.Id}", Ct);
+            Assert.Equal(1, updated);
+        }
+
+        using var response = await PutPricingAsync(
+            setup, quotation, setup.Prototype.PricingBody(currency: "USD", developmentRate: 0m));
+
+        var problem = await ProblemAsync(response, HttpStatusCode.UnprocessableEntity, "validation.failed");
+        var errors = problem.GetProperty("errors");
+        Assert.Equal(["rates[0].hourlyRate"], errors.EnumerateObject().Select(entry => entry.Name));
+        Assert.Equal(
+            "Escribe la tarifa de este rol en USD: la configuración no tiene una en esa moneda.",
+            errors.GetProperty("rates[0].hourlyRate")[0].GetString());
+        using var fetched = await SendAsync(setup.Manager, HttpMethod.Get, $"{QuotationsOf(setup.TenantId)}/{quotation.Id}");
+        Assert.Equal(quotation.Version, (await ReadAsync(fetched, HttpStatusCode.OK)).Version);
+    }
+
     // CA-5: un plan que no cuadra marca `milestones` y no guarda nada.
     [Fact]
     public async Task AnUnbalancedPlanMarksMilestones()
