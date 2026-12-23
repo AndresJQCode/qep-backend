@@ -65,6 +65,12 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
     /// <summary>La llave primaria del equipo: red de seguridad. Con la llave foránea a los ajustes EF inserta primero el padre, así que el choque del primer guardado sale por la anterior.</summary>
     internal const string TeamMemberPrimaryKey = "PK_project_team_members";
 
+    /// <summary>El consecutivo de la prefactura es de la empresa (tarjeta 658).</summary>
+    internal const string PreInvoiceNumberIndex = "IX_project_pre_invoices_tenant_number";
+
+    /// <summary>A lo sumo una prefactura vigente por cobro: la red detrás de la versión del cobro.</summary>
+    internal const string LivePreInvoiceIndex = "IX_project_pre_invoices_live_charge";
+
     public DbSet<ProjectRole> Roles => Set<ProjectRole>();
 
     public DbSet<ServiceType> ServiceTypes => Set<ServiceType>();
@@ -90,6 +96,8 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
     public DbSet<ProjectChargeLine> ChargeLines => Set<ProjectChargeLine>();
 
     internal DbSet<ProjectChargeNumberCounter> ChargeNumberCounters => Set<ProjectChargeNumberCounter>();
+
+    internal DbSet<ProjectPreInvoiceNumberCounter> PreInvoiceNumberCounters => Set<ProjectPreInvoiceNumberCounter>();
 
     public DbSet<ProjectAdvanceWaiver> AdvanceWaivers => Set<ProjectAdvanceWaiver>();
 
@@ -122,6 +130,8 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         ConfigureCharge(modelBuilder);
         ConfigureChargeLine(modelBuilder);
         ConfigureChargeNumberCounter(modelBuilder);
+        ConfigurePreInvoice(modelBuilder);
+        ConfigurePreInvoiceNumberCounter(modelBuilder);
         ConfigureAdvanceWaiver(modelBuilder);
         ConfigureBillingSettings(modelBuilder);
         ConfigureBillingCutMark(modelBuilder);
@@ -491,13 +501,15 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         charge.Ignore(value => value.Total);
         charge.Ignore(value => value.IsOpenDraft);
         charge.Ignore(value => value.CanVoid);
-        charge.Ignore(value => value.CanInvoice);
         charge.Ignore(value => value.CanEditInvoice);
         charge.Ignore(value => value.CanRemoveInvoice);
         charge.Ignore(value => value.CanMarkPaid);
         charge.Ignore(value => value.CanEditPayment);
         charge.Ignore(value => value.CanRemovePayment);
         charge.Ignore(value => value.CanChargeAgain);
+        charge.Ignore(value => value.CanRespondPreInvoice);
+        charge.Ignore(value => value.CanVoidPreInvoice);
+        charge.Ignore(value => value.LatestPreInvoice);
         charge.Ignore(value => value.CanEditLines);
         charge.Ignore(value => value.CanConfirm);
         charge.Ignore(value => value.CanDelete);
@@ -538,6 +550,13 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
                     value => JsonSerializer.Serialize(value, json).GetHashCode(StringComparison.Ordinal),
                     value => value == null ? null : JsonSerializer.Deserialize<List<ChargeDraftPhase>>(JsonSerializer.Serialize(value, json), json)));
         charge.HasOne<Project>().WithMany().HasForeignKey(value => value.ProjectId).OnDelete(DeleteBehavior.NoAction);
+        // Las prefacturas son del agregado del cobro (tarjeta 658), como el equipo de los ajustes. CASCADE porque la fila no significa nada sin
+        // su cobro y porque el purgador de un pod viejo no conoce la tabla y borra los cobros.
+        charge.HasMany(value => value.PreInvoices)
+            .WithOne()
+            .HasForeignKey(value => value.ChargeId)
+            .OnDelete(DeleteBehavior.Cascade);
+        charge.Navigation(value => value.PreInvoices).UsePropertyAccessMode(PropertyAccessMode.Field);
         charge.HasIndex(value => new { value.ProjectId, value.MilestoneId })
             .IsUnique()
             .HasFilter("milestone_id IS NOT NULL AND status <> 'Voided'")
@@ -643,6 +662,11 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
             .HasMaxLength(ProjectBillingAccount.AccountNumberMaxLength);
         settings.Property(value => value.BillingAccountCurrency).HasColumnName("billing_account_currency").HasMaxLength(3);
         settings.Ignore(value => value.BillingAccount);
+        // Tarjeta 658. Con valor por defecto para las filas que ya existen y para el pod viejo, que inserta sin nombrar la columna.
+        settings.Property(value => value.PreInvoiceEnabled)
+            .HasColumnName("pre_invoice_enabled")
+            .HasDefaultValue(false)
+            .ValueGeneratedNever();
         settings.HasOne<Project>().WithMany().HasForeignKey(value => value.ProjectId).OnDelete(DeleteBehavior.Cascade);
         settings.HasMany(value => value.Team)
             .WithOne()
@@ -663,6 +687,50 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
     {
         var counter = modelBuilder.Entity<ProjectChargeNumberCounter>();
         counter.ToTable("project_charge_number_counters", Schema);
+        counter.HasKey(value => value.TenantId);
+        counter.Property(value => value.TenantId).HasColumnName("tenant_id").ValueGeneratedNever();
+        counter.Property(value => value.NextValue).HasColumnName("next_value").HasColumnType("bigint");
+    }
+
+    // La prefactura (tarjeta 658). status y responded_by por nombre y sin CHECK, como los demás enums del módulo. La cuenta son tres columnas,
+    // entera o nada, como la de los ajustes.
+    private static void ConfigurePreInvoice(ModelBuilder modelBuilder)
+    {
+        var preInvoice = modelBuilder.Entity<ProjectPreInvoice>();
+        preInvoice.ToTable("project_pre_invoices", Schema);
+        preInvoice.HasKey(value => value.Id);
+        preInvoice.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        preInvoice.Property(value => value.TenantId).HasColumnName("tenant_id");
+        preInvoice.Property(value => value.ChargeId).HasColumnName("charge_id");
+        preInvoice.Property(value => value.Number).HasColumnName("number").HasColumnType("bigint");
+        preInvoice.Property(value => value.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(32);
+        preInvoice.Property(value => value.BankName).HasColumnName("bank_name").HasMaxLength(ProjectBillingAccount.BankNameMaxLength);
+        preInvoice.Property(value => value.AccountNumber)
+            .HasColumnName("account_number")
+            .HasMaxLength(ProjectBillingAccount.AccountNumberMaxLength);
+        preInvoice.Property(value => value.AccountCurrency).HasColumnName("account_currency").HasMaxLength(3);
+        preInvoice.Property(value => value.RespondedAt).HasColumnName("responded_at");
+        preInvoice.Property(value => value.RespondedBy).HasColumnName("responded_by").HasConversion<string>().HasMaxLength(16);
+        preInvoice.Property(value => value.Comment).HasColumnName("comment").HasMaxLength(ProjectPreInvoice.CommentMaxLength);
+        preInvoice.Property(value => value.VoidReason).HasColumnName("void_reason").HasMaxLength(ProjectCharge.ReasonMaxLength);
+        preInvoice.Property(value => value.VoidedAt).HasColumnName("voided_at");
+        preInvoice.Property(value => value.CreatedAt).HasColumnName("created_at");
+        preInvoice.Ignore(value => value.BillingAccount);
+        preInvoice.Ignore(value => value.IsOpen);
+        preInvoice.Ignore(value => value.IsLive);
+        preInvoice.HasIndex(value => new { value.TenantId, value.Number }).IsUnique().HasDatabaseName(PreInvoiceNumberIndex);
+        // Con nombre los dos: EF guarda uno sólo por cada lista de columnas sin nombre.
+        preInvoice.HasIndex(value => value.ChargeId, LivePreInvoiceIndex)
+            .IsUnique()
+            .HasFilter("status NOT IN ('ChangesRequested', 'Voided')")
+            .HasDatabaseName(LivePreInvoiceIndex);
+        preInvoice.HasIndex(value => value.ChargeId, "IX_project_pre_invoices_charge").HasDatabaseName("IX_project_pre_invoices_charge");
+    }
+
+    private static void ConfigurePreInvoiceNumberCounter(ModelBuilder modelBuilder)
+    {
+        var counter = modelBuilder.Entity<ProjectPreInvoiceNumberCounter>();
+        counter.ToTable("project_pre_invoice_number_counters", Schema);
         counter.HasKey(value => value.TenantId);
         counter.Property(value => value.TenantId).HasColumnName("tenant_id").ValueGeneratedNever();
         counter.Property(value => value.NextValue).HasColumnName("next_value").HasColumnType("bigint");

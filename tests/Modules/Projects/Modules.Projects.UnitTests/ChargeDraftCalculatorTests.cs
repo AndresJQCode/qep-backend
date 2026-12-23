@@ -83,6 +83,8 @@ public sealed class ChargeDraftCalculatorTests
         Assert.Equal(1_787_867m, Pesos(draft.Amounts.Total));
         Assert.Equal(333_333m, Pesos(480_000m - draft.Amounts.TaxableBase));
         Assert.Equal(3_666_667m, Pesos(5_280_000m - draft.Amounts.ExemptBase));
+        Assert.Equal(new ProjectAdvanceSplit(333_333.33m, 3_666_666.67m), draft.AdvanceSplit);
+        Assert.Equal(4_000_000m, draft.AdvanceSplit.Total);
     }
 
     [Fact]
@@ -104,6 +106,8 @@ public sealed class ChargeDraftCalculatorTests
             draft.Taxes);
         Assert.Equal(new ProjectChargeAmounts(185_000.00m, 123_333.34m, 61_666.66m, 14_800.00m), draft.Amounts);
         Assert.Equal(199_800.00m, draft.Amounts.Total);
+        Assert.Equal(new ProjectAdvanceSplit(66_666.66m, 33_333.34m), draft.AdvanceSplit);
+        Assert.Equal(100_000m, draft.AdvanceSplit.Total);
     }
 
     [Fact]
@@ -126,6 +130,24 @@ public sealed class ChargeDraftCalculatorTests
             [kept, excluded], new HashSet<Guid> { excluded.EntryId }, Rates(), ServiceTypes, true, PeriodFrom, [], 500_000m);
 
         Assert.Equal(142_500.00m, draft.AdvanceApplied);
+        Assert.Equal(new ProjectAdvanceSplit(142_500m, 0m), draft.AdvanceSplit);
+    }
+
+    [Fact]
+    public void WithoutVatTheWholeAdvanceComesFromTheExemptBase()
+    {
+        var draft = ChargeDraftCalculator.Compute(
+            [Hour(90)], new HashSet<Guid>(), Rates(), ServiceTypes, false, PeriodFrom, [], 100_000m);
+
+        Assert.Equal(new ProjectAdvanceSplit(0m, 100_000m), draft.AdvanceSplit);
+    }
+
+    [Fact]
+    public void WithoutAnAdvanceNothingIsSplit()
+    {
+        var draft = Compute([Hour(90), Hour(60, serviceType: Exempt)]);
+
+        Assert.Equal(new ProjectAdvanceSplit(0m, 0m), draft.AdvanceSplit);
     }
 
     [Fact]

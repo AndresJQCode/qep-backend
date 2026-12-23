@@ -168,7 +168,9 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
 - **El descuento del anticipo se calcula en un solo sitio y el saldo no se guarda** (spec `2026-12-23-project-advance-discount-655-design.md`,
   tarjeta 655). `ChargeDraftCalculator.Compute` recibe el disponible y devuelve los montos **ya descontados**: ni el DTO, ni el composer, ni el
   handler vuelven a restarlo de un total. Los fondos salen de `ProjectAdvance.FundsOf` sobre **una sola** `ListByProjectAsync` (pago y aplicado de
-  la misma foto) y el saldo sólo se resta en `ProjectAdvanceDto.Of`. Confirmar con descuento sube la `Version` del cobro del anticipo
+  la misma foto) y el saldo sólo se resta en `ProjectAdvanceDto.Of`. Cuánto se descontó a la base gravada y a la exenta sale de
+  `ProjectChargeDraft.AdvanceSplit` (tarjeta 724), que lo deriva de las líneas y las bases, también las congeladas: **no se guarda** ni se vuelve a
+  repartir. Confirmar con descuento sube la `Version` del cobro del anticipo
   (`HoldAsAdvance`, con la versión de la foto): nunca lo hagas por SQL ni `ExecuteUpdate`, o quitar el pago a la vez deja descontado dinero que
   nadie recibió. «En uso» es `ProjectAdvance.IsInUse`, el mismo en el handler de quitar el pago y en `allowedActions`. Quien cree la factura
   electrónica de un cobro toma los montos del cobro, **no** la suma de sus líneas: las líneas van sin descontar.

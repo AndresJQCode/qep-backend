@@ -92,7 +92,7 @@ public sealed class UpdateProjectBillingSettingsHandler(
         var cutBefore = BillingCutSchedule.Of(plan.CutDay, settings).CutDay;
         var companyBefore = settings.BillingCompanyId;
         var accountBefore = settings.BillingAccount;
-        if (settings.ChangeBilling(new ProjectBillingChange(request.CutDay, companyId, account), plan.CutDay, today, now))
+        if (settings.ChangeBilling(new ProjectBillingChange(request.CutDay, companyId, account, settings.PreInvoiceEnabled), plan.CutDay, today, now))
         {
             if (isNew)
             {
