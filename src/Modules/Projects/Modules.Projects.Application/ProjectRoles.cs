@@ -40,10 +40,7 @@ public sealed class ReplaceProjectRolesValidator : AbstractValidator<ReplaceProj
                 // Sin rates, la tarifa de la moneda de la empresa es obligatoria (la pantalla de antes); con rates, manda esa lista y hourlyRate se ignora.
                 role.RuleFor(item => item!.HourlyRate)
                     .Cascade(CascadeMode.Stop)
-                    .NotNull().WithMessage("Escribe la tarifa por hora.")
-                    .GreaterThanOrEqualTo(0m).WithMessage("La tarifa no puede ser negativa.")
-                    .LessThanOrEqualTo(ProjectRole.MaxHourlyRate).WithMessage("La tarifa es demasiado alta.")
-                    .Must(rate => decimal.Round(rate!.Value, 2) == rate).WithMessage("La tarifa admite hasta dos decimales.")
+                    .HourlyRateAmount()
                     .When(item => item!.Rates is null);
                 role.RuleFor(item => item!.Rates)
                     .Cascade(CascadeMode.Stop)
@@ -59,10 +56,7 @@ public sealed class ReplaceProjectRolesValidator : AbstractValidator<ReplaceProj
                             .Must(code => Currencies.IsSupported(code)).WithMessage("Elige una moneda disponible.");
                         rate.RuleFor(value => value!.HourlyRate)
                             .Cascade(CascadeMode.Stop)
-                            .NotNull().WithMessage("Escribe la tarifa por hora.")
-                            .GreaterThanOrEqualTo(0m).WithMessage("La tarifa no puede ser negativa.")
-                            .LessThanOrEqualTo(ProjectRole.MaxHourlyRate).WithMessage("La tarifa es demasiado alta.")
-                            .Must(value => decimal.Round(value!.Value, 2) == value).WithMessage("La tarifa admite hasta dos decimales.");
+                            .HourlyRateAmount();
                     })
                     .When(item => RatesWithinTheLimit(item!));
                 // Una moneda repetida marca la segunda fila, con el campo que el formulario tiene. Una sola pasada sobre la lista entera.
@@ -90,6 +84,17 @@ public sealed class ReplaceProjectRolesValidator : AbstractValidator<ReplaceProj
 
     private static bool RatesWithinTheLimit(ProjectRoleRequest role) =>
         role.Rates is null || role.Rates.Count <= Currencies.All.Count;
+}
+
+internal static class ProjectRoleRateRules
+{
+    /// <summary>Las reglas de una tarifa por hora escrita, sea la de `hourlyRate` o la de una fila de `rates`: obligatoria, de 0 al tope y con dos decimales.
+    /// El llamador pone <c>Cascade(CascadeMode.Stop)</c> para que salga un solo mensaje por campo.</summary>
+    public static IRuleBuilderOptions<T, decimal?> HourlyRateAmount<T>(this IRuleBuilder<T, decimal?> rule) =>
+        rule.NotNull().WithMessage("Escribe la tarifa por hora.")
+            .GreaterThanOrEqualTo(0m).WithMessage("La tarifa no puede ser negativa.")
+            .LessThanOrEqualTo(ProjectRole.MaxHourlyRate).WithMessage("La tarifa es demasiado alta.")
+            .Must(rate => decimal.Round(rate!.Value, 2) == rate).WithMessage("La tarifa admite hasta dos decimales.");
 }
 
 /// <summary>La lista de roles del tenant, en el orden guardado y con los archivados. Sin <c>projects.manage</c> la tarifa sale <c>null</c>.</summary>

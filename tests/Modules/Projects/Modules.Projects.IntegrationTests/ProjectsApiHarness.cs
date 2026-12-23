@@ -136,6 +136,26 @@ internal static class ProjectsApiHarness
         return client;
     }
 
+    public static readonly Guid DesignRole = Guid.Parse("01900000-0000-7000-8000-000000000a02");
+    public static readonly Guid SupportRole = Guid.Parse("01900000-0000-7000-8000-000000000a03");
+
+    /// <summary>Deja en Configuración «Desarrollo», «Diseño» y «Soporte» con un COP y un USD distintos por rol (120000 y 35, 80000 y 28): si se confunde
+    /// la moneda, la cifra no coincide. «Soporte» sólo tiene pesos.</summary>
+    public static async Task PutRolesWithDollarRatesAsync(QepApiFactory factory)
+    {
+        using var manager = CreateManager(factory);
+        using var response = await SendAsync(manager, HttpMethod.Put, $"{ProjectsUrl()}/roles", new
+        {
+            roles = new[]
+            {
+                new { id = ProjectsQuotationSeed.DevelopmentRole, name = "Desarrollo", archived = false, rates = new[] { new { currency = "COP", hourlyRate = 120_000m }, new { currency = "USD", hourlyRate = 35m } } },
+                new { id = DesignRole, name = "Diseño", archived = false, rates = new[] { new { currency = "COP", hourlyRate = 80_000m }, new { currency = "USD", hourlyRate = 28m } } },
+                new { id = SupportRole, name = "Soporte", archived = false, rates = new[] { new { currency = "COP", hourlyRate = 60_000m } } },
+            },
+        });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
     public static HttpClient CreateManager(QepApiFactory factory) =>
         CreateClient(factory, SubjectId, TenantId, ProjectsPermissions.Read, ProjectsPermissions.Manage);
 

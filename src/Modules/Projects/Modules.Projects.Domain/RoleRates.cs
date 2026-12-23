@@ -54,10 +54,6 @@ public sealed partial class RoleRates
             : new RoleRates(entries);
     }
 
-    /// <summary>La tarifa en esa moneda, o <c>null</c> si no hay. Nunca la de otra moneda.</summary>
-    public decimal? RateIn(string currency) =>
-        _entries.FirstOrDefault(entry => string.Equals(entry.Currency, currency, StringComparison.OrdinalIgnoreCase))?.HourlyRate;
-
     /// <summary>Las mismas tarifas con la de <paramref name="currency"/> cambiada en su lugar, o agregada al final si no estaba. No cambia el original.</summary>
     public RoleRates With(string currency, decimal hourlyRate)
     {

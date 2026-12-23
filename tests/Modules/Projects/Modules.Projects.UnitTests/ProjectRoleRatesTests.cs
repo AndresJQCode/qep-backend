@@ -109,8 +109,8 @@ public sealed class ProjectRoleRatesTests
         Assert.Equal(120_000m, rates.Entries[0].HourlyRate);
         Assert.Equal(["COP", "EUR", "USD"], rates.Entries.Select(entry => entry.Currency).Order(StringComparer.Ordinal).ToArray());
         Assert.Equal(3, rates.Entries.Count);
-        Assert.Equal(35m, rates.RateIn("USD"));
-        Assert.Equal(30m, rates.RateIn("EUR"));
+        Assert.Equal(35m, Assert.Single(rates.Entries, entry => entry.Currency == "USD").HourlyRate);
+        Assert.Equal(30m, Assert.Single(rates.Entries, entry => entry.Currency == "EUR").HourlyRate);
     }
 
     [Fact]

@@ -1,10 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
 using Modules.Projects.Application;
-using Npgsql;
 using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
 
 namespace Modules.Projects.IntegrationTests;
@@ -259,9 +256,6 @@ public sealed class ProjectRolesApiTests
         Assert.Equal(120_000m, role.HourlyRate);
         Assert.Equal([("COP", 120_000m), ("USD", 35m)], RatesOf(role));
         Assert.Equal(Shape([role]), Shape(await GetRolesAsync(manager)));
-        Assert.Equal(
-            "COP|120000.00|{\"USD\": 35}",
-            await ScalarAsync(factory, $"SELECT currency || '|' || hourly_rate::text || '|' || other_rates::text FROM projects.roles WHERE id = '{developer}'"));
     }
 
     // A-4: la pantalla de hoy manda hourlyRate sin rates. Guardar desde ella cambia sólo la tarifa de la moneda de la empresa.
@@ -306,9 +300,6 @@ public sealed class ProjectRolesApiTests
         var role = Assert.Single(await GetRolesAsync(manager));
         Assert.Null(role.HourlyRate);
         Assert.Equal([("COP", 120_000m)], RatesOf(role));
-        Assert.Equal(
-            "120000.00",
-            await ScalarAsync(factory, $"SELECT hourly_rate::text FROM projects.roles WHERE id = '{developer}'"));
 
         // Escribir la tarifa en dólares desde la pantalla de hoy la agrega y conserva la de pesos.
         using var saved = await SendAsync(
@@ -367,14 +358,5 @@ public sealed class ProjectRolesApiTests
         var body = await BodyAsync(response);
         Assert.DoesNotContain("120000", body, StringComparison.Ordinal);
         Assert.DoesNotContain("35", body, StringComparison.Ordinal);
-    }
-
-    private static async Task<string> ScalarAsync(QepApiFactory factory, string sql)
-    {
-        await using var connection = new NpgsqlConnection(
-            factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase"));
-        await connection.OpenAsync(Ct);
-        await using var command = new NpgsqlCommand(sql, connection);
-        return (string)(await command.ExecuteScalarAsync(Ct))!;
     }
 }

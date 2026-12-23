@@ -431,23 +431,6 @@ public sealed class ProjectTimeEntriesBillingApiTests
         return Convert.ToInt32(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken), System.Globalization.CultureInfo.InvariantCulture);
     }
 
-    private static async Task PutRolesWithDollarRatesAsync(QepApiFactory factory)
-    {
-        using var manager = CreateManager(factory);
-        var support = Guid.Parse("01900000-0000-7000-8000-000000000a03");
-        var design = Guid.Parse("01900000-0000-7000-8000-000000000a02");
-        using var response = await SendAsync(manager, HttpMethod.Put, $"{ProjectsUrl()}/roles", new
-        {
-            roles = new[]
-            {
-                new { id = DevelopmentRole, name = "Desarrollo", archived = false, rates = new[] { new { currency = "COP", hourlyRate = 120_000m }, new { currency = "USD", hourlyRate = 35m } } },
-                new { id = design, name = "Diseño", archived = false, rates = new[] { new { currency = "COP", hourlyRate = 80_000m }, new { currency = "USD", hourlyRate = 28m } } },
-                new { id = support, name = "Soporte", archived = false, rates = new[] { new { currency = "COP", hourlyRate = 60_000m } } },
-            },
-        });
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-    }
-
     private static async Task PutTeamRolesAsync(QepApiFactory factory, Guid projectId, long version, params (Guid MemberId, Guid RoleId)[] team)
     {
         using var client = CreateBillingReader(factory);
@@ -469,7 +452,7 @@ public sealed class ProjectTimeEntriesBillingApiTests
         await PutRolesWithDollarRatesAsync(factory);
         var walter = opened.Setup.Members.Worker.MembershipId;
         var lina = opened.Setup.Members.Lead.MembershipId;
-        await PutTeamRolesAsync(factory, opened.ProjectId, 0, (walter, DevelopmentRole), (lina, Guid.Parse("01900000-0000-7000-8000-000000000a02")));
+        await PutTeamRolesAsync(factory, opened.ProjectId, 0, (walter, DevelopmentRole), (lina, DesignRole));
         var walterEntry = await LogAsync(factory, opened, "HU-1", "2026-12-19", 90);
         var linaEntry = await LogAsync(factory, opened, "HU-1", "2026-12-18", 60, byLina: true);
         using var billing = CreateBillingReader(factory);
@@ -493,7 +476,7 @@ public sealed class ProjectTimeEntriesBillingApiTests
         await PutRolesWithDollarRatesAsync(factory);
         var walter = opened.Setup.Members.Worker.MembershipId;
         var lina = opened.Setup.Members.Lead.MembershipId;
-        await PutTeamRolesAsync(factory, opened.ProjectId, 0, (walter, DevelopmentRole), (lina, Guid.Parse("01900000-0000-7000-8000-000000000a03")));
+        await PutTeamRolesAsync(factory, opened.ProjectId, 0, (walter, DevelopmentRole), (lina, SupportRole));
         var walterEntry = await LogAsync(factory, opened, "HU-1", "2026-12-19", 90);
         var linaEntry = await LogAsync(factory, opened, "HU-1", "2026-12-18", 60, byLina: true);
         using var billing = CreateBillingReader(factory);

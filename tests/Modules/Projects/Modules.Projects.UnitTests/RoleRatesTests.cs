@@ -16,16 +16,6 @@ public sealed class RoleRatesTests
     }
 
     [Fact]
-    public void ARateIsFoundByItsCurrencyAndAnotherCurrencyHasNone()
-    {
-        var rates = RoleRates.Of(("COP", 120_000m), ("USD", 35m));
-
-        Assert.Equal(120_000m, rates.RateIn("COP"));
-        Assert.Equal(35m, rates.RateIn("USD"));
-        Assert.Null(rates.RateIn("EUR"));
-    }
-
-    [Fact]
     public void WithReplacesTheRateOfThatCurrencyInPlaceAndAddsANewCurrencyAtTheEnd()
     {
         var rates = RoleRates.Of(("COP", 120_000m), ("USD", 35m));
@@ -46,8 +36,7 @@ public sealed class RoleRatesTests
     {
         var rates = RoleRates.Of(("COP", 0m), ("USD", ProjectRole.MaxHourlyRate));
 
-        Assert.Equal(0m, rates.RateIn("COP"));
-        Assert.Equal(999_999_999_999.99m, rates.RateIn("USD"));
+        Assert.Equal([0m, 999_999_999_999.99m], rates.Entries.Select(entry => entry.HourlyRate));
     }
 
     [Fact]

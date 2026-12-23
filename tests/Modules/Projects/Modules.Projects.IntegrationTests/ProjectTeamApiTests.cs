@@ -63,25 +63,6 @@ public sealed class ProjectTeamApiTests
         Assert.Equal(HttpStatusCode.Created, logged.StatusCode);
     }
 
-// Un COP y un USD distintos por rol (120000 y 35, 80000 y 28): si se confunde la moneda, la cifra no coincide. «Soporte» sólo tiene pesos.
-    private static readonly Guid DesignRole = Guid.Parse("01900000-0000-7000-8000-000000000a02");
-    private static readonly Guid SupportRole = Guid.Parse("01900000-0000-7000-8000-000000000a03");
-
-    private static async Task PutRolesWithDollarRatesAsync(QepApiFactory factory)
-    {
-        using var manager = CreateManager(factory);
-        using var response = await SendAsync(manager, HttpMethod.Put, $"{ProjectsUrl()}/roles", new
-        {
-            roles = new[]
-            {
-                new { id = DevelopmentRole, name = "Desarrollo", archived = false, rates = new[] { new { currency = "COP", hourlyRate = 120_000m }, new { currency = "USD", hourlyRate = 35m } } },
-                new { id = DesignRole, name = "Diseño", archived = false, rates = new[] { new { currency = "COP", hourlyRate = 80_000m }, new { currency = "USD", hourlyRate = 28m } } },
-                new { id = SupportRole, name = "Soporte", archived = false, rates = new[] { new { currency = "COP", hourlyRate = 60_000m } } },
-            },
-        });
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-    }
-
     private static JsonElement MemberOf(JsonElement team, Guid memberId) =>
         team.GetProperty("members").EnumerateArray().Single(member => member.GetProperty("memberId").GetGuid() == memberId);
 
