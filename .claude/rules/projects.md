@@ -43,6 +43,15 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   `TimeEntryRepository.ListByProjectAsync` en SQL: **dos sitios con la misma regla**; si cambias uno, cambia el otro (una prueba de integración
   recorre los cinco estados del cobro por los dos caminos). Un cobro anulado (`Voided`) o sin cobro cuenta como `Unbilled`. La tarifa de una persona
   la arma `ProjectMemberRates` (rol del equipo, tarifa del proyecto, y la de la configuración sólo si la moneda coincide); la reutiliza el corte.
+- **El último corte es estrictamente anterior a hoy, y las horas sin cobrar se suman por moneda y por registro** (spec `2026-12-22-project-time-billing-647-648-design.md`,
+  tarjeta 648). `BillingCut.LastBefore(today, cutDay)` no incluye hoy: el día de corte, el último corte es el del mes pasado, porque las horas de hoy aún no
+  están cortadas; `NextOn` sí devuelve hoy. `ProjectsBillingPlan.CutDay` no lleva valor por defecto (un `null` callado sería «último día»). `GET …/billing` y
+  `GET /projects/unbilled-time` usan el mismo día, o las dos pantallas darían cortes distintos. La vista no suma minutos × tarifa de un total: agrupa por
+  minutos y multiplica el valor **redondeado de un registro** por el conteo (`HourValue.Of`), para que coincida con la lista de horas. `values` va por moneda
+  (nunca un solo número) y una moneda sin nada valorado no sale; lo no valorado va en `unpricedMinutes`. Lo sin cobrar es la tercera copia de la regla del
+  estado (`TimeEntryBilling`, filtro `state`, `ListUnbilledGroupsAsync`): si cambia una, cambian las tres. Un proyecto `Fixed` no entra ni en las opciones, y
+  `oldest` y `oldestDate` son sólo de lo facturable sin cobrar. Las consultas son constantes (`ProjectMemberRatesLoader.LoadManyAsync` arma varios proyectos en
+  lote): no lo llames en un bucle.
 - **El anticipo no se guarda: se calcula al leer** (spec `2026-12-22-projects-advance-hold-638-design.md`, tarjeta 638). El proyecto espera el
   anticipo si la cotización lo exige (`ProjectsBillingPlan.AdvanceRequired`, del plan, **nunca copiada al proyecto**), nadie quitó la exigencia
   (`project_advance_waivers`) y algún hito `Approval` congelado no tiene un cobro `Paid` (`ProjectAdvance.IsPending`). No guardes un «esperando
