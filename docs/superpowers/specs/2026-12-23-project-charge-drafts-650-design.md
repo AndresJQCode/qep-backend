@@ -143,7 +143,7 @@ Base `/api/v1/tenants/{tenantId}`, permiso `projects.billing.manage` (ruta y han
 
 **`POST /projects/{id}/charges/drafts`** `{ through }`: `201` con el detalle del cobro y `Location` a `GET …/charges/{chargeId}`.
 
-- Orden: 403, 422 `validation.failed` en `through` (ausente), 404, 422 `projects.charge.mode_invalid` (`Fixed`), 422 `validation.failed` en `through` (posterior a hoy en la zona de la empresa), 422
+- Orden: 403, 422 `validation.failed` en `through` (ausente o anterior a 2000-01-01), 404, 422 `projects.charge.mode_invalid` (`Fixed`), 422 `validation.failed` en `through` (posterior a hoy en la zona de la empresa), 422
   `projects.charge.company_required` (sin empresa que factura), y bajo el candado 409 `projects.charge.draft_open` con `extensions.chargeId` y 422 `projects.charge.nothing_to_bill` (ninguna hora
   facturable sin cobrar hasta esa fecha). 412 si una hora cambió en ese instante.
 - Funciona con el proyecto pausado, como marcar un hito.

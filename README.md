@@ -7832,7 +7832,7 @@ elegida, no se quita (`422 projects.charge.company_required`).
 **Corte.** El corte vigente sale sólo de `BillingCutSchedule` (plan de cobro, horas sin cobrar y borrador). Un día cambiado rige desde el
 siguiente corte: se guarda el último que de verdad pasó.
 
-**`POST …/charges/drafts`.** Orden: 403, `422 validation.failed` (`through` ausente), 404, `mode_invalid`, `validation.failed` (`through` posterior a
+**`POST …/charges/drafts`.** Orden: 403, `422 validation.failed` (`through` ausente o anterior a 2000-01-01), 404, `mode_invalid`, `validation.failed` (`through` posterior a
 hoy), `422 projects.charge.company_required`, y bajo el candado del consecutivo `409 projects.charge.draft_open` (con `chargeId`) y
 `422 projects.charge.nothing_to_bill`. `412` si una hora cambió en ese instante. Funciona pausado. Reclama todas las horas facturables sin cobrar
 hasta `through`, también las que hoy no se pueden valorar, y sube la `Version` de cada una.
