@@ -15,6 +15,7 @@ public sealed class ProjectPreInvoiceTests
     private static readonly DateTimeOffset Later = new(2026, 12, 24, 9, 30, 0, TimeSpan.Zero);
     private static readonly ProjectBillingAccount Account = new("Bancolombia", "100", "COP");
     private static readonly ProjectBillingPayee Payee = new(CompanyA, Account);
+    private static readonly DateOnly IssuedOn = new(2026, 12, 20);
 
     private static ProjectCharge Marked() =>
         ProjectCharge.Mark(
@@ -170,9 +171,9 @@ public sealed class ProjectPreInvoiceTests
         var voided = Marked();
         voided.Void("Se marcó por error", Now);
         var invoiced = Marked();
-        invoiced.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), Now);
+        invoiced.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), preInvoiceRequired: false, Now);
         var paid = Marked();
-        paid.SetInvoice("FV-1025", new DateOnly(2026, 12, 20), Now);
+        paid.SetInvoice("FV-1025", new DateOnly(2026, 12, 20), preInvoiceRequired: false, Now);
         paid.SetPayment(new DateOnly(2026, 12, 21), null, new DateOnly(2026, 12, 22), Now);
 
         foreach (var (charge, code) in new[]
@@ -229,7 +230,7 @@ public sealed class ProjectPreInvoiceTests
         Assert.Equal(4, voidable.Version);
 
         var invoiced = Accepted();
-        invoiced.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), Later);
+        invoiced.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), preInvoiceRequired: true, Later);
 
         Assert.False(invoiced.CanVoidPreInvoice);
         Assert.Equal("projects.pre_invoice.closed", CodeOf(() => invoiced.VoidPreInvoice("Tarde", Later)));
@@ -261,5 +262,73 @@ public sealed class ProjectPreInvoiceTests
 
         Assert.Equal(Account, withAccount.LatestPreInvoice!.BillingAccount);
         Assert.Null(answered.LatestPreInvoice!.BillingAccount);
+    }
+
+    [Fact]
+    public void WithTheOptionOnOnlyAnAcceptedPreInvoiceIsInvoiced()
+    {
+        var generated = Generated();
+        var changesRequested = Generated();
+        changesRequested.RespondPreInvoice(ProjectPreInvoiceAnswer.ChangesRequested, "Otra fecha", ProjectPreInvoiceResponder.Member, Now);
+        var voided = Generated();
+        voided.VoidPreInvoice("Cambió la cuenta", Now);
+
+        foreach (var charge in new[] { Marked(), generated, changesRequested, voided })
+        {
+            var version = charge.Version;
+
+            Assert.False(charge.CanInvoice(preInvoiceRequired: true));
+            Assert.Equal(
+                "projects.charge.pre_invoice_not_accepted",
+                CodeOf(() => charge.SetInvoice("FV-1024", IssuedOn, preInvoiceRequired: true, Later)));
+            Assert.Equal((ProjectChargeStatus.Confirmed, version), (charge.Status, charge.Version));
+            Assert.Null(charge.InvoiceNumber);
+        }
+
+        var accepted = Accepted();
+
+        Assert.True(accepted.CanInvoice(preInvoiceRequired: true));
+        Assert.True(accepted.SetInvoice("FV-1024", IssuedOn, preInvoiceRequired: true, Later));
+        Assert.Equal(ProjectChargeStatus.Invoiced, accepted.Status);
+    }
+
+    [Fact]
+    public void WithTheOptionOffItIsInvoicedAsBefore()
+    {
+        foreach (var charge in new[] { Marked(), Generated() })
+        {
+            Assert.True(charge.CanInvoice(preInvoiceRequired: false));
+
+            charge.SetInvoice("FV-1024", IssuedOn, preInvoiceRequired: false, Later);
+
+            Assert.Equal(ProjectChargeStatus.Invoiced, charge.Status);
+        }
+    }
+
+    [Fact]
+    public void AnAlreadyInvoicedChargeIsCorrectedWithTheOptionOn()
+    {
+        var charge = Marked();
+        charge.SetInvoice("FV-1024", IssuedOn, preInvoiceRequired: false, Now);
+
+        var changed = charge.SetInvoice("FV-1025", IssuedOn, preInvoiceRequired: true, Later);
+
+        Assert.True(changed);
+        Assert.Equal("FV-1025", charge.InvoiceNumber);
+    }
+
+    [Fact]
+    public void TheStateErrorsComeFirst()
+    {
+        var voided = Marked();
+        voided.Void("Se marcó por error", Now);
+        var paid = Marked();
+        paid.SetInvoice("FV-1024", IssuedOn, preInvoiceRequired: false, Now);
+        paid.SetPayment(new DateOnly(2026, 12, 21), null, new DateOnly(2026, 12, 22), Now);
+
+        Assert.Equal(
+            "projects.charge.not_confirmed",
+            CodeOf(() => voided.SetInvoice("FV-1025", IssuedOn, preInvoiceRequired: true, Later)));
+        Assert.Equal("projects.charge.paid", CodeOf(() => paid.SetInvoice("FV-1025", IssuedOn, preInvoiceRequired: true, Later)));
     }
 }

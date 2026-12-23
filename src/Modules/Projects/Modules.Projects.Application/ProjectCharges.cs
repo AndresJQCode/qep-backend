@@ -501,7 +501,8 @@ public sealed class ProjectChargeWriter(
         ProjectChargeReference reference, string number, DateOnly issuedOn, CancellationToken cancellationToken) =>
         ChangeChargeAsync(
             reference,
-            (charge, now) => charge.SetInvoice(number, issuedOn, now),
+            // La opción de los ajustes llega aquí con la prefactura en las peticiones (tarjeta 658); hoy nadie la puede activar.
+            (charge, now) => charge.SetInvoice(number, issuedOn, preInvoiceRequired: false, now),
             ProjectsAuditActions.ChargeInvoiceSet,
             InvoiceSetFields,
             cancellationToken);

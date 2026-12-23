@@ -491,7 +491,6 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         charge.Ignore(value => value.Total);
         charge.Ignore(value => value.IsOpenDraft);
         charge.Ignore(value => value.CanVoid);
-        charge.Ignore(value => value.CanInvoice);
         charge.Ignore(value => value.CanEditInvoice);
         charge.Ignore(value => value.CanRemoveInvoice);
         charge.Ignore(value => value.CanMarkPaid);

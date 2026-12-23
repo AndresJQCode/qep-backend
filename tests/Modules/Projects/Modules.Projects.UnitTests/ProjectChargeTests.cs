@@ -54,9 +54,9 @@ public sealed class ProjectChargeTests
     {
         var confirmed = Marked();
         var invoiced = Marked();
-        invoiced.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), Later);
+        invoiced.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), preInvoiceRequired: false, Later);
         var paid = Marked();
-        paid.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), Later);
+        paid.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), preInvoiceRequired: false, Later);
         paid.SetPayment(new DateOnly(2026, 12, 21), null, new DateOnly(2026, 12, 22), Later);
         var voided = Marked();
         voided.Void("Cobro duplicado", Later);
@@ -70,7 +70,7 @@ public sealed class ProjectChargeTests
     private static bool[] Allowed(ProjectCharge charge) =>
     [
         charge.CanVoid,
-        charge.CanInvoice,
+        charge.CanInvoice(preInvoiceRequired: false),
         charge.CanEditInvoice,
         charge.CanRemoveInvoice,
         charge.CanMarkPaid,

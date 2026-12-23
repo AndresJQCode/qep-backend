@@ -189,8 +189,11 @@ public sealed class ProjectCharge
     /// <summary>Anular: sólo un cobro <see cref="ProjectChargeStatus.Confirmed"/>.</summary>
     public bool CanVoid => Status == ProjectChargeStatus.Confirmed;
 
-    /// <summary>Escribir la factura: sólo un cobro <see cref="ProjectChargeStatus.Confirmed"/>.</summary>
-    public bool CanInvoice => Status == ProjectChargeStatus.Confirmed;
+    /// <summary>Escribir la factura: sólo un cobro <see cref="ProjectChargeStatus.Confirmed"/> y, si <paramref name="preInvoiceRequired"/> (la opción
+    /// de los ajustes, que el agregado no conoce), con su prefactura aceptada (tarjeta 658).</summary>
+    public bool CanInvoice(bool preInvoiceRequired) =>
+        Status == ProjectChargeStatus.Confirmed
+        && (!preInvoiceRequired || LivePreInvoice is { Status: ProjectPreInvoiceStatus.Accepted });
 
     /// <summary>Corregir la factura: una facturada a mano. Una pagada no se toca hasta quitar el pago, ni una electrónica.</summary>
     public bool CanEditInvoice => Status == ProjectChargeStatus.Invoiced && InvoiceSource != ProjectInvoiceSource.Electronic;
@@ -448,13 +451,20 @@ public sealed class ProjectCharge
     /// Escribe la factura hecha por fuera: pasa de <see cref="ProjectChargeStatus.Confirmed"/> a <see cref="ProjectChargeStatus.Invoiced"/>, con
     /// origen <see cref="ProjectInvoiceSource.Manual"/>. Sobre una factura escrita a mano la reemplaza (corregir un número mal digitado) y
     /// devuelve <c>false</c> sin tocar nada si los valores son los mismos. Uno en borrador o anulado es 422 <c>not_confirmed</c>, uno pagado,
-    /// <c>paid</c>, y una factura electrónica, <c>invoice_electronic</c>. Falla antes de tocar nada.
+    /// <c>paid</c>, y una factura electrónica, <c>invoice_electronic</c>. Por último, con <paramref name="preInvoiceRequired"/> y sin prefactura
+    /// aceptada es <c>pre_invoice_not_accepted</c>; corregir una factura no mira la prefactura. Falla antes de tocar nada.
     /// </summary>
-    public bool SetInvoice(string number, DateOnly issuedOn, DateTimeOffset now)
+    public bool SetInvoice(string number, DateOnly issuedOn, bool preInvoiceRequired, DateTimeOffset now)
     {
         var normalized = NormalizeInvoiceNumber(number);
-        if (!CanInvoice && !CanEditInvoice)
+        if (!CanInvoice(preInvoiceRequired) && !CanEditInvoice)
         {
+            if (Status == ProjectChargeStatus.Confirmed)
+            {
+                throw new ProjectsDomainException(
+                    ProjectsErrorCodes.ChargePreInvoiceNotAccepted, "The pre-invoice of this charge has not been accepted.");
+            }
+
             throw InvoiceChangeNotAllowed(
                 "The invoice of a paid charge cannot be changed; remove the payment first.",
                 new ProjectsDomainException(ProjectsErrorCodes.ChargeNotConfirmed, "Only a confirmed charge can be invoiced."));
