@@ -512,6 +512,14 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
             .HasColumnType("uuid[]")
             .HasDefaultValueSql("'{}'")
             .ValueGeneratedNever();
+        // Lo descontado del anticipo (tarjeta 655). Con valor por defecto para que un pod viejo, que inserta sin nombrar la columna, no falle
+        // durante el despliegue; el agregado siempre la manda. El cobro del anticipo es una referencia blanda, sin FK, como milestone_id.
+        charge.Property(value => value.AdvanceApplied)
+            .HasColumnName("advance_applied")
+            .HasPrecision(18, 2)
+            .HasDefaultValue(0m)
+            .ValueGeneratedNever();
+        charge.Property(value => value.AdvanceChargeId).HasColumnName("advance_charge_id");
         charge.Property(value => value.BillingCompanyId).HasColumnName("billing_company_id");
         charge.Property(value => value.BillingCompanyName)
             .HasColumnName("billing_company_name")
