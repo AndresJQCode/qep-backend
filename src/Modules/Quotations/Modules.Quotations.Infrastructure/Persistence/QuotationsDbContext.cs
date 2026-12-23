@@ -1062,6 +1062,7 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
             .HasMaxLength(100);
         order.Property(value => value.CreatedAt).HasColumnName("created_at");
         order.Property(value => value.UpdatedAt).HasColumnName("updated_at");
+        order.Property(value => value.DeletedAt).HasColumnName("deleted_at");
         order.Property(value => value.Version)
             .HasColumnName("version")
             .IsConcurrencyToken();
