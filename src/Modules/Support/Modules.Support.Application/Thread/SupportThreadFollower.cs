@@ -34,15 +34,12 @@ public sealed partial class SupportThreadFollower(
 
     /// <summary>Los entrantes sin decidir de la pasada, sólo de empresas que pueden correr.</summary>
     public Task<IReadOnlyList<SupportPendingInbound>> ListPendingAsync(int take, CancellationToken cancellationToken) =>
-        guard.ListRunnableAsync(
-            take, excluded => feed.ListPendingAsync(take, excluded, cancellationToken), item => item.TenantId, cancellationToken);
+        guard.ListRunnableAsync(take, feed.ListPendingAsync, item => item.TenantId, cancellationToken);
 
     /// <summary>Las filas sin clasificar que ya pueden pasar solas, sólo de empresas que pueden correr. Se leen después de resolver los
     /// pendientes.</summary>
     public Task<IReadOnlyList<SupportPendingInbound>> ListReassignableAsync(int take, CancellationToken cancellationToken) =>
-        guard.ListRunnableAsync(
-            take, excluded => feed.ListReassignableUnclassifiedAsync(take, excluded, cancellationToken), item => item.TenantId,
-            cancellationToken);
+        guard.ListRunnableAsync(take, feed.ListReassignableUnclassifiedAsync, item => item.TenantId, cancellationToken);
 
     /// <summary>Vincula el entrante o lo deja sin clasificar. Falso si no hizo nada.</summary>
     public Task<bool> FollowAsync(SupportPendingInbound inbound, CancellationToken cancellationToken)

@@ -36,18 +36,16 @@ public sealed class SupportSurveyAnswers(
     private static readonly string[] SurveyFields = ["survey"];
 
     public Task<IReadOnlyList<SupportSurveyTap>> ListTapsAsync(int take, CancellationToken cancellationToken) =>
-        guard.ListRunnableAsync(
-            take, excluded => feed.ListTapsAsync(take, excluded, cancellationToken), tap => tap.TenantId, cancellationToken);
+        guard.ListRunnableAsync(take, feed.ListTapsAsync, tap => tap.TenantId, cancellationToken);
 
     public Task<IReadOnlyList<SupportSurveyComment>> ListCommentsAsync(int take, CancellationToken cancellationToken) =>
-        guard.ListRunnableAsync(
-            take, excluded => feed.ListCommentsAsync(take, excluded, cancellationToken), comment => comment.TenantId, cancellationToken);
+        guard.ListRunnableAsync(take, feed.ListCommentsAsync, comment => comment.TenantId, cancellationToken);
 
     /// <summary>Las encuestas calificadas por WhatsApp cuyo mensaje que pide el comentario no se anotó y cuya ventana sigue abierta.</summary>
     public async Task<IReadOnlyList<Guid>> ListPendingPromptsAsync(int take, CancellationToken cancellationToken)
     {
         var pending = await guard.ListRunnableAsync(
-            take, excluded => surveys.ListPromptPendingAsync(take, clock.UtcNow, excluded, cancellationToken), prompt => prompt.TenantId,
+            take, (batch, token) => surveys.ListPromptPendingAsync(batch, clock.UtcNow, token), prompt => prompt.TenantId,
             cancellationToken);
         return [.. pending.Select(prompt => prompt.SurveyId)];
     }

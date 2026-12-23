@@ -44,7 +44,7 @@ public sealed class SupportWorkGuardTests
         Row[] rows = [new(Blocked, 1), new(Blocked, 2), new(Other, 3), new(Other, 4), new(Other, 5)];
 
         var page = await new SupportWorkGuard(_guard).ListRunnableAsync(
-            2, excluded => Read(rows, excluded, 2), row => row.TenantId, TestContext.Current.CancellationToken);
+            2, (batch, _) => Read(rows, batch), row => row.TenantId, TestContext.Current.CancellationToken);
 
         Assert.Equal([3, 4], page.Select(row => row.Number));
     }
@@ -56,13 +56,13 @@ public sealed class SupportWorkGuardTests
         Row[] rows = [new(Blocked, 1), new(Other, 2)];
 
         var page = await new SupportWorkGuard(_guard).ListRunnableAsync(
-            5, excluded => Read(rows, excluded, 5), row => row.TenantId, TestContext.Current.CancellationToken);
+            5, (batch, _) => Read(rows, batch), row => row.TenantId, TestContext.Current.CancellationToken);
 
         Assert.Equal([2], page.Select(row => row.Number));
     }
 
-    private static Task<IReadOnlyList<Row>> Read(Row[] rows, IReadOnlyCollection<Guid> excluded, int take) =>
-        Task.FromResult<IReadOnlyList<Row>>(rows.Where(row => !excluded.Contains(row.TenantId)).Take(take).ToList());
+    private static Task<IReadOnlyList<Row>> Read(Row[] rows, TenantBatch batch) =>
+        Task.FromResult<IReadOnlyList<Row>>(rows.Where(row => !batch.ExcludedTenants.Contains(row.TenantId)).Take(batch.Take).ToList());
 
     private sealed record Row(Guid TenantId, int Number);
 

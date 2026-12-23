@@ -36,7 +36,8 @@ internal interface IPaymentProofMoveProcessor
 // descartan el mensaje entero, que vuelve en el tick siguiente.
 //
 // Tarjeta 623: con la eliminación de la empresa pedida no se mueve nada y el mensaje se marca procesado. No queda ningún archivo suelto:
-// el purgador de Storage borra el temporal y el de Quotations borra la copia pública por la clave del comprobante.
+// el purgador de Storage borra el temporal y el de Quotations borra la copia pública por la clave del comprobante. Si el
+// adjunto ya se soltó, Quotations no guarda la clave: esa copia la borra PaymentProofDetachProcessor (tarjeta 716).
 internal sealed partial class PaymentProofMoveProcessor(
     StorageDbContext dbContext,
     IObjectStorage objectStorage,

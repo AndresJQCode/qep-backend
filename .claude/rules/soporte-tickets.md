@@ -104,7 +104,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `SupportAutoCloser` preguntan `SupportWorkGuard.CanRunAsync` (la eliminación primero, después el módulo `support`; sin caché). Al
   prender Soporte se vincula lo de las últimas `FeedLookbackHours` y los vencidos se cierran en la pasada siguiente
   (`AnInboundOfATenantWithSupportOffIsNotLinkedUntilItIsTurnedOn`, `ATicketOfATenantWithSupportOffIsNotClosedUntilItIsTurnedOn`).
-  Los feeds reciben `excludedTenants` y la excluyen **antes del `LIMIT`**, porque leen los primeros N de todas las empresas y una
+  Los feeds reciben un `TenantBatch` (`Take` y `ExcludedTenants`, tarjeta 716) y la excluyen **antes del `LIMIT`**, porque leen los primeros N de todas las empresas y una
   bloqueada ocuparía el lote mientras dure la ventana: un worker nuevo que lea así pasa por `SupportWorkGuard.ListRunnableAsync`, no
   por un `if` por fila (`AFullBatchOfATenantWithSupportOffDoesNotHoldBackTheOthers`, `TheFeedsLeaveOutTheExcludedTenants`).
   Cada elemento corre en su propio scope (`SupportThreadFollowWorker.RunOnceAsync`): `ITenantModules` memoiza por scope y una pasada

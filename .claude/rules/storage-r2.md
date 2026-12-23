@@ -69,3 +69,8 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   consumidores de retiro): saltarlo puede dejar pública una copia (`ADetachedCopyOfATenantBeingDeletedIsStillDeleted`,
   `AReleasedImageOfATenantBeingDeletedIsStillPurged`). Por lo mismo la pregunta no va en `UnreferencedFileReleaser` ni en
   `HrDocumentPurge`, que comparten barridos y retiros.
+  **El retiro de un comprobante sin fila** (tarjeta 716): si la purga de la empresa se llevó la fila antes de que alguien registrara la
+  copia pública, `PaymentProofDetachProcessor` borra la copia que nombra el evento sólo si ninguna `IPublicObjectReferenceProbe` la
+  referencia, y sin sondas no borra: sin fila también puede ser el archivo de otra empresa
+  (`TheCopyOfADetachedProofWhoseRowWasPurgedWithItsTenantIsDeleted`, `ADetachedCopyWithoutARowThatIsStillReferencedIsKept`,
+  `WithoutPublicProbesTheCopyWithoutARowIsKept`).

@@ -1,3 +1,5 @@
+using BuildingBlocks.Application;
+
 namespace Modules.Support.Application;
 
 /// <summary>Fase 4b (H18): el toque de un botón de la plantilla de la encuesta que cita su mensaje. <c>Text</c> es el texto del botón
@@ -18,10 +20,10 @@ public interface ISupportSurveyFeed
     /// <summary>Los toques de botón entrantes (no importados) que citan una encuesta mandada por WhatsApp, sin calificar y que todavía se
     /// responde (el ticket sigue en esa resolución), dentro de <c>Support:Workers:SurveyAnswerLookbackDays</c>. Por encuesta, en orden de
     /// llegada: el primero cuyo texto es un botón gana.</summary>
-    Task<IReadOnlyList<SupportSurveyTap>> ListTapsAsync(int take, IReadOnlyCollection<Guid> excludedTenants, CancellationToken cancellationToken);
+    Task<IReadOnlyList<SupportSurveyTap>> ListTapsAsync(TenantBatch batch, CancellationToken cancellationToken);
 
     /// <summary>Por encuesta calificada por WhatsApp y sin comentario: el primer texto entrante (no importado) de la conversación del
     /// toque, escrito después del toque y antes de que cierre la ventana. Una ventana ya cerrada se sigue mirando durante
     /// <c>Support:Workers:SurveyAnswerLookbackDays</c>, por si el texto llegó a tiempo y el worker iba tarde.</summary>
-    Task<IReadOnlyList<SupportSurveyComment>> ListCommentsAsync(int take, IReadOnlyCollection<Guid> excludedTenants, CancellationToken cancellationToken);
+    Task<IReadOnlyList<SupportSurveyComment>> ListCommentsAsync(TenantBatch batch, CancellationToken cancellationToken);
 }

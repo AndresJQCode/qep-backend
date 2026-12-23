@@ -1,4 +1,3 @@
-using BuildingBlocks.Application;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Storage.Application;
 using Modules.Storage.Domain;
@@ -28,8 +27,8 @@ public sealed class StorageTenantDataPurgerTests
         var doomedKey = (await ReadFileAsync(database.GetConnectionString(), doomed)).StorageKey;
         var keptKey = (await ReadFileAsync(database.GetConnectionString(), kept)).StorageKey;
 
-        var first = await PurgeAsync(factory, TenantId);
-        var second = await PurgeAsync(factory, TenantId);
+        var first = await PurgeTenantFilesAsync(factory, TenantId);
+        var second = await PurgeTenantFilesAsync(factory, TenantId);
 
         Assert.Equal(1, first);
         Assert.Equal(0, second);
@@ -38,13 +37,6 @@ public sealed class StorageTenantDataPurgerTests
         Assert.Equal(1L, await RowsOfAsync(database.GetConnectionString(), OtherTenantId));
         Assert.Equal("Available", (await ReadFileAsync(database.GetConnectionString(), kept)).Status);
         Assert.True(factory.ObjectStorage.Exists(keptKey));
-    }
-
-    private static async Task<int> PurgeAsync(StorageApiFactory factory, Guid tenantId)
-    {
-        await using var scope = factory.Services.CreateAsyncScope();
-        var purger = scope.ServiceProvider.GetServices<ITenantDataPurger>().Single(item => item.Source == "storage");
-        return await purger.PurgeAsync(tenantId, Ct);
     }
 
     private static async Task<long> RowsOfAsync(string connectionString, Guid tenantId)

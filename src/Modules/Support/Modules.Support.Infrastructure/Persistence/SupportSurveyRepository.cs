@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Modules.Support.Application;
 using Modules.Support.Domain;
@@ -64,11 +65,12 @@ internal sealed class SupportSurveyRepository(SupportDbContext dbContext) : ISup
     }
 
     public async Task<IReadOnlyList<SupportPendingPrompt>> ListPromptPendingAsync(
-        int take, DateTimeOffset now, IReadOnlyCollection<Guid> excludedTenants, CancellationToken cancellationToken)
+        TenantBatch batch, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(take);
+        ArgumentNullException.ThrowIfNull(batch);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(batch.Take);
         DateTimeOffset? at = now.ToUniversalTime();
-        var excluded = excludedTenants.ToArray();
+        var excluded = batch.ExcludedTenants.ToArray();
         return await dbContext.TicketSurveys
             .AsNoTracking()
             .Where(survey => survey.Rating != null
@@ -80,7 +82,7 @@ internal sealed class SupportSurveyRepository(SupportDbContext dbContext) : ISup
             .OrderBy(survey => survey.AnsweredAt)
             .ThenBy(survey => survey.Id)
             .Select(survey => new SupportPendingPrompt(survey.TenantId, survey.Id))
-            .Take(take)
+            .Take(batch.Take)
             .ToListAsync(cancellationToken);
     }
 

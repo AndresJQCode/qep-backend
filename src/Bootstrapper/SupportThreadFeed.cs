@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Modules.Messaging.Domain;
@@ -37,12 +38,12 @@ internal sealed class SupportThreadFeed(SupportDbContext support, IOptions<Suppo
     /// El worker corre cada pocos segundos: una hora sobra.</summary>
     internal static readonly TimeSpan FollowOffGrace = TimeSpan.FromHours(1);
 
-    public async Task<IReadOnlyList<SupportPendingInbound>> ListPendingAsync(
-        int take, IReadOnlyCollection<Guid> excludedTenants, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<SupportPendingInbound>> ListPendingAsync(TenantBatch batch, CancellationToken cancellationToken)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(take);
+        ArgumentNullException.ThrowIfNull(batch);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(batch.Take);
         var lookback = Lookback;
-        var excluded = excludedTenants.ToArray();
+        var excluded = batch.ExcludedTenants.ToArray();
         // El CTE da, por conversación seguida, el follow_since más viejo: así cada conversación recorre IX_messages_thread
         // (conversation_id, occurred_at) por rango y no desde su primer mensaje. Entran los tickets que siguen el hilo y los que lo
         // apagaron hace menos de FollowOffGrace: un entrante que llegó antes de apagar todavía se vincula en el tick siguiente, y un
@@ -77,7 +78,7 @@ internal sealed class SupportThreadFeed(SupportDbContext support, IOptions<Suppo
                   WHERE link.tenant_id = m.tenant_id AND link.conversation_id = m.conversation_id AND link.message_id = m.id)
               AND NOT EXISTS (SELECT 1 FROM support.unclassified_messages pending WHERE pending.message_id = m.id)
             ORDER BY m.occurred_at, m.id
-            LIMIT {take}
+            LIMIT {batch.Take}
             """).ToListAsync(cancellationToken);
         return rows.Select(row => new SupportPendingInbound(row.TenantId, row.ConversationId, row.MessageId, row.OccurredAt)).ToList();
     }
@@ -85,12 +86,12 @@ internal sealed class SupportThreadFeed(SupportDbContext support, IOptions<Suppo
     // Sólo las filas que hoy tienen exactamente un candidato: las que esperan al asesor (dos o más) o se quedaron sin ninguno (todos
     // cerrados) no salen, así no ocupan la cabeza del lote en cada tick y no matan de hambre a las demás. El conteo es la misma regla de
     // ventana que SupportTicket.CoversInbound.
-    public async Task<IReadOnlyList<SupportPendingInbound>> ListReassignableUnclassifiedAsync(
-        int take, IReadOnlyCollection<Guid> excludedTenants, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<SupportPendingInbound>> ListReassignableUnclassifiedAsync(TenantBatch batch, CancellationToken cancellationToken)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(take);
+        ArgumentNullException.ThrowIfNull(batch);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(batch.Take);
         var lookback = Lookback;
-        var excluded = excludedTenants.ToArray();
+        var excluded = batch.ExcludedTenants.ToArray();
         var rows = await support.Database.SqlQuery<PendingRow>($"""
             SELECT u.tenant_id AS "TenantId", u.conversation_id AS "ConversationId", u.message_id AS "MessageId",
                    u.occurred_at AS "OccurredAt"
@@ -106,7 +107,7 @@ internal sealed class SupportThreadFeed(SupportDbContext support, IOptions<Suppo
                      AND t.follow_since <= u.occurred_at
                      AND (t.follow_off_at IS NULL OR u.occurred_at < t.follow_off_at)) = 1
             ORDER BY u.occurred_at, u.message_id
-            LIMIT {take}
+            LIMIT {batch.Take}
             """).ToListAsync(cancellationToken);
         return rows.Select(row => new SupportPendingInbound(row.TenantId, row.ConversationId, row.MessageId, row.OccurredAt)).ToList();
     }

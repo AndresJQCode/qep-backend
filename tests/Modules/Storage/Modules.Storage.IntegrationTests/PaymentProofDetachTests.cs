@@ -459,6 +459,73 @@ public sealed class PaymentProofDetachTests
         Assert.True(await IsProcessedByDetachAsync(factory, messageId));
     }
 
+    // Tarjeta 716: el comprobante se suelta y se pide la eliminación antes de que el movimiento lo registre. La purga de Storage borra la
+    // fila sin conocer la copia pública, así que sólo el retiro, que llega después, sabe su clave.
+    [Fact]
+    public async Task TheCopyOfADetachedProofWhoseRowWasPurgedWithItsTenantIsDeleted()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new StorageApiFactory(database.GetConnectionString());
+        using var client = CreateClient(factory);
+        var proof = await CreateAvailableAsync(client, factory, "PaymentProof", "comprobante.pdf", "application/pdf", Pdf());
+        var publicKey = NewPublicKey(".pdf");
+        factory.PublicObjectStorage.Put(publicKey, DateTimeOffset.UtcNow);
+        await AddAttachedEventAsync(factory, (proof.FileId, publicKey));
+        var messageId = await AddDetachedEventAsync(factory, (proof.FileId, publicKey));
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, TenantId, completed: true);
+        Assert.Equal(1, await RunMoveAsync(factory));
+        Assert.Equal(1, await PurgeTenantFilesAsync(factory, TenantId));
+        Assert.True(factory.PublicObjectStorage.Exists(publicKey));
+
+        Assert.Equal(1, await RunDetachAsync(factory));
+
+        Assert.False(factory.PublicObjectStorage.Exists(publicKey));
+        Assert.True(await IsProcessedByDetachAsync(factory, messageId));
+        var audit = Assert.Single(
+            await AuditEventsAsync(factory), entry => entry.Action == "storage.public_object.purged");
+        Assert.Equal(publicKey, audit.ResourceId);
+        Assert.Equal("payment_proof_detached", audit.Outcome);
+    }
+
+    // Tarjeta 716: sin fila también puede ser "el archivo es de otra empresa", así que lo que alguien referencia se queda.
+    [Fact]
+    public async Task ADetachedCopyWithoutARowThatIsStillReferencedIsKept()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new StorageApiFactory(database.GetConnectionString());
+        var detachedKey = NewPublicKey(".pdf");
+        factory.PublicObjectStorage.Put(detachedKey, DateTimeOffset.UtcNow);
+        factory.PublicReferences.Reference(detachedKey);
+        var messageId = await AddDetachedEventAsync(factory, (Guid.CreateVersion7(), detachedKey));
+
+        Assert.Equal(1, await RunDetachAsync(factory));
+
+        Assert.True(factory.PublicObjectStorage.Exists(detachedKey));
+        Assert.Empty(factory.PublicObjectStorage.DeletedKeys);
+        Assert.True(await IsProcessedByDetachAsync(factory, messageId));
+    }
+
+    // Tarjeta 716: sin sondas de claves públicas no se sabe si otra cosa la usa, así que la copia se queda.
+    [Fact]
+    public async Task WithoutPublicProbesTheCopyWithoutARowIsKept()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new StorageApiFactory(database.GetConnectionString());
+        var detachedKey = NewPublicKey(".pdf");
+        factory.PublicObjectStorage.Put(detachedKey, DateTimeOffset.UtcNow);
+        var messageId = await AddDetachedEventAsync(factory, (Guid.CreateVersion7(), detachedKey));
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var processor = ActivatorUtilities.CreateInstance<PaymentProofDetachProcessor>(
+                scope.ServiceProvider, new List<IPublicObjectReferenceProbe>());
+            Assert.Equal(1, await processor.ProcessPendingAsync(TestContext.Current.CancellationToken));
+        }
+
+        Assert.True(factory.PublicObjectStorage.Exists(detachedKey));
+        Assert.True(await IsProcessedByDetachAsync(factory, messageId));
+    }
+
     // Un comprobante v2 ya movido, con su copia en el bucket público en memoria.
     private static async Task<(Guid FileId, string PublicKey)> MovedProofAsync(
         HttpClient client, StorageApiFactory factory)

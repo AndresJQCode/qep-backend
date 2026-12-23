@@ -21,45 +21,10 @@ public sealed class SupportWorkGuard(ITenantWorkGuard guard)
     /// filas de una empresa bloqueada no ocupan para siempre los puestos de las demás. Termina porque cada relectura excluye al menos una
     /// empresa más. La lista de excluidas no pasa de una llamada a otra.
     /// </summary>
-    public async Task<IReadOnlyList<T>> ListRunnableAsync<T>(
+    public Task<IReadOnlyList<T>> ListRunnableAsync<T>(
         int take,
-        Func<IReadOnlyCollection<Guid>, Task<IReadOnlyList<T>>> read,
+        Func<TenantBatch, CancellationToken, Task<IReadOnlyList<T>>> read,
         Func<T, Guid> tenantOf,
-        CancellationToken cancellationToken)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(take);
-        ArgumentNullException.ThrowIfNull(read);
-        ArgumentNullException.ThrowIfNull(tenantOf);
-
-        var answers = new Dictionary<Guid, bool>();
-        var excluded = new HashSet<Guid>();
-        while (true)
-        {
-            var page = await read([.. excluded]);
-            var runnable = new List<T>(page.Count);
-            var grew = false;
-            foreach (var row in page)
-            {
-                var tenantId = tenantOf(row);
-                if (!answers.TryGetValue(tenantId, out var canRun))
-                {
-                    answers[tenantId] = canRun = await CanRunAsync(tenantId, cancellationToken);
-                }
-
-                if (canRun)
-                {
-                    runnable.Add(row);
-                }
-                else
-                {
-                    grew |= excluded.Add(tenantId);
-                }
-            }
-
-            if (!grew || page.Count < take)
-            {
-                return runnable;
-            }
-        }
-    }
+        CancellationToken cancellationToken) =>
+        TenantBatchReader.ReadRunnableAsync(take, read, tenantOf, CanRunAsync, cancellationToken);
 }
