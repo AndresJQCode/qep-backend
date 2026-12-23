@@ -29,8 +29,8 @@ public sealed partial class ProjectBillingPlanReader(
 
     /// <summary>El plan de varios proyectos en una sola consulta de planes y una de moneda (tarjeta 648). Uno en blanco es por lo ejecutado en la
     /// moneda de la empresa. Uno cotizado sin plan, o con uno ilegible, es un dato roto, pero aquí NO lanza: una vista de toda la empresa no se cae por un proyecto.
-    /// Queda fuera del resultado y se registra con su id y el de su cotización, como <c>ProjectAdvanceReader.ListWaitingAsync</c> y
-    /// <c>ProjectDueMilestones</c>. <see cref="ReadAsync"/>, la del proyecto que se mira, sigue lanzando.</summary>
+    /// Queda fuera del resultado y se registra con su id y el de su cotización, como hace
+    /// <c>ProjectDueMilestoneReader</c>. <see cref="ReadAsync"/>, la del proyecto que se mira, sigue lanzando.</summary>
     public async Task<IReadOnlyDictionary<Guid, ProjectsBillingPlan>> ReadManyAsync(
         Guid tenantId, IReadOnlyCollection<ProjectBillingRef> projects, CancellationToken cancellationToken)
     {
