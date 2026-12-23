@@ -211,12 +211,12 @@ internal sealed class TimeEntryRepository(ProjectsDbContext dbContext) : ITimeEn
             };
         }
 
-        // El salto va en long: con page = int.MaxValue, (page - 1) * pageSize desbordaba el entero (como ApiKeyRequestRepository).
         var total = await query.CountAsync(cancellationToken);
         var rows = await query
             .OrderByDescending(row => row.entry.Date)
             .ThenByDescending(row => row.entry.CreatedAt)
             .ThenBy(row => row.entry.Id)
+            // El salto va en long: con page = int.MaxValue, (page - 1) * pageSize desbordaba el entero (como ApiKeyRequestRepository).
             .Skip((int)Math.Min((long)(page - 1) * pageSize, int.MaxValue))
             .Take(pageSize)
             .Select(row => new ProjectTimeEntryRow(
@@ -237,7 +237,7 @@ internal sealed class TimeEntryRepository(ProjectsDbContext dbContext) : ITimeEn
     }
 
     // Tarjeta 648: sin cobrar es lo no facturable (se cuenta aparte) y lo facturable cuyo cobro no está Confirmed, Invoiced ni Paid (sin cobro, en
-    // Draft o Voided): el complemento de `Billed` de TimeEntryBilling.StateOf. Es la tercera copia de la regla (memoria, filtro `state` y ésta): una
+    // Draft o Voided): el complemento de `Billed` de TimeEntryBilling.StateOf. Es el tercer sitio de la regla (memoria, filtro `state` y ésta; no comparten predicado porque proyectan filas distintas): una
     // prueba recorre los cinco estados del cobro por la vista de horas sin cobrar.
     private IQueryable<UnbilledRow> UnbilledRows(Guid tenantId, IReadOnlyCollection<Guid> projectIds, UnbilledTimeFilter filter)
     {

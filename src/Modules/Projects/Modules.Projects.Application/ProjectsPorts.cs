@@ -212,8 +212,8 @@ public interface ITimeEntryRepository
 
     /// <summary>Una sola consulta agrupada (tarjeta 648): las horas de esos proyectos que no se han cobrado, por proyecto, persona, <c>billable</c> y
     /// minutos. Entran los registros no facturables (se cuentan aparte) y los facturables cuyo cobro no está confirmado, facturado ni pagado: sin cobro,
-    /// en un borrador o con el cobro anulado. La regla es la de <see cref="TimeEntryBilling"/> escrita en SQL (la tercera copia de la regla del estado: si
-    /// cambia, cambia acá también). Sin seguimiento.</summary>
+    /// en un borrador o con el cobro anulado. La regla es la de <see cref="TimeEntryBilling"/> escrita en SQL (el tercer sitio de la regla del estado: si
+    /// cambia, cambian los tres). Sin seguimiento.</summary>
     Task<IReadOnlyList<UnbilledTimeGroup>> ListUnbilledGroupsAsync(
         Guid tenantId, IReadOnlyCollection<Guid> projectIds, UnbilledTimeFilter filter, CancellationToken cancellationToken);
 

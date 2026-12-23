@@ -17,9 +17,11 @@ public enum TimeEntryState
 }
 
 /// <summary>
-/// La regla del estado de cobro, en un solo sitio para la memoria (esta clase) y otro para SQL (el filtro <c>state</c> de
-/// <c>TimeEntryRepository</c>): una prueba de integración recorre los cinco estados de <see cref="ProjectChargeStatus"/> por los dos
-/// caminos. Un valor nuevo de <see cref="ProjectChargeStatus"/> hay que decidirlo acá y allá.
+/// La regla del estado de cobro vive en tres sitios: la memoria (esta clase) y dos consultas de <c>TimeEntryRepository</c> (el filtro
+/// <c>state</c> de <c>ListByProjectAsync</c> y <c>UnbilledRows</c>, la de las horas sin cobrar). Las dos de SQL no comparten el predicado porque
+/// proyectan filas distintas (la lista lleva la historia y el cobro; la vista de sin cobrar, un registro plano) y EF no traduce un predicado
+/// compuesto entre ambas sin reescribir expresiones. Las pruebas de integración recorren los cinco estados de <see cref="ProjectChargeStatus"/>
+/// por los tres. Un valor nuevo de <see cref="ProjectChargeStatus"/> hay que decidirlo en los tres.
 /// </summary>
 public static class TimeEntryBilling
 {

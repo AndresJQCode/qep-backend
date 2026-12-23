@@ -358,8 +358,8 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
 
     // El registro de tiempo vive fuera del agregado (calco de ConfigureStoryActivity): FK a la historia sin navegación y sin cascada, así
     // que borrar una historia con registros choca con la base y no los pierde en silencio. El CHECK repite lo que el dominio ya valida,
-    // para que la base no dependa de quien escribe (calco de CK_roles_hourly_rate). Tarjeta 647: billable y charge_id. Un cobro reclama a lo sumo a
-    // un registro por fila (charge_id) y sólo si es facturable (CK_project_time_entries_claim). La FK es SET NULL y no NO ACTION: el purgador de la
+    // para que la base no dependa de quien escribe (calco de CK_roles_hourly_rate). Tarjeta 647: billable y charge_id. A un registro lo reclama a lo sumo
+    // un cobro (charge_id: una columna, un valor) y sólo si es facturable (CK_project_time_entries_claim). La FK es SET NULL y no NO ACTION: el purgador de la
     // empresa borra los cobros ANTES que los registros (y un pod viejo también), y con NO ACTION ese orden fallaría.
     private static void ConfigureTimeEntry(ModelBuilder modelBuilder)
     {
