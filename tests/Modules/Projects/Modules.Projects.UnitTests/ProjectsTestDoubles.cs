@@ -648,7 +648,7 @@ internal sealed class FakeProjectPreInvoiceEmail : IProjectPreInvoiceEmail
 
 internal sealed class FakeProjectPreInvoiceUrls : IProjectPreInvoiceUrls
 {
-    public Uri? Compose(string tenantSlug, string token) => new($"https://app.example.com/prefactura/{tenantSlug}#token={token}");
+    public Uri? Compose(string tenantSlug, Func<string> newToken) => new($"https://app.example.com/prefactura/{tenantSlug}#token={newToken()}");
 }
 
 internal sealed class FakeProjectPreInvoiceLinkRepository : IProjectPreInvoiceLinkRepository

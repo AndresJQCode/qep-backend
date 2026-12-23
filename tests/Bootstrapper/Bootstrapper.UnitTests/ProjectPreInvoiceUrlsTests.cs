@@ -10,10 +10,24 @@ public sealed class ProjectPreInvoiceUrlsTests
     [Fact]
     public void WithoutThePageThereIsNoLink()
     {
-        Assert.Null(Urls(publicLinks: false).Compose("acme", "abc"));
+        Assert.Null(Urls(publicLinks: false).Compose("acme", () => "abc"));
         Assert.Equal(
             "https://app.example.com/prefactura/acme#token=abc",
-            Urls(publicLinks: true).Compose("acme", "abc")?.AbsoluteUri);
+            Urls(publicLinks: true).Compose("acme", () => "abc")?.AbsoluteUri);
+    }
+
+    [Fact]
+    public void WithoutThePageNoTokenIsAskedFor()
+    {
+        var asked = false;
+
+        Urls(publicLinks: false).Compose("acme", () =>
+        {
+            asked = true;
+            return "abc";
+        });
+
+        Assert.False(asked);
     }
 
     private static ProjectPreInvoiceUrls Urls(bool publicLinks) =>

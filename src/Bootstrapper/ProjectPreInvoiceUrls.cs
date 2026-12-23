@@ -14,8 +14,11 @@ namespace Bootstrapper;
 internal sealed class ProjectPreInvoiceUrls(
     IOptions<ProjectsPreInvoiceOptions> preInvoices, IOptions<NotificationsOptions> notifications) : IProjectPreInvoiceUrls
 {
-    public Uri? Compose(string tenantSlug, string token) =>
-        preInvoices.Value.PublicLinks
-            ? new Uri(AccountLinks.ProjectPreInvoice(notifications.Value.AppBaseUrl, tenantSlug, token))
+    public Uri? Compose(string tenantSlug, Func<string> newToken)
+    {
+        ArgumentNullException.ThrowIfNull(newToken);
+        return preInvoices.Value.PublicLinks
+            ? new Uri(AccountLinks.ProjectPreInvoice(notifications.Value.AppBaseUrl, tenantSlug, newToken()))
             : null;
+    }
 }

@@ -120,14 +120,14 @@ public sealed partial class ProjectPreInvoiceSender(
         var regional = await tenantDirectory.GetRegionalSettingsAsync(tenant, cancellationToken);
 
         var sendId = Guid.CreateVersion7();
-        var token = PublicLinkTokens.NewToken();
-        var url = urls.Compose(slug, token);
+        string? token = null;
+        var url = urls.Compose(slug, () => token = PublicLinkTokens.NewToken());
 
         // Guardado A: dos envíos con la misma versión se separan aquí, antes de mandar nada.
         var send = charge.SendPreInvoice(sendId, now);
         var preInvoice = charge.LatestPreInvoice!;
-        // Sin página no hay enlace que guardar.
-        if (url is not null)
+        // Sin página no hay token ni enlace que guardar.
+        if (token is not null)
         {
             links.Add(ProjectPreInvoiceLink.Issue(sendId, tenantId, preInvoice.Id, PublicLinkTokens.HashOf(token), now));
         }
@@ -272,6 +272,7 @@ public interface IProjectPreInvoiceEmail
 /// <summary>La dirección de la página donde el cliente responde la prefactura; adaptador en Bootstrapper.</summary>
 public interface IProjectPreInvoiceUrls
 {
-    /// <summary><c>null</c> mientras la página no exista: el correo sale sin enlace.</summary>
-    Uri? Compose(string tenantSlug, string token);
+    /// <summary><c>null</c> mientras la página no exista: el correo sale sin enlace. El token se pide a <paramref name="newToken"/> sólo si hay
+    /// página, así que sin ella no llega a existir.</summary>
+    Uri? Compose(string tenantSlug, Func<string> newToken);
 }
