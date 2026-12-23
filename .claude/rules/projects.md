@@ -126,7 +126,8 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   `ProjectCharge.CanVoid`, `CanInvoice`, `CanEditInvoice`… son la única regla: los métodos del agregado deciden con ellas y
   `ProjectChargeComposer.ActionsOf` sólo nombra las que dan `true`. Para decidir qué se permite no compares `Status` ni `InvoiceSource` (ni
   `InvoiceNumber is null`) en el composer ni en un handler (sumar totales por estado, como `ProjectBilling`, no es decidir), y una acción nueva empieza por su propiedad `Can…` (más su `Ignore` en `ProjectsDbContext`). Lo único que el
-  composer sigue decidiendo es que el cobro anulado sea **el más reciente** de su hito o del soporte, porque necesita los demás cobros.
+  composer sigue decidiendo es que el cobro anulado sea **el más reciente** de su hito o del soporte, porque necesita los demás cobros. Por lo mismo,
+  `RemovePayment` de un anticipo lo cruza también con `ProjectAdvance.IsInUse` (tarjeta 655): si otro cobro vigente lo descontó, no se ofrece.
 - **El aviso del hito por fecha: los destinatarios salen del permiso, la clave es el cobro y no lleva montos** (spec `2026-12-22-project-milestone-due-notice-641-design.md`, tarjeta 641).
   `ProjectsInAppConsumer` pregunta quién recibe el aviso a `IProjectBillingNoticeRecipients` (adaptador `ProjectBillingNoticeRecipients` de Bootstrapper, con
   `ActiveMembersWithPermission` y `ProjectsPermissions.BillingManage`): nunca compares el rol `admin` ni leas `tenancy.memberships` desde Notifications, porque dejas
@@ -164,3 +165,10 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   guardes en memoria o en `project_billing_settings` (su `version` es el `If-Match` de los ajustes): un borrador se puede borrar y un corte sin horas
   no deja cobro. La marca, el borrador abierto y las horas se leen **después** del candado del consecutivo; si no nace borrador, la transacción se
   deshace (el número vuelve) y la marca se escribe aparte.
+- **El descuento del anticipo se calcula en un solo sitio y el saldo no se guarda** (spec `2026-12-23-project-advance-discount-655-design.md`,
+  tarjeta 655). `ChargeDraftCalculator.Compute` recibe el disponible y devuelve los montos **ya descontados**: ni el DTO, ni el composer, ni el
+  handler vuelven a restarlo de un total. Los fondos salen de `ProjectAdvance.FundsOf` sobre **una sola** `ListByProjectAsync` (pago y aplicado de
+  la misma foto) y el saldo sólo se resta en `ProjectAdvanceDto.Of`. Confirmar con descuento sube la `Version` del cobro del anticipo
+  (`HoldAsAdvance`, con la versión de la foto): nunca lo hagas por SQL ni `ExecuteUpdate`, o quitar el pago a la vez deja descontado dinero que
+  nadie recibió. «En uso» es `ProjectAdvance.IsInUse`, el mismo en el handler de quitar el pago y en `allowedActions`. Quien cree la factura
+  electrónica de un cobro toma los montos del cobro, **no** la suma de sus líneas: las líneas van sin descontar.

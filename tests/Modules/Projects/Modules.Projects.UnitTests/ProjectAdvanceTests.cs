@@ -33,6 +33,84 @@ public sealed class ProjectAdvanceTests
             Walter,
             Now);
 
+    private static readonly Guid AdvanceMilestone = Guid.Parse("01900000-0000-7000-8000-000000000b01");
+
+    private static ProjectCharge AdvanceCharge() =>
+        ProjectCharge.Mark(
+            TenantId, Guid.CreateVersion7(), 1, ProjectChargeKind.Milestone, "Anticipo", "COP",
+            new ProjectChargeAmounts(4_000_000m, 4_000_000m, 0m, 760_000m), AdvanceMilestone, Walter, Now);
+
+    private static ProjectCharge PaidAdvance()
+    {
+        var charge = AdvanceCharge();
+        charge.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), Now);
+        charge.SetPayment(new DateOnly(2026, 12, 21), null, new DateOnly(2026, 12, 22), Later);
+        return charge;
+    }
+
+    private static ProjectCharge Discounting(decimal applied, Guid advanceChargeId) =>
+        TestCharges.Discounting(TenantId, Guid.CreateVersion7(), 2, "COP", advanceChargeId, applied);
+
+    private static ProjectAdvanceFunds? Funds(Guid? except = null, params ProjectCharge[] charges) =>
+        ProjectAdvance.FundsOf(ProjectBillingMode.Executed, [AdvanceMilestone], charges, except);
+
+    [Fact]
+    public void OnlyAPaidAdvanceIsReceived()
+    {
+        var charge = AdvanceCharge();
+
+        var confirmed = Funds(null, charge)!;
+        Assert.Equal((null, 0m, null), (confirmed.ChargeId, confirmed.Received, confirmed.ReceivedOn));
+        charge.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), Now);
+        var invoiced = Funds(null, charge)!;
+        Assert.Equal((null, 0m, null), (invoiced.ChargeId, invoiced.Received, invoiced.ReceivedOn));
+        charge.SetPayment(new DateOnly(2026, 12, 21), null, new DateOnly(2026, 12, 22), Later);
+        var paid = Funds(null, charge)!;
+
+        Assert.Equal((charge.Id, 3L), (paid.ChargeId!.Value, paid.ChargeVersion));
+        Assert.Equal((4_000_000m, new DateOnly(2026, 12, 21)), (paid.Received, paid.ReceivedOn!.Value));
+    }
+
+    [Fact]
+    public void OnlyLiveChargesUseTheAdvance()
+    {
+        var advance = PaidAdvance();
+        var confirmed = Discounting(1_000_000m, advance.Id);
+        var invoiced = Discounting(500_000m, advance.Id);
+        invoiced.SetInvoice("FV-1025", new DateOnly(2026, 12, 21), Later);
+        var paid = Discounting(250_000m, advance.Id);
+        paid.SetInvoice("FV-1026", new DateOnly(2026, 12, 21), Later);
+        paid.SetPayment(new DateOnly(2026, 12, 21), null, new DateOnly(2026, 12, 22), Later);
+        var voided = Discounting(700_000m, advance.Id);
+        voided.Void("Se marcó por error", Later);
+
+        var all = Funds(null, advance, confirmed, invoiced, paid, voided)!;
+        var without = Funds(confirmed.Id, advance, confirmed, invoiced, paid, voided)!;
+
+        Assert.Equal((4_000_000m, 1_750_000m, 2_250_000m), (all.Received, all.Applied, all.Available));
+        Assert.Equal(750_000m, without.Applied);
+    }
+
+    [Fact]
+    public void AFixedProjectOrOneWithoutAnAdvanceHasNoFunds()
+    {
+        var advance = PaidAdvance();
+
+        Assert.Null(ProjectAdvance.FundsOf(ProjectBillingMode.Fixed, [AdvanceMilestone], [advance], null));
+        Assert.Null(ProjectAdvance.FundsOf(ProjectBillingMode.Executed, [], [advance], null));
+    }
+
+    [Fact]
+    public void AnAdvanceIsInUseWhileALiveChargeDiscountsIt()
+    {
+        var advance = PaidAdvance();
+        var charge = Discounting(1_000_000m, advance.Id);
+
+        Assert.True(ProjectAdvance.IsInUse(advance.Id, [advance, charge]));
+        charge.Void("Se marcó por error", Later);
+        Assert.False(ProjectAdvance.IsInUse(advance.Id, [advance, charge]));
+    }
+
     [Fact]
     public void TheAdvanceIsPendingOnlyWhileRequiredUnpaidAndNotWaived()
     {

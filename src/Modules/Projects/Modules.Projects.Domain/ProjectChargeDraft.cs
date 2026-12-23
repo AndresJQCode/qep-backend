@@ -1,3 +1,5 @@
+using BuildingBlocks.Domain.Pricing;
+
 namespace Modules.Projects.Domain;
 
 /// <summary>Por qué una hora reclamada por un borrador no se puede valorar (spec 2026-12-23, tarjeta 650). Viaja por nombre; una sola razón por
@@ -58,13 +60,15 @@ public sealed record ProjectChargeDraft(
     IReadOnlyList<UnpriceableHour> Unpriceable,
     IReadOnlyList<ChargeDraftPhase> Phases,
     IReadOnlyList<ChargeDraftTax> Taxes,
-    ProjectChargeAmounts Amounts);
+    ProjectChargeAmounts Amounts,
+    decimal AdvanceApplied);
 
 /// <summary>
 /// El cálculo de un borrador de cobro (spec 2026-12-23, tarjeta 650): función pura, el único sitio de estas sumas. Cada registro se valora y se
 /// redondea por separado (<see cref="HourValue"/>); el IVA se calcula por tipo de servicio sobre la suma de sus líneas y el total suma esos
 /// valores. Lo que no se puede valorar no entra al total, ni las líneas que la persona desmarcó (tarjeta 651): ésas salen con
-/// <c>Included</c> en <c>false</c>.
+/// <c>Included</c> en <c>false</c>. El anticipo disponible (tarjeta 655) se descuenta de las bases antes de calcular el IVA; las líneas y las
+/// fases siguen diciendo el trabajo hecho, sin descontar.
 /// </summary>
 public static class ChargeDraftCalculator
 {
@@ -75,13 +79,15 @@ public static class ChargeDraftCalculator
         IReadOnlyDictionary<Guid, ChargeServiceType> serviceTypes,
         bool itemizesVat,
         DateOnly periodFrom,
-        IReadOnlyList<ChargePhaseInput> phases)
+        IReadOnlyList<ChargePhaseInput> phases,
+        decimal advanceAvailable)
     {
         ArgumentNullException.ThrowIfNull(hours);
         ArgumentNullException.ThrowIfNull(excluded);
         ArgumentNullException.ThrowIfNull(rates);
         ArgumentNullException.ThrowIfNull(serviceTypes);
         ArgumentNullException.ThrowIfNull(phases);
+        ArgumentOutOfRangeException.ThrowIfNegative(advanceAvailable);
 
         var lines = new List<ChargeDraftLine>();
         var unpriceable = new List<UnpriceableHour>();
@@ -117,29 +123,39 @@ public static class ChargeDraftCalculator
         }
 
         var included = lines.Where(line => line.Included).ToList();
-        var taxes = TaxesOf(included);
+        // Se descuenta todo lo disponible hasta agotarlo, sin que el cobro quede negativo.
+        var advanceApplied = Math.Min(advanceAvailable, included.Sum(line => line.Value));
+        var taxes = TaxesOf(included, advanceApplied);
         var taxable = taxes.Where(tax => tax.TaxPercentage > 0).Sum(tax => tax.Base);
         var exempt = taxes.Where(tax => tax.TaxPercentage == 0).Sum(tax => tax.Base);
         var amounts = new ProjectChargeAmounts(taxable + exempt, taxable, exempt, taxes.Sum(tax => tax.TaxAmount));
 
-        return new ProjectChargeDraft(lines, unpriceable, PhasesOf(phases, included), taxes, amounts);
+        return new ProjectChargeDraft(lines, unpriceable, PhasesOf(phases, included), taxes, amounts, advanceApplied);
     }
 
-    /// <summary>El IVA de unas líneas ya incluidas: se calcula por tipo de servicio sobre la suma de sus valores y se agrupa por tasa. La
-    /// usan el borrador y lo que se lee de un cobro confirmado.</summary>
-    public static IReadOnlyList<ChargeDraftTax> TaxesOf(IEnumerable<ChargeDraftLine> includedLines)
+    /// <summary>Las bases y el IVA de unas líneas ya incluidas: la base se suma por tipo de servicio, de ella sale su parte de
+    /// <paramref name="advanceApplied"/> (en centavos, <see cref="CentDistribution"/>), el IVA se calcula sobre lo que queda y se agrupa por
+    /// tasa. La usan el borrador y lo que se lee de un cobro confirmado.</summary>
+    public static IReadOnlyList<ChargeDraftTax> TaxesOf(IEnumerable<ChargeDraftLine> includedLines, decimal advanceApplied)
     {
         ArgumentNullException.ThrowIfNull(includedLines);
-        var byType = includedLines
+        // El orden es fijo porque decide el centavo de un empate: tasa descendente y tipo, así que el último es lo exento.
+        var types = includedLines
             .GroupBy(line => line.ServiceType.Id)
-            .Select(group =>
-            {
-                var percentage = group.First().TaxPercentage;
-                var amount = group.Sum(line => line.Value);
-                return new ChargeDraftTax(percentage, amount, Math.Round(amount * percentage / 100m, 2, MidpointRounding.AwayFromZero));
-            })
+            .Select(group => (TypeId: group.Key, group.First().TaxPercentage, Base: group.Sum(line => line.Value)))
+            .OrderByDescending(type => type.TaxPercentage)
+            .ThenBy(type => type.TypeId)
             .ToList();
-        return byType
+        var discounts = CentDistribution.Distribute(advanceApplied, [.. types.Select(type => type.Base)]);
+        return types
+            .Select((type, index) =>
+            {
+                var remaining = type.Base - discounts[index];
+                return new ChargeDraftTax(
+                    type.TaxPercentage,
+                    remaining,
+                    Math.Round(remaining * type.TaxPercentage / 100m, 2, MidpointRounding.AwayFromZero));
+            })
             .GroupBy(tax => tax.TaxPercentage)
             .OrderBy(group => group.Key)
             .Select(group => new ChargeDraftTax(group.Key, group.Sum(tax => tax.Base), group.Sum(tax => tax.TaxAmount)))

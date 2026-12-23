@@ -1,29 +1,34 @@
-using Modules.Quotations.Domain;
+using BuildingBlocks.Domain.Pricing;
 
-namespace Modules.Quotations.UnitTests;
+namespace Bootstrapper.UnitTests;
 
-/// <summary>El reparto del precio del líder entre sus ítems (spec 2026-12-15 de precio, D-5): en proporción al sugerido, con
-/// el residuo en el último.</summary>
-public sealed class ProjectPricingMathTests
+/// <summary>El reparto en centavos por mayor residuo (spec 2026-12-15 de precio, D-5), que desde la tarjeta 655 comparten Quotations y Projects:
+/// en proporción a los pesos, con el residuo en la mayor fracción.</summary>
+public sealed class CentDistributionTests
 {
     [Fact]
     public void DistributesByTheSuggestionAndLeavesTheResidueInTheLast()
     {
-        Assert.Equal([333.33m, 666.67m], ProjectPricingMath.Distribute(1000m, [1m, 2m]));
-        Assert.Equal([31_000_000m], ProjectPricingMath.Distribute(31_000_000m, [1_920_000m]));
+        Assert.Equal([333.33m, 666.67m], CentDistribution.Distribute(1000m, [1m, 2m]));
+        Assert.Equal([31_000_000m], CentDistribution.Distribute(31_000_000m, [1_920_000m]));
     }
+
+    // El descuento del anticipo de la mesa 16 (tarjeta 655): 4.000.000 entre una base gravada que es un doceavo del total y la exenta.
+    [Fact]
+    public void FourMillionOverATwelfthGivesTheCentToTheLargestFraction() =>
+        Assert.Equal([333_333.33m, 3_666_666.67m], CentDistribution.Distribute(4_000_000m, [480_000m, 5_280_000m]));
 
     [Fact]
     public void AZeroSuggestionSplitsInEqualParts()
     {
-        Assert.Equal([33.33m, 33.33m, 33.34m], ProjectPricingMath.Distribute(100m, [0m, 0m, 0m]));
+        Assert.Equal([33.33m, 33.33m, 33.34m], CentDistribution.Distribute(100m, [0m, 0m, 0m]));
     }
 
     // El residuo de redondear cada parte no puede dejar la última en negativo (100,01 entre 1, 1 y 0 daba 50,01 + 50,01 y -0,01).
     [Fact]
     public void NoPartIsNegativeWhenTheRoundingOvershoots()
     {
-        var parts = ProjectPricingMath.Distribute(100.01m, [1m, 1m, 0m]);
+        var parts = CentDistribution.Distribute(100.01m, [1m, 1m, 0m]);
 
         Assert.Equal(100.01m, parts.Sum());
         Assert.All(parts, part => Assert.True(part >= 0m));
@@ -33,7 +38,7 @@ public sealed class ProjectPricingMathTests
     [Fact]
     public void AnEmptyListDistributesNothing()
     {
-        Assert.Empty(ProjectPricingMath.Distribute(100m, []));
+        Assert.Empty(CentDistribution.Distribute(100m, []));
     }
 
     [Fact]
@@ -48,7 +53,7 @@ public sealed class ProjectPricingMathTests
                 .ToList();
             var price = random.Next(1, 900_000_000) / 100m;
 
-            var parts = ProjectPricingMath.Distribute(price, suggested);
+            var parts = CentDistribution.Distribute(price, suggested);
 
             Assert.Equal(suggested.Count, parts.Count);
             Assert.Equal(price, parts.Sum());

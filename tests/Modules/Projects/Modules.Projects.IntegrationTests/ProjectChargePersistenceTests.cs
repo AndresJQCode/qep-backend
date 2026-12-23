@@ -130,7 +130,7 @@ public sealed class ProjectChargePersistenceTests
         Assert.Equal(3, paid.Version);
         Assert.Null(paid.InvoiceRemovedReason);
 
-        await ChangeChargeAsync(factory, project.Id, charge.Id, stored => stored.RemovePayment(invoicedAt.AddMinutes(2)));
+        await ChangeChargeAsync(factory, project.Id, charge.Id, stored => stored.RemovePayment(advanceInUse: false, invoicedAt.AddMinutes(2)));
         var invoiced = await ReadChargeAsync(factory, project.Id, charge.Id);
         Assert.Equal(ProjectChargeStatus.Invoiced, invoiced.Status);
         Assert.Null(invoiced.PaidOn);

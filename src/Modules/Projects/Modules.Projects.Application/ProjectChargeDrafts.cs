@@ -119,9 +119,11 @@ public sealed class ProjectChargeDetailComposer(
         ArgumentNullException.ThrowIfNull(project);
         var charge = await charges.FindAsync(tenantId, project.Id, chargeId, cancellationToken)
             ?? throw ProjectsNotFound.Charge(chargeId);
-        var view = charge.IsOpenDraft ? await draftReader.ReadAsync(tenantId, project, charge, cancellationToken) : null;
-        var set = await chargeComposer.LoadAsync(
-            tenantId, project, cancellationToken, view is null ? null : (charge.Id, view.Draft.Amounts));
+        // Una lectura para el borrador, la lista y «advance» (tarjeta 655).
+        var all = await charges.ListByProjectAsync(tenantId, project.Id, cancellationToken);
+        var view = charge.IsOpenDraft ? await draftReader.ReadAsync(tenantId, project, charge, all, cancellationToken) : null;
+        var set = await chargeComposer.ComposeSetAsync(
+            tenantId, project, all, view is null ? null : (charge.Id, view.Draft.Amounts), cancellationToken);
         var dto = set.Dtos.Single(candidate => candidate.Id == charge.Id);
         var company = view?.Company;
         var draft = view?.Draft;
@@ -134,12 +136,23 @@ public sealed class ProjectChargeDetailComposer(
             epics = phases.Where(phase => phase.EpicId is not null).ToDictionary(phase => phase.EpicId!.Value, phase => phase.Name!);
         }
 
+        // En un borrador, los fondos con que se calculó; en los demás, los de hoy sin este cobro, que descontó lo congelado.
+        var funds = view?.Advance;
+        ProjectsBillingPlan? plan = null;
+        if (view is null)
+        {
+            plan = await planReader.ReadAsync(tenantId, project, cancellationToken);
+            funds = ProjectChargeDraftReader.AdvanceFundsOf(plan, set.Charges, charge.Id);
+        }
+
+        var advance = ProjectAdvanceDto.Of(
+            funds, view?.Draft.AdvanceApplied ?? charge.AdvanceApplied, charge.Status == ProjectChargeStatus.Voided);
+
         if (draft is null)
         {
-            var plan = await planReader.ReadAsync(tenantId, project, cancellationToken);
             var settings = await settingsRepository.FindAsync(tenantId, project.Id, cancellationToken);
-            company = (await ProjectBillingIssuerFacts.FindAsync(companies, tenantId, project, plan, settings, cancellationToken)).Company;
-            return new ProjectChargeDetailDto(dto, charge.Currency, company, [], [], [], []);
+            company = (await ProjectBillingIssuerFacts.FindAsync(companies, tenantId, project, plan!, settings, cancellationToken)).Company;
+            return new ProjectChargeDetailDto(dto, charge.Currency, company, [], [], [], [], advance);
         }
 
         var names = await members.FindNamesAsync(
@@ -187,7 +200,8 @@ public sealed class ProjectChargeDetailComposer(
                     hour.Reason.ToString()))],
             [.. draft.Phases.Select(phase => new ProjectChargePhaseDto(
                 phase.EpicId, phase.Name, phase.Estimated, phase.Billed, phase.ThisCharge, phase.Percent, phase.OverEstimate))],
-            [.. draft.Taxes.Select(tax => new ProjectChargeTaxDto(tax.TaxPercentage, tax.Base, tax.TaxAmount))]);
+            [.. draft.Taxes.Select(tax => new ProjectChargeTaxDto(tax.TaxPercentage, tax.Base, tax.TaxAmount))],
+            advance);
     }
 
     private async Task<ProjectChargeDraft> FrozenAsync(
@@ -198,8 +212,9 @@ public sealed class ProjectChargeDetailComposer(
             lines,
             [],
             phases,
-            ChargeDraftCalculator.TaxesOf(lines),
-            new ProjectChargeAmounts(charge.Base, charge.TaxableBase, charge.ExemptBase, charge.TaxAmount));
+            ChargeDraftCalculator.TaxesOf(lines, charge.AdvanceApplied),
+            new ProjectChargeAmounts(charge.Base, charge.TaxableBase, charge.ExemptBase, charge.TaxAmount),
+            charge.AdvanceApplied);
     }
 
     // El orden de las horas del detalle: fecha, historia por número, persona por nombre e id. Sólo aquí: el cálculo no ordena.

@@ -316,6 +316,16 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<decimal>("AdvanceApplied")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("advance_applied");
+
+                    b.Property<Guid?>("AdvanceChargeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("advance_charge_id");
+
                     b.Property<decimal>("Base")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")

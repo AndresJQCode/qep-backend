@@ -46,22 +46,31 @@ public sealed class ProjectChargeSet(IReadOnlyList<ProjectCharge> charges, IRead
 public sealed class ProjectChargeComposer(
     IProjectChargeRepository charges, IProjectsMemberDirectory members, ProjectChargeDraftReader draftReader)
 {
-    /// <summary>Todos los cobros del proyecto, también los anulados, del más nuevo al más viejo. <paramref name="computed"/> son los montos de un
-    /// borrador que quien llama ya calculó, para no calcularlo dos veces.</summary>
-    public async Task<ProjectChargeSet> LoadAsync(
-        Guid tenantId,
-        Project project,
-        CancellationToken cancellationToken,
-        (Guid ChargeId, ProjectChargeAmounts Amounts)? computed = null)
+    /// <summary>Todos los cobros del proyecto, también los anulados, del más nuevo al más viejo.</summary>
+    public async Task<ProjectChargeSet> LoadAsync(Guid tenantId, Project project, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(project);
         var all = await charges.ListByProjectAsync(tenantId, project.Id, cancellationToken);
+        return await ComposeSetAsync(tenantId, project, all, computed: null, cancellationToken);
+    }
+
+    /// <summary>Lo mismo con los cobros ya leídos: los montos de un borrador se calculan con esa misma foto (tarjeta 655).
+    /// <paramref name="computed"/> son los de un borrador que quien llama ya calculó, para no calcularlo dos veces.</summary>
+    public async Task<ProjectChargeSet> ComposeSetAsync(
+        Guid tenantId,
+        Project project,
+        IReadOnlyList<ProjectCharge> all,
+        (Guid ChargeId, ProjectChargeAmounts Amounts)? computed,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        ArgumentNullException.ThrowIfNull(all);
         var drafts = new Dictionary<Guid, ProjectChargeAmounts>();
         foreach (var draft in all.Where(charge => charge.IsOpenDraft))
         {
             drafts[draft.Id] = computed is { } known && known.ChargeId == draft.Id
                 ? known.Amounts
-                : (await draftReader.ReadAsync(tenantId, project, draft, cancellationToken)).Draft.Amounts;
+                : (await draftReader.ReadAsync(tenantId, project, draft, all, cancellationToken)).Draft.Amounts;
         }
 
         var names = await members.FindNamesAsync(
@@ -109,7 +118,8 @@ public sealed class ProjectChargeComposer(
     /// <summary>Nombra lo que el cobro permite (<c>CanVoid</c>, <c>CanInvoice</c>… de <see cref="ProjectCharge"/>), en el orden de la pantalla:
     /// el estado y el origen de la factura los decide el agregado, no esta clase (tarjeta 687). Uno anulado se vuelve a marcar (<c>Charge</c>, por
     /// la ruta de su hito o del soporte) sólo si además es el más reciente de lo suyo: eso necesita los demás cobros, que el agregado no conoce.
-    /// Uno que ya se reemplazó no ofrece nada, ni los cobros que ninguna ruta vuelve a marcar.</summary>
+    /// Uno que ya se reemplazó no ofrece nada, ni los cobros que ninguna ruta vuelve a marcar. Quitar el pago de un anticipo que otro cobro
+    /// vigente descontó tampoco se ofrece (tarjeta 655), por lo mismo: hacen falta los demás cobros.</summary>
     private static List<string> ActionsOf(ProjectCharge charge, ProjectChargeSet all)
     {
         List<string> actions = [];
@@ -158,7 +168,8 @@ public sealed class ProjectChargeComposer(
             actions.Add(nameof(ProjectChargeAction.EditPayment));
         }
 
-        if (charge.CanRemovePayment)
+        // Un anticipo ya descontado conserva su pago: es el mismo criterio con que el agregado responde 422 (tarjeta 655).
+        if (charge.CanRemovePayment && !ProjectAdvance.IsInUse(charge.Id, all.Charges))
         {
             actions.Add(nameof(ProjectChargeAction.RemovePayment));
         }

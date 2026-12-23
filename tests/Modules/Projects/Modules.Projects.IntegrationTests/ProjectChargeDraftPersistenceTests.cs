@@ -108,7 +108,8 @@ public sealed class ProjectChargeDraftPersistenceTests
             VALUES ('{Guid.CreateVersion7()}', '{TenantId}', '{project.Id}', '{story}', '{Walter}', '2026-12-18', 60, 'Manual', '{draft.Id}', 1, now(), now())
             """);
 
-        var view = await scope.ServiceProvider.GetRequiredService<ProjectChargeDraftReader>().ReadAsync(Tenant, stale!, draft, Ct);
+        var charges = await scope.ServiceProvider.GetRequiredService<IProjectChargeRepository>().ListByProjectAsync(Tenant, project.Id, Ct);
+        var view = await scope.ServiceProvider.GetRequiredService<ProjectChargeDraftReader>().ReadAsync(Tenant, stale!, draft, charges, Ct);
 
         Assert.Equal("Llegó tarde", Assert.Single(view.Draft.Unpriceable).Hour.StoryTitle);
     }
