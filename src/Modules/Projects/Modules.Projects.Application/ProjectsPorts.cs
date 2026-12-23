@@ -503,6 +503,12 @@ public interface IProjectPreInvoiceNumberGenerator
     Task<long> NextAsync(Guid tenantId, CancellationToken cancellationToken);
 }
 
+public interface IProjectPreInvoiceLinkRepository
+{
+    /// <summary>El enlace de un envío (tarjeta 659); se guarda con el envío, en el mismo <c>SaveChanges</c>.</summary>
+    void Add(ProjectPreInvoiceLink link);
+}
+
 public interface IProjectChargeNumberGenerator
 {
     /// <summary>El siguiente número de la empresa. Exige la transacción de <see cref="IProjectsUnitOfWork.BeginTransactionAsync"/>: el

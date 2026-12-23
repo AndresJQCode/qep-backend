@@ -684,6 +684,18 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(16)")
                         .HasColumnName("responded_by");
 
+                    b.Property<Guid?>("SendId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("send_id");
+
+                    b.Property<DateTimeOffset?>("SendingSince")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sending_since");
+
+                    b.Property<DateTimeOffset?>("SentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sent_at");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -718,6 +730,41 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .HasFilter("status NOT IN ('ChangesRequested', 'Voided')");
 
                     b.ToTable("project_pre_invoices", "projects");
+                });
+
+            modelBuilder.Entity("Modules.Projects.Domain.ProjectPreInvoiceLink", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("PreInvoiceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("pre_invoice_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<byte[]>("TokenHash")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("token_hash");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PreInvoiceId")
+                        .HasDatabaseName("IX_project_pre_invoice_links_pre_invoice");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique()
+                        .HasDatabaseName("IX_project_pre_invoice_links_token_hash");
+
+                    b.ToTable("project_pre_invoice_links", "projects");
                 });
 
             modelBuilder.Entity("Modules.Projects.Domain.ProjectRole", b =>
@@ -1345,6 +1392,15 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                     b.HasOne("Modules.Projects.Domain.ProjectCharge", null)
                         .WithMany("PreInvoices")
                         .HasForeignKey("ChargeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Projects.Domain.ProjectPreInvoiceLink", b =>
+                {
+                    b.HasOne("Modules.Projects.Domain.ProjectPreInvoice", null)
+                        .WithMany()
+                        .HasForeignKey("PreInvoiceId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
