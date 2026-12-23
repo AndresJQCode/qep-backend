@@ -1,7 +1,6 @@
 using BuildingBlocks.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Modules.Customers.Infrastructure.Persistence;
-using Testcontainers.PostgreSql;
 
 namespace Bootstrapper.UnitTests;
 
@@ -10,7 +9,7 @@ namespace Bootstrapper.UnitTests;
 /// borra el cliente, exclusivo. Contra PostgreSQL real porque lo que se prueba es la espera del advisory lock.
 /// La réplica de <c>customers.customers</c> lleva sólo <c>id</c>, <c>tenant_id</c> e <c>is_active</c>, las columnas que <c>Exists</c> lee.
 /// </summary>
-public sealed class CustomerReferenceLockTests
+public sealed class CustomerReferenceLockTests(PostgresTestServer server) : IClassFixture<PostgresTestServer>
 {
     private static readonly Guid TenantId = Guid.CreateVersion7();
     private static readonly Guid OtherTenantId = Guid.CreateVersion7();
@@ -30,7 +29,7 @@ public sealed class CustomerReferenceLockTests
     public async Task ASharedHolderMakesTheExclusiveWait()
     {
         var ct = TestContext.Current.CancellationToken;
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         var customer = Guid.CreateVersion7();
         await using var holder = ContextFor(database);
         await using var writer = ContextFor(database);
@@ -61,10 +60,10 @@ public sealed class CustomerReferenceLockTests
             customer => $"UPDATE customers.customers SET is_active = false WHERE tenant_id = {TenantId} AND id = {customer}");
 
     // La carrera: quien tiene el exclusivo aplica su sentencia y confirma mientras el compartido espera; al despertar, Exists da false.
-    private static async Task AssertUnavailableAfterWaitingAsync(Func<Guid, FormattableString> change)
+    private async Task AssertUnavailableAfterWaitingAsync(Func<Guid, FormattableString> change)
     {
         var ct = TestContext.Current.CancellationToken;
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         var customer = Guid.CreateVersion7();
         await ExecuteAsync(database, $"""
             CREATE SCHEMA customers;
@@ -91,23 +90,12 @@ public sealed class CustomerReferenceLockTests
         Assert.False(exists);
     }
 
-    private static CustomersDbContext ContextFor(PostgreSqlContainer database) =>
+    private static CustomersDbContext ContextFor(TestDatabase database) =>
         new(new DbContextOptionsBuilder<CustomersDbContext>().UseNpgsql(database.GetConnectionString()).Options);
 
-    private static async Task ExecuteAsync(PostgreSqlContainer database, string sql)
+    private static async Task ExecuteAsync(TestDatabase database, string sql)
     {
         await using var context = ContextFor(database);
         await context.Database.ExecuteSqlRawAsync(sql, TestContext.Current.CancellationToken);
-    }
-
-    private static async Task<PostgreSqlContainer> StartDatabaseAsync()
-    {
-        var database = new PostgreSqlBuilder("postgres:18-alpine")
-            .WithDatabase("qep")
-            .WithUsername("qep")
-            .WithPassword("qep-integration")
-            .Build();
-        await database.StartAsync(TestContext.Current.CancellationToken);
-        return database;
     }
 }

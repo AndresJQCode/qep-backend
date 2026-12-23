@@ -1,7 +1,6 @@
 using System.Data;
 using BuildingBlocks.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Testcontainers.PostgreSql;
 
 namespace Bootstrapper.UnitTests;
 
@@ -10,7 +9,7 @@ namespace Bootstrapper.UnitTests;
 /// Loans, ServiceContracts y Messaging (final review R8). <c>HoldAsync</c> contra PostgreSQL real, porque lo que importa es la
 /// transacción; <c>Collect</c> sólo mira el ChangeTracker y no abre conexión.
 /// </summary>
-public sealed class CustomerReferenceWritesTests
+public sealed class CustomerReferenceWritesTests(PostgresTestServer server) : IClassFixture<PostgresTestServer>
 {
     private static readonly Guid TenantId = Guid.CreateVersion7();
 
@@ -19,7 +18,7 @@ public sealed class CustomerReferenceWritesTests
     [Fact]
     public async Task HoldingWithoutATransactionIsRefused()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         await using var context = TrackingContext.For(database.GetConnectionString());
 
         await Assert.ThrowsAsync<InvalidOperationException>(
@@ -34,7 +33,7 @@ public sealed class CustomerReferenceWritesTests
     [InlineData(IsolationLevel.Serializable)]
     public async Task HoldingInsideASnapshotTransactionIsRefused(IsolationLevel isolation)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         await using var context = TrackingContext.For(database.GetConnectionString());
         await using var transaction = await context.Database.BeginTransactionAsync(isolation, Ct);
 
@@ -46,7 +45,7 @@ public sealed class CustomerReferenceWritesTests
     [Fact]
     public async Task HoldingInReadCommittedReportsWhetherTheCustomerExists()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         var customer = Guid.CreateVersion7();
         await using var context = TrackingContext.For(database.GetConnectionString());
         await SeedCustomersAsync(context, (customer, true, null));
@@ -61,7 +60,7 @@ public sealed class CustomerReferenceWritesTests
     [Fact]
     public async Task HoldingAnInactiveCustomerIsRefusedUnlessMergesAreFollowed()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         var customer = Guid.CreateVersion7();
         await using var context = TrackingContext.For(database.GetConnectionString());
         await SeedCustomersAsync(context, (customer, false, null));
@@ -78,7 +77,7 @@ public sealed class CustomerReferenceWritesTests
     [Fact]
     public async Task HoldingAMergedCustomerHoldsOnlyItsSurvivor()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         var survivor = Guid.CreateVersion7();
         var merged = Guid.CreateVersion7();
         await using var context = TrackingContext.For(database.GetConnectionString());
@@ -95,7 +94,7 @@ public sealed class CustomerReferenceWritesTests
     [Fact]
     public async Task HoldingACustomerOfAChainOfMergesHoldsOnlyTheLastSurvivor()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         var last = Guid.CreateVersion7();
         var middle = Guid.CreateVersion7();
         var first = Guid.CreateVersion7();
@@ -115,7 +114,7 @@ public sealed class CustomerReferenceWritesTests
     [Fact]
     public async Task ACycleOfMergesIsRefusedInsteadOfLoopingForever()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         var a = Guid.CreateVersion7();
         var b = Guid.CreateVersion7();
         await using var context = TrackingContext.For(database.GetConnectionString());
@@ -246,16 +245,5 @@ public sealed class CustomerReferenceWritesTests
             modelBuilder.Entity<High>();
             modelBuilder.Entity<Unrelated>();
         }
-    }
-
-    private static async Task<PostgreSqlContainer> StartDatabaseAsync()
-    {
-        var database = new PostgreSqlBuilder("postgres:18-alpine")
-            .WithDatabase("qep")
-            .WithUsername("qep")
-            .WithPassword("qep-integration")
-            .Build();
-        await database.StartAsync(Ct);
-        return database;
     }
 }

@@ -59,13 +59,8 @@ internal static class ValkeyStartup
             attempts,
             ct);
 
-    /// <summary>
-    /// El núcleo, sin Docker, para probar el reintento y el volcado del log. El reporte de cada intento fallido sale por
-    /// <paramref name="onFailedAttempt"/> apenas ocurre (por defecto <see cref="Console.Error"/>, que queda en la salida de la
-    /// corrida): si un intento posterior tiene éxito, el reporte no se pierde, y es la única huella de un contenedor que se
-    /// tuvo que reemplazar.
-    /// </summary>
-    internal static async Task<T> StartAsync<T>(
+    /// <summary>El núcleo, sin Docker (<see cref="ContainerStartup"/>), con los mensajes del Valkey de prueba.</summary>
+    internal static Task<T> StartAsync<T>(
         Func<T> create,
         Func<T, CancellationToken, Task> start,
         Func<T, CancellationToken, Task> ready,
@@ -73,52 +68,11 @@ internal static class ValkeyStartup
         Func<T, ValueTask> dispose,
         int attempts,
         CancellationToken ct,
-        Action<string>? onFailedAttempt = null)
-    {
-        onFailedAttempt ??= Console.Error.WriteLine;
-        var report = new StringBuilder();
-        Exception? last = null;
-
-        for (var attempt = 1; attempt <= attempts; attempt++)
-        {
-            var container = create();
-            try
-            {
-                await start(container, ct);
-                await ready(container, ct);
-                return container;
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                await SafeDisposeAsync(container, dispose);
-                throw;
-            }
-            catch (Exception ex)
-            {
-                last = ex;
-                var attemptReport = new StringBuilder();
-                attemptReport.AppendLine(CultureInfo.InvariantCulture, $"--- Intento {attempt} de {attempts}: {ex.GetType().Name}: {ex.Message}");
-                try
-                {
-                    attemptReport.AppendLine(await readLogs(container));
-                }
-                catch (Exception logEx)
-                {
-                    attemptReport.AppendLine(CultureInfo.InvariantCulture, $"(no se pudo leer el log del contenedor: {logEx.Message})");
-                }
-
-                report.Append(attemptReport);
-                onFailedAttempt($"El Valkey de prueba falló en un intento de arranque:\n{attemptReport}");
-
-                await SafeDisposeAsync(container, dispose);
-            }
-        }
-
-        throw new InvalidOperationException(
-            $"El Valkey de prueba no quedó listo tras {attempts} intentos (tope de arranque por intento {AttemptTimeout.TotalSeconds:0} s, " +
-            $"más {HostReadyTimeout.TotalSeconds:0} s para responder desde el host).\n{report}",
-            last);
-    }
+        Action<string>? onFailedAttempt = null) =>
+        ContainerStartup.StartAsync(
+            "El Valkey de prueba",
+            $"tope de arranque por intento {AttemptTimeout.TotalSeconds:0} s, más {HostReadyTimeout.TotalSeconds:0} s para responder desde el host",
+            create, start, ready, readLogs, dispose, attempts, ct, onFailedAttempt);
 
     /// <summary>
     /// Tope de la espera de respuesta desde el host. Un reenvío de puertos sano responde en menos de un segundo, y 20 s
@@ -192,18 +146,6 @@ internal static class ValkeyStartup
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             throw new TimeoutException($"sin respuesta en {ProbeAttemptTimeout.TotalSeconds:0.#} s");
-        }
-    }
-
-    private static async Task SafeDisposeAsync<T>(T container, Func<T, ValueTask> dispose)
-    {
-        try
-        {
-            await dispose(container);
-        }
-        catch
-        {
-            // Soltar un contenedor que ya falló no debe tapar la causa original.
         }
     }
 }

@@ -4,7 +4,6 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Modules.Customers.Application;
 using Modules.Customers.Infrastructure.Persistence;
 using Npgsql;
-using Testcontainers.PostgreSql;
 
 namespace Bootstrapper.UnitTests;
 
@@ -18,7 +17,7 @@ namespace Bootstrapper.UnitTests;
 /// distinto una columna: eso lo cubre la gemela contra el esquema migrado,
 /// <c>CustomerMergeAcrossModulesApiTests.TheRealAdapterRunsAgainstTheMigratedSchema</c> (FC-09).
 /// </summary>
-public sealed class CustomerMergeReferencesTests
+public sealed class CustomerMergeReferencesTests(PostgresTestServer server) : IClassFixture<PostgresTestServer>
 {
     private static readonly Guid TenantId = Guid.CreateVersion7();
     private static readonly Guid OtherTenantId = Guid.CreateVersion7();
@@ -28,7 +27,7 @@ public sealed class CustomerMergeReferencesTests
     [Fact]
     public async Task EveryTableOfTheListMovesToTheSurvivor()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         await CreateReplicaTablesAsync(database);
         var (survivor, merged, other) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
 
@@ -51,7 +50,7 @@ public sealed class CustomerMergeReferencesTests
     [Fact]
     public async Task AnotherTenantsRowsStayPut()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         await CreateReplicaTablesAsync(database);
         var (survivor, merged) = (Guid.CreateVersion7(), Guid.CreateVersion7());
         await AddReferencesAsync(database, OtherTenantId, merged);
@@ -74,7 +73,7 @@ public sealed class CustomerMergeReferencesTests
     [Fact]
     public async Task ADraftOrScheduledAudienceSwapsTheMergedAndDropsTheRepeat()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         await CreateReplicaTablesAsync(database);
         var (survivor, merged, before, after) =
             (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
@@ -101,7 +100,7 @@ public sealed class CustomerMergeReferencesTests
     [InlineData("Failed")]
     public async Task ASendingOrCompletedCampaignKeepsItsAudience(string status)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         await CreateReplicaTablesAsync(database);
         var (survivor, merged) = (Guid.CreateVersion7(), Guid.CreateVersion7());
         var campaign = await AddCampaignAsync(database, TenantId, status, [survivor, merged]);
@@ -117,7 +116,7 @@ public sealed class CustomerMergeReferencesTests
     [Fact]
     public async Task CampaignRecipientsAreNeverTouched()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         await CreateReplicaTablesAsync(database);
         var (survivor, merged) = (Guid.CreateVersion7(), Guid.CreateVersion7());
         var campaign = await AddCampaignAsync(database, TenantId, "Completed", [survivor, merged]);
@@ -139,7 +138,7 @@ public sealed class CustomerMergeReferencesTests
     [Fact]
     public async Task CountsCountEachKindAndOnlyTheTenant()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         await CreateReplicaTablesAsync(database);
         var (merged, other, unrelated) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
         await AddRowAsync(database, "quotations.quotations", "client_id", TenantId, merged);
@@ -165,7 +164,7 @@ public sealed class CustomerMergeReferencesTests
     [Fact]
     public async Task DeletedQuotationsMoveButAreNotCounted()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         await CreateReplicaTablesAsync(database);
         var (survivor, merged) = (Guid.CreateVersion7(), Guid.CreateVersion7());
         await AddRowAsync(database, "quotations.quotations", "client_id", TenantId, merged);
@@ -189,7 +188,7 @@ public sealed class CustomerMergeReferencesTests
     [Fact]
     public async Task TheMoveRunsInsideTheCustomersTransaction()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         await CreateReplicaTablesAsync(database);
         var (survivor, merged) = (Guid.CreateVersion7(), Guid.CreateVersion7());
         await AddReferencesAsync(database, TenantId, merged);
@@ -215,7 +214,7 @@ public sealed class CustomerMergeReferencesTests
     [Fact]
     public async Task NoMergedIdsDoNothingWithoutQuerying()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         await CreateReplicaTablesAsync(database);
         var (survivor, merged) = (Guid.CreateVersion7(), Guid.CreateVersion7());
         await AddReferencesAsync(database, TenantId, merged);
@@ -241,7 +240,7 @@ public sealed class CustomerMergeReferencesTests
     [Fact]
     public async Task OnlyTheCampaignsVersionMoves()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         await CreateReplicaTablesAsync(database);
         var (survivor, merged) = (Guid.CreateVersion7(), Guid.CreateVersion7());
         await AddReferencesAsync(database, TenantId, merged);
@@ -263,7 +262,7 @@ public sealed class CustomerMergeReferencesTests
     [Fact]
     public async Task MergingMovesServicesAndChargesToTheSurvivorAndDropsTheDuplicateProfile()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         await CreateReplicaTablesAsync(database);
         var (withProfile, withoutProfile, mergedA, mergedB, mergedC) =
             (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
@@ -312,7 +311,7 @@ public sealed class CustomerMergeReferencesTests
     [Fact]
     public async Task AMergeMovesTheAppointmentsOfTheLoser()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         await CreateReplicaTablesAsync(database);
         var (survivor, merged, other) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
         foreach (var status in new[] { "Pending", "Confirmed", "Cancelled", "Completed", "NoShow" })
@@ -357,7 +356,7 @@ public sealed class CustomerMergeReferencesTests
         ("projects.projects", "customer_id"),
     ];
 
-    private static CustomersDbContext CustomersFor(PostgreSqlContainer database, CommandCounter? commands = null)
+    private static CustomersDbContext CustomersFor(TestDatabase database, CommandCounter? commands = null)
     {
         var options = new DbContextOptionsBuilder<CustomersDbContext>().UseNpgsql(database.GetConnectionString());
         if (commands is not null)
@@ -368,7 +367,7 @@ public sealed class CustomerMergeReferencesTests
         return new CustomersDbContext(options.Options);
     }
 
-    private static Task CreateReplicaTablesAsync(PostgreSqlContainer database) =>
+    private static Task CreateReplicaTablesAsync(TestDatabase database) =>
         ExecuteAsync(database, """
             CREATE SCHEMA quotations;
             CREATE SCHEMA pos;
@@ -412,7 +411,7 @@ public sealed class CustomerMergeReferencesTests
                 version integer NOT NULL DEFAULT 1);
             """);
 
-    private static async Task AddReferencesAsync(PostgreSqlContainer database, Guid tenantId, Guid customerId)
+    private static async Task AddReferencesAsync(TestDatabase database, Guid tenantId, Guid customerId)
     {
         foreach (var (table, column) in ReferenceColumns)
         {
@@ -421,7 +420,7 @@ public sealed class CustomerMergeReferencesTests
     }
 
     // Tabla y columna son constantes de esta clase, nunca entrada: por eso van interpolados.
-    private static Task AddRowAsync(PostgreSqlContainer database, string table, string column, Guid tenantId, Guid customerId) =>
+    private static Task AddRowAsync(TestDatabase database, string table, string column, Guid tenantId, Guid customerId) =>
         ExecuteAsync(
             database,
             $"INSERT INTO {table} (tenant_id, {column}) VALUES (@tenant, @customer)",
@@ -429,7 +428,7 @@ public sealed class CustomerMergeReferencesTests
             ("customer", customerId));
 
     private static Task AddProfileAsync(
-        PostgreSqlContainer database, Guid tenantId, Guid customerId, Guid assigneeMemberId, int minutesFromNow) =>
+        TestDatabase database, Guid tenantId, Guid customerId, Guid assigneeMemberId, int minutesFromNow) =>
         ExecuteAsync(
             database,
             """
@@ -441,7 +440,7 @@ public sealed class CustomerMergeReferencesTests
             ("assignee", assigneeMemberId),
             ("minutes", minutesFromNow));
 
-    private static async Task<(Guid CustomerId, Guid AssigneeMemberId)[]> ProfilesAsync(PostgreSqlContainer database, Guid tenantId)
+    private static async Task<(Guid CustomerId, Guid AssigneeMemberId)[]> ProfilesAsync(TestDatabase database, Guid tenantId)
     {
         await using var connection = new NpgsqlConnection(database.GetConnectionString());
         await connection.OpenAsync(TestContext.Current.CancellationToken);
@@ -458,7 +457,7 @@ public sealed class CustomerMergeReferencesTests
         return [.. rows];
     }
 
-    private static async Task<Guid> AddCampaignAsync(PostgreSqlContainer database, Guid tenantId, string status, Guid[] audience)
+    private static async Task<Guid> AddCampaignAsync(TestDatabase database, Guid tenantId, string status, Guid[] audience)
     {
         var id = Guid.CreateVersion7();
         await ExecuteAsync(
@@ -473,14 +472,14 @@ public sealed class CustomerMergeReferencesTests
 
     // La audiencia se compara en orden: el UPDATE conserva la primera aparición de cada uno.
     private static async Task AssertCampaignAsync(
-        PostgreSqlContainer database, Guid campaignId, Guid[] expectedAudience, int expectedVersion)
+        TestDatabase database, Guid campaignId, Guid[] expectedAudience, int expectedVersion)
     {
         var (audience, version) = await CampaignAsync(database, campaignId);
         Assert.Equal(expectedAudience, audience);
         Assert.Equal(expectedVersion, version);
     }
 
-    private static async Task<(Guid[] Audience, int Version)> CampaignAsync(PostgreSqlContainer database, Guid campaignId)
+    private static async Task<(Guid[] Audience, int Version)> CampaignAsync(TestDatabase database, Guid campaignId)
     {
         await using var connection = new NpgsqlConnection(database.GetConnectionString());
         await connection.OpenAsync(TestContext.Current.CancellationToken);
@@ -492,7 +491,7 @@ public sealed class CustomerMergeReferencesTests
         return (reader.GetFieldValue<Guid[]>(0), reader.GetInt32(1));
     }
 
-    private static async Task<Guid[]> CustomerIdsAsync(PostgreSqlContainer database, string table, string column, Guid tenantId)
+    private static async Task<Guid[]> CustomerIdsAsync(TestDatabase database, string table, string column, Guid tenantId)
     {
         await using var connection = new NpgsqlConnection(database.GetConnectionString());
         await connection.OpenAsync(TestContext.Current.CancellationToken);
@@ -508,7 +507,7 @@ public sealed class CustomerMergeReferencesTests
         return [.. ids];
     }
 
-    private static async Task<T[]> ScalarsAsync<T>(PostgreSqlContainer database, string sql)
+    private static async Task<T[]> ScalarsAsync<T>(TestDatabase database, string sql)
     {
         await using var connection = new NpgsqlConnection(database.GetConnectionString());
         await connection.OpenAsync(TestContext.Current.CancellationToken);
@@ -523,7 +522,7 @@ public sealed class CustomerMergeReferencesTests
         return [.. values];
     }
 
-    private static async Task ExecuteAsync(PostgreSqlContainer database, string sql, params (string Name, object Value)[] parameters)
+    private static async Task ExecuteAsync(TestDatabase database, string sql, params (string Name, object Value)[] parameters)
     {
         await using var connection = new NpgsqlConnection(database.GetConnectionString());
         await connection.OpenAsync(TestContext.Current.CancellationToken);
@@ -534,17 +533,6 @@ public sealed class CustomerMergeReferencesTests
         }
 
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
-    }
-
-    private static async Task<PostgreSqlContainer> StartDatabaseAsync()
-    {
-        var database = new PostgreSqlBuilder("postgres:18-alpine")
-            .WithDatabase("qep")
-            .WithUsername("qep")
-            .WithPassword("qep-integration")
-            .Build();
-        await database.StartAsync(TestContext.Current.CancellationToken);
-        return database;
     }
 
     /// <summary>Cuenta cada comando que el contexto manda a la base, de cualquier clase.</summary>

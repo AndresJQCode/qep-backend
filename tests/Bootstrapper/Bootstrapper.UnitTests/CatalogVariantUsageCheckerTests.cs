@@ -1,7 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Catalog.Infrastructure.Persistence;
 using Npgsql;
-using Testcontainers.PostgreSql;
 
 namespace Bootstrapper.UnitTests;
 
@@ -17,7 +16,7 @@ namespace Bootstrapper.UnitTests;
 /// una columna: eso lo cubren las gemelas contra el esquema migrado,
 /// <c>VariantLinesMigrationTests</c> (Quotations) y <c>SaleLinesVariantMigrationTests</c> (Pos).
 /// </summary>
-public sealed class CatalogVariantUsageCheckerTests
+public sealed class CatalogVariantUsageCheckerTests(PostgresTestServer server) : IClassFixture<PostgresTestServer>
 {
     private static readonly Guid TenantId = Guid.CreateVersion7();
     private static readonly Guid OtherTenantId = Guid.CreateVersion7();
@@ -27,7 +26,7 @@ public sealed class CatalogVariantUsageCheckerTests
     [Fact]
     public async Task CheckerFindsVariantUsedByQuotationOrderAndSaleLine()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         await CreateLineTablesAsync(database);
 
         var quoted = Guid.CreateVersion7();
@@ -54,7 +53,7 @@ public sealed class CatalogVariantUsageCheckerTests
     [Fact]
     public async Task ALineOfADeletedQuotationDoesNotCountAsUse()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         await CreateLineTablesAsync(database);
         var onlyDeleted = Guid.CreateVersion7();
         var alsoLive = Guid.CreateVersion7();
@@ -78,7 +77,7 @@ public sealed class CatalogVariantUsageCheckerTests
     [Fact]
     public async Task CheckerFindsVariantUsedOnlyByAWmsMovementOrBalance()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         await CreateLineTablesAsync(database);
 
         var moved = Guid.CreateVersion7();
@@ -105,7 +104,7 @@ public sealed class CatalogVariantUsageCheckerTests
     [Fact]
     public async Task CheckerFindsVariantUsedOnlyByAnOpenAdjustmentLineOrALot()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         await CreateLineTablesAsync(database);
 
         var proposed = Guid.CreateVersion7();
@@ -140,7 +139,7 @@ public sealed class CatalogVariantUsageCheckerTests
     [Fact]
     public async Task CheckerFindsVariantUsedOnlyByAnOpenTaskLine()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         await CreateLineTablesAsync(database);
 
         var planned = Guid.CreateVersion7();
@@ -178,7 +177,7 @@ public sealed class CatalogVariantUsageCheckerTests
     [Fact]
     public async Task AnOpenIncidentWithTheVariantCountsAsUse()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         await CreateLineTablesAsync(database);
 
         var open = Guid.CreateVersion7();
@@ -198,7 +197,7 @@ public sealed class CatalogVariantUsageCheckerTests
     [Fact]
     public async Task AResolvedOrRejectedIncidentDoesNot()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         await CreateLineTablesAsync(database);
 
         var resolved = Guid.CreateVersion7();
@@ -217,7 +216,7 @@ public sealed class CatalogVariantUsageCheckerTests
     [Fact]
     public async Task ALineOfALiveOutboundOrderCountsAsUseAndACancelledOneDoesNot()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         await CreateLineTablesAsync(database);
 
         var live = Guid.CreateVersion7();
@@ -240,7 +239,7 @@ public sealed class CatalogVariantUsageCheckerTests
     [Fact]
     public async Task WmsCheckIgnoresQuotationOrderAndSaleLines()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         await CreateLineTablesAsync(database);
 
         var quoted = Guid.CreateVersion7();
@@ -264,7 +263,7 @@ public sealed class CatalogVariantUsageCheckerTests
     [Fact]
     public async Task WmsCheckFindsEveryWmsTable()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         await CreateLineTablesAsync(database);
 
         var movement = Guid.CreateVersion7();
@@ -311,7 +310,7 @@ public sealed class CatalogVariantUsageCheckerTests
     [Fact]
     public async Task WmsCheckWithNoVariantsGivesNothingWithoutQuerying()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
 
         await using var catalog = CatalogFor(database);
         var used = await new CatalogVariantUsageChecker(catalog).FindUsedByWmsAsync(
@@ -324,7 +323,7 @@ public sealed class CatalogVariantUsageCheckerTests
     [Fact]
     public async Task NoVariantsGiveNothingWithoutQuerying()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
 
         await using var catalog = CatalogFor(database);
         var used = await new CatalogVariantUsageChecker(catalog).FindUsedAsync(
@@ -339,7 +338,7 @@ public sealed class CatalogVariantUsageCheckerTests
     [Fact]
     public async Task TheCheckRunsInsideTheCatalogTransaction()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         await CreateLineTablesAsync(database);
         var variant = Guid.CreateVersion7();
         var saleId = Guid.CreateVersion7();
@@ -359,12 +358,12 @@ public sealed class CatalogVariantUsageCheckerTests
         Assert.Contains(variant, used);
     }
 
-    private static CatalogDbContext CatalogFor(PostgreSqlContainer database) =>
+    private static CatalogDbContext CatalogFor(TestDatabase database) =>
         new(new DbContextOptionsBuilder<CatalogDbContext>()
             .UseNpgsql(database.GetConnectionString())
             .Options);
 
-    private static async Task CreateLineTablesAsync(PostgreSqlContainer database) =>
+    private static async Task CreateLineTablesAsync(TestDatabase database) =>
         await ExecuteAsync(database, """
             CREATE SCHEMA quotations;
             CREATE SCHEMA pos;
@@ -389,7 +388,7 @@ public sealed class CatalogVariantUsageCheckerTests
             """);
 
     private static async Task AddOutboundLineAsync(
-        PostgreSqlContainer database, Guid tenantId, string status, string lineStatus, Guid variantId)
+        TestDatabase database, Guid tenantId, string status, string lineStatus, Guid variantId)
     {
         var order = Guid.CreateVersion7();
         await ExecuteAsync(database, $"""
@@ -398,11 +397,11 @@ public sealed class CatalogVariantUsageCheckerTests
             """);
     }
 
-    private static Task AddIncidentAsync(PostgreSqlContainer database, Guid tenantId, string status, Guid variantId) =>
+    private static Task AddIncidentAsync(TestDatabase database, Guid tenantId, string status, Guid variantId) =>
         ExecuteAsync(database, $"INSERT INTO wms.incidents (tenant_id, variant_id, status) VALUES ('{tenantId}', '{variantId}', '{status}');");
 
     private static async Task AddTaskLineAsync(
-        PostgreSqlContainer database, Guid tenantId, string status, string lineStatus, Guid variantId)
+        TestDatabase database, Guid tenantId, string status, string lineStatus, Guid variantId)
     {
         var task = Guid.CreateVersion7();
         await ExecuteAsync(database, $"""
@@ -411,16 +410,16 @@ public sealed class CatalogVariantUsageCheckerTests
             """);
     }
 
-    private static Task AddQuotationLineAsync(PostgreSqlContainer database, Guid tenantId, Guid variantId) =>
+    private static Task AddQuotationLineAsync(TestDatabase database, Guid tenantId, Guid variantId) =>
         AddLineAsync(database, "quotations.quotations", "quotations.quotation_items", "quotation_id", tenantId, variantId);
 
-    private static Task AddOrderLineAsync(PostgreSqlContainer database, Guid tenantId, Guid variantId) =>
+    private static Task AddOrderLineAsync(TestDatabase database, Guid tenantId, Guid variantId) =>
         AddLineAsync(database, "quotations.orders", "quotations.order_items", "order_id", tenantId, variantId);
 
-    private static Task AddSaleLineAsync(PostgreSqlContainer database, Guid tenantId, Guid variantId) =>
+    private static Task AddSaleLineAsync(TestDatabase database, Guid tenantId, Guid variantId) =>
         AddLineAsync(database, "pos.sales", "pos.sale_lines", "sale_id", tenantId, variantId);
 
-    private static async Task AddAdjustmentLineAsync(PostgreSqlContainer database, Guid tenantId, string status, Guid variantId)
+    private static async Task AddAdjustmentLineAsync(TestDatabase database, Guid tenantId, string status, Guid variantId)
     {
         var adjustment = Guid.CreateVersion7();
         await ExecuteAsync(database, $"""
@@ -431,7 +430,7 @@ public sealed class CatalogVariantUsageCheckerTests
 
     // Los nombres de tabla son constantes de esta clase, nunca entrada: por eso van interpolados.
     private static async Task AddLineAsync(
-        PostgreSqlContainer database, string documents, string lines, string documentColumn, Guid tenantId, Guid variantId)
+        TestDatabase database, string documents, string lines, string documentColumn, Guid tenantId, Guid variantId)
     {
         await using var connection = new NpgsqlConnection(database.GetConnectionString());
         await connection.OpenAsync(TestContext.Current.CancellationToken);
@@ -447,22 +446,11 @@ public sealed class CatalogVariantUsageCheckerTests
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
     }
 
-    private static async Task ExecuteAsync(PostgreSqlContainer database, string sql)
+    private static async Task ExecuteAsync(TestDatabase database, string sql)
     {
         await using var connection = new NpgsqlConnection(database.GetConnectionString());
         await connection.OpenAsync(TestContext.Current.CancellationToken);
         await using var command = new NpgsqlCommand(sql, connection);
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
-    }
-
-    private static async Task<PostgreSqlContainer> StartDatabaseAsync()
-    {
-        var database = new PostgreSqlBuilder("postgres:18-alpine")
-            .WithDatabase("qep")
-            .WithUsername("qep")
-            .WithPassword("qep-integration")
-            .Build();
-        await database.StartAsync(TestContext.Current.CancellationToken);
-        return database;
     }
 }
