@@ -31,16 +31,19 @@ internal sealed class OrderRepository(QuotationsDbContext dbContext) : IOrderRep
             .Include(order => order.Parties)
             .AsSplitQuery();
 
+    // Tarjeta 606: lo eliminado (borrado lógico) no sale en ninguna lectura que lo muestre.
+    private IQueryable<Order> Live => dbContext.Orders.Where(order => order.DeletedAt == null);
+
     public Task<Order?> FindByQuotationIdAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
-        WithAggregate(dbContext.Orders)
+        WithAggregate(Live)
             .SingleOrDefaultAsync(
                 order => order.TenantId == tenantId && order.QuotationId == quotationId,
                 cancellationToken);
 
     public Task<Order?> FindUntrackedByIdAsync(
         Guid tenantId, OrderId orderId, CancellationToken cancellationToken) =>
-        WithAggregate(dbContext.Orders.AsNoTracking())
+        WithAggregate(Live.AsNoTracking())
             .SingleOrDefaultAsync(
                 order => order.TenantId == tenantId && order.Id == orderId,
                 cancellationToken);
@@ -56,7 +59,7 @@ internal sealed class OrderRepository(QuotationsDbContext dbContext) : IOrderRep
         }
 
         var ids = quotationIds.Select(id => (QuotationId?)id).ToArray();
-        var orders = await dbContext.Orders
+        var orders = await Live
             .AsNoTracking()
             .Where(order => order.TenantId == tenantId && order.QuotationId != null && ids.Contains(order.QuotationId))
             .ToListAsync(cancellationToken);
@@ -171,7 +174,7 @@ internal sealed class OrderRepository(QuotationsDbContext dbContext) : IOrderRep
 
     public Task<Order?> FindByIdAsync(
         Guid tenantId, OrderId orderId, CancellationToken cancellationToken) =>
-        WithAggregate(dbContext.Orders)
+        WithAggregate(Live)
             .SingleOrDefaultAsync(
                 order => order.TenantId == tenantId && order.Id == orderId,
                 cancellationToken);
@@ -389,7 +392,7 @@ internal sealed class OrderRepository(QuotationsDbContext dbContext) : IOrderRep
         OrderSource? source,
         QuotationKind? kind)
     {
-        var orders = dbContext.Orders
+        var orders = Live
             .AsNoTracking()
             .Where(order => order.TenantId == tenantId);
         // Spec 2026-11-26 §6.6: sin valor salen los dos tipos.

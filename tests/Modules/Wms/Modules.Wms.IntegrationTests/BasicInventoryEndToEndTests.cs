@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using BuildingBlocks.Infrastructure.Messaging;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Quotations.Application;
 using Modules.Tenancy.Domain;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
@@ -454,6 +455,30 @@ public sealed class BasicInventoryEndToEndTests
 
             Assert.Equal("Released", await StateAsync(world, "Order", order));
             Assert.Equal("Released:3", await ReservationsAsync(world, order));
+        }
+        finally
+        {
+            await DisposeAsync(world);
+        }
+    }
+
+    // Tarjeta 606 (DP-2): una reserva abierta sola no bloquea la eliminación del pedido.
+    [Fact]
+    public async Task AReservedOrderDoesNotBlockItsDeletion()
+    {
+        var world = await OpenWorldAsync();
+        try
+        {
+            var variant = await VariantAsync(world, "DEL1");
+            var order = Guid.CreateVersion7();
+            await OrderEventAsync(world, "created", order, 1, [Line(variant, 3)]);
+            await DrainAsync(world);
+            Assert.Equal("Reserved", await StateAsync(world, "Order", order));
+
+            await using var scope = world.Factory.Services.CreateAsyncScope();
+            var blockers = scope.ServiceProvider.GetRequiredService<IOrderDeletionBlockers>();
+
+            Assert.False(await blockers.AnyAsync(Tenant, order, Ct));
         }
         finally
         {
