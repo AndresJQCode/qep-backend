@@ -7987,7 +7987,9 @@ válido:* existe en la empresa y no está archivado, o se cotizó en este proyec
 archivado nuevo sin cotizar dan el mismo código y no se distinguen.
 
 **Dos a la vez.** Con fila, el token de `version` da `412`. En el primer guardado las dos peticiones traen `If-Match: "0"` e insertan: la segunda choca
-con una de las dos llaves primarias y `ProjectsUnitOfWork` la traduce **por nombre de índice** a `412 concurrency.conflict`.
+con la llave primaria de los ajustes (`PK_project_billing_settings`: con la llave foránea del equipo EF inserta primero el padre, y
+`TwoFirstSavesAtOnceLeaveOneAndTheOtherIs412` lo comprueba) y `ProjectsUnitOfWork` la traduce **por nombre de índice** a `412 concurrency.conflict`.
+La llave primaria del equipo se traduce igual, como red de seguridad.
 
 *Rollout:* durante el despliegue un pod anterior responde `version: 0` en `GET …/billing`; el peor caso es un `412` que pide recargar. Pendiente para las
 rebanadas 8 y 9: la tarifa de la configuración no tiene moneda, así que en un proyecto cotizado en dólares un rol no cotizado tomaría una cifra pensada

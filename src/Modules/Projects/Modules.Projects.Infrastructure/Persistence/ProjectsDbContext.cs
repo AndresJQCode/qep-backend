@@ -52,7 +52,7 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
     /// <summary>La llave primaria de los ajustes de cobro (tarjeta 645): dos primeros guardados a la vez del mismo proyecto chocan aquí y son 412.</summary>
     internal const string BillingSettingsPrimaryKey = "PK_project_billing_settings";
 
-    /// <summary>La llave primaria del equipo: EF puede mandar la fila hija antes que la de los ajustes, y el choque asoma aquí y no en la anterior.</summary>
+    /// <summary>La llave primaria del equipo: red de seguridad. Con la llave foránea a los ajustes EF inserta primero el padre, así que el choque del primer guardado sale por la anterior.</summary>
     internal const string TeamMemberPrimaryKey = "PK_project_team_members";
 
     public DbSet<ProjectRole> Roles => Set<ProjectRole>();

@@ -99,7 +99,8 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   endpoint. El equipo y su `version` viven en `ProjectBillingSettings`, **no en `Project`**: guardar el equipo no choca con quien mueve historias, y la
   rebanada 9 suma ahí sus columnas con la misma versión (`GET …/billing` devuelve la real; sin fila, 0). `member_id` y `role_id` son referencias blandas,
   sin llave foránea (el purgador borra los roles primero y los roles sólo se archivan); `ProjectsTenantDataPurger` y `ProjectsUserReferenceProbe` conocen
-  las dos tablas. El primer guardado a la vez lo separan las llaves primarias y `ProjectsUnitOfWork` las traduce por **nombre de índice** a 412: no lo
+  las dos tablas. El primer guardado a la vez lo separa la llave primaria de los ajustes (`PK_project_billing_settings`: con la llave foránea del equipo EF
+  inserta primero el padre; la del equipo queda traducida como red de seguridad) y `ProjectsUnitOfWork` la traduce por **nombre de índice** a 412: no lo
   captures en Application ni por `SqlState`.
 
 - **El tipo de servicio de una historia es obligatorio al crearla en todo proyecto, y `null` en el `PUT` no completa ni borra** (spec `2026-12-22-blank-story-service-type-643-design.md`, tarjeta 643).

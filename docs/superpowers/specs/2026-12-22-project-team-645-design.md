@@ -117,9 +117,10 @@ cambia, sube `Version` **una** vez y `UpdatedAt`. El primer guardado deja la ver
 **La versión.** Sin fila vale 0, la convención `IfMatchZero` que `GET …/billing` ya anuncia. `GetProjectBillingHandler` pasa a devolver la real.
 No toca `Project.Version`: guardar el equipo no choca con quien mueve historias. Se puede con el proyecto pausado, como cobrar.
 
-**Dos a la vez.** Con fila, el token de concurrencia da 412. En el primer guardado las dos insertan con `If-Match: "0"`; la segunda choca con una de
-las dos llaves primarias y `ProjectsUnitOfWork` la traduce **por nombre de índice** a 412 `concurrency.conflict`. Van las dos constantes porque EF puede
-mandar la fila hija antes.
+**Dos a la vez.** Con fila, el token de concurrencia da 412. En el primer guardado las dos insertan con `If-Match: "0"`; la segunda choca con la
+llave primaria de los ajustes (`PK_project_billing_settings`) y `ProjectsUnitOfWork` la traduce **por nombre de índice** a 412 `concurrency.conflict`.
+Con la llave foránea entre las dos tablas EF inserta primero el padre (comprobado en la prueba de carrera, que afirma el nombre de la restricción); la
+constante de la llave primaria del equipo se queda como red de seguridad.
 
 ### El `PUT`
 

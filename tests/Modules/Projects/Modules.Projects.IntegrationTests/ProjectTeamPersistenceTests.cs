@@ -2,6 +2,7 @@ using BuildingBlocks.Application;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Projects.Application;
 using Modules.Projects.Domain;
+using Npgsql;
 using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
 
 namespace Modules.Projects.IntegrationTests;
@@ -111,6 +112,28 @@ public sealed class ProjectTeamPersistenceTests
     }
 
     [Fact]
+    public async Task TheVersionAloneIsZeroWithoutRowTheRealOneWithRowAndZeroForAnotherTenant()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var project = await SaveNewProjectAsync(factory);
+        var ct = TestContext.Current.CancellationToken;
+
+        await using (var before = factory.Services.CreateAsyncScope())
+        {
+            var repository = before.ServiceProvider.GetRequiredService<IProjectBillingSettingsRepository>();
+            Assert.Equal(0, await repository.FindVersionAsync(Tenant, project.Id, ct));
+        }
+
+        await SaveSettingsAsync(factory, project.Id, new ProjectTeamAssignment(Walter, RoleX));
+        await using var after = factory.Services.CreateAsyncScope();
+        var reread = after.ServiceProvider.GetRequiredService<IProjectBillingSettingsRepository>();
+        Assert.Equal(1, await reread.FindVersionAsync(Tenant, project.Id, ct));
+        Assert.Equal(0, await reread.FindVersionAsync(Guid.Parse(OtherTenantId), project.Id, ct));
+    }
+
+    [Fact]
     public async Task TwoFirstSavesAtOnceLeaveOneAndTheOtherIs412()
     {
         var (database, factory) = await OpenAsync();
@@ -131,6 +154,9 @@ public sealed class ProjectTeamPersistenceTests
             () => second.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken));
 
         Assert.Equal("concurrency.conflict", conflict.Code);
+        // Con la llave foránea entre las dos tablas EF inserta primero los ajustes (el padre): el choque sale por su llave primaria.
+        var postgres = Assert.IsType<PostgresException>(conflict.InnerException?.InnerException);
+        Assert.Equal("PK_project_billing_settings", postgres.ConstraintName);
         await using var reread = factory.Services.CreateAsyncScope();
         var stored = await reread.ServiceProvider.GetRequiredService<IProjectBillingSettingsRepository>()
             .FindAsync(Tenant, project.Id, TestContext.Current.CancellationToken);

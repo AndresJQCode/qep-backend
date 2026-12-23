@@ -151,8 +151,8 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
                 exception);
         }
         // Dos primeros guardados a la vez del equipo del mismo proyecto (tarjeta 645, ambos con If-Match "0"): sin fila todavía no hay token de
-        // versión que los separe, así que lo hace la llave primaria. Van las dos porque EF puede mandar la fila hija antes que la de los ajustes y
-        // el choque asoma en cualquiera. Con la fila ya creada, lo separa el token de concurrencia (DbUpdateConcurrencyException, arriba).
+        // versión que los separe, así que lo hace la llave primaria. Con la llave foránea EF inserta primero el padre y el choque sale por la de los
+        // ajustes; la del equipo va como red de seguridad. Con la fila ya creada, lo separa el token de concurrencia (DbUpdateConcurrencyException, arriba).
         catch (DbUpdateException exception) when (
             IsUniqueViolationOf(exception, ProjectsDbContext.BillingSettingsPrimaryKey) ||
             IsUniqueViolationOf(exception, ProjectsDbContext.TeamMemberPrimaryKey))
