@@ -42,8 +42,8 @@ public sealed record PeriodicWorkerEntry(string TypeFullName, GuardAnswer Deleti
 /// del cronómetro nació sin revisar si Proyectos estaba prendido, tarjeta iO8f9mKp). Lo exige <c>PeriodicWorkerGuardInventoryTests</c>: un
 /// periódico nuevo sin entrada rompe la prueba, y quien lo agrega contesta las dos preguntas en el mismo commit.
 /// <para>Un worker de cola descubre el tenant al reclamar la fila y su procesador ya pregunta ahí; meterlo en <c>TenantSweep</c> cambiaría
-/// reclamos y transacciones. Por eso <see cref="GuardKind.AppliedBy"/> nombra al tipo que pregunta. Las brechas
-/// (<see cref="GuardKind.Gap"/>) no se arreglan en la tarjeta 594: cada una va a una tarjeta aparte.</para>
+/// reclamos y transacciones. Por eso <see cref="GuardKind.AppliedBy"/> nombra al tipo que pregunta. Las brechas que dejó la tarjeta 594 las
+/// cerró la 623; una brecha nueva (<see cref="GuardKind.Gap"/>) va con su tarjeta y entra en <see cref="FrozenGaps"/>.</para>
 /// </summary>
 public static class PeriodicWorkerGuardInventory
 {
@@ -53,12 +53,6 @@ public static class PeriodicWorkerGuardInventory
 
     private const string Retention =
         "Retención: un DELETE o UPDATE por fecha sobre filas viejas; correr sobre una empresa con la eliminación pedida no escribe nada nuevo de ella.";
-
-    private const string GapCard =
-        "Brecha conocida del inventario de la tarjeta 594 («Brechas de guardas»); no se arregla en esa rama: tarjeta aparte, https://trello.com/c/CGTXq0f5 .";
-
-    private const string UndecidedCard =
-        "Sin guarda de módulo y sin una regla escrita que diga si hace falta (inventario de la tarjeta 594); se resuelve en una tarjeta de deuda, https://trello.com/c/CGTXq0f5 .";
 
     // Verificado contra el código el 2026-12-22, rama chore/periodic-workers-common-594 (45 periódicos). Los cinco que recorren tenants uno
     // a uno (Hr, Loans, ServiceContracts, Projects y Support) pasan a TenantSweep al migrarse.
