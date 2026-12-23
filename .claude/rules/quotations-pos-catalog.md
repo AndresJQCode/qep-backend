@@ -270,7 +270,7 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   Las tarifas se congelan en el primer guardado de precio y el detalle las lee de ahí: cambiar la del rol en Configuración no mueve la cotización
   (`ARoleRateChangedInSettingsDoesNotMoveTheQuotation`). La columna es aditiva y nula, y el `project_plan` de una rebanada anterior queda
   intacto (`ThePricingMigrationOnlyAddsANullableColumn`). La base de cada hito sale de lo que falta por asignar y el último toma el resto;
-  el IVA del documento sin opcionales se reparte en centavos por mayor residuo (`CentDistribution.Distribute` (de BuildingBlocks.Domain, tarjeta 655), pesos = IVA sin redondear)
+  el IVA del documento sin opcionales se reparte en centavos por mayor residuo (`CentDistribution.Distribute`, de BuildingBlocks.Domain desde la tarjeta 655; pesos = IVA sin redondear)
   entre los hitos y el soporte con precio: ninguno queda negativo y `Σ hitos + soporte == IVA del documento`. **Nunca** tapar el último con
   `Math.Max(0, …)` (rompe esa suma) ni calcularlo con la mezcla del documento entero (1.855.294 en vez de 760.000 + 570.000). Una opcional
   aceptada se lleva `DocumentTax(con aceptadas) − IVA₀` y no mueve los demás. Lo amarran `TheVatOfTheLastMilestoneIsNeverNegative`,

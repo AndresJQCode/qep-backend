@@ -7312,7 +7312,7 @@ cliente. Todo es de `projects.manage` (la política de la ruta más `ProjectQuot
 - **Plan de pagos** (`Fixed`): los porcentajes van sobre el total sin opcionales y sin soporte; el último por porcentaje absorbe una diferencia
   que no pase de 0,01 % del total por cada hito de porcentaje (si no, `validation.failed` en `milestones`). La base de cada hito sale de lo que
   falta por asignar: los de monto atados a una fase toman la mezcla de tasas de esa fase, los demás la de lo que queda, y el último toma el
-  resto. El IVA del documento sin opcionales se reparte en centavos por mayor residuo (`ProjectPricingMath.Distribute`) entre los hitos y el
+  resto. El IVA del documento sin opcionales se reparte en centavos por mayor residuo (`CentDistribution.Distribute`) entre los hitos y el
   soporte con precio, en proporción a su IVA sin redondear: ninguna parte es negativa y `Σ hitos + soporte == IVA del documento`. «Lista»
   revalida el plan (`MilestonesInvalid`, un solo hueco). El soporte con valor agrega su propio hito al cierre (`pricing.support.milestone`, no en
   `milestones[]`); una fase opcional aceptada agrega el suyo sin mover los demás. En `Executed` sólo cabe un anticipo `Approval`.
@@ -7906,7 +7906,7 @@ cobro `Paid` del hito con disparador `Approval`) se descuenta de los cobros por 
 borrador manual y en el del corte mensual.
 
 **Cómo se descuenta.** Del cobro se quita `min(saldo, trabajo incluido)`, así que nunca queda negativo. El descuento se reparte en centavos entre
-las bases gravadas y la exenta en proporción a su valor (`CentDistribution.Distribute`) y el IVA se calcula sobre lo que queda. `charge.base`,
+los tipos de servicio en proporción a lo que suma cada uno (`CentDistribution.Distribute`) y el IVA de cada uno se calcula sobre lo que le queda. `charge.base`,
 `taxableBase`, `exemptBase`, `taxAmount`, `total` y `taxes[]` son **después** del descuento; `lines[].value` y `phases[]` siguen mostrando el
 trabajo sin descontar, así que la suma de `thisCharge` es `charge.base + advance.appliedHere`. Un cobro cubierto entero queda en 0 y se confirma
 igual, porque así consume sus horas.
@@ -7935,7 +7935,8 @@ una de las dos y la otra recibe `412`. Por eso, después de confirmar, quien ten
 
 **Migración `AddProjectChargeAdvance`:** aditiva, su `Up` sólo agrega `advance_applied` (`numeric(18,2)`, `0` por defecto) y `advance_charge_id`
 (nula, sin llave foránea) a `projects.project_charges`; no borra ni toca filas. Durante el despliegue un pod viejo muestra y confirma el borrador
-sin descontar (el saldo queda para el siguiente cobro) y deja quitar el pago de un anticipo en uso; volver a registrar el pago lo corrige.
+sin descontar (el saldo queda para el siguiente cobro) y deja quitar el pago de un anticipo en uso. Mientras ese anticipo quede sin pago, `balance` sale
+negativo y los pods nuevos dejan quitarle la factura y anularlo; volver a registrar el pago lo corrige.
 
 #### Factura a mano y pago (tarjeta 635)
 
