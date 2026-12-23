@@ -1,3 +1,5 @@
+using BuildingBlocks.Domain.Pricing;
+
 namespace Modules.Quotations.Domain;
 
 /// <summary>
@@ -87,7 +89,7 @@ public static class ProjectPlanPricer
         var withoutValue = items.Count(item => values[item.Id] is null);
         if (withoutValue == items.Count)
         {
-            var parts = ProjectPricingMath.Distribute(price.Value, [.. items.Select(item => ProjectPricingMath.SuggestedOf(item, rates))]);
+            var parts = CentDistribution.Distribute(price.Value, [.. items.Select(item => ProjectPricingMath.SuggestedOf(item, rates))]);
             for (var index = 0; index < items.Count; index++)
             {
                 values[items[index].Id] = parts[index];

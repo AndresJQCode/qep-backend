@@ -144,7 +144,7 @@ public sealed class ProjectAdvanceHandlerTests
         Assert.Equal(project.Version, moved.Version);
 
         // Quitar el pago vuelve a bloquear sin otro paso.
-        charge.RemovePayment(Now.AddMinutes(1));
+        charge.RemovePayment(advanceInUse: false, Now.AddMinutes(1));
         var second = project.Stories[1];
         var blocked = await Assert.ThrowsAsync<ProjectsDomainException>(() => MoveToInProgressAsync(project, second));
         Assert.Equal("projects.project.advance_unpaid", blocked.Code);
@@ -279,7 +279,7 @@ public sealed class ProjectAdvanceHandlerTests
         var project = ProjectFromQuotation();
         await WaiveAsync(project.Id);
         var charge = PayAdvance(project);
-        charge.RemovePayment(Now.AddMinutes(1));
+        charge.RemovePayment(advanceInUse: false, Now.AddMinutes(1));
 
         await MoveToInProgressAsync(project, project.Stories[0]);
 

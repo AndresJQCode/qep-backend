@@ -1,7 +1,10 @@
+using Modules.Projects.Domain;
+
 namespace Modules.Projects.Application;
 
 // Backend for frontend: el motivo de cada decisión discutible va acá, porque desde el servidor no se ve la pantalla que la obligó.
 // Spec 2026-12-22 (tarjeta 631). Dinero antes de IVA, salvo TaxAmount y Total.
+// Desde la tarjeta 655 los montos de un cobro por horas vienen después de descontar el anticipo.
 
 /// <summary>
 /// El plan de cobro de un proyecto, lo que la pestaña Cobros dibuja. <c>BillingMode</c> viaja por nombre (<c>Fixed</c>, <c>Executed</c>).
@@ -18,7 +21,7 @@ namespace Modules.Projects.Application;
 /// <c>CreateChargeDraft</c> (sin borrador abierto) (tarjeta 650). Las acciones de un cobro viajan en el cobro. <c>Version</c> es la de los ajustes de cobro del proyecto: 0
 /// mientras no tengan fila (convención <c>IfMatchZero</c>) y la que sube cada vez que se guarda el equipo (<c>PUT …/team</c>, que la pide en el
 /// <c>If-Match</c> y la devuelve igual en su cuerpo); no es la versión del tablero ni la de un cobro (esa va en cada cobro), para que cobrar no
-/// choque con mover historias.
+/// choque con mover historias. <c>Advance</c> es el anticipo por descontar (tarjeta 655), <c>null</c> si no hay.
 /// </summary>
 public sealed record ProjectBillingDto(
     string BillingMode,
@@ -32,7 +35,31 @@ public sealed record ProjectBillingDto(
     IReadOnlyList<ProjectChargeDto> Charges,
     ProjectBillingTotalsDto Totals,
     IReadOnlyList<string> AllowedActions,
-    long Version);
+    long Version,
+    ProjectAdvanceDto? Advance);
+
+/// <summary>
+/// El anticipo de un proyecto por lo ejecutado, antes de IVA (tarjeta 655). Las cuatro cifras viajan ya restadas, para que la pantalla dibuje
+/// recibido, ya descontado, descontado aquí y saldo sin calcular nada, y siempre cuadran: <c>Received</c> es la base del anticipo pagado (0 si no
+/// se ha pagado, con <c>ReceivedOn</c> en <c>null</c>); <c>Applied</c>, lo descontado en los cobros vigentes (en el detalle de un cobro, en los
+/// <b>demás</b>); <c>AppliedHere</c>, lo que descuenta este cobro (calculado en un borrador, congelado en los demás, 0 en uno de hito o de
+/// soporte) y <c>null</c> en el plan, que no es un cobro; <c>Balance</c>, lo que queda después: en un borrador, lo que quedará al confirmarlo (el
+/// plan todavía no lo cuenta), y en un anulado, <c>Received − Applied</c>. El objeto entero es <c>null</c> cuando no hay anticipo que descontar
+/// (por cotización, en blanco o sin hito de anticipo); con hito y sin pago va en ceros.
+/// </summary>
+public sealed record ProjectAdvanceDto(decimal Received, DateOnly? ReceivedOn, decimal Applied, decimal? AppliedHere, decimal Balance)
+{
+    /// <summary>El único sitio donde se resta el saldo. <paramref name="voided"/>: un anulado muestra lo que había descontado, pero ya no cuenta.</summary>
+    public static ProjectAdvanceDto? Of(ProjectAdvanceFunds? funds, decimal? appliedHere, bool voided = false) =>
+        funds is null
+            ? null
+            : new ProjectAdvanceDto(
+                funds.Received,
+                funds.ReceivedOn,
+                funds.Applied,
+                appliedHere,
+                funds.Received - funds.Applied - (voided ? 0m : appliedHere ?? 0m));
+}
 
 /// <summary>La empresa que factura. <c>ChargesVat</c> es el congelado en la cotización, o el de la empresa hoy en un proyecto en blanco.</summary>
 public sealed record ProjectBillingCompanyDto(Guid Id, string Name, bool ChargesVat);
@@ -167,7 +194,9 @@ public sealed record ProjectChargeDto(
 /// El detalle de un cobro (tarjeta 650), la pantalla del borrador. El cobro va anidado en <c>Charge</c> para reutilizar <see cref="ProjectChargeDto"/>
 /// tal cual; el desglose del total son sus montos más <c>Taxes</c>, una fila por tasa. Las cuatro listas viajan completas, también vacías (un cobro de
 /// hito o de soporte no tiene líneas). <c>Currency</c> es la del cobro. En un cobro por horas confirmado (y facturado, pagado o anulado) las líneas,
-/// las fases, los impuestos y la empresa son los congelados al confirmar y <c>Unpriceable</c> viaja vacía (tarjeta 651).
+/// las fases, los impuestos y la empresa son los congelados al confirmar y <c>Unpriceable</c> viaja vacía (tarjeta 651). Los montos del cobro y
+/// <c>Taxes</c> son después del anticipo (<c>Advance</c>, tarjeta 655); <c>Lines</c> y las fases muestran el trabajo sin descontar, así que la suma de
+/// <c>ThisCharge</c> es <c>Charge.Base + Advance.AppliedHere</c>.
 /// </summary>
 public sealed record ProjectChargeDetailDto(
     ProjectChargeDto Charge,
@@ -176,7 +205,8 @@ public sealed record ProjectChargeDetailDto(
     IReadOnlyList<ProjectChargeLineDto> Lines,
     IReadOnlyList<ProjectChargeUnpriceableDto> Unpriceable,
     IReadOnlyList<ProjectChargePhaseDto> Phases,
-    IReadOnlyList<ProjectChargeTaxDto> Taxes);
+    IReadOnlyList<ProjectChargeTaxDto> Taxes,
+    ProjectAdvanceDto? Advance);
 
 /// <summary>Una hora del cobro, ya valorada. <c>RateSource</c> viaja por nombre (<c>Quoted</c>, <c>Settings</c>); <c>Included</c> es <c>false</c>
 /// en la que la persona desmarcó del borrador (tarjeta 651): se muestra pero no suma; en un cobro confirmado siempre es <c>true</c>. <c>Late</c> es
@@ -231,7 +261,7 @@ public sealed record ProjectChargePaymentDto(DateOnly PaidOn, string? Note);
 
 /// <summary>
 /// Los totales, antes de IVA. <c>Agreed</c> es la suma de la base de los hitos y del soporte, y es <c>null</c> en <c>Executed</c> (no hay nada
-/// acordado de antemano). <c>Charged</c> suma la base de los cobros <c>Confirmed</c>, <c>Invoiced</c> y <c>Paid</c>, y <c>Paid</c> la de los
+/// acordado de antemano). Las bases ya vienen con el anticipo descontado (tarjeta 655), así que no se cuenta dos veces. <c>Charged</c> suma la base de los cobros <c>Confirmed</c>, <c>Invoiced</c> y <c>Paid</c>, y <c>Paid</c> la de los
 /// <c>Paid</c>: un cobro anulado no cuenta en ninguno. <c>Pending</c> es la suma de la base de los hitos y del soporte que nadie ha tocado
 /// (<c>ChargeId</c> en <c>null</c>): lo anulado no vuelve a esa suma, y al marcarlo de nuevo pasa a <c>Charged</c>. Las horas por cobrar no
 /// entran todavía.

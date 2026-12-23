@@ -232,6 +232,21 @@ public sealed class ProjectsMigrationTests
             operation => operation is DropTableOperation or DropColumnOperation or DropIndexOperation or AlterColumnOperation or AddColumnOperation or SqlOperation);
     }
 
+    /// <summary>La migración <c>AddProjectChargeAdvance</c> (tarjeta 655): su <c>Up</c> sólo agrega a <c>project_charges</c> lo descontado del
+    /// anticipo, no nulo con valor por defecto, y de qué cobro salió, que admite nulo. No borra, no altera y no corre SQL.</summary>
+    [Fact]
+    public void TheChargeAdvanceUpOnlyAddsTwoColumns()
+    {
+        var operations = new AddProjectChargeAdvance().UpOperations;
+
+        Assert.Equal(2, operations.Count);
+        var columns = operations.Select(operation => Assert.IsType<AddColumnOperation>(operation)).ToDictionary(column => column.Name);
+        Assert.All(columns.Values, column => Assert.Equal(("projects", "project_charges"), (column.Schema, column.Table)));
+        Assert.False(columns["advance_applied"].IsNullable);
+        Assert.NotNull(columns["advance_applied"].DefaultValue);
+        Assert.True(columns["advance_charge_id"].IsNullable);
+    }
+
     /// <summary>Las columnas que asigna el <c>SET</c> del <c>UPDATE</c>, sin el prefijo del alias.</summary>
     private static string[] SetColumns(string sql)
     {

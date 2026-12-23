@@ -217,6 +217,100 @@ public sealed class ProjectChargeDraftWritesHandlerTests
         Assert.Equal(("projects.charge.confirmed", ready.Draft.Id.ToString()), (audited.Action, audited.ResourceId));
     }
 
+    private static readonly Guid AdvanceMilestone = Guid.Parse("01900000-0000-7000-8000-000000000b01");
+
+    /// <summary>El anticipo de 2.000.000 del proyecto ya pagado (tarjeta 655), en la versión 3.</summary>
+    private ProjectCharge PaidAdvance(Ready ready)
+    {
+        _plans.Plans[QuotationId] = _plans.Plans[QuotationId] with
+        {
+            Milestones =
+            [
+                new ProjectsBillingMilestone(
+                    AdvanceMilestone, "Anticipo", ProjectMilestoneTrigger.Approval, null, null, null,
+                    new ProjectsBillingAmounts(2_000_000m, 2_000_000m, 0m, 380_000m)),
+            ],
+        };
+        var advance = ProjectCharge.Mark(
+            Tenant, ready.Project.Id, 2, ProjectChargeKind.Milestone, "Anticipo", "COP",
+            new ProjectChargeAmounts(2_000_000m, 2_000_000m, 0m, 380_000m), AdvanceMilestone, null, Now);
+        advance.SetInvoice("FV-1024", Today, Now);
+        advance.SetPayment(Today, null, Today, Now);
+        _charges.Stored.Add(advance);
+        return advance;
+    }
+
+    [Fact]
+    public async Task ConfirmingWithADiscountRaisesTheVersionOfTheAdvance()
+    {
+        var ready = Open();
+        Claimed(ready, 90);
+        var advance = PaidAdvance(ready);
+
+        var detail = await ConfirmAsync(ready.Project, ready.Draft.Id);
+
+        Assert.Equal(4, advance.Version);
+        Assert.Equal((142_500m, advance.Id), (ready.Draft.AdvanceApplied, ready.Draft.AdvanceChargeId!.Value));
+        Assert.Equal((0m, 1_857_500m), (detail.Charge.Base, detail.Advance!.Balance));
+        var audited = Assert.Single(_audit.ChangedFields);
+        Assert.Contains("advanceApplied", audited);
+        Assert.Contains("advanceChargeId", audited);
+    }
+
+    [Fact]
+    public async Task ConfirmingWithoutADiscountLeavesTheAdvanceAlone()
+    {
+        var ready = Open();
+        Claimed(ready, 90);
+        var advance = PaidAdvance(ready);
+        // Un cobro vigente ya descontó el anticipo entero.
+        _charges.Stored.Add(TestCharges.Discounting(Tenant, ready.Project.Id, 3, "COP", advance.Id, 2_000_000m));
+
+        var detail = await ConfirmAsync(ready.Project, ready.Draft.Id);
+
+        Assert.Equal(3, advance.Version);
+        Assert.Equal((0m, (Guid?)null), (ready.Draft.AdvanceApplied, ready.Draft.AdvanceChargeId));
+        Assert.Equal(142_500m, detail.Charge.Base);
+    }
+
+    // El anticipo cambia entre la foto con que se calculó el descuento y la búsqueda con seguimiento: 412, no un error del agregado.
+    [Fact]
+    public async Task AnAdvanceThatChangedWhileConfirmingIsAConflict()
+    {
+        var ready = Open();
+        var entry = Claimed(ready, 90);
+        var version = entry.Version;
+        var advance = PaidAdvance(ready);
+        _charges.AfterList = () => advance.RemovePayment(advanceInUse: false, Now);
+
+        var error = await Assert.ThrowsAsync<RequestConcurrencyException>(() => ConfirmAsync(ready.Project, ready.Draft.Id));
+
+        Assert.Equal("concurrency.conflict", error.Code);
+        Assert.Equal((ProjectChargeStatus.Draft, version), (ready.Draft.Status, entry.Version));
+        Assert.Equal(0, _unitOfWork.Saves);
+    }
+
+    // Tarjeta 655: el plan de cobro calcula el borrador con los mismos cobros que muestra. Un pago que entra en medio no descuenta los montos
+    // mientras «advance» sigue diciendo que no se ha recibido nada.
+    [Fact]
+    public async Task TheBillingPlanComputesTheDraftWithTheChargesItShows()
+    {
+        var ready = Open();
+        Claimed(ready, 90);
+        var advance = PaidAdvance(ready);
+        advance.RemovePayment(advanceInUse: false, Now);
+        _charges.AfterList = () => advance.SetPayment(Today, null, Today, Now);
+        var services = Build([ProjectsPermissions.BillingManage]);
+        var planReader = new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP"));
+
+        var billing = await new ProjectBillingComposer(services.Composer, _companies).ComposeAsync(
+            Tenant, ready.Project, await planReader.ReadAsync(Tenant, ready.Project, CancellationToken.None),
+            await _settings.FindAsync(Tenant, ready.Project.Id, CancellationToken.None), Today, CancellationToken.None);
+
+        Assert.Equal(0m, billing.Advance!.Received);
+        Assert.Equal(142_500m, billing.Charges.Single(charge => charge.Id == ready.Draft.Id).Base);
+    }
+
     [Fact]
     public async Task ConfirmingWithoutACompanyIsCompanyRequired()
     {

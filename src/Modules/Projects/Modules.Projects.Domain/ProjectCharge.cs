@@ -101,6 +101,13 @@ public sealed class ProjectCharge
     /// <summary><c>Base + TaxAmount</c>: no se guarda.</summary>
     public decimal Total => Base + TaxAmount;
 
+    /// <summary>Lo que este cobro por horas descontó del anticipo, antes de IVA, congelado al confirmar (tarjeta 655): <see cref="Base"/> ya viene
+    /// descontada. 0 en los demás cobros y en un borrador, que lo calcula al leer. Un anulado lo conserva como historial y deja de contar.</summary>
+    public decimal AdvanceApplied { get; private set; }
+
+    /// <summary>El cobro del anticipo del que salió <see cref="AdvanceApplied"/>; <c>null</c> si no descontó nada. Referencia blanda.</summary>
+    public Guid? AdvanceChargeId { get; private set; }
+
     /// <summary>El período de las horas de un cobro por lo ejecutado (tarjeta 650); <c>null</c> en hitos y soporte.</summary>
     public DateOnly? PeriodFrom { get; private set; }
 
@@ -296,9 +303,11 @@ public sealed class ProjectCharge
     /// <summary>
     /// Confirma el borrador (tarjeta 651): escribe los montos, la empresa y las fases de <paramref name="draft"/>, pasa a
     /// <see cref="ProjectChargeStatus.Confirmed"/>, vacía las desmarcadas y devuelve las líneas congeladas de las incluidas. Sin ninguna línea
-    /// incluida es 422 <c>empty</c>. Pasar el estimado de una fase no lo frena. Falla antes de tocar nada.
+    /// incluida es 422 <c>empty</c>. Pasar el estimado de una fase no lo frena. Falla antes de tocar nada. Lo descontado del anticipo (tarjeta
+    /// 655) se congela con <paramref name="advanceChargeId"/>, que es obligatorio si el borrador descuenta algo.
     /// </summary>
-    public IReadOnlyList<ProjectChargeLine> Confirm(ProjectChargeDraft draft, ProjectChargeIssuer issuer, DateTimeOffset now)
+    public IReadOnlyList<ProjectChargeLine> Confirm(
+        ProjectChargeDraft draft, ProjectChargeIssuer issuer, Guid? advanceChargeId, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(draft);
         ArgumentNullException.ThrowIfNull(issuer);
@@ -313,11 +322,18 @@ public sealed class ProjectCharge
             throw new ProjectsDomainException(ProjectsErrorCodes.ChargeEmpty, "A draft without included lines cannot be confirmed.");
         }
 
+        if (draft.AdvanceApplied > 0m && advanceChargeId is null)
+        {
+            throw new ArgumentException("A discounted draft needs the advance charge it comes from.", nameof(advanceChargeId));
+        }
+
         Status = ProjectChargeStatus.Confirmed;
         Base = draft.Amounts.Base;
         TaxableBase = draft.Amounts.TaxableBase;
         ExemptBase = draft.Amounts.ExemptBase;
         TaxAmount = draft.Amounts.TaxAmount;
+        AdvanceApplied = draft.AdvanceApplied;
+        AdvanceChargeId = draft.AdvanceApplied > 0m ? advanceChargeId : null;
         BillingCompanyId = issuer.CompanyId;
         BillingCompanyName = issuer.Name;
         BillingChargesVat = issuer.ChargesVat;
@@ -428,11 +444,25 @@ public sealed class ProjectCharge
         return true;
     }
 
+    /// <summary>Sostiene el anticipo pagado del que otro cobro está descontando (tarjeta 655): sube su versión, así quitarle el pago en paralelo y
+    /// esa confirmación no ganan las dos. Sólo uno <see cref="ProjectChargeStatus.Paid"/>.</summary>
+    public void HoldAsAdvance(DateTimeOffset now)
+    {
+        if (Status != ProjectChargeStatus.Paid)
+        {
+            throw new InvalidOperationException($"A charge in status '{Status}' cannot be held as an advance.");
+        }
+
+        Touch(now);
+    }
+
     /// <summary>
     /// Quita el pago: el cobro pagado vuelve a <see cref="ProjectChargeStatus.Invoiced"/> con la misma factura. Uno facturado y sin pago ya está
-    /// como se pidió: devuelve <c>false</c> sin tocar nada. Uno sin facturar es 422 <c>not_invoiced</c>.
+    /// como se pidió: devuelve <c>false</c> sin tocar nada. Uno sin facturar es 422 <c>not_invoiced</c>. Un anticipo ya descontado en algún cobro
+    /// vigente (<paramref name="advanceInUse"/>, que responde Application con <see cref="ProjectAdvance.IsInUse"/>) es 422 <c>advance_applied</c>
+    /// (tarjeta 655). Falla antes de tocar nada.
     /// </summary>
-    public bool RemovePayment(DateTimeOffset now)
+    public bool RemovePayment(bool advanceInUse, DateTimeOffset now)
     {
         if (CanMarkPaid)
         {
@@ -442,6 +472,13 @@ public sealed class ProjectCharge
         if (!CanRemovePayment)
         {
             throw NotInvoiced();
+        }
+
+        if (advanceInUse)
+        {
+            throw new ProjectsDomainException(
+                ProjectsErrorCodes.ChargeAdvanceApplied,
+                "The advance is already discounted on other charges; void them before removing its payment.");
         }
 
         Status = ProjectChargeStatus.Invoiced;

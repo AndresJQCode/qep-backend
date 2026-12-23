@@ -71,6 +71,9 @@ public static class ProjectsErrorCodes
     /// <summary>Tocar a mano una factura que vino de la factura electrónica de QEP.</summary>
     public const string ChargeInvoiceElectronic = "projects.charge.invoice_electronic";
 
+    /// <summary>Quitar el pago de un anticipo que algún cobro vigente ya descontó (tarjeta 655).</summary>
+    public const string ChargeAdvanceApplied = "projects.charge.advance_applied";
+
     /// <summary>Mover una historia a «En progreso» mientras el proyecto espera el anticipo (tarjeta 638). Marca el campo <c>Column</c>.</summary>
     public const string AdvanceUnpaid = "projects.project.advance_unpaid";
 

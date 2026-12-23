@@ -8,6 +8,7 @@ using Modules.Projects.Domain;
 using Modules.Projects.Infrastructure;
 using Npgsql;
 using Qep.Testing;
+using static Modules.Projects.IntegrationTests.ProjectAdvanceDiscountApiTests;
 using static Modules.Projects.IntegrationTests.ProjectChargeDraftsApiTests;
 using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
 using static Modules.Projects.IntegrationTests.ProjectsQuotationSeed;
@@ -167,6 +168,31 @@ public sealed class ProjectsBillingCutWorkerTests
         Assert.Equal(0, await RunAsync(factory, Midnight.AddMinutes(15)));
         Assert.Single(await ChargesOfAsync(factory, blank.Project));
         Assert.Single(await EventsAsync(factory));
+    }
+
+    // Tarjeta 655: el borrador del corte pasa por el mismo cálculo que el manual. El proyecto es el cotizado, con su anticipo de 2.000.000
+    // marcado, facturado y pagado por sus rutas.
+    [Fact]
+    public async Task TheCutDraftDiscountsThePaidAdvance()
+    {
+        var (database, factory) = await OpenWithClockAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var quoted = await OpenQuotedAsync(factory);
+        using var ___ = quoted.Setup;
+        using var biller = CreateBillingClient(factory);
+        await PaidAdvanceAsync(biller, quoted.Project);
+        await SeedEntryAsync(factory, quoted.Project, quoted.Map, quoted.Lina, "2027-02-10", 60);
+
+        Assert.Equal(1, await RunAsync(factory, Midnight));
+
+        var charge = Assert.Single(
+            await ChargesOfAsync(factory, quoted.Project), listed => listed.GetProperty("status").GetString() == "Draft");
+        Assert.Equal(JsonValueKind.Null, charge.GetProperty("createdByName").ValueKind);
+        var detail = await ChargeAsync(biller, quoted.Project, charge.GetProperty("id").GetGuid());
+        Assert.Equal(80_000m, Money(detail.GetProperty("advance"), "appliedHere"));
+        Assert.Equal(1_920_000m, Money(detail.GetProperty("advance"), "balance"));
+        Assert.Equal(0m, Money(detail.GetProperty("charge"), "total"));
     }
 
     [Fact]

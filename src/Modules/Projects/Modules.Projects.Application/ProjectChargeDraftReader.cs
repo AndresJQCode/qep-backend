@@ -3,8 +3,9 @@ using Modules.Projects.Domain;
 
 namespace Modules.Projects.Application;
 
-/// <summary>Lo que un borrador dice hoy y las personas que se necesitan para nombrarlo.</summary>
-public sealed record ProjectChargeDraftView(ProjectChargeDraft Draft, ProjectBillingCompanyDto? Company);
+/// <summary>Lo que un borrador dice hoy, la empresa que lo factura y los fondos del anticipo con que se calculó (<c>null</c> si no hay
+/// anticipo).</summary>
+public sealed record ProjectChargeDraftView(ProjectChargeDraft Draft, ProjectBillingCompanyDto? Company, ProjectAdvanceFunds? Advance);
 
 /// <summary>La empresa que factura un proyecto, con lo que decide su IVA: la congelada en la cotización o, en uno en blanco, la de los ajustes.</summary>
 internal sealed record ProjectBillingIssuerFacts(ProjectBillingCompanyDto? Company, string? Country, bool ChargesVat)
@@ -34,7 +35,7 @@ internal sealed record ProjectBillingIssuerFacts(ProjectBillingCompanyDto? Compa
 /// <summary>
 /// Lee lo que un borrador de cobro necesita y llama a <see cref="ChargeDraftCalculator"/> (spec 2026-12-23, tarjeta 650): el único camino a los
 /// montos de un borrador, que no se guardan. Consultas constantes, nunca una por hora: las horas reclamadas, las ya cobradas, las tarifas, la
-/// empresa, los tipos de servicio y sus variantes. <b>Quien lo use tiene que haber comprobado <c>projects.billing.manage</c></b>.
+/// empresa, los tipos de servicio y sus variantes, y los cobros del proyecto para los fondos del anticipo (tarjeta 655). <b>Quien lo use tiene que haber comprobado <c>projects.billing.manage</c></b>.
 /// </summary>
 public sealed class ProjectChargeDraftReader(
     ITimeEntryRepository timeEntries,
@@ -45,22 +46,34 @@ public sealed class ProjectChargeDraftReader(
     IProjectRepository projects,
     IProjectChargeRepository charges)
 {
+    /// <summary><paramref name="projectCharges"/> son todos los cobros del proyecto, ya leídos por quien llama (tarjeta 655): de ahí salen el pago
+    /// del anticipo y lo aplicado, de la misma foto que lo demás que quien llama responde.</summary>
     public async Task<ProjectChargeDraftView> ReadAsync(
-        Guid tenantId, Project project, ProjectCharge charge, CancellationToken cancellationToken)
+        Guid tenantId,
+        Project project,
+        ProjectCharge charge,
+        IReadOnlyList<ProjectCharge> projectCharges,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(charge);
         var entries = await timeEntries.ListByChargeAsync(tenantId, charge.Id, cancellationToken);
-        return await ReadAsync(tenantId, project, charge, entries, cancellationToken);
+        return await ReadAsync(tenantId, project, charge, entries, projectCharges, cancellationToken);
     }
 
     /// <summary>Con las horas ya leídas (tarjeta 651): confirmar congela lo calculado con las mismas filas cuya <c>Version</c> sube, así que las
     /// lee una sola vez, con seguimiento.</summary>
     public async Task<ProjectChargeDraftView> ReadAsync(
-        Guid tenantId, Project project, ProjectCharge charge, IReadOnlyList<TimeEntry> entries, CancellationToken cancellationToken)
+        Guid tenantId,
+        Project project,
+        ProjectCharge charge,
+        IReadOnlyList<TimeEntry> entries,
+        IReadOnlyList<ProjectCharge> projectCharges,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(project);
         ArgumentNullException.ThrowIfNull(charge);
         ArgumentNullException.ThrowIfNull(entries);
+        ArgumentNullException.ThrowIfNull(projectCharges);
         var billed = await charges.ListBilledByStoryAsync(tenantId, project.Id, cancellationToken);
         // Quien llama cargó el proyecto antes de leer las horas (al crear, antes del candado): una historia nacida en medio no está en él.
         var known = project.Stories.Select(story => story.Id).ToHashSet();
@@ -71,6 +84,7 @@ public sealed class ProjectChargeDraftReader(
 
         var loaded = await ratesLoader.LoadAsync(tenantId, project, charge.Currency, cancellationToken);
         var issuer = await ProjectBillingIssuerFacts.FindAsync(companies, tenantId, project, loaded.Plan, loaded.Settings, cancellationToken);
+        var advance = AdvanceFundsOf(loaded.Plan, projectCharges, charge.Id);
         var stories = project.Stories.ToDictionary(story => story.Id);
         var hours = entries
             .Select(entry =>
@@ -88,9 +102,17 @@ public sealed class ProjectChargeDraftReader(
             await ServiceTypesOfAsync(tenantId, hours, cancellationToken),
             issuer.ChargesVat && TaxCountries.ItemizesTaxIn(charge.Currency, issuer.Country),
             charge.PeriodFrom ?? DateOnly.MinValue,
-            PhasesOf(project, loaded, billed, stories));
-        return new ProjectChargeDraftView(draft, issuer.Company);
+            PhasesOf(project, loaded, billed, stories),
+            advance?.Available ?? 0m);
+        return new ProjectChargeDraftView(draft, issuer.Company, advance);
     }
+
+    /// <summary>Los fondos del anticipo según el plan y los cobros del proyecto, sin contar <paramref name="exceptChargeId"/> en lo aplicado. Lo
+    /// usan el borrador, el plan de cobro y el detalle de un cobro.</summary>
+    internal static ProjectAdvanceFunds? AdvanceFundsOf(
+        ProjectsBillingPlan plan, IReadOnlyCollection<ProjectCharge> charges, Guid? exceptChargeId) =>
+        ProjectAdvance.FundsOf(
+            plan.BillingMode, plan.AdvanceMilestones.Select(milestone => milestone.Id).ToList(), charges, exceptChargeId);
 
     // Un tipo de servicio archivado sigue valiendo para una historia que ya lo tiene; uno cuya variante ya no está en el catálogo no sale, y sus
     // horas quedan sin valorar.

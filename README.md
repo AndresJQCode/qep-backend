@@ -7312,7 +7312,7 @@ cliente. Todo es de `projects.manage` (la política de la ruta más `ProjectQuot
 - **Plan de pagos** (`Fixed`): los porcentajes van sobre el total sin opcionales y sin soporte; el último por porcentaje absorbe una diferencia
   que no pase de 0,01 % del total por cada hito de porcentaje (si no, `validation.failed` en `milestones`). La base de cada hito sale de lo que
   falta por asignar: los de monto atados a una fase toman la mezcla de tasas de esa fase, los demás la de lo que queda, y el último toma el
-  resto. El IVA del documento sin opcionales se reparte en centavos por mayor residuo (`ProjectPricingMath.Distribute`) entre los hitos y el
+  resto. El IVA del documento sin opcionales se reparte en centavos por mayor residuo (`CentDistribution.Distribute`) entre los hitos y el
   soporte con precio, en proporción a su IVA sin redondear: ninguna parte es negativa y `Σ hitos + soporte == IVA del documento`. «Lista»
   revalida el plan (`MilestonesInvalid`, un solo hueco). El soporte con valor agrega su propio hito al cierre (`pricing.support.milestone`, no en
   `milestones[]`); una fase opcional aceptada agrega el suyo sin mover los demás. En `Executed` sólo cabe un anticipo `Approval`.
@@ -7763,7 +7763,8 @@ próximo corte desde hoy, en la zona de la empresa: hoy mismo si hoy es el día 
 los anulados, del más nuevo al más viejo; ver [Marcar y anular cobros](#marcar-y-anular-cobros-tarjeta-633)), `totals` (`agreed`, `charged`,
 `paid`, `pending`; `agreed` es `null` en `Executed`), `allowedActions[]` (lo que se puede hacer con lo que nadie ha tocado) y `version` (la de los
 ajustes de cobro: 0 mientras el proyecto no tiene fila, y desde la tarjeta 645 sube cada vez que se guarda su equipo; ver
-[Equipo con rol y tarifa](#equipo-con-rol-y-tarifa-tarjeta-645)). `percent` es `null` en un hito acordado por monto, también el de una fase opcional aceptada.
+[Equipo con rol y tarifa](#equipo-con-rol-y-tarifa-tarjeta-645)). Desde la tarjeta 655 trae además `advance` (ver
+[Descuento del anticipo](#descuento-del-anticipo-tarjeta-655)). `percent` es `null` en un hito acordado por monto, también el de una fase opcional aceptada.
 
 **De dónde sale.** Un proyecto en blanco es `Executed`, en la moneda de la empresa y sin hitos. Uno nacido de una cotización lee los hitos y el
 soporte **congelados al aprobarla** (`ProjectApproval`), por el puerto `IProjectsBillingPlanSource` (adaptador `ProjectsBillingPlanSource` en
@@ -7863,6 +7864,8 @@ borrador es `422 projects.charge.not_confirmed`.
 índice único parcial `IX_project_charges_open_draft`). `billing_company_id` no tiene llave foránea: lo cubren `CompanyReferenceLock` y
 `CompanyUsageChecker`. Durante el despliegue un pod viejo muestra el corte de la cotización y un borrador en 0.
 
+El cálculo del borrador descuenta el anticipo pagado: ver [Descuento del anticipo](#descuento-del-anticipo-tarjeta-655).
+
 #### Editar y confirmar el borrador (tarjeta 651)
 
 Rebanada 9 de 21, segunda de backend (spec `docs/superpowers/specs/2026-12-23-project-charge-confirm-651-design.md`). Se desmarca lo que no va en
@@ -7896,6 +7899,45 @@ cobro; las líneas se quedan y el detalle del anulado las muestra. `allowedActio
 despliegue un pod viejo muestra sin líneas un cobro por horas confirmado y calcula `billed` con la tarifa de hoy; si lo anula, sus horas quedan
 apuntando al cobro anulado, que ya cuenta como sin cobrar.
 
+#### Descuento del anticipo (tarjeta 655)
+
+Spec `docs/superpowers/specs/2026-12-23-project-advance-discount-655-design.md`. En un proyecto **por lo ejecutado**, el anticipo ya pagado (el
+cobro `Paid` del hito con disparador `Approval`) se descuenta de los cobros por horas. No hay ruta, permiso ni parámetro nuevos: pasa solo, en el
+borrador manual y en el del corte mensual.
+
+**Cómo se descuenta.** Del cobro se quita `min(saldo, trabajo incluido)`, así que nunca queda negativo. El descuento se reparte en centavos entre
+los tipos de servicio en proporción a lo que suma cada uno (`CentDistribution.Distribute`) y el IVA de cada uno se calcula sobre lo que le queda. `charge.base`,
+`taxableBase`, `exemptBase`, `taxAmount`, `total` y `taxes[]` son **después** del descuento; `lines[].value` y `phases[]` siguen mostrando el
+trabajo sin descontar, así que la suma de `thisCharge` es `charge.base + advance.appliedHere`. Un cobro cubierto entero queda en 0 y se confirma
+igual, porque así consume sus horas.
+
+**Cuándo queda fijo.** Un borrador no reserva saldo: se calcula en cada lectura. Confirmar congela lo descontado. Un anticipo que se paga después
+de confirmar va al cobro siguiente. Anular un cobro devuelve su descuento al saldo (el cobro anulado lo conserva como historial). El saldo no se
+guarda: es la base del anticipo pagado menos lo aplicado en los cobros vigentes. Los cobros confirmados antes de este cambio quedan sin descuento.
+
+**`advance`** va en la raíz del plan de cobro y del detalle de un cobro (y en las respuestas que comparten esos cuerpos: crear borrador,
+`PUT …/lines`, `confirm`, `DELETE` del borrador y `PUT …/billing/settings`). Es `null` en `Fixed`, en un proyecto en blanco y en una cotización sin
+hito de anticipo; con hito y sin pago va en ceros. Todo antes de IVA:
+
+| Campo         | `GET …/billing`                        | `GET …/charges/{chargeId}`                                                       |
+| ------------- | -------------------------------------- | -------------------------------------------------------------------------------- |
+| `received`    | Base del anticipo pagado, o `0`        | Igual                                                                            |
+| `receivedOn`  | Fecha del pago, o `null`               | Igual                                                                            |
+| `applied`     | Lo descontado en los cobros vigentes   | Lo descontado en los **demás** cobros vigentes                                   |
+| `appliedHere` | `null`                                 | Lo que descuenta este cobro (`0` en uno de hito o de soporte)                    |
+| `balance`     | `received − applied`                   | `received − applied − appliedHere`; en un anulado, `received − applied`          |
+
+**Quitar el pago.** Con el anticipo ya descontado en un cobro vigente, `DELETE …/payment` responde `422 projects.charge.advance_applied` y
+`allowedActions` del anticipo no ofrece `RemovePayment`: primero se anulan esos cobros. Corregir la fecha o la nota del pago sigue libre.
+
+**Concurrencia.** Confirmar con descuento sube la `version` del cobro del anticipo en el mismo guardado: contra un `DELETE …/payment` a la vez, gana
+una de las dos y la otra recibe `412`. Por eso, después de confirmar, quien tenga la pantalla vieja del anticipo recibe `412` y recarga.
+
+**Migración `AddProjectChargeAdvance`:** aditiva, su `Up` sólo agrega `advance_applied` (`numeric(18,2)`, `0` por defecto) y `advance_charge_id`
+(nula, sin llave foránea) a `projects.project_charges`; no borra ni toca filas. Durante el despliegue un pod viejo muestra y confirma el borrador
+sin descontar (el saldo queda para el siguiente cobro) y deja quitar el pago de un anticipo en uso. Mientras ese anticipo quede sin pago, `balance` sale
+negativo y los pods nuevos dejan quitarle la factura y anularlo; volver a registrar el pago lo corrige.
+
 #### Factura a mano y pago (tarjeta 635)
 
 Rebanada 3 de 21 (spec `docs/superpowers/specs/2026-12-22-projects-charge-invoice-payment-635-design.md`). Con esto un proyecto por hitos se
@@ -7919,8 +7961,10 @@ Errores: `403 authorization.denied` (nunca 404 para otro tenant) y `403 tenancy.
 más de 40 caracteres, recortado), `errors.issuedOn` (falta), `errors.reason` (obligatorio, hasta 500), `errors.paidOn` (falta, o **posterior a hoy en
 la zona de la empresa**: se compara con `ITenantClock`, nunca con la fecha de la máquina) o `errors.note` (hasta 500); y `422`
 `projects.charge.not_confirmed` (facturar uno en borrador o anulado), `projects.charge.not_invoiced` (pagar, o quitar la factura, de uno sin factura,
-también el del anticipo), `projects.charge.paid` (tocar la factura de un cobro pagado: primero se quita el pago) y
-`projects.charge.invoice_electronic` (corregir o quitar a mano una factura de la factura electrónica de QEP). El estado se mira antes que la fecha.
+también el del anticipo), `projects.charge.paid` (tocar la factura de un cobro pagado: primero se quita el pago),
+`projects.charge.invoice_electronic` (corregir o quitar a mano una factura de la factura electrónica de QEP) y
+`projects.charge.advance_applied` (quitar el pago de un anticipo que un cobro vigente ya [descontó](#descuento-del-anticipo-tarjeta-655)). El estado
+se mira antes que la fecha y que el anticipo.
 
 **Qué hace cada ruta con un cobro ya tocado.** `PUT …/invoice` sobre una factura escrita a mano la **reemplaza** (corregir un número mal digitado
 no pide motivo); `PUT …/payment` sobre uno pagado corrige la fecha o la nota. Con los mismos valores responden `200` sin subir la versión ni

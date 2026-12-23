@@ -100,8 +100,9 @@ public sealed class ProjectChargeConfirmationPersistenceTests
             var phase = new ChargeDraftPhase(null, "Sin fase", 1_000_000m, 50_000m, 142_500.50m, 19.25m, false);
             var lines = tracked!.Confirm(
                 new ProjectChargeDraft(
-                    [line], [], [phase], [], new ProjectChargeAmounts(142_500.50m, 142_500.50m, 0m, 27_075.10m)),
+                    [line], [], [phase], [], new ProjectChargeAmounts(142_500.50m, 142_500.50m, 0m, 27_075.10m), 0m),
                 new ProjectChargeIssuer(company, "QCode S.A.S.", true),
+                advanceChargeId: null,
                 Now.AddHours(1));
             charges.AddLines(lines);
             expected = Assert.Single(lines);
@@ -270,8 +271,9 @@ public sealed class ProjectChargeConfirmationPersistenceTests
         var line = FrozenLine(project.Stories[0].Id, Walter, 142_500.50m);
         var phase = new ChargeDraftPhase(null, "Sin fase", 1_000_000m, 50_000m, 142_500.50m, 19.25m, false);
         charges.AddLines(charge!.Confirm(
-            new ProjectChargeDraft([line], [], [phase], [], new ProjectChargeAmounts(142_500.50m, 142_500.50m, 0m, 27_075.10m)),
+            new ProjectChargeDraft([line], [], [phase], [], new ProjectChargeAmounts(142_500.50m, 142_500.50m, 0m, 27_075.10m), 0m),
             new ProjectChargeIssuer(company, "QCode S.A.S.", true),
+            advanceChargeId: null,
             Now.AddHours(2)));
         project.HoldTimeEntry(claimed, draft.Id, Now.AddHours(2));
 

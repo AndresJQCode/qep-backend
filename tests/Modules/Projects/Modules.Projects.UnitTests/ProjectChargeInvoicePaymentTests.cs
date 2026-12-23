@@ -192,7 +192,7 @@ public sealed class ProjectChargeInvoicePaymentTests
         Assert.Equal("FV-1024", charge.InvoiceNumber);
         Assert.Equal(3, charge.Version);
 
-        charge.RemovePayment(Later.AddHours(1));
+        charge.RemovePayment(advanceInUse: false, Later.AddHours(1));
 
         Assert.Equal(ProjectChargeStatus.Invoiced, charge.Status);
         Assert.Null(charge.PaidOn);
@@ -211,13 +211,41 @@ public sealed class ProjectChargeInvoicePaymentTests
         var confirmed = Marked();
         var voided = Voided();
 
-        var changed = invoiced.RemovePayment(Later);
+        var changed = invoiced.RemovePayment(advanceInUse: false, Later);
 
         Assert.False(changed);
         Assert.Equal(ProjectChargeStatus.Invoiced, invoiced.Status);
         Assert.Equal(2, invoiced.Version);
-        Assert.Equal("projects.charge.not_invoiced", CodeOf(() => confirmed.RemovePayment(Later)));
-        Assert.Equal("projects.charge.not_invoiced", CodeOf(() => voided.RemovePayment(Later)));
+        Assert.Equal("projects.charge.not_invoiced", CodeOf(() => confirmed.RemovePayment(advanceInUse: false, Later)));
+        Assert.Equal("projects.charge.not_invoiced", CodeOf(() => voided.RemovePayment(advanceInUse: false, Later)));
+    }
+
+    // Tarjeta 655: con el anticipo ya descontado en otro cobro, quitarle el pago dejaría descontando dinero que nadie recibió. El estado se mira
+    // primero, así que los otros dos casos responden como siempre.
+    [Fact]
+    public void ThePaymentOfAnAdvanceInUseIsNotRemoved()
+    {
+        var charge = Paid();
+        var invoiced = Invoiced();
+        var confirmed = Marked();
+
+        Assert.Equal("projects.charge.advance_applied", CodeOf(() => charge.RemovePayment(advanceInUse: true, Later.AddHours(1))));
+        Assert.Equal((ProjectChargeStatus.Paid, PaidOn, 3L), (charge.Status, charge.PaidOn!.Value, charge.Version));
+        Assert.False(invoiced.RemovePayment(advanceInUse: true, Later));
+        Assert.Equal("projects.charge.not_invoiced", CodeOf(() => confirmed.RemovePayment(advanceInUse: true, Later)));
+    }
+
+    [Fact]
+    public void HoldingAPaidAdvanceRaisesItsVersion()
+    {
+        var charge = Paid();
+        var invoiced = Invoiced();
+
+        charge.HoldAsAdvance(Later.AddHours(1));
+
+        Assert.Equal((4L, Later.AddHours(1), ProjectChargeStatus.Paid), (charge.Version, charge.UpdatedAt, charge.Status));
+        Assert.Throws<InvalidOperationException>(() => invoiced.HoldAsAdvance(Later));
+        Assert.Equal(2, invoiced.Version);
     }
 
     [Fact]

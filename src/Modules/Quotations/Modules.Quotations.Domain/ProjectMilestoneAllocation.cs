@@ -1,3 +1,5 @@
+using BuildingBlocks.Domain.Pricing;
+
 namespace Modules.Quotations.Domain;
 
 /// <summary>Lo que cobra un hito: su base antes de IVA partida en la parte gravada y la exenta, y el IVA. <paramref name="Id"/> es el
@@ -17,7 +19,7 @@ public sealed record ProjectMilestoneAmounts(IReadOnlyList<ProjectMilestoneAmoun
 /// <item>los demás por monto, y después los de porcentaje, en orden, toman la mezcla de lo que queda;</item>
 /// <item>el último toma todo el resto de la base.</item>
 /// </list>
-/// El IVA del documento sin opcionales se reparte en centavos, por mayor residuo (<see cref="ProjectPricingMath.Distribute"/>), entre
+/// El IVA del documento sin opcionales se reparte en centavos, por mayor residuo (<see cref="CentDistribution.Distribute"/>), entre
 /// los hitos y el soporte con precio, en proporción a su IVA sin redondear: ninguna parte es negativa y la suma es exactamente el IVA
 /// del documento. Una fase opcional aceptada agrega su propio hito con lo que el documento suma de más al aceptarla, sin mover los
 /// demás. Con <see cref="ProjectBillingMode.Executed"/> el anticipo toma sólo su parte y su IVA es el de esa parte: no hay reparto.
@@ -101,7 +103,7 @@ public static class ProjectMilestoneAllocation
                 toShare.Add(supportWeight);
             }
 
-            var shares = ProjectPricingMath.Distribute(documentTax, toShare);
+            var shares = CentDistribution.Distribute(documentTax, toShare);
             for (var index = 0; index < results.Length; index++)
             {
                 results[index] = results[index]! with { TaxAmount = shares[index] };
@@ -119,7 +121,7 @@ public static class ProjectMilestoneAllocation
         {
             var optionalTax = ProjectPlanLines.DocumentTax(
                 ProjectPlanLines.Build(plan, pricing, acceptedOptionalPhaseIds), itemizesVat) - documentTax;
-            var shares = ProjectPricingMath.Distribute(optionalTax, optionalWeights);
+            var shares = CentDistribution.Distribute(optionalTax, optionalWeights);
             for (var index = 0; index < optional.Count; index++)
             {
                 optional[index] = optional[index] with { TaxAmount = shares[index] };

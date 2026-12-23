@@ -101,8 +101,9 @@ public sealed class CompanyReferenceLockApiTests
             await scope.ServiceProvider.GetRequiredService<ITimeEntryRepository>().ListByChargeForUpdateAsync(Tenant, draft.Id, Ct));
         var line = FrozenLine(project.Stories[0].Id, claimed.MemberId, 142_500m);
         charges.AddLines(charge!.Confirm(
-            new ProjectChargeDraft([line], [], [], [], new ProjectChargeAmounts(142_500m, 142_500m, 0m, 27_075m)),
+            new ProjectChargeDraft([line], [], [], [], new ProjectChargeAmounts(142_500m, 142_500m, 0m, 27_075m), 0m),
             new ProjectChargeIssuer(company, "QCode S.A.S.", true),
+            advanceChargeId: null,
             Now));
         project.HoldTimeEntry(claimed, draft.Id, Now);
         var saving = scope.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(Ct);

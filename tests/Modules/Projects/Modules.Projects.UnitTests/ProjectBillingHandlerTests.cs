@@ -438,13 +438,51 @@ public sealed class ProjectBillingHandlerTests
         Assert.Equal("Paid", paid.Charges.Single(listed => listed.Id == advance.Id).Status);
         Assert.Equal("Invoiced", paid.Charges.Single(listed => listed.Id == delivery.Id).Status);
 
-        advance.RemovePayment(at.AddMinutes(1));
+        advance.RemovePayment(advanceInUse: false, at.AddMinutes(1));
         var unpaid = await BillingOfAsync(project);
 
         Assert.Equal(0m, unpaid.Totals.Paid);
         Assert.Equal(9000000m, unpaid.Totals.Charged);
         Assert.Equal(3500000m, unpaid.Totals.Pending);
         Assert.Equal(12500000m, unpaid.Totals.Agreed);
+    }
+
+    // Tarjeta 655: con hito de anticipo y sin pago es un objeto en ceros (hay anticipo, pero no hay qué descontar); sin anticipo que descontar, null.
+    [Fact]
+    public async Task TheBillingPlanShowsItsAdvance()
+    {
+        var advanceAmounts = new ProjectsBillingAmounts(2000000m, 2000000m, 0m, 380000m);
+        ProjectsBillingPlan PlanOf(ProjectBillingMode mode, bool withAdvance) => new(
+            mode,
+            "COP",
+            false,
+            withAdvance
+                ? [new ProjectsBillingMilestone(AdvanceId, "Anticipo", ProjectMilestoneTrigger.Approval, null, null, null, advanceAmounts)]
+                : [],
+            null,
+            [],
+            null,
+            null);
+        var at = new DateTimeOffset(2026, 12, 22, 16, 0, 0, TimeSpan.Zero);
+        _plans.Plans[QuotationId] = PlanOf(ProjectBillingMode.Executed, withAdvance: true);
+        var project = ProjectFromQuotation();
+        var advance = Marked(project, 1, AdvanceId, advanceAmounts);
+        advance.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), at);
+
+        var unpaid = (await BillingOfAsync(project)).Advance;
+        advance.SetPayment(new DateOnly(2026, 12, 21), null, new DateOnly(2026, 12, 22), at);
+        var paid = (await BillingOfAsync(project)).Advance;
+        _plans.Plans[QuotationId] = PlanOf(ProjectBillingMode.Fixed, withAdvance: true);
+        var fixedPrice = (await BillingOfAsync(project)).Advance;
+        _plans.Plans[QuotationId] = PlanOf(ProjectBillingMode.Executed, withAdvance: false);
+        var withoutMilestone = (await BillingOfAsync(project)).Advance;
+        var blank = (await BillingOfAsync(BlankProject())).Advance;
+
+        Assert.Equal(new ProjectAdvanceDto(0m, null, 0m, null, 0m), unpaid);
+        Assert.Equal(new ProjectAdvanceDto(2000000m, new DateOnly(2026, 12, 21), 0m, null, 2000000m), paid);
+        Assert.Null(fixedPrice);
+        Assert.Null(withoutMilestone);
+        Assert.Null(blank);
     }
 
     [Fact]
