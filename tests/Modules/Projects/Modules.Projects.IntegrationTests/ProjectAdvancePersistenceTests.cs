@@ -14,14 +14,6 @@ public sealed class ProjectAdvancePersistenceTests
 {
     private static readonly Guid Tenant = Guid.Parse(TenantId);
 
-    private static async Task<Project> SaveNewProjectAsync(QepApiFactory factory)
-    {
-        var project = ProjectPersistenceTests.NewProject(
-            Tenant, Guid.CreateVersion7(), await SeedCustomerAsync(factory, Tenant, "Verde Esencial S.A.S."));
-        await ProjectPersistenceTests.SaveAsync(factory.Services, project);
-        return project;
-    }
-
     private static async Task SaveWaiverAsync(QepApiFactory factory, ProjectAdvanceWaiver waiver)
     {
         await using var scope = factory.Services.CreateAsyncScope();
@@ -35,8 +27,8 @@ public sealed class ProjectAdvancePersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var project = await SaveNewProjectAsync(factory);
-        var other = await SaveNewProjectAsync(factory);
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
+        var other = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
         var waivedAt = new DateTimeOffset(2026, 12, 22, 15, 0, 0, TimeSpan.Zero);
         await SaveWaiverAsync(
             factory, ProjectAdvanceWaiver.Create(Tenant, project.Id, "El cliente paga contra la primera entrega", waivedAt));
@@ -96,8 +88,8 @@ public sealed class ProjectAdvancePersistenceTests
         using var __ = factory;
         await SeedTenantAsync(factory, OtherTenantId);
         var other = Guid.Parse(OtherTenantId);
-        var projectA = await SaveNewProjectAsync(factory);
-        var projectB = await SaveNewProjectAsync(factory);
+        var projectA = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
+        var projectB = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
         var foreign = ProjectPersistenceTests.NewProject(
             other, Guid.CreateVersion7(), await SeedCustomerAsync(factory, other, "Verde Esencial S.A.S."));
         await ProjectPersistenceTests.SaveAsync(factory.Services, foreign);
@@ -164,7 +156,7 @@ public sealed class ProjectAdvancePersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var project = await SaveNewProjectAsync(factory);
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
         await SaveWaiverAsync(factory, ProjectAdvanceWaiver.Create(Tenant, project.Id, "Primero", DateTimeOffset.UtcNow));
 
         var failure = await Assert.ThrowsAsync<ProjectsDomainException>(

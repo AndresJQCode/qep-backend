@@ -65,14 +65,6 @@ public sealed class ProjectTimeBillingPersistenceTests
         Assert.False(billable.IsNullable);
     }
 
-    private static async Task<Project> SaveNewProjectAsync(QepApiFactory factory)
-    {
-        var project = ProjectPersistenceTests.NewProject(
-            Tenant, Guid.CreateVersion7(), await SeedCustomerAsync(factory, Tenant, "Verde Esencial S.A.S."));
-        await ProjectPersistenceTests.SaveAsync(factory.Services, project);
-        return project;
-    }
-
     /// <summary>Un registro guardado por el repositorio; <paramref name="before"/> corre antes de insertarlo (apartarlo, por ejemplo).</summary>
     private static async Task<TimeEntry> SaveEntryAsync(QepApiFactory factory, Project project, Action<TimeEntry>? before = null)
     {
@@ -109,7 +101,7 @@ public sealed class ProjectTimeBillingPersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var project = await SaveNewProjectAsync(factory);
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
         var entryId = Guid.CreateVersion7();
 
         // Un pod viejo inserta sin nombrar las columnas nuevas: la base pone el valor por defecto.
@@ -129,7 +121,7 @@ public sealed class ProjectTimeBillingPersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var project = await SaveNewProjectAsync(factory);
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
 
         var entry = await SaveEntryAsync(factory, project);
 
@@ -142,7 +134,7 @@ public sealed class ProjectTimeBillingPersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var project = await SaveNewProjectAsync(factory);
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
 
         // Con un valor por defecto true en la base, EF omitiría un false al insertar y la base lo volvería true.
         var setAside = await SaveEntryAsync(factory, project, entry => project.SetTimeEntryBillable(entry, false, null, Now));
@@ -168,7 +160,7 @@ public sealed class ProjectTimeBillingPersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var project = await SaveNewProjectAsync(factory);
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
         var entry = await SaveEntryAsync(factory, project);
         var storyId = project.Stories[0].Id;
         await using var first = factory.Services.CreateAsyncScope();
@@ -193,7 +185,7 @@ public sealed class ProjectTimeBillingPersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var project = await SaveNewProjectAsync(factory);
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
         var chargeId = await SaveChargeAsync(factory, project.Id);
         var entry = await SaveEntryAsync(factory, project);
         await ClaimAsync(factory, entry.Id, chargeId);
@@ -212,7 +204,7 @@ public sealed class ProjectTimeBillingPersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var project = await SaveNewProjectAsync(factory);
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
         var chargeId = await SaveChargeAsync(factory, project.Id);
         var first = await SaveEntryAsync(factory, project);
         var second = await SaveEntryAsync(factory, project);
@@ -250,7 +242,7 @@ public sealed class ProjectTimeBillingPersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var project = await SaveNewProjectAsync(factory);
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
         var confirmed = await SaveChargeAsync(factory, project.Id, 1);
         var paid = await SaveChargeAsync(factory, project.Id, 2);
         await ExecuteSqlAsync(factory, $"UPDATE projects.project_charges SET status = 'Paid' WHERE id = '{paid}'");

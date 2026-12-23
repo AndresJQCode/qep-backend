@@ -32,14 +32,6 @@ public sealed class ProjectChargeDraftPersistenceTests
         return (database, factory);
     }
 
-    private static async Task<Project> SaveNewProjectAsync(QepApiFactory factory)
-    {
-        var project = ProjectPersistenceTests.NewProject(
-            Tenant, Guid.CreateVersion7(), await SeedCustomerAsync(factory, Tenant, "Verde Esencial S.A.S."));
-        await ProjectPersistenceTests.SaveAsync(factory.Services, project);
-        return project;
-    }
-
     private static ProjectCharge Draft(Guid projectId, long number) =>
         ProjectCharge.StartDraft(
             Tenant, projectId, number, "Horas trabajadas", "COP", new DateOnly(2026, 12, 16), new DateOnly(2026, 12, 20), null, Now);
@@ -57,7 +49,7 @@ public sealed class ProjectChargeDraftPersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var project = await SaveNewProjectAsync(factory);
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
         await SaveChargeAsync(factory, Draft(project.Id, 1));
 
         var conflict = await Assert.ThrowsAsync<ResourceConflictException>(() => SaveChargeAsync(factory, Draft(project.Id, 2)));
@@ -75,7 +67,7 @@ public sealed class ProjectChargeDraftPersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var project = await SaveNewProjectAsync(factory);
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
         var earlier = Draft(project.Id, 1);
         await SaveChargeAsync(factory, earlier);
         await ProjectsQuotationSeed.ExecuteSqlAsync(factory, $"UPDATE projects.project_charges SET status = '{status}' WHERE id = '{earlier.Id}'");
@@ -127,7 +119,7 @@ public sealed class ProjectChargeDraftPersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var project = await SaveNewProjectAsync(factory);
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
         var company = await SeedCompanyAsync(factory, Tenant);
         var draft = Draft(project.Id, 1);
         await SaveChargeAsync(factory, draft);
@@ -196,7 +188,7 @@ public sealed class ProjectChargeDraftPersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var project = await SaveNewProjectAsync(factory);
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
         var draft = Draft(project.Id, 1);
         await SaveChargeAsync(factory, draft);
         var storyId = project.Stories[0].Id;
@@ -229,8 +221,8 @@ public sealed class ProjectChargeDraftPersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var project = await SaveNewProjectAsync(factory);
-        var other = await SaveNewProjectAsync(factory);
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
+        var other = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
         var through = new DateOnly(2026, 12, 20);
 
         async Task<TimeEntry> LogAsync(Project of, DateOnly date, bool billable = true)
@@ -282,7 +274,7 @@ public sealed class ProjectChargeDraftPersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var project = await SaveNewProjectAsync(factory);
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
         var draft = Draft(project.Id, 1);
         await SaveChargeAsync(factory, draft);
         var confirmed = await SeedChargeAsync(factory, project.Id, 3, ProjectChargeStatus.Confirmed);

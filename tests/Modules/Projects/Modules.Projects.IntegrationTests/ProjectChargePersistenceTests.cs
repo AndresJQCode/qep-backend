@@ -15,14 +15,6 @@ public sealed class ProjectChargePersistenceTests
     private static readonly Guid AdvanceMilestone = Guid.Parse("01900000-0000-7000-8000-000000000b01");
     private static readonly Guid DeliveryMilestone = Guid.Parse("01900000-0000-7000-8000-000000000b02");
 
-    private static async Task<Project> SaveNewProjectAsync(QepApiFactory factory)
-    {
-        var project = ProjectPersistenceTests.NewProject(
-            Tenant, Guid.CreateVersion7(), await SeedCustomerAsync(factory, Tenant, "Verde Esencial S.A.S."));
-        await ProjectPersistenceTests.SaveAsync(factory.Services, project);
-        return project;
-    }
-
     private static ProjectCharge Charge(Guid projectId, long number, Guid? milestoneId, ProjectChargeKind kind = ProjectChargeKind.Milestone) =>
         ProjectCharge.Mark(
             Tenant, projectId, number, kind, kind == ProjectChargeKind.Support ? "Soporte" : "Anticipo", "USD",
@@ -41,7 +33,7 @@ public sealed class ProjectChargePersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var project = await SaveNewProjectAsync(factory);
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
         await SaveChargeAsync(factory, Charge(project.Id, 1, AdvanceMilestone));
 
         var conflict = await Assert.ThrowsAsync<ResourceConflictException>(
@@ -56,7 +48,7 @@ public sealed class ProjectChargePersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var project = await SaveNewProjectAsync(factory);
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
         await SaveChargeAsync(factory, Charge(project.Id, 1, null, ProjectChargeKind.Support));
 
         var conflict = await Assert.ThrowsAsync<ResourceConflictException>(
@@ -71,7 +63,7 @@ public sealed class ProjectChargePersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var project = await SaveNewProjectAsync(factory);
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
         var first = Charge(project.Id, 1, AdvanceMilestone);
         await SaveChargeAsync(factory, first);
         await using (var scope = factory.Services.CreateAsyncScope())
@@ -117,7 +109,7 @@ public sealed class ProjectChargePersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var project = await SaveNewProjectAsync(factory);
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
         var charge = Charge(project.Id, 1, AdvanceMilestone);
         await SaveChargeAsync(factory, charge);
         var invoicedAt = new DateTimeOffset(2026, 12, 22, 15, 0, 0, TimeSpan.Zero);
@@ -208,7 +200,7 @@ public sealed class ProjectChargePersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var project = await SaveNewProjectAsync(factory);
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
         await SaveChargeAsync(factory, Charge(project.Id, 1, AdvanceMilestone));
 
         // Otro hito con el mismo número: sólo salta el índice del número, y no se confunde con el del hito.
