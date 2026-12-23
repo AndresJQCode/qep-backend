@@ -247,7 +247,7 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
-        // Spec 2026-12-23 (tarjeta 658): la prefactura de un cobro. Mismo permiso y mismo If-Match que facturarlo, y responden 200 con el cobro.
+        // Tarjeta 660: el PDF de la prefactura, que se arma al descargarlo. Sin If-Match: sólo lee.
         group.MapGet("/{id:guid}/charges/{chargeId:guid}/pre-invoice/pdf", GetPreInvoicePdfAsync)
             .RequireAuthorization(ProjectsPermissions.BillingManage)
             .Produces(StatusCodes.Status200OK, contentType: "application/pdf")
@@ -255,6 +255,7 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status502BadGateway);
 
+        // Spec 2026-12-23 (tarjeta 658): la prefactura de un cobro. Mismo permiso y mismo If-Match que facturarlo, y responden 200 con el cobro.
         group.MapPost("/{id:guid}/charges/{chargeId:guid}/pre-invoice", GeneratePreInvoiceAsync)
             .RequireAuthorization(ProjectsPermissions.BillingManage)
             .Produces<ProjectChargeDto>()
@@ -793,7 +794,6 @@ public static class ProjectsEndpoints
         return Results.NoContent();
     }
 
-    /// <summary>Anula un cobro con el <c>If-Match</c> de su versión (428 sin él, antes del handler) y devuelve el cobro anulado con 200.</summary>
     private static async Task<IResult> GetPreInvoicePdfAsync(
         Guid tenantId, Guid id, Guid chargeId, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
     {
@@ -862,6 +862,7 @@ public static class ProjectsEndpoints
                 request),
             cancellationToken));
 
+    /// <summary>Anula un cobro con el <c>If-Match</c> de su versión (428 sin él, antes del handler) y devuelve el cobro anulado con 200.</summary>
     private static async Task<IResult> VoidChargeAsync(
         Guid tenantId,
         Guid id,

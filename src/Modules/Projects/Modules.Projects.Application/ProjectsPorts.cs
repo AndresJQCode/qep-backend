@@ -510,7 +510,6 @@ public interface IProjectsCompanyLookup
     Task<ProjectsCompanyFacts?> FindAsync(Guid tenantId, Guid companyId, CancellationToken cancellationToken);
 }
 
-/// <summary>El consecutivo del cobro, por empresa. Copia de <c>IPurchaseOrderNumberGenerator</c>.</summary>
 public interface IProjectPreInvoiceNumberGenerator
 {
     /// <summary>El siguiente número de prefactura de la empresa, en su propia serie (tarjeta 658). Exige la transacción de
@@ -524,6 +523,7 @@ public interface IProjectPreInvoiceLinkRepository
     void Add(ProjectPreInvoiceLink link);
 }
 
+/// <summary>El consecutivo del cobro, por empresa. Copia de <c>IPurchaseOrderNumberGenerator</c>.</summary>
 public interface IProjectChargeNumberGenerator
 {
     /// <summary>El siguiente número de la empresa. Exige la transacción de <see cref="IProjectsUnitOfWork.BeginTransactionAsync"/>: el
