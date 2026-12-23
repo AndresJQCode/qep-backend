@@ -83,6 +83,8 @@ internal static class ProjectsAuditActions
     // La prefactura de un cobro (tarjeta 658). Sólo nombres de campos.
     public const string PreInvoiceGenerated = "projects.pre_invoice.generated";
 
+    public const string PreInvoiceAccountSet = "projects.pre_invoice.account_set";
+
     public static class Resources
     {
         // La lista de roles es un solo recurso por tenant: el resourceId es el tenant.

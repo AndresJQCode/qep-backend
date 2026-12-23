@@ -44,6 +44,7 @@ public sealed class UpdateProjectBillingSettingsHandlerTests
         new ProjectBillingComposer(TestChargeComposer.Create(_charges, new FakeProjectsMemberDirectory(), plans: _plans, settings: _settings, companies: _companies), _companies),
         _unitOfWork,
         _audit,
+        _charges,
         new UpdateProjectBillingSettingsValidator());
 
     private Task<ProjectBillingDto> UpdateAsync(Project project, UpdateProjectBillingSettingsRequest request, long version = 0) =>
@@ -286,6 +287,29 @@ public sealed class UpdateProjectBillingSettingsHandlerTests
         Assert.Equal("projects.billing.company_invalid", error.Code);
         Assert.Equal(["BillingAccount"], error.FieldErrors!.Keys);
         Assert.Empty(_settings.Stored);
+    }
+
+    [Fact]
+    public async Task SavingTheSameAccountStillCompletesAMissingOne()
+    {
+        var project = Quoted(issuer: IssuerWithoutAccount);
+        var request = Request(account: new ProjectBillingAccountRequest("Bancolombia", "100", "COP"), preInvoice: true);
+        await UpdateAsync(project, request);
+        // La que nació mientras se elegía la cuenta: quedó sin ella.
+        var charge = ProjectCharge.Mark(
+            Tenant, project.Id, 1, ProjectChargeKind.Milestone, "Anticipo", "COP", new ProjectChargeAmounts(100m, 100m, 0m, 19m),
+            Guid.CreateVersion7(), null, Now);
+        charge.GeneratePreInvoice(1, new ProjectBillingPayee(Company, null), preInvoiceRequired: true, Now);
+        _charges.Stored.Add(charge);
+
+        var billing = await UpdateAsync(project, request, 1);
+
+        Assert.Equal(1, billing.Version);
+        Assert.Equal(
+            new ProjectBillingAccountDto("Bancolombia", "100", "COP"), Assert.Single(billing.Charges).PreInvoice!.BillingAccount);
+        Assert.Equal("projects.pre_invoice.account_set", _audit.Entries[^1].Action);
+        Assert.Equal(["billingAccount"], _audit.ChangedFields[^1]);
+        Assert.Equal(2, _unitOfWork.Saves);
     }
 
     [Fact]

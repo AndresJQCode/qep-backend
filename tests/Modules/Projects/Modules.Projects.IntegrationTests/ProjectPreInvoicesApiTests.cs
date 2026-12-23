@@ -113,6 +113,68 @@ public sealed class ProjectPreInvoicesApiTests
         Assert.Equal(JsonValueKind.Null, preInvoice.GetProperty("billingAccount").ValueKind);
     }
 
+    private static Task<HttpResponseMessage> ChooseAccountAsync(
+        HttpClient client, Guid projectId, string bankName, string accountNumber, long version) =>
+        SendAsync(
+            client, HttpMethod.Put, SettingsUrl(projectId),
+            new
+            {
+                cutDay = (int?)null,
+                billingCompanyId = (Guid?)null,
+                billingAccount = new { bankName, accountNumber, currency = "USD" },
+            },
+            ifMatch: IfMatch(version));
+
+    [Fact]
+    public async Task ChoosingTheAccountCompletesTheOnesThatLackedIt()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, ProjectBillingMode.Fixed);
+        await ExecuteSqlAsync(
+            factory,
+            $"UPDATE quotations.quotations SET billing_bank_name = NULL, billing_account_number = NULL WHERE id = '{setup.Quotation.Id}'");
+        var projectId = await CreateProjectAsync(factory, setup);
+        using var biller = CreateBiller(factory, setup);
+        await EnableAsync(biller, projectId);
+        var advance = await ChargeAsync(biller, projectId, AdvanceMilestone);
+        var support = await MarkSupportAsync(biller, projectId);
+        await ExecuteSqlAsync(
+            factory,
+            $"UPDATE projects.project_pre_invoices SET status = 'Accepted', responded_at = now(), responded_by = 'Member' WHERE charge_id = '{advance.GetProperty("id").GetGuid()}'");
+
+        using var chosen = await ChooseAccountAsync(biller, projectId, "Bancolombia", "100-USD", 1);
+
+        Assert.Equal(HttpStatusCode.OK, chosen.StatusCode);
+        var (accepted, generated) = await PreInvoicesAsync(biller, projectId, advance, support);
+        Assert.Equal(2, generated.GetProperty("number").GetInt64());
+        Assert.Equal("100-USD", generated.GetProperty("billingAccount").GetProperty("accountNumber").GetString());
+        Assert.Equal(JsonValueKind.Null, accepted.GetProperty("billingAccount").ValueKind);
+        Assert.Equal(1, await CountAuditEntriesByActionAsync(factory, "projects.pre_invoice.account_set"));
+
+        // Cambiar después la cuenta de los ajustes no mueve la que ya quedó.
+        await ExecuteSqlAsync(
+            factory,
+            """
+            INSERT INTO companies.company_bank_accounts (company_id, ordinal, bank_name, account_number, currency)
+            SELECT id, 2, 'Davivienda', '200-USD', 'USD' FROM companies.companies
+            """);
+        using var changed = await ChooseAccountAsync(biller, projectId, "Davivienda", "200-USD", 2);
+        Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
+        var (_, kept) = await PreInvoicesAsync(biller, projectId, advance, support);
+        Assert.Equal("100-USD", kept.GetProperty("billingAccount").GetProperty("accountNumber").GetString());
+    }
+
+    private static async Task<(JsonElement First, JsonElement Second)> PreInvoicesAsync(
+        HttpClient client, Guid projectId, JsonElement first, JsonElement second)
+    {
+        var charges = (await GetBillingAsync(client, projectId)).GetProperty("charges").EnumerateArray().ToList();
+        JsonElement Of(JsonElement charge) => charges
+            .Single(listed => listed.GetProperty("id").GetGuid() == charge.GetProperty("id").GetGuid()).GetProperty("preInvoice");
+        return (Of(first), Of(second));
+    }
+
     private static async Task<JsonElement> GetAsync(HttpClient client, string url)
     {
         using var response = await SendAsync(client, HttpMethod.Get, url);

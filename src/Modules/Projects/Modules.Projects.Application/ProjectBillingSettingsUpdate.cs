@@ -60,9 +60,12 @@ public sealed class UpdateProjectBillingSettingsHandler(
     ProjectBillingComposer composer,
     IProjectsUnitOfWork unitOfWork,
     IProjectsAuditPublisher auditPublisher,
+    IProjectChargeRepository charges,
     IValidator<UpdateProjectBillingSettingsRequest> validator)
     : ICommandHandler<UpdateProjectBillingSettingsCommand, ProjectBillingDto>
 {
+    private static readonly string[] PreInvoiceAccountFields = ["billingAccount"];
+
     public async Task<ProjectBillingDto> HandleAsync(UpdateProjectBillingSettingsCommand command, CancellationToken cancellationToken)
     {
         await ProjectsAuthorization.EnsureAsync(
@@ -98,7 +101,9 @@ public sealed class UpdateProjectBillingSettingsHandler(
         var accountBefore = settings.BillingAccount;
         var preInvoiceBefore = settings.PreInvoiceEnabled;
         var preInvoice = request.PreInvoiceEnabled ?? preInvoiceBefore;
-        if (settings.ChangeBilling(new ProjectBillingChange(request.CutDay, companyId, account, preInvoice), plan.CutDay, today, now))
+        var changed = settings.ChangeBilling(
+            new ProjectBillingChange(request.CutDay, companyId, account, preInvoice), plan.CutDay, today, now);
+        if (changed)
         {
             if (isNew)
             {
@@ -114,10 +119,55 @@ public sealed class UpdateProjectBillingSettingsHandler(
                 "success",
                 ChangedFields(cutBefore != request.CutDay, companyBefore != companyId, accountBefore != account, preInvoiceBefore != preInvoice),
                 now);
+        }
+
+        // Con los ajustes como quedan, aunque nada haya cambiado: así volver a guardar completa la prefactura que nació sin cuenta.
+        var completed = await CompletePreInvoiceAccountsAsync(command.TenantId, project, plan, settings, now, cancellationToken);
+        if (changed || completed)
+        {
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
 
         return await composer.ComposeAsync(command.TenantId, project, plan, settings, today, cancellationToken);
+    }
+
+    // La cuenta que se elige completa las prefacturas sin responder que no la tenían (tarjeta 658); si es de quien factura cada cobro lo decide
+    // el agregado. La versión de los ajustes no sube por esto: sube la de cada cobro.
+    private async Task<bool> CompletePreInvoiceAccountsAsync(
+        Guid tenantId,
+        Project project,
+        ProjectsBillingPlan plan,
+        ProjectBillingSettings settings,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (settings.BillingAccount is null)
+        {
+            return false;
+        }
+
+        var payee = ProjectBillingIssuerFacts.PayeeOf(project.QuotationId is not null, plan.Issuer, settings);
+        var completed = false;
+        foreach (var charge in await charges.ListMissingPreInvoiceAccountAsync(tenantId, project.Id, cancellationToken))
+        {
+            if (!charge.CompletePreInvoiceAccount(payee, now))
+            {
+                continue;
+            }
+
+            completed = true;
+            auditPublisher.Publish(
+                tenantId,
+                executionContext.SubjectId,
+                ProjectsAuditActions.PreInvoiceAccountSet,
+                ProjectsAuditActions.Resources.PreInvoice,
+                charge.LatestPreInvoice!.Id.ToString(),
+                "success",
+                PreInvoiceAccountFields,
+                now);
+        }
+
+        return completed;
     }
 
     // Los nombres de los campos que cambian, nunca sus valores.

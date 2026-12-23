@@ -725,6 +725,18 @@ internal sealed class FakeProjectChargeRepository : IProjectChargeRepository
         Task.FromResult(Stored.FirstOrDefault(
             charge => charge.TenantId == tenantId && charge.ProjectId == projectId && charge.Id == chargeId));
 
+    public Task<IReadOnlyList<ProjectCharge>> ListMissingPreInvoiceAccountAsync(
+        Guid tenantId, Guid projectId, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<ProjectCharge> rows = Stored
+            .Where(charge => charge.TenantId == tenantId && charge.ProjectId == projectId
+                && charge.Status == ProjectChargeStatus.Confirmed
+                && charge.PreInvoices.Any(preInvoice =>
+                    preInvoice.Status == ProjectPreInvoiceStatus.Generated && preInvoice.BillingAccount is null))
+            .ToList();
+        return Task.FromResult(rows);
+    }
+
     public Task<IReadOnlyList<ProjectCharge>> ListByProjectAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
     {
         IReadOnlyList<ProjectCharge> rows = Stored
