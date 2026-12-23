@@ -193,12 +193,40 @@ public sealed class Order
     /// <summary>El comprador sólo anula lo que nadie ha tocado (spec 2026-11-10 §3.7): abierto, con el pago en
     /// PaymentPending, sin ningún comprobante registrado (un asesor puede dejar un comprobante con el pago aún en
     /// PaymentPending), sin preparar y sin facturar.</summary>
-    public bool CanBeCancelledByBuyer =>
+    public bool CanBeCancelledByBuyer => IsUntouched;
+
+    /// <summary>Nadie ha hecho nada con el pedido: abierto, con el pago en PaymentPending, sin comprobantes, sin preparar y
+    /// sin facturar. La comparten <see cref="CanBeCancelledByBuyer"/> y <see cref="CanBeDeleted"/>.</summary>
+    private bool IsUntouched =>
         Status == OrderStatus.Open
         && PaymentStatus == OrderPaymentStatus.PaymentPending
         && PaymentProofs.Count == 0
         && !IsPrepared
         && !IsInvoiced;
+
+    /// <summary>Tarjeta 606: sólo se elimina un pedido de cotización o manual que nadie ha tocado y que no se eliminó ya.
+    /// Shopify, la tienda y el distribuidor ya lo ven desde su lado: ésos se anulan (DP-1). Lo que sólo saben otros módulos
+    /// (guía, bodega, factura en curso) lo pregunta quien elimina.</summary>
+    public bool CanBeDeleted =>
+        Source is OrderSource.Quotation or OrderSource.Manual && DeletedAt is null && IsUntouched;
+
+    /// <summary>Marca del borrado lógico (tarjeta 606). Con valor, el pedido no sale en ninguna lectura.</summary>
+    public DateTimeOffset? DeletedAt { get; private set; }
+
+    /// <summary>Tarjeta 606: borrado lógico. Deja la fila y el <see cref="Status"/> como estaban, marca
+    /// <see cref="DeletedAt"/> y sube la versión. Si no se cumple <see cref="CanBeDeleted"/> lanza: es la red del agregado,
+    /// el handler ya respondió 409.</summary>
+    public void Delete(DateTimeOffset occurredAt)
+    {
+        if (!CanBeDeleted)
+        {
+            throw new InvalidOperationException("This order cannot be deleted.");
+        }
+
+        DeletedAt = occurredAt;
+        UpdatedAt = occurredAt;
+        Version++;
+    }
 
     /// <summary>Cómo llamó la tienda al envío (<c>Envío estándar</c>). Sólo se muestra: no decide nada.</summary>
     public string? ExternalShippingTitle { get; private set; }

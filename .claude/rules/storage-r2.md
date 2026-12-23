@@ -59,3 +59,18 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   (`ExportReadyEmail`); en el cuerpo de texto plano va **cruda**, porque escaparla la rompe. Sus parámetros
   `X-Amz-*` se separan con `&`, y si llega cortada en el primer `&` o con `&amp;` literal R2 responde
   `400 InvalidArgument / Authorization`: es query string rota, **no** un problema de credenciales ni de permisos.
+- **Eliminación de empresa en Storage: la guarda va por clase** (tarjeta 623). Quien **registra algo nuevo** o **decide solo** qué borrar
+  pregunta `ITenantDeletionState`: `PaymentProofMoveProcessor` (marca el mensaje procesado sin mover,
+  `AnAttachedProofOfATenantBeingDeletedIsNotMoved`), `StagingCleanupProcessor` en sus tres pasadas (la de subidas abandonadas excluye
+  antes del `LIMIT`, `ManyAbandonedUploadsOfATenantBeingDeletedDoNotHoldBackTheOthers`), `UnreferencedFileSweep`
+  (`AFileOfATenantBeingDeletedIsKeptAndTheOthersAreReleased`) y `HrDocumentOrphanSweep`, que no hereda de la base
+  (`AnOrphanOfATenantBeingDeletedIsKept`). No pierden nada al saltarla: `StorageTenantDataPurger` se lleva filas y objetos. Quien
+  **ejecuta un retiro que otro módulo ya pidió** queda eximido (`PaymentProofDetachProcessor`, `ProductImageReleaseProcessor` y los
+  consumidores de retiro): saltarlo puede dejar pública una copia (`ADetachedCopyOfATenantBeingDeletedIsStillDeleted`,
+  `AReleasedImageOfATenantBeingDeletedIsStillPurged`). Por lo mismo la pregunta no va en `UnreferencedFileReleaser` ni en
+  `HrDocumentPurge`, que comparten barridos y retiros.
+  **El retiro de un comprobante sin fila** (tarjeta 716): si la purga de la empresa se llevó la fila antes de que alguien registrara la
+  copia pública, `PaymentProofDetachProcessor` borra la copia que nombra el evento sólo si ninguna `IPublicObjectReferenceProbe` la
+  referencia, y sin sondas no borra: sin fila también puede ser el archivo de otra empresa
+  (`TheCopyOfADetachedProofWhoseRowWasPurgedWithItsTenantIsDeleted`, `ADetachedCopyWithoutARowThatIsStillReferencedIsKept`,
+  `WithoutPublicProbesTheCopyWithoutARowIsKept`).

@@ -557,4 +557,54 @@ public sealed class ProjectQuotationPlanApiTests(SharedQuotationsHost sharedHost
         var row = (await JsonOfAsync(listResponse, HttpStatusCode.OK)).GetProperty("items")[0];
         Assert.Equal(1_940_000m, row.GetProperty("pricing").GetProperty("suggestedTotal").GetDecimal());
     }
+
+    // Tarjeta 713: el sugerido de la fila es parcial si un rol con horas no tiene tarifa en la moneda de la cotización, y la fila lo dice.
+    [Fact]
+    public async Task TheListRowSaysWhenTheSuggestedTotalIsMissingARate()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        var created = await CreateAsync(setup.Manager, setup.TenantId, CreateBody(setup));
+        await SeedPricedScopeAsync(setup, created);
+        await using (var scope = setup.Factory.Services.CreateAsyncScope())
+        {
+            var updated = await scope.ServiceProvider.GetRequiredService<QuotationsDbContext>().Database.ExecuteSqlAsync(
+                $"UPDATE quotations.quotations SET currency = 'USD' WHERE id = {created.Id}", Ct);
+            Assert.Equal(1, updated);
+        }
+
+        async Task<JsonElement> RowPricingAsync()
+        {
+            using var response = await SendAsync(setup.Manager, HttpMethod.Get, QuotationsOf(setup.TenantId));
+            return (await JsonOfAsync(response, HttpStatusCode.OK)).GetProperty("items")[0].GetProperty("pricing");
+        }
+
+        using var current = await SendAsync(setup.Manager, HttpMethod.Get, $"{ProjectsUrl(setup.TenantId)}/roles");
+        var ids = (await JsonOfAsync(current, HttpStatusCode.OK)).EnumerateArray()
+            .ToDictionary(role => role.GetProperty("name").GetString()!, role => role.GetProperty("id").GetGuid());
+        async Task PutRolesAsync(object[] designRates)
+        {
+            using var response = await setup.Manager.PutAsJsonAsync(
+                $"{ProjectsUrl(setup.TenantId)}/roles",
+                new
+                {
+                    roles = new object[]
+                    {
+                        new { id = ids["Desarrollo"], name = "Desarrollo", archived = false, rates = new[] { new { currency = "USD", hourlyRate = 35m } } },
+                        new { id = ids["Diseño"], name = "Diseño", archived = false, rates = designRates },
+                    },
+                },
+                Ct);
+            Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(Ct));
+        }
+
+        await PutRolesAsync([new { currency = "COP", hourlyRate = 110_000m }]);
+        var partial = await RowPricingAsync();
+        await PutRolesAsync([new { currency = "USD", hourlyRate = 28m }]);
+        var complete = await RowPricingAsync();
+
+        // 12,5 horas de Desarrollo a 35 y 4 de Diseño: sin tarifa en dólares no suman; con 28 suman 112.
+        Assert.Equal((437.5m, true), (partial.GetProperty("suggestedTotal").GetDecimal(), partial.GetProperty("rateMissing").GetBoolean()));
+        Assert.Equal((549.5m, false), (complete.GetProperty("suggestedTotal").GetDecimal(), complete.GetProperty("rateMissing").GetBoolean()));
+    }
 }

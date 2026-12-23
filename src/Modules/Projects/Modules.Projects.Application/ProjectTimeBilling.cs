@@ -7,8 +7,8 @@ namespace Modules.Projects.Application;
 
 /// <summary>
 /// La tarifa de cada persona en un proyecto, lista para valorar sus horas (spec 2026-12-22, tarjeta 647): el plan (las tarifas cotizadas y la moneda del
-/// proyecto), los roles de la empresa, el equipo guardado en los ajustes y la moneda de la empresa, leídos una sola vez. La regla vive en
-/// <see cref="ProjectMemberRates"/>; esto sólo la arma. <b>Quien lo use tiene que haber comprobado <c>projects.billing.manage</c></b>: sin ese permiso
+/// proyecto), los roles de la empresa, el equipo guardado en los ajustes y la moneda de la empresa, leídos una sola vez. La regla de la moneda vive en
+/// <see cref="ProjectRateCard"/> y <see cref="ProjectMemberRates"/> la aplica a cada persona; esto sólo las arma. <b>Quien lo use tiene que haber comprobado <c>projects.billing.manage</c></b>: sin ese permiso
 /// ni el plan ni las tarifas se leen.
 /// </summary>
 public sealed class ProjectMemberRatesLoader(
@@ -17,15 +17,25 @@ public sealed class ProjectMemberRatesLoader(
     IProjectBillingSettingsRepository settings,
     ITenantDefaultCurrency defaultCurrency)
 {
-    public async Task<LoadedProjectRates> LoadAsync(Guid tenantId, Project project, CancellationToken cancellationToken)
+    public Task<LoadedProjectRates> LoadAsync(Guid tenantId, Project project, CancellationToken cancellationToken) =>
+        LoadAsync(tenantId, project, currency: null, cancellationToken);
+
+    /// <summary>Con <paramref name="currency"/>, las tarifas se leen en esa moneda y no en la del plan de hoy: un cobro congela la suya, y en un
+    /// proyecto en blanco la del plan sigue a la de la empresa. Una cotización no cambia de moneda, así que sus tarifas cotizadas siguen valiendo.</summary>
+    public async Task<LoadedProjectRates> LoadAsync(
+        Guid tenantId, Project project, string? currency, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(project);
         var plan = await planReader.ReadAsync(tenantId, project, cancellationToken);
+        if (currency is not null)
+        {
+            plan = plan with { Currency = currency };
+        }
+
         var allRoles = await roles.ListAsync(tenantId, cancellationToken);
         var stored = await settings.FindAsync(tenantId, project.Id, cancellationToken);
-        var team = (stored?.Team ?? []).ToDictionary(member => member.MemberId, member => member.RoleId);
         var tenantCurrency = await defaultCurrency.GetAsync(tenantId, cancellationToken);
-        return Assemble(plan, allRoles, team, tenantCurrency);
+        return Assemble(plan, allRoles, stored, tenantCurrency);
     }
 
     /// <summary>Las tarifas de varios proyectos con una consulta de planes, una de roles, una de equipos y una de moneda (tarjeta 648): quien valora las
@@ -42,30 +52,37 @@ public sealed class ProjectMemberRatesLoader(
 
         var plansOf = await planReader.ReadManyAsync(tenantId, projects, cancellationToken);
         var allRoles = await roles.ListAsync(tenantId, cancellationToken);
-        var teams = await settings.ListTeamsAsync(tenantId, [.. projects.Select(project => project.Id)], cancellationToken);
+        var stored = await settings.ListAsync(tenantId, [.. projects.Select(project => project.Id)], cancellationToken);
         var tenantCurrency = await defaultCurrency.GetAsync(tenantId, cancellationToken);
         // Un proyecto sin plan (dato roto) no está en plansOf: queda fuera y los demás se cargan.
         return projects.Where(project => plansOf.ContainsKey(project.Id)).ToDictionary(
             project => project.Id,
-            project => Assemble(
-                plansOf[project.Id],
-                allRoles,
-                teams.GetValueOrDefault(project.Id) ?? new Dictionary<Guid, Guid>(),
-                tenantCurrency));
+            project => Assemble(plansOf[project.Id], allRoles, stored.GetValueOrDefault(project.Id), tenantCurrency));
     }
 
     private static LoadedProjectRates Assemble(
-        ProjectsBillingPlan plan, IReadOnlyList<ProjectRole> allRoles, IReadOnlyDictionary<Guid, Guid> team, string tenantCurrency)
+        ProjectsBillingPlan plan, IReadOnlyList<ProjectRole> allRoles, ProjectBillingSettings? settings, string tenantCurrency)
     {
-        var card = new ProjectRateCard(allRoles, plan.RoleRates.ToDictionary(rate => rate.RoleId, rate => rate.HourlyRate));
+        var team = (settings?.Team ?? []).ToDictionary(member => member.MemberId, member => member.RoleId);
+        var card = new ProjectRateCard(
+            allRoles, plan.RoleRates.ToDictionary(rate => rate.RoleId, rate => rate.HourlyRate), plan.Currency, tenantCurrency);
         return new LoadedProjectRates(
-            new ProjectMemberRates(card, team, plan.Currency, tenantCurrency), plan.Currency, plan.BillingMode, plan.CutDay);
+            new ProjectMemberRates(card, team), plan.Currency, plan.BillingMode, BillingCutSchedule.Of(plan.CutDay, settings), card, plan,
+            settings);
     }
 }
 
 /// <summary>Las tarifas de un proyecto, su moneda (la del plan: la de la cotización, o la de la empresa si es un proyecto en blanco), su forma de cobro
-/// y su día de corte (<c>null</c> es el último día del mes).</summary>
-public sealed record LoadedProjectRates(ProjectMemberRates Rates, string Currency, ProjectBillingMode BillingMode, int? CutDay);
+/// y su corte vigente (<see cref="BillingCutSchedule"/>). <c>Card</c>, <c>Plan</c> y <c>Settings</c> son lo que además necesita el borrador de cobro,
+/// para no leerlos dos veces.</summary>
+public sealed record LoadedProjectRates(
+    ProjectMemberRates Rates,
+    string Currency,
+    ProjectBillingMode BillingMode,
+    BillingCutSchedule Cut,
+    ProjectRateCard Card,
+    ProjectsBillingPlan Plan,
+    ProjectBillingSettings? Settings);
 
 /// <summary>Los filtros del listado de horas de un proyecto, ya interpretados. Todos opcionales; <c>From</c> y <c>To</c> son inclusivos.</summary>
 public sealed record ProjectTimeEntryFilter(DateOnly? From, DateOnly? To, Guid? MemberId, TimeEntryState? State);
@@ -139,7 +156,7 @@ internal static class ProjectTimeEntryStates
 /// Las horas de un proyecto, con su estado de cobro (spec 2026-12-22, tarjeta 647). Pide <c>projects.read</c>. Orden: permiso (403), validador (422
 /// <c>validation.failed</c> en <c>to</c> o <c>state</c>), proyecto 404. El filtro y la página son SQL; los nombres, una sola llamada. <b>Sin
 /// <c>projects.billing.manage</c> no se lee el plan ni las tarifas</b>: <c>value</c> y <c>currency</c> viajan en <c>null</c>. Con él, <c>value</c> es
-/// <c>null</c> si la persona no tiene rol o la tarifa no es comparable (<see cref="ProjectMemberRates"/>).
+/// <c>null</c> si la persona no tiene rol o su rol no tiene tarifa en la moneda del proyecto (<see cref="ProjectRateCard"/>).
 /// </summary>
 public sealed class ListProjectTimeEntriesHandler(
     IExecutionContext executionContext,

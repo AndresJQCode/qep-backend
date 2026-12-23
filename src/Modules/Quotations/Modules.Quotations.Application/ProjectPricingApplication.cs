@@ -54,7 +54,7 @@ internal static class ProjectPricingApplication
         // 4. Los tipos de servicio y 5. las tarifas.
         var snapshots = await ResolveServiceTypesAsync(
             quotation, edit, tenantId, serviceTypeDirectory, pricingLookup, cancellationToken);
-        var rates = await ResolveRatesAsync(quotation, plan, request, tenantId, roleDirectory, cancellationToken);
+        var rates = await ResolveRatesAsync(quotation, plan, request, currency, tenantId, roleDirectory, cancellationToken);
         edit = edit with { Rates = rates };
 
         // 6. El plan de pagos sobre el alcance ya repartido.
@@ -325,11 +325,12 @@ internal static class ProjectPricingApplication
     }
 
     // La tarifa es la del cuerpo y el nombre el del rol de la configuración (o el ya congelado, si el rol ya no sale). Sólo se
-    // congelan los roles con horas en el alcance.
+    // congelan los roles con horas en el alcance. `currency` es la moneda en que QUEDA el documento (la de la cuenta), no la de ahora.
     private static async Task<IReadOnlyList<ProjectRoleRate>> ResolveRatesAsync(
         Quotation quotation,
         ProjectPlan plan,
         SaveProjectPricingRequest request,
+        string currency,
         Guid tenantId,
         IProjectRoleDirectory roleDirectory,
         CancellationToken cancellationToken)
@@ -337,6 +338,8 @@ internal static class ProjectPricingApplication
         var catalog = (await roleDirectory.ListAsync(tenantId, cancellationToken)).ToDictionary(role => role.Id);
         var frozen = quotation.ProjectPricing?.Rates.ToDictionary(rate => rate.RoleId) ?? [];
         var roles = plan.Scope.RoleIds;
+        // La congelada sólo dice algo sobre la moneda en que se guardó: si la cuenta cambia la moneda, no cuenta.
+        var frozenInCurrency = string.Equals(quotation.Currency, currency, StringComparison.OrdinalIgnoreCase);
         var failures = new List<ValidationFailure>();
         var rates = new List<ProjectRoleRate>();
         for (var index = 0; index < request.Rates!.Count; index++)
@@ -348,7 +351,17 @@ internal static class ProjectPricingApplication
                 continue;
             }
 
-            if (catalog.TryGetValue(roleId, out var role))
+            // Un 0 que nadie puso en esta moneda es el que la pantalla dibuja para una tarifa que falta: no se congela como precio.
+            if (catalog.TryGetValue(roleId, out var role)
+                && rate.HourlyRate!.Value == 0m
+                && role.RateIn(currency) is null
+                && !(frozenInCurrency && frozen.ContainsKey(roleId)))
+            {
+                failures.Add(new ValidationFailure(
+                    $"Rates[{index}].HourlyRate",
+                    $"Escribe la tarifa de este rol en {currency}: la configuración no tiene una en esa moneda."));
+            }
+            else if (role is not null)
             {
                 rates.Add(new ProjectRoleRate(roleId, role.Name, rate.HourlyRate!.Value));
             }

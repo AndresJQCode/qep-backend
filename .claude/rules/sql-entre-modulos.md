@@ -97,11 +97,12 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   por nombre, con un guardián `to_regclass`; la amarra `InvoicingMigrationTests`. Y `SiigoCompanyMirror` (Siigo, no Bootstrapper) escribe
   `siigo.settings.company_id` dentro de la transacción de Facturación, en un contexto de Siigo inscrito en la conexión de `InvoicingDbContext`
   (`SiigoInvoicingProvider`).
-- **`CompanyUsageChecker` lee ocho tablas y dos jsonb de otros módulos por nombre** (spec 2026-12-11), en SQL crudo en Bootstrapper
+- **`CompanyUsageChecker` lee diez tablas y dos jsonb de otros módulos por nombre** (spec 2026-12-11), en SQL crudo en Bootstrapper
   sobre la conexión del `CompaniesDbContext` (un solo `SELECT EXISTS … UNION ALL`, `tenant_id` y compañía como parámetros tipados;
   cuenta cualquier estado). Tabla y columna: `quotations.quotations.billing_company_id`, `quotations.orders.billing_company_id`,
   `store.store_currencies.billing_company_id`, `wholesale.distributors.billing_company_id`, `shopify.stores.billing_company_id`,
-  `siigo.settings.company_id`, `payroll.concepts.company_id`, `payroll.recurring_concepts.company_id`, y la ruta
+  `siigo.settings.company_id`, `payroll.concepts.company_id`, `payroll.recurring_concepts.company_id`,
+  `projects.project_billing_settings.billing_company_id` (tarjeta 650), `projects.project_charges.billing_company_id` (tarjeta 651), y la ruta
   `quotationDraft.billingAccount.companyId` de `ai.agents.draft_config` y `ai.agent_versions.config` (la escribe
   `AgentConfig.ToJson`, camelCase; se compara como texto). Son las que **no** tienen FK a `companies.companies`; las que sí (`pos`,
   `hr`, `payroll.company_settings/periods/vacations/absences`, `payroll.vacation_balances`, `payroll.leave_requests`, `support.form_versions`) las frena PostgreSQL y
@@ -278,10 +279,12 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **La migración `MoveCallFailuresFromSiigo` mueve `siigo.call_failures` a `invoicing` por nombre y renombra `siigo_invoice_id` a
   `provider_invoice_id`** (spec 2026-12-16), después de las migraciones de Siigo y con guardas que abortan sin cambiar nada. La amarra
   `CallFailureMoveMigrationTests`.
+- **La migración `AddRoleRateCurrency` (Projects) lee `tenancy.tenants (id, default_currency)` por nombre** (spec 2026-12-22, tarjeta 713): escribe `projects.roles.currency` de cada rol desde la moneda de su empresa, sólo donde está en `NULL`, con guarda `to_regclass('tenancy.tenants')`. Ya aplicada no vuelve a correr; renombrar esas columnas compila y rompe un despliegue nuevo. La amarra `ProjectRoleRatesMigrationTests`.
 - **La migración `AddBasePriceListsForWholesaleTenants` (Catalog) lee `tenancy.tenant_modules (tenant_id, module_key, status)` y
   `tenancy.tenant_deletions (tenant_id)` por nombre** (spec 2026-12-18, maestros por defecto), con guardas `to_regclass`. La amarra
   `BasePriceListBackfillMigrationTests`, que crea réplicas a mano de las dos tablas.
 - **Cuatro lectores leen también `quotations.quotations.deleted_at`** (tarjeta 604, borrado lógico de cotizaciones): `CatalogVariantUsageChecker` (la línea de una eliminada no cuenta como uso de la variante), `CompanyUsageChecker` (no hace usada a su compañía), `CustomerDeletionReferences` (no bloquea borrar su cliente) y `CustomerMergeReferences.CountAsync` (la vista previa de la fusión no la cuenta; `MoveAsync` sí la mueve, para que ninguna fila apunte a un cliente fusionado). Renombrar la columna compila y rompe en ejecución con `42703`. Las réplicas a mano de `CatalogVariantUsageCheckerTests`, `CompanyUsageCheckerTests` y `CustomerMergeReferencesTests` la declaran, y las gemelas contra el esquema migrado (`CompanyDeletionApiTests.TheRealUsageCheckerRunsAgainstTheMigratedSchema`, `CustomerMergeAcrossModulesApiTests.TheRealAdapterRunsAgainstTheMigratedSchema`, `VariantLinesMigrationTests.TheCatalogUsageQueryFindsTheBackfilledVariant`) las amarran. `QuotationsReportSource` la lee por LINQ y la ata el compilador.
+- **Cinco lectores leen `quotations.orders.deleted_at`** (tarjeta 606, borrado lógico de pedidos): `OrdersReportSource` (la rama de pedidos, con el filtro como texto constante), `CatalogVariantUsageChecker`, `CompanyUsageChecker`, `CustomerDeletionReferences` y `CustomerMergeReferences.CountAsync` (`MoveAsync` sí mueve los eliminados). Renombrar la columna compila y rompe en ejecución con `42703`. Las réplicas a mano de `CatalogVariantUsageCheckerTests`, `CompanyUsageCheckerTests` y `CustomerMergeReferencesTests` la declaran; las gemelas contra el esquema migrado son las del punto anterior. `AiOrderStatusReader` y `OrderDeletionBlockers` leen por EF tipado y los ata el compilador.
 - **`AiDelegationSweep` lee `tenancy.tenant_deletions (tenant_id)` por nombre** (tarjeta 600): el `SELECT` de las delegaciones huérfanas
   suma `NOT EXISTS` sobre esa tabla (cualquier fila, en cualquier estado, como `TenantDeletionStateReader`) antes del `LIMIT`, para no
   interrumpir ni encolar `ReleaseRun` de una empresa con la eliminación pedida (la señal sale de la misma sentencia `FROM interrupted`,

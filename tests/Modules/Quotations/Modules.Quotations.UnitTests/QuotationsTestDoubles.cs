@@ -700,6 +700,13 @@ internal sealed class NoOpQuotationAuditPublisher : IQuotationAuditPublisher
     }
 }
 
+/// <summary>Lo que otros módulos tienen de un pedido (tarjeta 606): guía o bodega, sí o no.</summary>
+internal sealed class FixedOrderDeletionBlockers(bool any) : IOrderDeletionBlockers
+{
+    public Task<bool> AnyAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
+        Task.FromResult(any);
+}
+
 /// <summary>Un sujeto sin membresía activa en el tenant: <see cref="QuotationAdvisorResolver"/> responde 403.</summary>
 internal sealed class NoMembershipDirectory : IMembershipDirectory
 {
@@ -1970,6 +1977,12 @@ internal sealed class RecordingQuotationLifecycleEventPublisher : IQuotationLife
         Cancelled.Add((order.Id.Value, fromPlatform));
     }
 
+    /// <summary>Los pedidos eliminados que se publicaron (<c>quotations.order.deleted.v1</c>), por id.</summary>
+    public List<Guid> DeletedOrders { get; } = [];
+
+    public void PublishOrderDeleted(Order order, DateTimeOffset occurredAt) =>
+        DeletedOrders.Add(order.Id.Value);
+
     public void PublishShippingPartyChanged(Order order, DateTimeOffset occurredAt) =>
         Published.Add(("order.shipping_party_changed", order.Id.Value, order.Total, order.Currency));
 
@@ -2277,6 +2290,20 @@ internal sealed class StubQuotationProjectMembers(params Guid[] eligible) : IQuo
     public Task<IReadOnlySet<Guid>> FindEligibleAsync(
         Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlySet<Guid>>(memberIds.Where(eligible.Contains).ToHashSet());
+}
+
+/// <summary>Un rol de la configuración con su tarifa en pesos y, si se da, en dólares: la cifra de cada moneda es distinta a propósito.</summary>
+internal static class RoleFacts
+{
+    public static ProjectRoleFacts Of(Guid id, string name, decimal pesos, bool archived, int position, decimal? dollars = null) =>
+        new(
+            id,
+            name,
+            dollars is { } usd
+                ? new Dictionary<string, decimal> { ["COP"] = pesos, ["USD"] = usd }
+                : new Dictionary<string, decimal> { ["COP"] = pesos },
+            archived,
+            position);
 }
 
 /// <summary>Los roles y tarifas de la configuración de Proyectos, en el orden dado (su posición).</summary>

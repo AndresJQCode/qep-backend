@@ -173,6 +173,8 @@ internal sealed class InMemoryDealOrders : IDealOrderRepository
         Task.FromResult<IReadOnlyList<DealOrder>>([.. Items.Where(order => order.TenantId == tenantId && order.CustomerId == customerId && order.DealId is null)]);
 
     public void Add(DealOrder order) => Items.Add(order);
+
+    public void Remove(DealOrder order) => Items.Remove(order);
 }
 
 internal sealed class RecordingPipelineAudit : IPipelineAuditRecorder

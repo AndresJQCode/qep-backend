@@ -22,6 +22,7 @@ internal sealed class ProjectsTenantDataPurger(ProjectsDbContext dbContext) : IT
         new("projects", "project_advance_waivers"),
         new("projects", "project_team_members"),
         new("projects", "project_billing_settings"),
+        new("projects", "project_charge_lines"),
         new("projects", "project_charges"),
         new("projects", "project_charge_number_counters"),
         new("projects", "project_time_entries"),
@@ -53,6 +54,9 @@ internal sealed class ProjectsTenantDataPurger(ProjectsDbContext dbContext) : IT
             $"DELETE FROM projects.project_team_members WHERE tenant_id = {tenantId}", cancellationToken);
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM projects.project_billing_settings WHERE tenant_id = {tenantId}", cancellationToken);
+        // Las líneas antes que los cobros: la FK en cascada las borraría igual, pero así quedan contadas.
+        rows += await dbContext.Database.ExecuteSqlAsync(
+            $"DELETE FROM projects.project_charge_lines WHERE tenant_id = {tenantId}", cancellationToken);
         // Los cobros antes que los proyectos (su FK al proyecto); el contador no tiene llaves.
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM projects.project_charges WHERE tenant_id = {tenantId}", cancellationToken);

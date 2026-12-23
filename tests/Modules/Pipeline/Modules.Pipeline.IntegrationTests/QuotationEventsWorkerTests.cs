@@ -22,6 +22,7 @@ public sealed class QuotationEventsWorkerTests
     private const string ProjectApproved = "quotations.project-quotation.approved.v1";
     private const string OrderCreated = "quotations.order.created.v1";
     private const string Cancelled = "quotations.order.cancelled.v1";
+    private const string OrderDeleted = "quotations.order.deleted.v1";
 
     private static object SentPayload(Guid tenantId, Guid quotationId, Guid clientId, decimal total = 1_000m) => new
     {
@@ -217,6 +218,56 @@ public sealed class QuotationEventsWorkerTests
             ("t", tenant.TenantId), ("o", orderId)));
         Assert.Equal(1L, await CountAsync(connectionString,
             "SELECT count(*) FROM audit.entries WHERE tenant_id = @t AND action = 'pipeline.deal.order_linked' AND actor_type = 'System'", ("t", tenant.TenantId)));
+    }
+
+    // Tarjeta 606: eliminar un pedido por el outbox. El negocio queda ganado y con su monto, sin el pedido ni como enlazado ni como
+    // candidato a enlazar; volver a drenar no cambia nada.
+    [Fact]
+    public async Task ADeletedOrderLeavesItsDealThroughTheWorker()
+    {
+        await using var lease = await RentAsync();
+        var connectionString = lease.Database.GetConnectionString();
+        var factory = lease.Factory;
+        var tenant = await RegisterTenantAsync(factory);
+        await EnablePipelineAsync(connectionString, tenant.TenantId);
+        var (customerId, _) = await SeedCustomerAsync(factory, tenant.TenantId, "Laura");
+        var advisorId = await OwnerMembershipIdAsync(connectionString, tenant);
+        var orderId = Guid.CreateVersion7();
+        await InsertOutboxAsync(connectionString, OrderCreated, new
+        {
+            tenantId = tenant.TenantId,
+            orderId,
+            orderNumber = "PED-0001",
+            clientId = customerId,
+            advisorMemberId = advisorId,
+            total = 500m,
+            currency = "COP",
+            source = "Manual",
+            quotationId = (Guid?)null,
+            occurredAt = DateTimeOffset.UtcNow,
+        });
+        await DrainQuotationEventsAsync(factory);
+        Assert.Equal("Ganado", await StageOfAsync(connectionString, tenant.TenantId, customerId));
+        var dealId = await ScalarAsync<Guid>(connectionString,
+            "SELECT id FROM pipeline.deals WHERE tenant_id = @t AND customer_id = @c", ("t", tenant.TenantId), ("c", customerId));
+
+        await InsertOutboxAsync(connectionString, OrderDeleted,
+            new { tenantId = tenant.TenantId, orderId, quotationId = (Guid?)null, version = 2L, occurredAt = DateTimeOffset.UtcNow });
+        await DrainQuotationEventsAsync(factory);
+        await DrainQuotationEventsAsync(factory);
+
+        using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
+        using var response = await client.GetAsync($"{PipelineUrl(tenant.TenantId)}/deals/{dealId}", TestContext.Current.CancellationToken);
+        Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
+        var detail = (await response.Content.ReadFromJsonAsync<DealDetailDto>(TestContext.Current.CancellationToken))!;
+        Assert.Empty(detail.Orders);
+        Assert.Empty(detail.UnlinkedCustomerOrders);
+        Assert.Equal(("Ganado", (decimal?)500m), (detail.StageName, detail.Amount));
+        Assert.Equal(2L, await CountAsync(connectionString,
+            "SELECT count(*) FROM pipeline.inbox_messages WHERE consumer = 'pipeline.quotation-events' AND processed_at IS NOT NULL"));
+        Assert.Equal(1L, await CountAsync(connectionString,
+            "SELECT count(*) FROM audit.entries WHERE tenant_id = @t AND action = 'pipeline.deal.order_unlinked' AND actor_type = 'System'",
+            ("t", tenant.TenantId)));
     }
 
     // Review Focus 1: el mismo mensaje dos veces no duplica el negocio.

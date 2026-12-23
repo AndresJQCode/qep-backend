@@ -3,7 +3,9 @@ using Modules.Projects.Domain;
 namespace Modules.Projects.Application;
 
 /// <summary>Lo que se puede hacer con un cobro. Viaja por nombre: el frontend tiene el diccionario. <see cref="Invoice"/> y
-/// <see cref="MarkPaid"/> marcan; <see cref="EditInvoice"/> y <see cref="EditPayment"/> corrigen, para que corregir no se confunda con marcar.</summary>
+/// <see cref="MarkPaid"/> marcan; <see cref="EditInvoice"/> y <see cref="EditPayment"/> corrigen, para que corregir no se confunda con marcar.
+/// <see cref="EditLines"/>, <see cref="Confirm"/> y <see cref="Delete"/> son las del borrador por horas (tarjeta 651). <c>Confirm</c> se ofrece
+/// también sin líneas incluidas: el agregado no conoce sus líneas y la pantalla sí.</summary>
 public enum ProjectChargeAction
 {
     Void,
@@ -14,6 +16,9 @@ public enum ProjectChargeAction
     MarkPaid,
     EditPayment,
     RemovePayment,
+    EditLines,
+    Confirm,
+    Delete,
 }
 
 /// <summary>Los cobros de un proyecto, del más nuevo al más viejo, en su forma de dominio y como la pantalla los dibuja. Quien lee el plan usa
@@ -35,41 +40,63 @@ public sealed class ProjectChargeSet(IReadOnlyList<ProjectCharge> charges, IRead
 
 /// <summary>
 /// El cobro tal como la pestaña Cobros lo dibuja, compartido por marcar, anular y leer el plan (calco de <see cref="TimeEntryListComposer"/>):
-/// una consulta de los cobros del proyecto y <b>una</b> llamada a <c>FindNamesAsync</c> con quienes marcaron, sin una consulta por fila.
+/// una consulta de los cobros del proyecto y <b>una</b> llamada a <c>FindNamesAsync</c> con quienes marcaron, sin una consulta por fila. Un
+/// borrador no guarda montos (tarjeta 650): los calcula <see cref="ProjectChargeDraftReader"/>, y hay a lo sumo uno.
 /// </summary>
-public sealed class ProjectChargeComposer(IProjectChargeRepository charges, IProjectsMemberDirectory members)
+public sealed class ProjectChargeComposer(
+    IProjectChargeRepository charges, IProjectsMemberDirectory members, ProjectChargeDraftReader draftReader)
 {
-    /// <summary>Todos los cobros del proyecto, también los anulados, del más nuevo al más viejo.</summary>
-    public async Task<ProjectChargeSet> LoadAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
+    /// <summary>Todos los cobros del proyecto, también los anulados, del más nuevo al más viejo. <paramref name="computed"/> son los montos de un
+    /// borrador que quien llama ya calculó, para no calcularlo dos veces.</summary>
+    public async Task<ProjectChargeSet> LoadAsync(
+        Guid tenantId,
+        Project project,
+        CancellationToken cancellationToken,
+        (Guid ChargeId, ProjectChargeAmounts Amounts)? computed = null)
     {
-        var all = await charges.ListByProjectAsync(tenantId, projectId, cancellationToken);
+        ArgumentNullException.ThrowIfNull(project);
+        var all = await charges.ListByProjectAsync(tenantId, project.Id, cancellationToken);
+        var drafts = new Dictionary<Guid, ProjectChargeAmounts>();
+        foreach (var draft in all.Where(charge => charge.IsOpenDraft))
+        {
+            drafts[draft.Id] = computed is { } known && known.ChargeId == draft.Id
+                ? known.Amounts
+                : (await draftReader.ReadAsync(tenantId, project, draft, cancellationToken)).Draft.Amounts;
+        }
+
         var names = await members.FindNamesAsync(
             tenantId, all.Where(charge => charge.CreatedByMemberId is not null).Select(charge => charge.CreatedByMemberId!.Value).Distinct().ToList(),
             cancellationToken);
         var lookup = new ProjectChargeSet(all, []);
-        return new ProjectChargeSet(all, [.. all.Select(charge => ToDto(charge, names, ActionsOf(charge, lookup)))]);
+        return new ProjectChargeSet(
+            all,
+            [.. all.Select(charge => ToDto(charge, drafts.GetValueOrDefault(charge.Id) ?? AmountsOf(charge), names, ActionsOf(charge, lookup)))]);
     }
 
     /// <summary>El cobro <paramref name="chargeId"/> ya guardado, con su nombre y sus acciones permitidas.</summary>
     public async Task<ProjectChargeDto> ComposeOneAsync(
-        Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken) =>
-        (await LoadAsync(tenantId, projectId, cancellationToken)).Dtos.Single(dto => dto.Id == chargeId);
+        Guid tenantId, Project project, Guid chargeId, CancellationToken cancellationToken) =>
+        (await LoadAsync(tenantId, project, cancellationToken)).Dtos.Single(dto => dto.Id == chargeId);
 
-    private static ProjectChargeDto ToDto(ProjectCharge charge, IReadOnlyDictionary<Guid, string> names, IReadOnlyList<string> actions) =>
+    private static ProjectChargeAmounts AmountsOf(ProjectCharge charge) =>
+        new(charge.Base, charge.TaxableBase, charge.ExemptBase, charge.TaxAmount);
+
+    private static ProjectChargeDto ToDto(
+        ProjectCharge charge, ProjectChargeAmounts amounts, IReadOnlyDictionary<Guid, string> names, IReadOnlyList<string> actions) =>
         new(
             charge.Id,
             charge.Number,
             charge.Kind.ToString(),
             charge.Status.ToString(),
             charge.Concept,
-            charge.Base,
-            charge.TaxableBase,
-            charge.ExemptBase,
-            charge.TaxAmount,
-            charge.Total,
+            amounts.Base,
+            amounts.TaxableBase,
+            amounts.ExemptBase,
+            amounts.TaxAmount,
+            amounts.Total,
             charge.MilestoneId,
-            null,
-            null,
+            charge.PeriodFrom,
+            charge.PeriodTo,
             charge.InvoiceNumber is { } number && charge.InvoiceIssuedOn is { } issuedOn ? new ProjectChargeInvoiceDto(number, issuedOn) : null,
             charge.PaidOn is { } paidOn ? new ProjectChargePaymentDto(paidOn, charge.PaymentNote) : null,
             charge.VoidReason,
@@ -86,6 +113,21 @@ public sealed class ProjectChargeComposer(IProjectChargeRepository charges, IPro
     private static List<string> ActionsOf(ProjectCharge charge, ProjectChargeSet all)
     {
         List<string> actions = [];
+        if (charge.CanEditLines)
+        {
+            actions.Add(nameof(ProjectChargeAction.EditLines));
+        }
+
+        if (charge.CanConfirm)
+        {
+            actions.Add(nameof(ProjectChargeAction.Confirm));
+        }
+
+        if (charge.CanDelete)
+        {
+            actions.Add(nameof(ProjectChargeAction.Delete));
+        }
+
         if (charge.CanVoid)
         {
             actions.Add(nameof(ProjectChargeAction.Void));

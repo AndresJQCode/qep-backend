@@ -125,4 +125,20 @@ public sealed class DealQuotation
         UpdatedAt = now;
         return true;
     }
+
+    /// <summary>Tarjeta 606: el pedido <paramref name="orderId"/> se eliminó. La foto deja de apuntar a él; la cotización sigue
+    /// como estaba (una convertida sigue <see cref="DealQuotationStatus.Converted"/>).</summary>
+    /// <returns><c>false</c> si el pedido vigente es otro, o no hay ninguno, y nada cambió.</returns>
+    public bool ClearOrder(Guid orderId, DateTimeOffset now)
+    {
+        if (OrderId != orderId)
+        {
+            return false;
+        }
+
+        OrderId = null;
+        OrderCancelledAt = null;
+        UpdatedAt = now;
+        return true;
+    }
 }

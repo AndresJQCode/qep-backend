@@ -115,6 +115,26 @@ internal static class QuotationEventPayloads
         }
     }
 
+    /// <summary>Tarjeta 606: <c>quotationId</c> es <c>null</c> en un pedido manual.</summary>
+    public static bool TryReadOrderDeleted(string json, [NotNullWhen(true)] out OrderDeletedFact? fact)
+    {
+        fact = null;
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            fact = new OrderDeletedFact(
+                root.GetProperty("tenantId").GetGuid(),
+                root.GetProperty("orderId").GetGuid(),
+                OptionalGuid(root, "quotationId"));
+            return true;
+        }
+        catch (Exception exception) when (exception is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
+        {
+            return false;
+        }
+    }
+
     private static Guid? OptionalGuid(JsonElement root, string name) =>
         root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetGuid() : null;
 }

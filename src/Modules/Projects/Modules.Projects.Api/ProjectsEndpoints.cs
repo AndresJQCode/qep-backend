@@ -99,6 +99,17 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        // Spec 2026-12-23 (tarjeta 650): día de corte, empresa que factura y cuenta. If-Match con la versión de los ajustes (la de GET …/billing).
+        group.MapPut("/{id:guid}/billing/settings", UpdateBillingSettingsAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Accepts<UpdateProjectBillingSettingsRequest>("application/json")
+            .Produces<ProjectBillingDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
         // Spec 2026-12-22 (tarjeta 645): el equipo del proyecto con el rol de cada persona. Leerlo pide projects.read (la tarifa sólo viaja con
         // projects.billing.manage, lo decide el compositor); guardarlo es dinero y pide projects.billing.manage. Reemplaza la lista entera, con el
         // If-Match de la versión de los ajustes de cobro (la de GET …/billing, 0 si no tienen fila) y no la del tablero.
@@ -131,6 +142,54 @@ public static class ProjectsEndpoints
             .RequireAuthorization(ProjectsPermissions.BillingManage)
             .Accepts<ReplaceProjectTeamRequest>("application/json")
             .Produces<ProjectTeamDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        // Spec 2026-12-23 (tarjeta 650): el borrador de cobro por horas. Sin If-Match: la carrera la cierran el candado del consecutivo y el índice
+        // del borrador abierto (409 con el chargeId).
+        group.MapPost("/{id:guid}/charges/drafts", CreateChargeDraftAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Accepts<CreateProjectChargeDraftRequest>("application/json")
+            .Produces<ProjectChargeDetailDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        // Tarjeta 650: el detalle de un cobro; el de un borrador se calcula al leer.
+        group.MapGet("/{id:guid}/charges/{chargeId:guid}", GetChargeAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Produces<ProjectChargeDetailDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        // Spec 2026-12-23 (tarjeta 651): desmarcar, confirmar y borrar el borrador, con el If-Match de la versión del cobro.
+        group.MapPut("/{id:guid}/charges/{chargeId:guid}/lines", SetChargeLinesAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Accepts<SetProjectChargeLinesRequest>("application/json")
+            .Produces<ProjectChargeDetailDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        group.MapPost("/{id:guid}/charges/{chargeId:guid}/confirm", ConfirmChargeAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Produces<ProjectChargeDetailDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        group.MapDelete("/{id:guid}/charges/{chargeId:guid}", DeleteChargeDraftAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Produces<ProjectBillingDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
@@ -540,6 +599,23 @@ public static class ProjectsEndpoints
         Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(new GetProjectBillingQuery(tenantId, id), cancellationToken));
 
+    /// <summary>Reemplaza el día de corte, la empresa y la cuenta y devuelve el plan de cobro con 200. El <c>If-Match</c> es la versión de los
+    /// ajustes (el 0 vale: sin fila), la misma del equipo.</summary>
+    private static async Task<IResult> UpdateBillingSettingsAsync(
+        Guid tenantId,
+        Guid id,
+        UpdateProjectBillingSettingsRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new UpdateProjectBillingSettingsCommand(
+                tenantId,
+                id,
+                IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Accepted, TeamIfMatchRequired),
+                request),
+            cancellationToken));
+
     private static async Task<IResult> GetTeamAsync(
         Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(new GetProjectTeamQuery(tenantId, id), cancellationToken));
@@ -586,8 +662,59 @@ public static class ProjectsEndpoints
                 request),
             cancellationToken));
 
+    /// <summary>Crea el borrador de cobro por horas y lo devuelve con 201; <c>Location</c> apunta a su lectura.</summary>
+    private static async Task<IResult> CreateChargeDraftAsync(
+        Guid tenantId, Guid id, CreateProjectChargeDraftRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var detail = await dispatcher.SendAsync(new CreateProjectChargeDraftCommand(tenantId, id, request), cancellationToken);
+        return Results.Created($"/api/v1/tenants/{tenantId}/projects/{id}/charges/{detail.Charge.Id}", detail);
+    }
+
+    private static async Task<IResult> GetChargeAsync(
+        Guid tenantId, Guid id, Guid chargeId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetProjectChargeQuery(tenantId, id, chargeId), cancellationToken));
+
+    /// <summary>Reemplaza las horas desmarcadas del borrador, con el <c>If-Match</c> de la versión del cobro (428 sin él, antes del handler), y
+    /// devuelve el detalle con 200.</summary>
+    private static async Task<IResult> SetChargeLinesAsync(
+        Guid tenantId,
+        Guid id,
+        Guid chargeId,
+        SetProjectChargeLinesRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new SetProjectChargeLinesCommand(
+                tenantId,
+                id,
+                chargeId,
+                IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, ChargeIfMatchRequired),
+                request),
+            cancellationToken));
+
+    private static async Task<IResult> ConfirmChargeAsync(
+        Guid tenantId, Guid id, Guid chargeId, IRequestDispatcher dispatcher, HttpContext httpContext, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new ConfirmProjectChargeCommand(
+                tenantId,
+                id,
+                chargeId,
+                IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, ChargeIfMatchRequired)),
+            cancellationToken));
+
+    private static async Task<IResult> DeleteChargeDraftAsync(
+        Guid tenantId, Guid id, Guid chargeId, IRequestDispatcher dispatcher, HttpContext httpContext, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new DeleteProjectChargeDraftCommand(
+                tenantId,
+                id,
+                chargeId,
+                IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, ChargeIfMatchRequired)),
+            cancellationToken));
+
     /// <summary>Marca un hito (cualquier disparador) y devuelve su cobro con 201. El <c>Location</c> es el plan de cobro (<c>GET …/billing</c>), que ya
-    /// lista el cobro nuevo: <c>GET …/charges/{chargeId}</c> llega en otra rebanada (D-14).</summary>
+    /// lista el cobro nuevo (D-14 de la 633).</summary>
     private static async Task<IResult> ChargeMilestoneAsync(
         Guid tenantId, Guid id, Guid milestoneId, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
     {

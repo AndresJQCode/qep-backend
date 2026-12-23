@@ -95,13 +95,13 @@ internal sealed class CustomerDeletionReferences(CustomersDbContext customers) :
         var database = customers.Database;
         var found = new Dictionary<string, HashSet<Guid>>(StringComparer.Ordinal)
         {
-            // §4.2: cualquier fila, en cualquier estado (borrador, anulado, cancelado), bloquea. Salvo una cotización eliminada
-            // (tarjeta 604, borrado lógico): nadie la ve, así que no retiene al cliente.
+            // §4.2: cualquier fila, en cualquier estado (borrador, anulado, cancelado), bloquea. Salvo una cotización o un pedido
+            // eliminados (tarjetas 604 y 606, borrado lógico): nadie los ve, así que no retienen al cliente.
             [CustomerDeletionBlockReasons.Quotations] = [.. await database.SqlQuery<Guid>($"""
                 SELECT DISTINCT client_id AS "Value" FROM quotations.quotations WHERE tenant_id = {tenantId} AND deleted_at IS NULL AND client_id = ANY({ids})
                 """).ToListAsync(cancellationToken)],
             [CustomerDeletionBlockReasons.Orders] = [.. await database.SqlQuery<Guid>($"""
-                SELECT DISTINCT client_id AS "Value" FROM quotations.orders WHERE tenant_id = {tenantId} AND client_id = ANY({ids})
+                SELECT DISTINCT client_id AS "Value" FROM quotations.orders WHERE tenant_id = {tenantId} AND deleted_at IS NULL AND client_id = ANY({ids})
                 """).ToListAsync(cancellationToken)],
             [CustomerDeletionBlockReasons.Loans] = [.. await database.SqlQuery<Guid>($"""
                 SELECT DISTINCT customer_id AS "Value" FROM loans.loans WHERE tenant_id = {tenantId} AND customer_id = ANY({ids})

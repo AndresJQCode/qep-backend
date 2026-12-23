@@ -297,6 +297,15 @@ internal static class PaymentProofStorageHarness
             .ProcessPendingAsync(TestContext.Current.CancellationToken);
     }
 
+    /// <summary>El purgador de Storage de la eliminación de empresa, a mano: borra sus filas y sus objetos privados. Devuelve cuántas
+    /// filas se llevó.</summary>
+    public static async Task<int> PurgeTenantFilesAsync(StorageApiFactory factory, Guid tenantId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var purger = scope.ServiceProvider.GetServices<ITenantDataPurger>().Single(item => item.Source == "storage");
+        return await purger.PurgeAsync(tenantId, TestContext.Current.CancellationToken);
+    }
+
     public static async Task<bool> IsProcessedByDetachAsync(StorageApiFactory factory, Guid messageId)
     {
         await using var scope = factory.Services.CreateAsyncScope();

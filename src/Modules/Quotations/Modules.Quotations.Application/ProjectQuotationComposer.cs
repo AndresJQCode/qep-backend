@@ -135,7 +135,7 @@ public sealed class ProjectQuotationComposer(
                     plan.PromisedOn,
                     quotation.CreatedAt,
                     ProgressOf(plan.Scope, catalog),
-                    canManage ? new ProjectQuotationListPricingDto(SuggestedTotalOf(plan.Scope, quotation.ProjectPricing, catalog)) : null,
+                    canManage ? ListPricingOf(plan.Scope, quotation.ProjectPricing, catalog, quotation.Currency) : null,
                     quotation.Version);
             })
         ];
@@ -187,16 +187,18 @@ public sealed class ProjectQuotationComposer(
         var pricing = quotation.ProjectPricing;
         var frozen = pricing?.Rates.ToDictionary(rate => rate.RoleId) ?? [];
 
-        // Un rol con horas que no está en la foto (posible tras devolver a estimación) toma la tarifa de la configuración hasta el
+        // Un rol con horas que no está en la foto (posible tras devolver a estimación) toma la tarifa de la configuración en la moneda de la cotización hasta el
         // próximo guardado.
-        decimal RateOf(Guid roleId) => RateFor(roleId, frozen, catalog);
+        decimal RateOf(Guid roleId) => RateFor(roleId, frozen, catalog, quotation.Currency) ?? 0m;
+        bool MissingOf(Guid roleId) => RateFor(roleId, frozen, catalog, quotation.Currency) is null;
         string NameOf(Guid roleId) =>
             frozen.TryGetValue(roleId, out var photo) ? photo.Name : CatalogNameOf(roleId, catalog);
 
         var hoursByRole = InRoleOrder(scope.Progress().HoursByRole, catalog).ToList();
         var rates = hoursByRole
             .Select(role => new ProjectRoleRateDto(
-                role.RoleId, NameOf(role.RoleId), RateOf(role.RoleId), role.Hours, Suggested(role.Hours, RateOf(role.RoleId))))
+                role.RoleId, NameOf(role.RoleId), RateOf(role.RoleId), role.Hours, Suggested(role.Hours, RateOf(role.RoleId)),
+                MissingOf(role.RoleId)))
             .ToList();
         var rateMap = hoursByRole.ToDictionary(role => role.RoleId, role => RateOf(role.RoleId));
         var phases = scope.Phases
@@ -223,7 +225,7 @@ public sealed class ProjectQuotationComposer(
                 item.Estimates.Sum(estimate => estimate.Hours),
                 ProjectPricingMath.SuggestedOf(item, rateMap)))
             .ToList();
-        var suggestedTotal = SuggestedTotalOf(scope, pricing, catalog);
+        var suggestedTotal = SuggestedTotalOf(scope, pricing, catalog, quotation.Currency);
 
         var itemizesVat = quotation.ChargesVat && quotation.ItemizesTax;
 
@@ -312,18 +314,30 @@ public sealed class ProjectQuotationComposer(
             suggestedTotal);
     }
 
+    private static ProjectQuotationListPricingDto ListPricingOf(
+        ProjectPlanScope scope, ProjectPricing? pricing, IReadOnlyList<ProjectRoleFacts> catalog, string currency)
+    {
+        var frozen = pricing?.Rates.ToDictionary(rate => rate.RoleId) ?? [];
+        return new ProjectQuotationListPricingDto(
+            SuggestedTotalOf(scope, pricing, catalog, currency),
+            scope.Progress().HoursByRole.Any(role => RateFor(role.RoleId, frozen, catalog, currency) is null));
+    }
+
     // El sugerido de todo el alcance: horas por rol por su tarifa (la congelada, o la de la configuración mientras no haya precio
     // guardado). La fila de la lista sólo necesita esto, sin armar el reparto de hitos ni los totales del precio.
     private static decimal SuggestedTotalOf(
-        ProjectPlanScope scope, ProjectPricing? pricing, IReadOnlyList<ProjectRoleFacts> catalog)
+        ProjectPlanScope scope, ProjectPricing? pricing, IReadOnlyList<ProjectRoleFacts> catalog, string currency)
     {
         var frozen = pricing?.Rates.ToDictionary(rate => rate.RoleId) ?? [];
-        return scope.Progress().HoursByRole.Sum(role => Suggested(role.Hours, RateFor(role.RoleId, frozen, catalog)));
+        return scope.Progress().HoursByRole.Sum(role => Suggested(role.Hours, RateFor(role.RoleId, frozen, catalog, currency) ?? 0m));
     }
 
-    private static decimal RateFor(
-        Guid roleId, Dictionary<Guid, ProjectRoleRate> frozen, IReadOnlyList<ProjectRoleFacts> catalog) =>
-        frozen.TryGetValue(roleId, out var photo) ? photo.HourlyRate : CatalogRateOf(roleId, catalog);
+    // La congelada manda (se guardó en la moneda que tenía la cotización al guardar el precio, y guardar rechaza un 0 que nadie escribió en esa moneda);
+    // si no la hay, la de la configuración EN la moneda de la cotización, o null si el rol no tiene una (spec 2026-12-22): sin conversión ni tarifa de
+    // otra moneda de reemplazo.
+    private static decimal? RateFor(
+        Guid roleId, Dictionary<Guid, ProjectRoleRate> frozen, IReadOnlyList<ProjectRoleFacts> catalog, string currency) =>
+        frozen.TryGetValue(roleId, out var photo) ? photo.HourlyRate : CatalogRateOf(roleId, catalog, currency);
 
     // El sugerido de un rol es horas por tarifa, a dos decimales y con el medio hacia arriba (D-19): el total es la suma de lo
     // que se ve, no de otro cálculo.
@@ -336,6 +350,6 @@ public sealed class ProjectQuotationComposer(
     private static string CatalogNameOf(Guid roleId, IReadOnlyList<ProjectRoleFacts> catalog) =>
         catalog.FirstOrDefault(fact => fact.Id == roleId)?.Name ?? string.Empty;
 
-    private static decimal CatalogRateOf(Guid roleId, IReadOnlyList<ProjectRoleFacts> catalog) =>
-        catalog.FirstOrDefault(fact => fact.Id == roleId)?.HourlyRate ?? 0m;
+    private static decimal? CatalogRateOf(Guid roleId, IReadOnlyList<ProjectRoleFacts> catalog, string currency) =>
+        catalog.FirstOrDefault(fact => fact.Id == roleId)?.RateIn(currency);
 }

@@ -36,7 +36,7 @@ public sealed class TimeEntryBillingTests
         project.LogTime(project.Stories[0].Id, Walter, new TimeEntryValues(new DateOnly(2026, 12, 19), 90, "Taller"), Today, Now);
 
     // El reclamo lo escribirá la rebanada de cobrar; acá se pone por reflexión para no abrir una API que nada usa todavía.
-    private static ProjectRole Role(Guid id, string name, decimal rate) => ProjectRole.Create(TenantId, id, name, rate, false, 1, Now);
+    private static ProjectRole Role(Guid id, string name, decimal rate) => ProjectRole.Create(TenantId, id, name, RoleRates.Of(("COP", rate)), "COP", false, 1, Now);
 
     [Fact]
     public void AnEntryIsBornBillableAndWithoutACharge()
@@ -239,8 +239,10 @@ public sealed class TimeEntryBillingTests
     {
         var card = new ProjectRateCard(
             [Role(Developer, "Desarrollo", 120_000m), Role(Designer, "Diseño", 80_000m)],
-            new Dictionary<Guid, decimal> { [Developer] = 95_000m });
-        var rates = new ProjectMemberRates(card, new Dictionary<Guid, Guid> { [Walter] = Developer, [Lina] = Designer }, "COP", "COP");
+            new Dictionary<Guid, decimal> { [Developer] = 95_000m },
+            "COP",
+            "COP");
+        var rates = new ProjectMemberRates(card, new Dictionary<Guid, Guid> { [Walter] = Developer, [Lina] = Designer });
 
         Assert.Equal(95_000m, rates.HourlyRateOf(Walter));
         Assert.Equal(80_000m, rates.HourlyRateOf(Lina));
@@ -250,34 +252,119 @@ public sealed class TimeEntryBillingTests
     [Fact]
     public void WithoutARoleOrWithARoleTheSettingsDoNotKnowThereIsNoRate()
     {
-        var card = new ProjectRateCard([Role(Developer, "Desarrollo", 120_000m)], new Dictionary<Guid, decimal>());
-        var rates = new ProjectMemberRates(card, new Dictionary<Guid, Guid> { [Lina] = Guid.CreateVersion7() }, "COP", "COP");
+        var card = new ProjectRateCard([Role(Developer, "Desarrollo", 120_000m)], new Dictionary<Guid, decimal>(), "COP", "COP");
+        var rates = new ProjectMemberRates(card, new Dictionary<Guid, Guid> { [Lina] = Guid.CreateVersion7() });
 
         Assert.Null(rates.HourlyRateOf(Walter));
         Assert.Null(rates.HourlyRateOf(Lina));
         Assert.Null(rates.ValueOf(Walter, 60));
     }
 
+    // A-1 y A-2: la regla de la moneda vive sólo en ProjectRateCard; la persona sólo hereda su resultado.
     [Fact]
-    public void ASettingsRateIsNotComparableWhenTheProjectIsInAnotherCurrency()
+    public void ThePersonGetsTheRateOfTheirRoleInTheProjectCurrencyOrNoneAtAll()
     {
-        var card = new ProjectRateCard(
-            [Role(Developer, "Desarrollo", 120_000m), Role(Designer, "Diseño", 80_000m)],
-            new Dictionary<Guid, decimal> { [Developer] = 25m });
-        var rates = new ProjectMemberRates(
-            card, new Dictionary<Guid, Guid> { [Walter] = Developer, [Lina] = Designer }, "USD", "COP");
+        var withDollars = ProjectRole.Create(
+            TenantId, Developer, "Desarrollo", RoleRates.Of(("COP", 120_000m), ("USD", 35m)), "COP", false, 1, Now);
+        var pesosOnly = Role(Designer, "Diseño", 80_000m);
+        var card = new ProjectRateCard([withDollars, pesosOnly], new Dictionary<Guid, decimal>(), "USD", "COP");
+        var rates = new ProjectMemberRates(card, new Dictionary<Guid, Guid> { [Walter] = Developer, [Lina] = Designer });
 
-        // La cotizada viaja en la moneda del proyecto; la de la configuración se entiende en la de la empresa y no se rotula como dólares.
-        Assert.Equal(25m, rates.HourlyRateOf(Walter));
+        Assert.Equal(35m, rates.HourlyRateOf(Walter));
+        Assert.Equal(52.5m, rates.ValueOf(Walter, 90));
         Assert.Null(rates.HourlyRateOf(Lina));
+        Assert.Null(rates.ValueOf(Lina, 90));
     }
 
     [Fact]
-    public void TheCurrencyComparisonIgnoresCase()
+    public void AQuotedRateStillValuesThePersonWhenTheRoleHasNoRateInTheProjectCurrency()
     {
-        var card = new ProjectRateCard([Role(Designer, "Diseño", 80_000m)], new Dictionary<Guid, decimal>());
-        var rates = new ProjectMemberRates(card, new Dictionary<Guid, Guid> { [Lina] = Designer }, "cop", "COP");
+        var card = new ProjectRateCard(
+            [Role(Developer, "Desarrollo", 120_000m)], new Dictionary<Guid, decimal> { [Developer] = 25m }, "USD", "COP");
+        var rates = new ProjectMemberRates(card, new Dictionary<Guid, Guid> { [Walter] = Developer });
 
-        Assert.Equal(80_000m, rates.HourlyRateOf(Lina));
+        Assert.Equal(25m, rates.HourlyRateOf(Walter));
+    }
+
+    [Fact]
+    public void HoldingAndReleasingAClaimedEntryRaiseItsVersion()
+    {
+        var project = Create();
+        var entry = NewEntry(project);
+        var chargeId = Guid.CreateVersion7();
+        project.ClaimTimeEntry(entry, chargeId, null, Now.AddHours(1));
+
+        project.HoldTimeEntry(entry, chargeId, Now.AddHours(2));
+
+        Assert.Equal(chargeId, entry.ChargeId);
+        Assert.Equal(3, entry.Version);
+        Assert.Equal(Now.AddHours(2), entry.UpdatedAt);
+
+        project.ReleaseTimeEntry(entry, chargeId, Now.AddHours(3));
+
+        Assert.Null(entry.ChargeId);
+        Assert.True(entry.Billable);
+        Assert.Equal(4, entry.Version);
+        Assert.Equal(Now.AddHours(3), entry.UpdatedAt);
+        Assert.Equal(1, project.Version);
+    }
+
+    [Fact]
+    public void AnEntryOfAnotherChargeIsNeitherHeldNorReleased()
+    {
+        var project = Create();
+        var entry = NewEntry(project);
+        var chargeId = Guid.CreateVersion7();
+        project.ClaimTimeEntry(entry, chargeId, null, Now.AddHours(1));
+
+        Assert.Throws<InvalidOperationException>(() => project.HoldTimeEntry(entry, Guid.CreateVersion7(), Now.AddHours(2)));
+        Assert.Throws<InvalidOperationException>(() => project.ReleaseTimeEntry(entry, Guid.CreateVersion7(), Now.AddHours(2)));
+
+        Assert.Equal(chargeId, entry.ChargeId);
+        Assert.Equal(2, entry.Version);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(ProjectChargeStatus.Voided)]
+    public void ClaimingAnUnbilledEntryRaisesItsVersion(ProjectChargeStatus? previous)
+    {
+        var project = Create();
+        var entry = NewEntry(project);
+        if (previous is not null)
+        {
+            TestEntries.ClaimedBy(entry, Guid.CreateVersion7());
+        }
+
+        var chargeId = Guid.CreateVersion7();
+        project.ClaimTimeEntry(entry, chargeId, previous, Now.AddHours(1));
+
+        Assert.Equal(chargeId, entry.ChargeId);
+        Assert.Equal(2, entry.Version);
+        Assert.Equal(Now.AddHours(1), entry.UpdatedAt);
+        Assert.Equal(1, project.Version);
+    }
+
+    [Theory]
+    [InlineData(true, ProjectChargeStatus.Draft)]
+    [InlineData(true, ProjectChargeStatus.Confirmed)]
+    [InlineData(true, ProjectChargeStatus.Invoiced)]
+    [InlineData(true, ProjectChargeStatus.Paid)]
+    [InlineData(false, null)]
+    public void AClaimedBilledOrNonBillableEntryCannotBeClaimed(bool billable, ProjectChargeStatus? current)
+    {
+        var project = Create();
+        var entry = NewEntry(project);
+        if (!billable)
+        {
+            project.SetTimeEntryBillable(entry, false, null, Now);
+        }
+
+        var version = entry.Version;
+
+        Assert.Throws<InvalidOperationException>(() => project.ClaimTimeEntry(entry, Guid.CreateVersion7(), current, Now.AddHours(1)));
+
+        Assert.Null(entry.ChargeId);
+        Assert.Equal(version, entry.Version);
     }
 }

@@ -455,6 +455,46 @@ public sealed class Project
         return entry.SetBillable(billable, now);
     }
 
+    /// <summary>Reclama un registro sin cobrar para un borrador (tarjeta 650): sólo uno facturable y sin cobro vivo (<paramref name="currentClaim"/>
+    /// es el estado del cobro que lo reclama, <c>null</c> si nadie). El handler sólo trae esos; pedir otro es un error de quien llama. No sube la
+    /// versión del proyecto, sí la del registro. No pide el proyecto activo: cobrar no es trabajo del tablero.</summary>
+    public void ClaimTimeEntry(TimeEntry entry, Guid chargeId, ProjectChargeStatus? currentClaim, DateTimeOffset now)
+    {
+        RequireEntry(entry);
+        if (TimeEntryBilling.StateOf(entry.Billable, currentClaim) != TimeEntryState.Unbilled)
+        {
+            throw new InvalidOperationException($"Time entry {entry.Id} cannot be claimed.");
+        }
+
+        entry.Claim(chargeId, now);
+    }
+
+    /// <summary>Sostiene en el cobro un registro que ese cobro ya reclama (tarjeta 651): sube la versión del registro y no lo suelta, así una
+    /// edición en vuelo y la confirmación no ganan las dos. El registro tiene que ser de este proyecto y de ese cobro. No sube la versión del
+    /// proyecto ni pide el proyecto activo.</summary>
+    public void HoldTimeEntry(TimeEntry entry, Guid chargeId, DateTimeOffset now)
+    {
+        RequireEntryOfCharge(entry, chargeId);
+        entry.Hold(now);
+    }
+
+    /// <summary>Suelta del cobro un registro que ese cobro reclama (tarjeta 651): queda sin cobro, facturable como estaba, y sube su versión. Las
+    /// mismas condiciones que <see cref="HoldTimeEntry"/>.</summary>
+    public void ReleaseTimeEntry(TimeEntry entry, Guid chargeId, DateTimeOffset now)
+    {
+        RequireEntryOfCharge(entry, chargeId);
+        entry.Release(now);
+    }
+
+    private void RequireEntryOfCharge(TimeEntry entry, Guid chargeId)
+    {
+        RequireEntry(entry);
+        if (entry.ChargeId != chargeId)
+        {
+            throw new InvalidOperationException($"Time entry {entry.Id} does not belong to charge {chargeId}.");
+        }
+    }
+
     /// <summary>Crea una épica al final del orden, sin fase de origen.</summary>
     public ProjectEpic AddEpic(string name, DateTimeOffset now)
     {

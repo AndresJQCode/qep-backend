@@ -175,6 +175,7 @@ public sealed class ProjectChargeWriter(
     IProjectsUnitOfWork unitOfWork,
     IProjectChargeRepository charges,
     IProjectChargeNumberGenerator numbers,
+    ITimeEntryRepository timeEntries,
     IProjectsAuditPublisher auditPublisher,
     IProjectChargeEventPublisher events,
     ProjectsCaller caller,
@@ -182,6 +183,10 @@ public sealed class ProjectChargeWriter(
 {
     // Los nombres de los campos que cambian, nunca sus valores: ni los montos ni el motivo viajan a la auditoría.
     private static readonly string[] CreatedFields = ["number", "kind", "status", "concept", "amounts", "milestoneId"];
+
+    private static readonly string[] DraftFields = ["number", "kind", "status", "concept", "periodFrom", "periodTo"];
+
+    private const string DraftConcept = "Horas trabajadas";
 
     private static readonly string[] VoidedMilestoneFields = ["number", "kind", "status", "concept", "amounts", "milestoneId", "voidReason"];
 
@@ -210,6 +215,66 @@ public sealed class ProjectChargeWriter(
             charge => charge.Id.ToString(),
             CreatedFields,
             cancellationToken);
+
+    /// <summary>
+    /// Crea el borrador por horas (tarjeta 650) con el mismo orden de candado que marcar: transacción, consecutivo y, ya con el candado, la lectura
+    /// del borrador abierto (409 <c>draft_open</c>) y de las horas reclamables (422 <c>nothing_to_bill</c>). Cada hora se reclama subiendo su
+    /// <c>Version</c> (<see cref="Project.ClaimTimeEntry"/>): una edición en vuelo y el reclamo no ganan los dos. El índice
+    /// <c>IX_project_charges_open_draft</c> es la red.
+    /// </summary>
+    internal async Task<Guid> CreateDraftAsync(
+        Guid tenantId, Project project, string currency, DateOnly periodFrom, DateOnly periodTo, CancellationToken cancellationToken)
+    {
+        var memberId = await caller.FindAsync(tenantId, cancellationToken);
+        var now = clock.UtcNow;
+
+        var charge = await CreateUnderNumberLockAsync(
+            tenantId,
+            async token =>
+            {
+                var open = await charges.FindOpenDraftAsync(tenantId, project.Id, token);
+                var hours = await timeEntries.ListClaimableAsync(tenantId, project.Id, periodTo, token);
+                var claims = await timeEntries.FindChargeStatusesAsync(
+                    tenantId, hours.Where(hour => hour.ChargeId is not null).Select(hour => hour.ChargeId!.Value).Distinct().ToList(), token);
+                return (Open: open, Hours: hours, Claims: claims);
+            },
+            (number, seen) =>
+            {
+                if (seen.Open is { } open)
+                {
+                    throw new ProjectChargeDraftOpenException(open.Id);
+                }
+
+                if (seen.Hours.Count == 0)
+                {
+                    throw new ProjectsDomainException(
+                        ProjectsErrorCodes.ChargeNothingToBill, "There are no unbilled billable hours up to that date.");
+                }
+
+                var draft = ProjectCharge.StartDraft(
+                    tenantId, project.Id, number, DraftConcept, currency, periodFrom, periodTo, memberId, now);
+                foreach (var hour in seen.Hours)
+                {
+                    ProjectChargeStatus? current =
+                        hour.ChargeId is { } claim && seen.Claims.TryGetValue(claim, out var status) ? status : null;
+                    project.ClaimTimeEntry(hour, draft.Id, current, now);
+                }
+
+                return draft;
+            },
+            created => auditPublisher.Publish(
+                tenantId,
+                executionContext.SubjectId,
+                ProjectsAuditActions.ChargeCreated,
+                ProjectsAuditActions.Resources.Charge,
+                created.Id.ToString(),
+                "success",
+                DraftFields,
+                now),
+            cancellationToken);
+
+        return charge!.Id;
+    }
 
     /// <summary>Anula un hito pendiente, con el mismo candado del consecutivo que marcar (también ordena anular y marcar a la vez). Sólo se anula
     /// un hito que nadie ha tocado: con un cobro vivo es 409 (ya no está pendiente) y con uno ya anulado, 422.</summary>
@@ -274,20 +339,20 @@ public sealed class ProjectChargeWriter(
             cancellationToken);
 
         // Sin transacción: el commit ya ocurrió y el cobro se arma ya guardado. decide nunca devuelve null en este camino.
-        return await composer.ComposeOneAsync(tenantId, project.Id, charge!.Id, cancellationToken);
+        return await composer.ComposeOneAsync(tenantId, project, charge!.Id, cancellationToken);
     }
 
     /// <summary>
     /// El único sitio donde vive el orden del candado de los cobros (tarjeta 697; el porqué, en <c>.claude/rules/projects.md</c>): abrir la
-    /// transacción, <b>tomar el consecutivo</b> (deja bloqueada la fila del contador de la empresa), leer el cobro más reciente <b>ya con el
-    /// candado</b>, decidir, agregar el cobro, dejar lo que publica (auditoría y evento), guardar y confirmar. Lo que cambia entre marcar a mano y el
+    /// transacción, <b>tomar el consecutivo</b> (deja bloqueada la fila del contador de la empresa), leer lo que se necesita (el cobro más
+    /// reciente, o el borrador abierto y las horas: <typeparamref name="TSeen"/>) <b>ya con el candado</b>, decidir, agregar el cobro, dejar lo que publica (auditoría y evento), guardar y confirmar. Lo que cambia entre marcar a mano y el
     /// proceso por fecha entra como argumento: <paramref name="readLatest"/> (cómo se lee el más reciente), <paramref name="decide"/> (decide y crea;
     /// lanza para fallar o devuelve <c>null</c> para salir sin confirmar, y el número vuelve) y <paramref name="publish"/> (qué se publica).
     /// </summary>
-    private async Task<ProjectCharge?> CreateUnderNumberLockAsync(
+    private async Task<ProjectCharge?> CreateUnderNumberLockAsync<TSeen>(
         Guid tenantId,
-        Func<CancellationToken, Task<ProjectCharge?>> readLatest,
-        Func<long, ProjectCharge?, ProjectCharge?> decide,
+        Func<CancellationToken, Task<TSeen>> readLatest,
+        Func<long, TSeen, ProjectCharge?> decide,
         Action<ProjectCharge> publish,
         CancellationToken cancellationToken)
     {
@@ -345,7 +410,9 @@ public sealed class ProjectChargeWriter(
     }
 
     /// <summary>Anula un cobro: 404 si no es de ese proyecto, 412 si la versión que el cliente leyó ya no es la suya y, después, la regla del
-    /// agregado. El token de concurrencia de <c>version</c> separa dos anulaciones a la vez.</summary>
+    /// agregado. El token de concurrencia de <c>version</c> separa dos anulaciones a la vez. En el mismo guardado suelta las horas que el cobro
+    /// reclama (tarjeta 651), subiendo su <c>Version</c>; no mira el tipo: uno de hito no tiene horas y no suelta nada. Las líneas congeladas se
+    /// quedan.</summary>
     internal Task<ProjectChargeDto> VoidChargeAsync(
         ProjectChargeReference reference, string reason, CancellationToken cancellationToken) =>
         ChangeChargeAsync(
@@ -357,7 +424,14 @@ public sealed class ProjectChargeWriter(
             },
             ProjectsAuditActions.ChargeVoided,
             VoidedFields,
-            cancellationToken);
+            cancellationToken,
+            async (charge, now) =>
+            {
+                foreach (var entry in await timeEntries.ListByChargeForUpdateAsync(reference.TenantId, charge.Id, cancellationToken))
+                {
+                    reference.Project.ReleaseTimeEntry(entry, charge.Id, now);
+                }
+            });
 
     /// <summary>Escribe o corrige la factura hecha por fuera (spec 2026-12-22, tarjeta 635): 404, 412 y la regla del agregado. Los mismos valores
     /// responden 200 sin versión nueva ni auditoría.</summary>
@@ -408,25 +482,27 @@ public sealed class ProjectChargeWriter(
     /// distinta 412, la regla del agregado (que falla antes de tocar nada) y, sólo si algo cambió, auditoría y guardado en el mismo
     /// <c>SaveChanges</c>. <paramref name="change"/> devuelve <c>false</c> si el cobro ya estaba como se pidió. No toma el candado del
     /// consecutivo: aquí no nace ningún cobro, y dos escrituras a la vez las separa el token de concurrencia de <c>version</c>.
+    /// <paramref name="alongside"/> es lo que el cambio arrastra y necesita leer antes de guardar (soltar horas al anular).
     /// </summary>
     private async Task<ProjectChargeDto> ChangeChargeAsync(
         ProjectChargeReference reference,
         Func<ProjectCharge, DateTimeOffset, bool> change,
         string auditAction,
         string[] auditFields,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Func<ProjectCharge, DateTimeOffset, Task>? alongside = null)
     {
-        var (tenantId, project, chargeId, expectedVersion) = reference;
-        var charge = await charges.FindAsync(tenantId, project.Id, chargeId, cancellationToken)
-            ?? throw ProjectsNotFound.Charge(chargeId);
-        if (charge.Version != expectedVersion)
-        {
-            throw new RequestConcurrencyException("concurrency.conflict", "The charge changed after it was loaded.");
-        }
+        var (tenantId, project, _, _) = reference;
+        var charge = await FindExpectedAsync(charges, reference, cancellationToken);
 
         var now = clock.UtcNow;
         if (change(charge, now))
         {
+            if (alongside is not null)
+            {
+                await alongside(charge, now);
+            }
+
             auditPublisher.Publish(
                 tenantId,
                 executionContext.SubjectId,
@@ -439,7 +515,20 @@ public sealed class ProjectChargeWriter(
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
 
-        return await composer.ComposeOneAsync(tenantId, project.Id, charge.Id, cancellationToken);
+        return await composer.ComposeOneAsync(tenantId, project, charge.Id, cancellationToken);
+    }
+
+    /// <summary>El cobro que se va a cambiar, con seguimiento: 404 si no es de ese proyecto y 412 si la versión que leyó el cliente ya no es la
+    /// suya. El mismo orden para anular, facturar, pagar y para las escrituras del borrador (<see cref="ProjectChargeDraftWriter"/>).</summary>
+    internal static async Task<ProjectCharge> FindExpectedAsync(
+        IProjectChargeRepository charges, ProjectChargeReference reference, CancellationToken cancellationToken)
+    {
+        var (tenantId, project, chargeId, expectedVersion) = reference;
+        var charge = await charges.FindAsync(tenantId, project.Id, chargeId, cancellationToken)
+            ?? throw ProjectsNotFound.Charge(chargeId);
+        return charge.Version == expectedVersion
+            ? charge
+            : throw new RequestConcurrencyException("concurrency.conflict", "The charge changed after it was loaded.");
     }
 
     private Task<ProjectCharge?> FindLatestAsync(

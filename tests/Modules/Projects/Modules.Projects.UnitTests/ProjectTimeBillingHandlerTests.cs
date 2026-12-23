@@ -28,14 +28,14 @@ public sealed class ProjectTimeBillingHandlerTests
     private readonly FakeProjectBillingSettingsRepository _settings = new();
     private readonly FakeProjectsBillingPlanSource _plans = new()
     {
-        DefaultPlan = new ProjectsBillingPlan(ProjectBillingMode.Executed, "COP", false, [], null, [], null),
+        DefaultPlan = new ProjectsBillingPlan(ProjectBillingMode.Executed, "COP", false, [], null, [], null, null),
     };
 
     public ProjectTimeBillingHandlerTests()
     {
         _members.Names[Walter] = "Walter Trabajador";
         _members.Names[Lina] = "Lina Líder";
-        _roles.Stored.Add(ProjectRole.Create(Tenant, Developer, "Desarrollo", 120_000m, false, 1, Now));
+        _roles.Stored.Add(ProjectRole.Create(Tenant, Developer, "Desarrollo", RoleRates.Of(("COP", 120_000m)), "COP", false, 1, Now));
     }
 
     private Project StoredProject()

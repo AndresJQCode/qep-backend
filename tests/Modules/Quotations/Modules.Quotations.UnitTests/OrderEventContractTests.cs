@@ -117,6 +117,65 @@ public sealed class OrderEventContractTests
             seen.Order().ToArray());
     }
 
+    // Tarjeta 606: el payload del borrado es contrato con Pipeline y con el WMS. Sin número, cliente ni total.
+    [Fact]
+    public void TheDeletedOrderPayloadCarriesOnlyItsIdentityAndVersion()
+    {
+        var manual = ManualOrder(PhysicalLine());
+        manual.Delete(Now);
+        var quotation = Quotation.Create(
+            QuotationId.New(), TenantId, "COT-2026-0001", Guid.CreateVersion7(), Advisor, new DateOnly(2027, 1, 31), "Transferencia",
+            null, QuotationParties.Empty, OrderBuilders.BillingAccount, "COP", customerVatSurplus: false, [], MunicipalContext.None,
+            Advisor, Now);
+        quotation.AddItem(QuotationItemId.New(), Guid.CreateVersion7(), Guid.CreateVersion7(), 1m, 119_000m, 0m, 19, Advisor, Now);
+        quotation.ConvertToOrder(Advisor, Now, QuotationProductSnapshot.None);
+        var fromQuotation = Order.FromQuotation(
+            OrderId.New(), TenantId, "PED-2026-0002", quotation, null, Advisor, [], Now,
+            orderDate: DateOnly.FromDateTime(Now.UtcDateTime));
+        fromQuotation.Delete(Now);
+        var publisher = Publisher();
+
+        publisher.PublishOrderDeleted(manual, Now);
+        publisher.PublishOrderDeleted(fromQuotation, Now);
+
+        var payloads = _context.Outbox.Local
+            .Where(candidate => candidate.EventName == "quotations.order.deleted.v1")
+            .ToDictionary(
+                message => Guid.Parse(message.CorrelationId), message => JsonDocument.Parse(message.PayloadJson).RootElement.Clone());
+        Assert.Equal(2, payloads.Count);
+        foreach (var order in new[] { manual, fromQuotation })
+        {
+            var payload = payloads[order.Id.Value];
+            Assert.Equal(
+                ["occurredAt", "orderId", "quotationId", "tenantId", "version"],
+                payload.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
+            Assert.Equal(TenantId, payload.GetProperty("tenantId").GetGuid());
+            Assert.Equal(order.Id.Value, payload.GetProperty("orderId").GetGuid());
+            Assert.Equal(2, payload.GetProperty("version").GetInt64());
+            Assert.Equal(Now, payload.GetProperty("occurredAt").GetDateTimeOffset());
+        }
+
+        Assert.Equal(JsonValueKind.Null, payloads[manual.Id.Value].GetProperty("quotationId").ValueKind);
+        Assert.Equal(quotation.Id.Value, payloads[fromQuotation.Id.Value].GetProperty("quotationId").GetGuid());
+    }
+
+    // Tarjeta 606: el inventario básico lee el borrado como una anulación, con la versión que dejó Delete.
+    [Fact]
+    public void TheDeletedOrderEventIsReadByTheInventoryAsACancellation()
+    {
+        var order = ManualOrder(PhysicalLine());
+        order.Delete(Now);
+
+        Publisher().PublishOrderDeleted(order, Now);
+
+        var message = Assert.Single(_context.Outbox.Local, candidate => candidate.EventName == "quotations.order.deleted.v1");
+        Assert.True(InventoryEventPayloads.TryParse(message.EventName, message.PayloadJson, out var parsed), message.PayloadJson);
+        Assert.Equal(
+            (InventoryEventKind.OrderCancelled, InventoryDocumentTypes.Order, order.TenantId, order.Id.Value, 2L, Now),
+            (parsed.Kind, parsed.DocumentType, parsed.TenantId, parsed.DocumentId, parsed.Version, parsed.OccurredAt));
+        Assert.Empty(parsed.Lines);
+    }
+
     [Fact]
     public void CreatedKeepsItsFieldsAndAddsVersionAndLines()
     {

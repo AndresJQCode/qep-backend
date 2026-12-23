@@ -297,7 +297,8 @@ public sealed record WithholdingBreakdownResponse(
 /// <param name="Met">Si la cotización ya habilita descuentos. Con cualquiera de las dos ramas
 /// cumplida es true, y los dos faltantes son 0.</param>
 /// <param name="Units">Suma de las cantidades de todas las líneas.</param>
-/// <param name="MinimumUnits">Las unidades que habilitan el descuento por sí solas.</param>
+/// <param name="MinimumUnits">Las unidades que habilitan el descuento por sí solas. 0 significa que ese criterio está
+/// apagado: la pantalla no pide unidades y <paramref name="MissingUnits"/> es 0.</param>
 /// <param name="Currency">The quotation currency, so the screen formats both totals without asking.</param>
 /// <param name="MinimumTotal">El total que habilita el descuento por sí solo, **en la moneda de
 /// la cotización** (<paramref name="Currency"/>). No es una conversión: este módulo no tiene tabla

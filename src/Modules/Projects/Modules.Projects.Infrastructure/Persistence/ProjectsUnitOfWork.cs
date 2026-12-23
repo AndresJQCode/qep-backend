@@ -22,14 +22,31 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
     // la transacción que guarda: si el borrado o la fusión ganaron la carrera, el candado espera a su commit y la comprobación ya no lo da
     // por bueno. Collect sólo junta proyectos nuevos o con CustomerId modificado: mover, editar, agregar o borrar historias y épicas no lo
     // toman, así que un proyecto de un cliente desactivado sigue funcionando. Calco de LoansUnitOfWork.
-    private static readonly CustomerReferenceSource ProjectCustomer =
+    private static readonly ReferenceSource ProjectCustomer =
         new(typeof(Project), nameof(Project.CustomerId), ProjectsErrorCodes.CustomerNotFound);
 
-    private Task<int> SaveHoldingCustomerReferencesAsync(CancellationToken cancellationToken) =>
-        CustomerReferenceWrites.SaveHoldingAsync(
+    // Borrar empresas (spec 2026-12-12; tarjeta 650): la empresa que factura un proyecto tampoco tiene FK. Va en el mismo guardado que el
+    // cliente: los dos candados en una sola transacción.
+    private static readonly ReferenceSource BillingCompany =
+        new(typeof(ProjectBillingSettings), nameof(ProjectBillingSettings.BillingCompanyId), ProjectsErrorCodes.BillingCompanyInvalid);
+
+    // La que un cobro por horas congela al confirmarse (tarjeta 651), mismo caso.
+    private static readonly ReferenceSource ChargeCompany =
+        new(typeof(ProjectCharge), nameof(ProjectCharge.BillingCompanyId), ProjectsErrorCodes.BillingCompanyInvalid);
+
+    private Task<int> SaveHoldingReferencesAsync(CancellationToken cancellationToken) =>
+        ReferenceLock.SaveHoldingAsync(
             dbContext,
-            CustomerReferenceWrites.Collect(dbContext.ChangeTracker, ProjectCustomer),
-            _ => ProjectWriteRules.CustomerNotFound(),
+            [
+                new ReferenceGroup(
+                    CustomerReferenceLock.Protocol,
+                    ReferenceLock.Collect(dbContext.ChangeTracker, ProjectCustomer),
+                    _ => ProjectWriteRules.CustomerNotFound()),
+                new ReferenceGroup(
+                    CompanyReferenceLock.Protocol,
+                    ReferenceLock.Collect(dbContext.ChangeTracker, BillingCompany, ChargeCompany),
+                    _ => ProjectWriteRules.BillingCompanyInvalid()),
+            ],
             cancellationToken);
 
     // Copia de SuppliersUnitOfWork.BeginTransactionAsync: el Dispose sin Commit deshace todo.
@@ -63,7 +80,7 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
 
         try
         {
-            await SaveHoldingCustomerReferencesAsync(cancellationToken);
+            await SaveHoldingReferencesAsync(cancellationToken);
         }
         // Va antes que las ramas de DbUpdateException porque DbUpdateConcurrencyException hereda de ella: al revés, saldría 500 y no 412.
         catch (DbUpdateConcurrencyException exception)
@@ -132,6 +149,12 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
                 "That milestone or the support already has a live charge.",
                 exception);
         }
+        // Dos borradores a la vez del mismo proyecto (tarjeta 650): la comprobación bajo el candado del consecutivo es la primera defensa.
+        catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.OpenDraftChargeIndex))
+        {
+            throw new ResourceConflictException(
+                ProjectsErrorCodes.ChargeDraftOpen, "That project already has an open draft charge.", exception);
+        }
         // Dos números iguales (el contador se corrompió o alguien escribió uno a mano): no es un hito cobrado dos veces, y decirlo mandaría a
         // corregir lo equivocado. Se trata como la carrera que es.
         catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.ChargeNumberIndex))
@@ -139,6 +162,24 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
             throw new RequestConcurrencyException(
                 "concurrency.conflict",
                 "The charge number was taken while the charge was being saved.",
+                exception);
+        }
+        // Dos confirmaciones a la vez del mismo borrador (tarjeta 651): EF puede mandar el INSERT de las líneas antes del UPDATE que revisa la
+        // versión del cobro, y entonces la carrera asoma como la llave primaria de las líneas y no como DbUpdateConcurrencyException.
+        catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.ChargeLinePrimaryKey))
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict",
+                "The charge changed while it was being confirmed.",
+                exception);
+        }
+        // Confirmar mientras otra petición borra el mismo borrador (tarjeta 651): el INSERT de las líneas ya no encuentra el cobro. Misma
+        // carrera, no un 500. Sólo esa FK.
+        catch (DbUpdateException exception) when (IsForeignKeyViolationOf(exception, ProjectsDbContext.ChargeLineChargeForeignKey))
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict",
+                "The charge was deleted while it was being confirmed.",
                 exception);
         }
         // Dos quitas de la exigencia del anticipo a la vez sobre el mismo proyecto: la comprobación previa del handler no las separa, la llave

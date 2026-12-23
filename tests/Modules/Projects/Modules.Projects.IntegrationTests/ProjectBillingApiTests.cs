@@ -332,9 +332,10 @@ public sealed class ProjectBillingApiTests
         Assert.Equal(0, body.GetProperty("charges").GetArrayLength());
         Assert.Equal(JsonValueKind.Null, body.GetProperty("totals").GetProperty("agreed").ValueKind);
         Assert.Equal(0m, body.GetProperty("totals").GetProperty("pending").GetDecimal());
-        // Sin nada que marcar, la raíz no ofrece acciones: la lista viaja completa, también vacía.
-        Assert.Equal(JsonValueKind.Array, body.GetProperty("allowedActions").ValueKind);
-        Assert.Equal(0, body.GetProperty("allowedActions").GetArrayLength());
+        // Sin hitos que marcar, la raíz ofrece sólo lo del cobro por horas (tarjeta 650).
+        Assert.Equal(
+            ["EditBillingSettings", "ChooseBillingCompany", "CreateChargeDraft"],
+            body.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()));
         AssertLastDayOfAMonth(body.GetProperty("nextCutOn"));
     }
 

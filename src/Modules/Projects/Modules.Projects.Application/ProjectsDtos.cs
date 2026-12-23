@@ -6,10 +6,17 @@ namespace Modules.Projects.Application;
 /// <summary>
 /// Una fila de la tabla de roles. <c>HourlyRate</c> viaja <c>null</c> (no se omite) sin <c>projects.manage</c>: la tarifa es dato
 /// comercial sensible y la pantalla no debe poder mostrarla aunque quisiera; con <c>null</c> dibuja la celda vacía sin conocer el
-/// permiso. <c>QuotationCount</c> es cuántas cotizaciones con plan no anuladas usan el rol (spec 2026-12-15, D-17): lo cuenta
+/// permiso. <c>Rates</c> (tarjeta 713) son todas las tarifas del rol, una por moneda y en el orden del catálogo de monedas, para que la pantalla dibuje una
+/// columna por moneda sin conocer el orden; <c>null</c> sin <c>projects.manage</c>, por la misma razón que <c>HourlyRate</c>. <c>HourlyRate</c> es la tarifa
+/// en la moneda de la empresa (lo que la pantalla de antes ya mostraba) y es <c>null</c> si el rol no tiene una en esa moneda: nunca se rellena con
+/// la de otra. <c>QuotationCount</c> es cuántas cotizaciones con plan no anuladas usan el rol (spec 2026-12-15, D-17): lo cuenta
 /// el servidor porque la pantalla no ve las cotizaciones, y viaja con o sin <c>projects.manage</c> (no es dato comercial). La lista llega en el orden guardado y con los archivados, que son los que se restauran.
 /// </summary>
-public sealed record ProjectRoleDto(Guid Id, string Name, decimal? HourlyRate, bool Archived, int QuotationCount);
+public sealed record ProjectRoleDto(
+    Guid Id, string Name, decimal? HourlyRate, IReadOnlyList<RoleRateDto>? Rates, bool Archived, int QuotationCount);
+
+/// <summary>La tarifa por hora de un rol en una moneda.</summary>
+public sealed record RoleRateDto(string Currency, decimal HourlyRate);
 
 /// <summary>
 /// El cuerpo de <c>PUT /roles</c> tal como llega por el cable: todo anulable para que su ausencia sea un <c>validation.failed</c> con
@@ -18,7 +25,16 @@ public sealed record ProjectRoleDto(Guid Id, string Name, decimal? HourlyRate, b
 /// </summary>
 public sealed record ReplaceProjectRolesRequest(IReadOnlyList<ProjectRoleRequest?>? Roles);
 
-public sealed record ProjectRoleRequest(Guid? Id, string? Name, decimal? HourlyRate, bool? Archived);
+/// <summary>
+/// Un rol del cuerpo de <c>PUT /roles</c>. <c>Rates</c> (tarjeta 713), cuando viene, manda: reemplaza todas las tarifas del rol y <c>HourlyRate</c> se
+/// ignora. Sin <c>Rates</c> (la pantalla de antes), <c>HourlyRate</c> es obligatorio, cambia sólo la tarifa en la moneda de la empresa y conserva las
+/// demás: así guardar desde esa pantalla no borra las tarifas en otras monedas.
+/// </summary>
+public sealed record ProjectRoleRequest(
+    Guid? Id, string? Name, decimal? HourlyRate, bool? Archived, IReadOnlyList<RoleRateRequest?>? Rates = null);
+
+/// <summary>Una tarifa del cuerpo: todo anulable para que su ausencia sea un 422 con campo y no un valor por defecto.</summary>
+public sealed record RoleRateRequest(string? Currency, decimal? HourlyRate);
 
 /// <summary>El cuerpo de <c>POST</c> y <c>PUT /service-types</c>: todo anulable para que su ausencia sea un <c>validation.failed</c> con el campo.</summary>
 public sealed record ServiceTypeWriteRequest(string? Name, Guid? VariantId, bool? IsDefault);

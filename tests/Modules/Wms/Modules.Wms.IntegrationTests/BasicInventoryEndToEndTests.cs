@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using BuildingBlocks.Infrastructure.Messaging;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Quotations.Application;
 using Modules.Tenancy.Domain;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
@@ -454,6 +455,85 @@ public sealed class BasicInventoryEndToEndTests
 
             Assert.Equal("Released", await StateAsync(world, "Order", order));
             Assert.Equal("Released:3", await ReservationsAsync(world, order));
+        }
+        finally
+        {
+            await DisposeAsync(world);
+        }
+    }
+
+    // Tarjeta 606 (DP-2): una reserva abierta sola no bloquea la eliminación del pedido.
+    [Fact]
+    public async Task AReservedOrderDoesNotBlockItsDeletion()
+    {
+        var world = await OpenWorldAsync();
+        try
+        {
+            var variant = await VariantAsync(world, "DEL1");
+            var order = Guid.CreateVersion7();
+            await OrderEventAsync(world, "created", order, 1, [Line(variant, 3)]);
+            await DrainAsync(world);
+            Assert.Equal("Reserved", await StateAsync(world, "Order", order));
+
+            await using var scope = world.Factory.Services.CreateAsyncScope();
+            var blockers = scope.ServiceProvider.GetRequiredService<IOrderDeletionBlockers>();
+
+            Assert.False(await blockers.AnyAsync(Tenant, order, Ct));
+        }
+        finally
+        {
+            await DisposeAsync(world);
+        }
+    }
+
+    // Tarjeta 606: el pedido eliminado suelta lo que tenía apartado, como una anulación.
+    [Fact]
+    public async Task ADeletedOrderReleasesItsReservation()
+    {
+        var world = await OpenWorldAsync();
+        try
+        {
+            var variant = await VariantAsync(world, "DEL2");
+            var order = Guid.CreateVersion7();
+            await OrderEventAsync(world, "created", order, 1, [Line(variant, 3)]);
+            await OrderEventAsync(world, "deleted", order, 2);
+
+            await DrainAsync(world);
+
+            Assert.Equal("Released", await StateAsync(world, "Order", order));
+            Assert.Equal("Released:3", await ReservationsAsync(world, order));
+        }
+        finally
+        {
+            await DisposeAsync(world);
+        }
+    }
+
+    // Tarjeta 606: eliminado antes de que el WMS alcance a reservar; el created atrasado trae una versión menor y no aparta nada.
+    [Fact]
+    public async Task ADeletionDeliveredBeforeItsCreatedLeavesNothingReserved()
+    {
+        var world = await OpenWorldAsync();
+        try
+        {
+            var variant = await VariantAsync(world, "DEL3");
+            var order = Guid.CreateVersion7();
+            await InsertRawAsync(world, "quotations.order.deleted.v1", order, "orderId", 2, world.NextAt(), []);
+            await DrainAsync(world);
+            Assert.Equal("None", await StateAsync(world, "Order", order));
+
+            await InsertRawAsync(
+                world,
+                "quotations.order.created.v1",
+                order,
+                "orderId",
+                1,
+                world.NextAt(),
+                new Dictionary<string, object?> { ["awaitingWholesaleApproval"] = false, ["lines"] = Lines([Line(variant, 3)]) });
+            await DrainAsync(world);
+
+            Assert.Equal("None", await StateAsync(world, "Order", order));
+            Assert.Equal(string.Empty, await ReservationsAsync(world, order));
         }
         finally
         {

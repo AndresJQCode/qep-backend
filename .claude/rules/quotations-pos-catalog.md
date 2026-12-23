@@ -41,7 +41,21 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   un campo compila, pasa las pruebas de Quotations y deja los mensajes marcados como procesados sin efecto. Se
   cambia en los dos lados, y en `QuotationEventPayloadsTests`. Pipeline lee las conversaciones de Messaging por
   `MessagingDbContext` desde Bootstrapper (`PipelineConversationDirectory`), como Reporting lee Quotations: no
-  por un puerto de Messaging.
+  por un puerto de Messaging. `quotations.order.deleted.v1` (tarjeta 606: `tenantId`, `orderId`, `quotationId` nullable,
+  `version` del pedido y `occurredAt`) lo leen Pipeline (`TryReadOrderDeleted`) y el inventario básico del WMS
+  (`InventoryEventPayloads`, como anulación).
+- **Eliminar un pedido es un borrado lógico (`deleted_at`, tarjeta 606) y todo lector nuevo de `quotations.orders` lo excluye.**
+  `OrderRepository` parte de la consulta privada `Live`; el purgador (conteo), `AiOrderStatusReader` y los lectores en SQL crudo
+  filtran `deleted_at`. Quedan sin filtro, a propósito: `FindByExternalKeyAsync`, `CountBySourceSinceAsync` y `ClearBrowserIpAsync`
+  (idempotencia, tope diario y privacidad ven todas las filas), `ListByWholesaleBuyerAsync`, `WholesaleDistributorOrders` y
+  `LinkStoreOrdersByBillingEmailAsync` (`Wholesale` y `Store` no se eliminan), `ListPaymentProofFilesInUseAsync` y el conteo
+  `Payments` del purgador (un eliminado no tiene comprobantes), `MarginReportSource` (no tiene pago), `CityCorrectionInsights`
+  (pedidos de Shopify), `CustomerMergeReferences.MoveAsync` (ninguna fila queda apuntando al cliente fusionado), la purga y la
+  retención, y `DeletedVariantLineStore.BackfillProductSnapshotsAsync`. `Order.CanBeDeleted` es `Quotation` o `Manual`, sin
+  eliminar e intacto (abierto, `PaymentPending`, sin comprobantes, sin preparar y sin facturar), la misma condición de
+  `CanBeCancelledByBuyer`. Lo que sólo saben otros módulos se pregunta por `IExternalInvoiceStatus` y por
+  `IOrderDeletionBlockers` (guía viva de Coordinadora o pedido `HandedToOutbound`; una reserva sola no bloquea). El 409
+  `quotations.order.not_deletable` gana sobre el 412.
 - **Un pedido tiene datos propios y puede no tener cotización** (spec 2026-10-15). `Order` lleva cliente,
   asesor, cuenta de cobro, partes, líneas y totales; `QuotationId` es opcional y `Source` dice de dónde nació
   (`Quotation`, `Manual`, `Shopify`). Convertir **copia**: la cotización `Converted` queda congelada y editar un
@@ -179,7 +193,7 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   `deleted_at IS NULL`. Quedan sin filtro, a propósito: `FindByExternalKeyAsync` (la idempotencia de un agente de IA tiene que ver la
   eliminada, o su reintento chocaría con `IX_quotations_tenant_external_key` en un 500), `CustomerMergeReferences.MoveAsync` (ninguna fila
   queda apuntando al cliente fusionado), la purga de la empresa, `QuotationUserReferenceProbe` (retención) , `CountProjectPlansByRoleAsync`
-  (las de plan no se eliminan), `OrdersReportSource` (busca el número por id de un pedido, y una cotización con pedido no se elimina) y el
+  (las de plan no se eliminan), `OrdersReportSource` (cuando busca el número de la cotización por id de un pedido: una cotización con pedido no se elimina) y el
   `UPDATE` de congelar líneas de `DeletedVariantLineStore` (excluye los borradores estándar; los de proyecto eliminados sí los toca, y es inofensivo). `Quotation.CanBeDeleted` es `Draft` sin `SentAt`, sin plan y sin eliminar; el pedido derivado lo pregunta el
   handler. La auditoría va por `IQuotationAuditRecorder` (atómica, en `QuotationsDbContext`): el `IAuditRecorder` de Tenancy no sirve acá
   porque su `DbContext` no lo guarda la unidad de trabajo de este módulo y la entrada se perdería sin error. `DELETE` no llama
@@ -305,3 +319,6 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   `ThePublicRoutesNeedNoSessionAndIgnoreTheCookieWithRealAuth`). `regional` siempre viaja: una empresa cuya fila no existe es el mismo 404
   (`ComposeAsync`; en la práctica `TenantClock` falla antes), no un formato inventado. El enlace y la cotización se leen en dos consultas:
   antes de decir «cerrado» se relee una vez (`PublicProjectApprovals.FindSettledAsync`), o dos aprobaciones a la vez dan un 409 falso (`TwoPublicApprovalsAtOnceLeaveOne`).
+- **El vencimiento de cotizaciones salta a la empresa en eliminación y no mira el módulo** (tarjeta 623). `QuotationExpirationProcessor`
+  pregunta `ITenantDeletionState`; con Cotizaciones apagado vence igual, porque vencer es un hecho de la fecha y congelarlo dejaría
+  vigentes cotizaciones vencidas que otros módulos leen (`SweepExpiresTheQuotationsOfATenantWithQuotationsOff`).

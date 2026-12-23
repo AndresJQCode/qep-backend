@@ -32,12 +32,13 @@ public sealed class ProjectTeamHandlerTests
         _members.Names[Walter] = "Walter Trabajador";
         _members.Names[Lina] = "Lina Líder";
         _members.Names[Ada] = "Ada Asesora";
-        _roles.Stored.Add(ProjectRole.Create(Tenant, Developer, "Desarrollo", 120_000m, false, 1, Now));
-        _roles.Stored.Add(ProjectRole.Create(Tenant, Designer, "Diseño", 80_000m, false, 2, Now));
+        _roles.Stored.Add(ProjectRole.Create(Tenant, Developer, "Desarrollo", RoleRates.Of(("COP", 120_000m)), "COP", false, 1, Now));
+        _roles.Stored.Add(ProjectRole.Create(Tenant, Designer, "Diseño", RoleRates.Of(("COP", 80_000m)), "COP", false, 2, Now));
     }
 
     private ProjectTeamComposer Composer(FakeExecutionContext context) => new(
-        context, new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP")), _roles, _entries, _members);
+        context, new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP")), _roles, _entries, _members,
+        new FakeTenantDefaultCurrency("COP"));
 
     private GetProjectTeamHandler Handler(Guid tenant, FakeTenantModules? modules = null, params string[] permissions)
     {
@@ -49,7 +50,7 @@ public sealed class ProjectTeamHandlerTests
     private Project QuotedProject()
     {
         _plans.Plans[QuotationId] = new ProjectsBillingPlan(
-            ProjectBillingMode.Fixed, "COP", false, [], null, [new ProjectsQuotedRate(Developer, 95_000m)], null);
+            ProjectBillingMode.Fixed, "COP", false, [], null, [new ProjectsQuotedRate(Developer, 95_000m)], null, null);
         var project = Project.CreateFromQuotation(
             Tenant,
             "Portal de pacientes",
@@ -127,6 +128,30 @@ public sealed class ProjectTeamHandlerTests
         var lina = Assert.Single(team.Members);
         Assert.Equal(120_000m, lina.HourlyRate);
         Assert.Equal("Settings", lina.RateSource);
+    }
+
+    // A-1 y A-2 (tarjeta 713): en un proyecto en dólares la tarifa de un rol que no se cotizó es la de dólares; sin ella no hay cifra, y nunca sale la de pesos.
+    [Fact]
+    public async Task ADollarProjectShowsTheDollarRateOfAnUnquotedRoleAndNoneForARoleWithoutOne()
+    {
+        var support = Guid.Parse("01900000-0000-7000-8000-0000000000a3");
+        _roles.Stored.Add(ProjectRole.Create(
+            Tenant, support, "Soporte", RoleRates.Of(("COP", 60_000m), ("USD", 35m)), "COP", false, 3, Now));
+        var project = QuotedProject();
+        _plans.Plans[QuotationId] = new ProjectsBillingPlan(
+            ProjectBillingMode.Fixed, "USD", false, [], null, [new ProjectsQuotedRate(Developer, 28m)], null, null);
+        StoredTeam(project, (Lina, Developer), (Walter, Designer), (Ada, support));
+
+        var team = await ReadAsync(project, ProjectsPermissions.Read, ProjectsPermissions.BillingManage);
+
+        var lina = Assert.Single(team.Members, member => member.MemberId == Lina);
+        Assert.Equal((28m, "Quoted"), (lina.HourlyRate, lina.RateSource));
+        var walter = Assert.Single(team.Members, member => member.MemberId == Walter);
+        Assert.Equal("Diseño", walter.RoleName);
+        Assert.Null(walter.HourlyRate);
+        Assert.Equal("Settings", walter.RateSource);
+        var ada = Assert.Single(team.Members, member => member.MemberId == Ada);
+        Assert.Equal((35m, "Settings"), (ada.HourlyRate, ada.RateSource));
     }
 
     [Fact]
@@ -420,12 +445,12 @@ public sealed class ProjectTeamHandlerTests
         var roleId = Guid.CreateVersion7();
         if (scenario == "another tenant")
         {
-            _roles.Stored.Add(ProjectRole.Create(OtherTenant, roleId, "Ajeno", 10m, false, 1, Now));
+            _roles.Stored.Add(ProjectRole.Create(OtherTenant, roleId, "Ajeno", RoleRates.Of(("COP", 10m)), "COP", false, 1, Now));
         }
         else if (scenario == "archived and not quoted")
         {
             roleId = ArchivedRole;
-            _roles.Stored.Add(ProjectRole.Create(Tenant, ArchivedRole, "Antiguo", 50_000m, true, 3, Now));
+            _roles.Stored.Add(ProjectRole.Create(Tenant, ArchivedRole, "Antiguo", RoleRates.Of(("COP", 50_000m)), "COP", true, 3, Now));
         }
 
         var error = await Assert.ThrowsAsync<ProjectsDomainException>(() =>
@@ -443,8 +468,8 @@ public sealed class ProjectTeamHandlerTests
         Eligible((Lina, "Lina Líder"), (Walter, "Walter Trabajador"), (Ada, "Ada Asesora"));
         // Desarrollo se archiva después de cotizarse; Antiguo no se cotizó pero Lina ya lo tenía.
         _roles.Stored.RemoveAll(role => role.Id == Developer);
-        _roles.Stored.Add(ProjectRole.Create(Tenant, Developer, "Desarrollo", 120_000m, true, 1, Now));
-        _roles.Stored.Add(ProjectRole.Create(Tenant, ArchivedRole, "Antiguo", 50_000m, true, 3, Now));
+        _roles.Stored.Add(ProjectRole.Create(Tenant, Developer, "Desarrollo", RoleRates.Of(("COP", 120_000m)), "COP", true, 1, Now));
+        _roles.Stored.Add(ProjectRole.Create(Tenant, ArchivedRole, "Antiguo", RoleRates.Of(("COP", 50_000m)), "COP", true, 3, Now));
         StoredTeam(project, (Lina, ArchivedRole));
 
         var team = await SaveAsync(project, 1, [Row(Lina, ArchivedRole), Row(Walter, Developer)]);

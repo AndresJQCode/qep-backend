@@ -28,6 +28,7 @@ public sealed class ProjectChargesHandlerTests
     private readonly FakeProjectChargeNumberGenerator _numbers = new();
     private readonly FakeProjectsUnitOfWork _unitOfWork = new();
     private readonly FakeProjectsAuditPublisher _audit = new();
+    private readonly FakeTimeEntryRepository _entries = new();
     private readonly FakeProjectsMemberDirectory _members = new();
 
     public ProjectChargesHandlerTests() => _members.Names[MemberId] = "Lina Líder";
@@ -43,10 +44,11 @@ public sealed class ProjectChargesHandlerTests
         _unitOfWork,
         _charges,
         _numbers,
+        _entries,
         _audit,
         new FakeProjectChargeEventPublisher(),
         new ProjectsCaller(new FakeMembershipDirectory(MemberId), context),
-        new ProjectChargeComposer(_charges, _members));
+        TestChargeComposer.Create(_charges, _members, plans: _plans));
 
     private ProjectBillingPlanReader Reader() => new(_plans, new FakeTenantDefaultCurrency("COP"));
 
@@ -92,7 +94,7 @@ public sealed class ProjectChargesHandlerTests
                     new ProjectsBillingAmounts(2000000m, 2000000m, 0m, 380000m)),
             ],
             withSupport ? new ProjectsBillingAmounts(500000m, 500000m, 0m, 95000m) : null,
-            [], null);
+            [], null, null);
 
     private Project ProjectFromQuotation()
     {
@@ -311,6 +313,51 @@ public sealed class ProjectChargesHandlerTests
         Assert.Equal("projects.charge.already_voided", error.Code);
         Assert.Single(_charges.Stored);
         Assert.Single(_audit.Entries);
+    }
+
+    /// <summary>Una hora de 60 minutos del proyecto, reclamada por ese cobro (tarjeta 651).</summary>
+    private TimeEntry Claimed(Project project, Guid chargeId)
+    {
+        var epic = project.AddEpic("Fase", DateTimeOffset.UtcNow);
+        var story = project.AddStory("Historia", epic.Id, Guid.CreateVersion7(), MemberId, DateTimeOffset.UtcNow);
+        var entry = project.LogTime(
+            story.Id, MemberId, new TimeEntryValues(new DateOnly(2026, 12, 20), 60, null), new DateOnly(2026, 12, 22), Now);
+        project.ClaimTimeEntry(entry, chargeId, null, Now);
+        _entries.Stored.Add(entry);
+        return entry;
+    }
+
+    [Fact]
+    public async Task VoidingAChargeReleasesItsHoursAndRaisesTheirVersion()
+    {
+        SeedPlan();
+        var project = ProjectFromQuotation();
+        var marked = await MilestoneHandler().HandleAsync(
+            new ChargeProjectMilestoneCommand(Tenant, project.Id, AdvanceId), CancellationToken.None);
+        var entry = Claimed(project, marked.Id);
+        var version = entry.Version;
+
+        await VoidChargeHandler().HandleAsync(
+            new VoidProjectChargeCommand(Tenant, project.Id, marked.Id, marked.Version, Reason), CancellationToken.None);
+
+        Assert.Equal((null, version + 1), (entry.ChargeId, entry.Version));
+    }
+
+    [Fact]
+    public async Task VoidingAMilestoneChargeTouchesNoHourOfAnotherCharge()
+    {
+        SeedPlan();
+        var project = ProjectFromQuotation();
+        var marked = await MilestoneHandler().HandleAsync(
+            new ChargeProjectMilestoneCommand(Tenant, project.Id, AdvanceId), CancellationToken.None);
+        var otherCharge = Guid.CreateVersion7();
+        var entry = Claimed(project, otherCharge);
+        var version = entry.Version;
+
+        await VoidChargeHandler().HandleAsync(
+            new VoidProjectChargeCommand(Tenant, project.Id, marked.Id, marked.Version, Reason), CancellationToken.None);
+
+        Assert.Equal((otherCharge, version), (entry.ChargeId, entry.Version));
     }
 
     [Fact]

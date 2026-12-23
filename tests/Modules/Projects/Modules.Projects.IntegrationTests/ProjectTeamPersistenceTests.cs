@@ -79,7 +79,7 @@ public sealed class ProjectTeamPersistenceTests
     }
 
     [Fact]
-    public async Task TheVersionAloneIsZeroWithoutRowTheRealOneWithRowAndZeroForAnotherTenant()
+    public async Task SettingsAreFoundOnlyWithARowAndOnlyByTheirTenant()
     {
         var (database, factory) = await OpenAsync();
         await using var _ = database;
@@ -90,14 +90,14 @@ public sealed class ProjectTeamPersistenceTests
         await using (var before = factory.Services.CreateAsyncScope())
         {
             var repository = before.ServiceProvider.GetRequiredService<IProjectBillingSettingsRepository>();
-            Assert.Equal(0, await repository.FindVersionAsync(Tenant, project.Id, ct));
+            Assert.Null(await repository.FindAsync(Tenant, project.Id, ct));
         }
 
         await SaveSettingsAsync(factory, project.Id, new ProjectTeamAssignment(Walter, RoleX));
         await using var after = factory.Services.CreateAsyncScope();
         var reread = after.ServiceProvider.GetRequiredService<IProjectBillingSettingsRepository>();
-        Assert.Equal(1, await reread.FindVersionAsync(Tenant, project.Id, ct));
-        Assert.Equal(0, await reread.FindVersionAsync(Guid.Parse(OtherTenantId), project.Id, ct));
+        Assert.Equal(1, (await reread.FindAsync(Tenant, project.Id, ct))!.Version);
+        Assert.Null(await reread.FindAsync(Guid.Parse(OtherTenantId), project.Id, ct));
     }
 
     [Fact]

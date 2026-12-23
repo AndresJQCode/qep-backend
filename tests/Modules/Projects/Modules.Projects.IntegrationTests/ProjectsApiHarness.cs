@@ -136,6 +136,26 @@ internal static class ProjectsApiHarness
         return client;
     }
 
+    public static readonly Guid DesignRole = Guid.Parse("01900000-0000-7000-8000-000000000a02");
+    public static readonly Guid SupportRole = Guid.Parse("01900000-0000-7000-8000-000000000a03");
+
+    /// <summary>Deja en Configuración «Desarrollo», «Diseño» y «Soporte» con un COP y un USD distintos por rol (120000 y 35, 80000 y 28): si se confunde
+    /// la moneda, la cifra no coincide. «Soporte» sólo tiene pesos.</summary>
+    public static async Task PutRolesWithDollarRatesAsync(QepApiFactory factory)
+    {
+        using var manager = CreateManager(factory);
+        using var response = await SendAsync(manager, HttpMethod.Put, $"{ProjectsUrl()}/roles", new
+        {
+            roles = new[]
+            {
+                new { id = ProjectsQuotationSeed.DevelopmentRole, name = "Desarrollo", archived = false, rates = new[] { new { currency = "COP", hourlyRate = 120_000m }, new { currency = "USD", hourlyRate = 35m } } },
+                new { id = DesignRole, name = "Diseño", archived = false, rates = new[] { new { currency = "COP", hourlyRate = 80_000m }, new { currency = "USD", hourlyRate = 28m } } },
+                new { id = SupportRole, name = "Soporte", archived = false, rates = new[] { new { currency = "COP", hourlyRate = 60_000m } } },
+            },
+        });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
     public static HttpClient CreateManager(QepApiFactory factory) =>
         CreateClient(factory, SubjectId, TenantId, ProjectsPermissions.Read, ProjectsPermissions.Manage);
 
@@ -169,6 +189,41 @@ internal static class ProjectsApiHarness
         await scope.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
         await ProjectsQuotationSeed.ExecuteSqlAsync(factory, $"UPDATE projects.project_charges SET status = '{status}' WHERE id = '{charge.Id}'");
         return charge.Id;
+    }
+
+    /// <summary>Una línea valorada de un borrador, para confirmar un cobro sin pasar por el cálculo (tarjeta 651).</summary>
+    public static Modules.Projects.Domain.ChargeDraftLine FrozenLine(Guid storyId, Guid memberId, decimal value) =>
+        new(
+            new Modules.Projects.Domain.ClaimedHour(
+                Guid.CreateVersion7(), storyId, 1, "Talleres", null, memberId, new DateOnly(2026, 12, 18), 90, Guid.CreateVersion7()),
+            Guid.CreateVersion7(),
+            "Desarrollo",
+            95000m,
+            Modules.Projects.Domain.ProjectRateSource.Quoted,
+            new Modules.Projects.Domain.ChargeServiceType(Guid.CreateVersion7(), "Consultoría", 19),
+            19,
+            value,
+            Late: true,
+            Included: true);
+
+    /// <summary>Un cobro por horas ya confirmado por el agregado, con una línea por cada historia y valor (tarjeta 651). Quien llama guarda el
+    /// cobro y sus líneas. La empresa tiene que existir: la unidad de trabajo sostiene la referencia al guardar.</summary>
+    public static (Modules.Projects.Domain.ProjectCharge Charge, IReadOnlyList<Modules.Projects.Domain.ProjectChargeLine> Lines) ConfirmedCharge(
+        Guid tenantId, Guid projectId, long number, Guid memberId, Guid companyId, params (Guid StoryId, decimal Value)[] lines)
+    {
+        var charge = Modules.Projects.Domain.ProjectCharge.StartDraft(
+            tenantId, projectId, number, "Horas trabajadas", "COP", new DateOnly(2026, 12, 16), new DateOnly(2026, 12, 20), null, DateTimeOffset.UtcNow);
+        var total = lines.Sum(line => line.Value);
+        var frozen = charge.Confirm(
+            new Modules.Projects.Domain.ProjectChargeDraft(
+                [.. lines.Select(line => FrozenLine(line.StoryId, memberId, line.Value))],
+                [],
+                [],
+                [],
+                new Modules.Projects.Domain.ProjectChargeAmounts(total, total, 0m, 0m)),
+            new Modules.Projects.Domain.ProjectChargeIssuer(companyId, "QCode S.A.S.", true),
+            DateTimeOffset.UtcNow);
+        return (charge, frozen);
     }
 
     /// <summary>El cobro reclama el registro (<c>charge_id</c>), por SQL.</summary>
@@ -323,6 +378,33 @@ internal static class ProjectsApiHarness
         // porque Customers puede exigir un whatsapp_user_id distinto por cliente.
         insert.Parameters.AddWithValue("whatsAppUserId", $"CO.{id:N}");
         await insert.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        return id;
+    }
+
+    /// <summary>Una empresa colombiana por SQL en <c>companies.companies</c>, con una cuenta en cada moneda pedida: lo que el borrador de cobro lee
+    /// por su puerto (tarjeta 650). La ciudad es cualquiera del catálogo sembrado, que el CHECK exige en Colombia.</summary>
+    public static async Task<Guid> SeedCompanyAsync(
+        QepApiFactory factory, Guid tenantId, bool chargesVat = true, bool active = true, string name = "QCode S.A.S.",
+        params string[] accountCurrencies)
+    {
+        var id = Guid.CreateVersion7();
+        await ProjectsQuotationSeed.ExecuteSqlAsync(
+            factory,
+            $"""
+            INSERT INTO companies.companies (id, tenant_id, name, tax_id, country, document_type, city_id, charges_vat, is_active, version, created_at, updated_at)
+            VALUES ('{id}', '{tenantId}', '{name}', '{id:N}'::text, 'CO', 'NIT', (SELECT id FROM geography.cities LIMIT 1), {chargesVat}, {active}, 1, now(), now())
+            """);
+        var ordinal = 0;
+        foreach (var currency in accountCurrencies)
+        {
+            await ProjectsQuotationSeed.ExecuteSqlAsync(
+                factory,
+                $"""
+                INSERT INTO companies.company_bank_accounts (company_id, ordinal, bank_name, account_number, currency)
+                VALUES ('{id}', {++ordinal}, 'Bancolombia', '100-{currency}', '{currency}')
+                """);
+        }
+
         return id;
     }
 

@@ -120,6 +120,7 @@ public sealed class OrdersReportProjectApiTests
         Assert.Equal(0m, row.FreightSubtotal);
         Assert.Equal(0m, row.FreightTaxAmount);
         Assert.Equal(4_570_000m, row.Total);
+        Assert.Equal(a.ProjectId, row.ProjectId);
 
         // La venta cuenta en el día de su factura, inclusivo en las dos puntas.
         Assert.Equal(a.ChargeId, Assert.Single((await ListAsync(world, "from=2026-12-15&to=2026-12-15")).Items).OrderId);
@@ -194,6 +195,47 @@ public sealed class OrdersReportProjectApiTests
         Assert.Equal(2, onlyProjects.Total);
         Assert.All(onlyProjects.Items, item => Assert.Equal("Project", item.Source));
         Assert.DoesNotContain(onlyProjects.Items, item => item.OrderId == order.Id || item.OrderId == sale.Id);
+    }
+
+    /// <summary>Tarjeta 714: la fila de un cobro trae el id de su proyecto y las demás lo mandan en <c>null</c>. Se lee el JSON crudo porque el
+    /// record no distingue un campo ausente de uno nulo.</summary>
+    [Fact]
+    public async Task OnlyProjectChargesCarryTheProjectId()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString(), NewYearsEveInBogota);
+        using var world = await ArrangeWorldAsync(factory, database);
+        var order = await world.Pos.CreateQuotationOrderAsync(factory);
+        var sale = await CreatePosSaleAsync(world.Client, world.TenantId, world.Pos.SessionId, world.Pos.PosProductId, PosPrice);
+        var a = await world.SeedChargeAsync(1, AmountsOfA);
+        var b = await world.SeedChargeAsync(2, AmountsOfB);
+        await world.PayAsync(a, await world.InvoiceAsync(a, version: 1));
+        await world.InvoiceAsync(b, version: 1, number: "FV-1025");
+
+        using var body = System.Text.Json.JsonDocument.Parse(await RawAsync(world, "orders"));
+        var rows = body.RootElement.GetProperty("items").EnumerateArray().ToDictionary(row => row.GetProperty("orderId").GetGuid());
+
+        Assert.Equal(4, rows.Count);
+        Assert.Equal(a.ProjectId, rows[a.ChargeId].GetProperty("projectId").GetGuid());
+        Assert.Equal(b.ProjectId, rows[b.ChargeId].GetProperty("projectId").GetGuid());
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, rows[order.Id].GetProperty("projectId").ValueKind);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, rows[sale.Id].GetProperty("projectId").ValueKind);
+        // Cruzar las columnas quotation_id y project_id llenaría quotationId en los cobros y lo vaciaría en el pedido.
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, rows[a.ChargeId].GetProperty("quotationId").ValueKind);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, rows[b.ChargeId].GetProperty("quotationId").ValueKind);
+        Assert.NotEqual(System.Text.Json.JsonValueKind.Null, rows[order.Id].GetProperty("quotationId").ValueKind);
+
+        string[] fields =
+        [
+            "orderId", "orderNumber", "source", "quotationId", "quotationNumber", "convertedAt", "advisorId", "advisorName", "clientId",
+            "clientName", "clientCuc", "status", "paymentStatus", "currency", "subtotal", "taxAmount", "freightSubtotal",
+            "freightTaxAmount", "total", "projectId",
+        ];
+        Assert.All(
+            rows.Values,
+            row => Assert.Equal(
+                fields.Order(StringComparer.Ordinal),
+                row.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal)));
     }
 
     /// <summary>El vendedor de un cobro es el responsable de su proyecto (CA-5): el filtro por asesor lo encuentra, y quien no tiene

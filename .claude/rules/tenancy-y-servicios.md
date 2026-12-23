@@ -164,6 +164,24 @@ tenancy.membership.role_unavailable`, y el catálogo lo marca `assignable: false
   `…TenantBeingDeleted…` junto a las pruebas de cada worker). Queda abierta la carrera de milisegundos entre la pregunta y la
   escritura (R1 del spec). Un barrido por lotes sin lease (`AiSessionSweeper.SweepIdleAsync`, `AiDelegationSweep`) excluye a la
   empresa **antes del `LIMIT`**: sus filas saltadas seguirían siendo las más viejas y, ocupando el lote, frenarían a las demás.
+  Un barrido que **lee** por lotes de varias empresas y trabaja las filas después (tarjeta 716) no escribe ese bucle: usa
+  `TenantBatchReader.ReadRunnableAsync` (`BuildingBlocks.Application`), que quita las empresas que su `canRun` rechaza, pasa a la
+  lectura un `TenantBatch` (`Take` y `ExcludedTenants`, que van en el `WHERE` antes del `LIMIT`) y vuelve a leer sólo si la página vino
+  llena. La regla de cada módulo va en `canRun`, no en una bandera del lector, y un error de `canRun` corta la lectura. Lo usan
+  `SupportWorkGuard`, las subidas abandonadas de `StagingCleanupProcessor` y `AppointmentReminderProcessor`
+  (`TenantBatchReaderTests`). Dos bucles se quedan aparte porque **trabajan la fila dentro del ciclo**: `LeasedClaimLoop`, donde cada
+  vuelta reclama con un `UPDATE` y procesa antes de reclamar otra vez (leer todo primero dejaría vencer reclamos y otra réplica mandaría
+  dos veces), y `AiSessionSweeper.SweepIdleAsync`, que pregunta justo antes de la transacción de cada sesión (pasarlo al lector
+  alejaría la pregunta de la escritura y agrandaría la carrera de arriba).
+  **Una eliminación `Failed` no tiene aviso propio** (tarjeta 716): al agotar los intentos `TenantDeletionWorker.LogGaveUp` deja un
+  `Error` que cuenta `qep.log.error_entries`, la consola de operador muestra `deletion.state = "Failed"` y se reintenta con
+  `POST …/deletion/retry`. Lo que se conserva mientras tanto está en el bucket privado y el reintento lo borra entero.
+  **La guarda de módulo** (tarjeta 623): un worker la lleva cuando **empieza** algo nuevo por la empresa con datos de ese módulo
+  (vincular, cerrar, encuestar, avisar). Queda eximido cuando **termina** algo que ya se pidió con el módulo prendido, cuando registra
+  un hecho de la fecha o cuando sólo hace mantenimiento. Un conjunto de módulos `null` (el stub) no bloquea. Los dos de Notifications
+  quedan eximidos porque mandan a lo sumo un aviso por una fila que nació con el módulo prendido y antes revisan que siga teniendo
+  sentido: `TaskNoticeEscalationProcessor` (leída, cerrada o reasignada; `AnEscalationOfATenantWithSupportOffIsStillSent`) y
+  `HrBirthdayDeliveryProcessor` (vencida ese mismo día; `ADeliveryOfATenantWithHrOffIsStillSent`).
   **Un worker periódico nuevo** (tarjeta 594) no escribe su propio ciclo: usa `PeriodicLoop.RunAsync` con un `PeriodicSchedule` que
   elige el primer tick (`Immediately`, `AfterInterval` o `AfterDelay`) y un `onFailure` con su `LoggerMessage`;
   `PeriodicWorkerLoopTests` rompe si aparece un `new PeriodicTimer(` o un `Task.Delay(` de ciclo fuera de ese archivo. Si recorre

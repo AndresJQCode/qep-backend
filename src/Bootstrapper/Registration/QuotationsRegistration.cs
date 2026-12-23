@@ -86,6 +86,11 @@ internal static class QuotationsRegistration
         services.AddScoped<
             ICommandHandler<DeleteQuotationCommand, bool>,
             DeleteQuotationHandler>();
+        // Tarjeta 606: eliminar un pedido sin consecuencias. Sin esta línea y la del puerto, compila y la ruta responde 500.
+        services.AddScoped<
+            ICommandHandler<DeleteOrderCommand, bool>,
+            DeleteOrderHandler>();
+        services.AddScoped<IOrderDeletionBlockers, OrderDeletionBlockers>();
         services.AddScoped<
             ICommandHandler<ExportQuotationPdfCommand, QuotationPdfExportDto>,
             ExportQuotationPdfHandler>();

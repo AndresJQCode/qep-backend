@@ -18,7 +18,7 @@ public sealed class CompanyUsageCheckerTests(PostgresTestServer server) : IClass
     private static readonly Guid TenantId = Guid.CreateVersion7();
     private static readonly Guid OtherTenantId = Guid.CreateVersion7();
 
-    // Las ocho tablas relacionales que nombran una compañía sin llave foránea: tabla y columna.
+    // Las tablas relacionales que nombran una compañía sin llave foránea: tabla y columna.
     private static readonly (string Table, string Column)[] ReferencingColumns =
     [
         ("quotations.quotations", "billing_company_id"),
@@ -29,6 +29,8 @@ public sealed class CompanyUsageCheckerTests(PostgresTestServer server) : IClass
         ("siigo.settings", "company_id"),
         ("payroll.concepts", "company_id"),
         ("payroll.recurring_concepts", "company_id"),
+        ("projects.project_billing_settings", "billing_company_id"),
+        ("projects.project_charges", "billing_company_id"),
     ];
 
     [Fact]
@@ -68,6 +70,30 @@ public sealed class CompanyUsageCheckerTests(PostgresTestServer server) : IClass
             UPDATE quotations.quotations SET deleted_at = now() WHERE billing_company_id = '{onlyDeleted}';
             UPDATE quotations.quotations SET deleted_at = now()
             WHERE ctid = (SELECT ctid FROM quotations.quotations WHERE billing_company_id = '{alsoLive}' LIMIT 1);
+            """);
+
+        await using var context = CompaniesFor(database);
+        var checker = new CompanyUsageChecker(context);
+
+        Assert.False(await checker.IsUsedAsync(TenantId, onlyDeleted, TestContext.Current.CancellationToken));
+        Assert.True(await checker.IsUsedAsync(TenantId, alsoLive, TestContext.Current.CancellationToken));
+    }
+
+    // Tarjeta 606: un pedido eliminado ya no hace usada a su compañía; uno vivo con la misma sí.
+    [Fact]
+    public async Task ADeletedOrderDoesNotMakeTheCompanyUsed()
+    {
+        await using var database = await StartDatabaseAsync();
+        await CreateReplicasAsync(database);
+        var onlyDeleted = Guid.CreateVersion7();
+        var alsoLive = Guid.CreateVersion7();
+        await InsertAsync(database, "quotations.orders", "billing_company_id", TenantId, onlyDeleted);
+        await InsertAsync(database, "quotations.orders", "billing_company_id", TenantId, alsoLive);
+        await InsertAsync(database, "quotations.orders", "billing_company_id", TenantId, alsoLive);
+        await ExecuteAsync(database, $"""
+            UPDATE quotations.orders SET deleted_at = now() WHERE billing_company_id = '{onlyDeleted}';
+            UPDATE quotations.orders SET deleted_at = now()
+            WHERE ctid = (SELECT ctid FROM quotations.orders WHERE billing_company_id = '{alsoLive}' LIMIT 1);
             """);
 
         await using var context = CompaniesFor(database);
@@ -196,6 +222,7 @@ public sealed class CompanyUsageCheckerTests(PostgresTestServer server) : IClass
         await ExecuteAsync(database, $"""
             {tables}
             ALTER TABLE quotations.quotations ADD COLUMN deleted_at timestamptz;
+            ALTER TABLE quotations.orders ADD COLUMN deleted_at timestamptz;
             CREATE SCHEMA invoicing;
             CREATE TABLE invoicing.company_providers (tenant_id uuid NOT NULL, company_id uuid NOT NULL, connection_id uuid);
             CREATE SCHEMA ai;

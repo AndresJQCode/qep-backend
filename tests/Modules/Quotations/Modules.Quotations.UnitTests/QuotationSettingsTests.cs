@@ -13,13 +13,17 @@ public sealed class QuotationSettingsTests
             QuotationSettings.Create(3, new Dictionary<string, decimal> { [" eur"] = 150m }).MinimumTotals.Keys);
 
     [Fact]
-    public void CreateRejectsLessThanOneUnit()
+    public void CreateRejectsANegativeNumberOfUnits()
     {
         var exception = Assert.Throws<QuotationsDomainException>(() =>
-            QuotationSettings.Create(0, new Dictionary<string, decimal>()));
+            QuotationSettings.Create(-1, new Dictionary<string, decimal>()));
 
         Assert.Equal("quotations.settings.minimum_units.invalid", exception.Code);
     }
+
+    [Fact]
+    public void CreateAcceptsZeroUnits() =>
+        Assert.Equal(0, QuotationSettings.Create(0, new Dictionary<string, decimal>()).MinimumUnits);
 
     [Fact]
     public void CreateRejectsACurrencyOutsideTheCatalogue()
