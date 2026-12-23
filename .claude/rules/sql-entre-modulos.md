@@ -97,12 +97,12 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   por nombre, con un guardián `to_regclass`; la amarra `InvoicingMigrationTests`. Y `SiigoCompanyMirror` (Siigo, no Bootstrapper) escribe
   `siigo.settings.company_id` dentro de la transacción de Facturación, en un contexto de Siigo inscrito en la conexión de `InvoicingDbContext`
   (`SiigoInvoicingProvider`).
-- **`CompanyUsageChecker` lee nueve tablas y dos jsonb de otros módulos por nombre** (spec 2026-12-11), en SQL crudo en Bootstrapper
+- **`CompanyUsageChecker` lee diez tablas y dos jsonb de otros módulos por nombre** (spec 2026-12-11), en SQL crudo en Bootstrapper
   sobre la conexión del `CompaniesDbContext` (un solo `SELECT EXISTS … UNION ALL`, `tenant_id` y compañía como parámetros tipados;
   cuenta cualquier estado). Tabla y columna: `quotations.quotations.billing_company_id`, `quotations.orders.billing_company_id`,
   `store.store_currencies.billing_company_id`, `wholesale.distributors.billing_company_id`, `shopify.stores.billing_company_id`,
   `siigo.settings.company_id`, `payroll.concepts.company_id`, `payroll.recurring_concepts.company_id`,
-  `projects.project_billing_settings.billing_company_id` (tarjeta 650), y la ruta
+  `projects.project_billing_settings.billing_company_id` (tarjeta 650), `projects.project_charges.billing_company_id` (tarjeta 651), y la ruta
   `quotationDraft.billingAccount.companyId` de `ai.agents.draft_config` y `ai.agent_versions.config` (la escribe
   `AgentConfig.ToJson`, camelCase; se compara como texto). Son las que **no** tienen FK a `companies.companies`; las que sí (`pos`,
   `hr`, `payroll.company_settings/periods/vacations/absences`, `payroll.vacation_balances`, `payroll.leave_requests`, `support.form_versions`) las frena PostgreSQL y

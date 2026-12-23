@@ -50,9 +50,12 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   (`IX_project_charges_open_draft`, de cualquier `kind`).
 - **El corte vigente sale sólo de `BillingCutSchedule`** (tarjeta 650): plan de cobro, horas sin cobrar y borrador. Nadie vuelve a llamar a
   `BillingCut` directo; un día cambiado guarda el último corte que de verdad pasó.
-- **Lo que la rebanada de confirmar (651) tiene que hacer:** congelar líneas, montos, empresa e IVA; soltar lo desmarcado y lo que siga sin valorar;
-  subir la `Version` de cada registro que quede o salga (también al borrar el borrador o anular el cobro, que deja `charge_id` en `null`); y cambiar
-  `billed` de `phases[]` a las líneas congeladas (hoy usa la tarifa de hoy). Editar una hora de un borrador no sube la versión del cobro.
+- **Confirmar congela y desde ahí nada se recalcula** (spec `2026-12-23-project-charge-confirm-651-design.md`, tarjeta 651): montos, empresa, fases y una
+  línea por hora en `project_charge_lines`. El detalle de lo confirmado sale de ahí (`charge.Phases` no nulo) y `billed` suma esas líneas. Las horas
+  se leen **una sola vez, con seguimiento** (`ListClaimedAsync`), y esas instancias calculan y suben su `Version`. Confirmar, borrar el borrador y
+  anular pasan por `HoldTimeEntry`/`ReleaseTimeEntry`: toda hora que queda o sale sube su `Version`; nunca por `ExecuteUpdate` ni confiando en el
+  `SET NULL` de la FK. Dos confirmaciones a la vez chocan en `PK_project_charge_lines` antes que en la versión del cobro; `ProjectsUnitOfWork` la
+  traduce a 412. Editar una hora de un borrador no sube la versión del cobro: confirmar congela lo que vale en ese instante.
 - **El último corte es estrictamente anterior a hoy, y las horas sin cobrar se suman por moneda y por registro** (spec `2026-12-22-project-time-billing-647-648-design.md`,
   tarjeta 648). `BillingCut.LastBefore(today, cutDay)` (envuelta por `BillingCutSchedule`) no incluye hoy: el día de corte, el último corte es el del mes pasado, porque las horas de hoy aún no
   están cortadas; `NextOn` sí devuelve hoy. `ProjectsBillingPlan.CutDay` no lleva valor por defecto (un `null` callado sería «último día»). `GET …/billing` y
