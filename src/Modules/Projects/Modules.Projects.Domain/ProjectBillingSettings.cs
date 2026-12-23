@@ -4,7 +4,13 @@ namespace Modules.Projects.Domain;
 public sealed record ProjectTeamAssignment(Guid MemberId, Guid RoleId);
 
 /// <summary>La cuenta de cobro de la empresa tal como la eligió quien cobra: banco, número y moneda (tarjeta 650).</summary>
-public sealed record ProjectBillingAccount(string BankName, string AccountNumber, string Currency);
+public sealed record ProjectBillingAccount(string BankName, string AccountNumber, string Currency)
+{
+    /// <summary>Los topes de <c>CompanyBankAccount</c> de Companies, que Proyectos no ve.</summary>
+    public const int BankNameMaxLength = 120;
+
+    public const int AccountNumberMaxLength = 32;
+}
 
 /// <summary>Los tres valores que guarda <c>PUT …/billing/settings</c>: el día de corte (<c>null</c> es el último del mes), la empresa y la cuenta.</summary>
 public sealed record ProjectBillingChange(int? CutDay, Guid? CompanyId, ProjectBillingAccount? Account);

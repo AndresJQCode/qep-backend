@@ -132,6 +132,12 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
                 "That milestone or the support already has a live charge.",
                 exception);
         }
+        // Dos borradores a la vez del mismo proyecto (tarjeta 650): la comprobación bajo el candado del consecutivo es la primera defensa.
+        catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.OpenDraftChargeIndex))
+        {
+            throw new ResourceConflictException(
+                ProjectsErrorCodes.ChargeDraftOpen, "That project already has an open draft charge.", exception);
+        }
         // Dos números iguales (el contador se corrompió o alguien escribió uno a mano): no es un hito cobrado dos veces, y decirlo mandaría a
         // corregir lo equivocado. Se trata como la carrera que es.
         catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.ChargeNumberIndex))

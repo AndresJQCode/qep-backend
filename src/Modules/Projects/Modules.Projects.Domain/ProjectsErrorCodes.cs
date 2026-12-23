@@ -86,5 +86,9 @@ public static class ProjectsErrorCodes
     /// Marca <c>Members[i].MemberId</c>.</summary>
     public const string TeamMemberNotEligible = "projects.team.member_not_eligible";
 
+    /// <summary>409: el proyecto ya tiene un borrador de cobro abierto (tarjeta 650). Lo usan Application (bajo el candado, con el
+    /// <c>chargeId</c>) e Infrastructure (el índice de la carrera).</summary>
+    public const string ChargeDraftOpen = "projects.charge.draft_open";
+
     public const string ValidationFailed = "validation.failed";
 }

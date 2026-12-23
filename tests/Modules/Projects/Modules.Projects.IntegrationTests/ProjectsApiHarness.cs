@@ -346,6 +346,33 @@ internal static class ProjectsApiHarness
         return id;
     }
 
+    /// <summary>Una empresa colombiana por SQL en <c>companies.companies</c>, con una cuenta en cada moneda pedida: lo que el borrador de cobro lee
+    /// por su puerto (tarjeta 650). La ciudad es cualquiera del catálogo sembrado, que el CHECK exige en Colombia.</summary>
+    public static async Task<Guid> SeedCompanyAsync(
+        QepApiFactory factory, Guid tenantId, bool chargesVat = true, bool active = true, string name = "QCode S.A.S.",
+        params string[] accountCurrencies)
+    {
+        var id = Guid.CreateVersion7();
+        await ProjectsQuotationSeed.ExecuteSqlAsync(
+            factory,
+            $"""
+            INSERT INTO companies.companies (id, tenant_id, name, tax_id, country, document_type, city_id, charges_vat, is_active, version, created_at, updated_at)
+            VALUES ('{id}', '{tenantId}', '{name}', '{id:N}'::text, 'CO', 'NIT', (SELECT id FROM geography.cities LIMIT 1), {chargesVat}, {active}, 1, now(), now())
+            """);
+        var ordinal = 0;
+        foreach (var currency in accountCurrencies)
+        {
+            await ProjectsQuotationSeed.ExecuteSqlAsync(
+                factory,
+                $"""
+                INSERT INTO companies.company_bank_accounts (company_id, ordinal, bank_name, account_number, currency)
+                VALUES ('{id}', {++ordinal}, 'Bancolombia', '100-{currency}', '{currency}')
+                """);
+        }
+
+        return id;
+    }
+
     /// <summary><c>POST /projects</c> (proyecto en blanco) con el cuerpo dado; devuelve la respuesta para que la prueba afirme el estado.</summary>
     public static Task<HttpResponseMessage> CreateBlankProjectAsync(
         HttpClient client, object body, string? evidenceFile = null, string tenantId = TenantId) =>
