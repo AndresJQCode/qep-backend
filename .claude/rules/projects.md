@@ -61,7 +61,7 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   tarjeta 682). El choque ya se traduce por nombre de índice (`IX_projects_tenant_quotation` → 409 con el `projectId` del ganador); la hipótesis de la
   tarjeta, que saliera 500 por no traducirlo, no se sostuvo (`TwoCreationsPastTheGateAreSeparatedByTheIndex` lo fuerza). Lo que sí faltaba es el
   interbloqueo (`40P01`) y la falla de serialización (`40001`) al guardar: llegan envueltos en `InvalidOperationException`, así que
-  `ProjectsUnitOfWork` los traduce con `IsWriteRace` a 412 `concurrency.conflict`, y `CreateProjectFromQuotationHandler` los vuelve 409 si ya hay
+  `ProjectsUnitOfWork` los traduce con `WriteRaces.IsRace` (`BuildingBlocks.Infrastructure`, compartida con Ai, Automations y Clientes) a 412 `concurrency.conflict`, y `CreateProjectFromQuotationHandler` los vuelve 409 si ya hay
   un proyecto de la cotización guardado. La causa del 500 intermitente original **no se confirmó** (el cuerpo no se guardó); si reaparece, el
   mensaje de `TwoCreationsAtOnceLeaveOneProject` trae los cuerpos y la excepción de `platform.request_failures`: si es una carrera sin traducir,
   se traduce; si es una falla de conexión, un 500 es lo correcto. No traduzcas toda excepción transitoria a 409.

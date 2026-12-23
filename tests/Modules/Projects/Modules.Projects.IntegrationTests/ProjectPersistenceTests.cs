@@ -309,18 +309,6 @@ public sealed class ProjectPersistenceTests
         Assert.Equal(5, (await LoadAsync(read, saved.Id)).LastStoryNumber);
     }
 
-    // Tarjeta 682: qué cuenta como carrera al guardar. Npgsql envuelve el interbloqueo en InvalidOperationException (falla transitoria).
-    [Theory]
-    [InlineData(PostgresErrorCodes.DeadlockDetected)]
-    [InlineData(PostgresErrorCodes.SerializationFailure)]
-    public void ADeadlockOrSerializationFailureIsAWriteRace(string sqlState) =>
-        Assert.True(ProjectsUnitOfWork.IsWriteRace(
-            new InvalidOperationException("wrapper", new PostgresException("race", "ERROR", "ERROR", sqlState))));
-
-    [Fact]
-    public void AUniqueViolationIsNotAWriteRace() =>
-        Assert.False(ProjectsUnitOfWork.IsWriteRace(new PostgresException("dup", "ERROR", "ERROR", PostgresErrorCodes.UniqueViolation)));
-
     [Fact]
     public async Task TwoConcurrentAdditionsAre412()
     {
