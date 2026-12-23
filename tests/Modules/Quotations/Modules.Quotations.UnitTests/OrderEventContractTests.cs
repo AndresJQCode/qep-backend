@@ -159,6 +159,23 @@ public sealed class OrderEventContractTests
         Assert.Equal(quotation.Id.Value, payloads[fromQuotation.Id.Value].GetProperty("quotationId").GetGuid());
     }
 
+    // Tarjeta 606: el inventario básico lee el borrado como una anulación, con la versión que dejó Delete.
+    [Fact]
+    public void TheDeletedOrderEventIsReadByTheInventoryAsACancellation()
+    {
+        var order = ManualOrder(PhysicalLine());
+        order.Delete(Now);
+
+        Publisher().PublishOrderDeleted(order, Now);
+
+        var message = Assert.Single(_context.Outbox.Local, candidate => candidate.EventName == "quotations.order.deleted.v1");
+        Assert.True(InventoryEventPayloads.TryParse(message.EventName, message.PayloadJson, out var parsed), message.PayloadJson);
+        Assert.Equal(
+            (InventoryEventKind.OrderCancelled, InventoryDocumentTypes.Order, order.TenantId, order.Id.Value, 2L, Now),
+            (parsed.Kind, parsed.DocumentType, parsed.TenantId, parsed.DocumentId, parsed.Version, parsed.OccurredAt));
+        Assert.Empty(parsed.Lines);
+    }
+
     [Fact]
     public void CreatedKeepsItsFieldsAndAddsVersionAndLines()
     {

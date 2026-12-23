@@ -486,6 +486,61 @@ public sealed class BasicInventoryEndToEndTests
         }
     }
 
+    // Tarjeta 606: el pedido eliminado suelta lo que tenía apartado, como una anulación.
+    [Fact]
+    public async Task ADeletedOrderReleasesItsReservation()
+    {
+        var world = await OpenWorldAsync();
+        try
+        {
+            var variant = await VariantAsync(world, "DEL2");
+            var order = Guid.CreateVersion7();
+            await OrderEventAsync(world, "created", order, 1, [Line(variant, 3)]);
+            await OrderEventAsync(world, "deleted", order, 2);
+
+            await DrainAsync(world);
+
+            Assert.Equal("Released", await StateAsync(world, "Order", order));
+            Assert.Equal("Released:3", await ReservationsAsync(world, order));
+        }
+        finally
+        {
+            await DisposeAsync(world);
+        }
+    }
+
+    // Tarjeta 606: eliminado antes de que el WMS alcance a reservar; el created atrasado trae una versión menor y no aparta nada.
+    [Fact]
+    public async Task ADeletionDeliveredBeforeItsCreatedLeavesNothingReserved()
+    {
+        var world = await OpenWorldAsync();
+        try
+        {
+            var variant = await VariantAsync(world, "DEL3");
+            var order = Guid.CreateVersion7();
+            await InsertRawAsync(world, "quotations.order.deleted.v1", order, "orderId", 2, world.NextAt(), []);
+            await DrainAsync(world);
+            Assert.Equal("None", await StateAsync(world, "Order", order));
+
+            await InsertRawAsync(
+                world,
+                "quotations.order.created.v1",
+                order,
+                "orderId",
+                1,
+                world.NextAt(),
+                new Dictionary<string, object?> { ["awaitingWholesaleApproval"] = false, ["lines"] = Lines([Line(variant, 3)]) });
+            await DrainAsync(world);
+
+            Assert.Equal("None", await StateAsync(world, "Order", order));
+            Assert.Equal(string.Empty, await ReservationsAsync(world, order));
+        }
+        finally
+        {
+            await DisposeAsync(world);
+        }
+    }
+
     [Fact]
     public async Task APosSaleTakesOutAndVoidReturns()
     {

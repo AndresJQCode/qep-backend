@@ -66,6 +66,26 @@ public sealed class OutboundSourceEventsTests
             .AnyAsync(OutboundFixture.Tenant, orderId, Ct);
     }
 
+    // Tarjeta 606: la red para la carrera entre eliminar y liberar a la bodega: el evento cancela la salida como una anulación.
+    [Fact]
+    public async Task ADeletedEventCancelsTheOutboundOrder()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        await f.StockAsync(f.Bin, 3);
+        var order = await f.ReservedOrderAsync([f.Line(3)]);
+        var released = await f.ReleaseAsync(order.Id);
+        var allocated = await f.AllocateAsync(released.Id, released.Version);
+        Assert.Equal(3m, await f.ReservedAtAsync(f.Bin));
+
+        await f.ApplyEventAsync(
+            "quotations.order.deleted.v1", order.Id, 2, new Dictionary<string, object?> { ["quotationId"] = null });
+
+        Assert.Equal("Cancelled", (await f.GetAsync(allocated.Id)).Status);
+        Assert.Equal("Released", await f.StateOfAsync(order.Id));
+        Assert.Equal(0m, await f.ReservedAtAsync(f.Bin));
+        Assert.Equal(0m, await f.TotalReservedAsync());
+    }
+
     [Fact]
     public async Task ACancelledEventTwiceDoesNothingTheSecondTime()
     {
