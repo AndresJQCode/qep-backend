@@ -28,7 +28,7 @@ public sealed partial class ProjectBillingPlanReader(
     }
 
     /// <summary>El plan de varios proyectos en una sola consulta de planes y una de moneda (tarjeta 648). Uno en blanco es por lo ejecutado en la
-    /// moneda de la empresa. Uno cotizado sin plan es un dato roto, pero aquí NO lanza: una vista de toda la empresa no se cae por un proyecto.
+    /// moneda de la empresa. Uno cotizado sin plan, o con uno ilegible, es un dato roto, pero aquí NO lanza: una vista de toda la empresa no se cae por un proyecto.
     /// Queda fuera del resultado y se registra con su id y el de su cotización, como <c>ProjectAdvanceReader.ListWaitingAsync</c> y
     /// <c>ProjectDueMilestones</c>. <see cref="ReadAsync"/>, la del proyecto que se mira, sigue lanzando.</summary>
     public async Task<IReadOnlyDictionary<Guid, ProjectsBillingPlan>> ReadManyAsync(
@@ -68,7 +68,7 @@ public sealed partial class ProjectBillingPlanReader(
     private static ProjectsBillingPlan Blank(string currency) =>
         new(ProjectBillingMode.Executed, currency, false, [], null, [], null, null);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "The quotation {QuotationId} of project {ProjectId} has no frozen billing plan; the project is left out of the view.")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "The quotation {QuotationId} of project {ProjectId} has no readable frozen billing plan; the project is left out of the view.")]
     private static partial void LogNoPlan(ILogger logger, Guid projectId, Guid quotationId);
 
     private static InvalidOperationException NoPlan(Guid projectId, Guid quotationId) =>

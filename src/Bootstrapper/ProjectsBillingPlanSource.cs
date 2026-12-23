@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Modules.Projects.Application;
 using Modules.Quotations.Domain;
 using Modules.Quotations.Infrastructure.Persistence;
@@ -21,7 +23,8 @@ namespace Bootstrapper;
 /// que la aprobación no guarda. No carga las
 /// líneas ni las partes de la cotización.
 /// </summary>
-internal sealed class ProjectsBillingPlanSource(QuotationsDbContext quotations) : IProjectsBillingPlanSource
+internal sealed partial class ProjectsBillingPlanSource(QuotationsDbContext quotations, ILogger<ProjectsBillingPlanSource> logger)
+    : IProjectsBillingPlanSource
 {
     public async Task<ProjectsBillingPlan?> FindAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken)
     {
@@ -33,7 +36,8 @@ internal sealed class ProjectsBillingPlanSource(QuotationsDbContext quotations) 
         return row is null ? null : PlanOf(row);
     }
 
-    // El mismo mapeo que FindAsync, en una sola consulta: la lista de proyectos lo necesita por fila sin una consulta por fila.
+    // El mismo mapeo que FindAsync, en una sola consulta: la lista de proyectos lo necesita por fila sin una consulta por fila. Una cotización
+    // ilegible (tarjeta 720) se omite y se registra, para que no deje sin plan a las demás; FindAsync, la de un solo proyecto, sigue lanzando.
     public async Task<IReadOnlyDictionary<Guid, ProjectsBillingPlan>> FindManyAsync(
         Guid tenantId, IReadOnlyCollection<Guid> quotationIds, CancellationToken cancellationToken)
     {
@@ -43,21 +47,65 @@ internal sealed class ProjectsBillingPlanSource(QuotationsDbContext quotations) 
             return new Dictionary<Guid, ProjectsBillingPlan>();
         }
 
-        var rows = await quotations.Quotations.AsNoTracking()
-            .Where(quotation => quotation.TenantId == tenantId && ids.Contains(quotation.Id) && quotation.DeletedAt == null)
-            .Select(quotation => new Row(quotation.Id, quotation.Currency, quotation.ProjectPricing, quotation.ProjectApproval, quotation.BillingAccount))
-            .ToListAsync(cancellationToken);
+        var rows = await RowsOfAsync(tenantId, ids, cancellationToken);
         var plans = new Dictionary<Guid, ProjectsBillingPlan>();
         foreach (var row in rows)
         {
-            if (PlanOf(row) is { } plan)
+            try
             {
-                plans[row.Id.Value] = plan;
+                if (PlanOf(row) is { } plan)
+                {
+                    plans[row.Id.Value] = plan;
+                }
+            }
+            // PlanOf es puro, en memoria: lo que lance es un dato de esa cotización (un valor sin traducción), no una falla de la base.
+            catch (Exception exception)
+            {
+                LogUnreadablePlan(logger, row.Id.Value, exception.GetType().Name);
             }
         }
 
         return plans;
     }
+
+    // Un jsonb que no se puede leer (un nombre de enum desconocido) tumba la consulta entera al materializar: sólo entonces se relee una por
+    // una, para omitir la rota. Una falla de base o de conexión y una cancelación no son un dato roto: suben.
+    private async Task<IReadOnlyList<Row>> RowsOfAsync(Guid tenantId, QuotationId[] ids, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await QueryAsync(tenantId, ids, cancellationToken);
+        }
+        catch (Exception exception) when (IsUnreadable(exception))
+        {
+            var rows = new List<Row>();
+            foreach (var id in ids)
+            {
+                try
+                {
+                    rows.AddRange(await QueryAsync(tenantId, [id], cancellationToken));
+                }
+                catch (Exception single) when (IsUnreadable(single))
+                {
+                    LogUnreadablePlan(logger, id.Value, single.GetBaseException().GetType().Name);
+                }
+            }
+
+            return rows;
+        }
+    }
+
+    private Task<List<Row>> QueryAsync(Guid tenantId, QuotationId[] ids, CancellationToken cancellationToken) =>
+        quotations.Quotations.AsNoTracking()
+            .Where(quotation => quotation.TenantId == tenantId && ids.Contains(quotation.Id) && quotation.DeletedAt == null)
+            .Select(quotation => new Row(quotation.Id, quotation.Currency, quotation.ProjectPricing, quotation.ProjectApproval, quotation.BillingAccount))
+            .ToListAsync(cancellationToken);
+
+    private static bool IsUnreadable(Exception exception) => exception is JsonException || exception.GetBaseException() is JsonException;
+
+    // Sin nombres, montos ni el mensaje de la excepción, que puede traer el dato.
+    [LoggerMessage(Level = LogLevel.Error, Message = "The frozen billing plan of quotation {QuotationId} cannot be read ({ExceptionType}); it is left out.")]
+    private static partial void LogUnreadablePlan(ILogger logger, Guid quotationId, string exceptionType);
 
     // Sin precio ni aprobación no hay plan: null, como FindAsync.
     private static ProjectsBillingPlan? PlanOf(Row row)

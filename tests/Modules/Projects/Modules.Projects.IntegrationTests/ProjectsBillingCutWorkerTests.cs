@@ -12,6 +12,7 @@ using static Modules.Projects.IntegrationTests.ProjectChargeDraftsApiTests;
 using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
 using static Modules.Projects.IntegrationTests.ProjectsQuotationSeed;
 using static Modules.Projects.IntegrationTests.ProjectsWorkerTestSupport;
+using QuotationBillingMode = Modules.Quotations.Domain.ProjectBillingMode;
 
 namespace Modules.Projects.IntegrationTests;
 
@@ -316,6 +317,47 @@ public sealed class ProjectsBillingCutWorkerTests
         Assert.Equal(1, await RunAsync(factory, Midnight.AddMinutes(15)));
         Assert.Single(await ChargesOfAsync(factory, failing));
         Assert.Equal(2, (await EventsAsync(factory)).Count);
+    }
+
+    // Un nombre desconocido tumba la consulta al materializar el jsonb; un número desconocido materializa y lanza al traducirlo.
+    [Theory]
+    [InlineData("\"Weekly\"")]
+    [InlineData("99")]
+    public async Task AProjectWithAnUnreadablePlanDoesNotStopTheOthers(string billingMode)
+    {
+        var logger = new CapturingLogger<ProjectBillingPlanReader>();
+        var (database, factory) = await OpenAsync(
+            configureServices: services => services.AddSingleton<ILogger<ProjectBillingPlanReader>>(logger));
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, QuotationBillingMode.Executed);
+        var broken = await ProjectBillingApiTests.CreateProjectAsync(factory, setup);
+        var story = Guid.CreateVersion7();
+        await ExecuteSqlAsync(
+            factory,
+            $"""
+            INSERT INTO projects.project_stories (id, tenant_id, project_id, number, title, "column", out_of_scope, activity_count, created_at, updated_at)
+            VALUES ('{story}', '{TenantId}', '{broken}', 100, 'Reporte', 'ToDo', false, 0, now(), now())
+            """);
+        await SeedEntryAsync(factory, broken, story, setup.Members.Worker.MembershipId, "2027-02-28", 60);
+        var healthy = await SeedBlankAsync(factory, setup.Members);
+        await LogAsync(factory, setup.Members, healthy, "2027-02-28");
+        await ExecuteSqlAsync(
+            factory,
+            $$$"""
+            UPDATE quotations.quotations SET project_plan_pricing = jsonb_set(project_plan_pricing, '{{billingMode}}', '{{{billingMode}}}')
+            WHERE id = '{{{setup.Quotation.Id}}}'
+            """);
+
+        Assert.Equal(1, await RunAsync(factory, Midnight));
+
+        Assert.Single(await ChargesOfAsync(factory, healthy.Project));
+        var notified = (await EventsAsync(factory)).Select(message => message.GetProperty("projectId").GetGuid());
+        Assert.Equal([healthy.Project], notified);
+        var error = Assert.Single(logger.Errors);
+        Assert.Contains(broken.ToString(), error, StringComparison.Ordinal);
+        Assert.DoesNotContain("Portal de pacientes", error, StringComparison.Ordinal);
+        Assert.DoesNotContain("Verde Esencial", error, StringComparison.Ordinal);
     }
 
     // El 11 de marzo, con el corte de febrero aún esperando, se elige la empresa y a la vez el día 15. El cambio va por el agregado porque la
