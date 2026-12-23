@@ -42,7 +42,7 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   El estado (`Unbilled`, `InDraft`, `Billed`, `NonBillable`) lo decide `TimeEntryBilling.StateOf` en memoria y el filtro `state` de
   `TimeEntryRepository.ListByProjectAsync` y `UnbilledRows` en SQL: **tres sitios con la misma regla**; si cambias uno, cambian los otros dos (las
   pruebas de integración recorren los cinco estados del cobro por los tres; no comparten predicado porque proyectan filas distintas). Un cobro anulado (`Voided`) o sin cobro cuenta como `Unbilled`. La tarifa de una persona
-  la arma `ProjectMemberRates` (rol del equipo, tarifa del proyecto, y la de la configuración sólo si la moneda coincide); la reutiliza el corte.
+  la arma `ProjectMemberRates` (rol del equipo y `ProjectRateCard`: la cotizada, o la de la configuración en la moneda del proyecto; sin tarifa en esa moneda no hay valor); la reutiliza el corte.
 - **El último corte es estrictamente anterior a hoy, y las horas sin cobrar se suman por moneda y por registro** (spec `2026-12-22-project-time-billing-647-648-design.md`,
   tarjeta 648). `BillingCut.LastBefore(today, cutDay)` no incluye hoy: el día de corte, el último corte es el del mes pasado, porque las horas de hoy aún no
   están cortadas; `NextOn` sí devuelve hoy. `ProjectsBillingPlan.CutDay` no lleva valor por defecto (un `null` callado sería «último día»). `GET …/billing` y
@@ -121,7 +121,7 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
 - **Las tarifas de los roles de un proyecto salen congeladas del plan y se calculan al leer; el equipo vive en ajustes con versión propia** (spec
   `2026-12-22-project-team-645-design.md`, tarjeta 645). La tarifa cotizada llega por `ProjectsBillingPlan.RoleRates` (`IProjectsBillingPlanSource`, de
   `ProjectPricing.Rates`) y la decide `ProjectRateCard`: un rol cotizado usa la congelada (`Quoted`), uno que no, y todo proyecto en blanco, la de la
-  configuración al leer (`Settings`). **Nunca copies la tarifa en `project_team_members`** (la cotizada ya está congelada en su fuente y la de la
+  configuración al leer, **en la moneda del proyecto** (`Settings`; tarjeta 713). **Nunca copies la tarifa en `project_team_members`** (la cotizada ya está congelada en su fuente y la de la
   configuración debe seguir a la configuración), ni la pases por `IProjectsQuotationSource`, `ProjectsQuotationFacts` o el tablero (lo fija
   `TheBoardRoutesStillCarryNoMoney` con una tarifa trampa). `RoleRates` no lleva valor por defecto: un plan sin tarifas sería en silencio «todo es de la
   configuración». La tarifa se oculta en `ProjectTeamComposer` con `projects.billing.manage`, no con `CanSeeRates` (que es `projects.manage`) ni en el

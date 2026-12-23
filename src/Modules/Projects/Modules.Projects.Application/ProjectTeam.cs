@@ -100,7 +100,8 @@ public sealed class ProjectTeamComposer(
     ProjectBillingPlanReader planReader,
     IProjectRoleRepository roles,
     ITimeEntryRepository timeEntries,
-    IProjectsMemberDirectory members)
+    IProjectsMemberDirectory members,
+    ITenantDefaultCurrency tenantDefaultCurrency)
 {
     public async Task<ProjectTeamDto> ComposeAsync(
         Guid tenantId, Project project, ProjectBillingSettings? settings, CancellationToken cancellationToken) =>
@@ -115,7 +116,9 @@ public sealed class ProjectTeamComposer(
         var plan = await planReader.ReadAsync(tenantId, project, cancellationToken);
         var card = new ProjectRateCard(
             await roles.ListAsync(tenantId, cancellationToken),
-            plan.RoleRates.ToDictionary(rate => rate.RoleId, rate => rate.HourlyRate));
+            plan.RoleRates.ToDictionary(rate => rate.RoleId, rate => rate.HourlyRate),
+            plan.Currency,
+            await tenantDefaultCurrency.GetAsync(tenantId, cancellationToken));
         var withTime = await timeEntries.ListMemberIdsByProjectAsync(tenantId, project.Id, cancellationToken);
         return new ProjectTeamFacts(tenantId, card, withTime.ToHashSet());
     }

@@ -1146,10 +1146,15 @@ Modules.Projects.Application.ProjectEpicWriteValidator | . | name
 Modules.Projects.Application.RemoveProjectChargeInvoiceValidator | . | reason
 Modules.Projects.Application.ReplaceProjectRolesValidator | . | roles
 Modules.Projects.Application.ReplaceProjectRolesValidator | . | roles[]
+Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules > rates[] ChildRules | currency
+Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules > rates[] ChildRules | hourlyRate
 Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules | archived
 Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules | hourlyRate
 Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules | id
 Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules | name
+Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules | rates
+Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules | rates
+Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules | rates[]
 Modules.Projects.Application.ReplaceProjectTeamValidator | . | members
 Modules.Projects.Application.ReplaceProjectTeamValidator | . | members
 Modules.Projects.Application.ReplaceProjectTeamValidator | . | members

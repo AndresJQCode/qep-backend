@@ -344,4 +344,57 @@ public sealed class ProjectTeamApiTests
         await AssertRaceStatusesAsync(
             factory, [HttpStatusCode.OK, HttpStatusCode.PreconditionFailed], responseOne, responseOther);
     }
+
+    // A-1 y A-2 (tarjeta 713): la cotización está en dólares y la empresa en pesos. Un rol que no se cotizó se muestra con su tarifa en dólares; sin ella
+    // no hay cifra, y la de pesos no sale ni por error.
+    [Fact]
+    public async Task ADollarProjectShowsTheDollarRateOfAnUnquotedRoleAndNothingForARoleWithoutOne()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenQuotedAsync(factory);
+        await PutRolesWithDollarRatesAsync(factory);
+        using var client = CreateTeamClient(factory);
+        var lina = opened.Setup.Members.Lead.MembershipId;
+        var walter = opened.Setup.Members.Worker.MembershipId;
+        using var saved = await PutTeamAsync(client, opened.ProjectId, 0, [Row(lina, DesignRole), Row(walter, SupportRole)]);
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+
+        using var response = await SendAsync(client, HttpMethod.Get, TeamUrl(opened.ProjectId));
+
+        var team = await OpenedBoard.JsonOfAsync(response);
+        var designer = MemberOf(team, lina);
+        Assert.Equal("Diseño", designer.GetProperty("roleName").GetString());
+        Assert.Equal(28m, designer.GetProperty("hourlyRate").GetDecimal());
+        Assert.Equal("Settings", designer.GetProperty("rateSource").GetString());
+        var support = MemberOf(team, walter);
+        Assert.Equal("Soporte", support.GetProperty("roleName").GetString());
+        Assert.Equal(JsonValueKind.Null, support.GetProperty("hourlyRate").ValueKind);
+        Assert.Equal("Settings", support.GetProperty("rateSource").GetString());
+        var body = await BodyAsync(response);
+        Assert.DoesNotContain("80000", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("60000", body, StringComparison.Ordinal);
+    }
+
+    // A-5: lo ya cotizado conserva su tarifa congelada aunque la configuración ahora tenga una en dólares para ese rol.
+    [Fact]
+    public async Task AQuotedRoleKeepsItsFrozenRateEvenWhenTheSettingsNowHaveADollarRateForIt()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenQuotedAsync(factory);
+        await PutRolesWithDollarRatesAsync(factory);
+        using var client = CreateTeamClient(factory);
+        var lina = opened.Setup.Members.Lead.MembershipId;
+        using var saved = await PutTeamAsync(client, opened.ProjectId, 0, [Row(lina, DevelopmentRole)]);
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+
+        using var response = await SendAsync(client, HttpMethod.Get, TeamUrl(opened.ProjectId));
+
+        var member = MemberOf(await OpenedBoard.JsonOfAsync(response), lina);
+        Assert.Equal(QuotedRate, member.GetProperty("hourlyRate").GetDecimal());
+        Assert.Equal("Quoted", member.GetProperty("rateSource").GetString());
+    }
 }
