@@ -9,7 +9,7 @@ public sealed class BillingCutScheduleTests
     public void AChangedCutRulesFromTheNextOne()
     {
         // Día 15; el 2026-12-20 pasa a 18: el último corte que de verdad pasó fue el 2026-12-15.
-        var schedule = new BillingCutSchedule(18, Day(2026, 12, 20), Day(2026, 12, 15));
+        var schedule = new BillingCutSchedule(18, Day(2026, 12, 20), Day(2026, 12, 15), Day(2026, 11, 15));
 
         Assert.Equal(Day(2026, 12, 15), schedule.LastBefore(Day(2026, 12, 22)));
         Assert.Equal(Day(2027, 1, 18), schedule.NextOn(Day(2026, 12, 22)));
@@ -20,7 +20,7 @@ public sealed class BillingCutScheduleTests
     public void TwoChangesInARowKeepTheLastRealCut()
     {
         // 15 → 20 el 16 de diciembre y 20 → 28 el 17: el último corte real sigue siendo el 15.
-        var schedule = new BillingCutSchedule(28, Day(2026, 12, 17), Day(2026, 12, 15));
+        var schedule = new BillingCutSchedule(28, Day(2026, 12, 17), Day(2026, 12, 15), Day(2026, 11, 15));
 
         Assert.Equal(Day(2026, 12, 15), schedule.LastBefore(Day(2026, 12, 18)));
     }
@@ -30,7 +30,7 @@ public sealed class BillingCutScheduleTests
     {
         var schedule = BillingCutSchedule.Of(15, null);
 
-        Assert.Equal(new BillingCutSchedule(15, null, null), schedule);
+        Assert.Equal(new BillingCutSchedule(15, null, null, null), schedule);
         Assert.Equal(Day(2027, 1, 15), schedule.NextOn(Day(2026, 12, 20)));
         Assert.Equal(Day(2026, 12, 15), schedule.LastBefore(Day(2026, 12, 20)));
     }
@@ -38,7 +38,7 @@ public sealed class BillingCutScheduleTests
     [Fact]
     public void AChangeToTheLastDayIsNotTheAbsenceOfAChange()
     {
-        var schedule = new BillingCutSchedule(null, Day(2026, 12, 1), Day(2026, 11, 15));
+        var schedule = new BillingCutSchedule(null, Day(2026, 12, 1), Day(2026, 11, 15), null);
 
         Assert.Equal(Day(2026, 12, 31), schedule.NextOn(Day(2026, 12, 20)));
     }
@@ -70,10 +70,31 @@ public sealed class BillingCutScheduleTests
     [Fact]
     public void AChangedDayIsDueFromTheNextCut()
     {
-        var schedule = new BillingCutSchedule(18, Day(2026, 12, 20), Day(2026, 12, 15));
+        var schedule = new BillingCutSchedule(18, Day(2026, 12, 20), Day(2026, 12, 15), Day(2026, 11, 15));
 
         Assert.Null(schedule.DueOn(Day(2026, 12, 22), Day(2026, 12, 15)));
         Assert.Equal(Day(2027, 1, 18), schedule.DueOn(Day(2027, 1, 19), Day(2026, 12, 15)));
+    }
+
+    // El corte anterior a un cambio puede seguir pendiente: el que hubo antes de él es el del día que regía entonces.
+    [Theory]
+    [InlineData(15)]
+    [InlineData(28)]
+    public void TheCutBeforeAPendingOneFollowsTheDayThatRuledThen(int newCutDay)
+    {
+        var schedule = new BillingCutSchedule(newCutDay, Day(2027, 3, 11), Day(2027, 2, 28), Day(2027, 1, 31));
+
+        Assert.Equal(Day(2027, 1, 31), schedule.LastBefore(Day(2027, 2, 28)));
+        Assert.Equal(Day(2027, 2, 28), schedule.LastBefore(Day(2027, 3, 1)));
+    }
+
+    // Una fila guardada antes de la columna no sabe cuál fue: se calcula con el día vigente, como hasta ahora.
+    [Fact]
+    public void ARowWithoutThePreviousCutKeepsTheCurrentDay()
+    {
+        var schedule = new BillingCutSchedule(15, Day(2027, 3, 11), Day(2027, 2, 28), null);
+
+        Assert.Equal(Day(2027, 2, 15), schedule.LastBefore(Day(2027, 2, 28)));
     }
 
     private static DateOnly Parse(string date) => DateOnly.ParseExact(date, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);

@@ -284,6 +284,10 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .HasColumnType("date")
                         .HasColumnName("cut_day_changed_on");
 
+                    b.Property<DateOnly?>("PreviousCutBeforeChange")
+                        .HasColumnType("date")
+                        .HasColumnName("previous_cut_before_change");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");

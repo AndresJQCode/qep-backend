@@ -3,6 +3,8 @@ using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Modules.Projects.Application;
+using Modules.Projects.Domain;
 using Modules.Projects.Infrastructure;
 using Npgsql;
 using Qep.Testing;
@@ -314,6 +316,33 @@ public sealed class ProjectsBillingCutWorkerTests
         Assert.Equal(1, await RunAsync(factory, Midnight.AddMinutes(15)));
         Assert.Single(await ChargesOfAsync(factory, failing));
         Assert.Equal(2, (await EventsAsync(factory)).Count);
+    }
+
+    // El 11 de marzo, con el corte de febrero aún esperando, se elige la empresa y a la vez el día 15. El cambio va por el agregado porque la
+    // ruta toma «hoy» del reloj real; lo que el worker lee es lo que quedó guardado.
+    [Fact]
+    public async Task ACutPendingWhenTheDayChangesKeepsItsPeriod()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var members = await SeedMembersAsync(factory);
+        var blank = await SeedBlankAsync(factory, members, withCompany: false);
+        await LogAsync(factory, members, blank, "2027-02-01");
+        var company = await SeedCompanyAsync(factory, Tenant);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var changedAt = new DateTimeOffset(2027, 3, 11, 15, 0, 0, TimeSpan.Zero);
+            var settings = ProjectBillingSettings.Create(Tenant, blank.Project, changedAt);
+            settings.ChangeBilling(new ProjectBillingChange(15, company, null), null, new DateOnly(2027, 3, 11), changedAt);
+            scope.ServiceProvider.GetRequiredService<IProjectBillingSettingsRepository>().Add(settings);
+            await scope.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        Assert.Equal(1, await RunAsync(factory, Midnight.AddDays(11)));
+
+        var charge = Assert.Single(await ChargesOfAsync(factory, blank.Project));
+        Assert.Equal(("Draft", "2027-02-01", "2027-02-28"), DraftOf(charge));
     }
 
     [Fact]

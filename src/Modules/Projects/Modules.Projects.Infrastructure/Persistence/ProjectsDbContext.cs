@@ -627,6 +627,7 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         settings.Property(value => value.CutDay).HasColumnName("cut_day");
         settings.Property(value => value.CutDayChangedOn).HasColumnName("cut_day_changed_on").HasColumnType("date");
         settings.Property(value => value.CutBeforeChange).HasColumnName("cut_before_change").HasColumnType("date");
+        settings.Property(value => value.PreviousCutBeforeChange).HasColumnName("previous_cut_before_change").HasColumnType("date");
         settings.Property(value => value.BillingCompanyId).HasColumnName("billing_company_id");
         settings.Property(value => value.BillingBankName).HasColumnName("billing_bank_name").HasMaxLength(ProjectBillingAccount.BankNameMaxLength);
         settings.Property(value => value.BillingAccountNumber)

@@ -66,6 +66,36 @@ public sealed class ProjectDueCutReaderTests
         Assert.Equal(new DateOnly(2027, 3, 31), Assert.Single(await ReadAsync(April1, Blank(FirstProject, march31))).CutOn);
     }
 
+    // Corte el último día, 28 de febrero pendiente, y el 11 de marzo se cambia el día: el período arranca el día siguiente al corte del 31 de
+    // enero, que se calcula con el día que regía antes, no con el nuevo.
+    [Theory]
+    [InlineData(15)]
+    [InlineData(28)]
+    public async Task APendingCutKeepsItsPeriodAfterTheCutDayChanges(int newCutDay)
+    {
+        ChooseCompany(FirstProject);
+        ChangeCutDay(newCutDay, new DateOnly(2027, 3, 11));
+
+        var due = Assert.Single(await ReadAsync(new DateTimeOffset(2027, 3, 12, 15, 0, 0, TimeSpan.Zero), Blank(FirstProject, February1)));
+
+        Assert.Equal((new DateOnly(2027, 2, 28), new DateOnly(2027, 2, 1)), (due.CutOn, due.PeriodFrom));
+    }
+
+    [Fact]
+    public async Task APendingCutKeepsItsPeriodAfterTwoChangesInARow()
+    {
+        ChooseCompany(FirstProject);
+        ChangeCutDay(15, new DateOnly(2027, 3, 11));
+        ChangeCutDay(28, new DateOnly(2027, 3, 12));
+
+        var due = Assert.Single(await ReadAsync(new DateTimeOffset(2027, 3, 13, 15, 0, 0, TimeSpan.Zero), Blank(FirstProject, February1)));
+
+        Assert.Equal((new DateOnly(2027, 2, 28), new DateOnly(2027, 2, 1)), (due.CutOn, due.PeriodFrom));
+    }
+
+    private void ChangeCutDay(int cutDay, DateOnly today) =>
+        Assert.Single(_settings.Stored).ChangeBilling(new ProjectBillingChange(cutDay, Company, null), null, today, February1);
+
     [Fact]
     public async Task AHandledCutDoesNotComeOut()
     {

@@ -90,6 +90,10 @@ public sealed class ProjectBillingSettings
     /// <summary>El último corte que de verdad pasó antes del último cambio (<see cref="BillingCutSchedule"/>).</summary>
     public DateOnly? CutBeforeChange { get; private set; }
 
+    /// <summary>El corte anterior a <see cref="CutBeforeChange"/> según el día que regía antes del cambio. <c>null</c> en las filas guardadas
+    /// antes de esta columna.</summary>
+    public DateOnly? PreviousCutBeforeChange { get; private set; }
+
     /// <summary>La empresa que factura un proyecto en blanco (tarjeta 650). En un proyecto con cotización siempre <c>null</c>: manda la de la
     /// cotización. Referencia blanda: sin FK, la protege <c>CompanyReferenceLock</c>.</summary>
     public Guid? BillingCompanyId { get; private set; }
@@ -170,7 +174,10 @@ public sealed class ProjectBillingSettings
         var changed = false;
         if (change.CutDay != schedule.CutDay)
         {
-            CutBeforeChange = schedule.LastBefore(today);
+            var cutBeforeChange = schedule.LastBefore(today);
+            // Con el calendario de antes del cambio: después ya no se puede saber.
+            PreviousCutBeforeChange = schedule.LastBefore(cutBeforeChange);
+            CutBeforeChange = cutBeforeChange;
             CutDayChangedOn = today;
             CutDay = change.CutDay;
             changed = true;
