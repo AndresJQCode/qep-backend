@@ -13,8 +13,15 @@ internal sealed class AuditInboxMessage : ISimpleInboxEntry<AuditInboxMessage>
 
     public DateTimeOffset ProcessedAt { get; init; }
 
+    /// <summary>Cuándo se apartó sin escribir la entrada; null en lo proyectado. Para la purga del outbox de una empresa eliminada
+    /// (tarjeta 720), <c>processed_at</c> solo no prueba que se proyectó.</summary>
+    public DateTimeOffset? SetAsideAt { get; init; }
+
     public static AuditInboxMessage Processed(string consumer, Guid messageId, DateTimeOffset processedAt) =>
         new() { Consumer = consumer, MessageId = messageId, ProcessedAt = processedAt };
+
+    public static AuditInboxMessage SetAside(string consumer, Guid messageId, DateTimeOffset setAsideAt) =>
+        new() { Consumer = consumer, MessageId = messageId, ProcessedAt = setAsideAt, SetAsideAt = setAsideAt };
 }
 
 // Proyección de sólo lectura del Outbox de plataforma, consumida de forma independiente por
