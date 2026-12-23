@@ -202,7 +202,7 @@ Grupo de pedidos que se mandan a facturar juntos.
 Tarea interna cuyo responsable es el estimador de la cotización.
 
 **Tarifa** (`HourlyRate`):
-Valor de venta de una hora de un **Rol**; se distingue del costo por hora, que es lo que le cuesta a la empresa.
+Valor de venta de una hora de un **Rol**, una por moneda (la de la empresa, o la de un proyecto cotizado en otra); no se convierte entre monedas. Se distingue del costo por hora, que es lo que le cuesta a la empresa.
 
 **Tipo de servicio** (`ServiceType`):
 Nombre con que se cobra un ítem, apoyado en una variante de servicio del catálogo.

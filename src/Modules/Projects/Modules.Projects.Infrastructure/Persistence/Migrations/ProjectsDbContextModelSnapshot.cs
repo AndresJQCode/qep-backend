@@ -464,6 +464,11 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<string>("Currency")
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("currency");
+
                     b.Property<decimal>("HourlyRate")
                         .HasPrecision(14, 2)
                         .HasColumnType("numeric(14,2)")
@@ -478,6 +483,13 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .HasMaxLength(80)
                         .HasColumnType("character varying(80)")
                         .HasColumnName("name");
+
+                    b.Property<string>("OtherRates")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("other_rates")
+                        .HasDefaultValueSql("'{}'::jsonb");
 
                     b.Property<int>("Position")
                         .HasColumnType("integer")
@@ -498,6 +510,8 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
 
                     b.ToTable("roles", "projects", t =>
                         {
+                            t.HasCheckConstraint("CK_roles_currency", "currency IS NULL OR currency ~ '^[A-Z]{3}$'");
+
                             t.HasCheckConstraint("CK_roles_hourly_rate", "hourly_rate >= 0");
                         });
                 });

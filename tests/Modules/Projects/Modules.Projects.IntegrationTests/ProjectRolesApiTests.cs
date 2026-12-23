@@ -23,6 +23,21 @@ public sealed class ProjectRolesApiTests
         return roles;
     }
 
+    // El DTO lleva una lista (rates): el Equals de un record la compara por referencia, así que se compara su forma en texto. Las cifras van sin ceros
+    // de más: la respuesta del PUT trae 120000 y la lectura de la base 120000.00, que es el mismo valor.
+    private static string Shape(IEnumerable<ProjectRoleDto> roles) =>
+        string.Join(
+            ";",
+            roles.Select(role =>
+                $"{role.Id}|{role.Name}|{role.HourlyRate:0.####}|{role.Archived}|{role.QuotationCount}|"
+                + string.Join(",", (role.Rates ?? []).Select(rate => $"{rate.Currency}:{rate.HourlyRate:0.####}"))));
+
+    private static object RatesRow(Guid id, string name, params (string Currency, decimal HourlyRate)[] rates) =>
+        new { id, name, archived = false, rates = rates.Select(rate => new { currency = rate.Currency, hourlyRate = rate.HourlyRate }).ToArray() };
+
+    private static (string Currency, decimal HourlyRate)[] RatesOf(ProjectRoleDto role) =>
+        [.. role.Rates!.Select(rate => (rate.Currency, rate.HourlyRate))];
+
     private static async Task<List<ProjectRoleDto>> GetRolesAsync(HttpClient client)
     {
         using var response = await client.GetAsync(RolesUrl(), Ct);
@@ -49,7 +64,7 @@ public sealed class ProjectRolesApiTests
         var afterFirst = await RolesOfAsync(first);
         Assert.Equal([developer, designer], afterFirst.Select(role => role.Id));
         Assert.Equal([120_000m, 90_000m], afterFirst.Select(role => role.HourlyRate));
-        Assert.Equal(afterFirst, await GetRolesAsync(manager));
+        Assert.Equal(Shape(afterFirst), Shape(await GetRolesAsync(manager)));
 
         var secondBody = new
         {
@@ -62,7 +77,7 @@ public sealed class ProjectRolesApiTests
         Assert.Equal(["Diseñadora UX", "Desarrollador", "QA"], afterSecond.Select(role => role.Name));
         Assert.Equal([95_000m, 120_000m, 70_000m], afterSecond.Select(role => role.HourlyRate));
         Assert.Equal([false, true, false], afterSecond.Select(role => role.Archived));
-        Assert.Equal(afterSecond, await GetRolesAsync(manager));
+        Assert.Equal(Shape(afterSecond), Shape(await GetRolesAsync(manager)));
 
         using var third = await SendAsync(manager, HttpMethod.Put, RolesUrl(), new
         {
@@ -71,7 +86,7 @@ public sealed class ProjectRolesApiTests
         Assert.Equal(HttpStatusCode.OK, third.StatusCode);
         var afterThird = await RolesOfAsync(third);
         Assert.Equal([false, false, false], afterThird.Select(role => role.Archived));
-        Assert.Equal(afterThird, await GetRolesAsync(manager));
+        Assert.Equal(Shape(afterThird), Shape(await GetRolesAsync(manager)));
 
         Assert.Equal(3, await CountAuditEntriesAsync(factory, "projects.roles.replaced", TenantId));
     }
@@ -210,6 +225,7 @@ public sealed class ProjectRolesApiTests
         Assert.All(roles, role =>
         {
             Assert.Null(role.HourlyRate);
+            Assert.Null(role.Rates);
             Assert.Equal(0, role.QuotationCount);
         });
         // La tarifa no viaja ni como cero: el campo sale null en el cuerpo.
@@ -218,5 +234,129 @@ public sealed class ProjectRolesApiTests
         using var write = await SendAsync(reader, HttpMethod.Put, RolesUrl(), new { roles = new[] { Row(Guid.CreateVersion7(), "Intruso", 1m) } });
         Assert.Equal(HttpStatusCode.Forbidden, write.StatusCode);
         Assert.Equal(["Desarrollador", "Diseñador"], (await GetRolesAsync(manager)).Select(role => role.Name));
+    }
+
+    [Fact]
+    public async Task PutWithRatesStoresOneRatePerCurrencyAndTheListReturnsThemInCatalogOrder()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var manager = CreateManager(factory);
+        var developer = Guid.CreateVersion7();
+
+        using var saved = await SendAsync(manager, HttpMethod.Put, RolesUrl(), new
+        {
+            roles = new[] { RatesRow(developer, "Desarrollador", ("USD", 35m), ("COP", 120_000m)) },
+        });
+
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        var role = Assert.Single(await RolesOfAsync(saved));
+        // hourlyRate es la tarifa de la moneda de la empresa (COP en la siembra), y rates sale en el orden del catálogo aunque llegó al revés.
+        Assert.Equal(120_000m, role.HourlyRate);
+        Assert.Equal([("COP", 120_000m), ("USD", 35m)], RatesOf(role));
+        Assert.Equal(Shape([role]), Shape(await GetRolesAsync(manager)));
+    }
+
+    // A-4: la pantalla de hoy manda hourlyRate sin rates. Guardar desde ella cambia sólo la tarifa de la moneda de la empresa.
+    [Fact]
+    public async Task ASaveWithoutRatesChangesOnlyTheTenantCurrencyRateAndKeepsTheOtherCurrencies()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var manager = CreateManager(factory);
+        var developer = Guid.CreateVersion7();
+        using var seed = await SendAsync(manager, HttpMethod.Put, RolesUrl(), new
+        {
+            roles = new[] { RatesRow(developer, "Desarrollador", ("COP", 120_000m), ("USD", 35m)) },
+        });
+        Assert.Equal(HttpStatusCode.OK, seed.StatusCode);
+
+        using var saved = await SendAsync(
+            manager, HttpMethod.Put, RolesUrl(), new { roles = new[] { Row(developer, "Desarrollador", 130_000m) } });
+
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        var role = Assert.Single(await RolesOfAsync(saved));
+        Assert.Equal(130_000m, role.HourlyRate);
+        Assert.Equal([("COP", 130_000m), ("USD", 35m)], RatesOf(role));
+        Assert.Equal([("COP", 130_000m), ("USD", 35m)], RatesOf(Assert.Single(await GetRolesAsync(manager))));
+    }
+
+    // A-3: la empresa cambia de moneda. La tarifa escrita en pesos no se vuelve dólares: la de la empresa queda vacía y la de pesos sigue de pesos.
+    [Fact]
+    public async Task ChangingTheTenantCurrencyDoesNotTurnAPesoRateIntoDollars()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var manager = CreateManager(factory);
+        var developer = Guid.CreateVersion7();
+        using var seed = await SendAsync(manager, HttpMethod.Put, RolesUrl(), new { roles = new[] { Row(developer, "Desarrollador", 120_000m) } });
+        Assert.Equal(HttpStatusCode.OK, seed.StatusCode);
+
+        await ProjectsQuotationSeed.ExecuteSqlAsync(factory, $"UPDATE tenancy.tenants SET default_currency = 'USD' WHERE id = '{TenantId}'");
+
+        var role = Assert.Single(await GetRolesAsync(manager));
+        Assert.Null(role.HourlyRate);
+        Assert.Equal([("COP", 120_000m)], RatesOf(role));
+
+        // Escribir la tarifa en dólares desde la pantalla de hoy la agrega y conserva la de pesos.
+        using var saved = await SendAsync(
+            manager, HttpMethod.Put, RolesUrl(), new { roles = new[] { Row(developer, "Desarrollador", 35m) } });
+        var after = Assert.Single(await RolesOfAsync(saved));
+        Assert.Equal(35m, after.HourlyRate);
+        Assert.Equal([("COP", 120_000m), ("USD", 35m)], RatesOf(after));
+    }
+
+    [Fact]
+    public async Task RatesOutOfShapeAre422OnTheirOwnFieldAndNothingIsSaved()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var manager = CreateManager(factory);
+
+        using var response = await SendAsync(manager, HttpMethod.Put, RolesUrl(), new
+        {
+            roles = new[]
+            {
+                RatesRow(Guid.CreateVersion7(), "Desarrollador", ("XXX", 1m), ("USD", 35m), ("USD", -1m)),
+                RatesRow(Guid.CreateVersion7(), "Diseñador"),
+            },
+        });
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var (code, errors) = await ProblemOfAsync(response);
+        Assert.Equal("validation.failed", code);
+        Assert.Equal(["Elige una moneda disponible."], errors["roles[0].rates[0].currency"]);
+        Assert.Equal(["Esa moneda ya tiene una tarifa."], errors["roles[0].rates[2].currency"]);
+        Assert.Equal(["La tarifa no puede ser negativa."], errors["roles[0].rates[2].hourlyRate"]);
+        Assert.Equal(["Escribe al menos una tarifa."], errors["roles[1].rates"]);
+        Assert.Empty(await GetRolesAsync(manager));
+    }
+
+    [Fact]
+    public async Task WithOnlyReadNoRatePerCurrencyTravelsEither()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var manager = CreateManager(factory);
+        using var reader = CreateReader(factory);
+        using var seed = await SendAsync(manager, HttpMethod.Put, RolesUrl(), new
+        {
+            roles = new[] { RatesRow(Guid.CreateVersion7(), "Desarrollador", ("COP", 120_000m), ("USD", 35m)) },
+        });
+        Assert.Equal(HttpStatusCode.OK, seed.StatusCode);
+
+        using var response = await SendAsync(reader, HttpMethod.Get, RolesUrl());
+
+        var role = Assert.Single(await RolesOfAsync(response));
+        Assert.Null(role.HourlyRate);
+        Assert.Null(role.Rates);
+        var body = await BodyAsync(response);
+        Assert.DoesNotContain("120000", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("35", body, StringComparison.Ordinal);
     }
 }

@@ -8,7 +8,7 @@ public sealed class ProjectRoleCatalogTests
     private static readonly DateTimeOffset Now = new(2026, 12, 15, 10, 0, 0, TimeSpan.Zero);
 
     private static ProjectRole Saved(string name, decimal rate, bool archived, int position) =>
-        ProjectRole.Create(Tenant, Guid.CreateVersion7(), name, rate, archived, position, Now.AddDays(-1));
+        ProjectRole.Create(Tenant, Guid.CreateVersion7(), name, RoleRates.Of(("COP", rate)), "COP", archived, position, Now.AddDays(-1));
 
     [Fact]
     public void ReplaceCreatesRenamesChangesTheRateArchivesRestoresAndKeepsTheOrder()
@@ -18,12 +18,12 @@ public sealed class ProjectRoleCatalogTests
         var newId = Guid.CreateVersion7();
         ProjectRoleInput[] inputs =
         [
-            new(newId, "QA", 70_000m, false),
-            new(roleB.Id, "Diseñadora UX", 85_000m, false),
-            new(roleA.Id, "Desarrollador senior", 120_000m, true),
+            new(newId, "QA", RoleRates.Of(("COP", 70_000m)), false),
+            new(roleB.Id, "Diseñadora UX", RoleRates.Of(("COP", 85_000m)), false),
+            new(roleA.Id, "Desarrollador senior", RoleRates.Of(("COP", 120_000m)), true),
         ];
 
-        var created = ProjectRoleCatalog.Replace(Tenant, [roleA, roleB], inputs, Now);
+        var created = ProjectRoleCatalog.Replace(Tenant, [roleA, roleB], inputs, "COP", Now);
 
         var added = Assert.Single(created);
         Assert.Equal(newId, added.Id);
@@ -51,7 +51,7 @@ public sealed class ProjectRoleCatalogTests
         var roleB = Saved("Diseñador", 80_000m, false, 2);
 
         var exception = Assert.Throws<ProjectsDomainException>(() =>
-            ProjectRoleCatalog.Replace(Tenant, [roleA, roleB], [new(roleA.Id, "Cambiado", 1m, false)], Now));
+            ProjectRoleCatalog.Replace(Tenant, [roleA, roleB], [new(roleA.Id, "Cambiado", RoleRates.Of(("COP", 1m)), false)], "COP", Now));
 
         Assert.Equal("validation.failed", exception.Code);
         Assert.Equal(["Roles"], exception.FieldErrors.Keys);
@@ -64,11 +64,11 @@ public sealed class ProjectRoleCatalogTests
     {
         ProjectRoleInput[] inputs =
         [
-            new(Guid.CreateVersion7(), "Desarrollador", 100_000m, false),
-            new(Guid.CreateVersion7(), " desarrollador ", 90_000m, false),
+            new(Guid.CreateVersion7(), "Desarrollador", RoleRates.Of(("COP", 100_000m)), false),
+            new(Guid.CreateVersion7(), " desarrollador ", RoleRates.Of(("COP", 90_000m)), false),
         ];
 
-        var exception = Assert.Throws<ProjectsDomainException>(() => ProjectRoleCatalog.Replace(Tenant, [], inputs, Now));
+        var exception = Assert.Throws<ProjectsDomainException>(() => ProjectRoleCatalog.Replace(Tenant, [], inputs, "COP", Now));
 
         Assert.Equal("projects.role.name_taken", exception.Code);
         Assert.Equal(["Roles[1].Name"], exception.FieldErrors.Keys);
@@ -78,9 +78,9 @@ public sealed class ProjectRoleCatalogTests
     public void ARepeatedIdIsAValidationErrorOnRoles()
     {
         var id = Guid.CreateVersion7();
-        ProjectRoleInput[] inputs = [new(id, "Uno", 1m, false), new(id, "Dos", 2m, false)];
+        ProjectRoleInput[] inputs = [new(id, "Uno", RoleRates.Of(("COP", 1m)), false), new(id, "Dos", RoleRates.Of(("COP", 2m)), false)];
 
-        var exception = Assert.Throws<ProjectsDomainException>(() => ProjectRoleCatalog.Replace(Tenant, [], inputs, Now));
+        var exception = Assert.Throws<ProjectsDomainException>(() => ProjectRoleCatalog.Replace(Tenant, [], inputs, "COP", Now));
 
         Assert.Equal("validation.failed", exception.Code);
         Assert.Equal(["Roles"], exception.FieldErrors.Keys);
@@ -90,10 +90,10 @@ public sealed class ProjectRoleCatalogTests
     public void MoreThanMaxRolesIsAValidationErrorOnRoles()
     {
         var inputs = Enumerable.Range(0, 101)
-            .Select(index => new ProjectRoleInput(Guid.CreateVersion7(), $"Rol {index}", 1m, false))
+            .Select(index => new ProjectRoleInput(Guid.CreateVersion7(), $"Rol {index}", RoleRates.Of(("COP", 1m)), false))
             .ToArray();
 
-        var exception = Assert.Throws<ProjectsDomainException>(() => ProjectRoleCatalog.Replace(Tenant, [], inputs, Now));
+        var exception = Assert.Throws<ProjectsDomainException>(() => ProjectRoleCatalog.Replace(Tenant, [], inputs, "COP", Now));
 
         Assert.Equal("validation.failed", exception.Code);
         Assert.Equal(["Roles"], exception.FieldErrors.Keys);
@@ -102,7 +102,7 @@ public sealed class ProjectRoleCatalogTests
     [Fact]
     public void AnEmptyListWithNothingSavedIsValid()
     {
-        var created = ProjectRoleCatalog.Replace(Tenant, [], [], Now);
+        var created = ProjectRoleCatalog.Replace(Tenant, [], [], "COP", Now);
 
         Assert.Empty(created);
     }

@@ -278,6 +278,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **La migración `MoveCallFailuresFromSiigo` mueve `siigo.call_failures` a `invoicing` por nombre y renombra `siigo_invoice_id` a
   `provider_invoice_id`** (spec 2026-12-16), después de las migraciones de Siigo y con guardas que abortan sin cambiar nada. La amarra
   `CallFailureMoveMigrationTests`.
+- **La migración `AddRoleRateCurrency` (Projects) lee `tenancy.tenants (id, default_currency)` por nombre** (spec 2026-12-22, tarjeta 713): escribe `projects.roles.currency` de cada rol desde la moneda de su empresa, sólo donde está en `NULL`, con guarda `to_regclass('tenancy.tenants')`. Ya aplicada no vuelve a correr; renombrar esas columnas compila y rompe un despliegue nuevo. La amarra `ProjectRoleRatesMigrationTests`.
 - **La migración `AddBasePriceListsForWholesaleTenants` (Catalog) lee `tenancy.tenant_modules (tenant_id, module_key, status)` y
   `tenancy.tenant_deletions (tenant_id)` por nombre** (spec 2026-12-18, maestros por defecto), con guardas `to_regclass`. La amarra
   `BasePriceListBackfillMigrationTests`, que crea réplicas a mano de las dos tablas.

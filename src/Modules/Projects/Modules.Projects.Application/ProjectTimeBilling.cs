@@ -7,8 +7,8 @@ namespace Modules.Projects.Application;
 
 /// <summary>
 /// La tarifa de cada persona en un proyecto, lista para valorar sus horas (spec 2026-12-22, tarjeta 647): el plan (las tarifas cotizadas y la moneda del
-/// proyecto), los roles de la empresa, el equipo guardado en los ajustes y la moneda de la empresa, leídos una sola vez. La regla vive en
-/// <see cref="ProjectMemberRates"/>; esto sólo la arma. <b>Quien lo use tiene que haber comprobado <c>projects.billing.manage</c></b>: sin ese permiso
+/// proyecto), los roles de la empresa, el equipo guardado en los ajustes y la moneda de la empresa, leídos una sola vez. La regla de la moneda vive en
+/// <see cref="ProjectRateCard"/> y <see cref="ProjectMemberRates"/> la aplica a cada persona; esto sólo las arma. <b>Quien lo use tiene que haber comprobado <c>projects.billing.manage</c></b>: sin ese permiso
 /// ni el plan ni las tarifas se leen.
 /// </summary>
 public sealed class ProjectMemberRatesLoader(
@@ -57,9 +57,9 @@ public sealed class ProjectMemberRatesLoader(
     private static LoadedProjectRates Assemble(
         ProjectsBillingPlan plan, IReadOnlyList<ProjectRole> allRoles, IReadOnlyDictionary<Guid, Guid> team, string tenantCurrency)
     {
-        var card = new ProjectRateCard(allRoles, plan.RoleRates.ToDictionary(rate => rate.RoleId, rate => rate.HourlyRate));
-        return new LoadedProjectRates(
-            new ProjectMemberRates(card, team, plan.Currency, tenantCurrency), plan.Currency, plan.BillingMode, plan.CutDay);
+        var card = new ProjectRateCard(
+            allRoles, plan.RoleRates.ToDictionary(rate => rate.RoleId, rate => rate.HourlyRate), plan.Currency, tenantCurrency);
+        return new LoadedProjectRates(new ProjectMemberRates(card, team), plan.Currency, plan.BillingMode, plan.CutDay);
     }
 }
 
@@ -139,7 +139,7 @@ internal static class ProjectTimeEntryStates
 /// Las horas de un proyecto, con su estado de cobro (spec 2026-12-22, tarjeta 647). Pide <c>projects.read</c>. Orden: permiso (403), validador (422
 /// <c>validation.failed</c> en <c>to</c> o <c>state</c>), proyecto 404. El filtro y la página son SQL; los nombres, una sola llamada. <b>Sin
 /// <c>projects.billing.manage</c> no se lee el plan ni las tarifas</b>: <c>value</c> y <c>currency</c> viajan en <c>null</c>. Con él, <c>value</c> es
-/// <c>null</c> si la persona no tiene rol o la tarifa no es comparable (<see cref="ProjectMemberRates"/>).
+/// <c>null</c> si la persona no tiene rol o su rol no tiene tarifa en la moneda del proyecto (<see cref="ProjectRateCard"/>).
 /// </summary>
 public sealed class ListProjectTimeEntriesHandler(
     IExecutionContext executionContext,
