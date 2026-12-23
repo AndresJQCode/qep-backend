@@ -5,7 +5,6 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Modules.Projects.Application;
-using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 
 namespace Modules.Projects.Infrastructure;
@@ -23,11 +22,8 @@ internal sealed partial class ProjectsMilestoneDueWorker(
     IOptions<ProjectsWorkerOptions> options,
     ILogger<ProjectsMilestoneDueWorker> logger) : BackgroundService
 {
-    /// <summary>Proyectos que se leen por página por defecto; la siguiente página sigue después del último <c>Id</c>.</summary>
-    internal const int DefaultPageSize = 200;
-
     /// <summary>Proyectos por página. Es inyectable sólo para que una prueba recorra varias páginas sin sembrar cientos de proyectos.</summary>
-    internal int PageSize { get; set; } = DefaultPageSize;
+    internal int PageSize { get; set; } = ProjectDueSweep.DefaultPageSize;
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Projects milestone-due tick failed; it runs again on the next interval.")]
     private static partial void LogTickFailed(ILogger logger, Exception exception);
@@ -70,59 +66,26 @@ internal sealed partial class ProjectsMilestoneDueWorker(
             cancellationToken);
     }
 
-    private async Task<int> RunTenantAsync(IServiceProvider services, Guid tenantId, DateTimeOffset now, CancellationToken cancellationToken)
+    // Una empresa que no está activa (suspendida, o el tenant del stub sin fila) no recibe servicio: crear un cobro es crear dinero, y el aviso se
+    // perdería durante la suspensión porque la campana descarta eventos de más de 24 horas. Al reactivarla, la corrida siguiente recupera lo
+    // pendiente: el hito sigue sin cobro. Es el criterio de LoansGenerationProcessor.
+    private Task<int> RunTenantAsync(IServiceProvider services, Guid tenantId, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        // Una empresa que no está activa (suspendida, o el tenant del stub sin fila) no recibe servicio: crear un cobro es crear dinero, y el aviso se
-        // perdería durante la suspensión porque la campana descarta eventos de más de 24 horas. Al reactivarla, la corrida siguiente recupera lo
-        // pendiente: el hito sigue sin cobro. Es el criterio de LoansGenerationProcessor.
-        if (await services.GetRequiredService<ITenantDirectory>().GetStatusAsync(new TenantId(tenantId), cancellationToken) != TenantStatus.Active)
-        {
-            return 0;
-        }
-
         var feed = services.GetRequiredService<IProjectDueMilestoneFeed>();
         var reader = services.GetRequiredService<ProjectDueMilestoneReader>();
-        var created = 0;
-        Guid? after = null;
-        while (true)
-        {
-            var page = await feed.ListProjectsAsync(tenantId, after, PageSize, cancellationToken);
-            foreach (var due in await reader.ListDueAsync(tenantId, now, page, cancellationToken))
-            {
-                if (await ChargeAsync(tenantId, due, now, cancellationToken))
-                {
-                    created++;
-                }
-            }
-
-            if (page.Count < PageSize)
-            {
-                return created;
-            }
-
-            after = page[^1].Id;
-        }
-    }
-
-    // Un hito en su propio scope y transacción: el cobro, su auditoría y su evento se confirman juntos o ninguno.
-    // El fallo de uno se registra con sus ids y el tipo de la excepción (sin nombres ni montos) y los demás siguen; como continúa sin cobro, el
-    // tick siguiente lo reintenta.
-    private async Task<bool> ChargeAsync(Guid tenantId, ProjectDueMilestone due, DateTimeOffset now, CancellationToken cancellationToken)
-    {
-        try
-        {
-            await using var scope = scopeFactory.CreateAsyncScope();
-            return await scope.ServiceProvider.GetRequiredService<ProjectChargeWriter>()
-                .ChargeDueMilestoneAsync(tenantId, due, now, cancellationToken);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception exception)
-        {
-            LogMilestoneFailed(logger, due.ProjectId, due.Target.MilestoneId, exception.GetType().Name);
-            return false;
-        }
+        // Un hito en su propio scope y transacción: el cobro, su auditoría y su evento se confirman juntos o ninguno.
+        // El fallo de uno se registra con sus ids y el tipo de la excepción (sin nombres ni montos) y los demás siguen; como continúa sin cobro,
+        // el tick siguiente lo reintenta.
+        return ProjectDueSweep.RunTenantAsync(
+            scopeFactory,
+            services,
+            tenantId,
+            PageSize,
+            (after, take, token) => feed.ListProjectsAsync(tenantId, after, take, token),
+            project => project.Id,
+            (page, token) => reader.ListDueAsync(tenantId, now, page, token),
+            (provider, due, token) => provider.GetRequiredService<ProjectChargeWriter>().ChargeDueMilestoneAsync(tenantId, due, now, token),
+            (due, exception) => LogMilestoneFailed(logger, due.ProjectId, due.Target.MilestoneId, exception.GetType().Name),
+            cancellationToken);
     }
 }

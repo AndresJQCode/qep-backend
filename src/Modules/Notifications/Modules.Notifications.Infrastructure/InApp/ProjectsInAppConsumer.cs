@@ -27,6 +27,11 @@ namespace Modules.Notifications.Infrastructure.InApp;
 /// quotations. A deleted entry is not revived by a repeated event. No amounts travel: the permission is checked when the entry is created,
 /// not when it is read. The charge being invoiced, paid or annulled resolves nothing (the contract does not ask for it).
 /// </para>
+/// <para>
+/// Spec 2026-12-23 §2.9 (tarjeta 653): <c>projects.billing-cut.ready.v1</c> becomes <see cref="InAppNotificationKind.ProjectCutReady"/>
+/// for the same recipients and with the same rules: the key is the <b>charge</b> (the draft of the cut), per member, and no amounts travel.
+/// The draft being confirmed or deleted resolves nothing.
+/// </para>
 /// </summary>
 internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, ILogger<ProjectsInAppConsumer> logger)
     : InAppOutboxConsumer(scopeFactory, logger)
@@ -36,7 +41,7 @@ internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, I
     protected override string Consumer => "notifications.in-app.projects";
 
     protected override IReadOnlyCollection<string> EventNames =>
-        [ProjectQuotationEvents.ScopeSubmitted, ProjectTimerEvents.RunningLong, ProjectMilestoneEvents.Due];
+        [ProjectQuotationEvents.ScopeSubmitted, ProjectTimerEvents.RunningLong, ProjectMilestoneEvents.Due, ProjectCutEvents.Ready];
 
     protected override async Task<IReadOnlyList<InAppNotification>> BuildAsync(
         OutboxRecord record, InAppContext context, CancellationToken cancellationToken)
@@ -46,6 +51,11 @@ internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, I
         if (record.EventName == ProjectMilestoneEvents.Due)
         {
             return await BuildMilestoneDueAsync(record, root, context, cancellationToken);
+        }
+
+        if (record.EventName == ProjectCutEvents.Ready)
+        {
+            return await BuildCutReadyAsync(record, root, context, cancellationToken);
         }
 
         if (record.EventName == ProjectTimerEvents.RunningLong)
@@ -83,16 +93,9 @@ internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, I
         ];
     }
 
-    /// <summary>
-    /// The recipients are asked in a scope of their own, one per message: <c>TenantRoleCatalog</c> remembers the roles for the life of its
-    /// scope, and the one of the tick lasts a whole batch. It runs before the transaction of Notifications opens and it throws if the read
-    /// fails (the claim expires and the message is retried). Only by the tenant of the event (never another), with no cap: every member
-    /// who administers billing is told. Nobody with the permission is a message processed with no entry.
-    /// </summary>
-    private async Task<IReadOnlyList<InAppNotification>> BuildMilestoneDueAsync(
+    private Task<IReadOnlyList<InAppNotification>> BuildMilestoneDueAsync(
         OutboxRecord record, JsonElement root, InAppContext context, CancellationToken cancellationToken)
     {
-        var tenantId = root.GetProperty("tenantId").GetGuid();
         var chargeId = root.GetProperty("chargeId").GetGuid();
         var data = JsonSerializer.Serialize(new
         {
@@ -103,7 +106,45 @@ internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, I
             chargeId,
             dueOn = root.GetProperty("dueOn").GetString(),
         });
+        return BuildForBillingAsync(
+            record, root, context, InAppNotificationKind.ProjectMilestoneDue, chargeId, data,
+            $"project-milestone-due:{chargeId:D}", cancellationToken);
+    }
 
+    private Task<IReadOnlyList<InAppNotification>> BuildCutReadyAsync(
+        OutboxRecord record, JsonElement root, InAppContext context, CancellationToken cancellationToken)
+    {
+        var chargeId = root.GetProperty("chargeId").GetGuid();
+        var data = JsonSerializer.Serialize(new
+        {
+            projectId = root.GetProperty("projectId").GetGuid(),
+            projectName = root.GetProperty("projectName").GetString(),
+            chargeId,
+            cutOn = root.GetProperty("cutOn").GetString(),
+        });
+        return BuildForBillingAsync(
+            record, root, context, InAppNotificationKind.ProjectCutReady, chargeId, data,
+            $"project-cut-ready:{chargeId:D}", cancellationToken);
+    }
+
+    /// <summary>
+    /// One entry for every member who administers billing. The recipients are asked in a scope of their own, one per message:
+    /// <c>TenantRoleCatalog</c> remembers the roles for the life of its scope, and the one of the tick lasts a whole batch. It runs before
+    /// the transaction of Notifications opens and it throws if the read fails (the claim expires and the message is retried). Only by the
+    /// tenant of the event (never another), with no cap: every member who administers billing is told. Nobody with the permission is a
+    /// message processed with no entry.
+    /// </summary>
+    private async Task<IReadOnlyList<InAppNotification>> BuildForBillingAsync(
+        OutboxRecord record,
+        JsonElement root,
+        InAppContext context,
+        InAppNotificationKind kind,
+        Guid chargeId,
+        string data,
+        string dedupeKey,
+        CancellationToken cancellationToken)
+    {
+        var tenantId = root.GetProperty("tenantId").GetGuid();
         IReadOnlyList<Guid> recipients;
         await using (var scope = _scopeFactory.CreateAsyncScope())
         {
@@ -111,14 +152,13 @@ internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, I
                 .ListAsync(tenantId, cancellationToken);
         }
 
-        var dedupeKey = $"project-milestone-due:{chargeId:D}";
         var createdAt = context.Clock.UtcNow;
         return
         [
             .. recipients.Select(memberId => InAppNotification.Create(
                 tenantId,
                 memberId,
-                InAppNotificationKind.ProjectMilestoneDue,
+                kind,
                 resourceId: chargeId,
                 data,
                 dedupeKey,

@@ -6,7 +6,6 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Notifications.Application;
 using Modules.Notifications.Domain;
 using Qep.Testing;
-using static Modules.Notifications.IntegrationTests.HrBirthdayTestSupport;
 using static Modules.Notifications.IntegrationTests.InAppTestSupport;
 using static Modules.Notifications.IntegrationTests.NotificationsDeliveryHarness;
 
@@ -35,29 +34,6 @@ public sealed class InAppProjectMilestoneDueTests
             dueOn = "2027-03-31",
             occurredAt = DateTimeOffset.UtcNow,
         });
-
-    /// <summary>A role of the company (a row of <c>authorization.roles</c>) that grants only what is given.</summary>
-    private static async Task SeedRoleAsync(string connectionString, Guid tenantId, string key, params string[] permissions)
-    {
-        await ExecuteAsync(
-            connectionString,
-            """
-            INSERT INTO "authorization".roles (id, tenant_id, key, display_name, description, version, created_at, updated_at, permissions)
-            VALUES (@id, @tenant, @key, @key, 'Rol de la prueba', 1, now(), now(), @permissions)
-            """,
-            ("id", Guid.CreateVersion7()),
-            ("tenant", tenantId),
-            ("key", key),
-            ("permissions", permissions));
-    }
-
-    private static Task SetMembershipAsync(string connectionString, Guid memberId, string role, string state) =>
-        ExecuteAsync(
-            connectionString,
-            "UPDATE tenancy.memberships SET roles = ARRAY[@role]::text[], state = @state WHERE id = @id",
-            ("id", memberId),
-            ("role", role),
-            ("state", state));
 
     /// <summary>The real adapter behind a switch: while <see cref="Fails"/> is on, reading the recipients throws (the provoked failure);
     /// otherwise it delegates to the real <c>ProjectBillingNoticeRecipients</c>, so the retry is not a double.</summary>

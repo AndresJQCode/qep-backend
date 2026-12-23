@@ -252,6 +252,28 @@ internal sealed class FakeProjectChargeEventPublisher : IProjectChargeEventPubli
         DateTimeOffset occurredAt)
     {
     }
+
+    public void PublishCutReady(
+        Guid tenantId, Guid projectId, string projectName, Guid chargeId, DateOnly cutOn, DateTimeOffset occurredAt)
+    {
+    }
+}
+
+/// <summary>Las marcas del corte mensual (tarjeta 653): el orden y la concurrencia se prueban contra Postgres.</summary>
+internal sealed class FakeProjectBillingCutMarks : IProjectBillingCutMarks
+{
+    private readonly Dictionary<Guid, DateOnly> _handled = [];
+
+    public Task<bool> TryHandleAsync(Guid tenantId, Guid projectId, DateOnly cutOn, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (_handled.TryGetValue(projectId, out var through) && through >= cutOn)
+        {
+            return Task.FromResult(false);
+        }
+
+        _handled[projectId] = cutOn;
+        return Task.FromResult(true);
+    }
 }
 
 /// <summary>Los proyectos guardados en memoria. La lista y las búsquedas de verdad son SQL y se prueban contra Postgres.</summary>

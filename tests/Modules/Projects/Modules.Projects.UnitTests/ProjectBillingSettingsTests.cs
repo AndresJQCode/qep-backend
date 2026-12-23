@@ -126,7 +126,21 @@ public sealed class ProjectBillingSettingsTests
         Assert.Equal(18, settings.CutDay);
         Assert.Equal(new DateOnly(2026, 12, 20), settings.CutDayChangedOn);
         Assert.Equal(new DateOnly(2026, 12, 15), settings.CutBeforeChange);
+        Assert.Equal(new DateOnly(2026, 11, 15), settings.PreviousCutBeforeChange);
         Assert.Equal(new DateOnly(2026, 12, 15), BillingCutSchedule.Of(15, settings).LastBefore(new DateOnly(2026, 12, 22)));
+    }
+
+    // Segundo cambio con el corte del 28 de febrero aún pendiente: el anterior sigue siendo el del 31 de enero, del primer calendario.
+    [Fact]
+    public void ASecondCutDayChangeKeepsThePreviousCutOfTheOriginalDay()
+    {
+        var settings = Create();
+        settings.ChangeBilling(new ProjectBillingChange(15, null, null), null, new DateOnly(2027, 3, 11), Later);
+
+        settings.ChangeBilling(new ProjectBillingChange(28, null, null), null, new DateOnly(2027, 3, 12), Later);
+
+        Assert.Equal(
+            (new DateOnly(2027, 2, 28), new DateOnly(2027, 1, 31)), (settings.CutBeforeChange, settings.PreviousCutBeforeChange));
     }
 
     [Fact]

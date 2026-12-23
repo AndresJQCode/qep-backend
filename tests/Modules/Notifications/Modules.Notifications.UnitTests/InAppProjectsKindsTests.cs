@@ -4,7 +4,7 @@ using Modules.Notifications.Domain;
 
 namespace Modules.Notifications.UnitTests;
 
-/// <summary>Spec 2026-12-15: the bell of a project quotation scope sent to pricing serves exactly the four keys the consumer stores.</summary>
+/// <summary>Spec 2026-12-15 and later: every bell entry of Projects serves exactly the keys of its kind, never more of what is stored.</summary>
 public sealed class InAppProjectsKindsTests
 {
     private static readonly Guid Tenant = Guid.CreateVersion7();
@@ -92,6 +92,37 @@ public sealed class InAppProjectsKindsTests
             data.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
         Assert.Equal("2027-03-31", data.GetProperty("dueOn").GetString());
         Assert.Equal("Cierre", data.GetProperty("milestoneName").GetString());
+        Assert.False(data.TryGetProperty("amount", out _));
+    }
+
+    [Fact]
+    public async Task CutReadyServesOnlyItsFourKeys()
+    {
+        var projectId = Guid.CreateVersion7();
+        var chargeId = Guid.CreateVersion7();
+        var stored = JsonSerializer.Serialize(new
+        {
+            projectId,
+            projectName = "Portal de pacientes",
+            chargeId,
+            cutOn = "2027-02-28",
+            amount = 1500000,
+        });
+        var entry = InAppNotification.Create(
+            Tenant, Guid.CreateVersion7(), InAppNotificationKind.ProjectCutReady, chargeId, stored, "k", null, DateTimeOffset.UtcNow);
+
+        var dtos = await InAppNotificationMapper.ToDtosAsync(
+            [entry], Tenant, new NoNames(), DateTimeOffset.UtcNow, TestContext.Current.CancellationToken);
+        var data = dtos[0].Data;
+
+        Assert.Equal("ProjectCutReady", dtos[0].Kind);
+        Assert.Equal(
+            ["chargeId", "cutOn", "projectId", "projectName"],
+            data.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(chargeId, data.GetProperty("chargeId").GetGuid());
+        Assert.Equal("2027-02-28", data.GetProperty("cutOn").GetString());
+        Assert.Equal(projectId, data.GetProperty("projectId").GetGuid());
+        Assert.Equal("Portal de pacientes", data.GetProperty("projectName").GetString());
         Assert.False(data.TryGetProperty("amount", out _));
     }
 

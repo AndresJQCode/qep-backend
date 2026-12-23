@@ -10,6 +10,7 @@ using static Modules.Projects.IntegrationTests.ProjectBillingApiTests;
 using static Modules.Projects.IntegrationTests.ProjectChargesApiTests;
 using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
 using static Modules.Projects.IntegrationTests.ProjectsQuotationSeed;
+using static Modules.Projects.IntegrationTests.ProjectsWorkerTestSupport;
 using QuotationBillingMode = Modules.Quotations.Domain.ProjectBillingMode;
 
 namespace Modules.Projects.IntegrationTests;
@@ -31,57 +32,7 @@ public sealed class ProjectsMilestoneDueWorkerTests
         ActivatorUtilities.CreateInstance<ProjectsMilestoneDueWorker>(factory.Services)
             .RunOnceAsync(now, TestContext.Current.CancellationToken);
 
-    private static async Task<IReadOnlyList<JsonElement>> EventsAsync(QepApiFactory factory)
-    {
-        var connectionString = factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(TestContext.Current.CancellationToken);
-        await using var command = new NpgsqlCommand(
-            "SELECT payload::text FROM platform.outbox_messages WHERE event_name = @name ORDER BY occurred_at, id", connection);
-        command.Parameters.AddWithValue("name", DueEvent);
-        await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
-        var events = new List<JsonElement>();
-        while (await reader.ReadAsync(TestContext.Current.CancellationToken))
-        {
-            events.Add(JsonDocument.Parse(reader.GetString(0)).RootElement.Clone());
-        }
-
-        return events;
-    }
-
-    /// <summary>Lo que el worker registra, para afirmar que ninguna réplica perdió contra el índice único: el candado del consecutivo ordena la
-    /// carrera, y quien llega segundo sale sin error. Sin ese orden el índice también deja un solo cobro, pero a costa de un fallo registrado.</summary>
-    private sealed class CapturingLogger<T> : ILogger<T>
-    {
-        public List<string> Errors { get; } = [];
-
-        public IDisposable? BeginScope<TState>(TState state)
-            where TState : notnull => null;
-
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-        {
-            if (logLevel >= LogLevel.Error)
-            {
-                Errors.Add(formatter(state, exception));
-            }
-        }
-    }
-
-    private static async Task<int> CountBlockedOnTheCounterAsync(QepApiFactory factory)
-    {
-        var connectionString = factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(TestContext.Current.CancellationToken);
-        await using var command = new NpgsqlCommand(
-            """
-            SELECT count(*) FROM pg_stat_activity
-            WHERE wait_event_type = 'Lock' AND query ILIKE '%UPDATE projects.project_charge_number_counters%'
-            """,
-            connection);
-        return (int)(long)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
-    }
+    private static Task<IReadOnlyList<JsonElement>> EventsAsync(QepApiFactory factory) => OutboxPayloadsAsync(factory, DueEvent);
 
     [Fact]
     public async Task TwoReplicasAtOnceLeaveOneChargeAndOneEvent()
@@ -307,38 +258,19 @@ public sealed class ProjectsMilestoneDueWorkerTests
         using var __ = factory;
         using var setup = await SetUpApprovedWithBillingAsync(factory, QuotationBillingMode.Fixed);
         var projectId = await CreateProjectAsync(factory, setup);
-        await ChangeTenantStatusAsync(factory, suspend: true);
+        await ChangeTenantStatusAsync(factory, suspend: true, Midnight);
 
         // Suspendida no recibe servicio: ni cobro ni evento (la campana descarta los de más de un día).
         Assert.Equal(0, await RunAsync(factory, Midnight));
         // (La API no atiende a una empresa suspendida: el cobro se verifica después de reactivarla.)
         Assert.Empty(await EventsAsync(factory));
 
-        await ChangeTenantStatusAsync(factory, suspend: false);
+        await ChangeTenantStatusAsync(factory, suspend: false, Midnight);
         Assert.Equal(0, await ChargeCountAsync(factory, projectId));
         Assert.Equal(1, await RunAsync(factory, Midnight.AddMinutes(15)));
 
         Assert.Single(await EventsAsync(factory));
         Assert.Equal(1, await ChargeCountAsync(factory, projectId));
-    }
-
-    private static async Task ChangeTenantStatusAsync(QepApiFactory factory, bool suspend)
-    {
-        await using var scope = factory.Services.CreateAsyncScope();
-        var tenancy = scope.ServiceProvider.GetRequiredService<Modules.Tenancy.Infrastructure.Persistence.TenancyDbContext>();
-        var tenant = await tenancy.Tenants.FindAsync(
-            [new Modules.Tenancy.Domain.TenantId(Guid.Parse(TenantId))], TestContext.Current.CancellationToken);
-        Assert.NotNull(tenant);
-        if (suspend)
-        {
-            tenant.Suspend(Modules.Tenancy.Domain.ChangeReason.Nonpayment, Midnight);
-        }
-        else
-        {
-            tenant.Reactivate(Modules.Tenancy.Domain.ChangeReason.Correction, Midnight);
-        }
-
-        await tenancy.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
     [Fact]

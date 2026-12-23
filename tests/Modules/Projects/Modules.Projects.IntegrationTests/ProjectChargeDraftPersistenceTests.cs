@@ -146,6 +146,7 @@ public sealed class ProjectChargeDraftPersistenceTests
 
         Assert.NotNull(stored);
         Assert.Equal((18, new DateOnly(2026, 12, 20), new DateOnly(2026, 12, 15)), (stored.CutDay, stored.CutDayChangedOn, stored.CutBeforeChange));
+        Assert.Equal(new DateOnly(2026, 11, 15), stored.PreviousCutBeforeChange);
         Assert.Equal(company, stored.BillingCompanyId);
         Assert.Equal(new ProjectBillingAccount("Bancolombia", "123456", "COP"), stored.BillingAccount);
         Assert.NotNull(charge);

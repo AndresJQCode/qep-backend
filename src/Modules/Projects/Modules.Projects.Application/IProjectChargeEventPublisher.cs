@@ -21,4 +21,11 @@ public interface IProjectChargeEventPublisher
         Guid chargeId,
         DateOnly dueOn,
         DateTimeOffset occurredAt);
+
+    /// <summary>
+    /// <see cref="ProjectsEventNames.CutReady"/>: el borrador del corte mensual está listo (tarjeta 653). <paramref name="cutOn"/> es el día del
+    /// corte. <c>correlation_id</c> es el id del cobro. No lleva montos ni destinatarios.
+    /// </summary>
+    void PublishCutReady(
+        Guid tenantId, Guid projectId, string projectName, Guid chargeId, DateOnly cutOn, DateTimeOffset occurredAt);
 }

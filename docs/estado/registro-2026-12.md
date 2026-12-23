@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-23 — **Proyectos: al terminar el día de corte nace solo el borrador del cobro por horas y la campana avisa a quien administra los cobros (`ProjectCutReady`).**
+  Migraciones aditivas `AddProjectBillingCuts` y `AddPreviousCutBeforeChange`; rama `feature/project-monthly-cut-653`, tarjeta https://trello.com/c/1WpNezDr.
 - 2026-12-23 — **Pedidos eliminados: un `created` o `converted` tardío ya no crea salida ni vuelve a enlazar el negocio, y el historial de tandas conserva número y cliente.**
   Sin contrato ni migración; rama `fix/order-delete-edges-719`, tarjeta https://trello.com/c/IEisX4TZ.
 - 2026-12-23 — **Arranque: perder la conexión mientras se espera el candado da siempre `NpgsqlException`. Pruebas de Bootstrapper: un Postgres por clase, con reintento y log, para que no fallen bajo carga.**
