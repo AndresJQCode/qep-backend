@@ -46,13 +46,14 @@ public static partial class InvoiceOrderMark
         && row is
         {
             Kind: InvoiceKind.Order,
+            OrderId: { } orderId,
             Status: InvoiceStatus.Created or InvoiceStatus.Stamped or InvoiceStatus.StampRejected,
             Number: { } number,
         }
         && !await IsConfirmedAsync(
             orders,
             row.TenantId,
-            row.OrderId,
+            orderId,
             row.ProviderKey,
             number,
             exception => LogReadFailed(logger, exception.GetType().Name),
@@ -80,11 +81,11 @@ public static partial class InvoiceOrderMark
     /// marca de ese número. Sin confirmación (la lectura falla o vence) responde <c>false</c>.</summary>
     internal static async Task<bool> IsStillMarkedAfterAnnulmentAsync(
         IInvoicingOrders orders, Invoice row, ILogger logger, CancellationToken cancellationToken) =>
-        row is { Kind: InvoiceKind.Order, Status: InvoiceStatus.Annulled, Number: { } number }
+        row is { Kind: InvoiceKind.Order, OrderId: { } orderId, Status: InvoiceStatus.Annulled, Number: { } number }
         && await IsConfirmedAsync(
             orders,
             row.TenantId,
-            row.OrderId,
+            orderId,
             row.ProviderKey,
             number,
             exception => LogUnmarkReadFailed(logger, exception.GetType().Name),

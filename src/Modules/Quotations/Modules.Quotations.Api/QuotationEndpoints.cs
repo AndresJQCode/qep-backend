@@ -191,7 +191,34 @@ public static class QuotationEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // Tarjeta 604: elimina un borrador que nunca salió (borrado lógico). If-Match de Quotation.Version como el PUT: sin él 428,
+        // versión vieja 412. 409 `quotations.quotation.not_deletable` si no es Draft, tiene SentAt, pedido o plan de proyecto.
+        group.MapDelete("/{quotationId:guid}", DeleteQuotationAsync)
+            .RequireAuthorization(QuotationsPermissions.QuotationManage)
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
         return endpoints;
+    }
+
+    private static async Task<IResult> DeleteQuotationAsync(
+        Guid tenantId,
+        Guid quotationId,
+        HttpContext httpContext,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken)
+    {
+        var expectedVersion = QuotationsPreconditions.RequireVersion(httpContext, IfMatchRequired);
+
+        await dispatcher.SendAsync(
+            new DeleteQuotationCommand(tenantId, quotationId, expectedVersion),
+            cancellationToken);
+
+        return Results.NoContent();
     }
 
     private static async Task<IResult> ListQuotationsAsync(

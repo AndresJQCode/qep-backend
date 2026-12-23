@@ -137,6 +137,16 @@ public interface IProjectsAuditPublisher
         string outcome,
         IReadOnlyCollection<string> changedFields,
         DateTimeOffset occurredAt);
+
+    /// <summary>La misma entrada, sin una persona detrás (tarjeta 640): el actor es <c>Guid.Empty</c> de tipo <c>System</c> y el resultado,
+    /// siempre <c>success</c>. Calco de <c>ISupportAuditPublisher.PublishSystem</c>.</summary>
+    void PublishSystem(
+        Guid tenantId,
+        string action,
+        string resourceType,
+        string resourceId,
+        IReadOnlyCollection<string> changedFields,
+        DateTimeOffset occurredAt);
 }
 
 /// <summary>
@@ -161,6 +171,10 @@ public interface ITimeEntryRepository
     /// <summary>Una sola consulta agrupada (<c>GROUP BY story_id</c>): los minutos de cada historia del proyecto. Una historia sin registros no
     /// aparece.</summary>
     Task<IReadOnlyDictionary<Guid, int>> SumMinutesByStoryAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+
+    /// <summary>Una sola consulta (tarjeta 645): quién registró tiempo en el proyecto, sin repetir a nadie. Un cronómetro corriendo todavía no es un
+    /// registro y no cuenta. Es el «quién trabajó» del equipo, no la suma de nadie.</summary>
+    Task<IReadOnlyList<Guid>> ListMemberIdsByProjectAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
 
     void Add(TimeEntry entry);
 
@@ -254,4 +268,133 @@ public interface IProjectsCustomerLookup
 {
     /// <summary><c>null</c> si no existe en el tenant (uno de otro tenant no se alcanza).</summary>
     Task<ProjectsCustomerFacts?> FindAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Los montos congelados de un hito o del soporte, tal como la aprobación de la cotización los guardó (spec 2026-12-22, tarjeta 631): la
+/// base antes de IVA, partida en gravada y exenta, y el IVA. Proyectos no calcula nada de esto: lo lee.
+/// </summary>
+public sealed record ProjectsBillingAmounts(decimal Base, decimal TaxableBase, decimal ExemptBase, decimal TaxAmount);
+
+/// <summary>Un hito del plan de pagos congelado. <c>Trigger</c> es el disparador, ya traducido al enum de Proyectos (<see cref="ProjectMilestoneTrigger"/>):
+/// el adaptador lo traduce por nombre y el JSON lleva el nombre de este enum. <c>Percent</c> es el porcentaje acordado si el hito se acordó en
+/// porcentaje y <c>null</c> si se acordó por monto: no se deriva uno que nadie acordó.</summary>
+public sealed record ProjectsBillingMilestone(
+    Guid Id,
+    string Name,
+    ProjectMilestoneTrigger Trigger,
+    Guid? PhaseId,
+    DateOnly? Date,
+    decimal? Percent,
+    ProjectsBillingAmounts Amounts);
+
+/// <summary>La tarifa por hora de un rol que el líder congeló al cotizar (<c>ProjectPricing.Rates</c>, tarjeta 645). Es la tarifa, no el nombre: el
+/// nombre del rol es siempre el actual de la configuración.</summary>
+public sealed record ProjectsQuotedRate(Guid RoleId, decimal HourlyRate);
+
+/// <summary>Lo que Proyectos lee del cobro de una cotización aprobada: la forma de cobro y la moneda, y los hitos y el soporte congelados al
+/// aprobar. <c>Support</c> es <c>null</c> sin soporte con precio. <c>AdvanceRequired</c> (tarjeta 638) es si la cotización exige el anticipo:
+/// se lee de <c>ProjectPricing</c> y no se copia al proyecto. <c>RoleRates</c> (tarjeta 645) son las tarifas por rol congeladas al cotizar, una
+/// por rol para todo el alcance; un proyecto en blanco lleva <c>[]</c>. Ni <c>AdvanceRequired</c> ni <c>RoleRates</c> llevan valor por defecto:
+/// quien arme un plan sin decirlo no compila (un plan sin tarifas sería silenciosamente «todo es de la configuración»).</summary>
+public sealed record ProjectsBillingPlan(
+    ProjectBillingMode BillingMode,
+    string Currency,
+    bool AdvanceRequired,
+    IReadOnlyList<ProjectsBillingMilestone> Milestones,
+    ProjectsBillingAmounts? Support,
+    IReadOnlyList<ProjectsQuotedRate> RoleRates)
+{
+    /// <summary>El anticipo: los hitos congelados que se cobran al aprobar la cotización, en el orden del plan. Nunca sale de
+    /// <c>ProjectPricing.Milestones</c>.</summary>
+    public IReadOnlyList<ProjectsBillingMilestone> AdvanceMilestones =>
+        Milestones.Where(milestone => milestone.Trigger == ProjectMilestoneTrigger.Approval).ToList();
+}
+
+/// <summary>
+/// El plan de cobro de una cotización aprobada visto desde Proyectos. Declarado acá y no como referencia a <c>Modules.Quotations.*</c>:
+/// ningún módulo de negocio referencia a otro (<c>ProjectsLayerTests</c>) y el adaptador vive en Bootstrapper. Va aparte de
+/// <see cref="IProjectsQuotationSource"/>, que no tiene dónde guardar un precio. <b>No calcula montos</b>: sólo proyecta lo congelado.
+/// </summary>
+public interface IProjectsBillingPlanSource
+{
+    /// <summary><c>null</c> si la cotización no existe en el tenant o no tiene precio ni aprobación.</summary>
+    Task<ProjectsBillingPlan?> FindAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken);
+
+    /// <summary>Los planes de varias cotizaciones en una sola consulta (la lista de proyectos no consulta por fila), con el mismo mapeo que
+    /// <see cref="FindAsync"/>. Una cotización que no existe en el tenant o no tiene precio ni aprobación no viene en el diccionario.</summary>
+    Task<IReadOnlyDictionary<Guid, ProjectsBillingPlan>> FindManyAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> quotationIds, CancellationToken cancellationToken);
+}
+
+/// <summary>Un hito de un proyecto con su cobro pagado (tarjeta 638). Los ids de hito salen de la foto de la cotización y nada garantiza que
+/// no se repitan entre cotizaciones, así que un pago se identifica por proyecto <b>e</b> hito.</summary>
+public sealed record ProjectPaidMilestone(Guid ProjectId, Guid MilestoneId);
+
+/// <summary>Un hito de un proyecto que tiene algún cobro, en cualquier estado (tarjeta 640). Igual que <see cref="ProjectPaidMilestone"/>, se
+/// identifica por proyecto <b>e</b> hito.</summary>
+public sealed record ProjectTouchedMilestone(Guid ProjectId, Guid MilestoneId);
+
+/// <summary>Todo método recibe <c>tenantId</c>: un cobro de otro tenant no se alcanza ni por error (spec 2026-12-22, tarjeta 633).</summary>
+public interface IProjectChargeRepository
+{
+    /// <summary>Con seguimiento. <c>null</c> si no existe en ese proyecto del tenant (la búsqueda va por tenant, proyecto e id).</summary>
+    Task<ProjectCharge?> FindAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken);
+
+    /// <summary>Sin seguimiento, todos los cobros del proyecto, también los anulados, del más nuevo al más viejo (<c>Number</c> descendente).</summary>
+    Task<IReadOnlyList<ProjectCharge>> ListByProjectAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+
+    /// <summary>Sin seguimiento. El cobro más reciente (el de <c>Number</c> mayor) de ese hito, también si está anulado; <c>null</c> si nadie lo
+    /// ha tocado. Se lee <b>bajo el candado del consecutivo</b>: leerlo antes deja pasar dos clics a la vez.</summary>
+    Task<ProjectCharge?> FindLatestOfMilestoneAsync(Guid tenantId, Guid projectId, Guid milestoneId, CancellationToken cancellationToken);
+
+    /// <summary>Sin seguimiento. El cobro más reciente del soporte del proyecto, con la misma regla que
+    /// <see cref="FindLatestOfMilestoneAsync"/>.</summary>
+    Task<ProjectCharge?> FindLatestOfSupportAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+
+    /// <summary>Sin seguimiento, en una sola consulta: los pares proyecto-hito de los cobros de hito <c>Paid</c> de esos proyectos. Un cobro
+    /// confirmado, facturado o anulado no es un pago.</summary>
+    Task<IReadOnlyList<ProjectPaidMilestone>> ListPaidMilestonesAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken);
+
+    /// <summary>Sin seguimiento, en una sola consulta (tarjeta 640): los pares proyecto-hito de los cobros de hito de esos proyectos en
+    /// <b>cualquier</b> estado, también <c>Voided</c>. Es lo que el proceso de los hitos por fecha usa para no volver a marcar lo que alguien ya
+    /// marcó o anuló. Un cobro del soporte no tiene hito y no sale. Es lectura para ahorrar trabajo: la defensa contra dos réplicas es leer el
+    /// cobro bajo el candado del consecutivo.</summary>
+    Task<IReadOnlyList<ProjectTouchedMilestone>> ListTouchedMilestonesAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken);
+
+    void Add(ProjectCharge charge);
+}
+
+/// <summary>Las exigencias del anticipo quitadas (spec 2026-12-22, tarjeta 638). Todo método recibe <c>tenantId</c>.</summary>
+public interface IProjectAdvanceWaiverRepository
+{
+    /// <summary>Sin seguimiento. De los proyectos pedidos, los que tienen la exigencia quitada. Una sola consulta para toda la lista.</summary>
+    Task<IReadOnlySet<Guid>> ListProjectIdsAsync(Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken);
+
+    void Add(ProjectAdvanceWaiver waiver);
+}
+
+/// <summary>Los ajustes de cobro de los proyectos (spec 2026-12-22, tarjeta 645). Todo método recibe <c>tenantId</c>: unos ajustes de otra empresa
+/// no se alcanzan ni por error.</summary>
+public interface IProjectBillingSettingsRepository
+{
+    /// <summary>Con seguimiento y con su equipo. <c>null</c> si el proyecto de esa empresa no tiene fila (versión 0, sin equipo).</summary>
+    Task<ProjectBillingSettings?> FindAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+
+    /// <summary>Sólo la versión, sin seguimiento ni equipo: lo que <c>GET …/billing</c> necesita y nada más. 0 si el proyecto de esa empresa no tiene
+    /// fila.</summary>
+    Task<long> FindVersionAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+
+    void Add(ProjectBillingSettings settings);
+}
+
+/// <summary>El consecutivo del cobro, por empresa. Copia de <c>IPurchaseOrderNumberGenerator</c>.</summary>
+public interface IProjectChargeNumberGenerator
+{
+    /// <summary>El siguiente número de la empresa. Exige la transacción de <see cref="IProjectsUnitOfWork.BeginTransactionAsync"/>: el
+    /// <c>UPDATE … RETURNING</c> deja bloqueada la fila del contador hasta el commit, y soltar la transacción sin confirmar devuelve el
+    /// número.</summary>
+    Task<long> NextAsync(Guid tenantId, CancellationToken cancellationToken);
 }

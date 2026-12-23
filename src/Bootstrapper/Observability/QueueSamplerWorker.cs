@@ -1,4 +1,5 @@
 using Bootstrapper.Valkey;
+using BuildingBlocks.Application;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -31,22 +32,17 @@ internal sealed partial class QueueSamplerWorker(
     [LoggerMessage(Level = LogLevel.Warning, Message = "Queue sampling failed for {Queue}: {ExceptionType}.")]
     private static partial void LogReadFailed(ILogger logger, string queue, string exceptionType);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        using var timer = new PeriodicTimer(Interval);
-        do
-        {
-            try
-            {
-                await RunOnceAsync(stoppingToken);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
-            }
-        }
-        while (await WaitForNextTickAsync(timer, stoppingToken));
-    }
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The queue sampling round failed: {ExceptionType}; the next round retries.")]
+    private static partial void LogRoundFailed(ILogger logger, string exceptionType);
+
+    // Tarjeta 594: el ciclo es el común (PeriodicLoop). Una excepción de la elección del líder ya no sale de ExecuteAsync (con el
+    // comportamiento por defecto de .NET detenía el host): se registra, sólo con su tipo, y la vuelta siguiente reintenta.
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        PeriodicLoop.RunAsync(
+            PeriodicSchedule.Immediately(nameof(QueueSamplerWorker), Interval),
+            RunOnceAsync,
+            exception => LogRoundFailed(logger, exception.GetType().Name),
+            stoppingToken);
 
     /// <summary>Una vuelta del bucle: muestrea sólo si este pod lidera. Internal para las pruebas.</summary>
     internal async Task RunOnceAsync(CancellationToken cancellationToken)
@@ -57,7 +53,7 @@ internal sealed partial class QueueSamplerWorker(
         }
     }
 
-    /// <summary>Una vuelta: internal para las pruebas, sin el <see cref="PeriodicTimer"/> de por medio. No lanza por una cola que falla.</summary>
+    /// <summary>Una vuelta: internal para las pruebas, sin el ciclo de por medio. No lanza por una cola que falla.</summary>
     internal async Task SampleAsync(CancellationToken cancellationToken)
     {
         foreach (var queue in QueueNames.All)
@@ -92,18 +88,6 @@ internal sealed partial class QueueSamplerWorker(
         catch (Exception exception)
         {
             LogReadFailed(logger, WebhookArrivalReading, exception.GetType().Name);
-        }
-    }
-
-    private static async Task<bool> WaitForNextTickAsync(PeriodicTimer timer, CancellationToken stoppingToken)
-    {
-        try
-        {
-            return await timer.WaitForNextTickAsync(stoppingToken);
-        }
-        catch (OperationCanceledException)
-        {
-            return false;
         }
     }
 }

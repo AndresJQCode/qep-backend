@@ -152,6 +152,54 @@ public sealed class ProjectsUserReferenceProbeTests
         Assert.False(await RetainsAsync(factory, bystander.UserId));
     }
 
+    [Fact]
+    public async Task SomeoneWhoIsOnlyOnATeamIsRetained()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var member = await SeedMemberAsync(factory, "Walter Trabajador", "walter.trabajador@example.com", "Active", "advisor");
+        var bystander = await SeedMemberAsync(factory, "Ada Asesora", "ada.asesora@example.com", "Active", "advisor");
+        var project = await InsertBlankProjectAsync(factory, Guid.CreateVersion7());
+        Assert.False(await RetainsAsync(factory, member.UserId));
+
+        await ExecuteSqlAsync(
+            factory,
+            $"""
+            INSERT INTO projects.project_billing_settings (project_id, tenant_id, version, created_at, updated_at)
+            VALUES ('{project}', '{TenantId}', 1, now(), now());
+            INSERT INTO projects.project_team_members (project_id, member_id, tenant_id, role_id)
+            VALUES ('{project}', '{member.MembershipId}', '{TenantId}', '{Guid.CreateVersion7()}')
+            """);
+
+        Assert.True(await RetainsAsync(factory, member.UserId));
+        Assert.False(await RetainsAsync(factory, bystander.UserId));
+    }
+
+    [Fact]
+    public async Task WhoMarkedAChargeIsRetained()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var marker = await SeedMemberAsync(factory, "Lina Líder", "lina.lider@example.com", "Active", "admin");
+        var bystander = await SeedMemberAsync(factory, "Ada Asesora", "ada.asesora@example.com", "Active", "advisor");
+        var project = await InsertBlankProjectAsync(factory, Guid.CreateVersion7());
+        Assert.False(await RetainsAsync(factory, marker.UserId));
+
+        await ExecuteSqlAsync(
+            factory,
+            $"""
+            INSERT INTO projects.project_charges
+                (id, tenant_id, project_id, number, kind, status, concept, currency, base, taxable_base, exempt_base, tax_amount, milestone_id, created_by_member_id, version, created_at, updated_at)
+            VALUES
+                ('{Guid.CreateVersion7()}', '{TenantId}', '{project}', 1, 'Milestone', 'Confirmed', 'Anticipo', 'USD', 4000000, 3000000, 1000000, 570000, '{Guid.CreateVersion7()}', '{marker.MembershipId}', 1, now(), now())
+            """);
+
+        Assert.True(await RetainsAsync(factory, marker.UserId));
+        Assert.False(await RetainsAsync(factory, bystander.UserId));
+    }
+
     /// <summary>Una fila de actividad con una sola de las tres columnas de membresía; sólo para la sonda, ya que la API nunca deja una
     /// fila con una única columna.</summary>
     private static Task<int> InsertActivityAsync(

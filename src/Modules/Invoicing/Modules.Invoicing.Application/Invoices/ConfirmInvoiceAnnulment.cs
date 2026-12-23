@@ -88,7 +88,7 @@ public sealed partial class ConfirmInvoiceAnnulmentHandler(
         // Fuera de la transacción: nunca se toman a la vez el candado de este módulo y la escritura del pedido (otro DbContext).
         if (AnnulledOrderRow(rows) is { } annulled)
         {
-            await TryUnmarkAsync(annulled, memberId, cancellationToken);
+            await TryUnmarkAsync(annulled, command.OrderId, memberId, cancellationToken);
         }
 
         return await ToDtosAsync(InvoiceSupport.Current(rows), now, cancellationToken);
@@ -167,11 +167,11 @@ public sealed partial class ConfirmInvoiceAnnulmentHandler(
 
     // La anulación ya está guardada: que el pedido no se pueda soltar (otra escritura que ganó dos veces, la base caída) no hace fallar
     // la petición. Repetir la acción reintenta sólo la marca. El log lleva sólo el tipo de la excepción.
-    private async Task TryUnmarkAsync(Invoice row, Guid memberId, CancellationToken cancellationToken)
+    private async Task TryUnmarkAsync(Invoice row, Guid orderId, Guid memberId, CancellationToken cancellationToken)
     {
         try
         {
-            await orders.UnmarkInvoicedAsync(row.TenantId, row.OrderId, row.ProviderKey, row.Number!, memberId, cancellationToken);
+            await orders.UnmarkInvoicedAsync(row.TenantId, orderId, row.ProviderKey, row.Number!, memberId, cancellationToken);
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {

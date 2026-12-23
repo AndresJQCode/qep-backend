@@ -2,6 +2,8 @@
 paths:
   - "src/Modules/Projects/**"
   - "tests/Modules/Projects/**"
+  - "src/Modules/Notifications/Modules.Notifications.Infrastructure/InApp/ProjectsInAppConsumer.cs"
+  - "src/Bootstrapper/ProjectBillingNoticeRecipients.cs"
 ---
 
 # Proyectos
@@ -19,3 +21,92 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   (`QuotationCustomerNotFound`). La unidad de trabajo, que comprueba el cliente bajo candado, no sabe qué formulario la llamó y lanza el de
   cliente: `CreateProjectFromQuotationHandler` lo traduce. No agregues ahí una comprobación previa ni hagas que la unidad de trabajo elija la
   clave mirando `QuotationId`.
+- **El dinero de un proyecto sale sólo por `IProjectsBillingPlanSource` y de lo congelado** (spec `2026-12-22-project-billing-plan-631-design.md`,
+  tarjeta 631). Los hitos y el soporte se leen de `ProjectApproval`, que `Quotation.ApproveProject` congeló; nunca de `ProjectPricing.Milestones` ni
+  de `ProjectMilestoneAllocation.Allocate`, que no garantizan lo congelado. No sumes montos a `IProjectsQuotationSource`, a
+  `ProjectsQuotationFacts` ni al tablero (`ProjectBoardDto`): el tablero no muestra dinero y lo fija `TheBoardRoutesStillCarryNoMoney`. La ruta pide
+  `projects.billing.manage`, no `projects.manage`. El adaptador no calcula ni decide: las sumas y las reglas de cobro van en el handler. El disparador de un hito (`ProjectsBillingMilestone.Trigger`)
+  cruza el puerto como enum y se traduce **por nombre** en `ProjectsBillingPlanSource.TriggerOf`; el nombre que viaja por HTTP es el de
+  `Modules.Projects.Domain.ProjectMilestoneTrigger`, y no se compara como texto (tarjeta 681). **Una
+  sola excepción** (tarjeta 638, contrato aprobado por el owner): `ProjectBoardDto.AdvanceHold` lleva `percent`, `amount` y `currency` (la moneda congelada, tarjeta 702) del anticipo pendiente,
+  y sólo con `projects.billing.manage` (sin él, `null`); la prueba no se relaja, afirma además que el aviso viene sin cifras.
+- **El anticipo no se guarda: se calcula al leer** (spec `2026-12-22-projects-advance-hold-638-design.md`, tarjeta 638). El proyecto espera el
+  anticipo si la cotización lo exige (`ProjectsBillingPlan.AdvanceRequired`, del plan, **nunca copiada al proyecto**), nadie quitó la exigencia
+  (`project_advance_waivers`) y algún hito `Approval` congelado no tiene un cobro `Paid` (`ProjectAdvance.IsPending`). No guardes un «esperando
+  anticipo» ni lo actualices desde los handlers de pago: se desincroniza, y sube la versión del tablero con cada pago. Los pagos se buscan por
+  **proyecto e hito**, nunca sólo por hito (los ids de hito salen de la foto de cada cotización y la siembra los repite). La regla de mover vive en
+  `Project.MoveStory(…, advancePending, …)`, no en el handler; la lectura compartida, en `ProjectAdvanceReader`, y la lista la pide en lote (una
+  consulta de planes, de exigencias quitadas y de pagos, nunca una por fila). Nunca pauses el proyecto por el anticipo (CA-4) ni bloquees el tiempo.
+- **Quitar la exigencia no pide `If-Match` ni sube la versión del proyecto, y vale para siempre.** Su fila vive fuera del agregado
+  (`ProjectAdvanceWaiver`, llave primaria por proyecto) justo para no usar el token de versión del tablero: quien cobra chocaría con quien mueve
+  historias. El motivo se guarda ahí y no viaja a la auditoría (sólo nombres de campos). Dos quitas a la vez las separa la llave primaria, que
+  `ProjectsUnitOfWork` traduce por nombre a `projects.project.advance_not_pending`.
+- **Marcar un hito toma el candado del consecutivo ANTES de leer el cobro del hito** (spec `2026-12-22-project-charge-milestone-633-design.md`,
+  tarjeta 633). `ProjectChargeWriter` abre la transacción, pide el número (`ProjectChargeNumberGenerator`, cuyo `UPDATE … RETURNING` deja bloqueada la
+  fila del contador de la empresa hasta el commit) y sólo entonces lee el cobro más reciente del hito: así dos clics a la vez dejan uno solo y el
+  segundo recibe el 409 del contrato. Si la lectura va antes, o se quita el candado porque «los índices ya alcanzan», el segundo clic puede saltar
+  primero el índice del número y recibir un 412 que no es el del contrato. Los índices únicos parciales de `project_charges` son la red, no la
+  defensa. Lo fija `TwoClicksAtOnceLeaveOneCharge`. Anular un hito pendiente usa el mismo candado.
+- **El origen de la factura de un cobro decide qué se puede tocar a mano** (spec `2026-12-22-projects-charge-invoice-payment-635-design.md`,
+  tarjeta 635). `ProjectCharge.InvoiceSource` (`Manual` o `Electronic`) es lo único que separa una factura escrita a mano de la que vendrá de la
+  factura electrónica de QEP: corregirla o quitarla es 422 `projects.charge.invoice_electronic`, y un cobro pagado da `projects.charge.paid` primero,
+  también con factura electrónica (el pago se mira antes). Nunca deduzcas el origen de la forma del número ni preguntándole a Facturación (Projects
+  no la referencia). La rebanada de la factura electrónica escribe `Electronic` por el agregado, no por SQL: las pruebas de hoy lo ponen por SQL
+  (`AnElectronicInvoiceIsNotTouchedByHand`) porque nada más lo escribe todavía. «Hoy» para rechazar una fecha de pago futura es el de la empresa
+  (`ITenantClock`, pasado al agregado como `today`), nunca `DateTime.UtcNow`: a las 22:00 en Bogotá ya es mañana en UTC.
+- **`DELETE …/invoice` lleva cuerpo (el motivo) y el parámetro lleva `[FromBody]` explícito.** Las minimal APIs no infieren el cuerpo de un
+  `DELETE`: sin el atributo el host falla al armar la ruta. El motivo no viaja a la auditoría (sólo nombres de campos) y por eso se guarda en
+  `invoice_removed_reason`; quitar la factura de un cobro pagado exige quitar antes el pago, y no se quita el pago «por debajo».
+- **Dos creaciones a la vez del mismo proyecto: el índice, el interbloqueo y el 500 del 2026-12-22** (spec `2026-12-22-project-creation-race-409-682.md`,
+  tarjeta 682). El choque ya se traduce por nombre de índice (`IX_projects_tenant_quotation` → 409 con el `projectId` del ganador); la hipótesis de la
+  tarjeta, que saliera 500 por no traducirlo, no se sostuvo (`TwoCreationsPastTheGateAreSeparatedByTheIndex` lo fuerza). Lo que sí faltaba es el
+  interbloqueo (`40P01`) y la falla de serialización (`40001`) al guardar: llegan envueltos en `InvalidOperationException`, así que
+  `ProjectsUnitOfWork` los traduce con `WriteRaces.IsRace` (`BuildingBlocks.Infrastructure`, compartida con Ai, Automations y Clientes) a 412 `concurrency.conflict`, y `CreateProjectFromQuotationHandler` los vuelve 409 si ya hay
+  un proyecto de la cotización guardado. La causa del 500 intermitente original **no se confirmó** (el cuerpo no se guardó); si reaparece, el
+  mensaje de `TwoCreationsAtOnceLeaveOneProject` trae los cuerpos y la excepción de `platform.request_failures`: si es una carrera sin traducir,
+  se traduce; si es una falla de conexión, un 500 es lo correcto. No traduzcas toda excepción transitoria a 409.
+- **El proceso de los hitos por fecha no vuelve a marcar un hito con CUALQUIER cobro, y por eso difiere de marcar a mano** (spec
+  `2026-12-22-project-milestone-auto-charge-640-design.md`, tarjeta 640). `ProjectChargeWriter.ChargeDueMilestoneAsync` devuelve `false` si el hito
+  tiene un cobro en el estado que sea, también `Voided`; marcar a mano (`latest is { CanChargeAgain: false }` en `CreateUnderLockAsync`, y `CanChargeAgain` es `Status == Voided`) deja volver a marcar uno anulado. Reusar la condición de
+  la mano vuelve a cobrar lo que una persona anuló. La guarda está dos veces a propósito: `ListTouchedMilestonesAsync` (cualquier estado) evita
+  trabajo, y la lectura bajo el candado del consecutivo es la defensa; para ver `AVoidedMilestoneOrChargeIsNotMarkedAgain` en rojo hay que
+  relajar las dos. Esa lectura va **después** del `NextAsync` (como en `TwoClicksAtOnceLeaveOneCharge`): si va antes, con dos réplicas el índice
+  `IX_project_charges_live_milestone` deja un solo cobro pero la que pierde falla, y lo único que lo delata es el error registrado, que
+  `TwoReplicasAtOnceLeaveOneChargeAndOneEvent` afirma que no existe. Lo demás: no usa `IExecutionContext` ni `ProjectsCaller` (fuera de una petición
+  `SubjectId` lanza), audita con `PublishSystem` (actor `Guid.Empty`, `System`), «hoy» es el de la empresa en el instante del tick (`<=`, no `==`:
+  recupera los días con el proceso apagado) y la empresa que no está `Active` no se toca.
+- **Qué permite un cobro lo dicen sus `Can…`, y el composer no mira el estado** (spec `2026-12-22-project-charge-debt-687-design.md`, tarjeta 687).
+  `ProjectCharge.CanVoid`, `CanInvoice`, `CanEditInvoice`… son la única regla: los métodos del agregado deciden con ellas y
+  `ProjectChargeComposer.ActionsOf` sólo nombra las que dan `true`. Para decidir qué se permite no compares `Status` ni `InvoiceSource` (ni
+  `InvoiceNumber is null`) en el composer ni en un handler (sumar totales por estado, como `ProjectBilling`, no es decidir), y una acción nueva empieza por su propiedad `Can…` (más su `Ignore` en `ProjectsDbContext`). Lo único que el
+  composer sigue decidiendo es que el cobro anulado sea **el más reciente** de su hito o del soporte, porque necesita los demás cobros.
+- **El aviso del hito por fecha: los destinatarios salen del permiso, la clave es el cobro y no lleva montos** (spec `2026-12-22-project-milestone-due-notice-641-design.md`, tarjeta 641).
+  `ProjectsInAppConsumer` pregunta quién recibe el aviso a `IProjectBillingNoticeRecipients` (adaptador `ProjectBillingNoticeRecipients` de Bootstrapper, con
+  `ActiveMembersWithPermission` y `ProjectsPermissions.BillingManage`): nunca compares el rol `admin` ni leas `tenancy.memberships` desde Notifications, porque dejas
+  por fuera los roles propios que conceden el permiso. Lo pide en un scope propio por mensaje (`TenantRoleCatalog` recuerda los roles durante su scope) y **lanza** si
+  falla: un `catch` que devuelva vacío pierde el aviso sin rastro. Sin tope de destinatarios. La clave `project-milestone-due:{chargeId}` es el cobro, no el mensaje ni sólo
+  el `milestoneId` (los ids de hito se repiten entre cotizaciones). `data` lleva nombres y ninguna cifra: el permiso se revisa al crear el aviso, no al leerlo. El aviso no
+  se resuelve solo. Una prueba de destinatarios no usa un doble del puerto (seguiría en verde con el adaptador roto) y la de otra empresa necesita que esa empresa tenga a
+  alguien con el permiso.
+
+- **Las tarifas de los roles de un proyecto salen congeladas del plan y se calculan al leer; el equipo vive en ajustes con versión propia** (spec
+  `2026-12-22-project-team-645-design.md`, tarjeta 645). La tarifa cotizada llega por `ProjectsBillingPlan.RoleRates` (`IProjectsBillingPlanSource`, de
+  `ProjectPricing.Rates`) y la decide `ProjectRateCard`: un rol cotizado usa la congelada (`Quoted`), uno que no, y todo proyecto en blanco, la de la
+  configuración al leer (`Settings`). **Nunca copies la tarifa en `project_team_members`** (la cotizada ya está congelada en su fuente y la de la
+  configuración debe seguir a la configuración), ni la pases por `IProjectsQuotationSource`, `ProjectsQuotationFacts` o el tablero (lo fija
+  `TheBoardRoutesStillCarryNoMoney` con una tarifa trampa). `RoleRates` no lleva valor por defecto: un plan sin tarifas sería en silencio «todo es de la
+  configuración». La tarifa se oculta en `ProjectTeamComposer` con `projects.billing.manage`, no con `CanSeeRates` (que es `projects.manage`) ni en el
+  endpoint. El equipo y su `version` viven en `ProjectBillingSettings`, **no en `Project`**: guardar el equipo no choca con quien mueve historias, y la
+  rebanada 9 suma ahí sus columnas con la misma versión (`GET …/billing` devuelve la real; sin fila, 0). `member_id` y `role_id` son referencias blandas,
+  sin llave foránea (el purgador borra los roles primero y los roles sólo se archivan); `ProjectsTenantDataPurger` y `ProjectsUserReferenceProbe` conocen
+  las dos tablas. El primer guardado a la vez lo separa la llave primaria de los ajustes (`PK_project_billing_settings`: con la llave foránea del equipo EF
+  inserta primero el padre; la del equipo queda traducida como red de seguridad) y `ProjectsUnitOfWork` la traduce por **nombre de índice** a 412: no lo
+  captures en Application ni por `SqlState`.
+
+- **El tipo de servicio de una historia es obligatorio al crearla en todo proyecto, y `null` en el `PUT` no completa ni borra** (spec `2026-12-22-blank-story-service-type-643-design.md`, tarjeta 643).
+  `POST /stories` busca el tipo enviado en cualquier proyecto (`ProjectStoryServiceTypes.EnsureUsableAsync`, con `tenantId`: uno de otra empresa es `service_type_not_found`, no 403);
+  sin él, **sólo un proyecto en blanco** toma el de por defecto (`FindDefaultAsync`) y uno con cotización sigue en `service_type_required`; el agregado exige el tipo en un solo sitio y
+  Application decide el valor porque lo lee de un puerto. Nunca se elige «el primero» ni «el único» si no hay por defecto. En el `PUT`, `serviceTypeId` ausente o `null` es «no cambia»
+  (a diferencia de `epicId` y `dueDate`, donde `null` borra): un tipo se completa o se cambia, no se quita, y el frontend viejo sigue editando. La regla de una historia del alcance
+  cotizado (`SourceItemId`) vive en `Project.EnsureStoryAcceptsServiceType`, que el handler anticipa antes de buscar el tipo para que responda `from_quoted_scope` y no `service_type_not_found`.
+  Hay historias cotizadas sin tipo y son normales (el ítem lo puede traer vacío si la cotización tiene `DefaultServiceTypeId`): se completan una vez.

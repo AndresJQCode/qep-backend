@@ -35,6 +35,23 @@ public sealed class WmsInboundClosedApplierTests
         Assert.Equal((PurchasesAuditActions.Received, Closer), (audit.Action, audit.ActorId));
     }
 
+    // Tarjeta 613 (CA-5): contar en la bodega ya pasó; el cierre no puede quedar reintentándose por una línea sin vincular.
+    [Fact]
+    public async Task ClosingReceivesAnOrderWithAnUnlinkedLine()
+    {
+        var linked = PurchaseOrderTestData.SentLinkedOrder();
+        linked.ApplyWholesalerApproval(linked.Lines.Select(line => PurchaseOrderTestData.FinalOf(line)).ToList(), PurchaseOrderTestData.Now);
+        var order = _orders.Seed(linked);
+        Assert.Null(order.Lines[0].VariantId);
+
+        var outcome = await Applier().ApplyAsync(ClosedFor(order), PurchaseOrderTestData.Now, TestContext.Current.CancellationToken);
+
+        Assert.Equal(InboundClosedOutcome.Applied, outcome);
+        Assert.Equal(PurchaseOrderStatus.Received, order.Status);
+        var line = Assert.Single(Assert.Single(_events.Received).lines);
+        Assert.Null(line.variantId);
+    }
+
     [Theory]
     [InlineData(PurchaseOrderStatus.Received)]
     [InlineData(PurchaseOrderStatus.Cancelled)]

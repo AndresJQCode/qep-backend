@@ -133,6 +133,27 @@ internal sealed class FakeServiceTypeRepository : IServiceTypeRepository
         Task.FromResult(Stored.FirstOrDefault(type => type.TenantId == tenantId && type.IsDefault));
 
     public void Add(ServiceType type) => Stored.Add(type);
+
+    /// <summary>Guarda un tipo de servicio real del dominio (para las pruebas de historias, tarjeta 643): del tenant dado, con el nombre dado, y por
+    /// defecto o archivado si se pide. El único armador de tipos de esas pruebas.</summary>
+    public ServiceType Seed(Guid tenantId, string name = "Desarrollo móvil", bool isDefault = false, bool archived = false)
+    {
+        var at = new DateTimeOffset(2026, 12, 19, 10, 0, 0, TimeSpan.Zero);
+        var type = ServiceType.Create(
+            tenantId, name, new ServiceVariantSnapshot(Guid.CreateVersion7(), Guid.CreateVersion7(), name, "SRV-001"), at);
+        if (isDefault)
+        {
+            type.MarkDefault(at);
+        }
+
+        if (archived)
+        {
+            type.Archive(at);
+        }
+
+        Stored.Add(type);
+        return type;
+    }
 }
 
 internal sealed class FakeCatalogLookup : IProjectsCatalogLookup
@@ -201,6 +222,35 @@ internal sealed class FakeProjectsAuditPublisher : IProjectsAuditPublisher
     {
         Entries.Add((tenantId, action, resourceType, resourceId, outcome));
         ChangedFields.Add(changedFields.ToArray());
+    }
+
+    /// <summary>Las entradas sin una persona detrás (tarjeta 640): ninguna prueba unitaria las lee; la auditoría del proceso se afirma contra
+    /// Postgres en <c>ProjectsMilestoneDueWorkerTests</c>.</summary>
+    public void PublishSystem(
+        Guid tenantId,
+        string action,
+        string resourceType,
+        string resourceId,
+        IReadOnlyCollection<string> changedFields,
+        DateTimeOffset occurredAt)
+    {
+    }
+}
+
+/// <summary>El evento de un cobro es un borde: aquí no se guarda nada; lo que el escritor publica se afirma contra el outbox, en la integración
+/// (<c>ProjectsMilestoneDueWorkerTests</c>, tarjeta 640).</summary>
+internal sealed class FakeProjectChargeEventPublisher : IProjectChargeEventPublisher
+{
+    public void PublishMilestoneDue(
+        Guid tenantId,
+        Guid projectId,
+        string projectName,
+        Guid milestoneId,
+        string milestoneName,
+        Guid chargeId,
+        DateOnly dueOn,
+        DateTimeOffset occurredAt)
+    {
     }
 }
 
@@ -346,6 +396,16 @@ internal sealed class FakeTimeEntryRepository : ITimeEntryRepository
         return Task.FromResult(sums);
     }
 
+    public Task<IReadOnlyList<Guid>> ListMemberIdsByProjectAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<Guid> members = Stored
+            .Where(entry => entry.TenantId == tenantId && entry.ProjectId == projectId)
+            .Select(entry => entry.MemberId)
+            .Distinct()
+            .ToList();
+        return Task.FromResult(members);
+    }
+
     public void Add(TimeEntry entry)
     {
         Added.Add(entry);
@@ -428,5 +488,185 @@ internal static class TestBoardComposer
             members,
             entries ?? new FakeTimeEntryRepository(),
             timers ?? new FakeStoryTimerRepository(),
-            new ProjectsCaller(new FakeMembershipDirectory(memberId), context));
+            new ProjectsCaller(new FakeMembershipDirectory(memberId), context),
+            new ProjectBillingPlanReader(NoAdvancePlans, new FakeTenantDefaultCurrency()),
+            TestAdvanceReader.Create(NoAdvancePlans));
+
+    // Una cotización aprobada siempre tiene su plan: el tablero lo lee. Por defecto, uno Fixed sin hitos ni exigencia, que no bloquea nada.
+    private static readonly FakeProjectsBillingPlanSource NoAdvancePlans = new()
+    {
+        DefaultPlan = new ProjectsBillingPlan(ProjectBillingMode.Fixed, "USD", false, [], null, []),
+    };
+}
+
+/// <summary>El plan de cobro congelado que Projects lee por su puerto: es el borde hacia Quotations (el adaptador real se prueba contra
+/// Postgres). No calcula nada: devuelve lo que la prueba le puso.</summary>
+internal sealed class FakeProjectsBillingPlanSource : IProjectsBillingPlanSource
+{
+    public Dictionary<Guid, ProjectsBillingPlan> Plans { get; } = [];
+
+    /// <summary>El plan de cualquier cotización que la prueba no puso en <see cref="Plans"/>; <c>null</c> (lo normal) la deja sin plan.</summary>
+    public ProjectsBillingPlan? DefaultPlan { get; init; }
+
+    public Task<ProjectsBillingPlan?> FindAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken) =>
+        Task.FromResult(Plans.GetValueOrDefault(quotationId) ?? DefaultPlan);
+
+    /// <summary>Las consultas que hizo el caso de uso: «sin consultas de más» se afirma con esto.</summary>
+    public List<IReadOnlyCollection<Guid>> ManyCalls { get; } = [];
+
+    public Task<IReadOnlyDictionary<Guid, ProjectsBillingPlan>> FindManyAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> quotationIds, CancellationToken cancellationToken)
+    {
+        ManyCalls.Add(quotationIds);
+        IReadOnlyDictionary<Guid, ProjectsBillingPlan> found = quotationIds
+            .Distinct()
+            .Where(id => Plans.ContainsKey(id) || DefaultPlan is not null)
+            .ToDictionary(id => id, id => Plans.GetValueOrDefault(id) ?? DefaultPlan!);
+        return Task.FromResult(found);
+    }
+}
+
+/// <summary>Los cobros guardados en memoria (spec 2026-12-22, tarjeta 633). «El más reciente» es el de número mayor, como en la consulta de
+/// verdad (<c>ProjectChargeRepository</c>, que se prueba contra Postgres).</summary>
+internal sealed class FakeProjectChargeRepository : IProjectChargeRepository
+{
+    public List<ProjectCharge> Stored { get; } = [];
+
+    public Task<ProjectCharge?> FindAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken) =>
+        Task.FromResult(Stored.FirstOrDefault(
+            charge => charge.TenantId == tenantId && charge.ProjectId == projectId && charge.Id == chargeId));
+
+    public Task<IReadOnlyList<ProjectCharge>> ListByProjectAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<ProjectCharge> rows = Stored
+            .Where(charge => charge.TenantId == tenantId && charge.ProjectId == projectId)
+            .OrderByDescending(charge => charge.Number)
+            .ToList();
+        return Task.FromResult(rows);
+    }
+
+    public Task<ProjectCharge?> FindLatestOfMilestoneAsync(
+        Guid tenantId, Guid projectId, Guid milestoneId, CancellationToken cancellationToken) =>
+        Task.FromResult(Stored
+            .Where(charge => charge.TenantId == tenantId && charge.ProjectId == projectId && charge.MilestoneId == milestoneId)
+            .MaxBy(charge => charge.Number));
+
+    public Task<ProjectCharge?> FindLatestOfSupportAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
+        Task.FromResult(Stored
+            .Where(charge => charge.TenantId == tenantId && charge.ProjectId == projectId && charge.Kind == ProjectChargeKind.Support)
+            .MaxBy(charge => charge.Number));
+
+    /// <summary>Cuántas veces se preguntó por los pagos: sin la exigencia no se pregunta.</summary>
+    public int PaidMilestoneCalls { get; private set; }
+
+    public Task<IReadOnlyList<ProjectPaidMilestone>> ListPaidMilestonesAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken)
+    {
+        PaidMilestoneCalls++;
+        IReadOnlyList<ProjectPaidMilestone> rows = Stored
+            .Where(charge => charge.TenantId == tenantId
+                && projectIds.Contains(charge.ProjectId)
+                && charge.Status == ProjectChargeStatus.Paid
+                && charge.MilestoneId is not null)
+            .Select(charge => new ProjectPaidMilestone(charge.ProjectId, charge.MilestoneId!.Value))
+            .Distinct()
+            .ToList();
+        return Task.FromResult(rows);
+    }
+
+    public Task<IReadOnlyList<ProjectTouchedMilestone>> ListTouchedMilestonesAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<ProjectTouchedMilestone> rows = Stored
+            .Where(charge => charge.TenantId == tenantId && projectIds.Contains(charge.ProjectId) && charge.MilestoneId is not null)
+            .Select(charge => new ProjectTouchedMilestone(charge.ProjectId, charge.MilestoneId!.Value))
+            .Distinct()
+            .ToList();
+        return Task.FromResult(rows);
+    }
+
+    public void Add(ProjectCharge charge) => Stored.Add(charge);
+}
+
+/// <summary>El consecutivo por empresa, en memoria. El candado de fila y el «el número vuelve si no se confirma» son SQL y se prueban contra
+/// Postgres (<c>ProjectChargePersistenceTests</c>).</summary>
+internal sealed class FakeProjectChargeNumberGenerator : IProjectChargeNumberGenerator
+{
+    private readonly Dictionary<Guid, long> _last = [];
+
+    public Task<long> NextAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        _last[tenantId] = _last.GetValueOrDefault(tenantId) + 1;
+        return Task.FromResult(_last[tenantId]);
+    }
+}
+
+/// <summary>Las exigencias del anticipo quitadas, en memoria (tarjeta 638). La consulta de verdad es SQL y se prueba contra Postgres
+/// (<c>ProjectAdvancePersistenceTests</c>).</summary>
+internal sealed class FakeProjectAdvanceWaiverRepository : IProjectAdvanceWaiverRepository
+{
+    public List<ProjectAdvanceWaiver> Stored { get; } = [];
+
+    /// <summary>Cuántas veces se preguntó: sin la exigencia no se pregunta.</summary>
+    public int Calls { get; private set; }
+
+    public Task<IReadOnlySet<Guid>> ListProjectIdsAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken)
+    {
+        Calls++;
+        IReadOnlySet<Guid> ids = Stored
+            .Where(waiver => waiver.TenantId == tenantId && projectIds.Contains(waiver.ProjectId))
+            .Select(waiver => waiver.ProjectId)
+            .ToHashSet();
+        return Task.FromResult(ids);
+    }
+
+    public void Add(ProjectAdvanceWaiver waiver) => Stored.Add(waiver);
+}
+
+/// <summary>Los ajustes de cobro en memoria (spec 2026-12-22, tarjeta 645). Con <c>Stored</c> el handler los encuentra y los cambia como la
+/// base seguiría el agregado con seguimiento; <c>Added</c> son los que un caso de uso crea. La carrera y el token de versión son de la base y
+/// se prueban contra Postgres (<c>ProjectTeamPersistenceTests</c>).</summary>
+internal sealed class FakeProjectBillingSettingsRepository : IProjectBillingSettingsRepository
+{
+    public List<ProjectBillingSettings> Stored { get; } = [];
+
+    public List<ProjectBillingSettings> Added { get; } = [];
+
+    public Task<ProjectBillingSettings?> FindAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
+        Task.FromResult(Stored.FirstOrDefault(settings => settings.TenantId == tenantId && settings.ProjectId == projectId));
+
+    public Task<long> FindVersionAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
+        Task.FromResult(
+            Stored.FirstOrDefault(settings => settings.TenantId == tenantId && settings.ProjectId == projectId)?.Version ?? 0L);
+
+    public void Add(ProjectBillingSettings settings)
+    {
+        Added.Add(settings);
+        Stored.Add(settings);
+    }
+}
+
+/// <summary>La lectura del anticipo armada con los dobles de borde (el plan, los cobros y las exigencias quitadas): lo que las pruebas
+/// que no miran el anticipo necesitan sin repetir el constructor.</summary>
+internal static class TestAdvanceReader
+{
+    public static ProjectAdvanceReader Create(
+        IProjectsBillingPlanSource? plans = null,
+        IProjectChargeRepository? charges = null,
+        IProjectAdvanceWaiverRepository? waivers = null)
+    {
+        plans ??= new FakeProjectsBillingPlanSource();
+        return new(
+            new ProjectBillingPlanReader(plans, new FakeTenantDefaultCurrency()),
+            plans,
+            charges ?? new FakeProjectChargeRepository(),
+            waivers ?? new FakeProjectAdvanceWaiverRepository());
+    }
+}
+
+/// <summary>La moneda por defecto de la empresa, fija por prueba.</summary>
+internal sealed class FakeTenantDefaultCurrency(string currency = "COP") : ITenantDefaultCurrency
+{
+    public Task<string> GetAsync(Guid tenantId, CancellationToken cancellationToken) => Task.FromResult(currency);
 }

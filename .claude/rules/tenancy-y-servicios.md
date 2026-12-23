@@ -164,6 +164,21 @@ tenancy.membership.role_unavailable`, y el catálogo lo marca `assignable: false
   `…TenantBeingDeleted…` junto a las pruebas de cada worker). Queda abierta la carrera de milisegundos entre la pregunta y la
   escritura (R1 del spec). Un barrido por lotes sin lease (`AiSessionSweeper.SweepIdleAsync`, `AiDelegationSweep`) excluye a la
   empresa **antes del `LIMIT`**: sus filas saltadas seguirían siendo las más viejas y, ocupando el lote, frenarían a las demás.
+  **Un worker periódico nuevo** (tarjeta 594) no escribe su propio ciclo: usa `PeriodicLoop.RunAsync` con un `PeriodicSchedule` que
+  elige el primer tick (`Immediately`, `AfterInterval` o `AfterDelay`) y un `onFailure` con su `LoggerMessage`;
+  `PeriodicWorkerLoopTests` rompe si aparece un `new PeriodicTimer(` o un `Task.Delay(` de ciclo fuera de ese archivo. Si recorre
+  tenants uno a uno, usa `TenantSweep` con `TenantSweepGuards.ForModule(clave)`, que pregunta la eliminación pedida y el módulo
+  prendido de cada tenant y aísla su fallo; una guarda que no aplica se exime con su motivo, nunca en blanco. Y declara sus dos guardas
+  (eliminación y módulo) en `PeriodicWorkerGuardInventory`: `Sweep`, `AppliedBy` (otro tipo la pregunta, y la prueba lo busca en el IL),
+  `NotNeeded` con motivo o `Gap` con su tarjeta. Un periódico sin entrada rompe `PeriodicWorkerGuardInventoryTests`.
+  Un reclamo por lotes **con lease** (`PushDeliveryProcessor`, `TaskNoticeEscalationProcessor` y `HrBirthdayDeliveryProcessor`) también
+  la excluye antes del `LIMIT`: dentro de un módulo, con el puerto y una lista de empresas excluidas que se arma en cada pasada
+  (`AND tenant_id <> ALL(...)`) y se reclama otra vez si el lote vino lleno. Ese bucle es uno solo, `LeasedClaimLoop`
+  (`Modules.Notifications.Infrastructure`): cada procesador le pasa su SQL y lo que hace con la fila, y **cada vuelta recalcula `now` y
+  el fin del lease** (el tiempo que lleva la pasada sale de `IClock`), porque una segunda vuelta con el lease de la primera nace vencida
+  y otra réplica tomaría esas filas. Un procesador nuevo de Notifications con lease lo usa en vez de copiarlo; en Bootstrapper, con `NOT EXISTS` sobre
+  `tenancy.tenant_deletions`. Sin eso, 20 filas atascadas de una empresa vuelven a ocupar el lote cada vez que vence su lease. Las
+  pruebas son `ManyDeliveriesOfATenantBeingDeletedDoNotHoldBackTheOthers` y las hermanas `ManyRowsOf…` de cada procesador.
   **La baja ante los proveedores** (spec 2026-12-10): antes del primer purgador, `TenantDeletionProcessor` corre cada
   `ITenantProviderOffboarding` (hoy sólo `IntegrationsTenantProviderOffboarding`: WABA, Instagram y Shopify), anota el resultado en
   `tenancy.tenant_deletions.provider_offboarding` (jsonb; `null` = el paso no corrió, `[]` = nada que dar de baja) y lo commitea

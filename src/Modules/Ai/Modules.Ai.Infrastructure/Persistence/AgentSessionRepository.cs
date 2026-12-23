@@ -1,4 +1,5 @@
 using BuildingBlocks.Application;
+using BuildingBlocks.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Modules.Ai.Application;
 using Modules.Ai.Domain;
@@ -139,7 +140,7 @@ internal sealed class AiSessionUnitOfWork(AiDbContext dbContext) : IAiSessionUni
         {
             throw new RequestConcurrencyException("concurrency.conflict", "The agent session changed while it was being saved.", exception);
         }
-        catch (Exception exception) when (AiUnitOfWork.IsWriteRace(exception))
+        catch (Exception exception) when (WriteRaces.IsRace(exception))
         {
             throw new RequestConcurrencyException("concurrency.conflict", "The agent session changed while it was being saved.", exception);
         }

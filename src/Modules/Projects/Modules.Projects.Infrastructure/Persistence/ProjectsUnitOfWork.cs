@@ -121,6 +121,47 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
                 "The project changed while the operation was being committed.",
                 exception);
         }
+        // Dos marcas a la vez del mismo hito o del soporte: la comprobación bajo el candado del consecutivo es la primera defensa y estos dos
+        // índices únicos parciales son la red. Va por nombre de índice, no por 23505 a secas.
+        catch (DbUpdateException exception) when (
+            IsUniqueViolationOf(exception, ProjectsDbContext.LiveChargeMilestoneIndex) ||
+            IsUniqueViolationOf(exception, ProjectsDbContext.LiveChargeSupportIndex))
+        {
+            throw new ResourceConflictException(
+                ProjectsErrorCodes.ChargeMilestoneAlreadyCharged,
+                "That milestone or the support already has a live charge.",
+                exception);
+        }
+        // Dos números iguales (el contador se corrompió o alguien escribió uno a mano): no es un hito cobrado dos veces, y decirlo mandaría a
+        // corregir lo equivocado. Se trata como la carrera que es.
+        catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.ChargeNumberIndex))
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict",
+                "The charge number was taken while the charge was being saved.",
+                exception);
+        }
+        // Dos quitas de la exigencia del anticipo a la vez sobre el mismo proyecto: la comprobación previa del handler no las separa, la llave
+        // primaria sí. La segunda ya no encuentra nada pendiente.
+        catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.AdvanceWaiverPrimaryKey))
+        {
+            throw new ProjectsDomainException(
+                ProjectsErrorCodes.AdvanceNotPending,
+                "The advance requirement of this project was already waived.",
+                exception);
+        }
+        // Dos primeros guardados a la vez del equipo del mismo proyecto (tarjeta 645, ambos con If-Match "0"): sin fila todavía no hay token de
+        // versión que los separe, así que lo hace la llave primaria. Con la llave foránea EF inserta primero el padre y el choque sale por la de los
+        // ajustes; la del equipo va como red de seguridad. Con la fila ya creada, lo separa el token de concurrencia (DbUpdateConcurrencyException, arriba).
+        catch (DbUpdateException exception) when (
+            IsUniqueViolationOf(exception, ProjectsDbContext.BillingSettingsPrimaryKey) ||
+            IsUniqueViolationOf(exception, ProjectsDbContext.TeamMemberPrimaryKey))
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict",
+                "The billing settings of the project changed while the team was being saved.",
+                exception);
+        }
         catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.ProjectQuotationIndex))
         {
             // Dos creaciones a la vez sobre la misma cotización: la comprobación previa de Application no las separa, el índice único sí.
@@ -157,6 +198,16 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
                 {
                     ["Roles"] = ["Uno de los roles tiene un identificador que ya está en uso."],
                 });
+        }
+        // Al final, para no tapar las ramas por nombre de índice. Un interbloqueo o una falla de serialización no llegan como
+        // DbUpdateException: la estrategia de ejecución de Npgsql los envuelve en InvalidOperationException (falla transitoria). Es una
+        // carrera de escritura (412), no un error del servidor; esta unidad de trabajo no sabe si ya hay un ganador que nombrar.
+        catch (Exception exception) when (WriteRaces.IsRace(exception))
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict",
+                "The project changed while the operation was being committed.",
+                exception);
         }
     }
 

@@ -532,7 +532,7 @@ public sealed class InvoiceBatchItemEffectiveStateTests
             order.TenantId,
             InvoiceFixtures.Provider,
             order.ConnectionId,
-            order.OrderId,
+            order.OrderId!.Value,
             InvoiceKind.Freight,
             """{"a":1}""",
             7,

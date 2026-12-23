@@ -1,4 +1,5 @@
 using BuildingBlocks.Application;
+using BuildingBlocks.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Modules.Ai.Application;
 using Modules.Ai.Domain;
@@ -69,25 +70,10 @@ internal sealed class AiUnitOfWork(AiDbContext dbContext, IAgentConnectionSlots 
         }
         // Después de las ramas de DbUpdateException: el ExecuteSqlAsync de la sincronización lanza la PostgresException sin envolver. Dos
         // guardados que igual se cruzan en connection_bots son una carrera, no un error del servidor. Precedente: CustomersWriteRaces.
-        catch (Exception exception) when (IsWriteRace(exception))
+        catch (Exception exception) when (WriteRaces.IsRace(exception))
         {
             throw Concurrency(exception);
         }
-    }
-
-    /// <summary>Un deadlock (<c>40P01</c>) o una falla de serialización (<c>40001</c>) en cualquier punto de la cadena de excepciones.
-    /// Réplica de <c>CustomersWriteRaces.IsRace</c>: los módulos no se ven entre sí.</summary>
-    internal static bool IsWriteRace(Exception exception)
-    {
-        for (var current = exception; current is not null; current = current.InnerException)
-        {
-            if (current is PostgresException { SqlState: PostgresErrorCodes.DeadlockDetected or PostgresErrorCodes.SerializationFailure })
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /// <summary>Los tenants de los agentes o conexiones que este guardado agrega, borra o cambia en algo que mueve la ocupación. Renombrar

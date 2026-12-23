@@ -178,14 +178,16 @@ public sealed class AssignmentWriter(
             return;
         }
 
-        // Una por pedido: «por confirmar» si alguna fila del pedido es Unknown y «saliendo» si todas están Pending.
-        var byOrder = open.GroupBy(invoice => invoice.OrderId).ToList();
-        var labels = await orders.ListLabelsAsync(tenantId, [.. byOrder.Select(group => group.Key)], cancellationToken);
+        // Una por origen (pedido o Cobro de proyecto): «por confirmar» si alguna fila suya es Unknown y «saliendo» si todas están Pending.
+        // La de un cobro sale sin pedido, pero cuenta: soltar su conexión la dejaría sin dueño.
+        var bySource = open.GroupBy(invoice => (invoice.OrderId, invoice.ProjectChargeId)).ToList();
+        Guid[] orderIds = [.. bySource.Select(group => group.Key.OrderId).OfType<Guid>()];
+        var labels = await orders.ListLabelsAsync(tenantId, orderIds, cancellationToken);
         throw new InvoicingOpenInvoicesException(
         [
-            .. byOrder.Select(group => new InvoicingOpenInvoice(
-                group.Key,
-                labels.TryGetValue(group.Key, out var label) ? label.OrderNumber : null,
+            .. bySource.Select(group => new InvoicingOpenInvoice(
+                group.Key.OrderId,
+                group.Key.OrderId is { } orderId && labels.TryGetValue(orderId, out var label) ? label.OrderNumber : null,
                 group.Any(invoice => invoice.Status == InvoiceStatus.Unknown)
                     ? InvoicingOpenInvoiceStatus.ToConfirm
                     : InvoicingOpenInvoiceStatus.Sending)),

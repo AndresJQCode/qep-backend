@@ -1,8 +1,10 @@
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using BuildingBlocks.Application;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Quotations.Application;
+using Modules.Quotations.Infrastructure.Persistence;
 using Npgsql;
 using Modules.Tenancy.Domain;
 using Qep.Testing;
@@ -199,6 +201,31 @@ public sealed class QuotationsTenantDataPurgerTests
         var counts = await PurgerOf(scope).CountAsync(tenant, Ct);
 
         Assert.Equal(TenantDataCounts.Zero with { Orders = 1, Quotations = 1, Payments = 1 }, counts);
+    }
+
+    // Tarjeta 604: el conteo de la vista previa no incluye las eliminadas (nadie las ve), pero la purga sí las borra: la fila oculta
+    // conserva datos de las partes y se va con la empresa.
+    [Fact]
+    public async Task TheCountLeavesOutDeletedQuotationsAndThePurgeRemovesThem()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString(), publicPaymentProofLinks: true);
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, Permissions);
+        using var _ = client;
+        var customerId = await CreateActiveCustomerAsync(client, tenantId);
+        await CreateQuotationAsync(client, tenantId, customerId);
+        var gone = await CreateQuotationAsync(client, tenantId, customerId);
+        await ExecuteSqlAsync(factory, $"UPDATE quotations.quotations SET deleted_at = now() WHERE id = '{gone.Id}'");
+        using var scope = factory.Services.CreateScope();
+        var purger = PurgerOf(scope);
+
+        Assert.Equal(1, (await purger.CountAsync(tenantId, Ct)).Quotations);
+        await purger.PurgeAsync(tenantId, Ct);
+
+        Assert.Equal(
+            0,
+            await scope.ServiceProvider.GetRequiredService<QuotationsDbContext>().Quotations
+                .CountAsync(quotation => quotation.TenantId == tenantId, Ct));
     }
 
     private static ITenantDataPurger PurgerOf(IServiceScope scope) =>

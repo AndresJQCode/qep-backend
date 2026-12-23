@@ -12,7 +12,7 @@ public enum StoryColumn
 }
 
 /// <summary>Qué campo de una historia cambió al editarla. El orden de los valores es el del contrato —título, descripción, responsable,
-/// épica, fecha y criterios— y <c>Project.EditStory</c> devuelve la lista ordenada por él. Cómo se llama cada campo en el contrato HTTP
+/// épica, fecha, criterios y tipo de servicio— y <c>Project.EditStory</c> devuelve la lista ordenada por él. Cómo se llama cada campo en el contrato HTTP
 /// lo decide la capa Application, no el dominio.</summary>
 public enum StoryEditField
 {
@@ -22,14 +22,21 @@ public enum StoryEditField
     Epic,
     DueDate,
     Criteria,
+    ServiceType,
 }
 
 /// <summary>Un criterio como lo manda el <c>PUT</c>: sin <see cref="Id"/> es nuevo; el que no viene se quita.</summary>
 public sealed record AcceptanceCriterionInput(Guid? Id, string Text, bool Done);
 
-/// <summary>Lo que el <c>PUT</c> deja editar de una historia, menos el responsable (que va aparte: cambia con su propia fila de actividad).</summary>
+/// <summary>Lo que el <c>PUT</c> deja editar de una historia, menos el responsable (que va aparte: cambia con su propia fila de actividad).
+/// <c>ServiceTypeId</c> en <c>null</c> es «no cambia»: un tipo se completa o se cambia, nunca se quita (tarjeta 643).</summary>
 public sealed record StoryEdit(
-    string Title, string? Description, Guid? EpicId, DateOnly? DueDate, IReadOnlyList<AcceptanceCriterionInput> Criteria);
+    string Title,
+    string? Description,
+    Guid? EpicId,
+    DateOnly? DueDate,
+    IReadOnlyList<AcceptanceCriterionInput> Criteria,
+    Guid? ServiceTypeId = null);
 
 /// <summary>Historia (<c>ProjectStory</c>): trabajo concreto del tablero, con clave <c>HU-n</c> por proyecto. Nace de un ítem de la
 /// cotización o se agrega después. Sólo el agregado <see cref="Project"/> la crea.</summary>
@@ -120,7 +127,7 @@ public sealed class ProjectStory
         return true;
     }
 
-    /// <summary>Aplica título, descripción, épica, fecha y criterios (el responsable va por <see cref="Assign"/>). Devuelve los campos que
+    /// <summary>Aplica título, descripción, épica, fecha, criterios y tipo de servicio (el responsable va por <see cref="Assign"/>). Devuelve los campos que
     /// cambiaron (sin el responsable, que va por <see cref="Assign"/>); si cambió algo, <c>UpdatedAt</c> toma <paramref name="now"/>. La épica ya viene validada por el agregado.</summary>
     internal List<StoryEditField> Edit(StoryEdit edit, DateTimeOffset now)
     {
@@ -155,6 +162,12 @@ public sealed class ProjectStory
         if (criteriaChanged)
         {
             changed.Add(StoryEditField.Criteria);
+        }
+
+        if (edit.ServiceTypeId is { } serviceTypeId && ServiceTypeId != serviceTypeId)
+        {
+            ServiceTypeId = serviceTypeId;
+            changed.Add(StoryEditField.ServiceType);
         }
 
         if (changed.Count > 0)

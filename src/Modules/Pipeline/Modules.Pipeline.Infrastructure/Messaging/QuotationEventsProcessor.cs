@@ -27,6 +27,9 @@ internal sealed partial class QuotationEventsProcessor(IServiceScopeFactory scop
     internal const string SentEvent = "quotations.quotation.sent.v1";
     internal const string ConvertedEvent = "quotations.quotation.converted.v1";
 
+    /// <summary>Tarjeta 604: se eliminó una cotización (borrado lógico); Pipeline quita su vínculo con el negocio.</summary>
+    internal const string DeletedEvent = "quotations.quotation.deleted.v1";
+
     /// <summary>Spec 2026-12-15 de aprobación: el líder registró que el cliente aprobó una cotización de proyecto. Mismo payload que
     /// <see cref="SentEvent"/>, así que el lector no cambia; gana el negocio sin pedido.</summary>
     internal const string ApprovedEvent = "quotations.project-quotation.approved.v1";
@@ -41,7 +44,7 @@ internal sealed partial class QuotationEventsProcessor(IServiceScopeFactory scop
 
     private readonly PipelineClaimedOutboxConsumer claims = new(
         scopeFactory,
-        new ClaimedOutboxOptions(Consumer, [SentEvent, ConvertedEvent, ApprovedEvent, OrderCreatedEvent, OrderCancelledEvent], RetryDelays));
+        new ClaimedOutboxOptions(Consumer, [SentEvent, ConvertedEvent, ApprovedEvent, OrderCreatedEvent, OrderCancelledEvent, DeletedEvent], RetryDelays));
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox message {MessageId} ({EventName}) has a malformed payload; it is marked as processed without effect.")]
     private static partial void LogMalformed(ILogger logger, Guid messageId, string eventName);
@@ -73,6 +76,9 @@ internal sealed partial class QuotationEventsProcessor(IServiceScopeFactory scop
                 break;
             case OrderCancelledEvent when QuotationEventPayloads.TryReadOrderCancelled(record.PayloadJson, out var cancelled):
                 await applier.ApplyOrderCancelledAsync(cancelled, message.Now, cancellationToken);
+                break;
+            case DeletedEvent when QuotationEventPayloads.TryReadQuotationDeleted(record.PayloadJson, out var deleted):
+                await applier.ApplyDeletedAsync(deleted, message.Now, cancellationToken);
                 break;
             case SentEvent when QuotationEventPayloads.TryReadQuotation(record.PayloadJson, out var sent):
                 await applier.ApplySentAsync(sent, message.Now, cancellationToken);

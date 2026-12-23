@@ -269,6 +269,8 @@ public sealed class ProjectQuotationComposer(
             pricing?.GlobalPrice,
             pricing?.DefaultServiceTypeId,
             pricing?.BillingMode.ToString(),
+            pricing?.CutDay,
+            pricing?.AdvanceRequired ?? false,
             new ProjectSupportPricingDto(
                 support.Days,
                 support.Price,

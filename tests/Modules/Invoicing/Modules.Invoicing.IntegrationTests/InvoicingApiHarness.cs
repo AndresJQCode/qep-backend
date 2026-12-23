@@ -96,6 +96,61 @@ internal static class InvoicingApiHarness
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
     }
 
+    /// <summary>La fila de una factura sembrada en el esquema de hoy: de un pedido (<paramref name="orderId"/>) o de un Cobro de proyecto
+    /// (<paramref name="projectChargeId"/>); con los dos o con ninguno, la base la rechaza. En los estados en los que el proveedor ya la
+    /// creó lleva su número y el id <c>seed-{origen}</c>.</summary>
+    /// <param name="within">La siembra dentro de una transacción de la prueba, que la confirma ella.</param>
+    public static async Task InsertInvoiceAsync(
+        string connectionString,
+        Guid tenantId,
+        Guid connectionId,
+        string providerKey,
+        string status,
+        Guid? orderId,
+        Guid? projectChargeId,
+        NpgsqlTransaction? within = null)
+    {
+        var sourceId = orderId ?? projectChargeId ?? Guid.CreateVersion7();
+        const string Sql =
+            """
+            INSERT INTO invoicing.invoices (id, tenant_id, provider_key, connection_id, stale_after, send_lease, missing_resolution_delay,
+                order_id, project_charge_id, kind, status, idempotency_key, request_json, error_code, attempts, order_version, order_changed,
+                sending_since, created_by, created_at, updated_at, provider_invoice_id, number)
+            VALUES (gen_random_uuid(), @tenant, @provider, @connection, interval '24 hours', interval '8 minutes', interval '10 minutes',
+                @order, @charge, @kind, @status, @key, '{}', NULL,
+                1, 1, false, CASE WHEN @status = 'Pending' THEN now() - interval '5 minutes' END, gen_random_uuid(),
+                now() - interval '10 minutes', now() - interval '5 minutes',
+                CASE WHEN @status IN ('Created', 'Stamped', 'StampRejected', 'Annulled') THEN 'seed-' || @source::text END,
+                CASE WHEN @status IN ('Created', 'Stamped', 'StampRejected', 'Annulled') THEN 'FV-1-123' END)
+            """;
+        (string Name, object Value)[] parameters =
+        [
+            ("tenant", tenantId),
+            ("provider", providerKey),
+            ("connection", connectionId),
+            ("order", (object?)orderId ?? DBNull.Value),
+            ("charge", (object?)projectChargeId ?? DBNull.Value),
+            ("source", sourceId),
+            ("kind", projectChargeId is null ? "Order" : "ProjectCharge"),
+            ("status", status),
+            ("key", $"seed-{sourceId:N}"[..24]),
+        ];
+        if (within is null)
+        {
+            await ExecuteAsync(connectionString, Sql, parameters);
+        }
+        else
+        {
+            await using var command = new NpgsqlCommand(Sql, within.Connection, within);
+            foreach (var (name, value) in parameters)
+            {
+                command.Parameters.AddWithValue(name, value);
+            }
+
+            await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }
+    }
+
     public static async Task<T> ScalarAsync<T>(string connectionString, string sql, params (string Name, object Value)[] parameters)
     {
         await using var connection = new NpgsqlConnection(connectionString);
@@ -568,42 +623,18 @@ internal sealed class InvoicingWorld : IAsyncDisposable
         Guid connectionId, string status, Guid? tenantId = null, NpgsqlTransaction? within = null)
     {
         var orderId = Guid.CreateVersion7();
-        const string Sql =
-            """
-            INSERT INTO invoicing.invoices (id, tenant_id, provider_key, connection_id, stale_after, send_lease, missing_resolution_delay,
-                order_id, kind, status, idempotency_key, request_json, error_code, attempts, order_version, order_changed, sending_since,
-                created_by, created_at, updated_at, provider_invoice_id, number)
-            VALUES (gen_random_uuid(), @tenant, 'siigo', @connection, interval '24 hours', interval '8 minutes', interval '10 minutes',
-                @order, 'Order', @status, @key, '{}', NULL,
-                1, 1, false, CASE WHEN @status = 'Pending' THEN now() - interval '5 minutes' END, gen_random_uuid(),
-                now() - interval '10 minutes', now() - interval '5 minutes',
-                CASE WHEN @status IN ('Created', 'Stamped', 'StampRejected', 'Annulled') THEN 'seed-' || @order::text END,
-                CASE WHEN @status IN ('Created', 'Stamped', 'StampRejected', 'Annulled') THEN 'FV-1-123' END)
-            """;
-        (string Name, object Value)[] parameters =
-        [
-            ("tenant", tenantId ?? TenantId),
-            ("connection", connectionId),
-            ("order", orderId),
-            ("status", status),
-            ("key", $"seed-{orderId:N}"[..24]),
-        ];
-        if (within is null)
-        {
-            await InvoicingApiHarness.ExecuteAsync(ConnectionString, Sql, parameters);
-        }
-        else
-        {
-            await using var command = new NpgsqlCommand(Sql, within.Connection, within);
-            foreach (var (name, value) in parameters)
-            {
-                command.Parameters.AddWithValue(name, value);
-            }
-
-            await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
-        }
-
+        await InvoicingApiHarness.InsertInvoiceAsync(
+            ConnectionString, tenantId ?? TenantId, connectionId, "siigo", status, orderId, projectChargeId: null, within);
         return orderId;
+    }
+
+    /// <summary>Como <see cref="SeedInvoiceAsync"/>, pero de un Cobro de proyecto inventado: sin pedido. Devuelve el id del cobro.</summary>
+    public async Task<Guid> SeedProjectChargeInvoiceAsync(Guid connectionId, string status, string providerKey = "siigo")
+    {
+        var chargeId = Guid.CreateVersion7();
+        await InvoicingApiHarness.InsertInvoiceAsync(
+            ConnectionString, TenantId, connectionId, providerKey, status, orderId: null, chargeId);
+        return chargeId;
     }
 
     /// <summary>Una falla sembrada a mano, sin llamar al proveedor, con datos inventados.</summary>

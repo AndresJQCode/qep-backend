@@ -110,15 +110,23 @@ public sealed class ReportFilterParserTests
         Assert.False(ReportFilterParser.TryParsePriceChangeField(value, out _));
 
     // El orden del enum es el de bySource en el resumen: un origen nuevo va al final (Store después de Pos, Wholesale
-    // después de Store).
+    // después de Store, Project después de Wholesale).
     [Fact]
-    public void WholesaleIsTheLastSourceAfterStore()
+    public void ProjectIsTheLastSourceAfterWholesale()
     {
         var sources = Enum.GetValues<OrderSourceFilter>();
 
         Assert.Equal(
-            (OrderSourceFilter.Pos, OrderSourceFilter.Store, OrderSourceFilter.Wholesale),
+            (OrderSourceFilter.Store, OrderSourceFilter.Wholesale, OrderSourceFilter.Project),
             (sources[^3], sources[^2], sources[^1]));
+    }
+
+    [Fact]
+    public void ProjectParsesAsASource()
+    {
+        Assert.True(ReportFilterParser.TryParseSource("Project", out var parsed));
+        Assert.Equal(OrderSourceFilter.Project, parsed);
+        Assert.False(ReportFilterParser.TryParseSource("project", out _));
     }
 
     [Fact]

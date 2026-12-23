@@ -47,6 +47,49 @@ public sealed class SubmitOrderRequestHandlerTests
         Assert.Single(rig.Consents.Added);
     }
 
+    // Sin documento no hay a quién buscar: cada envío crea un incompleto nuevo, así que el reintento crea otro (no se sabe su id de antes).
+    [Fact]
+    public async Task ACustomerWithoutDocumentThatVanishesIsCreatedAgainAndTheOrderGoesOut()
+    {
+        var second = Guid.Parse("c5555555-5555-5555-5555-555555555555");
+        var rig = StoreWithOptionalDocument();
+        rig.Orders.CreateFailures.Enqueue(CustomerGone());
+        rig.Orders.BeforeCreateFailure = () => rig.Customers.CreatedIncomplete = new StoreCustomerRef(second, false, false);
+
+        var (_, created) = await rig.SubmitAsync(BodyWithDocument(null, null));
+
+        Assert.True(created);
+        Assert.Equal(2, rig.Customers.IncompleteCalls.Count);
+        Assert.Equal(second, Assert.Single(rig.Orders.Drafts).ClientId);
+        Assert.Empty(rig.Customers.CreateCalls);
+        Assert.DoesNotContain("customers.find", rig.Log.Entries);
+    }
+
+    // Al volver a resolver, el documento del cliente que se fusionó ya no es del que queda sino que Customers lo da por no disponible: el
+    // pedido sale con un incompleto sin documento, no se pierde.
+    [Fact]
+    public async Task ACustomerThatVanishesAndLeavesItsDocumentTakenGoesOutOnAnIncompleteOne()
+    {
+        var incomplete = Guid.Parse("c6666666-6666-6666-6666-666666666666");
+        var rig = new CheckoutRig();
+        rig.Customers.ByDocument = new StoreCustomerRef(ExistingCustomerId, true, true);
+        rig.Orders.CreateFailures.Enqueue(CustomerGone());
+        rig.Orders.BeforeCreateFailure = () =>
+        {
+            rig.Customers.ByDocument = null;
+            rig.Customers.CreateOutcome = StoreCustomerCreationOutcome.DocumentOwnerUnavailable;
+            rig.Customers.CreatedIncomplete = new StoreCustomerRef(incomplete, false, false);
+        };
+
+        var (_, created) = await rig.SubmitAsync(CheckoutRig.Body());
+
+        Assert.True(created);
+        var draft = Assert.Single(rig.Orders.Drafts);
+        Assert.Equal(incomplete, draft.ClientId);
+        Assert.False(draft.BillingVatSurplus);
+        Assert.Equal(("Ana Pérez", "300 123 4567", "ana@test.co", "CO"), Assert.Single(rig.Customers.IncompleteCalls));
+    }
+
     [Fact]
     public async Task ACustomerThatVanishesTwiceAnswersAsAnyOtherRejection()
     {

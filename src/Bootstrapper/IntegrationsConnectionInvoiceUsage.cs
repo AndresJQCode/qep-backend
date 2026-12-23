@@ -12,8 +12,9 @@ namespace Bootstrapper;
 /// (<c>IntegrationsLayerTests</c>).
 ///
 /// **Cuentan las vigentes**, todo menos <c>Rejected</c>, <c>Failed</c> y <c>Annulled</c>: saliendo, por confirmar o ya emitidas. Es la misma
-/// lista de <c>Invoice.IsLive</c>, de <see cref="InvoicingOpenInvoiceCheck"/> y del índice <c>IX_invoices_tenant_order_kind</c>: un estado
-/// nuevo se decide en los cuatro. <c>Annulled</c> ya se verificó en el proveedor y nada de QEP vuelve a consultarla.
+/// lista de <c>Invoice.IsLive</c>, de <see cref="InvoicingOpenInvoiceCheck"/> y de los índices <c>IX_invoices_tenant_order_kind</c> e
+/// <c>IX_invoices_tenant_project_charge</c>: un estado nuevo se decide en los cinco. Cuentan también las de Cobros de proyecto, que no
+/// tienen pedido. <c>Annulled</c> ya se verificó en el proveedor y nada de QEP vuelve a consultarla.
 ///
 /// **No depende del módulo prendido** (a diferencia de <see cref="InvoicingOpenInvoiceCheck"/>): una factura es un documento legal y, con
 /// el módulo apagado y prendido después, tiene que seguir consultándose.

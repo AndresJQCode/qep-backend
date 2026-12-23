@@ -51,8 +51,13 @@ public sealed class ProjectStoryTests
         string? description = null,
         Guid? epicId = null,
         DateOnly? dueDate = null,
+        Guid? serviceTypeId = null,
         params AcceptanceCriterionInput[] criteria) =>
-        new(title, description, epicId, dueDate, criteria);
+        new(title, description, epicId, dueDate, criteria, serviceTypeId);
+
+    private static readonly Guid ServiceTypeB = Guid.Parse("01900000-0000-7000-8000-000000000e02");
+
+    private static ProjectStory StoryOf(Project project, string title) => project.Stories.Single(story => story.Title == title);
 
     [Fact]
     public void CreatingFromAQuotationLeavesACreatedActivityPerStory()
@@ -84,7 +89,7 @@ public sealed class ProjectStoryTests
         project.PullActivity();
         var storyId = FirstStory(project);
 
-        Assert.True(project.MoveStory(storyId, StoryColumn.Done, Walter, Later));
+        Assert.True(project.MoveStory(storyId, StoryColumn.Done, false, Walter, Later));
 
         var story = project.Stories[0];
         Assert.Equal(StoryColumn.Done, story.Column);
@@ -98,7 +103,7 @@ public sealed class ProjectStoryTests
         Assert.Equal(storyId, first.StoryId);
         Assert.Equal(Walter, first.ActorMemberId);
 
-        Assert.True(project.MoveStory(storyId, StoryColumn.InProgress, Walter, Later));
+        Assert.True(project.MoveStory(storyId, StoryColumn.InProgress, false, Walter, Later));
 
         Assert.Equal(StoryColumn.InProgress, story.Column);
         Assert.Equal(3, project.Version);
@@ -114,7 +119,7 @@ public sealed class ProjectStoryTests
         var project = Create();
         project.PullActivity();
 
-        Assert.False(project.MoveStory(FirstStory(project), StoryColumn.ToDo, Walter, Later));
+        Assert.False(project.MoveStory(FirstStory(project), StoryColumn.ToDo, false, Walter, Later));
 
         Assert.Equal(1, project.Version);
         Assert.Equal(Now, project.UpdatedAt);
@@ -128,7 +133,7 @@ public sealed class ProjectStoryTests
         var story = project.Stories[0];
         Assert.Equal(Now, story.UpdatedAt);
 
-        project.MoveStory(story.Id, StoryColumn.InProgress, Walter, Later);
+        project.MoveStory(story.Id, StoryColumn.InProgress, false, Walter, Later);
         Assert.Equal(Later, story.UpdatedAt);
 
         var edited = Later.AddHours(1);
@@ -146,10 +151,90 @@ public sealed class ProjectStoryTests
         var project = Create();
         var story = project.Stories[0];
 
-        project.MoveStory(story.Id, StoryColumn.ToDo, Walter, Later);
+        project.MoveStory(story.Id, StoryColumn.ToDo, false, Walter, Later);
         project.EditStory(story.Id, null, Edit(title: story.Title, epicId: story.EpicId), Walter, Later);
 
         Assert.Equal(Now, story.UpdatedAt);
+    }
+
+    [Fact]
+    public void CompletingTheServiceTypeOfAStoryWithoutOneIsAnEdit()
+    {
+        var project = Create();
+        project.PullActivity();
+        var story = StoryOf(project, "Capacitación");
+
+        var changed = project.EditStory(story.Id, null, Edit(title: story.Title, epicId: story.EpicId, serviceTypeId: ServiceTypeB), Walter, Later);
+
+        Assert.Equal([StoryEditField.ServiceType], changed);
+        Assert.Equal(ServiceTypeB, story.ServiceTypeId);
+        var edited = Assert.Single(project.PullActivity());
+        Assert.Equal(StoryActivityKind.Edited, edited.Kind);
+        Assert.Equal(2, project.Version);
+    }
+
+    [Fact]
+    public void AMissingServiceTypeKeepsTheSavedOne()
+    {
+        var project = Create();
+        var story = StoryOf(project, "Talleres con el cliente");
+
+        var changed = project.EditStory(story.Id, null, Edit(title: "Talleres de descubrimiento", epicId: story.EpicId, serviceTypeId: null), Walter, Later);
+
+        Assert.Equal([StoryEditField.Title], changed);
+        Assert.Equal(ServiceTypeA, story.ServiceTypeId);
+    }
+
+    [Fact]
+    public void AnotherServiceTypeOnAQuotedStoryIsFromQuotedScope()
+    {
+        var project = Create();
+        var typed = StoryOf(project, "Talleres con el cliente");
+        var completed = StoryOf(project, "Capacitación");
+        project.EditStory(completed.Id, null, Edit(title: completed.Title, epicId: completed.EpicId, serviceTypeId: ServiceTypeA), Walter, Later);
+        project.PullActivity();
+        var version = project.Version;
+
+        foreach (var story in new[] { typed, completed })
+        {
+            var failure = Assert.Throws<ProjectsDomainException>(
+                () => project.EditStory(story.Id, null, Edit(title: "Otro título", epicId: story.EpicId, serviceTypeId: ServiceTypeB), Walter, Later.AddHours(1)));
+
+            Assert.Equal("projects.story.from_quoted_scope", failure.Code);
+            Assert.Equal(["ServiceTypeId"], failure.FieldErrors.Keys);
+            Assert.NotEqual("Otro título", story.Title);
+            Assert.Equal(ServiceTypeA, story.ServiceTypeId);
+        }
+
+        Assert.Equal(version, project.Version);
+        Assert.Empty(project.PullActivity());
+    }
+
+    [Fact]
+    public void TheSameServiceTypeOnAQuotedStoryIsNotAChange()
+    {
+        var project = Create();
+        project.PullActivity();
+        var story = StoryOf(project, "Talleres con el cliente");
+
+        var changed = project.EditStory(story.Id, null, Edit(title: story.Title, epicId: story.EpicId, serviceTypeId: ServiceTypeA), Walter, Later);
+
+        Assert.Empty(changed);
+        Assert.Empty(project.PullActivity());
+        Assert.Equal(1, project.Version);
+    }
+
+    [Fact]
+    public void AnAddedStoryCanChangeItsServiceType()
+    {
+        var project = Create();
+        var added = project.AddStory("Integración con la pasarela de pagos", null, ServiceTypeA, Walter, Later);
+        project.PullActivity();
+
+        var changed = project.EditStory(added.Id, null, Edit(title: added.Title, epicId: added.EpicId, serviceTypeId: ServiceTypeB), Walter, Later.AddHours(1));
+
+        Assert.Equal([StoryEditField.ServiceType], changed);
+        Assert.Equal(ServiceTypeB, added.ServiceTypeId);
     }
 
     [Fact]

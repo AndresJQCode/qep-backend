@@ -46,6 +46,17 @@ public static class PurchaseOrderEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // Tarjeta 617: lleva un producto propio al borrador más reciente de quien llama para un proveedor (o crea uno) y suma la cantidad
+        // si ya está. Ruta literal antes de /{orderId:guid}. Sin If-Match: quien llama no ha visto ese borrador, y nunca responde 412.
+        // 200 siempre, también cuando crea la orden (`created`).
+        group.MapPost("/draft-lines", AddDraftLineAsync)
+            .RequireAuthorization(PurchasesPermissions.OrderManage)
+            .Accepts<AddDraftLineRequest>("application/json")
+            .Produces<DraftLineDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         group.MapGet("/{orderId:guid}", GetOrderAsync)
             .RequireAuthorization(PurchasesPermissions.OrderRead)
             .Produces<PurchaseOrderDetailDto>()
@@ -85,6 +96,19 @@ public static class PurchaseOrderEndpoints
         group.MapPost("/{orderId:guid}/confirm", ConfirmOrderAsync)
             .RequireAuthorization(PurchasesPermissions.OrderManage)
             .Accepts<ConfirmPurchaseOrderRequest>("application/json")
+            .Produces<PurchaseOrderDetailDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        // Tarjeta 613: vincular una línea de una orden confirmada por el mayorista con un producto propio (uno solo de variantId o
+        // newProduct, que se crea en el momento). Con If-Match: 409 already_linked antes que el 412, y 200 con el detalle.
+        group.MapPost("/{orderId:guid}/lines/{lineId:guid}/link", LinkOrderLineAsync)
+            .RequireAuthorization(PurchasesPermissions.OrderManage)
+            .Accepts<LinkPurchaseOrderLineRequest>("application/json")
             .Produces<PurchaseOrderDetailDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
@@ -151,6 +175,11 @@ public static class PurchaseOrderEndpoints
 
         return endpoints;
     }
+
+    private static async Task<IResult> AddDraftLineAsync(
+        Guid tenantId, AddDraftLineRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new AddDraftLineCommand(tenantId, request.SupplierId, request.VariantId, request.Quantity), cancellationToken));
 
     private static async Task<IResult> GetSettingsAsync(Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(new GetPurchasesSettingsQuery(tenantId), cancellationToken));
@@ -307,6 +336,22 @@ public static class PurchaseOrderEndpoints
         var version = RequireVersion(httpContext);
         var order = await dispatcher.SendAsync(
             new ConfirmPurchaseOrderCommand(tenantId, orderId, version, request.Lines), cancellationToken);
+
+        return Results.Ok(order);
+    }
+
+    private static async Task<IResult> LinkOrderLineAsync(
+        Guid tenantId,
+        Guid orderId,
+        Guid lineId,
+        LinkPurchaseOrderLineRequest request,
+        HttpContext httpContext,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken)
+    {
+        var version = RequireVersion(httpContext);
+        var order = await dispatcher.SendAsync(
+            LinkPurchaseOrderLineCommand.From(tenantId, orderId, lineId, version, request), cancellationToken);
 
         return Results.Ok(order);
     }

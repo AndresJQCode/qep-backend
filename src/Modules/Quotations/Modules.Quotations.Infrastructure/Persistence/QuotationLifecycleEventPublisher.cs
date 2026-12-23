@@ -15,6 +15,7 @@ namespace Modules.Quotations.Infrastructure.Persistence;
 internal sealed class QuotationLifecycleEventPublisher(QuotationsDbContext dbContext) : IQuotationLifecycleEventPublisher
 {
     internal const string SentEventName = "quotations.quotation.sent.v1";
+    internal const string DeletedEventName = "quotations.quotation.deleted.v1";
     internal const string ConvertedEventName = "quotations.quotation.converted.v1";
     internal const string OrderCreatedEventName = "quotations.order.created.v1";
     internal const string OrderCancelledEventName = "quotations.order.cancelled.v1";
@@ -33,6 +34,13 @@ internal sealed class QuotationLifecycleEventPublisher(QuotationsDbContext dbCon
         Add(SentEventName, quotation.Id.Value, new SentPayload(
             quotation.TenantId, quotation.Id.Value, quotation.QuotationNumber, quotation.ClientId, quotation.AdvisorId.Value,
             quotation.Total, quotation.Currency, occurredAt), occurredAt);
+    }
+
+    public void PublishDeleted(Quotation quotation, DateTimeOffset occurredAt)
+    {
+        ArgumentNullException.ThrowIfNull(quotation);
+        Add(DeletedEventName, quotation.Id.Value, new DeletedPayload(
+            quotation.TenantId, quotation.Id.Value, occurredAt), occurredAt);
     }
 
     public void PublishConverted(Quotation quotation, Order order, DateTimeOffset occurredAt)
@@ -192,6 +200,8 @@ internal sealed class QuotationLifecycleEventPublisher(QuotationsDbContext dbCon
     private sealed record SentPayload(
         Guid tenantId, Guid quotationId, string quotationNumber, Guid clientId, Guid advisorMemberId,
         decimal total, string currency, DateTimeOffset occurredAt);
+
+    private sealed record DeletedPayload(Guid tenantId, Guid quotationId, DateTimeOffset occurredAt);
 
     private sealed record ConvertedPayload(
         Guid tenantId, Guid quotationId, string quotationNumber, Guid clientId, Guid advisorMemberId,

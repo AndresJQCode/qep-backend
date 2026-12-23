@@ -24,6 +24,12 @@ public sealed record PurchaseOrderLinkedDto(string OrderNumber);
 /// </summary>
 public sealed record PurchaseOrderChangesDto(int ChangedLines, int AddedLines, int RejectedLines, int CreatedProducts);
 
+/// <summary>
+/// Tarjeta 613: el producto propio de una línea, con el código y el nombre <b>de hoy</b> del catálogo (no la foto que guardó la
+/// línea). No es <see cref="OwnProductDto"/>: una línea nunca está pendiente de crear, así que no trae <c>pending</c>.
+/// </summary>
+public sealed record PurchaseOrderLineOwnProductDto(Guid VariantId, string Code, string Name);
+
 /// <summary>Los dos modos de una orden (D-10), por nombre en el JSON.</summary>
 public static class PurchaseOrderModes
 {
@@ -71,7 +77,14 @@ public sealed record PurchaseOrderLineDto(
     /// multiplicar ni conocer la cuenta. Null en una línea externa (su costo es sin IVA) y en una sin precio.
     /// </summary>
     decimal? UnitPriceWithTax = null,
-    decimal? Total = null);
+    decimal? Total = null,
+    /// <summary>
+    /// Tarjeta 613: el producto propio de la línea con su código y nombre actuales, o <c>null</c> si no tiene o ya no existe.
+    /// BFF: <b><c>ownProduct</c> nulo sólo se lee como «por vincular» en una orden confirmada y en una línea no rechazada</b>; en un
+    /// borrador o una enviada todavía no hay nada que vincular en la orden, y una línea rechazada no se compra. La pantalla no
+    /// decide «por vincular» por esto: lo cuenta el backend en <c>unlinkedLineCount</c>.
+    /// </summary>
+    PurchaseOrderLineOwnProductDto? OwnProduct = null);
 
 /// <summary>
 /// Subtotal sin IVA, IVA y total, ya redondeados por línea (<c>PurchaseOrderMath</c>): la pantalla no suma.
@@ -145,7 +158,19 @@ public sealed record PurchaseOrderDetailDto(
     /// retenciones. BFF: el formulario no tiene que sacarlos de las cifras de <c>totals</c>.
     /// </summary>
     PurchaseOrderFreightDto? Freight = null,
-    IReadOnlyList<PurchaseOrderWithholdingDto>? Withholdings = null);
+    IReadOnlyList<PurchaseOrderWithholdingDto>? Withholdings = null,
+    /// <summary>
+    /// Tarjeta 613: cuántas líneas están por vincular (confirmadas y sin producto propio; <b>líneas, no productos</b>: dos líneas del
+    /// mismo producto suman 2 y se resuelven juntas). 0 si no hay o si no aplica. BFF: el conteo lo da el backend porque la pantalla
+    /// no ve el catálogo para saber si el producto de una línea todavía existe.
+    /// </summary>
+    int UnlinkedLineCount = 0,
+    /// <summary>
+    /// Tarjeta 613: por qué no se ofrece «Recibir» (<see cref="Modules.Purchases.Domain.PurchaseOrderReceiveBlockedReason"/> por su
+    /// nombre) o <c>null</c>. Depende sólo de las líneas, también lo ve quien no puede gestionar (la pantalla muestra el estado sin
+    /// botones); con el WMS recibiendo y todo vinculado es <c>null</c> y <c>receive</c> sigue sin ofrecerse, como antes.
+    /// </summary>
+    string? ReceiveBlockedReason = null);
 
 /// <summary>
 /// <c>Status</c> (<c>Sent</c>, <c>Failed</c> o <c>NoRecipient</c>), <c>To</c> y <c>At</c> son del último intento y llegan nulos
@@ -244,6 +269,12 @@ public sealed record PurchaseOrderWriteRequest(
     IReadOnlyList<PurchaseOrderLineInput> Lines,
     PurchaseOrderFreightInput? Freight = null,
     IReadOnlyList<PurchaseOrderWithholdingInput>? Withholdings = null);
+
+/// <summary>
+/// El cuerpo de <c>POST /{orderId}/lines/{lineId}/link</c> (tarjeta 613): uno solo de <c>VariantId</c> (un producto propio) o
+/// <c>NewProduct</c> (uno que se crea en el momento).
+/// </summary>
+public sealed record LinkPurchaseOrderLineRequest(Guid? VariantId, NewSupplierProductRequest? NewProduct);
 
 /// <summary>Lo que el proveedor confirmó para una línea. Cantidad 0 la rechaza; el costo va igual (D-9).</summary>
 public sealed record PurchaseOrderLineConfirmationInput(Guid LineId, decimal ConfirmedQuantity, decimal ConfirmedUnitCost);

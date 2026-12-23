@@ -22,8 +22,20 @@ public sealed class OrdersReportSourceTests
         foreach (var filter in Enum.GetValues<OrderSourceFilter>())
         {
             var orders = OrdersReportSource.MapSource(filter);
-            var margin = MarginReportSource.MapSource(filter);
-            Assert.Equal(orders, margin);
+            if (filter == OrderSourceFilter.Project)
+            {
+                // El margen no acepta Project (spec 666, D-9): el validador lo rechaza y el mapeo lanza.
+                Assert.Throws<ArgumentOutOfRangeException>(() => MarginReportSource.MapSource(filter));
+                continue;
+            }
+
+            Assert.Equal(orders, MarginReportSource.MapSource(filter));
         }
+    }
+
+    [Fact]
+    public void ProjectIsNotAnOrderSource()
+    {
+        Assert.Null(OrdersReportSource.MapSource(OrderSourceFilter.Project));
     }
 }

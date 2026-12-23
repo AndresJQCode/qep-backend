@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using Npgsql;
 using static Modules.Reporting.IntegrationTests.ReportingApiHarness;
 
 namespace Modules.Reporting.IntegrationTests;
@@ -36,6 +37,38 @@ public sealed class QuotationsReportApiTests
         Assert.Equal(tenant.OwnerEmail, item.AdvisorName);
         Assert.Equal("COP", item.Currency);
         Assert.Equal(quotation.Total, item.Total);
+    }
+
+    // Tarjeta 604: una cotización eliminada no sale en la lista ni en el total del resumen. Se marca por SQL (la ruta de eliminar es de
+    // Quotations); el estado queda en Sent, que el informe sí trae, para que sólo `deleted_at` la saque.
+    [Fact]
+    public async Task ADeletedQuotationIsNotReported()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        var tenant = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var client = tenant.Client;
+        var customer = await CreateActiveCustomerAsync(client, tenant.TenantId);
+        var productId = await CreateProductAsync(client, tenant.TenantId);
+        var live = await CreateSentQuotationAsync(client, factory, tenant.TenantId, customer.Id, productId);
+        var deleted = await CreateSentQuotationAsync(client, factory, tenant.TenantId, customer.Id, productId);
+        await using (var connection = new NpgsqlConnection(database.GetConnectionString()))
+        {
+            await connection.OpenAsync(TestContext.Current.CancellationToken);
+            await using var update = new NpgsqlCommand(
+                "UPDATE quotations.quotations SET deleted_at = now() WHERE id = @id", connection);
+            update.Parameters.AddWithValue("id", deleted.Id);
+            Assert.Equal(1, await update.ExecuteNonQueryAsync(TestContext.Current.CancellationToken));
+        }
+
+        var page = await client.GetFromJsonAsync<ReportPageDto<QuotationsReportItem>>(
+            $"{ReportsUrl(tenant.TenantId)}/quotations", TestContext.Current.CancellationToken);
+        var summary = await client.GetFromJsonAsync<QuotationsReportSummary>(
+            $"{ReportsUrl(tenant.TenantId)}/quotations/summary", TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, page?.Total);
+        Assert.Equal(live.Id, Assert.Single(page!.Items).QuotationId);
+        Assert.Equal(1, summary?.QuotationCount);
     }
 
     [Fact]

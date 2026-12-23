@@ -21,19 +21,6 @@ public sealed class ProjectsCustomerReferencesApiTests
     private static readonly Guid Tenant = Guid.Parse(TenantId);
     private static readonly TimeSpan NoAnswerWindow = TimeSpan.FromMilliseconds(500);
 
-    private static async Task<(NpgsqlConnection Connection, NpgsqlTransaction Transaction)> HoldExclusiveAsync(
-        string connectionString, Guid tenantId, Guid customerId)
-    {
-        var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(TestContext.Current.CancellationToken);
-        var transaction = await connection.BeginTransactionAsync(TestContext.Current.CancellationToken);
-        await using var command = new NpgsqlCommand(
-            "SELECT pg_advisory_xact_lock(hashtextextended(@key, 0))", connection, transaction);
-        command.Parameters.AddWithValue("key", CustomerReferenceLock.KeyFor(tenantId, customerId));
-        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
-        return (connection, transaction);
-    }
-
     private static async Task DeleteCustomerAndCommitAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, Guid customerId)
     {
@@ -94,17 +81,6 @@ public sealed class ProjectsCustomerReferencesApiTests
         Assert.Equal(0, await ProjectsOfCustomerAsync(connectionString, customerId));
     }
 
-    /// <summary>Manda la fusión real (<c>POST …/customers/{id}/merge</c>) con la versión de su vista previa.</summary>
-    private static async Task<Task<HttpResponseMessage>> SendMergeAsync(HttpClient client, Guid survivor, Guid merged)
-    {
-        var customersUrl = $"/api/v1/tenants/{TenantId}/customers/{survivor}";
-        using var preview = await SendAsync(client, HttpMethod.Get, $"{customersUrl}/merge-preview?mergedCustomerIds={merged}");
-        Assert.True(preview.StatusCode == HttpStatusCode.OK, $"{(int)preview.StatusCode}: {await BodyAsync(preview)}");
-        var version = JsonDocument.Parse(await BodyAsync(preview)).RootElement.GetProperty("survivor").GetProperty("version").GetInt64();
-        return SendAsync(
-            client, HttpMethod.Post, $"{customersUrl}/merge", new { mergedCustomerIds = new[] { merged } }, ifMatch: $"\"{version}\"");
-    }
-
     // La fusión no borra al fusionado: lo deja inactivo. El alta pasó su comprobación previa con el cliente todavía activo y espera detrás de
     // la fusión; al despertar tiene que ver que ya no puede apuntar a él (CA-1).
     [Fact]
@@ -124,7 +100,7 @@ public sealed class ProjectsCustomerReferencesApiTests
         await using var _c = connection;
         await using var _t = transaction;
 
-        var merge = await SendMergeAsync(customers, survivorId, mergedId);
+        var merge = await CustomerMergeRequest.SendAsync(customers, Tenant, survivorId, mergedId);
         await AdvisoryLockQueue.WaitAsync(connectionString, CustomerReferenceLock.KeyFor(Tenant, mergedId), 1, merge);
         var post = CreateBlankProjectAsync(
             manager, BlankBody(mergedId, members.Worker.MembershipId), "projects_create_blank_customer_merged.json");
@@ -162,7 +138,7 @@ public sealed class ProjectsCustomerReferencesApiTests
         await using var _c = connection;
         await using var _t = transaction;
 
-        var merge = await SendMergeAsync(customers, survivorId, setup.CustomerId);
+        var merge = await CustomerMergeRequest.SendAsync(customers, Tenant, survivorId, setup.CustomerId);
         await AdvisoryLockQueue.WaitAsync(connectionString, CustomerReferenceLock.KeyFor(Tenant, setup.CustomerId), 1, merge);
         var post = SendAsync(manager, HttpMethod.Post, $"{ProjectsUrl()}/from-quotation", body);
         await AdvisoryLockQueue.WaitAsync(connectionString, CustomerReferenceLock.KeyFor(Tenant, setup.CustomerId), 2, post);

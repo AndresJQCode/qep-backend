@@ -269,7 +269,7 @@ internal static class InvoiceBatchViews
     {
         Invoice[] orderInvoices =
             [.. items.Select(item => InvoiceAtProviderOf(item, linked)).OfType<Invoice>().DistinctBy(invoice => invoice.Id)];
-        Guid[] orderIds = [.. orderInvoices.Select(invoice => invoice.OrderId).Distinct()];
+        Guid[] orderIds = [.. orderInvoices.Select(invoice => invoice.OrderId).OfType<Guid>().Distinct()];
         var byOrder = (await invoices.ListFreightAsync(tenantId, orderIds, cancellationToken)).ToLookup(freight => freight.OrderId);
         var freights = new Dictionary<Guid, Invoice>();
         foreach (var invoice in orderInvoices)
