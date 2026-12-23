@@ -46,6 +46,9 @@ public static class ProjectsInfrastructureExtensions
         services.AddScoped<TimerRunningLongStore>();
         services.AddScoped<TimerRunningLongEventPublisher>();
 
+        // Spec 2026-12-23 (tarjeta 659): si la página pública de la prefactura ya existe; la lee el adaptador de la dirección.
+        services.AddOptions<ProjectsPreInvoiceOptions>().Bind(configuration.GetSection(ProjectsPreInvoiceOptions.SectionName));
+
         // Retención de usuarios: no se borra a quien es responsable o dejó actividad (retención de usuarios, IUserReferenceProbe).
         services.AddScoped<IUserReferenceProbe, ProjectsUserReferenceProbe>();
 

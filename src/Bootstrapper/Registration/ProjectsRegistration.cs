@@ -254,6 +254,9 @@ internal static class ProjectsRegistration
         services.AddScoped<Modules.Projects.Application.IProjectsBillingPlanSource, ProjectsBillingPlanSource>();
         // Spec 2026-12-23 (tarjeta 650): la empresa que factura y sus cuentas; el adaptador no decide nada.
         services.AddScoped<Modules.Projects.Application.IProjectsCompanyLookup, ProjectsCompanyLookup>();
+        // Spec 2026-12-23 (tarjeta 659): el correo de la prefactura y la dirección de su página, sobre Notifications.
+        services.AddScoped<Modules.Projects.Application.IProjectPreInvoiceEmail, ProjectPreInvoiceEmailSender>();
+        services.AddScoped<Modules.Projects.Application.IProjectPreInvoiceUrls, ProjectPreInvoiceUrls>();
         return services;
     }
 
