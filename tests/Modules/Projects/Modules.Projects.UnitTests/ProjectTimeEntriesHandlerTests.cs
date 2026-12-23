@@ -4,8 +4,8 @@ using Modules.Projects.Domain;
 
 namespace Modules.Projects.UnitTests;
 
-/// <summary>Spec 2026-12-20 (cronÃ³metro y registro de tiempo), paso 8: listar, registrar, editar y borrar un registro. El dueÃ±o, la pausa, la
-/// fecha del tenant, la auditorÃ­a y <c>canEdit</c>, con los puertos como dobles. La lista se compone con el compositor de verdad.</summary>
+/// <summary>Spec 2026-12-20 (cronómetro y registro de tiempo), paso 8: listar, registrar, editar y borrar un registro. El dueño, la pausa, la
+/// fecha del tenant, la auditoría y <c>canEdit</c>, con los puertos como dobles. La lista se compone con el compositor de verdad.</summary>
 public sealed class ProjectTimeEntriesHandlerTests
 {
     private static readonly Guid Tenant = Guid.Parse("01900000-0000-7000-8000-0000000000f1");
@@ -27,7 +27,7 @@ public sealed class ProjectTimeEntriesHandlerTests
     public ProjectTimeEntriesHandlerTests()
     {
         _members.Names[Walter] = "Walter Trabajador";
-        _members.Names[Lina] = "Lina LÃ­der";
+        _members.Names[Lina] = "Lina Líder";
         _members.Names[Ada] = "Ada Asesora";
     }
 
@@ -63,7 +63,7 @@ public sealed class ProjectTimeEntriesHandlerTests
 
     private TimeEntry StoredEntry(Project project, Guid memberId, int minutes = 90, int storyIndex = 0, DateOnly? date = null)
     {
-        // Se crea antes de pausar o sin pausa: un registro viejo de un proyecto que se pausÃ³ despuÃ©s.
+        // Se crea antes de pausar o sin pausa: un registro viejo de un proyecto que se pausó después.
         var wasPaused = project.Status == ProjectStatus.Paused;
         if (wasPaused)
         {
@@ -80,7 +80,7 @@ public sealed class ProjectTimeEntriesHandlerTests
         return entry;
     }
 
-    /// <summary>Un registro del cronÃ³metro de 1500 minutos (25 horas) de <paramref name="memberId"/>, fechado <c>Yesterday</c>.</summary>
+    /// <summary>Un registro del cronómetro de 1500 minutos (25 horas) de <paramref name="memberId"/>, fechado <c>Yesterday</c>.</summary>
     private TimeEntry StoredTimerEntry(Project project, Guid memberId)
     {
         var timer = project.StartTimer(project.Stories[0].Id, memberId, Now.AddMinutes(-1500));
@@ -397,7 +397,7 @@ public sealed class ProjectTimeEntriesHandlerTests
         var list = await ListHandler(Walter, Work).HandleAsync(
             new ListStoryTimeEntriesQuery(Tenant, project.Id, project.Stories[0].Id), CancellationToken.None);
 
-        Assert.Equal(["Lina LÃ­der", "Walter Trabajador"], list.Items.Select(item => item.MemberName));
+        Assert.Equal(["Lina Líder", "Walter Trabajador"], list.Items.Select(item => item.MemberName));
         Assert.Equal(120, list.TotalMinutes);
     }
 
