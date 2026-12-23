@@ -104,4 +104,40 @@ public sealed class ReplaceProjectRolesValidatorTests
 
         Assert.True(Validator.Validate(request).IsValid);
     }
+
+    // El catálogo tiene tres monedas: con más tarifas que eso no hay nada que revisar fila por fila, así que sale un solo error y no uno por fila.
+    [Theory]
+    [InlineData(4)]
+    [InlineData(5_000)]
+    public void MoreRatesThanTheCatalogIsOneErrorOnRatesAndNoRowIsChecked(int count)
+    {
+        var request = new ReplaceProjectRolesRequest(
+            [Row(rates: [.. Enumerable.Range(0, count).Select(_ => (RoleRateRequest?)Rate("XXX", -1m))])]);
+
+        var error = Assert.Single(Validator.Validate(request).Errors);
+
+        Assert.Equal(("Roles[0].Rates", "Puedes guardar hasta 3 tarifas por rol."), (error.PropertyName, error.ErrorMessage));
+    }
+
+    [Theory]
+    [InlineData(101)]
+    [InlineData(5_000)]
+    public void MoreRolesThanTheCapIsOneErrorOnRolesAndNoRowIsChecked(int count)
+    {
+        var request = new ReplaceProjectRolesRequest(
+            [.. Enumerable.Range(0, count).Select(_ => (ProjectRoleRequest?)Row(name: " ", rate: null))]);
+
+        var error = Assert.Single(Validator.Validate(request).Errors);
+
+        Assert.Equal(("Roles", "Puedes guardar hasta 100 roles."), (error.PropertyName, error.ErrorMessage));
+    }
+
+    [Fact]
+    public void ARoleListAtTheCapWithEveryCurrencyIsValid()
+    {
+        var request = new ReplaceProjectRolesRequest(
+            [.. Enumerable.Range(0, 100).Select(index => (ProjectRoleRequest?)Row(name: $"Rol {index}", rates: [Rate("COP", 1m), Rate("USD"), Rate("EUR")]))]);
+
+        Assert.True(Validator.Validate(request).IsValid);
+    }
 }

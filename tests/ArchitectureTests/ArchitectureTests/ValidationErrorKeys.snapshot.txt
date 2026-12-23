@@ -1153,7 +1153,7 @@ Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules |
 Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules | id
 Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules | name
 Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules | rates
-Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules | rates[]
+Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules | rates
 Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules | rates[]
 Modules.Projects.Application.ReplaceProjectTeamValidator | . | members
 Modules.Projects.Application.ReplaceProjectTeamValidator | . | members

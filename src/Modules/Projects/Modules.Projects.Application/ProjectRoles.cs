@@ -18,7 +18,13 @@ public sealed class ReplaceProjectRolesValidator : AbstractValidator<ReplaceProj
 {
     public ReplaceProjectRolesValidator()
     {
-        RuleFor(request => request.Roles).NotNull();
+        // Los dos topes van antes de las reglas por fila: sin ellos, una lista enorme paga una validación y un mapa errors por fila. El mensaje
+        // de roles es el mismo que da ProjectRoleCatalog, que sigue siendo la red del dominio.
+        RuleFor(request => request.Roles)
+            .NotNull()
+            .Must(roles => roles!.Count <= ProjectRoleCatalog.MaxRoles)
+            .WithMessage($"Puedes guardar hasta {ProjectRoleCatalog.MaxRoles} roles.")
+            .When(request => request.Roles is not null, ApplyConditionTo.CurrentValidator);
         RuleForEach(request => request.Roles)
             .NotNull()
             .ChildRules(role =>
@@ -40,7 +46,10 @@ public sealed class ReplaceProjectRolesValidator : AbstractValidator<ReplaceProj
                     .Must(rate => decimal.Round(rate!.Value, 2) == rate).WithMessage("La tarifa admite hasta dos decimales.")
                     .When(item => item!.Rates is null);
                 role.RuleFor(item => item!.Rates)
+                    .Cascade(CascadeMode.Stop)
                     .NotEmpty().WithMessage("Escribe al menos una tarifa.")
+                    .Must(rates => rates!.Count <= Currencies.All.Count)
+                    .WithMessage($"Puedes guardar hasta {Currencies.All.Count} tarifas por rol.")
                     .When(item => item!.Rates is not null);
                 role.RuleForEach(item => item!.Rates)
                     .NotNull()
@@ -54,29 +63,33 @@ public sealed class ReplaceProjectRolesValidator : AbstractValidator<ReplaceProj
                             .GreaterThanOrEqualTo(0m).WithMessage("La tarifa no puede ser negativa.")
                             .LessThanOrEqualTo(ProjectRole.MaxHourlyRate).WithMessage("La tarifa es demasiado alta.")
                             .Must(value => decimal.Round(value!.Value, 2) == value).WithMessage("La tarifa admite hasta dos decimales.");
-                    });
-                // Una moneda repetida marca la segunda fila, con el campo que el formulario tiene. Va aparte para ver la lista entera.
-                role.RuleForEach(item => item!.Rates)
-                    .Custom((rate, context) =>
+                    })
+                    .When(item => RatesWithinTheLimit(item!));
+                // Una moneda repetida marca la segunda fila, con el campo que el formulario tiene. Una sola pasada sobre la lista entera.
+                role.RuleFor(item => item!.Rates)
+                    .Custom((rates, context) =>
                     {
-                        var owner = context.InstanceToValidate;
-                        var code = rate?.Currency?.Trim().ToUpperInvariant();
-                        if (code is null || !Currencies.IsSupported(code))
+                        var seen = new HashSet<string>(StringComparer.Ordinal);
+                        for (var index = 0; index < rates!.Count; index++)
                         {
-                            return;
+                            var code = rates[index]?.Currency?.Trim().ToUpperInvariant();
+                            if (code is not null && Currencies.IsSupported(code) && !seen.Add(code))
+                            {
+                                context.AddFailure($"Rates[{index}].Currency", "Esa moneda ya tiene una tarifa.");
+                            }
                         }
-
-                        var repeated = owner!.Rates!
-                            .TakeWhile(previous => !ReferenceEquals(previous, rate))
-                            .Any(previous => previous?.Currency?.Trim().ToUpperInvariant() == code);
-                        if (repeated)
-                        {
-                            context.AddFailure("Currency", "Esa moneda ya tiene una tarifa.");
-                        }
-                    });
+                    })
+                    .When(item => item!.Rates is not null && RatesWithinTheLimit(item));
                 role.RuleFor(item => item!.Archived).NotNull();
-            });
+            })
+            .When(WithinTheLimit);
     }
+
+    private static bool WithinTheLimit(ReplaceProjectRolesRequest request) =>
+        request.Roles is null || request.Roles.Count <= ProjectRoleCatalog.MaxRoles;
+
+    private static bool RatesWithinTheLimit(ProjectRoleRequest role) =>
+        role.Rates is null || role.Rates.Count <= Currencies.All.Count;
 }
 
 /// <summary>La lista de roles del tenant, en el orden guardado y con los archivados. Sin <c>projects.manage</c> la tarifa sale <c>null</c>.</summary>
