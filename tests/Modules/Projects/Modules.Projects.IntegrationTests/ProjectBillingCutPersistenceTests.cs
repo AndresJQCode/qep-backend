@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
@@ -56,6 +57,133 @@ public sealed class ProjectBillingCutPersistenceTests
         ScalarAsync(
             connectionString,
             $"SELECT handled_through::text FROM projects.project_billing_cuts WHERE project_id = '{projectId}' AND tenant_id = '{TenantId}'");
+
+    private static readonly DateOnly CutOn = new(2027, 2, 28);
+
+    private static async Task<TimeEntry> LogAsync(QepApiFactory factory, Project project, DateOnly date, bool billable = true)
+    {
+        var today = new DateOnly(2027, 3, 1);
+        var entry = project.LogTime(project.Stories[0].Id, Walter, new TimeEntryValues(date, 60, null), today, RunAt);
+        if (!billable)
+        {
+            project.SetTimeEntryBillable(entry, false, null, RunAt);
+        }
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<ITimeEntryRepository>().Add(entry);
+        await scope.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(Ct);
+        return entry;
+    }
+
+    // Sin petición HTTP, como en el proceso: un scope propio, el proyecto recién cargado y el escritor de verdad.
+    private static async Task<bool> CreateCutDraftAsync(QepApiFactory factory, Guid projectId, DateOnly cutOn)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var project = await scope.ServiceProvider.GetRequiredService<IProjectRepository>().FindAsync(Tenant, projectId, Ct);
+        Assert.NotNull(project);
+        var due = new ProjectDueCut(projectId, project.Name, "COP", cutOn, new DateOnly(cutOn.Year, cutOn.Month, 1));
+        return await scope.ServiceProvider.GetRequiredService<ProjectChargeWriter>()
+            .CreateCutDraftAsync(Tenant, project, due, RunAt, Ct);
+    }
+
+    private static async Task<IReadOnlyList<ProjectCharge>> ChargesOfAsync(QepApiFactory factory, Guid projectId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<IProjectChargeRepository>().ListByProjectAsync(Tenant, projectId, Ct);
+    }
+
+    private static Task<string?> CountAuditAndEventsAsync(string connectionString) =>
+        ScalarAsync(
+            connectionString,
+            """
+            SELECT (SELECT count(*) FROM audit.entries WHERE action = 'projects.charge.created')::text || '|'
+                || (SELECT count(*) FROM platform.outbox_messages WHERE event_name = 'projects.billing-cut.ready.v1')::text
+            """);
+
+    [Fact]
+    public async Task ACutClaimsItsHoursWithItsAuditAndItsEvent()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var project = await SaveNewProjectAsync(factory);
+        var onCutDay = await LogAsync(factory, project, CutOn);
+        var nextDay = await LogAsync(factory, project, CutOn.AddDays(1));
+
+        Assert.True(await CreateCutDraftAsync(factory, project.Id, CutOn));
+
+        var charge = Assert.Single(await ChargesOfAsync(factory, project.Id));
+        Assert.Equal((ProjectChargeKind.Executed, ProjectChargeStatus.Draft), (charge.Kind, charge.Status));
+        Assert.Equal((new DateOnly(2027, 2, 1), CutOn), (charge.PeriodFrom!.Value, charge.PeriodTo!.Value));
+        Assert.Equal("COP", charge.Currency);
+        Assert.Null(charge.CreatedByMemberId);
+        var connectionString = database.GetConnectionString();
+        Task<string?> ClaimOfAsync(Guid entryId) =>
+            ScalarAsync(
+                connectionString,
+                $"SELECT coalesce(charge_id::text, 'free') || '|' || version::text FROM projects.project_time_entries WHERE id = '{entryId}'");
+        Assert.Equal($"{charge.Id}|2", await ClaimOfAsync(onCutDay.Id));
+        Assert.Equal("free|1", await ClaimOfAsync(nextDay.Id));
+        Assert.Equal(
+            $"charge|{charge.Id}|{Guid.Empty}|System|success",
+            await ScalarAsync(
+                connectionString,
+                "SELECT resource_type || '|' || resource_id || '|' || actor_id::text || '|' || actor_type || '|' || outcome FROM audit.entries WHERE action = 'projects.charge.created'"));
+        Assert.Equal("1|1", await CountAuditAndEventsAsync(connectionString));
+        Assert.Equal(
+            charge.Id.ToString("D"),
+            await ScalarAsync(connectionString, "SELECT correlation_id FROM platform.outbox_messages WHERE event_name = 'projects.billing-cut.ready.v1'"));
+        using var document = JsonDocument.Parse((await ScalarAsync(
+            connectionString, "SELECT payload::text FROM platform.outbox_messages WHERE event_name = 'projects.billing-cut.ready.v1'"))!);
+        var payload = document.RootElement;
+        Assert.Equal(
+            ["chargeId", "cutOn", "occurredAt", "projectId", "projectName", "tenantId"],
+            payload.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(Tenant, payload.GetProperty("tenantId").GetGuid());
+        Assert.Equal(project.Id, payload.GetProperty("projectId").GetGuid());
+        Assert.Equal("Portal de pacientes", payload.GetProperty("projectName").GetString());
+        Assert.Equal(charge.Id, payload.GetProperty("chargeId").GetGuid());
+        Assert.Equal("2027-02-28", payload.GetProperty("cutOn").GetString());
+        Assert.Equal(RunAt, payload.GetProperty("occurredAt").GetDateTimeOffset());
+        Assert.Equal("2027-02-28", await MarkOfAsync(connectionString, project.Id));
+    }
+
+    [Theory]
+    [InlineData("no hours")]
+    [InlineData("only non billable hours")]
+    [InlineData("open draft")]
+    public async Task ACutWithNothingToDraftIsHandledAndTheNumberReturns(string scenario)
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var project = await SaveNewProjectAsync(factory);
+        var other = await SaveNewProjectAsync(factory);
+        var january = new DateOnly(2027, 1, 31);
+        if (scenario == "only non billable hours")
+        {
+            await LogAsync(factory, project, CutOn, billable: false);
+        }
+        else if (scenario == "open draft")
+        {
+            await LogAsync(factory, project, january);
+            Assert.True(await CreateCutDraftAsync(factory, project.Id, january));
+            await LogAsync(factory, project, CutOn);
+        }
+
+        var connectionString = database.GetConnectionString();
+        var charges = await ChargesOfAsync(factory, project.Id);
+        var published = await CountAuditAndEventsAsync(connectionString);
+
+        Assert.False(await CreateCutDraftAsync(factory, project.Id, CutOn));
+
+        Assert.Equal(charges.Select(charge => charge.Id), (await ChargesOfAsync(factory, project.Id)).Select(charge => charge.Id));
+        Assert.Equal(published, await CountAuditAndEventsAsync(connectionString));
+        Assert.Equal("2027-02-28", await MarkOfAsync(connectionString, project.Id));
+        await LogAsync(factory, other, CutOn);
+        Assert.True(await CreateCutDraftAsync(factory, other.Id, CutOn));
+        Assert.Equal(charges.Count + 1, Assert.Single(await ChargesOfAsync(factory, other.Id)).Number);
+    }
 
     [Fact]
     public async Task TheMarkOnlyMovesForward()

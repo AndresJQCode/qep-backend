@@ -18,4 +18,9 @@ public static class ProjectsEventNames
     /// nombrar el proyecto y el hito y Notifications no referencia Projects. Sin montos ni destinatarios: quién tiene
     /// <c>projects.billing.manage</c> lo resuelve quien consume el evento.</summary>
     public const string MilestoneDue = "projects.milestone.due.v1";
+
+    /// <summary>El borrador del corte mensual de un proyecto quedó listo (tarjeta 653). Payload
+    /// <c>{ tenantId, projectId, projectName, chargeId, cutOn, occurredAt }</c>; <c>cutOn</c> es el día del corte (<c>yyyy-MM-dd</c>), igual al
+    /// final del período del borrador, y <c>correlation_id</c> es el id del cobro. Sin montos ni destinatarios.</summary>
+    public const string CutReady = "projects.billing-cut.ready.v1";
 }

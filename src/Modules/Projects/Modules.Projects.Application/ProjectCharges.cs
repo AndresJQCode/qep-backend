@@ -178,6 +178,7 @@ public sealed class ProjectChargeWriter(
     ITimeEntryRepository timeEntries,
     IProjectsAuditPublisher auditPublisher,
     IProjectChargeEventPublisher events,
+    IProjectBillingCutMarks cutMarks,
     ProjectsCaller caller,
     ProjectChargeComposer composer)
 {
@@ -230,14 +231,7 @@ public sealed class ProjectChargeWriter(
 
         var charge = await CreateUnderNumberLockAsync(
             tenantId,
-            async token =>
-            {
-                var open = await charges.FindOpenDraftAsync(tenantId, project.Id, token);
-                var hours = await timeEntries.ListClaimableAsync(tenantId, project.Id, periodTo, token);
-                var claims = await timeEntries.FindChargeStatusesAsync(
-                    tenantId, hours.Where(hour => hour.ChargeId is not null).Select(hour => hour.ChargeId!.Value).Distinct().ToList(), token);
-                return (Open: open, Hours: hours, Claims: claims);
-            },
+            token => ReadDraftSourceAsync(tenantId, project.Id, periodTo, token),
             (number, seen) =>
             {
                 if (seen.Open is { } open)
@@ -251,16 +245,7 @@ public sealed class ProjectChargeWriter(
                         ProjectsErrorCodes.ChargeNothingToBill, "There are no unbilled billable hours up to that date.");
                 }
 
-                var draft = ProjectCharge.StartDraft(
-                    tenantId, project.Id, number, DraftConcept, currency, periodFrom, periodTo, memberId, now);
-                foreach (var hour in seen.Hours)
-                {
-                    ProjectChargeStatus? current =
-                        hour.ChargeId is { } claim && seen.Claims.TryGetValue(claim, out var status) ? status : null;
-                    project.ClaimTimeEntry(hour, draft.Id, current, now);
-                }
-
-                return draft;
+                return StartDraft(tenantId, project, number, currency, periodFrom, periodTo, memberId, seen, now);
             },
             created => auditPublisher.Publish(
                 tenantId,
@@ -275,6 +260,83 @@ public sealed class ProjectChargeWriter(
 
         return charge!.Id;
     }
+
+    /// <summary>
+    /// Crea el borrador del corte mensual, como el sistema y sin ninguna petición (spec 2026-12-23, tarjeta 653): el mismo candado y el mismo
+    /// cuerpo que <see cref="CreateDraftAsync"/>. <b>Ya con el candado</b> marca el corte como atendido y sólo entonces lee el borrador abierto y
+    /// las horas hasta el día del corte. Devuelve <c>false</c> si otra réplica ya lo atendió, si hay un borrador abierto o si no hay horas: suelta
+    /// la transacción sin confirmar (el número y la marca vuelven) y después deja el corte atendido fuera de ella, sin gastar un número. Si nace el
+    /// borrador, la marca, el cobro, las horas reclamadas, la auditoría (actor sistema) y <see cref="ProjectsEventNames.CutReady"/> se confirman
+    /// juntos. No usa <see cref="IExecutionContext"/> ni <see cref="ProjectsCaller"/>: el cobro queda sin autor.
+    /// </summary>
+    internal async Task<bool> CreateCutDraftAsync(
+        Guid tenantId, Project project, ProjectDueCut due, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        ArgumentNullException.ThrowIfNull(due);
+
+        var charge = await CreateUnderNumberLockAsync(
+            tenantId,
+            async token => await cutMarks.TryHandleAsync(tenantId, project.Id, due.CutOn, now, token)
+                ? await ReadDraftSourceAsync(tenantId, project.Id, due.CutOn, token)
+                : null,
+            (number, seen) => seen is null || seen.Open is not null || seen.Hours.Count == 0
+                ? null
+                : StartDraft(tenantId, project, number, due.Currency, due.PeriodFrom, due.CutOn, null, seen, now),
+            created =>
+            {
+                auditPublisher.PublishSystem(
+                    tenantId, ProjectsAuditActions.ChargeCreated, ProjectsAuditActions.Resources.Charge, created.Id.ToString(), DraftFields, now);
+                events.PublishCutReady(tenantId, project.Id, due.ProjectName, created.Id, due.CutOn, now);
+            },
+            cancellationToken);
+        if (charge is not null)
+        {
+            return true;
+        }
+
+        // Fuera de la transacción deshecha: no hace nada si otra réplica ya lo marcó.
+        await cutMarks.TryHandleAsync(tenantId, project.Id, due.CutOn, now, cancellationToken);
+        return false;
+    }
+
+    /// <summary>Lo que un alta de borrador mira ya con el candado del consecutivo: el borrador abierto, las horas reclamables hasta
+    /// <paramref name="through"/> y el estado del cobro que cada una ya tenga.</summary>
+    private async Task<DraftSource> ReadDraftSourceAsync(
+        Guid tenantId, Guid projectId, DateOnly through, CancellationToken cancellationToken)
+    {
+        var open = await charges.FindOpenDraftAsync(tenantId, projectId, cancellationToken);
+        var hours = await timeEntries.ListClaimableAsync(tenantId, projectId, through, cancellationToken);
+        var claims = await timeEntries.FindChargeStatusesAsync(
+            tenantId, hours.Where(hour => hour.ChargeId is not null).Select(hour => hour.ChargeId!.Value).Distinct().ToList(), cancellationToken);
+        return new DraftSource(open, hours, claims);
+    }
+
+    /// <summary>El borrador con sus horas reclamadas, cada una subiendo su <c>Version</c>.</summary>
+    private static ProjectCharge StartDraft(
+        Guid tenantId,
+        Project project,
+        long number,
+        string currency,
+        DateOnly periodFrom,
+        DateOnly periodTo,
+        Guid? memberId,
+        DraftSource source,
+        DateTimeOffset now)
+    {
+        var draft = ProjectCharge.StartDraft(tenantId, project.Id, number, DraftConcept, currency, periodFrom, periodTo, memberId, now);
+        foreach (var hour in source.Hours)
+        {
+            ProjectChargeStatus? current =
+                hour.ChargeId is { } claim && source.Claims.TryGetValue(claim, out var status) ? status : null;
+            project.ClaimTimeEntry(hour, draft.Id, current, now);
+        }
+
+        return draft;
+    }
+
+    private sealed record DraftSource(
+        ProjectCharge? Open, IReadOnlyList<TimeEntry> Hours, IReadOnlyDictionary<Guid, ProjectChargeStatus> Claims);
 
     /// <summary>Anula un hito pendiente, con el mismo candado del consecutivo que marcar (también ordena anular y marcar a la vez). Sólo se anula
     /// un hito que nadie ha tocado: con un cobro vivo es 409 (ya no está pendiente) y con uno ya anulado, 422.</summary>
