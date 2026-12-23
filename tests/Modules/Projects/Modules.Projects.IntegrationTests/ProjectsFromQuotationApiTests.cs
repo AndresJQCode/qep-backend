@@ -266,6 +266,64 @@ public sealed class ProjectsFromQuotationApiTests
         Assert.Equal(winnerId, (await ProblemExtensionAsync(conflict, "projectId")).GetGuid());
     }
 
+    /// <summary>La rival de un interbloqueo real (tarjeta 682, D-2): escribe (sin confirmar) un proyecto de la misma cotización, con un
+    /// <c>deadlock_timeout</c> largo para que Postgres aborte al alta y no a ella, y deja armado el gancho <c>BeforeSave</c>: ya con el candado
+    /// compartido del cliente en poder del alta, la rival pide el exclusivo (sin esperarlo) y el alta, que espera a la fila de la rival en el índice
+    /// único, queda detrás de ella. <see cref="PendingLock"/> es esa petición del exclusivo; <see cref="Transaction"/> es la de la rival, que cada
+    /// prueba deshace o confirma.</summary>
+    private sealed class DeadlockRival : IAsyncDisposable
+    {
+        private readonly NpgsqlConnection _connection;
+
+        private Task? _pendingLock;
+
+        private DeadlockRival(NpgsqlConnection connection, NpgsqlTransaction transaction)
+        {
+            _connection = connection;
+            Transaction = transaction;
+        }
+
+        public NpgsqlTransaction Transaction { get; }
+
+        /// <summary>La petición del candado exclusivo; completada sólo cuando el alta suelta el suyo. Antes del gancho, no hay ninguna.</summary>
+        public Task PendingLock => _pendingLock ?? Task.CompletedTask;
+
+        public static async Task<DeadlockRival> OpenAsync(
+            string connectionString, BeforeSaveInterceptor interceptor, Setup setup, Guid rivalProjectId)
+        {
+            var connection = new NpgsqlConnection(connectionString);
+            await connection.OpenAsync(TestContext.Current.CancellationToken);
+            var transaction = await connection.BeginTransactionAsync(TestContext.Current.CancellationToken);
+            var rival = new DeadlockRival(connection, transaction);
+            await ExecuteOnAsync(connection, transaction, "SET LOCAL deadlock_timeout = '60s'");
+            await ExecuteOnAsync(
+                connection,
+                transaction,
+                $"""
+                INSERT INTO projects.projects
+                    (id, tenant_id, name, status, customer_id, customer_name, quotation_id, quotation_number, responsible_member_id,
+                     quoted_scope, version, created_at, updated_at)
+                VALUES
+                    ('{rivalProjectId}', '{TenantId}', 'Proyecto de la rival', 'Active', '{setup.CustomerId}', 'Verde Esencial S.A.S.',
+                     '{setup.Quotation.Id}', '{setup.Quotation.Number}', '{setup.Members.Lead.MembershipId}', NULL, 1, now(), now())
+                """);
+            var key = CustomerReferenceLock.KeyFor(Guid.Parse(TenantId), setup.CustomerId);
+            interceptor.BeforeSave = async () =>
+            {
+                rival._pendingLock = ExecuteOnAsync(
+                    connection, transaction, "SELECT pg_advisory_xact_lock(hashtextextended(@key, 0))", key);
+                await AdvisoryLockQueue.WaitAsync(connectionString, key, 1, rival._pendingLock);
+            };
+            return rival;
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await Transaction.DisposeAsync();
+            await _connection.DisposeAsync();
+        }
+    }
+
     /// <summary>Corre <see cref="BeforeSave"/> una sola vez, en el primer guardado de <c>ProjectsDbContext</c> después de armarlo: ya con la
     /// transacción abierta y el candado compartido del cliente tomado (el alta los toma antes de guardar), y antes de que EF mande los INSERT.</summary>
     private sealed class BeforeSaveInterceptor : SaveChangesInterceptor
@@ -329,39 +387,15 @@ public sealed class ProjectsFromQuotationApiTests
             configureServices: services => services.ConfigureDbContext<ProjectsDbContext>(options => options.AddInterceptors(interceptor)));
         await using var _ = database;
         using var __ = factory;
-        var connectionString = database.GetConnectionString();
         using var setup = await SetUpApprovedAsync(factory);
         using var manager = CreateManager(factory);
         var tenant = Guid.Parse(TenantId);
-        var key = CustomerReferenceLock.KeyFor(tenant, setup.CustomerId);
-        await using var rival = new NpgsqlConnection(connectionString);
-        await rival.OpenAsync(TestContext.Current.CancellationToken);
-        await using var rivalTransaction = await rival.BeginTransactionAsync(TestContext.Current.CancellationToken);
-        await ExecuteOnAsync(rival, rivalTransaction, "SET LOCAL deadlock_timeout = '60s'");
-        await ExecuteOnAsync(
-            rival,
-            rivalTransaction,
-            $"""
-            INSERT INTO projects.projects
-                (id, tenant_id, name, status, customer_id, customer_name, quotation_id, quotation_number, responsible_member_id,
-                 quoted_scope, version, created_at, updated_at)
-            VALUES
-                ('{Guid.CreateVersion7()}', '{TenantId}', 'Proyecto de la rival', 'Active', '{setup.CustomerId}', 'Verde Esencial S.A.S.',
-                 '{setup.Quotation.Id}', '{setup.Quotation.Number}', '{setup.Members.Lead.MembershipId}', NULL, 1, now(), now())
-            """);
-        Task? rivalLock = null;
-        interceptor.BeforeSave = async () =>
-        {
-            // Sin esperarla: la rival queda detrás del candado compartido del alta, y el alta detrás de la fila de la rival.
-            rivalLock = ExecuteOnAsync(
-                rival, rivalTransaction, "SELECT pg_advisory_xact_lock(hashtextextended(@key, 0))", key);
-            await AdvisoryLockQueue.WaitAsync(connectionString, key, 1, rivalLock);
-        };
+        await using var rival = await DeadlockRival.OpenAsync(database.GetConnectionString(), interceptor, setup, Guid.CreateVersion7());
 
         using var response = await SendAsync(
             manager, HttpMethod.Post, FromQuotation, CreateBody(setup.Quotation.Id, setup.Members.Lead.MembershipId));
-        await (rivalLock ?? Task.CompletedTask);
-        await rivalTransaction.RollbackAsync(TestContext.Current.CancellationToken);
+        await rival.PendingLock;
+        await rival.Transaction.RollbackAsync(TestContext.Current.CancellationToken);
 
         await AssertRaceStatusesAsync(factory, [HttpStatusCode.PreconditionFailed], response);
         Assert.Equal("concurrency.conflict", (await ProblemOfAsync(response)).Code);
@@ -382,40 +416,16 @@ public sealed class ProjectsFromQuotationApiTests
             configureServices: services => services.ConfigureDbContext<ProjectsDbContext>(options => options.AddInterceptors(interceptor)));
         await using var _ = database;
         using var __ = factory;
-        var connectionString = database.GetConnectionString();
         using var setup = await SetUpApprovedAsync(factory);
         using var manager = CreateManager(factory);
-        var tenant = Guid.Parse(TenantId);
-        var key = CustomerReferenceLock.KeyFor(tenant, setup.CustomerId);
         var winnerId = Guid.CreateVersion7();
-        await using var rival = new NpgsqlConnection(connectionString);
-        await rival.OpenAsync(TestContext.Current.CancellationToken);
-        await using var rivalTransaction = await rival.BeginTransactionAsync(TestContext.Current.CancellationToken);
-        await ExecuteOnAsync(rival, rivalTransaction, "SET LOCAL deadlock_timeout = '60s'");
-        await ExecuteOnAsync(
-            rival,
-            rivalTransaction,
-            $"""
-            INSERT INTO projects.projects
-                (id, tenant_id, name, status, customer_id, customer_name, quotation_id, quotation_number, responsible_member_id,
-                 quoted_scope, version, created_at, updated_at)
-            VALUES
-                ('{winnerId}', '{TenantId}', 'Proyecto de la rival', 'Active', '{setup.CustomerId}', 'Verde Esencial S.A.S.',
-                 '{setup.Quotation.Id}', '{setup.Quotation.Number}', '{setup.Members.Lead.MembershipId}', NULL, 1, now(), now())
-            """);
-        Task? rivalLock = null;
-        interceptor.BeforeSave = async () =>
-        {
-            rivalLock = ExecuteOnAsync(
-                rival, rivalTransaction, "SELECT pg_advisory_xact_lock(hashtextextended(@key, 0))", key);
-            await AdvisoryLockQueue.WaitAsync(connectionString, key, 1, rivalLock);
-        };
+        await using var rival = await DeadlockRival.OpenAsync(database.GetConnectionString(), interceptor, setup, winnerId);
         interceptor.AfterSaveFailed = async context =>
         {
             // El interbloqueo ya abortó al alta; al deshacer su transacción cae el candado compartido y Postgres le da el exclusivo a la rival.
             await context.Database.CurrentTransaction!.RollbackAsync(TestContext.Current.CancellationToken);
-            await rivalLock!;
-            await rivalTransaction.CommitAsync(TestContext.Current.CancellationToken);
+            await rival.PendingLock;
+            await rival.Transaction.CommitAsync(TestContext.Current.CancellationToken);
         };
 
         using var response = await SendAsync(
