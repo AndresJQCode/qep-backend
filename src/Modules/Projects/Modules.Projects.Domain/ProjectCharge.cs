@@ -40,8 +40,9 @@ public sealed record ProjectChargeAmounts(decimal Base, decimal TaxableBase, dec
 /// <summary>
 /// Cobro (<c>ProjectCharge</c>): lo que se le cobra al cliente de un proyecto en un momento dado (spec 2026-12-22, tarjeta 633). Vive fuera
 /// del agregado <see cref="Project"/>, como <see cref="TimeEntry"/>: marcar o anular un cobro no sube la versión del proyecto, o cada
-/// cobro invalidaría el <c>If-Match</c> del tablero que tienen abierto los demás. Se crea con dos fábricas, la del cobro marcado
-/// (<see cref="Mark"/>) y la del hito anulado sin haberlo cobrado (<see cref="BornVoided"/>), y cambia con <see cref="Void"/> y, desde la
+/// cobro invalidaría el <c>If-Match</c> del tablero que tienen abierto los demás. Se crea con tres fábricas, la del cobro marcado
+/// (<see cref="Mark"/>), la del hito anulado sin haberlo cobrado (<see cref="BornVoided"/>) y la del borrador por horas
+/// (<see cref="StartDraft"/>), y cambia con <see cref="Void"/> y, desde la
 /// tarjeta 635, con la factura escrita a mano (<see cref="SetInvoice"/>, <see cref="RemoveInvoice"/>) y el pago (<see cref="SetPayment"/>,
 /// <see cref="RemovePayment"/>). Un cobro anulado no se toca más: volver a marcar el hito crea otro.
 /// </summary>
@@ -91,6 +92,11 @@ public sealed class ProjectCharge
     /// <summary><c>Base + TaxAmount</c>: no se guarda.</summary>
     public decimal Total => Base + TaxAmount;
 
+    /// <summary>El período de las horas de un cobro por lo ejecutado (tarjeta 650); <c>null</c> en hitos y soporte.</summary>
+    public DateOnly? PeriodFrom { get; private set; }
+
+    public DateOnly? PeriodTo { get; private set; }
+
     /// <summary>Referencia blanda al hito congelado en la cotización; <c>null</c> en el soporte.</summary>
     public Guid? MilestoneId { get; private set; }
 
@@ -129,6 +135,9 @@ public sealed class ProjectCharge
 
     // Lo que el cobro permite (tarjeta 687). Una sola regla por acción: la leen los métodos de abajo para decidir si pasan y el composer para
     // ofrecer la acción a la pantalla. El estado sólo se vuelve a mirar para elegir qué error dar. No se guardan: <c>ProjectsDbContext</c> las ignora.
+
+    /// <summary>Un borrador abierto: a lo sumo uno por proyecto (<c>IX_project_charges_open_draft</c>).</summary>
+    public bool IsOpenDraft => Status == ProjectChargeStatus.Draft;
 
     /// <summary>Anular: sólo un cobro <see cref="ProjectChargeStatus.Confirmed"/>.</summary>
     public bool CanVoid => Status == ProjectChargeStatus.Confirmed;
@@ -195,6 +204,28 @@ public sealed class ProjectCharge
         charge.Status = ProjectChargeStatus.Voided;
         charge.VoidReason = NormalizeReason(reason);
         charge.VoidedAt = now;
+        return charge;
+    }
+
+    /// <summary>El borrador de cobro por horas (tarjeta 650): <see cref="ProjectChargeKind.Executed"/> en <see cref="ProjectChargeStatus.Draft"/>,
+    /// con su período y sin montos: se calculan al leer, y la rebanada de confirmar los escribe.</summary>
+    public static ProjectCharge StartDraft(
+        Guid tenantId,
+        Guid projectId,
+        long number,
+        string concept,
+        string currency,
+        DateOnly periodFrom,
+        DateOnly periodTo,
+        Guid? createdByMemberId,
+        DateTimeOffset now)
+    {
+        var charge = Create(
+            tenantId, projectId, number, ProjectChargeKind.Executed, concept, currency, new ProjectChargeAmounts(0m, 0m, 0m, 0m),
+            null, createdByMemberId, now);
+        charge.Status = ProjectChargeStatus.Draft;
+        charge.PeriodFrom = periodFrom;
+        charge.PeriodTo = periodTo;
         return charge;
     }
 
@@ -334,8 +365,9 @@ public sealed class ProjectCharge
         ProjectChargeStatus.Voided => new ProjectsDomainException(ProjectsErrorCodes.ChargeAlreadyVoided, "The charge is already voided."),
         ProjectChargeStatus.Invoiced => new ProjectsDomainException(ProjectsErrorCodes.ChargeInvoiced, "An invoiced charge cannot be voided."),
         ProjectChargeStatus.Paid => new ProjectsDomainException(ProjectsErrorCodes.ChargePaid, "A paid charge cannot be voided."),
-        // Un cobro en borrador no se puede crear todavía: cómo se descarta lo decide la rebanada de los borradores por horas.
-        _ => new InvalidOperationException($"A charge in status '{Status}' cannot be voided yet."),
+        // Un borrador no se anula: se borra, y eso lo trae la rebanada que lo confirma (651). Igual que facturarlo, es «no confirmado».
+        ProjectChargeStatus.Draft => new ProjectsDomainException(ProjectsErrorCodes.ChargeNotConfirmed, "A draft charge cannot be voided."),
+        _ => new InvalidOperationException($"A charge in status '{Status}' cannot be voided."),
     };
 
     /// <summary>

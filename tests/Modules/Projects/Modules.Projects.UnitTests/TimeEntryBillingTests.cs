@@ -285,4 +285,48 @@ public sealed class TimeEntryBillingTests
 
         Assert.Equal(25m, rates.HourlyRateOf(Walter));
     }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(ProjectChargeStatus.Voided)]
+    public void ClaimingAnUnbilledEntryRaisesItsVersion(ProjectChargeStatus? previous)
+    {
+        var project = Create();
+        var entry = NewEntry(project);
+        if (previous is not null)
+        {
+            TestEntries.ClaimedBy(entry, Guid.CreateVersion7());
+        }
+
+        var chargeId = Guid.CreateVersion7();
+        project.ClaimTimeEntry(entry, chargeId, previous, Now.AddHours(1));
+
+        Assert.Equal(chargeId, entry.ChargeId);
+        Assert.Equal(2, entry.Version);
+        Assert.Equal(Now.AddHours(1), entry.UpdatedAt);
+        Assert.Equal(1, project.Version);
+    }
+
+    [Theory]
+    [InlineData(true, ProjectChargeStatus.Draft)]
+    [InlineData(true, ProjectChargeStatus.Confirmed)]
+    [InlineData(true, ProjectChargeStatus.Invoiced)]
+    [InlineData(true, ProjectChargeStatus.Paid)]
+    [InlineData(false, null)]
+    public void AClaimedBilledOrNonBillableEntryCannotBeClaimed(bool billable, ProjectChargeStatus? current)
+    {
+        var project = Create();
+        var entry = NewEntry(project);
+        if (!billable)
+        {
+            project.SetTimeEntryBillable(entry, false, null, Now);
+        }
+
+        var version = entry.Version;
+
+        Assert.Throws<InvalidOperationException>(() => project.ClaimTimeEntry(entry, Guid.CreateVersion7(), current, Now.AddHours(1)));
+
+        Assert.Null(entry.ChargeId);
+        Assert.Equal(version, entry.Version);
+    }
 }
