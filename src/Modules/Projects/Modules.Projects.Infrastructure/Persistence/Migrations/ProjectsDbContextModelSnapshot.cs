@@ -1083,6 +1083,29 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Modules.Projects.Infrastructure.Persistence.ProjectBillingCutMark", b =>
+                {
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_id");
+
+                    b.Property<DateOnly>("HandledThrough")
+                        .HasColumnType("date")
+                        .HasColumnName("handled_through");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("ProjectId");
+
+                    b.ToTable("project_billing_cuts", "projects");
+                });
+
             modelBuilder.Entity("Modules.Projects.Infrastructure.Persistence.ProjectChargeNumberCounter", b =>
                 {
                     b.Property<Guid>("TenantId")
@@ -1291,6 +1314,15 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("StoryId")
                         .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Projects.Infrastructure.Persistence.ProjectBillingCutMark", b =>
+                {
+                    b.HasOne("Modules.Projects.Domain.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 

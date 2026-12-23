@@ -97,6 +97,8 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
 
     public DbSet<ProjectTeamMember> TeamMembers => Set<ProjectTeamMember>();
 
+    internal DbSet<ProjectBillingCutMark> BillingCutMarks => Set<ProjectBillingCutMark>();
+
     // Proyección de escritura de audit.entries (ExcludeFromMigrations): el módulo Audit es dueño de la tabla.
     internal DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
 
@@ -122,6 +124,7 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         ConfigureChargeNumberCounter(modelBuilder);
         ConfigureAdvanceWaiver(modelBuilder);
         ConfigureBillingSettings(modelBuilder);
+        ConfigureBillingCutMark(modelBuilder);
     }
 
     private static void ConfigureOutboxProjection(ModelBuilder modelBuilder)
@@ -589,6 +592,19 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         waiver.Property(value => value.Reason).HasColumnName("reason").HasMaxLength(ProjectAdvanceWaiver.ReasonMaxLength);
         waiver.Property(value => value.WaivedAt).HasColumnName("waived_at");
         waiver.HasOne<Project>().WithMany().HasForeignKey(value => value.ProjectId).OnDelete(DeleteBehavior.Cascade);
+    }
+
+    // El corte atendido (tarjeta 653): una fila por proyecto. CASCADE porque el purgador de un pod viejo no conoce la tabla y borra los proyectos.
+    private static void ConfigureBillingCutMark(ModelBuilder modelBuilder)
+    {
+        var mark = modelBuilder.Entity<ProjectBillingCutMark>();
+        mark.ToTable("project_billing_cuts", Schema);
+        mark.HasKey(value => value.ProjectId);
+        mark.Property(value => value.ProjectId).HasColumnName("project_id").ValueGeneratedNever();
+        mark.Property(value => value.TenantId).HasColumnName("tenant_id");
+        mark.Property(value => value.HandledThrough).HasColumnName("handled_through").HasColumnType("date");
+        mark.Property(value => value.UpdatedAt).HasColumnName("updated_at");
+        mark.HasOne<Project>().WithMany().HasForeignKey(value => value.ProjectId).OnDelete(DeleteBehavior.Cascade);
     }
 
     // Los ajustes de cobro viven fuera del agregado Project (tarjeta 645), con su propia versión: guardar el equipo no choca con quien mueve
