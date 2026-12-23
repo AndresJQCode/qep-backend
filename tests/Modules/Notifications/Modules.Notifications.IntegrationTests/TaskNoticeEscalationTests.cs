@@ -8,7 +8,6 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Notifications.Application;
 using Modules.Notifications.Infrastructure.TaskNotices;
-using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 using Npgsql;
 using Qep.Testing;
@@ -833,15 +832,8 @@ public sealed class TaskNoticeEscalationTests
 
         public Task RequestDeletionAsync() => TenantDeletionTestSupport.RequestTenantDeletionAsync(_factory.Services, _tenantId);
 
-        /// <summary>Switches the module off and checks it through the port: an UPDATE that touches no row would prove nothing.</summary>
-        public async Task DisableModuleAsync(TenantModuleKey key)
-        {
-            await ExecuteAsync(
-                $"UPDATE tenancy.tenant_modules SET status = 'inactive' WHERE tenant_id = '{_tenantId}' AND module_key = '{key.Value}'");
-            await using var scope = _factory.Services.CreateAsyncScope();
-            var modules = await scope.ServiceProvider.GetRequiredService<ITenantModules>().FindAsync(_tenantId, Ct);
-            Assert.False(modules!.IsEnabled(key));
-        }
+        public Task DisableModuleAsync(TenantModuleKey key) =>
+            TenantModuleTestSupport.TurnModuleOffAsync(_factory.Services, _tenantId, key);
 
         /// <summary>One tick of the real worker (several passes, the clock of the host), as opposed to <see cref="RunAsync"/>.</summary>
         public Task TickAsync() =>

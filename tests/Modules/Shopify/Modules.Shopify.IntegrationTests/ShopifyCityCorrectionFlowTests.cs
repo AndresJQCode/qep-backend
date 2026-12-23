@@ -9,9 +9,9 @@ using Modules.Shopify.Application;
 using Modules.Shopify.Domain;
 using Modules.Shopify.Infrastructure.Messaging;
 using Modules.Shopify.Infrastructure.Workers;
-using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Shopify.IntegrationTests.ShopifyApiHarness;
 
 namespace Modules.Shopify.IntegrationTests;
@@ -336,15 +336,7 @@ public sealed class ShopifyCityCorrectionFlowTests
     {
         await using var shop = await CalliShop.StartAsync();
         var job = await shop.SeedResolveAsync();
-        await ExecuteAsync(
-            shop.ConnectionString,
-            "UPDATE tenancy.tenant_modules SET status = 'inactive', status_changed_at = now() WHERE tenant_id = @t AND module_key = 'shopify'",
-            ("t", shop.World.TenantId));
-        await using (var scope = shop.Factory.Services.CreateAsyncScope())
-        {
-            var modules = await scope.ServiceProvider.GetRequiredService<ITenantModules>().FindAsync(shop.World.TenantId, Ct);
-            Assert.False(modules!.IsEnabled(TenantModuleKeys.Shopify));
-        }
+        await TenantModuleTestSupport.TurnModuleOffAsync(shop.Factory.Services, shop.World.TenantId, TenantModuleKeys.Shopify);
 
         await shop.DrainCorrectionsAsync();
 

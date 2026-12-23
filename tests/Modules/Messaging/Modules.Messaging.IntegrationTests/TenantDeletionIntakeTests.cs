@@ -264,13 +264,7 @@ public sealed class TenantDeletionIntakeTests
         await InsertCoexistenceEventAsync(f);
         await DrainCoexistenceEventsAsync(f.Host);
         f.Factory.MetaHandler.Respond($"/{PhoneNumberId}/smb_app_data", HttpStatusCode.OK, """{"request_id":"R-1"}""");
-        await ExecuteAsync(
-            f.ConnectionString, "UPDATE tenancy.tenant_modules SET status = 'inactive' WHERE tenant_id = @t AND module_key = 'messaging'", ("t", f.TenantId));
-        await using (var scope = f.Host.Services.CreateAsyncScope())
-        {
-            var modules = await scope.ServiceProvider.GetRequiredService<ITenantModules>().FindAsync(f.TenantId, Ct);
-            Assert.False(modules!.IsEnabled(TenantModuleKeys.Messaging));
-        }
+        await TenantModuleTestSupport.TurnModuleOffAsync(f.Host.Services, f.TenantId, TenantModuleKeys.Messaging);
 
         await DrainHistorySyncRequestsAsync(f.Host);
 

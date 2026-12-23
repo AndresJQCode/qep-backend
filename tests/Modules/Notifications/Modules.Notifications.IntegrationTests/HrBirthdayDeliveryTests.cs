@@ -7,7 +7,6 @@ using Microsoft.Extensions.Hosting;
 using Modules.Notifications.Application;
 using Modules.Notifications.Domain;
 using Modules.Notifications.Infrastructure.HrBirthdays;
-using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 using Qep.Testing;
 using Testcontainers.PostgreSql;
@@ -458,17 +457,7 @@ public sealed class HrBirthdayDeliveryTests
 
         public Task RequestDeletionAsync() => TenantDeletionTestSupport.RequestTenantDeletionAsync(_factory.Services, TenantId);
 
-        /// <summary>Switches the module off and checks it through the port: an UPDATE that touches no row would prove nothing.</summary>
-        public async Task DisableModuleAsync(TenantModuleKey key)
-        {
-            await ExecuteAsync(
-                ConnectionString,
-                "UPDATE tenancy.tenant_modules SET status = 'inactive' WHERE tenant_id = @tenant AND module_key = @key",
-                ("tenant", TenantId), ("key", key.Value));
-            await using var scope = _factory.Services.CreateAsyncScope();
-            var modules = await scope.ServiceProvider.GetRequiredService<ITenantModules>().FindAsync(TenantId, Ct);
-            Assert.False(modules!.IsEnabled(key));
-        }
+        public Task DisableModuleAsync(TenantModuleKey key) => TenantModuleTestSupport.TurnModuleOffAsync(_factory.Services, TenantId, key);
 
         public async Task<int> RunAsync(DateTimeOffset now)
         {

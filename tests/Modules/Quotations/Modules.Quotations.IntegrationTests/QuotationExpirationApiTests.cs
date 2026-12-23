@@ -5,7 +5,6 @@ using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
 using Modules.Quotations.Infrastructure.Expiration;
 using Modules.Quotations.Infrastructure.Persistence;
-using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 using Qep.Testing;
 using static Modules.Quotations.IntegrationTests.QuotationsApiHarness;
@@ -206,13 +205,7 @@ public sealed class QuotationExpirationApiTests
         var quotationId = await SentQuotationValidUntilAsync(
             factory, "America/Bogota", new DateOnly(2026, 12, 30));
         var tenantId = await TenantIdOfAsync(factory, quotationId);
-        await DisableModuleAsync(factory, tenantId, TenantModuleKeys.Quotations);
-        await using (var scope = factory.Services.CreateAsyncScope())
-        {
-            var modules = await scope.ServiceProvider.GetRequiredService<ITenantModules>()
-                .FindAsync(tenantId, TestContext.Current.CancellationToken);
-            Assert.False(modules!.IsEnabled(TenantModuleKeys.Quotations));
-        }
+        await TenantModuleTestSupport.TurnModuleOffAsync(factory.Services, tenantId, TenantModuleKeys.Quotations);
 
         var expiredCount = await RunExpirationSweepAsync(factory);
 

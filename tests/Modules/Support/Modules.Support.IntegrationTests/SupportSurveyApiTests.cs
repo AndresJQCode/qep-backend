@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Support.Application;
-using Modules.Tenancy.Application;
 using Qep.Testing;
 using TenantModuleKeys = Modules.Tenancy.Domain.TenantModuleKeys;
 using Testcontainers.PostgreSql;
@@ -571,23 +570,11 @@ public sealed class SupportSurveyApiTests : IAsyncLifetime
         return sent;
     }
 
-    // La eliminación pedida o Soporte apagado, comprobado por ITenantModules: un UPDATE que no toca filas no probaría nada.
-    private async Task BlockAsync(Guid tenantId, bool supportOff)
-    {
-        if (!supportOff)
-        {
-            await TenantDeletionTestSupport.RequestTenantDeletionAsync(Factory.Services, tenantId);
-            return;
-        }
-
-        await ExecuteAsync(
-            Factory,
-            "UPDATE tenancy.tenant_modules SET status = 'inactive' WHERE tenant_id = @tenant AND module_key = 'support'",
-            ("tenant", tenantId));
-        await using var scope = Factory.Services.CreateAsyncScope();
-        var modules = await scope.ServiceProvider.GetRequiredService<ITenantModules>().FindAsync(tenantId, Ct);
-        Assert.False(modules!.IsEnabled(TenantModuleKeys.Support));
-    }
+    // La eliminación pedida o Soporte apagado.
+    private Task BlockAsync(Guid tenantId, bool supportOff) =>
+        supportOff
+            ? TenantModuleTestSupport.TurnModuleOffAsync(Factory.Services, tenantId, TenantModuleKeys.Support)
+            : TenantDeletionTestSupport.RequestTenantDeletionAsync(Factory.Services, tenantId);
 
     // Un ticket abierto desde una conversación de WhatsApp, resuelto, con la encuesta ya mandada por la plantilla (el mensaje queda en
     // el hilo con el id que devolvió el canal).

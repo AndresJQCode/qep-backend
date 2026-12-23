@@ -113,7 +113,8 @@ public sealed class SupportAutoCloseApiTests : IAsyncLifetime
     {
         var rig = await ResolvedTicketAsync();
         var closeOn = await AutoCloseOnAsync(rig);
-        await SetSupportModuleAsync(rig.TenantId, enabled: false);
+        await TenantModuleTestSupport.TurnModuleOffAsync(
+            Factory.Services, rig.TenantId, Modules.Tenancy.Domain.TenantModuleKeys.Support);
 
         await TickAtAsync(closeOn.AddDays(1));
 
@@ -121,24 +122,13 @@ public sealed class SupportAutoCloseApiTests : IAsyncLifetime
         Assert.Equal(0L, await CountTicketEventsAsync(Factory, rig.Conversation, rig.TicketId, "TicketClosed"));
         Assert.Equal(0L, await SystemStatusAuditsAsync(rig.TicketId));
 
-        await SetSupportModuleAsync(rig.TenantId, enabled: true);
+        await TenantModuleTestSupport.TurnModuleOnAsync(
+            Factory.Services, rig.TenantId, Modules.Tenancy.Domain.TenantModuleKeys.Support);
         await TickAtAsync(closeOn.AddDays(1));
 
         Assert.Equal("Closed", await StatusAsync(rig.TicketId));
         Assert.Equal(1L, await CountTicketEventsAsync(Factory, rig.Conversation, rig.TicketId, "TicketClosed"));
         Assert.Equal(1L, await SystemStatusAuditsAsync(rig.TicketId));
-    }
-
-    // Comprobado por ITenantModules: un UPDATE que no toca filas dejaría la prueba sin probar nada.
-    private async Task SetSupportModuleAsync(Guid tenantId, bool enabled)
-    {
-        await ExecuteAsync(
-            Factory,
-            "UPDATE tenancy.tenant_modules SET status = @status WHERE tenant_id = @tenant AND module_key = 'support'",
-            ("status", enabled ? "active" : "inactive"), ("tenant", tenantId));
-        await using var scope = Factory.Services.CreateAsyncScope();
-        var modules = await scope.ServiceProvider.GetRequiredService<ITenantModules>().FindAsync(tenantId, Ct);
-        Assert.Equal(enabled, modules!.IsEnabled(Modules.Tenancy.Domain.TenantModuleKeys.Support));
     }
 
     private Task<string?> StatusAsync(Guid ticketId) =>
