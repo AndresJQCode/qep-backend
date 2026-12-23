@@ -171,7 +171,9 @@ public static class PeriodicWorkerGuardInventory
             GuardAnswer.NotNeeded("Limpieza por edad de comprobantes huérfanos: no escribe filas nuevas de una empresa."),
             GuardAnswer.NotNeeded("Limpieza por edad de comprobantes huérfanos: no depende de un módulo.")),
         new("Modules.Storage.Infrastructure.ProductImages.ProductImageReleaseWorker",
-            GuardAnswer.Gap("ProductImageReleaseProcessor purga archivos y audita con la eliminación de la empresa pedida. " + GapCard),
+            GuardAnswer.NotNeeded(
+                "Ejecuta un retiro que Catalog ya pidió, con las copias públicas de la foto: saltarlo las dejaría públicas hasta que la purga "
+                + "termine. La auditoría se conserva al eliminar la empresa, y después de la purga no hay fila."),
             GuardAnswer.NotNeeded("Soltar un archivo que ya nadie usa no depende del módulo.")),
         new("Modules.Storage.Infrastructure.UnreferencedFiles.UnreferencedFileSweepWorker",
             GuardAnswer.AppliedBy(
@@ -210,6 +212,5 @@ public static class PeriodicWorkerGuardInventory
         "Modules.Notifications.Infrastructure.HrBirthdays.HrBirthdayDeliveryWorker:module",
         "Modules.Notifications.Infrastructure.TaskNotices.TaskNoticeEscalationWorker:module",
         "Modules.Quotations.Infrastructure.Expiration.QuotationExpirationWorker:module",
-        "Modules.Storage.Infrastructure.ProductImages.ProductImageReleaseWorker:deletion",
     };
 }

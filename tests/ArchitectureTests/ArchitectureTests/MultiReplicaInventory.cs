@@ -225,7 +225,7 @@ public static class MultiReplicaInventory
         new("Modules.Storage.Infrastructure.PaymentProofs.PaymentProofMoveWorker", WorkerClassification.Noisy,
             "Modules/Storage/Modules.Storage.Infrastructure/PaymentProofs/PaymentProofMoveProcessor.cs:85 — anti-join contra el inbox sin reclamar (`SimpleInbox.ExcludeProcessed`); el que pierde choca con la clave del inbox"),
         new("Modules.Storage.Infrastructure.ProductImages.ProductImageReleaseWorker", WorkerClassification.Noisy,
-            "Modules/Storage/Modules.Storage.Infrastructure/ProductImages/ProductImageReleaseProcessor.cs:88 — anti-join contra el inbox sin reclamar (`SimpleInbox.ExcludeProcessed`); el que pierde choca con la clave del inbox"),
+            "Modules/Storage/Modules.Storage.Infrastructure/ProductImages/ProductImageReleaseProcessor.cs:92 — anti-join contra el inbox sin reclamar (`SimpleInbox.ExcludeProcessed`); el que pierde choca con la clave del inbox"),
         new("Modules.Storage.Infrastructure.TemplateImages.TemplateHeaderImageReleaseWorker", WorkerClassification.Noisy,
             "Modules/Storage/Modules.Storage.Infrastructure/TemplateImages/TemplateHeaderImageReleaseProcessor.cs:66 — anti-join contra el inbox sin reclamar (`SimpleInbox.ExcludeProcessed`); el que pierde choca con la clave del inbox"),
         new("Modules.Storage.Infrastructure.ChatbotMedia.ChatbotMediaReleaseWorker", WorkerClassification.Noisy,
