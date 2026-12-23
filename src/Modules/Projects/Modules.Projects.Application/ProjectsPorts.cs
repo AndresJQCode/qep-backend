@@ -515,3 +515,9 @@ public interface IProjectChargeNumberGenerator
 /// <summary>El logo de la empresa que va en el PDF de la prefactura (tarjeta 660). Los bytes no se serializan en <c>data</c>: viajan como
 /// archivo aparte y la plantilla sólo conoce el nombre.</summary>
 public sealed record ProjectsPdfLogo(string FileName, [property: JsonIgnore] byte[] Content);
+
+/// <summary>La salida de Proyectos hacia `qcode-pdf`. El adaptador vive en Bootstrapper y pone el destino y el código de falla.</summary>
+public interface IProjectsPdfGateway
+{
+    Task<byte[]> RenderAsync(string source, object data, string fileName, ProjectsPdfLogo? logo, CancellationToken cancellationToken);
+}

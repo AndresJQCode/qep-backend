@@ -46,3 +46,9 @@ public sealed record ProjectPreInvoicePdfDocument(
     bool ShowsHours,
     ProjectPreInvoicePdfTotals Totals,
     ProjectPreInvoicePdfAccount? Account);
+
+/// <summary>Genera el PDF de una prefactura; el adaptador (Infrastructure) pone la plantilla y el nombre del archivo.</summary>
+public interface IProjectPreInvoicePdfRenderer
+{
+    Task<ProjectPreInvoicePdfFile> RenderAsync(ProjectPreInvoicePdfDocument document, CancellationToken cancellationToken);
+}
