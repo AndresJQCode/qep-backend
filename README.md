@@ -8049,6 +8049,47 @@ push, correo ni WhatsApp. `POST …/notifications/read-by-resource` lo acepta si
 falla en ese pod hasta que se retire (la misma ventana de cada `kind` anterior; también en un rollback posterior al primer aviso). La
 primera corrida de la 640 cobra todos los hitos ya vencidos sin tocar, así que cada destinatario recibe un aviso por hito de una vez.
 
+#### Corte mensual (tarjeta 653)
+
+Rebanada 10 de 21 (spec `docs/superpowers/specs/2026-12-23-project-monthly-cut-653-design.md`). Cuando termina el día de corte de un proyecto
+**Por lo ejecutado** (en la **zona de la empresa**, no en UTC), nace solo el borrador del cobro por horas y la campana lo avisa. **Sin rutas ni
+permiso nuevo**: el borrador es el mismo de `POST /projects/{id}/charges/drafts`, con `createdByName` en `null`, y **nunca se confirma solo**. Se puede
+seguir cobrando fuera de corte.
+
+**El proceso.** `ProjectsBillingCutWorker` (`PeriodicLoop`, `PeriodicSchedule.Immediately`) corre cada `Projects:Workers:BillingCutIntervalMinutes`
+(15 por defecto, mínimo 1): el borrador nace a más tardar ese tiempo después de la medianoche de la empresa. `Projects:Workers:Enabled` lo apaga junto
+con los otros dos. Recorre las empresas con `TenantSweep` y `TenantSweepGuards.ForModule(projects)` (salta la que tiene la eliminación pedida o
+Proyectos apagado) y no hace nada si su estado no es `Active`; lee **todas** las páginas de proyectos (200 por página). Cada corte se atiende en su
+propio scope y transacción, y el fallo de uno se registra con el id del proyecto y el tipo de la excepción, sin nombres ni montos.
+
+**Qué se cobra.** Todo lo facturable sin cobrar con fecha hasta el día del corte, incluidas las horas registradas tarde (salen con `late`). Con el
+proceso apagado, varios cortes perdidos dan **un solo** borrador hasta el último. Un proyecto pausado también se corta. Un proyecto `Fixed` no tiene
+corte.
+
+**La marca.** `projects.project_billing_cuts` guarda, por proyecto, hasta qué corte se atendió (`handled_through`); sólo avanza. Un corte queda
+atendido si nace el borrador, si no hay horas por cobrar o si ya hay un borrador abierto (a mano o de otro corte), así que un borrador borrado no
+renace. Sin fila, el proyecto cuenta desde su creación. **No** queda atendido si el proyecto no tiene empresa que factura (el borrador nace cuando
+alguien la elige) ni si el alta falló (se reintenta en la corrida siguiente). Con dos réplicas, la marca se escribe bajo el candado del consecutivo:
+nace un borrador, sale un evento y no queda hueco en la numeración.
+
+**Auditoría y evento.** `projects.charge.created` sobre `charge`, con actor `Guid.Empty` y `System`. El evento `projects.billing-cut.ready.v1`
+(`ProjectsEventNames.CutReady`) viaja por el outbox de la plataforma con `correlation_id` igual al id del cobro y un cuerpo
+`{ tenantId, projectId, projectName, chargeId, cutOn, occurredAt }`; `cutOn` es el día del corte (`yyyy-MM-dd`), igual al `periodTo` del borrador.
+No lleva montos ni destinatarios. Un corte sin borrador nuevo no publica nada ni se audita.
+
+**El aviso de la campana.** `ProjectsInAppConsumer` (`notifications.in-app.projects`) lo lee y crea un aviso `ProjectCutReady` (último valor del
+enum, sin migración) para **cada miembro activo con `projects.billing.manage`**, con los mismos destinatarios y reglas del aviso de los hitos.
+`data` lleva cuatro claves, en camelCase y nunca nulas: `projectId`, `projectName`, `chargeId` y `cutOn`, **sin montos**. La clave es el cobro
+(`project-cut-ready:{chargeId}`, por miembro): un evento republicado no duplica. Para abrirlo, `GET /projects/{id}/charges/{chargeId}` dice si el
+borrador sigue: con 404 `projects.charge.not_found` se borró, y con `charge.status` distinto de `Draft` se confirmó. El aviso no se resuelve solo y no
+tiene push, correo ni WhatsApp.
+
+**Migración y despliegue.** `AddProjectBillingCuts` (Projects) crea la tabla y pone a cada proyecto existente `handled_through` en la fecha UTC del
+despliegue menos dos días, para que no nazcan de una vez los borradores de los cortes pasados: empiezan en su siguiente corte (a lo sumo nace el del
+corte de la víspera) y esas horas entran ahí como `late`. El `Up` no borra ni cambia datos. *Rollout:* un pod anterior no reclama el evento, pero
+tampoco sabe leer una fila con el `kind` `ProjectCutReady`: la lista de la campana de ese miembro falla en ese pod hasta que se retire (también en un
+rollback posterior al primer aviso).
+
 #### Equipo con rol y tarifa (tarjeta 645)
 
 Rebanada 7 de 21 (spec `docs/superpowers/specs/2026-12-22-project-team-645-design.md`). Para valorar una hora hay que saber qué rol cumple esa

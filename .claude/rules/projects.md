@@ -152,3 +152,10 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   (a diferencia de `epicId` y `dueDate`, donde `null` borra): un tipo se completa o se cambia, no se quita, y el frontend viejo sigue editando. La regla de una historia del alcance
   cotizado (`SourceItemId`) vive en `Project.EnsureStoryAcceptsServiceType`, que el handler anticipa antes de buscar el tipo para que responda `from_quoted_scope` y no `service_type_not_found`.
   Hay historias cotizadas sin tipo y son normales (el ítem lo puede traer vacío si la cotización tiene `DefaultServiceTypeId`): se completan una vez.
+- **Un corte queda atendido aunque no nazca borrador, y la marca sólo avanza** (spec `2026-12-23-project-monthly-cut-653-design.md`, tarjeta 653).
+  `projects.project_billing_cuts.handled_through` se mueve con `IProjectBillingCutMarks.TryHandleAsync` cuando nace el borrador, cuando no hay horas
+  (una hora tardía espera al corte siguiente) y cuando ya hay un borrador abierto (si no, al borrarlo o confirmarlo nacería otro con lo que alguien
+  acababa de soltar). **No** se mueve sin empresa que factura (el corte espera) ni si el alta falló. No deduzcas el corte atendido de los cobros ni lo
+  guardes en memoria o en `project_billing_settings` (su `version` es el `If-Match` de los ajustes): un borrador se puede borrar y un corte sin horas
+  no deja cobro. La marca, el borrador abierto y las horas se leen **después** del candado del consecutivo; si no nace borrador, la transacción se
+  deshace (el número vuelve) y la marca se escribe aparte.
