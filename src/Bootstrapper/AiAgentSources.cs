@@ -47,7 +47,10 @@ internal sealed class AiOrderStatusReader(QuotationsDbContext quotations) : IAiO
     public async Task<IReadOnlyList<AiOrderStatus>> ListAsync(
         Guid tenantId, Guid customerId, string? orderNumber, int limit, CancellationToken cancellationToken)
     {
-        var orders = quotations.Orders.AsNoTracking().Where(order => order.TenantId == tenantId && order.ClientId == customerId);
+        // Tarjeta 606: un pedido eliminado no se le cuenta al cliente.
+        var orders = quotations.Orders
+            .AsNoTracking()
+            .Where(order => order.TenantId == tenantId && order.ClientId == customerId && order.DeletedAt == null);
         if (orderNumber is not null)
         {
             orders = orders.Where(order => order.OrderNumber == orderNumber);

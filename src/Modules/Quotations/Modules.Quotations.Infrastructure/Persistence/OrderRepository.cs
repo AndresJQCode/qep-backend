@@ -75,7 +75,7 @@ internal sealed class OrderRepository(QuotationsDbContext dbContext) : IOrderRep
         }
 
         var ids = orderIds.ToArray();
-        return await dbContext.Orders
+        return await Live
             .AsNoTracking()
             .Where(order => order.TenantId == tenantId && ids.Contains(order.Id))
             .Select(order => new { order.Id, order.OrderNumber })
@@ -91,7 +91,7 @@ internal sealed class OrderRepository(QuotationsDbContext dbContext) : IOrderRep
         }
 
         var ids = orderIds.ToArray();
-        return await dbContext.Orders
+        return await Live
             .AsNoTracking()
             .Where(order => order.TenantId == tenantId && ids.Contains(order.Id))
             .Select(order => new { order.Id, order.OrderNumber, order.ClientId })
@@ -111,7 +111,7 @@ internal sealed class OrderRepository(QuotationsDbContext dbContext) : IOrderRep
         }
 
         var ids = orderIds.ToArray();
-        var found = await dbContext.Orders
+        var found = await Live
             .AsNoTracking()
             .Where(order => order.TenantId == tenantId
                 && ids.Contains(order.Id)
@@ -135,13 +135,15 @@ internal sealed class OrderRepository(QuotationsDbContext dbContext) : IOrderRep
         }
 
         var ids = orderIds.ToArray();
-        var counts = await dbContext.Orders
+        // Tarjeta 606: un eliminado no cuenta, ni como fila ni como par de otro.
+        var live = Live;
+        var counts = await live
             .AsNoTracking()
             .Where(order => order.TenantId == tenantId && ids.Contains(order.Id) && order.BrowserIp != null)
             .Select(order => new
             {
                 order.Id,
-                Count = dbContext.Orders.Count(peer =>
+                Count = live.Count(peer =>
                     peer.TenantId == tenantId
                     && peer.BrowserIp == order.BrowserIp
                     && peer.OrderDate <= order.OrderDate
@@ -263,7 +265,7 @@ internal sealed class OrderRepository(QuotationsDbContext dbContext) : IOrderRep
     public async Task<(IReadOnlyList<Order> Items, int Total)> SearchByBuyerAsync(
         Guid tenantId, Guid buyerAccountId, int page, int pageSize, CancellationToken cancellationToken)
     {
-        var orders = dbContext.Orders
+        var orders = Live
             .AsNoTracking()
             .Where(order => order.TenantId == tenantId && order.BuyerAccountId == buyerAccountId);
         var total = await orders.CountAsync(cancellationToken);
@@ -308,7 +310,7 @@ internal sealed class OrderRepository(QuotationsDbContext dbContext) : IOrderRep
 
     public Task<Order?> FindByBuyerAsync(
         Guid tenantId, Guid buyerAccountId, OrderId orderId, CancellationToken cancellationToken) =>
-        WithAggregate(dbContext.Orders)
+        WithAggregate(Live)
             .SingleOrDefaultAsync(
                 order => order.TenantId == tenantId
                     && order.BuyerAccountId == buyerAccountId
@@ -477,7 +479,7 @@ internal sealed class OrderRepository(QuotationsDbContext dbContext) : IOrderRep
         var ids = orderIds.ToArray();
         var rows = await (
                 from proof in dbContext.OrderPaymentProofs.AsNoTracking()
-                join order in dbContext.Orders.AsNoTracking() on proof.OrderId equals order.Id
+                join order in Live.AsNoTracking() on proof.OrderId equals order.Id
                 where order.TenantId == tenantId && ids.Contains(order.Id)
                 orderby proof.UploadedAt, proof.Id
                 select new { proof.OrderId, proof.Id, proof.PublicStorageKey, proof.UploadedAt, proof.Amount, proof.PaidOn })
@@ -505,7 +507,7 @@ internal sealed class OrderRepository(QuotationsDbContext dbContext) : IOrderRep
         var ids = orderIds.ToArray();
         var items = await (
                 from item in dbContext.OrderItems.AsNoTracking()
-                join order in dbContext.Orders.AsNoTracking() on item.OrderId equals order.Id
+                join order in Live.AsNoTracking() on item.OrderId equals order.Id
                 where order.TenantId == tenantId && ids.Contains(order.Id)
                 orderby item.Position
                 select item)
@@ -528,7 +530,7 @@ internal sealed class OrderRepository(QuotationsDbContext dbContext) : IOrderRep
         var ids = orderIds.ToArray();
         var parties = await (
                 from party in dbContext.OrderParties.AsNoTracking()
-                join order in dbContext.Orders.AsNoTracking() on party.OrderId equals order.Id
+                join order in Live.AsNoTracking() on party.OrderId equals order.Id
                 where order.TenantId == tenantId && ids.Contains(order.Id)
                 select party)
             .ToListAsync(cancellationToken);
@@ -541,7 +543,7 @@ internal sealed class OrderRepository(QuotationsDbContext dbContext) : IOrderRep
         Guid tenantId, OrderId orderId, CancellationToken cancellationToken) =>
         await (
                 from entry in dbContext.OrderHistoryEntries.AsNoTracking()
-                join order in dbContext.Orders.AsNoTracking() on entry.OrderId equals order.Id
+                join order in Live.AsNoTracking() on entry.OrderId equals order.Id
                 where order.TenantId == tenantId && order.Id == orderId
                 orderby entry.EventAt descending, entry.CreatedAt descending
                 select entry)

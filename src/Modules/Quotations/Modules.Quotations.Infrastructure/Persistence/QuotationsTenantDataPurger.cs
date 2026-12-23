@@ -58,7 +58,7 @@ internal sealed class QuotationsTenantDataPurger(
     {
         var row = await dbContext.Database.SqlQuery<CountRow>($"""
             SELECT
-                (SELECT count(*) FROM quotations.orders WHERE tenant_id = {tenantId})::int AS "Orders",
+                (SELECT count(*) FROM quotations.orders WHERE tenant_id = {tenantId} AND deleted_at IS NULL)::int AS "Orders",
                 (SELECT count(*) FROM quotations.order_payment_proofs p
                     JOIN quotations.orders o ON o.id = p.order_id WHERE o.tenant_id = {tenantId})::int AS "Payments",
                 (SELECT count(*) FROM quotations.quotations WHERE tenant_id = {tenantId} AND deleted_at IS NULL)::int AS "Quotations"

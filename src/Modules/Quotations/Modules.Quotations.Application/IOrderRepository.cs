@@ -20,6 +20,13 @@ public sealed record OrderNumberAndClient(string OrderNumber, Guid ClientId);
 /// Spec 2026-10-15 §6: el pedido se lista, filtra y exporta por sus propias columnas (cliente,
 /// asesor, origen, totales), y sus líneas y partes son suyas. Ya no existe la fila
 /// «pedido + cotización»: lo único que la cotización aporta es su número, para el enlace.
+///
+/// <para>Tarjeta 606: el borrado de un pedido es lógico (<c>Order.DeletedAt</c>) y toda lectura para mostrarlo lo excluye. Ven
+/// también las filas eliminadas, a propósito: <see cref="FindByExternalKeyAsync"/>, <see cref="CountBySourceSinceAsync"/> y
+/// <see cref="ClearBrowserIpAsync"/> (idempotencia, tope diario y privacidad), <see cref="ListByWholesaleBuyerAsync"/> y
+/// <see cref="LinkStoreOrdersByBillingEmailAsync"/> (orígenes que no se eliminan) y
+/// <see cref="ListPaymentProofFilesInUseAsync"/> (un eliminado no tiene comprobantes). Un método nuevo que muestre pedidos los
+/// excluye.</para>
 /// </summary>
 public interface IOrderRepository
 {

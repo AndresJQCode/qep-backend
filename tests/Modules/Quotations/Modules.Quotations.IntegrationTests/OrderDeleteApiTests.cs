@@ -5,9 +5,11 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Modules.Ai.Application;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
 using Modules.Quotations.Infrastructure.Persistence;
+using Modules.Wms.Application;
 using static Modules.Quotations.IntegrationTests.ProjectQuotationPlanApiTests;
 using static Modules.Quotations.IntegrationTests.QuotationsApiHarness;
 
@@ -49,9 +51,9 @@ public sealed class OrderDeleteApiTests(SharedQuotationsHost sharedHost) : Order
     }
 
     // El pedido manual no tiene cotización ni comprobantes: lo eliminable más simple.
-    private static async Task<OrderResponse> CreateManualAsync(HttpClient client, Guid tenantId)
+    private static async Task<OrderResponse> CreateManualAsync(HttpClient client, Guid tenantId, Guid? customerId = null)
     {
-        var clientId = await CreateActiveCustomerAsync(client, tenantId);
+        var clientId = customerId ?? await CreateActiveCustomerAsync(client, tenantId);
         var productId = await CreateProductWithScalesAsync(client, tenantId);
         var billing = await CreateCompanyWithBankAccountAsync(client, tenantId);
         using var response = await client.PostAsJsonAsync(
@@ -398,6 +400,189 @@ public sealed class OrderDeleteApiTests(SharedQuotationsHost sharedHost) : Order
         Assert.Equal(HttpStatusCode.OK, archive.StatusCode);
         Assert.Equal([cancelled.Id], await ListIdsAsync(client, tenantId));
         Assert.Equal([archived.Id], await ListIdsAsync(client, tenantId, "?status=Archived"));
+    }
+
+    // Tarjeta 606 §2.6: dos pedidos del mismo cliente y uno eliminado. Ninguna lectura del módulo vuelve a traerlo, ni preguntando
+    // por su id. El eliminado se marca por SQL porque tiene comprobante, historial, IP y cuenta de comprador: con comprobante la API
+    // no lo dejaría eliminar, y lo que se prueba aquí son las lecturas.
+    [Fact]
+    public async Task ADeletedOrderLeavesTheListTheHistoryAndTheExport()
+    {
+        var (factory, tenantId, _, client, clientId, alive, gone) = await TwoOfTheSameClientAsync();
+        using var _ = client;
+        var buyer = Guid.CreateVersion7();
+        foreach (var order in new[] { alive, gone })
+        {
+            await ActAsync(client, tenantId, order.Id, "archive");
+            await ActAsync(client, tenantId, order.Id, "unarchive");
+            var proof = await CreateAvailablePaymentProofFileAsync(client, factory, tenantId);
+            using var added = await client.PostAsJsonAsync(
+                OrderProofsUrl(tenantId, order.Id),
+                new AddOrderPaymentProofsRequest([new OrderPaymentProofRequest(proof, 1_000m)]),
+                Ct);
+            added.EnsureSuccessStatusCode();
+        }
+
+        await ExecuteSqlAsync(
+            factory,
+            $"UPDATE quotations.orders SET browser_ip = '203.0.113.7', buyer_account_id = '{buyer}' WHERE tenant_id = '{tenantId}'");
+        // El pedido manual nace sin partes propias: una de facturación en cada uno para que el exporte de partes tenga qué leer.
+        await ExecuteSqlAsync(
+            factory,
+            $"""
+            INSERT INTO quotations.order_parties (id, order_id, role, name)
+            SELECT gen_random_uuid(), o.id, 'Billing', 'Compras Demo' FROM quotations.orders o
+            WHERE o.tenant_id = '{tenantId}' AND NOT EXISTS (SELECT 1 FROM quotations.order_parties p WHERE p.order_id = o.id)
+            """);
+        await ExecuteSqlAsync(factory, $"UPDATE quotations.orders SET deleted_at = now() WHERE id = '{gone.Id}'");
+
+        foreach (var query in new[]
+        {
+            string.Empty, $"?clientId={clientId}", "?status=Open", $"?orderNumber={Uri.EscapeDataString(gone.OrderNumber)}",
+        })
+        {
+            var page = await client.GetFromJsonAsync<OrdersPageResponse>($"{OrdersUrl(tenantId)}{query}", Ct);
+            var expected = query.StartsWith("?orderNumber", StringComparison.Ordinal) ? Array.Empty<Guid>() : [alive.Id];
+            Assert.Equal(expected, page!.Items.Select(item => item.Id));
+            Assert.Equal(expected.Length, page.Total);
+        }
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var orders = scope.ServiceProvider.GetRequiredService<IOrderRepository>();
+        OrderId[] both = [new OrderId(alive.Id), new OrderId(gone.Id)];
+        OrderId[] onlyAlive = [new OrderId(alive.Id)];
+
+        var exported = await orders.ListForExportAsync(
+            tenantId, clientId, null, null, null, null, null, null, null, null, null, null, null, null, 10, Ct);
+        Assert.Equal(onlyAlive, exported.Select(order => order.Id));
+        Assert.Equal(onlyAlive, (await orders.ListItemsForExportAsync(tenantId, both, Ct)).Keys);
+        Assert.Equal(onlyAlive, (await orders.ListPartiesForExportAsync(tenantId, both, Ct)).Keys);
+        Assert.Equal(onlyAlive, (await orders.ListPaymentProofsForExportAsync(tenantId, both, Ct)).Keys);
+        Assert.NotEmpty(await orders.ListHistoryAsync(tenantId, new OrderId(alive.Id), Ct));
+        Assert.Empty(await orders.ListHistoryAsync(tenantId, new OrderId(gone.Id), Ct));
+        Assert.Equal(onlyAlive, (await orders.FindOrderNumbersAsync(tenantId, both, Ct)).Keys);
+        Assert.Equal(onlyAlive, (await orders.FindNumbersAndClientsAsync(tenantId, both, Ct)).Keys);
+        Assert.Equal([alive.Id], await orders.FindIdsRequiringShippingAsync(tenantId, both, Ct));
+        // Ni su fila ni como par de otro: el vivo ya sólo se cuenta a sí mismo.
+        var sameIp = await orders.CountByBrowserIpAsync(tenantId, both, Ct);
+        Assert.Equal(new Dictionary<Guid, int> { [alive.Id] = 1 }, sameIp);
+        var (ofBuyer, total) = await orders.SearchByBuyerAsync(tenantId, buyer, 1, 10, Ct);
+        Assert.Equal(onlyAlive, ofBuyer.Select(order => order.Id));
+        Assert.Equal(1, total);
+        Assert.NotNull(await orders.FindByBuyerAsync(tenantId, buyer, new OrderId(alive.Id), Ct));
+        Assert.Null(await orders.FindByBuyerAsync(tenantId, buyer, new OrderId(gone.Id), Ct));
+    }
+
+    [Theory]
+    [InlineData("save")]
+    [InlineData("preview")]
+    [InlineData("items")]
+    [InlineData("proofs")]
+    [InlineData("mark-paid")]
+    [InlineData("prepare")]
+    [InlineData("invoice")]
+    [InlineData("archive")]
+    [InlineData("cancel")]
+    [InlineData("send")]
+    [InlineData("pdf")]
+    public async Task NoRouteByIdAnswersForADeletedOrder(string route)
+    {
+        var (_, tenantId, _, client, order) = await ManualAsync(
+            [.. ManagerPermissions, OrdersPermissions.OrderApprove, OrdersPermissions.OrderCancel, OrdersPermissions.OrderInvoice]);
+        using var _ = client;
+        using var deleted = await DeleteAsync(client, tenantId, order.Id, order.Version);
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        var url = OrderByIdUrl(tenantId, order.Id);
+        var line = Guid.CreateVersion7();
+        var edits = new SaveOrderEditsRequest([new OrderEditItemRequest(line, 1m)], null, null);
+
+        var (method, target, body) = route switch
+        {
+            "save" => (HttpMethod.Put, url, (object?)edits),
+            "preview" => (HttpMethod.Post, $"{url}/preview", edits),
+            "items" => (HttpMethod.Post, $"{url}/items", new AddOrderItemsRequest([new OrderItemAdditionRequest(line, 1m)])),
+            "proofs" => (HttpMethod.Post, $"{url}/proofs",
+                new AddOrderPaymentProofsRequest([new OrderPaymentProofRequest(Guid.CreateVersion7(), 1_000m)])),
+            "cancel" => (HttpMethod.Post, $"{url}/cancel", new CancelOrderRequest("Duplicado")),
+            "send" => (HttpMethod.Post, $"{url}/send", new SendOrderRequest()),
+            _ => (HttpMethod.Post, $"{url}/{route}", null),
+        };
+        using var response = await SendAsync(
+            client, method, target, body, ifMatch: (order.Version + 1).ToString(CultureInfo.InvariantCulture));
+
+        await ProblemAsync(response, HttpStatusCode.NotFound, "order.order.not_found");
+    }
+
+    [Fact]
+    public async Task ExportingOnlyDeletedOrdersHasNothingToExport()
+    {
+        var (factory, tenantId, _, client, order) = await ManualAsync();
+        using var _ = client;
+        using var deleted = await DeleteAsync(client, tenantId, order.Id, order.Version);
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+
+        using var response = await client.PostAsync(
+            $"{OrdersUrl(tenantId)}/export?orderNumber={Uri.EscapeDataString(order.OrderNumber)}", content: null, Ct);
+
+        await ProblemAsync(response, HttpStatusCode.UnprocessableEntity, "order.export.empty");
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<QuotationsDbContext>();
+        Assert.False(await dbContext.ExportJobs.AnyAsync(job => job.TenantId == tenantId, Ct));
+    }
+
+    [Fact]
+    public async Task TheQuotationListShowsNoOrderAfterItsDeletion()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        var order = await CreateOrderAsync(client, factory, tenantId);
+        Assert.Equal(order.Id, Assert.Single(await ListQuotationsAsync(client, tenantId)).GetProperty("orderId").GetGuid());
+
+        using var deleted = await DeleteAsync(client, tenantId, order.Id, order.Version);
+
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        var row = Assert.Single(await ListQuotationsAsync(client, tenantId));
+        Assert.Equal(JsonValueKind.Null, row.GetProperty("orderId").ValueKind);
+    }
+
+    [Fact]
+    public async Task TheWarehouseAndTheAssistantNoLongerSeeADeletedOrder()
+    {
+        var (factory, tenantId, _, client, clientId, alive, gone) = await TwoOfTheSameClientAsync();
+        using var _ = client;
+        using var deleted = await DeleteAsync(client, tenantId, gone.Id, gone.Version);
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var warehouse = scope.ServiceProvider.GetRequiredService<IWmsOrderReader>();
+        var assistant = scope.ServiceProvider.GetRequiredService<IAiOrderStatusReader>();
+
+        var (releasable, total) = await warehouse.ListReleasableAsync(tenantId, null, 1, 10, Ct);
+        Assert.Equal([alive.Id], releasable.Select(order => order.OrderId));
+        Assert.Equal(1, total);
+        Assert.Null(await warehouse.GetAsync(tenantId, gone.Id, Ct));
+        Assert.Equal(
+            [alive.OrderNumber],
+            (await assistant.ListAsync(tenantId, clientId, null, 10, Ct)).Select(order => order.OrderNumber));
+        Assert.Empty(await assistant.ListAsync(tenantId, clientId, gone.OrderNumber, 10, Ct));
+    }
+
+    private static async Task<IReadOnlyList<JsonElement>> ListQuotationsAsync(HttpClient client, Guid tenantId)
+    {
+        var page = await client.GetFromJsonAsync<JsonElement>(QuotationsUrl(tenantId), Ct);
+        return [.. page.GetProperty("items").EnumerateArray()];
+    }
+
+    private async Task<(QepApiFactory Factory, Guid TenantId, Guid OwnerUserId, HttpClient Client, Guid ClientId,
+        OrderResponse Alive, OrderResponse Gone)> TwoOfTheSameClientAsync()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, ownerUserId, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        var clientId = await CreateActiveCustomerAsync(client, tenantId);
+        var alive = await CreateManualAsync(client, tenantId, clientId);
+        var gone = await CreateManualAsync(client, tenantId, clientId);
+        return (factory, tenantId, ownerUserId, client, clientId, alive, gone);
     }
 
     private sealed class AlwaysHeld : IOrderDeletionBlockers
