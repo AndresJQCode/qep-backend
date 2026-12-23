@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-23 — **Proyectos: se arma el borrador de cobro por horas (configuración de cobro, crear y leer el borrador) sin que una hora quede en dos cobros; sin la tarjeta 651 no se puede confirmar ni borrar.**
+  Migración aditiva `AddProjectChargeDrafts`; rama `feature/project-charge-drafts-650`, tarjeta https://trello.com/c/36HtGWpC.
 - 2026-12-23 — **Proyectos: cada rol tiene una tarifa por moneda (`rates` en `GET`/`PUT …/projects/roles`); el equipo, las horas y el precio de la cotización usan la de su moneda y nunca convierten, así que una cotización en dólares deja de sugerir la cifra en pesos.**
   Migración aditiva `AddRoleRateCurrency`; rama `feature/role-rate-per-currency`, tarjeta https://trello.com/c/fHg5fNVv.
 - 2026-12-22 — **Proyectos: se ven las horas de cada proyecto con su estado de cobro, se apartan las no facturables y hay una vista de horas sin cobrar de todos los proyectos por lo ejecutado; un registro cobrado ya no se edita ni se borra. De paso: auditoría de facturas de cobro con `projectChargeId` (683), textos del informe de ventas (696) y una prueba duplicada menos (706).**
