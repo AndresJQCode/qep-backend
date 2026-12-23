@@ -221,6 +221,9 @@ public sealed class ProjectCharge
     /// <summary>Anular la prefactura: un cobro confirmado con una vigente, también aceptada.</summary>
     public bool CanVoidPreInvoice => Status == ProjectChargeStatus.Confirmed && LivePreInvoice is not null;
 
+    /// <summary>Enviar o reenviar la prefactura: una que se puede responder y tiene cuenta a la que transferir (tarjeta 659).</summary>
+    public bool CanSendPreInvoice => CanRespondPreInvoice && LatestPreInvoice?.BillingAccount is not null;
+
     /// <summary>Volver a marcar el hito o el soporte: sólo un cobro anulado, y sólo si es el más reciente de lo suyo (eso lo decide el composer,
     /// que ve los demás cobros).</summary>
     public bool CanChargeAgain => Status == ProjectChargeStatus.Voided;
@@ -446,6 +449,67 @@ public sealed class ProjectCharge
         Touch(now);
         return true;
     }
+
+    /// <summary>Sin una prefactura abierta es 422 <c>pre_invoice.closed</c>; sin cuenta, <c>pre_invoice.billing_account_required</c>.</summary>
+    public void EnsurePreInvoiceSendable()
+    {
+        if (!CanRespondPreInvoice)
+        {
+            throw PreInvoiceClosed();
+        }
+
+        if (!CanSendPreInvoice)
+        {
+            throw new ProjectsDomainException(
+                ProjectsErrorCodes.PreInvoiceBillingAccountRequired, "The pre-invoice has no account to transfer to.");
+        }
+    }
+
+    /// <summary>Hay un correo de la prefactura saliendo.</summary>
+    public bool IsPreInvoiceBeingSent(DateTimeOffset now) => LatestPreInvoice?.IsBeingSent(now) ?? false;
+
+    /// <summary>El enlace de un envío está abierto si la prefactura se puede responder y ese envío es el último: reenviar, responder, anular y
+    /// facturar lo cierran sin tocar su fila.</summary>
+    public bool IsPreInvoiceLinkOpen(Guid linkId) => CanRespondPreInvoice && LatestPreInvoice!.SendId == linkId;
+
+    /// <summary>Marca el envío antes de que salga el correo: <c>Sent</c>, la fecha, el id del envío y el reclamo. Vale igual para reenviar.
+    /// Devuelve lo que había, para <see cref="UndoPreInvoiceSend"/>.</summary>
+    public ProjectPreInvoiceSend SendPreInvoice(Guid sendId, DateTimeOffset now)
+    {
+        EnsurePreInvoiceSendable();
+        var send = LatestPreInvoice!.Send(sendId, now);
+        Touch(now);
+        return send;
+    }
+
+    /// <summary>El correo salió: suelta el reclamo. <c>false</c>, sin tocar nada, si ya no es el último envío de ninguna.</summary>
+    public bool FinishPreInvoiceSend(Guid sendId, DateTimeOffset now)
+    {
+        if (SentWith(sendId) is not { } preInvoice)
+        {
+            return false;
+        }
+
+        preInvoice.FinishSend();
+        Touch(now);
+        return true;
+    }
+
+    /// <summary>El correo no salió: deshace el envío en la prefactura que lo lleva, que puede no ser la última. <c>false</c>, sin tocar nada,
+    /// si nadie lo lleva.</summary>
+    public bool UndoPreInvoiceSend(ProjectPreInvoiceSend send, DateTimeOffset now)
+    {
+        if (SentWith(send.Id) is not { } preInvoice)
+        {
+            return false;
+        }
+
+        preInvoice.UndoSend(send);
+        Touch(now);
+        return true;
+    }
+
+    private ProjectPreInvoice? SentWith(Guid sendId) => _preInvoices.SingleOrDefault(preInvoice => preInvoice.SendId == sendId);
 
     /// <summary>
     /// Escribe la factura hecha por fuera: pasa de <see cref="ProjectChargeStatus.Confirmed"/> a <see cref="ProjectChargeStatus.Invoiced"/>, con
