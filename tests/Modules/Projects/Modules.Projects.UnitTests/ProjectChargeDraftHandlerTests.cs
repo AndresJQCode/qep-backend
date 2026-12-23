@@ -30,7 +30,7 @@ public sealed class ProjectChargeDraftHandlerTests
         var members = new FakeProjectsMemberDirectory();
         var planReader = new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP"));
         var companies = new FakeProjectsCompanyLookup();
-        var reader = TestChargeComposer.DraftReader(_entries, _plans, companies, _settings);
+        var reader = TestChargeComposer.DraftReader(_entries, _plans, companies, _settings, _charges);
         var composer = new ProjectChargeComposer(_charges, members, reader);
         return new(
             context,

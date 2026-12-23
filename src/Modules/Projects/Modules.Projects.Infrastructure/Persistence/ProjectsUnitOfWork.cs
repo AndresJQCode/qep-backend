@@ -30,6 +30,10 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
     private static readonly ReferenceSource BillingCompany =
         new(typeof(ProjectBillingSettings), nameof(ProjectBillingSettings.BillingCompanyId), ProjectsErrorCodes.BillingCompanyInvalid);
 
+    // La que un cobro por horas congela al confirmarse (tarjeta 651), mismo caso.
+    private static readonly ReferenceSource ChargeCompany =
+        new(typeof(ProjectCharge), nameof(ProjectCharge.BillingCompanyId), ProjectsErrorCodes.BillingCompanyInvalid);
+
     private Task<int> SaveHoldingReferencesAsync(CancellationToken cancellationToken) =>
         ReferenceLock.SaveHoldingAsync(
             dbContext,
@@ -40,7 +44,7 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
                     _ => ProjectWriteRules.CustomerNotFound()),
                 new ReferenceGroup(
                     CompanyReferenceLock.Protocol,
-                    ReferenceLock.Collect(dbContext.ChangeTracker, BillingCompany),
+                    ReferenceLock.Collect(dbContext.ChangeTracker, BillingCompany, ChargeCompany),
                     _ => ProjectWriteRules.BillingCompanyInvalid()),
             ],
             cancellationToken);
@@ -158,6 +162,24 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
             throw new RequestConcurrencyException(
                 "concurrency.conflict",
                 "The charge number was taken while the charge was being saved.",
+                exception);
+        }
+        // Dos confirmaciones a la vez del mismo borrador (tarjeta 651): EF puede mandar el INSERT de las líneas antes del UPDATE que revisa la
+        // versión del cobro, y entonces la carrera asoma como la llave primaria de las líneas y no como DbUpdateConcurrencyException.
+        catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.ChargeLinePrimaryKey))
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict",
+                "The charge changed while it was being confirmed.",
+                exception);
+        }
+        // Confirmar mientras otra petición borra el mismo borrador (tarjeta 651): el INSERT de las líneas ya no encuentra el cobro. Misma
+        // carrera, no un 500. Sólo esa FK.
+        catch (DbUpdateException exception) when (IsForeignKeyViolationOf(exception, ProjectsDbContext.ChargeLineChargeForeignKey))
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict",
+                "The charge was deleted while it was being confirmed.",
                 exception);
         }
         // Dos quitas de la exigencia del anticipo a la vez sobre el mismo proyecto: la comprobación previa del handler no las separa, la llave

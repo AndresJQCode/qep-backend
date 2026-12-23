@@ -19,7 +19,7 @@ public sealed class CompanyUsageCheckerTests
     private static readonly Guid TenantId = Guid.CreateVersion7();
     private static readonly Guid OtherTenantId = Guid.CreateVersion7();
 
-    // Las nueve tablas relacionales que nombran una compañía sin llave foránea: tabla y columna.
+    // Las tablas relacionales que nombran una compañía sin llave foránea: tabla y columna.
     private static readonly (string Table, string Column)[] ReferencingColumns =
     [
         ("quotations.quotations", "billing_company_id"),
@@ -31,6 +31,7 @@ public sealed class CompanyUsageCheckerTests
         ("payroll.concepts", "company_id"),
         ("payroll.recurring_concepts", "company_id"),
         ("projects.project_billing_settings", "billing_company_id"),
+        ("projects.project_charges", "billing_company_id"),
     ];
 
     [Fact]

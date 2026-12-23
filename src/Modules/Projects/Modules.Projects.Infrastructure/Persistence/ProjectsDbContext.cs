@@ -53,6 +53,12 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
     /// <summary>La llave primaria de la exigencia quitada: dos quitas a la vez del mismo proyecto chocan aquí y es 422 <c>advance_not_pending</c>.</summary>
     internal const string AdvanceWaiverPrimaryKey = "PK_project_advance_waivers";
 
+    // Dos confirmaciones a la vez del mismo borrador (tarjeta 651): las líneas chocan antes de que se revise la versión del cobro.
+    internal const string ChargeLinePrimaryKey = "PK_project_charge_lines";
+
+    // Confirmar un borrador que otra petición acaba de borrar: las líneas se quedan sin cobro antes de que se revise su versión.
+    internal const string ChargeLineChargeForeignKey = "FK_project_charge_lines_project_charges_charge_id";
+
     /// <summary>La llave primaria de los ajustes de cobro (tarjeta 645): dos primeros guardados a la vez del mismo proyecto chocan aquí y son 412.</summary>
     internal const string BillingSettingsPrimaryKey = "PK_project_billing_settings";
 
@@ -80,6 +86,8 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
     public DbSet<StoryTimer> StoryTimers => Set<StoryTimer>();
 
     public DbSet<ProjectCharge> Charges => Set<ProjectCharge>();
+
+    public DbSet<ProjectChargeLine> ChargeLines => Set<ProjectChargeLine>();
 
     internal DbSet<ProjectChargeNumberCounter> ChargeNumberCounters => Set<ProjectChargeNumberCounter>();
 
@@ -110,6 +118,7 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         ConfigureTimeEntry(modelBuilder);
         ConfigureStoryTimer(modelBuilder);
         ConfigureCharge(modelBuilder);
+        ConfigureChargeLine(modelBuilder);
         ConfigureChargeNumberCounter(modelBuilder);
         ConfigureAdvanceWaiver(modelBuilder);
         ConfigureBillingSettings(modelBuilder);
@@ -486,6 +495,37 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         charge.Ignore(value => value.CanEditPayment);
         charge.Ignore(value => value.CanRemovePayment);
         charge.Ignore(value => value.CanChargeAgain);
+        charge.Ignore(value => value.CanEditLines);
+        charge.Ignore(value => value.CanConfirm);
+        charge.Ignore(value => value.CanDelete);
+        // Tarjeta 651: lo desmarcado del borrador y lo que se congela al confirmar. El default es para las filas que ya existen y para el pod
+        // viejo, que inserta sin nombrar la columna. billing_company_id es referencia blanda (CompanyReferenceLock).
+        const string excludedEntryIds = "_excludedEntryIds";
+        charge.Ignore(value => value.ExcludedEntryIds);
+        charge.Property<List<Guid>>(excludedEntryIds)
+            .HasField(excludedEntryIds)
+            .UsePropertyAccessMode(PropertyAccessMode.Field)
+            .HasColumnName("excluded_entry_ids")
+            .HasColumnType("uuid[]")
+            .HasDefaultValueSql("'{}'")
+            .ValueGeneratedNever();
+        charge.Property(value => value.BillingCompanyId).HasColumnName("billing_company_id");
+        charge.Property(value => value.BillingCompanyName)
+            .HasColumnName("billing_company_name")
+            .HasMaxLength(ProjectCharge.BillingCompanyNameMaxLength);
+        charge.Property(value => value.BillingChargesVat).HasColumnName("billing_charges_vat");
+        var json = QuotedScope.JsonOptions;
+        charge.Property(value => value.Phases)
+            .HasColumnName("phases")
+            .HasColumnType("jsonb")
+            .HasConversion(
+                new ValueConverter<IReadOnlyList<ChargeDraftPhase>?, string?>(
+                    value => value == null ? null : JsonSerializer.Serialize(value, json),
+                    text => text == null ? null : JsonSerializer.Deserialize<List<ChargeDraftPhase>>(text, json)),
+                new ValueComparer<IReadOnlyList<ChargeDraftPhase>?>(
+                    (left, right) => JsonSerializer.Serialize(left, json) == JsonSerializer.Serialize(right, json),
+                    value => JsonSerializer.Serialize(value, json).GetHashCode(StringComparison.Ordinal),
+                    value => value == null ? null : JsonSerializer.Deserialize<List<ChargeDraftPhase>>(JsonSerializer.Serialize(value, json), json)));
         charge.HasOne<Project>().WithMany().HasForeignKey(value => value.ProjectId).OnDelete(DeleteBehavior.NoAction);
         charge.HasIndex(value => new { value.ProjectId, value.MilestoneId })
             .IsUnique()
@@ -502,6 +542,38 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
             .HasDatabaseName(OpenDraftChargeIndex);
         charge.HasIndex(value => new { value.TenantId, value.Number }).IsUnique().HasDatabaseName(ChargeNumberIndex);
         charge.HasIndex(value => new { value.TenantId, value.ProjectId }).HasDatabaseName("IX_project_charges_tenant_project");
+    }
+
+    // Las líneas congeladas viven fuera del agregado del cobro (tarjeta 651, calco de ConfigureTimeEntry). CASCADE porque la fila no significa
+    // nada sin su cobro y porque el purgador de un pod viejo no conoce la tabla y borra los cobros. Sin FK a la hora ni a la historia: anulado el
+    // cobro la hora se puede borrar, y la línea queda como historial.
+    private static void ConfigureChargeLine(ModelBuilder modelBuilder)
+    {
+        var line = modelBuilder.Entity<ProjectChargeLine>();
+        line.ToTable("project_charge_lines", Schema);
+        line.HasKey(value => new { value.ChargeId, value.TimeEntryId });
+        line.Property(value => value.ChargeId).HasColumnName("charge_id").ValueGeneratedNever();
+        line.Property(value => value.TimeEntryId).HasColumnName("time_entry_id").ValueGeneratedNever();
+        line.Property(value => value.TenantId).HasColumnName("tenant_id");
+        line.Property(value => value.StoryId).HasColumnName("story_id");
+        line.Property(value => value.StoryNumber).HasColumnName("story_number");
+        line.Property(value => value.StoryTitle).HasColumnName("story_title").HasMaxLength(ProjectChargeLine.StoryTitleMaxLength);
+        line.Property(value => value.EpicId).HasColumnName("epic_id");
+        line.Property(value => value.MemberId).HasColumnName("member_id");
+        line.Property(value => value.RoleId).HasColumnName("role_id");
+        line.Property(value => value.RoleName).HasColumnName("role_name").HasMaxLength(ProjectChargeLine.RoleNameMaxLength);
+        line.Property(value => value.Date).HasColumnName("date").HasColumnType("date");
+        line.Property(value => value.Minutes).HasColumnName("minutes").HasColumnType("integer");
+        line.Property(value => value.HourlyRate).HasColumnName("hourly_rate").HasPrecision(14, 2);
+        line.Property(value => value.RateSource).HasColumnName("rate_source").HasConversion<string>().HasMaxLength(16);
+        line.Property(value => value.ServiceTypeId).HasColumnName("service_type_id");
+        line.Property(value => value.ServiceTypeName)
+            .HasColumnName("service_type_name")
+            .HasMaxLength(ProjectChargeLine.ServiceTypeNameMaxLength);
+        line.Property(value => value.TaxPercentage).HasColumnName("tax_percentage");
+        line.Property(value => value.Value).HasColumnName("value").HasPrecision(18, 2);
+        line.Property(value => value.Late).HasColumnName("late");
+        line.HasOne<ProjectCharge>().WithMany().HasForeignKey(value => value.ChargeId).OnDelete(DeleteBehavior.Cascade);
     }
 
     // La exigencia quitada vive fuera del agregado (tarjeta 638). La llave primaria es el proyecto: a lo sumo una por proyecto, y dos quitas a

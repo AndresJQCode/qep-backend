@@ -534,16 +534,8 @@ internal sealed class FakeTimeEntryRepository : ITimeEntryRepository
         return Task.FromResult(found);
     }
 
-    public Task<IReadOnlyList<BilledTimeGroup>> ListBilledGroupsAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
-    {
-        IReadOnlyList<BilledTimeGroup> groups = Stored
-            .Where(entry => entry.TenantId == tenantId && entry.ProjectId == projectId
-                && TimeEntryBilling.StateOf(entry.Billable, StatusOf(entry)) == TimeEntryState.Billed)
-            .GroupBy(entry => (entry.StoryId, entry.MemberId, entry.Minutes))
-            .Select(group => new BilledTimeGroup(group.Key.StoryId, group.Key.MemberId, group.Key.Minutes, group.Count()))
-            .ToList();
-        return Task.FromResult(groups);
-    }
+    public Task<IReadOnlyList<TimeEntry>> ListByChargeForUpdateAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken) =>
+        ListByChargeAsync(tenantId, chargeId, cancellationToken);
 
     private ProjectChargeStatus? StatusOf(TimeEntry entry) =>
         entry.ChargeId is { } chargeId && ChargeStatuses.TryGetValue(chargeId, out var status) ? status : null;
@@ -740,7 +732,34 @@ internal sealed class FakeProjectChargeRepository : IProjectChargeRepository
         return Task.FromResult(rows);
     }
 
+    public List<ProjectChargeLine> Lines { get; } = [];
+
+    public Task<IReadOnlyList<ProjectChargeLine>> ListLinesAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<ProjectChargeLine> rows = Lines.Where(line => line.TenantId == tenantId && line.ChargeId == chargeId).ToList();
+        return Task.FromResult(rows);
+    }
+
+    public Task<IReadOnlyList<BilledStory>> ListBilledByStoryAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
+    {
+        var billed = Stored
+            .Where(charge => charge.TenantId == tenantId && charge.ProjectId == projectId
+                && TimeEntryBilling.BilledStatuses.Contains(charge.Status))
+            .Select(charge => charge.Id)
+            .ToHashSet();
+        IReadOnlyList<BilledStory> rows = Lines
+            .Where(line => billed.Contains(line.ChargeId))
+            .GroupBy(line => line.StoryId)
+            .Select(group => new BilledStory(group.Key, group.Sum(line => line.Value)))
+            .ToList();
+        return Task.FromResult(rows);
+    }
+
     public void Add(ProjectCharge charge) => Stored.Add(charge);
+
+    public void AddLines(IReadOnlyList<ProjectChargeLine> lines) => Lines.AddRange(lines);
+
+    public void Remove(ProjectCharge charge) => Stored.Remove(charge);
 }
 
 /// <summary>El consecutivo por empresa, en memoria. El candado de fila y el «el número vuelve si no se confirma» son SQL y se prueban contra
@@ -848,13 +867,14 @@ internal static class TestChargeComposer
         IProjectsBillingPlanSource? plans = null,
         IProjectsCompanyLookup? companies = null,
         IProjectBillingSettingsRepository? settings = null) =>
-        new(charges, members, DraftReader(entries, plans, companies, settings));
+        new(charges, members, DraftReader(entries, plans, companies, settings, charges));
 
     public static ProjectChargeDraftReader DraftReader(
         ITimeEntryRepository? entries = null,
         IProjectsBillingPlanSource? plans = null,
         IProjectsCompanyLookup? companies = null,
-        IProjectBillingSettingsRepository? settings = null) =>
+        IProjectBillingSettingsRepository? settings = null,
+        IProjectChargeRepository? charges = null) =>
         new(
             entries ?? new FakeTimeEntryRepository(),
             new ProjectMemberRatesLoader(
@@ -865,7 +885,8 @@ internal static class TestChargeComposer
             companies ?? new FakeProjectsCompanyLookup(),
             new FakeServiceTypeRepository(),
             new FakeCatalogLookup(),
-            new FakeProjectRepository());
+            new FakeProjectRepository(),
+            charges ?? new FakeProjectChargeRepository());
 }
 
 /// <summary>La moneda por defecto de la empresa, fija por prueba.</summary>

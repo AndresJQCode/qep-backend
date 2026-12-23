@@ -1,5 +1,6 @@
 using BuildingBlocks.Application;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Projects.Application;
 using static Modules.Projects.IntegrationTests.ProjectPersistenceTests;
 using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
 using static Modules.Projects.IntegrationTests.ProjectsQuotationSeed;
@@ -197,6 +198,31 @@ public sealed class ProjectsUserReferenceProbeTests
             """);
 
         Assert.True(await RetainsAsync(factory, marker.UserId));
+        Assert.False(await RetainsAsync(factory, bystander.UserId));
+    }
+
+    [Fact]
+    public async Task ThePersonOfAFrozenChargeLineIsRetained()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var worker = await SeedMemberAsync(factory, "Walter Trabajador", "walter.trabajador@example.com", "Active", "advisor");
+        var bystander = await SeedMemberAsync(factory, "Ada Asesora", "ada.asesora@example.com", "Active", "advisor");
+        var project = await InsertBlankProjectAsync(factory, Guid.CreateVersion7());
+        Assert.False(await RetainsAsync(factory, worker.UserId));
+
+        var (charge, lines) = ConfirmedCharge(
+            Guid.Parse(TenantId), project, 1, worker.MembershipId, await SeedCompanyAsync(factory, Guid.Parse(TenantId)), (Guid.CreateVersion7(), 100m));
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var charges = scope.ServiceProvider.GetRequiredService<IProjectChargeRepository>();
+            charges.Add(charge);
+            charges.AddLines(lines);
+            await scope.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(Ct);
+        }
+
+        Assert.True(await RetainsAsync(factory, worker.UserId));
         Assert.False(await RetainsAsync(factory, bystander.UserId));
     }
 

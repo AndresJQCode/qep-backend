@@ -27,7 +27,8 @@ namespace Bootstrapper;
 /// <c>shopify.stores.billing_company_id</c>, <c>siigo.settings.company_id</c>,
 /// <c>invoicing.company_providers.company_id</c> (sólo las filas con <c>connection_id</c>; una «Sin proveedor» no cuenta),
 /// <c>payroll.concepts.company_id</c>,
-/// <c>payroll.recurring_concepts.company_id</c>, <c>projects.project_billing_settings.billing_company_id</c> y, dentro del jsonb, <c>quotationDraft.billingAccount.companyId</c> de
+/// <c>payroll.recurring_concepts.company_id</c>, <c>projects.project_billing_settings.billing_company_id</c>,
+/// <c>projects.project_charges.billing_company_id</c> y, dentro del jsonb, <c>quotationDraft.billingAccount.companyId</c> de
 /// <c>ai.agents.draft_config</c> y de <c>ai.agent_versions.config</c> (<c>AgentConfig.ToJson</c>, camelCase). Renombrar una columna
 /// allá compila y rompe esta consulta en ejecución con <c>42703 undefined_column</c>: las amarran <c>CompanyUsageCheckerTests</c>
 /// (réplica a mano, tabla por tabla) y <c>CompanyDeletionApiTests.TheRealUsageCheckerRunsAgainstTheMigratedSchema</c> (esquema migrado).
@@ -58,6 +59,8 @@ internal sealed class CompanyUsageChecker(CompaniesDbContext companies) : ICompa
             SELECT 1 FROM payroll.recurring_concepts WHERE tenant_id = @tenant_id AND company_id = @company_id
             UNION ALL
             SELECT 1 FROM projects.project_billing_settings WHERE tenant_id = @tenant_id AND billing_company_id = @company_id
+            UNION ALL
+            SELECT 1 FROM projects.project_charges WHERE tenant_id = @tenant_id AND billing_company_id = @company_id
             UNION ALL
             SELECT 1 FROM ai.agents
                 WHERE tenant_id = @tenant_id

@@ -191,6 +191,41 @@ internal static class ProjectsApiHarness
         return charge.Id;
     }
 
+    /// <summary>Una línea valorada de un borrador, para confirmar un cobro sin pasar por el cálculo (tarjeta 651).</summary>
+    public static Modules.Projects.Domain.ChargeDraftLine FrozenLine(Guid storyId, Guid memberId, decimal value) =>
+        new(
+            new Modules.Projects.Domain.ClaimedHour(
+                Guid.CreateVersion7(), storyId, 1, "Talleres", null, memberId, new DateOnly(2026, 12, 18), 90, Guid.CreateVersion7()),
+            Guid.CreateVersion7(),
+            "Desarrollo",
+            95000m,
+            Modules.Projects.Domain.ProjectRateSource.Quoted,
+            new Modules.Projects.Domain.ChargeServiceType(Guid.CreateVersion7(), "Consultoría", 19),
+            19,
+            value,
+            Late: true,
+            Included: true);
+
+    /// <summary>Un cobro por horas ya confirmado por el agregado, con una línea por cada historia y valor (tarjeta 651). Quien llama guarda el
+    /// cobro y sus líneas. La empresa tiene que existir: la unidad de trabajo sostiene la referencia al guardar.</summary>
+    public static (Modules.Projects.Domain.ProjectCharge Charge, IReadOnlyList<Modules.Projects.Domain.ProjectChargeLine> Lines) ConfirmedCharge(
+        Guid tenantId, Guid projectId, long number, Guid memberId, Guid companyId, params (Guid StoryId, decimal Value)[] lines)
+    {
+        var charge = Modules.Projects.Domain.ProjectCharge.StartDraft(
+            tenantId, projectId, number, "Horas trabajadas", "COP", new DateOnly(2026, 12, 16), new DateOnly(2026, 12, 20), null, DateTimeOffset.UtcNow);
+        var total = lines.Sum(line => line.Value);
+        var frozen = charge.Confirm(
+            new Modules.Projects.Domain.ProjectChargeDraft(
+                [.. lines.Select(line => FrozenLine(line.StoryId, memberId, line.Value))],
+                [],
+                [],
+                [],
+                new Modules.Projects.Domain.ProjectChargeAmounts(total, total, 0m, 0m)),
+            new Modules.Projects.Domain.ProjectChargeIssuer(companyId, "QCode S.A.S.", true),
+            DateTimeOffset.UtcNow);
+        return (charge, frozen);
+    }
+
     /// <summary>El cobro reclama el registro (<c>charge_id</c>), por SQL.</summary>
     public static async Task ClaimAsync(QepApiFactory factory, Guid entryId, Guid chargeId) =>
         await ProjectsQuotationSeed.ExecuteSqlAsync(

@@ -364,19 +364,10 @@ internal sealed class TimeEntryRepository(ProjectsDbContext dbContext) : ITimeEn
             .Where(entry => entry.TenantId == tenantId && entry.ChargeId == chargeId)
             .ToListAsync(cancellationToken);
 
-    public async Task<IReadOnlyList<BilledTimeGroup>> ListBilledGroupsAsync(
-        Guid tenantId, Guid projectId, CancellationToken cancellationToken)
-    {
-        var billed = TimeEntryBilling.BilledStatuses;
-        return await dbContext.TimeEntries
-            .AsNoTracking()
-            .Where(entry => entry.TenantId == tenantId
-                && entry.ProjectId == projectId
-                && dbContext.Charges.Any(charge => charge.Id == entry.ChargeId && billed.Contains(charge.Status)))
-            .GroupBy(entry => new { entry.StoryId, entry.MemberId, entry.Minutes })
-            .Select(group => new BilledTimeGroup(group.Key.StoryId, group.Key.MemberId, group.Key.Minutes, group.Count()))
+    public async Task<IReadOnlyList<TimeEntry>> ListByChargeForUpdateAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken) =>
+        await dbContext.TimeEntries
+            .Where(entry => entry.TenantId == tenantId && entry.ChargeId == chargeId)
             .ToListAsync(cancellationToken);
-    }
 
     public void Add(TimeEntry entry) => dbContext.TimeEntries.Add(entry);
 

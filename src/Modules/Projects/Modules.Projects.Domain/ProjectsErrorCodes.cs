@@ -106,5 +106,11 @@ public static class ProjectsErrorCodes
     /// <summary>422: no hay ninguna hora facturable sin cobrar hasta esa fecha.</summary>
     public const string ChargeNothingToBill = "projects.charge.nothing_to_bill";
 
+    /// <summary>422: se quiso desmarcar, confirmar o borrar un cobro que no es un borrador (tarjeta 651).</summary>
+    public const string ChargeNotDraft = "projects.charge.not_draft";
+
+    /// <summary>422: un borrador sin líneas incluidas no se confirma (tarjeta 651).</summary>
+    public const string ChargeEmpty = "projects.charge.empty";
+
     public const string ValidationFailed = "validation.failed";
 }

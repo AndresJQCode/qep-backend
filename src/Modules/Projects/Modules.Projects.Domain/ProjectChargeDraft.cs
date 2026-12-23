@@ -42,7 +42,8 @@ public sealed record ChargeDraftLine(
     ChargeServiceType ServiceType,
     int TaxPercentage,
     decimal Value,
-    bool Late);
+    bool Late,
+    bool Included);
 
 public sealed record UnpriceableHour(ClaimedHour Hour, UnpriceableReason Reason);
 
@@ -62,12 +63,14 @@ public sealed record ProjectChargeDraft(
 /// <summary>
 /// El cálculo de un borrador de cobro (spec 2026-12-23, tarjeta 650): función pura, el único sitio de estas sumas. Cada registro se valora y se
 /// redondea por separado (<see cref="HourValue"/>); el IVA se calcula por tipo de servicio sobre la suma de sus líneas y el total suma esos
-/// valores. Lo que no se puede valorar no entra al total.
+/// valores. Lo que no se puede valorar no entra al total, ni las líneas que la persona desmarcó (tarjeta 651): ésas salen con
+/// <c>Included</c> en <c>false</c>.
 /// </summary>
 public static class ChargeDraftCalculator
 {
     public static ProjectChargeDraft Compute(
         IReadOnlyList<ClaimedHour> hours,
+        IReadOnlySet<Guid> excluded,
         ProjectMemberRates rates,
         IReadOnlyDictionary<Guid, ChargeServiceType> serviceTypes,
         bool itemizesVat,
@@ -75,6 +78,7 @@ public static class ChargeDraftCalculator
         IReadOnlyList<ChargePhaseInput> phases)
     {
         ArgumentNullException.ThrowIfNull(hours);
+        ArgumentNullException.ThrowIfNull(excluded);
         ArgumentNullException.ThrowIfNull(rates);
         ArgumentNullException.ThrowIfNull(serviceTypes);
         ArgumentNullException.ThrowIfNull(phases);
@@ -107,11 +111,26 @@ public static class ChargeDraftCalculator
                     type,
                     itemizesVat ? type.TaxPercentage : 0,
                     HourValue.Of(hour.Minutes, rate),
-                    hour.Date < periodFrom));
+                    hour.Date < periodFrom,
+                    !excluded.Contains(hour.EntryId)));
             }
         }
 
-        var byType = lines
+        var included = lines.Where(line => line.Included).ToList();
+        var taxes = TaxesOf(included);
+        var taxable = taxes.Where(tax => tax.TaxPercentage > 0).Sum(tax => tax.Base);
+        var exempt = taxes.Where(tax => tax.TaxPercentage == 0).Sum(tax => tax.Base);
+        var amounts = new ProjectChargeAmounts(taxable + exempt, taxable, exempt, taxes.Sum(tax => tax.TaxAmount));
+
+        return new ProjectChargeDraft(lines, unpriceable, PhasesOf(phases, included), taxes, amounts);
+    }
+
+    /// <summary>El IVA de unas líneas ya incluidas: se calcula por tipo de servicio sobre la suma de sus valores y se agrupa por tasa. La
+    /// usan el borrador y lo que se lee de un cobro confirmado.</summary>
+    public static IReadOnlyList<ChargeDraftTax> TaxesOf(IEnumerable<ChargeDraftLine> includedLines)
+    {
+        ArgumentNullException.ThrowIfNull(includedLines);
+        var byType = includedLines
             .GroupBy(line => line.ServiceType.Id)
             .Select(group =>
             {
@@ -120,16 +139,11 @@ public static class ChargeDraftCalculator
                 return new ChargeDraftTax(percentage, amount, Math.Round(amount * percentage / 100m, 2, MidpointRounding.AwayFromZero));
             })
             .ToList();
-        var taxes = byType
+        return byType
             .GroupBy(tax => tax.TaxPercentage)
             .OrderBy(group => group.Key)
             .Select(group => new ChargeDraftTax(group.Key, group.Sum(tax => tax.Base), group.Sum(tax => tax.TaxAmount)))
             .ToList();
-        var taxable = taxes.Where(tax => tax.TaxPercentage > 0).Sum(tax => tax.Base);
-        var exempt = taxes.Where(tax => tax.TaxPercentage == 0).Sum(tax => tax.Base);
-        var amounts = new ProjectChargeAmounts(taxable + exempt, taxable, exempt, taxes.Sum(tax => tax.TaxAmount));
-
-        return new ProjectChargeDraft(lines, unpriceable, PhasesOf(phases, lines), taxes, amounts);
     }
 
     private static List<ChargeDraftPhase> PhasesOf(IReadOnlyList<ChargePhaseInput> phases, List<ChargeDraftLine> lines)

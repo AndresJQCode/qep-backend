@@ -7813,8 +7813,8 @@ que el frontend. `created_by_member_id` retiene al usuario (`ProjectsUserReferen
 #### Borrador de cobro por horas (tarjeta 650)
 
 Rebanada 9 de 21 (spec `docs/superpowers/specs/2026-12-23-project-charge-drafts-650-design.md`). Las horas sin cobrar de un proyecto **por lo
-ejecutado** pasan a un cobro `Executed` en `Draft` que alguien revisa antes de confirmar. Confirmar y borrar el borrador llegan en la 651. Mismo
-permiso, `projects.billing.manage`.
+ejecutado** pasan a un cobro `Executed` en `Draft` que alguien revisa antes de confirmar (ver
+[Editar y confirmar](#editar-y-confirmar-el-borrador-tarjeta-651)). Mismo permiso, `projects.billing.manage`.
 
 | Método y ruta                             | Política                  | Qué hace                                                                                |
 | ----------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------- |
@@ -7838,7 +7838,7 @@ hoy), `422 projects.charge.company_required`, y bajo el candado del consecutivo 
 `422 projects.charge.nothing_to_bill`. `412` si una hora cambió en ese instante. Funciona pausado. Reclama todas las horas facturables sin cobrar
 hasta `through`, también las que hoy no se pueden valorar, y sube la `Version` de cada una.
 
-**El borrador no guarda montos ni líneas: se calculan al leer** (`ProjectChargeDraftReader` y `ChargeDraftCalculator`); en la base sus montos valen
+**Mientras está abierto, el borrador no guarda montos ni líneas: se calculan al leer** (`ProjectChargeDraftReader` y `ChargeDraftCalculator`); en la base sus montos valen
 `0`. El detalle trae `charge`, `currency`, `billingCompany`, `lines[]` (valor redondeado por registro, `rateSource`, `late`, `included`),
 `unpriceable[]` (`NoRole`, `NoRate`, `NoServiceType`; no entran al total), `phases[]` (estimado, cobrado y este cobro en dinero antes de IVA; la fila
 sin épica sólo si hay algo que mostrar) y `taxes[]`. El IVA es el del producto del tipo de servicio si la empresa cobra IVA y su país lo discrimina en
@@ -7849,6 +7849,39 @@ borrador es `422 projects.charge.not_confirmed`.
 **Migración `AddProjectChargeDrafts`:** aditiva (columnas nulas en `project_billing_settings` y `project_charges`, `CHECK` del día de corte e
 índice único parcial `IX_project_charges_open_draft`). `billing_company_id` no tiene llave foránea: lo cubren `CompanyReferenceLock` y
 `CompanyUsageChecker`. Durante el despliegue un pod viejo muestra el corte de la cotización y un borrador en 0.
+
+#### Editar y confirmar el borrador (tarjeta 651)
+
+Rebanada 9 de 21, segunda de backend (spec `docs/superpowers/specs/2026-12-23-project-charge-confirm-651-design.md`). Se desmarca lo que no va en
+el cobro y se confirma; desde ahí sigue el camino de un hito: factura y pago. Base `/projects/{id}/charges/{chargeId}`, permiso
+`projects.billing.manage`, `If-Match` con la `version` del cobro (428 sin él; `"0"` se rechaza).
+
+| Método y ruta    | Cuerpo                          | Respuesta                  | Errores propios                     |
+| ---------------- | ------------------------------- | -------------------------- | ----------------------------------- |
+| `PUT …/lines`    | `{ "excludedEntryIds": [...] }` | `200` con el detalle       | `404 projects.time_entry.not_found` |
+| `POST …/confirm` | sin cuerpo                      | `200` con el detalle       | `422 projects.charge.empty`         |
+| `DELETE …`       | sin cuerpo                      | `200` con el plan de cobro | ninguno                             |
+
+Orden común: 403, `422 validation.failed`, `404 projects.project.not_found`, `404 projects.charge.not_found`, `412 concurrency.conflict`,
+`422 projects.charge.not_draft` y las reglas propias. `excludedEntryIds` es la lista **completa** (vacía vuelve a marcar todo); ausente, con un id
+vacío o con más de 5.000 es 422 en ese campo, un id que no es del borrador es 404 y no cambia nada, y la misma lista no sube la versión. `confirm`
+también responde `422 projects.charge.company_required` y `422 projects.billing.company_invalid` (la empresa se borró en ese instante).
+
+**Qué se congela al confirmar:** los cuatro montos, la empresa (id, nombre y «cobra IVA»), las fases y una línea por hora incluida
+(`project_charge_lines`: historia, persona, rol, tipo de servicio, minutos, tarifa, IVA y valor). Cambiar después una tarifa, un rol, un tipo de
+servicio o la empresa no mueve el cobro. Las horas desmarcadas y las que no se pueden valorar se sueltan para el siguiente borrador; las incluidas
+quedan `Billed`. Todas suben su `Version`, así que una edición en vuelo y la confirmación no ganan las dos. Pasar el estimado de una fase sólo
+avisa (`phases[].overEstimate`). `phases[].billed` de los siguientes borradores es la suma de las líneas de cobros `Confirmed`, `Invoiced` y `Paid`.
+
+**Borrar** el borrador suelta sus horas y quita el cobro (su número no se reutiliza). **Anular** (`POST …/void`) suelta también las horas del
+cobro; las líneas se quedan y el detalle del anulado las muestra. `allowedActions` de un borrador es `EditLines`, `Confirm` y `Delete`.
+
+**Auditoría:** `projects.charge.lines_set`, `projects.charge.confirmed` y `projects.charge.deleted`, sólo con nombres de campos.
+
+**Migración `AddProjectChargeConfirmation`:** aditiva (`excluded_entry_ids`, la empresa y las fases congeladas en `project_charges` y la tabla
+`project_charge_lines`). La empresa congelada no tiene llave foránea: la cubren `CompanyReferenceLock` y `CompanyUsageChecker`. Durante el
+despliegue un pod viejo muestra sin líneas un cobro por horas confirmado y calcula `billed` con la tarifa de hoy; si lo anula, sus horas quedan
+apuntando al cobro anulado, que ya cuenta como sin cobrar.
 
 #### Factura a mano y pago (tarjeta 635)
 

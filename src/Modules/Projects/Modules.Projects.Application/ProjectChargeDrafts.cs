@@ -100,7 +100,8 @@ public sealed class GetProjectChargeHandler(
 
 /// <summary>
 /// El detalle de un cobro, un solo sitio para leerlo y para la respuesta de crearlo. Un borrador se calcula ahora
-/// (<see cref="ProjectChargeDraftReader"/>); un cobro de hito o de soporte responde sus montos congelados con las cuatro listas vacías. Los nombres
+/// (<see cref="ProjectChargeDraftReader"/>); un cobro por horas ya confirmado (también facturado, pagado o anulado) responde lo que congeló
+/// (tarjeta 651), sin mirar tarifas, roles ni empresa de hoy; uno de hito o de soporte, sus montos con las cuatro listas vacías. Los nombres
 /// de las personas salen de una sola llamada.
 /// </summary>
 public sealed class ProjectChargeDetailComposer(
@@ -123,7 +124,17 @@ public sealed class ProjectChargeDetailComposer(
             tenantId, project, cancellationToken, view is null ? null : (charge.Id, view.Draft.Amounts));
         var dto = set.Dtos.Single(candidate => candidate.Id == charge.Id);
         var company = view?.Company;
-        if (view is null)
+        var draft = view?.Draft;
+        var epics = project.Epics.ToDictionary(epic => epic.Id, epic => epic.Name);
+        if (draft is null && charge.Phases is { } phases)
+        {
+            // Lo congelado se arma con la forma de un borrador: un solo camino a la respuesta.
+            draft = await FrozenAsync(tenantId, charge, phases, cancellationToken);
+            company = new ProjectBillingCompanyDto(charge.BillingCompanyId!.Value, charge.BillingCompanyName!, charge.BillingChargesVat!.Value);
+            epics = phases.Where(phase => phase.EpicId is not null).ToDictionary(phase => phase.EpicId!.Value, phase => phase.Name!);
+        }
+
+        if (draft is null)
         {
             var plan = await planReader.ReadAsync(tenantId, project, cancellationToken);
             var settings = await settingsRepository.FindAsync(tenantId, project.Id, cancellationToken);
@@ -131,12 +142,10 @@ public sealed class ProjectChargeDetailComposer(
             return new ProjectChargeDetailDto(dto, charge.Currency, company, [], [], [], []);
         }
 
-        var draft = view.Draft;
         var names = await members.FindNamesAsync(
             tenantId,
             draft.Lines.Select(line => line.Hour.MemberId).Concat(draft.Unpriceable.Select(hour => hour.Hour.MemberId)).Distinct().ToList(),
             cancellationToken);
-        var epics = project.Epics.ToDictionary(epic => epic.Id, epic => epic.Name);
         string NameOf(Guid memberId) => names.GetValueOrDefault(memberId) ?? ProjectBoardComposer.NoName;
 
         return new ProjectChargeDetailDto(
@@ -163,7 +172,7 @@ public sealed class ProjectChargeDetailComposer(
                     line.ServiceType.Name,
                     line.TaxPercentage,
                     line.Value,
-                    true,
+                    line.Included,
                     line.Late))],
             [.. InReadingOrder(draft.Unpriceable, hour => hour.Hour, NameOf)
                 .Select(hour => new ProjectChargeUnpriceableDto(
@@ -179,6 +188,18 @@ public sealed class ProjectChargeDetailComposer(
             [.. draft.Phases.Select(phase => new ProjectChargePhaseDto(
                 phase.EpicId, phase.Name, phase.Estimated, phase.Billed, phase.ThisCharge, phase.Percent, phase.OverEstimate))],
             [.. draft.Taxes.Select(tax => new ProjectChargeTaxDto(tax.TaxPercentage, tax.Base, tax.TaxAmount))]);
+    }
+
+    private async Task<ProjectChargeDraft> FrozenAsync(
+        Guid tenantId, ProjectCharge charge, IReadOnlyList<ChargeDraftPhase> phases, CancellationToken cancellationToken)
+    {
+        var lines = (await charges.ListLinesAsync(tenantId, charge.Id, cancellationToken)).Select(line => line.ToDraftLine()).ToList();
+        return new ProjectChargeDraft(
+            lines,
+            [],
+            phases,
+            ChargeDraftCalculator.TaxesOf(lines),
+            new ProjectChargeAmounts(charge.Base, charge.TaxableBase, charge.ExemptBase, charge.TaxAmount));
     }
 
     // El orden de las horas del detalle: fecha, historia por número, persona por nombre e id. Sólo aquí: el cálculo no ordena.
