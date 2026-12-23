@@ -106,6 +106,50 @@ public sealed class SupportAutoCloseApiTests : IAsyncLifetime
                 ("system", Guid.Empty)));
     }
 
+    // Tarjeta 623: con Soporte apagado el ticket no se cierra solo (ni traza, ni auditoría, ni TicketClosed en el hilo); al prenderlo, la
+    // pasada siguiente lo cierra. Con el módulo apagado la API responde 403, así que el estado se lee de la tabla.
+    [Fact]
+    public async Task ATicketOfATenantWithSupportOffIsNotClosedUntilItIsTurnedOn()
+    {
+        var rig = await ResolvedTicketAsync();
+        var closeOn = await AutoCloseOnAsync(rig);
+        await SetSupportModuleAsync(rig.TenantId, enabled: false);
+
+        await TickAtAsync(closeOn.AddDays(1));
+
+        Assert.Equal("Resolved", await StatusAsync(rig.TicketId));
+        Assert.Equal(0L, await CountTicketEventsAsync(Factory, rig.Conversation, rig.TicketId, "TicketClosed"));
+        Assert.Equal(0L, await SystemStatusAuditsAsync(rig.TicketId));
+
+        await SetSupportModuleAsync(rig.TenantId, enabled: true);
+        await TickAtAsync(closeOn.AddDays(1));
+
+        Assert.Equal("Closed", await StatusAsync(rig.TicketId));
+        Assert.Equal(1L, await CountTicketEventsAsync(Factory, rig.Conversation, rig.TicketId, "TicketClosed"));
+        Assert.Equal(1L, await SystemStatusAuditsAsync(rig.TicketId));
+    }
+
+    // Comprobado por ITenantModules: un UPDATE que no toca filas dejaría la prueba sin probar nada.
+    private async Task SetSupportModuleAsync(Guid tenantId, bool enabled)
+    {
+        await ExecuteAsync(
+            Factory,
+            "UPDATE tenancy.tenant_modules SET status = @status WHERE tenant_id = @tenant AND module_key = 'support'",
+            ("status", enabled ? "active" : "inactive"), ("tenant", tenantId));
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var modules = await scope.ServiceProvider.GetRequiredService<ITenantModules>().FindAsync(tenantId, Ct);
+        Assert.Equal(enabled, modules!.IsEnabled(Modules.Tenancy.Domain.TenantModuleKeys.Support));
+    }
+
+    private Task<string?> StatusAsync(Guid ticketId) =>
+        TextAsync(Factory, "SELECT status FROM support.tickets WHERE id = @id", ("id", ticketId));
+
+    private Task<long> SystemStatusAuditsAsync(Guid ticketId) =>
+        ScalarAsync(
+            Factory,
+            "SELECT count(*) FROM audit.entries WHERE action = @action AND resource_id = @id AND actor_id = @system",
+            ("action", SupportAuditActions.TicketStatusChanged), ("id", ticketId.ToString()), ("system", Guid.Empty));
+
     // Review Focus 4: una respuesta del cliente después de resolver, vinculada al ticket, corre la fecha.
     [Fact]
     public async Task ACustomerReplyAfterResolvingRestartsTheCount()

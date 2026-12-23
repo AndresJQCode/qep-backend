@@ -102,8 +102,8 @@ public static class PeriodicWorkerGuardInventory
         new("Modules.Projects.Infrastructure.ProjectsMilestoneDueWorker", GuardAnswer.Sweep, GuardAnswer.Sweep),
         new("Modules.Support.Infrastructure.SupportUnassignedAlertWorker", GuardAnswer.Sweep, GuardAnswer.Sweep),
         new("Modules.Support.Infrastructure.SupportAutoCloseWorker",
-            GuardAnswer.AppliedBy(Deletion, "Modules.Support.Application.SupportAutoCloser"),
-            GuardAnswer.Gap("SupportAutoCloser cierra tickets y publica en el hilo con el módulo Soporte apagado. " + GapCard)),
+            GuardAnswer.AppliedBy(SupportGuard, "Modules.Support.Application.SupportAutoCloser"),
+            GuardAnswer.AppliedBy(SupportGuard, "Modules.Support.Application.SupportAutoCloser")),
         new("Modules.Support.Infrastructure.SupportThreadFollowWorker",
             GuardAnswer.AppliedBy(SupportGuard, "Modules.Support.Application.SupportThreadFollower"),
             GuardAnswer.AppliedBy(SupportGuard, "Modules.Support.Application.SupportThreadFollower")),
@@ -204,7 +204,6 @@ public static class PeriodicWorkerGuardInventory
     /// </summary>
     public static readonly IReadOnlySet<string> FrozenGaps = new HashSet<string>(StringComparer.Ordinal)
     {
-        "Modules.Support.Infrastructure.SupportAutoCloseWorker:module",
         "Modules.Integrations.Infrastructure.Meta.InstagramTokenRefreshWorker:deletion",
         "Modules.Integrations.Infrastructure.Shopify.ShopifyTokenRefreshWorker:deletion",
         "Modules.Shopify.Infrastructure.Workers.ShopifyCityCorrectionWorker:module",
