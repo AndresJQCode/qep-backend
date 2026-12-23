@@ -32,7 +32,7 @@ public sealed class ProjectChargeDraftWritesHandlerTests
     private readonly FakeProjectsMemberDirectory _members = new();
 
     private sealed record Services(
-        ProjectChargeDraftWriter Writer, ProjectChargeDetailComposer Detail, FakeExecutionContext Context);
+        ProjectChargeDraftWriter Writer, ProjectChargeDetailComposer Detail, FakeExecutionContext Context, ProjectChargeComposer Composer);
 
     private Services Build(string[] permissions)
     {
@@ -50,7 +50,7 @@ public sealed class ProjectChargeDraftWritesHandlerTests
         var writer = new ProjectChargeDraftWriter(
             new FakeClock(Now), context, _unitOfWork, _charges, _entries, _audit, reader);
         return new Services(
-            writer, new ProjectChargeDetailComposer(_charges, composer, reader, planReader, _settings, _companies, _members), context);
+            writer, new ProjectChargeDetailComposer(_charges, composer, reader, planReader, _settings, _companies, _members), context, composer);
     }
 
     private Task<ProjectChargeDetailDto> SetLinesAsync(
@@ -229,6 +229,56 @@ public sealed class ProjectChargeDraftWritesHandlerTests
         Assert.Equal("projects.charge.company_required", error.Code);
         Assert.Equal((ProjectChargeStatus.Draft, version), (ready.Draft.Status, entry.Version));
         Assert.Equal(0, _unitOfWork.Saves);
+    }
+
+    private Task<ProjectBillingDto> DeleteAsync(Project project, Guid chargeId, long version = 1, params string[] permissions)
+    {
+        var services = Build(permissions.Length == 0 ? [ProjectsPermissions.BillingManage] : permissions);
+        var planReader = new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP"));
+        var handler = new DeleteProjectChargeDraftHandler(
+            services.Context, new FakeTenantModules(), new FakeTenantClock(Now), _projects, _settings, planReader, services.Writer,
+            new ProjectBillingComposer(services.Composer, _companies));
+        return handler.HandleAsync(new DeleteProjectChargeDraftCommand(Tenant, project.Id, chargeId, version), CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TheErrorsOfDeletingComeInTheOrderOfTheContract()
+    {
+        var ready = Open();
+        var confirmed = ProjectCharge.Mark(
+            Tenant, ready.Project.Id, 9, ProjectChargeKind.Milestone, "Anticipo", "COP", new ProjectChargeAmounts(1m, 1m, 0m, 0m),
+            Guid.CreateVersion7(), null, Now);
+        _charges.Stored.Add(confirmed);
+        var project = ready.Project;
+
+        var forbidden = await Assert.ThrowsAsync<RequestForbiddenException>(
+            () => DeleteAsync(project, ready.Draft.Id, permissions: ProjectsPermissions.Manage));
+        var noCharge = await Assert.ThrowsAsync<ResourceNotFoundException>(() => DeleteAsync(project, Guid.CreateVersion7()));
+        var stale = await Assert.ThrowsAsync<RequestConcurrencyException>(() => DeleteAsync(project, confirmed.Id, version: 7));
+        var notDraft = await Assert.ThrowsAsync<ProjectsDomainException>(() => DeleteAsync(project, confirmed.Id));
+
+        Assert.Equal("authorization.denied", forbidden.Code);
+        Assert.Equal("projects.charge.not_found", noCharge.Code);
+        Assert.Equal("concurrency.conflict", stale.Code);
+        Assert.Equal("projects.charge.not_draft", notDraft.Code);
+        Assert.Equal(0, _unitOfWork.Saves);
+    }
+
+    [Fact]
+    public async Task DeletingADraftReleasesItsHoursAndRaisesTheirVersion()
+    {
+        var ready = Open();
+        var first = Claimed(ready, 90);
+        var second = Claimed(ready, 20);
+        long[] before = [first.Version, second.Version];
+
+        var billing = await DeleteAsync(ready.Project, ready.Draft.Id);
+
+        Assert.Equal((null, null), (first.ChargeId, second.ChargeId));
+        Assert.Equal(before.Select(version => version + 1), [first.Version, second.Version]);
+        Assert.Empty(billing.Charges);
+        var audited = Assert.Single(_audit.Entries);
+        Assert.Equal(("projects.charge.deleted", ready.Draft.Id.ToString()), (audited.Action, audited.ResourceId));
     }
 
     [Fact]

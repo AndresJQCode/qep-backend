@@ -15,6 +15,9 @@ public sealed record SetProjectChargeLinesCommand(
 public sealed record ConfirmProjectChargeCommand(Guid TenantId, Guid ProjectId, Guid ChargeId, long ExpectedVersion)
     : ICommand<ProjectChargeDetailDto>;
 
+public sealed record DeleteProjectChargeDraftCommand(Guid TenantId, Guid ProjectId, Guid ChargeId, long ExpectedVersion)
+    : ICommand<ProjectBillingDto>;
+
 /// <summary>La lista presente, sin un id vacío y de hasta <see cref="MaxEntries"/>. La clave del 422 queda <c>excludedEntryIds</c>.</summary>
 public sealed class SetProjectChargeLinesValidator : AbstractValidator<SetProjectChargeLinesRequest>
 {
@@ -49,6 +52,8 @@ public sealed class ProjectChargeDraftWriter(
     private static readonly string[] LinesFields = ["excludedEntryIds"];
 
     private static readonly string[] ConfirmedFields = ["status", "amounts", "billingCompany", "phases", "excludedEntryIds"];
+
+    private static readonly string[] DeletedFields = ["number", "status"];
 
     /// <summary>Reemplaza las horas desmarcadas. Un id que no es del borrador es 404 <c>time_entry.not_found</c> y no cambia nada; la misma lista
     /// no sube la versión ni audita.</summary>
@@ -103,6 +108,24 @@ public sealed class ProjectChargeDraftWriter(
         }
 
         await SaveAsync(tenantId, charge, ProjectsAuditActions.ChargeConfirmed, ConfirmedFields, now, cancellationToken);
+    }
+
+    /// <summary>Borra el borrador: suelta todas sus horas, que suben su <c>Version</c>, y quita el cobro en el mismo guardado. Su número no se
+    /// reutiliza.</summary>
+    internal async Task DeleteAsync(ProjectChargeReference reference, CancellationToken cancellationToken)
+    {
+        var (tenantId, project, _, _) = reference;
+        var charge = await ProjectChargeWriter.FindExpectedAsync(charges, reference, cancellationToken);
+        charge.EnsureDraft();
+
+        var now = clock.UtcNow;
+        foreach (var entry in await timeEntries.ListClaimedAsync(tenantId, charge.Id, cancellationToken))
+        {
+            project.ReleaseTimeEntry(entry, charge.Id, now);
+        }
+
+        charges.Remove(charge);
+        await SaveAsync(tenantId, charge, ProjectsAuditActions.ChargeDeleted, DeletedFields, now, cancellationToken);
     }
 
     private async Task SaveAsync(
@@ -172,5 +195,38 @@ public sealed class ConfirmProjectChargeHandler(
         await writer.ConfirmAsync(
             new ProjectChargeReference(command.TenantId, project, command.ChargeId, command.ExpectedVersion), cancellationToken);
         return await detailComposer.ComposeAsync(command.TenantId, project, command.ChargeId, cancellationToken);
+    }
+}
+
+/// <summary>
+/// Borra el borrador (tarjeta 651). El endpoint exige <c>If-Match</c> (428) antes del handler. Orden: permiso de cobros (403), proyecto 404 y lo de
+/// <see cref="ProjectChargeDraftWriter.DeleteAsync"/>. Responde 200 con el plan de cobro, el mismo de <c>GET …/billing</c>: el cobro ya no existe
+/// y la pantalla vuelve al plan sin otro viaje.
+/// </summary>
+public sealed class DeleteProjectChargeDraftHandler(
+    IExecutionContext executionContext,
+    ITenantModules tenantModules,
+    ITenantClock tenantClock,
+    IProjectRepository projects,
+    IProjectBillingSettingsRepository settingsRepository,
+    ProjectBillingPlanReader planReader,
+    ProjectChargeDraftWriter writer,
+    ProjectBillingComposer billingComposer)
+    : ICommandHandler<DeleteProjectChargeDraftCommand, ProjectBillingDto>
+{
+    public async Task<ProjectBillingDto> HandleAsync(DeleteProjectChargeDraftCommand command, CancellationToken cancellationToken)
+    {
+        await ProjectsAuthorization.EnsureAsync(
+            executionContext, tenantModules, command.TenantId, ProjectsPermissions.BillingManage, cancellationToken);
+
+        var project = await projects.FindAsync(command.TenantId, command.ProjectId, cancellationToken)
+            ?? throw ProjectsNotFound.Project(command.ProjectId);
+        await writer.DeleteAsync(
+            new ProjectChargeReference(command.TenantId, project, command.ChargeId, command.ExpectedVersion), cancellationToken);
+
+        var plan = await planReader.ReadAsync(command.TenantId, project, cancellationToken);
+        var settings = await settingsRepository.FindAsync(command.TenantId, project.Id, cancellationToken);
+        var today = (await tenantClock.GetAsync(command.TenantId, cancellationToken)).Today;
+        return await billingComposer.ComposeAsync(command.TenantId, project, plan, settings, today, cancellationToken);
     }
 }

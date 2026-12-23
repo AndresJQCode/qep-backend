@@ -174,6 +174,63 @@ public sealed class ProjectChargeConfirmationApiTests
         }
     }
 
+    private static async Task<List<string?>> HourStatesAsync(HttpClient reader, Guid project)
+    {
+        using var hours = await SendAsync(reader, HttpMethod.Get, $"{ProjectsUrl()}/{project}/time-entries");
+        return [.. (await JsonOfAsync(hours)).GetProperty("items").EnumerateArray().Select(item => item.GetProperty("state").GetString())];
+    }
+
+    [Fact]
+    public async Task DeletingTheDraftReleasesItsHours()
+    {
+        var (database, factory) = await OpenWithClockAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var ready = await ReadyBlankAsync(factory);
+        await PriceTheBlankHourAsync(factory, ready);
+        using var client = CreateBillingClient(factory);
+        var id = await DraftIdAsync(client, ready.Project);
+
+        using var response = await SendAsync(client, HttpMethod.Delete, ChargeUrl(ready.Project, id), ifMatch: IfMatch(1));
+        var billing = await JsonOfAsync(response);
+
+        Assert.Empty(billing.GetProperty("charges").EnumerateArray());
+        Assert.Contains("CreateChargeDraft", billing.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()));
+        using var reader = CreateBillingReader(factory);
+        Assert.Equal(["Unbilled"], await HourStatesAsync(reader, ready.Project));
+        var next = await ChargeAsync(client, ready.Project, await DraftIdAsync(client, ready.Project));
+        Assert.Equal([ready.Entry], EntriesOf(next, "lines"));
+    }
+
+    [Fact]
+    public async Task VoidingReleasesTheHoursAndKeepsTheLines()
+    {
+        var (database, factory) = await OpenWithClockAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var ready = await ReadyBlankAsync(factory);
+        await PriceTheBlankHourAsync(factory, ready);
+        using var client = CreateBillingClient(factory);
+        var id = await DraftIdAsync(client, ready.Project);
+        await ConfirmedAsync(client, ready.Project, id);
+
+        using var response = await SendAsync(
+            client, HttpMethod.Post, $"{ChargeUrl(ready.Project, id)}/void", new { reason = "No va" }, ifMatch: IfMatch(2));
+
+        Assert.Equal("Voided", (await JsonOfAsync(response)).GetProperty("status").GetString());
+        using var reader = CreateBillingReader(factory);
+        Assert.Equal(["Unbilled"], await HourStatesAsync(reader, ready.Project));
+        using var worker = CreateWorkerClient(factory, ready.Worker);
+        var entryUrl = $"{ProjectsUrl()}/{ready.Project}/stories/{ready.Story}/time-entries/{ready.Entry}";
+        using var edited = await SendAsync(worker, HttpMethod.Put, entryUrl, new { date = "2026-12-20", minutes = 30 });
+        Assert.Equal(HttpStatusCode.OK, edited.StatusCode);
+        using var deleted = await SendAsync(worker, HttpMethod.Delete, entryUrl);
+        Assert.Equal(HttpStatusCode.OK, deleted.StatusCode);
+        var voided = await ChargeAsync(client, ready.Project, id);
+        Assert.Equal([ready.Entry], EntriesOf(voided, "lines"));
+        Assert.Equal(142_800m, Money(voided.GetProperty("charge"), "total"));
+    }
+
     [Fact]
     public async Task UnmarkingALineTakesItOutOfTheTotal()
     {

@@ -78,6 +78,8 @@ internal static class ProjectsAuditActions
 
     public const string ChargeConfirmed = "projects.charge.confirmed";
 
+    public const string ChargeDeleted = "projects.charge.deleted";
+
     public static class Resources
     {
         // La lista de roles es un solo recurso por tenant: el resourceId es el tenant.

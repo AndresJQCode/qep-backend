@@ -410,7 +410,9 @@ public sealed class ProjectChargeWriter(
     }
 
     /// <summary>Anula un cobro: 404 si no es de ese proyecto, 412 si la versión que el cliente leyó ya no es la suya y, después, la regla del
-    /// agregado. El token de concurrencia de <c>version</c> separa dos anulaciones a la vez.</summary>
+    /// agregado. El token de concurrencia de <c>version</c> separa dos anulaciones a la vez. En el mismo guardado suelta las horas que el cobro
+    /// reclama (tarjeta 651), subiendo su <c>Version</c>; no mira el tipo: uno de hito no tiene horas y no suelta nada. Las líneas congeladas se
+    /// quedan.</summary>
     internal Task<ProjectChargeDto> VoidChargeAsync(
         ProjectChargeReference reference, string reason, CancellationToken cancellationToken) =>
         ChangeChargeAsync(
@@ -422,7 +424,14 @@ public sealed class ProjectChargeWriter(
             },
             ProjectsAuditActions.ChargeVoided,
             VoidedFields,
-            cancellationToken);
+            cancellationToken,
+            async (charge, now) =>
+            {
+                foreach (var entry in await timeEntries.ListClaimedAsync(reference.TenantId, charge.Id, cancellationToken))
+                {
+                    reference.Project.ReleaseTimeEntry(entry, charge.Id, now);
+                }
+            });
 
     /// <summary>Escribe o corrige la factura hecha por fuera (spec 2026-12-22, tarjeta 635): 404, 412 y la regla del agregado. Los mismos valores
     /// responden 200 sin versión nueva ni auditoría.</summary>
@@ -473,13 +482,15 @@ public sealed class ProjectChargeWriter(
     /// distinta 412, la regla del agregado (que falla antes de tocar nada) y, sólo si algo cambió, auditoría y guardado en el mismo
     /// <c>SaveChanges</c>. <paramref name="change"/> devuelve <c>false</c> si el cobro ya estaba como se pidió. No toma el candado del
     /// consecutivo: aquí no nace ningún cobro, y dos escrituras a la vez las separa el token de concurrencia de <c>version</c>.
+    /// <paramref name="alongside"/> es lo que el cambio arrastra y necesita leer antes de guardar (soltar horas al anular).
     /// </summary>
     private async Task<ProjectChargeDto> ChangeChargeAsync(
         ProjectChargeReference reference,
         Func<ProjectCharge, DateTimeOffset, bool> change,
         string auditAction,
         string[] auditFields,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Func<ProjectCharge, DateTimeOffset, Task>? alongside = null)
     {
         var (tenantId, project, _, _) = reference;
         var charge = await FindExpectedAsync(charges, reference, cancellationToken);
@@ -487,6 +498,11 @@ public sealed class ProjectChargeWriter(
         var now = clock.UtcNow;
         if (change(charge, now))
         {
+            if (alongside is not null)
+            {
+                await alongside(charge, now);
+            }
+
             auditPublisher.Publish(
                 tenantId,
                 executionContext.SubjectId,

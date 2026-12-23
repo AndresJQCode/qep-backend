@@ -95,6 +95,9 @@ internal static class ProjectsRegistration
         services.AddScoped<
             ICommandHandler<Modules.Projects.Application.ConfirmProjectChargeCommand, Modules.Projects.Application.ProjectChargeDetailDto>,
             Modules.Projects.Application.ConfirmProjectChargeHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.DeleteProjectChargeDraftCommand, Modules.Projects.Application.ProjectBillingDto>,
+            Modules.Projects.Application.DeleteProjectChargeDraftHandler>();
         // Spec 2026-12-22 (tarjeta 645): el equipo del proyecto con el rol y la tarifa de cada persona. El compositor lo comparten leer y guardar.
         services.AddScoped<
             IQueryHandler<Modules.Projects.Application.GetProjectTeamQuery, Modules.Projects.Application.ProjectTeamDto>,
