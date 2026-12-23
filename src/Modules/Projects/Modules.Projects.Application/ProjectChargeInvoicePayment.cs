@@ -174,7 +174,8 @@ public sealed class SetProjectChargePaymentHandler(
 /// <summary>
 /// Quita el pago de un cobro (spec 2026-12-22, tarjeta 635): sin cuerpo y con el mismo orden que <see cref="SetProjectChargePaymentHandler"/>.
 /// Un cobro <c>Paid</c> vuelve a <c>Invoiced</c> con la misma factura; uno facturado y sin pago responde 200 sin cambios (ni versión nueva ni
-/// auditoría: ya está como se pidió); uno sin facturar, 422 <c>not_invoiced</c>. Responde 200 con el cobro.
+/// auditoría: ya está como se pidió); uno sin facturar, 422 <c>not_invoiced</c>; y, sólo si había un pago que quitar, un anticipo que un cobro
+/// vigente ya descontó, 422 <c>advance_applied</c> (tarjeta 655). Responde 200 con el cobro.
 /// </summary>
 public sealed class RemoveProjectChargePaymentHandler(
     IExecutionContext executionContext,

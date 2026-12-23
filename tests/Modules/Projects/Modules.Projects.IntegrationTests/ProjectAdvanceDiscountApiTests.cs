@@ -224,4 +224,79 @@ public sealed class ProjectAdvanceDiscountApiTests
         Assert.Equal((2_000_000m, "2026-12-21", 0m, 0m, 2_000_000m), AdvanceOf(after));
         Assert.Equal((2_000_000m, "2026-12-21", 0m, 80_000m, 1_920_000m), AdvanceOf(next));
     }
+
+    private static List<string> ActionsOf(JsonElement charge) =>
+        [.. charge.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()!)];
+
+    private static async Task VoidAsync(HttpClient client, Guid project, Guid charge, long version)
+    {
+        using var response = await SendAsync(
+            client, HttpMethod.Post, $"{ChargeUrl(project, charge)}/void", new { reason = "Se marcó por error" }, ifMatch: IfMatch(version));
+        await JsonOfAsync(response);
+    }
+
+    [Fact]
+    public async Task VoidingACutGivesItsAdvanceBack()
+    {
+        var (database, factory) = await OpenWithClockAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var quoted = await OpenQuotedAsync(factory);
+        using var ___ = quoted.Setup;
+        await LogBigHoursAsync(factory, quoted);
+        using var client = CreateBillingClient(factory);
+        await PaidAdvanceAsync(client, quoted.Project);
+        var id = await DraftIdAsync(client, quoted.Project);
+        var confirmed = await ConfirmAsync(client, quoted.Project, id);
+
+        await VoidAsync(client, quoted.Project, id, confirmed.GetProperty("charge").GetProperty("version").GetInt64());
+        var billing = await BillingOfAsync(client, quoted.Project);
+        var voided = await ChargeAsync(client, quoted.Project, id);
+        var next = await ChargeAsync(client, quoted.Project, await DraftIdAsync(client, quoted.Project));
+
+        Assert.Equal((2_000_000m, "2026-12-21", 0m, null, 2_000_000m), AdvanceOf(billing));
+        Assert.Equal(3_760_000m, Money(voided.GetProperty("charge"), "base"));
+        Assert.Equal((2_000_000m, "2026-12-21", 0m, 2_000_000m, 2_000_000m), AdvanceOf(voided));
+        Assert.Equal((2_000_000m, "2026-12-21", 0m, 2_000_000m, 0m), AdvanceOf(next));
+    }
+
+    [Fact]
+    public async Task ThePaymentOfADiscountedAdvanceIsNotRemoved()
+    {
+        var (database, factory) = await OpenWithClockAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var quoted = await OpenQuotedAsync(factory);
+        using var ___ = quoted.Setup;
+        await LogThreeAsync(factory, quoted);
+        using var client = CreateBillingClient(factory);
+        var advance = await PaidAdvanceAsync(client, quoted.Project);
+        var id = await DraftIdAsync(client, quoted.Project);
+        var confirmed = await ConfirmAsync(client, quoted.Project, id);
+        var held = ListedOf(await BillingOfAsync(client, quoted.Project), advance);
+        var heldVersion = held.GetProperty("version").GetInt64();
+
+        using var refused = await SendAsync(
+            client, HttpMethod.Delete, $"{ChargeUrl(quoted.Project, advance)}/payment", ifMatch: IfMatch(heldVersion));
+        var kept = ListedOf(await BillingOfAsync(client, quoted.Project), advance);
+        var corrected = await PayAsync(client, quoted.Project, advance, heldVersion, "Consignación");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+        Assert.Equal("projects.charge.advance_applied", (await ProblemOfAsync(refused)).Code);
+        Assert.Equal("Paid", kept.GetProperty("status").GetString());
+        Assert.Equal("2026-12-21", kept.GetProperty("payment").GetProperty("paidOn").GetString());
+        Assert.Equal(["EditPayment"], ActionsOf(held));
+        Assert.Equal("Consignación", corrected.GetProperty("payment").GetProperty("note").GetString());
+
+        await VoidAsync(client, quoted.Project, id, confirmed.GetProperty("charge").GetProperty("version").GetInt64());
+        var freed = ListedOf(await BillingOfAsync(client, quoted.Project), advance);
+        using var removed = await SendAsync(
+            client, HttpMethod.Delete, $"{ChargeUrl(quoted.Project, advance)}/payment",
+            ifMatch: IfMatch(freed.GetProperty("version").GetInt64()));
+        await JsonOfAsync(removed);
+        var next = await ChargeAsync(client, quoted.Project, await DraftIdAsync(client, quoted.Project));
+
+        Assert.Equal(["EditPayment", "RemovePayment"], ActionsOf(freed));
+        Assert.Equal((0m, null, 0m, 0m, 0m), AdvanceOf(next));
+    }
 }

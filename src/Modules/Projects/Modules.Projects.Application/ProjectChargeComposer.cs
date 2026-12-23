@@ -109,7 +109,8 @@ public sealed class ProjectChargeComposer(
     /// <summary>Nombra lo que el cobro permite (<c>CanVoid</c>, <c>CanInvoice</c>… de <see cref="ProjectCharge"/>), en el orden de la pantalla:
     /// el estado y el origen de la factura los decide el agregado, no esta clase (tarjeta 687). Uno anulado se vuelve a marcar (<c>Charge</c>, por
     /// la ruta de su hito o del soporte) sólo si además es el más reciente de lo suyo: eso necesita los demás cobros, que el agregado no conoce.
-    /// Uno que ya se reemplazó no ofrece nada, ni los cobros que ninguna ruta vuelve a marcar.</summary>
+    /// Uno que ya se reemplazó no ofrece nada, ni los cobros que ninguna ruta vuelve a marcar. Quitar el pago de un anticipo que otro cobro
+    /// vigente descontó tampoco se ofrece (tarjeta 655), por lo mismo: hacen falta los demás cobros.</summary>
     private static List<string> ActionsOf(ProjectCharge charge, ProjectChargeSet all)
     {
         List<string> actions = [];
@@ -158,7 +159,8 @@ public sealed class ProjectChargeComposer(
             actions.Add(nameof(ProjectChargeAction.EditPayment));
         }
 
-        if (charge.CanRemovePayment)
+        // Un anticipo ya descontado conserva su pago: es el mismo criterio con que el agregado responde 422 (tarjeta 655).
+        if (charge.CanRemovePayment && !ProjectAdvance.IsInUse(charge.Id, all.Charges))
         {
             actions.Add(nameof(ProjectChargeAction.RemovePayment));
         }

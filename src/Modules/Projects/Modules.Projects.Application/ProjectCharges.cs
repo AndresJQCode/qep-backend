@@ -530,14 +530,19 @@ public sealed class ProjectChargeWriter(
             PaymentFields,
             cancellationToken);
 
-    /// <summary>Quita el pago; si el cobro ya estaba facturado y sin pago no cambia nada y no audita.</summary>
-    internal Task<ProjectChargeDto> RemovePaymentAsync(ProjectChargeReference reference, CancellationToken cancellationToken) =>
-        ChangeChargeAsync(
+    /// <summary>Quita el pago; si el cobro ya estaba facturado y sin pago no cambia nada y no audita. Un anticipo que un cobro vigente ya descontó
+    /// no se suelta (tarjeta 655). Los cobros se leen <b>antes</b> de comprobar la versión: confirmar un descuento sube la del anticipo, así que uno
+    /// confirmado después de esta lectura se ve como 412.</summary>
+    internal async Task<ProjectChargeDto> RemovePaymentAsync(ProjectChargeReference reference, CancellationToken cancellationToken)
+    {
+        var all = await charges.ListByProjectAsync(reference.TenantId, reference.Project.Id, cancellationToken);
+        return await ChangeChargeAsync(
             reference,
-            (charge, now) => charge.RemovePayment(advanceInUse: false, now),
+            (charge, now) => charge.RemovePayment(ProjectAdvance.IsInUse(charge.Id, all), now),
             ProjectsAuditActions.ChargePaymentRemoved,
             PaymentFields,
             cancellationToken);
+    }
 
     /// <summary>
     /// Lo que anular, facturar, pagar y quitarlos comparten, en el orden del spec: cobro 404 (la búsqueda va por tenant, proyecto e id), versión

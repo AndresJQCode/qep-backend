@@ -276,6 +276,35 @@ public sealed class ProjectChargeInvoicePaymentHandlerTests
         Assert.All(_audit.ChangedFields[^1], field => Assert.Matches("^[a-zA-Z]+$", field));
     }
 
+    // Tarjeta 655: un anticipo que otro cobro vigente ya descontó no pierde su pago; el rechazo no guarda ni audita.
+    [Fact]
+    public async Task ARejectedRemovalIsNotAudited()
+    {
+        var project = ProjectWithPlan();
+        var paid = await PayAsync(project, await InvoiceAsync(project, await MarkAsync(project)));
+        var discounting = ProjectCharge.StartDraft(
+            Tenant, project.Id, 9, "Horas trabajadas", "USD", new DateOnly(2026, 12, 16), new DateOnly(2026, 12, 22), null, Now);
+        discounting.Confirm(
+            new ProjectChargeDraft(
+                [new ChargeDraftLine(
+                    new ClaimedHour(Guid.CreateVersion7(), Guid.CreateVersion7(), 1, "Talleres", null, MemberId, IssuedOn, 60, Guid.CreateVersion7()),
+                    Guid.CreateVersion7(), "Desarrollo", 100m, ProjectRateSource.Quoted,
+                    new ChargeServiceType(Guid.CreateVersion7(), "Consultoría", 19), 19, 100m, Late: false, Included: true)],
+                [], [], [], new ProjectChargeAmounts(0m, 0m, 0m, 0m), 100m),
+            new ProjectChargeIssuer(Guid.CreateVersion7(), "QCode S.A.S.", true), paid.Id, Now);
+        _charges.Stored.Add(discounting);
+        var savesBefore = _unitOfWork.Saves;
+        var entriesBefore = _audit.Entries.Count;
+
+        var error = await Assert.ThrowsAsync<ProjectsDomainException>(() => RemovePaymentHandler().HandleAsync(
+            new RemoveProjectChargePaymentCommand(Tenant, project.Id, paid.Id, paid.Version), CancellationToken.None));
+
+        Assert.Equal("projects.charge.advance_applied", error.Code);
+        Assert.Equal((savesBefore, entriesBefore), (_unitOfWork.Saves, _audit.Entries.Count));
+        var stored = Assert.Single(_charges.Stored, charge => charge.Id == paid.Id);
+        Assert.Equal((ProjectChargeStatus.Paid, paid.Version), (stored.Status, stored.Version));
+    }
+
     [Fact]
     public async Task AStaleVersionIsAConflictInTheFourCommands()
     {
