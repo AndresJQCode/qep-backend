@@ -327,7 +327,8 @@ public interface IProjectsQuotationSource
 
 /// <summary>Lo que Proyectos lee de un cliente. El adaptador vive en Bootstrapper (Projects.Application no ve Customers) y no decide
 /// nada: que un inactivo cuente como no encontrado lo decide el caso de uso. Un fusionado llega inactivo (<c>Customer.ApplyMergedInto</c>).</summary>
-public sealed record ProjectsCustomerFacts(Guid Id, string Name, bool IsActive);
+public sealed record ProjectsCustomerFacts(
+    Guid Id, string Name, bool IsActive, string? IdentificationType, string? IdentificationNumber);
 
 public interface IProjectsCustomerLookup
 {
@@ -492,7 +493,8 @@ public sealed record ProjectsCompanyAccount(string BankName, string AccountNumbe
 
 /// <summary>Lo que Proyectos lee de una Empresa (tarjeta 650): el nombre, el país, si cobra IVA, si está activa y sus cuentas.</summary>
 public sealed record ProjectsCompanyFacts(
-    Guid Id, string Name, string Country, bool ChargesVat, bool IsActive, IReadOnlyList<ProjectsCompanyAccount> BankAccounts);
+    Guid Id, string Name, string Country, bool ChargesVat, bool IsActive, IReadOnlyList<ProjectsCompanyAccount> BankAccounts,
+    string DocumentType, string DocumentNumber);
 
 /// <summary>Las empresas vistas desde Proyectos. El adaptador vive en Bootstrapper (Projects no referencia Companies) y no decide nada.</summary>
 public interface IProjectsCompanyLookup
@@ -520,6 +522,13 @@ public interface IProjectChargeNumberGenerator
 /// <summary>El logo de la empresa que va en el PDF de la prefactura (tarjeta 660). Los bytes no se serializan en <c>data</c>: viajan como
 /// archivo aparte y la plantilla sólo conoce el nombre.</summary>
 public sealed record ProjectsPdfLogo(string FileName, [property: JsonIgnore] byte[] Content);
+
+/// <summary>El logo de la empresa para el PDF de la prefactura. El adaptador vive en Bootstrapper (Projects no referencia Storage).</summary>
+public interface IProjectsTenantLogo
+{
+    /// <summary><c>null</c> sin logo, o si no se pudo leer: el PDF sale sin él.</summary>
+    Task<ProjectsPdfLogo?> FindAsync(Guid tenantId, CancellationToken cancellationToken);
+}
 
 /// <summary>La salida de Proyectos hacia `qcode-pdf`. El adaptador vive en Bootstrapper y pone el destino y el código de falla.</summary>
 public interface IProjectsPdfGateway

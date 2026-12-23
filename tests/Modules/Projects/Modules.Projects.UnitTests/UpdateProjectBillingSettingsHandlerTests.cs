@@ -28,8 +28,8 @@ public sealed class UpdateProjectBillingSettingsHandlerTests
     {
         _companies.Stored[Company] = new ProjectsCompanyFacts(
             Company, "QCode S.A.S.", "CO", true, true,
-            [new ProjectsCompanyAccount("Bancolombia", "100", "COP"), new ProjectsCompanyAccount("Davivienda", "200", "USD")]);
-        _companies.Stored[Inactive] = new ProjectsCompanyFacts(Inactive, "Vieja S.A.S.", "CO", true, false, []);
+            [new ProjectsCompanyAccount("Bancolombia", "100", "COP"), new ProjectsCompanyAccount("Davivienda", "200", "USD")], "NIT", "901.000.000-2");
+        _companies.Stored[Inactive] = new ProjectsCompanyFacts(Inactive, "Vieja S.A.S.", "CO", true, false, [], "NIT", "901.000.000-3");
     }
 
     private UpdateProjectBillingSettingsHandler Handler(params string[] permissions) => new(

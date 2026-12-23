@@ -127,5 +127,11 @@ public static class ProjectsErrorCodes
     /// <summary>422: facturar sin prefactura aceptada en un proyecto que la pide (tarjeta 658).</summary>
     public const string ChargePreInvoiceNotAccepted = "projects.charge.pre_invoice_not_accepted";
 
+    /// <summary>404: el cobro existe pero nunca tuvo prefactura; no hay PDF que bajar (tarjeta 660).</summary>
+    public const string PreInvoiceNotFound = "projects.pre_invoice.not_found";
+
+    /// <summary>502: `qcode-pdf` no devolvió el PDF de la prefactura (tarjeta 660).</summary>
+    public const string PreInvoicePdfRenderFailed = "projects.pre_invoice.pdf_render_failed";
+
     public const string ValidationFailed = "validation.failed";
 }

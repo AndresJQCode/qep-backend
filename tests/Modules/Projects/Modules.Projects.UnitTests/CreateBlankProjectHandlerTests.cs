@@ -34,7 +34,7 @@ public sealed class CreateBlankProjectHandlerTests
 
     private void KnownCustomerAndEligibleWalter(bool customerActive = true)
     {
-        _customers.Customers[CustomerId] = new ProjectsCustomerFacts(CustomerId, "Verde Esencial S.A.S.", customerActive);
+        _customers.Customers[CustomerId] = new ProjectsCustomerFacts(CustomerId, "Verde Esencial S.A.S.", customerActive, null, null);
         _members.Eligible.Add(new ProjectsMember(Walter, "Walter Trabajador", "walter@example.com"));
         _members.Names[Walter] = "Walter Trabajador";
     }

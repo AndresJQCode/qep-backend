@@ -1011,3 +1011,23 @@ internal sealed class CapturingLogger<T> : Microsoft.Extensions.Logging.ILogger<
         Func<TState, Exception?, string> formatter) =>
         Entries.Add((logLevel, formatter(state, exception)));
 }
+
+/// <summary>La salida a `qcode-pdf`, el borde del PDF de la prefactura: guarda lo que se mandó a imprimir.</summary>
+internal sealed class FakeProjectsPdfGateway : IProjectsPdfGateway
+{
+    public List<ProjectPreInvoicePdfDocument> Documents { get; } = [];
+
+    public Task<byte[]> RenderAsync(
+        string source, object data, string fileName, ProjectsPdfLogo? logo, CancellationToken cancellationToken)
+    {
+        Documents.Add((ProjectPreInvoicePdfDocument)data);
+        return Task.FromResult<byte[]>([0x25, 0x50, 0x44, 0x46]);
+    }
+}
+
+/// <summary>El logo de la empresa visto desde Proyectos: es el borde hacia Tenancy y Storage.</summary>
+internal sealed class FakeProjectsTenantLogo : IProjectsTenantLogo
+{
+    public Task<ProjectsPdfLogo?> FindAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult<ProjectsPdfLogo?>(null);
+}

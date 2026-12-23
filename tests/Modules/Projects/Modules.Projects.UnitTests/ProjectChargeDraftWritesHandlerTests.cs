@@ -96,7 +96,7 @@ public sealed class ProjectChargeDraftWritesHandlerTests
         _settings.Add(settings);
         if (withCompany)
         {
-            _companies.Stored[Company] = new ProjectsCompanyFacts(Company, "QCode S.A.S.", "CO", true, true, []);
+            _companies.Stored[Company] = new ProjectsCompanyFacts(Company, "QCode S.A.S.", "CO", true, true, [], "NIT", "901.000.000-2");
         }
 
         var draft = ProjectCharge.StartDraft(
