@@ -7115,17 +7115,20 @@ poner precio. Todavía no hay cotización, tareas ni precio.
 **Permisos.** `projects.read` y `projects.manage` (`ProjectsPermissions`, categoría «Proyectos»), de **núcleo** (`RequiredModules: []`)
 con `OfferedWith = [projects]`, para que con el módulo apagado cada ruta responda `403 tenancy.module_not_enabled` y no un
 `authorization.denied` pelado: cada handler revisa el tenant, el permiso y después el módulo (`ProjectsAuthorization`). De fábrica sólo
-`admin` los tiene; ninguna plantilla de rol. La **tarifa** de un rol es dato comercial sensible: sin `projects.manage` viaja `null`.
+`admin` los tiene; ninguna plantilla de rol. La **tarifa** de un rol (una por moneda) es dato comercial sensible: sin `projects.manage` viaja `null`, la de la empresa y la lista `rates`.
 
 **Rutas**, bajo `/api/v1/tenants/{tenantId}/projects`. Otra empresa en la ruta da `403 authorization.denied`, nunca 404.
 
 | Método y ruta | Política | Qué hace |
 | --- | --- | --- |
-| `GET /roles` | `projects.read` | Roles en el orden guardado, archivados incluidos: `{ id, name, hourlyRate, archived, quotationCount }` |
-| `PUT /roles` | `projects.manage` | Guarda la lista entera en ese orden. Un rol guardado que falta es `validation.failed` en `roles`: se archiva, no se borra |
+| `GET /roles` | `projects.read` | Roles en el orden guardado, archivados incluidos: `{ id, name, hourlyRate, rates, archived, quotationCount }` |
+| `PUT /roles` | `projects.manage` | Guarda la lista entera en ese orden. Un rol guardado que falta es `validation.failed` en `roles`: se archiva, no se borra. Cada fila lleva `rates` (`[{ currency, hourlyRate }]`, la lista completa) **o** `hourlyRate` solo |
+
 | `GET`, `POST /service-types` | `read`, `manage` | Tipos de servicio apoyados en una variante de servicio activa del catálogo (`201` al crear) |
 | `PUT /service-types/{id}` · `POST /{id}/archive` · `/{id}/restore` | `projects.manage` | Edita, archiva (desmarca el por defecto) y restaura |
 | `GET`, `POST /scope-templates` · `GET`, `PUT`, `DELETE /scope-templates/{id}` | `read` / `manage` | Plantillas de alcance (`jsonb`): fases, ítems y horas por rol, sin precios |
+
+**Tarifa por moneda** (spec 2026-12-22, tarjeta 713). Un rol tiene una tarifa por moneda: `rates` sale en el orden del catálogo de monedas y `hourlyRate` es la de la **moneda de la empresa**, o `null` si el rol no tiene una en ella (nunca la de otra moneda). `PUT` con `rates` reemplaza todas (al menos una, sin moneda repetida, 0..tope cada una, moneda del catálogo: `422` en `roles[i].rates[j].currency` o `.hourlyRate`) e ignora `hourlyRate`; sin `rates`, `hourlyRate` es obligatorio y cambia **sólo** la tarifa de la moneda de la empresa y conserva las demás (así la pantalla anterior no borra las de otras monedas). Sin `projects.manage`, `hourlyRate` y `rates` viajan `null`. Cambiar la moneda de la empresa no convierte ninguna tarifa: las ya escritas siguen en su moneda. Se guarda en `projects.roles`: `hourly_rate` es la tarifa base, `currency` su moneda (`NULL` = la escribió un binario anterior y se lee en la moneda de la empresa) y `other_rates` (`jsonb`, `{"USD":35}`) las demás, sin repetir la base. Migración `AddRoleRateCurrency`: agrega las dos columnas y escribe `currency` de cada rol desde `tenancy.tenants.default_currency` sólo donde está en `NULL`; no toca `hourly_rate`.
 
 `quotationCount` es cuántas cotizaciones con plan no anuladas usan el rol en alguna estimación (puerto `IProjectRoleQuotationCounts`,
 adaptador `ProjectRoleQuotationCounts`; ver [Cotización de proyecto](#cotización-de-proyecto-alcance-y-horas)); con o sin `projects.manage`
@@ -7302,8 +7305,9 @@ cliente. Todo es de `projects.manage` (la política de la ruta más `ProjectQuot
   soporte con precio, en proporción a su IVA sin redondear: ninguna parte es negativa y `Σ hitos + soporte == IVA del documento`. «Lista»
   revalida el plan (`MilestonesInvalid`, un solo hueco). El soporte con valor agrega su propio hito al cierre (`pricing.support.milestone`, no en
   `milestones[]`); una fase opcional aceptada agrega el suyo sin mover los demás. En `Executed` sólo cabe un anticipo `Approval`.
-- **Las tarifas se congelan en el primer `PUT /pricing`** (`pricing.rates`); antes de eso el detalle muestra las de la configuración. Cambiar
-  la tarifa de un rol no mueve una cotización con precio guardado.
+- **Las tarifas se congelan en el primer `PUT /pricing`** (`pricing.rates`); antes de eso el detalle muestra las de la configuración **en la
+  moneda de la cotización** (tarjeta 713): un rol sin tarifa en esa moneda sale con `hourlyRate: 0` y `rateMissing: true` (no se convierte ni se usa la de
+  otra moneda), y la congelada nunca falta. Cambiar la tarifa de un rol no mueve una cotización con precio guardado.
 - **El corte y el anticipo** (tarjeta 637): `PUT /pricing` suma `cutDay` y `advanceRequired`, y los dos salen en `pricing` del detalle y de
   `POST /pricing/preview`. `cutDay` es del 1 al 28 y sólo vale con `billingMode: Executed`; `null` es el último día del mes y **ausente
   conserva** el guardado (el frontend anterior no lo manda y no lo borra), por eso es un `JsonElement` y no un `int?`
@@ -7982,8 +7986,9 @@ que pide `If-Match`. Va en el cuerpo y no como `ETag` porque `GET …/billing` t
 el equipo y luego el plan mandaría una versión más nueva que el equipo que muestra y pisaría en silencio lo que guardó otra persona.
 
 **De dónde sale la tarifa** (`ProjectRateCard`, regla pura calculada al leer). Un rol que se cotizó usa la tarifa **congelada en la cotización**
-(`rateSource` `Quoted`), aunque después cambie la configuración; uno que no se cotizó, y todo proyecto en blanco, usa la de la **configuración**, al
-leer (`Settings`). La cotización congela una tarifa por rol para todo el alcance, fases opcionales incluidas, así que un rol que sólo estaba en una fase
+(`rateSource` `Quoted`), aunque después cambie la configuración; uno que no se cotizó, y todo proyecto en blanco, usa la de la **configuración en la
+moneda del proyecto**, al leer (`Settings`): si el rol no tiene una en esa moneda, `hourlyRate` sale `null` y sus horas no se valoran (ni se convierte ni se
+toma la de otra moneda). La cotización congela una tarifa por rol para todo el alcance, fases opcionales incluidas, así que un rol que sólo estaba en una fase
 opcional no aceptada también es `Quoted`. Un rol con horas pero sin tarifa congelada cae a `Settings`. Las tarifas congeladas llegan por
 `ProjectsBillingPlan.RoleRates` (`IProjectsBillingPlanSource`); la tarifa **no se copia** en la fila del equipo. El tablero sigue sin ver dinero.
 
@@ -8012,9 +8017,9 @@ con la llave primaria de los ajustes (`PK_project_billing_settings`: con la llav
 `TwoFirstSavesAtOnceLeaveOneAndTheOtherIs412` lo comprueba) y `ProjectsUnitOfWork` la traduce **por nombre de índice** a `412 concurrency.conflict`.
 La llave primaria del equipo se traduce igual, como red de seguridad.
 
-*Rollout:* durante el despliegue un pod anterior responde `version: 0` en `GET …/billing`; el peor caso es un `412` que pide recargar. Pendiente para las
-rebanadas 8 y 9: la tarifa de la configuración no tiene moneda, así que en un proyecto cotizado en dólares un rol no cotizado tomaría una cifra pensada
-en la moneda de la empresa. Evidencia: `TestResults/evidencia/projects_team_*.json`.
+*Rollout:* durante el despliegue un pod anterior responde `version: 0` en `GET …/billing`; el peor caso es un `412` que pide recargar. La
+tarifa de la configuración tiene moneda desde la tarjeta 713 (una por moneda; ver [Proyectos (configuración)](#proyectos-configuración)), así que en un proyecto cotizado en dólares un rol no
+cotizado toma la suya en dólares o ninguna. Evidencia: `TestResults/evidencia/projects_team_*.json`.
 
 ### Soporte
 
