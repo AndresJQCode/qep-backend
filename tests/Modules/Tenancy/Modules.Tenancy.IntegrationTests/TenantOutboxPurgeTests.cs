@@ -220,6 +220,27 @@ public sealed class TenantOutboxPurgeTests
         }
     }
 
+    // Más de un lote de borrado (1000): no queda resto.
+    [Fact]
+    public async Task ItDeletesMoreRowsThanOneBatch()
+    {
+        await using var lease = await TenancyTestDatabase.RentAsync();
+        var tenant = Guid.CreateVersion7();
+        await using (var scope = lease.Factory.Services.CreateAsyncScope())
+        {
+            var payload = $$"""{"tenantId":"{{tenant}}"}""";
+            await scope.ServiceProvider.GetRequiredService<TenancyDbContext>().Database.ExecuteSqlAsync(
+                $"""
+                INSERT INTO platform.outbox_messages (id, event_name, payload, correlation_id, occurred_at, attempts)
+                SELECT gen_random_uuid(), 'projects.milestone.due.v1', {payload}::jsonb, 'test', now(), 0 FROM generate_series(1, 2500)
+                """,
+                TestContext.Current.CancellationToken);
+        }
+
+        Assert.Equal(2500, await PurgeAsync(lease.Factory.Services, tenant));
+        Assert.Equal(0, await PurgeAsync(lease.Factory.Services, tenant));
+    }
+
     private static async Task<int> PurgeAsync(IServiceProvider services, Guid tenantId)
     {
         await using var scope = services.CreateAsyncScope();

@@ -5,6 +5,7 @@ using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Modules.Hr.Application;
 using Modules.Payroll.Application;
 using Modules.Quotations.Application;
@@ -523,6 +524,73 @@ public sealed class TenantDeletionApiTests
                 $"SELECT outbox_purge_due_at AS \"Value\" FROM tenancy.tenant_deletions WHERE tenant_id = {tenantId}")
             .SingleAsync(TestContext.Current.CancellationToken);
         Assert.InRange(due, before.AddMinutes(14), clock.UtcNow.AddMinutes(15));
+    }
+
+    [Fact]
+    public async Task AFailingOutboxPurgeDoesNotStopTheOthers()
+    {
+        await using var database = await StartDatabaseAsync();
+        var clock = new AdvancingClock();
+        var purge = new FirstFailingOutboxPurge();
+        using var factory = Host(database.GetConnectionString(), services =>
+        {
+            services.RemoveAll<IClock>();
+            services.AddSingleton<IClock>(clock);
+            services.RemoveAll<ITenantOutboxPurge>();
+            services.AddSingleton<ITenantOutboxPurge>(purge);
+        });
+        var (first, _) = await RegisterAsync(factory);
+        var (second, _) = await RegisterAsync(factory);
+        using var client = Client(factory);
+        await RequestDeletionAsync(client, first);
+        await RequestDeletionAsync(client, second);
+        await DrainAsync(factory);
+        clock.Offset = TimeSpan.FromMinutes(16);
+        var logger = new CapturingWorkerLogger();
+
+        await ActivatorUtilities.CreateInstance<TenantDeletionWorker>(factory.Services, logger)
+            .DrainAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, purge.Tenants.Count);
+        const string Pending =
+            "SELECT count(*) AS \"Value\" FROM tenancy.tenant_deletions WHERE tenant_id = {0} AND outbox_purge_due_at IS NOT NULL";
+        Assert.Equal(1, await ScalarAsync(factory, Pending, purge.Tenants[0]));
+        Assert.Equal(0, await ScalarAsync(factory, Pending, purge.Tenants[1]));
+        await using var scope = factory.Services.CreateAsyncScope();
+        var failed = purge.Tenants[0];
+        var deletionId = await scope.ServiceProvider.GetRequiredService<TenancyDbContext>().Database
+            .SqlQuery<Guid>($"SELECT id AS \"Value\" FROM tenancy.tenant_deletions WHERE tenant_id = {failed}")
+            .SingleAsync(TestContext.Current.CancellationToken);
+        Assert.Contains(deletionId.ToString(), Assert.Single(logger.Errors), StringComparison.Ordinal);
+    }
+
+    private sealed class FirstFailingOutboxPurge : ITenantOutboxPurge
+    {
+        public List<Guid> Tenants { get; } = [];
+
+        public Task<int> PurgeAsync(Guid tenantId, CancellationToken cancellationToken)
+        {
+            Tenants.Add(tenantId);
+            return Tenants.Count == 1 ? throw new TimeoutException("The database did not answer.") : Task.FromResult(0);
+        }
+    }
+
+    private sealed class CapturingWorkerLogger : ILogger<TenantDeletionWorker>
+    {
+        public List<string> Errors { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel >= LogLevel.Error)
+            {
+                Errors.Add(formatter(state, exception));
+            }
+        }
     }
 
     private sealed class FailingOutboxPurge : ITenantOutboxPurge
