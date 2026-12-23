@@ -18,7 +18,7 @@ public sealed class PostgresTestServer : IAsyncLifetime
     /// <summary>Tope por intento: sin él, una espera de listo que no termina se queda una hora.</summary>
     private static readonly TimeSpan AttemptTimeout = TimeSpan.FromSeconds(75);
 
-    private PostgreSqlContainer container = null!;
+    private PostgreSqlContainer? container;
 
     public async ValueTask InitializeAsync() =>
         container = await StartWithRetryAsync(
@@ -43,13 +43,14 @@ public sealed class PostgresTestServer : IAsyncLifetime
             dispose: database => database.DisposeAsync(),
             TestContext.Current.CancellationToken);
 
-    public async ValueTask DisposeAsync() => await container.DisposeAsync();
+    /// <summary>Sin contenedor si el arranque falló: ahí manda ese error, no uno de limpieza.</summary>
+    public ValueTask DisposeAsync() => container?.DisposeAsync() ?? ValueTask.CompletedTask;
 
     /// <summary>Una base vacía para una prueba. No se borra: se va con el contenedor al terminar la clase.</summary>
     internal async Task<TestDatabase> CreateDatabaseAsync()
     {
         var name = $"test_{Guid.NewGuid():N}";
-        var admin = container.GetConnectionString();
+        var admin = container!.GetConnectionString();
         await ExecuteAsync(admin, $"CREATE DATABASE {name}", TestContext.Current.CancellationToken);
         return new TestDatabase(new NpgsqlConnectionStringBuilder(admin) { Database = name }.ConnectionString);
     }

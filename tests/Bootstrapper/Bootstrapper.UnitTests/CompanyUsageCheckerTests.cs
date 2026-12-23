@@ -83,7 +83,7 @@ public sealed class CompanyUsageCheckerTests(PostgresTestServer server) : IClass
     [Fact]
     public async Task ADeletedOrderDoesNotMakeTheCompanyUsed()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         await CreateReplicasAsync(database);
         var onlyDeleted = Guid.CreateVersion7();
         var alsoLive = Guid.CreateVersion7();

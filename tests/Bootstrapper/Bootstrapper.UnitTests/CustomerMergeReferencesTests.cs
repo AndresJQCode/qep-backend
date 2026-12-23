@@ -188,7 +188,7 @@ public sealed class CustomerMergeReferencesTests(PostgresTestServer server) : IC
     [Fact]
     public async Task DeletedOrdersMoveButAreNotCounted()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         await CreateReplicaTablesAsync(database);
         var (survivor, merged) = (Guid.CreateVersion7(), Guid.CreateVersion7());
         await AddRowAsync(database, "quotations.orders", "client_id", TenantId, merged);

@@ -42,6 +42,10 @@ log se pierde con el contenedor.
 
 **Prueba.** El reintento y el volcado del log se prueban sin Docker, como en `ValkeyStartup`. Las 10 corridas del proyecto completo las hace la sesión.
 
+**Desviación.** Las 10 corridas mostraron otra roja inestable, `QueueDoorbellTests.WithValkeyDownWaitIsTheTodaysPoll`: pedía 290 ms y midió
+289,54, porque el reloj de Windows avanza a saltos de unos 15,6 ms. Las tres cotas inferiores iguales bajan 20 ms (290 a 270 y 990 a 970) y siguen
+probando que se espera el sondeo completo. No se sube ninguna espera.
+
 ## Atajos prohibidos
 
 Aceptar las dos excepciones en la prueba de la 712; subir esperas; `[Fact(Skip)]`; reintentar la prueba en vez del arranque; reintentar sin dejar

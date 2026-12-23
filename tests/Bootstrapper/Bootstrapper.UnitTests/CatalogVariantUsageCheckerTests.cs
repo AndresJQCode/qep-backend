@@ -77,7 +77,7 @@ public sealed class CatalogVariantUsageCheckerTests(PostgresTestServer server) :
     [Fact]
     public async Task ALineOfADeletedOrderDoesNotCountAsUse()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         await CreateLineTablesAsync(database);
         var onlyDeleted = Guid.CreateVersion7();
         var alsoLive = Guid.CreateVersion7();
