@@ -112,6 +112,14 @@ public sealed class SupportWorkGuard(ITenantWorkGuard guard)
 `SupportPendingPrompt(Guid TenantId, Guid SurveyId)`; `SupportSurveyAnswers.ListPendingPromptsAsync` sigue devolviendo ids, y
 `SupportSurveyWorker` no cambia.
 
+**Si la guarda falla al listar.** `ListRunnableAsync` no atrapa el error de la pregunta: se corta la pasada entera y se reintenta en el
+tick siguiente. Si no se sabe, no se escribe.
+
+**Un scope por elemento en el seguimiento del hilo (corrección de la revisión).** `ITenantModules` memoiza por scope y el worker corría la
+pasada entera en uno solo, así que la segunda pregunta no veía un módulo apagado a mitad de pasada. `SupportThreadFollowWorker.RunOnceAsync`
+recorre las dos lecturas y corre cada elemento en su propio scope, como `SupportAutoCloseWorker`; `SupportThreadFollower.ProcessBatchAsync`
+ya no existe (`TurningSupportOffInTheMiddleOfAPassStopsTheRestOfTheBatch`).
+
 **Por worker:**
 
 - **`SupportThreadFollower`:** las dos lecturas pasan por `ListRunnableAsync`, y `FollowAsync` y `ReassignAsync` cambian su pregunta por
@@ -398,6 +406,11 @@ evidencia es la salida del build, sin contenedores.
    - `ATapDecidedAfterTheReadIsStillGuarded`: llama a `RecordTapAsync` directo con la eliminación pedida; prueba la segunda pregunta.
 
    Cambio: `SupportSurveyAnswers`. `SupportSurveyWorker` es de timbre y no está en el inventario.
+
+   Como quedó: las variantes de eliminación y de módulo son `[Theory]` con `supportOff`, `...OfATenantThatCannotRun...`
+   (`ATapOfATenantThatCannotRunRatesNothingAndSendsNoPrompt`, `APendingPromptOfATenantThatCannotRunIsNotSent` y
+   `ACommentOfATenantThatCannotRunIsNotSaved`). A la segunda pregunta la cubren `ATapDecidedAfterTheReadIsStillGuarded`,
+   `APromptDecidedAfterTheReadIsStillGuarded` y `ACommentDecidedAfterTheReadIsStillGuarded`.
 5. **`SupportAutoCloser` y `SupportSurveySender`.** Pruebas:
    - `SupportAutoCloseApiTests.ATicketOfATenantWithSupportOffIsNotClosedUntilItIsTurnedOn`: sin traza, sin auditoría y sin `TicketClosed`; al
      prenderlo, cierra.
