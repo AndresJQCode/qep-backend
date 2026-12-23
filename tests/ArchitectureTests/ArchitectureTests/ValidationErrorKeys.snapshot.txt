@@ -1132,6 +1132,7 @@ Modules.Pos.Application.SearchPosProductsValidator | . | search
 Modules.Pos.Application.VoidPosSaleValidator | . | reason
 Modules.Projects.Application.CreateBlankProjectValidator | . | name
 Modules.Projects.Application.CreateBlankProjectValidator | . | responsibleMemberId
+Modules.Projects.Application.CreateProjectChargeDraftValidator | . | through
 Modules.Projects.Application.CreateProjectFromQuotationValidator | . | name
 Modules.Projects.Application.CreateProjectFromQuotationValidator | . | quotationId
 Modules.Projects.Application.CreateProjectFromQuotationValidator | . | responsibleMemberId
@@ -1146,10 +1147,15 @@ Modules.Projects.Application.ProjectEpicWriteValidator | . | name
 Modules.Projects.Application.RemoveProjectChargeInvoiceValidator | . | reason
 Modules.Projects.Application.ReplaceProjectRolesValidator | . | roles
 Modules.Projects.Application.ReplaceProjectRolesValidator | . | roles[]
+Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules > rates[] ChildRules | currency
+Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules > rates[] ChildRules | hourlyRate
 Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules | archived
 Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules | hourlyRate
 Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules | id
 Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules | name
+Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules | rates
+Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules | rates
+Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules | rates[]
 Modules.Projects.Application.ReplaceProjectTeamValidator | . | members
 Modules.Projects.Application.ReplaceProjectTeamValidator | . | members
 Modules.Projects.Application.ReplaceProjectTeamValidator | . | members
@@ -1184,6 +1190,8 @@ Modules.Projects.Application.ServiceTypeWriteValidator | . | name
 Modules.Projects.Application.ServiceTypeWriteValidator | . | variantId
 Modules.Projects.Application.SetProjectChargeInvoiceValidator | . | issuedOn
 Modules.Projects.Application.SetProjectChargeInvoiceValidator | . | number
+Modules.Projects.Application.SetProjectChargeLinesValidator | . | excludedEntryIds
+Modules.Projects.Application.SetProjectChargeLinesValidator | . | excludedEntryIds
 Modules.Projects.Application.SetProjectChargePaymentValidator | . | note
 Modules.Projects.Application.SetProjectChargePaymentValidator | . | paidOn
 Modules.Projects.Application.SetTimeEntriesBillableValidator | . | billable
@@ -1192,6 +1200,10 @@ Modules.Projects.Application.SetTimeEntriesBillableValidator | . | entryIds
 Modules.Projects.Application.TimeEntryWriteValidator | . | date
 Modules.Projects.Application.TimeEntryWriteValidator | . | minutes
 Modules.Projects.Application.TimeEntryWriteValidator | . | note
+Modules.Projects.Application.UpdateProjectBillingSettingsValidator | . | billingAccount.accountNumber
+Modules.Projects.Application.UpdateProjectBillingSettingsValidator | . | billingAccount.bankName
+Modules.Projects.Application.UpdateProjectBillingSettingsValidator | . | billingAccount.currency
+Modules.Projects.Application.UpdateProjectBillingSettingsValidator | . | cutDay
 Modules.Projects.Application.UpdateProjectStoryValidator | . | assigneeMemberId
 Modules.Projects.Application.UpdateProjectStoryValidator | . | criteria
 Modules.Projects.Application.UpdateProjectStoryValidator | . | criteria[]

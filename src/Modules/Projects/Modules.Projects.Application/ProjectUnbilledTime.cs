@@ -10,8 +10,8 @@ namespace Modules.Projects.Application;
 /// <summary>
 /// La vista de horas sin cobrar de todos los proyectos por lo ejecutado, lo que la pantalla «Horas sin cobrar» dibuja. Sin paginar: una fila por
 /// persona. <b>Los valores van por moneda</b> (<c>Values</c>) y no como un solo número: los proyectos pueden estar en monedas distintas y sumarlas da una
-/// cifra falsa. Una moneda sólo aparece si alguna hora se valoró en ella; las horas que no se valoraron (la persona no tiene rol, o su tarifa no es
-/// comparable con la moneda del proyecto) van en <c>UnpricedMinutes</c> y explican por qué el valor no cubre todos los minutos. Los valores suman
+/// cifra falsa. Una moneda sólo aparece si alguna hora se valoró en ella; las horas que no se valoraron (la persona no tiene rol, o su rol no tiene
+/// tarifa en la moneda del proyecto, regla de <c>ProjectRateCard</c>) van en <c>UnpricedMinutes</c> y explican por qué el valor no cubre todos los minutos. Los valores suman
 /// cada registro ya redondeado, como la lista de horas y la futura línea del cobro. <c>Totals</c> son los de todo el filtro. <c>NonBillableMinutes</c> va
 /// aparte y no suma en <c>Minutes</c> (la pantalla los muestra en su propia columna); una persona que sólo tiene no facturables también sale, con
 /// <c>Minutes</c> en 0 y <c>OldestDate</c> en <c>null</c>. <c>ProjectOptions</c> y <c>MemberOptions</c> <b>no dependen de los filtros</b>: son todos los
@@ -206,7 +206,7 @@ public sealed class ListUnbilledTimeHandler(
                     project.Name,
                     loaded[project.Id].Rates,
                     loaded[project.Id].Currency,
-                    BillingCut.LastBefore(today, loaded[project.Id].CutDay)));
+                    loaded[project.Id].Cut.LastBefore(today)));
         if (executed.Count == 0)
         {
             return UnbilledTimeComposer.Compose([], null, executed, [], new Dictionary<Guid, string>());

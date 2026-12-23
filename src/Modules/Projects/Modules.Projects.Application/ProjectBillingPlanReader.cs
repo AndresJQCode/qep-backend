@@ -66,7 +66,7 @@ public sealed partial class ProjectBillingPlanReader(
     // Sin cotización no hay plan acordado: se cobra lo ejecutado, en la moneda de la empresa, sin hitos ni soporte y nunca se exige el anticipo. Tampoco
     // hay tarifas congeladas (todo rol usa la de la configuración) ni día de corte (el último día del mes).
     private static ProjectsBillingPlan Blank(string currency) =>
-        new(ProjectBillingMode.Executed, currency, false, [], null, [], null);
+        new(ProjectBillingMode.Executed, currency, false, [], null, [], null, null);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The quotation {QuotationId} of project {ProjectId} has no frozen billing plan; the project is left out of the view.")]
     private static partial void LogNoPlan(ILogger logger, Guid projectId, Guid quotationId);

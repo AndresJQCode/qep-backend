@@ -174,6 +174,10 @@ public sealed record UnbilledTimeFilter(Guid? ProjectId, Guid? MemberId, DateOnl
 /// total suma valores redondeados por registro sin traer una fila por registro. <c>OldestDate</c> es la fecha más vieja del grupo.</summary>
 public sealed record UnbilledTimeGroup(Guid ProjectId, Guid MemberId, bool Billable, int Minutes, int Count, DateOnly OldestDate);
 
+/// <summary>Lo ya cobrado de una historia (tarjeta 651): la suma del <c>value</c> congelado de sus líneas en cobros confirmados, facturados o
+/// pagados. No se mueve cuando cambia una tarifa.</summary>
+public sealed record BilledStory(Guid StoryId, decimal Value);
+
 /// <summary>El registro facturable sin cobrar más viejo de un filtro, con la historia para su clave <c>HU-n</c> (tarjeta 648).</summary>
 public sealed record OldestUnbilledEntry(DateOnly Date, Guid MemberId, Guid ProjectId, Guid StoryId, int StoryNumber);
 
@@ -225,6 +229,16 @@ public interface ITimeEntryRepository
     /// del selector de personas, que no deben encogerse al filtrar.</summary>
     Task<IReadOnlyList<Guid>> ListMemberIdsWithUnbilledAsync(
         Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken);
+
+    /// <summary>Con seguimiento (tarjeta 650): las horas facturables del proyecto hasta <paramref name="through"/> (inclusiva) que ningún cobro vivo
+    /// reclama. Es el cuarto sitio de la regla del estado (<see cref="TimeEntryBilling"/>).</summary>
+    Task<IReadOnlyList<TimeEntry>> ListClaimableAsync(Guid tenantId, Guid projectId, DateOnly through, CancellationToken cancellationToken);
+
+    /// <summary>Sin seguimiento (tarjeta 650): los registros que reclama ese cobro.</summary>
+    Task<IReadOnlyList<TimeEntry>> ListByChargeAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken);
+
+    /// <summary>Con seguimiento (tarjeta 651): los registros que reclama ese cobro, para sostenerlos o soltarlos.</summary>
+    Task<IReadOnlyList<TimeEntry>> ListByChargeForUpdateAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken);
 
     void Add(TimeEntry entry);
 
@@ -342,11 +356,17 @@ public sealed record ProjectsBillingMilestone(
 /// nombre del rol es siempre el actual de la configuración.</summary>
 public sealed record ProjectsQuotedRate(Guid RoleId, decimal HourlyRate);
 
+/// <summary>La empresa que factura tal como la cotización la congeló (tarjeta 650): la cuenta (banco y número nulos en una empresa sin cuenta), su
+/// país y si cobra IVA. No se vuelve a leer de la empresa: es lo que el cliente aprobó y lo que usan sus hitos.</summary>
+public sealed record ProjectsBillingIssuer(
+    Guid CompanyId, string? BankName, string? AccountNumber, string AccountCurrency, string? Country, bool ChargesVat);
+
 /// <summary>Lo que Proyectos lee del cobro de una cotización aprobada: la forma de cobro y la moneda, y los hitos y el soporte congelados al
-/// aprobar. <c>Support</c> es <c>null</c> sin soporte con precio. <c>AdvanceRequired</c> (tarjeta 638) es si la cotización exige el anticipo:
+/// aprobar. <c>Issuer</c> (tarjeta 650) es la empresa que factura congelada en la cotización, o <c>null</c> en un proyecto en blanco (sale de los
+/// ajustes) o en una cotización sin cuenta de cobro. <c>Support</c> es <c>null</c> sin soporte con precio. <c>AdvanceRequired</c> (tarjeta 638) es si la cotización exige el anticipo:
 /// se lee de <c>ProjectPricing</c> y no se copia al proyecto. <c>RoleRates</c> (tarjeta 645) son las tarifas por rol congeladas al cotizar, una
 /// por rol para todo el alcance; un proyecto en blanco lleva <c>[]</c>. <c>CutDay</c> (tarjeta 648) es el día de corte de <c>ProjectPricing</c>
-/// (1 a 28); <c>null</c> es el último día del mes, y es lo que tiene un proyecto en blanco. Ni <c>AdvanceRequired</c> ni <c>RoleRates</c> ni <c>CutDay</c> llevan
+/// (1 a 28); <c>null</c> es el último día del mes, y es lo que tiene un proyecto en blanco. Ni <c>AdvanceRequired</c> ni <c>RoleRates</c> ni <c>CutDay</c> ni <c>Issuer</c> llevan
 /// valor por defecto: quien arme un plan sin decirlo no compila (un plan sin tarifas sería silenciosamente «todo es de la configuración», y uno sin día de
 /// corte, «el último día del mes» sin que nadie lo decidiera).</summary>
 public sealed record ProjectsBillingPlan(
@@ -356,7 +376,8 @@ public sealed record ProjectsBillingPlan(
     IReadOnlyList<ProjectsBillingMilestone> Milestones,
     ProjectsBillingAmounts? Support,
     IReadOnlyList<ProjectsQuotedRate> RoleRates,
-    int? CutDay)
+    int? CutDay,
+    ProjectsBillingIssuer? Issuer)
 {
     /// <summary>El anticipo: los hitos congelados que se cobran al aprobar la cotización, en el orden del plan. Nunca sale de
     /// <c>ProjectPricing.Milestones</c>.</summary>
@@ -405,6 +426,9 @@ public interface IProjectChargeRepository
     /// <see cref="FindLatestOfMilestoneAsync"/>.</summary>
     Task<ProjectCharge?> FindLatestOfSupportAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
 
+    /// <summary>Sin seguimiento (tarjeta 650). El borrador abierto del proyecto, o <c>null</c>. Se lee <b>bajo el candado del consecutivo</b>.</summary>
+    Task<ProjectCharge?> FindOpenDraftAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+
     /// <summary>Sin seguimiento, en una sola consulta: los pares proyecto-hito de los cobros de hito <c>Paid</c> de esos proyectos. Un cobro
     /// confirmado, facturado o anulado no es un pago.</summary>
     Task<IReadOnlyList<ProjectPaidMilestone>> ListPaidMilestonesAsync(
@@ -417,7 +441,19 @@ public interface IProjectChargeRepository
     Task<IReadOnlyList<ProjectTouchedMilestone>> ListTouchedMilestonesAsync(
         Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken);
 
+    /// <summary>Sin seguimiento (tarjeta 651): las líneas congeladas de ese cobro.</summary>
+    Task<IReadOnlyList<ProjectChargeLine>> ListLinesAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken);
+
+    /// <summary>Una sola consulta agrupada (tarjeta 651): lo cobrado del proyecto por historia, sumando las líneas de sus cobros
+    /// confirmados, facturados o pagados.</summary>
+    Task<IReadOnlyList<BilledStory>> ListBilledByStoryAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+
     void Add(ProjectCharge charge);
+
+    void AddLines(IReadOnlyList<ProjectChargeLine> lines);
+
+    /// <summary>Borrar un borrador (tarjeta 651). Quien llama suelta antes sus horas.</summary>
+    void Remove(ProjectCharge charge);
 }
 
 /// <summary>Las exigencias del anticipo quitadas (spec 2026-12-22, tarjeta 638). Todo método recibe <c>tenantId</c>.</summary>
@@ -436,16 +472,26 @@ public interface IProjectBillingSettingsRepository
     /// <summary>Con seguimiento y con su equipo. <c>null</c> si el proyecto de esa empresa no tiene fila (versión 0, sin equipo).</summary>
     Task<ProjectBillingSettings?> FindAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
 
-    /// <summary>Sólo la versión, sin seguimiento ni equipo: lo que <c>GET …/billing</c> necesita y nada más. 0 si el proyecto de esa empresa no tiene
-    /// fila.</summary>
-    Task<long> FindVersionAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
-
-    /// <summary>Una sola consulta (tarjeta 648): el equipo de varios proyectos como proyecto → persona → rol, sin seguimiento. Un proyecto sin fila de
-    /// ajustes no viene en el diccionario.</summary>
-    Task<IReadOnlyDictionary<Guid, IReadOnlyDictionary<Guid, Guid>>> ListTeamsAsync(
+    /// <summary>Una sola consulta (tarjetas 648 y 650): los ajustes de varios proyectos, con su equipo y sin seguimiento. Un proyecto sin fila no
+    /// viene en el diccionario.</summary>
+    Task<IReadOnlyDictionary<Guid, ProjectBillingSettings>> ListAsync(
         Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken);
 
     void Add(ProjectBillingSettings settings);
+}
+
+/// <summary>Una cuenta de cobro de una empresa, tal como la empresa la tiene.</summary>
+public sealed record ProjectsCompanyAccount(string BankName, string AccountNumber, string Currency);
+
+/// <summary>Lo que Proyectos lee de una Empresa (tarjeta 650): el nombre, el país, si cobra IVA, si está activa y sus cuentas.</summary>
+public sealed record ProjectsCompanyFacts(
+    Guid Id, string Name, string Country, bool ChargesVat, bool IsActive, IReadOnlyList<ProjectsCompanyAccount> BankAccounts);
+
+/// <summary>Las empresas vistas desde Proyectos. El adaptador vive en Bootstrapper (Projects no referencia Companies) y no decide nada.</summary>
+public interface IProjectsCompanyLookup
+{
+    /// <summary><c>null</c> si no existe en el tenant.</summary>
+    Task<ProjectsCompanyFacts?> FindAsync(Guid tenantId, Guid companyId, CancellationToken cancellationToken);
 }
 
 /// <summary>El consecutivo del cobro, por empresa. Copia de <c>IPurchaseOrderNumberGenerator</c>.</summary>

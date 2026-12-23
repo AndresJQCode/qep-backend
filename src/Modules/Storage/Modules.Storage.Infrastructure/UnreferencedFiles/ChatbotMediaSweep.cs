@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Modules.Storage.Application;
 using Modules.Storage.Domain;
+using Modules.Tenancy.Application;
 
 namespace Modules.Storage.Infrastructure.UnreferencedFiles;
 
@@ -11,7 +12,8 @@ internal sealed class ChatbotMediaSweep(
     IUnreferencedFileCandidates files,
     IChatbotMediaReferences references,
     UnreferencedFileReleaser releaser,
-    ILogger<ChatbotMediaSweep> logger) : UnreferencedFileSweep(files, releaser, logger)
+    ITenantDeletionState deletionState,
+    ILogger<ChatbotMediaSweep> logger) : UnreferencedFileSweep(files, releaser, deletionState, logger)
 {
     internal const string UnreferencedReason = "chatbot_media_unreferenced";
 

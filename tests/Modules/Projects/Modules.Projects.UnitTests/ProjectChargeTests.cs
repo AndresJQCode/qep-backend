@@ -124,4 +124,39 @@ public sealed class ProjectChargeTests
         Assert.Equal(Later, charge.VoidedAt);
         Assert.Equal(2, charge.Version);
     }
+
+    private static ProjectCharge Draft() =>
+        ProjectCharge.StartDraft(
+            TenantId, ProjectId, 7, "Horas trabajadas", "COP", new DateOnly(2026, 12, 16), new DateOnly(2026, 12, 22), Lina, Now);
+
+    [Fact]
+    public void ADraftIsBornExecutedWithItsPeriodAndWithoutAmounts()
+    {
+        var charge = Draft();
+
+        Assert.Equal(ProjectChargeKind.Executed, charge.Kind);
+        Assert.Equal(ProjectChargeStatus.Draft, charge.Status);
+        Assert.True(charge.IsOpenDraft);
+        Assert.Equal(new DateOnly(2026, 12, 16), charge.PeriodFrom);
+        Assert.Equal(new DateOnly(2026, 12, 22), charge.PeriodTo);
+        Assert.Equal((0m, 0m, 0m, 0m), (charge.Base, charge.TaxableBase, charge.ExemptBase, charge.TaxAmount));
+        Assert.Null(charge.MilestoneId);
+        Assert.Equal(7, charge.Number);
+        Assert.Equal("Horas trabajadas", charge.Concept);
+        Assert.Equal("COP", charge.Currency);
+        Assert.Equal(1, charge.Version);
+        Assert.False(Marked().IsOpenDraft);
+    }
+
+    [Fact]
+    public void VoidingADraftIsNotConfirmed()
+    {
+        var charge = Draft();
+
+        var error = Assert.Throws<ProjectsDomainException>(() => charge.Void("No va", Later));
+
+        Assert.Equal("projects.charge.not_confirmed", error.Code);
+        Assert.Equal(ProjectChargeStatus.Draft, charge.Status);
+        Assert.Equal(1, charge.Version);
+    }
 }

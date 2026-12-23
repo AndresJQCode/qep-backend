@@ -86,5 +86,31 @@ public static class ProjectsErrorCodes
     /// Marca <c>Members[i].MemberId</c>.</summary>
     public const string TeamMemberNotEligible = "projects.team.member_not_eligible";
 
+    /// <summary>409: el proyecto ya tiene un borrador de cobro abierto (tarjeta 650). Lo usan Application (bajo el candado, con el
+    /// <c>chargeId</c>) e Infrastructure (el índice de la carrera).</summary>
+    public const string ChargeDraftOpen = "projects.charge.draft_open";
+
+    /// <summary>422: la empresa o la cuenta de cobro no sirven (tarjeta 650). Lo usan Application (la consulta de la empresa) e Infrastructure
+    /// (la carrera con el borrado de la empresa).</summary>
+    public const string BillingCompanyInvalid = "projects.billing.company_invalid";
+
+    /// <summary>422: en un proyecto con cotización la empresa y la cuenta son las de la cotización (tarjeta 650).</summary>
+    public const string BillingFromQuotation = "projects.billing.from_quotation";
+
+    /// <summary>422: la operación es de los proyectos por lo ejecutado y éste es por cotización.</summary>
+    public const string ChargeModeInvalid = "projects.charge.mode_invalid";
+
+    /// <summary>422: falta la empresa que factura, o se quiso quitar la que ya estaba elegida.</summary>
+    public const string ChargeCompanyRequired = "projects.charge.company_required";
+
+    /// <summary>422: no hay ninguna hora facturable sin cobrar hasta esa fecha.</summary>
+    public const string ChargeNothingToBill = "projects.charge.nothing_to_bill";
+
+    /// <summary>422: se quiso desmarcar, confirmar o borrar un cobro que no es un borrador (tarjeta 651).</summary>
+    public const string ChargeNotDraft = "projects.charge.not_draft";
+
+    /// <summary>422: un borrador sin líneas incluidas no se confirma (tarjeta 651).</summary>
+    public const string ChargeEmpty = "projects.charge.empty";
+
     public const string ValidationFailed = "validation.failed";
 }

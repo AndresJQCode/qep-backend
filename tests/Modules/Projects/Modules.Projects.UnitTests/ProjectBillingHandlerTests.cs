@@ -26,7 +26,7 @@ public sealed class ProjectBillingHandlerTests
         _projects,
         _settings,
         new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP")),
-        new ProjectChargeComposer(_charges, _members),
+        new ProjectBillingComposer(TestChargeComposer.Create(_charges, _members, plans: _plans), new FakeProjectsCompanyLookup()),
         new FakeTenantClock(now ?? new DateTimeOffset(2026, 12, 22, 15, 0, 0, TimeSpan.Zero)));
 
     private Project BlankProject()
@@ -54,7 +54,7 @@ public sealed class ProjectBillingHandlerTests
         Assert.Equal(0m, billing.Totals.Paid);
         Assert.Equal(0m, billing.Totals.Pending);
         Assert.Null(billing.CutDay);
-        Assert.Empty(billing.AllowedActions);
+        Assert.Equal(["EditBillingSettings", "ChooseBillingCompany", "CreateChargeDraft"], billing.AllowedActions);
         Assert.Equal(0, billing.Version);
     }
 
@@ -74,7 +74,7 @@ public sealed class ProjectBillingHandlerTests
     [Fact]
     public async Task TheCutDayOfTheFrozenPlanTravelsAndMovesTheNextCut()
     {
-        _plans.Plans[QuotationId] = new ProjectsBillingPlan(ProjectBillingMode.Executed, "USD", false, [], null, [], 15);
+        _plans.Plans[QuotationId] = new ProjectsBillingPlan(ProjectBillingMode.Executed, "USD", false, [], null, [], 15, null);
 
         // El 22 de diciembre el corte del día 15 ya pasó: el próximo es el 15 de enero.
         var billing = await BillingOfAsync(ProjectFromQuotation());
@@ -239,7 +239,7 @@ public sealed class ProjectBillingHandlerTests
             false,
             [new ProjectsBillingMilestone(AdvanceId, "Hito", trigger, null, null, null, AdvanceAmounts)],
             null,
-            [], null);
+            [], null, null);
 
         var billing = await BillingOfAsync(ProjectFromQuotation());
 
@@ -258,7 +258,7 @@ public sealed class ProjectBillingHandlerTests
                     AdvanceId, "Anticipo", ProjectMilestoneTrigger.Approval, null, null, 20m, new ProjectsBillingAmounts(2000000m, 2000000m, 0m, 380000m)),
             ],
             null,
-            [], null);
+            [], null, null);
 
         var billing = await BillingOfAsync(ProjectFromQuotation());
 
@@ -271,7 +271,7 @@ public sealed class ProjectBillingHandlerTests
         Assert.Equal(2000000m, billing.Totals.Pending);
         Assert.Equal(new DateOnly(2026, 12, 31), billing.NextCutOn);
         // Sin soporte, no se ofrece marcarlo.
-        Assert.Equal(["ChargeMilestone", "VoidMilestone"], billing.AllowedActions);
+        Assert.Equal(["ChargeMilestone", "VoidMilestone", "EditBillingSettings", "CreateChargeDraft"], billing.AllowedActions);
     }
 
     // Spec 2026-12-22 (tarjeta 633), paso 7: el plan con cobros. Los mismos montos congelados de la siembra de la 631.
@@ -294,7 +294,7 @@ public sealed class ProjectBillingHandlerTests
                     new ProjectsBillingAmounts(2000000m, 2000000m, 0m, 380000m)),
             ],
             new ProjectsBillingAmounts(500000m, 500000m, 0m, 95000m),
-            [], null);
+            [], null, null);
 
     private ProjectCharge Marked(Project project, long number, Guid? milestoneId, ProjectsBillingAmounts amounts, string concept = "Anticipo")
     {

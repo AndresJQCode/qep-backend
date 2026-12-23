@@ -33,6 +33,9 @@ internal static class ProjectsAuditActions
     // Tarjeta 645. Sólo lleva el nombre del campo «team»: ni las tarifas ni los nombres de las personas.
     public const string TeamReplaced = "projects.team.replaced";
 
+    // Tarjeta 650: día de corte, empresa que factura y cuenta. Sólo nombres de campos.
+    public const string BillingSettingsUpdated = "projects.billing_settings.updated";
+
     public const string StoryUpdated = "projects.story.updated";
 
     public const string StoryMoved = "projects.story.moved";
@@ -69,6 +72,13 @@ internal static class ProjectsAuditActions
     public const string ChargePaymentSet = "projects.charge.payment_set";
 
     public const string ChargePaymentRemoved = "projects.charge.payment_removed";
+
+    // Las tres del borrador por horas (tarjeta 651).
+    public const string ChargeLinesSet = "projects.charge.lines_set";
+
+    public const string ChargeConfirmed = "projects.charge.confirmed";
+
+    public const string ChargeDeleted = "projects.charge.deleted";
 
     public static class Resources
     {

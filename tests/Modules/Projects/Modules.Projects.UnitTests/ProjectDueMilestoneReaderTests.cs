@@ -40,7 +40,7 @@ public sealed class ProjectDueMilestoneReaderTests
         ],
         null,
         [],
-        null);
+        null, null);
 
     private static ProjectDueMilestoneProject ProjectOf(Guid id, Guid quotationId) => new(id, quotationId, "Portal de pacientes");
 

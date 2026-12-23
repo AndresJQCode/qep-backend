@@ -34,6 +34,10 @@ internal interface IPaymentProofDetachProcessor
 // formado se registra y se marca en el inbox, y una entrada que el dominio rechaza se salta. Los
 // transitorios —R2, la base, un timeout que llega como cancelación sin que nadie apague el host—
 // descartan lo pendiente del mensaje, que vuelve en el tick siguiente.
+//
+// Tarjeta 623: este retiro NO pregunta por la eliminación de la empresa, a propósito. Ejecuta algo que Quotations ya pidió, y lo que borra
+// incluye la copia pública de un adjunto que ningún pedido guarda y que Storage puede no tener registrada: ningún purgador conoce esa
+// clave, así que saltarlo dejaría el comprobante público.
 internal sealed partial class PaymentProofDetachProcessor(
     StorageDbContext dbContext,
     IObjectStorage objectStorage,
@@ -177,6 +181,9 @@ internal sealed partial class PaymentProofDetachProcessor(
             .FirstOrDefaultAsync(file => file.Id == fileId && file.TenantId == tenantId, cancellationToken);
         if (resource is null)
         {
+            // Tarjeta 716: la fila ya no está (la purga de una eliminación se la llevó antes de que alguien registrara la copia) o el
+            // archivo es de otra empresa. La copia que nombra el evento sólo se borra si ninguna sonda pública la referencia.
+            await DeleteExtraAttachmentCopyAsync(record, tenantId, proof, registeredKey: null, now, cancellationToken);
             return;
         }
 
@@ -190,7 +197,7 @@ internal sealed partial class PaymentProofDetachProcessor(
         // en cuarentena: el archivo no se toca, pero la copia de este adjunto sí puede seguir viva.
         if (resource.Status is not FileResourceStatus.Available)
         {
-            await DeleteExtraAttachmentCopyAsync(record, tenantId, proof, resource, now, cancellationToken);
+            await DeleteExtraAttachmentCopyAsync(record, tenantId, proof, resource.PublicStorageKey, now, cancellationToken);
             return;
         }
 
@@ -200,7 +207,7 @@ internal sealed partial class PaymentProofDetachProcessor(
             // Otro comprobante todavía usa el archivo, así que el archivo se queda. La copia de este
             // adjunto no: Quotations sólo emite la clave de un adjunto que ningún comprobante conserva.
             LogProofRetained(logger, resource.Id.Value, retainedBy);
-            await DeleteExtraAttachmentCopyAsync(record, tenantId, proof, resource, now, cancellationToken);
+            await DeleteExtraAttachmentCopyAsync(record, tenantId, proof, resource.PublicStorageKey, now, cancellationToken);
             return;
         }
 
@@ -222,7 +229,7 @@ internal sealed partial class PaymentProofDetachProcessor(
             // Movido: la copia pública es su única copia (D9). Si el adjunto soltado tenía otra clave, esa
             // copia también se borra.
             await publicObjectStorage.DeleteAsync(movedKey, cancellationToken);
-            await DeleteExtraAttachmentCopyAsync(record, tenantId, proof, resource, now, cancellationToken);
+            await DeleteExtraAttachmentCopyAsync(record, tenantId, proof, resource.PublicStorageKey, now, cancellationToken);
         }
         else
         {
@@ -272,19 +279,20 @@ internal sealed partial class PaymentProofDetachProcessor(
     // exigiera por referencia un mismo PaymentProof podía tener varias copias, una por adjunto. La clave que
     // trae el evento es la de un adjunto que ningún comprobante conserva (Quotations lo garantiza en la
     // misma transacción), así que, si es distinta de la del archivo, esa copia se borra aunque el archivo
-    // se quede —retenido, ya purgado o en otro estado—. Antes se consulta a las sondas de claves públicas,
-    // por si otra cosa la usa, y sin ninguna sonda no se borra: falla cerrado, igual que la reconciliación
-    // (D12), que después la recoge. La clave del propio archivo no se toca acá: es la de su purga.
+    // se quede (retenido, ya purgado o en otro estado) y también si ya no tiene fila (`registeredKey` nulo).
+    // Antes se consulta a las sondas de claves públicas, por si otra cosa la usa, y sin ninguna sonda no se
+    // borra: falla cerrado, igual que la reconciliación (D12), que después la recoge. La clave del propio
+    // archivo no se toca acá: es la de su purga.
     private async Task DeleteExtraAttachmentCopyAsync(
         StorageOutboxMessage record,
         Guid tenantId,
         DetachedProof proof,
-        FileResource resource,
+        string? registeredKey,
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(proof.PublicStorageKey)
-            || string.Equals(proof.PublicStorageKey, resource.PublicStorageKey, StringComparison.Ordinal))
+            || string.Equals(proof.PublicStorageKey, registeredKey, StringComparison.Ordinal))
         {
             return;
         }

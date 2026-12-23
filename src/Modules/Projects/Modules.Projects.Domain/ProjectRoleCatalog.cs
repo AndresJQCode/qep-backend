@@ -1,7 +1,8 @@
 namespace Modules.Projects.Domain;
 
-/// <summary>Un rol como lo pide el <c>PUT /roles</c>: la pantalla genera el <see cref="Id"/> de uno nuevo.</summary>
-public sealed record ProjectRoleInput(Guid Id, string Name, decimal HourlyRate, bool Archived);
+/// <summary>Un rol como lo pide el <c>PUT /roles</c>: la pantalla genera el <see cref="Id"/> de uno nuevo. <see cref="Rates"/> ya trae todas las
+/// tarifas del rol: quien arma la entrada resuelve el cuerpo sin <c>rates</c> (cambia sólo la de la moneda de la empresa y conserva las demás).</summary>
+public sealed record ProjectRoleInput(Guid Id, string Name, RoleRates Rates, bool Archived);
 
 /// <summary>
 /// La lista de roles del tenant, reemplazada entera en cada guardado (calco de <c>ReasonCatalog.Replace</c> de Pipeline). La unicidad
@@ -15,12 +16,14 @@ public static class ProjectRoleCatalog
     /// <summary>
     /// Aplica <paramref name="inputs"/> sobre <paramref name="current"/> y devuelve los roles nuevos, para que el repositorio los
     /// agregue. Orden de las comprobaciones: tope, id repetido, rol guardado que falta, nombre repetido. Después cada rol queda en la
-    /// posición de su lugar en la lista (desde 1).
+    /// posición de su lugar en la lista (desde 1). <paramref name="tenantCurrency"/> es la moneda de la empresa: decide la base de cada rol
+    /// (<see cref="ProjectRole.Place"/>) y no se completa con un valor por defecto.
     /// </summary>
     public static IReadOnlyList<ProjectRole> Replace(
         Guid tenantId,
         IReadOnlyCollection<ProjectRole> current,
         IReadOnlyList<ProjectRoleInput> inputs,
+        string tenantCurrency,
         DateTimeOffset now)
     {
         if (inputs.Count > MaxRoles)
@@ -62,11 +65,11 @@ public static class ProjectRoleCatalog
             var position = index + 1;
             if (existing.TryGetValue(input.Id, out var role))
             {
-                role.Place(input.Name, input.HourlyRate, input.Archived, position, now);
+                role.Place(input.Name, input.Rates, tenantCurrency, input.Archived, position, now);
             }
             else
             {
-                created.Add(ProjectRole.Create(tenantId, input.Id, input.Name, input.HourlyRate, input.Archived, position, now));
+                created.Add(ProjectRole.Create(tenantId, input.Id, input.Name, input.Rates, tenantCurrency, input.Archived, position, now));
             }
         }
 

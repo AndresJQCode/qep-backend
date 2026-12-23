@@ -217,7 +217,10 @@ public sealed record ProjectPlanPricingDto(
     string PricesCurrency,
     ProjectPricingTotalsDto Totals);
 
-public sealed record ProjectRoleRateDto(Guid RoleId, string RoleName, decimal HourlyRate, decimal Hours, decimal Suggested);
+/// <summary>La tarifa de un rol en la moneda de la cotización. <c>RateMissing</c> es <c>true</c> cuando el rol no tiene tarifa en esa moneda ni
+/// una congelada: <c>HourlyRate</c> sale en 0 y la pantalla marca el rol en vez de sugerir un precio con una cifra de otra moneda.</summary>
+public sealed record ProjectRoleRateDto(
+    Guid RoleId, string RoleName, decimal HourlyRate, decimal Hours, decimal Suggested, bool RateMissing);
 
 public sealed record ProjectPhasePricingDto(Guid PhaseId, bool Optional, decimal Hours, decimal Suggested, decimal? Price);
 
@@ -280,7 +283,9 @@ public sealed record ProjectQuotationListItemDto(
     ProjectQuotationListPricingDto? Pricing,
     long Version);
 
-public sealed record ProjectQuotationListPricingDto(decimal SuggestedTotal);
+/// <summary><c>RateMissing</c> es <c>true</c> si algún rol con horas no tiene tarifa en la moneda de la cotización: <c>SuggestedTotal</c> es entonces
+/// parcial (ese rol suma 0) y la lista tiene que decirlo sin abrir la cotización.</summary>
+public sealed record ProjectQuotationListPricingDto(decimal SuggestedTotal, bool RateMissing);
 
 /// <summary>Una página de la lista y el total que la pantalla necesita para paginar: un conteo de cotizaciones, no de dinero.</summary>
 public sealed record ProjectQuotationPage(

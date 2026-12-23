@@ -100,11 +100,7 @@ public sealed class CustomerRepliedEventTests : IAsyncLifetime
         return (tenantId, await SeedConversationAsync(Factory, tenantId));
     }
 
-    private async Task<int> ProcessAsync()
-    {
-        await using var scope = Factory.Services.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<SupportThreadFollower>().ProcessBatchAsync(Ct);
-    }
+    private Task<int> ProcessAsync() => RunThreadFollowAsync(Factory);
 
     private Task<long> EventCountAsync(SupportTicketId ticketId) =>
         ScalarAsync(

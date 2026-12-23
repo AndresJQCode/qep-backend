@@ -430,4 +430,68 @@ public sealed class ProjectTimeEntriesBillingApiTests
         command.CommandText = sql;
         return Convert.ToInt32(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken), System.Globalization.CultureInfo.InvariantCulture);
     }
+
+    private static async Task PutTeamRolesAsync(QepApiFactory factory, Guid projectId, long version, params (Guid MemberId, Guid RoleId)[] team)
+    {
+        using var client = CreateBillingReader(factory);
+        using var saved = await SendAsync(
+            client, HttpMethod.Put, $"{ProjectsUrl()}/{projectId}/team",
+            new { members = team.Select(row => new { memberId = row.MemberId, roleId = (Guid?)row.RoleId }).ToArray() }, ifMatch: $"\"{version}\"");
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+    }
+
+    // A-1 y A-5 (tarjeta 713): la cotización está en dólares y la empresa en pesos. La hora de un rol que no se cotizó vale con su tarifa en dólares (28 por
+    // hora), la del cotizado con la congelada (95 000, no los 35 de la configuración) y nunca con una cifra en pesos.
+    [Fact]
+    public async Task HoursOfADollarProjectAreValuedWithTheDollarRateOfTheRoleOrTheFrozenOne()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenQuotedAsync(factory);
+        await PutRolesWithDollarRatesAsync(factory);
+        var walter = opened.Setup.Members.Worker.MembershipId;
+        var lina = opened.Setup.Members.Lead.MembershipId;
+        await PutTeamRolesAsync(factory, opened.ProjectId, 0, (walter, DevelopmentRole), (lina, DesignRole));
+        var walterEntry = await LogAsync(factory, opened, "HU-1", "2026-12-19", 90);
+        var linaEntry = await LogAsync(factory, opened, "HU-1", "2026-12-18", 60, byLina: true);
+        using var billing = CreateBillingReader(factory);
+
+        var page = await ListAsync(billing, opened.ProjectId);
+
+        var items = page.GetProperty("items").EnumerateArray().ToDictionary(item => item.GetProperty("id").GetGuid());
+        Assert.Equal(142_500m, items[walterEntry].GetProperty("value").GetDecimal());
+        Assert.Equal(28m, items[linaEntry].GetProperty("value").GetDecimal());
+        Assert.Equal("USD", page.GetProperty("currency").GetString());
+    }
+
+    // A-2: un rol que no se cotizó y no tiene tarifa en dólares no se valora, ni en la lista de horas ni en las horas sin cobrar, y no se rellena con pesos.
+    [Fact]
+    public async Task HoursOfARoleWithoutADollarRateAreNotValuedInTheListNorInTheUnbilledTime()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenQuotedAsync(factory);
+        await PutRolesWithDollarRatesAsync(factory);
+        var walter = opened.Setup.Members.Worker.MembershipId;
+        var lina = opened.Setup.Members.Lead.MembershipId;
+        await PutTeamRolesAsync(factory, opened.ProjectId, 0, (walter, DevelopmentRole), (lina, SupportRole));
+        var walterEntry = await LogAsync(factory, opened, "HU-1", "2026-12-19", 90);
+        var linaEntry = await LogAsync(factory, opened, "HU-1", "2026-12-18", 60, byLina: true);
+        using var billing = CreateBillingReader(factory);
+
+        var page = await ListAsync(billing, opened.ProjectId);
+        using var unbilled = await SendAsync(CreateBillingClient(factory), HttpMethod.Get, $"{ProjectsUrl()}/unbilled-time");
+        var view = await JsonOfAsync(unbilled);
+
+        var items = page.GetProperty("items").EnumerateArray().ToDictionary(item => item.GetProperty("id").GetGuid());
+        Assert.Equal(142_500m, items[walterEntry].GetProperty("value").GetDecimal());
+        Assert.Equal(JsonValueKind.Null, items[linaEntry].GetProperty("value").ValueKind);
+        var totals = view.GetProperty("totals");
+        Assert.Equal(150, totals.GetProperty("minutes").GetInt32());
+        Assert.Equal(60, totals.GetProperty("unpricedMinutes").GetInt32());
+        var values = totals.GetProperty("values").EnumerateArray().Select(value => (value.GetProperty("currency").GetString(), value.GetProperty("value").GetDecimal())).ToArray();
+        Assert.Equal([("USD", 142_500m)], values);
+    }
 }

@@ -33,6 +33,10 @@ internal interface IProductImageReleaseProcessor
 // se registra y se marca en el inbox, y una entrada que el dominio rechaza se salta. Los transitorios —R2,
 // la base, un timeout que llega como cancelación sin que nadie apague el host— descartan lo pendiente del
 // mensaje, que vuelve en el tick siguiente.
+//
+// Tarjeta 623: NO pregunta por la eliminación de la empresa, a propósito. Ejecuta un retiro que Catalog ya pidió, con las copias públicas
+// de la foto. Marcar el mensaje sin hacer nada las dejaría públicas hasta que la purga termine (una eliminación Failed puede tardar) y
+// dejarlo sin marcar ocuparía el lote. Su auditoría no queda huérfana (audit.entries se conserva) y después de la purga ya no hay fila.
 internal sealed partial class ProductImageReleaseProcessor(
     StorageDbContext dbContext,
     IObjectStorage objectStorage,

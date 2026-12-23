@@ -106,6 +106,40 @@ public sealed class SupportAutoCloseApiTests : IAsyncLifetime
                 ("system", Guid.Empty)));
     }
 
+    // Tarjeta 623: con Soporte apagado el ticket no se cierra solo (ni traza, ni auditoría, ni TicketClosed en el hilo); al prenderlo, la
+    // pasada siguiente lo cierra. Con el módulo apagado la API responde 403, así que el estado se lee de la tabla.
+    [Fact]
+    public async Task ATicketOfATenantWithSupportOffIsNotClosedUntilItIsTurnedOn()
+    {
+        var rig = await ResolvedTicketAsync();
+        var closeOn = await AutoCloseOnAsync(rig);
+        await TenantModuleTestSupport.TurnModuleOffAsync(
+            Factory.Services, rig.TenantId, Modules.Tenancy.Domain.TenantModuleKeys.Support);
+
+        await TickAtAsync(closeOn.AddDays(1));
+
+        Assert.Equal("Resolved", await StatusAsync(rig.TicketId));
+        Assert.Equal(0L, await CountTicketEventsAsync(Factory, rig.Conversation, rig.TicketId, "TicketClosed"));
+        Assert.Equal(0L, await SystemStatusAuditsAsync(rig.TicketId));
+
+        await TenantModuleTestSupport.TurnModuleOnAsync(
+            Factory.Services, rig.TenantId, Modules.Tenancy.Domain.TenantModuleKeys.Support);
+        await TickAtAsync(closeOn.AddDays(1));
+
+        Assert.Equal("Closed", await StatusAsync(rig.TicketId));
+        Assert.Equal(1L, await CountTicketEventsAsync(Factory, rig.Conversation, rig.TicketId, "TicketClosed"));
+        Assert.Equal(1L, await SystemStatusAuditsAsync(rig.TicketId));
+    }
+
+    private Task<string?> StatusAsync(Guid ticketId) =>
+        TextAsync(Factory, "SELECT status FROM support.tickets WHERE id = @id", ("id", ticketId));
+
+    private Task<long> SystemStatusAuditsAsync(Guid ticketId) =>
+        ScalarAsync(
+            Factory,
+            "SELECT count(*) FROM audit.entries WHERE action = @action AND resource_id = @id AND actor_id = @system",
+            ("action", SupportAuditActions.TicketStatusChanged), ("id", ticketId.ToString()), ("system", Guid.Empty));
+
     // Review Focus 4: una respuesta del cliente después de resolver, vinculada al ticket, corre la fecha.
     [Fact]
     public async Task ACustomerReplyAfterResolvingRestartsTheCount()

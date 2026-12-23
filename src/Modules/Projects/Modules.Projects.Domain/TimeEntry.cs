@@ -69,7 +69,7 @@ public sealed class TimeEntry
     public bool Billable { get; private set; }
 
     /// <summary>El cobro que reclama este registro (tarjeta 647), o <c>null</c>. A lo sumo uno, y sólo si es facturable: la base lo exige
-    /// (<c>CK_project_time_entries_claim</c>). Lo escribe la rebanada de cobrar; esta rama sólo lo lee y lo suelta al apartar el registro.</summary>
+    /// (<c>CK_project_time_entries_claim</c>). Lo escribe el borrador de cobro (<see cref="Claim"/>) y lo suelta apartar el registro.</summary>
     public Guid? ChargeId { get; private set; }
 
     /// <summary>Token de concurrencia: nace en 1 y sube una vez por edición con cambios.</summary>
@@ -186,6 +186,31 @@ public sealed class TimeEntry
         Version++;
         UpdatedAt = now;
         return true;
+    }
+
+    /// <summary>Deja el registro reclamado por <paramref name="chargeId"/> y sube su <see cref="Version"/> (tarjeta 650): así un <c>PUT</c>,
+    /// <c>DELETE</c> o <c>PUT …/billable</c> en vuelo y el reclamo no ganan los dos. Si se puede reclamar lo decide <see cref="Project.ClaimTimeEntry"/>.</summary>
+    internal void Claim(Guid chargeId, DateTimeOffset now)
+    {
+        ChargeId = chargeId;
+        Version++;
+        UpdatedAt = now;
+    }
+
+    /// <summary>Sube la <see cref="Version"/> sin soltar el cobro (tarjeta 651). Si se puede lo decide <see cref="Project.HoldTimeEntry"/>.</summary>
+    internal void Hold(DateTimeOffset now)
+    {
+        Version++;
+        UpdatedAt = now;
+    }
+
+    /// <summary>Suelta el cobro que lo reclamaba y sube la <see cref="Version"/> (tarjeta 651). Si se puede lo decide
+    /// <see cref="Project.ReleaseTimeEntry"/>.</summary>
+    internal void Release(DateTimeOffset now)
+    {
+        ChargeId = null;
+        Version++;
+        UpdatedAt = now;
     }
 
     private static void EnsureNotFuture(DateOnly date, DateOnly today)

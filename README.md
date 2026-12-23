@@ -2302,7 +2302,8 @@ rama del `UNION ALL`, de `projects.project_charges` unida a `projects.projects`)
 `Confirmed` (por ejemplo, tras quitarle la factura) o `Voided` no aparece. El vendedor es el responsable del proyecto, así que
 `advisorId`, el ranking y el alcance de quien no tiene `reporting.all_advisors.read` valen sin cambios. `orderNumber` es el
 consecutivo del cobro, sin prefijo; no trae cotización (`quotationId` y `quotationNumber` nulos, para no revelar las de plan a
-quien no tiene `projects.manage`) ni envío; los montos y la moneda son los congelados del cobro. `paymentStatus` es
+quien no tiene `projects.manage`) ni envío; los montos y la moneda son los congelados del cobro. Cada fila del listado trae además
+`projectId`: en un cobro es su proyecto, con el que la pantalla abre los cobros de ese proyecto, y en pedidos y ventas POS es `null`. `paymentStatus` es
 `FullPaymentReceived` si está pagado y `PaymentPending` si sólo facturado; con `PartialPaymentReceived` o `PendingVerification`
 no sale ninguno. El informe de margen **no** acepta `source=Project` (`422 validation.failed` con `errors.source`).
 
@@ -7115,17 +7116,19 @@ poner precio. Todavía no hay cotización, tareas ni precio.
 **Permisos.** `projects.read` y `projects.manage` (`ProjectsPermissions`, categoría «Proyectos»), de **núcleo** (`RequiredModules: []`)
 con `OfferedWith = [projects]`, para que con el módulo apagado cada ruta responda `403 tenancy.module_not_enabled` y no un
 `authorization.denied` pelado: cada handler revisa el tenant, el permiso y después el módulo (`ProjectsAuthorization`). De fábrica sólo
-`admin` los tiene; ninguna plantilla de rol. La **tarifa** de un rol es dato comercial sensible: sin `projects.manage` viaja `null`.
+`admin` los tiene; ninguna plantilla de rol. La **tarifa** de un rol (una por moneda) es dato comercial sensible: sin `projects.manage` viaja `null`, la de la empresa y la lista `rates`.
 
 **Rutas**, bajo `/api/v1/tenants/{tenantId}/projects`. Otra empresa en la ruta da `403 authorization.denied`, nunca 404.
 
 | Método y ruta | Política | Qué hace |
 | --- | --- | --- |
-| `GET /roles` | `projects.read` | Roles en el orden guardado, archivados incluidos: `{ id, name, hourlyRate, archived, quotationCount }` |
-| `PUT /roles` | `projects.manage` | Guarda la lista entera en ese orden. Un rol guardado que falta es `validation.failed` en `roles`: se archiva, no se borra |
+| `GET /roles` | `projects.read` | Roles en el orden guardado, archivados incluidos: `{ id, name, hourlyRate, rates, archived, quotationCount }` |
+| `PUT /roles` | `projects.manage` | Guarda la lista entera en ese orden. Un rol guardado que falta es `validation.failed` en `roles`: se archiva, no se borra. Cada fila lleva `rates` (`[{ currency, hourlyRate }]`, la lista completa) **o** `hourlyRate` solo |
 | `GET`, `POST /service-types` | `read`, `manage` | Tipos de servicio apoyados en una variante de servicio activa del catálogo (`201` al crear) |
 | `PUT /service-types/{id}` · `POST /{id}/archive` · `/{id}/restore` | `projects.manage` | Edita, archiva (desmarca el por defecto) y restaura |
 | `GET`, `POST /scope-templates` · `GET`, `PUT`, `DELETE /scope-templates/{id}` | `read` / `manage` | Plantillas de alcance (`jsonb`): fases, ítems y horas por rol, sin precios |
+
+**Tarifa por moneda** (spec 2026-12-22, tarjeta 713). Un rol tiene una tarifa por moneda: `rates` sale en el orden del catálogo de monedas y `hourlyRate` es la de la **moneda de la empresa**, o `null` si el rol no tiene una en ella (nunca la de otra moneda). `PUT` con `rates` reemplaza todas (al menos una, sin moneda repetida, 0..tope cada una, moneda del catálogo: `422` en `roles[i].rates[j].currency` o `.hourlyRate`) e ignora `hourlyRate`; sin `rates`, `hourlyRate` es obligatorio y cambia **sólo** la tarifa de la moneda de la empresa y conserva las demás (así la pantalla anterior no borra las de otras monedas). Sin `projects.manage`, `hourlyRate` y `rates` viajan `null`. Cambiar la moneda de la empresa no convierte ninguna tarifa: las ya escritas siguen en su moneda. Se guarda en `projects.roles`: `hourly_rate` es la tarifa base, `currency` su moneda (`NULL` = la escribió un binario anterior y se lee en la moneda de la empresa) y `other_rates` (`jsonb`, `{"USD":35}`) las demás, sin repetir la base. Migración `AddRoleRateCurrency`: agrega las dos columnas y escribe `currency` de cada rol desde `tenancy.tenants.default_currency` sólo donde está en `NULL`; no toca `hourly_rate`. **Topes:** hasta 100 roles (`422` en `roles`) y hasta una tarifa por moneda del catálogo en cada rol (`422` en `roles[i].rates`); pasado el tope sale un solo error y no se revisa fila por fila.
 
 `quotationCount` es cuántas cotizaciones con plan no anuladas usan el rol en alguna estimación (puerto `IProjectRoleQuotationCounts`,
 adaptador `ProjectRoleQuotationCounts`; ver [Cotización de proyecto](#cotización-de-proyecto-alcance-y-horas)); con o sin `projects.manage`
@@ -7167,7 +7170,7 @@ la versión vieja) y toda respuesta con el detalle trae su `ETag`; comentar y ad
 
 | Método y ruta | Política | Qué hace |
 | --- | --- | --- |
-| `GET /` | `projects.read` | Lista paginada con `search`, `stage`, `status`, `leadMemberId`; cada fila trae el avance (y `pricing.suggestedTotal` sólo con `manage`) |
+| `GET /` | `projects.read` | Lista paginada con `search`, `stage`, `status`, `leadMemberId`; cada fila trae el avance (y `pricing.{suggestedTotal, rateMissing}` sólo con `manage`; `rateMissing: true` cuando algún rol con horas no tiene tarifa en la moneda de la cotización y el sugerido es parcial) |
 | `GET /{id}` · `GET /{id}/history` | `projects.read` | Detalle (`stage`, `status`, `scope`, `pricing`, `progress`, `missing[]`, `allowedActions[]`, `tasksAvailable`, `version`) e historial |
 | `POST /` · `PUT /{id}` | `projects.manage` | Crea (201) y edita la cabecera; líder y estimador tienen que ser membresías `Active` |
 | `PUT /{id}/scope` · `POST /{id}/submit-scope` | `projects.read` + regla del handler | El alcance entero y «Pasar a precio»: `manage` o el estimador de esa cotización |
@@ -7302,8 +7305,11 @@ cliente. Todo es de `projects.manage` (la política de la ruta más `ProjectQuot
   soporte con precio, en proporción a su IVA sin redondear: ninguna parte es negativa y `Σ hitos + soporte == IVA del documento`. «Lista»
   revalida el plan (`MilestonesInvalid`, un solo hueco). El soporte con valor agrega su propio hito al cierre (`pricing.support.milestone`, no en
   `milestones[]`); una fase opcional aceptada agrega el suyo sin mover los demás. En `Executed` sólo cabe un anticipo `Approval`.
-- **Las tarifas se congelan en el primer `PUT /pricing`** (`pricing.rates`); antes de eso el detalle muestra las de la configuración. Cambiar
-  la tarifa de un rol no mueve una cotización con precio guardado.
+- **Las tarifas se congelan en el primer `PUT /pricing`** (`pricing.rates`); antes de eso el detalle muestra las de la configuración **en la
+  moneda de la cotización** (tarjeta 713): un rol sin tarifa en esa moneda sale con `hourlyRate: 0` y `rateMissing: true` (no se convierte ni se usa la de
+  otra moneda), y la congelada nunca falta. Cambiar la tarifa de un rol no mueve una cotización con precio guardado. `PUT /pricing` y su vista previa
+  rechazan con `422 validation.failed` en `rates[i].hourlyRate` un `0` para un rol con horas que no tiene tarifa en la moneda en que queda el documento (la de
+  la cuenta), salvo que la configuración diga `0` en esa moneda o el rol ya estuviera congelado en ella.
 - **El corte y el anticipo** (tarjeta 637): `PUT /pricing` suma `cutDay` y `advanceRequired`, y los dos salen en `pricing` del detalle y de
   `POST /pricing/preview`. `cutDay` es del 1 al 28 y sólo vale con `billingMode: Executed`; `null` es el último día del mes y **ausente
   conserva** el guardado (el frontend anterior no lo manda y no lo borra), por eso es un `JsonElement` y no un `int?`
@@ -7642,9 +7648,9 @@ fecha local salen de `ITenantClock` (zona del tenant), nunca de la fecha de la m
 | `POST /{id}/stories/{storyId}/time-entries` | `projects.work` | Cuerpo `{date, minutes, note?}`. `201` con la lista entera |
 | `PUT /{id}/stories/{storyId}/time-entries/{entryId}` | `projects.time_entry.write` | Mismo cuerpo. `200` con la lista entera; sólo el autor o quien tiene `projects.manage`. `422 projects.time_entry.billed` si un cobro confirmado, facturado o pagado ya lo reclama (después de proyecto pausado, antes de la fecha) |
 | `DELETE /{id}/stories/{storyId}/time-entries/{entryId}` | `projects.time_entry.write` | `200` con la lista que queda (no `204`). Mismo `422 projects.time_entry.billed` |
-| `GET /{id}/time-entries` | `projects.read` | Tarjeta 647. Las horas del proyecto, de la fecha más nueva a la más vieja. Query `from`, `to` (inclusivas; `to` < `from` es `422` en `to`), `memberId`, `state` (`Unbilled`, `InDraft`, `Billed`, `NonBillable`; otro nombre es `422` en `state`), `page` (1) y `pageSize` (25, máx. 100; se normalizan, no se rechazan). `200` `{items, total, page, pageSize, currency}`; cada ítem `{id, storyId, storyKey, storyTitle, memberId, memberName, date, minutes, note, outOfScope, state, chargeId, value}`. `chargeId` sólo con `InDraft` y `Billed`. `value` y `currency` sólo con `projects.billing.manage` (si no, `null`); `value` también es `null` si la persona no tiene rol en el equipo o su tarifa de la configuración no es comparable con la moneda del proyecto |
+| `GET /{id}/time-entries` | `projects.read` | Tarjeta 647. Las horas del proyecto, de la fecha más nueva a la más vieja. Query `from`, `to` (inclusivas; `to` < `from` es `422` en `to`), `memberId`, `state` (`Unbilled`, `InDraft`, `Billed`, `NonBillable`; otro nombre es `422` en `state`), `page` (1) y `pageSize` (25, máx. 100; se normalizan, no se rechazan). `200` `{items, total, page, pageSize, currency}`; cada ítem `{id, storyId, storyKey, storyTitle, memberId, memberName, date, minutes, note, outOfScope, state, chargeId, value}`. `chargeId` sólo con `InDraft` y `Billed`. `value` y `currency` sólo con `projects.billing.manage` (si no, `null`); `value` también es `null` si la persona no tiene rol en el equipo o su rol no tiene tarifa en la moneda del proyecto |
 | `PUT /{id}/time-entries/billable` | `projects.billing.manage` | Cuerpo `{entryIds (1 a 500), billable}`. `204` sin cuerpo. Todo o nada: un id que no es del proyecto es `404 projects.time_entry.not_found` (antes que cualquier `422`), uno ya cobrado es `422 projects.time_entry.billed` y no cambia ninguno. Funciona con el proyecto pausado. Apartar un registro que está en un cobro borrador lo suelta del cobro. Una auditoría `projects.time_entry.updated` (`billable`) por registro que cambió. Una carrera con otro cambio del mismo registro (un `PUT`, un `DELETE` u otro apartado) responde `412 concurrency.conflict` y no guarda nada |
-| `GET /unbilled-time` | `projects.billing.manage` | Tarjeta 648. Las horas sin cobrar de todos los proyectos **por lo ejecutado** (los de cotización `Fixed` no entran en nada, tampoco en las opciones), una fila por persona. Query `projectId`, `memberId` y `through` (inclusivo), todos opcionales; uno sin coincidencias, de otra empresa o de un proyecto `Fixed` da la vista vacía, no `404`. `200` `{totals, items, projectOptions, memberOptions}`: `totals` `{minutes, values[{currency, value}], unpricedMinutes, nonBillableMinutes, oldest {date, memberId, memberName, projectId, storyId, storyKey} o null}` son los de **todo el filtro**; cada fila `{memberId, memberName, projects[{id, name}], minutes, values, unpricedMinutes, oldestDate, overdue, nonBillableMinutes}`, por nombre. Sin cobrar es lo facturable sin cobro, en un borrador o con el cobro anulado; lo confirmado, facturado o pagado queda fuera. `nonBillableMinutes` va aparte y no suma en `minutes`: quien sólo tiene no facturables sale con `minutes` 0 y `oldestDate` `null`. `values` va por moneda (los proyectos pueden estar en monedas distintas) y suma cada registro ya redondeado; una moneda sólo sale si algo se valoró en ella, y lo que no se valoró (sin rol o tarifa no comparable) va en `unpricedMinutes`. `overdue`: alguna hora sin cobrar con fecha igual o anterior al último corte de su proyecto. `projectOptions` y `memberOptions` no dependen de los filtros |
+| `GET /unbilled-time` | `projects.billing.manage` | Tarjeta 648. Las horas sin cobrar de todos los proyectos **por lo ejecutado** (los de cotización `Fixed` no entran en nada, tampoco en las opciones), una fila por persona. Query `projectId`, `memberId` y `through` (inclusivo), todos opcionales; uno sin coincidencias, de otra empresa o de un proyecto `Fixed` da la vista vacía, no `404`. `200` `{totals, items, projectOptions, memberOptions}`: `totals` `{minutes, values[{currency, value}], unpricedMinutes, nonBillableMinutes, oldest {date, memberId, memberName, projectId, storyId, storyKey} o null}` son los de **todo el filtro**; cada fila `{memberId, memberName, projects[{id, name}], minutes, values, unpricedMinutes, oldestDate, overdue, nonBillableMinutes}`, por nombre. Sin cobrar es lo facturable sin cobro, en un borrador o con el cobro anulado; lo confirmado, facturado o pagado queda fuera. `nonBillableMinutes` va aparte y no suma en `minutes`: quien sólo tiene no facturables sale con `minutes` 0 y `oldestDate` `null`. `values` va por moneda (los proyectos pueden estar en monedas distintas) y suma cada registro ya redondeado; una moneda sólo sale si algo se valoró en ella, y lo que no se valoró (sin rol, o el rol sin tarifa en la moneda del proyecto) va en `unpricedMinutes`. `overdue`: alguna hora sin cobrar con fecha igual o anterior al último corte de su proyecto. `projectOptions` y `memberOptions` no dependen de los filtros |
 
 **Tablero.** `loggedMinutes` de cada historia es la suma real de sus registros (una sola consulta agrupada por proyecto, sin N+1) y `myRunningTimer`
 `{storyId, startedAt}` viaja siempre, `null` si no hay cronómetro **o si corre en otro proyecto** (ese lo da `GET /timer`). `allowedActions` suma
@@ -7778,10 +7784,10 @@ validation.failed` con `errors.reason` (el motivo es obligatorio y de hasta 500 
 **El cobro** (`ProjectChargeDto`): `id`, `number` (consecutivo de la empresa, sin prefijo), `kind` (`Milestone`, `Support`, `Executed`,
 `OutOfScope`), `status` (`Draft`, `Confirmed`, `Invoiced`, `Paid`, `Voided`; marcar deja `Confirmed`), `concept` (el nombre congelado del hito, o
 «Soporte»), `base`, `taxableBase`, `exemptBase`, `taxAmount`, `total`, `milestoneId`, `periodFrom`, `periodTo`, `invoice`, `payment`, `voidReason`,
-`voidedAt`, `createdAt`, `createdByName`, `allowedActions[]` y `version`. Los montos son los **congelados al aprobar la cotización**: nunca vienen
-del cuerpo ni se recalculan. `invoice` y `payment` salen `null` hasta que el cobro se factura y se paga
-([Factura a mano y pago](#factura-a-mano-y-pago-tarjeta-635)); `periodFrom` y `periodTo` salen siempre `null` hasta la rebanada de los cobros por
-horas; la moneda ya está en la raíz del plan.
+`voidedAt`, `createdAt`, `createdByName`, `allowedActions[]` y `version`. Los montos de un hito o del soporte son los **congelados al aprobar la
+cotización**: nunca vienen del cuerpo ni se recalculan (los de un borrador por horas se calculan al leer: [abajo](#borrador-de-cobro-por-horas-tarjeta-650)). `invoice` y `payment` salen `null` hasta que el cobro se factura y se paga
+([Factura a mano y pago](#factura-a-mano-y-pago-tarjeta-635)); `periodFrom` y `periodTo` sólo los tiene un cobro por lo ejecutado; la moneda ya está
+en la raíz del plan.
 
 **Cómo se lee con cobros.** `chargeId` de un hito o del soporte es su cobro más reciente, **también si está anulado**: `null` sólo es lo que
 nadie ha tocado, y sólo eso cuenta como «por cobrar» (`totals.pending`). `totals.charged` suma la base de los cobros `Confirmed`, `Invoiced` y
@@ -7803,6 +7809,79 @@ montos ni el motivo.
 índices y la llave al proyecto. No toca ni borra nada. Un pod viejo no las lee ni las escribe y sigue respondiendo `charges: []`; su purgador no
 conoce la tabla y la llave le impediría borrar una empresa que ya tenga cobros, algo que pasa sólo durante el rollout. El backend se despliega antes
 que el frontend. `created_by_member_id` retiene al usuario (`ProjectsUserReferenceProbe`) y las dos tablas entran al purgador de la empresa.
+
+#### Borrador de cobro por horas (tarjeta 650)
+
+Rebanada 9 de 21 (spec `docs/superpowers/specs/2026-12-23-project-charge-drafts-650-design.md`). Las horas sin cobrar de un proyecto **por lo
+ejecutado** pasan a un cobro `Executed` en `Draft` que alguien revisa antes de confirmar (ver
+[Editar y confirmar](#editar-y-confirmar-el-borrador-tarjeta-651)). Mismo permiso, `projects.billing.manage`.
+
+| Método y ruta                             | Política                  | Qué hace                                                                                |
+| ----------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------- |
+| `PUT /projects/{id}/billing/settings`     | `projects.billing.manage` | Día de corte, empresa que factura y cuenta, con `If-Match` (`200` con el plan de cobro) |
+| `POST /projects/{id}/charges/drafts`      | `projects.billing.manage` | Crea el borrador `{ "through" }` (`201` con el detalle y `Location`)                    |
+| `GET /projects/{id}/charges/{chargeId}`   | `projects.billing.manage` | El detalle de un cobro (`200`, `404 projects.charge.not_found`)                         |
+
+**`PUT …/billing/settings`.** Cuerpo `{ cutDay: 1..28 | null, billingCompanyId | null, billingAccount: { bankName, accountNumber, currency } | null }`; reemplaza
+los tres (`cutDay: null` es «último día del mes»). El `If-Match` es la `version` de `GET …/billing` (`"0"` vale). Sin cambios no sube la versión ni
+audita (`projects.billing_settings.updated`, sólo nombres de campos). Orden: 403, `422 validation.failed` (`cutDay`, campos de la cuenta), 404,
+`422 projects.charge.mode_invalid` (proyecto `Fixed`), 412 (428 sin `If-Match`) y las reglas de empresa. En un proyecto con cotización la empresa y la
+cuenta son las de la cotización: otras dan `422 projects.billing.from_quotation`; nulas o iguales se aceptan y no se guardan. En uno en blanco:
+`422 projects.billing.company_invalid` (empresa inexistente o que se elige inactiva; cuenta que no es suya, en otra moneda o sin empresa) y, una vez
+elegida, no se quita (`422 projects.charge.company_required`).
+
+**Corte.** El corte vigente sale sólo de `BillingCutSchedule` (plan de cobro, horas sin cobrar y borrador). Un día cambiado rige desde el
+siguiente corte: se guarda el último que de verdad pasó.
+
+**`POST …/charges/drafts`.** Orden: 403, `422 validation.failed` (`through` ausente o anterior a 2000-01-01), 404, `mode_invalid`, `validation.failed` (`through` posterior a
+hoy), `422 projects.charge.company_required`, y bajo el candado del consecutivo `409 projects.charge.draft_open` (con `chargeId`) y
+`422 projects.charge.nothing_to_bill`. `412` si una hora cambió en ese instante. Funciona pausado. Reclama todas las horas facturables sin cobrar
+hasta `through`, también las que hoy no se pueden valorar, y sube la `Version` de cada una.
+
+**Mientras está abierto, el borrador no guarda montos ni líneas: se calculan al leer** (`ProjectChargeDraftReader` y `ChargeDraftCalculator`); en la base sus montos valen
+`0`. El detalle trae `charge`, `currency`, `billingCompany`, `lines[]` (valor redondeado por registro, `rateSource`, `late`, `included`),
+`unpriceable[]` (`NoRole`, `NoRate`, `NoServiceType`; no entran al total), `phases[]` (estimado, cobrado y este cobro en dinero antes de IVA; la fila
+sin épica sólo si hay algo que mostrar) y `taxes[]`. El IVA es el del producto del tipo de servicio si la empresa cobra IVA y su país lo discrimina en
+esa moneda; con cotización manda el «cobra IVA» que ésta congeló. Un cobro de hito o soporte responde las cuatro listas vacías. `GET …/billing`
+suma `billingCompany`, `billingAccount` y las acciones `EditBillingSettings`, `ChooseBillingCompany` y `CreateChargeDraft`. `POST …/void` sobre un
+borrador es `422 projects.charge.not_confirmed`.
+
+**Migración `AddProjectChargeDrafts`:** aditiva (columnas nulas en `project_billing_settings` y `project_charges`, `CHECK` del día de corte e
+índice único parcial `IX_project_charges_open_draft`). `billing_company_id` no tiene llave foránea: lo cubren `CompanyReferenceLock` y
+`CompanyUsageChecker`. Durante el despliegue un pod viejo muestra el corte de la cotización y un borrador en 0.
+
+#### Editar y confirmar el borrador (tarjeta 651)
+
+Rebanada 9 de 21, segunda de backend (spec `docs/superpowers/specs/2026-12-23-project-charge-confirm-651-design.md`). Se desmarca lo que no va en
+el cobro y se confirma; desde ahí sigue el camino de un hito: factura y pago. Base `/projects/{id}/charges/{chargeId}`, permiso
+`projects.billing.manage`, `If-Match` con la `version` del cobro (428 sin él; `"0"` se rechaza).
+
+| Método y ruta    | Cuerpo                          | Respuesta                  | Errores propios                     |
+| ---------------- | ------------------------------- | -------------------------- | ----------------------------------- |
+| `PUT …/lines`    | `{ "excludedEntryIds": [...] }` | `200` con el detalle       | `404 projects.time_entry.not_found` |
+| `POST …/confirm` | sin cuerpo                      | `200` con el detalle       | `422 projects.charge.empty`         |
+| `DELETE …`       | sin cuerpo                      | `200` con el plan de cobro | ninguno                             |
+
+Orden común: 403, `422 validation.failed`, `404 projects.project.not_found`, `404 projects.charge.not_found`, `412 concurrency.conflict`,
+`422 projects.charge.not_draft` y las reglas propias. `excludedEntryIds` es la lista **completa** (vacía vuelve a marcar todo); ausente, con un id
+vacío o con más de 5.000 es 422 en ese campo, un id que no es del borrador es 404 y no cambia nada, y la misma lista no sube la versión. `confirm`
+también responde `422 projects.charge.company_required` y `422 projects.billing.company_invalid` (la empresa se borró en ese instante).
+
+**Qué se congela al confirmar:** los cuatro montos, la empresa (id, nombre y «cobra IVA»), las fases y una línea por hora incluida
+(`project_charge_lines`: historia, persona, rol, tipo de servicio, minutos, tarifa, IVA y valor). Cambiar después una tarifa, un rol, un tipo de
+servicio o la empresa no mueve el cobro. Las horas desmarcadas y las que no se pueden valorar se sueltan para el siguiente borrador; las incluidas
+quedan `Billed`. Todas suben su `Version`, así que una edición en vuelo y la confirmación no ganan las dos. Pasar el estimado de una fase sólo
+avisa (`phases[].overEstimate`). `phases[].billed` de los siguientes borradores es la suma de las líneas de cobros `Confirmed`, `Invoiced` y `Paid`.
+
+**Borrar** el borrador suelta sus horas y quita el cobro (su número no se reutiliza). **Anular** (`POST …/void`) suelta también las horas del
+cobro; las líneas se quedan y el detalle del anulado las muestra. `allowedActions` de un borrador es `EditLines`, `Confirm` y `Delete`.
+
+**Auditoría:** `projects.charge.lines_set`, `projects.charge.confirmed` y `projects.charge.deleted`, sólo con nombres de campos.
+
+**Migración `AddProjectChargeConfirmation`:** aditiva (`excluded_entry_ids`, la empresa y las fases congeladas en `project_charges` y la tabla
+`project_charge_lines`). La empresa congelada no tiene llave foránea: la cubren `CompanyReferenceLock` y `CompanyUsageChecker`. Durante el
+despliegue un pod viejo muestra sin líneas un cobro por horas confirmado y calcula `billed` con la tarifa de hoy; si lo anula, sus horas quedan
+apuntando al cobro anulado, que ya cuenta como sin cobrar.
 
 #### Factura a mano y pago (tarjeta 635)
 
@@ -7982,8 +8061,9 @@ que pide `If-Match`. Va en el cuerpo y no como `ETag` porque `GET …/billing` t
 el equipo y luego el plan mandaría una versión más nueva que el equipo que muestra y pisaría en silencio lo que guardó otra persona.
 
 **De dónde sale la tarifa** (`ProjectRateCard`, regla pura calculada al leer). Un rol que se cotizó usa la tarifa **congelada en la cotización**
-(`rateSource` `Quoted`), aunque después cambie la configuración; uno que no se cotizó, y todo proyecto en blanco, usa la de la **configuración**, al
-leer (`Settings`). La cotización congela una tarifa por rol para todo el alcance, fases opcionales incluidas, así que un rol que sólo estaba en una fase
+(`rateSource` `Quoted`), aunque después cambie la configuración; uno que no se cotizó, y todo proyecto en blanco, usa la de la **configuración en la
+moneda del proyecto**, al leer (`Settings`): si el rol no tiene una en esa moneda, `hourlyRate` sale `null` y sus horas no se valoran (ni se convierte ni se
+toma la de otra moneda). La cotización congela una tarifa por rol para todo el alcance, fases opcionales incluidas, así que un rol que sólo estaba en una fase
 opcional no aceptada también es `Quoted`. Un rol con horas pero sin tarifa congelada cae a `Settings`. Las tarifas congeladas llegan por
 `ProjectsBillingPlan.RoleRates` (`IProjectsBillingPlanSource`); la tarifa **no se copia** en la fila del equipo. El tablero sigue sin ver dinero.
 
@@ -8012,9 +8092,9 @@ con la llave primaria de los ajustes (`PK_project_billing_settings`: con la llav
 `TwoFirstSavesAtOnceLeaveOneAndTheOtherIs412` lo comprueba) y `ProjectsUnitOfWork` la traduce **por nombre de índice** a `412 concurrency.conflict`.
 La llave primaria del equipo se traduce igual, como red de seguridad.
 
-*Rollout:* durante el despliegue un pod anterior responde `version: 0` en `GET …/billing`; el peor caso es un `412` que pide recargar. Pendiente para las
-rebanadas 8 y 9: la tarifa de la configuración no tiene moneda, así que en un proyecto cotizado en dólares un rol no cotizado tomaría una cifra pensada
-en la moneda de la empresa. Evidencia: `TestResults/evidencia/projects_team_*.json`.
+*Rollout:* durante el despliegue un pod anterior responde `version: 0` en `GET …/billing`; el peor caso es un `412` que pide recargar. La
+tarifa de la configuración tiene moneda desde la tarjeta 713 (una por moneda; ver [Proyectos (configuración)](#proyectos-configuración)), así que en un proyecto cotizado en dólares un rol no
+cotizado toma la suya en dólares o ninguna. Evidencia: `TestResults/evidencia/projects_team_*.json`.
 
 ### Soporte
 

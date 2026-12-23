@@ -27,6 +27,7 @@ public sealed class SupportSurveyAnswers(
     ISupportUnitOfWork unitOfWork,
     ISupportAuditPublisher auditPublisher,
     ISupportRealtime realtime,
+    SupportWorkGuard guard,
     IClock clock)
 {
     /// <summary>Toques, mensajes pendientes y comentarios por tick.</summary>
@@ -35,20 +36,27 @@ public sealed class SupportSurveyAnswers(
     private static readonly string[] SurveyFields = ["survey"];
 
     public Task<IReadOnlyList<SupportSurveyTap>> ListTapsAsync(int take, CancellationToken cancellationToken) =>
-        feed.ListTapsAsync(take, cancellationToken);
+        guard.ListRunnableAsync(take, feed.ListTapsAsync, tap => tap.TenantId, cancellationToken);
 
     public Task<IReadOnlyList<SupportSurveyComment>> ListCommentsAsync(int take, CancellationToken cancellationToken) =>
-        feed.ListCommentsAsync(take, cancellationToken);
+        guard.ListRunnableAsync(take, feed.ListCommentsAsync, comment => comment.TenantId, cancellationToken);
 
     /// <summary>Las encuestas calificadas por WhatsApp cuyo mensaje que pide el comentario no se anotó y cuya ventana sigue abierta.</summary>
-    public Task<IReadOnlyList<Guid>> ListPendingPromptsAsync(int take, CancellationToken cancellationToken) =>
-        surveys.ListPromptPendingAsync(take, clock.UtcNow, cancellationToken);
+    public async Task<IReadOnlyList<Guid>> ListPendingPromptsAsync(int take, CancellationToken cancellationToken)
+    {
+        var pending = await guard.ListRunnableAsync(
+            take, (batch, token) => surveys.ListPromptPendingAsync(batch, clock.UtcNow, token), prompt => prompt.TenantId,
+            cancellationToken);
+        return [.. pending.Select(prompt => prompt.SurveyId)];
+    }
 
     /// <summary>Califica la encuesta con el toque, si corresponde, y pide el comentario. Falso si el toque no calificó nada.</summary>
     public async Task<bool> RecordTapAsync(SupportSurveyTap tap, TimeSpan commentWindow, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(tap);
-        if (SupportSurveyRatings.FromButtonText(tap.Text) is not { } rating)
+        // Tarjeta 623: con la eliminación pedida o con Soporte apagado no se califica; entre la lectura y este toque pasan los demás.
+        if (SupportSurveyRatings.FromButtonText(tap.Text) is not { } rating
+            || !await guard.CanRunAsync(tap.TenantId, cancellationToken))
         {
             return false;
         }
@@ -93,6 +101,7 @@ public sealed class SupportSurveyAnswers(
             } survey
             || survey.CommentUntil is not { } until
             || until <= clock.UtcNow
+            || !await guard.CanRunAsync(survey.TenantId, cancellationToken)
             || await tickets.FindAsync(survey.TenantId, survey.TicketId, cancellationToken) is not { } ticket)
         {
             return;
@@ -112,6 +121,11 @@ public sealed class SupportSurveyAnswers(
     public async Task<bool> RecordCommentAsync(SupportSurveyComment comment, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(comment);
+        if (!await guard.CanRunAsync(comment.TenantId, cancellationToken))
+        {
+            return false;
+        }
+
         SupportTicketSurvey survey;
         await using (var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken))
         {

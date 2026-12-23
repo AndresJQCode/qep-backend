@@ -66,7 +66,7 @@ public sealed record MyRunningTimerDto(Guid StoryId, DateTimeOffset StartedAt);
 /// persona (o «Sin nombre»), para que la pantalla no cruce ids ni pida el tablero. <c>State</c> viaja por nombre (<c>Unbilled</c>, <c>InDraft</c>,
 /// <c>Billed</c>, <c>NonBillable</c>): lo deriva el servidor y la pantalla no replica la regla del cobro. <c>ChargeId</c> sólo viaja con
 /// <c>InDraft</c> y <c>Billed</c>. <c>Value</c> es <c>null</c> sin <c>projects.billing.manage</c>, y también con él si la persona no tiene rol en el
-/// proyecto o su tarifa no es comparable con la moneda del proyecto (<c>ProjectMemberRates</c>): la pantalla dibuja un guion y no un cero.
+/// proyecto o su rol no tiene tarifa en la moneda del proyecto (<c>ProjectRateCard</c>): la pantalla dibuja un guion y no un cero.
 /// </summary>
 public sealed record ProjectTimeEntryItemDto(
     Guid Id,

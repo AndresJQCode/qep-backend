@@ -63,6 +63,12 @@ support.reply.formal_signer_required`. `ticket_reply_documents.signer_member_id`
   `locked_until` justo antes de mandar y sólo si sigue siendo el valor que puso su lote (`RenewClaimAsync`, comparado a microsegundos);
   si otro worker la volvió a reclamar, la deja. Una excepción inesperada pasa la encuesta a su reintento (`send_failed`, 1/5/15 minutos y
   `Failed`); sin eso volvería a lanzar cada vez que vence el reclamo. No subas el lote (`SurveyBatchSize`, 5) para «ir más rápido».
+- **Con Soporte apagado la encuesta queda `Skipped` con `survey_disabled` y las respuestas no hacen nada** (tarjeta 623).
+  `SupportSurveySender` la cierra en vez de dejarla `Pending`, que le mandaría al cliente la encuesta de una atención vieja al prender
+  el módulo (`ATenantWithSupportOffSkipsWithSurveyDisabled`); con la eliminación pedida sí queda `Pending`. `SupportSurveyAnswers` no
+  califica, no guarda el comentario ni manda el mensaje que lo pide, y vuelve a preguntar `SupportWorkGuard.CanRunAsync` en cada
+  operación porque entre la lectura y el envío pasan los demás del lote (`ATapOfATenantThatCannotRunRatesNothingAndSendsNoPrompt`,
+  `ATapDecidedAfterTheReadIsStillGuarded`).
 - **No hay encuesta por Instagram** (owner 2026-11-16, Q-2): un ticket de Instagram recibe el enlace por correo si tiene correo, si no
   sólo la página de consulta. Un camino nuevo que mande la encuesta por el hilo de Instagram contradice la decisión.
 - **Los botones de la encuesta son fijos (`Buena`, `Regular`, `Mala`) y viven en dos copias** (`SupportSurveyRatings` y

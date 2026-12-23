@@ -149,6 +149,22 @@ public sealed class CopilotReportToolsTests
         Assert.Equal((CopilotCitationKinds.Order, "P-1"), (cited.Kind, cited.Label));
     }
 
+    // Tarjeta 714: el informe gana projectId para la pantalla; el modelo sigue leyendo los mismos campos.
+    [Fact]
+    public async Task TheOrdersListKeepsItsFieldsForAProjectCharge()
+    {
+        var dispatcher = new CannedDispatcher { OrdersTotal = 1, SourceOf = _ => "Project" };
+
+        var result = await Tool("list_orders_report").ExecuteAsync(Call(EmptyArguments(Tool("list_orders_report")), dispatcher), Ct);
+
+        using var json = JsonDocument.Parse(result.ResultJson);
+        string[] fields =
+            ["ref", "orderNumber", "source", "quotationNumber", "convertedAt", "advisor", "client", "status", "paymentStatus", "currency", "total"];
+        Assert.Equal(
+            fields.Order(StringComparer.Ordinal),
+            json.RootElement.GetProperty("items")[0].EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
+    }
+
     [Fact]
     public void TheSalesToolsOfferTheProjectSource()
     {
@@ -237,7 +253,8 @@ public sealed class CopilotReportToolsTests
                         .. Enumerable.Range(0, Math.Max(0, Math.Min(list.PageSize, OrdersTotal - ((list.Page - 1) * list.PageSize))))
                             .Select(index => new OrdersReportItemDto(
                                 Guid.NewGuid(), $"P-{index}", SourceOf(index), null, null, DateTimeOffset.UnixEpoch, Guid.NewGuid(), null, Guid.NewGuid(),
-                                "Acme", null, "Converted", "PaymentPending", "COP", 1, 0, 0, 0, 1)),
+                                "Acme", null, "Converted", "PaymentPending", "COP", 1, 0, 0, 0, 1,
+                                SourceOf(index) == "Project" ? Guid.NewGuid() : null)),
                     ],
                     OrdersTotal, list.Page, list.PageSize),
                 GetQuotationsReportSummaryQuery => new QuotationsReportSummaryDto(

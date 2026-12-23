@@ -28,7 +28,8 @@ internal sealed record OrdersReportItem(
     decimal TaxAmount,
     decimal FreightSubtotal,
     decimal FreightTaxAmount,
-    decimal Total);
+    decimal Total,
+    Guid? ProjectId);
 
 internal sealed record QuotationsReportItem(
     Guid QuotationId,

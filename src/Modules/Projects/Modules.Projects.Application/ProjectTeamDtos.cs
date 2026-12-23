@@ -17,7 +17,8 @@ public sealed record ProjectTeamDto(IReadOnlyList<ProjectTeamMemberDto> Members,
 /// no ordena ni cruza listas. <c>RoleId</c>, <c>RoleName</c>, <c>HourlyRate</c> y <c>RateSource</c> son <c>null</c> juntos si todavía no tiene
 /// rol: registró tiempo y nadie se lo puso, y la pantalla avisa en vez de esconderla. <c>RoleName</c> es siempre el nombre actual del rol, no el
 /// de cuando se cotizó. <c>HourlyRate</c> es la tarifa del rol en este proyecto (la congelada en la cotización o la de la configuración, según
-/// <c>RateSource</c>: <c>Quoted</c> o <c>Settings</c>) y es <c>null</c> también sin <c>projects.billing.manage</c>, aunque se tenga
+/// <c>RateSource</c>: <c>Quoted</c> o <c>Settings</c>), siempre en la moneda del proyecto (tarjeta 713), y es <c>null</c> si el rol no se cotizó y la
+/// configuración no le tiene tarifa en esa moneda (nunca se muestra la de otra), y también sin <c>projects.billing.manage</c>, aunque se tenga
 /// <c>projects.manage</c>: es dinero. <c>RateSource</c> no es una cifra y viaja igual, para que la pantalla marque la tarifa cotizada sin
 /// mostrarla.
 /// </summary>

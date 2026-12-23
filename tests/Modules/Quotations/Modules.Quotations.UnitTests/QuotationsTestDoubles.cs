@@ -2292,6 +2292,20 @@ internal sealed class StubQuotationProjectMembers(params Guid[] eligible) : IQuo
         Task.FromResult<IReadOnlySet<Guid>>(memberIds.Where(eligible.Contains).ToHashSet());
 }
 
+/// <summary>Un rol de la configuración con su tarifa en pesos y, si se da, en dólares: la cifra de cada moneda es distinta a propósito.</summary>
+internal static class RoleFacts
+{
+    public static ProjectRoleFacts Of(Guid id, string name, decimal pesos, bool archived, int position, decimal? dollars = null) =>
+        new(
+            id,
+            name,
+            dollars is { } usd
+                ? new Dictionary<string, decimal> { ["COP"] = pesos, ["USD"] = usd }
+                : new Dictionary<string, decimal> { ["COP"] = pesos },
+            archived,
+            position);
+}
+
 /// <summary>Los roles y tarifas de la configuración de Proyectos, en el orden dado (su posición).</summary>
 internal sealed class StubProjectRoleDirectory(params ProjectRoleFacts[] roles) : IProjectRoleDirectory
 {
