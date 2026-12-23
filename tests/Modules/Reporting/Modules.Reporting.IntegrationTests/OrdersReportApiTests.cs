@@ -1,3 +1,4 @@
+using Npgsql;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
@@ -94,6 +95,43 @@ public sealed class OrdersReportApiTests
         Assert.Equal(1, page.Total);
         Assert.Equal(kept.Id, Assert.Single(page.Items).OrderId);
         Assert.DoesNotContain(page.Items, item => item.Status == "Cancelled");
+    }
+
+    // Tarjeta 606: un pedido eliminado no sale en el listado ni suma en el resumen. El pedido nace con comprobante, que la API no
+    // deja eliminar, así que la marca se pone por SQL.
+    [Fact]
+    public async Task ADeletedOrderIsNotReported()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        var tenant = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var client = tenant.Client;
+        var customer = await CreateActiveCustomerAsync(client, tenant.TenantId);
+        var productId = await CreateProductAsync(client, tenant.TenantId);
+        var quotation = await CreateSentQuotationAsync(
+            client, factory, tenant.TenantId, customer.Id, productId);
+        var kept = await ConvertToOrderAsync(client, factory, tenant.TenantId, quotation);
+        var otherQuotation = await CreateSentQuotationAsync(
+            client, factory, tenant.TenantId, customer.Id, productId);
+        var gone = await ConvertToOrderAsync(client, factory, tenant.TenantId, otherQuotation);
+        await using (var connection = new NpgsqlConnection(database.GetConnectionString()))
+        {
+            await connection.OpenAsync(TestContext.Current.CancellationToken);
+            await using var command = new NpgsqlCommand(
+                "UPDATE quotations.orders SET deleted_at = now() WHERE id = @id", connection);
+            command.Parameters.AddWithValue("id", gone.Id);
+            Assert.Equal(1, await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken));
+        }
+
+        var page = await client.GetFromJsonAsync<ReportPageDto<OrdersReportItem>>(
+            $"{ReportsUrl(tenant.TenantId)}/orders", TestContext.Current.CancellationToken);
+        var summary = await client.GetFromJsonAsync<OrdersReportSummary>(
+            $"{ReportsUrl(tenant.TenantId)}/orders/summary", TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, page!.Total);
+        Assert.Equal(kept.Id, Assert.Single(page.Items).OrderId);
+        Assert.Equal(1, summary!.OrderCount);
+        Assert.Equal([new MoneyAmount("COP", quotation.Total)], summary.Totals);
     }
 
     [Fact]

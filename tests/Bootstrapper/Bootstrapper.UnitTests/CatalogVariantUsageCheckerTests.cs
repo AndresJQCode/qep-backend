@@ -74,6 +74,30 @@ public sealed class CatalogVariantUsageCheckerTests
         Assert.Equal(new HashSet<Guid> { alsoLive }, used.ToHashSet());
     }
 
+    // Tarjeta 606: la línea de un pedido eliminado no cuenta como uso; la de uno vivo con la misma variante sí.
+    [Fact]
+    public async Task ALineOfADeletedOrderDoesNotCountAsUse()
+    {
+        await using var database = await StartDatabaseAsync();
+        await CreateLineTablesAsync(database);
+        var onlyDeleted = Guid.CreateVersion7();
+        var alsoLive = Guid.CreateVersion7();
+        await AddOrderLineAsync(database, TenantId, onlyDeleted);
+        await AddOrderLineAsync(database, TenantId, alsoLive);
+        await AddOrderLineAsync(database, TenantId, alsoLive);
+        await ExecuteAsync(database, $"""
+            UPDATE quotations.orders SET deleted_at = now()
+            WHERE id IN (SELECT order_id FROM quotations.order_items WHERE variant_id = '{onlyDeleted}')
+            OR id = (SELECT order_id FROM quotations.order_items WHERE variant_id = '{alsoLive}' LIMIT 1);
+            """);
+
+        await using var catalog = CatalogFor(database);
+        var used = await new CatalogVariantUsageChecker(catalog).FindUsedAsync(
+            TenantId, [onlyDeleted, alsoLive], TestContext.Current.CancellationToken);
+
+        Assert.Equal(new HashSet<Guid> { alsoLive }, used.ToHashSet());
+    }
+
     // WMS-D: una variante con movimientos o saldos en el ledger no se borra (spec 2026-10-31 §17), aunque ninguna línea la venda.
     [Fact]
     public async Task CheckerFindsVariantUsedOnlyByAWmsMovementOrBalance()
@@ -370,7 +394,7 @@ public sealed class CatalogVariantUsageCheckerTests
             CREATE SCHEMA pos;
             CREATE TABLE quotations.quotations (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, deleted_at timestamptz);
             CREATE TABLE quotations.quotation_items (quotation_id uuid NOT NULL REFERENCES quotations.quotations (id), variant_id uuid NOT NULL);
-            CREATE TABLE quotations.orders (id uuid PRIMARY KEY, tenant_id uuid NOT NULL);
+            CREATE TABLE quotations.orders (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, deleted_at timestamptz);
             CREATE TABLE quotations.order_items (order_id uuid NOT NULL REFERENCES quotations.orders (id), variant_id uuid NOT NULL);
             CREATE TABLE pos.sales (id uuid PRIMARY KEY, tenant_id uuid NOT NULL);
             CREATE TABLE pos.sale_lines (sale_id uuid NOT NULL REFERENCES pos.sales (id), variant_id uuid NOT NULL);

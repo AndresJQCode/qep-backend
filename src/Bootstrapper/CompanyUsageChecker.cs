@@ -40,7 +40,7 @@ internal sealed class CompanyUsageChecker(CompaniesDbContext companies) : ICompa
         SELECT EXISTS (
             SELECT 1 FROM quotations.quotations WHERE tenant_id = @tenant_id AND deleted_at IS NULL AND billing_company_id = @company_id
             UNION ALL
-            SELECT 1 FROM quotations.orders WHERE tenant_id = @tenant_id AND billing_company_id = @company_id
+            SELECT 1 FROM quotations.orders WHERE tenant_id = @tenant_id AND deleted_at IS NULL AND billing_company_id = @company_id
             UNION ALL
             SELECT 1 FROM store.store_currencies WHERE tenant_id = @tenant_id AND billing_company_id = @company_id
             UNION ALL
