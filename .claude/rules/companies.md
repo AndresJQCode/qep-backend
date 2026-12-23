@@ -39,6 +39,7 @@ Spec: `docs/superpowers/specs/2026-12-12-orphan-references-followups-design.md` 
   | `ShopifyUnitOfWork` | `ShopifyStore.Billing.CompanyId` (owned) | 422 `shopify.store.billing_account_not_found` |
   | `SiigoUnitOfWork` | `SiigoSettings.CompanyId` | 422 `siigo.settings.company_invalid` |
   | `PayrollUnitOfWork` | `PayrollConcept.CompanyId`, `RecurringConcept.CompanyId` | 404 `payroll.company.not_found` |
+  | `ProjectsUnitOfWork` | `ProjectBillingSettings.BillingCompanyId`, junto con el cliente en un mismo guardado | 422 `projects.billing.company_invalid` |
   | `InvoicingUnitOfWork` | `CompanyInvoicingProvider.CompanyId`, sólo las filas con `ConnectionId` (spec 2026-12-15) | 422 `invoicing.assignment.company_invalid` |
 
   `InvoicingUnitOfWork` sostiene **dos** protocolos al guardar una asignación con conexión: el de la empresa (`CompanyReferenceLock`) y

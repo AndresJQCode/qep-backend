@@ -52,7 +52,7 @@ public sealed class ProjectTeamMember
 /// <summary>
 /// Los ajustes de cobro de un proyecto (spec 2026-12-22, tarjeta 645): raíz propia fuera de <see cref="Project"/>, como
 /// <see cref="ProjectAdvanceWaiver"/> y <see cref="ProjectCharge"/>, para no usar el token de versión del tablero: guardar el equipo no choca con
-/// quien mueve historias. Hoy sólo tiene el equipo; la rebanada 9 le suma sus columnas y usa la misma <see cref="Version"/>. Sin fila la versión
+/// quien mueve historias. Tiene el equipo y, desde la tarjeta 650, el corte cambiado y la empresa que factura, con la misma <see cref="Version"/>. Sin fila la versión
 /// es 0 (la convención <c>IfMatchZero</c> de <c>GET …/billing</c>); el primer guardado la deja en 1.
 /// </summary>
 public sealed class ProjectBillingSettings
