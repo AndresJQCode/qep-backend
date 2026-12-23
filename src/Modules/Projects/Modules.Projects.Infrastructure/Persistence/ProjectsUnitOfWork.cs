@@ -202,28 +202,13 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
         // Al final, para no tapar las ramas por nombre de índice. Un interbloqueo o una falla de serialización no llegan como
         // DbUpdateException: la estrategia de ejecución de Npgsql los envuelve en InvalidOperationException (falla transitoria). Es una
         // carrera de escritura (412), no un error del servidor; esta unidad de trabajo no sabe si ya hay un ganador que nombrar.
-        catch (Exception exception) when (IsWriteRace(exception))
+        catch (Exception exception) when (WriteRaces.IsRace(exception))
         {
             throw new RequestConcurrencyException(
                 "concurrency.conflict",
                 "The project changed while the operation was being committed.",
                 exception);
         }
-    }
-
-    /// <summary>Un interbloqueo (<c>40P01</c>) o una falla de serialización (<c>40001</c>) en cualquier punto de la cadena de excepciones.
-    /// Réplica de <c>AutomationsUnitOfWork.IsWriteRace</c>: los módulos no se ven entre sí.</summary>
-    internal static bool IsWriteRace(Exception exception)
-    {
-        for (var current = exception; current is not null; current = current.InnerException)
-        {
-            if (current is PostgresException { SqlState: PostgresErrorCodes.DeadlockDetected or PostgresErrorCodes.SerializationFailure })
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private static bool IsUniqueViolationOf(DbUpdateException exception, string indexName) =>

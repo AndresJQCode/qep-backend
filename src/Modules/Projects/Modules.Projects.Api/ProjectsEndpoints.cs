@@ -50,7 +50,8 @@ public static class ProjectsEndpoints
             .RequireAuthorization(ProjectsPermissions.Work)
             .Produces<StoppedTimerDto>()
             .Produces(StatusCodes.Status204NoContent)
-            .ProducesProblem(StatusCodes.Status403Forbidden);
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed);
 
         group.MapGet("/quotations/{quotationId:guid}/project-preview", GetProjectPreviewAsync)
             .RequireAuthorization(ProjectsPermissions.Manage)
@@ -65,6 +66,7 @@ public static class ProjectsEndpoints
             .Accepts<CreateBlankProjectRequest>("application/json")
             .Produces<ProjectBoardDto>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         group.MapPost("/from-quotation", CreateFromQuotationAsync)
@@ -116,14 +118,16 @@ public static class ProjectsEndpoints
             .Produces<ProjectChargeDto>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed);
 
         group.MapPost("/{id:guid}/support/charge", ChargeSupportAsync)
             .RequireAuthorization(ProjectsPermissions.BillingManage)
             .Produces<ProjectChargeDto>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed);
 
         // Anular: el motivo va en el cuerpo. Anular un hito pendiente no lleva If-Match (no hay cobro que versionar); anular un cobro sí, con la
         // versión del cobro (la del cuerpo del cobro, no la del tablero). Responden 200 con el cobro, no 201: no crean nada para el cliente (D-13).
@@ -134,6 +138,7 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         // Quitar la exigencia del anticipo (tarjeta 638): sin If-Match y sin subir la versión del tablero (cobrar no choca con quien mueve
@@ -144,6 +149,7 @@ public static class ProjectsEndpoints
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         group.MapPost("/{id:guid}/charges/{chargeId:guid}/void", VoidChargeAsync)
@@ -405,6 +411,7 @@ public static class ProjectsEndpoints
             .Accepts<ScopeTemplateWriteRequest>("application/json")
             .Produces<ScopeTemplateDto>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         group.MapPut("/scope-templates/{id:guid}", UpdateScopeTemplateAsync)
@@ -420,7 +427,8 @@ public static class ProjectsEndpoints
             .RequireAuthorization(ProjectsPermissions.Manage)
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status403Forbidden)
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed);
 
         return endpoints;
     }

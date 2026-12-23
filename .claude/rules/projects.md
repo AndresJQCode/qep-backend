@@ -28,7 +28,7 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   `projects.billing.manage`, no `projects.manage`. El adaptador no calcula ni decide: las sumas y las reglas de cobro van en el handler. El disparador de un hito (`ProjectsBillingMilestone.Trigger`)
   cruza el puerto como enum y se traduce **por nombre** en `ProjectsBillingPlanSource.TriggerOf`; el nombre que viaja por HTTP es el de
   `Modules.Projects.Domain.ProjectMilestoneTrigger`, y no se compara como texto (tarjeta 681). **Una
-  sola excepción** (tarjeta 638, contrato aprobado por el owner): `ProjectBoardDto.AdvanceHold` lleva `percent` y `amount` del anticipo pendiente,
+  sola excepción** (tarjeta 638, contrato aprobado por el owner): `ProjectBoardDto.AdvanceHold` lleva `percent`, `amount` y `currency` (la moneda congelada, tarjeta 702) del anticipo pendiente,
   y sólo con `projects.billing.manage` (sin él, `null`); la prueba no se relaja, afirma además que el aviso viene sin cifras.
 - **El anticipo no se guarda: se calcula al leer** (spec `2026-12-22-projects-advance-hold-638-design.md`, tarjeta 638). El proyecto espera el
   anticipo si la cotización lo exige (`ProjectsBillingPlan.AdvanceRequired`, del plan, **nunca copiada al proyecto**), nadie quitó la exigencia
@@ -61,7 +61,7 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   tarjeta 682). El choque ya se traduce por nombre de índice (`IX_projects_tenant_quotation` → 409 con el `projectId` del ganador); la hipótesis de la
   tarjeta, que saliera 500 por no traducirlo, no se sostuvo (`TwoCreationsPastTheGateAreSeparatedByTheIndex` lo fuerza). Lo que sí faltaba es el
   interbloqueo (`40P01`) y la falla de serialización (`40001`) al guardar: llegan envueltos en `InvalidOperationException`, así que
-  `ProjectsUnitOfWork` los traduce con `IsWriteRace` a 412 `concurrency.conflict`, y `CreateProjectFromQuotationHandler` los vuelve 409 si ya hay
+  `ProjectsUnitOfWork` los traduce con `WriteRaces.IsRace` (`BuildingBlocks.Infrastructure`, compartida con Ai, Automations y Clientes) a 412 `concurrency.conflict`, y `CreateProjectFromQuotationHandler` los vuelve 409 si ya hay
   un proyecto de la cotización guardado. La causa del 500 intermitente original **no se confirmó** (el cuerpo no se guardó); si reaparece, el
   mensaje de `TwoCreationsAtOnceLeaveOneProject` trae los cuerpos y la excepción de `platform.request_failures`: si es una carrera sin traducir,
   se traduce; si es una falla de conexión, un 500 es lo correcto. No traduzcas toda excepción transitoria a 409.

@@ -302,6 +302,6 @@ public sealed class ProjectBoardComposer(
         }
 
         var canBill = executionContext.HasPermission(ProjectsPermissions.BillingManage);
-        return new ProjectAdvanceHoldDto(canBill ? pending.Percent : null, canBill ? pending.Amount : null, canBill);
+        return new ProjectAdvanceHoldDto(canBill ? pending.Percent : null, canBill ? pending.Amount : null, canBill ? pending.Currency : null, canBill);
     }
 }

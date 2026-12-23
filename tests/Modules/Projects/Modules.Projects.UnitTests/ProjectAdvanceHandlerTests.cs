@@ -362,6 +362,8 @@ public sealed class ProjectAdvanceHandlerTests
         var hold = Assert.IsType<ProjectAdvanceHoldDto>(board.AdvanceHold);
         Assert.Equal(40m, hold.Percent);
         Assert.Equal(4000000m, hold.Amount);
+        // La moneda es la congelada en la cotización: el tablero no la trae en ningún otro sitio.
+        Assert.Equal("USD", hold.Currency);
         Assert.True(hold.Waivable);
         // Nunca hay pausa automática, y esperar el anticipo no quita acciones del tablero: mover a las demás columnas sigue permitido.
         Assert.Equal("Active", board.Status);
@@ -385,6 +387,7 @@ public sealed class ProjectAdvanceHandlerTests
         var hold = Assert.IsType<ProjectAdvanceHoldDto>(board.AdvanceHold);
         Assert.Null(hold.Percent);
         Assert.Null(hold.Amount);
+        Assert.Null(hold.Currency);
         Assert.False(hold.Waivable);
         Assert.Contains("MoveStory", board.AllowedActions);
     }
@@ -400,6 +403,8 @@ public sealed class ProjectAdvanceHandlerTests
         var hold = Assert.IsType<ProjectAdvanceHoldDto>(board.AdvanceHold);
         Assert.Null(hold.Percent);
         Assert.Equal(3000000m, hold.Amount);
+        // Con el permiso la moneda viaja siempre, también si el porcentaje no existe.
+        Assert.Equal("USD", hold.Currency);
     }
 
     [Fact]

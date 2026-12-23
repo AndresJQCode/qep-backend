@@ -17,17 +17,6 @@ public sealed class AutomationsUnitOfWorkTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    [Theory]
-    [InlineData(PostgresErrorCodes.DeadlockDetected)]
-    [InlineData(PostgresErrorCodes.SerializationFailure)]
-    public void ADeadlockOrSerializationFailureIsAWriteRace(string sqlState) =>
-        Assert.True(AutomationsUnitOfWork.IsWriteRace(
-            new InvalidOperationException("wrapper", new PostgresException("race", "ERROR", "ERROR", sqlState))));
-
-    [Fact]
-    public void AUniqueViolationIsNotAWriteRace() =>
-        Assert.False(AutomationsUnitOfWork.IsWriteRace(new PostgresException("dup", "ERROR", "ERROR", PostgresErrorCodes.UniqueViolation)));
-
     /// <summary>Plan 2026-11-12, Task 6: the catch itself, not only the predicate. Wrapped is what EF's SaveChanges throws; bare is what
     /// the slot sync's <c>ExecuteSqlAsync</c> (or the commit) throws.</summary>
     [Theory]

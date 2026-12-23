@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-22 — **Proyectos: `advanceHold` del tablero trae la moneda (`currency`, `null` sin `projects.billing.manage`), para que la franja del anticipo no la suponga (702); y se paga deuda: una sola lectura del anticipo (694), un solo sitio para el candado de los cobros (697) y para el bucle de miembros con permiso (699), y `WriteRaces` compartido con el 412 en todas las escrituras de Proyectos (692).**
+  Sin ruta, permiso ni migración nuevos; rama `chore/projects-debt-692-702`, tarjetas https://trello.com/c/2U2dzpGf, https://trello.com/c/1X7nlktN, https://trello.com/c/FVFyKke7, https://trello.com/c/KZvHAcOb y https://trello.com/c/RrleC4cz.
 - 2026-12-22 — **Proyectos: cada proyecto tiene su equipo con rol y tarifa (`GET`/`PUT …/projects/{id}/team`): la cotizada si el rol se cotizó, la de la configuración si no; sin `projects.billing.manage` no viaja ninguna tarifa. Es la base para valorar las horas.**
   Migración aditiva `AddProjectBillingSettings` (dos tablas nuevas); rama `feature/project-team-645`, tarjeta https://trello.com/c/BfKUUEmv.
 - 2026-12-22 — **Proyectos en blanco: cada historia nueva guarda su tipo de servicio (el enviado o el de por defecto; sin ninguno, 422 `projects.story.service_type_required`) y el `PUT` de la historia completa el de las viejas, para poder cobrar sus horas con su IVA.**

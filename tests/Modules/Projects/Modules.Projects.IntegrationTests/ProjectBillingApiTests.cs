@@ -245,6 +245,7 @@ public sealed class ProjectBillingApiTests
         Assert.Equal(JsonValueKind.Object, hold.ValueKind);
         Assert.Equal(JsonValueKind.Null, hold.GetProperty("percent").ValueKind);
         Assert.Equal(JsonValueKind.Null, hold.GetProperty("amount").ValueKind);
+        Assert.Equal(JsonValueKind.Null, hold.GetProperty("currency").ValueKind);
         Assert.False(hold.GetProperty("waivable").GetBoolean());
     }
 
@@ -253,22 +254,29 @@ public sealed class ProjectBillingApiTests
 
     private static readonly string[] MoneyProperties = ["milestones", "totals", "currency"];
 
-    private static void AssertNoMoney(JsonElement element, decimal[] amounts, string where)
+    // La moneda del anticipo (tarjeta 702) viaja sólo dentro de advanceHold y, sin projects.billing.manage, en null: en cualquier otro sitio
+    // sigue prohibida.
+    private static void AssertNoMoney(JsonElement element, decimal[] amounts, string where, bool insideHold = false)
     {
         switch (element.ValueKind)
         {
             case JsonValueKind.Object:
                 foreach (var property in element.EnumerateObject())
                 {
-                    Assert.DoesNotContain(property.Name, MoneyProperties);
-                    AssertNoMoney(property.Value, amounts, where);
+                    var nullHoldCurrency = insideHold && property.Name == "currency" && property.Value.ValueKind == JsonValueKind.Null;
+                    if (!nullHoldCurrency)
+                    {
+                        Assert.DoesNotContain(property.Name, MoneyProperties);
+                    }
+
+                    AssertNoMoney(property.Value, amounts, where, property.Name == "advanceHold");
                 }
 
                 break;
             case JsonValueKind.Array:
                 foreach (var item in element.EnumerateArray())
                 {
-                    AssertNoMoney(item, amounts, where);
+                    AssertNoMoney(item, amounts, where, insideHold);
                 }
 
                 break;

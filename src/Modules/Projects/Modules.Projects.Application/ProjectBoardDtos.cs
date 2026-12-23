@@ -3,7 +3,7 @@ namespace Modules.Projects.Application;
 // Las APIs de este módulo son backend for frontend: la forma de cada respuesta es la que la pantalla dibuja, y el motivo de cada decisión
 // discutible va en el DTO, porque desde acá no se ve la pantalla que la obligó. Ningún DTO de este archivo trae un campo de precio, valor
 // o tarifa: el proyecto copia el alcance aprobado sin precios, y quien lee el tablero no tiene por qué verlos. Una sola excepción
-// (tarjeta 638): ProjectAdvanceHoldDto lleva el porcentaje y el monto del anticipo pendiente, y sólo con projects.billing.manage.
+// (tarjeta 638): ProjectAdvanceHoldDto lleva el porcentaje, el monto y la moneda del anticipo pendiente, y sólo con projects.billing.manage.
 
 /// <summary>
 /// El cuerpo de <c>POST /from-quotation</c> tal como llega por el cable: todo anulable para que un campo ausente responda 422
@@ -143,11 +143,13 @@ public sealed record ProjectBoardDto(
 /// proyecto es en blanco. Así la pantalla dibuja el aviso, el botón de mover y el de quitar la exigencia sin replicar la regla ni cruzar con
 /// Cobros (BFF); registrar tiempo y mover entre las demás columnas no se ven afectados. <c>Percent</c> y <c>Amount</c> (la suma de los hitos
 /// del anticipo antes de IVA, también los ya pagados) son dinero y sólo viajan con <c>projects.billing.manage</c>: sin él, <c>null</c>, y la
-/// pantalla dibuja el aviso sin cifras. <c>Percent</c> también es <c>null</c> con <c>Amount</c> lleno cuando el anticipo se acordó por monto: no se
+/// pantalla dibuja el aviso sin cifras. <c>Currency</c> (tarjeta 702) es la moneda de <c>Amount</c>, la congelada en la cotización: el tablero no
+/// trae la moneda en ningún otro sitio y la pantalla no puede suponerla; es <c>null</c> en los mismos casos que <c>Amount</c> (sin
+/// <c>projects.billing.manage</c>) y con el permiso viaja siempre, también si <c>Percent</c> es <c>null</c>. <c>Percent</c> también es <c>null</c> con <c>Amount</c> lleno cuando el anticipo se acordó por monto: no se
 /// deriva un porcentaje que nadie acordó. <c>Waivable</c> es si quien lo pide puede quitar la exigencia (con ese mismo permiso): el estado «está
 /// pendiente» ya lo dice la presencia del objeto, así que el permiso es lo único que falta saber.
 /// </summary>
-public sealed record ProjectAdvanceHoldDto(decimal? Percent, decimal? Amount, bool Waivable);
+public sealed record ProjectAdvanceHoldDto(decimal? Percent, decimal? Amount, string? Currency, bool Waivable);
 
 /// <summary>Una fase opcional de la cotización que todavía no está en el proyecto: la pantalla la ofrece para agregarla. <c>ItemsCount</c>
 /// lo cuenta el servidor para el texto «N historias» sin mandar los ítems (BFF).</summary>

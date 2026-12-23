@@ -8,8 +8,8 @@ namespace Bootstrapper;
 /// <summary>
 /// The active memberships of a tenant whose roles grant <b>one</b> permission, as member ids. Shared by <see cref="PushRecipientGate"/>,
 /// <see cref="WmsMemberDirectory"/> and the recipients of the project billing notice, so a change of rule for them (a new membership
-/// state, a cache) is made once. It is not the only copy of the loop: <c>ProjectsMemberDirectory.ListEligibleAsync</c> keeps its own
-/// because it accepts one of two permissions (<c>projects.work</c> or <c>projects.manage</c>) and returns the memberships, not their ids.
+/// state, a cache) is made once. <see cref="MembershipsAsync"/> takes the roles predicate, for who accepts one of two permissions and needs
+/// the memberships, not their ids (<c>ProjectsMemberDirectory.ListEligibleAsync</c>); <see cref="ListAsync"/> is the one-permission case.
 /// Only by the tenant it is given: a member of another tenant is never listed.
 /// </summary>
 internal static class ActiveMembersWithPermission
@@ -22,25 +22,41 @@ internal static class ActiveMembersWithPermission
         CancellationToken cancellationToken)
     {
         var tenant = new TenantId(tenantId);
+        var members = await MembershipsAsync(
+            tenancy,
+            tenantId,
+            (roles, token) => permissions.AnyGrantsAsync(tenant, roles, permission, token),
+            cancellationToken);
+        return members.Select(membership => membership.Id.Value).ToList();
+    }
+
+    /// <summary>The active memberships of the tenant whose roles satisfy <paramref name="grants"/>, which is asked once per combination of roles.</summary>
+    public static async Task<IReadOnlyList<Membership>> MembershipsAsync(
+        TenancyDbContext tenancy,
+        Guid tenantId,
+        Func<IReadOnlyCollection<string>, CancellationToken, Task<bool>> grants,
+        CancellationToken cancellationToken)
+    {
+        var tenant = new TenantId(tenantId);
         var active = await tenancy.Memberships.AsNoTracking()
             .Where(candidate => candidate.TenantId == tenant && candidate.State == MembershipState.Active)
             .ToListAsync(cancellationToken);
 
         // The members of a tenant share few combinations of roles: each one is asked once.
         var granted = new Dictionary<string, bool>(StringComparer.Ordinal);
-        var members = new List<Guid>();
+        var members = new List<Membership>();
         foreach (var membership in active)
         {
             var roles = string.Join('\n', membership.Roles.Order(StringComparer.Ordinal));
-            if (!granted.TryGetValue(roles, out var grants))
+            if (!granted.TryGetValue(roles, out var allowed))
             {
-                grants = await permissions.AnyGrantsAsync(tenant, membership.Roles, permission, cancellationToken);
-                granted[roles] = grants;
+                allowed = await grants(membership.Roles, cancellationToken);
+                granted[roles] = allowed;
             }
 
-            if (grants)
+            if (allowed)
             {
-                members.Add(membership.Id.Value);
+                members.Add(membership);
             }
         }
 

@@ -20,27 +20,9 @@ internal sealed class ProjectsMemberDirectory(TenancyDbContext tenancy, IUserDir
     public async Task<IReadOnlyList<ProjectsMember>> ListEligibleAsync(Guid tenantId, CancellationToken cancellationToken)
     {
         var tenant = new TenantId(tenantId);
-        var active = await tenancy.Memberships.AsNoTracking()
-            .Where(membership => membership.TenantId == tenant && membership.State == MembershipState.Active)
-            .ToListAsync(cancellationToken);
-
-        // Las personas de un tenant comparten pocas combinaciones de roles: cada una se consulta una vez.
-        var granted = new Dictionary<string, bool>(StringComparer.Ordinal);
-        var eligible = new List<Membership>();
-        foreach (var membership in active)
-        {
-            var roles = string.Join('\n', membership.Roles.Order(StringComparer.Ordinal));
-            if (!granted.TryGetValue(roles, out var grants))
-            {
-                grants = await GrantsAsync(tenant, membership.Roles, cancellationToken);
-                granted[roles] = grants;
-            }
-
-            if (grants)
-            {
-                eligible.Add(membership);
-            }
-        }
+        // El bucle de las membresías activas y su permiso (una consulta por combinación de roles) vive en un solo sitio (tarjeta 699).
+        var eligible = await ActiveMembersWithPermission.MembershipsAsync(
+            tenancy, tenantId, (roles, token) => GrantsAsync(tenant, roles, token), cancellationToken);
 
         var emails = await users.GetEmailsAsync(eligible.Select(membership => membership.UserId).Distinct().ToList(), cancellationToken);
         return eligible
