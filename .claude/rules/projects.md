@@ -71,8 +71,12 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   optimista) ni tomar un candado que compartan `PUT`, `DELETE` y `PUT …/billable`, uno de ellos en vuelo suelta, edita o borra una hora de un cobro
   ya confirmado, y nadie recibe el 412. Esas tres rutas dependen de la `Version` del registro (token de concurrencia): una prueba de persistencia
   (`TwoScopesSettingTheSameEntryAsideTheSecondOneGetsTheConcurrencyConflict`) fija el comportamiento.
-- **Una vista de toda la empresa no se cae por un proyecto roto** (tarjeta 648): `ProjectBillingPlanReader.ReadManyAsync` omite al cotizado sin plan y
-  registra un `LogError` con el id del proyecto y el de su cotización; `ReadAsync` (un solo proyecto, `GET …/billing`) sigue lanzando.
+- **Una vista de toda la empresa no se cae por un proyecto roto** (tarjetas 648 y 720): `ProjectBillingPlanReader.ReadManyAsync` omite al cotizado sin plan o con un plan
+  ilegible y registra un `LogError` con el id del proyecto y el de su cotización; `ReadAsync` (un solo proyecto, `GET …/billing`) sigue lanzando. El
+  aislamiento vive en `ProjectsBillingPlanSource.FindManyAsync`: un jsonb ilegible (un nombre de enum desconocido) tumba la consulta al materializar,
+  así que ahí se relee cotización por cotización y se omite sólo la rota; un número desconocido materializa y se aísla al traducir (`PlanOf`). Las
+  fallas de base y la cancelación suben siempre. `ProjectDueMilestoneReader` (hitos por fecha) registra el suyo; la lista de proyectos lo muestra sin
+  anticipo pendiente.
 - **El anticipo no se guarda: se calcula al leer** (spec `2026-12-22-projects-advance-hold-638-design.md`, tarjeta 638). El proyecto espera el
   anticipo si la cotización lo exige (`ProjectsBillingPlan.AdvanceRequired`, del plan, **nunca copiada al proyecto**), nadie quitó la exigencia
   (`project_advance_waivers`) y algún hito `Approval` congelado no tiene un cobro `Paid` (`ProjectAdvance.IsPending`). No guardes un «esperando
