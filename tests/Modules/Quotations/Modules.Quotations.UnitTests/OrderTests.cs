@@ -2813,4 +2813,71 @@ public sealed class OrderTests
         Assert.Equal(OrderPaymentStatus.FullPaymentReceived, order.PaymentStatus);
         Assert.Equal(Now, order.InvoicedAt);
     }
+
+    // ---- Eliminar un pedido sin consecuencias (tarjeta 606, spec 2026-12-22 §2.3) ----
+
+    private static Order UntouchedQuotationOrder() =>
+        Order.FromQuotation(
+            OrderId.New(), TenantId, "PED-2026-0001", ConvertedQuotation(), null, ConvertedBy, [], Now,
+            orderDate: DateOnly.FromDateTime(Now.UtcDateTime));
+
+    [Fact]
+    public void AnUntouchedOrderCanBeDeleted()
+    {
+        var later = Now.AddHours(2);
+        foreach (var order in new[] { NewOrder(proofs: []), UntouchedQuotationOrder() })
+        {
+            var version = order.Version;
+            Assert.True(order.CanBeDeleted);
+
+            order.Delete(later);
+
+            Assert.Equal(later, order.DeletedAt);
+            Assert.Equal(later, order.UpdatedAt);
+            Assert.Equal(version + 1, order.Version);
+            Assert.Equal(OrderStatus.Open, order.Status);
+        }
+    }
+
+    [Fact]
+    public void AnOrderWithConsequencesCannotBeDeleted()
+    {
+        var paid = NewOrder(proofs: []);
+        paid.MarkPaid(ConvertedBy, requirePaymentProof: false, paid.WithoutCosts(), Now);
+        var withProof = NewOrder(proofs: [new OrderPaymentProofInput(Guid.CreateVersion7(), 1_000m)]);
+        var prepared = NewOrder(proofs: []);
+        prepared.Prepare(ConvertedBy, Now);
+        var invoiced = NewOrder(proofs: []);
+        invoiced.Invoice(ConvertedBy, requireFullPayment: false, Now);
+        var archived = NewOrder(proofs: []);
+        archived.Archive(ConvertedBy, Now);
+        var cancelled = NewOrder(proofs: []);
+        cancelled.Cancel(ConvertedBy, "El cliente desistió", Now);
+        var deleted = NewOrder(proofs: []);
+        deleted.Delete(Now);
+
+        foreach (var order in new[] { paid, withProof, prepared, invoiced, archived, cancelled, deleted })
+        {
+            var before = (order.DeletedAt, order.UpdatedAt, order.Version, order.Status);
+
+            Assert.False(order.CanBeDeleted);
+            Assert.Throws<InvalidOperationException>(() => order.Delete(Now.AddDays(1)));
+            Assert.Equal(before, (order.DeletedAt, order.UpdatedAt, order.Version, order.Status));
+        }
+    }
+
+    // DP-1: la tienda, el distribuidor y Shopify ya ven el pedido desde su lado; ésos se anulan.
+    [Fact]
+    public void OnlyQuotationAndManualOrdersCanBeDeleted()
+    {
+        var store = Order.CreateFromStore(
+            OrderId.New(), TenantId, "PED-2026-0003", Header(isRetail: true), StoreParties(), Account, [Line()], null,
+            Advisor, Now, DateOnly.FromDateTime(Now.UtcDateTime), "store-checkout:abc");
+        var wholesale = WholesaleOrderFixtures.Wholesale(WholesaleOrderFixtures.Line(Guid.CreateVersion7(), 4m, 10_000m));
+
+        Assert.False(NewShopifyOrder().CanBeDeleted);
+        Assert.False(store.CanBeDeleted);
+        Assert.False(wholesale.CanBeDeleted);
+        Assert.Throws<InvalidOperationException>(() => store.Delete(Now));
+    }
 }
