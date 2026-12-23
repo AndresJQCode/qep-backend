@@ -1132,6 +1132,7 @@ Modules.Pos.Application.SearchPosProductsValidator | . | search
 Modules.Pos.Application.VoidPosSaleValidator | . | reason
 Modules.Projects.Application.CreateBlankProjectValidator | . | name
 Modules.Projects.Application.CreateBlankProjectValidator | . | responsibleMemberId
+Modules.Projects.Application.CreateProjectChargeDraftValidator | . | through
 Modules.Projects.Application.CreateProjectFromQuotationValidator | . | name
 Modules.Projects.Application.CreateProjectFromQuotationValidator | . | quotationId
 Modules.Projects.Application.CreateProjectFromQuotationValidator | . | responsibleMemberId
@@ -1197,6 +1198,10 @@ Modules.Projects.Application.SetTimeEntriesBillableValidator | . | entryIds
 Modules.Projects.Application.TimeEntryWriteValidator | . | date
 Modules.Projects.Application.TimeEntryWriteValidator | . | minutes
 Modules.Projects.Application.TimeEntryWriteValidator | . | note
+Modules.Projects.Application.UpdateProjectBillingSettingsValidator | . | billingAccount.accountNumber
+Modules.Projects.Application.UpdateProjectBillingSettingsValidator | . | billingAccount.bankName
+Modules.Projects.Application.UpdateProjectBillingSettingsValidator | . | billingAccount.currency
+Modules.Projects.Application.UpdateProjectBillingSettingsValidator | . | cutDay
 Modules.Projects.Application.UpdateProjectStoryValidator | . | assigneeMemberId
 Modules.Projects.Application.UpdateProjectStoryValidator | . | criteria
 Modules.Projects.Application.UpdateProjectStoryValidator | . | criteria[]
