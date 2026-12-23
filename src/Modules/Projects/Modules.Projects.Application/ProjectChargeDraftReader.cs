@@ -72,6 +72,7 @@ public sealed class ProjectChargeDraftReader(
 
         var draft = ChargeDraftCalculator.Compute(
             hours,
+            new HashSet<Guid>(),
             loaded.Rates,
             await ServiceTypesOfAsync(tenantId, hours, cancellationToken),
             issuer.ChargesVat && TaxCountries.ItemizesTaxIn(charge.Currency, issuer.Country),

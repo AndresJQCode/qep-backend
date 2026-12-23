@@ -44,7 +44,45 @@ public sealed class ChargeDraftCalculatorTests
 
     private static ProjectChargeDraft Compute(
         IReadOnlyList<ClaimedHour> hours, bool itemizesVat = true, params ChargePhaseInput[] phases) =>
-        ChargeDraftCalculator.Compute(hours, Rates(), ServiceTypes, itemizesVat, PeriodFrom, phases);
+        ChargeDraftCalculator.Compute(hours, new HashSet<Guid>(), Rates(), ServiceTypes, itemizesVat, PeriodFrom, phases);
+
+    private static ProjectChargeDraft ComputeWithout(
+        IReadOnlyList<ClaimedHour> hours, IReadOnlyList<ClaimedHour> excluded, params ChargePhaseInput[] phases) =>
+        ChargeDraftCalculator.Compute(
+            hours, excluded.Select(hour => hour.EntryId).ToHashSet(), Rates(), ServiceTypes, true, PeriodFrom, phases);
+
+    [Fact]
+    public void AnExcludedLineIsShownButDoesNotCount()
+    {
+        var kept = Hour(90, epic: Discovery);
+        var excluded = Hour(20, epic: Discovery);
+
+        var draft = ComputeWithout(
+            [kept, excluded], [excluded], new ChargePhaseInput(Discovery, "Descubrimiento", 950_000m, 0m));
+
+        var lines = draft.Lines.ToDictionary(line => line.Hour.EntryId);
+        Assert.Equal(2, lines.Count);
+        Assert.True(lines[kept.EntryId].Included);
+        Assert.False(lines[excluded.EntryId].Included);
+        Assert.Equal(31_666.67m, lines[excluded.EntryId].Value);
+        Assert.Equal(new ProjectChargeAmounts(142_500.00m, 142_500.00m, 0m, 27_075.00m), draft.Amounts);
+        Assert.Equal(169_575.00m, draft.Amounts.Total);
+        Assert.Equal(new ChargeDraftTax(19, 142_500.00m, 27_075.00m), Assert.Single(draft.Taxes));
+        Assert.Equal(142_500.00m, Assert.Single(draft.Phases).ThisCharge);
+    }
+
+    [Fact]
+    public void ExcludingEverythingLeavesTheTotalInZero()
+    {
+        var first = Hour(90);
+        var second = Hour(20);
+
+        var draft = ComputeWithout([first, second], [first, second]);
+
+        Assert.Equal(new ProjectChargeAmounts(0m, 0m, 0m, 0m), draft.Amounts);
+        Assert.Empty(draft.Taxes);
+        Assert.Equal(2, draft.Lines.Count);
+    }
 
     [Fact]
     public void EachEntryIsRoundedAndTheTaxGoesByServiceType()
@@ -108,7 +146,7 @@ public sealed class ChargeDraftCalculatorTests
             new Dictionary<Guid, Guid> { [Walter] = Developer });
 
         var quoted = Assert.Single(Compute([Hour(60)]).Lines);
-        var settings = Assert.Single(ChargeDraftCalculator.Compute([Hour(60)], rates, ServiceTypes, true, PeriodFrom, []).Lines);
+        var settings = Assert.Single(ChargeDraftCalculator.Compute([Hour(60)], new HashSet<Guid>(), rates, ServiceTypes, true, PeriodFrom, []).Lines);
 
         Assert.Equal((ProjectRateSource.Quoted, 95_000m, "Desarrollo"), (quoted.RateSource, quoted.HourlyRate, quoted.RoleName));
         Assert.Equal((ProjectRateSource.Settings, 80_000m), (settings.RateSource, settings.HourlyRate));
