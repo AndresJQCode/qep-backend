@@ -1,5 +1,8 @@
+using System.Text.Json;
 using Modules.Projects.Application;
 using Modules.Projects.Domain;
+using Modules.Tenancy.Application;
+using Modules.Tenancy.Domain;
 using static Modules.Projects.UnitTests.PreInvoicePdfSamples;
 
 namespace Modules.Projects.UnitTests;
@@ -70,6 +73,94 @@ public sealed class ProjectPreInvoicePdfMapperTests
         Assert.Equal(notice, document.Notice);
         Assert.Equal(watermark, document.Watermark);
     }
+
+    [Fact]
+    public void HoursAreTheLinesOfTheChargeWithoutRateNorPerson()
+    {
+        var document = ProjectPreInvoicePdfMapper.Map(Hours(
+            [Line("Talleres", 90, 19, 142_500m), Line("Ajustes", 20, 0, 31_667m)],
+            Charge("Executed", "Horas", @base: 174_167m, taxable: 142_500m, exempt: 31_667m, tax: 27_075m, total: 201_242m,
+                from: new DateOnly(2026, 12, 1), to: new DateOnly(2026, 12, 20)),
+            [new ProjectChargeTaxDto(19, 142_500m, 27_075m), new ProjectChargeTaxDto(0, 31_667m, 0m)]));
+
+        Assert.True(document.ShowsHours);
+        Assert.Equal(
+            new ProjectPreInvoicePdfLine("15/12/2026", "WEB-4 Talleres", "Desarrollo", "1:30", "19 %", "$ 142.500"),
+            document.Lines[0]);
+        Assert.Equal("0:20", document.Lines[1].Hours);
+        Assert.Equal("01/12/2026 a 20/12/2026", document.Period);
+        Assert.Null(document.Totals.Gross);
+        var json = JsonSerializer.Serialize(document);
+        Assert.DoesNotContain("95.000", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("95000", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("Laura Gómez", json, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheAdvanceRowsMakeTheAccountsClose()
+    {
+        var totals = ProjectPreInvoicePdfMapper.Map(HoursWithAdvance()).Totals;
+
+        Assert.Equal("$ 5.760.000,00", totals.Gross);
+        Assert.Equal("-$ 2.000.000,00", totals.Advance);
+        Assert.Equal("-$ 166.666,67", totals.AdvanceTaxable);
+        Assert.Equal("-$ 1.833.333,33", totals.AdvanceExempt);
+        Assert.Equal("$ 3.760.000,00", totals.Subtotal);
+        Assert.Equal("$ 313.333,33", totals.TaxableBase);
+        Assert.Equal("$ 3.446.666,67", totals.ExemptBase);
+        Assert.Equal(new ProjectPreInvoicePdfTax("IVA 19 %", "$ 59.533,33"), Assert.Single(totals.Taxes));
+        Assert.Equal("$ 3.819.533,33", totals.Total);
+    }
+
+    [Fact]
+    public void CentsShowInTheWholeDocumentOrNowhere()
+    {
+        var whole = ProjectPreInvoicePdfMapper.Map(Hours(
+            [Line("Talleres", 90, 19, 142_500m)],
+            Charge("Executed", "Horas", 142_500m, 142_500m, 0m, 27_075m, 169_575m),
+            [new ProjectChargeTaxDto(19, 142_500m, 27_075m)]));
+        var cents = ProjectPreInvoicePdfMapper.Map(Hours(
+            [Line("Talleres", 90, 19, 142_500m)],
+            Charge("Executed", "Horas", 142_500m, 142_500m, 0m, 27_075.5m, 169_575.5m),
+            [new ProjectChargeTaxDto(19, 142_500m, 27_075.5m)]));
+
+        Assert.Equal("$ 142.500", whole.Lines[0].Value);
+        Assert.Equal("$ 169.575", whole.Totals.Total);
+        Assert.Equal("$ 142.500,00", cents.Lines[0].Value);
+        Assert.Equal("$ 142.500,00", cents.Totals.Subtotal);
+        Assert.Equal("$ 27.075,50", Assert.Single(cents.Totals.Taxes).Amount);
+        Assert.Equal("$ 169.575,50", cents.Totals.Total);
+    }
+
+    [Fact]
+    public void AnAdvanceThatCoversEverythingLeavesZero()
+    {
+        var totals = ProjectPreInvoicePdfMapper.Map(Hours(
+            [Line("Talleres", 90, 19, 142_500m)],
+            Charge("Executed", "Horas", 0m, 0m, 0m, 0m, 0m),
+            [new ProjectChargeTaxDto(19, 0m, 0m)],
+            new ProjectAdvanceDto(142_500m, new DateOnly(2026, 11, 1), 0m, 142_500m, 142_500m, 0m, 0m))).Totals;
+
+        Assert.Equal("$ 142.500", totals.Gross);
+        Assert.Equal("-$ 142.500", totals.Advance);
+        Assert.Null(totals.AdvanceTaxable);
+        Assert.Null(totals.AdvanceExempt);
+        Assert.Equal("$ 0", totals.Subtotal);
+        Assert.Equal("$ 0", totals.Total);
+    }
+
+    [Fact]
+    public void TheRegionalFormatOfTheTenantIsUsed()
+    {
+        var document = ProjectPreInvoicePdfMapper.Map(HoursWithAdvance() with
+        {
+            Regional = new TenantRegionalSettings(
+                "America/Bogota", TenantDateFormats.IsoDate, "COP", TenantNumberFormats.DotDecimal),
+        });
+
+        Assert.Equal("$ 3,819,533.33", document.Totals.Total);
+        Assert.Equal("2026-12-23", document.IssuedOn);
+    }
 }
 
 /// <summary>Los datos de una prefactura tal como los junta el builder; las pruebas de la plantilla salen de aquí mismo.</summary>
@@ -114,4 +205,26 @@ internal static class PreInvoicePdfSamples
         IReadOnlyList<ProjectChargeTaxDto>? taxes = null,
         ProjectAdvanceDto? advance = null) =>
         new(charge, currency, new ProjectBillingCompanyDto(Guid.CreateVersion7(), "QCode S.A.S.", true), lines ?? [], [], [], taxes ?? [], advance);
+
+    public static ProjectChargeLineDto Line(string title, int minutes, int taxPercentage, decimal value) =>
+        new(
+            Guid.CreateVersion7(), Guid.CreateVersion7(), "WEB-4", title, null, null, Guid.CreateVersion7(), "Laura Gómez",
+            Guid.CreateVersion7(), "Desarrollo", new DateOnly(2026, 12, 15), minutes, 95_000m, "Quoted", Guid.CreateVersion7(),
+            "Consultoría", taxPercentage, value, Included: true, Late: false);
+
+    public static ProjectPreInvoicePdfSource Hours(
+        IReadOnlyList<ProjectChargeLineDto> lines,
+        ProjectChargeDto charge,
+        IReadOnlyList<ProjectChargeTaxDto> taxes,
+        ProjectAdvanceDto? advance = null) =>
+        Source(Detail("COP", charge, lines, taxes, advance), new ProjectBillingAccount("Bancolombia", "100-200", "COP"));
+
+    /// <summary>480.000 al 19 % y 5.280.000 exentos, con un anticipo de 2.000.000 repartido entre las dos bases.</summary>
+    public static ProjectPreInvoicePdfSource HoursWithAdvance() =>
+        Hours(
+            [Line("Talleres", 90, 19, 480_000m), Line("Ajustes", 3_960, 0, 5_280_000m)],
+            Charge("Executed", "Horas", 3_760_000m, 313_333.33m, 3_446_666.67m, 59_533.33m, 3_819_533.33m),
+            [new ProjectChargeTaxDto(19, 313_333.33m, 59_533.33m), new ProjectChargeTaxDto(0, 3_446_666.67m, 0m)],
+            new ProjectAdvanceDto(
+                2_000_000m, new DateOnly(2026, 11, 1), 0m, 2_000_000m, 166_666.67m, 1_833_333.33m, 0m));
 }

@@ -40,11 +40,54 @@ public static class ProjectPreInvoicePdfMapper
         var currency = Currencies.Get(detail.Currency);
         var datePattern = RegionalDateFormat.Pattern(source.Regional?.DateFormat);
 
-        string Money(decimal value) => $"{currency.Symbol} {value.ToString($"N{currency.Decimals}", numbers)}";
+        // El documento de un cobro por horas lleva una fila por hora; el de un hito o del soporte, una sola con su concepto.
+        var byHours = charge.Kind == nameof(ProjectChargeKind.Executed);
+        var hours = byHours ? detail.Lines.Where(line => line.Included).ToList() : [];
+
+        // Los montos del cobro ya vienen con el anticipo descontado: las filas de arriba del subtotal sólo explican la diferencia con
+        // las líneas, que van sin descontar. Nada se resta aquí.
+        var advance = detail.Advance is { AppliedHere: > 0m } applied ? applied : null;
+        decimal? gross = advance is null ? null : hours.Sum(line => line.Value);
+        var advanceSplit = advance is { AppliedHereTaxable: > 0m, AppliedHereExempt: > 0m };
+        var baseSplit = charge.TaxableBase > 0m && charge.ExemptBase > 0m;
+        var rates = byHours ? detail.Taxes.Where(tax => tax.TaxPercentage > 0).ToList() : [];
+        List<(string Label, decimal Amount)> taxes = rates.Count > 0
+            ? [.. rates.Select(tax => ($"IVA {tax.TaxPercentage} %", tax.TaxAmount))]
+            : [("IVA", charge.TaxAmount)];
+
+        // Un cobro en pesos puede traer centavos (el reparto de un anticipo): si algún monto impreso los trae, todo el documento va con
+        // dos decimales, para que las filas sumen lo que dice el cobro.
+        decimal[] printed =
+        [
+            .. hours.Select(line => line.Value),
+            gross ?? 0m,
+            advance?.AppliedHere ?? 0m,
+            advanceSplit ? advance!.AppliedHereTaxable!.Value : 0m,
+            advanceSplit ? advance!.AppliedHereExempt!.Value : 0m,
+            charge.Base,
+            baseSplit ? charge.TaxableBase : 0m,
+            baseSplit ? charge.ExemptBase : 0m,
+            .. taxes.Select(tax => tax.Amount),
+            charge.Total,
+        ];
+        var decimals = printed.Any(value => value != decimal.Truncate(value)) ? Math.Max(currency.Decimals, 2) : currency.Decimals;
+
+        string Money(decimal value) =>
+            $"{(value < 0m ? "-" : string.Empty)}{currency.Symbol} {Math.Abs(value).ToString($"N{decimals}", numbers)}";
         string Day(DateOnly date) => date.ToString(datePattern, CultureInfo.InvariantCulture);
 
         var issuedOn = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(source.CreatedAt, source.TimeZone).DateTime);
         var (label, notice, watermark) = StateOf(source.Status);
+
+        List<ProjectPreInvoicePdfLine> lines = byHours
+            ? [.. hours.Select(line => new ProjectPreInvoicePdfLine(
+                Day(line.Date),
+                $"{line.StoryKey} {line.StoryTitle}",
+                line.RoleName,
+                $"{line.Minutes / 60}:{line.Minutes % 60:00}",
+                $"{line.TaxPercentage} %",
+                Money(line.Value)))]
+            : [new ProjectPreInvoicePdfLine(null, charge.Concept, null, null, null, Money(charge.Base))];
 
         return new ProjectPreInvoicePdfDocument(
             source.Number.ToString(CultureInfo.InvariantCulture),
@@ -61,17 +104,17 @@ public static class ProjectPreInvoicePdfMapper
             charge.Concept,
             charge.PeriodFrom is { } from && charge.PeriodTo is { } to ? $"{Day(from)} a {Day(to)}" : null,
             detail.Currency,
-            [new ProjectPreInvoicePdfLine(null, charge.Concept, null, null, null, Money(charge.Base))],
-            ShowsHours: false,
+            lines,
+            byHours,
             new ProjectPreInvoicePdfTotals(
-                Gross: null,
-                Advance: null,
-                AdvanceTaxable: null,
-                AdvanceExempt: null,
+                gross is { } worked ? Money(worked) : null,
+                advance is null ? null : Money(-advance.AppliedHere!.Value),
+                advanceSplit ? Money(-advance!.AppliedHereTaxable!.Value) : null,
+                advanceSplit ? Money(-advance!.AppliedHereExempt!.Value) : null,
                 Money(charge.Base),
-                charge.TaxableBase > 0m && charge.ExemptBase > 0m ? Money(charge.TaxableBase) : null,
-                charge.TaxableBase > 0m && charge.ExemptBase > 0m ? Money(charge.ExemptBase) : null,
-                [new ProjectPreInvoicePdfTax("IVA", Money(charge.TaxAmount))],
+                baseSplit ? Money(charge.TaxableBase) : null,
+                baseSplit ? Money(charge.ExemptBase) : null,
+                [.. taxes.Select(tax => new ProjectPreInvoicePdfTax(tax.Label, Money(tax.Amount)))],
                 Money(charge.Total)),
             source.Account is { } account
                 ? new ProjectPreInvoicePdfAccount(account.BankName, account.AccountNumber, account.Currency)
