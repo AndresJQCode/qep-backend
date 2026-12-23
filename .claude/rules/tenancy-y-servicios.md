@@ -159,6 +159,11 @@ tenancy.membership.role_unavailable`, y el catálogo lo marca `assignable: false
   las de otra que la nombren se quedan. **Un consumidor nuevo del outbox con efecto fuera de los datos de la empresa** (la auditoría que
   sobrevive, cuentas, objetos en R2) **se declara en `TenantOutboxPurge.Holds`** (Bootstrapper) con su prueba; sin eso, la purga le
   borra el mensaje sin procesar. Las eliminaciones anteriores a la tarjeta no se purgan (columna `null`).
+  **Lo único de la empresa que se conserva en el outbox son las auditorías apartadas**: `AuditProjectionWorker` da por terminado un
+  mensaje ilegible (o que Postgres rechaza) sin escribir `audit.entries`, así que el outbox es su única copia y reproyectarlo es borrar
+  su fila del inbox. Las distingue `audit.inbox_messages.set_aside_at`; `processed_at` solo no prueba que se proyectó. No se borran ni
+  cuentan, para que la purga termine. Las apartadas antes del despliegue de la tarjeta (o por un pod viejo durante él) no llevan marca y
+  no se distinguen: la purga las borra.
   **La guarda de eliminación** (spec 2026-12-09 §2.5): un webhook, un worker o un consumidor del outbox que escriba filas de una
   empresa pregunta antes `ITenantDeletionState.IsDeletionRequestedAsync(tenantId)` (Tenancy.Application) y, con `true`, no escribe
   nada de esa empresa, en ningún módulo (ni el cliente por teléfono, ni el `StandDownAsync` del motor, ni la auditoría). Pregunta por

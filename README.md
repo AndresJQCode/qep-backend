@@ -3776,7 +3776,8 @@ transacción, despacha cada mensaje y marca `processed_at`, o incrementa
 scope de DI nuevo en cada tick. `InboxMessage` (clave compuesta
 `consumer` + `messageId`) da idempotencia del lado del consumidor. Al eliminar una empresa, `TenantDeletionWorker` borra sus filas
 del outbox (por el `tenantId` del payload) desde 15 minutos después de `Completed`, y las de los consumidores con efecto fuera de la
-empresa sólo cuando ya las procesaron.
+empresa sólo cuando ya las procesaron. Las auditorías que la proyección apartó
+(`audit.inbox_messages.set_aside_at`) se conservan: el outbox es su única copia.
 
 **El reclamo por consumidor vive en `BuildingBlocks.Infrastructure.Messaging`** (spec
 `docs/superpowers/specs/2026-12-12-generic-inbox-outbox-design.md`, tarjeta 381). Cada módulo
