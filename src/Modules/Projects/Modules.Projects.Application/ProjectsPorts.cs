@@ -311,15 +311,18 @@ public sealed record ProjectsQuotedRate(Guid RoleId, decimal HourlyRate);
 /// <summary>Lo que Proyectos lee del cobro de una cotización aprobada: la forma de cobro y la moneda, y los hitos y el soporte congelados al
 /// aprobar. <c>Support</c> es <c>null</c> sin soporte con precio. <c>AdvanceRequired</c> (tarjeta 638) es si la cotización exige el anticipo:
 /// se lee de <c>ProjectPricing</c> y no se copia al proyecto. <c>RoleRates</c> (tarjeta 645) son las tarifas por rol congeladas al cotizar, una
-/// por rol para todo el alcance; un proyecto en blanco lleva <c>[]</c>. Ni <c>AdvanceRequired</c> ni <c>RoleRates</c> llevan valor por defecto:
-/// quien arme un plan sin decirlo no compila (un plan sin tarifas sería silenciosamente «todo es de la configuración»).</summary>
+/// por rol para todo el alcance; un proyecto en blanco lleva <c>[]</c>. <c>CutDay</c> (tarjeta 648) es el día de corte de <c>ProjectPricing</c>
+/// (1 a 28); <c>null</c> es el último día del mes, y es lo que tiene un proyecto en blanco. Ni <c>AdvanceRequired</c> ni <c>RoleRates</c> ni <c>CutDay</c> llevan
+/// valor por defecto: quien arme un plan sin decirlo no compila (un plan sin tarifas sería silenciosamente «todo es de la configuración», y uno sin día de
+/// corte, «el último día del mes» sin que nadie lo decidiera).</summary>
 public sealed record ProjectsBillingPlan(
     ProjectBillingMode BillingMode,
     string Currency,
     bool AdvanceRequired,
     IReadOnlyList<ProjectsBillingMilestone> Milestones,
     ProjectsBillingAmounts? Support,
-    IReadOnlyList<ProjectsQuotedRate> RoleRates)
+    IReadOnlyList<ProjectsQuotedRate> RoleRates,
+    int? CutDay)
 {
     /// <summary>El anticipo: los hitos congelados que se cobran al aprobar la cotización, en el orden del plan. Nunca sale de
     /// <c>ProjectPricing.Milestones</c>.</summary>

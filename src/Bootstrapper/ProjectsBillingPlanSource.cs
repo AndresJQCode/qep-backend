@@ -74,7 +74,8 @@ internal sealed class ProjectsBillingPlanSource(QuotationsDbContext quotations) 
             approval.Milestones.Select(MilestoneOf).ToList(),
             approval.Support is null ? null : AmountsOf(approval.Support.Base, approval.Support.TaxableBase, approval.Support.ExemptBase, approval.Support.TaxAmount),
             // Una tarifa congelada por rol para todo el alcance (tarjeta 645): ya viene en pricing, que esta consulta ya carga.
-            pricing.Rates.Select(rate => new ProjectsQuotedRate(rate.RoleId, rate.HourlyRate)).ToList());
+            pricing.Rates.Select(rate => new ProjectsQuotedRate(rate.RoleId, rate.HourlyRate)).ToList(),
+            pricing.CutDay);
     }
 
     // Por nombre, nunca por número. Un valor nuevo en el enum de Quotations cae en el último brazo y lanza en ejecución (no en compilación): hay que traducirlo aquí.

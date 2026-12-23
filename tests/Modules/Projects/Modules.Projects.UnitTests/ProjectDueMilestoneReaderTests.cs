@@ -39,7 +39,8 @@ public sealed class ProjectDueMilestoneReaderTests
                 new ProjectsBillingAmounts(2000000m, 2000000m, 0m, 380000m)),
         ],
         null,
-        []);
+        [],
+        null);
 
     private static ProjectDueMilestoneProject ProjectOf(Guid id, Guid quotationId) => new(id, quotationId, "Portal de pacientes");
 

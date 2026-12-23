@@ -19,7 +19,7 @@ public sealed class ProjectBillingPlanReader(IProjectsBillingPlanSource plans, I
             // Sin cotización no hay plan acordado: se cobra lo ejecutado, en la moneda de la empresa, y nunca se exige el anticipo. Tampoco hay
             // tarifas congeladas: todo rol usa la de la configuración.
             return new ProjectsBillingPlan(
-                ProjectBillingMode.Executed, await defaultCurrency.GetAsync(tenantId, cancellationToken), false, [], null, []);
+                ProjectBillingMode.Executed, await defaultCurrency.GetAsync(tenantId, cancellationToken), false, [], null, [], null);
         }
 
         // Un proyecto sólo nace de una cotización aprobada, y ésta no se puede anular (EnsureEditable) ni eliminar (CanBeDeleted): que el

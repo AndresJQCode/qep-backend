@@ -44,20 +44,15 @@ public sealed class GetProjectBillingHandler(
         var plan = await planReader.ReadAsync(query.TenantId, project, cancellationToken);
         var charges = await chargeComposer.LoadAsync(query.TenantId, project.Id, cancellationToken);
         var version = await settings.FindVersionAsync(query.TenantId, project.Id, cancellationToken);
-        return Compose(plan.BillingMode, plan.Currency, plan.Milestones, plan.Support, charges, calendar.Today, version);
+        return Compose(plan, charges, calendar.Today, version);
     }
 
     // Nada acá calcula un monto de la cotización: sólo suma lo congelado para los totales; el total de cada hito y del soporte (base + IVA) lo arma ProjectBillingAmountsDto.
-    private static ProjectBillingDto Compose(
-        ProjectBillingMode mode,
-        string currency,
-        IReadOnlyList<ProjectsBillingMilestone> milestones,
-        ProjectsBillingAmounts? support,
-        ProjectChargeSet charges,
-        DateOnly today,
-        long version)
+    private static ProjectBillingDto Compose(ProjectsBillingPlan plan, ProjectChargeSet charges, DateOnly today, long version)
     {
-        var milestoneDtos = milestones
+        var mode = plan.BillingMode;
+        var support = plan.Support;
+        var milestoneDtos = plan.Milestones
             .Select(milestone => new ProjectBillingMilestoneDto(milestone, charges.LatestOfMilestone(milestone.Id)?.Id))
             .ToList();
         var supportDto = support is null
@@ -87,9 +82,9 @@ public sealed class GetProjectBillingHandler(
 
         return new ProjectBillingDto(
             mode.ToString(),
-            currency,
-            null,
-            mode == ProjectBillingMode.Executed ? BillingCut.NextOn(today) : null,
+            plan.Currency,
+            plan.CutDay,
+            mode == ProjectBillingMode.Executed ? BillingCut.NextOn(today, plan.CutDay) : null,
             milestoneDtos,
             supportDto,
             charges.Dtos,

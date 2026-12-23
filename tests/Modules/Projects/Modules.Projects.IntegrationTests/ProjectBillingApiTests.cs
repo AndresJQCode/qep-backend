@@ -212,6 +212,26 @@ public sealed class ProjectBillingApiTests
     }
 
     [Fact]
+    public async Task TheCutDayOfTheQuotationMovesTheNextCut()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, ProjectBillingMode.Executed, cutDay: 15);
+        var projectId = await CreateProjectAsync(factory, setup);
+        using var client = CreateBillingClient(factory);
+
+        using var response = await SendAsync(client, HttpMethod.Get, BillingUrl(projectId));
+
+        var body = await JsonOfAsync(response, HttpStatusCode.OK);
+        Assert.Equal(15, body.GetProperty("cutDay").GetInt32());
+        var next = DateOnly.Parse(body.GetProperty("nextCutOn").GetString()!, System.Globalization.CultureInfo.InvariantCulture);
+        // El día de corte, tal como lo acordó la cotización, y nunca anterior a hoy.
+        Assert.Equal(15, next.Day);
+        Assert.True(next >= DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-1)));
+    }
+
+    [Fact]
     public async Task TheBoardRoutesStillCarryNoMoney()
     {
         var (database, factory) = await OpenAsync();

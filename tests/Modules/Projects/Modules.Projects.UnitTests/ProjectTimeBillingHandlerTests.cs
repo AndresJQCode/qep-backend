@@ -28,7 +28,7 @@ public sealed class ProjectTimeBillingHandlerTests
     private readonly FakeProjectBillingSettingsRepository _settings = new();
     private readonly FakeProjectsBillingPlanSource _plans = new()
     {
-        DefaultPlan = new ProjectsBillingPlan(ProjectBillingMode.Executed, "COP", false, [], null, []),
+        DefaultPlan = new ProjectsBillingPlan(ProjectBillingMode.Executed, "COP", false, [], null, [], null),
     };
 
     public ProjectTimeBillingHandlerTests()
