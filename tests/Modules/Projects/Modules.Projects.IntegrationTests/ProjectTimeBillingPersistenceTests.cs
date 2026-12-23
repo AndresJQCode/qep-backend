@@ -162,6 +162,32 @@ public sealed class ProjectTimeBillingPersistenceTests
     }
 
     [Fact]
+    public async Task TwoScopesSettingTheSameEntryAsideTheSecondOneGetsTheConcurrencyConflict()
+    {
+        // 412: dos personas apartan la misma hora a la vez. El segundo guardado ve una versión vieja (billable sube la Version) y se traduce.
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var project = await SaveNewProjectAsync(factory);
+        var entry = await SaveEntryAsync(factory, project);
+        var storyId = project.Stories[0].Id;
+        await using var first = factory.Services.CreateAsyncScope();
+        await using var second = factory.Services.CreateAsyncScope();
+        var firstEntry = await first.ServiceProvider.GetRequiredService<ITimeEntryRepository>().FindAsync(Tenant, storyId, entry.Id, TestContext.Current.CancellationToken);
+        var secondEntry = await second.ServiceProvider.GetRequiredService<ITimeEntryRepository>().FindAsync(Tenant, storyId, entry.Id, TestContext.Current.CancellationToken);
+        Assert.NotNull(firstEntry);
+        Assert.NotNull(secondEntry);
+
+        Assert.True(project.SetTimeEntryBillable(firstEntry, false, null, Now.AddHours(1)));
+        await first.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
+        Assert.True(project.SetTimeEntryBillable(secondEntry, false, null, Now.AddHours(2)));
+        await Assert.ThrowsAsync<RequestConcurrencyException>(
+            () => second.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken));
+
+        Assert.Equal((false, (Guid?)null), await ReadAsync(factory, entry.Id));
+    }
+
+    [Fact]
     public async Task TheDatabaseRejectsANonBillableEntryThatAChargeClaims()
     {
         var (database, factory) = await OpenAsync();
