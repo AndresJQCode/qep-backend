@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Projects.Application;
+using Modules.Projects.Infrastructure.Pdf;
 using Modules.Projects.Infrastructure.Persistence;
 
 namespace Modules.Projects.Infrastructure;
@@ -33,6 +34,7 @@ public static class ProjectsInfrastructureExtensions
         services.AddScoped<IProjectChargeRepository, ProjectChargeRepository>();
         services.AddScoped<IProjectChargeNumberGenerator, ProjectChargeNumberGenerator>();
         services.AddScoped<IProjectPreInvoiceNumberGenerator, ProjectPreInvoiceNumberGenerator>();
+        services.AddScoped<IProjectPreInvoicePdfRenderer, ProjectPreInvoicePdfRenderer>();
         services.AddScoped<IProjectAdvanceWaiverRepository, ProjectAdvanceWaiverRepository>();
         services.AddScoped<IProjectBillingSettingsRepository, ProjectBillingSettingsRepository>();
         services.AddScoped<IProjectsUnitOfWork, ProjectsUnitOfWork>();

@@ -248,6 +248,13 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
         // Spec 2026-12-23 (tarjeta 658): la prefactura de un cobro. Mismo permiso y mismo If-Match que facturarlo, y responden 200 con el cobro.
+        group.MapGet("/{id:guid}/charges/{chargeId:guid}/pre-invoice/pdf", GetPreInvoicePdfAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Produces(StatusCodes.Status200OK, contentType: "application/pdf")
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status502BadGateway);
+
         group.MapPost("/{id:guid}/charges/{chargeId:guid}/pre-invoice", GeneratePreInvoiceAsync)
             .RequireAuthorization(ProjectsPermissions.BillingManage)
             .Produces<ProjectChargeDto>()
@@ -775,6 +782,13 @@ public static class ProjectsEndpoints
     }
 
     /// <summary>Anula un cobro con el <c>If-Match</c> de su versión (428 sin él, antes del handler) y devuelve el cobro anulado con 200.</summary>
+    private static async Task<IResult> GetPreInvoicePdfAsync(
+        Guid tenantId, Guid id, Guid chargeId, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var file = await dispatcher.QueryAsync(new GetProjectPreInvoicePdfQuery(tenantId, id, chargeId), cancellationToken);
+        return Results.File(file.Content, "application/pdf", file.FileName);
+    }
+
     private static async Task<IResult> GeneratePreInvoiceAsync(
         Guid tenantId, Guid id, Guid chargeId, IRequestDispatcher dispatcher, HttpContext httpContext, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(
