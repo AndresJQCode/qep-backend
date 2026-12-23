@@ -2,7 +2,9 @@ using System.Collections.Concurrent;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Support.Application;
+using Modules.Tenancy.Application;
 using Qep.Testing;
+using TenantModuleKeys = Modules.Tenancy.Domain.TenantModuleKeys;
 using Testcontainers.PostgreSql;
 using static Modules.Support.IntegrationTests.SupportApiHarness;
 using static Modules.Support.IntegrationTests.SupportMessagingSeed;
@@ -475,6 +477,116 @@ public sealed class SupportSurveyApiTests : IAsyncLifetime
 
         Assert.Contains(sent.TicketId, _realtime.Tickets);
         Assert.Equal(version, Version(await sent.Scenario.DetailAsync(sent.TicketId)));
+    }
+
+    // Tarjeta 623: con la eliminación pedida o con Soporte apagado el toque no califica, no pide el comentario, no audita y no avisa.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ATapOfATenantThatCannotRunRatesNothingAndSendsNoPrompt(bool supportOff)
+    {
+        var sent = await SentWhatsAppSurveyAsync();
+        await TapAsync(sent, "Buena", DateTimeOffset.UtcNow);
+        await BlockAsync(sent.TenantId, supportOff);
+        _realtime.Clear();
+
+        await AnswersTickAsync();
+
+        Assert.Equal(
+            "", await TextAsync(Factory, "SELECT coalesce(rating, '') FROM support.ticket_surveys WHERE id = @id", ("id", sent.SurveyId)));
+        Assert.Empty(_channels.ThreadSends);
+        Assert.Equal(0, await CountAuditEntriesAsync(Factory, SupportAuditActions.TicketSurveyAnswered, sent.TicketId.ToString()));
+        Assert.DoesNotContain(sent.TicketId, _realtime.Tickets);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task APendingPromptOfATenantThatCannotRunIsNotSent(bool supportOff)
+    {
+        var sent = await RatedSurveyAsync();
+        await ExecuteAsync(
+            Factory,
+            "UPDATE support.ticket_surveys SET prompt_message_id = NULL, prompt_sent_at = NULL WHERE id = @id",
+            ("id", sent.SurveyId));
+        await BlockAsync(sent.TenantId, supportOff);
+
+        await AnswersTickAsync();
+
+        Assert.Empty(_channels.ThreadSends);
+        Assert.Equal(
+            "false|",
+            await TextAsync(
+                Factory,
+                """
+                SELECT (prompt_sent_at IS NOT NULL)::text || '|' || coalesce(prompt_failure_code, '')
+                FROM support.ticket_surveys WHERE id = @id
+                """,
+                ("id", sent.SurveyId)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ACommentOfATenantThatCannotRunIsNotSaved(bool supportOff)
+    {
+        var sent = await RatedSurveyAsync();
+        await SeedMessageAsync(Factory, sent.TenantId, sent.Conversation, DateTimeOffset.UtcNow.AddMinutes(1), text: "Muy amables.");
+        await BlockAsync(sent.TenantId, supportOff);
+
+        await AnswersTickAsync();
+
+        Assert.Equal(
+            "", await TextAsync(Factory, "SELECT coalesce(comment, '') FROM support.ticket_surveys WHERE id = @id", ("id", sent.SurveyId)));
+        Assert.Equal(0, await CountAuditEntriesAsync(Factory, SupportAuditActions.TicketSurveyCommented, sent.TicketId.ToString()));
+    }
+
+    // Tarjeta 623: entre la lectura del lote y cada elemento pasan los demás; la operación vuelve a preguntar.
+    [Fact]
+    public async Task ATapDecidedAfterTheReadIsStillGuarded()
+    {
+        var sent = await SentWhatsAppSurveyAsync();
+        var tappedAt = DateTimeOffset.UtcNow;
+        var tap = await TapAsync(sent, "Buena", tappedAt);
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(Factory.Services, sent.TenantId);
+
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var recorded = await scope.ServiceProvider.GetRequiredService<SupportSurveyAnswers>().RecordTapAsync(
+            new SupportSurveyTap(sent.TenantId, sent.SurveyId, tap, "Buena", tappedAt), TimeSpan.FromHours(24), Ct);
+
+        Assert.False(recorded);
+        Assert.Equal(
+            "", await TextAsync(Factory, "SELECT coalesce(rating, '') FROM support.ticket_surveys WHERE id = @id", ("id", sent.SurveyId)));
+        Assert.Empty(_channels.ThreadSends);
+    }
+
+    // Una encuesta ya calificada por WhatsApp, con el mensaje que pide el comentario anotado; los envíos registrados quedan en cero.
+    private async Task<SentSurvey> RatedSurveyAsync()
+    {
+        var sent = await SentWhatsAppSurveyAsync();
+        await TapAsync(sent, "Buena", DateTimeOffset.UtcNow);
+        await AnswersTickAsync();
+        Assert.Single(_channels.ThreadSends);
+        _channels.ThreadSends.Clear();
+        return sent;
+    }
+
+    // La eliminación pedida o Soporte apagado, comprobado por ITenantModules: un UPDATE que no toca filas no probaría nada.
+    private async Task BlockAsync(Guid tenantId, bool supportOff)
+    {
+        if (!supportOff)
+        {
+            await TenantDeletionTestSupport.RequestTenantDeletionAsync(Factory.Services, tenantId);
+            return;
+        }
+
+        await ExecuteAsync(
+            Factory,
+            "UPDATE tenancy.tenant_modules SET status = 'inactive' WHERE tenant_id = @tenant AND module_key = 'support'",
+            ("tenant", tenantId));
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var modules = await scope.ServiceProvider.GetRequiredService<ITenantModules>().FindAsync(tenantId, Ct);
+        Assert.False(modules!.IsEnabled(TenantModuleKeys.Support));
     }
 
     // Un ticket abierto desde una conversación de WhatsApp, resuelto, con la encuesta ya mandada por la plantilla (el mensaje queda en
