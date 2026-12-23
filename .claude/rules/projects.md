@@ -160,3 +160,10 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   guardes en memoria o en `project_billing_settings` (su `version` es el `If-Match` de los ajustes): un borrador se puede borrar y un corte sin horas
   no deja cobro. La marca, el borrador abierto y las horas se leen **después** del candado del consecutivo; si no nace borrador, la transacción se
   deshace (el número vuelve) y la marca se escribe aparte.
+- **El descuento del anticipo se calcula en un solo sitio y el saldo no se guarda** (spec `2026-12-23-project-advance-discount-655-design.md`,
+  tarjeta 655). `ChargeDraftCalculator.Compute` recibe el disponible y devuelve los montos **ya descontados**: ni el DTO, ni el composer, ni el
+  handler vuelven a restarlo de un total. Los fondos salen de `ProjectAdvance.FundsOf` sobre **una sola** `ListByProjectAsync` (pago y aplicado de
+  la misma foto) y el saldo sólo se resta en `ProjectAdvanceDto.Of`. Confirmar con descuento sube la `Version` del cobro del anticipo
+  (`HoldAsAdvance`, con la versión de la foto): nunca lo hagas por SQL ni `ExecuteUpdate`, o quitar el pago a la vez deja descontado dinero que
+  nadie recibió. «En uso» es `ProjectAdvance.IsInUse`, el mismo en el handler de quitar el pago y en `allowedActions`. Quien cree la factura
+  electrónica de un cobro toma los montos del cobro, **no** la suma de sus líneas: las líneas van sin descontar.
