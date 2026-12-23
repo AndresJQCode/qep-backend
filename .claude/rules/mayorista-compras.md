@@ -58,7 +58,13 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   otro correo da el mismo 403. `email-code` sigue en `202` pero sólo emite para el correo invitado. El `detail` es fijo y sin
   correos. Ya no se reemplaza el correo del distribuidor al aceptar (se retiró `ReplaceEmail` y el evento
   `wholesale.distributor-email-changed.v1`; los workers de Notifications que lo entregaban siguen por si quedan eventos en el
-  outbox). El link por sí solo no prueba el buzón; el del correo sí puede (abajo).
+  outbox). El link por sí solo no prueba el buzón; el del correo sí puede (abajo). **Con la aceptación a medias el correo del
+  distribuidor queda cerrado** (D-7): si ya existe el tenant reservado o está la marca, `UpdateDistributorHandler` responde 409
+  `acceptance_in_progress` a cualquier cambio de correo, salvo hacia la cuenta dueña del tenant reservado (la salida de una
+  aceptación vieja; «dueña» es lo que exige `AcceptAsync`: `ITenantOwnership.ListOwnedActiveTenantsAsync`, con el usuario de
+  `IWholesaleMemberDirectory.FindUserIdByEmailAsync`). Con la marca y sin tenant reservado (vinculaba uno existente) no hay
+  salida por el correo. Sin esto, quien empezó recibe `email_mismatch` y la cuenta nueva `not_tenant_owner`. El documento sigue
+  cerrado siempre. `ChangedFields` compara el correo con `InvitedEmailMatches`, no con `OrdinalIgnoreCase`.
 - **Sin contraseña hace falta el código o la prueba del link del correo** (foco 1 del spec 2026-11-19; spec 2026-11-24). En
   `session-with-password`, una cuenta que no existe o existe sin contraseña necesita un código válido de `email-code`
   (`IEmailChallenges`) **o** el `emailProof` del link del correo con el correo invitado, y siempre la versión de los términos

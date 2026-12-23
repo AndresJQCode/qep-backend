@@ -3070,6 +3070,11 @@ cityName?, address?, billingCompanyEmail? }`). Decisión del owner 2026-11-24: m
   existente) es `409 wholesale.distributor.acceptance_in_progress` y no escribe nada; los demás campos se siguen editando.
   La aceptación confirma esa marca antes de escribir en otros módulos y con ella sube `version`: un `PUT` con el `If-Match`
   anterior es `412 concurrency.conflict`. Un accept rechazado en sus validaciones no deja marca. La marca no se borra.
+- Invitado, con la aceptación a medias (tenant reservado ya creado, o la marca), cambiar el correo también es
+  `409 wholesale.distributor.acceptance_in_progress` y no escribe nada, salvo hacia el correo de la cuenta dueña del tenant
+  reservado (la salida de una aceptación vieja). Con la marca y sin tenant reservado (vinculaba un tenant existente) el correo
+  no cambia. El documento sigue cerrado siempre, aunque el correo del mismo `PUT` sea el permitido. Mayúsculas y espacios del
+  mismo correo no son un cambio; un correo parecido (`ς`/`σ`) sí.
 - El detalle devuelve `city` como `{ id, name, departmentId, departmentName }`, para que la edición preseleccione la cascada
   departamento → ciudad. Afuera de Colombia `id`, `departmentId` y `departmentName` son `null` y `name` es el texto escrito;
   `city` es `null` en una invitación sin ciudad. El `PUT` sigue recibiendo sólo `cityId` o `cityName`.
