@@ -96,8 +96,8 @@ public interface IDealOrderRepository
 public interface IOrderDeletionGate
 {
     /// <summary>Toma el candado del pedido, que dura hasta que la transacción en curso termine, y dice si el pedido ya se eliminó. Va
-    /// antes de leer cualquier foto, y uno solo por mensaje.</summary>
-    Task<bool> EnterAsync(Guid orderId, CancellationToken cancellationToken);
+    /// antes de leer cualquier foto, y uno solo por mensaje. Exige una transacción en curso.</summary>
+    Task<bool> EnterAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken);
 }
 
 public interface IPipelineReasonRepository

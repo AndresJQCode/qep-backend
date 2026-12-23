@@ -319,6 +319,40 @@ public sealed class QuotationEventsWorkerTests
             ("t", tenant.TenantId), ("q", quotationId)));
     }
 
+    // Tarjeta 719: la marca de «eliminado» es del tenant; un deleted de otro con el mismo id de pedido no la pone.
+    [Fact]
+    public async Task ADeletedOfAnotherTenantDoesNotMarkTheOrder()
+    {
+        await using var lease = await RentAsync();
+        var connectionString = lease.Database.GetConnectionString();
+        var factory = lease.Factory;
+        var tenant = await RegisterTenantAsync(factory);
+        await EnablePipelineAsync(connectionString, tenant.TenantId);
+        var (customerId, _) = await SeedCustomerAsync(factory, tenant.TenantId, "Laura");
+        var advisorId = await OwnerMembershipIdAsync(connectionString, tenant);
+        var orderId = Guid.CreateVersion7();
+        await InsertOutboxAsync(connectionString, OrderDeleted, OrderDeletedPayload(Guid.CreateVersion7(), orderId), orderId);
+        await DrainQuotationEventsAsync(factory);
+
+        await InsertOutboxAsync(connectionString, OrderCreated, OrderCreatedPayload(tenant.TenantId, orderId, customerId, advisorId));
+        await DrainQuotationEventsAsync(factory);
+
+        Assert.Equal(1L, await CountAsync(connectionString,
+            "SELECT count(*) FROM pipeline.deal_orders WHERE tenant_id = @t AND order_id = @o", ("t", tenant.TenantId), ("o", orderId)));
+    }
+
+    // Tarjeta 719: el candado es de transacción; sin una, se soltaría al terminar la sentencia y no ordenaría nada.
+    [Fact]
+    public async Task TheOrderGateDemandsATransaction()
+    {
+        await using var lease = await RentAsync();
+        await using var scope = lease.Factory.Services.CreateAsyncScope();
+        var gate = scope.ServiceProvider.GetRequiredService<IOrderDeletionGate>();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => gate.EnterAsync(Guid.CreateVersion7(), Guid.CreateVersion7(), TestContext.Current.CancellationToken));
+    }
+
     // Tarjeta 719: el deleted que se procesa a la vez que el created espera en el candado del pedido y, al entrar, ve la foto.
     [Fact]
     public async Task ADeletedWaitsForAConcurrentCreatedAndClearsIt()
@@ -561,7 +595,8 @@ public sealed class QuotationEventsWorkerTests
             ("id", messageId)));
     }
 
-    // El aprovisionador es lo primero que el aplicador llama: corre <paramref name="whileProcessing"/> con el mensaje ya reclamado.
+    // Corre <paramref name="whileProcessing"/> con el mensaje ya reclamado, cuando el aplicador llama al aprovisionador. En created y converted
+    // la puerta del pedido va antes, así que ahí el candado ya está tomado: las pruebas concurrentes dependen de eso.
     private static WebApplicationFactory<Program> WithProvisionerHook(QepApiFactory factory, Func<Task> whileProcessing) =>
         factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {

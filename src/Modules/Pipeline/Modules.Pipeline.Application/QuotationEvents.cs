@@ -122,7 +122,7 @@ public sealed class QuotationEventApplier(
             return false;
         }
 
-        if (await orderDeletions.EnterAsync(fact.OrderId, cancellationToken))
+        if (await orderDeletions.EnterAsync(fact.TenantId, fact.OrderId, cancellationToken))
         {
             return true;
         }
@@ -238,7 +238,7 @@ public sealed class QuotationEventApplier(
             return false;
         }
 
-        await orderDeletions.EnterAsync(fact.OrderId, cancellationToken);
+        await orderDeletions.EnterAsync(fact.TenantId, fact.OrderId, cancellationToken);
 
         Guid? dealId;
         if (fact.QuotationId is { } quotationId)
@@ -322,7 +322,7 @@ public sealed class QuotationEventApplier(
         // Un converted de un pedido ya eliminado gana igual, pero sin pedido (spec 606 DP-3, tarjeta 719).
         if (effect == QuotationEffect.Converted
             && fact.OrderId is { } orderId
-            && await orderDeletions.EnterAsync(orderId, cancellationToken))
+            && await orderDeletions.EnterAsync(fact.TenantId, orderId, cancellationToken))
         {
             fact = fact with { OrderId = null };
         }

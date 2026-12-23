@@ -65,7 +65,7 @@ internal sealed class FakeOrderDeletionGate : IOrderDeletionGate
 
     public List<Guid> Entered { get; } = [];
 
-    public Task<bool> EnterAsync(Guid orderId, CancellationToken cancellationToken)
+    public Task<bool> EnterAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken)
     {
         Entered.Add(orderId);
         return Task.FromResult(Deleted.Contains(orderId));

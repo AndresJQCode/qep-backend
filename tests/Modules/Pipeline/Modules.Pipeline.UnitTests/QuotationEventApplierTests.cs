@@ -833,15 +833,4 @@ public sealed class QuotationEventApplierTests
         Assert.Equal(bed.Pipeline.WonStage.Id, Assert.Single(bed.Deals.Items).StageId);
         Assert.Equal([orderId], bed.Gate.Entered);
     }
-
-    [Fact]
-    public async Task ADeletedOrderEntersTheGate()
-    {
-        var bed = new ApplierBed();
-        var orderId = Guid.CreateVersion7();
-
-        await bed.Applier.ApplyOrderDeletedAsync(new OrderDeletedFact(bed.TenantId, orderId, null), Later, Ct);
-
-        Assert.Equal([orderId], bed.Gate.Entered);
-    }
 }

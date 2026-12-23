@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Customers.Application;
 using Modules.Pipeline.Application;
 using Modules.Pipeline.Domain;
+using Modules.Pipeline.Infrastructure.Persistence;
 using Npgsql;
 using static Modules.Pipeline.IntegrationTests.PipelineApiHarness;
 
@@ -97,12 +98,14 @@ public sealed class CustomerMergeAcrossModulesApiTests
         Guid triage;
         using (var scope = factory.Services.CreateScope())
         {
+            await using var transaction = await scope.ServiceProvider.GetRequiredService<PipelineDbContext>().Database.BeginTransactionAsync(Ct);
             Assert.True(await scope.ServiceProvider.GetRequiredService<QuotationEventApplier>().ApplyOrderCreatedAsync(
                 new OrderFact(tenantId, order, "PED-0042", customerId, advisor, 750m, "COP", "Manual", null), now, Ct));
             var decision = TriageDecision.Dismissed(tenantId, conversation, customerId, Guid.CreateVersion7(), now, DealActor.ForSystem, now);
             scope.ServiceProvider.GetRequiredService<ITriageDecisionRepository>().Add(decision);
             triage = decision.Id;
             await scope.ServiceProvider.GetRequiredService<IPipelineUnitOfWork>().SaveChangesAsync(Ct);
+            await transaction.CommitAsync(Ct);
         }
 
         var footprint = new Footprint(tenantId, quotation, order, Guid.CreateVersion7(), await DealOfAsync(connectionString, tenantId, quotation),

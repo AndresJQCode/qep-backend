@@ -12,8 +12,16 @@ namespace Modules.Pipeline.Infrastructure.Persistence;
 /// </summary>
 internal sealed class OrderDeletionGate(PipelineDbContext dbContext) : IOrderDeletionGate
 {
-    public async Task<bool> EnterAsync(Guid orderId, CancellationToken cancellationToken)
+    public async Task<bool> EnterAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken)
     {
+        // Sin transacción el candado se soltaría al terminar su sentencia y no ordenaría nada.
+        if (dbContext.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("IOrderDeletionGate.EnterAsync exige una transacción en curso.");
+        }
+
+        // El tenantId como lo serializa el publicador en el payload: formato «D» en minúsculas.
+        var tenant = tenantId.ToString("D");
         // El mismo formato con el que QuotationLifecycleEventPublisher escribe correlation_id.
         var key = orderId.ToString("D");
         await dbContext.Database.ExecuteSqlAsync(
@@ -23,7 +31,8 @@ internal sealed class OrderDeletionGate(PipelineDbContext dbContext) : IOrderDel
                 $"""
                 SELECT EXISTS (
                     SELECT 1 FROM platform.outbox_messages
-                    WHERE correlation_id = {key} AND event_name = {QuotationEventsProcessor.OrderDeletedEvent}) AS "Value"
+                    WHERE correlation_id = {key} AND event_name = {QuotationEventsProcessor.OrderDeletedEvent}
+                        AND payload->>'tenantId' = {tenant}) AS "Value"
                 """)
             .SingleAsync(cancellationToken);
     }
