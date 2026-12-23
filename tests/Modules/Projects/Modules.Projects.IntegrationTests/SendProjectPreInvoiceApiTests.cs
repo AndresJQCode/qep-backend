@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Modules.Notifications.Application;
 using Modules.Projects.Application;
 using Modules.Quotations.Domain;
@@ -410,6 +411,78 @@ public sealed partial class SendProjectPreInvoiceApiTests
         Assert.Equal(HttpStatusCode.PreconditionRequired, missing.StatusCode);
         Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
         Assert.Empty(email.Attempts);
+    }
+
+    private static async Task<IReadOnlyList<string>> TextsAsync(QepApiFactory factory, string sql)
+    {
+        var connectionString = factory.Services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>()
+            .GetSection("ConnectionStrings")["QepDatabase"]!;
+        await using var connection = new Npgsql.NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = new Npgsql.NpgsqlCommand(sql, connection);
+        await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
+        var rows = new List<string>();
+        while (await reader.ReadAsync(TestContext.Current.CancellationToken))
+        {
+            rows.Add(reader.GetString(0));
+        }
+
+        return rows;
+    }
+
+    // CA-5: el token sólo está en el correo. Con todo el log en Trace y capturado, tras un envío aceptado y uno rechazado ninguno de los dos
+    // aparece en un log, en la respuesta, en el outbox, en la auditoría, en los fallos de petición ni en las filas.
+    [Fact]
+    public async Task TheTokenIsNowhereButInTheEmail()
+    {
+        var email = new RecordingEmailChannel();
+        var logs = new CapturingLoggerProvider();
+        var (database, factory) = await OpenAsync(
+            configureServices: services =>
+            {
+                services.RemoveAll<IEmailChannel>();
+                services.AddSingleton<IEmailChannel>(email);
+                services.AddSingleton<ILoggerProvider>(logs);
+            },
+            configureHost: builder =>
+            {
+                builder.UseSetting("Projects:PreInvoices:PublicLinks", "true");
+                builder.UseSetting("Logging:LogLevel:Default", "Trace");
+                builder.UseSetting("Logging:LogLevel:Microsoft.AspNetCore", "Trace");
+            });
+        await using var _ = database;
+        using var __ = factory;
+        using var marked = await MarkAdvanceAsync(factory);
+        using var accepted = await PostSendAsync(marked, marked.Charge, Note);
+        var sent = await JsonOfAsync(accepted);
+        email.FailFor(CustomerEmail);
+        using var rejected = await PostSendAsync(marked, sent, Note);
+        Assert.Equal(HttpStatusCode.BadGateway, rejected.StatusCode);
+        var tokens = email.Attempts.Select(TokenOf).ToList();
+        Assert.Equal(2, tokens.Distinct().Count());
+
+        var texts = new List<string>(logs.Entries) { await BodyAsync(accepted), await BodyAsync(rejected) };
+        Assert.NotEmpty(logs.Entries);
+        var rows = new Dictionary<string, IReadOnlyList<string>>
+        {
+            ["outbox"] = await TextsAsync(factory, "SELECT m::text FROM platform.outbox_messages m"),
+            ["audit"] = await TextsAsync(factory, "SELECT e::text FROM audit.entries e"),
+            ["failures"] = await TextsAsync(factory, "SELECT f::text FROM platform.request_failures f"),
+            ["charge"] = await TextsAsync(factory, "SELECT c::text FROM projects.project_charges c"),
+            ["preInvoice"] = await TextsAsync(factory, "SELECT p::text FROM projects.project_pre_invoices p"),
+            ["link"] = await TextsAsync(factory, "SELECT l::text FROM projects.project_pre_invoice_links l"),
+        };
+        Assert.NotEmpty(rows["audit"]);
+        Assert.NotEmpty(rows["link"]);
+        foreach (var token in tokens)
+        {
+            Assert.DoesNotContain(texts, text => text.Contains(token, StringComparison.Ordinal));
+            Assert.All(rows.Values, table => Assert.DoesNotContain(table, row => row.Contains(token, StringComparison.Ordinal)));
+        }
+
+        // La nota va en el correo y en ningún otro lado.
+        Assert.DoesNotContain(logs.Entries, entry => entry.Contains(Note, StringComparison.Ordinal));
+        Assert.DoesNotContain(rows["audit"], row => row.Contains(Note, StringComparison.Ordinal));
     }
 
     [Fact]
