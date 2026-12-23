@@ -57,8 +57,6 @@ public sealed class ProjectChargeDraftWriter(
 
     private static readonly string[] DeletedFields = ["number", "status"];
 
-    private static readonly string[] PreInvoiceGeneratedFields = ["number", "status", "billingAccount"];
-
     /// <summary>Reemplaza las horas desmarcadas. Un id que no es del borrador es 404 <c>time_entry.not_found</c> y no cambia nada; la misma lista
     /// no sube la versión ni audita.</summary>
     internal async Task SetLinesAsync(
@@ -126,19 +124,8 @@ public sealed class ProjectChargeDraftWriter(
 
         // La prefactura (tarjeta 658) pide su número dentro de una transacción: si el guardado falla, el número vuelve.
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
-        if (await preInvoices.GenerateIfRequiredAsync(
-                tenantId, project.QuotationId is not null, view.Issuer, charge, now, cancellationToken) is { } preInvoice)
-        {
-            auditPublisher.Publish(
-                tenantId,
-                executionContext.SubjectId,
-                ProjectsAuditActions.PreInvoiceGenerated,
-                ProjectsAuditActions.Resources.PreInvoice,
-                preInvoice.Id.ToString(),
-                "success",
-                PreInvoiceGeneratedFields,
-                now);
-        }
+        await preInvoices.GenerateIfRequiredAsync(
+            tenantId, project.QuotationId is not null, view.Issuer, charge, now, cancellationToken);
 
         await SaveAsync(tenantId, charge, ProjectsAuditActions.ChargeConfirmed, ConfirmedFields, now, cancellationToken);
         await transaction.CommitAsync(cancellationToken);

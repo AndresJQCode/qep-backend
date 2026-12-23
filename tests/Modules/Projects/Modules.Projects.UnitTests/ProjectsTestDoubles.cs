@@ -1005,8 +1005,15 @@ internal static class TestChargeComposer
         new(charges, members, DraftReader(entries, plans, companies, settings, charges), PreInvoices(settings));
 
     public static ProjectPreInvoiceGenerator PreInvoices(
-        IProjectBillingSettingsRepository? settings = null, IProjectPreInvoiceNumberGenerator? numbers = null) =>
-        new(settings ?? new FakeProjectBillingSettingsRepository(), numbers ?? new FakeProjectPreInvoiceNumberGenerator());
+        IProjectBillingSettingsRepository? settings = null,
+        IProjectPreInvoiceNumberGenerator? numbers = null,
+        IProjectsAuditPublisher? audit = null,
+        IExecutionContext? context = null) =>
+        new(
+            settings ?? new FakeProjectBillingSettingsRepository(),
+            numbers ?? new FakeProjectPreInvoiceNumberGenerator(),
+            audit ?? new FakeProjectsAuditPublisher(),
+            context ?? new FakeExecutionContext(Guid.Empty, []));
 
     public static ProjectChargeDraftReader DraftReader(
         ITimeEntryRepository? entries = null,

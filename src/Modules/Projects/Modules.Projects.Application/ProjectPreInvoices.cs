@@ -6,20 +6,73 @@ using Modules.Tenancy.Application;
 namespace Modules.Projects.Application;
 
 /// <summary>
-/// El único sitio que lee la opción de prefactura y la cuenta, pide el número y genera (spec 2026-12-23, tarjeta 658). Lo usan los caminos que
+/// El único sitio que lee la opción de prefactura y la cuenta, pide el número, genera y audita la generación (spec 2026-12-23, tarjeta 658). Lo usan los caminos que
 /// dejan un cobro listo (marcar un hito o el soporte, el proceso por fecha y confirmar un borrador de horas) y el <c>POST …/pre-invoice</c>.
 /// <b>Todo va con la transacción del cobro ya abierta</b>: el número es el consecutivo de la empresa en su propia serie y, si algo falla, vuelve.
 /// Quien además toma el contador de cobros lo toma <b>primero</b>.
 /// </summary>
 public sealed class ProjectPreInvoiceGenerator(
-    IProjectBillingSettingsRepository settings, IProjectPreInvoiceNumberGenerator numbers)
+    IProjectBillingSettingsRepository settings,
+    IProjectPreInvoiceNumberGenerator numbers,
+    IProjectsAuditPublisher auditPublisher,
+    IExecutionContext executionContext)
 {
+    // Los nombres de los campos, nunca sus valores: la cuenta no viaja a la auditoría.
+    private static readonly string[] GeneratedFields = ["number", "status", "billingAccount"];
+
     /// <summary>La opción viva: apagada en un proyecto sin ajustes.</summary>
     internal async Task<bool> IsRequiredAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
         (await settings.FindAsync(tenantId, projectId, cancellationToken))?.PreInvoiceEnabled ?? false;
 
-    /// <summary>La prefactura de un cobro que acaba de quedar listo. Con la opción apagada no pide número y devuelve <c>null</c>.</summary>
-    internal async Task<ProjectPreInvoice?> GenerateIfRequiredAsync(
+    /// <summary>La prefactura, con su auditoría, de un cobro que una persona acaba de dejar listo. Con la opción apagada no pide número ni hace
+    /// nada.</summary>
+    internal async Task GenerateIfRequiredAsync(
+        Guid tenantId,
+        bool quoted,
+        ProjectsBillingIssuer? issuer,
+        ProjectCharge charge,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (await CreateIfRequiredAsync(tenantId, quoted, issuer, charge, now, cancellationToken) is { } preInvoice)
+        {
+            Publish(tenantId, preInvoice, now);
+        }
+    }
+
+    /// <summary>Lo mismo sin ninguna persona detrás (el proceso de los hitos por fecha): se audita como el sistema.</summary>
+    internal async Task GenerateIfRequiredAsSystemAsync(
+        Guid tenantId,
+        bool quoted,
+        ProjectsBillingIssuer? issuer,
+        ProjectCharge charge,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (await CreateIfRequiredAsync(tenantId, quoted, issuer, charge, now, cancellationToken) is { } preInvoice)
+        {
+            auditPublisher.PublishSystem(
+                tenantId, ProjectsAuditActions.PreInvoiceGenerated, ProjectsAuditActions.Resources.PreInvoice, preInvoice.Id.ToString(),
+                GeneratedFields, now);
+        }
+    }
+
+    /// <summary>La que pide una persona (<c>POST …/pre-invoice</c>): aquí el número se pide siempre y el agregado decide si se puede (opción
+    /// apagada, cobro sin confirmar, ya hay una vigente). Si rechaza, la transacción se deshace y el número vuelve.</summary>
+    internal async Task GenerateOnDemandAsync(
+        Guid tenantId,
+        bool quoted,
+        ProjectsBillingIssuer? issuer,
+        ProjectCharge charge,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(charge);
+        var stored = await settings.FindAsync(tenantId, charge.ProjectId, cancellationToken);
+        Publish(tenantId, await GenerateAsync(tenantId, quoted, issuer, stored, charge, now, cancellationToken), now);
+    }
+
+    private async Task<ProjectPreInvoice?> CreateIfRequiredAsync(
         Guid tenantId,
         bool quoted,
         ProjectsBillingIssuer? issuer,
@@ -34,20 +87,16 @@ public sealed class ProjectPreInvoiceGenerator(
             : null;
     }
 
-    /// <summary>La que pide una persona (<c>POST …/pre-invoice</c>): aquí el número se pide siempre y el agregado decide si se puede (opción
-    /// apagada, cobro sin confirmar, ya hay una vigente). Si rechaza, la transacción se deshace y el número vuelve.</summary>
-    internal async Task<ProjectPreInvoice> GenerateOnDemandAsync(
-        Guid tenantId,
-        bool quoted,
-        ProjectsBillingIssuer? issuer,
-        ProjectCharge charge,
-        DateTimeOffset now,
-        CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(charge);
-        var stored = await settings.FindAsync(tenantId, charge.ProjectId, cancellationToken);
-        return await GenerateAsync(tenantId, quoted, issuer, stored, charge, now, cancellationToken);
-    }
+    private void Publish(Guid tenantId, ProjectPreInvoice preInvoice, DateTimeOffset now) =>
+        auditPublisher.Publish(
+            tenantId,
+            executionContext.SubjectId,
+            ProjectsAuditActions.PreInvoiceGenerated,
+            ProjectsAuditActions.Resources.PreInvoice,
+            preInvoice.Id.ToString(),
+            "success",
+            GeneratedFields,
+            now);
 
     private async Task<ProjectPreInvoice> GenerateAsync(
         Guid tenantId,

@@ -205,8 +205,6 @@ public sealed class ProjectChargeWriter(
     private static readonly string[] PaymentFields = ["status", "paidOn", "paymentNote"];
 
     // La prefactura (tarjeta 658): ni la cuenta, ni el comentario, ni el motivo viajan a la auditoría.
-    private static readonly string[] PreInvoiceGeneratedFields = ["number", "status", "billingAccount"];
-
     private static readonly string[] PreInvoiceRespondedFields = ["status", "respondedAt", "respondedBy", "comment"];
 
     private static readonly string[] PreInvoiceVoidedFields = ["status", "voidReason", "voidedAt"];
@@ -225,7 +223,8 @@ public sealed class ProjectChargeWriter(
             charge => charge.Id.ToString(),
             CreatedFields,
             cancellationToken,
-            (charge, now) => GeneratePreInvoiceForAsync(tenantId, project, target.Issuer, charge, now, cancellationToken));
+            (charge, now) => preInvoices.GenerateIfRequiredAsync(
+                tenantId, project.QuotationId is not null, target.Issuer, charge, now, cancellationToken));
 
     /// <summary>
     /// Crea el borrador por horas (tarjeta 650) con el mismo orden de candado que marcar: transacción, consecutivo y, ya con el candado, la lectura
@@ -488,34 +487,10 @@ public sealed class ProjectChargeWriter(
                     tenantId, due.ProjectId, due.ProjectName, milestoneId, target.Concept, created.Id, due.DueOn, now);
             },
             cancellationToken,
-            async created =>
-            {
-                // Un proyecto con hito por fecha nació de una cotización.
-                if (await preInvoices.GenerateIfRequiredAsync(
-                        tenantId, quoted: true, target.Issuer, created, now, cancellationToken) is { } preInvoice)
-                {
-                    auditPublisher.PublishSystem(
-                        tenantId, ProjectsAuditActions.PreInvoiceGenerated, ProjectsAuditActions.Resources.PreInvoice,
-                        preInvoice.Id.ToString(), PreInvoiceGeneratedFields, now);
-                }
-            });
+            // Un proyecto con hito por fecha nació de una cotización.
+            created => preInvoices.GenerateIfRequiredAsSystemAsync(
+                tenantId, quoted: true, target.Issuer, created, now, cancellationToken));
         return charge is not null;
-    }
-
-    /// <summary>La prefactura de un cobro que una persona acaba de marcar, con su auditoría, si el proyecto la pide.</summary>
-    private async Task GeneratePreInvoiceForAsync(
-        Guid tenantId,
-        Project project,
-        ProjectsBillingIssuer? issuer,
-        ProjectCharge charge,
-        DateTimeOffset now,
-        CancellationToken cancellationToken)
-    {
-        if (await preInvoices.GenerateIfRequiredAsync(
-                tenantId, project.QuotationId is not null, issuer, charge, now, cancellationToken) is { } preInvoice)
-        {
-            PublishPreInvoice(tenantId, ProjectsAuditActions.PreInvoiceGenerated, preInvoice, PreInvoiceGeneratedFields, now);
-        }
     }
 
     private void PublishPreInvoice(
@@ -574,9 +549,8 @@ public sealed class ProjectChargeWriter(
         var now = clock.UtcNow;
         await using (var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken))
         {
-            var preInvoice = await preInvoices.GenerateOnDemandAsync(
+            await preInvoices.GenerateOnDemandAsync(
                 tenantId, project.QuotationId is not null, issuer, charge, now, cancellationToken);
-            PublishPreInvoice(tenantId, ProjectsAuditActions.PreInvoiceGenerated, preInvoice, PreInvoiceGeneratedFields, now);
             await unitOfWork.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }

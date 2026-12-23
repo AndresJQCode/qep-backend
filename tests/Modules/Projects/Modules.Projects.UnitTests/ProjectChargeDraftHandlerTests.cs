@@ -31,7 +31,7 @@ public sealed class ProjectChargeDraftHandlerTests
         var planReader = new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP"));
         var companies = new FakeProjectsCompanyLookup();
         var reader = TestChargeComposer.DraftReader(_entries, _plans, companies, _settings, _charges);
-        var preInvoices = TestChargeComposer.PreInvoices(_settings);
+        var preInvoices = TestChargeComposer.PreInvoices(_settings, audit: _audit, context: context);
         var composer = new ProjectChargeComposer(_charges, members, reader, preInvoices);
         return new(
             context,
