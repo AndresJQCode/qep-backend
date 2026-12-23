@@ -69,6 +69,9 @@ public interface IProjectsUnitOfWork
 {
     Task SaveChangesAsync(CancellationToken cancellationToken);
 
+    /// <summary>Suelta todo lo rastreado sin guardar, para releer lo que otra petición escribió (tarjeta 659).</summary>
+    void DiscardPendingChanges();
+
     /// <summary>Copia de <c>ISuppliersUnitOfWork.BeginTransactionAsync</c>: soltarla sin <c>CommitAsync</c> deshace todo.</summary>
     Task<IProjectsTransaction> BeginTransactionAsync(CancellationToken cancellationToken);
 }
@@ -326,7 +329,11 @@ public interface IProjectsQuotationSource
 
 /// <summary>Lo que Proyectos lee de un cliente. El adaptador vive en Bootstrapper (Projects.Application no ve Customers) y no decide
 /// nada: que un inactivo cuente como no encontrado lo decide el caso de uso. Un fusionado llega inactivo (<c>Customer.ApplyMergedInto</c>).</summary>
-public sealed record ProjectsCustomerFacts(Guid Id, string Name, bool IsActive);
+public sealed record ProjectsCustomerFacts(Guid Id, string Name, bool IsActive, string? Email)
+{
+    /// <summary>El correo al que se le puede escribir: <c>null</c> si la ficha lo tiene vacío o en blanco (tarjeta 659).</summary>
+    public string? DeliveryEmail => string.IsNullOrWhiteSpace(Email) ? null : Email;
+}
 
 public interface IProjectsCustomerLookup
 {

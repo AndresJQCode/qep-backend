@@ -129,6 +129,9 @@ internal static class ProjectsRegistration
         services.AddScoped<
             ICommandHandler<Modules.Projects.Application.VoidProjectPreInvoiceCommand, Modules.Projects.Application.ProjectChargeDto>,
             Modules.Projects.Application.VoidProjectPreInvoiceHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.SendProjectPreInvoiceCommand, Modules.Projects.Application.ProjectChargeDto>,
+            Modules.Projects.Application.SendProjectPreInvoiceHandler>();
         // Spec 2026-12-22 (tarjeta 635): la factura hecha por fuera y el pago de un cobro, con el mismo escritor que anular.
         services.AddScoped<
             ICommandHandler<Modules.Projects.Application.SetProjectChargeInvoiceCommand, Modules.Projects.Application.ProjectChargeDto>,
@@ -153,6 +156,7 @@ internal static class ProjectsRegistration
         services.AddScoped<Modules.Projects.Application.ProjectChargeComposer>();
         services.AddScoped<Modules.Projects.Application.ProjectChargeWriter>();
         services.AddScoped<Modules.Projects.Application.ProjectPreInvoiceGenerator>();
+        services.AddScoped<Modules.Projects.Application.ProjectPreInvoiceSender>();
         services.AddScoped<
             IQueryHandler<Modules.Projects.Application.ListProjectMembersQuery, IReadOnlyList<Modules.Projects.Application.ProjectMemberDto>>,
             Modules.Projects.Application.ListProjectMembersHandler>();

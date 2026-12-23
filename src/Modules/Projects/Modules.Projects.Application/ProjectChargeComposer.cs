@@ -130,7 +130,7 @@ public sealed class ProjectChargeComposer(
             ? new ProjectPreInvoiceDto(
                 preInvoice.Number,
                 preInvoice.Status.ToString(),
-                SentAt: null,
+                preInvoice.SentAt,
                 preInvoice.RespondedAt,
                 preInvoice.RespondedBy?.ToString(),
                 preInvoice.Comment,

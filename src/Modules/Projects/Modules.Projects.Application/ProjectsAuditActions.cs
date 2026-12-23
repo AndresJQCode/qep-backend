@@ -89,6 +89,13 @@ internal static class ProjectsAuditActions
 
     public const string PreInvoiceVoided = "projects.pre_invoice.voided";
 
+    // El envío por correo (tarjeta 659): el primero, un reenvío y el que el proveedor rechazó.
+    public const string PreInvoiceSent = "projects.pre_invoice.sent";
+
+    public const string PreInvoiceResent = "projects.pre_invoice.resent";
+
+    public const string PreInvoiceSendFailed = "projects.pre_invoice.send_failed";
+
     public static class Resources
     {
         // La lista de roles es un solo recurso por tenant: el resourceId es el tenant.
