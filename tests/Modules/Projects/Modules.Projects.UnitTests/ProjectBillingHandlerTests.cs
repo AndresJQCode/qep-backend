@@ -438,7 +438,7 @@ public sealed class ProjectBillingHandlerTests
         Assert.Equal("Paid", paid.Charges.Single(listed => listed.Id == advance.Id).Status);
         Assert.Equal("Invoiced", paid.Charges.Single(listed => listed.Id == delivery.Id).Status);
 
-        advance.RemovePayment(at.AddMinutes(1));
+        advance.RemovePayment(advanceInUse: false, at.AddMinutes(1));
         var unpaid = await BillingOfAsync(project);
 
         Assert.Equal(0m, unpaid.Totals.Paid);

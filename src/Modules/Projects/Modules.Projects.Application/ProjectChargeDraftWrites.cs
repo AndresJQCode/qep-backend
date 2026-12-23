@@ -92,7 +92,8 @@ public sealed class ProjectChargeDraftWriter(
         var company = view.Company ?? throw ProjectWriteRules.ChargeCompanyRequired();
 
         var now = clock.UtcNow;
-        var lines = charge.Confirm(view.Draft, new ProjectChargeIssuer(company.Id, company.Name, company.ChargesVat), now);
+        var lines = charge.Confirm(
+            view.Draft, new ProjectChargeIssuer(company.Id, company.Name, company.ChargesVat), advanceChargeId: null, now);
         charges.AddLines(lines);
         var included = lines.Select(line => line.TimeEntryId).ToHashSet();
         foreach (var entry in entries)

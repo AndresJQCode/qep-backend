@@ -534,7 +534,7 @@ public sealed class ProjectChargeWriter(
     internal Task<ProjectChargeDto> RemovePaymentAsync(ProjectChargeReference reference, CancellationToken cancellationToken) =>
         ChangeChargeAsync(
             reference,
-            (charge, now) => charge.RemovePayment(now),
+            (charge, now) => charge.RemovePayment(advanceInUse: false, now),
             ProjectsAuditActions.ChargePaymentRemoved,
             PaymentFields,
             cancellationToken);

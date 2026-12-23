@@ -27,6 +27,10 @@ public sealed class ProjectChargeConfirmationTests
             Guid.CreateVersion7(), Guid.CreateVersion7(), 3, "Talleres", Discovery, member ?? Walter, PeriodFrom, minutes, Consulting);
 
     private static ProjectChargeDraft Compute(ProjectCharge charge, decimal billed, params ClaimedHour[] hours) =>
+        Compute(charge, billed, advanceAvailable: 0m, hours);
+
+    private static ProjectChargeDraft Compute(
+        ProjectCharge charge, decimal billed, decimal advanceAvailable, params ClaimedHour[] hours) =>
         ChargeDraftCalculator.Compute(
             hours,
             charge.ExcludedEntryIds.ToHashSet(),
@@ -41,7 +45,7 @@ public sealed class ProjectChargeConfirmationTests
             true,
             PeriodFrom,
             [new ChargePhaseInput(Discovery, "Descubrimiento", 1_000_000m, billed)],
-            0m);
+            advanceAvailable);
 
     [Fact]
     public void ConfirmingFreezesAmountsCompanyAndPhasesAndReturnsOnlyTheIncludedLines()
@@ -52,7 +56,7 @@ public sealed class ProjectChargeConfirmationTests
         charge.ExcludeEntries([excluded.EntryId], Now.AddMinutes(1));
         var version = charge.Version;
 
-        var lines = charge.Confirm(Compute(charge, 0m, kept, excluded), Issuer, Now.AddHours(1));
+        var lines = charge.Confirm(Compute(charge, 0m, kept, excluded), Issuer, advanceChargeId: null, Now.AddHours(1));
 
         Assert.Equal(ProjectChargeStatus.Confirmed, charge.Status);
         Assert.Equal(version + 1, charge.Version);
@@ -91,7 +95,7 @@ public sealed class ProjectChargeConfirmationTests
         {
             var version = charge.Version;
 
-            var error = Assert.Throws<ProjectsDomainException>(() => charge.Confirm(draft, Issuer, Now.AddHours(1)));
+            var error = Assert.Throws<ProjectsDomainException>(() => charge.Confirm(draft, Issuer, advanceChargeId: null, Now.AddHours(1)));
 
             Assert.Equal("projects.charge.empty", error.Code);
             Assert.Equal((ProjectChargeStatus.Draft, version, 0m), (charge.Status, charge.Version, charge.Base));
@@ -122,7 +126,7 @@ public sealed class ProjectChargeConfirmationTests
             Assert.Throws<ProjectsDomainException>(() => charge.ExcludeEntries([Guid.CreateVersion7()], Now.AddHours(1))).Code);
         Assert.Equal(
             "projects.charge.not_draft",
-            Assert.Throws<ProjectsDomainException>(() => charge.Confirm(draft, Issuer, Now.AddHours(1))).Code);
+            Assert.Throws<ProjectsDomainException>(() => charge.Confirm(draft, Issuer, advanceChargeId: null, Now.AddHours(1))).Code);
         Assert.Equal((status, version), (charge.Status, charge.Version));
     }
 
@@ -142,10 +146,34 @@ public sealed class ProjectChargeConfirmationTests
     {
         var charge = Draft();
 
-        charge.Confirm(Compute(charge, 900_000m, Hour(90)), Issuer, Now.AddHours(1));
+        charge.Confirm(Compute(charge, 900_000m, Hour(90)), Issuer, advanceChargeId: null, Now.AddHours(1));
 
         Assert.Equal(ProjectChargeStatus.Confirmed, charge.Status);
         Assert.True(Assert.Single(charge.Phases!).OverEstimate);
+    }
+
+    // Tarjeta 655: confirmar congela lo que se descontó y de qué anticipo salió; anular lo conserva como historial.
+    [Fact]
+    public void ConfirmingFreezesTheAdvance()
+    {
+        var advance = Guid.Parse("01900000-0000-7000-8000-0000000000f1");
+        var charge = Draft();
+
+        charge.Confirm(Compute(charge, 0m, 100_000m, Hour(90)), Issuer, advance, Now.AddHours(1));
+
+        Assert.Equal((100_000m, 42_500m, 8_075m), (charge.AdvanceApplied, charge.Base, charge.TaxAmount));
+        Assert.Equal(advance, charge.AdvanceChargeId);
+        charge.Void("Se marcó por error", Now.AddHours(2));
+        Assert.Equal((100_000m, advance), (charge.AdvanceApplied, charge.AdvanceChargeId!.Value));
+
+        var untouched = Draft();
+        untouched.Confirm(Compute(untouched, 0m, 0m, Hour(90)), Issuer, advance, Now.AddHours(1));
+        Assert.Equal((0m, (Guid?)null), (untouched.AdvanceApplied, untouched.AdvanceChargeId));
+
+        var unnamed = Draft();
+        Assert.Throws<ArgumentException>(
+            () => unnamed.Confirm(Compute(unnamed, 0m, 100_000m, Hour(90)), Issuer, advanceChargeId: null, Now.AddHours(1)));
+        Assert.Equal((ProjectChargeStatus.Draft, 1L, 0m), (unnamed.Status, unnamed.Version, unnamed.Base));
     }
 
     [Fact]
