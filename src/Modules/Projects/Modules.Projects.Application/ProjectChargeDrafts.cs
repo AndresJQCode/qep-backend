@@ -134,12 +134,23 @@ public sealed class ProjectChargeDetailComposer(
             epics = phases.Where(phase => phase.EpicId is not null).ToDictionary(phase => phase.EpicId!.Value, phase => phase.Name!);
         }
 
+        // En un borrador, los fondos con que se calculó; en los demás, los de hoy sin este cobro, que descontó lo congelado.
+        var funds = view?.Advance;
+        ProjectsBillingPlan? plan = null;
+        if (view is null)
+        {
+            plan = await planReader.ReadAsync(tenantId, project, cancellationToken);
+            funds = ProjectChargeDraftReader.AdvanceFundsOf(plan, set.Charges, charge.Id);
+        }
+
+        var advance = ProjectAdvanceDto.Of(
+            funds, view?.Draft.AdvanceApplied ?? charge.AdvanceApplied, charge.Status == ProjectChargeStatus.Voided);
+
         if (draft is null)
         {
-            var plan = await planReader.ReadAsync(tenantId, project, cancellationToken);
             var settings = await settingsRepository.FindAsync(tenantId, project.Id, cancellationToken);
-            company = (await ProjectBillingIssuerFacts.FindAsync(companies, tenantId, project, plan, settings, cancellationToken)).Company;
-            return new ProjectChargeDetailDto(dto, charge.Currency, company, [], [], [], []);
+            company = (await ProjectBillingIssuerFacts.FindAsync(companies, tenantId, project, plan!, settings, cancellationToken)).Company;
+            return new ProjectChargeDetailDto(dto, charge.Currency, company, [], [], [], [], advance);
         }
 
         var names = await members.FindNamesAsync(
@@ -187,7 +198,8 @@ public sealed class ProjectChargeDetailComposer(
                     hour.Reason.ToString()))],
             [.. draft.Phases.Select(phase => new ProjectChargePhaseDto(
                 phase.EpicId, phase.Name, phase.Estimated, phase.Billed, phase.ThisCharge, phase.Percent, phase.OverEstimate))],
-            [.. draft.Taxes.Select(tax => new ProjectChargeTaxDto(tax.TaxPercentage, tax.Base, tax.TaxAmount))]);
+            [.. draft.Taxes.Select(tax => new ProjectChargeTaxDto(tax.TaxPercentage, tax.Base, tax.TaxAmount))],
+            advance);
     }
 
     private async Task<ProjectChargeDraft> FrozenAsync(
