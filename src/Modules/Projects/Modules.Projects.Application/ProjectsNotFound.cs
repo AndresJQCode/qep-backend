@@ -1,4 +1,5 @@
 using BuildingBlocks.Application;
+using Modules.Projects.Domain;
 
 namespace Modules.Projects.Application;
 
@@ -32,6 +33,9 @@ internal static class ProjectsNotFound
 
     public static ResourceNotFoundException Charge(Guid id) =>
         new("projects.charge.not_found", $"The charge '{id}' does not exist in the project.");
+
+    public static ResourceNotFoundException PreInvoice(Guid chargeId) =>
+        new(ProjectsErrorCodes.PreInvoiceNotFound, $"The charge '{chargeId}' has no pre-invoice.");
 
     public static ResourceNotFoundException Quotation(Guid id) =>
         new("projects.quotation.not_found", $"The quotation '{id}' does not exist.");

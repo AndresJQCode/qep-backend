@@ -98,6 +98,11 @@ internal sealed class FakeProjectsUnitOfWork : IProjectsUnitOfWork
         return Task.CompletedTask;
     }
 
+    /// <summary>Los dobles no rastrean nada: soltar lo pendiente no tiene qué soltar.</summary>
+    public void DiscardPendingChanges()
+    {
+    }
+
     public Task<IProjectsTransaction> BeginTransactionAsync(CancellationToken cancellationToken)
     {
         TransactionsBegun++;
@@ -629,6 +634,50 @@ internal sealed class FakeProjectsCustomerLookup : IProjectsCustomerLookup
         Task.FromResult(Customers.GetValueOrDefault(customerId));
 }
 
+/// <summary>El correo de la prefactura es un borde: anota lo que se le pidió mandar.</summary>
+internal sealed class FakeProjectPreInvoiceEmail : IProjectPreInvoiceEmail
+{
+    public List<ProjectPreInvoiceEmail> Sent { get; } = [];
+
+    public Task<ProjectPreInvoiceEmailResult> SendAsync(ProjectPreInvoiceEmail email, CancellationToken cancellationToken)
+    {
+        Sent.Add(email);
+        return Task.FromResult(ProjectPreInvoiceEmailResult.Sent);
+    }
+}
+
+internal sealed class FakeProjectPreInvoiceUrls : IProjectPreInvoiceUrls
+{
+    public Uri? Compose(string tenantSlug, Func<string> newToken) => new($"https://app.example.com/prefactura/{tenantSlug}#token={newToken()}");
+}
+
+internal sealed class FakeProjectPreInvoiceLinkRepository : IProjectPreInvoiceLinkRepository
+{
+    public List<ProjectPreInvoiceLink> Added { get; } = [];
+
+    public void Add(ProjectPreInvoiceLink link) => Added.Add(link);
+}
+
+/// <summary>Lo que Tenancy dice de la empresa, fijo: es el borde hacia otro módulo.</summary>
+internal sealed class FakeProjectsTenantDirectory : ITenantDirectory
+{
+    public Task<string?> GetSlugAsync(TenantId tenantId, CancellationToken cancellationToken) => Task.FromResult<string?>("acme");
+
+    public Task<string?> GetDisplayNameAsync(TenantId tenantId, CancellationToken cancellationToken) => Task.FromResult<string?>("Acme");
+
+    public Task<string?> GetTimeZoneAsync(TenantId tenantId, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
+
+    public Task<string?> GetDefaultCurrencyAsync(TenantId tenantId, CancellationToken cancellationToken) => Task.FromResult<string?>("COP");
+
+    public Task<Guid?> GetLogoFileIdAsync(TenantId tenantId, CancellationToken cancellationToken) => Task.FromResult<Guid?>(null);
+
+    public Task<TenantStatus?> GetStatusAsync(TenantId tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult<TenantStatus?>(null);
+
+    public Task<TenantRegionalSettings?> GetRegionalSettingsAsync(TenantId tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult<TenantRegionalSettings?>(null);
+}
+
 /// <summary>El compositor del tablero con dobles vacíos de tiempo (sin registros ni cronómetro) y sin membresía: lo que las pruebas que sólo
 /// miran otra cosa del tablero necesitan sin repetir el constructor. Las que miran las horas o el cronómetro pasan sus dobles.</summary>
 internal static class TestBoardComposer
@@ -724,6 +773,18 @@ internal sealed class FakeProjectChargeRepository : IProjectChargeRepository
     public Task<ProjectCharge?> FindAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken) =>
         Task.FromResult(Stored.FirstOrDefault(
             charge => charge.TenantId == tenantId && charge.ProjectId == projectId && charge.Id == chargeId));
+
+    public Task<IReadOnlyList<ProjectCharge>> ListMissingPreInvoiceAccountAsync(
+        Guid tenantId, Guid projectId, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<ProjectCharge> rows = Stored
+            .Where(charge => charge.TenantId == tenantId && charge.ProjectId == projectId
+                && charge.Status == ProjectChargeStatus.Confirmed
+                && charge.PreInvoices.Any(preInvoice =>
+                    preInvoice.Status == ProjectPreInvoiceStatus.Generated && preInvoice.BillingAccount is null))
+            .ToList();
+        return Task.FromResult(rows);
+    }
 
     public Task<IReadOnlyList<ProjectCharge>> ListByProjectAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
     {
@@ -837,6 +898,18 @@ internal sealed class FakeProjectChargeNumberGenerator : IProjectChargeNumberGen
     }
 }
 
+/// <summary>El consecutivo de las prefacturas, en memoria, con la misma regla que <see cref="FakeProjectChargeNumberGenerator"/>.</summary>
+internal sealed class FakeProjectPreInvoiceNumberGenerator : IProjectPreInvoiceNumberGenerator
+{
+    private readonly Dictionary<Guid, long> _last = [];
+
+    public Task<long> NextAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        _last[tenantId] = _last.GetValueOrDefault(tenantId) + 1;
+        return Task.FromResult(_last[tenantId]);
+    }
+}
+
 /// <summary>Las exigencias del anticipo quitadas, en memoria (tarjeta 638). La consulta de verdad es SQL y se prueba contra Postgres
 /// (<c>ProjectAdvancePersistenceTests</c>).</summary>
 internal sealed class FakeProjectAdvanceWaiverRepository : IProjectAdvanceWaiverRepository
@@ -929,7 +1002,18 @@ internal static class TestChargeComposer
         IProjectsBillingPlanSource? plans = null,
         IProjectsCompanyLookup? companies = null,
         IProjectBillingSettingsRepository? settings = null) =>
-        new(charges, members, DraftReader(entries, plans, companies, settings, charges));
+        new(charges, members, DraftReader(entries, plans, companies, settings, charges), PreInvoices(settings));
+
+    public static ProjectPreInvoiceGenerator PreInvoices(
+        IProjectBillingSettingsRepository? settings = null,
+        IProjectPreInvoiceNumberGenerator? numbers = null,
+        IProjectsAuditPublisher? audit = null,
+        IExecutionContext? context = null) =>
+        new(
+            settings ?? new FakeProjectBillingSettingsRepository(),
+            numbers ?? new FakeProjectPreInvoiceNumberGenerator(),
+            audit ?? new FakeProjectsAuditPublisher(),
+            context ?? new FakeExecutionContext(Guid.Empty, []));
 
     public static ProjectChargeDraftReader DraftReader(
         ITimeEntryRepository? entries = null,
@@ -982,4 +1066,24 @@ internal sealed class CapturingLogger<T> : Microsoft.Extensions.Logging.ILogger<
         Exception? exception,
         Func<TState, Exception?, string> formatter) =>
         Entries.Add((logLevel, formatter(state, exception)));
+}
+
+/// <summary>La salida a `qcode-pdf`, el borde del PDF de la prefactura: guarda lo que se mandó a imprimir.</summary>
+internal sealed class FakeProjectsPdfGateway : IProjectsPdfGateway
+{
+    public List<ProjectPreInvoicePdfDocument> Documents { get; } = [];
+
+    public Task<byte[]> RenderAsync(
+        string source, object data, string fileName, ProjectsPdfLogo? logo, CancellationToken cancellationToken)
+    {
+        Documents.Add((ProjectPreInvoicePdfDocument)data);
+        return Task.FromResult<byte[]>([0x25, 0x50, 0x44, 0x46]);
+    }
+}
+
+/// <summary>El logo de la empresa visto desde Proyectos: es el borde hacia Tenancy y Storage.</summary>
+internal sealed class FakeProjectsTenantLogo : IProjectsTenantLogo
+{
+    public Task<ProjectsPdfLogo?> FindAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult<ProjectsPdfLogo?>(null);
 }

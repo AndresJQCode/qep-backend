@@ -19,6 +19,10 @@ public enum ProjectChargeAction
     EditLines,
     Confirm,
     Delete,
+    GeneratePreInvoice,
+    SendPreInvoice,
+    RespondPreInvoice,
+    VoidPreInvoice,
 }
 
 /// <summary>Los cobros de un proyecto, del más nuevo al más viejo, en su forma de dominio y como la pantalla los dibuja. Quien lee el plan usa
@@ -41,10 +45,14 @@ public sealed class ProjectChargeSet(IReadOnlyList<ProjectCharge> charges, IRead
 /// <summary>
 /// El cobro tal como la pestaña Cobros lo dibuja, compartido por marcar, anular y leer el plan (calco de <see cref="TimeEntryListComposer"/>):
 /// una consulta de los cobros del proyecto y <b>una</b> llamada a <c>FindNamesAsync</c> con quienes marcaron, sin una consulta por fila. Un
-/// borrador no guarda montos (tarjeta 650): los calcula <see cref="ProjectChargeDraftReader"/>, y hay a lo sumo uno.
+/// borrador no guarda montos (tarjeta 650): los calcula <see cref="ProjectChargeDraftReader"/>, y hay a lo sumo uno. La opción de prefactura
+/// (tarjeta 658) se lee una vez por lista.
 /// </summary>
 public sealed class ProjectChargeComposer(
-    IProjectChargeRepository charges, IProjectsMemberDirectory members, ProjectChargeDraftReader draftReader)
+    IProjectChargeRepository charges,
+    IProjectsMemberDirectory members,
+    ProjectChargeDraftReader draftReader,
+    ProjectPreInvoiceGenerator preInvoices)
 {
     /// <summary>Todos los cobros del proyecto, también los anulados, del más nuevo al más viejo.</summary>
     public async Task<ProjectChargeSet> LoadAsync(Guid tenantId, Project project, CancellationToken cancellationToken)
@@ -76,10 +84,11 @@ public sealed class ProjectChargeComposer(
         var names = await members.FindNamesAsync(
             tenantId, all.Where(charge => charge.CreatedByMemberId is not null).Select(charge => charge.CreatedByMemberId!.Value).Distinct().ToList(),
             cancellationToken);
+        var required = await preInvoices.IsRequiredAsync(tenantId, project.Id, cancellationToken);
         var lookup = new ProjectChargeSet(all, []);
         return new ProjectChargeSet(
             all,
-            [.. all.Select(charge => ToDto(charge, drafts.GetValueOrDefault(charge.Id) ?? AmountsOf(charge), names, ActionsOf(charge, lookup)))]);
+            [.. all.Select(charge => ToDto(charge, drafts.GetValueOrDefault(charge.Id) ?? AmountsOf(charge), names, ActionsOf(charge, lookup, required)))]);
     }
 
     /// <summary>El cobro <paramref name="chargeId"/> ya guardado, con su nombre y sus acciones permitidas.</summary>
@@ -108,6 +117,7 @@ public sealed class ProjectChargeComposer(
             charge.PeriodTo,
             charge.InvoiceNumber is { } number && charge.InvoiceIssuedOn is { } issuedOn ? new ProjectChargeInvoiceDto(number, issuedOn) : null,
             charge.PaidOn is { } paidOn ? new ProjectChargePaymentDto(paidOn, charge.PaymentNote) : null,
+            PreInvoiceOf(charge),
             charge.VoidReason,
             charge.VoidedAt,
             charge.CreatedAt,
@@ -115,12 +125,25 @@ public sealed class ProjectChargeComposer(
             actions,
             charge.Version);
 
+    // La más reciente, también si ya es final; nunca la cuenta de los ajustes: la que se congeló o la que se completó.
+    private static ProjectPreInvoiceDto? PreInvoiceOf(ProjectCharge charge) =>
+        charge.LatestPreInvoice is { } preInvoice
+            ? new ProjectPreInvoiceDto(
+                preInvoice.Number,
+                preInvoice.Status.ToString(),
+                preInvoice.SentAt,
+                preInvoice.RespondedAt,
+                preInvoice.RespondedBy?.ToString(),
+                preInvoice.Comment,
+                ProjectBillingAccountDto.Of(preInvoice.BillingAccount))
+            : null;
+
     /// <summary>Nombra lo que el cobro permite (<c>CanVoid</c>, <c>CanInvoice</c>… de <see cref="ProjectCharge"/>), en el orden de la pantalla:
     /// el estado y el origen de la factura los decide el agregado, no esta clase (tarjeta 687). Uno anulado se vuelve a marcar (<c>Charge</c>, por
     /// la ruta de su hito o del soporte) sólo si además es el más reciente de lo suyo: eso necesita los demás cobros, que el agregado no conoce.
     /// Uno que ya se reemplazó no ofrece nada, ni los cobros que ninguna ruta vuelve a marcar. Quitar el pago de un anticipo que otro cobro
     /// vigente descontó tampoco se ofrece (tarjeta 655), por lo mismo: hacen falta los demás cobros.</summary>
-    private static List<string> ActionsOf(ProjectCharge charge, ProjectChargeSet all)
+    private static List<string> ActionsOf(ProjectCharge charge, ProjectChargeSet all, bool preInvoiceRequired)
     {
         List<string> actions = [];
         if (charge.CanEditLines)
@@ -143,7 +166,27 @@ public sealed class ProjectChargeComposer(
             actions.Add(nameof(ProjectChargeAction.Void));
         }
 
-        if (charge.CanInvoice)
+        if (charge.CanGeneratePreInvoice(preInvoiceRequired))
+        {
+            actions.Add(nameof(ProjectChargeAction.GeneratePreInvoice));
+        }
+
+        if (charge.CanSendPreInvoice)
+        {
+            actions.Add(nameof(ProjectChargeAction.SendPreInvoice));
+        }
+
+        if (charge.CanRespondPreInvoice)
+        {
+            actions.Add(nameof(ProjectChargeAction.RespondPreInvoice));
+        }
+
+        if (charge.CanVoidPreInvoice)
+        {
+            actions.Add(nameof(ProjectChargeAction.VoidPreInvoice));
+        }
+
+        if (charge.CanInvoice(preInvoiceRequired))
         {
             actions.Add(nameof(ProjectChargeAction.Invoice));
         }

@@ -15,6 +15,8 @@ internal sealed class ProjectsCompanyLookup(ICompanyRepository companies) : IPro
                 company.Country,
                 company.ChargesVat,
                 company.IsActive,
-                company.BankAccounts.Select(account => new ProjectsCompanyAccount(account.BankName, account.AccountNumber, account.Currency)).ToList())
+                company.BankAccounts.Select(account => new ProjectsCompanyAccount(account.BankName, account.AccountNumber, account.Currency)).ToList(),
+                company.DocumentType.ToWire(),
+                company.TaxId)
             : null;
 }

@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Modules.Projects.Domain;
 
 namespace Modules.Projects.Application;
@@ -68,6 +69,9 @@ public interface IProjectRepository
 public interface IProjectsUnitOfWork
 {
     Task SaveChangesAsync(CancellationToken cancellationToken);
+
+    /// <summary>Suelta todo lo rastreado sin guardar, para releer lo que otra petición escribió (tarjeta 659).</summary>
+    void DiscardPendingChanges();
 
     /// <summary>Copia de <c>ISuppliersUnitOfWork.BeginTransactionAsync</c>: soltarla sin <c>CommitAsync</c> deshace todo.</summary>
     Task<IProjectsTransaction> BeginTransactionAsync(CancellationToken cancellationToken);
@@ -326,7 +330,12 @@ public interface IProjectsQuotationSource
 
 /// <summary>Lo que Proyectos lee de un cliente. El adaptador vive en Bootstrapper (Projects.Application no ve Customers) y no decide
 /// nada: que un inactivo cuente como no encontrado lo decide el caso de uso. Un fusionado llega inactivo (<c>Customer.ApplyMergedInto</c>).</summary>
-public sealed record ProjectsCustomerFacts(Guid Id, string Name, bool IsActive);
+public sealed record ProjectsCustomerFacts(
+    Guid Id, string Name, bool IsActive, string? IdentificationType, string? IdentificationNumber, string? Email)
+{
+    /// <summary>El correo al que se le puede escribir: <c>null</c> si la ficha lo tiene vacío o en blanco (tarjeta 659).</summary>
+    public string? DeliveryEmail => string.IsNullOrWhiteSpace(Email) ? null : Email;
+}
 
 public interface IProjectsCustomerLookup
 {
@@ -416,6 +425,11 @@ public interface IProjectChargeRepository
     /// <summary>Con seguimiento. <c>null</c> si no existe en ese proyecto del tenant (la búsqueda va por tenant, proyecto e id).</summary>
     Task<ProjectCharge?> FindAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken);
 
+    /// <summary>Con seguimiento y con sus prefacturas (tarjeta 658): los cobros <c>Confirmed</c> del proyecto con una prefactura <c>Generated</c>
+    /// sin cuenta, que es la que se completa al elegirla en los ajustes.</summary>
+    Task<IReadOnlyList<ProjectCharge>> ListMissingPreInvoiceAccountAsync(
+        Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+
     /// <summary>Sin seguimiento, todos los cobros del proyecto, también los anulados, del más nuevo al más viejo (<c>Number</c> descendente).</summary>
     Task<IReadOnlyList<ProjectCharge>> ListByProjectAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
 
@@ -486,13 +500,27 @@ public sealed record ProjectsCompanyAccount(string BankName, string AccountNumbe
 
 /// <summary>Lo que Proyectos lee de una Empresa (tarjeta 650): el nombre, el país, si cobra IVA, si está activa y sus cuentas.</summary>
 public sealed record ProjectsCompanyFacts(
-    Guid Id, string Name, string Country, bool ChargesVat, bool IsActive, IReadOnlyList<ProjectsCompanyAccount> BankAccounts);
+    Guid Id, string Name, string Country, bool ChargesVat, bool IsActive, IReadOnlyList<ProjectsCompanyAccount> BankAccounts,
+    string DocumentType, string DocumentNumber);
 
 /// <summary>Las empresas vistas desde Proyectos. El adaptador vive en Bootstrapper (Projects no referencia Companies) y no decide nada.</summary>
 public interface IProjectsCompanyLookup
 {
     /// <summary><c>null</c> si no existe en el tenant.</summary>
     Task<ProjectsCompanyFacts?> FindAsync(Guid tenantId, Guid companyId, CancellationToken cancellationToken);
+}
+
+public interface IProjectPreInvoiceNumberGenerator
+{
+    /// <summary>El siguiente número de prefactura de la empresa, en su propia serie (tarjeta 658). Exige la transacción de
+    /// <see cref="IProjectsUnitOfWork.BeginTransactionAsync"/>, igual que el del cobro, y quien pide los dos pide primero el del cobro.</summary>
+    Task<long> NextAsync(Guid tenantId, CancellationToken cancellationToken);
+}
+
+public interface IProjectPreInvoiceLinkRepository
+{
+    /// <summary>El enlace de un envío (tarjeta 659); se guarda con el envío, en el mismo <c>SaveChanges</c>.</summary>
+    void Add(ProjectPreInvoiceLink link);
 }
 
 /// <summary>El consecutivo del cobro, por empresa. Copia de <c>IPurchaseOrderNumberGenerator</c>.</summary>
@@ -502,4 +530,21 @@ public interface IProjectChargeNumberGenerator
     /// <c>UPDATE … RETURNING</c> deja bloqueada la fila del contador hasta el commit, y soltar la transacción sin confirmar devuelve el
     /// número.</summary>
     Task<long> NextAsync(Guid tenantId, CancellationToken cancellationToken);
+}
+
+/// <summary>El logo de la empresa que va en el PDF de la prefactura (tarjeta 660). Los bytes no se serializan en <c>data</c>: viajan como
+/// archivo aparte y la plantilla sólo conoce el nombre.</summary>
+public sealed record ProjectsPdfLogo(string FileName, [property: JsonIgnore] byte[] Content);
+
+/// <summary>El logo de la empresa para el PDF de la prefactura. El adaptador vive en Bootstrapper (Projects no referencia Storage).</summary>
+public interface IProjectsTenantLogo
+{
+    /// <summary><c>null</c> sin logo, o si no se pudo leer: el PDF sale sin él.</summary>
+    Task<ProjectsPdfLogo?> FindAsync(Guid tenantId, CancellationToken cancellationToken);
+}
+
+/// <summary>La salida de Proyectos hacia `qcode-pdf`. El adaptador vive en Bootstrapper y pone el destino y el código de falla.</summary>
+public interface IProjectsPdfGateway
+{
+    Task<byte[]> RenderAsync(string source, object data, string fileName, ProjectsPdfLogo? logo, CancellationToken cancellationToken);
 }

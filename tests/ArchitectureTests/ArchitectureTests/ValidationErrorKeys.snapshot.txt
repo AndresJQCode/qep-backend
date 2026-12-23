@@ -1162,6 +1162,8 @@ Modules.Projects.Application.ReplaceProjectTeamValidator | . | members
 Modules.Projects.Application.ReplaceProjectTeamValidator | . | members[]
 Modules.Projects.Application.ReplaceProjectTeamValidator | members[] ChildRules | memberId
 Modules.Projects.Application.ReplaceProjectTeamValidator | members[] ChildRules | roleId
+Modules.Projects.Application.RespondProjectPreInvoiceValidator | . | answer
+Modules.Projects.Application.RespondProjectPreInvoiceValidator | . | comment
 Modules.Projects.Application.ScopeTemplateWriteValidator | . | content
 Modules.Projects.Application.ScopeTemplateWriteValidator | . | content
 Modules.Projects.Application.ScopeTemplateWriteValidator | . | content.assumptions
@@ -1185,6 +1187,7 @@ Modules.Projects.Application.ScopeTemplateWriteValidator | content.phases[] Chil
 Modules.Projects.Application.ScopeTemplateWriteValidator | content.phases[] ChildRules | items[]
 Modules.Projects.Application.ScopeTemplateWriteValidator | content.phases[] ChildRules | name
 Modules.Projects.Application.ScopeTemplateWriteValidator | content.phases[] ChildRules | optional
+Modules.Projects.Application.SendProjectPreInvoiceValidator | . | note
 Modules.Projects.Application.ServiceTypeWriteValidator | . | isDefault
 Modules.Projects.Application.ServiceTypeWriteValidator | . | name
 Modules.Projects.Application.ServiceTypeWriteValidator | . | variantId

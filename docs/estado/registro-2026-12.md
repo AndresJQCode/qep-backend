@@ -3,6 +3,14 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-23 — **Proyectos: la prefactura se descarga en PDF, con los montos del cobro y el aviso de que no tiene valor fiscal.**
+  Sin migración; rama `feature/project-pre-invoice-pdf-660`, tarjeta https://trello.com/c/EOVhto95.
+- 2026-12-23 — **Proyectos: la prefactura se envía por correo al cliente; el enlace a la página pública queda apagado (`Projects:PreInvoices:PublicLinks`) hasta que exista.**
+  Migración aditiva `AddProjectPreInvoiceSending`; rama `feature/project-pre-invoice-email-659`, tarjeta https://trello.com/c/9wRwHkJ6.
+- 2026-12-23 — **Proyectos: prefactura opcional por proyecto; con la opción activa se genera sola al dejar listo un cobro y sin aceptación no se factura.**
+  Migración aditiva `AddProjectPreInvoices`; rama `feature/project-pre-invoice-658`, tarjeta https://trello.com/c/SzJ3fjaV.
+- 2026-12-23 — **Proyectos: el anticipo descontado de un cobro viene separado en gravado y exento (`appliedHereTaxable`, `appliedHereExempt`).**
+  Sin migración; rama `feature/project-advance-split-724`, tarjeta https://trello.com/c/CxSvZiLi.
 - 2026-12-23 — **Eliminar una empresa borra también sus eventos del outbox, y un proyecto con el plan ilegible ya no frena el corte ni los cobros de los demás.**
   Migración aditiva `AddTenantDeletionOutboxPurge`; rama `fix/billing-cut-debt-720`, tarjeta https://trello.com/c/iPZNRNxc.
 - 2026-12-23 — **Proyectos: el anticipo pagado se descuenta de los cobros por horas hasta agotarlo, y anular un cobro devuelve el saldo.**

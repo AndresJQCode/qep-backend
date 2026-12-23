@@ -80,6 +80,12 @@ public sealed class ProjectAdvanceDiscountApiTests
             Money(advance, "balance"));
     }
 
+    private static (decimal Taxable, decimal Exempt) SplitOf(JsonElement body)
+    {
+        var advance = body.GetProperty("advance");
+        return (Money(advance, "appliedHereTaxable"), Money(advance, "appliedHereExempt"));
+    }
+
     private static (decimal Base, decimal TaxableBase, decimal ExemptBase, decimal TaxAmount, decimal Total) AmountsOf(JsonElement charge) =>
         (Money(charge, "base"), Money(charge, "taxableBase"), Money(charge, "exemptBase"), Money(charge, "taxAmount"), Money(charge, "total"));
 
@@ -105,6 +111,8 @@ public sealed class ProjectAdvanceDiscountApiTests
         var listed = ListedOf(await BillingOfAsync(client, quoted.Project), id);
 
         Assert.Equal((0m, null, 0m, 0m, 0m), AdvanceOf(unpaid));
+        Assert.Equal((0m, 0m), SplitOf(unpaid));
+        Assert.Equal((166_666.67m, 1_833_333.33m), SplitOf(paid));
         Assert.Equal(5_851_200m, Money(unpaid.GetProperty("charge"), "total"));
         Assert.Equal((2_000_000m, "2026-12-21", 0m, 2_000_000m, 0m), AdvanceOf(paid));
         var expected = (3_760_000m, 313_333.33m, 3_446_666.67m, 59_533.33m, 3_819_533.33m);
@@ -196,6 +204,10 @@ public sealed class ProjectAdvanceDiscountApiTests
         Assert.Equal(2_000_000m, Money(billing.GetProperty("totals"), "paid"));
         Assert.Equal((2_000_000m, "2026-12-21", 2_000_000m, null, 0m), AdvanceOf(billing));
         Assert.Equal((2_000_000m, "2026-12-21", 0m, 2_000_000m, 0m), AdvanceOf(detail));
+        Assert.Equal((166_666.67m, 1_833_333.33m), SplitOf(detail));
+        var planAdvance = billing.GetProperty("advance");
+        Assert.Equal(JsonValueKind.Null, planAdvance.GetProperty("appliedHereTaxable").ValueKind);
+        Assert.Equal(JsonValueKind.Null, planAdvance.GetProperty("appliedHereExempt").ValueKind);
         var taxed = detail.GetProperty("taxes").EnumerateArray().Single(tax => tax.GetProperty("taxPercentage").GetInt32() == 19);
         Assert.Equal((313_333.33m, 59_533.33m), (Money(taxed, "base"), Money(taxed, "taxAmount")));
     }
@@ -257,6 +269,7 @@ public sealed class ProjectAdvanceDiscountApiTests
         Assert.Equal((2_000_000m, "2026-12-21", 0m, null, 2_000_000m), AdvanceOf(billing));
         Assert.Equal(3_760_000m, Money(voided.GetProperty("charge"), "base"));
         Assert.Equal((2_000_000m, "2026-12-21", 0m, 2_000_000m, 2_000_000m), AdvanceOf(voided));
+        Assert.Equal((166_666.67m, 1_833_333.33m), SplitOf(voided));
         Assert.Equal((2_000_000m, "2026-12-21", 0m, 2_000_000m, 0m), AdvanceOf(next));
     }
 

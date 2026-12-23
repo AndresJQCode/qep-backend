@@ -247,6 +247,56 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
+        // Tarjeta 660: el PDF de la prefactura, que se arma al descargarlo. Sin If-Match: sólo lee.
+        group.MapGet("/{id:guid}/charges/{chargeId:guid}/pre-invoice/pdf", GetPreInvoicePdfAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Produces(StatusCodes.Status200OK, contentType: "application/pdf")
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status502BadGateway);
+
+        // Spec 2026-12-23 (tarjeta 658): la prefactura de un cobro. Mismo permiso y mismo If-Match que facturarlo, y responden 200 con el cobro.
+        group.MapPost("/{id:guid}/charges/{chargeId:guid}/pre-invoice", GeneratePreInvoiceAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Produces<ProjectChargeDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        // Tarjeta 659: la manda al correo del cliente del proyecto. 502 cuando el proveedor de correo la rechaza.
+        group.MapPost("/{id:guid}/charges/{chargeId:guid}/pre-invoice/send", SendPreInvoiceAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Accepts<SendProjectPreInvoiceRequest>("application/json")
+            .Produces<ProjectChargeDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired)
+            .ProducesProblem(StatusCodes.Status502BadGateway);
+
+        group.MapPost("/{id:guid}/charges/{chargeId:guid}/pre-invoice/respond", RespondPreInvoiceAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Accepts<RespondProjectPreInvoiceRequest>("application/json")
+            .Produces<ProjectChargeDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        group.MapPost("/{id:guid}/charges/{chargeId:guid}/pre-invoice/void", VoidPreInvoiceAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Accepts<VoidProjectChargeRequest>("application/json")
+            .Produces<ProjectChargeDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
         // Spec 2026-12-22 (tarjeta 635): la factura hecha por fuera y el pago de un cobro. Dinero: mismo permiso que el plan de cobro. Las cuatro
         // rutas piden el If-Match de la versión del cobro (la del cuerpo del cobro, no la del tablero) y responden 200 con el cobro entero, también
         // las de quitar: la pantalla repinta sin otro viaje.
@@ -743,6 +793,74 @@ public static class ProjectsEndpoints
         await dispatcher.SendAsync(new WaiveProjectAdvanceCommand(tenantId, id, request), cancellationToken);
         return Results.NoContent();
     }
+
+    private static async Task<IResult> GetPreInvoicePdfAsync(
+        Guid tenantId, Guid id, Guid chargeId, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var file = await dispatcher.QueryAsync(new GetProjectPreInvoicePdfQuery(tenantId, id, chargeId), cancellationToken);
+        return Results.File(file.Content, "application/pdf", file.FileName);
+    }
+
+    private static async Task<IResult> GeneratePreInvoiceAsync(
+        Guid tenantId, Guid id, Guid chargeId, IRequestDispatcher dispatcher, HttpContext httpContext, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new GenerateProjectPreInvoiceCommand(
+                tenantId,
+                id,
+                chargeId,
+                IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, ChargeIfMatchRequired)),
+            cancellationToken));
+
+    private static async Task<IResult> SendPreInvoiceAsync(
+        Guid tenantId,
+        Guid id,
+        Guid chargeId,
+        SendProjectPreInvoiceRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new SendProjectPreInvoiceCommand(
+                tenantId,
+                id,
+                chargeId,
+                IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, ChargeIfMatchRequired),
+                request),
+            cancellationToken));
+
+    private static async Task<IResult> RespondPreInvoiceAsync(
+        Guid tenantId,
+        Guid id,
+        Guid chargeId,
+        RespondProjectPreInvoiceRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new RespondProjectPreInvoiceCommand(
+                tenantId,
+                id,
+                chargeId,
+                IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, ChargeIfMatchRequired),
+                request),
+            cancellationToken));
+
+    private static async Task<IResult> VoidPreInvoiceAsync(
+        Guid tenantId,
+        Guid id,
+        Guid chargeId,
+        VoidProjectChargeRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new VoidProjectPreInvoiceCommand(
+                tenantId,
+                id,
+                chargeId,
+                IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, ChargeIfMatchRequired),
+                request),
+            cancellationToken));
 
     /// <summary>Anula un cobro con el <c>If-Match</c> de su versión (428 sin él, antes del handler) y devuelve el cobro anulado con 200.</summary>
     private static async Task<IResult> VoidChargeAsync(

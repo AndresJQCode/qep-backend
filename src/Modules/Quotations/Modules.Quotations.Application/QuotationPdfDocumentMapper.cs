@@ -328,7 +328,7 @@ public static class QuotationPdfDocumentMapper
                 // y la cotización tiene que poder exportarse igual.
                 account.CompanyName ?? string.Empty,
                 account.CompanyTaxId,
-                CompanyDocumentLabels.For(account.CompanyDocumentType),
+                DocumentTypeLabels.For(account.CompanyDocumentType),
                 account.CompanyAddress ?? string.Empty,
                 account.CompanyPhone ?? string.Empty,
                 // Null en una empresa sin cuenta (spec 2026-11-17 §4.2): la plantilla no pinta el bloque de pago.

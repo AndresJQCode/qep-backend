@@ -115,5 +115,32 @@ public static class ProjectsErrorCodes
     /// <summary>422: un borrador sin líneas incluidas no se confirma (tarjeta 651).</summary>
     public const string ChargeEmpty = "projects.charge.empty";
 
+    /// <summary>422: responder o anular sin una prefactura que lo admita (tarjeta 658).</summary>
+    public const string PreInvoiceClosed = "projects.pre_invoice.closed";
+
+    /// <summary>422: generar una prefactura en un proyecto sin la opción activa (tarjeta 658).</summary>
+    public const string PreInvoiceNotEnabled = "projects.pre_invoice.not_enabled";
+
+    /// <summary>422: generar una prefactura cuando el cobro ya tiene una vigente (tarjeta 658).</summary>
+    public const string PreInvoiceAlreadyGenerated = "projects.pre_invoice.already_generated";
+
+    /// <summary>422: enviar la prefactura a un cliente sin correo (tarjeta 659).</summary>
+    public const string PreInvoiceCustomerEmailRequired = "projects.pre_invoice.customer_email_required";
+
+    /// <summary>422: enviar una prefactura sin cuenta a la que transferir (tarjeta 659).</summary>
+    public const string PreInvoiceBillingAccountRequired = "projects.pre_invoice.billing_account_required";
+
+    /// <summary>502: el proveedor rechazó el correo de la prefactura; el envío se deshizo (tarjeta 659).</summary>
+    public const string PreInvoiceEmailFailed = "projects.pre_invoice.email_failed";
+
+    /// <summary>422: facturar sin prefactura aceptada en un proyecto que la pide (tarjeta 658).</summary>
+    public const string ChargePreInvoiceNotAccepted = "projects.charge.pre_invoice_not_accepted";
+
+    /// <summary>404: el cobro existe pero nunca tuvo prefactura; no hay PDF que bajar (tarjeta 660).</summary>
+    public const string PreInvoiceNotFound = "projects.pre_invoice.not_found";
+
+    /// <summary>502: `qcode-pdf` no devolvió el PDF de la prefactura (tarjeta 660).</summary>
+    public const string PreInvoicePdfRenderFailed = "projects.pre_invoice.pdf_render_failed";
+
     public const string ValidationFailed = "validation.failed";
 }

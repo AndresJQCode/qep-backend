@@ -46,9 +46,10 @@ public sealed class ProjectChargeDraftWritesHandlerTests
             _catalog,
             _projects,
             _charges);
-        var composer = new ProjectChargeComposer(_charges, _members, reader);
+        var composer = new ProjectChargeComposer(_charges, _members, reader, TestChargeComposer.PreInvoices(_settings));
         var writer = new ProjectChargeDraftWriter(
-            new FakeClock(Now), context, _unitOfWork, _charges, _entries, _audit, reader);
+            new FakeClock(Now), context, _unitOfWork, _charges, _entries, _audit, reader,
+            TestChargeComposer.PreInvoices(_settings, audit: _audit, context: context));
         return new Services(
             writer, new ProjectChargeDetailComposer(_charges, composer, reader, planReader, _settings, _companies, _members), context, composer);
     }
@@ -96,7 +97,7 @@ public sealed class ProjectChargeDraftWritesHandlerTests
         _settings.Add(settings);
         if (withCompany)
         {
-            _companies.Stored[Company] = new ProjectsCompanyFacts(Company, "QCode S.A.S.", "CO", true, true, []);
+            _companies.Stored[Company] = new ProjectsCompanyFacts(Company, "QCode S.A.S.", "CO", true, true, [], "NIT", "901.000.000-2");
         }
 
         var draft = ProjectCharge.StartDraft(
@@ -234,7 +235,7 @@ public sealed class ProjectChargeDraftWritesHandlerTests
         var advance = ProjectCharge.Mark(
             Tenant, ready.Project.Id, 2, ProjectChargeKind.Milestone, "Anticipo", "COP",
             new ProjectChargeAmounts(2_000_000m, 2_000_000m, 0m, 380_000m), AdvanceMilestone, null, Now);
-        advance.SetInvoice("FV-1024", Today, Now);
+        advance.SetInvoice("FV-1024", Today, preInvoiceRequired: false, Now);
         advance.SetPayment(Today, null, Today, Now);
         _charges.Stored.Add(advance);
         return advance;
@@ -271,6 +272,43 @@ public sealed class ProjectChargeDraftWritesHandlerTests
         Assert.Equal(3, advance.Version);
         Assert.Equal((0m, (Guid?)null), (ready.Draft.AdvanceApplied, ready.Draft.AdvanceChargeId));
         Assert.Equal(142_500m, detail.Charge.Base);
+    }
+
+    private Task<ProjectChargeDetailDto> GetAsync(Project project, Guid chargeId)
+    {
+        var services = Build([ProjectsPermissions.BillingManage]);
+        var handler = new GetProjectChargeHandler(services.Context, new FakeTenantModules(), _projects, services.Detail);
+        return handler.HandleAsync(new GetProjectChargeQuery(Tenant, project.Id, chargeId), CancellationToken.None);
+    }
+
+    private static (decimal? AppliedHere, decimal? Taxable, decimal? Exempt) SplitOf(ProjectChargeDetailDto detail) =>
+        (detail.Advance!.AppliedHere, detail.Advance.AppliedHereTaxable, detail.Advance.AppliedHereExempt);
+
+    [Fact]
+    public async Task AConfirmedChargeKeepsTheSplitOfItsAdvance()
+    {
+        var ready = Open();
+        Claimed(ready, 90);
+        PaidAdvance(ready);
+
+        var confirmed = await ConfirmAsync(ready.Project, ready.Draft.Id);
+        var variant = Assert.Single(_catalog.Variants.Values);
+        _catalog.Variants[variant.VariantId] = variant with { TaxPercentage = 0 };
+        var reread = await GetAsync(ready.Project, ready.Draft.Id);
+
+        Assert.Equal((142_500m, 142_500m, 0m), SplitOf(confirmed));
+        Assert.Equal((142_500m, 142_500m, 0m), SplitOf(reread));
+    }
+
+    [Fact]
+    public async Task AMilestoneChargeSplitsNothing()
+    {
+        var ready = Open();
+        var advance = PaidAdvance(ready);
+
+        var detail = await GetAsync(ready.Project, advance.Id);
+
+        Assert.Equal((0m, 0m, 0m), SplitOf(detail));
     }
 
     // El anticipo cambia entre la foto con que se calculó el descuento y la búsqueda con seguimiento: 412, no un error del agregado.

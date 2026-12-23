@@ -16,6 +16,10 @@ public enum ProjectBillingAction
     EditBillingSettings,
     ChooseBillingCompany,
     CreateChargeDraft,
+
+    /// <summary>Elegir en los ajustes la cuenta de la empresa que factura, porque la cotización no la trae (tarjeta 658). La pantalla no lo puede
+    /// deducir: una vez elegida, <c>billingAccount</c> deja de ser <c>null</c>.</summary>
+    ChooseBillingAccount,
 }
 
 /// <summary>
@@ -69,17 +73,12 @@ public sealed class ProjectBillingComposer(ProjectChargeComposer chargeComposer,
         var charges = await chargeComposer.LoadAsync(tenantId, project, cancellationToken);
         var quoted = project.QuotationId is not null;
         var company = (await ProjectBillingIssuerFacts.FindAsync(companies, tenantId, project, plan, settings, cancellationToken)).Company;
-        var account = quoted
-            ? plan.Issuer is { BankName: { } bank, AccountNumber: { } number } issuer
-                ? new ProjectBillingAccountDto(bank, number, issuer.AccountCurrency)
-                : null
-            : settings?.BillingAccount is { } stored
-                ? new ProjectBillingAccountDto(stored.BankName, stored.AccountNumber, stored.Currency)
-                : null;
+        var account = ProjectBillingAccountDto.Of(ProjectBillingIssuerFacts.PayeeOf(quoted, plan.Issuer, settings).Account);
         var advance = ProjectAdvanceDto.Of(
-            ProjectChargeDraftReader.AdvanceFundsOf(plan, charges.Charges, exceptChargeId: null), appliedHere: null);
+            ProjectChargeDraftReader.AdvanceFundsOf(plan, charges.Charges, exceptChargeId: null), here: null);
         return Compose(
-            plan, charges, BillingCutSchedule.Of(plan.CutDay, settings), today, settings?.Version ?? 0, company, account, quoted, advance);
+            plan, charges, BillingCutSchedule.Of(plan.CutDay, settings), today, settings?.Version ?? 0, company, account, quoted, advance,
+            settings?.PreInvoiceEnabled ?? false);
     }
 
     // Nada acá calcula un monto de la cotización: sólo suma lo congelado para los totales; el total de cada hito y del soporte (base + IVA) lo arma ProjectBillingAmountsDto.
@@ -92,7 +91,8 @@ public sealed class ProjectBillingComposer(ProjectChargeComposer chargeComposer,
         ProjectBillingCompanyDto? company,
         ProjectBillingAccountDto? account,
         bool quoted,
-        ProjectAdvanceDto? advance)
+        ProjectAdvanceDto? advance,
+        bool preInvoiceEnabled)
     {
         var mode = plan.BillingMode;
         var support = plan.Support;
@@ -124,9 +124,15 @@ public sealed class ProjectBillingComposer(ProjectChargeComposer chargeComposer,
             actions.Add(nameof(ProjectBillingAction.ChargeSupport));
         }
 
+        // En los dos modos de cobro: la opción de prefactura se guarda en los ajustes (tarjeta 658), y los hitos viven en los de precio fijo.
+        actions.Add(nameof(ProjectBillingAction.EditBillingSettings));
+        if (quoted && plan.Issuer is not null && !ProjectBillingIssuerFacts.BringsAccount(plan.Issuer))
+        {
+            actions.Add(nameof(ProjectBillingAction.ChooseBillingAccount));
+        }
+
         if (mode == ProjectBillingMode.Executed)
         {
-            actions.Add(nameof(ProjectBillingAction.EditBillingSettings));
             if (!quoted)
             {
                 actions.Add(nameof(ProjectBillingAction.ChooseBillingCompany));
@@ -151,6 +157,7 @@ public sealed class ProjectBillingComposer(ProjectChargeComposer chargeComposer,
             new ProjectBillingTotalsDto(mode == ProjectBillingMode.Executed ? null : agreed, charged, paid, pending),
             actions,
             version,
-            advance);
+            advance,
+            preInvoiceEnabled);
     }
 }

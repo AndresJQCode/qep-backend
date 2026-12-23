@@ -1,4 +1,5 @@
 using System.Globalization;
+using BuildingBlocks.Domain.Identification;
 using Modules.Tenancy.Application;
 
 namespace Modules.Purchases.Application;
@@ -59,7 +60,7 @@ public static class PurchaseOrderPdfMapper
             StatusLabel(detail.Status),
             IssuedOn(detail, tenantTimeZone).ToString(RegionalDateFormat.Pattern(regional?.DateFormat), CultureInfo.InvariantCulture),
             supplier.Name,
-            $"{DocumentLabel(supplier.IdentificationType)} {supplier.IdentificationNumber}".Trim(),
+            $"{DocumentTypeLabels.For(supplier.IdentificationType)} {supplier.IdentificationNumber}".Trim(),
             detail.Currency,
             detail.Notes,
             lines,
@@ -105,16 +106,5 @@ public static class PurchaseOrderPdfMapper
         "Received" => "Recibida",
         "Cancelled" => "Cancelada",
         _ => status,
-    };
-
-    // Los mismos rótulos que CompanyDocumentLabels de Quotations (PDF de la cotización): Purchases no referencia ese módulo, así que si
-    // cambias una tabla, cambia la otra. Un tipo sin rótulo se imprime con su código; vacío es un proveedor que ya no está.
-    private static string DocumentLabel(string wire) => wire switch
-    {
-        "PASAPORTE" => "Pasaporte",
-        "TAX_ID" => "Identificación tributaria",
-        "CED_FIS" => "Cédula física",
-        "CED_JUR" => "Cédula jurídica",
-        _ => wire,
     };
 }

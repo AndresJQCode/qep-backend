@@ -185,7 +185,7 @@ public sealed class ProjectBillingHandlerTests
         Assert.Equal(0m, billing.Totals.Paid);
         Assert.Equal(12500000m, billing.Totals.Pending);
         // Con todo pendiente, la raíz ofrece marcar o anular un hito y marcar el soporte (tarjeta 633, D-6).
-        Assert.Equal(["ChargeMilestone", "VoidMilestone", "ChargeSupport"], billing.AllowedActions);
+        Assert.Equal(["ChargeMilestone", "VoidMilestone", "ChargeSupport", "EditBillingSettings"], billing.AllowedActions);
         // Sin fila de ajustes de cobro la versión es 0, la convención IfMatchZero.
         Assert.Equal(0, billing.Version);
     }
@@ -391,8 +391,8 @@ public sealed class ProjectBillingHandlerTests
         var support = Marked(project, 6, null, new ProjectsBillingAmounts(500000m, 500000m, 0m, 95000m), "Soporte");
         var touched = await BillingOfAsync(project);
 
-        Assert.Equal(["ChargeMilestone", "VoidMilestone", "ChargeSupport"], nothingTouched.AllowedActions);
-        Assert.Empty(touched.AllowedActions);
+        Assert.Equal(["ChargeMilestone", "VoidMilestone", "ChargeSupport", "EditBillingSettings"], nothingTouched.AllowedActions);
+        Assert.Equal(["EditBillingSettings"], touched.AllowedActions);
         string[] ActionsOf(ProjectCharge charge) => touched.Charges.Single(listed => listed.Id == charge.Id).AllowedActions.ToArray();
         // Spec 2026-12-22 (tarjeta 635): un cobro Confirmed también se factura.
         Assert.Equal(["Void", "Invoice"], ActionsOf(advance));
@@ -405,9 +405,9 @@ public sealed class ProjectBillingHandlerTests
         // Facturado a mano: corregir o quitar la factura, o marcar el pago. Pagado: corregir o quitar el pago, y la factura no se toca.
         var other = ProjectFromQuotation();
         var invoiced = Marked(other, 7, AdvanceId, AdvanceAmounts);
-        invoiced.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), voidedAt);
+        invoiced.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), preInvoiceRequired: false, voidedAt);
         var paid = Marked(other, 8, DiscoveryDeliveryId, new ProjectsBillingAmounts(5000000m, 5000000m, 0m, 950000m), "Entrega de Descubrimiento");
-        paid.SetInvoice("FV-1025", new DateOnly(2026, 12, 20), voidedAt);
+        paid.SetInvoice("FV-1025", new DateOnly(2026, 12, 20), preInvoiceRequired: false, voidedAt);
         paid.SetPayment(new DateOnly(2026, 12, 21), null, new DateOnly(2026, 12, 22), voidedAt);
         var billing = await BillingOfAsync(other);
         string[] ActionsOfOther(ProjectCharge charge) => billing.Charges.Single(listed => listed.Id == charge.Id).AllowedActions.ToArray();
@@ -425,9 +425,9 @@ public sealed class ProjectBillingHandlerTests
         var delivery = Marked(project, 2, DiscoveryDeliveryId, new ProjectsBillingAmounts(5000000m, 5000000m, 0m, 950000m), "Entrega de Descubrimiento");
         var today = new DateOnly(2026, 12, 22);
         var at = new DateTimeOffset(2026, 12, 22, 16, 0, 0, TimeSpan.Zero);
-        advance.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), at);
+        advance.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), preInvoiceRequired: false, at);
         advance.SetPayment(new DateOnly(2026, 12, 21), null, today, at);
-        delivery.SetInvoice("FV-1025", new DateOnly(2026, 12, 20), at);
+        delivery.SetInvoice("FV-1025", new DateOnly(2026, 12, 20), preInvoiceRequired: false, at);
 
         var paid = await BillingOfAsync(project);
 
@@ -467,7 +467,7 @@ public sealed class ProjectBillingHandlerTests
         _plans.Plans[QuotationId] = PlanOf(ProjectBillingMode.Executed, withAdvance: true);
         var project = ProjectFromQuotation();
         var advance = Marked(project, 1, AdvanceId, advanceAmounts);
-        advance.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), at);
+        advance.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), preInvoiceRequired: false, at);
 
         var unpaid = (await BillingOfAsync(project)).Advance;
         advance.SetPayment(new DateOnly(2026, 12, 21), null, new DateOnly(2026, 12, 22), at);
@@ -478,8 +478,8 @@ public sealed class ProjectBillingHandlerTests
         var withoutMilestone = (await BillingOfAsync(project)).Advance;
         var blank = (await BillingOfAsync(BlankProject())).Advance;
 
-        Assert.Equal(new ProjectAdvanceDto(0m, null, 0m, null, 0m), unpaid);
-        Assert.Equal(new ProjectAdvanceDto(2000000m, new DateOnly(2026, 12, 21), 0m, null, 2000000m), paid);
+        Assert.Equal(new ProjectAdvanceDto(0m, null, 0m, null, null, null, 0m), unpaid);
+        Assert.Equal(new ProjectAdvanceDto(2000000m, new DateOnly(2026, 12, 21), 0m, null, null, null, 2000000m), paid);
         Assert.Null(fixedPrice);
         Assert.Null(withoutMilestone);
         Assert.Null(blank);

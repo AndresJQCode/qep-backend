@@ -120,6 +120,18 @@ internal static class ProjectsRegistration
         services.AddScoped<
             ICommandHandler<Modules.Projects.Application.VoidProjectChargeCommand, Modules.Projects.Application.ProjectChargeDto>,
             Modules.Projects.Application.VoidProjectChargeHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.GenerateProjectPreInvoiceCommand, Modules.Projects.Application.ProjectChargeDto>,
+            Modules.Projects.Application.GenerateProjectPreInvoiceHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.RespondProjectPreInvoiceCommand, Modules.Projects.Application.ProjectChargeDto>,
+            Modules.Projects.Application.RespondProjectPreInvoiceHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.VoidProjectPreInvoiceCommand, Modules.Projects.Application.ProjectChargeDto>,
+            Modules.Projects.Application.VoidProjectPreInvoiceHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.SendProjectPreInvoiceCommand, Modules.Projects.Application.ProjectChargeDto>,
+            Modules.Projects.Application.SendProjectPreInvoiceHandler>();
         // Spec 2026-12-22 (tarjeta 635): la factura hecha por fuera y el pago de un cobro, con el mismo escritor que anular.
         services.AddScoped<
             ICommandHandler<Modules.Projects.Application.SetProjectChargeInvoiceCommand, Modules.Projects.Application.ProjectChargeDto>,
@@ -143,6 +155,13 @@ internal static class ProjectsRegistration
         services.AddScoped<Modules.Projects.Application.ProjectDueCutReader>();
         services.AddScoped<Modules.Projects.Application.ProjectChargeComposer>();
         services.AddScoped<Modules.Projects.Application.ProjectChargeWriter>();
+        services.AddScoped<Modules.Projects.Application.ProjectPreInvoiceGenerator>();
+        // Spec 2026-12-23 (tarjeta 660): el PDF de la prefactura.
+        services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.GetProjectPreInvoicePdfQuery, Modules.Projects.Application.ProjectPreInvoicePdfFile>,
+            Modules.Projects.Application.GetProjectPreInvoicePdfHandler>();
+        services.AddScoped<Modules.Projects.Application.ProjectPreInvoiceDocumentBuilder>();
+        services.AddScoped<Modules.Projects.Application.ProjectPreInvoiceSender>();
         services.AddScoped<
             IQueryHandler<Modules.Projects.Application.ListProjectMembersQuery, IReadOnlyList<Modules.Projects.Application.ProjectMemberDto>>,
             Modules.Projects.Application.ListProjectMembersHandler>();
@@ -254,6 +273,12 @@ internal static class ProjectsRegistration
         services.AddScoped<Modules.Projects.Application.IProjectsBillingPlanSource, ProjectsBillingPlanSource>();
         // Spec 2026-12-23 (tarjeta 650): la empresa que factura y sus cuentas; el adaptador no decide nada.
         services.AddScoped<Modules.Projects.Application.IProjectsCompanyLookup, ProjectsCompanyLookup>();
+        // Spec 2026-12-23 (tarjeta 660): el PDF de la prefactura sale por `qcode-pdf` con el destino de Cotizaciones, y su logo.
+        services.AddScoped<Modules.Projects.Application.IProjectsPdfGateway, ProjectsPdfGateway>();
+        services.AddScoped<Modules.Projects.Application.IProjectsTenantLogo, ProjectsTenantLogo>();
+        // Spec 2026-12-23 (tarjeta 659): el correo de la prefactura y la dirección de su página, sobre Notifications.
+        services.AddScoped<Modules.Projects.Application.IProjectPreInvoiceEmail, ProjectPreInvoiceEmailSender>();
+        services.AddScoped<Modules.Projects.Application.IProjectPreInvoiceUrls, ProjectPreInvoiceUrls>();
         return services;
     }
 

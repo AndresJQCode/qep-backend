@@ -1,8 +1,8 @@
-using Modules.Quotations.Application;
+using BuildingBlocks.Domain.Identification;
 
 namespace Modules.Quotations.UnitTests;
 
-public sealed class CompanyDocumentLabelsTests
+public sealed class DocumentTypeLabelsTests
 {
     [Theory]
     [InlineData("NIT", "NIT")]
@@ -17,6 +17,7 @@ public sealed class CompanyDocumentLabelsTests
     [InlineData("CED_JUR", "Cédula jurídica")]
     [InlineData(null, "NIT")]
     [InlineData("XYZ", "XYZ")]
+    [InlineData("", "")]
     public void LabelsTheDocumentByItsWireCode(string? wire, string expected) =>
-        Assert.Equal(expected, CompanyDocumentLabels.For(wire));
+        Assert.Equal(expected, DocumentTypeLabels.For(wire));
 }

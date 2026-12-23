@@ -53,6 +53,8 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
     public async Task<IProjectsTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
         new ProjectsTransaction(await dbContext.Database.BeginTransactionAsync(cancellationToken));
 
+    public void DiscardPendingChanges() => dbContext.ChangeTracker.Clear();
+
     public async Task SaveChangesAsync(CancellationToken cancellationToken)
     {
         // La actividad pendiente de cada proyecto rastreado entra en el mismo SaveChanges que el cambio (calco de PipelineUnitOfWork).
@@ -162,6 +164,17 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
             throw new RequestConcurrencyException(
                 "concurrency.conflict",
                 "The charge number was taken while the charge was being saved.",
+                exception);
+        }
+        // Prefacturas (tarjeta 658): dos generaciones a la vez del mismo cobro, o un número ya usado. La versión del cobro es la primera
+        // defensa, pero EF puede mandar el INSERT antes del UPDATE que la revisa y la carrera asoma como uno de estos índices.
+        catch (DbUpdateException exception) when (
+            IsUniqueViolationOf(exception, ProjectsDbContext.LivePreInvoiceIndex) ||
+            IsUniqueViolationOf(exception, ProjectsDbContext.PreInvoiceNumberIndex))
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict",
+                "The pre-invoice of the charge changed while it was being saved.",
                 exception);
         }
         // Dos confirmaciones a la vez del mismo borrador (tarjeta 651): EF puede mandar el INSERT de las líneas antes del UPDATE que revisa la

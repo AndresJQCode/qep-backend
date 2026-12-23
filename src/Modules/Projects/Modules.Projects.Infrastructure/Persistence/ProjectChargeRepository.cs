@@ -7,15 +7,29 @@ namespace Modules.Projects.Infrastructure.Persistence;
 internal sealed class ProjectChargeRepository(ProjectsDbContext dbContext) : IProjectChargeRepository
 {
     // Con seguimiento: anular un cobro trabaja sobre lo que lee. La búsqueda va por tenant, proyecto e id: un cobro de otro proyecto es
-    // «no encontrado».
+    // «no encontrado». Con sus prefacturas (tarjeta 658): anular o facturar sin verlas dejaría una vigente.
     public Task<ProjectCharge?> FindAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken) =>
-        dbContext.Charges.FirstOrDefaultAsync(
-            charge => charge.TenantId == tenantId && charge.ProjectId == projectId && charge.Id == chargeId, cancellationToken);
+        dbContext.Charges
+            .Include(charge => charge.PreInvoices)
+            .FirstOrDefaultAsync(
+                charge => charge.TenantId == tenantId && charge.ProjectId == projectId && charge.Id == chargeId, cancellationToken);
+
+    public async Task<IReadOnlyList<ProjectCharge>> ListMissingPreInvoiceAccountAsync(
+        Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
+        await dbContext.Charges
+            .Include(charge => charge.PreInvoices)
+            .Where(charge => charge.TenantId == tenantId
+                && charge.ProjectId == projectId
+                && charge.Status == ProjectChargeStatus.Confirmed
+                && charge.PreInvoices.Any(preInvoice =>
+                    preInvoice.Status == ProjectPreInvoiceStatus.Generated && preInvoice.BankName == null))
+            .ToListAsync(cancellationToken);
 
     public async Task<IReadOnlyList<ProjectCharge>> ListByProjectAsync(
         Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
         await dbContext.Charges
             .AsNoTracking()
+            .Include(charge => charge.PreInvoices)
             .Where(charge => charge.TenantId == tenantId && charge.ProjectId == projectId)
             .OrderByDescending(charge => charge.Number)
             .ToListAsync(cancellationToken);

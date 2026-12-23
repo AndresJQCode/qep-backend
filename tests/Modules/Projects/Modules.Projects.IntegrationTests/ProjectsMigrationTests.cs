@@ -247,6 +247,48 @@ public sealed class ProjectsMigrationTests
         Assert.True(columns["advance_charge_id"].IsNullable);
     }
 
+    /// <summary>La migración <c>AddProjectPreInvoices</c> (tarjeta 658): su <c>Up</c> sólo agrega la opción a los ajustes, no nula y apagada, y
+    /// crea las dos tablas nuevas con sus índices. No borra, no altera y no corre SQL.</summary>
+    [Fact]
+    public void ThePreInvoicesUpOnlyAddsTablesAndOneColumn()
+    {
+        string[] newTables = ["project_pre_invoice_number_counters", "project_pre_invoices"];
+
+        var operations = new AddProjectPreInvoices().UpOperations;
+
+        var column = Assert.Single(operations.OfType<AddColumnOperation>());
+        Assert.Equal(("projects", "project_billing_settings", "pre_invoice_enabled"), (column.Schema, column.Table, column.Name));
+        Assert.False(column.IsNullable);
+        Assert.Equal(false, column.DefaultValue);
+        Assert.Equal(newTables, operations.OfType<CreateTableOperation>().Select(create => create.Name).Order());
+        Assert.All(operations, operation => Assert.True(
+            operation is AddColumnOperation or CreateTableOperation or CreateIndexOperation,
+            $"Unexpected operation in the Up: {operation.GetType().Name}"));
+    }
+
+    /// <summary>La migración <c>AddProjectPreInvoiceSending</c> (tarjeta 659): su <c>Up</c> sólo agrega las tres columnas del envío, nulas, y crea
+    /// la tabla de enlaces con sus índices. No borra, no altera y no corre SQL.</summary>
+    [Fact]
+    public void ThePreInvoiceSendingUpOnlyAdds()
+    {
+        string[] newColumns = ["send_id", "sending_since", "sent_at"];
+
+        var operations = new AddProjectPreInvoiceSending().UpOperations;
+
+        var columns = operations.OfType<AddColumnOperation>().ToList();
+        Assert.Equal(newColumns, columns.Select(column => column.Name).Order(StringComparer.Ordinal));
+        Assert.All(columns, column =>
+        {
+            Assert.Equal(("projects", "project_pre_invoices"), (column.Schema, column.Table));
+            Assert.True(column.IsNullable);
+            Assert.Null(column.DefaultValue);
+        });
+        Assert.Equal("project_pre_invoice_links", Assert.Single(operations.OfType<CreateTableOperation>()).Name);
+        Assert.All(operations, operation => Assert.True(
+            operation is AddColumnOperation or CreateTableOperation or CreateIndexOperation,
+            $"Unexpected operation in the Up: {operation.GetType().Name}"));
+    }
+
     /// <summary>Las columnas que asigna el <c>SET</c> del <c>UPDATE</c>, sin el prefijo del alias.</summary>
     private static string[] SetColumns(string sql)
     {

@@ -48,6 +48,25 @@ public sealed class ProjectsMilestoneDueWorkerTests
         using var biller = CreateBillingClient(factory);
         // Marcar otro hito a mano crea la fila del contador de la empresa: es la que la prueba retiene.
         await ChargeAsync(biller, projectId, AdvanceMilestone);
+
+        var (created, replicas) = await RunTwoReplicasAtOnceAsync(factory);
+
+        Assert.Equal(1, created.Sum());
+        Assert.Empty(replicas.SelectMany(logger => logger.Errors));
+        var message = Assert.Single(await EventsAsync(factory));
+        var billing = await GetBillingAsync(biller, projectId);
+        var charges = billing.GetProperty("charges").EnumerateArray().ToList();
+        // El cobro a mano es el 1 y el del proceso el 2, sin hueco: el número que tomó la réplica que perdió volvió.
+        Assert.Equal([2L, 1L], charges.Select(charge => charge.GetProperty("number").GetInt64()));
+        Assert.Equal(message.GetProperty("chargeId").GetGuid(), charges[0].GetProperty("id").GetGuid());
+        Assert.Equal("Cierre", charges[0].GetProperty("concept").GetString());
+    }
+
+    /// <summary>Dos réplicas a la vez, retenidas en el candado del contador de cobros hasta que las dos lo están esperando. La fila del contador
+    /// ya tiene que existir.</summary>
+    private static async Task<(IReadOnlyList<int> Created, IReadOnlyList<CapturingLogger<ProjectsMilestoneDueWorker>> Replicas)>
+        RunTwoReplicasAtOnceAsync(QepApiFactory factory)
+    {
         var connectionString = factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
         await using var holder = new NpgsqlConnection(connectionString);
         await holder.OpenAsync(TestContext.Current.CancellationToken);
@@ -82,17 +101,62 @@ public sealed class ProjectsMilestoneDueWorkerTests
         }
 
         await holding.CommitAsync(TestContext.Current.CancellationToken);
-        var created = await Task.WhenAll(runs);
+        return (await Task.WhenAll(runs), replicas);
+    }
+
+    [Fact]
+    public async Task TheMilestoneOfTheDayIsBornWithItsPreInvoice()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, QuotationBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        using var biller = CreateBillingClient(factory);
+        await ProjectPreInvoicesApiTests.EnableAsync(biller, projectId);
+
+        Assert.Equal(1, await RunAsync(factory, Midnight));
+
+        var billing = await GetBillingAsync(biller, projectId);
+        var charge = Assert.Single(billing.GetProperty("charges").EnumerateArray());
+        Assert.Equal("Cierre", charge.GetProperty("concept").GetString());
+        var preInvoice = charge.GetProperty("preInvoice");
+        Assert.Equal(1, preInvoice.GetProperty("number").GetInt64());
+        Assert.Equal("Generated", preInvoice.GetProperty("status").GetString());
+        Assert.Equal("100-USD", preInvoice.GetProperty("billingAccount").GetProperty("accountNumber").GetString());
+        // La auditoría es del sistema, como la del cobro.
+        Assert.Equal(1, await CountSystemPreInvoiceEntriesAsync(factory));
+    }
+
+    [Fact]
+    public async Task TwoReplicasAtOnceLeaveOnePreInvoice()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, QuotationBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        using var biller = CreateBillingClient(factory);
+        await ProjectPreInvoicesApiTests.EnableAsync(biller, projectId);
+        await ChargeAsync(biller, projectId, AdvanceMilestone);
+
+        var (created, replicas) = await RunTwoReplicasAtOnceAsync(factory);
 
         Assert.Equal(1, created.Sum());
         Assert.Empty(replicas.SelectMany(logger => logger.Errors));
-        var message = Assert.Single(await EventsAsync(factory));
-        var billing = await GetBillingAsync(biller, projectId);
-        var charges = billing.GetProperty("charges").EnumerateArray().ToList();
-        // El cobro a mano es el 1 y el del proceso el 2, sin hueco: el número que tomó la réplica que perdió volvió.
-        Assert.Equal([2L, 1L], charges.Select(charge => charge.GetProperty("number").GetInt64()));
-        Assert.Equal(message.GetProperty("chargeId").GetGuid(), charges[0].GetProperty("id").GetGuid());
-        Assert.Equal("Cierre", charges[0].GetProperty("concept").GetString());
+        var charges = (await GetBillingAsync(biller, projectId)).GetProperty("charges").EnumerateArray().ToList();
+        // Sin hueco: la del cobro marcado a mano es la 1 y la del proceso, la 2.
+        Assert.Equal([2L, 1L], charges.Select(charge => charge.GetProperty("preInvoice").GetProperty("number").GetInt64()));
+    }
+
+    private static async Task<long> CountSystemPreInvoiceEntriesAsync(QepApiFactory factory)
+    {
+        var connectionString = factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var count = new NpgsqlCommand(
+            "SELECT count(*) FROM audit.entries WHERE action = 'projects.pre_invoice.generated' AND actor_type = 'System'", connection);
+        return (long)(await count.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
     }
 
     [Fact]

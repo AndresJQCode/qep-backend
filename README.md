@@ -145,6 +145,7 @@ local y por variable de entorno en k8s
 | `Storage:ClamAv:Enabled`                               | `false`                                                                                                                                               | Escaneo de malware. Con `true`, `Host` no puede estar vacío                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `Storage:ClamAv:Host` / `Port` / `TimeoutSeconds`      | `clamav` / `3310` / `30`                                                                                                                              | Destino del escaneo. `Port` entre 1 y 65535                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `Quotations:PaymentProofs:PublicLinks`                 | `false` en `appsettings.json`                                                                                                                         | Con `true`, cada comprobante de pago nuevo se copia al bucket público al adjuntarse y el Excel de pedidos lo enlaza. **Exige `Storage:R2:PublicBucket` y `Storage:R2:PublicBaseUrl` en cualquier ambiente**: sin ellos la API no arranca. Apagarla no despublica lo ya copiado                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `Projects:PreInvoices:PublicLinks`                     | `false` en `appsettings.json`                                                                                                                         | Con `true`, el correo de la prefactura lleva el enlace a la página pública. Se enciende cuando la página esté en producción (tarjetas 662 y 663): `Projects__PreInvoices__PublicLinks: "true"` en `k8s/prod-configMap.yaml` (literal, no es secreto). Las ya enviadas no ganan enlace: se reenvían                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `Integrations:SecretProtection:ActiveKeyId`            | ausente (user-secrets en local)                                                                                                                       | Id de la llave con la que se cifran las credenciales de las conexiones (`^[a-z0-9]{1,32}$`). **En `Production` es obligatoria**, y su llave tiene que existir y ser de 32 bytes en base64: sin ella la API no arranca. Fuera de producción, sin ella la API arranca y crear o editar una conexión responde `503 integrations.secret_protection.unavailable`. Ver [Integraciones](#integraciones-conexiones-del-tenant)                                                                                                                                                                                                                                                                                            |
 | `Integrations:SecretProtection:Keys:<id>`              | user-secrets                                                                                                                                          | Llave AES-256 (32 bytes en base64). Es un secreto: en k8s va en el Secret, nunca en el ConfigMap                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `Integrations:SecretProtection:RekeyIntervalMinutes`   | `60`                                                                                                                                                  | Cada cuánto el worker re-cifra con la llave activa, además de al arrancar. Entre 1 y 1440                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
@@ -4552,15 +4553,16 @@ con otras aplicaciones de QCode: no conoce la cotización, así que el markup vi
 cuerpo de cada request. Todo `POST {BaseUrl}/pdf` sale por **un solo cliente**, `IQCodePdfClient`
 (`BuildingBlocks.Application.Pdf`), que implementa `QCodePdfClient` (`BuildingBlocks.Infrastructure.Pdf`) sobre un cliente HTTP nombrado
 (`qcode-pdf`: sin redirecciones, sin los loggers de `HttpClient`, que escribirían la clave de `X-Api-Key`). Cada módulo conserva su
-puerto y su adaptador (`QCodePdfRenderer` de Cotizaciones, `SupportPdfRenderer`, `PurchaseOrderPdfRenderer` y `WmsPdfGateway`), que sólo
+puerto y su adaptador (`QCodePdfRenderer` de Cotizaciones, `SupportPdfRenderer`, `PurchaseOrderPdfRenderer`, `WmsPdfGateway` y
+`ProjectsPdfGateway`), que sólo
 arma la plantilla, los datos, el nombre del archivo, el logo, el destino (su sección de configuración) y el código de falla.
 
 **Una sola política de error.** Respuesta no 2xx, red caída, tiempo agotado y PDF vacío son una `UpstreamServiceException` con el código
 del módulo (`quotation.pdf.render_failed`, `support.reply.document_render_failed`, `purchases.order.pdf_render_failed`,
-`wms.label.render_failed`), que `ApiExceptionHandler` responde **502**. El `detail` es uno de cuatro textos fijos
+`wms.label.render_failed`, `projects.pre_invoice.pdf_render_failed`), que `ApiExceptionHandler` responde **502**. El `detail` es uno de cuatro textos fijos
 (`qcode-pdf responded <status>.`, `qcode-pdf could not be reached.`, `qcode-pdf did not answer before the timeout.`,
 `qcode-pdf returned an empty document.`): nunca el host ni el cuerpo `{error, details}` del compilador, que no se lee. Sin reintentos
-automáticos. El tope de cada llamada es el de cada módulo: 30 s en Cotizaciones y Bodegas, y `Support:Pdf:TimeoutSeconds` /
+automáticos. El tope de cada llamada es el de cada módulo: 30 s en Cotizaciones, Bodegas y Proyectos, y `Support:Pdf:TimeoutSeconds` /
 `Purchases:Pdf:TimeoutSeconds` en los otros dos. Una cancelación del llamador sigue siendo cancelación.
 
 | Clave                      | Manifiesto                                           | Token del pipeline        |
@@ -4586,6 +4588,9 @@ La respuesta formal de Soporte (fase 4b) usa `Support:Pdf` y `SupportPdfRenderer
 (`GET …/purchases/orders/{id}/pdf`) usa `Purchases:Pdf` (`TimeoutSeconds` por defecto 30), `PurchaseOrderPdfRenderer` y la plantilla
 `purchase-order.typ` incrustada. Si `qcode-pdf` no devuelve el PDF de compras, la respuesta es `502 purchases.order.pdf_render_failed`,
 sin el cuerpo del servicio.
+
+Proyectos (la [prefactura](#pdf-de-la-prefactura-tarjeta-660)) no tiene sección propia: `ProjectsPdfGateway`, en Bootstrapper, usa
+`Quotations:Pdf`, como Bodegas.
 
 **Sin la API key el pod no arranca en producción.** A diferencia de WhatsApp, acá no hay
 fallback: `qcode-pdf` respondería 401 y todo envío moriría con `quotation.pdf.render_failed` (502).
@@ -7768,6 +7773,8 @@ los anulados, del más nuevo al más viejo; ver [Marcar y anular cobros](#marcar
 ajustes de cobro: 0 mientras el proyecto no tiene fila, y desde la tarjeta 645 sube cada vez que se guarda su equipo; ver
 [Equipo con rol y tarifa](#equipo-con-rol-y-tarifa-tarjeta-645)). Desde la tarjeta 655 trae además `advance` (ver
 [Descuento del anticipo](#descuento-del-anticipo-tarjeta-655)). `percent` es `null` en un hito acordado por monto, también el de una fase opcional aceptada.
+Desde la tarjeta 658 trae `preInvoiceEnabled`, ofrece `EditBillingSettings` también en `Fixed` y suma la acción `ChooseBillingAccount`; cada cobro
+trae `preInvoice` (ver [Prefactura](#prefactura-tarjeta-658)).
 
 **De dónde sale.** Un proyecto en blanco es `Executed`, en la moneda de la empresa y sin hitos. Uno nacido de una cotización lee los hitos y el
 soporte **congelados al aprobarla** (`ProjectApproval`), por el puerto `IProjectsBillingPlanSource` (adaptador `ProjectsBillingPlanSource` en
@@ -7794,7 +7801,8 @@ Errores: `403 authorization.denied` (nunca 404 para otro tenant) y `403 tenancy.
 tiene un cobro vivo, también al anular un hito que ya se cobró); `412 concurrency.conflict`; `428 precondition.if_match_required`; `422
 validation.failed` con `errors.reason` (el motivo es obligatorio y de hasta 500 caracteres, recortado) y `422 projects.charge.already_voided`,
 `projects.charge.invoiced` y `projects.charge.paid` (un cobro facturado o pagado no se anula; se llega a esos estados por
-[Factura a mano y pago](#factura-a-mano-y-pago-tarjeta-635)).
+[Factura a mano y pago](#factura-a-mano-y-pago-tarjeta-635)). Anular un cobro anula también su [prefactura](#prefactura-tarjeta-658) vigente, con el
+mismo motivo.
 
 **El cobro** (`ProjectChargeDto`): `id`, `number` (consecutivo de la empresa, sin prefijo), `kind` (`Milestone`, `Support`, `Executed`,
 `OutOfScope`), `status` (`Draft`, `Confirmed`, `Invoiced`, `Paid`, `Voided`; marcar deja `Confirmed`), `concept` (el nombre congelado del hito, o
@@ -7837,11 +7845,14 @@ ejecutado** pasan a un cobro `Executed` en `Draft` que alguien revisa antes de c
 | `POST /projects/{id}/charges/drafts`      | `projects.billing.manage` | Crea el borrador `{ "through" }` (`201` con el detalle y `Location`)                    |
 | `GET /projects/{id}/charges/{chargeId}`   | `projects.billing.manage` | El detalle de un cobro (`200`, `404 projects.charge.not_found`)                         |
 
-**`PUT …/billing/settings`.** Cuerpo `{ cutDay: 1..28 | null, billingCompanyId | null, billingAccount: { bankName, accountNumber, currency } | null }`; reemplaza
-los tres (`cutDay: null` es «último día del mes»). El `If-Match` es la `version` de `GET …/billing` (`"0"` vale). Sin cambios no sube la versión ni
+**`PUT …/billing/settings`.** Cuerpo `{ cutDay: 1..28 | null, billingCompanyId | null, billingAccount: { bankName, accountNumber, currency } | null, preInvoiceEnabled: bool | null }`;
+reemplaza los tres primeros (`cutDay: null` es «último día del mes»); `preInvoiceEnabled` ausente o `null` conserva lo guardado (tarjeta 658). El `If-Match` es la `version` de `GET …/billing` (`"0"` vale). Sin cambios no sube la versión ni
 audita (`projects.billing_settings.updated`, sólo nombres de campos). Orden: 403, `422 validation.failed` (`cutDay`, campos de la cuenta), 404,
-`422 projects.charge.mode_invalid` (proyecto `Fixed`), 412 (428 sin `If-Match`) y las reglas de empresa. En un proyecto con cotización la empresa y la
-cuenta son las de la cotización: otras dan `422 projects.billing.from_quotation`; nulas o iguales se aceptan y no se guardan. En uno en blanco:
+`422 projects.charge.mode_invalid` (proyecto `Fixed` con `cutDay` distinto de `null`: no tiene corte; el resto lo acepta), 412 (428 sin `If-Match`) y las
+reglas de empresa. En un proyecto con cotización la empresa y la cuenta son las de la cotización: otras dan `422 projects.billing.from_quotation`; nulas
+o iguales se aceptan y no se guardan. Si la cotización no trae cuenta, se acepta y se guarda una de su empresa en la moneda del proyecto; otra es
+`422 projects.billing.company_invalid` en `billingAccount`. Si queda una cuenta, el mismo guardado completa las prefacturas `Generated` que no la
+tenían. En uno en blanco:
 `422 projects.billing.company_invalid` (empresa inexistente o que se elige inactiva; cuenta que no es suya, en otra moneda o sin empresa) y, una vez
 elegida, no se quita (`422 projects.charge.company_required`).
 
@@ -7928,7 +7939,13 @@ hito de anticipo; con hito y sin pago va en ceros. Todo antes de IVA:
 | `receivedOn`  | Fecha del pago, o `null`               | Igual                                                                            |
 | `applied`     | Lo descontado en los cobros vigentes   | Lo descontado en los **demás** cobros vigentes                                   |
 | `appliedHere` | `null`                                 | Lo que descuenta este cobro (`0` en uno de hito o de soporte)                    |
+| `appliedHereTaxable` | `null`                          | Lo descontado de la base gravada, todas las tasas mayores que 0 juntas           |
+| `appliedHereExempt`  | `null`                          | Lo descontado de la base exenta                                                  |
 | `balance`     | `received − applied`                   | `received − applied − appliedHere`; en un anulado, `received − applied`          |
+
+**Cuánto a cada base** (tarjeta 724). `appliedHereTaxable` y `appliedHereExempt` suman `appliedHere` y son `null` cuando él lo es. No se guardan: se
+derivan al leer de lo congelado (la suma de las líneas gravadas incluidas menos `taxableBase`, y lo exento por diferencia), así que valen también en
+los cobros confirmados antes de este cambio (0 y 0 en los que no descontaron).
 
 **Quitar el pago.** Con el anticipo ya descontado en un cobro vigente, `DELETE …/payment` responde `422 projects.charge.advance_applied` y
 `allowedActions` del anticipo no ofrece `RemovePayment`: primero se anulan esos cobros. Corregir la fecha o la nota del pago sigue libre.
@@ -7967,7 +7984,8 @@ la zona de la empresa**: se compara con `ITenantClock`, nunca con la fecha de la
 también el del anticipo), `projects.charge.paid` (tocar la factura de un cobro pagado: primero se quita el pago),
 `projects.charge.invoice_electronic` (corregir o quitar a mano una factura de la factura electrónica de QEP) y
 `projects.charge.advance_applied` (quitar el pago de un anticipo que un cobro vigente ya [descontó](#descuento-del-anticipo-tarjeta-655)). El estado
-se mira antes que la fecha y que el anticipo.
+se mira antes que la fecha y que el anticipo. Con la [prefactura](#prefactura-tarjeta-658) activa, facturar sin una aceptada es
+`422 projects.charge.pre_invoice_not_accepted`, que se mira al final; corregir una factura ya escrita no la pide.
 
 **Qué hace cada ruta con un cobro ya tocado.** `PUT …/invoice` sobre una factura escrita a mano la **reemplaza** (corregir un número mal digitado
 no pide motivo); `PUT …/payment` sobre uno pagado corrige la fecha o la nota. Con los mismos valores responden `200` sin subir la versión ni
@@ -7981,7 +7999,7 @@ la versión del proyecto.
 **El cobro con factura y pago.** `invoice` es `{ number, issuedOn }` y `payment` es `{ paidOn, note }`, con los nombres del cuerpo que los escribe;
 `null` es «no aplica todavía». De dónde salió la factura (`invoice_source`: `Manual` o `Electronic`) no viaja: la pantalla decide con
 `allowedActions`, que separa corregir de marcar. `Confirmed`: `Void`, `Invoice`. `Invoiced` a mano: `EditInvoice`, `RemoveInvoice`, `MarkPaid`
-(electrónica: sólo `MarkPaid`). `Paid`: `EditPayment`, `RemovePayment`. `Voided` y `Draft` no cambian. Esta rebanada sólo escribe `Manual`;
+(electrónica: sólo `MarkPaid`). Con la prefactura activa, `Confirmed` no ofrece `Invoice` hasta que se acepte. `Paid`: `EditPayment`, `RemovePayment`. `Voided` y `Draft` no cambian. Esta rebanada sólo escribe `Manual`;
 `Electronic` se declara para que la rebanada de la factura electrónica no tenga que migrar el enum.
 
 **Totales.** La regla es la de la 633: `totals.paid` suma la base de los `Paid` y `totals.charged`, la de `Confirmed`, `Invoiced` y `Paid`; facturar no
@@ -8196,6 +8214,70 @@ La llave primaria del equipo se traduce igual, como red de seguridad.
 *Rollout:* durante el despliegue un pod anterior responde `version: 0` en `GET …/billing`; el peor caso es un `412` que pide recargar. La
 tarifa de la configuración tiene moneda desde la tarjeta 713 (una por moneda; ver [Proyectos (configuración)](#proyectos-configuración)), así que en un proyecto cotizado en dólares un rol no
 cotizado toma la suya en dólares o ninguna. Evidencia: `TestResults/evidencia/projects_team_*.json`.
+
+#### Prefactura (tarjeta 658)
+
+Rebanada 12 de 21 (spec `docs/superpowers/specs/2026-12-23-project-pre-invoice-658-design.md`). La prefactura es el resumen de un cobro que el
+cliente acepta antes de que se facture; no tiene valor fiscal. Es opcional por proyecto (`preInvoiceEnabled` de `PUT …/billing/settings`, apagada por
+defecto) y la opción se lee viva: apagarla deja facturar con una sin responder. Se envía por correo al cliente (tarjeta 659, abajo).
+
+**Cuándo nace.** Con la opción activa, sola al dejar un cobro listo (marcar un hito o el soporte, el proceso de hitos por fecha y confirmar un borrador
+por horas), en la misma transacción. A mano, con `POST …/pre-invoice`: para un cobro que ya estaba listo al activar la opción y para la siguiente
+después de pedir cambios o anular. Activar la opción no genera nada hacia atrás. El número es un consecutivo de la empresa, en su propia serie, que no
+se repite; si el guardado falla, no se gasta.
+
+**`preInvoice`** va en cada cobro (`ProjectChargeDto`), o `null`; es la de número mayor, también si ya está anulada: `number`, `status` (`Generated`,
+`Sent`, `Accepted`, `ChangesRequested`, `Voided`), `sentAt`, `respondedAt`, `respondedBy` (`Client` o `Member`), `comment` y `billingAccount`
+(`{ bankName, accountNumber, currency }`; `null` si no había cuenta al generarla). La cuenta queda congelada; los montos son los del cobro. La que
+nació sin cuenta se completa al elegirla en los ajustes; cambiarla después no mueve las que ya la tienen.
+
+| Método y ruta                                                  | Cuerpo                                             | Responde |
+| -------------------------------------------------------------- | -------------------------------------------------- | -------- |
+| `POST /projects/{id}/charges/{chargeId}/pre-invoice`           | sin cuerpo                                         | `200` con el cobro |
+| `POST /projects/{id}/charges/{chargeId}/pre-invoice/respond`   | `{ "answer": "Accepted" \| "ChangesRequested", "comment" }` | `200` con el cobro |
+| `POST /projects/{id}/charges/{chargeId}/pre-invoice/void`      | `{ "reason" }`                                     | `200` con el cobro |
+
+Las tres piden `projects.billing.manage` y el `If-Match` de la `version` del cobro, y funcionan con el proyecto pausado. Orden: `428`, `403`,
+`422 validation.failed` (`answer`; `comment`, obligatorio al pedir cambios y de hasta 500 caracteres, recortado; `reason`), `404` del proyecto, `404`
+`projects.charge.not_found`, `412` y la regla: al generar, `422`, primero por el estado del cobro (`projects.charge.not_confirmed`,
+`projects.charge.invoiced`, `projects.charge.paid`), después `projects.pre_invoice.not_enabled` (opción apagada) y al final
+`projects.pre_invoice.already_generated`; al responder o anular, `422 projects.pre_invoice.closed`.
+
+`allowedActions` del cobro suma `GeneratePreInvoice`, `RespondPreInvoice` y `VoidPreInvoice`, entre `Void` e `Invoice`.
+
+**Enviar (tarjeta 659,** spec `docs/superpowers/specs/2026-12-23-project-pre-invoice-email-659-design.md`**).**
+`POST /projects/{id}/charges/{chargeId}/pre-invoice/send` con `{ "note" }` (opcional, hasta 500 caracteres recortados, va en el correo y no se
+guarda) e `If-Match` de la `version` del cobro, permiso `projects.billing.manage`; responde `200` con el cobro, ya en `Sent` y con `sentAt`. Va al
+correo del cliente del proyecto, con el número, el concepto, el total, la cuenta y la nota. También reenvía: `allowedActions` suma `SendPreInvoice`
+(entre `GeneratePreInvoice` y `RespondPreInvoice`) mientras la prefactura está `Generated` o `Sent` y tiene cuenta. Orden: `428`, `403`,
+`422 validation.failed` (`note`), `404` del proyecto, `404 projects.charge.not_found`, `412`, `422 projects.pre_invoice.closed`,
+`422 projects.pre_invoice.billing_account_required`, `412 concurrency.conflict` (otro envío en curso),
+`422 projects.pre_invoice.customer_email_required` y `502 projects.pre_invoice.email_failed` (el proveedor la rechazó: la prefactura vuelve a como
+estaba y el enlace anterior sigue abriendo, pero la `version` del cobro subió: relee el cobro antes de reintentar, o da `412`).
+
+Con la página pública encendida (`Projects:PreInvoices:PublicLinks`, arriba) el correo lleva el enlace
+`{Notifications:AppBaseUrl}/prefactura/{slug}#token=…`; sólo se guarda el SHA-256 del token y cada envío cierra el enlace anterior. Apagada, el
+correo sale sin enlace y pide comunicarse con la empresa.
+
+**Auditoría** (recurso `pre_invoice`, sólo nombres de campos): `projects.pre_invoice.generated`, `.responded`, `.voided`, `.account_set`, `.sent`,
+`.resent` y `.send_failed`. No hay avisos ni eventos nuevos.
+
+**Migración `AddProjectPreInvoiceSending`:** aditiva (tres columnas anulables y la tabla de enlaces).
+
+**Migración `AddProjectPreInvoices`:** aditiva. Nadie puede activar la opción hasta que haya pods nuevos; si se activa durante el despliegue, un pod
+viejo puede marcar un cobro sin prefactura, facturar sin aceptación o anular un cobro dejando su prefactura sin anular (queda cerrada igual). El
+backend se despliega antes que el frontend.
+
+##### PDF de la prefactura (tarjeta 660)
+
+`GET /projects/{id}/charges/{chargeId}/pre-invoice/pdf` (spec `docs/superpowers/specs/2026-12-23-project-pre-invoice-pdf-660-design.md`) pide
+`projects.billing.manage` y responde `200 application/pdf`, con el archivo `Prefactura-{número}.pdf`. Imprime la prefactura de número mayor del
+cobro, **también si ya no es válida** (con cambios pedidos o anulada sale con aviso y marca de agua). Funciona con el proyecto pausado, no genera
+una al descargar, no guarda el PDF, no audita y no cambia la `version` del cobro. Los montos son los del detalle del cobro, el número, la fecha y
+la cuenta los de la prefactura; sin cuenta sale sin el bloque de transferencia y un logo ilegible no bloquea la descarga.
+
+Orden de los errores: `403`, `404 projects.project.not_found`, `404 projects.charge.not_found`, `404 projects.pre_invoice.not_found` (el cobro nunca
+tuvo prefactura) y `502 projects.pre_invoice.pdf_render_failed` (sin el cuerpo del servicio).
 
 ### Soporte
 

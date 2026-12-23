@@ -4,6 +4,8 @@ paths:
   - "tests/Modules/Projects/**"
   - "src/Modules/Notifications/Modules.Notifications.Infrastructure/InApp/ProjectsInAppConsumer.cs"
   - "src/Bootstrapper/ProjectBillingNoticeRecipients.cs"
+  - "src/Bootstrapper/ProjectsPdfGateway.cs"
+  - "src/Bootstrapper/ProjectsTenantLogo.cs"
 ---
 
 # Proyectos
@@ -168,7 +170,28 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
 - **El descuento del anticipo se calcula en un solo sitio y el saldo no se guarda** (spec `2026-12-23-project-advance-discount-655-design.md`,
   tarjeta 655). `ChargeDraftCalculator.Compute` recibe el disponible y devuelve los montos **ya descontados**: ni el DTO, ni el composer, ni el
   handler vuelven a restarlo de un total. Los fondos salen de `ProjectAdvance.FundsOf` sobre **una sola** `ListByProjectAsync` (pago y aplicado de
-  la misma foto) y el saldo sólo se resta en `ProjectAdvanceDto.Of`. Confirmar con descuento sube la `Version` del cobro del anticipo
+  la misma foto) y el saldo sólo se resta en `ProjectAdvanceDto.Of`. Cuánto se descontó a la base gravada y a la exenta sale de
+  `ProjectChargeDraft.AdvanceSplit` (tarjeta 724), que lo deriva de las líneas y las bases, también las congeladas: **no se guarda** ni se vuelve a
+  repartir. Confirmar con descuento sube la `Version` del cobro del anticipo
   (`HoldAsAdvance`, con la versión de la foto): nunca lo hagas por SQL ni `ExecuteUpdate`, o quitar el pago a la vez deja descontado dinero que
   nadie recibió. «En uso» es `ProjectAdvance.IsInUse`, el mismo en el handler de quitar el pago y en `allowedActions`. Quien cree la factura
   electrónica de un cobro toma los montos del cobro, **no** la suma de sus líneas: las líneas van sin descontar.
+- **La prefactura decide en el cobro, y su número va después del candado de cobros** (spec `2026-12-23-project-pre-invoice-658-design.md`,
+  tarjeta 658). Se congela la cuenta (una numerada se pudo entregar por fuera: para otra cuenta se anula y se genera) y los montos no se copian; la
+  opción se lee viva y la cuenta sólo vale si es de la empresa que factura ese cobro. La única comprobación de aceptación es
+  `ProjectCharge.CanInvoice`: la factura electrónica (676/677) tiene que decidir con `CanInvoice(preInvoiceRequired)`, leyendo la opción real, nunca
+  un `false` fijo. `ProjectPreInvoiceGenerator` genera **dentro de la transacción del cobro**, también en el proceso por fecha; el orden de candados es
+  contador de cobros, contador de prefacturas y filas. En los caminos automáticos, con la opción apagada no se pide número; al generar a mano se pide
+  siempre y, si el agregado rechaza, la transacción lo devuelve. Todo cambio va por el agregado y sube la `Version`
+  del cobro (nunca SQL ni `ExecuteUpdate`), y quien cambie un cobro lo carga con sus prefacturas, o anularlo deja una vigente. La que nació sin
+  cuenta (incluida la que se generó mientras alguien la elegía) la completa volver a guardar los ajustes.
+- **El PDF de la prefactura se arma al descargarlo y no calcula montos** (spec `2026-12-23-project-pre-invoice-pdf-660-design.md`, tarjeta 660).
+  Número, estado, fecha y cuenta salen de `ProjectPreInvoice` (sin cuenta no se muestra la de los ajustes); montos, líneas, IVA y empresa del mismo
+  `ProjectChargeDetailComposer` que dibuja la pantalla. **No sumes las líneas:** van sin el anticipo descontado y el cobro ya viene descontado. Un
+  cobro en pesos puede traer centavos y entonces todo el documento va con dos decimales. No viajan al servicio la tarifa, la persona, el
+  comentario del cliente ni el motivo de anulación.
+- **Enviar la prefactura guarda antes de mandar, y deshace encima de lo que otro cambió** (spec `2026-12-23-project-pre-invoice-email-659-design.md`,
+  tarjeta 659). Primero se guarda `Sent` y el hash del enlace, después sale el correo con `CancellationToken.None`; si el proveedor lo rechaza se
+  deshace releyendo y repitiendo ante un 412, porque un anular o responder pudo llegar entretanto y su cambio gana. El enlace abre sólo si
+  `CanRespondPreInvoice` y su id es el `SendId` de la prefactura vigente: cerrar no borra filas. El token sólo vive en memoria; nunca en un log, la
+  auditoría ni la respuesta. Que la página exista lo sabe sólo `ProjectPreInvoiceUrls` (`Projects:PreInvoices:PublicLinks`), no el handler.

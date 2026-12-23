@@ -115,7 +115,7 @@ public sealed class ProjectChargePersistenceTests
         var invoicedAt = new DateTimeOffset(2026, 12, 22, 15, 0, 0, TimeSpan.Zero);
         await ChangeChargeAsync(factory, project.Id, charge.Id, stored =>
         {
-            stored.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), invoicedAt);
+            stored.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), preInvoiceRequired: false, invoicedAt);
             stored.SetPayment(new DateOnly(2026, 12, 21), "Transferencia", new DateOnly(2026, 12, 22), invoicedAt.AddMinutes(1));
         });
 

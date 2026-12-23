@@ -145,6 +145,10 @@ _Evitar:_ por ejecutado.
 **Precio fijo del envío** (`shippingPrice`):
 Valor por moneda de la tienda que suma el envío a domicilio, IVA incluido con la tasa de IVA del flete del **Espacio de trabajo**; 0 es envío gratis.
 
+**Prefactura** (`PreInvoice`):
+Resumen de un **Cobro** que el cliente acepta antes de facturar; sin valor fiscal.
+_Evitar:_ proforma.
+
 **Producto del proveedor** (`SupplierProduct`):
 Vínculo entre un producto propio y el que vende un **Proveedor**, con su código y su costo.
 _Evitar:_ equivalencia, homologación.

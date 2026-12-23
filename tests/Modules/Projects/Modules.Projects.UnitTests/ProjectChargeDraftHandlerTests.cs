@@ -31,7 +31,8 @@ public sealed class ProjectChargeDraftHandlerTests
         var planReader = new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP"));
         var companies = new FakeProjectsCompanyLookup();
         var reader = TestChargeComposer.DraftReader(_entries, _plans, companies, _settings, _charges);
-        var composer = new ProjectChargeComposer(_charges, members, reader);
+        var preInvoices = TestChargeComposer.PreInvoices(_settings, audit: _audit, context: context);
+        var composer = new ProjectChargeComposer(_charges, members, reader, preInvoices);
         return new(
             context,
             new FakeTenantModules(),
@@ -42,7 +43,7 @@ public sealed class ProjectChargeDraftHandlerTests
             new ProjectChargeWriter(
                 new FakeClock(Now), context, _unitOfWork, _charges, new FakeProjectChargeNumberGenerator(), _entries, _audit,
                 new FakeProjectChargeEventPublisher(), new FakeProjectBillingCutMarks(), new ProjectsCaller(new FakeMembershipDirectory(MemberId), context),
-                composer),
+                composer, preInvoices),
             new ProjectChargeDetailComposer(_charges, composer, reader, planReader, _settings, companies, members),
             new CreateProjectChargeDraftValidator());
     }

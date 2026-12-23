@@ -80,6 +80,22 @@ internal static class ProjectsAuditActions
 
     public const string ChargeDeleted = "projects.charge.deleted";
 
+    // La prefactura de un cobro (tarjeta 658). Sólo nombres de campos.
+    public const string PreInvoiceGenerated = "projects.pre_invoice.generated";
+
+    public const string PreInvoiceAccountSet = "projects.pre_invoice.account_set";
+
+    public const string PreInvoiceResponded = "projects.pre_invoice.responded";
+
+    public const string PreInvoiceVoided = "projects.pre_invoice.voided";
+
+    // El envío por correo (tarjeta 659): el primero, un reenvío y el que el proveedor rechazó.
+    public const string PreInvoiceSent = "projects.pre_invoice.sent";
+
+    public const string PreInvoiceResent = "projects.pre_invoice.resent";
+
+    public const string PreInvoiceSendFailed = "projects.pre_invoice.send_failed";
+
     public static class Resources
     {
         // La lista de roles es un solo recurso por tenant: el resourceId es el tenant.
@@ -100,6 +116,8 @@ internal static class ProjectsAuditActions
         public const string TimeEntry = "time_entry";
 
         public const string Charge = "charge";
+
+        public const string PreInvoice = "pre_invoice";
 
         public const string Milestone = "milestone";
     }

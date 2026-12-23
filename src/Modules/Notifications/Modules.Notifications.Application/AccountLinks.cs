@@ -36,7 +36,12 @@ public static class AccountLinks
     /// log de acceso de la SPA, de la CDN ni de un proxy. La SPA lo lee de <c>location.hash</c>.
     /// </summary>
     public static string ProjectQuotationApproval(string appBaseUrl, string tenantSlug, string token) =>
-        $"{Trim(appBaseUrl)}/cotizacion/{Uri.EscapeDataString(tenantSlug)}#token={Uri.EscapeDataString(token)}";
+        PublicPage(appBaseUrl, "cotizacion", tenantSlug, token);
+
+    /// <summary>La página sin sesión de la SPA donde el cliente responde una prefactura (spec 2026-12-23, tarjeta 659):
+    /// <c>{App}/prefactura/{slug}#token=…</c>, con las mismas reglas que <see cref="ProjectQuotationApproval"/>.</summary>
+    public static string ProjectPreInvoice(string appBaseUrl, string tenantSlug, string token) =>
+        PublicPage(appBaseUrl, "prefactura", tenantSlug, token);
 
     /// <summary>The detail of a support ticket or task in the SPA, for the email of an escalated assignment.</summary>
     public static string SupportTask(string appBaseUrl, Guid ticketId) => $"{Trim(appBaseUrl)}/support/{ticketId:D}";
@@ -56,6 +61,9 @@ public static class AccountLinks
     /// </summary>
     public static string ExportDownload(string appBaseUrl, Guid tenantId, Guid fileId) =>
         $"{Trim(appBaseUrl)}/exports/{fileId:D}?tenantId={tenantId:D}";
+
+    private static string PublicPage(string appBaseUrl, string page, string tenantSlug, string token) =>
+        $"{Trim(appBaseUrl)}/{page}/{Uri.EscapeDataString(tenantSlug)}#token={Uri.EscapeDataString(token)}";
 
     private static string Trim(string appBaseUrl) => appBaseUrl.TrimEnd('/');
 }

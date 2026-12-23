@@ -47,7 +47,8 @@ public sealed class ProjectChargeDraftWriter(
     IProjectChargeRepository charges,
     ITimeEntryRepository timeEntries,
     IProjectsAuditPublisher auditPublisher,
-    ProjectChargeDraftReader draftReader)
+    ProjectChargeDraftReader draftReader,
+    ProjectPreInvoiceGenerator preInvoices)
 {
     private static readonly string[] LinesFields = ["excludedEntryIds"];
 
@@ -121,7 +122,13 @@ public sealed class ProjectChargeDraftWriter(
             }
         }
 
+        // La prefactura (tarjeta 658) pide su número dentro de una transacción: si el guardado falla, el número vuelve.
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        await preInvoices.GenerateIfRequiredAsync(
+            tenantId, project.QuotationId is not null, view.Issuer, charge, now, cancellationToken);
+
         await SaveAsync(tenantId, charge, ProjectsAuditActions.ChargeConfirmed, ConfirmedFields, now, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
     }
 
     /// <summary>Borra el borrador: suelta todas sus horas, que suben su <c>Version</c>, y quita el cobro en el mismo guardado. Su número no se

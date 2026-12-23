@@ -37,4 +37,8 @@
     <!-- ProjectPublicPathsTests ata el prefijo de Bootstrapper al grupo público de cotizaciones de proyecto de Quotations.Api. -->
     <ProjectReference Include="..\..\..\src\Modules\Quotations\Modules.Quotations.Api\Modules.Quotations.Api.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\..\Shared\RecordingEmailChannel.cs" Link="Shared\RecordingEmailChannel.cs" />
+    <Compile Include="..\..\Shared\CapturingLoggerProvider.cs" Link="Shared\CapturingLoggerProvider.cs" />
+  </ItemGroup>
 </Project>

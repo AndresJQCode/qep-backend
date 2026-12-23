@@ -19,6 +19,10 @@
     <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" />
   </ItemGroup>
   <ItemGroup>
+    <!-- La plantilla de la prefactura viaja dentro del ensamblado, como purchase-order.typ. -->
+    <EmbeddedResource Include="Pdf\pre-invoice.typ" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="Modules.Projects.UnitTests" />
     <InternalsVisibleTo Include="Modules.Projects.IntegrationTests" />
   </ItemGroup>
