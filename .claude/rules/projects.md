@@ -182,3 +182,8 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   contador de cobros, contador de prefacturas y filas, y con la opción apagada no se pide número. Todo cambio va por el agregado y sube la `Version`
   del cobro (nunca SQL ni `ExecuteUpdate`), y quien cambie un cobro lo carga con sus prefacturas, o anularlo deja una vigente. La que nació sin
   cuenta (incluida la que se generó mientras alguien la elegía) la completa volver a guardar los ajustes.
+- **Enviar la prefactura guarda antes de mandar, y deshace encima de lo que otro cambió** (spec `2026-12-23-project-pre-invoice-email-659-design.md`,
+  tarjeta 659). Primero se guarda `Sent` y el hash del enlace, después sale el correo con `CancellationToken.None`; si el proveedor lo rechaza se
+  deshace releyendo y repitiendo ante un 412, porque un anular o responder pudo llegar entretanto y su cambio gana. El enlace abre sólo si
+  `CanRespondPreInvoice` y su id es el `SendId` de la prefactura vigente: cerrar no borra filas. El token sólo vive en memoria; nunca en un log, la
+  auditoría ni la respuesta. Que la página exista lo sabe sólo `ProjectPreInvoiceUrls` (`Projects:PreInvoices:PublicLinks`), no el handler.
