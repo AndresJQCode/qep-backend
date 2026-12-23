@@ -4,7 +4,7 @@ using Modules.Notifications.Domain;
 
 namespace Modules.Notifications.UnitTests;
 
-/// <summary>Spec 2026-12-15: the bell of a project quotation scope sent to pricing serves exactly the four keys the consumer stores.</summary>
+/// <summary>Spec 2026-12-15 and later: every bell entry of Projects serves exactly the keys of its kind, never more of what is stored.</summary>
 public sealed class InAppProjectsKindsTests
 {
     private static readonly Guid Tenant = Guid.CreateVersion7();

@@ -75,6 +75,28 @@ internal static class InAppTestSupport
         return (memberId, userId);
     }
 
+    /// <summary>A role of the company (a row of <c>authorization.roles</c>) that grants only what is given.</summary>
+    public static Task SeedRoleAsync(string connectionString, Guid tenantId, string key, params string[] permissions) =>
+        HrBirthdayTestSupport.ExecuteAsync(
+            connectionString,
+            """
+            INSERT INTO "authorization".roles (id, tenant_id, key, display_name, description, version, created_at, updated_at, permissions)
+            VALUES (@id, @tenant, @key, @key, 'Rol de la prueba', 1, now(), now(), @permissions)
+            """,
+            ("id", Guid.CreateVersion7()),
+            ("tenant", tenantId),
+            ("key", key),
+            ("permissions", permissions));
+
+    /// <summary>Replaces the roles of a membership by one, and leaves it in the given state.</summary>
+    public static Task SetMembershipAsync(string connectionString, Guid memberId, string role, string state) =>
+        HrBirthdayTestSupport.ExecuteAsync(
+            connectionString,
+            "UPDATE tenancy.memberships SET roles = ARRAY[@role]::text[], state = @state WHERE id = @id",
+            ("id", memberId),
+            ("role", role),
+            ("state", state));
+
     /// <summary>An entry written the way the consumers leave it, with a chosen age and read state.</summary>
     public static async Task<Guid> InsertEntryAsync(
         string connectionString,
