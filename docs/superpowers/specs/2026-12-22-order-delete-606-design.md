@@ -40,7 +40,8 @@ Pedido de la tarjeta, literal:
 
 Los criterios de la tarjeta se citan en § 6 como **CA-1** a **CA-7**, con su mismo número. La nota del contrato y sus «no cambia» agregan:
 
-- **CA-8** Un pedido con guía viva de Coordinadora, reserva abierta del WMS o factura electrónica en curso responde el mismo 409.
+- **CA-8** Un pedido con guía viva de Coordinadora, ya entregado a la bodega (`HandedToOutbound`) o con factura electrónica en curso responde el
+  mismo 409. Uno con sólo una reserva abierta del WMS sí se elimina, y el evento libera la reserva (DP-2).
 - **CA-9** Ninguna lista, lectura, exporte, informe, búsqueda ni conteo muestra los eliminados (tabla de § 2.6).
 - **CA-10** Anular y archivar se comportan igual que hoy.
 
@@ -48,15 +49,16 @@ Prototipo: ninguno
 Necesidad: https://trello.com/c/0hGXUt9w
 Evidencia: API
 
-### Decisiones de producto abiertas
+### Decisiones de producto (respondidas)
 
-El contrato no las resuelve. El spec toma la lectura más cercana a su texto, y ninguna obliga a rehacer el trabajo si el owner responde otra
-cosa.
+El owner respondió «aprobado» en la tarjeta el 2026-12-22: valen las tres recomendaciones. **DP-1:** 409 para `Store` y `Wholesale`. **DP-2:**
+la reserva simple del WMS **no** bloquea; sólo bloquea el pedido que ya está en manos de la bodega (`HandedToOutbound`), y el evento libera la
+reserva. **DP-3:** no se tocan la cotización de origen ni el negocio. La tabla queda como registro de lo que se preguntó.
 
 | Id | Qué falta decidir | Lo que hace este spec | Si el owner elige otra |
 | --- | --- | --- | --- |
 | **DP-1** | Los orígenes `Store` y `Wholesale`: el 409 sólo nombra Shopify, y el criterio 1 sólo permite `Quotation` y `Manual` | 409 para los dos. El comprador de la tienda y el distribuidor ya ven ese pedido desde su lado; anular sí les avisa | Cambia la condición de origen en `Order.CanBeDeleted`; hay que revisar además las filas «clave externa» y «comprador» de § 2.6, y `Wholesale` necesita avisar a Compras |
-| **DP-2** | Con `wms` prendido, **todo** pedido con un producto físico que maneja inventario queda reservado segundos después de crearse. Seguir la nota al pie de la letra deja esos pedidos sin poder eliminarse | 409, como dice la nota | **Recomendado preguntar:** bloquear sólo el pedido que ya está en manos de la bodega (`HandedToOutbound`) y dejar que el evento libere la reserva simple. § 2.5 ya la libera: sería quitar una condición de `OrderDeletionBlockers` y ajustar su prueba |
+| **DP-2** | Con `wms` prendido, **todo** pedido con un producto físico que maneja inventario queda reservado segundos después de crearse. Seguir la nota al pie de la letra deja esos pedidos sin poder eliminarse | Bloquea sólo `HandedToOutbound`; el evento libera la reserva simple (§ 2.5) | Respondida: es lo aprobado |
 | **DP-3** | Qué pasa con lo que el pedido ya había movido: la cotización de origen y el negocio ganado | Nada. La cotización sigue `Converted`, sin pedido y sin poder convertirse otra vez; el negocio sigue en `Ganado` con su monto. Anular, en cambio, anula la cotización y reabre el negocio | Son dos cambios aparte: llamar `OriginQuotationVoiding` (con otro texto de historial) o devolver la cotización a `Sent`, y `ReopenAsync` en el aplicador |
 
 ## 2. Diseño
@@ -112,19 +114,18 @@ dos, para que no haya dos copias de la regla. `CanBeCancelledByBuyer` no cambia 
 `Delete` escribe `DeletedAt` y `UpdatedAt` y sube `Version`. No cambia `Status`. `Order` no tiene `UpdatedBy`: quién lo eliminó lo dice la auditoría.
 Si `CanBeDeleted` es falso lanza `InvalidOperationException`: es la red del agregado.
 
-**`OrderDeletionBlockers`** (Bootstrapper) responde `true` con una guía viva o una reserva:
+**`OrderDeletionBlockers`** (Bootstrapper) responde `true` con una guía viva o con el pedido en manos de la bodega:
 
 - Coordinadora: `CoordinadoraDbContext.Set<CoordinadoraShipment>()` con ese tenant y pedido y estado `Pending`, `Created` o `Unknown`. `IsLive`
   no está mapeado, así que los tres estados se escriben en la consulta.
-- WMS: `WmsDbContext.Set<Reservation>()` con `DemandType = InventoryDocumentTypes.Order`, `DemandId` el pedido y `ReservationStatus.Open`, o una
-  fila de `DocumentStockStates` en `HandedToOutbound` (un pedido de salida puede estar corto y no tener ninguna reserva).
+- WMS: una fila de `DocumentStockStates` de ese pedido en `HandedToOutbound`. Una reserva abierta sola no bloquea (DP-2).
 
 Va con EF tipado, como `AiOrderStatusReader`: los dos contextos son públicos y un renombre rompe la compilación, no la ejecución. **No mira si el
-módulo está prendido:** la guía existe en Coordinadora y la reserva en la base aunque el módulo se apague, y negar el borrado es el lado
-seguro porque anular sigue disponible. Un pedido sólo de servicios, o de productos que no manejan inventario, no tiene reserva y sí se elimina.
+módulo está prendido:** la guía existe en Coordinadora y la salida en la base aunque el módulo se apague, y negar el borrado es el lado
+seguro porque anular sigue disponible.
 
 **Carreras.** `Version` es token de concurrencia: editar, pagar, preparar, facturar, anular o archivar a la vez deja un solo ganador, y el otro
-recibe 412 sin auditoría ni evento. Lo de otros módulos no sube esa versión: la reserva que llega tarde la cierra § 2.5; la guía o la factura
+recibe 412 sin auditoría ni evento. Lo de otros módulos no sube esa versión: la reserva, llegue antes o después, la libera § 2.5; la guía o la factura
 que nazcan entre la consulta y el guardado quedan como un límite aceptado (D-6).
 
 ### 2.4 Migración
@@ -216,7 +217,7 @@ Barrido hecho sobre `src/` por `.Orders`, `Set<Order>`, `QuotationsDbContext`, `
   eliminado o de otra empresa) es `404 order.order.not_found`, igual para los tres (604 D-4).
 - **D-4. «Quita la foto en `deal_orders`» no alcanza al pedido de una cotización.** Ese pedido no deja foto ahí. Para cumplir el criterio 5 en los dos
   orígenes se limpia su `OrderId` en `deal_quotations`; si no, el negocio seguiría enlazando a un pedido que responde 404.
-- **D-5. El WMS también consume el evento** (§ 2.5). Es una red para la carrera, no reemplaza el 409.
+- **D-5. El WMS también consume el evento** (§ 2.5). Es lo que libera la reserva simple (DP-2) y cubre la carrera con el `created`.
 - **D-6. La factura en curso también es 409.** El contrato nombra `InvoicedAt`, que sólo queda cuando la factura ya se creó. Una factura saliendo o sin
   resolver no lo tiene, y eliminar el pedido la dejaría sin dueño: es la misma pregunta que ya hace anular. La guía y la factura se consultan sin
   candado compartido, igual que hoy al anular; cerrar esa ventana de milisegundos pide un protocolo entre módulos que esta tarjeta no abre.
@@ -292,7 +293,7 @@ Rutas relativas a la raíz del worktree. `Q` = `src/Modules/Quotations/Modules.Q
 - `Q.Application/DeleteOrder.cs`: comando, handler y las constantes `quotations.order.not_deletable` y `quotation.order.deleted`.
 - `Q.Application/IOrderDeletionBlockers.cs`: el puerto «¿otro módulo ya tiene algo de este pedido?».
 - `Q.Infrastructure/Persistence/Migrations/<fecha>_AddOrderDeletedAt.cs` y su `.Designer.cs`: la columna.
-- `src/Bootstrapper/OrderDeletionBlockers.cs`: guía viva de Coordinadora y reserva del WMS, con EF tipado.
+- `src/Bootstrapper/OrderDeletionBlockers.cs`: guía viva de Coordinadora y pedido en la bodega (`HandedToOutbound`), con EF tipado.
 - `TQ.UnitTests/DeleteOrderHandlerTests.cs`: orden de guardas, los tres motivos del 409, auditoría y evento.
 - `TQ.IntegrationTests/OrderDeleteApiTests.cs`: contrato HTTP, efecto, lecturas y evidencia.
 - `TQ.IntegrationTests/OrderDeletedAtMigrationTests.cs`: el `Up` sólo agrega.
@@ -416,9 +417,9 @@ compilación, el RED es el build y no levanta contenedores. La integración se f
    Y con los módulos reales:
    - `CoordinadoraShipmentApiTests.AnOrderWithALiveGuideIsNotDeletableUntilTheGuideIsCancelled`: con la guía creada, 409, y deja
      `Orders_delete_con_guia_409.json`; anulada la guía, 204.
-   - `BasicInventoryEndToEndTests.AReservedOrderBlocksItsDeletionUntilItIsReleased`: resuelve `IOrderDeletionBlockers` del contenedor; `true` tras aplicar el
-     `created`, `false` tras el `cancelled` y `false` para un pedido sólo de servicios.
-   - `OutboundSourceEventsTests.AnOrderHandedToTheWarehouseBlocksItsDeletion`: `true` con el pedido de salida vivo.
+   - `BasicInventoryEndToEndTests.AReservedOrderDoesNotBlockItsDeletion`: resuelve `IOrderDeletionBlockers` del contenedor; `false` tras aplicar el `created` con
+     la reserva abierta (DP-2).
+   - `OutboundSourceEventsTests.AnOrderHandedToTheWarehouseBlocksItsDeletion`: `true` con el pedido de salida vivo, `false` cuando esa salida se anula.
 
    Cambio: la ruta, `DeleteOrderAsync`, `OrderDeletionBlockers` y los registros.
 
@@ -476,9 +477,9 @@ al owner la revisión del `Up`.
 
 ### Para registrar en el comentario de cierre
 
-- Las decisiones abiertas DP-1, DP-2 y DP-3, con lo que hace el código mientras se responden.
+- Las decisiones DP-1, DP-2 y DP-3, como las aprobó el owner.
 - 409 y no 422, y el prefijo `quotations.` del código (D-1, D-2); 404 para un id que no está en el propio tenant (D-3).
-- Lo agregado al contrato: factura en curso, guía y reserva como motivos del 409 (D-6 y la nota); limpiar el pedido en `deal_quotations` (D-4); el
+- Lo agregado al contrato: factura en curso, guía y pedido en la bodega como motivos del 409 (D-6 y la nota); limpiar el pedido en `deal_quotations` (D-4); el
   consumo del WMS (D-5).
 - SQL por nombre nuevo: cinco lectores leen `quotations.orders.deleted_at`. Ninguna referencia nueva entre módulos: `OrderDeletionBlockers` lee
   Coordinadora y WMS desde Bootstrapper, que ya los referencia.
@@ -493,7 +494,7 @@ al owner la revisión del `Up`.
 - Inyectar el `IAuditRecorder` de Tenancy (la entrada se pierde sin error), auditar por `IQuotationAuditPublisher` o crear un segundo recorder.
 - Armar el 409 en el endpoint, lanzar `QuotationsDomainException` (sale 422) o tocar `ApiExceptionHandler`.
 - Que Quotations lea `wms.*`, `coordinadora.*` o `invoicing.*`, o que escriba tablas de Pipeline.
-- Saltarse `OrderDeletionBlockers` porque «el WMS libera igual»: cambia el contrato, y esa decisión es del owner (DP-2).
+- Bloquear por una reserva simple del WMS, o dejar de bloquear por `HandedToOutbound`: el owner ya decidió (DP-2).
 - Mover la cotización de origen o reabrir el negocio «de paso» (DP-3).
 - Filtrar los eliminados en memoria, en el endpoint o en el DTO; dejar un lector de § 2.6 sin filtro, o filtrar uno de los que no cambian.
 - Un `HasQueryFilter` con `IgnoreQueryFilters` por todo el repo.
