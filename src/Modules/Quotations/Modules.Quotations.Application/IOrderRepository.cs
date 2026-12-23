@@ -59,7 +59,8 @@ public interface IOrderRepository
         Guid tenantId, IReadOnlyCollection<OrderId> orderIds, CancellationToken cancellationToken);
 
     /// <summary>El número y el cliente de estos pedidos, en una sola consulta y sin cargarlos: lo usan las tandas de facturación
-    /// (spec 2026-11-24 §5). Un id que no es del tenant no aparece.</summary>
+    /// (spec 2026-11-24 §5). Un id que no es del tenant no aparece. <b>Incluye los pedidos eliminados</b> (tarjeta 719): sólo rotula
+    /// filas de facturación que ya existen; ninguna otra lectura los trae.</summary>
     Task<IReadOnlyDictionary<OrderId, OrderNumberAndClient>> FindNumbersAndClientsAsync(
         Guid tenantId, IReadOnlyCollection<OrderId> orderIds, CancellationToken cancellationToken);
 

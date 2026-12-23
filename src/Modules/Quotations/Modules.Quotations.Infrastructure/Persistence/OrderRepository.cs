@@ -91,7 +91,8 @@ internal sealed class OrderRepository(QuotationsDbContext dbContext) : IOrderRep
         }
 
         var ids = orderIds.ToArray();
-        return await Live
+        // No es Live: rotula filas de facturación que ya existen, también las de un pedido eliminado (tarjeta 719).
+        return await dbContext.Orders
             .AsNoTracking()
             .Where(order => order.TenantId == tenantId && ids.Contains(order.Id))
             .Select(order => new { order.Id, order.OrderNumber, order.ClientId })
