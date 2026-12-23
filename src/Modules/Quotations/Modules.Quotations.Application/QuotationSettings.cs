@@ -30,11 +30,11 @@ public sealed record QuotationSettings(int MinimumUnits, IReadOnlyDictionary<str
     /// the field. Normalises the codes against the catalogue.</summary>
     public static QuotationSettings Create(int minimumUnits, IReadOnlyDictionary<string, decimal> minimumTotals)
     {
-        if (minimumUnits < 1)
+        if (minimumUnits < 0)
         {
             throw new QuotationsDomainException(
                 "quotations.settings.minimum_units.invalid",
-                "The minimum units must be at least 1.");
+                "The minimum units cannot be negative.");
         }
 
         return new QuotationSettings(
