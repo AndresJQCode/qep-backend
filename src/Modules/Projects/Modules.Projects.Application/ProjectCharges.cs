@@ -531,14 +531,17 @@ public sealed class ProjectChargeWriter(
             cancellationToken);
 
     /// <summary>Quita el pago; si el cobro ya estaba facturado y sin pago no cambia nada y no audita. Un anticipo que un cobro vigente ya descontó
-    /// no se suelta (tarjeta 655). Los cobros se leen <b>antes</b> de comprobar la versión: confirmar un descuento sube la del anticipo, así que uno
-    /// confirmado después de esta lectura se ve como 412.</summary>
+    /// no se suelta (tarjeta 655). Los cobros se leen aparte del que se cambia, y la lista sólo sirve si el anticipo está en ella en la versión que
+    /// mandó el cliente: confirmar un descuento la sube, así que uno confirmado entre las dos lecturas es 412 aunque el cliente adivine la
+    /// nueva.</summary>
     internal async Task<ProjectChargeDto> RemovePaymentAsync(ProjectChargeReference reference, CancellationToken cancellationToken)
     {
         var all = await charges.ListByProjectAsync(reference.TenantId, reference.Project.Id, cancellationToken);
         return await ChangeChargeAsync(
             reference,
-            (charge, now) => charge.RemovePayment(ProjectAdvance.IsInUse(charge.Id, all), now),
+            (charge, now) => all.Any(listed => listed.Id == charge.Id && listed.Version == reference.ExpectedVersion)
+                ? charge.RemovePayment(ProjectAdvance.IsInUse(charge.Id, all), now)
+                : throw ChargeChanged(),
             ProjectsAuditActions.ChargePaymentRemoved,
             PaymentFields,
             cancellationToken);
@@ -593,10 +596,11 @@ public sealed class ProjectChargeWriter(
         var (tenantId, project, chargeId, expectedVersion) = reference;
         var charge = await charges.FindAsync(tenantId, project.Id, chargeId, cancellationToken)
             ?? throw ProjectsNotFound.Charge(chargeId);
-        return charge.Version == expectedVersion
-            ? charge
-            : throw new RequestConcurrencyException("concurrency.conflict", "The charge changed after it was loaded.");
+        return charge.Version == expectedVersion ? charge : throw ChargeChanged();
     }
+
+    private static RequestConcurrencyException ChargeChanged() =>
+        new("concurrency.conflict", "The charge changed after it was loaded.");
 
     private Task<ProjectCharge?> FindLatestAsync(
         Guid tenantId, Guid projectId, ProjectChargeTarget target, CancellationToken cancellationToken) =>

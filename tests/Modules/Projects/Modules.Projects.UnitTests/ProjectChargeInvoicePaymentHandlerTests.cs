@@ -295,6 +295,30 @@ public sealed class ProjectChargeInvoicePaymentHandlerTests
         Assert.Equal((ProjectChargeStatus.Paid, paid.Version), (stored.Status, stored.Version));
     }
 
+    // Tarjeta 655: entre leer los cobros y buscar el anticipo otra petición confirma un descuento. Quien adivine la versión nueva no puede quitar
+    // el pago con la lista vieja, que todavía no ve el cobro que lo descuenta.
+    [Fact]
+    public async Task ADiscountConfirmedBetweenTheTwoReadsIsAConflict()
+    {
+        var project = ProjectWithPlan();
+        var paid = await PayAsync(project, await InvoiceAsync(project, await MarkAsync(project)));
+        var advance = Assert.Single(_charges.Stored);
+        _charges.AfterList = () =>
+        {
+            _charges.Stored.Add(TestCharges.Discounting(Tenant, project.Id, 9, "USD", advance.Id, 100m));
+            advance.HoldAsAdvance(Now);
+        };
+        var savesBefore = _unitOfWork.Saves;
+        var entriesBefore = _audit.Entries.Count;
+
+        var error = await Assert.ThrowsAsync<RequestConcurrencyException>(() => RemovePaymentHandler().HandleAsync(
+            new RemoveProjectChargePaymentCommand(Tenant, project.Id, paid.Id, paid.Version + 1), CancellationToken.None));
+
+        Assert.Equal("concurrency.conflict", error.Code);
+        Assert.Equal((savesBefore, entriesBefore), (_unitOfWork.Saves, _audit.Entries.Count));
+        Assert.Equal(ProjectChargeStatus.Paid, advance.Status);
+    }
+
     [Fact]
     public async Task AStaleVersionIsAConflictInTheFourCommands()
     {

@@ -731,8 +731,24 @@ internal sealed class FakeProjectChargeRepository : IProjectChargeRepository
             .Where(charge => charge.TenantId == tenantId && charge.ProjectId == projectId)
             .OrderByDescending(charge => charge.Number)
             .ToList();
+        if (AfterList is { } after)
+        {
+            // Como la consulta de verdad (AsNoTracking): lo que se escriba después no cambia lo ya leído.
+            rows = [.. rows.Select(Snapshot)];
+            AfterList = null;
+            after();
+        }
+
         return Task.FromResult(rows);
     }
+
+    /// <summary>Lo que otra petición alcanza a escribir justo después de la siguiente lectura de la lista.</summary>
+    public Action? AfterList { get; set; }
+
+    private static ProjectCharge Snapshot(ProjectCharge charge) =>
+        (ProjectCharge)typeof(object)
+            .GetMethod("MemberwiseClone", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(charge, null)!;
 
     public Task<ProjectCharge?> FindLatestOfMilestoneAsync(
         Guid tenantId, Guid projectId, Guid milestoneId, CancellationToken cancellationToken) =>

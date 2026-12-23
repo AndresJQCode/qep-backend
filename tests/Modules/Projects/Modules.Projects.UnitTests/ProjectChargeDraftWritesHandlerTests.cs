@@ -273,6 +273,23 @@ public sealed class ProjectChargeDraftWritesHandlerTests
         Assert.Equal(142_500m, detail.Charge.Base);
     }
 
+    // El anticipo cambia entre la foto con que se calculó el descuento y la búsqueda con seguimiento: 412, no un error del agregado.
+    [Fact]
+    public async Task AnAdvanceThatChangedWhileConfirmingIsAConflict()
+    {
+        var ready = Open();
+        var entry = Claimed(ready, 90);
+        var version = entry.Version;
+        var advance = PaidAdvance(ready);
+        _charges.AfterList = () => advance.RemovePayment(advanceInUse: false, Now);
+
+        var error = await Assert.ThrowsAsync<RequestConcurrencyException>(() => ConfirmAsync(ready.Project, ready.Draft.Id));
+
+        Assert.Equal("concurrency.conflict", error.Code);
+        Assert.Equal((ProjectChargeStatus.Draft, version), (ready.Draft.Status, entry.Version));
+        Assert.Equal(0, _unitOfWork.Saves);
+    }
+
     [Fact]
     public async Task ConfirmingWithoutACompanyIsCompanyRequired()
     {
