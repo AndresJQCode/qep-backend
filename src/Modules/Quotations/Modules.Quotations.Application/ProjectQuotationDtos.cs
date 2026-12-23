@@ -283,7 +283,9 @@ public sealed record ProjectQuotationListItemDto(
     ProjectQuotationListPricingDto? Pricing,
     long Version);
 
-public sealed record ProjectQuotationListPricingDto(decimal SuggestedTotal);
+/// <summary><c>RateMissing</c> es <c>true</c> si algún rol con horas no tiene tarifa en la moneda de la cotización: <c>SuggestedTotal</c> es entonces
+/// parcial (ese rol suma 0) y la lista tiene que decirlo sin abrir la cotización.</summary>
+public sealed record ProjectQuotationListPricingDto(decimal SuggestedTotal, bool RateMissing);
 
 /// <summary>Una página de la lista y el total que la pantalla necesita para paginar: un conteo de cotizaciones, no de dinero.</summary>
 public sealed record ProjectQuotationPage(

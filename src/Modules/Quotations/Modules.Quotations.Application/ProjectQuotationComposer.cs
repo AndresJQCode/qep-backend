@@ -135,7 +135,7 @@ public sealed class ProjectQuotationComposer(
                     plan.PromisedOn,
                     quotation.CreatedAt,
                     ProgressOf(plan.Scope, catalog),
-                    canManage ? new ProjectQuotationListPricingDto(SuggestedTotalOf(plan.Scope, quotation.ProjectPricing, catalog, quotation.Currency)) : null,
+                    canManage ? ListPricingOf(plan.Scope, quotation.ProjectPricing, catalog, quotation.Currency) : null,
                     quotation.Version);
             })
         ];
@@ -312,6 +312,15 @@ public sealed class ProjectQuotationComposer(
             totals.Base + totals.Tax,
             totals.TotalWithOptional,
             suggestedTotal);
+    }
+
+    private static ProjectQuotationListPricingDto ListPricingOf(
+        ProjectPlanScope scope, ProjectPricing? pricing, IReadOnlyList<ProjectRoleFacts> catalog, string currency)
+    {
+        var frozen = pricing?.Rates.ToDictionary(rate => rate.RoleId) ?? [];
+        return new ProjectQuotationListPricingDto(
+            SuggestedTotalOf(scope, pricing, catalog, currency),
+            scope.Progress().HoursByRole.Any(role => RateFor(role.RoleId, frozen, catalog, currency) is null));
     }
 
     // El sugerido de todo el alcance: horas por rol por su tarifa (la congelada, o la de la configuración mientras no haya precio
