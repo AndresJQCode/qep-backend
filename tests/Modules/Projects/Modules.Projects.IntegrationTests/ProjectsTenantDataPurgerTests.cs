@@ -75,18 +75,18 @@ public sealed class ProjectsTenantDataPurgerTests
         // Un registro de tiempo y un cronómetro: las dos tablas de la rebanada 7 llegan con filas.
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var timers = scope.ServiceProvider.GetRequiredService<IStoryTimerRepository>();
-        scope.ServiceProvider.GetRequiredService<ITimeEntryRepository>()
-            .Add(saved.LogTime(storyId, actor, new TimeEntryValues(today, 30, "Taller"), today, DateTimeOffset.UtcNow));
+        var billedEntry = saved.LogTime(storyId, actor, new TimeEntryValues(today, 30, "Taller"), today, DateTimeOffset.UtcNow);
+        scope.ServiceProvider.GetRequiredService<ITimeEntryRepository>().Add(billedEntry);
         timers.Add(saved.StartTimer(storyId, actor, DateTimeOffset.UtcNow));
         await scope.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(Ct);
         // Un cobro con su número: las dos tablas de los cobros (tarjeta 633) llegan con filas.
         var unitOfWork = scope.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>();
         await using var transaction = await unitOfWork.BeginTransactionAsync(Ct);
         var number = await scope.ServiceProvider.GetRequiredService<IProjectChargeNumberGenerator>().NextAsync(Guid.Parse(tenantId), Ct);
-        scope.ServiceProvider.GetRequiredService<IProjectChargeRepository>().Add(
-            ProjectCharge.Mark(
-                Guid.Parse(tenantId), project.Id, number, ProjectChargeKind.Milestone, "Anticipo", "USD",
-                new ProjectChargeAmounts(4000000m, 3000000m, 1000000m, 570000m), Guid.CreateVersion7(), null, DateTimeOffset.UtcNow));
+        var charge = ProjectCharge.Mark(
+            Guid.Parse(tenantId), project.Id, number, ProjectChargeKind.Milestone, "Anticipo", "USD",
+            new ProjectChargeAmounts(4000000m, 3000000m, 1000000m, 570000m), Guid.CreateVersion7(), null, DateTimeOffset.UtcNow);
+        scope.ServiceProvider.GetRequiredService<IProjectChargeRepository>().Add(charge);
         // Una exigencia del anticipo quitada (tarjeta 638): la tabla nueva también llega con filas.
         scope.ServiceProvider.GetRequiredService<IProjectAdvanceWaiverRepository>().Add(
             ProjectAdvanceWaiver.Create(Guid.Parse(tenantId), project.Id, "El cliente paga contra la primera entrega", DateTimeOffset.UtcNow));
@@ -96,6 +96,10 @@ public sealed class ProjectsTenantDataPurgerTests
         scope.ServiceProvider.GetRequiredService<IProjectBillingSettingsRepository>().Add(settings);
         await unitOfWork.SaveChangesAsync(Ct);
         await transaction.CommitAsync(Ct);
+        // Horas cobradas (tarjeta 647): el registro lo reclama el cobro. El purgador borra los cobros antes que los registros, y la FK SET NULL deja
+        // que ese orden pase; con una FK sin acción la purga de una empresa con horas cobradas fallaría.
+        await ProjectsQuotationSeed.ExecuteSqlAsync(
+            factory, $"UPDATE projects.project_time_entries SET charge_id = '{charge.Id}' WHERE id = '{billedEntry.Id}'");
     }
 
     [Fact]
