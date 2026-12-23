@@ -8,11 +8,14 @@ namespace Modules.Projects.Application;
 /// <c>Currency</c> es la de la cotización, o la de la empresa en un proyecto en blanco. <c>CutDay</c> (1 a 28) es el que acordó
 /// la cotización (tarjeta 648), y <c>null</c> significa «último día del mes». <c>NextCutOn</c> sólo existe en <c>Executed</c> (el próximo corte con
 /// ese día, desde hoy en la zona de la empresa; hoy mismo si hoy es el día de corte); en <c>Fixed</c> no hay corte y es <c>null</c>. La vista de
-/// horas sin cobrar usa el mismo día: si no, las dos pantallas darían cortes distintos.
+/// horas sin cobrar usa el mismo día: si no, las dos pantallas darían cortes distintos. Desde la tarjeta 650 el corte es el vigente (el cambiado
+/// en <c>PUT …/billing/settings</c>, o el de la cotización) y viajan <c>BillingCompany</c> y <c>BillingAccount</c>: sin ellos el formulario no
+/// puede mostrar lo guardado.
 /// <c>Milestones</c>, <c>Charges</c> y <c>AllowedActions</c> viajan completas, también vacías. <c>Charges</c> trae todos los cobros del
 /// proyecto, también los anulados, del más nuevo al más viejo: lo anulado es historial, con su motivo. <c>AllowedActions</c> (<c>ChargeMilestone</c>,
 /// <c>VoidMilestone</c>, <c>ChargeSupport</c>) es lo que se puede hacer con lo que nadie ha tocado todavía (<c>ChargeId</c> en <c>null</c>), y
-/// sale vacía si no queda nada así; las acciones de un cobro viajan en el cobro. <c>Version</c> es la de los ajustes de cobro del proyecto: 0
+/// sale vacía si no queda nada así; en un proyecto por lo ejecutado suma <c>EditBillingSettings</c>, <c>ChooseBillingCompany</c> (en blanco) y
+/// <c>CreateChargeDraft</c> (sin borrador abierto) (tarjeta 650). Las acciones de un cobro viajan en el cobro. <c>Version</c> es la de los ajustes de cobro del proyecto: 0
 /// mientras no tengan fila (convención <c>IfMatchZero</c>) y la que sube cada vez que se guarda el equipo (<c>PUT …/team</c>, que la pide en el
 /// <c>If-Match</c> y la devuelve igual en su cuerpo); no es la versión del tablero ni la de un cobro (esa va en cada cobro), para que cobrar no
 /// choque con mover historias.
@@ -22,12 +25,20 @@ public sealed record ProjectBillingDto(
     string Currency,
     int? CutDay,
     DateOnly? NextCutOn,
+    ProjectBillingCompanyDto? BillingCompany,
+    ProjectBillingAccountDto? BillingAccount,
     IReadOnlyList<ProjectBillingMilestoneDto> Milestones,
     ProjectBillingSupportDto? Support,
     IReadOnlyList<ProjectChargeDto> Charges,
     ProjectBillingTotalsDto Totals,
     IReadOnlyList<string> AllowedActions,
     long Version);
+
+/// <summary>La empresa que factura. <c>ChargesVat</c> es el congelado en la cotización, o el de la empresa hoy en un proyecto en blanco.</summary>
+public sealed record ProjectBillingCompanyDto(Guid Id, string Name, bool ChargesVat);
+
+/// <summary>La cuenta de cobro, con los mismos nombres del cuerpo que la escribe: una cuenta de empresa no tiene id.</summary>
+public sealed record ProjectBillingAccountDto(string BankName, string AccountNumber, string Currency);
 
 /// <summary>
 /// Los montos de lo que se cobra del plan (un hito o el soporte), congelados al aprobar la cotización: no se recalculan aunque el precio guardado
@@ -150,6 +161,65 @@ public sealed record ProjectChargeDto(
     string? CreatedByName,
     IReadOnlyList<string> AllowedActions,
     long Version);
+
+/// <summary>
+/// El detalle de un cobro (tarjeta 650), la pantalla del borrador. El cobro va anidado en <c>Charge</c> para reutilizar <see cref="ProjectChargeDto"/>
+/// tal cual; el desglose del total son sus montos más <c>Taxes</c>, una fila por tasa. Las cuatro listas viajan completas, también vacías (un cobro de
+/// hito o de soporte no tiene líneas). <c>Currency</c> es la del cobro.
+/// </summary>
+public sealed record ProjectChargeDetailDto(
+    ProjectChargeDto Charge,
+    string Currency,
+    ProjectBillingCompanyDto? BillingCompany,
+    IReadOnlyList<ProjectChargeLineDto> Lines,
+    IReadOnlyList<ProjectChargeUnpriceableDto> Unpriceable,
+    IReadOnlyList<ProjectChargePhaseDto> Phases,
+    IReadOnlyList<ProjectChargeTaxDto> Taxes);
+
+/// <summary>Una hora del cobro, ya valorada. <c>RateSource</c> viaja por nombre (<c>Quoted</c>, <c>Settings</c>); <c>Included</c> es siempre
+/// <c>true</c> hasta que la rebanada de confirmar deje desmarcarla; <c>Late</c> es una hora de un período anterior. <c>PhaseName</c> es el de la
+/// épica, o <c>null</c> sin ella.</summary>
+public sealed record ProjectChargeLineDto(
+    Guid TimeEntryId,
+    Guid StoryId,
+    string StoryKey,
+    string StoryTitle,
+    Guid? EpicId,
+    string? PhaseName,
+    Guid MemberId,
+    string MemberName,
+    Guid RoleId,
+    string RoleName,
+    DateOnly Date,
+    int Minutes,
+    decimal HourlyRate,
+    string RateSource,
+    Guid ServiceTypeId,
+    string ServiceTypeName,
+    int TaxPercentage,
+    decimal Value,
+    bool Included,
+    bool Late);
+
+/// <summary>Una hora que no se puede valorar, con su razón (<c>NoRole</c>, <c>NoRate</c>, <c>NoServiceType</c>) y lo necesario para que la pantalla
+/// diga a dónde ir a corregirla. No entra al total.</summary>
+public sealed record ProjectChargeUnpriceableDto(
+    Guid TimeEntryId,
+    Guid StoryId,
+    string StoryKey,
+    string StoryTitle,
+    Guid MemberId,
+    string MemberName,
+    DateOnly Date,
+    int Minutes,
+    string Reason);
+
+/// <summary>Lo estimado, lo ya cobrado y este cobro de una fase, antes de IVA. <c>Estimated</c> y <c>Percent</c> son <c>null</c> sin estimado (épica
+/// creada aquí, proyecto en blanco o un rol sin tarifa); <c>EpicId</c> y <c>Name</c> nulos son las horas sin épica.</summary>
+public sealed record ProjectChargePhaseDto(
+    Guid? EpicId, string? Name, decimal? Estimated, decimal Billed, decimal ThisCharge, decimal? Percent, bool OverEstimate);
+
+public sealed record ProjectChargeTaxDto(int TaxPercentage, decimal Base, decimal TaxAmount);
 
 /// <summary>La factura de un cobro: el número y la fecha que se escribieron, con los mismos nombres del cuerpo que los escribe (tarjeta 635).</summary>
 public sealed record ProjectChargeInvoiceDto(string Number, DateOnly IssuedOn);

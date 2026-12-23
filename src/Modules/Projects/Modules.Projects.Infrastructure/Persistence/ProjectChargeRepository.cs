@@ -35,6 +35,13 @@ internal sealed class ProjectChargeRepository(ProjectsDbContext dbContext) : IPr
             .OrderByDescending(charge => charge.Number)
             .FirstOrDefaultAsync(cancellationToken);
 
+    public Task<ProjectCharge?> FindOpenDraftAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
+        dbContext.Charges
+            .AsNoTracking()
+            .FirstOrDefaultAsync(
+                charge => charge.TenantId == tenantId && charge.ProjectId == projectId && charge.Status == ProjectChargeStatus.Draft,
+                cancellationToken);
+
     public async Task<IReadOnlyList<ProjectPaidMilestone>> ListPaidMilestonesAsync(
         Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken) =>
         await dbContext.Charges

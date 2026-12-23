@@ -37,10 +37,11 @@ public sealed class ProjectChargeInvoicePaymentHandlerTests
         _unitOfWork,
         _charges,
         _numbers,
+        new FakeTimeEntryRepository(),
         _audit,
         new FakeProjectChargeEventPublisher(),
         new ProjectsCaller(new FakeMembershipDirectory(MemberId), context),
-        new ProjectChargeComposer(_charges, _members));
+        TestChargeComposer.Create(_charges, _members, plans: _plans));
 
     private ChargeProjectMilestoneHandler MarkHandler()
     {
@@ -88,7 +89,7 @@ public sealed class ProjectChargeInvoicePaymentHandlerTests
                     new ProjectsBillingAmounts(5000000m, 5000000m, 0m, 950000m)),
             ],
             null,
-            [], null);
+            [], null, null);
         var project = Project.CreateFromQuotation(
             Tenant,
             "Portal",

@@ -43,10 +43,11 @@ public sealed class ProjectChargesHandlerTests
         _unitOfWork,
         _charges,
         _numbers,
+        new FakeTimeEntryRepository(),
         _audit,
         new FakeProjectChargeEventPublisher(),
         new ProjectsCaller(new FakeMembershipDirectory(MemberId), context),
-        new ProjectChargeComposer(_charges, _members));
+        TestChargeComposer.Create(_charges, _members, plans: _plans));
 
     private ProjectBillingPlanReader Reader() => new(_plans, new FakeTenantDefaultCurrency("COP"));
 
@@ -92,7 +93,7 @@ public sealed class ProjectChargesHandlerTests
                     new ProjectsBillingAmounts(2000000m, 2000000m, 0m, 380000m)),
             ],
             withSupport ? new ProjectsBillingAmounts(500000m, 500000m, 0m, 95000m) : null,
-            [], null);
+            [], null, null);
 
     private Project ProjectFromQuotation()
     {

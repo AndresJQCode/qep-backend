@@ -22,14 +22,27 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
     // la transacción que guarda: si el borrado o la fusión ganaron la carrera, el candado espera a su commit y la comprobación ya no lo da
     // por bueno. Collect sólo junta proyectos nuevos o con CustomerId modificado: mover, editar, agregar o borrar historias y épicas no lo
     // toman, así que un proyecto de un cliente desactivado sigue funcionando. Calco de LoansUnitOfWork.
-    private static readonly CustomerReferenceSource ProjectCustomer =
+    private static readonly ReferenceSource ProjectCustomer =
         new(typeof(Project), nameof(Project.CustomerId), ProjectsErrorCodes.CustomerNotFound);
 
-    private Task<int> SaveHoldingCustomerReferencesAsync(CancellationToken cancellationToken) =>
-        CustomerReferenceWrites.SaveHoldingAsync(
+    // Borrar empresas (spec 2026-12-12; tarjeta 650): la empresa que factura un proyecto tampoco tiene FK. Va en el mismo guardado que el
+    // cliente: los dos candados en una sola transacción.
+    private static readonly ReferenceSource BillingCompany =
+        new(typeof(ProjectBillingSettings), nameof(ProjectBillingSettings.BillingCompanyId), ProjectsErrorCodes.BillingCompanyInvalid);
+
+    private Task<int> SaveHoldingReferencesAsync(CancellationToken cancellationToken) =>
+        ReferenceLock.SaveHoldingAsync(
             dbContext,
-            CustomerReferenceWrites.Collect(dbContext.ChangeTracker, ProjectCustomer),
-            _ => ProjectWriteRules.CustomerNotFound(),
+            [
+                new ReferenceGroup(
+                    CustomerReferenceLock.Protocol,
+                    ReferenceLock.Collect(dbContext.ChangeTracker, ProjectCustomer),
+                    _ => ProjectWriteRules.CustomerNotFound()),
+                new ReferenceGroup(
+                    CompanyReferenceLock.Protocol,
+                    ReferenceLock.Collect(dbContext.ChangeTracker, BillingCompany),
+                    _ => ProjectWriteRules.BillingCompanyInvalid()),
+            ],
             cancellationToken);
 
     // Copia de SuppliersUnitOfWork.BeginTransactionAsync: el Dispose sin Commit deshace todo.
@@ -63,7 +76,7 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
 
         try
         {
-            await SaveHoldingCustomerReferencesAsync(cancellationToken);
+            await SaveHoldingReferencesAsync(cancellationToken);
         }
         // Va antes que las ramas de DbUpdateException porque DbUpdateConcurrencyException hereda de ella: al revés, saldría 500 y no 412.
         catch (DbUpdateConcurrencyException exception)
@@ -131,6 +144,12 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
                 ProjectsErrorCodes.ChargeMilestoneAlreadyCharged,
                 "That milestone or the support already has a live charge.",
                 exception);
+        }
+        // Dos borradores a la vez del mismo proyecto (tarjeta 650): la comprobación bajo el candado del consecutivo es la primera defensa.
+        catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.OpenDraftChargeIndex))
+        {
+            throw new ResourceConflictException(
+                ProjectsErrorCodes.ChargeDraftOpen, "That project already has an open draft charge.", exception);
         }
         // Dos números iguales (el contador se corrompió o alguien escribió uno a mano): no es un hito cobrado dos veces, y decirlo mandaría a
         // corregir lo equivocado. Se trata como la carrera que es.

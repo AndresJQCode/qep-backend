@@ -17,11 +17,12 @@ public enum TimeEntryState
 }
 
 /// <summary>
-/// La regla del estado de cobro vive en tres sitios: la memoria (esta clase) y dos consultas de <c>TimeEntryRepository</c> (el filtro
-/// <c>state</c> de <c>ListByProjectAsync</c> y <c>UnbilledRows</c>, la de las horas sin cobrar). Las dos de SQL no comparten el predicado porque
+/// La regla del estado de cobro vive en cuatro sitios: la memoria (esta clase) y tres consultas de <c>TimeEntryRepository</c> (el filtro
+/// <c>state</c> de <c>ListByProjectAsync</c>, <c>UnbilledRows</c>, la de las horas sin cobrar, y <c>ListClaimableAsync</c>, la del borrador de
+/// cobro). Las de SQL no comparten el predicado porque
 /// proyectan filas distintas (la lista lleva la historia y el cobro; la vista de sin cobrar, un registro plano) y EF no traduce un predicado
 /// compuesto entre ambas sin reescribir expresiones. Las pruebas de integración recorren los cinco estados de <see cref="ProjectChargeStatus"/>
-/// por los tres. Un valor nuevo de <see cref="ProjectChargeStatus"/> hay que decidirlo en los tres.
+/// por los cuatro. Un valor nuevo de <see cref="ProjectChargeStatus"/> hay que decidirlo en los cuatro.
 /// </summary>
 public static class TimeEntryBilling
 {
@@ -57,6 +58,9 @@ public static class HourValue
         Math.Round(minutes * hourlyRate / 60m, 2, MidpointRounding.AwayFromZero);
 }
 
+/// <summary>El rol de una persona en un proyecto, tal como se valora.</summary>
+public sealed record ProjectMemberRole(Guid RoleId, string Name, decimal? HourlyRate, ProjectRateSource Source);
+
 /// <summary>
 /// La tarifa de cada persona en un proyecto (spec 2026-12-22, tarjeta 647): su rol en el equipo del proyecto, la tarifa de ese rol en la
 /// <see cref="ProjectRateCard"/>. Función pura, para que el listado de horas del proyecto y la vista de horas sin cobrar valoren igual.
@@ -79,8 +83,14 @@ public sealed class ProjectMemberRates
 
     /// <summary>La tarifa por hora de la persona en este proyecto, o <c>null</c> si no tiene rol, la configuración no conoce su rol o el rol no tiene
     /// tarifa en la moneda del proyecto.</summary>
-    public decimal? HourlyRateOf(Guid memberId) =>
-        _roleOfMember.TryGetValue(memberId, out var roleId) ? _card.Find(roleId)?.HourlyRate : null;
+    public decimal? HourlyRateOf(Guid memberId) => RoleOf(memberId)?.HourlyRate;
+
+    /// <summary>El rol de la persona en este proyecto con su nombre, tarifa y origen (tarjeta 650), o <c>null</c> si no tiene rol o la
+    /// configuración ya no lo conoce. La tarifa puede ser <c>null</c> (sin tarifa en la moneda del proyecto).</summary>
+    public ProjectMemberRole? RoleOf(Guid memberId) =>
+        _roleOfMember.TryGetValue(memberId, out var roleId) && _card.Find(roleId) is { } view
+            ? new ProjectMemberRole(roleId, view.Name, view.HourlyRate, view.Source)
+            : null;
 
     /// <summary>El valor de <paramref name="minutes"/> de la persona (<see cref="HourValue.Of"/>), o <c>null</c> si no hay tarifa.</summary>
     public decimal? ValueOf(Guid memberId, int minutes) =>

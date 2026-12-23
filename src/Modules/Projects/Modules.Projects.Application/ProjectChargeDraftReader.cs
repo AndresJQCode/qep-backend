@@ -1,0 +1,155 @@
+using BuildingBlocks.Domain.Taxes;
+using Modules.Projects.Domain;
+
+namespace Modules.Projects.Application;
+
+/// <summary>Lo que un borrador dice hoy y las personas que se necesitan para nombrarlo.</summary>
+public sealed record ProjectChargeDraftView(ProjectChargeDraft Draft, ProjectBillingCompanyDto? Company);
+
+/// <summary>La empresa que factura un proyecto, con lo que decide su IVA: la congelada en la cotización o, en uno en blanco, la de los ajustes.</summary>
+internal sealed record ProjectBillingIssuerFacts(ProjectBillingCompanyDto? Company, string? Country, bool ChargesVat)
+{
+    /// <summary>El único sitio de «qué empresa factura»: la de la cotización o, en un proyecto en blanco, la de los ajustes.</summary>
+    public static Guid? CompanyIdOf(Project project, ProjectsBillingPlan plan, ProjectBillingSettings? settings) =>
+        project.QuotationId is null ? settings?.BillingCompanyId : plan.Issuer?.CompanyId;
+
+    public static async Task<ProjectBillingIssuerFacts> FindAsync(
+        IProjectsCompanyLookup companies,
+        Guid tenantId,
+        Project project,
+        ProjectsBillingPlan plan,
+        ProjectBillingSettings? settings,
+        CancellationToken cancellationToken)
+    {
+        var quoted = project.QuotationId is not null;
+        var facts = CompanyIdOf(project, plan, settings) is { } id ? await companies.FindAsync(tenantId, id, cancellationToken) : null;
+        // Con cotización manda el «cobra IVA» y el país que la cotización congeló, no los de la empresa hoy.
+        var chargesVat = quoted ? plan.Issuer?.ChargesVat ?? false : facts?.ChargesVat ?? false;
+        var country = quoted ? plan.Issuer?.Country : facts?.Country;
+        var company = facts is null ? null : new ProjectBillingCompanyDto(facts.Id, facts.Name, chargesVat);
+        return new ProjectBillingIssuerFacts(company, country, chargesVat);
+    }
+}
+
+/// <summary>
+/// Lee lo que un borrador de cobro necesita y llama a <see cref="ChargeDraftCalculator"/> (spec 2026-12-23, tarjeta 650): el único camino a los
+/// montos de un borrador, que no se guardan. Consultas constantes, nunca una por hora: las horas reclamadas, las ya cobradas, las tarifas, la
+/// empresa, los tipos de servicio y sus variantes. <b>Quien lo use tiene que haber comprobado <c>projects.billing.manage</c></b>.
+/// </summary>
+public sealed class ProjectChargeDraftReader(
+    ITimeEntryRepository timeEntries,
+    ProjectMemberRatesLoader ratesLoader,
+    IProjectsCompanyLookup companies,
+    IServiceTypeRepository serviceTypes,
+    IProjectsCatalogLookup catalog,
+    IProjectRepository projects)
+{
+    public async Task<ProjectChargeDraftView> ReadAsync(
+        Guid tenantId, Project project, ProjectCharge charge, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        ArgumentNullException.ThrowIfNull(charge);
+        var entries = await timeEntries.ListByChargeAsync(tenantId, charge.Id, cancellationToken);
+        var billed = await timeEntries.ListBilledGroupsAsync(tenantId, project.Id, cancellationToken);
+        // Quien llama cargó el proyecto antes de leer las horas (al crear, antes del candado): una historia nacida en medio no está en él.
+        var known = project.Stories.Select(story => story.Id).ToHashSet();
+        if (entries.Select(entry => entry.StoryId).Concat(billed.Select(group => group.StoryId)).Any(id => !known.Contains(id)))
+        {
+            project = await projects.FindAsync(tenantId, project.Id, cancellationToken) ?? throw ProjectsNotFound.Project(project.Id);
+        }
+
+        var loaded = await ratesLoader.LoadAsync(tenantId, project, charge.Currency, cancellationToken);
+        var issuer = await ProjectBillingIssuerFacts.FindAsync(companies, tenantId, project, loaded.Plan, loaded.Settings, cancellationToken);
+        var stories = project.Stories.ToDictionary(story => story.Id);
+        var hours = entries
+            .Select(entry =>
+            {
+                var story = stories[entry.StoryId];
+                return new ClaimedHour(
+                    entry.Id, story.Id, story.Number, story.Title, story.EpicId, entry.MemberId, entry.Date, entry.Minutes, story.ServiceTypeId);
+            })
+            .ToList();
+
+        var draft = ChargeDraftCalculator.Compute(
+            hours,
+            loaded.Rates,
+            await ServiceTypesOfAsync(tenantId, hours, cancellationToken),
+            issuer.ChargesVat && TaxCountries.ItemizesTaxIn(charge.Currency, issuer.Country),
+            charge.PeriodFrom ?? DateOnly.MinValue,
+            PhasesOf(project, loaded, billed, stories));
+        return new ProjectChargeDraftView(draft, issuer.Company);
+    }
+
+    // Un tipo de servicio archivado sigue valiendo para una historia que ya lo tiene; uno cuya variante ya no está en el catálogo no sale, y sus
+    // horas quedan sin valorar.
+    private async Task<IReadOnlyDictionary<Guid, ChargeServiceType>> ServiceTypesOfAsync(
+        Guid tenantId, IReadOnlyList<ClaimedHour> hours, CancellationToken cancellationToken)
+    {
+        var used = hours.Where(hour => hour.ServiceTypeId is not null).Select(hour => hour.ServiceTypeId!.Value).ToHashSet();
+        if (used.Count == 0)
+        {
+            return new Dictionary<Guid, ChargeServiceType>();
+        }
+
+        var types = (await serviceTypes.ListAsync(tenantId, cancellationToken)).Where(type => used.Contains(type.Id)).ToList();
+        var variants = await catalog.FindVariantsAsync(
+            tenantId, types.Select(type => type.Variant.VariantId).Distinct().ToList(), cancellationToken);
+        return types
+            .Where(type => variants.ContainsKey(type.Variant.VariantId))
+            .ToDictionary(
+                type => type.Id,
+                type => new ChargeServiceType(type.Id, type.Name, variants[type.Variant.VariantId].TaxPercentage ?? 0));
+    }
+
+    // Una fase por épica, en el orden del tablero, y los ítems sueltos del alcance en la fila sin épica. Lo cobrado se valora con la tarifa de hoy
+    // hasta que la rebanada de confirmar congele líneas.
+    private static List<ChargePhaseInput> PhasesOf(
+        Project project,
+        LoadedProjectRates loaded,
+        IReadOnlyList<BilledTimeGroup> billed,
+        Dictionary<Guid, ProjectStory> stories)
+    {
+        var billedByEpic = new Dictionary<Guid, decimal>();
+        foreach (var group in billed)
+        {
+            if (stories.TryGetValue(group.StoryId, out var story) && loaded.Rates.HourlyRateOf(group.MemberId) is { } rate)
+            {
+                var epic = story.EpicId ?? Guid.Empty;
+                billedByEpic[epic] = billedByEpic.GetValueOrDefault(epic) + (HourValue.Of(group.Minutes, rate) * group.Count);
+            }
+        }
+
+        var scope = project.QuotedScope;
+        var phases = project.Epics
+            .OrderBy(epic => epic.Position)
+            .Select(epic => new ChargePhaseInput(
+                epic.Id,
+                epic.Name,
+                epic.SourcePhaseId is { } source && scope?.FindPhase(source) is { } phase ? EstimateOf(phase.Items, loaded.Card) : null,
+                billedByEpic.GetValueOrDefault(epic.Id)))
+            .ToList();
+        phases.Add(new ChargePhaseInput(
+            null,
+            null,
+            scope is { Items.Count: > 0 } ? EstimateOf(scope.Items, loaded.Card) : null,
+            billedByEpic.GetValueOrDefault(Guid.Empty)));
+        return phases;
+    }
+
+    // Σ horas × tarifa; null si algún rol estimado no tiene tarifa: un total a medias engañaría.
+    private static decimal? EstimateOf(IReadOnlyList<QuotedItem> items, ProjectRateCard card)
+    {
+        var total = 0m;
+        foreach (var estimate in items.SelectMany(item => item.Estimates))
+        {
+            if (card.Find(estimate.RoleId)?.HourlyRate is not { } rate)
+            {
+                return null;
+            }
+
+            total += estimate.Hours * rate;
+        }
+
+        return Math.Round(total, 2, MidpointRounding.AwayFromZero);
+    }
+}

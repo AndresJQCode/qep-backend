@@ -3,6 +3,18 @@ namespace Modules.Projects.Domain;
 /// <summary>Quién cumple qué rol en el equipo de un proyecto (spec 2026-12-22, tarjeta 645). Una persona tiene un solo rol por proyecto.</summary>
 public sealed record ProjectTeamAssignment(Guid MemberId, Guid RoleId);
 
+/// <summary>La cuenta de cobro de la empresa tal como la eligió quien cobra: banco, número y moneda (tarjeta 650).</summary>
+public sealed record ProjectBillingAccount(string BankName, string AccountNumber, string Currency)
+{
+    /// <summary>Los topes de <c>CompanyBankAccount</c> de Companies, que Proyectos no ve.</summary>
+    public const int BankNameMaxLength = 120;
+
+    public const int AccountNumberMaxLength = 32;
+}
+
+/// <summary>Los tres valores que guarda <c>PUT …/billing/settings</c>: el día de corte (<c>null</c> es el último del mes), la empresa y la cuenta.</summary>
+public sealed record ProjectBillingChange(int? CutDay, Guid? CompanyId, ProjectBillingAccount? Account);
+
 /// <summary>
 /// Una persona del equipo de un proyecto con su rol (<c>ProjectTeam</c>). Sólo <see cref="ProjectBillingSettings"/> la crea. Ni la persona ni el rol
 /// son llaves foráneas: el purgador de una empresa borra los roles primero (también el de un pod viejo) y los roles nunca se borran, sólo se
@@ -40,7 +52,7 @@ public sealed class ProjectTeamMember
 /// <summary>
 /// Los ajustes de cobro de un proyecto (spec 2026-12-22, tarjeta 645): raíz propia fuera de <see cref="Project"/>, como
 /// <see cref="ProjectAdvanceWaiver"/> y <see cref="ProjectCharge"/>, para no usar el token de versión del tablero: guardar el equipo no choca con
-/// quien mueve historias. Hoy sólo tiene el equipo; la rebanada 9 le suma sus columnas y usa la misma <see cref="Version"/>. Sin fila la versión
+/// quien mueve historias. Tiene el equipo y, desde la tarjeta 650, el corte cambiado y la empresa que factura, con la misma <see cref="Version"/>. Sin fila la versión
 /// es 0 (la convención <c>IfMatchZero</c> de <c>GET …/billing</c>); el primer guardado la deja en 1.
 /// </summary>
 public sealed class ProjectBillingSettings
@@ -67,6 +79,32 @@ public sealed class ProjectBillingSettings
     public DateTimeOffset UpdatedAt { get; private set; }
 
     public IReadOnlyList<ProjectTeamMember> Team => _team;
+
+    /// <summary>El día de corte cambiado aquí (tarjeta 650); <c>null</c> es «último día del mes». Sólo cuenta con
+    /// <see cref="CutDayChangedOn"/>: sin él rige el de la cotización.</summary>
+    public int? CutDay { get; private set; }
+
+    /// <summary>Cuándo se cambió el corte; <c>null</c> si nadie lo ha cambiado.</summary>
+    public DateOnly? CutDayChangedOn { get; private set; }
+
+    /// <summary>El último corte que de verdad pasó antes del último cambio (<see cref="BillingCutSchedule"/>).</summary>
+    public DateOnly? CutBeforeChange { get; private set; }
+
+    /// <summary>La empresa que factura un proyecto en blanco (tarjeta 650). En un proyecto con cotización siempre <c>null</c>: manda la de la
+    /// cotización. Referencia blanda: sin FK, la protege <c>CompanyReferenceLock</c>.</summary>
+    public Guid? BillingCompanyId { get; private set; }
+
+    public string? BillingBankName { get; private set; }
+
+    public string? BillingAccountNumber { get; private set; }
+
+    public string? BillingAccountCurrency { get; private set; }
+
+    /// <summary>La cuenta de cobro de <see cref="BillingCompanyId"/>, o <c>null</c>. Se guarda entera o nada: una cuenta no tiene id en la empresa.</summary>
+    public ProjectBillingAccount? BillingAccount =>
+        BillingBankName is { } bank && BillingAccountNumber is { } number && BillingAccountCurrency is { } currency
+            ? new ProjectBillingAccount(bank, number, currency)
+            : null;
 
     /// <summary>Ajustes nuevos, en versión 0 y sin equipo. Quien los guarda decide si hay algo que escribir (<see cref="ReplaceTeam"/>).</summary>
     public static ProjectBillingSettings Create(Guid tenantId, Guid projectId, DateTimeOffset now) =>
@@ -101,6 +139,50 @@ public sealed class ProjectBillingSettings
             {
                 changed = true;
             }
+        }
+
+        if (!changed)
+        {
+            return false;
+        }
+
+        Version++;
+        UpdatedAt = now;
+        return true;
+    }
+
+    /// <summary>
+    /// Deja el día de corte, la empresa y la cuenta como dice <paramref name="change"/> (tarjeta 650). Se compara contra lo que rige
+    /// (<see cref="BillingCutSchedule"/> con <paramref name="quotedCutDay"/>): pedir el mismo día no lo marca como cambiado. Si el día cambia, se
+    /// guarda el último corte que de verdad pasó antes de <paramref name="today"/>, para que el nuevo rija desde el siguiente. Sin cambios devuelve
+    /// <c>false</c> sin tocar nada; con cambios sube <see cref="Version"/> una vez, la misma del equipo. Qué empresa vale lo decide Application.
+    /// </summary>
+    public bool ChangeBilling(ProjectBillingChange change, int? quotedCutDay, DateOnly today, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        if (change.CutDay is { } day)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(day, 1);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(day, 28);
+        }
+
+        var schedule = BillingCutSchedule.Of(quotedCutDay, this);
+        var changed = false;
+        if (change.CutDay != schedule.CutDay)
+        {
+            CutBeforeChange = schedule.LastBefore(today);
+            CutDayChangedOn = today;
+            CutDay = change.CutDay;
+            changed = true;
+        }
+
+        if (change.CompanyId != BillingCompanyId || change.Account != BillingAccount)
+        {
+            BillingCompanyId = change.CompanyId;
+            BillingBankName = change.Account?.BankName;
+            BillingAccountNumber = change.Account?.AccountNumber;
+            BillingAccountCurrency = change.Account?.Currency;
+            changed = true;
         }
 
         if (!changed)

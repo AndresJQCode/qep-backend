@@ -455,6 +455,20 @@ public sealed class Project
         return entry.SetBillable(billable, now);
     }
 
+    /// <summary>Reclama un registro sin cobrar para un borrador (tarjeta 650): sólo uno facturable y sin cobro vivo (<paramref name="currentClaim"/>
+    /// es el estado del cobro que lo reclama, <c>null</c> si nadie). El handler sólo trae esos; pedir otro es un error de quien llama. No sube la
+    /// versión del proyecto, sí la del registro. No pide el proyecto activo: cobrar no es trabajo del tablero.</summary>
+    public void ClaimTimeEntry(TimeEntry entry, Guid chargeId, ProjectChargeStatus? currentClaim, DateTimeOffset now)
+    {
+        RequireEntry(entry);
+        if (TimeEntryBilling.StateOf(entry.Billable, currentClaim) != TimeEntryState.Unbilled)
+        {
+            throw new InvalidOperationException($"Time entry {entry.Id} cannot be claimed.");
+        }
+
+        entry.Claim(chargeId, now);
+    }
+
     /// <summary>Crea una épica al final del orden, sin fase de origen.</summary>
     public ProjectEpic AddEpic(string name, DateTimeOffset now)
     {
