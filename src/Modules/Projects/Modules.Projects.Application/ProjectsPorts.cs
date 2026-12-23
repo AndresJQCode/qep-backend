@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Modules.Projects.Domain;
 
 namespace Modules.Projects.Application;
@@ -510,3 +511,7 @@ public interface IProjectChargeNumberGenerator
     /// número.</summary>
     Task<long> NextAsync(Guid tenantId, CancellationToken cancellationToken);
 }
+
+/// <summary>El logo de la empresa que va en el PDF de la prefactura (tarjeta 660). Los bytes no se serializan en <c>data</c>: viajan como
+/// archivo aparte y la plantilla sólo conoce el nombre.</summary>
+public sealed record ProjectsPdfLogo(string FileName, [property: JsonIgnore] byte[] Content);
