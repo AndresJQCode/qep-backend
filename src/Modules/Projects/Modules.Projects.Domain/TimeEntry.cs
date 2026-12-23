@@ -197,6 +197,22 @@ public sealed class TimeEntry
         UpdatedAt = now;
     }
 
+    /// <summary>Sube la <see cref="Version"/> sin soltar el cobro (tarjeta 651). Si se puede lo decide <see cref="Project.HoldTimeEntry"/>.</summary>
+    internal void Hold(DateTimeOffset now)
+    {
+        Version++;
+        UpdatedAt = now;
+    }
+
+    /// <summary>Suelta el cobro que lo reclamaba y sube la <see cref="Version"/> (tarjeta 651). Si se puede lo decide
+    /// <see cref="Project.ReleaseTimeEntry"/>.</summary>
+    internal void Release(DateTimeOffset now)
+    {
+        ChargeId = null;
+        Version++;
+        UpdatedAt = now;
+    }
+
     private static void EnsureNotFuture(DateOnly date, DateOnly today)
     {
         if (date > today)

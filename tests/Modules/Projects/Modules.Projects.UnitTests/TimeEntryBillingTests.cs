@@ -286,6 +286,44 @@ public sealed class TimeEntryBillingTests
         Assert.Equal(25m, rates.HourlyRateOf(Walter));
     }
 
+    [Fact]
+    public void HoldingAndReleasingAClaimedEntryRaiseItsVersion()
+    {
+        var project = Create();
+        var entry = NewEntry(project);
+        var chargeId = Guid.CreateVersion7();
+        project.ClaimTimeEntry(entry, chargeId, null, Now.AddHours(1));
+
+        project.HoldTimeEntry(entry, chargeId, Now.AddHours(2));
+
+        Assert.Equal(chargeId, entry.ChargeId);
+        Assert.Equal(3, entry.Version);
+        Assert.Equal(Now.AddHours(2), entry.UpdatedAt);
+
+        project.ReleaseTimeEntry(entry, chargeId, Now.AddHours(3));
+
+        Assert.Null(entry.ChargeId);
+        Assert.True(entry.Billable);
+        Assert.Equal(4, entry.Version);
+        Assert.Equal(Now.AddHours(3), entry.UpdatedAt);
+        Assert.Equal(1, project.Version);
+    }
+
+    [Fact]
+    public void AnEntryOfAnotherChargeIsNeitherHeldNorReleased()
+    {
+        var project = Create();
+        var entry = NewEntry(project);
+        var chargeId = Guid.CreateVersion7();
+        project.ClaimTimeEntry(entry, chargeId, null, Now.AddHours(1));
+
+        Assert.Throws<InvalidOperationException>(() => project.HoldTimeEntry(entry, Guid.CreateVersion7(), Now.AddHours(2)));
+        Assert.Throws<InvalidOperationException>(() => project.ReleaseTimeEntry(entry, Guid.CreateVersion7(), Now.AddHours(2)));
+
+        Assert.Equal(chargeId, entry.ChargeId);
+        Assert.Equal(2, entry.Version);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData(ProjectChargeStatus.Voided)]
