@@ -213,6 +213,55 @@ public sealed class QuotationEventApplier(
         return true;
     }
 
+    /// <summary>
+    /// Tarjeta 606: el pedido se eliminó. Sin cotización se borra su foto (suelta seguiría ofreciéndose para enlazar); con
+    /// cotización, su foto deja de apuntar a él si era el pedido vigente. El negocio no se borra, no cambia de etapa ni de monto y no
+    /// se reabre. Sin foto, o con otro pedido vigente, no hace nada, lo que cubre también el mensaje repetido.
+    /// <para>
+    /// Límite conocido (spec 2026-12-22 §2.7 D-7): un <c>created</c> o un <c>converted</c> que falle y se reintente después de
+    /// esto vuelve a crear la foto o a poner el pedido.
+    /// </para>
+    /// </summary>
+    /// <returns>Ver <see cref="ApplySentAsync"/>.</returns>
+    public async Task<bool> ApplyOrderDeletedAsync(OrderDeletedFact fact, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(fact);
+        if (!await IsEnabledAsync(fact.TenantId, cancellationToken))
+        {
+            return false;
+        }
+
+        Guid? dealId;
+        if (fact.QuotationId is { } quotationId)
+        {
+            var quotation = await quotations.FindAsync(fact.TenantId, quotationId, cancellationToken);
+            if (quotation is null || !quotation.ClearOrder(fact.OrderId, now))
+            {
+                return true;
+            }
+
+            dealId = quotation.DealId;
+        }
+        else
+        {
+            var order = await orders.FindAsync(fact.TenantId, fact.OrderId, cancellationToken);
+            if (order is null)
+            {
+                return true;
+            }
+
+            orders.Remove(order);
+            dealId = order.DealId;
+        }
+
+        if (dealId is { } linked)
+        {
+            Record(fact.TenantId, PipelineAuditActions.OrderUnlinked, linked, now);
+        }
+
+        return true;
+    }
+
     private async Task<bool> CanReceiveDealsAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken) =>
         DealCustomers.CanReceiveDeals((await customers.FindAsync(tenantId, [customerId], cancellationToken)).GetValueOrDefault(customerId));
 

@@ -87,6 +87,9 @@ public interface IDealOrderRepository
     Task<IReadOnlyList<DealOrder>> ListUnlinkedByCustomerAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken);
 
     void Add(DealOrder order);
+
+    /// <summary>Tarjeta 606: el pedido se eliminó; su foto se va con él, o seguiría ofreciéndose para enlazar.</summary>
+    void Remove(DealOrder order);
 }
 
 public interface IPipelineReasonRepository
@@ -155,6 +158,7 @@ public static class PipelineAuditActions
     public const string QuotationLinked = "pipeline.deal.quotation_linked";
     public const string QuotationUnlinked = "pipeline.deal.quotation_unlinked";
     public const string OrderLinked = "pipeline.deal.order_linked";
+    public const string OrderUnlinked = "pipeline.deal.order_unlinked";
     public const string PrimaryQuotationSet = "pipeline.deal.primary_quotation_set";
     public const string TriageCreated = "pipeline.triage.created";
     public const string TriageDismissed = "pipeline.triage.dismissed";
