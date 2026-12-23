@@ -518,6 +518,36 @@ internal sealed class FakeTimeEntryRepository : ITimeEntryRepository
         return Task.FromResult(members);
     }
 
+    public Task<IReadOnlyList<TimeEntry>> ListClaimableAsync(
+        Guid tenantId, Guid projectId, DateOnly through, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<TimeEntry> found = Stored
+            .Where(entry => entry.TenantId == tenantId && entry.ProjectId == projectId && entry.Date <= through
+                && TimeEntryBilling.StateOf(entry.Billable, StatusOf(entry)) == TimeEntryState.Unbilled)
+            .ToList();
+        return Task.FromResult(found);
+    }
+
+    public Task<IReadOnlyList<TimeEntry>> ListByChargeAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<TimeEntry> found = Stored.Where(entry => entry.TenantId == tenantId && entry.ChargeId == chargeId).ToList();
+        return Task.FromResult(found);
+    }
+
+    public Task<IReadOnlyList<BilledTimeGroup>> ListBilledGroupsAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<BilledTimeGroup> groups = Stored
+            .Where(entry => entry.TenantId == tenantId && entry.ProjectId == projectId
+                && TimeEntryBilling.StateOf(entry.Billable, StatusOf(entry)) == TimeEntryState.Billed)
+            .GroupBy(entry => (entry.StoryId, entry.MemberId, entry.Minutes))
+            .Select(group => new BilledTimeGroup(group.Key.StoryId, group.Key.MemberId, group.Key.Minutes, group.Count()))
+            .ToList();
+        return Task.FromResult(groups);
+    }
+
+    private ProjectChargeStatus? StatusOf(TimeEntry entry) =>
+        entry.ChargeId is { } chargeId && ChargeStatuses.TryGetValue(chargeId, out var status) ? status : null;
+
     public void Add(TimeEntry entry)
     {
         Added.Add(entry);
@@ -676,6 +706,10 @@ internal sealed class FakeProjectChargeRepository : IProjectChargeRepository
         Task.FromResult(Stored
             .Where(charge => charge.TenantId == tenantId && charge.ProjectId == projectId && charge.Kind == ProjectChargeKind.Support)
             .MaxBy(charge => charge.Number));
+
+    public Task<ProjectCharge?> FindOpenDraftAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
+        Task.FromResult(Stored.FirstOrDefault(
+            charge => charge.TenantId == tenantId && charge.ProjectId == projectId && charge.IsOpenDraft));
 
     /// <summary>Cuántas veces se preguntó por los pagos: sin la exigencia no se pregunta.</summary>
     public int PaidMilestoneCalls { get; private set; }

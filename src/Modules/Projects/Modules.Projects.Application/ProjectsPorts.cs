@@ -174,6 +174,9 @@ public sealed record UnbilledTimeFilter(Guid? ProjectId, Guid? MemberId, DateOnl
 /// total suma valores redondeados por registro sin traer una fila por registro. <c>OldestDate</c> es la fecha más vieja del grupo.</summary>
 public sealed record UnbilledTimeGroup(Guid ProjectId, Guid MemberId, bool Billable, int Minutes, int Count, DateOnly OldestDate);
 
+/// <summary>Horas ya cobradas (tarjeta 650): los registros de una persona en una historia con los mismos minutos.</summary>
+public sealed record BilledTimeGroup(Guid StoryId, Guid MemberId, int Minutes, int Count);
+
 /// <summary>El registro facturable sin cobrar más viejo de un filtro, con la historia para su clave <c>HU-n</c> (tarjeta 648).</summary>
 public sealed record OldestUnbilledEntry(DateOnly Date, Guid MemberId, Guid ProjectId, Guid StoryId, int StoryNumber);
 
@@ -225,6 +228,17 @@ public interface ITimeEntryRepository
     /// del selector de personas, que no deben encogerse al filtrar.</summary>
     Task<IReadOnlyList<Guid>> ListMemberIdsWithUnbilledAsync(
         Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken);
+
+    /// <summary>Con seguimiento (tarjeta 650): las horas facturables del proyecto hasta <paramref name="through"/> (inclusiva) que ningún cobro vivo
+    /// reclama. Es el cuarto sitio de la regla del estado (<see cref="TimeEntryBilling"/>).</summary>
+    Task<IReadOnlyList<TimeEntry>> ListClaimableAsync(Guid tenantId, Guid projectId, DateOnly through, CancellationToken cancellationToken);
+
+    /// <summary>Sin seguimiento (tarjeta 650): los registros que reclama ese cobro.</summary>
+    Task<IReadOnlyList<TimeEntry>> ListByChargeAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken);
+
+    /// <summary>Una sola consulta agrupada (tarjeta 650): las horas del proyecto ya cobradas (cobro confirmado, facturado o pagado) por historia,
+    /// persona y minutos, para valorar un registro y multiplicar por el conteo.</summary>
+    Task<IReadOnlyList<BilledTimeGroup>> ListBilledGroupsAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
 
     void Add(TimeEntry entry);
 
@@ -414,6 +428,9 @@ public interface IProjectChargeRepository
 
     /// <summary>Sin seguimiento, en una sola consulta: los pares proyecto-hito de los cobros de hito <c>Paid</c> de esos proyectos. Un cobro
     /// confirmado, facturado o anulado no es un pago.</summary>
+    /// <summary>Sin seguimiento (tarjeta 650). El borrador abierto del proyecto, o <c>null</c>. Se lee <b>bajo el candado del consecutivo</b>.</summary>
+    Task<ProjectCharge?> FindOpenDraftAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+
     Task<IReadOnlyList<ProjectPaidMilestone>> ListPaidMilestonesAsync(
         Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken);
 

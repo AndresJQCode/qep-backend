@@ -186,4 +186,90 @@ public sealed class ProjectChargeDraftPersistenceTests
         await Assert.ThrowsAsync<RequestConcurrencyException>(
             () => editing.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(Ct));
     }
+
+    /// <summary>Tarjeta 650: el cuarto sitio de la regla del estado. Se compara con <see cref="TimeEntryBilling.StateOf"/> por cada estado.</summary>
+    [Fact]
+    public async Task OnlyUnbilledEntriesUpToTheDateCanBeClaimed()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var project = await SaveNewProjectAsync(factory);
+        var other = await SaveNewProjectAsync(factory);
+        var through = new DateOnly(2026, 12, 20);
+
+        async Task<TimeEntry> LogAsync(Project of, DateOnly date, bool billable = true)
+        {
+            var entry = of.LogTime(of.Stories[0].Id, Walter, new TimeEntryValues(date, 60, null), Today.AddDays(5), Now);
+            if (!billable)
+            {
+                of.SetTimeEntryBillable(entry, false, null, Now);
+            }
+
+            await using var scope = factory.Services.CreateAsyncScope();
+            scope.ServiceProvider.GetRequiredService<ITimeEntryRepository>().Add(entry);
+            await scope.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(Ct);
+            return entry;
+        }
+
+        var expected = new List<Guid>();
+        var free = await LogAsync(project, through);
+        expected.Add(free.Id);
+        var number = 0;
+        foreach (var status in Enum.GetValues<ProjectChargeStatus>())
+        {
+            var chargeId = await SeedChargeAsync(factory, project.Id, ++number, status);
+            var claimed = await LogAsync(project, through);
+            await ClaimAsync(factory, claimed.Id, chargeId);
+            if (TimeEntryBilling.StateOf(true, status) == TimeEntryState.Unbilled)
+            {
+                expected.Add(claimed.Id);
+            }
+        }
+
+        await LogAsync(project, through, billable: false);
+        await LogAsync(project, through.AddDays(1));
+        await LogAsync(other, through);
+
+        await using var read = factory.Services.CreateAsyncScope();
+        var repository = read.ServiceProvider.GetRequiredService<ITimeEntryRepository>();
+        var found = await repository.ListClaimableAsync(Tenant, project.Id, through, Ct);
+        var foreign = await repository.ListClaimableAsync(Guid.Parse(OtherTenantId), project.Id, through, Ct);
+
+        Assert.Equal(2, expected.Count);
+        Assert.Equal(expected.Order(), found.Select(entry => entry.Id).Order());
+        Assert.Empty(foreign);
+    }
+
+    [Fact]
+    public async Task TheClaimedAndBilledHoursAndTheOpenDraftAreFound()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var project = await SaveNewProjectAsync(factory);
+        var draft = Draft(project.Id, 1);
+        await SaveChargeAsync(factory, draft);
+        var confirmed = await SeedChargeAsync(factory, project.Id, 3, ProjectChargeStatus.Confirmed);
+        var ids = new List<Guid>();
+        foreach (var (minutes, chargeId) in new[] { (60, draft.Id), (90, confirmed), (90, confirmed) })
+        {
+            var entry = project.LogTime(project.Stories[0].Id, Walter, new TimeEntryValues(Today, minutes, null), Today, Now);
+            await using var scope = factory.Services.CreateAsyncScope();
+            scope.ServiceProvider.GetRequiredService<ITimeEntryRepository>().Add(entry);
+            await scope.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(Ct);
+            await ClaimAsync(factory, entry.Id, chargeId);
+            ids.Add(entry.Id);
+        }
+
+        await using var read = factory.Services.CreateAsyncScope();
+        var entries = read.ServiceProvider.GetRequiredService<ITimeEntryRepository>();
+        var charges = read.ServiceProvider.GetRequiredService<IProjectChargeRepository>();
+
+        Assert.Equal([ids[0]], (await entries.ListByChargeAsync(Tenant, draft.Id, Ct)).Select(entry => entry.Id));
+        Assert.Equal(
+            [new BilledTimeGroup(project.Stories[0].Id, Walter, 90, 2)], await entries.ListBilledGroupsAsync(Tenant, project.Id, Ct));
+        Assert.Equal(draft.Id, (await charges.FindOpenDraftAsync(Tenant, project.Id, Ct))!.Id);
+        Assert.Null(await charges.FindOpenDraftAsync(Guid.Parse(OtherTenantId), project.Id, Ct));
+    }
 }
