@@ -145,8 +145,9 @@ public sealed class ProjectChargeDetailComposer(
             funds = ProjectChargeDraftReader.AdvanceFundsOf(plan, set.Charges, charge.Id);
         }
 
+        // «draft» es el calculado o el congelado; sin él (hito o soporte) el cobro no descontó nada.
         var advance = ProjectAdvanceDto.Of(
-            funds, view?.Draft.AdvanceApplied ?? charge.AdvanceApplied, charge.Status == ProjectChargeStatus.Voided);
+            funds, draft?.AdvanceSplit ?? ProjectAdvanceSplit.None, charge.Status == ProjectChargeStatus.Voided);
 
         if (draft is null)
         {

@@ -478,8 +478,8 @@ public sealed class ProjectBillingHandlerTests
         var withoutMilestone = (await BillingOfAsync(project)).Advance;
         var blank = (await BillingOfAsync(BlankProject())).Advance;
 
-        Assert.Equal(new ProjectAdvanceDto(0m, null, 0m, null, 0m), unpaid);
-        Assert.Equal(new ProjectAdvanceDto(2000000m, new DateOnly(2026, 12, 21), 0m, null, 2000000m), paid);
+        Assert.Equal(new ProjectAdvanceDto(0m, null, 0m, null, null, null, 0m), unpaid);
+        Assert.Equal(new ProjectAdvanceDto(2000000m, new DateOnly(2026, 12, 21), 0m, null, null, null, 2000000m), paid);
         Assert.Null(fixedPrice);
         Assert.Null(withoutMilestone);
         Assert.Null(blank);
