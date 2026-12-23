@@ -2,8 +2,6 @@ using BuildingBlocks.Application;
 using Modules.Projects.Application;
 using Modules.Projects.Domain;
 using Modules.Projects.Infrastructure.Pdf;
-using Modules.Tenancy.Application;
-using Modules.Tenancy.Domain;
 
 namespace Modules.Projects.UnitTests;
 
@@ -40,7 +38,7 @@ public sealed class ProjectPreInvoicePdfHandlerTests
             _charges, composer, TestChargeComposer.DraftReader(plans: _plans, companies: _companies, settings: _settings, charges: _charges),
             planReader, _settings, _companies, members);
         var builder = new ProjectPreInvoiceDocumentBuilder(
-            detail, _customers, _companies, new FakeProjectsTenantLogo(), new FakeTenantDirectory(), new FakeTenantClock(Now),
+            detail, _customers, _companies, new FakeProjectsTenantLogo(), new FakeProjectsTenantDirectory(), new FakeTenantClock(Now),
             new ProjectPreInvoicePdfRenderer(_pdf));
         var handler = new GetProjectPreInvoicePdfHandler(context, new FakeTenantModules(), _projects, _charges, builder);
         return handler.HandleAsync(new GetProjectPreInvoicePdfQuery(Tenant, projectId, chargeId), CancellationToken.None);
@@ -105,26 +103,4 @@ public sealed class ProjectPreInvoicePdfHandlerTests
         Assert.Equal("Generada", document.StatusLabel);
     }
 
-    /// <summary>Tenancy: el nombre de la empresa de QEP y su formato regional.</summary>
-    private sealed class FakeTenantDirectory : ITenantDirectory
-    {
-        public Task<string?> GetSlugAsync(TenantId tenantId, CancellationToken cancellationToken) => Task.FromResult<string?>("qcode");
-
-        public Task<string?> GetDisplayNameAsync(TenantId tenantId, CancellationToken cancellationToken) =>
-            Task.FromResult<string?>("QCode");
-
-        public Task<string?> GetTimeZoneAsync(TenantId tenantId, CancellationToken cancellationToken) =>
-            Task.FromResult<string?>("America/Bogota");
-
-        public Task<string?> GetDefaultCurrencyAsync(TenantId tenantId, CancellationToken cancellationToken) =>
-            Task.FromResult<string?>("USD");
-
-        public Task<Guid?> GetLogoFileIdAsync(TenantId tenantId, CancellationToken cancellationToken) => Task.FromResult<Guid?>(null);
-
-        public Task<TenantStatus?> GetStatusAsync(TenantId tenantId, CancellationToken cancellationToken) =>
-            Task.FromResult<TenantStatus?>(null);
-
-        public Task<TenantRegionalSettings?> GetRegionalSettingsAsync(TenantId tenantId, CancellationToken cancellationToken) =>
-            Task.FromResult<TenantRegionalSettings?>(null);
-    }
 }
