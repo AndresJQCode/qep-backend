@@ -237,7 +237,8 @@ public sealed class CopilotReportToolsTests
                         .. Enumerable.Range(0, Math.Max(0, Math.Min(list.PageSize, OrdersTotal - ((list.Page - 1) * list.PageSize))))
                             .Select(index => new OrdersReportItemDto(
                                 Guid.NewGuid(), $"P-{index}", SourceOf(index), null, null, DateTimeOffset.UnixEpoch, Guid.NewGuid(), null, Guid.NewGuid(),
-                                "Acme", null, "Converted", "PaymentPending", "COP", 1, 0, 0, 0, 1)),
+                                "Acme", null, "Converted", "PaymentPending", "COP", 1, 0, 0, 0, 1,
+                                SourceOf(index) == "Project" ? Guid.NewGuid() : null)),
                     ],
                     OrdersTotal, list.Page, list.PageSize),
                 GetQuotationsReportSummaryQuery => new QuotationsReportSummaryDto(
