@@ -402,7 +402,7 @@ public sealed class ProjectsBillingCutWorkerTests
         {
             var changedAt = new DateTimeOffset(2027, 3, 11, 15, 0, 0, TimeSpan.Zero);
             var settings = ProjectBillingSettings.Create(Tenant, blank.Project, changedAt);
-            settings.ChangeBilling(new ProjectBillingChange(15, company, null), null, new DateOnly(2027, 3, 11), changedAt);
+            settings.ChangeBilling(new ProjectBillingChange(15, company, null, false), null, new DateOnly(2027, 3, 11), changedAt);
             scope.ServiceProvider.GetRequiredService<IProjectBillingSettingsRepository>().Add(settings);
             await scope.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
         }

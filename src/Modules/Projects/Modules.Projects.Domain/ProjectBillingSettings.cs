@@ -12,8 +12,9 @@ public sealed record ProjectBillingAccount(string BankName, string AccountNumber
     public const int AccountNumberMaxLength = 32;
 }
 
-/// <summary>Los tres valores que guarda <c>PUT …/billing/settings</c>: el día de corte (<c>null</c> es el último del mes), la empresa y la cuenta.</summary>
-public sealed record ProjectBillingChange(int? CutDay, Guid? CompanyId, ProjectBillingAccount? Account);
+/// <summary>Los valores que guarda <c>PUT …/billing/settings</c>: el día de corte (<c>null</c> es el último del mes), la empresa, la cuenta y si el
+/// proyecto pide prefactura (tarjeta 658; sin valor por defecto, para que quien guarde diga qué pasa con la opción).</summary>
+public sealed record ProjectBillingChange(int? CutDay, Guid? CompanyId, ProjectBillingAccount? Account, bool PreInvoiceEnabled);
 
 /// <summary>
 /// Una persona del equipo de un proyecto con su rol (<c>ProjectTeam</c>). Sólo <see cref="ProjectBillingSettings"/> la crea. Ni la persona ni el rol
@@ -110,6 +111,9 @@ public sealed class ProjectBillingSettings
             ? new ProjectBillingAccount(bank, number, currency)
             : null;
 
+    /// <summary>Si el proyecto pide prefactura aceptada antes de facturar (tarjeta 658). Nace apagada.</summary>
+    public bool PreInvoiceEnabled { get; private set; }
+
     /// <summary>Ajustes nuevos, en versión 0 y sin equipo. Quien los guarda decide si hay algo que escribir (<see cref="ReplaceTeam"/>).</summary>
     public static ProjectBillingSettings Create(Guid tenantId, Guid projectId, DateTimeOffset now) =>
         new() { TenantId = tenantId, ProjectId = projectId, Version = 0, CreatedAt = now, UpdatedAt = now };
@@ -156,7 +160,7 @@ public sealed class ProjectBillingSettings
     }
 
     /// <summary>
-    /// Deja el día de corte, la empresa y la cuenta como dice <paramref name="change"/> (tarjeta 650). Se compara contra lo que rige
+    /// Deja el día de corte, la empresa, la cuenta y la opción de prefactura como dice <paramref name="change"/> (tarjeta 650). Se compara contra lo que rige
     /// (<see cref="BillingCutSchedule"/> con <paramref name="quotedCutDay"/>): pedir el mismo día no lo marca como cambiado. Si el día cambia, se
     /// guarda el último corte que de verdad pasó antes de <paramref name="today"/>, para que el nuevo rija desde el siguiente. Sin cambios devuelve
     /// <c>false</c> sin tocar nada; con cambios sube <see cref="Version"/> una vez, la misma del equipo. Qué empresa vale lo decide Application.
@@ -189,6 +193,12 @@ public sealed class ProjectBillingSettings
             BillingBankName = change.Account?.BankName;
             BillingAccountNumber = change.Account?.AccountNumber;
             BillingAccountCurrency = change.Account?.Currency;
+            changed = true;
+        }
+
+        if (change.PreInvoiceEnabled != PreInvoiceEnabled)
+        {
+            PreInvoiceEnabled = change.PreInvoiceEnabled;
             changed = true;
         }
 
