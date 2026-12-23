@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-22 — **Mayorista: una invitación sólo la acepta la cuenta del correo invitado (403 `wholesale.invitation.email_mismatch`; antes cualquiera con el link), y con una aceptación a medias el mayorista no puede cambiar el correo (409 `wholesale.distributor.acceptance_in_progress`), salvo al de la cuenta dueña del tenant reservado.**
+  Sin ruta, permiso ni migración nuevos; rama `fix/wholesale-invitation-email-598`, tarjeta https://trello.com/c/e3QEWqgx.
 - 2026-12-22 — **Proyectos: el spec y el plan base de la cotización de proyecto (entrega 1) entran a `develop` como históricos; varios specs los citaban y sólo estaban en su rama.**
   Sólo documentos; rama `feature/proyectos-cotizacion`, tarjeta https://trello.com/c/UvP1xZpE.
 - 2026-12-22 — **Proyectos: `advanceHold` del tablero trae la moneda (`currency`, `null` sin `projects.billing.manage`), para que la franja del anticipo no la suponga (702); y se paga deuda: una sola lectura del anticipo (694), un solo sitio para el candado de los cobros (697) y para el bucle de miembros con permiso (699), y `WriteRaces` compartido con el 412 en todas las escrituras de Proyectos (692).**

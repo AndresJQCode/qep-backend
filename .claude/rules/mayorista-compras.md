@@ -63,8 +63,8 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `acceptance_in_progress` a cualquier cambio de correo, salvo hacia la cuenta dueña del tenant reservado (la salida de una
   aceptación vieja; «dueña» es lo que exige `AcceptAsync`: `ITenantOwnership.ListOwnedActiveTenantsAsync`, con el usuario de
   `IWholesaleMemberDirectory.FindUserIdByEmailAsync`). Con la marca y sin tenant reservado (vinculaba uno existente) no hay
-  salida por el correo: hay que eliminar la invitación e invitar de nuevo. Sin esto, quien empezó recibe `email_mismatch` y la cuenta nueva `not_tenant_owner`. El documento sigue
-  cerrado siempre. `ChangedFields` compara el correo con `InvitedEmailMatches`, no con `OrdinalIgnoreCase`.
+  salida por el correo: hay que eliminar la invitación e invitar de nuevo. Sin esto, quien empezó recibe `email_mismatch` y la
+  cuenta nueva `not_tenant_owner`. El documento sigue cerrado siempre. `ChangedFields` compara el correo con `InvitedEmailMatches`, no con `OrdinalIgnoreCase`.
 - **Sin contraseña hace falta el código o la prueba del link del correo** (foco 1 del spec 2026-11-19; spec 2026-11-24). En
   `session-with-password`, una cuenta que no existe o existe sin contraseña necesita un código válido de `email-code`
   (`IEmailChallenges`) **o** el `emailProof` del link del correo con el correo invitado, y siempre la versión de los términos
