@@ -559,6 +559,43 @@ public sealed class SupportSurveyApiTests : IAsyncLifetime
         Assert.Empty(_channels.ThreadSends);
     }
 
+    [Fact]
+    public async Task APromptDecidedAfterTheReadIsStillGuarded()
+    {
+        var sent = await RatedSurveyAsync();
+        await ExecuteAsync(
+            Factory,
+            "UPDATE support.ticket_surveys SET prompt_message_id = NULL, prompt_sent_at = NULL WHERE id = @id",
+            ("id", sent.SurveyId));
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(Factory.Services, sent.TenantId);
+
+        await using var scope = Factory.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<SupportSurveyAnswers>().SendPromptAsync(sent.SurveyId, Ct);
+
+        Assert.Empty(_channels.ThreadSends);
+        Assert.Equal(
+            "false",
+            await TextAsync(
+                Factory, "SELECT (prompt_sent_at IS NOT NULL)::text FROM support.ticket_surveys WHERE id = @id", ("id", sent.SurveyId)));
+    }
+
+    [Fact]
+    public async Task ACommentDecidedAfterTheReadIsStillGuarded()
+    {
+        var sent = await RatedSurveyAsync();
+        var writtenAt = DateTimeOffset.UtcNow.AddMinutes(1);
+        var comment = await SeedMessageAsync(Factory, sent.TenantId, sent.Conversation, writtenAt, text: "Muy amables.");
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(Factory.Services, sent.TenantId);
+
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var recorded = await scope.ServiceProvider.GetRequiredService<SupportSurveyAnswers>().RecordCommentAsync(
+            new SupportSurveyComment(sent.TenantId, sent.SurveyId, comment, "Muy amables.", writtenAt), Ct);
+
+        Assert.False(recorded);
+        Assert.Equal(
+            "", await TextAsync(Factory, "SELECT coalesce(comment, '') FROM support.ticket_surveys WHERE id = @id", ("id", sent.SurveyId)));
+    }
+
     // Una encuesta ya calificada por WhatsApp, con el mensaje que pide el comentario anotado; los envíos registrados quedan en cero.
     private async Task<SentSurvey> RatedSurveyAsync()
     {
