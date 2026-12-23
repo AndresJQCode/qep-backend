@@ -30,6 +30,12 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   `Modules.Projects.Domain.ProjectMilestoneTrigger`, y no se compara como texto (tarjeta 681). **Una
   sola excepción** (tarjeta 638, contrato aprobado por el owner): `ProjectBoardDto.AdvanceHold` lleva `percent`, `amount` y `currency` (la moneda congelada, tarjeta 702) del anticipo pendiente,
   y sólo con `projects.billing.manage` (sin él, `null`); la prueba no se relaja, afirma además que el aviso viene sin cifras.
+- **Segunda excepción a «el dinero sale sólo por `IProjectsBillingPlanSource`»: el informe de ventas lee `projects.project_charges` por SQL**
+  (tarjeta 666, contrato aprobado; tarjeta 696). `OrdersReportSource` (Bootstrapper) toma los cobros `Invoiced` y `Paid` con sus montos
+  congelados (`base`, `tax_amount`, `currency`) y los suma al informe como ventas con origen `Project`. Lo pide `reporting.orders.read`, **no**
+  `projects.billing.manage`: quien lee el informe ve el dinero ya facturado de los proyectos sin poder ver el plan ni las tarifas. No es una
+  fuga que haya que cerrar ni un motivo para sumar el permiso del cobro al informe; tampoco abre otro camino a lo que aún no se cobró (el plan,
+  las tarifas y las horas siguen detrás de `projects.billing.manage`). Las columnas leídas están en `sql-entre-modulos.md`.
 - **El anticipo no se guarda: se calcula al leer** (spec `2026-12-22-projects-advance-hold-638-design.md`, tarjeta 638). El proyecto espera el
   anticipo si la cotización lo exige (`ProjectsBillingPlan.AdvanceRequired`, del plan, **nunca copiada al proyecto**), nadie quitó la exigencia
   (`project_advance_waivers`) y algún hito `Approval` congelado no tiene un cobro `Paid` (`ProjectAdvance.IsPending`). No guardes un «esperando

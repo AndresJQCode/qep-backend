@@ -79,7 +79,7 @@ internal static class ReportingRegistration
         services.AddSingleton(new PermissionDefinition(
             ReportingPermissions.OrdersRead,
             "Reporte de pedidos",
-            "Permite consultar y exportar el reporte de pedidos convertidos del tenant.",
+            "Permite consultar y exportar el reporte de ventas del tenant: pedidos convertidos, ventas del punto de venta y cobros de proyecto.",
             "Reporting",
             "low",
             RequiredModules: [ModuleKeys.Reporting, ModuleKeys.Orders])

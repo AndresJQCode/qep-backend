@@ -109,7 +109,8 @@ public sealed class AuthorizationCatalogApiTests(SharedTenancyHost host) : IClas
             new("quotations.order.read", "Leer pedidos",
                 "Permite consultar el pedido convertido de una cotización.", "Quotations", "low"),
             new("reporting.orders.read", "Reporte de pedidos",
-                "Permite consultar y exportar el reporte de pedidos convertidos del tenant.", "Reporting", "low"),
+                "Permite consultar y exportar el reporte de ventas del tenant: pedidos convertidos, ventas del punto de venta y cobros de proyecto.",
+                "Reporting", "low"),
         ];
         Assert.Equal(
             expected,
