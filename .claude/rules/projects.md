@@ -55,7 +55,7 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   se leen **una sola vez, con seguimiento** (`ListClaimedAsync`), y esas instancias calculan y suben su `Version`. Confirmar, borrar el borrador y
   anular pasan por `HoldTimeEntry`/`ReleaseTimeEntry`: toda hora que queda o sale sube su `Version`; nunca por `ExecuteUpdate` ni confiando en el
   `SET NULL` de la FK. Dos confirmaciones a la vez chocan en `PK_project_charge_lines` antes que en la versión del cobro; `ProjectsUnitOfWork` la
-  traduce a 412. Editar una hora de un borrador no sube la versión del cobro: confirmar congela lo que vale en ese instante.
+  traduce a 412, igual que la FK de las líneas al cobro (confirmar mientras otra petición borra el borrador). Editar una hora de un borrador no sube la versión del cobro: confirmar congela lo que vale en ese instante.
 - **El último corte es estrictamente anterior a hoy, y las horas sin cobrar se suman por moneda y por registro** (spec `2026-12-22-project-time-billing-647-648-design.md`,
   tarjeta 648). `BillingCut.LastBefore(today, cutDay)` (envuelta por `BillingCutSchedule`) no incluye hoy: el día de corte, el último corte es el del mes pasado, porque las horas de hoy aún no
   están cortadas; `NextOn` sí devuelve hoy. `ProjectsBillingPlan.CutDay` no lleva valor por defecto (un `null` callado sería «último día»). `GET …/billing` y

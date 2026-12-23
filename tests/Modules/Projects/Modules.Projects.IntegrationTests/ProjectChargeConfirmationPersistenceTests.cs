@@ -236,6 +236,50 @@ public sealed class ProjectChargeConfirmationPersistenceTests
         Assert.Empty(await repository.ListBilledByStoryAsync(Guid.Parse(OtherTenantId), project.Id, Ct));
     }
 
+    // Quien confirma ya leyó el borrador cuando otra petición lo borra: las líneas llegan a la base sin cobro al que colgarse.
+    [Fact]
+    public async Task ConfirmingADraftThatWasDeletedInFlightIsAConcurrencyConflict()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var project = await SaveNewProjectAsync(factory);
+        var draft = Draft(project.Id, 1);
+        await SaveChargeAsync(factory, draft);
+        var entry = await SaveEntryAsync(factory, project);
+        await ClaimAsync(factory, entry.Id, draft.Id);
+        var company = await SeedCompanyAsync(factory, Tenant);
+
+        await using var confirming = factory.Services.CreateAsyncScope();
+        var charges = confirming.ServiceProvider.GetRequiredService<IProjectChargeRepository>();
+        var charge = await charges.FindAsync(Tenant, project.Id, draft.Id, Ct);
+        var claimed = Assert.Single(
+            await confirming.ServiceProvider.GetRequiredService<ITimeEntryRepository>().ListClaimedAsync(Tenant, draft.Id, Ct));
+
+        await using (var deleting = factory.Services.CreateAsyncScope())
+        {
+            var repository = deleting.ServiceProvider.GetRequiredService<IProjectChargeRepository>();
+            var doomed = await repository.FindAsync(Tenant, project.Id, draft.Id, Ct);
+            var released = Assert.Single(
+                await deleting.ServiceProvider.GetRequiredService<ITimeEntryRepository>().ListClaimedAsync(Tenant, draft.Id, Ct));
+            project.ReleaseTimeEntry(released, draft.Id, Now.AddHours(1));
+            repository.Remove(doomed!);
+            await deleting.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(Ct);
+        }
+
+        var line = FrozenLine(project.Stories[0].Id, Walter, 142_500.50m);
+        var phase = new ChargeDraftPhase(null, "Sin fase", 1_000_000m, 50_000m, 142_500.50m, 19.25m, false);
+        charges.AddLines(charge!.Confirm(
+            new ProjectChargeDraft([line], [], [phase], [], new ProjectChargeAmounts(142_500.50m, 142_500.50m, 0m, 27_075.10m)),
+            new ProjectChargeIssuer(company, "QCode S.A.S.", true),
+            Now.AddHours(2)));
+        project.HoldTimeEntry(claimed, draft.Id, Now.AddHours(2));
+
+        var conflict = await Assert.ThrowsAsync<RequestConcurrencyException>(
+            () => confirming.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(Ct));
+        Assert.Equal("concurrency.conflict", conflict.Code);
+    }
+
     // Sostener y soltar suben la versión del registro: una edición en vuelo y la confirmación o el borrado no ganan los dos.
     [Theory]
     [InlineData(true)]

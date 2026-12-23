@@ -56,6 +56,9 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
     // Dos confirmaciones a la vez del mismo borrador (tarjeta 651): las líneas chocan antes de que se revise la versión del cobro.
     internal const string ChargeLinePrimaryKey = "PK_project_charge_lines";
 
+    // Confirmar un borrador que otra petición acaba de borrar: las líneas se quedan sin cobro antes de que se revise su versión.
+    internal const string ChargeLineChargeForeignKey = "FK_project_charge_lines_project_charges_charge_id";
+
     /// <summary>La llave primaria de los ajustes de cobro (tarjeta 645): dos primeros guardados a la vez del mismo proyecto chocan aquí y son 412.</summary>
     internal const string BillingSettingsPrimaryKey = "PK_project_billing_settings";
 

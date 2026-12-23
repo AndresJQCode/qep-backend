@@ -173,6 +173,15 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
                 "The charge changed while it was being confirmed.",
                 exception);
         }
+        // Confirmar mientras otra petición borra el mismo borrador (tarjeta 651): el INSERT de las líneas ya no encuentra el cobro. Misma
+        // carrera, no un 500. Sólo esa FK.
+        catch (DbUpdateException exception) when (IsForeignKeyViolationOf(exception, ProjectsDbContext.ChargeLineChargeForeignKey))
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict",
+                "The charge was deleted while it was being confirmed.",
+                exception);
+        }
         // Dos quitas de la exigencia del anticipo a la vez sobre el mismo proyecto: la comprobación previa del handler no las separa, la llave
         // primaria sí. La segunda ya no encuentra nada pendiente.
         catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.AdvanceWaiverPrimaryKey))
