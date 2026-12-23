@@ -25,7 +25,8 @@ public sealed record OrderNumberAndClient(string OrderNumber, Guid ClientId);
 /// también las filas eliminadas, a propósito: <see cref="FindByExternalKeyAsync"/>, <see cref="CountBySourceSinceAsync"/> y
 /// <see cref="ClearBrowserIpAsync"/> (idempotencia, tope diario y privacidad), <see cref="ListByWholesaleBuyerAsync"/> y
 /// <see cref="LinkStoreOrdersByBillingEmailAsync"/> (orígenes que no se eliminan) y
-/// <see cref="ListPaymentProofFilesInUseAsync"/> (un eliminado no tiene comprobantes). Un método nuevo que muestre pedidos los
+/// <see cref="ListPaymentProofFilesInUseAsync"/> (un eliminado no tiene comprobantes) y <see cref="FindNumbersAndClientsAsync"/>
+/// (rotula facturas que ya existen, tarjeta 719). Un método nuevo que muestre pedidos los
 /// excluye.</para>
 /// </summary>
 public interface IOrderRepository
