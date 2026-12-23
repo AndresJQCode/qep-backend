@@ -264,6 +264,9 @@ internal static class ProjectsRegistration
         services.AddScoped<Modules.Projects.Application.IProjectsBillingPlanSource, ProjectsBillingPlanSource>();
         // Spec 2026-12-23 (tarjeta 650): la empresa que factura y sus cuentas; el adaptador no decide nada.
         services.AddScoped<Modules.Projects.Application.IProjectsCompanyLookup, ProjectsCompanyLookup>();
+        // Spec 2026-12-23 (tarjeta 660): el PDF de la prefactura sale por `qcode-pdf` con el destino de Cotizaciones, y su logo.
+        services.AddScoped<Modules.Projects.Application.IProjectsPdfGateway, ProjectsPdfGateway>();
+        services.AddScoped<Modules.Projects.Application.IProjectsTenantLogo, ProjectsTenantLogo>();
         return services;
     }
 
