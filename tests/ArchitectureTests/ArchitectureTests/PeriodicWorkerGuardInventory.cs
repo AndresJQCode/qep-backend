@@ -110,7 +110,7 @@ public static class PeriodicWorkerGuardInventory
 
         // --- Integrations y Shopify ---
         new("Modules.Integrations.Infrastructure.Meta.InstagramTokenRefreshWorker",
-            GuardAnswer.Gap("Refresca el token, o marca la conexión, audita y publica, con la eliminación de la empresa pedida. " + GapCard),
+            GuardAnswer.AppliedBy(Deletion, "Modules.Integrations.Infrastructure.Meta.InstagramTokenRefreshWorker"),
             GuardAnswer.NotNeeded("Mantenimiento del token de la conexión: con el módulo apagado el token se mantiene vivo para poder prenderlo otra vez.")),
         new("Modules.Integrations.Infrastructure.SecretProtection.ConnectionSecretRekeyWorker",
             GuardAnswer.NotNeeded("Mantenimiento de la llave de los secretos: no cambia ningún valor ni publica nada."),
@@ -119,9 +119,9 @@ public static class PeriodicWorkerGuardInventory
             GuardAnswer.NotNeeded("Una instalación a medias no es de ningún tenant, y la barre un DELETE por fecha."),
             GuardAnswer.NotNeeded("Una instalación a medias no es de ningún tenant, y la barre un DELETE por fecha.")),
         new("Modules.Integrations.Infrastructure.Shopify.ShopifyTokenRefreshWorker",
-            GuardAnswer.Gap(
-                "Refresca el token, o marca la conexión, audita y publica, con la eliminación pedida. Matiz: la baja ante Shopify necesita un token "
-                + "vigente (token_expired si venció), así que la guarda ingenua puede dañar esa baja; la tarjeta decide si se exime. " + GapCard),
+            // El refresco está eximido (la baja ante Shopify necesita un token vigente y no refresca); la guarda sólo frena el reporte del
+            // rechazo, que escribe estado, auditoría y evento.
+            GuardAnswer.AppliedBy(Deletion, "Modules.Integrations.Infrastructure.Shopify.ShopifyTokenRefreshWorker"),
             GuardAnswer.NotNeeded("Mantenimiento del token de la conexión, como el de Instagram: con el módulo apagado el token se mantiene vivo.")),
         new("Modules.Shopify.Infrastructure.Workers.ShopifyCityCorrectionWorker",
             GuardAnswer.AppliedBy(Deletion, "Modules.Shopify.Application.ShopifyCityCorrectionProcessor"),
@@ -204,8 +204,6 @@ public static class PeriodicWorkerGuardInventory
     /// </summary>
     public static readonly IReadOnlySet<string> FrozenGaps = new HashSet<string>(StringComparer.Ordinal)
     {
-        "Modules.Integrations.Infrastructure.Meta.InstagramTokenRefreshWorker:deletion",
-        "Modules.Integrations.Infrastructure.Shopify.ShopifyTokenRefreshWorker:deletion",
         "Modules.Shopify.Infrastructure.Workers.ShopifyCityCorrectionWorker:module",
         "Modules.Messaging.Infrastructure.Coexistence.HistorySyncRequestWorker:module",
         "Modules.Notifications.Infrastructure.HrBirthdays.HrBirthdayDeliveryWorker:module",
