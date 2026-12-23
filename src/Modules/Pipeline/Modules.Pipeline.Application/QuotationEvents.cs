@@ -43,7 +43,8 @@ public sealed class QuotationEventApplier(
     IDealQuotationRepository quotations,
     IDealOrderRepository orders,
     IPipelineAuditRecorder audit,
-    IPipelineCustomerDirectory customers)
+    IPipelineCustomerDirectory customers,
+    IOrderDeletionGate orderDeletions)
 {
     /// <returns><c>false</c> si el tenant no tiene la capacidad (P12): el mensaje se marca procesado sin efecto.</returns>
     public Task<bool> ApplySentAsync(QuotationFact fact, DateTimeOffset now, CancellationToken cancellationToken) =>
@@ -105,7 +106,8 @@ public sealed class QuotationEventApplier(
     /// <summary>
     /// Spec 2026-10-15 §7: un pedido sin cotización gana el único negocio abierto del cliente o, si no hay ninguno, crea uno
     /// ganado (<see cref="DealSource.Order"/>). Con varios abiertos la foto queda suelta (D-O8). Un pedido con cotización no hace
-    /// nada: el <c>converted</c> de esa cotización ya ganó el negocio. Idempotente por <c>(tenant, pedido)</c>.
+    /// nada: el <c>converted</c> de esa cotización ya ganó el negocio. Idempotente por <c>(tenant, pedido)</c>. Un pedido que ya se
+    /// eliminó (un reintento, o la carrera con su <c>deleted</c>) tampoco hace nada (tarjeta 719).
     /// </summary>
     public async Task<bool> ApplyOrderCreatedAsync(OrderFact fact, DateTimeOffset now, CancellationToken cancellationToken)
     {
@@ -118,6 +120,11 @@ public sealed class QuotationEventApplier(
         if (!await IsEnabledAsync(fact.TenantId, cancellationToken))
         {
             return false;
+        }
+
+        if (await orderDeletions.EnterAsync(fact.TenantId, fact.OrderId, cancellationToken))
+        {
+            return true;
         }
 
         fact = fact with { ClientId = await customers.ResolveSurvivorAsync(fact.TenantId, fact.ClientId, cancellationToken) };
@@ -218,8 +225,8 @@ public sealed class QuotationEventApplier(
     /// cotización, su foto deja de apuntar a él si era el pedido vigente. El negocio no se borra, no cambia de etapa ni de monto y no
     /// se reabre. Sin foto, o con otro pedido vigente, no hace nada, lo que cubre también el mensaje repetido.
     /// <para>
-    /// Límite conocido (spec 2026-12-22 §2.7 D-7): un <c>created</c> o un <c>converted</c> que falle y se reintente después de
-    /// esto vuelve a crear la foto o a poner el pedido.
+    /// Entra al candado del pedido (tarjeta 719): si un <c>created</c> o un <c>converted</c> va primero, espera su commit y ve la foto;
+    /// si va primero este evento, el otro ve el borrado al entrar.
     /// </para>
     /// </summary>
     /// <returns>Ver <see cref="ApplySentAsync"/>.</returns>
@@ -230,6 +237,8 @@ public sealed class QuotationEventApplier(
         {
             return false;
         }
+
+        await orderDeletions.EnterAsync(fact.TenantId, fact.OrderId, cancellationToken);
 
         Guid? dealId;
         if (fact.QuotationId is { } quotationId)
@@ -308,6 +317,14 @@ public sealed class QuotationEventApplier(
         if (!await IsEnabledAsync(fact.TenantId, cancellationToken))
         {
             return false;
+        }
+
+        // Un converted de un pedido ya eliminado gana igual, pero sin pedido (spec 606 DP-3, tarjeta 719).
+        if (effect == QuotationEffect.Converted
+            && fact.OrderId is { } orderId
+            && await orderDeletions.EnterAsync(fact.TenantId, orderId, cancellationToken))
+        {
+            fact = fact with { OrderId = null };
         }
 
         // Antes de la foto y del paso 2: con el id del fusionado, el negocio ya movido parecería de otro cliente.

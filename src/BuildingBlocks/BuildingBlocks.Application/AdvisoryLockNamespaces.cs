@@ -80,6 +80,10 @@ public static class AdvisoryLockNamespaces
     /// 617): sin borrador no hay fila que bloquear, y dos llamadas a la vez crearían dos. Sigue la serie que no es fecha.</summary>
     public const int PurchaseOrderDraft = 20261137;
 
+    /// <summary>Un pedido en el embudo (Pipeline, <c>OrderDeletionGate</c>): segunda clave <c>hashtext(orderId)</c>. Serializa los eventos
+    /// <c>created</c>, <c>converted</c> y <c>deleted</c> del mismo pedido (tarjeta 719). Sigue la serie que no es fecha.</summary>
+    public const int PipelineOrder = 20261138;
+
     /// <summary>Bodegas (Wms, <c>WmsUnitOfWork</c>): la numeración de ajustes la comparte con su propio candado bloqueante.</summary>
     public const int Wms = 7401;
 }

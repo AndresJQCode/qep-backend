@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Pipeline.Api;
 using Modules.Pipeline.Application;
+using Modules.Pipeline.Infrastructure.Persistence;
 using Qep.Testing;
 using static Modules.Pipeline.IntegrationTests.PipelineApiHarness;
 
@@ -63,6 +64,8 @@ public sealed class PipelineTenantDataPurgerTests
 
         using (var scope = factory.Services.CreateScope())
         {
+            // Como el worker: la puerta del pedido exige una transacción.
+            await using var transaction = await scope.ServiceProvider.GetRequiredService<PipelineDbContext>().Database.BeginTransactionAsync(Ct);
             var applier = scope.ServiceProvider.GetRequiredService<QuotationEventApplier>();
             await applier.ApplySentAsync(
                 new QuotationFact(tenant.TenantId, Guid.CreateVersion7(), "COT-1000", customerId, Guid.CreateVersion7(), 1_000m, "COP", null),
@@ -71,6 +74,7 @@ public sealed class PipelineTenantDataPurgerTests
                 new OrderFact(tenant.TenantId, Guid.CreateVersion7(), "PED-0001", customerId, Guid.CreateVersion7(), 500m, "COP", "Shopify", null),
                 DateTimeOffset.UtcNow, Ct);
             await scope.ServiceProvider.GetRequiredService<IPipelineUnitOfWork>().SaveChangesAsync(Ct);
+            await transaction.CommitAsync(Ct);
         }
 
         // Una decisión de triage: crear un negocio desde una conversación.

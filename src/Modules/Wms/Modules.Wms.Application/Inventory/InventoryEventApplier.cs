@@ -36,8 +36,9 @@ public sealed class InventoryEventApplier(
 {
     private static readonly LedgerActor SystemActor = new(Guid.Empty, LedgerActorType.System, null);
 
-    // Lo que ve el supervisor en la ficha del pedido de salida que una anulación de Quotations canceló (spec T5 §5.8).
+    // Lo que ve el supervisor en la ficha del pedido de salida que una anulación de Quotations canceló (spec T5 §5.8), o un borrado.
     private const string SourceCancelledReason = "El pedido se anuló en Quotations.";
+    private const string SourceDeletedReason = "El pedido se eliminó en Quotations.";
 
     public async Task ApplyAsync(InventoryMessage message, CancellationToken cancellationToken)
     {
@@ -90,7 +91,8 @@ public sealed class InventoryEventApplier(
                 await reservations.CloseAllAsync(evt.TenantId, evt.DocumentType, evt.DocumentId, cancellationToken);
                 break;
             case StockAction.CancelOutbound:
-                await outboundCancellation.CancelBySourceAsync(evt.TenantId, evt.DocumentId, SourceCancelledReason, cancellationToken);
+                await outboundCancellation.CancelBySourceAsync(
+                    evt.TenantId, evt.DocumentId, evt.IsDeletion ? SourceDeletedReason : SourceCancelledReason, cancellationToken);
                 break;
             case StockAction.MarkSourceChanged:
                 // D-9: sólo avisa. Lo apartado no cambia; la comparación contra lo empacado es de T7.

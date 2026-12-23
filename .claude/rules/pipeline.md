@@ -41,6 +41,9 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **`quotations.order.deleted.v1` (tarjeta 606) suelta el pedido y no toca el negocio** (`QuotationEventApplier.ApplyOrderDeletedAsync`).
   Un pedido sin cotización pierde su foto de `deal_orders` (suelta seguiría ofreciéndose para enlazar); uno con cotización deja
   `order_id` y `order_cancelled_at` en `NULL` en `deal_quotations`, sólo si era el pedido vigente, y la cotización sigue
-  `Converted` y principal. Con negocio enlazado audita `pipeline.deal.order_unlinked`; no cambia etapa ni monto ni reabre. Límite
-  aceptado (spec 2026-12-22 D-7): un `created` o un `converted` que falle y se reintente después del `deleted` vuelve a crear la
-  foto o a poner el pedido; cerrarlo pide una marca persistente con migración.
+  `Converted` y principal. Con negocio enlazado audita `pipeline.deal.order_unlinked`; no cambia etapa ni monto ni reabre.
+- **`created`, `converted` y `deleted` de un pedido entran por `IOrderDeletionGate`** (tarjeta 719): candado de transacción por pedido
+  (`AdvisoryLockNamespaces.PipelineOrder`), justo después de `IsEnabledAsync` y antes de aprovisionar o leer fotos, uno solo por mensaje.
+  La marca de «eliminado» es el `quotations.order.deleted.v1` del outbox de plataforma (`correlation_id` = id del pedido y `tenantId` del payload = el del mensaje): con él, el
+  `created` no hace nada y el `converted` se aplica sin pedido. Si alguna purga de `platform.outbox_messages` llega a borrar eventos de
+  Quotations, esa marca se pierde (hoy sólo Buyers purga, y sólo los suyos). Un evento nuevo que enlace un pedido entra por la misma puerta.

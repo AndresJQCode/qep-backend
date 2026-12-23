@@ -118,7 +118,8 @@ public interface IExternalOrderInvoicing
     Task<bool> IsMarkedAsync(Guid tenantId, Guid orderId, string provider, string number, CancellationToken cancellationToken);
 
     /// <summary>El número y el nombre del cliente de estos pedidos, por id de pedido y en lote (spec 2026-11-24 §5). El nombre es el mismo
-    /// <c>ClientName</c> de la lista de pedidos. Un id que no es del tenant no aparece.</summary>
+    /// <c>ClientName</c> de la lista de pedidos. Un id que no es del tenant no aparece; un pedido eliminado sí (tarjeta 719), para que el
+    /// historial de tandas y el aviso de facturas abiertas no pierdan su número ni su cliente.</summary>
     Task<IReadOnlyDictionary<Guid, ExternalInvoicingOrderLabel>> ListLabelsAsync(
         Guid tenantId, IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken);
 

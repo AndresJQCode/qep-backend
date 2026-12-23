@@ -15,11 +15,13 @@ namespace Modules.Wms.Application;
 /// diferencias: el actor es el sistema (<c>Guid.Empty</c>), no compara versiones (el evento <b>es</b> la versión) y no lleva recibo de
 /// idempotencia ni <c>dueAt</c> (D-14).
 /// <para>Las líneas del pedido de salida salen del <b>evento</b> y no de una lectura nueva de Quotations: la foto que se aparta tiene que ser la
-/// misma que acaba de reservar el inventario básico. Quotations sólo aporta el nombre del cliente y de la transportadora, que el evento no trae.</para>
+/// misma que acaba de reservar el inventario básico. Quotations sólo aporta el nombre del cliente y de la transportadora, que el evento no trae;
+/// si ya no encuentra el pedido, no se libera.</para>
 /// <para><b>Nada de lo que depende del pedido o de la regla lanza</b>: un mensaje que falla se reintenta entero, reserva incluida, y una regla mal
 /// puesta atascaría la reserva del inventario básico (anti-meta de §2). Un pedido sin líneas físicas, sin bodega que lo reciba o que ya cambió de estado
 /// en Quotations queda <c>Reserved</c>; una asignación en disputa deja el pedido de salida <c>Pending</c>. En los dos casos queda un aviso en el log y el
-/// supervisor lo resuelve a mano.</para>
+/// supervisor lo resuelve a mano. La excepción es un pedido que ya no existe en Quotations (tarjeta 719): queda <c>Reserved</c> y lo suelta el
+/// <c>deleted</c>, que llega detrás, no el supervisor.</para>
 /// </summary>
 public sealed class OutboundAutoRelease(
     IOutboundRuleRepository rules,
@@ -74,10 +76,18 @@ public sealed class OutboundAutoRelease(
             return false;
         }
 
+        // El evento se escribe en la transacción que crea el pedido: si no se encuentra, el pedido se eliminó (o es de otro tenant). Queda
+        // Reserved y el deleted, que llega detrás, libera la reserva (tarjeta 719).
+        var order = await orders.GetAsync(evt.TenantId, evt.DocumentId, cancellationToken);
+        if (order is null)
+        {
+            Skip(evt, source, "the order no longer exists in Quotations");
+            return false;
+        }
+
         // Quotations puede ir por delante del evento: si el pedido ya no está abierto y sin preparar, el evento que lo cambió va a llegar
         // detrás de éste, y liberar ahora apartaría lo de un pedido que la consola ya movió.
-        var order = await orders.GetAsync(evt.TenantId, evt.DocumentId, cancellationToken);
-        if (order is not null && order is not { Status: WmsOrderStatus.Open, Fulfillment: WmsOrderFulfillment.NotPrepared })
+        if (order is not { Status: WmsOrderStatus.Open, Fulfillment: WmsOrderFulfillment.NotPrepared })
         {
             Skip(evt, source, $"the order is {order.Status}/{order.Fulfillment} in Quotations");
             return false;
@@ -90,9 +100,9 @@ public sealed class OutboundAutoRelease(
             warehouse.Id.Value,
             owner.Id.Value,
             evt.DocumentId,
-            evt.OrderNumber ?? order?.Number ?? evt.DocumentId.ToString("N")[..8],
-            Truncate(order?.CustomerName),
-            Truncate(order?.CarrierName),
+            evt.OrderNumber ?? order.Number,
+            Truncate(order.CustomerName),
+            Truncate(order.CarrierName),
             source,
             evt.Version,
             null,
