@@ -424,21 +424,35 @@ public sealed class Project
     }
 
     /// <summary>Edita un registro y devuelve los campos que cambiaron, en el orden de <see cref="TimeEntryField"/> (vacía si no cambió nada: no
-    /// sube la versión del registro). Pausado es 422 <c>paused</c>, antes que la fecha. El registro tiene que ser de este proyecto.</summary>
+    /// sube la versión del registro). Pausado es 422 <c>paused</c>, antes que todo; un registro cobrado (<paramref name="chargeStatus"/> es el estado del
+    /// cobro que lo reclama, <c>null</c> si nadie) es 422 <c>billed</c>, antes que la fecha. El registro tiene que ser de este proyecto.</summary>
     public IReadOnlyList<TimeEntryField> EditTimeEntry(
-        TimeEntry entry, TimeEntryValues values, DateOnly today, DateTimeOffset now)
+        TimeEntry entry, TimeEntryValues values, DateOnly today, DateTimeOffset now, ProjectChargeStatus? chargeStatus)
     {
         EnsureNotPaused();
         RequireEntry(entry);
+        EnsureNotBilled(entry, chargeStatus);
         return entry.Edit(values, today, now);
     }
 
-    /// <summary>La regla del borrado de un registro: pausado es 422 <c>paused</c>. No quita nada por sí mismo: el handler lo saca del
-    /// repositorio cuando el guardián deja pasar. El registro tiene que ser de este proyecto.</summary>
-    public void RemoveTimeEntry(TimeEntry entry)
+    /// <summary>La regla del borrado de un registro: pausado es 422 <c>paused</c> y uno cobrado, 422 <c>billed</c>. No quita nada por sí mismo: el
+    /// handler lo saca del repositorio cuando el guardián deja pasar. El registro tiene que ser de este proyecto.</summary>
+    public void RemoveTimeEntry(TimeEntry entry, ProjectChargeStatus? chargeStatus)
     {
         EnsureNotPaused();
         RequireEntry(entry);
+        EnsureNotBilled(entry, chargeStatus);
+    }
+
+    /// <summary>Aparta un registro del cobro (<paramref name="billable"/> <c>false</c>) o lo vuelve a poner. Devuelve si cambió algo. Uno cobrado es
+    /// 422 <c>billed</c>, aunque pida lo mismo que ya tiene; uno en un borrador se suelta al apartarlo. <b>No pide el proyecto activo</b>: apartar
+    /// horas es cobro, no trabajo del tablero, y se hace con el proyecto pausado. No sube la versión del proyecto. El registro tiene que ser de este
+    /// proyecto.</summary>
+    public bool SetTimeEntryBillable(TimeEntry entry, bool billable, ProjectChargeStatus? chargeStatus, DateTimeOffset now)
+    {
+        RequireEntry(entry);
+        EnsureNotBilled(entry, chargeStatus);
+        return entry.SetBillable(billable, now);
     }
 
     /// <summary>Crea una épica al final del orden, sin fase de origen.</summary>
@@ -518,6 +532,14 @@ public sealed class Project
     private ProjectStory RequireStory(Guid storyId) =>
         _stories.FirstOrDefault(story => story.Id == storyId)
         ?? throw new InvalidOperationException($"Story {storyId} does not belong to project {Id}.");
+
+    private static void EnsureNotBilled(TimeEntry entry, ProjectChargeStatus? chargeStatus)
+    {
+        if (TimeEntryBilling.StateOf(entry.Billable, chargeStatus) == TimeEntryState.Billed)
+        {
+            throw new ProjectsDomainException(ProjectsErrorCodes.TimeEntryBilled, "The time entry is already billed.");
+        }
+    }
 
     private void RequireEntry(TimeEntry entry)
     {

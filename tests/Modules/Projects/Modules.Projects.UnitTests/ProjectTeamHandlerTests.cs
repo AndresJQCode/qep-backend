@@ -49,7 +49,7 @@ public sealed class ProjectTeamHandlerTests
     private Project QuotedProject()
     {
         _plans.Plans[QuotationId] = new ProjectsBillingPlan(
-            ProjectBillingMode.Fixed, "COP", false, [], null, [new ProjectsQuotedRate(Developer, 95_000m)]);
+            ProjectBillingMode.Fixed, "COP", false, [], null, [new ProjectsQuotedRate(Developer, 95_000m)], null);
         var project = Project.CreateFromQuotation(
             Tenant,
             "Portal de pacientes",

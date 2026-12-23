@@ -144,6 +144,38 @@ internal static class ProjectsApiHarness
     public static HttpClient CreateBillingClient(QepApiFactory factory) =>
         CreateClient(factory, SubjectId, TenantId, ProjectsPermissions.BillingManage);
 
+    /// <summary>El cliente con <c>projects.read</c> y <c>projects.billing.manage</c>: quien mira las horas con su valor.</summary>
+    public static HttpClient CreateBillingReader(QepApiFactory factory) =>
+        CreateClient(factory, SubjectId, TenantId, ProjectsPermissions.Read, ProjectsPermissions.BillingManage);
+
+    /// <summary>Deja a la persona con el rol «Desarrollo» en el equipo del proyecto (<c>PUT …/team</c>, versión 0).</summary>
+    public static async Task PutTeamAsync(QepApiFactory factory, Guid projectId, Guid memberId)
+    {
+        using var client = CreateBillingReader(factory);
+        using var saved = await SendAsync(
+            client, HttpMethod.Put, $"{ProjectsUrl()}/{projectId}/team",
+            new { members = new[] { new { memberId, roleId = (Guid?)ProjectsQuotationSeed.DevelopmentRole } } }, ifMatch: "\"0\"");
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+    }
+
+    /// <summary>Un cobro del proyecto en ese estado, sembrado por el agregado y el estado puesto por SQL (esta rama nunca escribe un cobro).</summary>
+    public static async Task<Guid> SeedChargeAsync(QepApiFactory factory, Guid projectId, long number, Modules.Projects.Domain.ProjectChargeStatus status)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var charge = Modules.Projects.Domain.ProjectCharge.Mark(
+            Guid.Parse(TenantId), projectId, number, Modules.Projects.Domain.ProjectChargeKind.Milestone, "Anticipo", "USD",
+            new Modules.Projects.Domain.ProjectChargeAmounts(4000000m, 3000000m, 1000000m, 570000m), Guid.CreateVersion7(), null, DateTimeOffset.UtcNow);
+        scope.ServiceProvider.GetRequiredService<IProjectChargeRepository>().Add(charge);
+        await scope.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
+        await ProjectsQuotationSeed.ExecuteSqlAsync(factory, $"UPDATE projects.project_charges SET status = '{status}' WHERE id = '{charge.Id}'");
+        return charge.Id;
+    }
+
+    /// <summary>El cobro reclama el registro (<c>charge_id</c>), por SQL.</summary>
+    public static async Task ClaimAsync(QepApiFactory factory, Guid entryId, Guid chargeId) =>
+        await ProjectsQuotationSeed.ExecuteSqlAsync(
+            factory, $"UPDATE projects.project_time_entries SET charge_id = '{chargeId}' WHERE id = '{entryId}'");
+
     public static HttpClient CreateReader(QepApiFactory factory) =>
         CreateClient(factory, SubjectId, TenantId, ProjectsPermissions.Read);
 

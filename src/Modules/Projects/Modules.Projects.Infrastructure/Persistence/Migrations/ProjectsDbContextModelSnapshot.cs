@@ -826,6 +826,15 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<bool>("Billable")
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("billable");
+
+                    b.Property<Guid?>("ChargeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("charge_id");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -876,6 +885,10 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ChargeId")
+                        .HasDatabaseName("IX_project_time_entries_charge")
+                        .HasFilter("charge_id IS NOT NULL");
+
                     b.HasIndex("StoryId");
 
                     b.HasIndex("TenantId", "ProjectId")
@@ -886,6 +899,8 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
 
                     b.ToTable("project_time_entries", "projects", t =>
                         {
+                            t.HasCheckConstraint("CK_project_time_entries_claim", "billable OR charge_id IS NULL");
+
                             t.HasCheckConstraint("CK_project_time_entries_minutes", "minutes >= 1");
                         });
                 });
@@ -1080,6 +1095,11 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Modules.Projects.Domain.TimeEntry", b =>
                 {
+                    b.HasOne("Modules.Projects.Domain.ProjectCharge", null)
+                        .WithMany()
+                        .HasForeignKey("ChargeId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("Modules.Projects.Domain.ProjectStory", null)
                         .WithMany()
                         .HasForeignKey("StoryId")

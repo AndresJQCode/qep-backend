@@ -185,6 +185,18 @@ internal static class ProjectsRegistration
         services.AddScoped<
             ICommandHandler<Modules.Projects.Application.DeleteTimeEntryCommand, Modules.Projects.Application.TimeEntryListDto>,
             Modules.Projects.Application.DeleteTimeEntryHandler>();
+        // Tarjeta 647: las horas del proyecto con su estado de cobro y apartarlas del cobro. El cargador de tarifas lo comparte el valor de las horas.
+        services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.ListProjectTimeEntriesQuery, Modules.Projects.Application.ProjectTimeEntryPageDto>,
+            Modules.Projects.Application.ListProjectTimeEntriesHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.SetTimeEntriesBillableCommand, bool>,
+            Modules.Projects.Application.SetTimeEntriesBillableHandler>();
+        services.AddScoped<Modules.Projects.Application.ProjectMemberRatesLoader>();
+        // Tarjeta 648: las horas sin cobrar de todos los proyectos por lo ejecutado.
+        services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.ListUnbilledTimeQuery, Modules.Projects.Application.UnbilledTimeDto>,
+            Modules.Projects.Application.ListUnbilledTimeHandler>();
         // Lo comparten leer, registrar, editar y borrar: la lista de registros con los nombres resueltos y canEdit.
         services.AddScoped<Modules.Projects.Application.TimeEntryListComposer>();
         // Lo comparten leer, editar y mover una historia: el detalle con los nombres resueltos.

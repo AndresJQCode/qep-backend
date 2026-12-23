@@ -62,7 +62,8 @@ internal static class TimeEntryWriteValidation
 /// La lista de registros de una historia tal como la sección Tiempo la dibuja, compartida por leer, registrar, editar y borrar (calco de
 /// <see cref="ProjectStoryDetailComposer"/>): una consulta de lista y <b>una</b> llamada a <c>FindNamesAsync</c> con los autores, sin una
 /// consulta por fila. <c>TotalMinutes</c> es la suma de la lista. <c>CanEdit</c> lo decide el servidor: con el proyecto activo, quien gestiona
-/// o el autor con <c>projects.work</c>; con el proyecto pausado, nadie (editar respondería 422), aunque el registro sea suyo.
+/// o el autor con <c>projects.work</c>; con el proyecto pausado o el registro ya cobrado, nadie (editar respondería 422), aunque sea suyo.
+/// El estado de los cobros de la lista se pide en una sola consulta.
 /// </summary>
 public sealed class TimeEntryListComposer(
     IExecutionContext executionContext,
@@ -77,9 +78,20 @@ public sealed class TimeEntryListComposer(
         var callerMemberId = await caller.FindAsync(tenantId, cancellationToken);
         var manages = executionContext.HasPermission(ProjectsPermissions.Manage);
         var works = executionContext.HasPermission(ProjectsPermissions.Work);
+        var chargeIds = entries.Where(entry => entry.ChargeId is not null).Select(entry => entry.ChargeId!.Value).Distinct().ToList();
+        IReadOnlyDictionary<Guid, ProjectChargeStatus> statuses = chargeIds.Count == 0
+            ? new Dictionary<Guid, ProjectChargeStatus>()
+            : await timeEntries.FindChargeStatusesAsync(tenantId, chargeIds, cancellationToken);
+
+        bool Billed(TimeEntry entry)
+        {
+            ProjectChargeStatus? status = entry.ChargeId is { } id && statuses.TryGetValue(id, out var found) ? found : null;
+            return TimeEntryBilling.StateOf(entry.Billable, status) == TimeEntryState.Billed;
+        }
 
         bool CanEdit(TimeEntry entry) =>
             project.Status == ProjectStatus.Active
+            && !Billed(entry)
             && (manages || works)
             && TimeEntryAccess.CanWrite(manages, callerMemberId, entry.MemberId);
 
@@ -93,7 +105,9 @@ public sealed class TimeEntryListComposer(
                     entry.Minutes,
                     entry.Note,
                     entry.Source.ToString(),
-                    CanEdit(entry)))
+                    CanEdit(entry),
+                    entry.Billable,
+                    Billed(entry)))
                 .ToList(),
             entries.Sum(entry => entry.Minutes));
     }
@@ -199,10 +213,11 @@ public sealed class UpdateTimeEntryHandler(
         var (project, story, entry) = await TimeEntryAccess.LoadAsync(
             executionContext, projects, timeEntries, caller, command.TenantId, command.ProjectId, command.StoryId, command.EntryId, cancellationToken);
         var calendar = await tenantClock.GetAsync(command.TenantId, cancellationToken);
+        var chargeStatus = await TimeEntryAccess.ChargeStatusOfAsync(timeEntries, command.TenantId, entry, cancellationToken);
 
         var request = command.Request;
         var changed = project.EditTimeEntry(
-            entry, new TimeEntryValues(request.Date!.Value, request.Minutes!.Value, request.Note), calendar.Today, calendar.UtcNow);
+            entry, new TimeEntryValues(request.Date!.Value, request.Minutes!.Value, request.Note), calendar.Today, calendar.UtcNow, chargeStatus);
         if (changed.Count > 0)
         {
             auditPublisher.Publish(
@@ -247,7 +262,7 @@ public sealed class DeleteTimeEntryHandler(
         var (project, story, entry) = await TimeEntryAccess.LoadAsync(
             executionContext, projects, timeEntries, caller, command.TenantId, command.ProjectId, command.StoryId, command.EntryId, cancellationToken);
 
-        project.RemoveTimeEntry(entry);
+        project.RemoveTimeEntry(entry, await TimeEntryAccess.ChargeStatusOfAsync(timeEntries, command.TenantId, entry, cancellationToken));
         timeEntries.Remove(entry);
         auditPublisher.Publish(
             command.TenantId,
@@ -291,6 +306,20 @@ internal static class TimeEntryAccess
         }
 
         return (project, story, entry);
+    }
+
+    /// <summary>El estado del cobro que reclama el registro, o <c>null</c> si nadie lo reclama (sin consulta). Es lo que el agregado necesita para
+    /// decidir si el registro ya se cobró (<see cref="TimeEntryBilling"/>).</summary>
+    public static async Task<ProjectChargeStatus?> ChargeStatusOfAsync(
+        ITimeEntryRepository timeEntries, Guid tenantId, TimeEntry entry, CancellationToken cancellationToken)
+    {
+        if (entry.ChargeId is not { } chargeId)
+        {
+            return null;
+        }
+
+        var statuses = await timeEntries.FindChargeStatusesAsync(tenantId, [chargeId], cancellationToken);
+        return statuses.TryGetValue(chargeId, out var status) ? status : null;
     }
 
     /// <summary>La regla única de quién puede escribir un registro: su autor, o quien tiene <c>projects.manage</c>. La usan editar y borrar

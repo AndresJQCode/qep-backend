@@ -70,6 +70,14 @@ internal sealed class ProjectRepository(ProjectsDbContext dbContext) : IProjectR
             .AsSplitQuery()
             .FirstOrDefaultAsync(project => project.TenantId == tenantId && project.Id == id, cancellationToken);
 
+    // Una sola consulta con tres columnas (tarjeta 648): quien valora las horas de todos los proyectos no carga épicas ni historias.
+    public async Task<IReadOnlyList<ProjectBillingRef>> ListBillingRefsAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        await dbContext.Projects
+            .AsNoTracking()
+            .Where(project => project.TenantId == tenantId)
+            .Select(project => new ProjectBillingRef(project.Id, project.Name, project.QuotationId))
+            .ToListAsync(cancellationToken);
+
     public async Task<IReadOnlyList<ProjectStoryActivity>> ListActivityAsync(
         Guid tenantId, Guid storyId, CancellationToken cancellationToken) =>
         await dbContext.StoryActivities
@@ -160,6 +168,179 @@ internal sealed class TimeEntryRepository(ProjectsDbContext dbContext) : ITimeEn
             .Select(entry => entry.MemberId)
             .Distinct()
             .ToListAsync(cancellationToken);
+
+    // Una sola consulta con la historia y el cobro (LEFT JOIN) y la página en SQL (tarjeta 647). El filtro `state` repite en SQL lo que
+    // TimeEntryBilling.StateOf decide en memoria: lo que no es Billed ni InDraft cuenta como Unbilled, como el `_ =>` de StateOf, para que un estado
+    // nuevo de cobro no deje registros fuera de todos los filtros. Una prueba recorre los cinco estados por los dos caminos.
+    public async Task<ProjectTimeEntryPage> ListByProjectAsync(
+        Guid tenantId, Guid projectId, ProjectTimeEntryFilter filter, int page, int pageSize, CancellationToken cancellationToken)
+    {
+        var billed = TimeEntryBilling.BilledStatuses;
+        var query =
+            from entry in dbContext.TimeEntries.AsNoTracking()
+            join story in dbContext.ProjectStories.AsNoTracking() on entry.StoryId equals story.Id
+            join charge in dbContext.Charges.AsNoTracking() on entry.ChargeId equals charge.Id into claims
+            from claim in claims.DefaultIfEmpty()
+            where entry.TenantId == tenantId && entry.ProjectId == projectId
+            select new { entry, story, claim };
+
+        if (filter.From is { } from)
+        {
+            query = query.Where(row => row.entry.Date >= from);
+        }
+
+        if (filter.To is { } to)
+        {
+            query = query.Where(row => row.entry.Date <= to);
+        }
+
+        if (filter.MemberId is { } memberId)
+        {
+            query = query.Where(row => row.entry.MemberId == memberId);
+        }
+
+        if (filter.State is { } state)
+        {
+            query = state switch
+            {
+                TimeEntryState.NonBillable => query.Where(row => !row.entry.Billable),
+                TimeEntryState.Billed => query.Where(row => row.entry.Billable && row.claim != null && billed.Contains(row.claim.Status)),
+                TimeEntryState.InDraft => query.Where(row => row.entry.Billable && row.claim != null && row.claim.Status == ProjectChargeStatus.Draft),
+                _ => query.Where(row => row.entry.Billable
+                    && (row.claim == null || (row.claim.Status != ProjectChargeStatus.Draft && !billed.Contains(row.claim.Status)))),
+            };
+        }
+
+        var total = await query.CountAsync(cancellationToken);
+        var rows = await query
+            .OrderByDescending(row => row.entry.Date)
+            .ThenByDescending(row => row.entry.CreatedAt)
+            .ThenBy(row => row.entry.Id)
+            // El salto va en long: con page = int.MaxValue, (page - 1) * pageSize desbordaba el entero (como ApiKeyRequestRepository).
+            .Skip((int)Math.Min((long)(page - 1) * pageSize, int.MaxValue))
+            .Take(pageSize)
+            .Select(row => new ProjectTimeEntryRow(
+                row.entry.Id,
+                row.entry.StoryId,
+                row.story.Number,
+                row.story.Title,
+                row.story.OutOfScope,
+                row.entry.MemberId,
+                row.entry.Date,
+                row.entry.Minutes,
+                row.entry.Note,
+                row.entry.Billable,
+                row.entry.ChargeId,
+                row.claim == null ? null : (ProjectChargeStatus?)row.claim.Status))
+            .ToListAsync(cancellationToken);
+        return new ProjectTimeEntryPage(rows, total);
+    }
+
+    // Tarjeta 648: sin cobrar es lo no facturable (se cuenta aparte) y lo facturable cuyo cobro no está Confirmed, Invoiced ni Paid (sin cobro, en
+    // Draft o Voided): el complemento de `Billed` de TimeEntryBilling.StateOf. Es el tercer sitio de la regla (memoria, filtro `state` y ésta; no comparten predicado porque proyectan filas distintas): una
+    // prueba recorre los cinco estados del cobro por la vista de horas sin cobrar.
+    private IQueryable<UnbilledRow> UnbilledRows(Guid tenantId, IReadOnlyCollection<Guid> projectIds, UnbilledTimeFilter filter)
+    {
+        var billed = TimeEntryBilling.BilledStatuses;
+        var query =
+            from entry in dbContext.TimeEntries.AsNoTracking()
+            join charge in dbContext.Charges.AsNoTracking() on entry.ChargeId equals charge.Id into claims
+            from claim in claims.DefaultIfEmpty()
+            where entry.TenantId == tenantId
+                && projectIds.Contains(entry.ProjectId)
+                && (!entry.Billable || claim == null || !billed.Contains(claim.Status))
+            select new UnbilledRow
+            {
+                Id = entry.Id,
+                ProjectId = entry.ProjectId,
+                MemberId = entry.MemberId,
+                StoryId = entry.StoryId,
+                Billable = entry.Billable,
+                Minutes = entry.Minutes,
+                Date = entry.Date,
+                CreatedAt = entry.CreatedAt,
+            };
+        if (filter.ProjectId is { } projectId)
+        {
+            query = query.Where(row => row.ProjectId == projectId);
+        }
+
+        if (filter.MemberId is { } memberId)
+        {
+            query = query.Where(row => row.MemberId == memberId);
+        }
+
+        if (filter.Through is { } through)
+        {
+            query = query.Where(row => row.Date <= through);
+        }
+
+        return query;
+    }
+
+    // Con inicializador de miembros y no posicional: EF no traduce un constructor con parámetros dentro de un Join o un GroupBy posterior.
+    private sealed class UnbilledRow
+    {
+        public Guid Id { get; init; }
+
+        public Guid ProjectId { get; init; }
+
+        public Guid MemberId { get; init; }
+
+        public Guid StoryId { get; init; }
+
+        public bool Billable { get; init; }
+
+        public int Minutes { get; init; }
+
+        public DateOnly Date { get; init; }
+
+        public DateTimeOffset CreatedAt { get; init; }
+    }
+
+    // Una sola consulta agrupada por proyecto, persona, billable y minutos, con el conteo y la fecha más vieja (tarjeta 648).
+    public async Task<IReadOnlyList<UnbilledTimeGroup>> ListUnbilledGroupsAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> projectIds, UnbilledTimeFilter filter, CancellationToken cancellationToken) =>
+        await UnbilledRows(tenantId, projectIds, filter)
+            .GroupBy(row => new { row.ProjectId, row.MemberId, row.Billable, row.Minutes })
+            .Select(group => new UnbilledTimeGroup(
+                group.Key.ProjectId, group.Key.MemberId, group.Key.Billable, group.Key.Minutes, group.Count(), group.Min(row => row.Date)))
+            .ToListAsync(cancellationToken);
+
+    // Una sola consulta con la historia (tarjeta 648): sólo lo facturable, porque «la más vieja» es de lo que se puede cobrar.
+    public async Task<OldestUnbilledEntry?> FindOldestUnbilledAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> projectIds, UnbilledTimeFilter filter, CancellationToken cancellationToken) =>
+        await (from row in UnbilledRows(tenantId, projectIds, filter)
+               join story in dbContext.ProjectStories.AsNoTracking() on row.StoryId equals story.Id
+               where row.Billable
+               orderby row.Date, row.CreatedAt, row.Id
+               select new OldestUnbilledEntry(row.Date, row.MemberId, row.ProjectId, row.StoryId, story.Number))
+            .FirstOrDefaultAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<Guid>> ListMemberIdsWithUnbilledAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken) =>
+        await UnbilledRows(tenantId, projectIds, new UnbilledTimeFilter(null, null, null))
+            .Select(row => row.MemberId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<TimeEntry>> ListByIdsAsync(
+        Guid tenantId, Guid projectId, IReadOnlyCollection<Guid> entryIds, CancellationToken cancellationToken) =>
+        await dbContext.TimeEntries
+            .Where(entry => entry.TenantId == tenantId && entry.ProjectId == projectId && entryIds.Contains(entry.Id))
+            .ToListAsync(cancellationToken);
+
+    // Una sola consulta por los cobros que reclaman los registros pedidos (tarjeta 647); el estado del registro se deriva con TimeEntryBilling.
+    public async Task<IReadOnlyDictionary<Guid, ProjectChargeStatus>> FindChargeStatusesAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> chargeIds, CancellationToken cancellationToken) =>
+        chargeIds.Count == 0
+            ? new Dictionary<Guid, ProjectChargeStatus>()
+            : (await dbContext.Charges
+                .AsNoTracking()
+                .Where(charge => charge.TenantId == tenantId && chargeIds.Contains(charge.Id))
+                .Select(charge => new { charge.Id, charge.Status })
+                .ToListAsync(cancellationToken))
+            .ToDictionary(row => row.Id, row => row.Status);
 
     public void Add(TimeEntry entry) => dbContext.TimeEntries.Add(entry);
 

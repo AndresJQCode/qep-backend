@@ -5,9 +5,10 @@ namespace Modules.Projects.Application;
 
 /// <summary>
 /// El plan de cobro de un proyecto, lo que la pestaña Cobros dibuja. <c>BillingMode</c> viaja por nombre (<c>Fixed</c>, <c>Executed</c>).
-/// <c>Currency</c> es la de la cotización, o la de la empresa en un proyecto en blanco. <c>CutDay</c> (1 a 28) es siempre <c>null</c> por
-/// ahora, porque nada lo guarda todavía, y <c>null</c> ya significa «último día del mes». <c>NextCutOn</c> sólo existe en
-/// <c>Executed</c> (el último día del mes en curso, en la zona de la empresa); en <c>Fixed</c> no hay corte y es <c>null</c>.
+/// <c>Currency</c> es la de la cotización, o la de la empresa en un proyecto en blanco. <c>CutDay</c> (1 a 28) es el que acordó
+/// la cotización (tarjeta 648), y <c>null</c> significa «último día del mes». <c>NextCutOn</c> sólo existe en <c>Executed</c> (el próximo corte con
+/// ese día, desde hoy en la zona de la empresa; hoy mismo si hoy es el día de corte); en <c>Fixed</c> no hay corte y es <c>null</c>. La vista de
+/// horas sin cobrar usa el mismo día: si no, las dos pantallas darían cortes distintos.
 /// <c>Milestones</c>, <c>Charges</c> y <c>AllowedActions</c> viajan completas, también vacías. <c>Charges</c> trae todos los cobros del
 /// proyecto, también los anulados, del más nuevo al más viejo: lo anulado es historial, con su motivo. <c>AllowedActions</c> (<c>ChargeMilestone</c>,
 /// <c>VoidMilestone</c>, <c>ChargeSupport</c>) es lo que se puede hacer con lo que nadie ha tocado todavía (<c>ChargeId</c> en <c>null</c>), y

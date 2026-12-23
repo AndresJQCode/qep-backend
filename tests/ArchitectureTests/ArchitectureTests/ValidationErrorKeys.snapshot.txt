@@ -1138,6 +1138,8 @@ Modules.Projects.Application.CreateProjectFromQuotationValidator | . | responsib
 Modules.Projects.Application.CreateProjectStoryValidator | . | epicId
 Modules.Projects.Application.CreateProjectStoryValidator | . | serviceTypeId
 Modules.Projects.Application.CreateProjectStoryValidator | . | title
+Modules.Projects.Application.ListProjectTimeEntriesValidator | . | state
+Modules.Projects.Application.ListProjectTimeEntriesValidator | . | to
 Modules.Projects.Application.ListProjectsValidator | . | search
 Modules.Projects.Application.MoveProjectStoryValidator | . | column
 Modules.Projects.Application.ProjectEpicWriteValidator | . | name
@@ -1184,6 +1186,9 @@ Modules.Projects.Application.SetProjectChargeInvoiceValidator | . | issuedOn
 Modules.Projects.Application.SetProjectChargeInvoiceValidator | . | number
 Modules.Projects.Application.SetProjectChargePaymentValidator | . | note
 Modules.Projects.Application.SetProjectChargePaymentValidator | . | paidOn
+Modules.Projects.Application.SetTimeEntriesBillableValidator | . | billable
+Modules.Projects.Application.SetTimeEntriesBillableValidator | . | entryIds
+Modules.Projects.Application.SetTimeEntriesBillableValidator | . | entryIds
 Modules.Projects.Application.TimeEntryWriteValidator | . | date
 Modules.Projects.Application.TimeEntryWriteValidator | . | minutes
 Modules.Projects.Application.TimeEntryWriteValidator | . | note

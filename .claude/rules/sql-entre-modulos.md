@@ -257,7 +257,9 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **`InvoicingOpenInvoiceCheck` lee `invoicing.invoices (tenant_id, order_id, status)` por nombre** (spec 2026-12-15 facturas y
   tandas). Es SQL crudo en Bootstrapper sobre la conexión del `InvoicingDbContext`; renombrar una de esas columnas compila y deja en
   500 la marca manual y la anulación del pedido. Lo amarra `SiigoInvoiceApiTests.TheRealStatusAdapterSeesOpenInvoices`. La lista de
-  estados va también en el filtro de `IX_invoices_tenant_order_kind` y en `Invoice.IsLive`.
+  estados va también en el filtro de `IX_invoices_tenant_order_kind` y de `IX_invoices_tenant_project_charge` (el que impide dos
+  facturas vivas de un mismo Cobro de proyecto) y en `Invoice.IsLive`. La factura de un Cobro no tiene `order_id`, así que esta
+  consulta no la ve y no bloquea ningún pedido.
 - **`IntegrationsConnectionInvoiceUsage` lee `invoicing.company_providers (tenant_id, connection_id, company_id)` e
   `invoicing.invoices (tenant_id, connection_id, status)` por nombre** (spec 2026-12-15 cambiar de proveedor). Es SQL crudo en
   Bootstrapper sobre la conexión del `IntegrationsDbContext`; renombrar una de esas columnas compila y deja en 500 (`42703`) el

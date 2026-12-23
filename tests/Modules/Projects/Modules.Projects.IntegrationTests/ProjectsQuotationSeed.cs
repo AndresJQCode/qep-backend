@@ -295,7 +295,8 @@ internal static class ProjectsQuotationSeed
         ProjectBillingMode mode,
         ProjectMilestoneTrigger closingTrigger = ProjectMilestoneTrigger.Date,
         bool advanceRequired = false,
-        IReadOnlyList<ProjectRoleRate>? rates = null)
+        IReadOnlyList<ProjectRoleRate>? rates = null,
+        int? cutDay = null)
     {
         var fixedMode = mode == ProjectBillingMode.Fixed;
         var trapMilestones = new[] { AdvanceMilestone, DiscoveryDeliveryMilestone, ClosingMilestone }
@@ -312,7 +313,7 @@ internal static class ProjectsQuotationSeed
             new ProjectSupport(0, null, null),
             trapMilestones,
             ProjectClientViewSettings.Default,
-            null,
+            cutDay,
             advanceRequired);
         List<ProjectApprovedMilestone> milestones =
         [
@@ -360,13 +361,14 @@ internal static class ProjectsQuotationSeed
         ProjectBillingMode mode,
         ProjectMilestoneTrigger closingTrigger = ProjectMilestoneTrigger.Date,
         bool advanceRequired = false,
-        IReadOnlyList<ProjectRoleRate>? rates = null)
+        IReadOnlyList<ProjectRoleRate>? rates = null,
+        int? cutDay = null)
     {
         var members = await SeedMembersAsync(factory);
         var lead = CreateLeadClient(factory, members);
         var customerId = await CreateCustomerAsync(lead);
         var quotation = await CreateQuotationWithPlanAsync(factory, lead, members, customerId);
-        await ApproveWithBillingAsync(factory, quotation.Id, mode, closingTrigger, advanceRequired, rates);
+        await ApproveWithBillingAsync(factory, quotation.Id, mode, closingTrigger, advanceRequired, rates, cutDay);
         return new Setup(members, lead, customerId, quotation);
     }
 

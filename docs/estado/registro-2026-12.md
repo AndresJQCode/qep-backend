@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-22 — **Proyectos: se ven las horas de cada proyecto con su estado de cobro, se apartan las no facturables y hay una vista de horas sin cobrar de todos los proyectos por lo ejecutado; un registro cobrado ya no se edita ni se borra. De paso: auditoría de facturas de cobro con `projectChargeId` (683), textos del informe de ventas (696) y una prueba duplicada menos (706).**
+  Migración aditiva `AddTimeEntryBilling` (dos columnas, índice, CHECK y FK); rama `feature/project-time-billing-647`, tarjetas https://trello.com/c/nfHTIrKF y https://trello.com/c/0JTc2gwG.
 - 2026-12-22 — **Mayorista: una invitación sólo la acepta la cuenta del correo invitado (403 `wholesale.invitation.email_mismatch`; antes cualquiera con el link), y con una aceptación a medias el mayorista no puede cambiar el correo (409 `wholesale.distributor.acceptance_in_progress`), salvo al de la cuenta dueña del tenant reservado.**
   Sin ruta, permiso ni migración nuevos; rama `fix/wholesale-invitation-email-598`, tarjeta https://trello.com/c/e3QEWqgx.
 - 2026-12-22 — **Proyectos: el spec y el plan base de la cotización de proyecto (entrega 1) entran a `develop` como históricos; varios specs los citaban y sólo estaban en su rama.**

@@ -156,7 +156,7 @@ internal static class InvoiceSupport
         _ => InvoicingErrorCodes.InvoiceRejected,
     };
 
-    /// <summary>Auditoría atómica, en el mismo guardado que el cambio. Lleva el id del pedido, el tipo y, si hay, el número y el código de
+    /// <summary>Auditoría atómica, en el mismo guardado que el cambio. Lleva el id del pedido (o el del Cobro de proyecto), el tipo y, si hay, el número y el código de
     /// error: nunca la petición, el cliente ni la clave.</summary>
     public static void Audit(
         IInvoicingAuditPublisher publisher,
@@ -172,17 +172,29 @@ internal static class InvoiceSupport
             action,
             InvoicingAuditActions.InvoiceResourceType,
             invoice.Id.ToString(),
-            JsonSerializer.Serialize(new
-            {
-                orderId = invoice.OrderId,
-                kind = invoice.Kind.ToString(),
-                status = invoice.Status.ToString(),
-                number = invoice.Number,
-                errorCode = invoice.ErrorCode,
-                outcome,
-                fromStatus,
-            }),
+            AuditDetails(invoice, outcome, fromStatus),
             now);
+
+    // La factura de un Cobro de proyecto suma su origen; la de un pedido conserva el JSON de siempre, clave por clave y en el mismo orden.
+    private static string AuditDetails(Invoice invoice, string? outcome, string? fromStatus)
+    {
+        var details = new Dictionary<string, object?>
+        {
+            ["orderId"] = invoice.OrderId,
+            ["kind"] = invoice.Kind.ToString(),
+            ["status"] = invoice.Status.ToString(),
+            ["number"] = invoice.Number,
+            ["errorCode"] = invoice.ErrorCode,
+            ["outcome"] = outcome,
+            ["fromStatus"] = fromStatus,
+        };
+        if (invoice.ProjectChargeId is { } projectChargeId)
+        {
+            details["projectChargeId"] = projectChargeId;
+        }
+
+        return JsonSerializer.Serialize(details);
+    }
 
     /// <summary>El id con que se marca el pedido: el del proveedor o, en una resuelta a mano (sin id), el número.</summary>
     public static string ExternalIdOf(Invoice invoice) => invoice.ProviderInvoiceId ?? invoice.Number!;

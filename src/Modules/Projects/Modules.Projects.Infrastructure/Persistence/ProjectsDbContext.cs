@@ -358,12 +358,17 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
 
     // El registro de tiempo vive fuera del agregado (calco de ConfigureStoryActivity): FK a la historia sin navegación y sin cascada, así
     // que borrar una historia con registros choca con la base y no los pierde en silencio. El CHECK repite lo que el dominio ya valida,
-    // para que la base no dependa de quien escribe (calco de CK_roles_hourly_rate).
+    // para que la base no dependa de quien escribe (calco de CK_roles_hourly_rate). Tarjeta 647: billable y charge_id. A un registro lo reclama a lo sumo
+    // un cobro (charge_id: una columna, un valor) y sólo si es facturable (CK_project_time_entries_claim). La FK es SET NULL y no NO ACTION: el purgador de la
+    // empresa borra los cobros ANTES que los registros (y un pod viejo también), y con NO ACTION ese orden fallaría.
     private static void ConfigureTimeEntry(ModelBuilder modelBuilder)
     {
         var entry = modelBuilder.Entity<TimeEntry>();
         entry.ToTable("project_time_entries", Schema, table =>
-            table.HasCheckConstraint("CK_project_time_entries_minutes", "minutes >= 1"));
+        {
+            table.HasCheckConstraint("CK_project_time_entries_minutes", "minutes >= 1");
+            table.HasCheckConstraint("CK_project_time_entries_claim", "billable OR charge_id IS NULL");
+        });
         entry.HasKey(value => value.Id);
         entry.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
         entry.Property(value => value.TenantId).HasColumnName("tenant_id");
@@ -374,10 +379,16 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         entry.Property(value => value.Minutes).HasColumnName("minutes").HasColumnType("integer");
         entry.Property(value => value.Note).HasColumnName("note").HasMaxLength(TimeEntry.NoteMaxLength);
         entry.Property(value => value.Source).HasColumnName("source").HasConversion<string>().HasMaxLength(16);
+        // El valor por defecto de la base es para el pod viejo, que inserta sin nombrar la columna. ValueGeneratedNever: con un default true EF
+        // trataría un false como «sin valor», lo omitiría al insertar y la base lo volvería true.
+        entry.Property(value => value.Billable).HasColumnName("billable").HasDefaultValue(true).ValueGeneratedNever();
+        entry.Property(value => value.ChargeId).HasColumnName("charge_id");
         entry.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
         entry.Property(value => value.CreatedAt).HasColumnName("created_at");
         entry.Property(value => value.UpdatedAt).HasColumnName("updated_at");
         entry.HasOne<ProjectStory>().WithMany().HasForeignKey(value => value.StoryId).OnDelete(DeleteBehavior.NoAction);
+        entry.HasOne<ProjectCharge>().WithMany().HasForeignKey(value => value.ChargeId).OnDelete(DeleteBehavior.SetNull);
+        entry.HasIndex(value => value.ChargeId).HasFilter("charge_id IS NOT NULL").HasDatabaseName("IX_project_time_entries_charge");
         entry.HasIndex(value => new { value.TenantId, value.StoryId }).HasDatabaseName("IX_project_time_entries_tenant_story");
         entry.HasIndex(value => new { value.TenantId, value.ProjectId }).HasDatabaseName("IX_project_time_entries_tenant_project");
     }
