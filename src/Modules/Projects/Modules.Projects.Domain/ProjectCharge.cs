@@ -65,6 +65,7 @@ public sealed class ProjectCharge
     /// <summary>El tope del nombre de la empresa congelada: el de <c>Company.NameMaxLength</c>.</summary>
     public const int BillingCompanyNameMaxLength = 160;
 
+    private readonly List<ProjectPreInvoice> _preInvoices = [];
     private List<Guid> _excludedEntryIds = [];
 
     private ProjectCharge()
@@ -162,6 +163,14 @@ public sealed class ProjectCharge
 
     public DateTimeOffset UpdatedAt { get; private set; }
 
+    /// <summary>Todas las prefacturas que ha tenido, también las finales (tarjeta 658).</summary>
+    public IReadOnlyList<ProjectPreInvoice> PreInvoices => _preInvoices;
+
+    /// <summary>La de número mayor, también si es final; <c>null</c> si nunca tuvo. Es la que el cobro muestra.</summary>
+    public ProjectPreInvoice? LatestPreInvoice => _preInvoices.MaxBy(preInvoice => preInvoice.Number);
+
+    private ProjectPreInvoice? LivePreInvoice => _preInvoices.SingleOrDefault(preInvoice => preInvoice.IsLive);
+
     // Lo que el cobro permite (tarjeta 687). Una sola regla por acción: la leen los métodos de abajo para decidir si pasan y el composer para
     // ofrecer la acción a la pantalla. El estado sólo se vuelve a mirar para elegir qué error dar. No se guardan: <c>ProjectsDbContext</c> las ignora.
 
@@ -197,6 +206,17 @@ public sealed class ProjectCharge
 
     /// <summary>Quitar el pago: hay un pago que quitar. Uno facturado y sin pago también se acepta, sin cambios, pero la acción no se ofrece.</summary>
     public bool CanRemovePayment => CanEditPayment;
+
+    /// <summary>Generar una prefactura: un cobro confirmado, con la opción activa y sin una vigente. <paramref name="preInvoiceRequired"/> es la
+    /// opción de los ajustes, que el agregado no conoce.</summary>
+    public bool CanGeneratePreInvoice(bool preInvoiceRequired) =>
+        Status == ProjectChargeStatus.Confirmed && preInvoiceRequired && LivePreInvoice is null;
+
+    /// <summary>Responder: un cobro confirmado con una prefactura abierta.</summary>
+    public bool CanRespondPreInvoice => Status == ProjectChargeStatus.Confirmed && LivePreInvoice is { IsOpen: true };
+
+    /// <summary>Anular la prefactura: un cobro confirmado con una vigente, también aceptada.</summary>
+    public bool CanVoidPreInvoice => Status == ProjectChargeStatus.Confirmed && LivePreInvoice is not null;
 
     /// <summary>Volver a marcar el hito o el soporte: sólo un cobro anulado, y sólo si es el más reciente de lo suyo (eso lo decide el composer,
     /// que ve los demás cobros).</summary>
@@ -356,7 +376,72 @@ public sealed class ProjectCharge
         Status = ProjectChargeStatus.Voided;
         VoidReason = normalized;
         VoidedAt = now;
+        LivePreInvoice?.Void(normalized, now);
         Touch(now);
+    }
+
+    /// <summary>
+    /// Genera la prefactura con el número dado y congela la cuenta de <paramref name="payee"/> (tarjeta 658). Primero el estado del cobro
+    /// (<c>not_confirmed</c>, <c>invoiced</c> o <c>paid</c>), después la opción (<c>pre_invoice.not_enabled</c>) y por último que no haya una
+    /// vigente (<c>pre_invoice.already_generated</c>). Falla antes de tocar nada.
+    /// </summary>
+    public ProjectPreInvoice GeneratePreInvoice(long number, ProjectBillingPayee payee, bool preInvoiceRequired, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(payee);
+        if (!CanGeneratePreInvoice(preInvoiceRequired))
+        {
+            throw GeneratePreInvoiceNotAllowed(preInvoiceRequired);
+        }
+
+        var preInvoice = ProjectPreInvoice.Create(TenantId, Id, number, AccountOf(payee), now);
+        _preInvoices.Add(preInvoice);
+        Touch(now);
+        return preInvoice;
+    }
+
+    /// <summary>Registra la respuesta de la prefactura abierta. Sin una abierta, o con el cobro ya cerrado, es 422
+    /// <c>pre_invoice.closed</c>.</summary>
+    public void RespondPreInvoice(
+        ProjectPreInvoiceAnswer answer, string? comment, ProjectPreInvoiceResponder responder, DateTimeOffset now)
+    {
+        if (!CanRespondPreInvoice)
+        {
+            throw PreInvoiceClosed();
+        }
+
+        LivePreInvoice!.Respond(answer, comment, responder, now);
+        Touch(now);
+    }
+
+    /// <summary>Anula a mano la prefactura vigente, con su motivo (recortado). Sin una vigente, o con el cobro ya cerrado, es 422
+    /// <c>pre_invoice.closed</c>.</summary>
+    public void VoidPreInvoice(string reason, DateTimeOffset now)
+    {
+        var normalized = NormalizeReason(reason);
+        if (!CanVoidPreInvoice)
+        {
+            throw PreInvoiceClosed();
+        }
+
+        LivePreInvoice!.Void(normalized, now);
+        Touch(now);
+    }
+
+    /// <summary>Pone la cuenta en la prefactura sin responder que no la tenía, si <paramref name="payee"/> la trae y es de quien factura este
+    /// cobro. Devuelve <c>false</c> sin tocar nada en cualquier otro caso: una prefactura numerada no cambia de cuenta.</summary>
+    public bool CompletePreInvoiceAccount(ProjectBillingPayee payee, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(payee);
+        if (!CanRespondPreInvoice
+            || LivePreInvoice is not { Status: ProjectPreInvoiceStatus.Generated, BillingAccount: null } preInvoice
+            || AccountOf(payee) is not { } account)
+        {
+            return false;
+        }
+
+        preInvoice.CompleteAccount(account);
+        Touch(now);
+        return true;
     }
 
     /// <summary>
@@ -487,6 +572,26 @@ public sealed class ProjectCharge
         Touch(now);
         return true;
     }
+
+    // Un cobro por horas congela su empresa: la cuenta de otra no es de quien factura ese cobro.
+    private ProjectBillingAccount? AccountOf(ProjectBillingPayee payee) =>
+        BillingCompanyId is { } frozen && payee.CompanyId != frozen ? null : payee.Account;
+
+    private ProjectsDomainException GeneratePreInvoiceNotAllowed(bool preInvoiceRequired) => Status switch
+    {
+        ProjectChargeStatus.Draft or ProjectChargeStatus.Voided =>
+            new ProjectsDomainException(ProjectsErrorCodes.ChargeNotConfirmed, "Only a confirmed charge gets a pre-invoice."),
+        ProjectChargeStatus.Invoiced =>
+            new ProjectsDomainException(ProjectsErrorCodes.ChargeInvoiced, "An invoiced charge gets no pre-invoice."),
+        ProjectChargeStatus.Paid => PaidError("A paid charge gets no pre-invoice."),
+        _ when !preInvoiceRequired =>
+            new ProjectsDomainException(ProjectsErrorCodes.PreInvoiceNotEnabled, "This project does not use pre-invoices."),
+        _ => new ProjectsDomainException(
+            ProjectsErrorCodes.PreInvoiceAlreadyGenerated, "The charge already has a pre-invoice in force."),
+    };
+
+    private static ProjectsDomainException PreInvoiceClosed() =>
+        new(ProjectsErrorCodes.PreInvoiceClosed, "There is no pre-invoice that admits this operation.");
 
     private void Touch(DateTimeOffset now)
     {
