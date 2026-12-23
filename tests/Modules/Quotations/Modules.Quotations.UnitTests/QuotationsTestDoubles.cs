@@ -700,6 +700,13 @@ internal sealed class NoOpQuotationAuditPublisher : IQuotationAuditPublisher
     }
 }
 
+/// <summary>Lo que otros módulos tienen de un pedido (tarjeta 606): guía o bodega, sí o no.</summary>
+internal sealed class FixedOrderDeletionBlockers(bool any) : IOrderDeletionBlockers
+{
+    public Task<bool> AnyAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
+        Task.FromResult(any);
+}
+
 /// <summary>Un sujeto sin membresía activa en el tenant: <see cref="QuotationAdvisorResolver"/> responde 403.</summary>
 internal sealed class NoMembershipDirectory : IMembershipDirectory
 {
