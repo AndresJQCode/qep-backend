@@ -20,6 +20,10 @@ public sealed record OrderFact(
 /// <summary>§4.5: lo que trae <c>quotations.order.cancelled.v1</c>. Sin cotización (spec 2026-10-15) <c>QuotationId</c> es <c>null</c>.</summary>
 public sealed record OrderCancelledFact(Guid TenantId, Guid OrderId, Guid? QuotationId, string Source);
 
+/// <summary>Tarjeta 606: lo que Pipeline usa de <c>quotations.order.deleted.v1</c>. En un pedido manual <c>QuotationId</c> es
+/// <c>null</c>.</summary>
+public sealed record OrderDeletedFact(Guid TenantId, Guid OrderId, Guid? QuotationId);
+
 /// <summary>
 /// Spec 2026-10-13 §4.4, D17, D18 y D25–D28: lo que cada evento de Quotations le hace al negocio, con actor <c>System</c>. No
 /// guarda: el worker guarda con la unidad de trabajo, en el mismo SaveChanges que el inbox. El resultado no depende del orden de
