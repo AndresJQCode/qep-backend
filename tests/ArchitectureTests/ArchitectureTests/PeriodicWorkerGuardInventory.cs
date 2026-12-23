@@ -184,7 +184,7 @@ public static class PeriodicWorkerGuardInventory
 
         // --- Wms ---
         new("Modules.Wms.Infrastructure.Workers.BalanceChangePublisher",
-            GuardAnswer.Gap("Publica wms.balance.changed.v1 de la empresa con la eliminación pedida. " + GapCard),
+            GuardAnswer.AppliedBy(Deletion, "Modules.Wms.Infrastructure.Workers.BalanceChangePublisher"),
             GuardAnswer.NotNeeded("Publica saldos que ya cambiaron: apagar el módulo no los deshace.")),
         new("Modules.Wms.Infrastructure.Workers.BalanceReconciliationWorker",
             GuardAnswer.NotNeeded("Sólo compara saldos con el ledger, una vez al día: no escribe filas de la empresa."),
@@ -213,6 +213,5 @@ public static class PeriodicWorkerGuardInventory
         "Modules.Storage.Infrastructure.PaymentProofs.PaymentProofMoveWorker:deletion",
         "Modules.Storage.Infrastructure.ProductImages.ProductImageReleaseWorker:deletion",
         "Modules.Storage.Infrastructure.UnreferencedFiles.UnreferencedFileSweepWorker:deletion",
-        "Modules.Wms.Infrastructure.Workers.BalanceChangePublisher:deletion",
     };
 }
