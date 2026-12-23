@@ -30,22 +30,22 @@ internal sealed class ConversationRepository(MessagingDbContext dbContext, IMess
         // lo único que la frena es el candado compartido del cliente, antes de tocar la fila. Si el borrado ganó, la excepción
         // reintenta la unidad del motor y el reintento crea un cliente nuevo (D-4). Devolver null haría que el bot saliera por
         // «No acepto» sin preguntar. Sin ciclo: el runner tiene el candado de esta conversación, que el borrado no pide.
-        if (!await MessagingCustomerReferenceLock.HoldAsync(dbContext, tenantId, customerId, cancellationToken))
-        {
-            throw new RequestConcurrencyException(
+        // Fusionar clientes (tarjeta 602): si lo fusionaron mientras esto esperaba, se vincula al que queda, que es el que se devuelve.
+        var held = await MessagingCustomerReferenceLock.HoldAsync(dbContext, tenantId, customerId, cancellationToken)
+            ?? throw new RequestConcurrencyException(
                 "concurrency.conflict", $"Customer '{customerId}' was deleted while a conversation was being linked to it.");
-        }
 
         var linked = await dbContext.Database.SqlQuery<LinkedRow>(
             $"""
-            UPDATE messaging.conversations SET customer_id = {customerId}
+            UPDATE messaging.conversations SET customer_id = {held}
              WHERE id = {conversationId} AND tenant_id = {tenantId} AND customer_id IS NULL
             RETURNING connection_id AS "ConnectionId"
             """).ToListAsync(cancellationToken);
         if (linked.Count == 1)
         {
             await ConversationEventRows.InsertAsync(dbContext, tenantId, linked[0].ConnectionId, conversationId,
-                new ConversationEvent(created ? ConversationEventType.CustomerCreated : ConversationEventType.CustomerLinked, CustomerId: customerId),
+                new ConversationEvent(
+                    created && held == customerId ? ConversationEventType.CustomerCreated : ConversationEventType.CustomerLinked, CustomerId: held),
                 now, now, cancellationToken);
         }
 

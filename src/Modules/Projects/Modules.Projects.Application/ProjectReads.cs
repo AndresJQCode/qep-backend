@@ -6,7 +6,10 @@ using Modules.Tenancy.Application;
 
 namespace Modules.Projects.Application;
 
-public sealed record ListProjectsQuery(Guid TenantId, string? Status, string? Search) : IQuery<ProjectListDto>;
+/// <param name="WaitingAdvance">El filtro «espera el anticipo» (tarjeta 638) tal como llega: <c>true</c> o <c>false</c> sin distinguir mayúsculas;
+/// vacío o ausente es «sin filtro». Es un texto y no un <c>bool?</c> para que otro valor sea 422 <c>validation.failed</c> en
+/// <c>waitingAdvance</c>, como <c>status</c>, y no el 400 del binding.</param>
+public sealed record ListProjectsQuery(Guid TenantId, string? Status, string? Search, string? WaitingAdvance) : IQuery<ProjectListDto>;
 
 /// <summary>El texto libre de la búsqueda lleva tope de largo: sin él, un <c>q</c> enorme llegaría hasta la consulta SQL. Mismo tope que <c>SearchPosProductsValidator</c>.</summary>
 public sealed class ListProjectsValidator : AbstractValidator<ListProjectsQuery>
@@ -25,6 +28,7 @@ public sealed class ListProjectsHandler(
     IProjectRepository projects,
     IProjectsMemberDirectory members,
     IProjectsQuotationSource quotations,
+    ProjectAdvanceReader advances,
     IValidator<ListProjectsQuery> validator)
     : IQueryHandler<ListProjectsQuery, ProjectListDto>
 {
@@ -34,8 +38,12 @@ public sealed class ListProjectsHandler(
             executionContext, tenantModules, query.TenantId, ProjectsPermissions.Read, cancellationToken);
         await validator.ValidateAndThrowAsync(query, cancellationToken);
         var status = ParseStatus(query.Status);
+        var waitingFilter = ParseWaitingAdvance(query.WaitingAdvance);
 
-        var rows = await projects.ListAsync(query.TenantId, status, query.Search, cancellationToken);
+        var listed = await projects.ListAsync(query.TenantId, status, query.Search, cancellationToken);
+        // El anticipo se calcula para toda la lista en un solo lote (la lista no pagina) y el filtro se aplica en memoria sobre ese resultado.
+        var waiting = await advances.ListWaitingAsync(query.TenantId, listed, cancellationToken);
+        var rows = waitingFilter is { } wanted ? listed.Where(row => waiting.Contains(row.Id) == wanted).ToList() : listed;
         var names = await members.FindNamesAsync(
             query.TenantId, rows.Select(row => row.ResponsibleMemberId).Distinct().ToList(), cancellationToken);
         var items = rows
@@ -49,7 +57,8 @@ public sealed class ListProjectsHandler(
                 row.Status.ToString(),
                 row.StoriesDone,
                 row.StoriesTotal,
-                row.EpicsTotal))
+                row.EpicsTotal,
+                waiting.Contains(row.Id)))
             .ToList();
 
         return new ProjectListDto(items, ProjectsAuthorization.CanManage(executionContext)
@@ -67,6 +76,21 @@ public sealed class ListProjectsHandler(
             .Select(quotation => new QuotationWithoutProjectDto(
                 quotation.Id, quotation.Number, quotation.Name, quotation.CustomerName ?? ProjectBoardComposer.NoName))
             .ToList();
+    }
+
+    // true o false sin distinguir mayúsculas; vacío es «sin filtro». Otro valor es un 422 con el campo en `errors`, como el estado (con bool? el
+    // binder respondería 400). Calco de ParseVisibleInStore de Catalog.
+    private static bool? ParseWaitingAdvance(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        return bool.TryParse(value, out var parsed)
+            ? parsed
+            : throw new ValidationException(
+                [new ValidationFailure("waitingAdvance", "waitingAdvance tiene que ser true o false.")]);
     }
 
     // Por nombre y no con Enum.TryParse, que aceptaría «1». Otro valor es un 422 con el campo en `errors`; vacío es «sin filtro».
@@ -194,7 +218,9 @@ public sealed class ProjectBoardComposer(
     IProjectsMemberDirectory members,
     ITimeEntryRepository timeEntries,
     IStoryTimerRepository timers,
-    ProjectsCaller caller)
+    ProjectsCaller caller,
+    ProjectBillingPlanReader plans,
+    ProjectAdvanceReader advances)
 {
     /// <summary>El texto que la pantalla muestra cuando no hay nombre que mostrar (el responsable ya no es miembro, la cotización no trae
     /// cliente). Una sola, para que la lista, el tablero y la vista previa digan lo mismo.</summary>
@@ -220,6 +246,8 @@ public sealed class ProjectBoardComposer(
         }
 
         var actions = ProjectBoardActions.ForBoard(executionContext, project.Status);
+        var plan = await plans.ReadAsync(tenantId, project, cancellationToken);
+        var pending = await advances.FindPendingAsync(tenantId, project.Id, plan, cancellationToken);
 
         return new ProjectBoardDto(
             project.Id,
@@ -259,6 +287,21 @@ public sealed class ProjectBoardComposer(
                 .Select(phase => new AvailableOptionalPhaseDto(phase.Id, phase.Name, phase.Items.Count))
                 .ToList(),
             actions.Allowed,
-            actions.Paused);
+            actions.Paused,
+            plan.BillingMode.ToString(),
+            HoldOf(pending));
+    }
+
+    // El dinero del anticipo sólo sale con projects.billing.manage (el tablero no muestra dinero a quien no cobra). El mismo permiso es el que
+    // deja quitar la exigencia: si el aviso viene, el anticipo está pendiente, así que es lo único que falta saber (D-5).
+    private ProjectAdvanceHoldDto? HoldOf(ProjectPendingAdvance? pending)
+    {
+        if (pending is null)
+        {
+            return null;
+        }
+
+        var canBill = executionContext.HasPermission(ProjectsPermissions.BillingManage);
+        return new ProjectAdvanceHoldDto(canBill ? pending.Percent : null, canBill ? pending.Amount : null, canBill ? pending.Currency : null, canBill);
     }
 }

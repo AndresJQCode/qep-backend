@@ -97,7 +97,7 @@ public sealed partial class SendProjectQuotationHandler(
             // Guardado A: la cotización enviada y el enlace emitido, con el token del request.
             var sentBy = await QuotationAdvisorResolver.ResolveAsync(
                 membershipDirectory, executionContext, command.TenantId, cancellationToken);
-            var token = ProjectApprovalTokens.NewToken();
+            var token = PublicLinkTokens.NewToken();
             var isResend = quotation.Status == QuotationStatus.Sent;
             var now = clock.UtcNow;
             var undo = quotation.SendProject(sentBy, now);
@@ -107,7 +107,7 @@ public sealed partial class SendProjectQuotationHandler(
             }
 
             var link = ProjectApprovalLink.Issue(
-                command.TenantId, quotation.Id, ProjectApprovalTokens.HashOf(token), quotation.Version, now);
+                command.TenantId, quotation.Id, PublicLinkTokens.HashOf(token), quotation.Version, now);
             links.Add(link);
             repository.AddHistoryEntry(QuotationHistoryEntry.Create(
                 QuotationHistoryEntryId.New(),

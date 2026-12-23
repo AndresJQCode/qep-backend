@@ -59,7 +59,8 @@ public sealed class WholesaleOrderEventsTests(SharedPurchasesHost host) : IClass
         Assert.Equal(("Changed", 3m, PurchaseOrderMath.NetOfVat(8000m, 19m)), (a.LineStatus, a.ConfirmedQuantity!.Value, a.ConfirmedUnitCost!.Value));
         Assert.Equal(("Rejected", 0m), (b.LineStatus, b.ConfirmedQuantity!.Value));
         Assert.Equal(("Added", (decimal?)null, 4m), (c.LineStatus, c.Quantity, c.ConfirmedQuantity!.Value));
-        Assert.Equal(new Application.PurchaseOrderChangesDto(1, 1, 1, 2), confirmed.Changes);
+        // Tarjeta 613: «productos creados» sólo cuenta los que nacen de un vínculo; aquí ninguna línea tenía uno.
+        Assert.Equal(new Application.PurchaseOrderChangesDto(1, 1, 1, 0), confirmed.Changes);
         Assert.Equal("El mayorista", confirmed.History[^1].ActorName);
     }
 
@@ -67,6 +68,7 @@ public sealed class WholesaleOrderEventsTests(SharedPurchasesHost host) : IClass
     public async Task MissingProductsAreCreatedWithCostAndNoPrice()
     {
         using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        await world.LinkNewProductAsync(world.VariantA, "Aceite", "ACE-1");
         var draft = await world.CreateDraftAsync((world.VariantA, 2m));
         var sent = await PurchasesApiHarness.TransitionAsync(world.Buyer, world.BuyerTenant.TenantId, draft, "send");
 
@@ -93,12 +95,13 @@ public sealed class WholesaleOrderEventsTests(SharedPurchasesHost host) : IClass
         Assert.Empty(source);
     }
 
-    // Review Focus 4: un producto que ya tiene ese código se usa y no se toca: misma fila y misma versión.
+    // Review Focus 4: un producto propio vinculado se usa y no se toca: misma fila y misma versión.
     [Fact]
     public async Task ExistingProductsStayByteForByte()
     {
         using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
         var own = await PurchasesApiHarness.CreateVariantAsync(world.Buyer, world.BuyerTenant.TenantId, "ACE-1", "Aceite propio", null);
+        await world.LinkOwnProductAsync(world.VariantA, own);
         var before = await world.ProductRowAsync(own);
         var draft = await world.CreateDraftAsync((world.VariantA, 2m));
         var sent = await PurchasesApiHarness.TransitionAsync(world.Buyer, world.BuyerTenant.TenantId, draft, "send");
@@ -163,6 +166,8 @@ public sealed class WholesaleOrderEventsTests(SharedPurchasesHost host) : IClass
         using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
         var toCancel = await PurchasesApiHarness.TransitionAsync(
             world.Buyer, world.BuyerTenant.TenantId, await world.CreateDraftAsync((world.VariantA, 2m)), "send");
+        // Tarjeta 613: sólo se recibe una orden con todas sus líneas vinculadas.
+        await world.LinkNewProductAsync(world.VariantB, "Jabón", "JAB-2");
         var toReceive = await PurchasesApiHarness.TransitionAsync(
             world.Buyer, world.BuyerTenant.TenantId, await world.CreateDraftAsync((world.VariantB, 1m)), "send");
         await world.ApproveAsync(toCancel.Id);

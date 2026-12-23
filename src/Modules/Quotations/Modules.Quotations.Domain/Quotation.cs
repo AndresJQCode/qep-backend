@@ -831,6 +831,7 @@ public sealed class Quotation
         var plan = EnsureProjectPricingStageCore();
         // Antes de asignar nada: un precio rechazado no puede quedar aplicado a medias.
         var scope = ProjectPlanPricer.Price(plan.Scope, edit);
+        ProjectBillingTerms.Ensure(edit);
         var known = serviceTypes.Select(type => type.Id).ToHashSet();
         var referenced = edit.Items.Select(item => item.ServiceTypeId)
             .Append(edit.DefaultServiceTypeId)
@@ -855,7 +856,9 @@ public sealed class Quotation
             [.. serviceTypes],
             edit.Support,
             [.. edit.Milestones],
-            (ProjectPricing ?? Domain.ProjectPricing.Initial).ClientView);
+            (ProjectPricing ?? Domain.ProjectPricing.Initial).ClientView,
+            edit.CutDay,
+            edit.AdvanceRequired);
         var priced = plan with { Scope = scope };
         ProjectPricing = pricing;
         AssignProjectPlan(priced);

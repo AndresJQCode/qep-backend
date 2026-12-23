@@ -1,9 +1,12 @@
 using Qep.Testing;
 using System.Net.Http.Json;
+using BuildingBlocks.Infrastructure;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
@@ -12,6 +15,7 @@ using Modules.Identity.Domain;
 using Modules.Identity.Infrastructure.Persistence;
 using Modules.Purchases.Application;
 using Modules.Purchases.Infrastructure.Messaging;
+using Modules.Purchases.Infrastructure.Persistence;
 using Modules.Quotations.Application;
 using Modules.Suppliers.Application;
 using Modules.Tenancy.Application;
@@ -112,6 +116,30 @@ internal static class PurchasesApiHarness
         await tenancy.SaveChangesAsync(Ct);
 
         return new PurchasesTestTenant(tenantId.Value, subjectId, membership.Id.Value);
+    }
+
+    /// <summary>
+    /// Tarjeta 617: una segunda persona del <b>mismo</b> tenant, con su propio usuario y membresía activa. Sirve para probar que
+    /// <c>draft-lines</c> nunca usa ni toca el borrador de otra persona.
+    /// </summary>
+    public static async Task<PurchasesTestTenant> AddMemberAsync(QepApiFactory factory, Guid tenantId, string name)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var tenancy = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
+        var identity = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        var subjectId = Guid.CreateVersion7();
+        var now = DateTimeOffset.UtcNow;
+
+        var user = User.CreateInvited(UserId.Parse(subjectId.ToString()), $"compras-{subjectId:N}@example.com", now);
+        identity.Users.Add(user);
+        var membership = Membership.CreateActive(
+            MembershipId.New(), user.Id.Value, new Modules.Tenancy.Domain.TenantId(tenantId), ["admin"], "test", now);
+        membership.UpdateProfile(name, null, now);
+        tenancy.Memberships.Add(membership);
+        await identity.SaveChangesAsync(Ct);
+        await tenancy.SaveChangesAsync(Ct);
+
+        return new PurchasesTestTenant(tenantId, subjectId, membership.Id.Value);
     }
 
     // El stub concede sólo los defaults de tenancy cuando X-Permissions no está, así que cada permiso se pide explícito: cada
@@ -359,6 +387,116 @@ internal static class PurchasesApiHarness
         await using var scope = factory.Services.CreateAsyncScope();
         var tenancy = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
         await tenancy.Database.ExecuteSqlInterpolatedAsync(sql, Ct);
+    }
+
+    /// <summary>
+    /// Espera, sondeando la base y sin una pausa fija (cada 50 ms, con tope de 30 s), a que <paramref name="probe"/> dé más de 0: a que la
+    /// petición esté detenida en lo que esa consulta mira. Si la petición termina antes, espera su resultado (para que salga su
+    /// excepción) y falla diciendo que no esperó a <paramref name="what"/>: una prueba de carrera no tolera una petición que no esperó.
+    /// </summary>
+    public static async Task WaitUntilWaitingAsync(QepApiFactory factory, Task request, FormattableString probe, string what)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        while (await ScalarAsync<int>(factory, probe) == 0)
+        {
+            if (request.IsCompleted)
+            {
+                await request;
+                Assert.Fail($"The request finished without waiting for {what}.");
+            }
+
+            Assert.False(timeout.IsCancellationRequested, $"Timed out waiting for the request to block on {what}.");
+            await Task.Delay(TimeSpan.FromMilliseconds(50), Ct);
+        }
+    }
+
+    /// <summary>Lo anterior con el candado consultivo de la variante (<c>SupplierProductVariantLock</c>) como lo que se espera.</summary>
+    public static Task WaitUntilVariantLockWaitsAsync(
+        QepApiFactory factory, Task request, Guid tenantId, Guid variantId)
+    {
+        var key = SupplierProductVariantLock.Key(tenantId, variantId);
+        return WaitUntilWaitingAsync(
+            factory,
+            request,
+            $"""
+            SELECT count(*)::int AS "Value" FROM pg_locks
+            WHERE locktype = 'advisory' AND NOT granted AND classid::bigint = {SupplierProductVariantLock.Namespace}
+              AND objid::bigint = (hashtext({key})::bigint & 4294967295)
+            """,
+            "the lock of the variant");
+    }
+
+    /// <summary>
+    /// «Otra transacción» de una prueba de carrera: abre una transacción propia (su conexión, aparte de la de la petición) para que
+    /// tenga una fila o un candado mientras la petición espera. Se suelta con <see cref="LockHolder.CommitAsync"/> o al liberarla.
+    /// </summary>
+    public static async Task<LockHolder> OpenLockHolderAsync(QepApiFactory factory)
+    {
+        var scope = factory.Services.CreateAsyncScope();
+        var transaction = await scope.ServiceProvider.GetRequiredService<TenancyDbContext>().Database.BeginTransactionAsync(Ct);
+        return new LockHolder(scope, transaction);
+    }
+
+    public sealed class LockHolder(AsyncServiceScope scope, IDbContextTransaction transaction) : IAsyncDisposable
+    {
+        private readonly DatabaseFacade _database = scope.ServiceProvider.GetRequiredService<TenancyDbContext>().Database;
+
+        public Task ExecuteAsync(FormattableString sql) => _database.ExecuteSqlAsync(sql, Ct);
+
+        /// <summary>Toma el candado de la variante en la transacción de este holder, con la misma clase que usa la producción.</summary>
+        public Task HoldVariantLockAsync(Guid tenantId, Guid variantId) =>
+            SupplierProductVariantLock.TakeAsync(_database, tenantId, [variantId], Ct);
+
+        public Task HoldRowAsync(Guid linkId) =>
+            ExecuteAsync($"SELECT 1 FROM purchases.supplier_products WHERE id = {linkId} FOR UPDATE");
+
+        public Task CommitAsync() => transaction.CommitAsync(Ct);
+
+        public async ValueTask DisposeAsync()
+        {
+            await transaction.DisposeAsync();
+            await scope.DisposeAsync();
+        }
+    }
+
+    /// <summary>
+    /// Un vínculo huérfano del mayorista (su variante propia ya no existe) sembrado por SQL, sólo con las columnas que lee quien lo
+    /// reutiliza: es la fila que las tres rutas de vincular bloquean <c>FOR UPDATE</c> antes de decidir. Devuelve su id.
+    /// </summary>
+    public static async Task<Guid> InsertOrphanLinkAsync(QepApiFactory factory, Guid tenantId, Guid supplierId, Guid supplierVariantId)
+    {
+        var id = Guid.CreateVersion7();
+        await ExecuteAsync(factory, InsertLinkSql(id, tenantId, supplierId, supplierVariantId, "ORPHAN-1", Guid.NewGuid()));
+        return id;
+    }
+
+    /// <summary>
+    /// El <c>INSERT</c> de un vínculo de mayorista por SQL, sólo con las columnas que lee quien lo reutiliza: el sembrado no depende de las
+    /// reglas del alta. Se devuelve el SQL para correrlo por la fábrica (<see cref="ExecuteAsync"/>) o dentro de la transacción de un
+    /// <see cref="LockHolder"/>.
+    /// </summary>
+    public static FormattableString InsertLinkSql(
+        Guid id, Guid tenantId, Guid supplierId, Guid supplierVariantId, string supplierCode, Guid variantId) =>
+        $"""
+        INSERT INTO purchases.supplier_products
+            (id, tenant_id, supplier_id, supplier_variant_id, supplier_code, variant_id, created_at, updated_at)
+        VALUES ({id}, {tenantId}, {supplierId}, {supplierVariantId}, {supplierCode}, {variantId}, now(), now())
+        """;
+
+    /// <summary>Lo mismo que <see cref="WaitUntilVariantLockWaitsAsync"/> con el candado consultivo del proveedor (<c>SupplierReferenceLock</c>), mirando <c>pg_locks</c> (como <c>PosSaleApiTests</c>).</summary>
+    public static Task WaitUntilSupplierLockWaitsAsync(QepApiFactory factory, Task request, Guid tenantId, Guid supplierId)
+    {
+        var key = SupplierReferenceLock.Protocol.KeyFor(tenantId, supplierId);
+        return WaitUntilWaitingAsync(
+            factory,
+            request,
+            $"""
+            SELECT count(*)::int AS "Value" FROM pg_locks
+            WHERE locktype = 'advisory' AND objsubid = 1 AND NOT granted
+              AND ((classid::bigint << 32) | objid::bigint) = hashtextextended({key}, 0)
+            """,
+            "the supplier lock");
     }
 
     public static async Task<string> BodyAsync(HttpResponseMessage response) =>

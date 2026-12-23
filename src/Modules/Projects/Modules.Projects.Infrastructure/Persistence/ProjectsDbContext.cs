@@ -36,6 +36,25 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
     /// parcial, porque la tabla sólo guarda cronómetros corriendo.</summary>
     internal const string StoryTimerMemberIndex = "IX_project_story_timers_tenant_member";
 
+    /// <summary>El índice único parcial de «un hito, un cobro vivo»: (<c>project_id</c>, <c>milestone_id</c>) sin contar los anulados. Es la red de
+    /// la carrera entre dos marcas; la primera defensa es el candado del consecutivo (spec 2026-12-22, tarjeta 633).</summary>
+    internal const string LiveChargeMilestoneIndex = "IX_project_charges_live_milestone";
+
+    /// <summary>El índice único parcial de «un soporte, un cobro vivo» por proyecto.</summary>
+    internal const string LiveChargeSupportIndex = "IX_project_charges_live_support";
+
+    /// <summary>El índice único del consecutivo de la empresa: la red de la carrera entre dos números iguales.</summary>
+    internal const string ChargeNumberIndex = "IX_project_charges_tenant_number";
+
+    /// <summary>La llave primaria de la exigencia quitada: dos quitas a la vez del mismo proyecto chocan aquí y es 422 <c>advance_not_pending</c>.</summary>
+    internal const string AdvanceWaiverPrimaryKey = "PK_project_advance_waivers";
+
+    /// <summary>La llave primaria de los ajustes de cobro (tarjeta 645): dos primeros guardados a la vez del mismo proyecto chocan aquí y son 412.</summary>
+    internal const string BillingSettingsPrimaryKey = "PK_project_billing_settings";
+
+    /// <summary>La llave primaria del equipo: red de seguridad. Con la llave foránea a los ajustes EF inserta primero el padre, así que el choque del primer guardado sale por la anterior.</summary>
+    internal const string TeamMemberPrimaryKey = "PK_project_team_members";
+
     public DbSet<ProjectRole> Roles => Set<ProjectRole>();
 
     public DbSet<ServiceType> ServiceTypes => Set<ServiceType>();
@@ -55,6 +74,16 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
     public DbSet<TimeEntry> TimeEntries => Set<TimeEntry>();
 
     public DbSet<StoryTimer> StoryTimers => Set<StoryTimer>();
+
+    public DbSet<ProjectCharge> Charges => Set<ProjectCharge>();
+
+    internal DbSet<ProjectChargeNumberCounter> ChargeNumberCounters => Set<ProjectChargeNumberCounter>();
+
+    public DbSet<ProjectAdvanceWaiver> AdvanceWaivers => Set<ProjectAdvanceWaiver>();
+
+    public DbSet<ProjectBillingSettings> BillingSettings => Set<ProjectBillingSettings>();
+
+    public DbSet<ProjectTeamMember> TeamMembers => Set<ProjectTeamMember>();
 
     // Proyección de escritura de audit.entries (ExcludeFromMigrations): el módulo Audit es dueño de la tabla.
     internal DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
@@ -76,6 +105,10 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         ConfigureStoryActivity(modelBuilder);
         ConfigureTimeEntry(modelBuilder);
         ConfigureStoryTimer(modelBuilder);
+        ConfigureCharge(modelBuilder);
+        ConfigureChargeNumberCounter(modelBuilder);
+        ConfigureAdvanceWaiver(modelBuilder);
+        ConfigureBillingSettings(modelBuilder);
     }
 
     private static void ConfigureOutboxProjection(ModelBuilder modelBuilder)
@@ -325,12 +358,17 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
 
     // El registro de tiempo vive fuera del agregado (calco de ConfigureStoryActivity): FK a la historia sin navegación y sin cascada, así
     // que borrar una historia con registros choca con la base y no los pierde en silencio. El CHECK repite lo que el dominio ya valida,
-    // para que la base no dependa de quien escribe (calco de CK_roles_hourly_rate).
+    // para que la base no dependa de quien escribe (calco de CK_roles_hourly_rate). Tarjeta 647: billable y charge_id. A un registro lo reclama a lo sumo
+    // un cobro (charge_id: una columna, un valor) y sólo si es facturable (CK_project_time_entries_claim). La FK es SET NULL y no NO ACTION: el purgador de la
+    // empresa borra los cobros ANTES que los registros (y un pod viejo también), y con NO ACTION ese orden fallaría.
     private static void ConfigureTimeEntry(ModelBuilder modelBuilder)
     {
         var entry = modelBuilder.Entity<TimeEntry>();
         entry.ToTable("project_time_entries", Schema, table =>
-            table.HasCheckConstraint("CK_project_time_entries_minutes", "minutes >= 1"));
+        {
+            table.HasCheckConstraint("CK_project_time_entries_minutes", "minutes >= 1");
+            table.HasCheckConstraint("CK_project_time_entries_claim", "billable OR charge_id IS NULL");
+        });
         entry.HasKey(value => value.Id);
         entry.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
         entry.Property(value => value.TenantId).HasColumnName("tenant_id");
@@ -341,10 +379,16 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         entry.Property(value => value.Minutes).HasColumnName("minutes").HasColumnType("integer");
         entry.Property(value => value.Note).HasColumnName("note").HasMaxLength(TimeEntry.NoteMaxLength);
         entry.Property(value => value.Source).HasColumnName("source").HasConversion<string>().HasMaxLength(16);
+        // El valor por defecto de la base es para el pod viejo, que inserta sin nombrar la columna. ValueGeneratedNever: con un default true EF
+        // trataría un false como «sin valor», lo omitiría al insertar y la base lo volvería true.
+        entry.Property(value => value.Billable).HasColumnName("billable").HasDefaultValue(true).ValueGeneratedNever();
+        entry.Property(value => value.ChargeId).HasColumnName("charge_id");
         entry.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
         entry.Property(value => value.CreatedAt).HasColumnName("created_at");
         entry.Property(value => value.UpdatedAt).HasColumnName("updated_at");
         entry.HasOne<ProjectStory>().WithMany().HasForeignKey(value => value.StoryId).OnDelete(DeleteBehavior.NoAction);
+        entry.HasOne<ProjectCharge>().WithMany().HasForeignKey(value => value.ChargeId).OnDelete(DeleteBehavior.SetNull);
+        entry.HasIndex(value => value.ChargeId).HasFilter("charge_id IS NOT NULL").HasDatabaseName("IX_project_time_entries_charge");
         entry.HasIndex(value => new { value.TenantId, value.StoryId }).HasDatabaseName("IX_project_time_entries_tenant_story");
         entry.HasIndex(value => new { value.TenantId, value.ProjectId }).HasDatabaseName("IX_project_time_entries_tenant_project");
     }
@@ -366,5 +410,119 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         timer.Property(value => value.RunningLongNotifiedAt).HasColumnName("running_long_notified_at").HasColumnType("timestamptz");
         timer.HasOne<ProjectStory>().WithMany().HasForeignKey(value => value.StoryId).OnDelete(DeleteBehavior.NoAction);
         timer.HasIndex(value => new { value.TenantId, value.MemberId }).IsUnique().HasDatabaseName(StoryTimerMemberIndex);
+    }
+
+    // El cobro vive fuera del agregado Project (calco de ConfigureTimeEntry): FK al proyecto sin navegación y sin cascada, así que la
+    // eliminación de la empresa borra los cobros antes que los proyectos. kind y status por nombre y sin CHECK: un valor nuevo sería una
+    // migración de contrato. El hito es una referencia blanda al plan congelado en la cotización (otro esquema), sin FK. Total no se
+    // guarda: es base + IVA.
+    private static void ConfigureCharge(ModelBuilder modelBuilder)
+    {
+        var charge = modelBuilder.Entity<ProjectCharge>();
+        charge.ToTable("project_charges", Schema);
+        charge.HasKey(value => value.Id);
+        charge.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        charge.Property(value => value.TenantId).HasColumnName("tenant_id");
+        charge.Property(value => value.ProjectId).HasColumnName("project_id");
+        charge.Property(value => value.Number).HasColumnName("number").HasColumnType("bigint");
+        charge.Property(value => value.Kind).HasColumnName("kind").HasConversion<string>().HasMaxLength(16);
+        charge.Property(value => value.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(16);
+        charge.Property(value => value.Concept).HasColumnName("concept").HasMaxLength(ProjectCharge.ConceptMaxLength);
+        charge.Property(value => value.Currency).HasColumnName("currency").HasMaxLength(3);
+        charge.Property(value => value.Base).HasColumnName("base").HasPrecision(18, 2);
+        charge.Property(value => value.TaxableBase).HasColumnName("taxable_base").HasPrecision(18, 2);
+        charge.Property(value => value.ExemptBase).HasColumnName("exempt_base").HasPrecision(18, 2);
+        charge.Property(value => value.TaxAmount).HasColumnName("tax_amount").HasPrecision(18, 2);
+        charge.Property(value => value.MilestoneId).HasColumnName("milestone_id");
+        charge.Property(value => value.VoidReason).HasColumnName("void_reason").HasMaxLength(ProjectCharge.ReasonMaxLength);
+        charge.Property(value => value.VoidedAt).HasColumnName("voided_at");
+        // Tarjeta 635: la factura a mano y el pago. Todo admite nulo (sin factura, sin pago). invoice_source por nombre y sin CHECK, como los
+        // demás enums del módulo; el motivo y la fecha de quitar la factura se conservan porque la auditoría sólo lleva nombres de campos.
+        charge.Property(value => value.InvoiceNumber).HasColumnName("invoice_number").HasMaxLength(ProjectCharge.InvoiceNumberMaxLength);
+        charge.Property(value => value.InvoiceIssuedOn).HasColumnName("invoice_issued_on").HasColumnType("date");
+        charge.Property(value => value.InvoiceSource).HasColumnName("invoice_source").HasConversion<string>().HasMaxLength(16);
+        charge.Property(value => value.InvoiceRemovedReason).HasColumnName("invoice_removed_reason").HasMaxLength(ProjectCharge.ReasonMaxLength);
+        charge.Property(value => value.InvoiceRemovedAt).HasColumnName("invoice_removed_at");
+        charge.Property(value => value.PaidOn).HasColumnName("paid_on").HasColumnType("date");
+        charge.Property(value => value.PaymentNote).HasColumnName("payment_note").HasMaxLength(ProjectCharge.PaymentNoteMaxLength);
+        charge.Property(value => value.CreatedByMemberId).HasColumnName("created_by_member_id");
+        charge.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
+        charge.Property(value => value.CreatedAt).HasColumnName("created_at");
+        charge.Property(value => value.UpdatedAt).HasColumnName("updated_at");
+        charge.Ignore(value => value.Total);
+        charge.Ignore(value => value.CanVoid);
+        charge.Ignore(value => value.CanInvoice);
+        charge.Ignore(value => value.CanEditInvoice);
+        charge.Ignore(value => value.CanRemoveInvoice);
+        charge.Ignore(value => value.CanMarkPaid);
+        charge.Ignore(value => value.CanEditPayment);
+        charge.Ignore(value => value.CanRemovePayment);
+        charge.Ignore(value => value.CanChargeAgain);
+        charge.HasOne<Project>().WithMany().HasForeignKey(value => value.ProjectId).OnDelete(DeleteBehavior.NoAction);
+        charge.HasIndex(value => new { value.ProjectId, value.MilestoneId })
+            .IsUnique()
+            .HasFilter("milestone_id IS NOT NULL AND status <> 'Voided'")
+            .HasDatabaseName(LiveChargeMilestoneIndex);
+        charge.HasIndex(value => value.ProjectId)
+            .IsUnique()
+            .HasFilter("kind = 'Support' AND status <> 'Voided'")
+            .HasDatabaseName(LiveChargeSupportIndex);
+        charge.HasIndex(value => new { value.TenantId, value.Number }).IsUnique().HasDatabaseName(ChargeNumberIndex);
+        charge.HasIndex(value => new { value.TenantId, value.ProjectId }).HasDatabaseName("IX_project_charges_tenant_project");
+    }
+
+    // La exigencia quitada vive fuera del agregado (tarjeta 638). La llave primaria es el proyecto: a lo sumo una por proyecto, y dos quitas a
+    // la vez las separa la base (PK_project_advance_waivers). CASCADE porque la fila no significa nada sin su proyecto y porque el purgador de
+    // un pod viejo no conoce la tabla y borra los proyectos. No guarda quién: queda en la auditoría.
+    private static void ConfigureAdvanceWaiver(ModelBuilder modelBuilder)
+    {
+        var waiver = modelBuilder.Entity<ProjectAdvanceWaiver>();
+        waiver.ToTable("project_advance_waivers", Schema);
+        waiver.HasKey(value => value.ProjectId).HasName(AdvanceWaiverPrimaryKey);
+        waiver.Property(value => value.ProjectId).HasColumnName("project_id").ValueGeneratedNever();
+        waiver.Property(value => value.TenantId).HasColumnName("tenant_id");
+        waiver.Property(value => value.Reason).HasColumnName("reason").HasMaxLength(ProjectAdvanceWaiver.ReasonMaxLength);
+        waiver.Property(value => value.WaivedAt).HasColumnName("waived_at");
+        waiver.HasOne<Project>().WithMany().HasForeignKey(value => value.ProjectId).OnDelete(DeleteBehavior.Cascade);
+    }
+
+    // Los ajustes de cobro viven fuera del agregado Project (tarjeta 645), con su propia versión: guardar el equipo no choca con quien mueve
+    // historias. La llave primaria es el proyecto: a lo sumo una fila por proyecto, y dos primeros guardados a la vez los separa la base. CASCADE
+    // hasta projects porque el purgador de un pod viejo no conoce las tablas y borra los proyectos. El rol y la persona del equipo son referencias
+    // blandas, sin FK: el purgador borra los roles primero (también el de un pod viejo) y los roles nunca se borran, sólo se archivan. La tarifa
+    // no se guarda: la cotizada ya está congelada en su fuente y la de la configuración debe seguir a la configuración.
+    private static void ConfigureBillingSettings(ModelBuilder modelBuilder)
+    {
+        var settings = modelBuilder.Entity<ProjectBillingSettings>();
+        settings.ToTable("project_billing_settings", Schema);
+        settings.HasKey(value => value.ProjectId).HasName(BillingSettingsPrimaryKey);
+        settings.Property(value => value.ProjectId).HasColumnName("project_id").ValueGeneratedNever();
+        settings.Property(value => value.TenantId).HasColumnName("tenant_id");
+        settings.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
+        settings.Property(value => value.CreatedAt).HasColumnName("created_at");
+        settings.Property(value => value.UpdatedAt).HasColumnName("updated_at");
+        settings.HasOne<Project>().WithMany().HasForeignKey(value => value.ProjectId).OnDelete(DeleteBehavior.Cascade);
+        settings.HasMany(value => value.Team)
+            .WithOne()
+            .HasForeignKey(value => value.ProjectId)
+            .OnDelete(DeleteBehavior.Cascade);
+        settings.Navigation(value => value.Team).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        var member = modelBuilder.Entity<ProjectTeamMember>();
+        member.ToTable("project_team_members", Schema);
+        member.HasKey(value => new { value.ProjectId, value.MemberId }).HasName(TeamMemberPrimaryKey);
+        member.Property(value => value.ProjectId).HasColumnName("project_id").ValueGeneratedNever();
+        member.Property(value => value.MemberId).HasColumnName("member_id").ValueGeneratedNever();
+        member.Property(value => value.TenantId).HasColumnName("tenant_id");
+        member.Property(value => value.RoleId).HasColumnName("role_id");
+    }
+
+    private static void ConfigureChargeNumberCounter(ModelBuilder modelBuilder)
+    {
+        var counter = modelBuilder.Entity<ProjectChargeNumberCounter>();
+        counter.ToTable("project_charge_number_counters", Schema);
+        counter.HasKey(value => value.TenantId);
+        counter.Property(value => value.TenantId).HasColumnName("tenant_id").ValueGeneratedNever();
+        counter.Property(value => value.NextValue).HasColumnName("next_value").HasColumnType("bigint");
     }
 }

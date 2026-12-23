@@ -45,6 +45,19 @@ public sealed class TimeEntryWriteValidatorTests
         Assert.True(Validator.Validate(new TimeEntryWriteRequest(Date, 1440, null)).IsValid);
 
     [Fact]
+    public async Task InEditModeMinutesOver1440PassButBelowOneAreMarked()
+    {
+        await TimeEntryWriteValidation.ValidateEditingAsync(Validator, new TimeEntryWriteRequest(Date, 1500, null), CancellationToken.None);
+
+        var thrown = await Assert.ThrowsAsync<FluentValidation.ValidationException>(
+            () => TimeEntryWriteValidation.ValidateEditingAsync(Validator, new TimeEntryWriteRequest(Date, 0, null), CancellationToken.None));
+
+        var error = Assert.Single(thrown.Errors);
+        Assert.Equal("Minutes", error.PropertyName);
+        Assert.Equal("Registra entre 1 y 1440 minutos.", error.ErrorMessage);
+    }
+
+    [Fact]
     public void ANoteOver500TrimmedCharactersIsMarked()
     {
         var tooLong = Validator.Validate(new TimeEntryWriteRequest(Date, 30, new string('a', 501))).Errors;

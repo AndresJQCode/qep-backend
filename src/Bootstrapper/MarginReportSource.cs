@@ -308,7 +308,9 @@ internal sealed class MarginReportSource(
         WHERE s.tenant_id = @tenant_id AND s.status = @sale_completed
         """;
 
-    // Mismo criterio que OrdersReportSource.MapSource: sin default, un valor nuevo rompe acá.
+    // Mismo criterio que OrdersReportSource.MapSource: sin default, un valor nuevo rompe acá. Project (cobros de un
+    // proyecto, tarjeta 666) lanza a propósito: el validador ya lo rechaza con 422, y esto es la red de abajo para que un
+    // descuido no devuelva todos los pedidos. La rentabilidad de un proyecto es de otra rebanada.
     internal static OrderSource? MapSource(OrderSourceFilter value) => value switch
     {
         OrderSourceFilter.Quotation => OrderSource.Quotation,

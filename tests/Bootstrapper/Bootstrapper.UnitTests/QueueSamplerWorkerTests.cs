@@ -136,6 +136,44 @@ public sealed class QueueSamplerWorkerTests(ValkeyPlainServer server) : IClassFi
         Assert.Equal(2 * QueueNames.All.Count, source.Reads);
     }
 
+    // Tarjeta 594: una excepción de la elección del líder (aquí, la configuración que lanza al leerla) ya no sale de ExecuteAsync, que con el
+    // comportamiento por defecto de .NET detenía el host: se registra y el worker sigue hasta el apagado.
+    [Fact]
+    public async Task AFailureToLeadDoesNotEndTheWorker()
+    {
+        var failed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var options = new ThrowingOptions(failed);
+        using var provider = new ServiceCollection().AddMetrics().BuildServiceProvider();
+        var factory = provider.GetRequiredService<IMeterFactory>();
+        var connection = new ValkeyConnection(
+            new ConfigurationBuilder().Build(), Options.Create(new ValkeyOptions()), NullLogger<ValkeyConnection>.Instance);
+        var leadership = new QueueSamplerLeadership(new ValkeyGateway(
+            connection, options, new ValkeyMetrics(factory, connection), NullLogger<ValkeyGateway>.Instance));
+        using var worker = new QueueSamplerWorker(
+            provider.GetRequiredService<IServiceScopeFactory>(), new QueueGauges(factory, new FixedNowClock()),
+            new WebhookArrivalGauge(factory, new FixedNowClock()), leadership, NullLogger<QueueSamplerWorker>.Instance);
+
+        await worker.StartAsync(TestContext.Current.CancellationToken);
+        // Espera la señal del fallo, no un tiempo fijo: el plazo sólo corta una prueba colgada.
+        await failed.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        await worker.StopAsync(TestContext.Current.CancellationToken);
+
+        Assert.NotNull(worker.ExecuteTask);
+        Assert.Equal(TaskStatus.RanToCompletion, worker.ExecuteTask.Status);
+    }
+
+    private sealed class ThrowingOptions(TaskCompletionSource failed) : IOptions<ValkeyOptions>
+    {
+        public ValkeyOptions Value
+        {
+            get
+            {
+                failed.TrySetResult();
+                throw new InvalidOperationException("The leader election failed.");
+            }
+        }
+    }
+
     private static QueueSamplerWorker NewWorker(CountingSource source, QueueSamplerLeadership leadership)
     {
         var provider = new ServiceCollection()

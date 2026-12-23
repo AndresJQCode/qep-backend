@@ -172,6 +172,23 @@ public sealed class CompositionRootTests
     }
 
     /// <summary>
+    /// Spec 2026-12-22 §2 (tarjeta 641): el aviso de hito por fecha pregunta a quién llega por un puerto de Notifications que adapta
+    /// Bootstrapper (Notifications no ve Tenancy ni Projects); si faltara el registro, el consumidor lanzaría en su primer mensaje y el
+    /// aviso se reintentaría sin llegar nunca.
+    /// </summary>
+    [Fact]
+    public void TheProjectBillingNoticeRecipientsResolve()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+        using var scope = provider.CreateScope();
+
+        var recipients = scope.ServiceProvider.GetRequiredService<Modules.Notifications.Application.IProjectBillingNoticeRecipients>();
+
+        // La clase es internal: se dice por nombre.
+        Assert.Equal("ProjectBillingNoticeRecipients", recipients.GetType().Name);
+    }
+
+    /// <summary>
     /// Spec WMS 2026-11-30 §6.1 y §5.2.4 (R3, D-11): el observador de conexiones del hub y la alcanzabilidad del operario cruzan módulos por
     /// un puerto de BuildingBlocks y un adaptador de Bootstrapper; si faltara el registro, el hub seguiría sin avisar a WMS (sin error) y el
     /// barrido fallaría en su primera pasada.
@@ -484,8 +501,9 @@ public sealed class CompositionRootTests
         // + los dos de Proyectos (projects.read, projects.manage, spec 2026-12-15, rebanada 1).
         // + el de trabajar el tablero de Proyectos (projects.work, spec 2026-12-19, rebanada 1 de la entrega 2).
         // + los tres de Facturación electrónica (invoicing.settings.manage, invoicing.invoice.issue, invoicing.calls.read, spec 2026-12-15, rebanada 1).
+        // + el de los cobros de proyectos (projects.billing.manage, spec 2026-12-22, tarjeta 631, contrato aprobado por el owner).
         // Los tres equivalentes de SiigoPermissions repiten esos códigos y .Distinct no los cuenta dos veces.
-        Assert.Equal(154, PermissionConstants().Length);
+        Assert.Equal(155, PermissionConstants().Length);
     }
 
     /// <summary>Spec 2026-10-26 §6: categoría <c>Operator</c> y de núcleo, como las tres <c>operator.*</c> de la consola. Las lleva
@@ -975,6 +993,35 @@ public sealed class CompositionRootTests
         });
     }
 
+    /// <summary>Spec 2026-12-22 (tarjeta 631): el permiso de los cobros de proyectos es de núcleo, de fábrica sólo en <c>admin</c> y con su
+    /// propia fila en la matriz de roles (<c>projects.project/manage</c> ya está ocupada).</summary>
+    [Fact]
+    public void TheProjectBillingPermissionIsCoreAndGoesOnlyToAdmin()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+        var catalog = provider.GetRequiredService<IRoleCatalog>();
+
+        Assert.Equal("projects.billing.manage", ProjectsPermissions.BillingManage);
+        Assert.Contains(ProjectsPermissions.BillingManage, FactoryPermissions(provider, "admin"));
+        foreach (var role in new[]
+        {
+            "advisor", "billing", "cashier", "scheduling_manager", "scheduling_provider", "warehouse_supervisor",
+            "warehouse_operator", "employee",
+        })
+        {
+            Assert.DoesNotContain(ProjectsPermissions.BillingManage, FactoryPermissions(provider, role));
+        }
+
+        var definition = Assert.Single(
+            catalog.ListPermissions(), candidate => candidate.Permission == ProjectsPermissions.BillingManage);
+        Assert.Equal("Proyectos", definition.Category);
+        Assert.Empty(definition.RequiredModules!);
+        Assert.Equal("projects.billing", definition.Shape!.Entity);
+        Assert.Equal("Cobros de proyectos", definition.Shape.EntityLabel);
+        Assert.Equal("manage", definition.Shape.Action);
+        Assert.Equal("medium", definition.RiskLevel);
+    }
+
     /// <summary>La otra mitad de los permisos de Proyectos: sin su política la ruta responde 500, no 403.</summary>
     [Fact]
     public async Task TheProjectsPermissionsHaveTheirPolicies()
@@ -982,7 +1029,10 @@ public sealed class CompositionRootTests
         using var provider = BuildPlatformServices().BuildServiceProvider();
         var policies = provider.GetRequiredService<Microsoft.AspNetCore.Authorization.IAuthorizationPolicyProvider>();
 
-        foreach (var permission in new[] { ProjectsPermissions.Read, ProjectsPermissions.Manage, ProjectsPermissions.Work })
+        foreach (var permission in new[]
+        {
+            ProjectsPermissions.Read, ProjectsPermissions.Manage, ProjectsPermissions.Work, ProjectsPermissions.BillingManage,
+        })
         {
             Assert.NotNull(await policies.GetPolicyAsync(permission));
         }
@@ -1011,6 +1061,7 @@ public sealed class CompositionRootTests
     [InlineData("projects.read", "projects")]
     [InlineData("projects.manage", "projects")]
     [InlineData("projects.work", "projects")]
+    [InlineData("projects.billing.manage", "projects")]
     public void TheCorePermissionsOfACapabilityAreOfferedOnlyWithIt(string permission, string capability)
     {
         var definition = RegisteredPermissionDefinitions().Single(item => item.Permission == permission);

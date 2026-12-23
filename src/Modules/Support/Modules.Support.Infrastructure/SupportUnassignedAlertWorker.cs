@@ -1,5 +1,6 @@
 using BuildingBlocks.Application;
 using BuildingBlocks.Application.BusinessHours;
+using BuildingBlocks.Infrastructure.Workers;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -7,7 +8,6 @@ using Microsoft.Extensions.Options;
 using Modules.Support.Application;
 using Modules.Support.Domain;
 using Modules.Support.Infrastructure.Persistence;
-using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 
 namespace Modules.Support.Infrastructure;
@@ -51,33 +51,15 @@ internal sealed partial class SupportUnassignedAlertWorker(
     [LoggerMessage(Level = LogLevel.Information, Message = "Healed {Count} unassigned tickets of tenant {TenantId} that had no unassigned_since.")]
     private static partial void LogHealed(ILogger logger, int count, Guid tenantId);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(Math.Max(1, options.Value.UnassignedAlertIntervalMinutes)));
-        do
-        {
-            try
-            {
-                // IClock is scoped in this application: it is read from a scope of the tick, as the retention worker of Notifications does.
-                DateTimeOffset now;
-                await using (var scope = scopeFactory.CreateAsyncScope())
-                {
-                    now = scope.ServiceProvider.GetRequiredService<IClock>().UtcNow;
-                }
-
-                await RunOnceAsync(now, stoppingToken);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                return;
-            }
-            catch (Exception exception)
-            {
-                LogTickFailed(logger, exception);
-            }
-        }
-        while (await timer.WaitForNextTickAsync(stoppingToken));
-    }
+    // Card 594: the loop is the shared one (PeriodicLoop) and the clock is read once per tick from a scope of its own (PeriodicClock).
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        PeriodicLoop.RunAsync(
+            PeriodicSchedule.Immediately(
+                nameof(SupportUnassignedAlertWorker),
+                TimeSpan.FromMinutes(Math.Max(1, options.Value.UnassignedAlertIntervalMinutes))),
+            PeriodicClock.WithNow(scopeFactory, RunOnceAsync),
+            exception => LogTickFailed(logger, exception),
+            stoppingToken);
 
     /// <summary>One pass over every tenant with the alert on. Returns how many alerts it claimed (those with nobody to tell included).</summary>
     internal async Task<int> RunOnceAsync(DateTimeOffset now, CancellationToken cancellationToken)
@@ -90,58 +72,33 @@ internal sealed partial class SupportUnassignedAlertWorker(
             tenants = await scope.ServiceProvider.GetRequiredService<SupportUnassignedAlertStore>().ListEnabledAsync(cancellationToken);
         }
 
-        var claimed = 0;
-        foreach (var settings in tenants)
-        {
-            try
-            {
-                claimed += await RunTenantAsync(settings, now, cancellationToken);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception exception)
-            {
-                LogTenantFailed(logger, settings.TenantId, exception.GetType().Name);
-            }
-        }
-
-        return claimed;
+        // Spec 2026-12-09 §2.6 (Q6): a company with the deletion requested gets no alert: no healing, no claim, no event. Card 599: a tenant
+        // with Support off gets no alert and no mark changes, so the pending alert goes out when it is turned on. Both guards are the ones of
+        // the shared sweep, with no cache; a null set (a stub-dev tenant with no row) does not block, same as TenantModuleGuard.
+        return await TenantSweep.RunAsync(
+            scopeFactory,
+            tenants,
+            settings => settings.TenantId,
+            TenantSweepGuards.ForModule(TenantModuleKeys.Support.Value),
+            (services, settings, token) => RunTenantAsync(services, settings, now, token),
+            (tenantId, exception) => LogTenantFailed(logger, tenantId, exception.GetType().Name),
+            cancellationToken);
     }
 
-    private async Task<int> RunTenantAsync(SupportTenantSettings settings, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task<int> RunTenantAsync(
+        IServiceProvider services, SupportTenantSettings settings, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var tenantId = settings.TenantId;
-        IReadOnlyList<Guid> candidates;
-        await using (var scope = scopeFactory.CreateAsyncScope())
+        var store = services.GetRequiredService<SupportUnassignedAlertStore>();
+        var healed = await store.HealAsync(tenantId, now, cancellationToken);
+        if (healed > 0)
         {
-            // Spec 2026-12-09 §2.6 (Q6): una empresa con la eliminación pedida no recibe el aviso: ni curación, ni reclamo, ni evento. Sin
-            // caché.
-            if (await scope.ServiceProvider.GetRequiredService<ITenantDeletionState>().IsDeletionRequestedAsync(tenantId, cancellationToken))
-            {
-                return 0;
-            }
-
-            // Card 599: a tenant with Support off gets no alert and no mark changes, so the pending alert goes out when it is turned on.
-            // A null set (a stub-dev tenant with no row) does not block, same as TenantModuleGuard.
-            var modules = await scope.ServiceProvider.GetRequiredService<ITenantModules>().FindAsync(tenantId, cancellationToken);
-            if (modules is not null && !modules.IsEnabled(TenantModuleKeys.Support))
-            {
-                return 0;
-            }
-
-            var store = scope.ServiceProvider.GetRequiredService<SupportUnassignedAlertStore>();
-            var healed = await store.HealAsync(tenantId, now, cancellationToken);
-            if (healed > 0)
-            {
-                LogHealed(logger, healed, tenantId);
-            }
-
-            // Business hours never exceed wall-clock hours: a ticket younger than the threshold on the wall clock cannot have reached it.
-            candidates = await store.ListCandidateIdsAsync(
-                tenantId, now.AddHours(-settings.UnassignedAlertHours), CandidatesPerTenant, cancellationToken);
+            LogHealed(logger, healed, tenantId);
         }
+
+        // Business hours never exceed wall-clock hours: a ticket younger than the threshold on the wall clock cannot have reached it.
+        var candidates = await store.ListCandidateIdsAsync(
+            tenantId, now.AddHours(-settings.UnassignedAlertHours), CandidatesPerTenant, cancellationToken);
 
         var claimed = 0;
         IReadOnlyList<Guid>? recipients = null;

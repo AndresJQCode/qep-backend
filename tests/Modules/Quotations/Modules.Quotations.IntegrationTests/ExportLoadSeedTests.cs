@@ -4,6 +4,7 @@ using BuildingBlocks.Application;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Modules.Catalog.Application;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
 using Npgsql;
@@ -411,6 +412,9 @@ public sealed class ExportLoadSeedTests
         var otherQuotation = await CreateQuotationAsync(otherClient, otherTenantId, otherCustomerId);
         await factory.Services.SeedExportLoadAsync(OwnerEmail, 50, TestContext.Current.CancellationToken);
         await EnqueueExportJobAsync(factory, ExportLoadSeeder.TenantId, Guid.CreateVersion7());
+        // «Lista base» y su marca, como las deja el arranque (spec 2026-12-22): la carga recibe la suya en el siguiente arranque.
+        await SeedBaseListAsync(factory, ExportLoadSeeder.TenantId);
+        await SeedBaseListAsync(factory, otherTenantId);
 
         await using (var connection = new NpgsqlConnection(connectionString))
         {
@@ -427,7 +431,7 @@ public sealed class ExportLoadSeedTests
             "quotations.order_number_counters", "quotations.export_jobs", "customers.customers",
             "customers.client_classifications", "customers.cuc_counters", "catalog.products",
             "catalog.product_variants", "catalog.option_definitions", "catalog.option_library_provisions",
-            "catalog.tax_rates", "tenancy.memberships",
+            "catalog.tax_rates", "catalog.price_lists", "catalog.base_price_list_seeds", "tenancy.memberships",
         ];
         foreach (var table in tenantTables)
         {
@@ -440,7 +444,20 @@ public sealed class ExportLoadSeedTests
         Assert.Equal(1L, await ScalarAsync<long>(
             connectionString, "SELECT count(*) FROM quotations.quotations WHERE id = @id", ("id", otherQuotation.Id)));
         Assert.Equal(1L, await ScalarAsync<long>(
+            connectionString, "SELECT count(*) FROM catalog.price_lists WHERE tenant_id = @other", ("other", otherTenantId)));
+        Assert.Equal(1L, await ScalarAsync<long>(
+            connectionString,
+            "SELECT count(*) FROM catalog.base_price_list_seeds WHERE tenant_id = @other",
+            ("other", otherTenantId)));
+        Assert.Equal(1L, await ScalarAsync<long>(
             connectionString, "SELECT count(*) FROM identity.users WHERE email = @email", ("email", OwnerEmail)));
+    }
+
+    private static async Task SeedBaseListAsync(QepApiFactory factory, Guid tenantId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        Assert.NotNull(await scope.ServiceProvider.GetRequiredService<IBasePriceListProvisioning>()
+            .SeedBaseListOnceAsync(tenantId, TestContext.Current.CancellationToken));
     }
 
     // Se busca hacia arriba desde bin/, mismo criterio que ConfigurationExampleTests.

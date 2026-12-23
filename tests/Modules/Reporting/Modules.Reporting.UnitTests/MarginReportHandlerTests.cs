@@ -47,6 +47,25 @@ public sealed class MarginReportHandlerTests
         Assert.Empty(source.Criteria);
     }
 
+    // La rentabilidad de un proyecto es de otra rebanada: margen comparte OrderSourceFilter, así que el validador lo rechaza.
+    [Fact]
+    public async Task TheProjectSourceIsRejected()
+    {
+        var source = new FakeMarginReportSource();
+        var list = ListHandler(source, ReportingPermissions.MarginRead);
+        var summary = SummaryHandler(source, ReportingPermissions.MarginRead);
+        var filter = Filter(source: "Project");
+
+        var listError = await Assert.ThrowsAsync<ValidationException>(() =>
+            list.HandleAsync(new ListMarginReportQuery(filter, 1, 50), TestContext.Current.CancellationToken));
+        var summaryError = await Assert.ThrowsAsync<ValidationException>(() =>
+            summary.HandleAsync(new GetMarginReportSummaryQuery(filter), TestContext.Current.CancellationToken));
+
+        Assert.Contains(listError.Errors, failure => failure.PropertyName == "Source");
+        Assert.Contains(summaryError.Errors, failure => failure.PropertyName == "Source");
+        Assert.Empty(source.Criteria);
+    }
+
     [Fact]
     public async Task ThePeriodIsCutInTheTenantDay()
     {

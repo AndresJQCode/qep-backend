@@ -63,6 +63,11 @@ public sealed class QuotationEventApplier(
     /// <see cref="Deal.ClearPrimary"/> (D27: el monto queda manual con su último valor); y borra la foto, porque con
     /// <c>Unlink</c> quedaría suelta y <c>ListUnlinkedByCustomerAsync</c> la seguiría ofreciendo para enlazar. El negocio no se borra, no
     /// cambia de etapa ni se reabre. Sin foto no hace nada, lo que cubre también el mensaje repetido.
+    /// <para>
+    /// Red de seguridad (tarjeta 626): con las reglas de hoy casi siempre sale por «sin foto». Una cotización eliminable es un borrador
+    /// sin <c>SentAt</c> ni plan, y la foto sólo nace con <c>sent</c>, <c>converted</c> o <c>approved</c>, que dejan uno de los dos. Se
+    /// conserva porque el evento es contrato de la 604 y cubre una cotización que llegue a ser eliminable con foto ya creada.
+    /// </para>
     /// </summary>
     /// <returns>Ver <see cref="ApplySentAsync"/>.</returns>
     public async Task<bool> ApplyDeletedAsync(QuotationDeletedFact fact, DateTimeOffset now, CancellationToken cancellationToken)

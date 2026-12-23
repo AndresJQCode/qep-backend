@@ -47,7 +47,7 @@ public sealed class WholesaleInvitationPasswordSession(
     TermsOptions termsOptions,
     IValidator<NewPasswordInput> passwordValidator)
 {
-    /// <param name="email">El correo que escribió el distribuidor; puede no ser el invitado (spec 2026-11-19 §6).</param>
+    /// <param name="email">El correo que escribió el distribuidor; el endpoint ya comprobó que es el invitado (spec 598).</param>
     /// <param name="code">El código que llegó a ese correo; sólo se mira si la cuenta no tiene contraseña.</param>
     /// <param name="emailProven">Si el link del correo ya probó que quien llama controla el buzón de <paramref name="email"/>
     /// (spec 2026-11-24); sólo se mira si la cuenta no tiene contraseña, y entonces el código no hace falta.</param>

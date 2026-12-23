@@ -36,7 +36,7 @@ internal sealed class InvoiceRepository(InvoicingDbContext dbContext) : IInvoice
         }
 
         return await dbContext.Invoices
-            .Where(invoice => invoice.TenantId == tenantId && orderIds.Contains(invoice.OrderId)
+            .Where(invoice => invoice.TenantId == tenantId && invoice.OrderId.HasValue && orderIds.Contains(invoice.OrderId.Value)
                 && invoice.Kind == InvoiceKind.Freight)
             .ToListAsync(cancellationToken);
     }

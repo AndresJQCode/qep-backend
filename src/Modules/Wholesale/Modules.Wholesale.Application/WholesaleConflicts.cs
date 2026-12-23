@@ -59,10 +59,12 @@ internal static class WholesaleConflicts
         new(WholesaleErrorCodes.DistributorIdentificationTaken, "Another distributor already has that identification number.");
 
     /// <summary>La aceptación ya empezó (la marca, o el tenant reservado ya creado) con la invitación pendiente: cambiar el
-    /// documento duplicaría lo que ese intento creó.</summary>
+    /// documento duplicaría lo que ese intento creó, y cambiar el correo (salvo hacia la cuenta dueña del tenant reservado, D-7)
+    /// dejaría a nadie en condiciones de terminarla. El mensaje no nombra correos.</summary>
     public static ResourceConflictException AcceptanceInProgress() =>
         new(WholesaleErrorCodes.DistributorAcceptanceInProgress,
-            "El distribuidor ya empezó a aceptar la invitación: no puedes cambiar el tipo ni el número de documento.");
+            "El distribuidor ya empezó a aceptar la invitación: no puedes cambiar el tipo ni el número de documento, ni poner "
+            + "ese correo. Si necesitas otros datos, elimina la invitación e invita de nuevo.");
 
     public static WholesaleDomainException AdvisorInvalid() =>
         new(WholesaleErrorCodes.DistributorAdvisorInvalid, "El asesor no es un miembro activo de la organización.");
@@ -108,6 +110,12 @@ internal static class WholesaleConflicts
     /// en todos lados, como dice el spec.</summary>
     public static RequestForbiddenException RelationshipInactive() =>
         new(WholesaleErrorCodes.RelationshipInactive, "The wholesaler blocked this relationship.");
+
+    /// <summary>Spec 598: la cuenta no es la del correo invitado. El mensaje es fijo y sin correos: sale como <c>detail</c> y se
+    /// guarda en <c>platform.request_failures</c>.</summary>
+    public static RequestForbiddenException InvitationEmailMismatch() =>
+        new(WholesaleErrorCodes.InvitationEmailMismatch,
+            "Esta invitación es para otro correo. Entra con la cuenta del correo invitado.");
 
     public static RequestForbiddenException NotTenantOwner() =>
         new(WholesaleErrorCodes.InvitationNotTenantOwner, "Only an owner or admin of the organization can link it.");

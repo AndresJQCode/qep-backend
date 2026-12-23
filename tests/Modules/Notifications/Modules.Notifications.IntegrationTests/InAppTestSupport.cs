@@ -30,6 +30,10 @@ internal static class InAppTestSupport
         return definition.DrainAsync(TestContext.Current.CancellationToken);
     }
 
+    /// <summary>The names of the keys of a <c>data</c> object, in ordinal order: what a bell entry serves.</summary>
+    public static IEnumerable<string> KeysOf(JsonElement data) =>
+        data.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal);
+
     public static async Task<Guid> MemberIdOfAsync(string connectionString, Guid tenantId, Guid userId)
     {
         await using var connection = new NpgsqlConnection(connectionString);

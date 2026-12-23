@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -19,27 +20,19 @@ internal sealed partial class SupportThreadFollowWorker(
     [LoggerMessage(Level = LogLevel.Error, Message = "Support thread follow tick failed; it runs again on the next interval.")]
     private static partial void LogTickFailed(ILogger logger, Exception exception);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    // Tarjeta 594: el ciclo es el común (PeriodicLoop).
+    protected override Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var settings = options.Value;
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(Math.Max(1, settings.FollowIntervalSeconds)));
-        do
-        {
-            try
+        return PeriodicLoop.RunAsync(
+            PeriodicSchedule.Immediately(nameof(SupportThreadFollowWorker), TimeSpan.FromSeconds(Math.Max(1, settings.FollowIntervalSeconds))),
+            async token =>
             {
                 await using var scope = scopeFactory.CreateAsyncScope();
                 await scope.ServiceProvider.GetRequiredService<SupportThreadFollower>()
-                    .ProcessBatchAsync(Math.Max(1, settings.BatchSize), stoppingToken);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception exception)
-            {
-                LogTickFailed(logger, exception);
-            }
-        }
-        while (await timer.WaitForNextTickAsync(stoppingToken));
+                    .ProcessBatchAsync(Math.Max(1, settings.BatchSize), token);
+            },
+            exception => LogTickFailed(logger, exception),
+            stoppingToken);
     }
 }

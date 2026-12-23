@@ -15,8 +15,9 @@ public sealed class ProjectStoryValidatorTests
         Guid? assignee = null,
         Guid? epic = null,
         IReadOnlyList<AcceptanceCriterionRequest>? criteria = null,
-        bool nullCriteria = false) =>
-        new(title, description, assignee, epic, null, nullCriteria ? null : criteria ?? []);
+        bool nullCriteria = false,
+        Guid? serviceType = null) =>
+        new(title, description, assignee, epic, null, nullCriteria ? null : criteria ?? [], serviceType);
 
     private static string[] PropertiesOf(UpdateProjectStoryRequest request) =>
         Update.Validate(request).Errors.Select(error => error.PropertyName).Distinct().ToArray();
@@ -31,6 +32,14 @@ public sealed class ProjectStoryValidatorTests
             criteria: [new(null, "Agenda enviada al cliente", true), new(Guid.CreateVersion7(), "Acta firmada", false)]);
 
         Assert.True(Update.Validate(request).IsValid);
+    }
+
+    [Fact]
+    public void AnEmptyServiceTypeIdIsMarkedOnItsField()
+    {
+        Assert.Equal(["ServiceTypeId"], PropertiesOf(Request(serviceType: Guid.Empty)));
+        Assert.True(Update.Validate(Request(serviceType: null)).IsValid);
+        Assert.True(Update.Validate(Request(serviceType: Guid.CreateVersion7())).IsValid);
     }
 
     [Theory]

@@ -30,9 +30,15 @@ public static class ProjectsInfrastructureExtensions
         services.AddScoped<IProjectRepository, ProjectRepository>();
         services.AddScoped<ITimeEntryRepository, TimeEntryRepository>();
         services.AddScoped<IStoryTimerRepository, StoryTimerRepository>();
+        services.AddScoped<IProjectChargeRepository, ProjectChargeRepository>();
+        services.AddScoped<IProjectChargeNumberGenerator, ProjectChargeNumberGenerator>();
+        services.AddScoped<IProjectAdvanceWaiverRepository, ProjectAdvanceWaiverRepository>();
+        services.AddScoped<IProjectBillingSettingsRepository, ProjectBillingSettingsRepository>();
         services.AddScoped<IProjectsUnitOfWork, ProjectsUnitOfWork>();
         services.AddScoped<IProjectsAuditPublisher, ProjectsAuditPublisher>();
         services.AddScoped<IProjectStoryTimeProbe, ProjectStoryTimeProbe>();
+        services.AddScoped<IProjectDueMilestoneFeed, ProjectDueMilestoneFeed>();
+        services.AddScoped<IProjectChargeEventPublisher, ProjectChargeEventPublisher>();
         services.AddScoped<TimerRunningLongStore>();
         services.AddScoped<TimerRunningLongEventPublisher>();
 
@@ -47,6 +53,8 @@ public static class ProjectsInfrastructureExtensions
         if (configuration.GetValue($"{ProjectsWorkerOptions.SectionName}:Enabled", true))
         {
             services.AddHostedService<ProjectsTimerRunningLongWorker>();
+            // Spec 2026-12-22 (tarjeta 640): los hitos por fecha quedan cobrables solos el día de su fecha en la zona de la empresa.
+            services.AddHostedService<ProjectsMilestoneDueWorker>();
         }
 
         return services;

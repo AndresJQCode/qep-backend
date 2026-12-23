@@ -890,6 +890,87 @@ public sealed class ProjectQuotationHandlerTests
         Assert.Equal(68_000_000m, quotation.Subtotal);
     }
 
+    // --- El día de corte y el anticipo (tarjeta 637) ---
+
+    private static System.Text.Json.JsonElement Json(string literal) =>
+        System.Text.Json.JsonDocument.Parse(literal).RootElement.Clone();
+
+    private static ProjectMilestoneRequest MilestoneAt(string trigger, decimal percent) =>
+        new(Guid.CreateVersion7(), "Hito", trigger, null, null, "Percent", percent);
+
+    // «Por lo ejecutado» con su anticipo del 20 %, sin tocar el día ni el anticipo exigido.
+    private SaveProjectPricingRequest ExecutedRequest() =>
+        PricingRequest() with { BillingMode = "Executed", Milestones = [MilestoneAt("Approval", 20m)] };
+
+    private async Task<ProjectPlanPricingDto> SavePricingAsync(Quotation quotation, SaveProjectPricingRequest request)
+    {
+        var handler = NewPricingHandler(
+            _prices, quotation, new StubProjectServiceTypeDirectory(ConfiguredTypes()),
+            new StubQuotationProductPricingLookup(CatalogVariants()),
+            new StubQuotationCompanyLookup(new Dictionary<Guid, QuotationCompanyRef>()),
+            new StubExecutionContext(SubjectId, TenantId));
+        var saved = await handler.HandleAsync(
+            new SaveProjectPricingCommand(TenantId, quotation.Id.Value, quotation.Version, request),
+            TestContext.Current.CancellationToken);
+        return saved.Pricing!;
+    }
+
+    // CA-5: el frontend anterior no manda los campos y no por eso los borra.
+    [Fact]
+    public async Task AnAbsentTermKeepsWhatWasSaved()
+    {
+        var quotation = InPricing();
+        await SavePricingAsync(quotation, ExecutedRequest() with { CutDay = Json("15"), AdvanceRequired = true });
+
+        var saved = await SavePricingAsync(quotation, ExecutedRequest());
+
+        Assert.Equal((15, true), (saved.CutDay, saved.AdvanceRequired));
+    }
+
+    [Fact]
+    public async Task ANullCutDayGoesBackToTheLastDayOfTheMonth()
+    {
+        var quotation = InPricing();
+        await SavePricingAsync(quotation, ExecutedRequest() with { CutDay = Json("15"), AdvanceRequired = true });
+
+        var saved = await SavePricingAsync(quotation, ExecutedRequest() with { CutDay = Json("null") });
+
+        Assert.Equal(((int?)null, true), (saved.CutDay, saved.AdvanceRequired));
+    }
+
+    // D-2: un valor conservado que ya no aplica se limpia sin error; el explícito sí es 422.
+    [Fact]
+    public async Task AKeptCutDayIsClearedWhenTheBillingBecomesFixed()
+    {
+        var quotation = InPricing();
+        await SavePricingAsync(quotation, ExecutedRequest() with { CutDay = Json("15") });
+
+        var saved = await SavePricingAsync(quotation, PricingRequest());
+
+        Assert.Null(saved.CutDay);
+    }
+
+    [Fact]
+    public async Task AKeptAdvanceIsClearedWithItsMilestone()
+    {
+        var quotation = InPricing();
+        await SavePricingAsync(quotation, ExecutedRequest() with { AdvanceRequired = true });
+
+        var saved = await SavePricingAsync(
+            quotation, PricingRequest() with { Milestones = [MilestoneAt("Closing", 100m)] });
+
+        Assert.False(saved.AdvanceRequired);
+    }
+
+    // CA-3: sin nada que conservar, el corte es el último día del mes y no se exige el anticipo.
+    [Fact]
+    public async Task AFirstPricingWithoutTermsRequiresNoAdvance()
+    {
+        var saved = await SavePricingAsync(InPricing(), PricingRequest());
+
+        Assert.Equal(((int?)null, false), (saved.CutDay, saved.AdvanceRequired));
+    }
+
     // --- Aprobar a mano (spec 2026-12-15 de aprobación) ---
 
     // El prototipo en «lista»: precio 40/30/30, empresa que cobra IVA en pesos y vigencia.

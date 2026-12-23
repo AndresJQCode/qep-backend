@@ -225,7 +225,7 @@ public sealed class ValkeyPresenceTests(ValkeyPlainServer server) : IClassFixtur
                 provider,
                 connection,
                 new ValkeyMessagingPresence(local, gateway, clock),
-                new PresenceHeartbeatWorker(local, gateway, clock),
+                new PresenceHeartbeatWorker(local, gateway, clock, NullLogger<PresenceHeartbeatWorker>.Instance),
                 new ValkeyMessagingPresenceReader(
                     gateway,
                     new LocalMessagingPresenceReader(local),

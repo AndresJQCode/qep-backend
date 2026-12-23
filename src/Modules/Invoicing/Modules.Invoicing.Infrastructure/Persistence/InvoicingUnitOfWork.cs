@@ -126,6 +126,10 @@ internal sealed class InvoicingUnitOfWork(InvoicingDbContext dbContext) : IInvoi
         // Ya hay una factura vigente de ese tipo para el pedido: el candado da la respuesta amable y el índice cierra la carrera.
         DbUpdateException update when IsUniqueViolation(update, InvoicingDbContext.InvoicesTenantOrderKindIndex) => new ResourceConflictException(
             InvoicingErrorCodes.InvoiceAlreadyExists, "The order already has a current invoice of that kind.", exception),
+        // Lo mismo para la factura vigente de un Cobro de proyecto.
+        DbUpdateException update when IsUniqueViolation(update, InvoicingDbContext.InvoicesTenantProjectChargeIndex) =>
+            new ResourceConflictException(
+                InvoicingErrorCodes.InvoiceAlreadyExists, "The project charge already has a current invoice.", exception),
         // Otra tanda tomó el pedido entre la consulta del handler y este guardado.
         DbUpdateException update when IsUniqueViolation(update, InvoicingDbContext.InvoiceBatchItemsTenantOrderOpenIndex) =>
             new ResourceConflictException(

@@ -69,31 +69,24 @@ internal sealed partial class ShopifyTokenRefreshWorker(
     [LoggerMessage(Level = LogLevel.Error, Message = "Shopify token refresh failed; it runs again on the next interval.")]
     private static partial void LogFailed(ILogger logger, Exception exception);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        try
-        {
-            await Task.Yield();
-            try
+    // Card 594: the loop is the shared one (PeriodicLoop). FirstRunCompletion completes in a finally of the tick, so it also does when the
+    // first run fails.
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        PeriodicLoop.RunAsync(
+            PeriodicSchedule.Immediately(nameof(ShopifyTokenRefreshWorker), ShopifyTokenRefresh.Interval),
+            async cancellationToken =>
             {
-                await RunSafelyAsync(stoppingToken);
-            }
-            finally
-            {
-                _firstRun.TrySetResult();
-            }
-
-            using var timer = new PeriodicTimer(ShopifyTokenRefresh.Interval);
-            while (await timer.WaitForNextTickAsync(stoppingToken))
-            {
-                await RunSafelyAsync(stoppingToken);
-            }
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-            // El host se apaga: no es una falla.
-        }
-    }
+                try
+                {
+                    await RunOnceAsync(cancellationToken);
+                }
+                finally
+                {
+                    _firstRun.TrySetResult();
+                }
+            },
+            exception => LogFailed(logger, exception),
+            stoppingToken);
 
     internal async Task<ShopifyTokenRefreshRunResult> RunOnceAsync(CancellationToken cancellationToken)
     {
@@ -271,16 +264,4 @@ internal sealed partial class ShopifyTokenRefreshWorker(
     // Owner, 2026-11-12: sólo un 4xx salvo 429 prueba que el refresh token murió.
     private static bool IsDefinitiveRejection(ShopifyGatewayException exception) =>
         exception is { Kind: ShopifyGatewayFailure.Rejected, Status: >= 400 and < 500 and not (int)System.Net.HttpStatusCode.TooManyRequests };
-
-    private async Task RunSafelyAsync(CancellationToken cancellationToken)
-    {
-        try
-        {
-            await RunOnceAsync(cancellationToken);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-        {
-            LogFailed(logger, exception);
-        }
-    }
 }

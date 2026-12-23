@@ -40,4 +40,8 @@ public enum InAppNotificationKind
     // Spec 2026-12-20 (Proyectos, rebanada 8): el cronómetro de una persona lleva 8 horas corriendo y se le avisa una vez, sin detenerlo.
     // Se guarda por nombre (varchar(64), sin CHECK): sin migración.
     ProjectTimerRunningLong,
+
+    // Spec 2026-12-22 (Proyectos, tarjeta 641): un hito por fecha quedó listo para cobrar y se avisa a quien administra los cobros.
+    // Se guarda por nombre (varchar(64), sin CHECK): sin migración. Va al final del enum.
+    ProjectMilestoneDue,
 }

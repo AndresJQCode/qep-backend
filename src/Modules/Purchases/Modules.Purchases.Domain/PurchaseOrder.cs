@@ -158,6 +158,49 @@ public sealed class PurchaseOrder
     }
 
     /// <summary>
+    /// Tarjeta 617: la línea de la orden que es del mismo producto que <paramref name="draft"/>, o <c>null</c> si no está. En una orden
+    /// vinculada se empareja por la variante del mayorista (<see cref="PurchaseOrderLine.SupplierVariantId"/>) y en una externa por la
+    /// variante propia (<see cref="PurchaseOrderLine.VariantId"/>): nunca por código.
+    /// </summary>
+    public PurchaseOrderLine? LineOf(PurchaseOrderLineDraft draft)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        return IsLinked
+            ? _lines.FirstOrDefault(line => draft.Listing is { } listing && line.SupplierVariantId == listing.SupplierVariantId)
+            : _lines.FirstOrDefault(line => draft.VariantId is { } variantId && line.VariantId == variantId);
+    }
+
+    /// <summary>
+    /// Tarjeta 617: agrega un producto al borrador sin rehacer el resto. Si el producto ya está (<see cref="LineOf"/>) suma la cantidad
+    /// a su línea y la deja con el costo que tenía (puede haberlo escrito una persona); si no, agrega una línea al final. Sube
+    /// <see cref="Version"/> una vez y no toca notas, envío, retenciones ni las demás líneas, que conservan sus ids. <b>No usa
+    /// <see cref="Replace"/></b>: ese camino rehace todas las líneas con ids nuevos y las vuelve a preciar. Sólo en <c>Draft</c>; la
+    /// línea tiene que ser del modo de la orden (vinculada o externa).
+    /// </summary>
+    public void AddOrIncreaseLine(PurchaseOrderLineDraft line, DateTimeOffset now, bool withPrices = true)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        EnsureDraft();
+        if (!withPrices && !IsLinked)
+        {
+            // D-7: una externa exige costo; sin precio sólo existe en una vinculada.
+            throw new ArgumentException("Una orden externa no puede guardarse sin precios.", nameof(withPrices));
+        }
+
+        EnsureLinesMatchMode(IsLinked, [line], nameof(line));
+        if (LineOf(line) is { } existing)
+        {
+            existing.AddQuantity(line.Quantity);
+        }
+        else
+        {
+            _lines.Add(PurchaseOrderLine.From(line, withPrices));
+        }
+
+        Touch(now);
+    }
+
+    /// <summary>
     /// Anota cómo salió el correo al proveedor. No es un cambio de la orden: no sube <see cref="Version"/> (un reenvío no
     /// puede dejar a otro miembro con un <c>If-Match</c> viejo) ni <see cref="UpdatedAt"/>.
     /// </summary>
@@ -377,7 +420,118 @@ public sealed class PurchaseOrder
         MoveTo(PurchaseOrderStatus.Confirmed, PurchaseOrderAction.Confirm, memberId, now);
     }
 
-    public void Receive(Guid memberId, DateTimeOffset now) =>
+    /// <summary>
+    /// Tarjeta 613: las líneas por vincular de una orden vinculada confirmada: confirmadas (cantidad mayor que 0) y sin producto
+    /// propio, sea porque no tienen variante o porque la que tenían ya no existe. Las rechazadas no cuentan y una orden externa no
+    /// tiene ninguna. Recibe qué variantes propias existen porque el dominio no ve el catálogo. Es la única definición: el detalle,
+    /// recibir y vincular la usan.
+    /// </summary>
+    public IReadOnlyList<PurchaseOrderLine> UnlinkedLines(IReadOnlySet<Guid> ownVariantIds)
+    {
+        ArgumentNullException.ThrowIfNull(ownVariantIds);
+        return IsLinked && Status == PurchaseOrderStatus.Confirmed
+            ? _lines.Where(line => IsUnlinked(line, ownVariantIds)).ToList()
+            : [];
+    }
+
+    /// <summary>
+    /// Tarjeta 613: vincula una línea por vincular con un producto propio y, en la misma operación, resuelve las demás líneas por
+    /// vincular que tengan el mismo producto del proveedor. <paramref name="created"/> marca sólo la línea pedida: es un producto,
+    /// no uno por línea. Sube <see cref="Version"/> una vez y no escribe historial (el estado no cambia). Una línea que ya tiene
+    /// producto propio no se toca, y si ninguna cambia la versión tampoco.
+    /// </summary>
+    public void LinkSupplierProduct(
+        Guid lineId, Guid variantId, bool created, IReadOnlySet<Guid> ownVariantIds, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(ownVariantIds);
+        var line = _lines.FirstOrDefault(candidate => candidate.Id == lineId)
+            ?? throw new ArgumentException($"La línea '{lineId}' no es de la orden.", nameof(lineId));
+        if (!IsLinked || Status != PurchaseOrderStatus.Confirmed || line.ConfirmedQuantity is not > 0m)
+        {
+            throw new PurchasesDomainException(
+                PurchasesErrorCodes.InvalidTransition,
+                "Sólo se vincula una línea confirmada de una orden vinculada confirmada.");
+        }
+
+        var changed = false;
+        foreach (var candidate in UnlinkedLines(ownVariantIds))
+        {
+            var same = candidate.Id == lineId
+                || (line.SupplierVariantId is { } supplierVariantId && candidate.SupplierVariantId == supplierVariantId);
+            if (!same)
+            {
+                continue;
+            }
+
+            candidate.LinkToCatalog(variantId, created && candidate.Id == lineId);
+            changed = true;
+        }
+
+        if (changed)
+        {
+            Touch(now);
+        }
+    }
+
+    /// <summary>
+    /// Tarjeta 619: separar productos emparejados sólo por código (CA-5). Pasa a otra variante propia las líneas que son de
+    /// <paramref name="fromVariantId"/> <b>y</b> de uno de los productos del proveedor de <paramref name="targets"/> (producto del
+    /// proveedor → variante propia nueva), y las deja como no creadas por la orden. Sólo en una orden <c>Confirmed</c> (vinculada o con el mayorista ya
+    /// eliminado, que conserva sus líneas): en una recibida el stock ya entró con esa variante y no se mueve. No toca cantidades, costos ni las demás líneas. Sube
+    /// <see cref="Version"/> una vez; devuelve <c>false</c> y no cambia nada si no hay una línea que coincida.
+    /// </summary>
+    public bool MoveLinesToVariants(Guid fromVariantId, IReadOnlyDictionary<Guid, Guid> targets, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(targets);
+        // No exige IsLinked: si el mayorista se eliminó (ReleaseSupplierTenant) la orden conserva estado y líneas con su
+        // SupplierVariantId, y se identifica la línea por ese campo.
+        if (Status != PurchaseOrderStatus.Confirmed)
+        {
+            return false;
+        }
+
+        var changed = false;
+        foreach (var line in _lines)
+        {
+            if (line.VariantId == fromVariantId
+                && line.SupplierVariantId is { } supplierVariantId
+                && targets.TryGetValue(supplierVariantId, out var target))
+            {
+                line.LinkToCatalog(target, created: false);
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            Touch(now);
+        }
+
+        return changed;
+    }
+
+    /// <summary>
+    /// Recibir a mano. Última red de la tarjeta 613: una orden con líneas sin variante propia no se recibe (el handler ya respondió
+    /// antes, con la comprobación completa contra el catálogo).
+    /// </summary>
+    public void Receive(Guid memberId, DateTimeOffset now)
+    {
+        if (LinesNeedingCatalog().Count > 0)
+        {
+            throw new PurchasesDomainException(
+                PurchasesErrorCodes.LinesUnlinked,
+                "La orden tiene líneas por vincular: vincúlalas antes de recibirla.");
+        }
+
+        MoveTo(PurchaseOrderStatus.Received, PurchaseOrderAction.Receive, memberId, now);
+    }
+
+    /// <summary>
+    /// La recepción que llega del cierre del documento de entrada en el WMS (tarjeta 613, CA-5): la mercancía ya se contó, así que
+    /// no pasa por la guarda de líneas por vincular de <see cref="Receive"/>. Una línea sin vincular viaja con variante nula y no
+    /// suma stock.
+    /// </summary>
+    public void ReceiveFromWarehouse(Guid memberId, DateTimeOffset now) =>
         MoveTo(PurchaseOrderStatus.Received, PurchaseOrderAction.Receive, memberId, now);
 
     public void Cancel(Guid memberId, DateTimeOffset now) =>
@@ -484,14 +638,7 @@ public sealed class PurchaseOrder
             throw new ArgumentException("Una orden externa no puede guardarse sin precios.", nameof(withPrices));
         }
 
-        if (lines.Any(line => linked ? line.Listing is null || line.VariantId is not null : line.Listing is not null || line.VariantId is null))
-        {
-            throw new ArgumentException(
-                linked
-                    ? "Una orden vinculada lleva la lista del mayorista en cada línea y ninguna variante propia."
-                    : "Una orden externa lleva la variante en cada línea y ninguna lista de mayorista.",
-                nameof(lines));
-        }
+        EnsureLinesMatchMode(linked, lines, nameof(lines));
 
         // Spec 2026-12-18 (R4): el envío y las retenciones de una vinculada vienen sólo de la aprobación del mayorista; Application
         // los rechaza con 422 antes de llegar acá, así que esto es un error de programación.
@@ -517,6 +664,20 @@ public sealed class PurchaseOrder
         ApplyCharges(charges);
     }
 
+    // Application arma los borradores según el modo; uno mezclado es un error de programación, no del usuario. Lo comparten
+    // Apply (el reemplazo entero) y AddOrIncreaseLine (una línea).
+    private static void EnsureLinesMatchMode(bool linked, IEnumerable<PurchaseOrderLineDraft> lines, string parameterName)
+    {
+        if (lines.Any(line => linked ? line.Listing is null || line.VariantId is not null : line.Listing is not null || line.VariantId is null))
+        {
+            throw new ArgumentException(
+                linked
+                    ? "Una orden vinculada lleva la lista del mayorista en cada línea y ninguna variante propia."
+                    : "Una orden externa lleva la variante en cada línea y ninguna lista de mayorista.",
+                parameterName);
+        }
+    }
+
     // Spec 2026-12-18 (R2): lo escrito se guarda tal cual y la retención total es la suma de los montos. Sin excedente de IVA.
     private void ApplyCharges(ManualCharges? charges)
     {
@@ -530,6 +691,9 @@ public sealed class PurchaseOrder
             _withholdings.Add(new PurchaseOrderWithholding(charges!.Withholdings[index], index));
         }
     }
+
+    private static bool IsUnlinked(PurchaseOrderLine line, IReadOnlySet<Guid> ownVariantIds) =>
+        line.ConfirmedQuantity > 0m && (line.VariantId is not { } variantId || !ownVariantIds.Contains(variantId));
 
     private void EnsureDraft()
     {

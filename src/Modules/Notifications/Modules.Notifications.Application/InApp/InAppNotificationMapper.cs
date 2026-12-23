@@ -145,6 +145,10 @@ internal static class InAppNotificationMapper
             ["name", "quotationId", "quotationNumber", "submittedByMemberId"],
         // Sin título de la historia ni nombre del proyecto: la campana no guarda nombres (contrato).
         InAppNotificationKind.ProjectTimerRunningLong => ["projectId", "storyId", "storyKey", "startedAt"],
+        // Los nombres se guardan (el proyecto no se renombra y el hito sale de lo congelado al aprobar) y no hay montos: el permiso
+        // se revisa al crear el aviso y no al leerlo, así que una cifra seguiría visible para quien pierda el permiso.
+        InAppNotificationKind.ProjectMilestoneDue =>
+            ["projectId", "projectName", "milestoneId", "milestoneName", "chargeId", "dueOn"],
         _ => [],
     };
 

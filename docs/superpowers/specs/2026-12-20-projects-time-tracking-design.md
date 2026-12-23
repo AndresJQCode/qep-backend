@@ -499,7 +499,8 @@ Se nombran en el comentario de cierre y van a la tarjeta [frontend] https://trel
     que no tiene sentido sobre otro tablero. Uno de otro proyecto lo da `GET /projects/timer`.
 11. **Un registro del cronómetro puede pasar de 1440 minutos.** El tope 1–1440 es de la entrada a mano (`POST` y `PUT`). Al detener se guardan
     los minutos reales: el aviso del cronómetro largo es de la rebanada 8, y recortar inventaría un dato. Editar ese registro después exige
-    dejarlo en ≤ 1440.
+    dejarlo en ≤ 1440. Corregido por la tarjeta 589 (`docs/superpowers/specs/2026-12-20-registro-cronometro-editar-nota-589-design.md`): unos
+    minutos sin cambios no se vuelven a validar contra el tope.
 12. **La clase es `StoryTimer` y no `Timer`.** Con `ImplicitUsings` (`System.Threading` global), `Timer` choca con `System.Threading.Timer` en
     cada archivo de Application, Infrastructure y pruebas que importe `Modules.Projects.Domain` (CS0104). El término sigue siendo
     «Cronómetro». `cerrar-rama` decide si el glosario muestra `StoryTimer`.

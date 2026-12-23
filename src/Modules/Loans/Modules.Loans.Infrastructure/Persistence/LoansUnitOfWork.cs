@@ -11,10 +11,10 @@ internal sealed class LoansUnitOfWork(LoansDbContext dbContext) : ILoansUnitOfWo
     /// <summary>Único de cuotas (InitialLoans): un período de un préstamo se convierte en cuota una sola vez.</summary>
     private const string InstallmentPeriodIndex = "IX_installments_loan_period";
 
-    // Borrar clientes (spec 2026-11-10, P1/P2): guardar un préstamo es escribir una referencia a customers.customers, que no
-    // tiene FK. CustomerReferenceWrites toma el candado compartido de cada cliente y, ya con él, comprueba que la fila exista,
-    // todo dentro de la transacción que guarda: si el borrado ganó la carrera, el candado espera a su commit y la comprobación
-    // ve el cliente ya borrado.
+    // Borrar y fusionar clientes (spec 2026-11-10, P1/P2; tarjeta 587): guardar un préstamo es escribir una referencia a
+    // customers.customers, que no tiene FK. CustomerReferenceWrites toma el candado compartido de cada cliente y, ya con él, comprueba
+    // que la fila exista y siga activa, todo dentro de la transacción que guarda: si el borrado o la fusión ganaron la carrera, el
+    // candado espera a su commit y la comprobación ve el cliente borrado, o fusionado (inactivo).
     private static readonly CustomerReferenceSource LoanCustomer =
         new(typeof(Loan), nameof(Loan.CustomerId), LoansErrorCodes.CustomerNotFound);
 

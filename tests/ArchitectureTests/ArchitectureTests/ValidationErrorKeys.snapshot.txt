@@ -1138,15 +1138,24 @@ Modules.Projects.Application.CreateProjectFromQuotationValidator | . | responsib
 Modules.Projects.Application.CreateProjectStoryValidator | . | epicId
 Modules.Projects.Application.CreateProjectStoryValidator | . | serviceTypeId
 Modules.Projects.Application.CreateProjectStoryValidator | . | title
+Modules.Projects.Application.ListProjectTimeEntriesValidator | . | state
+Modules.Projects.Application.ListProjectTimeEntriesValidator | . | to
 Modules.Projects.Application.ListProjectsValidator | . | search
 Modules.Projects.Application.MoveProjectStoryValidator | . | column
 Modules.Projects.Application.ProjectEpicWriteValidator | . | name
+Modules.Projects.Application.RemoveProjectChargeInvoiceValidator | . | reason
 Modules.Projects.Application.ReplaceProjectRolesValidator | . | roles
 Modules.Projects.Application.ReplaceProjectRolesValidator | . | roles[]
 Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules | archived
 Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules | hourlyRate
 Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules | id
 Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules | name
+Modules.Projects.Application.ReplaceProjectTeamValidator | . | members
+Modules.Projects.Application.ReplaceProjectTeamValidator | . | members
+Modules.Projects.Application.ReplaceProjectTeamValidator | . | members
+Modules.Projects.Application.ReplaceProjectTeamValidator | . | members[]
+Modules.Projects.Application.ReplaceProjectTeamValidator | members[] ChildRules | memberId
+Modules.Projects.Application.ReplaceProjectTeamValidator | members[] ChildRules | roleId
 Modules.Projects.Application.ScopeTemplateWriteValidator | . | content
 Modules.Projects.Application.ScopeTemplateWriteValidator | . | content
 Modules.Projects.Application.ScopeTemplateWriteValidator | . | content.assumptions
@@ -1173,6 +1182,13 @@ Modules.Projects.Application.ScopeTemplateWriteValidator | content.phases[] Chil
 Modules.Projects.Application.ServiceTypeWriteValidator | . | isDefault
 Modules.Projects.Application.ServiceTypeWriteValidator | . | name
 Modules.Projects.Application.ServiceTypeWriteValidator | . | variantId
+Modules.Projects.Application.SetProjectChargeInvoiceValidator | . | issuedOn
+Modules.Projects.Application.SetProjectChargeInvoiceValidator | . | number
+Modules.Projects.Application.SetProjectChargePaymentValidator | . | note
+Modules.Projects.Application.SetProjectChargePaymentValidator | . | paidOn
+Modules.Projects.Application.SetTimeEntriesBillableValidator | . | billable
+Modules.Projects.Application.SetTimeEntriesBillableValidator | . | entryIds
+Modules.Projects.Application.SetTimeEntriesBillableValidator | . | entryIds
 Modules.Projects.Application.TimeEntryWriteValidator | . | date
 Modules.Projects.Application.TimeEntryWriteValidator | . | minutes
 Modules.Projects.Application.TimeEntryWriteValidator | . | note
@@ -1181,9 +1197,15 @@ Modules.Projects.Application.UpdateProjectStoryValidator | . | criteria
 Modules.Projects.Application.UpdateProjectStoryValidator | . | criteria[]
 Modules.Projects.Application.UpdateProjectStoryValidator | . | description
 Modules.Projects.Application.UpdateProjectStoryValidator | . | epicId
+Modules.Projects.Application.UpdateProjectStoryValidator | . | serviceTypeId
 Modules.Projects.Application.UpdateProjectStoryValidator | . | title
 Modules.Projects.Application.UpdateProjectStoryValidator | criteria[] ChildRules | id
 Modules.Projects.Application.UpdateProjectStoryValidator | criteria[] ChildRules | text
+Modules.Projects.Application.VoidProjectChargeValidator | . | reason
+Modules.Projects.Application.WaiveProjectAdvanceValidator | . | reason
+Modules.Purchases.Application.AddDraftLineValidator | . | quantity
+Modules.Purchases.Application.AddDraftLineValidator | . | supplierId
+Modules.Purchases.Application.AddDraftLineValidator | . | variantId
 Modules.Purchases.Application.ConfirmPurchaseOrderValidator | . | lines[]
 Modules.Purchases.Application.ConfirmPurchaseOrderValidator | lines[] ChildRules | confirmedQuantity
 Modules.Purchases.Application.ConfirmPurchaseOrderValidator | lines[] ChildRules | confirmedUnitCost
@@ -1203,6 +1225,24 @@ Modules.Purchases.Application.CreatePurchaseOrderValidator | <sin nombre> Purcha
 Modules.Purchases.Application.CreatePurchaseOrderValidator | <sin nombre> PurchaseOrderWriteRules | lines[]
 Modules.Purchases.Application.CreatePurchaseOrderValidator | <sin nombre> PurchaseOrderWriteRules | notes
 Modules.Purchases.Application.CreatePurchaseOrderValidator | <sin nombre> PurchaseOrderWriteRules | withholdings[]
+Modules.Purchases.Application.LinkPurchaseOrderLineValidator | . | newProduct.code
+Modules.Purchases.Application.LinkPurchaseOrderLineValidator | . | newProduct.name
+Modules.Purchases.Application.LinkPurchaseOrderLineValidator | . | variantId
+Modules.Purchases.Application.LinkPurchaseOrderLineValidator | . | variantId
+Modules.Purchases.Application.LinkSupplierProductValidator | . | currency
+Modules.Purchases.Application.LinkSupplierProductValidator | . | currency
+Modules.Purchases.Application.LinkSupplierProductValidator | . | newProduct
+Modules.Purchases.Application.LinkSupplierProductValidator | . | newProduct.code
+Modules.Purchases.Application.LinkSupplierProductValidator | . | newProduct.name
+Modules.Purchases.Application.LinkSupplierProductValidator | . | supplierCode
+Modules.Purchases.Application.LinkSupplierProductValidator | . | supplierCode
+Modules.Purchases.Application.LinkSupplierProductValidator | . | supplierId
+Modules.Purchases.Application.LinkSupplierProductValidator | . | supplierVariantId
+Modules.Purchases.Application.LinkSupplierProductValidator | . | unitCost
+Modules.Purchases.Application.LinkSupplierProductValidator | . | unitCost
+Modules.Purchases.Application.LinkSupplierProductValidator | . | variantId
+Modules.Purchases.Application.LinkSupplierProductValidator | . | variantId
+Modules.Purchases.Application.LinkSupplierProductValidator | . | variantId
 Modules.Purchases.Application.ListPurchaseOrdersValidator | . | status
 Modules.Purchases.Application.PreviewPurchaseOrderValidator | . | <sin nombre>
 Modules.Purchases.Application.PreviewPurchaseOrderValidator | <sin nombre> PurchaseOrderWriteRules > freight ChildRules | subtotal
@@ -1220,6 +1260,17 @@ Modules.Purchases.Application.PreviewPurchaseOrderValidator | <sin nombre> Purch
 Modules.Purchases.Application.PreviewPurchaseOrderValidator | <sin nombre> PurchaseOrderWriteRules | lines[]
 Modules.Purchases.Application.PreviewPurchaseOrderValidator | <sin nombre> PurchaseOrderWriteRules | notes
 Modules.Purchases.Application.PreviewPurchaseOrderValidator | <sin nombre> PurchaseOrderWriteRules | withholdings[]
+Modules.Purchases.Application.SplitProductReviewValidator | . | moves
+Modules.Purchases.Application.SplitProductReviewValidator | . | moves
+Modules.Purchases.Application.SplitProductReviewValidator | . | moves[]
+Modules.Purchases.Application.SplitProductReviewValidator | . | moves[]
+Modules.Purchases.Application.SplitProductReviewValidator | moves[] ProductReviewMoveValidator | newProduct.code
+Modules.Purchases.Application.SplitProductReviewValidator | moves[] ProductReviewMoveValidator | newProduct.name
+Modules.Purchases.Application.SplitProductReviewValidator | moves[] ProductReviewMoveValidator | supplierId
+Modules.Purchases.Application.SplitProductReviewValidator | moves[] ProductReviewMoveValidator | supplierVariantId
+Modules.Purchases.Application.SplitProductReviewValidator | moves[] ProductReviewMoveValidator | variantId
+Modules.Purchases.Application.SplitProductReviewValidator | moves[] ProductReviewMoveValidator | variantId
+Modules.Purchases.Application.SplitProductReviewValidator | moves[] ProductReviewMoveValidator | variantId
 Modules.Purchases.Application.UpdatePurchaseOrderValidator | . | <sin nombre>
 Modules.Purchases.Application.UpdatePurchaseOrderValidator | <sin nombre> PurchaseOrderWriteRules > freight ChildRules | subtotal
 Modules.Purchases.Application.UpdatePurchaseOrderValidator | <sin nombre> PurchaseOrderWriteRules > freight ChildRules | tax
@@ -1237,6 +1288,9 @@ Modules.Purchases.Application.UpdatePurchaseOrderValidator | <sin nombre> Purcha
 Modules.Purchases.Application.UpdatePurchaseOrderValidator | <sin nombre> PurchaseOrderWriteRules | notes
 Modules.Purchases.Application.UpdatePurchaseOrderValidator | <sin nombre> PurchaseOrderWriteRules | withholdings[]
 Modules.Purchases.Application.UpdatePurchasesSettingsValidator | . | version
+Modules.Purchases.Application.UpdateSupplierProductValidator | . | currency
+Modules.Purchases.Application.UpdateSupplierProductValidator | . | supplierCode
+Modules.Purchases.Application.UpdateSupplierProductValidator | . | unitCost
 Modules.Quotations.Application.AddOrderItemsValidator | . | toAdd
 Modules.Quotations.Application.AddOrderItemsValidator | . | toAdd[]
 Modules.Quotations.Application.AddOrderItemsValidator | toAdd[] ChildRules | quantity
@@ -1528,7 +1582,9 @@ Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules |
 Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules | name
 Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules | optional
 Modules.Quotations.Application.ProjectPricingValidator | . | <sin nombre>
+Modules.Quotations.Application.ProjectPricingValidator | . | advanceRequired
 Modules.Quotations.Application.ProjectPricingValidator | . | billingMode
+Modules.Quotations.Application.ProjectPricingValidator | . | cutDay
 Modules.Quotations.Application.ProjectPricingValidator | . | globalPrice
 Modules.Quotations.Application.ProjectPricingValidator | . | items
 Modules.Quotations.Application.ProjectPricingValidator | . | items[]

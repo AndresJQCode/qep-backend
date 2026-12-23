@@ -31,7 +31,7 @@ public sealed class ProjectApprovalLink
 
     public QuotationId QuotationId { get; private set; }
 
-    /// <summary>SHA-256 del token (<c>ProjectApprovalTokens.HashOf</c>): el token nunca se guarda.</summary>
+    /// <summary>SHA-256 del token (<c>PublicLinkTokens.HashOf</c> de BuildingBlocks.Application): el token nunca se guarda.</summary>
     public byte[] TokenHash { get; private set; }
 
     /// <summary>La <see cref="Quotation.Version"/> que tenía la cotización una vez enviada: la que el cliente recibió.</summary>

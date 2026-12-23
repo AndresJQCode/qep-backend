@@ -27,6 +27,12 @@ internal static class ProjectsAuditActions
 
     public const string OptionalPhaseAdded = "projects.project.optional_phase_added";
 
+    // Tarjeta 638. No se llama como el código de error projects.project.advance_not_pending; el motivo no viaja: queda en project_advance_waivers.
+    public const string ProjectAdvanceWaived = "projects.project.advance_waived";
+
+    // Tarjeta 645. Sólo lleva el nombre del campo «team»: ni las tarifas ni los nombres de las personas.
+    public const string TeamReplaced = "projects.team.replaced";
+
     public const string StoryUpdated = "projects.story.updated";
 
     public const string StoryMoved = "projects.story.moved";
@@ -49,6 +55,21 @@ internal static class ProjectsAuditActions
 
     public const string TimeEntryDeleted = "projects.time_entry.deleted";
 
+    public const string ChargeCreated = "projects.charge.created";
+
+    public const string ChargeVoided = "projects.charge.voided";
+
+    public const string MilestoneVoided = "projects.milestone.voided";
+
+    // No se llaman projects.charge.invoiced ni projects.charge.paid: esos textos ya son códigos de error.
+    public const string ChargeInvoiceSet = "projects.charge.invoice_set";
+
+    public const string ChargeInvoiceRemoved = "projects.charge.invoice_removed";
+
+    public const string ChargePaymentSet = "projects.charge.payment_set";
+
+    public const string ChargePaymentRemoved = "projects.charge.payment_removed";
+
     public static class Resources
     {
         // La lista de roles es un solo recurso por tenant: el resourceId es el tenant.
@@ -67,5 +88,9 @@ internal static class ProjectsAuditActions
         public const string Timer = "timer";
 
         public const string TimeEntry = "time_entry";
+
+        public const string Charge = "charge";
+
+        public const string Milestone = "milestone";
     }
 }

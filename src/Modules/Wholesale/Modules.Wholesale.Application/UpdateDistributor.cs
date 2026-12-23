@@ -30,8 +30,9 @@ public sealed record UpdateDistributorCommand(
 /// <summary>
 /// Lista, asesor y empresa facturadora, en cualquier estado. Orden: 403 → 422 → 404 → 412 → 409 datos fuera de
 /// <c>Invited</c> → las tres verificaciones → 422 de los datos → 422 ciudad → 409 documento → 409 aceptación a medias
-/// (sólo si cambia tipo o número y la aceptación ya empezó o el tenant reservado ya existe) → 422 <c>Phone</c> → 422
-/// conexión. Un <c>PUT</c> que cargó antes de la marca de la aceptación pierde el guardado con 412: la marca sube la versión.
+/// (si cambia tipo o número y la aceptación ya empezó o el tenant reservado ya existe; si cambia el correo, salvo hacia la
+/// cuenta dueña del tenant reservado: D-7 del spec 598) → 422 <c>Phone</c> → 422 conexión. Un <c>PUT</c> que cargó antes de
+/// la marca de la aceptación pierde el guardado con 412: la marca sube la versión.
 /// Teléfono y conexión del aviso (spec 2026-11-18) sólo cuentan mientras está invitada (P-2): afuera se ignoran sin 422,
 /// porque el formulario reenvía todos los campos. Sin teléfono se borran los dos (P-3). El mismo teléfono con la conexión nula
 /// o igual a la guardada no consulta Integrations (D-9): editar no falla porque la conexión dejó de estar lista. Un cambio deja
@@ -57,6 +58,7 @@ public sealed class UpdateDistributorHandler(
     IWholesaleCompanyLookup companies,
     IWholesaleCityLookup cities,
     ITenantDirectory tenants,
+    ITenantOwnership ownership,
     IWholesalePhoneNormalizer phones,
     IWholesaleWhatsAppConnections whatsAppConnections,
     IWholesaleUnitOfWork unitOfWork,
@@ -100,9 +102,9 @@ public sealed class UpdateDistributorHandler(
             await EnsureProfileValidAsync(distributor, profile, changed, command, cancellationToken);
         }
 
-        if (invited && ChangesDocument(changed))
+        if (invited && (ChangesDocument(changed) || changed.Contains("email")))
         {
-            await EnsureAcceptanceNotStartedAsync(distributor, cancellationToken);
+            await EnsureAcceptanceAllowsAsync(distributor, profile, ChangesDocument(changed), cancellationToken);
         }
 
         var (phone, connectionId) = invited ? await NoticeTargetAsync(distributor, command, cancellationToken) : (null, null);
@@ -194,18 +196,45 @@ public sealed class UpdateDistributorHandler(
     // La aceptación no es atómica entre módulos (D-3): si ya empezó, la empresa y el cliente pueden existir con este documento, y
     // como el reintento es idempotente por documento, cambiarlo los duplicaría. La marca la pone la aceptación antes de escribir
     // (también al vincular un tenant existente); el tenant reservado (D-17) cubre las que quedaron a medias antes de la marca.
-    private async Task EnsureAcceptanceNotStartedAsync(Distributor distributor, CancellationToken cancellationToken)
+    // El documento queda cerrado siempre. El correo (D-7) también, salvo hacia la cuenta dueña del tenant reservado: sin
+    // eso, quien empezó recibiría email_mismatch y la cuenta nueva not_tenant_owner, y nadie terminaría la aceptación.
+    private async Task EnsureAcceptanceAllowsAsync(
+        Distributor distributor, DistributorProfile profile, bool changesDocument, CancellationToken cancellationToken)
     {
-        if (distributor.AcceptanceStartedAt is not null)
+        var started = distributor.AcceptanceStartedAt is not null;
+        if (changesDocument && started)
         {
             throw WholesaleConflicts.AcceptanceInProgress();
         }
 
         var reserved = new TenantId(distributor.Invitation.ReservedTenantId);
-        if (await tenants.GetStatusAsync(reserved, cancellationToken) is not null)
+        if (await tenants.GetStatusAsync(reserved, cancellationToken) is null)
+        {
+            // Sin tenant reservado: sólo la marca (vinculaba un tenant existente) cierra el correo.
+            if (started)
+            {
+                throw WholesaleConflicts.AcceptanceInProgress();
+            }
+
+            return;
+        }
+
+        if (changesDocument || !await OwnsReservedTenantAsync(profile.Email, reserved, cancellationToken))
         {
             throw WholesaleConflicts.AcceptanceInProgress();
         }
+    }
+
+    // «Dueña» es lo mismo que exige AcceptAsync: el tenant reservado está entre los que la cuenta posee, activos.
+    private async Task<bool> OwnsReservedTenantAsync(string email, TenantId reserved, CancellationToken cancellationToken)
+    {
+        if (await members.FindUserIdByEmailAsync(email.Trim(), cancellationToken) is not { } userId)
+        {
+            return false;
+        }
+
+        var owned = await ownership.ListOwnedActiveTenantsAsync(userId, cancellationToken);
+        return owned.Any(tenant => tenant.TenantId == reserved.Value);
     }
 
     private async Task<(string? Phone, Guid? ConnectionId)> NoticeTargetAsync(

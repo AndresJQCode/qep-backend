@@ -220,7 +220,7 @@ public sealed class ProjectTests
     }
 
     [Fact]
-    public void TheFirstStoryOfABlankProjectIsHU1WithoutMarkNorServiceType()
+    public void TheFirstStoryOfABlankProjectIsHU1WithoutMarkAndKeepsItsServiceType()
     {
         var project = Project.CreateBlank(TenantId, "Mantenimiento del portal", Responsible, CustomerId, "Verde Esencial S.A.S.", Now);
 
@@ -228,7 +228,7 @@ public sealed class ProjectTests
 
         Assert.Equal("HU-1", story.Key);
         Assert.False(story.OutOfScope);
-        Assert.Null(story.ServiceTypeId);
+        Assert.Equal(ServiceTypeA, story.ServiceTypeId);
         Assert.Equal(2, project.Version);
     }
 
@@ -473,8 +473,8 @@ public sealed class ProjectTests
 
         var writes = new Action[]
         {
-            () => project.MoveStory(first.Id, StoryColumn.InProgress, Responsible, later),
-            () => project.MoveStory(first.Id, first.Column, Responsible, later),
+            () => project.MoveStory(first.Id, StoryColumn.InProgress, false, Responsible, later),
+            () => project.MoveStory(first.Id, first.Column, false, Responsible, later),
             () => project.EditStory(first.Id, null, new StoryEdit("Otro título", null, null, null, []), Responsible, later),
             () => project.AddStory("Soporte posterior", null, ServiceTypeA, Responsible, later),
             () => project.RemoveStory(added.Id, false, later),
@@ -507,7 +507,7 @@ public sealed class ProjectTests
         var later = Now.AddDays(3);
         var first = project.Stories[0];
 
-        project.MoveStory(first.Id, StoryColumn.InProgress, Responsible, later);
+        project.MoveStory(first.Id, StoryColumn.InProgress, false, Responsible, later);
         project.EditStory(first.Id, null, new StoryEdit("Otro título", null, null, null, []), Responsible, later);
         project.AddStory("Soporte posterior", null, ServiceTypeA, Responsible, later);
         project.RemoveStory(added.Id, false, later);

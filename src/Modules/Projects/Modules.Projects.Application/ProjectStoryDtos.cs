@@ -7,7 +7,9 @@ namespace Modules.Projects.Application;
 /// El cuerpo del <c>PUT</c> de una historia tal como llega por el cable: todo lo obligatorio es anulable para que su ausencia sea un
 /// <c>validation.failed</c> con el campo (<c>title</c>, <c>criteria</c>) y no un 400 del binding, que es el único 422 que el formulario
 /// sabe leer para marcar el input. <c>Criteria</c> es la lista entera que el formulario repinta: el criterio sin <c>Id</c> es nuevo y el
-/// guardado que no viene se quita.
+/// guardado que no viene se quita. <c>ServiceTypeId</c> es opcional y sólo completa o cambia: ausente o <c>null</c> es «no cambia» (nunca
+/// lo quita, a diferencia de <c>EpicId</c> y <c>DueDate</c>), porque el frontend anterior no lo envía y su guardado no puede borrar lo que no leyó
+/// (tarjeta 643). Una historia del alcance cotizado que ya tiene tipo no lo cambia.
 /// </summary>
 public sealed record UpdateProjectStoryRequest(
     string? Title,
@@ -15,7 +17,8 @@ public sealed record UpdateProjectStoryRequest(
     Guid? AssigneeMemberId,
     Guid? EpicId,
     DateOnly? DueDate,
-    IReadOnlyList<AcceptanceCriterionRequest>? Criteria);
+    IReadOnlyList<AcceptanceCriterionRequest>? Criteria,
+    Guid? ServiceTypeId = null);
 
 /// <summary>Un criterio del <c>PUT</c>. <c>Text</c> anulable por la misma razón que el resto: su ausencia marca <c>criteria[n].text</c>.</summary>
 public sealed record AcceptanceCriterionRequest(Guid? Id, string? Text, bool Done);
@@ -26,9 +29,9 @@ public sealed record MoveProjectStoryRequest(string? Column);
 
 /// <summary>
 /// El cuerpo del <c>POST</c> de una historia nueva. Todo anulable para que su ausencia sea un <c>validation.failed</c> con el campo
-/// (<c>title</c>) y no un 400 del binding. <c>ServiceTypeId</c> es obligatorio en un proyecto con cotización (la historia nace fuera del
-/// alcance cotizado y la entrega de facturación necesita el tipo para cobrarla con su IVA) y se ignora en uno en blanco; la pantalla lo
-/// siembra con el tipo de servicio de la épica, y el backend no pone uno por defecto.
+/// (<c>title</c>) y no un 400 del binding. <c>ServiceTypeId</c> es obligatorio en todo proyecto (el tipo define el IVA de las horas al cobrarlas). Si no se envía, un proyecto en
+/// blanco toma el tipo por defecto de la configuración, y el frontend anterior, que no lo envía, sigue creando historias; uno con cotización no lo
+/// toma y responde 422. La pantalla lo siembra con el tipo de servicio de la épica.
 /// </summary>
 public sealed record CreateProjectStoryRequest(string? Title, Guid? EpicId, Guid? ServiceTypeId);
 
@@ -52,7 +55,8 @@ public sealed record ProjectEpicWriteRequest(string? Name);
 /// <c>ETag</c>, porque la SPA vive en otro origen y la política CORS no expone el <c>ETag</c>; así el panel manda el siguiente
 /// <c>If-Match</c> sin releer el tablero (mismo patrón que <c>ProjectBoardDto.Version</c> y <c>ProjectQuotationDto.Version</c>).
 /// Desviación del contrato: campo <c>version</c> añadido al cuerpo de la historia. <c>ServiceTypeId</c> y <c>ServiceTypeName</c> son los de
-/// una historia agregada después (<c>null</c> explícito en una del alcance, cuyo tipo sigue en <c>QuotedItem.ServiceTypeName</c>); el nombre
+/// la historia, salvo que ya vengan en el ítem cotizado (<c>null</c> explícito entonces: su tipo sigue en <c>QuotedItem.ServiceTypeName</c>); una cotizada
+/// cuyo ítem no traía tipo lo muestra aquí una vez completado, y una historia vieja sin tipo lleva <c>null</c> en los dos; el nombre
 /// viene resuelto, archivados incluidos, para que el panel no cruce ids.
 /// </summary>
 public sealed record ProjectStoryDetailDto(

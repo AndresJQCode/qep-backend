@@ -69,6 +69,54 @@ internal static class ProjectsRegistration
         services.AddScoped<
             IQueryHandler<Modules.Projects.Application.GetProjectQuotedScopeQuery, Modules.Projects.Application.QuotedScopeDto>,
             Modules.Projects.Application.GetProjectQuotedScopeHandler>();
+        // Spec 2026-12-22 (tarjeta 631): el plan de cobro, con permiso propio.
+        services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.GetProjectBillingQuery, Modules.Projects.Application.ProjectBillingDto>,
+            Modules.Projects.Application.GetProjectBillingHandler>();
+        // Spec 2026-12-22 (tarjeta 645): el equipo del proyecto con el rol y la tarifa de cada persona. El compositor lo comparten leer y guardar.
+        services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.GetProjectTeamQuery, Modules.Projects.Application.ProjectTeamDto>,
+            Modules.Projects.Application.GetProjectTeamHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.ReplaceProjectTeamCommand, Modules.Projects.Application.ProjectTeamDto>,
+            Modules.Projects.Application.ReplaceProjectTeamHandler>();
+        services.AddScoped<Modules.Projects.Application.ProjectTeamComposer>();
+        // Spec 2026-12-22 (tarjeta 633): marcar un hito o el soporte como cobrable. Lo comparten los casos de uso de cobros: el plan de un proyecto
+        // (en blanco o congelado), el cobro armado para la pantalla y quien lo escribe bajo el candado del consecutivo.
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.ChargeProjectMilestoneCommand, Modules.Projects.Application.ProjectChargeDto>,
+            Modules.Projects.Application.ChargeProjectMilestoneHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.ChargeProjectSupportCommand, Modules.Projects.Application.ProjectChargeDto>,
+            Modules.Projects.Application.ChargeProjectSupportHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.VoidProjectMilestoneCommand, Modules.Projects.Application.ProjectChargeDto>,
+            Modules.Projects.Application.VoidProjectMilestoneHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.VoidProjectChargeCommand, Modules.Projects.Application.ProjectChargeDto>,
+            Modules.Projects.Application.VoidProjectChargeHandler>();
+        // Spec 2026-12-22 (tarjeta 635): la factura hecha por fuera y el pago de un cobro, con el mismo escritor que anular.
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.SetProjectChargeInvoiceCommand, Modules.Projects.Application.ProjectChargeDto>,
+            Modules.Projects.Application.SetProjectChargeInvoiceHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.RemoveProjectChargeInvoiceCommand, Modules.Projects.Application.ProjectChargeDto>,
+            Modules.Projects.Application.RemoveProjectChargeInvoiceHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.SetProjectChargePaymentCommand, Modules.Projects.Application.ProjectChargeDto>,
+            Modules.Projects.Application.SetProjectChargePaymentHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.RemoveProjectChargePaymentCommand, Modules.Projects.Application.ProjectChargeDto>,
+            Modules.Projects.Application.RemoveProjectChargePaymentHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.WaiveProjectAdvanceCommand, bool>,
+            Modules.Projects.Application.WaiveProjectAdvanceHandler>();
+        services.AddScoped<Modules.Projects.Application.ProjectBillingPlanReader>();
+        services.AddScoped<Modules.Projects.Application.ProjectAdvanceReader>();
+        // Spec 2026-12-22 (tarjeta 640): qué hitos por fecha ya vencieron y nadie ha tocado, para el proceso que los deja cobrables.
+        services.AddScoped<Modules.Projects.Application.ProjectDueMilestoneReader>();
+        services.AddScoped<Modules.Projects.Application.ProjectChargeComposer>();
+        services.AddScoped<Modules.Projects.Application.ProjectChargeWriter>();
         services.AddScoped<
             IQueryHandler<Modules.Projects.Application.ListProjectMembersQuery, IReadOnlyList<Modules.Projects.Application.ProjectMemberDto>>,
             Modules.Projects.Application.ListProjectMembersHandler>();
@@ -137,6 +185,18 @@ internal static class ProjectsRegistration
         services.AddScoped<
             ICommandHandler<Modules.Projects.Application.DeleteTimeEntryCommand, Modules.Projects.Application.TimeEntryListDto>,
             Modules.Projects.Application.DeleteTimeEntryHandler>();
+        // Tarjeta 647: las horas del proyecto con su estado de cobro y apartarlas del cobro. El cargador de tarifas lo comparte el valor de las horas.
+        services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.ListProjectTimeEntriesQuery, Modules.Projects.Application.ProjectTimeEntryPageDto>,
+            Modules.Projects.Application.ListProjectTimeEntriesHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.SetTimeEntriesBillableCommand, bool>,
+            Modules.Projects.Application.SetTimeEntriesBillableHandler>();
+        services.AddScoped<Modules.Projects.Application.ProjectMemberRatesLoader>();
+        // Tarjeta 648: las horas sin cobrar de todos los proyectos por lo ejecutado.
+        services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.ListUnbilledTimeQuery, Modules.Projects.Application.UnbilledTimeDto>,
+            Modules.Projects.Application.ListUnbilledTimeHandler>();
         // Lo comparten leer, registrar, editar y borrar: la lista de registros con los nombres resueltos y canEdit.
         services.AddScoped<Modules.Projects.Application.TimeEntryListComposer>();
         // Lo comparten leer, editar y mover una historia: el detalle con los nombres resueltos.
@@ -164,6 +224,8 @@ internal static class ProjectsRegistration
         services.AddScoped<Modules.Projects.Application.IProjectsQuotationSource, ProjectsQuotationSource>();
         // Spec 2026-12-19 (proyecto en blanco): el cliente del proyecto se lee por un puerto propio; el adaptador no decide nada.
         services.AddScoped<Modules.Projects.Application.IProjectsCustomerLookup, ProjectsCustomerLookup>();
+        // Spec 2026-12-22 (tarjeta 631): el plan de cobro congelado se lee por un puerto propio; el adaptador no calcula ni decide nada.
+        services.AddScoped<Modules.Projects.Application.IProjectsBillingPlanSource, ProjectsBillingPlanSource>();
         return services;
     }
 
@@ -208,6 +270,19 @@ internal static class ProjectsRegistration
             Shape = new("projects.project", "Proyectos", "work"),
             OfferedWith = [ModuleKeys.Projects],
         });
+        // Spec 2026-12-22 (tarjeta 631, D-10 y D-11): de núcleo como los otros y de fábrica sólo en admin. Fila propia en la matriz:
+        // projects.project/manage ya está ocupada y dos permisos no caben en una celda.
+        services.AddSingleton(new PermissionDefinition(
+            ProjectsPermissions.BillingManage,
+            "Gestionar cobros de proyectos",
+            "Permite ver y administrar los cobros, los costos y la rentabilidad de los proyectos.",
+            "Proyectos",
+            "medium",
+            RequiredModules: [])
+        {
+            Shape = new("projects.billing", "Cobros de proyectos", "manage"),
+            OfferedWith = [ModuleKeys.Projects],
+        });
         return services;
     }
 
@@ -223,6 +298,9 @@ internal static class ProjectsRegistration
             .AddPolicy(
                 ProjectsPermissions.Work,
                 policy => AddPermissionRequirement(policy, ProjectsPermissions.Work))
+            .AddPolicy(
+                ProjectsPermissions.BillingManage,
+                policy => AddPermissionRequirement(policy, ProjectsPermissions.BillingManage))
             // Spec 2026-12-20: editar o borrar un registro de tiempo acepta work o manage. No es un permiso: no se asigna a roles, se satisface
             // con uno de los dos. Sin esta política, RequireAuthorization no resuelve y la ruta responde 500.
             .AddPolicy(

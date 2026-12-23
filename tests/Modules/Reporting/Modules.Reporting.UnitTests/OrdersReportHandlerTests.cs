@@ -79,6 +79,20 @@ public sealed class OrdersReportHandlerTests
             OrderPaymentStatusFilter.PartialPaymentReceived, source.LastCriteria?.PaymentStatus);
     }
 
+    [Fact]
+    public async Task TheProjectSourceReachesTheCriteria()
+    {
+        var source = new FakeOrdersReportSource();
+        var handler = ListHandler(source, Tenant, ReportingPermissions.OrdersRead);
+
+        await handler.HandleAsync(
+            new ListOrdersReportQuery(
+                new OrdersReportFilter(Tenant, null, null, null, null, null, Source: "Project"), 1, 50),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(OrderSourceFilter.Project, source.LastCriteria?.Source);
+    }
+
     /// <summary>
     /// Un estado que no existe es <c>validation.failed</c> con el mapa <c>errors</c>, no un
     /// codigo de dominio: el frontend necesita saber **que control** marcar.

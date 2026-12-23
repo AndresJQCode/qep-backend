@@ -103,9 +103,9 @@ public sealed partial class EngineEndToEndTests
     private static long Timestamp(string wamid) =>
         DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 600 + long.Parse(wamid.AsSpan(1), CultureInfo.InvariantCulture);
 
-    private static async Task InboundAsync(Fixture f, string wamid, string text, long? timestamp = null)
+    private static async Task InboundAsync(Fixture f, string wamid, string text, long? timestamp = null, string waId = WaId)
     {
-        var response = await PostWebhookAsync(f.Anonymous, Payloads.InboundText(PhoneNumberId, WaId, wamid, timestamp ?? Timestamp(wamid), text));
+        var response = await PostWebhookAsync(f.Anonymous, Payloads.InboundText(PhoneNumberId, waId, wamid, timestamp ?? Timestamp(wamid), text));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         await DrainDeliveriesAsync(f.Host);
     }

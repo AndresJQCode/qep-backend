@@ -629,7 +629,9 @@ public sealed class DistributorApiTests(SharedWholesaleHost host) : IClassFixtur
             email = changedEmail,
         })).EnsureSuccessStatusCode();
 
-        await AssertProofRefusedAsync(changeToken, previousEmail, changedProof);
+        // Spec 598: el invitado ahora es el correo nuevo. El viejo ya no es el invitado (403, sin usuario) y la prueba anulada no
+        // vale para el nuevo (401).
+        await AssertEmailMismatchAsync(changeToken, previousEmail, changedProof);
         await AssertProofRefusedAsync(changeToken, changedEmail, changedProof);
     }
 
@@ -649,6 +651,18 @@ public sealed class DistributorApiTests(SharedWholesaleHost host) : IClassFixtur
 
         Assert.Equal(
             (HttpStatusCode.Unauthorized, "identity.credentials.invalid"),
+            (response.StatusCode, await WholesaleApiHarness.CodeOfAsync(response)));
+        var users = await WholesaleApiHarness.RowsAsync<int>(
+            Factory, $"""SELECT count(*)::int AS "Value" FROM identity.users WHERE email = {email}""");
+        Assert.Equal(0, users[0]);
+    }
+
+    private async Task AssertEmailMismatchAsync(string token, string email, string emailProof)
+    {
+        var response = await SessionWithProofAsync(token, email, emailProof);
+
+        Assert.Equal(
+            (HttpStatusCode.Forbidden, "wholesale.invitation.email_mismatch"),
             (response.StatusCode, await WholesaleApiHarness.CodeOfAsync(response)));
         var users = await WholesaleApiHarness.RowsAsync<int>(
             Factory, $"""SELECT count(*)::int AS "Value" FROM identity.users WHERE email = {email}""");

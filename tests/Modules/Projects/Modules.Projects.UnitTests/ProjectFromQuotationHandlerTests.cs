@@ -207,6 +207,50 @@ public sealed class ProjectFromQuotationHandlerTests
         Assert.Same(indexConflict, lost.InnerException);
     }
 
+    // Tarjeta 682, D-3: la unidad de trabajo traduce un interbloqueo a 412; si la otra creación ya dejó su proyecto, la perdedora recibe el 409.
+    [Fact]
+    public async Task WhenAWriteRaceLeavesAWinnerTheLoserGetsItsId()
+    {
+        _quotations.Facts[QuotationId] = Facts();
+        _members.Eligible.Add(new ProjectsMember(LeadId, "Lina Líder", "lina@example.com"));
+        var winner = ProjectOfTheQuotation();
+        var race = new RequestConcurrencyException("concurrency.conflict", "The project changed while the operation was being committed.");
+        _unitOfWork.OnSave = () =>
+        {
+            _projects.Stored.Clear();
+            _projects.Add(winner);
+            throw race;
+        };
+
+        var lost = await Assert.ThrowsAsync<ProjectQuotationHasProjectException>(() => CreateHandler().HandleAsync(
+            new CreateProjectFromQuotationCommand(Tenant, new CreateProjectFromQuotationRequest(QuotationId, "Otro", LeadId)),
+            CancellationToken.None));
+
+        Assert.Equal("projects.project.quotation_has_project", lost.Code);
+        Assert.Equal(winner.Id, lost.ProjectId);
+        Assert.Same(race, lost.InnerException);
+    }
+
+    [Fact]
+    public async Task AWriteRaceWithoutAWinnerStaysAConcurrencyConflict()
+    {
+        _quotations.Facts[QuotationId] = Facts();
+        _members.Eligible.Add(new ProjectsMember(LeadId, "Lina Líder", "lina@example.com"));
+        var race = new RequestConcurrencyException("concurrency.conflict", "The project changed while the operation was being committed.");
+        // Ningún proyecto de la cotización quedó guardado: no hay a quién nombrar, y quien llama puede reintentar.
+        _unitOfWork.OnSave = () =>
+        {
+            _projects.Stored.Clear();
+            throw race;
+        };
+
+        var lost = await Assert.ThrowsAsync<RequestConcurrencyException>(() => CreateHandler().HandleAsync(
+            new CreateProjectFromQuotationCommand(Tenant, new CreateProjectFromQuotationRequest(QuotationId, "Otro", LeadId)),
+            CancellationToken.None));
+
+        Assert.Same(race, lost);
+    }
+
     [Fact]
     public async Task AConflictWithoutAWinnerKeepsThePlain409()
     {

@@ -8,19 +8,23 @@ namespace Modules.Wholesale.Application;
 
 /// <summary>
 /// La invitación vista desde el link, fuera del tenant del mayorista: la consultan sin sesión, la usan las rutas
-/// <c>session*</c> antes de tocar Identity y la acepta quien tiene una sesión, con cualquier correo. El tenant del mayorista sale
-/// de la invitación, no de un <c>IExecutionContext</c>: quien llama todavía no es miembro de nada.
+/// <c>session*</c> antes de tocar Identity y la acepta quien tiene una sesión con el correo invitado (spec 598). El tenant del
+/// mayorista sale de la invitación, no de un <c>IExecutionContext</c>: quien llama todavía no es miembro de nada.
 /// </summary>
 public interface IDistributorInvitationService
 {
     /// <summary>El resumen del link (D-20). 404 <c>not_found</c> si el token no existe, rotó o el distribuidor se borró.</summary>
     Task<InvitationSummaryDto> FindAsync(string token, CancellationToken cancellationToken);
 
+    /// <summary>El resumen de <see cref="FindAsync"/>; con la invitación pendiente exige además el correo invitado (403
+    /// <c>email_mismatch</c>). Es una sola lectura: el endpoint de aceptar la usa antes de registrar los términos.</summary>
+    Task<InvitationSummaryDto> FindForAcceptanceAsync(string token, string? accountEmail, CancellationToken cancellationToken);
+
     /// <summary>La invitación todavía aceptable: 404 → 410 <c>expired</c> → 409 <c>already_accepted</c>, en ese orden.</summary>
     Task<Distributor> RequirePendingAsync(string token, CancellationToken cancellationToken);
 
     /// <summary>Los tenants que el usuario administra como owner o admin, con si se pueden vincular y qué módulos prendería.
-    /// <paramref name="userEmail"/> ya no se compara con el invitado (spec 2026-11-19).</summary>
+    /// <paramref name="userEmail"/> tiene que ser el invitado: si no, 403 <c>email_mismatch</c> (spec 598).</summary>
     Task<IReadOnlyList<LinkableTenantDto>> ListLinkableTenantsAsync(
         string token, Guid userId, string? userEmail, CancellationToken cancellationToken);
 
@@ -44,14 +48,14 @@ public interface IDistributorInvitationService
 /// guardado pierde por concurrencia (un <c>PUT</c> o la otra pestaña confirmaron entre la lectura y la marca), se suelta lo
 /// rastreado y se vuelve a empezar desde la lectura: nunca se escribe en otro módulo con datos viejos.</para>
 /// <para>Orden fijo: 1) invitación por hash (404); 2-3) ya aceptada: mismo usuario → el resultado otra vez (D-16, ruling W9),
-/// otro → 409; vencida → 410; 4) mayorista <c>Active</c> con <c>wholesale</c> prendido (409 <c>unavailable</c>); 5) destino:
+/// otro → 409; vencida → 410; 3b) el correo de la cuenta es el invitado (403 <c>email_mismatch</c>, spec 598); 4) mayorista
+/// <c>Active</c> con <c>wholesale</c> prendido (409 <c>unavailable</c>); 5) destino:
 /// sus validaciones, la marca confirmada y recién entonces su escritura (tenant nuevo o módulos);
 /// 6) empresa del distribuidor: siempre si <c>created</c> (el tenant reservado, también en un reintento D-17 con cuerpo
 /// <c>LinkTenant</c>), y al vincular un tenant que ya existía sólo si no tiene ninguna; en los dos casos la invitación tiene que
 /// traer la ciudad que su país exige; 7) proveedor;
-/// 8) cliente; 9) correo de la cuenta, activar, auditar y guardar. Spec 2026-11-19: el link identifica la
-/// invitación y el correo ya no es una llave; <c>userEmail</c> es el de la cuenta que acepta y, si es otro, reemplaza al
-/// invitado en el mismo guardado.</para>
+/// 8) cliente; 9) activar, auditar y guardar. Spec 598: <c>userEmail</c> es el de la cuenta que acepta y tiene que ser el
+/// invitado; la comparación va antes de cualquier escritura y se repite en cada relectura.</para>
 /// </summary>
 public sealed partial class DistributorInvitationService(
     IClock clock,
@@ -67,7 +71,6 @@ public sealed partial class DistributorInvitationService(
     IWholesaleCompanyProvisioning companyProvisioning,
     IWholesaleUnitOfWork unitOfWork,
     IWholesaleAuditPublisher auditPublisher,
-    IWholesaleEventPublisher eventPublisher,
     ILogger<DistributorInvitationService> logger)
     : IDistributorInvitationService
 {
@@ -77,15 +80,28 @@ public sealed partial class DistributorInvitationService(
 
     private static readonly string[] AcceptedFields = ["status", "distributorTenantId", "customerId"];
 
-    // Spec 2026-11-19 §6: el campo, nunca los correos.
-    private static readonly string[] EmailChangedFields = ["email"];
-
     // Cuántas veces se vuelve a leer si la marca pierde el guardado: cada derrota es otro guardado que confirmó en el medio.
     private const int StartRetries = 3;
 
-    public async Task<InvitationSummaryDto> FindAsync(string token, CancellationToken cancellationToken)
+    public async Task<InvitationSummaryDto> FindAsync(string token, CancellationToken cancellationToken) =>
+        await SummaryOfAsync(await FindByTokenAsync(token, cancellationToken), cancellationToken);
+
+    public async Task<InvitationSummaryDto> FindForAcceptanceAsync(
+        string token, string? accountEmail, CancellationToken cancellationToken)
     {
         var distributor = await FindByTokenAsync(token, cancellationToken);
+        // Sólo con la invitación pendiente: una vencida o ya aceptada devuelve su resumen y AcceptAsync responde el resultado
+        // repetido, 409 o 410, en vez de un 403.
+        if (distributor.InvitationState(clock.UtcNow) == InvitationViewState.Pending)
+        {
+            DistributorInvitedEmail.Ensure(distributor, accountEmail);
+        }
+
+        return await SummaryOfAsync(distributor, cancellationToken);
+    }
+
+    private async Task<InvitationSummaryDto> SummaryOfAsync(Distributor distributor, CancellationToken cancellationToken)
+    {
         var wholesalerName = await tenantDirectory.GetDisplayNameAsync(new TenantId(distributor.TenantId), cancellationToken);
 
         return new InvitationSummaryDto(
@@ -109,6 +125,7 @@ public sealed partial class DistributorInvitationService(
     {
         var distributor = await FindByTokenAsync(token, cancellationToken);
         EnsurePending(distributor, clock.UtcNow);
+        DistributorInvitedEmail.Ensure(distributor, userEmail);
 
         var administered = await ownership.ListAdministeredActiveTenantsAsync(userId, cancellationToken);
         var linked = await distributors.LinkedTenantIdsAsync(distributor.TenantId, cancellationToken);
@@ -154,6 +171,10 @@ public sealed partial class DistributorInvitationService(
                 throw WholesaleConflicts.InvitationExpired();
             }
 
+            // Spec 598: sólo la cuenta del correo invitado. Dentro del bucle, para que la relectura tras perder la marca vuelva
+            // a compararlo con el correo que dejó el mayorista; antes de cualquier escritura.
+            DistributorInvitedEmail.Ensure(distributor, userEmail);
+
             // 4
             var wholesaler = new TenantId(distributor.TenantId);
             if (await tenantDirectory.GetStatusAsync(wholesaler, cancellationToken) != TenantStatus.Active
@@ -192,7 +213,7 @@ public sealed partial class DistributorInvitationService(
             }
 
             return await CompleteAsync(
-                token, distributor, plan, wholesalerName, company, userId, userEmail, correlationId, now, cancellationToken);
+                token, distributor, plan, wholesalerName, company, userId, now, cancellationToken);
         }
     }
 
@@ -204,17 +225,14 @@ public sealed partial class DistributorInvitationService(
         string wholesalerName,
         WholesaleCompanyRef company,
         Guid userId,
-        string? userEmail,
-        string correlationId,
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
         var (target, created) = (plan.TenantId, plan.Created);
         var enabled = await plan.WriteAsync(cancellationToken);
 
-        // El correo que queda en el distribuidor (el de la cuenta, si vino), no el que se va a reemplazar: lo usan la empresa y el
-        // cliente.
-        var email = string.IsNullOrWhiteSpace(userEmail) ? distributor.Email : userEmail.Trim().ToLowerInvariant();
+        // El correo del distribuidor, que ya es el de la cuenta que acepta (spec 598): lo usan la empresa y el cliente.
+        var email = distributor.Email;
 
         // 6: la empresa del distribuidor (spec 2026-11-23 §3; owner, 2026-11-24). Si `created`, el tenant es el que se reservó al invitar:
         // la empresa nace siempre, también en un reintento D-17 con cuerpo LinkTenant. Si no (vinculó un tenant que ya existía), sólo
@@ -264,9 +282,7 @@ public sealed partial class DistributorInvitationService(
             distributor.ContactName,
             cancellationToken);
 
-        // 9: el correo de la cuenta, la activación, sus auditorías y el evento van en el mismo guardado (spec 2026-11-19 §6): si
-        // el commit falla no cambia nada.
-        ReplaceEmail(distributor, userId, userEmail, correlationId, now);
+        // 9: la activación y su auditoría van en el mismo guardado: si el commit falla no cambia nada.
         distributor.Accept(userId, target, customerId, now);
         auditPublisher.Publish(
             distributor.TenantId,
@@ -444,36 +460,6 @@ public sealed partial class DistributorInvitationService(
 
         return await distributors.FindByTokenHashAsync(InvitationTokens.HashOf(token), cancellationToken)
             ?? throw WholesaleConflicts.InvitationNotFound();
-    }
-
-    /// <summary>
-    /// Decisión del owner (2026-11-19): prevalece el correo de la cuenta que acepta, sin aprobación y con aviso a las dos partes.
-    /// Sin correo de cuenta (no debería pasar: toda cuenta tiene uno) se conserva el invitado.
-    /// </summary>
-    private void ReplaceEmail(Distributor distributor, Guid userId, string? userEmail, string correlationId, DateTimeOffset now)
-    {
-        if (string.IsNullOrWhiteSpace(userEmail))
-        {
-            return;
-        }
-
-        var previous = distributor.Email;
-        if (!distributor.ReplaceEmail(userEmail, now))
-        {
-            return;
-        }
-
-        auditPublisher.Publish(
-            distributor.TenantId,
-            userId,
-            WholesaleAuditActions.DistributorEmailChanged,
-            WholesaleAuditActions.Resources.Distributor,
-            distributor.Id.ToString(),
-            "success",
-            EmailChangedFields,
-            now);
-        eventPublisher.DistributorEmailChanged(
-            distributor.TenantId, distributor.Id.Value, previous, distributor.Email, distributor.BusinessName, correlationId, now);
     }
 
     /// <summary>El dominio diría 422; el contrato es 410 para la vencida y 409 para la aceptada.</summary>

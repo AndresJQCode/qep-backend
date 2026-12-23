@@ -1,4 +1,6 @@
+using BuildingBlocks.Application;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Modules.Messaging.Application;
 using StackExchange.Redis;
 
@@ -11,25 +13,23 @@ namespace Bootstrapper.Valkey.Presence;
 /// que devuelve a un miembro que otro pod quitó mientras seguía conectado acá, y lo que corrige una escritura de
 /// <see cref="ValkeyMessagingPresence"/> que se perdió. Sólo se registra con <c>Valkey:Areas:Presence</c> prendido.
 /// </summary>
-internal sealed class PresenceHeartbeatWorker(MessagingPresence local, ValkeyGateway gateway, TimeProvider time) : BackgroundService
+internal sealed partial class PresenceHeartbeatWorker(
+    MessagingPresence local, ValkeyGateway gateway, TimeProvider time, ILogger<PresenceHeartbeatWorker> logger) : BackgroundService
 {
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        using var timer = new PeriodicTimer(ValkeyPresence.HeartbeatInterval, time);
-        try
-        {
-            while (await timer.WaitForNextTickAsync(stoppingToken))
-            {
-                await BeatAsync(stoppingToken);
-            }
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-            // Apagado del host.
-        }
-    }
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The presence heartbeat failed; it runs again on the next interval.")]
+    private static partial void LogBeatFailed(ILogger logger, Exception exception);
 
-    /// <summary>Un latido: internal para las pruebas, sin el <see cref="PeriodicTimer"/> de por medio. Un fallo lo cuenta el gateway.</summary>
+    // Tarjeta 594: el ciclo es el común (PeriodicLoop), con el mismo TimeProvider. Un fallo que escapa del gateway se registra y el
+    // latido siguiente corre, en vez de salir de ExecuteAsync.
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        PeriodicLoop.RunAsync(
+            PeriodicSchedule.AfterInterval(nameof(PresenceHeartbeatWorker), ValkeyPresence.HeartbeatInterval),
+            BeatAsync,
+            exception => LogBeatFailed(logger, exception),
+            stoppingToken,
+            time);
+
+    /// <summary>Un latido: internal para las pruebas, sin el ciclo de por medio. Un fallo lo cuenta el gateway.</summary>
     internal async Task BeatAsync(CancellationToken cancellationToken)
     {
         var snapshot = local.Snapshot();

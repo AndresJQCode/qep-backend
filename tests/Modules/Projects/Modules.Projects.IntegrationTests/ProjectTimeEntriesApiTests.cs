@@ -173,6 +173,44 @@ public sealed class ProjectTimeEntriesApiTests
     }
 
     [Fact]
+    public async Task ATimerEntryOver1440EditsItsNoteWithoutTouchingTheMinutes()
+    {
+        var (database, factory, clock) = await OpenWithClockAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenedBoard.OpenAsync(factory);
+        using var walter = CreateWorkerClient(factory, opened.Setup.Members.Worker);
+        using var started = await SendAsync(walter, HttpMethod.Post, StartTimerUrl(opened, "HU-1"));
+        await JsonOfAsync(started);
+        clock.UtcNow = T0.AddMinutes(1500);
+        using var stopped = await SendAsync(walter, HttpMethod.Post, StopTimerUrl);
+        var stop = await JsonOfAsync(stopped);
+        var entryId = stop.GetProperty("timeEntryId").GetGuid();
+        Assert.Equal(1500, stop.GetProperty("minutes").GetInt32());
+        Assert.Equal("2026-12-19", stop.GetProperty("date").GetString());
+
+        using var noteOnly = await SendAsync(
+            walter, HttpMethod.Put, EntryUrl(opened, "HU-1", entryId), Body("2026-12-19", 1500, "Taller largo con el cliente"),
+            "projects_time_entry_update_timer_note.json");
+        var list = await JsonOfAsync(noteOnly);
+        using var over = await SendAsync(
+            walter, HttpMethod.Put, EntryUrl(opened, "HU-1", entryId), Body("2026-12-19", 1501, "Taller largo con el cliente"),
+            "projects_time_entry_update_timer_minutes_over.json");
+
+        var entry = Assert.Single(list.GetProperty("items").EnumerateArray());
+        Assert.Equal(1500, entry.GetProperty("minutes").GetInt32());
+        Assert.Equal("Taller largo con el cliente", entry.GetProperty("note").GetString());
+        Assert.Equal("Timer", entry.GetProperty("source").GetString());
+        Assert.True(entry.GetProperty("canEdit").GetBoolean());
+        Assert.Equal(1500, list.GetProperty("totalMinutes").GetInt32());
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, over.StatusCode);
+        var (code, errors) = await ProblemOfAsync(over);
+        Assert.Equal("validation.failed", code);
+        Assert.Equal(["minutes"], errors.Keys);
+        Assert.Equal(1, await CountAuditEntriesAsync(factory, "projects.time_entry.updated", entryId.ToString()));
+    }
+
+    [Fact]
     public async Task EditingSomeoneElsesEntryWithoutManageIs403NotOwner()
     {
         var (database, factory, _) = await OpenWithClockAsync();

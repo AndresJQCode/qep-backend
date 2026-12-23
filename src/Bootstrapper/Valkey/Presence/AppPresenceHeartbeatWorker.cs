@@ -1,5 +1,7 @@
 using Bootstrapper.Realtime;
+using BuildingBlocks.Application;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using StackExchange.Redis;
 
@@ -16,29 +18,27 @@ namespace Bootstrapper.Valkey.Presence;
 /// each connection that is not hidden in <c>qep:rt:active:{tenantId}:{memberId}</c>, and trims what is older than the inactivity threshold.
 /// A hidden connection is not renewed: it was removed when it reported.
 /// </summary>
-internal sealed class AppPresenceHeartbeatWorker(
+internal sealed partial class AppPresenceHeartbeatWorker(
     AppHubConnections connections,
     ValkeyGateway gateway,
     TimeProvider time,
-    IOptions<AppPresenceOptions> options) : BackgroundService
+    IOptions<AppPresenceOptions> options,
+    ILogger<AppPresenceHeartbeatWorker> logger) : BackgroundService
 {
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        using var timer = new PeriodicTimer(ValkeyPresence.HeartbeatInterval, time);
-        try
-        {
-            while (await timer.WaitForNextTickAsync(stoppingToken))
-            {
-                await BeatAsync(stoppingToken);
-            }
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-            // Host shutdown.
-        }
-    }
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The app presence heartbeat failed; it runs again on the next interval.")]
+    private static partial void LogBeatFailed(ILogger logger, Exception exception);
 
-    /// <summary>One beat, internal for the tests so no <see cref="PeriodicTimer"/> gets in the way. A failure is counted by the gateway.</summary>
+    // Card 594: the loop is the shared one (PeriodicLoop), driven by the same TimeProvider. A failure that escapes the gateway is logged
+    // and the next beat runs, instead of leaving ExecuteAsync.
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        PeriodicLoop.RunAsync(
+            PeriodicSchedule.AfterInterval(nameof(AppPresenceHeartbeatWorker), ValkeyPresence.HeartbeatInterval),
+            BeatAsync,
+            exception => LogBeatFailed(logger, exception),
+            stoppingToken,
+            time);
+
+    /// <summary>One beat, internal for the tests so no loop gets in the way. A failure is counted by the gateway.</summary>
     internal async Task BeatAsync(CancellationToken cancellationToken)
     {
         var snapshot = connections.Snapshot();
