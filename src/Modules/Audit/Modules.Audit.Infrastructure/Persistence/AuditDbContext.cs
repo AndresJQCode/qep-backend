@@ -72,8 +72,6 @@ public sealed class AuditDbContext(DbContextOptions<AuditDbContext> options)
         inbox.Property(value => value.Consumer).HasColumnName("consumer").HasMaxLength(200);
         inbox.Property(value => value.MessageId).HasColumnName("message_id");
         inbox.Property(value => value.ProcessedAt).HasColumnName("processed_at");
-        // Tarjeta 720: nullable y sin DEFAULT, un pod viejo no la nombra y sus apartados quedan sin marca.
-        inbox.Property(value => value.SetAsideAt).HasColumnName("set_aside_at");
     }
 
     private static void ConfigureOutboxProjection(ModelBuilder modelBuilder)

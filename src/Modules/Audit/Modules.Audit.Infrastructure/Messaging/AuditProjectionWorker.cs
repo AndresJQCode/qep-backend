@@ -19,8 +19,7 @@ namespace Modules.Audit.Infrastructure.Messaging;
 // todos los tenants. Lo que reintentar no arregla se aparta: un payload que no se puede leer, o un
 // dato que Postgres rechaza (clase 22, p. ej. 22001 por resource_id varchar(150)) se marca en el
 // inbox sin escribir la entrada y queda en el outbox, logueado con su id; reproyectarlo es borrar
-// su fila de audit.inbox_messages. La marca lleva además set_aside_at (tarjeta 720): la purga del
-// outbox de una empresa eliminada no borra un apartado, porque esa fila es su única copia. Lo demás (conexión, timeout, otra réplica que ya lo proyectó) se
+// su fila de audit.inbox_messages. Lo demás (conexión, timeout, otra réplica que ya lo proyectó) se
 // reintenta en el tick siguiente. Las auditorías críticas/de seguridad no van por acá — se escriben
 // atómicas en la transacción del productor.
 internal sealed partial class AuditProjectionWorker(
@@ -141,8 +140,7 @@ internal sealed partial class AuditProjectionWorker(
         }
     }
 
-    // Marca el mensaje en el inbox, con set_aside_at, sin escribir la entrada: sale de la cola de pendientes, pero su fila de outbox queda
-    // para reproyectarla.
+    // Marca el mensaje en el inbox sin escribir la entrada: sale de la cola de pendientes, pero su fila de outbox queda para reproyectarla.
     private async Task SetAsideAsync(
         AuditDbContext dbContext,
         IClock clock,
@@ -151,7 +149,7 @@ internal sealed partial class AuditProjectionWorker(
         CancellationToken cancellationToken)
     {
         LogMessageSetAside(logger, reason, record.Id);
-        dbContext.Inbox.Add(AuditInboxMessage.SetAside(Consumer, record.Id, clock.UtcNow));
+        SimpleInbox.MarkProcessed<AuditInboxMessage>(dbContext, Consumer, record.Id, clock.UtcNow);
         await dbContext.SaveChangesAsync(cancellationToken);
     }
 

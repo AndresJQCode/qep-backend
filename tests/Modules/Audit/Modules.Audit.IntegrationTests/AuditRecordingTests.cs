@@ -114,7 +114,7 @@ public sealed class AuditRecordingTests
         var unreadableMessage = await SeedAuditOutboxAsync(connection, Payload(unreadable, withActor: false));
         // (c) uno válido, sembrado después de los dos.
         var healthy = Guid.NewGuid().ToString();
-        var healthyMessage = await SeedAuditOutboxAsync(connection, Payload(healthy));
+        await SeedAuditOutboxAsync(connection, Payload(healthy));
 
         Assert.Equal(1L, await WaitForAuditCountAsync(connection, healthy, expected: 1));
 
@@ -126,13 +126,7 @@ public sealed class AuditRecordingTests
             Assert.Equal(1L, await CountAsync(
                 connection, "SELECT count(*) FROM audit.inbox_messages WHERE consumer = 'audit.projection' AND message_id = @id", messageId));
             Assert.Equal(1L, await CountAsync(connection, "SELECT count(*) FROM platform.outbox_messages WHERE id = @id", messageId));
-            // Tarjeta 720: la marca que distingue un apartado de un proyectado; sin ella, la purga del outbox borraría su única copia.
-            Assert.Equal(1L, await CountAsync(
-                connection, "SELECT count(*) FROM audit.inbox_messages WHERE message_id = @id AND set_aside_at IS NOT NULL", messageId));
         }
-
-        Assert.Equal(1L, await CountAsync(
-            connection, "SELECT count(*) FROM audit.inbox_messages WHERE message_id = @id AND set_aside_at IS NULL", healthyMessage));
     }
 
     // Una falla que reintentar sí puede arreglar (aquí, 40001 serialization_failure; en producción, la conexión, un timeout o el 23505 del inbox
