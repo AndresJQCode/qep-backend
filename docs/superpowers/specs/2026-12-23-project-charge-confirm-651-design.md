@@ -272,7 +272,7 @@ public void EnsureDraft();
 ```
 
 **Paso 4. Migración y persistencia.** Prueba: `ProjectChargeConfirmationPersistenceTests` contra Postgres: `TheFrozenChargeSurvivesTheRoundTrip`, `TheMigrationKeepsExistingChargesAndHours` (un borrador anterior queda con la lista vacía),
-`DeletingADraftLeavesItsReleasedHours`, `BilledIsTheSumOfTheLinesOfLiveCharges` (recorre los cinco estados: sólo suman `Confirmed`, `Invoiced` y `Paid`; otro proyecto y otra empresa no) y `ChargeWritesLoseAgainstAnEditInFlight`
+`DeletingADraftLeavesItsReleasedHours`, `BilledIsTheSumOfTheLinesOfLiveCharges` (recorre los cinco estados: sólo suman `Confirmed`, `Invoiced` y `Paid`; otro proyecto y otra empresa no) y `AnEditInFlightLosesAgainstAChargeWrite`
 (dos scopes sobre la misma hora, sostener y soltar: el segundo guardado da `RequestConcurrencyException`). Además `ProjectsTenantDataPurgerTests` y `ProjectsUserReferenceProbeTests` con la tabla nueva. El `Up` sólo agrega:
 
 - `project_charges`: `excluded_entry_ids uuid[] NOT NULL DEFAULT '{}'`, `billing_company_id uuid`, `billing_company_name varchar(160)`, `billing_charges_vat boolean` y `phases jsonb`, las cuatro últimas nulas.

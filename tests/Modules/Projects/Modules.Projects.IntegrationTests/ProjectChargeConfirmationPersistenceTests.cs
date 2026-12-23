@@ -284,7 +284,7 @@ public sealed class ProjectChargeConfirmationPersistenceTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task ChargeWritesLoseAgainstAnEditInFlight(bool hold)
+    public async Task AnEditInFlightLosesAgainstAChargeWrite(bool hold)
     {
         var (database, factory) = await OpenAsync();
         await using var _ = database;
