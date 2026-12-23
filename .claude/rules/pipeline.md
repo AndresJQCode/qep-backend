@@ -44,6 +44,6 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `Converted` y principal. Con negocio enlazado audita `pipeline.deal.order_unlinked`; no cambia etapa ni monto ni reabre.
 - **`created`, `converted` y `deleted` de un pedido entran por `IOrderDeletionGate`** (tarjeta 719): candado de transacción por pedido
   (`AdvisoryLockNamespaces.PipelineOrder`), justo después de `IsEnabledAsync` y antes de aprovisionar o leer fotos, uno solo por mensaje.
-  La marca de «eliminado» es el `quotations.order.deleted.v1` del outbox de plataforma (`correlation_id` = id del pedido): con él, el
+  La marca de «eliminado» es el `quotations.order.deleted.v1` del outbox de plataforma (`correlation_id` = id del pedido y `tenantId` del payload = el del mensaje): con él, el
   `created` no hace nada y el `converted` se aplica sin pedido. Si alguna purga de `platform.outbox_messages` llega a borrar eventos de
   Quotations, esa marca se pierde (hoy sólo Buyers purga, y sólo los suyos). Un evento nuevo que enlace un pedido entra por la misma puerta.

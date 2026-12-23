@@ -197,7 +197,7 @@ Barrido hecho sobre `src/` por `.Orders`, `Set<Order>`, `QuotationsDbContext`, `
 
 | Lector o escritor | Motivo |
 | --- | --- |
-| `OrderRepository.FindNumbersAndClientsAsync` (cambió con la tarjeta 719) | Sólo rotula filas de facturación que ya existen (historial de tandas y aviso de facturas abiertas): un eliminado conserva su número y su cliente. Ver `2026-12-23-order-delete-edges-719-design.md` § 2.4 |
+| `OrderRepository.FindNumbersAndClientsAsync` (cambió con la tarjeta 719) | Sólo sirve para mostrar (historial de tandas, aviso de facturas abiertas y alta de la tanda), nunca para decidir si el pedido existe: un eliminado conserva su número y su cliente. Ver `2026-12-23-order-delete-edges-719-design.md` § 2.4 |
 | `FindByExternalKeyAsync`, `CountBySourceSinceAsync`, `ClearBrowserIpAsync` | Idempotencia, tope diario y privacidad: tienen que ver todas las filas. Esos orígenes no se eliminan (DP-1); si un día se eliminan, así es como deben quedar |
 | `ListByWholesaleBuyerAsync`, `WholesaleDistributorOrders` | Sólo `Wholesale`, que no se elimina; soltar o contar el vínculo necesita todas las filas |
 | `LinkStoreOrdersByBillingEmailAsync` | Sólo `Store`, que no se elimina |

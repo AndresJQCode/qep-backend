@@ -15,11 +15,13 @@ namespace Modules.Wms.Application;
 /// diferencias: el actor es el sistema (<c>Guid.Empty</c>), no compara versiones (el evento <b>es</b> la versión) y no lleva recibo de
 /// idempotencia ni <c>dueAt</c> (D-14).
 /// <para>Las líneas del pedido de salida salen del <b>evento</b> y no de una lectura nueva de Quotations: la foto que se aparta tiene que ser la
-/// misma que acaba de reservar el inventario básico. Quotations sólo aporta el nombre del cliente y de la transportadora, que el evento no trae.</para>
+/// misma que acaba de reservar el inventario básico. Quotations sólo aporta el nombre del cliente y de la transportadora, que el evento no trae;
+/// si ya no encuentra el pedido, no se libera.</para>
 /// <para><b>Nada de lo que depende del pedido o de la regla lanza</b>: un mensaje que falla se reintenta entero, reserva incluida, y una regla mal
 /// puesta atascaría la reserva del inventario básico (anti-meta de §2). Un pedido sin líneas físicas, sin bodega que lo reciba o que ya cambió de estado
 /// en Quotations queda <c>Reserved</c>; una asignación en disputa deja el pedido de salida <c>Pending</c>. En los dos casos queda un aviso en el log y el
-/// supervisor lo resuelve a mano.</para>
+/// supervisor lo resuelve a mano. La excepción es un pedido que ya no existe en Quotations (tarjeta 719): queda <c>Reserved</c> y lo suelta el
+/// <c>deleted</c>, que llega detrás, no el supervisor.</para>
 /// </summary>
 public sealed class OutboundAutoRelease(
     IOutboundRuleRepository rules,

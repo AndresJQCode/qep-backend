@@ -51,7 +51,9 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `LinkStoreOrdersByBillingEmailAsync` (`Wholesale` y `Store` no se eliminan), `ListPaymentProofFilesInUseAsync` y el conteo
   `Payments` del purgador (un eliminado no tiene comprobantes), `MarginReportSource` (no tiene pago), `CityCorrectionInsights`
   (pedidos de Shopify), `CustomerMergeReferences.MoveAsync` (ninguna fila queda apuntando al cliente fusionado), la purga y la
-  retención, y `DeletedVariantLineStore.BackfillProductSnapshotsAsync`. `Order.CanBeDeleted` es `Quotation` o `Manual`, sin
+  retención, y `DeletedVariantLineStore.BackfillProductSnapshotsAsync`. También `FindNumbersAndClientsAsync` (tarjeta 719): las
+  filas de facturación (historial de tandas, aviso de facturas abiertas) conservan el número y el cliente de un pedido eliminado; sirve
+  para mostrar, nunca para decidir si el pedido existe. `Order.CanBeDeleted` es `Quotation` o `Manual`, sin
   eliminar e intacto (abierto, `PaymentPending`, sin comprobantes, sin preparar y sin facturar), la misma condición de
   `CanBeCancelledByBuyer`. Lo que sólo saben otros módulos se pregunta por `IExternalInvoiceStatus` y por
   `IOrderDeletionBlockers` (guía viva de Coordinadora o pedido `HandedToOutbound`; una reserva sola no bloquea). El 409

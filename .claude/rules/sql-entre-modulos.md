@@ -292,3 +292,9 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `AnOrphanDelegationOfATenantBeingDeletedIsNotInterrupted` (la delegación sigue `Live` y no se encola su `ReleaseRun`, con una
   conversación real que no la apunta y la otra empresa como control) y
   `ManyOrphanDelegationsOfATenantBeingDeletedDoNotHoldBackTheOthers` (un lote lleno de esa empresa no retrasa a la otra).
+- **`OrderDeletionGate` (Pipeline, tarjeta 719) lee `platform.outbox_messages` por nombre** (`correlation_id`, `event_name` y `payload`,
+  con la propiedad `tenantId`): el `quotations.order.deleted.v1` de un pedido es la marca de «eliminado» del embudo. Renombrar una columna
+  compila y deja los eventos `order.created`, `converted` y `order.deleted` reintentándose con `42703`. Renombrar el evento, cambiar el
+  formato de `correlation_id` (id del pedido, formato «D») o la propiedad `tenantId` del payload no falla: la marca deja de verse y un
+  `created` tardío vuelve a enlazar un pedido eliminado. Lo amarran `QuotationEventsWorkerTests` (contra el esquema migrado, con filas
+  sembradas a mano) y `OrderDeleteApiTests.DeletingWritesTheAuditEntryAndTheDeletedEvent` (lo que escribe el publicador).
