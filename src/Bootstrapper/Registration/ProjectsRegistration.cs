@@ -143,6 +143,7 @@ internal static class ProjectsRegistration
         services.AddScoped<Modules.Projects.Application.ProjectDueCutReader>();
         services.AddScoped<Modules.Projects.Application.ProjectChargeComposer>();
         services.AddScoped<Modules.Projects.Application.ProjectChargeWriter>();
+        services.AddScoped<Modules.Projects.Application.ProjectPreInvoiceGenerator>();
         services.AddScoped<
             IQueryHandler<Modules.Projects.Application.ListProjectMembersQuery, IReadOnlyList<Modules.Projects.Application.ProjectMemberDto>>,
             Modules.Projects.Application.ListProjectMembersHandler>();

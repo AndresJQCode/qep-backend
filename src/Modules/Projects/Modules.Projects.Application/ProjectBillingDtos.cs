@@ -186,6 +186,9 @@ public sealed record ProjectBillingSupportDto : ProjectBillingAmountsDto
 /// <c>RemovePayment</c> (la factura de un cobro pagado no se toca: primero se quita el pago); y <c>Charge</c> (volver a marcar) en uno
 /// <c>Voided</c> sólo si es el más reciente de su hito o del soporte. <c>Version</c> es el token de concurrencia de este cobro y es lo que va
 /// en el <c>If-Match</c> de anularlo, facturarlo, pagarlo y quitarlos.
+/// <para><c>PreInvoice</c> (tarjeta 658) es la prefactura más reciente, también si ya es final, y <c>null</c> si nunca tuvo. Con la opción activa,
+/// un cobro <c>Confirmed</c> ofrece <c>GeneratePreInvoice</c>, o <c>RespondPreInvoice</c> y <c>VoidPreInvoice</c> con una vigente, entre
+/// <c>Void</c> e <c>Invoice</c>; <c>Invoice</c> sólo sale con la aceptada.</para>
 /// </summary>
 public sealed record ProjectChargeDto(
     Guid Id,
@@ -203,6 +206,7 @@ public sealed record ProjectChargeDto(
     DateOnly? PeriodTo,
     ProjectChargeInvoiceDto? Invoice,
     ProjectChargePaymentDto? Payment,
+    ProjectPreInvoiceDto? PreInvoice,
     string? VoidReason,
     DateTimeOffset? VoidedAt,
     DateTimeOffset CreatedAt,
@@ -272,6 +276,20 @@ public sealed record ProjectChargePhaseDto(
     Guid? EpicId, string? Name, decimal? Estimated, decimal Billed, decimal ThisCharge, decimal? Percent, bool OverEstimate);
 
 public sealed record ProjectChargeTaxDto(int TaxPercentage, decimal Base, decimal TaxAmount);
+
+/// <summary>La prefactura de un cobro (tarjeta 658). <c>Status</c> (<c>Generated</c>, <c>Sent</c>, <c>Accepted</c>, <c>ChangesRequested</c>,
+/// <c>Voided</c>) y <c>RespondedBy</c> (<c>Client</c>, <c>Member</c>) viajan por nombre. <c>SentAt</c> sale siempre <c>null</c>: el envío es de la
+/// rebanada del correo y se declara ya para que la pantalla no cambie de forma. <c>BillingAccount</c> es la cuenta congelada, con el mismo cuerpo
+/// que la de los ajustes porque una cuenta de empresa no tiene id; <c>null</c> es que no hay cuenta, y la pantalla lo tiene que decir. El motivo de
+/// anular se guarda y no viaja.</summary>
+public sealed record ProjectPreInvoiceDto(
+    long Number,
+    string Status,
+    DateTimeOffset? SentAt,
+    DateTimeOffset? RespondedAt,
+    string? RespondedBy,
+    string? Comment,
+    ProjectBillingAccountDto? BillingAccount);
 
 /// <summary>La factura de un cobro: el número y la fecha que se escribieron, con los mismos nombres del cuerpo que los escribe (tarjeta 635).</summary>
 public sealed record ProjectChargeInvoiceDto(string Number, DateOnly IssuedOn);

@@ -46,7 +46,7 @@ public sealed class ProjectChargeDraftWritesHandlerTests
             _catalog,
             _projects,
             _charges);
-        var composer = new ProjectChargeComposer(_charges, _members, reader);
+        var composer = new ProjectChargeComposer(_charges, _members, reader, TestChargeComposer.PreInvoices(_settings));
         var writer = new ProjectChargeDraftWriter(
             new FakeClock(Now), context, _unitOfWork, _charges, _entries, _audit, reader);
         return new Services(

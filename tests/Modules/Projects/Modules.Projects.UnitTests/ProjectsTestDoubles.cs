@@ -837,6 +837,18 @@ internal sealed class FakeProjectChargeNumberGenerator : IProjectChargeNumberGen
     }
 }
 
+/// <summary>El consecutivo de las prefacturas, en memoria, con la misma regla que <see cref="FakeProjectChargeNumberGenerator"/>.</summary>
+internal sealed class FakeProjectPreInvoiceNumberGenerator : IProjectPreInvoiceNumberGenerator
+{
+    private readonly Dictionary<Guid, long> _last = [];
+
+    public Task<long> NextAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        _last[tenantId] = _last.GetValueOrDefault(tenantId) + 1;
+        return Task.FromResult(_last[tenantId]);
+    }
+}
+
 /// <summary>Las exigencias del anticipo quitadas, en memoria (tarjeta 638). La consulta de verdad es SQL y se prueba contra Postgres
 /// (<c>ProjectAdvancePersistenceTests</c>).</summary>
 internal sealed class FakeProjectAdvanceWaiverRepository : IProjectAdvanceWaiverRepository
@@ -929,7 +941,11 @@ internal static class TestChargeComposer
         IProjectsBillingPlanSource? plans = null,
         IProjectsCompanyLookup? companies = null,
         IProjectBillingSettingsRepository? settings = null) =>
-        new(charges, members, DraftReader(entries, plans, companies, settings, charges));
+        new(charges, members, DraftReader(entries, plans, companies, settings, charges), PreInvoices(settings));
+
+    public static ProjectPreInvoiceGenerator PreInvoices(
+        IProjectBillingSettingsRepository? settings = null, IProjectPreInvoiceNumberGenerator? numbers = null) =>
+        new(settings ?? new FakeProjectBillingSettingsRepository(), numbers ?? new FakeProjectPreInvoiceNumberGenerator());
 
     public static ProjectChargeDraftReader DraftReader(
         ITimeEntryRepository? entries = null,
