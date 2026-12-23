@@ -72,10 +72,18 @@ tarifa en la moneda del proyecto da `null` con `Source = Settings`. `ProjectMemb
     repetida: en `Roles[i].Rates[j].Currency`. Tarifa ausente, negativa, muy alta o con más de dos decimales: en `Roles[i].Rates[j].HourlyRate`, con los
     mismos textos de hoy.
   - Sin `rates`, `hourlyRate` es obligatorio como hoy, cambia sólo la tarifa en la moneda de la empresa y conserva las demás.
+  - Topes (antes de revisar fila por fila, un solo error): hasta `ProjectRoleCatalog.MaxRoles` roles (en `Roles`) y hasta las monedas del catálogo en
+    `rates` (en `Roles[i].Rates`). Una moneda repetida se busca en una sola pasada y marca la segunda fila.
 - `GET`/`PUT /{id}/team`: `hourlyRate` en la moneda del proyecto o `null`; `rateSource` sigue diciendo `Settings`. Misma forma.
 - Horas y horas sin cobrar: misma forma. `value` y `unpricedMinutes` cambian de resultado cuando el rol tiene tarifa en la moneda del proyecto.
 - Precio de la cotización de proyecto (`rates[]` de `ProjectRoleRateDto`): la tarifa sugerida es la de `quotation.Currency`. `hourlyRate` no se vuelve
   anulable (la pantalla actual exige un número): sin tarifa vale `0` y el campo nuevo `rateMissing` es `true`. Una tarifa congelada nunca es faltante.
+- Guardar el precio y su vista previa (`ProjectPricingApplication`): una tarifa faltante no se congela como `0`. Si el cuerpo trae `0` para un rol con horas que
+  está en la configuración sin tarifa en la moneda en que queda el documento (la de la cuenta), y no hay una congelada de ese rol en esa misma moneda, es `422
+  validation.failed` en `Rates[i].HourlyRate`: «Escribe la tarifa de este rol en {moneda}: la configuración no tiene una en esa moneda.» Un `0` configurado o ya
+  congelado en esa moneda sigue valiendo.
+- Lista de cotizaciones de proyecto: `pricing` gana `rateMissing`, `true` si algún rol con horas no tiene tarifa en la moneda de la cotización y
+  `suggestedTotal` es parcial.
 
 `ProjectRoleFacts` cambia `HourlyRate` por las tarifas por moneda; `ProjectRoleDirectory` resuelve ahí la moneda de la empresa.
 
@@ -97,7 +105,7 @@ tarifa en la moneda del proyecto da `null` con `Source = Settings`. `ProjectMemb
 `P` Domain: `RoleRates.cs` (nuevo), `ProjectRole.cs`, `ProjectRoleCatalog.cs`, `ProjectRateCard.cs`, `TimeEntryBilling.cs`. `P` Application:
 `ProjectRoles.cs`, `ProjectsDtos.cs`, `ProjectTeam.cs`, `ProjectTeamDtos.cs`, `ProjectTimeBilling.cs`, y los comentarios que dejen de ser ciertos. `P`
 Infrastructure: `ProjectsDbContext.cs` y la migración. `Q` Application: `IProjectRoleDirectory.cs`, `ProjectQuotationComposer.cs`,
-`ProjectQuotationDtos.cs`. Bootstrapper: `ProjectRoleDirectory.cs`. Docs: `README.md`, `.claude/rules/projects.md`, `.claude/rules/sql-entre-modulos.md`,
+`ProjectQuotationDtos.cs`, `ProjectPricingApplication.cs`. Bootstrapper: `ProjectRoleDirectory.cs`. Docs: `README.md`, `.claude/rules/projects.md`, `.claude/rules/sql-entre-modulos.md`,
 `docs/glosario.md` (**Tarifa**). `ValidationErrorKeys.snapshot.txt`: sólo las claves nuevas.
 
 ## 6. Pasos
@@ -119,5 +127,9 @@ Infrastructure: `ProjectsDbContext.cs` y la migración. `Q` Application: `IProje
 
 - **Despliegue:** aditiva. Un pod viejo que guarda roles escribe `hourly_rate` y no toca las otras columnas; uno que crea un rol deja `currency` nula y
   se lee en la moneda de la empresa.
+- **Pod viejo sobre un rol en USD:** editar un rol cuya base es USD escribe la cifra de la empresa sobre `hourly_rate` y queda marcada como USD. La pantalla que
+  manda `rates` se publica cuando no queden pods viejos.
+- **Rol creado por un pod viejo después de la migración:** queda con `currency` nula hasta el próximo guardado, y cambia de significado si la empresa cambia
+  de moneda antes.
 - **Orden:** backend antes que el frontend. La pantalla actual sigue funcionando sin cambios.
 - Risk: medio. Cambia el valor de horas que hoy salen sin valor y toca la sugerencia de precio.
