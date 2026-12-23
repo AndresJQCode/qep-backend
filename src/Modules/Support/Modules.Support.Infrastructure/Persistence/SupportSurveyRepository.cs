@@ -63,20 +63,23 @@ internal sealed class SupportSurveyRepository(SupportDbContext dbContext) : ISup
             .ToListAsync(cancellationToken)).SingleOrDefault();
     }
 
-    public async Task<IReadOnlyList<Guid>> ListPromptPendingAsync(int take, DateTimeOffset now, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<SupportPendingPrompt>> ListPromptPendingAsync(
+        int take, DateTimeOffset now, IReadOnlyCollection<Guid> excludedTenants, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(take);
         DateTimeOffset? at = now.ToUniversalTime();
+        var excluded = excludedTenants.ToArray();
         return await dbContext.TicketSurveys
             .AsNoTracking()
             .Where(survey => survey.Rating != null
                 && survey.AnsweredVia == SupportSurveyChannel.WhatsApp
                 && survey.PromptSentAt == null
                 && survey.PromptFailureCode == null
-                && survey.CommentUntil > at)
+                && survey.CommentUntil > at
+                && !excluded.Contains(survey.TenantId))
             .OrderBy(survey => survey.AnsweredAt)
             .ThenBy(survey => survey.Id)
-            .Select(survey => survey.Id)
+            .Select(survey => new SupportPendingPrompt(survey.TenantId, survey.Id))
             .Take(take)
             .ToListAsync(cancellationToken);
     }

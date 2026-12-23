@@ -37,10 +37,12 @@ internal sealed class SupportThreadFeed(SupportDbContext support, IOptions<Suppo
     /// El worker corre cada pocos segundos: una hora sobra.</summary>
     internal static readonly TimeSpan FollowOffGrace = TimeSpan.FromHours(1);
 
-    public async Task<IReadOnlyList<SupportPendingInbound>> ListPendingAsync(int take, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<SupportPendingInbound>> ListPendingAsync(
+        int take, IReadOnlyCollection<Guid> excludedTenants, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(take);
         var lookback = Lookback;
+        var excluded = excludedTenants.ToArray();
         // El CTE da, por conversación seguida, el follow_since más viejo: así cada conversación recorre IX_messages_thread
         // (conversation_id, occurred_at) por rango y no desde su primer mensaje. Entran los tickets que siguen el hilo y los que lo
         // apagaron hace menos de FollowOffGrace: un entrante que llegó antes de apagar todavía se vincula en el tick siguiente, y un
@@ -52,6 +54,7 @@ internal sealed class SupportThreadFeed(SupportDbContext support, IOptions<Suppo
                 WHERE status <> 'Closed'
                   AND conversation_id IS NOT NULL
                   AND follow_since IS NOT NULL
+                  AND tenant_id <> ALL({excluded})
                   AND (follow_thread OR follow_off_at >= now() - {FollowOffGrace})
                 GROUP BY tenant_id, conversation_id)
             SELECT m.tenant_id AS "TenantId", m.conversation_id AS "ConversationId", m.id AS "MessageId", m.occurred_at AS "OccurredAt"
@@ -83,15 +86,17 @@ internal sealed class SupportThreadFeed(SupportDbContext support, IOptions<Suppo
     // cerrados) no salen, así no ocupan la cabeza del lote en cada tick y no matan de hambre a las demás. El conteo es la misma regla de
     // ventana que SupportTicket.CoversInbound.
     public async Task<IReadOnlyList<SupportPendingInbound>> ListReassignableUnclassifiedAsync(
-        int take, CancellationToken cancellationToken)
+        int take, IReadOnlyCollection<Guid> excludedTenants, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(take);
         var lookback = Lookback;
+        var excluded = excludedTenants.ToArray();
         var rows = await support.Database.SqlQuery<PendingRow>($"""
             SELECT u.tenant_id AS "TenantId", u.conversation_id AS "ConversationId", u.message_id AS "MessageId",
                    u.occurred_at AS "OccurredAt"
             FROM support.unclassified_messages u
             WHERE u.resolution IS NULL
+              AND u.tenant_id <> ALL({excluded})
               AND u.created_at >= now() - {lookback}
               AND (SELECT count(*) FROM support.tickets t
                    WHERE t.tenant_id = u.tenant_id

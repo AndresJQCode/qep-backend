@@ -40,7 +40,7 @@ public sealed partial class SupportThreadFollower(
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(batchSize);
         var resolved = 0;
-        foreach (var inbound in await feed.ListPendingAsync(batchSize, cancellationToken))
+        foreach (var inbound in await feed.ListPendingAsync(batchSize, [], cancellationToken))
         {
             if (await TryAsync(inbound, () => FollowAsync(inbound, cancellationToken)))
             {
@@ -48,7 +48,7 @@ public sealed partial class SupportThreadFollower(
             }
         }
 
-        foreach (var row in await feed.ListReassignableUnclassifiedAsync(batchSize, cancellationToken))
+        foreach (var row in await feed.ListReassignableUnclassifiedAsync(batchSize, [], cancellationToken))
         {
             if (await TryAsync(row, () => ReassignAsync(row.TenantId, row.MessageId, cancellationToken)))
             {

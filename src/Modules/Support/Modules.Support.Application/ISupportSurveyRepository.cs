@@ -2,6 +2,9 @@ using Modules.Support.Domain;
 
 namespace Modules.Support.Application;
 
+/// <summary>Una encuesta calificada que espera el mensaje que pide el comentario, con su empresa (tarjeta 623).</summary>
+public sealed record SupportPendingPrompt(Guid TenantId, Guid SurveyId);
+
 /// <summary>Fase 4b (H16): la cola de las encuestas. El reclamo es de todos los tenants: lo hace el worker.</summary>
 public interface ISupportSurveyRepository
 {
@@ -25,8 +28,10 @@ public interface ISupportSurveyRepository
     Task<SupportTicketSurvey?> LockAsync(Guid surveyId, CancellationToken cancellationToken);
 
     /// <summary>Fase 4b (H18): las encuestas calificadas por WhatsApp cuyo mensaje que pide el comentario no se anotó (ni enviado ni con
-    /// motivo) y cuya ventana sigue abierta en <paramref name="now"/>: un tick que murió entre el envío y la anotación.</summary>
-    Task<IReadOnlyList<Guid>> ListPromptPendingAsync(int take, DateTimeOffset now, CancellationToken cancellationToken);
+    /// motivo) y cuya ventana sigue abierta en <paramref name="now"/>: un tick que murió entre el envío y la anotación. Sin las de las
+    /// empresas de <paramref name="excludedTenants"/>, que salen antes del límite (tarjeta 623).</summary>
+    Task<IReadOnlyList<SupportPendingPrompt>> ListPromptPendingAsync(
+        int take, DateTimeOffset now, IReadOnlyCollection<Guid> excludedTenants, CancellationToken cancellationToken);
 
     /// <summary>Con tracking, para guardar cómo terminó. Sin tenant: el id sale del reclamo del worker.</summary>
     Task<SupportTicketSurvey?> FindAsync(Guid surveyId, CancellationToken cancellationToken);

@@ -35,14 +35,14 @@ public sealed class SupportSurveyAnswers(
     private static readonly string[] SurveyFields = ["survey"];
 
     public Task<IReadOnlyList<SupportSurveyTap>> ListTapsAsync(int take, CancellationToken cancellationToken) =>
-        feed.ListTapsAsync(take, cancellationToken);
+        feed.ListTapsAsync(take, [], cancellationToken);
 
     public Task<IReadOnlyList<SupportSurveyComment>> ListCommentsAsync(int take, CancellationToken cancellationToken) =>
-        feed.ListCommentsAsync(take, cancellationToken);
+        feed.ListCommentsAsync(take, [], cancellationToken);
 
     /// <summary>Las encuestas calificadas por WhatsApp cuyo mensaje que pide el comentario no se anotó y cuya ventana sigue abierta.</summary>
-    public Task<IReadOnlyList<Guid>> ListPendingPromptsAsync(int take, CancellationToken cancellationToken) =>
-        surveys.ListPromptPendingAsync(take, clock.UtcNow, cancellationToken);
+    public async Task<IReadOnlyList<Guid>> ListPendingPromptsAsync(int take, CancellationToken cancellationToken) =>
+        [.. (await surveys.ListPromptPendingAsync(take, clock.UtcNow, [], cancellationToken)).Select(prompt => prompt.SurveyId)];
 
     /// <summary>Califica la encuesta con el toque, si corresponde, y pide el comentario. Falso si el toque no calificó nada.</summary>
     public async Task<bool> RecordTapAsync(SupportSurveyTap tap, TimeSpan commentWindow, CancellationToken cancellationToken)
