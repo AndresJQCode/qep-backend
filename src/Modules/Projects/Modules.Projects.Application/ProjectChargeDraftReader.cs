@@ -14,6 +14,20 @@ internal sealed record ProjectBillingIssuerFacts(ProjectBillingCompanyDto? Compa
     public static Guid? CompanyIdOf(Guid? quotationId, ProjectsBillingPlan plan, ProjectBillingSettings? settings) =>
         quotationId is null ? settings?.BillingCompanyId : plan.Issuer?.CompanyId;
 
+    /// <summary>Si la cotización trae la cuenta: con una, la cuenta no se elige en los ajustes (tarjeta 658).</summary>
+    public static bool BringsAccount(ProjectsBillingIssuer? issuer) => issuer is { BankName: not null, AccountNumber: not null };
+
+    /// <summary>El único sitio de «quién factura y a qué cuenta se le transfiere hoy» (tarjeta 658): con cotización, su empresa y su cuenta o, si no
+    /// la trae, la de los ajustes; en blanco, las dos de los ajustes.</summary>
+    public static ProjectBillingPayee PayeeOf(bool quoted, ProjectsBillingIssuer? issuer, ProjectBillingSettings? settings) =>
+        quoted
+            ? new ProjectBillingPayee(
+                issuer?.CompanyId,
+                BringsAccount(issuer)
+                    ? new ProjectBillingAccount(issuer!.BankName!, issuer.AccountNumber!, issuer.AccountCurrency)
+                    : settings?.BillingAccount)
+            : new ProjectBillingPayee(settings?.BillingCompanyId, settings?.BillingAccount);
+
     public static async Task<ProjectBillingIssuerFacts> FindAsync(
         IProjectsCompanyLookup companies,
         Guid tenantId,

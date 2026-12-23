@@ -5,9 +5,11 @@ using Modules.Tenancy.Application;
 
 namespace Modules.Projects.Application;
 
-/// <summary>El cuerpo de <c>PUT …/billing/settings</c> (spec 2026-12-23, tarjeta 650). Reemplaza los tres valores: <c>CutDay</c> <c>null</c> es
-/// «último día del mes». La cuenta viaja entera (banco, número y moneda) porque una cuenta de empresa no tiene id.</summary>
-public sealed record UpdateProjectBillingSettingsRequest(int? CutDay, Guid? BillingCompanyId, ProjectBillingAccountRequest? BillingAccount);
+/// <summary>El cuerpo de <c>PUT …/billing/settings</c> (spec 2026-12-23, tarjeta 650). Reemplaza los tres primeros valores: <c>CutDay</c>
+/// <c>null</c> es «último día del mes». La cuenta viaja entera (banco, número y moneda) porque una cuenta de empresa no tiene id.
+/// <c>PreInvoiceEnabled</c> (tarjeta 658) es distinto: ausente o <c>null</c> conserva el guardado, porque el PUT ya existía antes de él.</summary>
+public sealed record UpdateProjectBillingSettingsRequest(
+    int? CutDay, Guid? BillingCompanyId, ProjectBillingAccountRequest? BillingAccount, bool? PreInvoiceEnabled = null);
 
 /// <summary>La forma de <c>QuotationBillingAccountRequest</c>: los campos son anulables para que una ausencia sea un 422 con campo.</summary>
 public sealed record ProjectBillingAccountRequest(string? BankName, string? AccountNumber, string? Currency);
@@ -38,10 +40,11 @@ public sealed class UpdateProjectBillingSettingsValidator : AbstractValidator<Up
 }
 
 /// <summary>
-/// Guarda el día de corte, la empresa que factura y la cuenta de un proyecto (spec 2026-12-23, tarjeta 650). El endpoint exige <c>If-Match</c> con
-/// la <c>version</c> de <c>GET …/billing</c> (0 sin fila). Orden: permiso de cobros (403), validador (422), proyecto 404, proyecto por cotización
-/// (422 <c>mode_invalid</c>), versión distinta 412 y las reglas de empresa. Un proyecto con cotización sólo acepta nulos o lo mismo que la
-/// cotización (<c>from_quotation</c>) y no los guarda. Uno en blanco exige una empresa que exista y, si se elige, activa, con una cuenta suya en la
+/// Guarda el día de corte, la empresa que factura, la cuenta y la opción de prefactura de un proyecto (spec 2026-12-23, tarjetas 650 y 658). El
+/// endpoint exige <c>If-Match</c> con la <c>version</c> de <c>GET …/billing</c> (0 sin fila). Orden: permiso de cobros (403), validador (422),
+/// proyecto 404, día de corte en un proyecto de precio fijo (422 <c>mode_invalid</c>), versión distinta 412 y las reglas de empresa. Un proyecto
+/// con cotización sólo acepta nulos o lo mismo que la cotización (<c>from_quotation</c>) y no los guarda, salvo la cuenta de la empresa de la
+/// cotización cuando ésta no la trae. Uno en blanco exige una empresa que exista y, si se elige, activa, con una cuenta suya en la
 /// moneda del proyecto o ninguna (<c>company_invalid</c>); una vez elegida se cambia, no se quita (<c>company_required</c>). Sin cambios no sube la
 /// versión ni audita. Responde con el plan de cobro, el mismo de <c>GET …/billing</c>.
 /// </summary>
@@ -69,7 +72,8 @@ public sealed class UpdateProjectBillingSettingsHandler(
         var project = await projects.FindAsync(command.TenantId, command.ProjectId, cancellationToken)
             ?? throw ProjectsNotFound.Project(command.ProjectId);
         var plan = await planReader.ReadAsync(command.TenantId, project, cancellationToken);
-        if (plan.BillingMode != ProjectBillingMode.Executed)
+        // Un proyecto de precio fijo no tiene corte; el resto de sus ajustes sí se guarda (tarjeta 658).
+        if (plan.BillingMode != ProjectBillingMode.Executed && command.Request.CutDay is not null)
         {
             throw ProjectWriteRules.ChargeModeInvalid();
         }
@@ -83,7 +87,7 @@ public sealed class UpdateProjectBillingSettingsHandler(
         var request = command.Request;
         var (companyId, account) = project.QuotationId is null
             ? await ChosenByTheBlankProjectAsync(command.TenantId, plan, settings, request, cancellationToken)
-            : SameAsTheQuotation(plan.Issuer, request);
+            : await OfTheQuotationAsync(command.TenantId, plan, request, cancellationToken);
 
         var today = (await tenantClock.GetAsync(command.TenantId, cancellationToken)).Today;
         var now = clock.UtcNow;
@@ -92,7 +96,9 @@ public sealed class UpdateProjectBillingSettingsHandler(
         var cutBefore = BillingCutSchedule.Of(plan.CutDay, settings).CutDay;
         var companyBefore = settings.BillingCompanyId;
         var accountBefore = settings.BillingAccount;
-        if (settings.ChangeBilling(new ProjectBillingChange(request.CutDay, companyId, account, settings.PreInvoiceEnabled), plan.CutDay, today, now))
+        var preInvoiceBefore = settings.PreInvoiceEnabled;
+        var preInvoice = request.PreInvoiceEnabled ?? preInvoiceBefore;
+        if (settings.ChangeBilling(new ProjectBillingChange(request.CutDay, companyId, account, preInvoice), plan.CutDay, today, now))
         {
             if (isNew)
             {
@@ -106,7 +112,7 @@ public sealed class UpdateProjectBillingSettingsHandler(
                 ProjectsAuditActions.Resources.Project,
                 project.Id.ToString(),
                 "success",
-                ChangedFields(cutBefore != request.CutDay, companyBefore != companyId, accountBefore != account),
+                ChangedFields(cutBefore != request.CutDay, companyBefore != companyId, accountBefore != account, preInvoiceBefore != preInvoice),
                 now);
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
@@ -115,7 +121,7 @@ public sealed class UpdateProjectBillingSettingsHandler(
     }
 
     // Los nombres de los campos que cambian, nunca sus valores.
-    private static List<string> ChangedFields(bool cutDay, bool company, bool account)
+    private static List<string> ChangedFields(bool cutDay, bool company, bool account, bool preInvoice)
     {
         List<string> fields = [];
         if (cutDay)
@@ -133,29 +139,59 @@ public sealed class UpdateProjectBillingSettingsHandler(
             fields.Add("billingAccount");
         }
 
+        if (preInvoice)
+        {
+            fields.Add("preInvoiceEnabled");
+        }
+
         return fields;
     }
 
-    // En un proyecto con cotización la empresa es la que el cliente aprobó: se acepta repetirla y no se guarda nada.
-    private static (Guid?, ProjectBillingAccount?) SameAsTheQuotation(
-        ProjectsBillingIssuer? issuer, UpdateProjectBillingSettingsRequest request)
+    // En un proyecto con cotización la empresa es la que el cliente aprobó: se acepta repetirla y no se guarda. La cuenta igual, salvo que la
+    // cotización no la traiga: entonces se elige una de esa empresa en la moneda del proyecto y se guarda sin empresa (tarjeta 658).
+    private async Task<(Guid?, ProjectBillingAccount?)> OfTheQuotationAsync(
+        Guid tenantId, ProjectsBillingPlan plan, UpdateProjectBillingSettingsRequest request, CancellationToken cancellationToken)
     {
+        var issuer = plan.Issuer;
+        var chooses = issuer is not null && !ProjectBillingIssuerFacts.BringsAccount(issuer);
         var errors = new Dictionary<string, string[]>(StringComparer.Ordinal);
         if (request.BillingCompanyId is { } companyId && companyId != issuer?.CompanyId)
         {
             errors["BillingCompanyId"] = ["La empresa que factura es la de la cotización."];
         }
 
-        if (request.BillingAccount is { } account
+        if (!chooses
+            && request.BillingAccount is { } account
             && !(issuer is not null && Matches(account, issuer.BankName, issuer.AccountNumber, issuer.AccountCurrency)))
         {
             errors["BillingAccount"] = ["La cuenta de cobro es la de la cotización."];
         }
 
-        return errors.Count == 0
-            ? (null, null)
-            : throw new ProjectsDomainException(
+        if (errors.Count != 0)
+        {
+            throw new ProjectsDomainException(
                 ProjectsErrorCodes.BillingFromQuotation, "The billing company of a quoted project comes from its quotation.", errors);
+        }
+
+        if (!chooses || request.BillingAccount is not { } wanted)
+        {
+            return (null, null);
+        }
+
+        var company = await companies.FindAsync(tenantId, issuer!.CompanyId, cancellationToken);
+        return (null, AccountOfCompany(company, plan.Currency, wanted));
+    }
+
+    // Se guarda la cuenta como la tiene la empresa, no como se escribió.
+    private static ProjectBillingAccount AccountOfCompany(
+        ProjectsCompanyFacts? company, string currency, ProjectBillingAccountRequest wanted)
+    {
+        var found = company?.BankAccounts.FirstOrDefault(account =>
+            string.Equals(account.Currency, currency, StringComparison.OrdinalIgnoreCase)
+            && Matches(wanted, account.BankName, account.AccountNumber, account.Currency));
+        return found is null
+            ? throw ProjectWriteRules.BillingAccountInvalid()
+            : new ProjectBillingAccount(found.BankName, found.AccountNumber, found.Currency);
     }
 
     private async Task<(Guid?, ProjectBillingAccount?)> ChosenByTheBlankProjectAsync(
@@ -181,18 +217,9 @@ public sealed class UpdateProjectBillingSettingsHandler(
             throw ProjectWriteRules.BillingCompanyInvalid();
         }
 
-        if (request.BillingAccount is not { } wanted)
-        {
-            return (companyId, null);
-        }
-
-        // Se guarda la cuenta como la tiene la empresa, no como se escribió.
-        var found = company.BankAccounts.FirstOrDefault(account =>
-            string.Equals(account.Currency, plan.Currency, StringComparison.OrdinalIgnoreCase)
-            && Matches(wanted, account.BankName, account.AccountNumber, account.Currency));
-        return found is null
-            ? throw ProjectWriteRules.BillingAccountInvalid()
-            : (companyId, new ProjectBillingAccount(found.BankName, found.AccountNumber, found.Currency));
+        return request.BillingAccount is not { } wanted
+            ? (companyId, null)
+            : (companyId, AccountOfCompany(company, plan.Currency, wanted));
     }
 
     // La comparación de QuotationBillingAccountVerifier: banco sin mayúsculas, número exacto y moneda, los tres recortados.

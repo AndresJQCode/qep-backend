@@ -63,14 +63,19 @@ public sealed class UpdateProjectBillingSettingsHandlerTests
             Tenant, "Portal", MemberId, new ProjectQuotationOrigin(QuotationId, "COT-0001", ClientId, "Verde Esencial S.A.S."),
             new QuotedScope([], [], string.Empty, string.Empty), null, Now);
         _projects.Add(project);
-        _plans.Plans[QuotationId] = new ProjectsBillingPlan(mode, "COP", false, [], null, [], 15, issuer);
+        // Un proyecto de precio fijo no tiene corte.
+        _plans.Plans[QuotationId] = new ProjectsBillingPlan(
+            mode, "COP", false, [], null, [], mode == ProjectBillingMode.Fixed ? null : 15, issuer);
         return project;
     }
 
     private static UpdateProjectBillingSettingsRequest Request(
-        int? cutDay = null, Guid? company = null, ProjectBillingAccountRequest? account = null) => new(cutDay, company, account);
+        int? cutDay = null, Guid? company = null, ProjectBillingAccountRequest? account = null, bool? preInvoice = null) =>
+        new(cutDay, company, account, preInvoice);
 
     private static ProjectsBillingIssuer Issuer => new(Company, "Bancolombia", "100", "COP", "CO", true);
+
+    private static ProjectsBillingIssuer IssuerWithoutAccount => new(Company, null, null, "COP", "CO", true);
 
     private static async Task<ProjectsDomainException> RejectsAsync(Task call) =>
         await Assert.ThrowsAsync<ProjectsDomainException>(() => call);
@@ -89,8 +94,8 @@ public sealed class UpdateProjectBillingSettingsHandlerTests
         var notFound = await Assert.ThrowsAsync<ResourceNotFoundException>(
             () => Handler(ProjectsPermissions.BillingManage)
                 .HandleAsync(missing with { Request = Request() }, CancellationToken.None));
-        // mode_invalid gana a la versión vieja y a la empresa mala.
-        var mode = await RejectsAsync(UpdateAsync(fixedProject, Request(company: Guid.CreateVersion7()), 9));
+        // mode_invalid gana a la versión vieja y a la empresa mala: un proyecto de precio fijo no tiene día de corte.
+        var mode = await RejectsAsync(UpdateAsync(fixedProject, Request(cutDay: 10, company: Guid.CreateVersion7()), 9));
         var stale = await Assert.ThrowsAsync<RequestConcurrencyException>(
             () => UpdateAsync(Blank(), Request(company: Guid.CreateVersion7()), 9));
 
@@ -132,6 +137,7 @@ public sealed class UpdateProjectBillingSettingsHandlerTests
         Assert.Equal(new DateOnly(2027, 1, 18), billing.NextCutOn);
         Assert.Equal(new ProjectBillingCompanyDto(Company, "QCode S.A.S.", true), billing.BillingCompany);
         Assert.Equal(new ProjectBillingAccountDto("Bancolombia", "100", "COP"), billing.BillingAccount);
+        // Con cuenta en la cotización no se ofrece elegir otra (tarjeta 658).
         Assert.Equal(["EditBillingSettings", "CreateChargeDraft"], billing.AllowedActions);
     }
 
@@ -211,5 +217,85 @@ public sealed class UpdateProjectBillingSettingsHandlerTests
         var entry = Assert.Single(_audit.Entries);
         Assert.Equal(("projects.billing_settings.updated", "project", project.Id.ToString()), (entry.Action, entry.ResourceType, entry.ResourceId));
         Assert.Equal(["cutDay", "billingCompany"], Assert.Single(_audit.ChangedFields));
+    }
+
+    [Fact]
+    public async Task AnAbsentPreInvoiceFieldKeepsItsValue()
+    {
+        var project = Blank();
+        var enabled = await UpdateAsync(project, Request(company: Company, preInvoice: true));
+
+        var kept = await UpdateAsync(project, Request(company: Company), 1);
+        var disabled = await UpdateAsync(project, Request(company: Company, preInvoice: false), 1);
+
+        Assert.True(enabled.PreInvoiceEnabled);
+        Assert.True(kept.PreInvoiceEnabled);
+        Assert.Equal(1, kept.Version);
+        Assert.False(disabled.PreInvoiceEnabled);
+        Assert.Equal(2, disabled.Version);
+        Assert.Equal(["billingCompany", "preInvoiceEnabled"], _audit.ChangedFields[0]);
+        Assert.Equal(["preInvoiceEnabled"], _audit.ChangedFields[1]);
+    }
+
+    [Fact]
+    public async Task AFixedProjectTurnsPreInvoicesOnButHasNoCut()
+    {
+        var project = Quoted(ProjectBillingMode.Fixed, Issuer);
+
+        var billing = await UpdateAsync(project, Request(preInvoice: true));
+        var day = await RejectsAsync(UpdateAsync(project, Request(cutDay: 10), 7));
+
+        Assert.True(billing.PreInvoiceEnabled);
+        Assert.Null(billing.CutDay);
+        Assert.Contains("EditBillingSettings", billing.AllowedActions);
+        Assert.DoesNotContain("CreateChargeDraft", billing.AllowedActions);
+        Assert.Equal("projects.charge.mode_invalid", day.Code);
+        Assert.Equal(["preInvoiceEnabled"], Assert.Single(_audit.ChangedFields));
+    }
+
+    [Theory]
+    [InlineData(ProjectBillingMode.Executed)]
+    [InlineData(ProjectBillingMode.Fixed)]
+    public async Task AQuotationWithoutAccountTakesOneOfItsCompany(ProjectBillingMode mode)
+    {
+        var project = Quoted(mode, IssuerWithoutAccount);
+
+        var before = await UpdateAsync(project, Request(preInvoice: true));
+        var chosen = await UpdateAsync(
+            project, Request(account: new ProjectBillingAccountRequest(" bancolombia", "100", "cop")), 1);
+
+        Assert.Contains("ChooseBillingAccount", before.AllowedActions);
+        Assert.Null(before.BillingAccount);
+        Assert.Contains("ChooseBillingAccount", chosen.AllowedActions);
+        Assert.Equal(new ProjectBillingAccountDto("Bancolombia", "100", "COP"), chosen.BillingAccount);
+        var stored = Assert.Single(_settings.Stored);
+        Assert.Null(stored.BillingCompanyId);
+        Assert.Equal(new ProjectBillingAccount("Bancolombia", "100", "COP"), stored.BillingAccount);
+    }
+
+    [Theory]
+    [InlineData("Davivienda", "200", "USD")]
+    [InlineData("Bancolombia", "999", "COP")]
+    public async Task AQuotationWithoutAccountRejectsOneThatIsNotOfItsCompanyAndCurrency(string bank, string number, string currency)
+    {
+        var project = Quoted(issuer: IssuerWithoutAccount);
+
+        var error = await RejectsAsync(
+            UpdateAsync(project, Request(account: new ProjectBillingAccountRequest(bank, number, currency))));
+
+        Assert.Equal("projects.billing.company_invalid", error.Code);
+        Assert.Equal(["BillingAccount"], error.FieldErrors!.Keys);
+        Assert.Empty(_settings.Stored);
+    }
+
+    [Fact]
+    public async Task AQuotationWithoutAccountKeepsItsCompany()
+    {
+        var project = Quoted(issuer: IssuerWithoutAccount);
+
+        var error = await RejectsAsync(UpdateAsync(project, Request(company: Inactive)));
+
+        Assert.Equal("projects.billing.from_quotation", error.Code);
+        Assert.Equal(["BillingCompanyId"], error.FieldErrors!.Keys);
     }
 }

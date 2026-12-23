@@ -21,7 +21,10 @@ namespace Modules.Projects.Application;
 /// <c>CreateChargeDraft</c> (sin borrador abierto) (tarjeta 650). Las acciones de un cobro viajan en el cobro. <c>Version</c> es la de los ajustes de cobro del proyecto: 0
 /// mientras no tengan fila (convención <c>IfMatchZero</c>) y la que sube cada vez que se guarda el equipo (<c>PUT …/team</c>, que la pide en el
 /// <c>If-Match</c> y la devuelve igual en su cuerpo); no es la versión del tablero ni la de un cobro (esa va en cada cobro), para que cobrar no
-/// choque con mover historias. <c>Advance</c> es el anticipo por descontar (tarjeta 655), <c>null</c> si no hay.
+/// choque con mover historias. <c>Advance</c> es el anticipo por descontar (tarjeta 655), <c>null</c> si no hay. <c>PreInvoiceEnabled</c> (tarjeta
+/// 658) es la opción guardada: <c>PUT …/billing/settings</c> responde este cuerpo y sin él la pantalla no puede mostrar lo guardado.
+/// <c>AllowedActions</c> suma <c>EditBillingSettings</c> también en precio fijo (la opción se activa ahí) y <c>ChooseBillingAccount</c> con
+/// cotización que trae empresa y no cuenta.
 /// </summary>
 public sealed record ProjectBillingDto(
     string BillingMode,
@@ -36,7 +39,8 @@ public sealed record ProjectBillingDto(
     ProjectBillingTotalsDto Totals,
     IReadOnlyList<string> AllowedActions,
     long Version,
-    ProjectAdvanceDto? Advance);
+    ProjectAdvanceDto? Advance,
+    bool PreInvoiceEnabled);
 
 /// <summary>
 /// El anticipo de un proyecto por lo ejecutado, antes de IVA (tarjeta 655). Las cifras viajan ya restadas, para que la pantalla dibuje
@@ -77,7 +81,11 @@ public sealed record ProjectAdvanceDto(
 public sealed record ProjectBillingCompanyDto(Guid Id, string Name, bool ChargesVat);
 
 /// <summary>La cuenta de cobro, con los mismos nombres del cuerpo que la escribe: una cuenta de empresa no tiene id.</summary>
-public sealed record ProjectBillingAccountDto(string BankName, string AccountNumber, string Currency);
+public sealed record ProjectBillingAccountDto(string BankName, string AccountNumber, string Currency)
+{
+    public static ProjectBillingAccountDto? Of(ProjectBillingAccount? account) =>
+        account is null ? null : new ProjectBillingAccountDto(account.BankName, account.AccountNumber, account.Currency);
+}
 
 /// <summary>
 /// Los montos de lo que se cobra del plan (un hito o el soporte), congelados al aprobar la cotización: no se recalculan aunque el precio guardado
