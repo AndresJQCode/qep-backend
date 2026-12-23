@@ -239,8 +239,10 @@ public sealed class TimeEntryBillingTests
     {
         var card = new ProjectRateCard(
             [Role(Developer, "Desarrollo", 120_000m), Role(Designer, "Diseño", 80_000m)],
-            new Dictionary<Guid, decimal> { [Developer] = 95_000m });
-        var rates = new ProjectMemberRates(card, new Dictionary<Guid, Guid> { [Walter] = Developer, [Lina] = Designer }, "COP", "COP");
+            new Dictionary<Guid, decimal> { [Developer] = 95_000m },
+            "COP",
+            "COP");
+        var rates = new ProjectMemberRates(card, new Dictionary<Guid, Guid> { [Walter] = Developer, [Lina] = Designer });
 
         Assert.Equal(95_000m, rates.HourlyRateOf(Walter));
         Assert.Equal(80_000m, rates.HourlyRateOf(Lina));
@@ -250,34 +252,37 @@ public sealed class TimeEntryBillingTests
     [Fact]
     public void WithoutARoleOrWithARoleTheSettingsDoNotKnowThereIsNoRate()
     {
-        var card = new ProjectRateCard([Role(Developer, "Desarrollo", 120_000m)], new Dictionary<Guid, decimal>());
-        var rates = new ProjectMemberRates(card, new Dictionary<Guid, Guid> { [Lina] = Guid.CreateVersion7() }, "COP", "COP");
+        var card = new ProjectRateCard([Role(Developer, "Desarrollo", 120_000m)], new Dictionary<Guid, decimal>(), "COP", "COP");
+        var rates = new ProjectMemberRates(card, new Dictionary<Guid, Guid> { [Lina] = Guid.CreateVersion7() });
 
         Assert.Null(rates.HourlyRateOf(Walter));
         Assert.Null(rates.HourlyRateOf(Lina));
         Assert.Null(rates.ValueOf(Walter, 60));
     }
 
+    // A-1 y A-2: la regla de la moneda vive sólo en ProjectRateCard; la persona sólo hereda su resultado.
     [Fact]
-    public void ASettingsRateIsNotComparableWhenTheProjectIsInAnotherCurrency()
+    public void ThePersonGetsTheRateOfTheirRoleInTheProjectCurrencyOrNoneAtAll()
     {
-        var card = new ProjectRateCard(
-            [Role(Developer, "Desarrollo", 120_000m), Role(Designer, "Diseño", 80_000m)],
-            new Dictionary<Guid, decimal> { [Developer] = 25m });
-        var rates = new ProjectMemberRates(
-            card, new Dictionary<Guid, Guid> { [Walter] = Developer, [Lina] = Designer }, "USD", "COP");
+        var withDollars = ProjectRole.Create(
+            TenantId, Developer, "Desarrollo", RoleRates.Of(("COP", 120_000m), ("USD", 35m)), "COP", false, 1, Now);
+        var pesosOnly = Role(Designer, "Diseño", 80_000m);
+        var card = new ProjectRateCard([withDollars, pesosOnly], new Dictionary<Guid, decimal>(), "USD", "COP");
+        var rates = new ProjectMemberRates(card, new Dictionary<Guid, Guid> { [Walter] = Developer, [Lina] = Designer });
 
-        // La cotizada viaja en la moneda del proyecto; la de la configuración se entiende en la de la empresa y no se rotula como dólares.
-        Assert.Equal(25m, rates.HourlyRateOf(Walter));
+        Assert.Equal(35m, rates.HourlyRateOf(Walter));
+        Assert.Equal(52.5m, rates.ValueOf(Walter, 90));
         Assert.Null(rates.HourlyRateOf(Lina));
+        Assert.Null(rates.ValueOf(Lina, 90));
     }
 
     [Fact]
-    public void TheCurrencyComparisonIgnoresCase()
+    public void AQuotedRateStillValuesThePersonWhenTheRoleHasNoRateInTheProjectCurrency()
     {
-        var card = new ProjectRateCard([Role(Designer, "Diseño", 80_000m)], new Dictionary<Guid, decimal>());
-        var rates = new ProjectMemberRates(card, new Dictionary<Guid, Guid> { [Lina] = Designer }, "cop", "COP");
+        var card = new ProjectRateCard(
+            [Role(Developer, "Desarrollo", 120_000m)], new Dictionary<Guid, decimal> { [Developer] = 25m }, "USD", "COP");
+        var rates = new ProjectMemberRates(card, new Dictionary<Guid, Guid> { [Walter] = Developer });
 
-        Assert.Equal(80_000m, rates.HourlyRateOf(Lina));
+        Assert.Equal(25m, rates.HourlyRateOf(Walter));
     }
 }

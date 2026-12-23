@@ -37,7 +37,8 @@ public sealed class ProjectTeamHandlerTests
     }
 
     private ProjectTeamComposer Composer(FakeExecutionContext context) => new(
-        context, new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP")), _roles, _entries, _members);
+        context, new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP")), _roles, _entries, _members,
+        new FakeTenantDefaultCurrency("COP"));
 
     private GetProjectTeamHandler Handler(Guid tenant, FakeTenantModules? modules = null, params string[] permissions)
     {
@@ -127,6 +128,30 @@ public sealed class ProjectTeamHandlerTests
         var lina = Assert.Single(team.Members);
         Assert.Equal(120_000m, lina.HourlyRate);
         Assert.Equal("Settings", lina.RateSource);
+    }
+
+    // A-1 y A-2 (tarjeta 713): en un proyecto en dólares la tarifa de un rol que no se cotizó es la de dólares; sin ella no hay cifra, y nunca sale la de pesos.
+    [Fact]
+    public async Task ADollarProjectShowsTheDollarRateOfAnUnquotedRoleAndNoneForARoleWithoutOne()
+    {
+        var support = Guid.Parse("01900000-0000-7000-8000-0000000000a3");
+        _roles.Stored.Add(ProjectRole.Create(
+            Tenant, support, "Soporte", RoleRates.Of(("COP", 60_000m), ("USD", 35m)), "COP", false, 3, Now));
+        var project = QuotedProject();
+        _plans.Plans[QuotationId] = new ProjectsBillingPlan(
+            ProjectBillingMode.Fixed, "USD", false, [], null, [new ProjectsQuotedRate(Developer, 28m)], null);
+        StoredTeam(project, (Lina, Developer), (Walter, Designer), (Ada, support));
+
+        var team = await ReadAsync(project, ProjectsPermissions.Read, ProjectsPermissions.BillingManage);
+
+        var lina = Assert.Single(team.Members, member => member.MemberId == Lina);
+        Assert.Equal((28m, "Quoted"), (lina.HourlyRate, lina.RateSource));
+        var walter = Assert.Single(team.Members, member => member.MemberId == Walter);
+        Assert.Equal("Diseño", walter.RoleName);
+        Assert.Null(walter.HourlyRate);
+        Assert.Equal("Settings", walter.RateSource);
+        var ada = Assert.Single(team.Members, member => member.MemberId == Ada);
+        Assert.Equal((35m, "Settings"), (ada.HourlyRate, ada.RateSource));
     }
 
     [Fact]

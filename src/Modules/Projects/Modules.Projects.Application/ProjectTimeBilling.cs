@@ -57,9 +57,9 @@ public sealed class ProjectMemberRatesLoader(
     private static LoadedProjectRates Assemble(
         ProjectsBillingPlan plan, IReadOnlyList<ProjectRole> allRoles, IReadOnlyDictionary<Guid, Guid> team, string tenantCurrency)
     {
-        var card = new ProjectRateCard(allRoles, plan.RoleRates.ToDictionary(rate => rate.RoleId, rate => rate.HourlyRate));
-        return new LoadedProjectRates(
-            new ProjectMemberRates(card, team, plan.Currency, tenantCurrency), plan.Currency, plan.BillingMode, plan.CutDay);
+        var card = new ProjectRateCard(
+            allRoles, plan.RoleRates.ToDictionary(rate => rate.RoleId, rate => rate.HourlyRate), plan.Currency, tenantCurrency);
+        return new LoadedProjectRates(new ProjectMemberRates(card, team), plan.Currency, plan.BillingMode, plan.CutDay);
     }
 }
 
