@@ -294,7 +294,8 @@ internal static class ProjectsQuotationSeed
         Guid quotationId,
         ProjectBillingMode mode,
         ProjectMilestoneTrigger closingTrigger = ProjectMilestoneTrigger.Date,
-        bool advanceRequired = false)
+        bool advanceRequired = false,
+        IReadOnlyList<ProjectRoleRate>? rates = null)
     {
         var fixedMode = mode == ProjectBillingMode.Fixed;
         var trapMilestones = new[] { AdvanceMilestone, DiscoveryDeliveryMilestone, ClosingMilestone }
@@ -306,7 +307,7 @@ internal static class ProjectsQuotationSeed
             null,
             null,
             mode,
-            [],
+            rates ?? [],
             [],
             new ProjectSupport(0, null, null),
             trapMilestones,
@@ -358,13 +359,14 @@ internal static class ProjectsQuotationSeed
         QepApiFactory factory,
         ProjectBillingMode mode,
         ProjectMilestoneTrigger closingTrigger = ProjectMilestoneTrigger.Date,
-        bool advanceRequired = false)
+        bool advanceRequired = false,
+        IReadOnlyList<ProjectRoleRate>? rates = null)
     {
         var members = await SeedMembersAsync(factory);
         var lead = CreateLeadClient(factory, members);
         var customerId = await CreateCustomerAsync(lead);
         var quotation = await CreateQuotationWithPlanAsync(factory, lead, members, customerId);
-        await ApproveWithBillingAsync(factory, quotation.Id, mode, closingTrigger, advanceRequired);
+        await ApproveWithBillingAsync(factory, quotation.Id, mode, closingTrigger, advanceRequired, rates);
         return new Setup(members, lead, customerId, quotation);
     }
 

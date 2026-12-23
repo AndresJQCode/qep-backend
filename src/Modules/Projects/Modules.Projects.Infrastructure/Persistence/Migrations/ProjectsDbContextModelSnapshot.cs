@@ -242,6 +242,35 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                     b.ToTable("project_advance_waivers", "projects");
                 });
 
+            modelBuilder.Entity("Modules.Projects.Domain.ProjectBillingSettings", b =>
+                {
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("ProjectId")
+                        .HasName("PK_project_billing_settings");
+
+                    b.ToTable("project_billing_settings", "projects");
+                });
+
             modelBuilder.Entity("Modules.Projects.Domain.ProjectCharge", b =>
                 {
                     b.Property<Guid>("Id")
@@ -626,6 +655,30 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                     b.ToTable("project_story_activities", "projects");
                 });
 
+            modelBuilder.Entity("Modules.Projects.Domain.ProjectTeamMember", b =>
+                {
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_id");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<Guid>("RoleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("role_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("ProjectId", "MemberId")
+                        .HasName("PK_project_team_members");
+
+                    b.ToTable("project_team_members", "projects");
+                });
+
             modelBuilder.Entity("Modules.Projects.Domain.ScopeTemplate", b =>
                 {
                     b.Property<Guid>("Id")
@@ -918,6 +971,15 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Modules.Projects.Domain.ProjectBillingSettings", b =>
+                {
+                    b.HasOne("Modules.Projects.Domain.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Modules.Projects.Domain.ProjectCharge", b =>
                 {
                     b.HasOne("Modules.Projects.Domain.Project", null)
@@ -956,6 +1018,15 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("StoryId")
                         .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Projects.Domain.ProjectTeamMember", b =>
+                {
+                    b.HasOne("Modules.Projects.Domain.ProjectBillingSettings", null)
+                        .WithMany("Team")
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 
@@ -1021,6 +1092,11 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                     b.Navigation("Epics");
 
                     b.Navigation("Stories");
+                });
+
+            modelBuilder.Entity("Modules.Projects.Domain.ProjectBillingSettings", b =>
+                {
+                    b.Navigation("Team");
                 });
 
             modelBuilder.Entity("Modules.Projects.Domain.ProjectStory", b =>

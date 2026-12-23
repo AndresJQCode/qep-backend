@@ -396,6 +396,16 @@ internal sealed class FakeTimeEntryRepository : ITimeEntryRepository
         return Task.FromResult(sums);
     }
 
+    public Task<IReadOnlyList<Guid>> ListMemberIdsByProjectAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<Guid> members = Stored
+            .Where(entry => entry.TenantId == tenantId && entry.ProjectId == projectId)
+            .Select(entry => entry.MemberId)
+            .Distinct()
+            .ToList();
+        return Task.FromResult(members);
+    }
+
     public void Add(TimeEntry entry)
     {
         Added.Add(entry);
@@ -485,7 +495,7 @@ internal static class TestBoardComposer
     // Una cotización aprobada siempre tiene su plan: el tablero lo lee. Por defecto, uno Fixed sin hitos ni exigencia, que no bloquea nada.
     private static readonly FakeProjectsBillingPlanSource NoAdvancePlans = new()
     {
-        DefaultPlan = new ProjectsBillingPlan(ProjectBillingMode.Fixed, "USD", false, [], null),
+        DefaultPlan = new ProjectsBillingPlan(ProjectBillingMode.Fixed, "USD", false, [], null, []),
     };
 }
 
@@ -612,6 +622,29 @@ internal sealed class FakeProjectAdvanceWaiverRepository : IProjectAdvanceWaiver
     }
 
     public void Add(ProjectAdvanceWaiver waiver) => Stored.Add(waiver);
+}
+
+/// <summary>Los ajustes de cobro en memoria (spec 2026-12-22, tarjeta 645). Con <c>Stored</c> el handler los encuentra y los cambia como la
+/// base seguiría el agregado con seguimiento; <c>Added</c> son los que un caso de uso crea. La carrera y el token de versión son de la base y
+/// se prueban contra Postgres (<c>ProjectTeamPersistenceTests</c>).</summary>
+internal sealed class FakeProjectBillingSettingsRepository : IProjectBillingSettingsRepository
+{
+    public List<ProjectBillingSettings> Stored { get; } = [];
+
+    public List<ProjectBillingSettings> Added { get; } = [];
+
+    public Task<ProjectBillingSettings?> FindAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
+        Task.FromResult(Stored.FirstOrDefault(settings => settings.TenantId == tenantId && settings.ProjectId == projectId));
+
+    public Task<long> FindVersionAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
+        Task.FromResult(
+            Stored.FirstOrDefault(settings => settings.TenantId == tenantId && settings.ProjectId == projectId)?.Version ?? 0L);
+
+    public void Add(ProjectBillingSettings settings)
+    {
+        Added.Add(settings);
+        Stored.Add(settings);
+    }
 }
 
 /// <summary>La lectura del anticipo armada con los dobles de borde (el plan, los cobros y las exigencias quitadas): lo que las pruebas

@@ -90,6 +90,10 @@ public sealed class ProjectsTenantDataPurgerTests
         // Una exigencia del anticipo quitada (tarjeta 638): la tabla nueva también llega con filas.
         scope.ServiceProvider.GetRequiredService<IProjectAdvanceWaiverRepository>().Add(
             ProjectAdvanceWaiver.Create(Guid.Parse(tenantId), project.Id, "El cliente paga contra la primera entrega", DateTimeOffset.UtcNow));
+        // Los ajustes de cobro con su equipo (tarjeta 645): las dos tablas nuevas también llegan con filas.
+        var settings = ProjectBillingSettings.Create(Guid.Parse(tenantId), project.Id, DateTimeOffset.UtcNow);
+        settings.ReplaceTeam([new ProjectTeamAssignment(actor, developer)], DateTimeOffset.UtcNow);
+        scope.ServiceProvider.GetRequiredService<IProjectBillingSettingsRepository>().Add(settings);
         await unitOfWork.SaveChangesAsync(Ct);
         await transaction.CommitAsync(Ct);
     }
@@ -109,7 +113,7 @@ public sealed class ProjectsTenantDataPurgerTests
         using var scope = factory.Services.CreateScope();
         var purger = scope.ServiceProvider.GetServices<ITenantDataPurger>().Single(candidate => candidate.Source == "projects");
         Assert.Equal(
-            ["projects.project_advance_waivers", "projects.project_charge_number_counters", "projects.project_charges", "projects.project_epics", "projects.project_stories", "projects.project_story_activities", "projects.project_story_criteria", "projects.project_story_timers", "projects.project_time_entries", "projects.projects", "projects.roles", "projects.scope_templates", "projects.service_types"],
+            ["projects.project_advance_waivers", "projects.project_billing_settings", "projects.project_charge_number_counters", "projects.project_charges", "projects.project_epics", "projects.project_stories", "projects.project_story_activities", "projects.project_story_criteria", "projects.project_story_timers", "projects.project_team_members", "projects.project_time_entries", "projects.projects", "projects.roles", "projects.scope_templates", "projects.service_types"],
             purger.Tables.Select(table => $"{table.Schema}.{table.Table}").Order());
         var witnessBefore = await TenantDataPurgerRows.OfAsync(connectionString, purger, witness);
         var before = await TenantDataPurgerRows.OfAsync(connectionString, purger, tenant);

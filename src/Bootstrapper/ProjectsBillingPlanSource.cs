@@ -17,7 +17,8 @@ namespace Bootstrapper;
 ///
 /// <b>No calcula montos.</b> Los hitos y el soporte salen de <c>ProjectApproval</c>, que <c>Quotation.ApproveProject</c> congeló al aprobar;
 /// nunca de <c>ProjectPricing.Milestones</c> ni de <c>ProjectMilestoneAllocation.Allocate</c>, que no garantizan lo congelado. De
-/// <c>ProjectPricing</c> sólo sale la forma de cobro y si se exige el anticipo (tarjeta 638), que la aprobación no guarda. No carga las
+/// <c>ProjectPricing</c> sólo sale la forma de cobro, si se exige el anticipo (tarjeta 638) y las tarifas por rol que el líder congeló (tarjeta 645),
+/// que la aprobación no guarda. No carga las
 /// líneas ni las partes de la cotización.
 /// </summary>
 internal sealed class ProjectsBillingPlanSource(QuotationsDbContext quotations) : IProjectsBillingPlanSource
@@ -71,7 +72,9 @@ internal sealed class ProjectsBillingPlanSource(QuotationsDbContext quotations) 
             row.Currency,
             pricing.AdvanceRequired,
             approval.Milestones.Select(MilestoneOf).ToList(),
-            approval.Support is null ? null : AmountsOf(approval.Support.Base, approval.Support.TaxableBase, approval.Support.ExemptBase, approval.Support.TaxAmount));
+            approval.Support is null ? null : AmountsOf(approval.Support.Base, approval.Support.TaxableBase, approval.Support.ExemptBase, approval.Support.TaxAmount),
+            // Una tarifa congelada por rol para todo el alcance (tarjeta 645): ya viene en pricing, que esta consulta ya carga.
+            pricing.Rates.Select(rate => new ProjectsQuotedRate(rate.RoleId, rate.HourlyRate)).ToList());
     }
 
     // Por nombre, nunca por número. Un valor nuevo en el enum de Quotations cae en el último brazo y lanza en ejecución (no en compilación): hay que traducirlo aquí.

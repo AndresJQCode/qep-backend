@@ -17,12 +17,14 @@ public sealed class ProjectBillingHandlerTests
     private readonly FakeProjectsBillingPlanSource _plans = new();
     private readonly FakeProjectChargeRepository _charges = new();
     private readonly FakeProjectsMemberDirectory _members = new();
+    private readonly FakeProjectBillingSettingsRepository _settings = new();
 
     private GetProjectBillingHandler Handler(
         Guid tenant, FakeTenantModules? modules = null, DateTimeOffset? now = null, params string[] permissions) => new(
         new FakeExecutionContext(tenant, permissions),
         modules ?? new FakeTenantModules(),
         _projects,
+        _settings,
         new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP")),
         new ProjectChargeComposer(_charges, _members),
         new FakeTenantClock(now ?? new DateTimeOffset(2026, 12, 22, 15, 0, 0, TimeSpan.Zero)));
@@ -172,7 +174,27 @@ public sealed class ProjectBillingHandlerTests
         Assert.Equal(12500000m, billing.Totals.Pending);
         // Con todo pendiente, la raíz ofrece marcar o anular un hito y marcar el soporte (tarjeta 633, D-6).
         Assert.Equal(["ChargeMilestone", "VoidMilestone", "ChargeSupport"], billing.AllowedActions);
+        // Sin fila de ajustes de cobro la versión es 0, la convención IfMatchZero.
         Assert.Equal(0, billing.Version);
+    }
+
+    [Fact]
+    public async Task TheVersionIsTheOneOfTheBillingSettings()
+    {
+        var project = BlankProject();
+        var settings = ProjectBillingSettings.Create(Tenant, project.Id, DateTimeOffset.UtcNow);
+        for (var change = 1; change <= 3; change++)
+        {
+            // Cada guardado que cambia el equipo sube la versión una vez.
+            settings.ReplaceTeam([new ProjectTeamAssignment(MemberId, Guid.CreateVersion7())], DateTimeOffset.UtcNow);
+        }
+
+        _settings.Stored.Add(settings);
+
+        var billing = await BillingOfAsync(project);
+
+        Assert.Equal(3, settings.Version);
+        Assert.Equal(3L, billing.Version);
     }
 
     [Fact]
@@ -204,7 +226,8 @@ public sealed class ProjectBillingHandlerTests
             "USD",
             false,
             [new ProjectsBillingMilestone(AdvanceId, "Hito", trigger, null, null, null, AdvanceAmounts)],
-            null);
+            null,
+            []);
 
         var billing = await BillingOfAsync(ProjectFromQuotation());
 
@@ -222,7 +245,8 @@ public sealed class ProjectBillingHandlerTests
                 new ProjectsBillingMilestone(
                     AdvanceId, "Anticipo", ProjectMilestoneTrigger.Approval, null, null, 20m, new ProjectsBillingAmounts(2000000m, 2000000m, 0m, 380000m)),
             ],
-            null);
+            null,
+            []);
 
         var billing = await BillingOfAsync(ProjectFromQuotation());
 
@@ -257,7 +281,8 @@ public sealed class ProjectBillingHandlerTests
                     MobilePhase, "App móvil", ProjectMilestoneTrigger.PhaseDelivery, MobilePhase, null, null,
                     new ProjectsBillingAmounts(2000000m, 2000000m, 0m, 380000m)),
             ],
-            new ProjectsBillingAmounts(500000m, 500000m, 0m, 95000m));
+            new ProjectsBillingAmounts(500000m, 500000m, 0m, 95000m),
+            []);
 
     private ProjectCharge Marked(Project project, long number, Guid? milestoneId, ProjectsBillingAmounts amounts, string concept = "Anticipo")
     {
