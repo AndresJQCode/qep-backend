@@ -40,18 +40,25 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   tarjeta 647). `project_time_entries.charge_id` es el reclamo; el FK a `project_charges` es `ON DELETE SET NULL` porque el purgador de la empresa
   borra los cobros antes que los registros y un `Restrict` lo trabaría. `CK_project_time_entries_claim` impide un registro no facturable con cobro.
   El estado (`Unbilled`, `InDraft`, `Billed`, `NonBillable`) lo decide `TimeEntryBilling.StateOf` en memoria y el filtro `state` de
-  `TimeEntryRepository.ListByProjectAsync` en SQL: **dos sitios con la misma regla**; si cambias uno, cambia el otro (una prueba de integración
-  recorre los cinco estados del cobro por los dos caminos). Un cobro anulado (`Voided`) o sin cobro cuenta como `Unbilled`. La tarifa de una persona
+  `TimeEntryRepository.ListByProjectAsync` y `UnbilledRows` en SQL: **tres sitios con la misma regla**; si cambias uno, cambian los otros dos (las
+  pruebas de integración recorren los cinco estados del cobro por los tres; no comparten predicado porque proyectan filas distintas). Un cobro anulado (`Voided`) o sin cobro cuenta como `Unbilled`. La tarifa de una persona
   la arma `ProjectMemberRates` (rol del equipo, tarifa del proyecto, y la de la configuración sólo si la moneda coincide); la reutiliza el corte.
 - **El último corte es estrictamente anterior a hoy, y las horas sin cobrar se suman por moneda y por registro** (spec `2026-12-22-project-time-billing-647-648-design.md`,
   tarjeta 648). `BillingCut.LastBefore(today, cutDay)` no incluye hoy: el día de corte, el último corte es el del mes pasado, porque las horas de hoy aún no
   están cortadas; `NextOn` sí devuelve hoy. `ProjectsBillingPlan.CutDay` no lleva valor por defecto (un `null` callado sería «último día»). `GET …/billing` y
   `GET /projects/unbilled-time` usan el mismo día, o las dos pantallas darían cortes distintos. La vista no suma minutos × tarifa de un total: agrupa por
   minutos y multiplica el valor **redondeado de un registro** por el conteo (`HourValue.Of`), para que coincida con la lista de horas. `values` va por moneda
-  (nunca un solo número) y una moneda sin nada valorado no sale; lo no valorado va en `unpricedMinutes`. Lo sin cobrar es la tercera copia de la regla del
-  estado (`TimeEntryBilling`, filtro `state`, `ListUnbilledGroupsAsync`): si cambia una, cambian las tres. Un proyecto `Fixed` no entra ni en las opciones, y
+  (nunca un solo número) y una moneda sin nada valorado no sale; lo no valorado va en `unpricedMinutes`. Lo sin cobrar es el tercer sitio de la regla del
+  estado (`TimeEntryBilling`, filtro `state`, `UnbilledRows`): si cambia uno, cambian los tres. Un proyecto `Fixed` no entra ni en las opciones, y
   `oldest` y `oldestDate` son sólo de lo facturable sin cobrar. Las consultas son constantes (`ProjectMemberRatesLoader.LoadManyAsync` arma varios proyectos en
   lote): no lo llames en un bucle.
+- **Quien cobre horas debe subir la `Version` de los registros o tomar un candado común** (revisión final de la tarjeta 647). Hoy ningún código
+  escribe `charge_id`: el reclamo lo pondrá la rebanada que confirme un cobro. Si confirma o reclama registros sin subir su `Version` (concurrencia
+  optimista) ni tomar un candado que compartan `PUT`, `DELETE` y `PUT …/billable`, uno de ellos en vuelo suelta, edita o borra una hora de un cobro
+  ya confirmado, y nadie recibe el 412. Esas tres rutas dependen de la `Version` del registro (token de concurrencia): una prueba de persistencia
+  (`TwoScopesSettingTheSameEntryAsideTheSecondOneGetsTheConcurrencyConflict`) fija el comportamiento.
+- **Una vista de toda la empresa no se cae por un proyecto roto** (tarjeta 648): `ProjectBillingPlanReader.ReadManyAsync` omite al cotizado sin plan y
+  registra un `LogError` con el id del proyecto y el de su cotización; `ReadAsync` (un solo proyecto, `GET …/billing`) sigue lanzando.
 - **El anticipo no se guarda: se calcula al leer** (spec `2026-12-22-projects-advance-hold-638-design.md`, tarjeta 638). El proyecto espera el
   anticipo si la cotización lo exige (`ProjectsBillingPlan.AdvanceRequired`, del plan, **nunca copiada al proyecto**), nadie quitó la exigencia
   (`project_advance_waivers`) y algún hito `Approval` congelado no tiene un cobro `Paid` (`ProjectAdvance.IsPending`). No guardes un «esperando

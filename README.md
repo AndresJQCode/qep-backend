@@ -7631,7 +7631,7 @@ registrar a mano, editar y borrar responden el mismo 422 con el proyecto pausado
 Rebanada 7 de 8 de la entrega 2 de «Proyectos» (spec `docs/superpowers/specs/2026-12-20-projects-time-tracking-design.md`, tarjeta 569 del
 tablero). Cada persona mide con un **cronómetro** (`StoryTimer`; uno corriendo por persona) o registra a mano el tiempo que dedica a una historia
 (**registro de tiempo**, `TimeEntry`). Todo vive en `Modules.Projects`; no hay puerto, adaptador ni referencia nueva entre módulos. «Hoy» y la
-fecha local salen de `ITenantClock` (zona del tenant), nunca de la fecha de la máquina. El tiempo no tiene valor en pesos.
+fecha local salen de `ITenantClock` (zona del tenant), nunca de la fecha de la máquina. El tiempo no lleva dinero en estas rutas salvo en la vista de horas sin cobrar y en la lista de horas de quien tiene `projects.billing.manage` (ver más abajo).
 
 | Método y ruta (bajo `/api/v1/tenants/{tenantId}/projects`) | Política | Qué hace |
 | --- | --- | --- |
@@ -7643,7 +7643,7 @@ fecha local salen de `ITenantClock` (zona del tenant), nunca de la fecha de la m
 | `PUT /{id}/stories/{storyId}/time-entries/{entryId}` | `projects.time_entry.write` | Mismo cuerpo. `200` con la lista entera; sólo el autor o quien tiene `projects.manage`. `422 projects.time_entry.billed` si un cobro confirmado, facturado o pagado ya lo reclama (después de proyecto pausado, antes de la fecha) |
 | `DELETE /{id}/stories/{storyId}/time-entries/{entryId}` | `projects.time_entry.write` | `200` con la lista que queda (no `204`). Mismo `422 projects.time_entry.billed` |
 | `GET /{id}/time-entries` | `projects.read` | Tarjeta 647. Las horas del proyecto, de la fecha más nueva a la más vieja. Query `from`, `to` (inclusivas; `to` < `from` es `422` en `to`), `memberId`, `state` (`Unbilled`, `InDraft`, `Billed`, `NonBillable`; otro nombre es `422` en `state`), `page` (1) y `pageSize` (25, máx. 100; se normalizan, no se rechazan). `200` `{items, total, page, pageSize, currency}`; cada ítem `{id, storyId, storyKey, storyTitle, memberId, memberName, date, minutes, note, outOfScope, state, chargeId, value}`. `chargeId` sólo con `InDraft` y `Billed`. `value` y `currency` sólo con `projects.billing.manage` (si no, `null`); `value` también es `null` si la persona no tiene rol en el equipo o su tarifa de la configuración no es comparable con la moneda del proyecto |
-| `PUT /{id}/time-entries/billable` | `projects.billing.manage` | Cuerpo `{entryIds (1 a 500), billable}`. `204` sin cuerpo. Todo o nada: un id que no es del proyecto es `404 projects.time_entry.not_found` (antes que cualquier `422`), uno ya cobrado es `422 projects.time_entry.billed` y no cambia ninguno. Funciona con el proyecto pausado. Apartar un registro que está en un cobro borrador lo suelta del cobro. Una auditoría `projects.time_entry.updated` (`billable`) por registro que cambió |
+| `PUT /{id}/time-entries/billable` | `projects.billing.manage` | Cuerpo `{entryIds (1 a 500), billable}`. `204` sin cuerpo. Todo o nada: un id que no es del proyecto es `404 projects.time_entry.not_found` (antes que cualquier `422`), uno ya cobrado es `422 projects.time_entry.billed` y no cambia ninguno. Funciona con el proyecto pausado. Apartar un registro que está en un cobro borrador lo suelta del cobro. Una auditoría `projects.time_entry.updated` (`billable`) por registro que cambió. Una carrera con otro cambio del mismo registro (un `PUT`, un `DELETE` u otro apartado) responde `412 concurrency.conflict` y no guarda nada |
 | `GET /unbilled-time` | `projects.billing.manage` | Tarjeta 648. Las horas sin cobrar de todos los proyectos **por lo ejecutado** (los de cotización `Fixed` no entran en nada, tampoco en las opciones), una fila por persona. Query `projectId`, `memberId` y `through` (inclusivo), todos opcionales; uno sin coincidencias, de otra empresa o de un proyecto `Fixed` da la vista vacía, no `404`. `200` `{totals, items, projectOptions, memberOptions}`: `totals` `{minutes, values[{currency, value}], unpricedMinutes, nonBillableMinutes, oldest {date, memberId, memberName, projectId, storyId, storyKey} o null}` son los de **todo el filtro**; cada fila `{memberId, memberName, projects[{id, name}], minutes, values, unpricedMinutes, oldestDate, overdue, nonBillableMinutes}`, por nombre. Sin cobrar es lo facturable sin cobro, en un borrador o con el cobro anulado; lo confirmado, facturado o pagado queda fuera. `nonBillableMinutes` va aparte y no suma en `minutes`: quien sólo tiene no facturables sale con `minutes` 0 y `oldestDate` `null`. `values` va por moneda (los proyectos pueden estar en monedas distintas) y suma cada registro ya redondeado; una moneda sólo sale si algo se valoró en ella, y lo que no se valoró (sin rol o tarifa no comparable) va en `unpricedMinutes`. `overdue`: alguna hora sin cobrar con fecha igual o anterior al último corte de su proyecto. `projectOptions` y `memberOptions` no dependen de los filtros |
 
 **Tablero.** `loggedMinutes` de cada historia es la suma real de sus registros (una sola consulta agrupada por proyecto, sin N+1) y `myRunningTimer`
@@ -7665,18 +7665,24 @@ carga el proyecto: funciona con el proyecto pausado.
 **Dueño:** editar o borrar el registro de otra persona sin `projects.manage` responde `403 projects.time_entry.not_owner` (nunca 404); uno que no es
 de esa historia, `404 projects.time_entry.not_found`. La política compuesta `projects.time_entry.write` (`work` o `manage`) deja pasar a un gestor sin
 `work`; no es un permiso y no se asigna a roles. `canEdit` es verdadero para el autor con `work` o para quien gestiona, y **falso con el proyecto
-pausado**.
+pausado** y **falso si el registro está cobrado** (un cobro confirmado, facturado o pagado lo reclama), aun para quien gestiona.
 
 **Pausa.** Arrancar, registrar, editar y borrar responden `422 projects.project.paused` (antes que `future_date`); detener funciona. **Orden de los
 errores:** 403 permiso o tenant, 422 `validation.failed`, 403 sin membresía (arrancar y registrar), 404 proyecto, historia y registro, 403
-`not_owner`, 422 `paused` y 422 `future_date` (el 422 de minutos que cambian a más de 1440 en el `PUT` sale aquí, después de `future_date`). Registrar tiempo no sube la `version` del proyecto ni pide `If-Match`. Un `412` también sale al borrar
+`not_owner`, 422 `paused`, 422 `projects.time_entry.billed` (editar o borrar un registro cobrado, tampoco con `projects.manage`) y 422 `future_date` (el 422 de minutos que cambian a más de 1440 en el `PUT` sale aquí, después de `future_date`). Registrar tiempo no sube la `version` del proyecto ni pide `If-Match`. Un `412` también sale al borrar
 la historia mientras alguien registra o arranca en ella (FK `NoAction`).
 
 **Borrar una historia** con registros **o con un cronómetro corriendo** responde `422 projects.story.has_time` (`ProjectStoryTimeProbe`, consulta
 real a las dos tablas).
 
 **Auditoría** (`IProjectsAuditPublisher`, en el mismo `SaveChanges`): `projects.timer.started`, `projects.timer.stopped`,
-`projects.time_entry.created`, `projects.time_entry.updated` (campos cambiados `date`, `minutes`, `note`) y `projects.time_entry.deleted`.
+`projects.time_entry.created`, `projects.time_entry.updated` (campos cambiados `date`, `minutes`, `note` y `billable`) y `projects.time_entry.deleted`.
+
+**Migración `AddTimeEntryBilling`** (tarjeta 647): aditiva, su `Up` sólo agrega a `projects.project_time_entries` la columna `billable` (`boolean`, no nula,
+por defecto `true`) y `charge_id` (`uuid`, anulable, sin valor por defecto), el índice parcial `IX_project_time_entries_charge` (`charge_id IS NOT NULL`),
+el CHECK `CK_project_time_entries_claim` (`billable OR charge_id IS NULL`) y la FK `ON DELETE SET NULL` a `project_charges`; el `Down` los quita. No
+reescribe ninguna fila: lo ya registrado queda facturable y sin cobro. Durante un despliegue un pod viejo inserta sin nombrar las columnas y el registro
+queda facturable, pero no ve el estado de cobro.
 
 **Migración `AddTimeTracking`:** aditiva, su `Up` sólo crea `projects.project_time_entries` y `projects.project_story_timers` con sus índices, el
 CHECK `minutes >= 1` y las FK `NoAction` a la historia; el `Down` las borra. Durante un despliegue un pod viejo muestra `loggedMinutes` 0 y no ve el

@@ -103,8 +103,9 @@ La regla vive en un solo sitio para memoria y otro para SQL (el filtro `state`);
 - Cuenta `Unbilled` e `InDraft`; `nonBillableMinutes` va aparte y no suma en `minutes`. Quien sólo tiene no facturables también sale, con `minutes` 0 y `oldestDate` `null`.
 - Sin paginar: una fila por persona. Orden por nombre.
 - `overdue`: alguna hora sin cobrar con fecha igual o anterior al último corte de **su** proyecto. El último corte es la fecha de corte más reciente estrictamente anterior a hoy (la del tenant).
-- `projectOptions` y `memberOptions` no dependen de los filtros: son los proyectos por lo ejecutado y las personas con algo que no se ha cobrado. Sin ellas, al filtrar por un proyecto el selector perdería los demás.
+- `projectOptions` y `memberOptions` no dependen de los filtros: son los proyectos por lo ejecutado y las personas con algo que no se ha cobrado. `memberOptions` incluye también a quien sólo tiene horas no facturables (sale en `items` con `minutes` 0, y sin la opción no se podría filtrar por esa persona). Sin ellas, al filtrar por un proyecto el selector perdería los demás.
 - Un `projectId` o `memberId` sin coincidencias, de otra empresa o de un proyecto por cotización da la vista vacía, no 404.
+- Un proyecto cotizado sin plan congelado es un dato roto: la vista lo omite y registra un `LogError` con el id del proyecto y el de su cotización (sin otros datos), como `ProjectAdvanceReader.ListWaitingAsync` y `ProjectDueMilestones`, en vez de caerse para toda la empresa. `GET …/billing`, que mira un solo proyecto, sigue lanzando.
 - Consultas constantes: agrupar registros por proyecto, persona, `billable` y minutos con conteo y fecha mínima; proyectos; planes en lote (`FindManyAsync`); equipos en lote; roles; nombres. Nunca una por fila.
 
 ### 2.7 Día de corte
@@ -114,7 +115,7 @@ La regla vive en un solo sitio para memoria y otro para SQL (el filtro `state`);
 ## 3. Desviaciones del contrato aprobado
 
 1. `value` de los totales y las filas de `unbilled-time` pasa a `values[] {currency, value}`: los proyectos pueden estar en monedas distintas y sumarlas da una cifra falsa.
-2. Campos de más: `unpricedMinutes` (explica por qué el valor no cubre todos los minutos), `nonBillableMinutes` en los totales (fila Total del prototipo), `oldest` como objeto (el prototipo muestra persona e historia), `projectOptions` y `memberOptions`, `currency` en la lista del proyecto.
+2. Campos de más (`memberOptions` incluye a quien sólo tiene no facturables, ver §2.6): `unpricedMinutes` (explica por qué el valor no cubre todos los minutos), `nonBillableMinutes` en los totales (fila Total del prototipo), `oldest` como objeto (el prototipo muestra persona e historia), `projectOptions` y `memberOptions`, `currency` en la lista del proyecto.
 3. `value` también es `null` si la tarifa de la configuración está en otra moneda que el proyecto. Queda abierta para el owner la decisión de la 645: si las tarifas de la configuración deben llevar moneda.
 4. `GET …/billing` responde el `cutDay` real.
 
@@ -122,7 +123,7 @@ La regla vive en un solo sitio para memoria y otro para SQL (el filtro `state`);
 
 - **706:** se quita `ThePlanCarriesTheRatesFrozenInTheQuotation` después de comprobar que `AQuotedRoleKeepsItsRateAfterTheSettingsChange` cubre lo que afirma; lo que no cubra se pasa a esa prueba.
 - **683:** `sql-entre-modulos.md` nombra `IX_invoices_tenant_project_charge` en `InvoicingOpenInvoiceCheck`; la auditoría de una factura de cobro lleva `projectChargeId`, y la de una factura de pedido sale igual que hoy. El **Cobro** ya está en el glosario. `Invoice.PendingForProjectCharge` se queda: lo usará la 677.
-- **696:** la descripción de `reports.orders.read` nombra pedidos, ventas del POS y cobros de proyecto; `projects.md` documenta que el informe de ventas lee `projects.project_charges` sin `projects.billing.manage`.
+- **696:** la descripción de `reporting.orders.read` nombra pedidos, ventas del POS y cobros de proyecto; `projects.md` documenta que el informe de ventas lee `projects.project_charges` sin `projects.billing.manage`.
 
 ## 5. Bloques
 
