@@ -25,7 +25,7 @@ public sealed class ProjectUnbilledTimeHandlerTests
     private readonly FakeProjectBillingSettingsRepository _settings = new();
     private readonly FakeProjectsBillingPlanSource _plans = new()
     {
-        DefaultPlan = new ProjectsBillingPlan(ProjectBillingMode.Executed, "COP", false, [], null, [], null),
+        DefaultPlan = new ProjectsBillingPlan(ProjectBillingMode.Executed, "COP", false, [], null, [], null, null),
     };
 
     public ProjectUnbilledTimeHandlerTests()
@@ -104,7 +104,7 @@ public sealed class ProjectUnbilledTimeHandlerTests
         var executed = StoredProject("Mantenimiento");
         var quoted = Guid.CreateVersion7();
         var fixedProject = StoredProject("Portal por cotización", quoted);
-        _plans.Plans[quoted] = new ProjectsBillingPlan(ProjectBillingMode.Fixed, "COP", false, [], null, [], null);
+        _plans.Plans[quoted] = new ProjectsBillingPlan(ProjectBillingMode.Fixed, "COP", false, [], null, [], null, null);
         Team(executed, (Walter, Developer));
         Logged(executed, Walter, 60, new DateOnly(2026, 12, 10));
         Logged(fixedProject, Walter, 600, new DateOnly(2026, 11, 1));
@@ -210,7 +210,7 @@ public sealed class ProjectUnbilledTimeHandlerTests
         var quoted = Guid.CreateVersion7();
         var project = StoredProject("Mantenimiento", quoted);
         // Hoy es 22 de diciembre y el corte es el día 15: el último corte, estrictamente anterior a hoy, es el 15 de diciembre.
-        _plans.Plans[quoted] = new ProjectsBillingPlan(ProjectBillingMode.Executed, "COP", false, [], null, [], 15);
+        _plans.Plans[quoted] = new ProjectsBillingPlan(ProjectBillingMode.Executed, "COP", false, [], null, [], 15, null);
         Team(project, (Walter, Developer));
         Logged(project, Walter, 60, new DateOnly(2026, 12, 15));
         Logged(project, Lina, 60, new DateOnly(2026, 12, 16));

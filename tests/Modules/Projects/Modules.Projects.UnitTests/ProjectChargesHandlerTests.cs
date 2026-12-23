@@ -92,7 +92,7 @@ public sealed class ProjectChargesHandlerTests
                     new ProjectsBillingAmounts(2000000m, 2000000m, 0m, 380000m)),
             ],
             withSupport ? new ProjectsBillingAmounts(500000m, 500000m, 0m, 95000m) : null,
-            [], null);
+            [], null, null);
 
     private Project ProjectFromQuotation()
     {

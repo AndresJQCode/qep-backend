@@ -289,15 +289,19 @@ internal static class ProjectsQuotationSeed
     /// <see cref="ApproveAsync"/> no cambia. <paramref name="closingTrigger"/> (tarjeta 633) es el disparador de «Cierre»: por defecto la fecha
     /// 2027-03-31 de la 631; con <see cref="ProjectMilestoneTrigger.Closing"/> el hito no lleva fecha.
     /// </summary>
-    public static async Task ApproveWithBillingAsync(
+    public static async Task<Guid> ApproveWithBillingAsync(
         QepApiFactory factory,
         Guid quotationId,
         ProjectBillingMode mode,
         ProjectMilestoneTrigger closingTrigger = ProjectMilestoneTrigger.Date,
         bool advanceRequired = false,
         IReadOnlyList<ProjectRoleRate>? rates = null,
-        int? cutDay = null)
+        int? cutDay = null,
+        string currency = "USD",
+        bool chargesVat = true)
     {
+        var company = await ProjectsApiHarness.SeedCompanyAsync(
+            factory, Guid.Parse(TenantId), chargesVat, accountCurrencies: [currency]);
         var fixedMode = mode == ProjectBillingMode.Fixed;
         var trapMilestones = new[] { AdvanceMilestone, DiscoveryDeliveryMilestone, ClosingMilestone }
             .Select(id => new ProjectMilestone(
@@ -348,11 +352,14 @@ internal static class ProjectsQuotationSeed
         var updated = await ExecuteAsync(factory, context => context.Database.ExecuteSqlAsync(
             $"""
             UPDATE quotations.quotations
-            SET status = 'Approved', currency = 'USD', project_plan_pricing = {pricingJson}::jsonb, project_approval = {approvalJson}::jsonb
+            SET status = 'Approved', currency = {currency}, project_plan_pricing = {pricingJson}::jsonb, project_approval = {approvalJson}::jsonb,
+                billing_company_id = {company}, billing_bank_name = 'Bancolombia', billing_account_number = {"100-" + currency},
+                billing_account_currency = {currency}, billing_company_country = 'CO', billing_company_charges_vat = {chargesVat}
             WHERE id = {quotationId}
             """,
             TestContext.Current.CancellationToken));
         Assert.Equal(1, updated);
+        return company;
     }
 
     /// <summary>Como <see cref="SetUpApprovedAsync"/>, pero con la aprobación de <see cref="ApproveWithBillingAsync"/>.</summary>

@@ -28,7 +28,7 @@ internal sealed class ProjectsBillingPlanSource(QuotationsDbContext quotations) 
         var id = new QuotationId(quotationId);
         var row = await quotations.Quotations.AsNoTracking()
             .Where(quotation => quotation.TenantId == tenantId && quotation.Id == id && quotation.DeletedAt == null)
-            .Select(quotation => new Row(quotation.Id, quotation.Currency, quotation.ProjectPricing, quotation.ProjectApproval))
+            .Select(quotation => new Row(quotation.Id, quotation.Currency, quotation.ProjectPricing, quotation.ProjectApproval, quotation.BillingAccount))
             .SingleOrDefaultAsync(cancellationToken);
         return row is null ? null : PlanOf(row);
     }
@@ -45,7 +45,7 @@ internal sealed class ProjectsBillingPlanSource(QuotationsDbContext quotations) 
 
         var rows = await quotations.Quotations.AsNoTracking()
             .Where(quotation => quotation.TenantId == tenantId && ids.Contains(quotation.Id) && quotation.DeletedAt == null)
-            .Select(quotation => new Row(quotation.Id, quotation.Currency, quotation.ProjectPricing, quotation.ProjectApproval))
+            .Select(quotation => new Row(quotation.Id, quotation.Currency, quotation.ProjectPricing, quotation.ProjectApproval, quotation.BillingAccount))
             .ToListAsync(cancellationToken);
         var plans = new Dictionary<Guid, ProjectsBillingPlan>();
         foreach (var row in rows)
@@ -75,8 +75,15 @@ internal sealed class ProjectsBillingPlanSource(QuotationsDbContext quotations) 
             approval.Support is null ? null : AmountsOf(approval.Support.Base, approval.Support.TaxableBase, approval.Support.ExemptBase, approval.Support.TaxAmount),
             // Una tarifa congelada por rol para todo el alcance (tarjeta 645): ya viene en pricing, que esta consulta ya carga.
             pricing.Rates.Select(rate => new ProjectsQuotedRate(rate.RoleId, rate.HourlyRate)).ToList(),
-            pricing.CutDay);
+            pricing.CutDay,
+            IssuerOf(row.Account));
     }
+
+    private static ProjectsBillingIssuer? IssuerOf(QuotationBillingAccount? account) =>
+        account is null
+            ? null
+            : new ProjectsBillingIssuer(
+                account.CompanyId, account.BankName, account.AccountNumber, account.Currency, account.Country, account.ChargesVat);
 
     // Por nombre, nunca por número. Un valor nuevo en el enum de Quotations cae en el último brazo y lanza en ejecución (no en compilación): hay que traducirlo aquí.
     private static ProjectsBillingMode ModeOf(QuotationsBillingMode mode) => mode switch
@@ -109,5 +116,6 @@ internal sealed class ProjectsBillingPlanSource(QuotationsDbContext quotations) 
     private static ProjectsBillingAmounts AmountsOf(decimal amount, decimal taxableBase, decimal exemptBase, decimal taxAmount) =>
         new(amount, taxableBase, exemptBase, taxAmount);
 
-    private sealed record Row(QuotationId Id, string Currency, ProjectPricing? Pricing, ProjectApproval? Approval);
+    private sealed record Row(
+        QuotationId Id, string Currency, ProjectPricing? Pricing, ProjectApproval? Approval, QuotationBillingAccount? Account);
 }

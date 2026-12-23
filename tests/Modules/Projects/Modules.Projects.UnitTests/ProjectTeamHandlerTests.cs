@@ -50,7 +50,7 @@ public sealed class ProjectTeamHandlerTests
     private Project QuotedProject()
     {
         _plans.Plans[QuotationId] = new ProjectsBillingPlan(
-            ProjectBillingMode.Fixed, "COP", false, [], null, [new ProjectsQuotedRate(Developer, 95_000m)], null);
+            ProjectBillingMode.Fixed, "COP", false, [], null, [new ProjectsQuotedRate(Developer, 95_000m)], null, null);
         var project = Project.CreateFromQuotation(
             Tenant,
             "Portal de pacientes",
@@ -139,7 +139,7 @@ public sealed class ProjectTeamHandlerTests
             Tenant, support, "Soporte", RoleRates.Of(("COP", 60_000m), ("USD", 35m)), "COP", false, 3, Now));
         var project = QuotedProject();
         _plans.Plans[QuotationId] = new ProjectsBillingPlan(
-            ProjectBillingMode.Fixed, "USD", false, [], null, [new ProjectsQuotedRate(Developer, 28m)], null);
+            ProjectBillingMode.Fixed, "USD", false, [], null, [new ProjectsQuotedRate(Developer, 28m)], null, null);
         StoredTeam(project, (Lina, Developer), (Walter, Designer), (Ada, support));
 
         var team = await ReadAsync(project, ProjectsPermissions.Read, ProjectsPermissions.BillingManage);
