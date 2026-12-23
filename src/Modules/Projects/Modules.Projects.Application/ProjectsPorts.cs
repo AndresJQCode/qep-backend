@@ -176,6 +176,11 @@ public interface ITimeEntryRepository
     /// registro y no cuenta. Es el «quién trabajó» del equipo, no la suma de nadie.</summary>
     Task<IReadOnlyList<Guid>> ListMemberIdsByProjectAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
 
+    /// <summary>Una sola consulta (tarjeta 647): el estado de cada cobro que reclama un registro, por id. Un id que no existe en el tenant no viene
+    /// en el diccionario. El estado de cobro de un registro se deriva de éste (<see cref="TimeEntryBilling"/>); nunca se guarda en el registro.</summary>
+    Task<IReadOnlyDictionary<Guid, ProjectChargeStatus>> FindChargeStatusesAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> chargeIds, CancellationToken cancellationToken);
+
     void Add(TimeEntry entry);
 
     void Remove(TimeEntry entry);

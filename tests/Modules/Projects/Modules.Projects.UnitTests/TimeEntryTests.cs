@@ -87,20 +87,20 @@ public sealed class TimeEntryTests
         var project = Create();
         var entry = project.LogTime(Hu1(project), Walter, new TimeEntryValues(new DateOnly(2026, 12, 19), 90, "Taller"), Today, Now);
 
-        var changed = project.EditTimeEntry(entry, new TimeEntryValues(new DateOnly(2026, 12, 19), 120, "Taller largo"), Today, Now.AddHours(1));
+        var changed = project.EditTimeEntry(entry, new TimeEntryValues(new DateOnly(2026, 12, 19), 120, "Taller largo"), Today, Now.AddHours(1), null);
 
         Assert.Equal([TimeEntryField.Minutes, TimeEntryField.Note], changed);
         Assert.Equal(2, entry.Version);
         Assert.Equal(Now.AddHours(1), entry.UpdatedAt);
         Assert.Equal(120, entry.Minutes);
 
-        var same = project.EditTimeEntry(entry, new TimeEntryValues(new DateOnly(2026, 12, 19), 120, "Taller largo"), Today, Now.AddHours(2));
+        var same = project.EditTimeEntry(entry, new TimeEntryValues(new DateOnly(2026, 12, 19), 120, "Taller largo"), Today, Now.AddHours(2), null);
         Assert.Empty(same);
         Assert.Equal(2, entry.Version);
         Assert.Equal(Now.AddHours(1), entry.UpdatedAt);
 
         var error = Assert.Throws<ProjectsDomainException>(
-            () => project.EditTimeEntry(entry, new TimeEntryValues(new DateOnly(2026, 12, 21), 120, "Taller largo"), Today, Now.AddHours(3)));
+            () => project.EditTimeEntry(entry, new TimeEntryValues(new DateOnly(2026, 12, 21), 120, "Taller largo"), Today, Now.AddHours(3), null));
         Assert.Equal("projects.time_entry.future_date", error.Code);
         Assert.Equal(new DateOnly(2026, 12, 19), entry.Date);
         Assert.Equal(2, entry.Version);
@@ -118,7 +118,7 @@ public sealed class TimeEntryTests
         var project = Create();
         var entry = LongTimerEntry(project);
 
-        var changed = project.EditTimeEntry(entry, new TimeEntryValues(Today, 1500, "Taller largo"), Today, Now.AddDays(2));
+        var changed = project.EditTimeEntry(entry, new TimeEntryValues(Today, 1500, "Taller largo"), Today, Now.AddDays(2), null);
 
         Assert.Equal([TimeEntryField.Note], changed);
         Assert.Equal(1500, entry.Minutes);
@@ -138,7 +138,7 @@ public sealed class TimeEntryTests
         var before = entry.Minutes;
 
         var error = Assert.Throws<ProjectsDomainException>(
-            () => project.EditTimeEntry(entry, new TimeEntryValues(Today, minutes, null), Today, Now.AddDays(2)));
+            () => project.EditTimeEntry(entry, new TimeEntryValues(Today, minutes, null), Today, Now.AddDays(2), null));
 
         Assert.Equal("validation.failed", error.Code);
         Assert.Equal(["Registra entre 1 y 1440 minutos."], error.FieldErrors["Minutes"]);
@@ -152,7 +152,7 @@ public sealed class TimeEntryTests
         var project = Create();
         var entry = LongTimerEntry(project);
 
-        var changed = project.EditTimeEntry(entry, new TimeEntryValues(Today, 1440, null), Today, Now.AddDays(2));
+        var changed = project.EditTimeEntry(entry, new TimeEntryValues(Today, 1440, null), Today, Now.AddDays(2), null);
 
         Assert.Equal([TimeEntryField.Minutes], changed);
         Assert.Equal(1440, entry.Minutes);
@@ -168,8 +168,8 @@ public sealed class TimeEntryTests
         var log = Assert.Throws<ProjectsDomainException>(
             () => project.LogTime(Hu1(project), Walter, new TimeEntryValues(new DateOnly(2026, 12, 21), 30, null), Today, Now));
         var edit = Assert.Throws<ProjectsDomainException>(
-            () => project.EditTimeEntry(entry, new TimeEntryValues(new DateOnly(2026, 12, 21), 30, null), Today, Now));
-        var remove = Assert.Throws<ProjectsDomainException>(() => project.RemoveTimeEntry(entry));
+            () => project.EditTimeEntry(entry, new TimeEntryValues(new DateOnly(2026, 12, 21), 30, null), Today, Now, null));
+        var remove = Assert.Throws<ProjectsDomainException>(() => project.RemoveTimeEntry(entry, null));
 
         Assert.Equal("projects.project.paused", log.Code);
         Assert.Equal("projects.project.paused", edit.Code);
@@ -185,7 +185,7 @@ public sealed class TimeEntryTests
         var other = Create("Otro proyecto");
         var foreign = other.LogTime(Hu1(other), Walter, new TimeEntryValues(Today, 30, null), Today, Now);
 
-        Assert.Throws<InvalidOperationException>(() => project.EditTimeEntry(foreign, new TimeEntryValues(Today, 45, null), Today, Now));
-        Assert.Throws<InvalidOperationException>(() => project.RemoveTimeEntry(foreign));
+        Assert.Throws<InvalidOperationException>(() => project.EditTimeEntry(foreign, new TimeEntryValues(Today, 45, null), Today, Now, null));
+        Assert.Throws<InvalidOperationException>(() => project.RemoveTimeEntry(foreign, null));
     }
 }

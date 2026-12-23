@@ -64,6 +64,14 @@ public sealed class TimeEntry
 
     public TimeEntrySource Source { get; private set; }
 
+    /// <summary>Si las horas se le cobran al cliente (tarjeta 647). Nace en <c>true</c>; apartarlas (<see cref="Project.SetTimeEntryBillable"/>) es
+    /// un cambio del registro, no un estado aparte. El estado de cobro que ve la pantalla se deriva con <see cref="TimeEntryBilling.StateOf"/>.</summary>
+    public bool Billable { get; private set; }
+
+    /// <summary>El cobro que reclama este registro (tarjeta 647), o <c>null</c>. A lo sumo uno, y sólo si es facturable: la base lo exige
+    /// (<c>CK_project_time_entries_claim</c>). Lo escribe la rebanada de cobrar; esta rama sólo lo lee y lo suelta al apartar el registro.</summary>
+    public Guid? ChargeId { get; private set; }
+
     /// <summary>Token de concurrencia: nace en 1 y sube una vez por edición con cambios.</summary>
     public long Version { get; private set; }
 
@@ -88,6 +96,7 @@ public sealed class TimeEntry
             Minutes = RequireMinutes(values.Minutes),
             Note = NormalizeNote(values.Note),
             Source = TimeEntrySource.Manual,
+            Billable = true,
             Version = 1,
             CreatedAt = now,
             UpdatedAt = now,
@@ -111,6 +120,7 @@ public sealed class TimeEntry
             Minutes = minutes,
             Note = null,
             Source = TimeEntrySource.Timer,
+            Billable = true,
             Version = 1,
             CreatedAt = now,
             UpdatedAt = now,
@@ -155,6 +165,27 @@ public sealed class TimeEntry
         Version++;
         UpdatedAt = now;
         return changed;
+    }
+
+    /// <summary>Aparta el registro del cobro (<c>false</c>) o lo vuelve a poner (<c>true</c>). Devuelve si cambió algo; lo mismo que ya tiene no toca
+    /// nada. Apartarlo suelta el cobro que lo reclamaba (<see cref="ChargeId"/> a <c>null</c>): la base no admite un no facturable con cobro. Que el
+    /// cobro ya no se pueda soltar (cobrado) lo decide <see cref="Project.SetTimeEntryBillable"/> antes de llegar acá.</summary>
+    internal bool SetBillable(bool billable, DateTimeOffset now)
+    {
+        if (Billable == billable)
+        {
+            return false;
+        }
+
+        Billable = billable;
+        if (!billable)
+        {
+            ChargeId = null;
+        }
+
+        Version++;
+        UpdatedAt = now;
+        return true;
     }
 
     private static void EnsureNotFuture(DateOnly date, DateOnly today)

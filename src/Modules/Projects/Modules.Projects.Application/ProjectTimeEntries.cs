@@ -199,10 +199,11 @@ public sealed class UpdateTimeEntryHandler(
         var (project, story, entry) = await TimeEntryAccess.LoadAsync(
             executionContext, projects, timeEntries, caller, command.TenantId, command.ProjectId, command.StoryId, command.EntryId, cancellationToken);
         var calendar = await tenantClock.GetAsync(command.TenantId, cancellationToken);
+        var chargeStatus = await TimeEntryAccess.ChargeStatusOfAsync(timeEntries, command.TenantId, entry, cancellationToken);
 
         var request = command.Request;
         var changed = project.EditTimeEntry(
-            entry, new TimeEntryValues(request.Date!.Value, request.Minutes!.Value, request.Note), calendar.Today, calendar.UtcNow);
+            entry, new TimeEntryValues(request.Date!.Value, request.Minutes!.Value, request.Note), calendar.Today, calendar.UtcNow, chargeStatus);
         if (changed.Count > 0)
         {
             auditPublisher.Publish(
@@ -247,7 +248,7 @@ public sealed class DeleteTimeEntryHandler(
         var (project, story, entry) = await TimeEntryAccess.LoadAsync(
             executionContext, projects, timeEntries, caller, command.TenantId, command.ProjectId, command.StoryId, command.EntryId, cancellationToken);
 
-        project.RemoveTimeEntry(entry);
+        project.RemoveTimeEntry(entry, await TimeEntryAccess.ChargeStatusOfAsync(timeEntries, command.TenantId, entry, cancellationToken));
         timeEntries.Remove(entry);
         auditPublisher.Publish(
             command.TenantId,
@@ -291,6 +292,20 @@ internal static class TimeEntryAccess
         }
 
         return (project, story, entry);
+    }
+
+    /// <summary>El estado del cobro que reclama el registro, o <c>null</c> si nadie lo reclama (sin consulta). Es lo que el agregado necesita para
+    /// decidir si el registro ya se cobró (<see cref="TimeEntryBilling"/>).</summary>
+    public static async Task<ProjectChargeStatus?> ChargeStatusOfAsync(
+        ITimeEntryRepository timeEntries, Guid tenantId, TimeEntry entry, CancellationToken cancellationToken)
+    {
+        if (entry.ChargeId is not { } chargeId)
+        {
+            return null;
+        }
+
+        var statuses = await timeEntries.FindChargeStatusesAsync(tenantId, [chargeId], cancellationToken);
+        return statuses.TryGetValue(chargeId, out var status) ? status : null;
     }
 
     /// <summary>La regla única de quién puede escribir un registro: su autor, o quien tiene <c>projects.manage</c>. La usan editar y borrar

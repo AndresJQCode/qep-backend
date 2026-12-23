@@ -161,6 +161,18 @@ internal sealed class TimeEntryRepository(ProjectsDbContext dbContext) : ITimeEn
             .Distinct()
             .ToListAsync(cancellationToken);
 
+    // Una sola consulta por los cobros que reclaman los registros pedidos (tarjeta 647); el estado del registro se deriva con TimeEntryBilling.
+    public async Task<IReadOnlyDictionary<Guid, ProjectChargeStatus>> FindChargeStatusesAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> chargeIds, CancellationToken cancellationToken) =>
+        chargeIds.Count == 0
+            ? new Dictionary<Guid, ProjectChargeStatus>()
+            : (await dbContext.Charges
+                .AsNoTracking()
+                .Where(charge => charge.TenantId == tenantId && chargeIds.Contains(charge.Id))
+                .Select(charge => new { charge.Id, charge.Status })
+                .ToListAsync(cancellationToken))
+            .ToDictionary(row => row.Id, row => row.Status);
+
     public void Add(TimeEntry entry) => dbContext.TimeEntries.Add(entry);
 
     public void Remove(TimeEntry entry) => dbContext.TimeEntries.Remove(entry);

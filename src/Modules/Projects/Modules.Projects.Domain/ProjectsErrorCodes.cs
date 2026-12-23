@@ -48,6 +48,10 @@ public static class ProjectsErrorCodes
     /// <summary>La fecha de un registro de tiempo es posterior a «hoy» en la zona del tenant.</summary>
     public const string TimeEntryFutureDate = "projects.time_entry.future_date";
 
+    /// <summary>422: el registro de tiempo ya lo reclama un cobro confirmado, facturado o pagado (tarjeta 647). No se edita, no se borra y no se
+    /// aparta como no facturable; tampoco con <c>projects.manage</c>.</summary>
+    public const string TimeEntryBilled = "projects.time_entry.billed";
+
     /// <summary>409: el hito o el soporte ya tiene un cobro vivo (no anulado). Lo usan Application (la comprobación bajo candado) e
     /// Infrastructure (los índices únicos parciales de la carrera).</summary>
     public const string ChargeMilestoneAlreadyCharged = "projects.charge.milestone_already_charged";

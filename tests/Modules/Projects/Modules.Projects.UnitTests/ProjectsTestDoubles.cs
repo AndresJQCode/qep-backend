@@ -406,6 +406,18 @@ internal sealed class FakeTimeEntryRepository : ITimeEntryRepository
         return Task.FromResult(members);
     }
 
+    /// <summary>El estado de cada cobro que reclama un registro, como lo daría la consulta a <c>project_charges</c>.</summary>
+    public Dictionary<Guid, ProjectChargeStatus> ChargeStatuses { get; } = [];
+
+    public Task<IReadOnlyDictionary<Guid, ProjectChargeStatus>> FindChargeStatusesAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> chargeIds, CancellationToken cancellationToken)
+    {
+        IReadOnlyDictionary<Guid, ProjectChargeStatus> found = ChargeStatuses
+            .Where(pair => chargeIds.Contains(pair.Key))
+            .ToDictionary(pair => pair.Key, pair => pair.Value);
+        return Task.FromResult(found);
+    }
+
     public void Add(TimeEntry entry)
     {
         Added.Add(entry);
