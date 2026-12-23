@@ -113,6 +113,78 @@ public sealed class ProjectPreInvoicesApiTests
         Assert.Equal(JsonValueKind.Null, preInvoice.GetProperty("billingAccount").ValueKind);
     }
 
+    private static async Task<JsonElement> GetAsync(HttpClient client, string url)
+    {
+        using var response = await SendAsync(client, HttpMethod.Get, url);
+        return await JsonOfAsync(response, HttpStatusCode.OK);
+    }
+
+    /// <summary>El proyecto por horas de <see cref="ProjectChargeDraftsApiTests"/> con la opción activa, sus tres horas y el borrador
+    /// abierto. Devuelve el id del borrador.</summary>
+    private static async Task<Guid> DraftWithThreeHoursAsync(
+        QepApiFactory factory, HttpClient client, ProjectChargeDraftsApiTests.Quoted quoted)
+    {
+        await ProjectChargeDraftsApiTests.LogThreeAsync(factory, quoted);
+        var billing = await GetAsync(client, $"{ProjectsUrl()}/{quoted.Project}/billing");
+        await EnableAsync(client, quoted.Project, billing.GetProperty("version").GetInt64());
+        using var created = await ProjectChargeDraftsApiTests.CreateDraftAsync(client, quoted.Project);
+        return (await JsonOfAsync(created, HttpStatusCode.Created)).GetProperty("charge").GetProperty("id").GetGuid();
+    }
+
+    private static Task<HttpResponseMessage> ConfirmAsync(HttpClient client, Guid projectId, Guid chargeId, long version) =>
+        SendAsync(client, HttpMethod.Post, $"{ChargeUrl(projectId, chargeId)}/confirm", ifMatch: IfMatch(version));
+
+    [Fact]
+    public async Task ConfirmingHoursGeneratesItsPreInvoice()
+    {
+        var (database, factory) = await ProjectChargeDraftsApiTests.OpenWithClockAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var quoted = await ProjectChargeDraftsApiTests.OpenQuotedAsync(factory);
+        using var ___ = quoted.Setup;
+        using var client = CreateBillingClient(factory);
+        var id = await DraftWithThreeHoursAsync(factory, client, quoted);
+        var draft = await GetAsync(client, ChargeUrl(quoted.Project, id));
+
+        using var response = await ConfirmAsync(client, quoted.Project, id, 1);
+        var confirmed = (await JsonOfAsync(response, HttpStatusCode.OK)).GetProperty("charge");
+
+        Assert.Equal(JsonValueKind.Null, draft.GetProperty("charge").GetProperty("preInvoice").ValueKind);
+        var preInvoice = confirmed.GetProperty("preInvoice");
+        Assert.Equal(1, preInvoice.GetProperty("number").GetInt64());
+        Assert.Equal("Generated", preInvoice.GetProperty("status").GetString());
+        Assert.Equal("100-COP", preInvoice.GetProperty("billingAccount").GetProperty("accountNumber").GetString());
+        Assert.Equal(287_258.34m, confirmed.GetProperty("total").GetDecimal());
+        Assert.Equal(1, await CountAuditEntriesByActionAsync(factory, Generated));
+    }
+
+    [Fact]
+    public async Task ARejectedConfirmationSpendsNoNumber()
+    {
+        var (database, factory) = await ProjectChargeDraftsApiTests.OpenWithClockAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var quoted = await ProjectChargeDraftsApiTests.OpenQuotedAsync(factory);
+        using var ___ = quoted.Setup;
+        using var client = CreateBillingClient(factory);
+        var id = await DraftWithThreeHoursAsync(factory, client, quoted);
+        var entries = (await GetAsync(client, ChargeUrl(quoted.Project, id))).GetProperty("lines").EnumerateArray()
+            .Select(line => line.GetProperty("timeEntryId").GetGuid()).ToList();
+        using var unmarked = await SendAsync(
+            client, HttpMethod.Put, $"{ChargeUrl(quoted.Project, id)}/lines", new { excludedEntryIds = entries }, ifMatch: IfMatch(1));
+        Assert.Equal(HttpStatusCode.OK, unmarked.StatusCode);
+        using var rejected = await ConfirmAsync(client, quoted.Project, id, 2);
+        Assert.Equal("projects.charge.empty", (await ProblemOfAsync(rejected)).Code);
+        using var marked = await SendAsync(
+            client, HttpMethod.Put, $"{ChargeUrl(quoted.Project, id)}/lines", new { excludedEntryIds = Array.Empty<Guid>() }, ifMatch: IfMatch(2));
+        Assert.Equal(HttpStatusCode.OK, marked.StatusCode);
+
+        using var response = await ConfirmAsync(client, quoted.Project, id, 3);
+
+        var confirmed = (await JsonOfAsync(response, HttpStatusCode.OK)).GetProperty("charge");
+        Assert.Equal(1, confirmed.GetProperty("preInvoice").GetProperty("number").GetInt64());
+    }
+
     [Fact]
     public async Task WithoutAnAcceptanceItIsNotInvoiced()
     {
