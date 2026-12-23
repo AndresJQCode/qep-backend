@@ -1,4 +1,7 @@
+using System.Collections.Concurrent;
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Infrastructure.Persistence;
@@ -164,6 +167,57 @@ public sealed class TenantOutboxPurgeTests
         Assert.Equal(2, await PurgeAsync(lease.Factory.Services, tenant));
         Assert.Equal(1, await PurgeAsync(lease.Factory.Services, tenant));
         Assert.Equal(0, await PurgeAsync(lease.Factory.Services, Guid.CreateVersion7()));
+    }
+
+    // La lectura recorre todo el outbox: con el timeout por defecto, en una tabla grande la purga fallaría siempre.
+    [Fact]
+    public async Task ItsCommandsRunWithTheirOwnTimeoutAndTheContextKeepsItsOwn()
+    {
+        var timeouts = new OutboxCommandTimeouts();
+        await using var database = await TenancyTestDatabase.StartDatabaseAsync();
+        using var factory = new QepApiFactory(
+            database.GetConnectionString(),
+            testServices: services => services.ConfigureDbContext<TenancyDbContext>(options => options.AddInterceptors(timeouts)));
+        using var client = factory.CreateClient();
+        var tenant = Guid.CreateVersion7();
+        await AddOutboxAsync(factory.Services, "projects.milestone.due.v1", $$"""{"tenantId":"{{tenant}}"}""");
+        await using var scope = factory.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
+        context.Database.SetCommandTimeout(17);
+        timeouts.Seen.Clear();
+
+        await scope.ServiceProvider.GetRequiredService<ITenantOutboxPurge>().PurgeAsync(tenant, TestContext.Current.CancellationToken);
+
+        // La lectura y el borrado.
+        Assert.Equal([300, 300], timeouts.Seen);
+        Assert.Equal(17, context.Database.GetCommandTimeout());
+    }
+
+    private sealed class OutboxCommandTimeouts : DbCommandInterceptor
+    {
+        public ConcurrentQueue<int> Seen { get; } = new();
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            Record(command);
+            return ValueTask.FromResult(result);
+        }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            Record(command);
+            return ValueTask.FromResult(result);
+        }
+
+        private void Record(DbCommand command)
+        {
+            if (command.CommandText.Contains("platform.outbox_messages AS outbox", StringComparison.Ordinal))
+            {
+                Seen.Enqueue(command.CommandTimeout);
+            }
+        }
     }
 
     private static async Task<int> PurgeAsync(IServiceProvider services, Guid tenantId)

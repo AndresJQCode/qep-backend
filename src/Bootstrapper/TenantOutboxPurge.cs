@@ -22,6 +22,9 @@ namespace Bootstrapper;
 internal sealed class TenantOutboxPurge(TenancyDbContext tenancy) : ITenantOutboxPurge
 {
     private const int BatchSize = 1000;
+
+    // La lectura recorre todo platform.outbox_messages: con el timeout por defecto, en una tabla grande la purga fallaría siempre.
+    private static readonly TimeSpan CommandTimeout = TimeSpan.FromMinutes(5);
     private const string AuditRecorded = "platform.audit.recorded.v1";
     private const string AuditProjection = "audit.projection";
 
@@ -81,16 +84,25 @@ internal sealed class TenantOutboxPurge(TenancyDbContext tenancy) : ITenantOutbo
 
     public async Task<int> PurgeAsync(Guid tenantId, CancellationToken cancellationToken)
     {
-        var tenant = tenantId.ToString("D", CultureInfo.InvariantCulture);
-        var found = await tenancy.Database.SqlQueryRaw<Guid>(FindSql, tenant).ToListAsync(cancellationToken);
-
-        foreach (var batch in found.Chunk(BatchSize))
+        var previous = tenancy.Database.GetCommandTimeout();
+        tenancy.Database.SetCommandTimeout(CommandTimeout);
+        try
         {
-            object[] parameters = [batch, .. Holds.SelectMany(hold => new[] { hold.EventName, hold.Consumer })];
-            await tenancy.Database.ExecuteSqlRawAsync(DeleteSql, parameters, cancellationToken);
-        }
+            var tenant = tenantId.ToString("D", CultureInfo.InvariantCulture);
+            var found = await tenancy.Database.SqlQueryRaw<Guid>(FindSql, tenant).ToListAsync(cancellationToken);
 
-        return found.Count;
+            foreach (var batch in found.Chunk(BatchSize))
+            {
+                object[] parameters = [batch, .. Holds.SelectMany(hold => new[] { hold.EventName, hold.Consumer })];
+                await tenancy.Database.ExecuteSqlRawAsync(DeleteSql, parameters, cancellationToken);
+            }
+
+            return found.Count;
+        }
+        finally
+        {
+            tenancy.Database.SetCommandTimeout(previous);
+        }
     }
 
     private sealed record Hold(string EventName, string Schema, string Consumer);
