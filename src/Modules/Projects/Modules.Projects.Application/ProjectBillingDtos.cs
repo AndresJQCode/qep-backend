@@ -176,9 +176,9 @@ public sealed record ProjectChargeDetailDto(
     IReadOnlyList<ProjectChargePhaseDto> Phases,
     IReadOnlyList<ProjectChargeTaxDto> Taxes);
 
-/// <summary>Una hora del cobro, ya valorada. <c>RateSource</c> viaja por nombre (<c>Quoted</c>, <c>Settings</c>); <c>Included</c> es siempre
-/// <c>true</c> hasta que la rebanada de confirmar deje desmarcarla; <c>Late</c> es una hora de un período anterior. <c>PhaseName</c> es el de la
-/// épica, o <c>null</c> sin ella.</summary>
+/// <summary>Una hora del cobro, ya valorada. <c>RateSource</c> viaja por nombre (<c>Quoted</c>, <c>Settings</c>); <c>Included</c> es <c>false</c>
+/// en la que la persona desmarcó del borrador (tarjeta 651): se muestra pero no suma; en un cobro confirmado siempre es <c>true</c>. <c>Late</c> es
+/// una hora de un período anterior. <c>PhaseName</c> es el de la épica, o <c>null</c> sin ella.</summary>
 public sealed record ProjectChargeLineDto(
     Guid TimeEntryId,
     Guid StoryId,

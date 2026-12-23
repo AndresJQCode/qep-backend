@@ -481,13 +481,8 @@ public sealed class ProjectChargeWriter(
         string[] auditFields,
         CancellationToken cancellationToken)
     {
-        var (tenantId, project, chargeId, expectedVersion) = reference;
-        var charge = await charges.FindAsync(tenantId, project.Id, chargeId, cancellationToken)
-            ?? throw ProjectsNotFound.Charge(chargeId);
-        if (charge.Version != expectedVersion)
-        {
-            throw new RequestConcurrencyException("concurrency.conflict", "The charge changed after it was loaded.");
-        }
+        var (tenantId, project, _, _) = reference;
+        var charge = await FindExpectedAsync(charges, reference, cancellationToken);
 
         var now = clock.UtcNow;
         if (change(charge, now))
@@ -505,6 +500,19 @@ public sealed class ProjectChargeWriter(
         }
 
         return await composer.ComposeOneAsync(tenantId, project, charge.Id, cancellationToken);
+    }
+
+    /// <summary>El cobro que se va a cambiar, con seguimiento: 404 si no es de ese proyecto y 412 si la versión que leyó el cliente ya no es la
+    /// suya. El mismo orden para anular, facturar, pagar y para las escrituras del borrador (<see cref="ProjectChargeDraftWriter"/>).</summary>
+    internal static async Task<ProjectCharge> FindExpectedAsync(
+        IProjectChargeRepository charges, ProjectChargeReference reference, CancellationToken cancellationToken)
+    {
+        var (tenantId, project, chargeId, expectedVersion) = reference;
+        var charge = await charges.FindAsync(tenantId, project.Id, chargeId, cancellationToken)
+            ?? throw ProjectsNotFound.Charge(chargeId);
+        return charge.Version == expectedVersion
+            ? charge
+            : throw new RequestConcurrencyException("concurrency.conflict", "The charge changed after it was loaded.");
     }
 
     private Task<ProjectCharge?> FindLatestAsync(

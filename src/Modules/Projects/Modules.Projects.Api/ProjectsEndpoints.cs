@@ -167,6 +167,17 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        // Spec 2026-12-23 (tarjeta 651): desmarcar, confirmar y borrar el borrador, con el If-Match de la versión del cobro.
+        group.MapPut("/{id:guid}/charges/{chargeId:guid}/lines", SetChargeLinesAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Accepts<SetProjectChargeLinesRequest>("application/json")
+            .Produces<ProjectChargeDetailDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
         // Spec 2026-12-22 (tarjeta 633): marcar un hito o el soporte como cobrable. Dinero: mismo permiso que el plan de cobro. Sin cuerpo y sin
         // If-Match: no crean nada del tablero y la carrera la cierran el candado del consecutivo y los índices únicos.
         group.MapPost("/{id:guid}/milestones/{milestoneId:guid}/charge", ChargeMilestoneAsync)
@@ -644,6 +655,25 @@ public static class ProjectsEndpoints
     private static async Task<IResult> GetChargeAsync(
         Guid tenantId, Guid id, Guid chargeId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(new GetProjectChargeQuery(tenantId, id, chargeId), cancellationToken));
+
+    /// <summary>Reemplaza las horas desmarcadas del borrador, con el <c>If-Match</c> de la versión del cobro (428 sin él, antes del handler), y
+    /// devuelve el detalle con 200.</summary>
+    private static async Task<IResult> SetChargeLinesAsync(
+        Guid tenantId,
+        Guid id,
+        Guid chargeId,
+        SetProjectChargeLinesRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new SetProjectChargeLinesCommand(
+                tenantId,
+                id,
+                chargeId,
+                IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, ChargeIfMatchRequired),
+                request),
+            cancellationToken));
 
     /// <summary>Marca un hito (cualquier disparador) y devuelve su cobro con 201. El <c>Location</c> es el plan de cobro (<c>GET …/billing</c>), que ya
     /// lista el cobro nuevo (D-14 de la 633).</summary>

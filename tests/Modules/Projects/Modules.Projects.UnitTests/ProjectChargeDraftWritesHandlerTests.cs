@@ -1,0 +1,178 @@
+using BuildingBlocks.Application;
+using Modules.Projects.Application;
+using Modules.Projects.Domain;
+
+namespace Modules.Projects.UnitTests;
+
+/// <summary>Las escrituras del borrador de cobro (spec 2026-12-23, tarjeta 651): el orden de los errores, qué se audita y qué pasa con la versión de
+/// cada hora. Las carreras y los montos de punta a punta se prueban contra Postgres (<c>ProjectChargeConfirmationApiTests</c>).</summary>
+public sealed class ProjectChargeDraftWritesHandlerTests
+{
+    private static readonly Guid Tenant = Guid.Parse("01900000-0000-7000-8000-000000000001");
+    private static readonly Guid Walter = Guid.Parse("01900000-0000-7000-8000-000000000a01");
+    private static readonly Guid Stranger = Guid.Parse("01900000-0000-7000-8000-000000000a03");
+    private static readonly Guid ClientId = Guid.Parse("01900000-0000-7000-8000-000000000f02");
+    private static readonly Guid QuotationId = Guid.Parse("01900000-0000-7000-8000-000000000f01");
+    private static readonly Guid Company = Guid.Parse("01900000-0000-7000-8000-000000000c11");
+    private static readonly Guid Developer = Guid.Parse("01900000-0000-7000-8000-000000000a02");
+    private static readonly DateTimeOffset Now = new(2026, 12, 23, 15, 0, 0, TimeSpan.Zero);
+    private static readonly DateOnly Today = new(2026, 12, 23);
+
+    private readonly FakeProjectRepository _projects = new();
+    private readonly FakeProjectsBillingPlanSource _plans = new();
+    private readonly FakeProjectChargeRepository _charges = new();
+    private readonly FakeProjectBillingSettingsRepository _settings = new();
+    private readonly FakeTimeEntryRepository _entries = new();
+    private readonly FakeProjectsAuditPublisher _audit = new();
+    private readonly FakeProjectsUnitOfWork _unitOfWork = new();
+    private readonly FakeProjectsCompanyLookup _companies = new();
+    private readonly FakeServiceTypeRepository _serviceTypes = new();
+    private readonly FakeCatalogLookup _catalog = new();
+    private readonly FakeProjectRoleRepository _roles = new();
+    private readonly FakeProjectsMemberDirectory _members = new();
+
+    private sealed record Services(
+        ProjectChargeDraftWriter Writer, ProjectChargeDetailComposer Detail, FakeExecutionContext Context);
+
+    private Services Build(string[] permissions)
+    {
+        var context = new FakeExecutionContext(Tenant, permissions);
+        var planReader = new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP"));
+        var reader = new ProjectChargeDraftReader(
+            _entries,
+            new ProjectMemberRatesLoader(planReader, _roles, _settings, new FakeTenantDefaultCurrency("COP")),
+            _companies,
+            _serviceTypes,
+            _catalog,
+            _projects,
+            _charges);
+        var composer = new ProjectChargeComposer(_charges, _members, reader);
+        var writer = new ProjectChargeDraftWriter(
+            new FakeClock(Now), context, _unitOfWork, _charges, _entries, _audit);
+        return new Services(
+            writer, new ProjectChargeDetailComposer(_charges, composer, reader, planReader, _settings, _companies, _members), context);
+    }
+
+    private Task<ProjectChargeDetailDto> SetLinesAsync(
+        Project project, Guid chargeId, IReadOnlyList<Guid>? excluded, long version = 1, params string[] permissions)
+    {
+        var services = Build(permissions.Length == 0 ? [ProjectsPermissions.BillingManage] : permissions);
+        var handler = new SetProjectChargeLinesHandler(
+            services.Context, new FakeTenantModules(), _projects, services.Writer, services.Detail, new SetProjectChargeLinesValidator());
+        return handler.HandleAsync(
+            new SetProjectChargeLinesCommand(Tenant, project.Id, chargeId, version, new SetProjectChargeLinesRequest(excluded)),
+            CancellationToken.None);
+    }
+
+    /// <summary>Un proyecto cotizado con una historia gravada al 19 %, Walter como «Desarrollo» a 95.000 y un borrador abierto.</summary>
+    private sealed record Ready(Project Project, ProjectCharge Draft);
+
+    private Ready Open(bool withCompany = true)
+    {
+        var type = _serviceTypes.Seed(Tenant, "Consultoría");
+        _catalog.Variants[type.Variant.VariantId] = new ProjectsVariantFacts(
+            type.Variant.ProductId, type.Variant.VariantId, "Consultoría", "SRV-001", true, true, 19, "IVA");
+        _roles.Stored.Add(ProjectRole.Create(
+            Tenant, Developer, "Desarrollo", RoleRates.Of(("COP", 95_000m)), "COP", false, 1, Now));
+        var project = Project.CreateFromQuotation(
+            Tenant, "Portal", Walter, new ProjectQuotationOrigin(QuotationId, "COT-0001", ClientId, "Verde Esencial S.A.S."),
+            new QuotedScope(
+                [new QuotedPhase(Guid.CreateVersion7(), "Descubrimiento", false, true,
+                    [new QuotedItem(Guid.CreateVersion7(), "Talleres", null, type.Id, [])])],
+                [], string.Empty, string.Empty),
+            null, Now);
+        project.PullActivity();
+        _projects.Add(project);
+        _plans.Plans[QuotationId] = new ProjectsBillingPlan(
+            ProjectBillingMode.Executed, "COP", false, [], null, [], 15,
+            new ProjectsBillingIssuer(Company, null, null, "COP", "CO", true));
+        var settings = ProjectBillingSettings.Create(Tenant, project.Id, Now);
+        settings.ReplaceTeam([new ProjectTeamAssignment(Walter, Developer)], Now);
+        _settings.Add(settings);
+        if (withCompany)
+        {
+            _companies.Stored[Company] = new ProjectsCompanyFacts(Company, "QCode S.A.S.", "CO", true, true, []);
+        }
+
+        var draft = ProjectCharge.StartDraft(
+            Tenant, project.Id, 1, "Horas trabajadas", "COP", new DateOnly(2026, 12, 16), Today, null, Now);
+        _charges.Stored.Add(draft);
+        return new Ready(project, draft);
+    }
+
+    private TimeEntry Claimed(Ready ready, int minutes, Guid? member = null)
+    {
+        var entry = ready.Project.LogTime(
+            ready.Project.Stories[0].Id, member ?? Walter, new TimeEntryValues(new DateOnly(2026, 12, 20), minutes, null), Today, Now);
+        ready.Project.ClaimTimeEntry(entry, ready.Draft.Id, null, Now);
+        _entries.Stored.Add(entry);
+        return entry;
+    }
+
+    [Fact]
+    public async Task TheErrorsOfTheLinesComeInTheOrderOfTheContract()
+    {
+        var ready = Open();
+        var other = Open();
+        var confirmed = ProjectCharge.Mark(
+            Tenant, ready.Project.Id, 9, ProjectChargeKind.Milestone, "Anticipo", "COP", new ProjectChargeAmounts(1m, 1m, 0m, 0m),
+            Guid.CreateVersion7(), null, Now);
+        _charges.Stored.Add(confirmed);
+        var stray = Guid.CreateVersion7();
+        var project = ready.Project;
+
+        var forbidden = await Assert.ThrowsAsync<RequestForbiddenException>(
+            () => SetLinesAsync(project, Guid.CreateVersion7(), null, permissions: ProjectsPermissions.Manage));
+        var invalid = await Assert.ThrowsAsync<FluentValidation.ValidationException>(
+            () => SetLinesAsync(project, Guid.CreateVersion7(), null));
+        var noCharge = await Assert.ThrowsAsync<ResourceNotFoundException>(
+            () => SetLinesAsync(project, other.Draft.Id, [stray]));
+        var stale = await Assert.ThrowsAsync<RequestConcurrencyException>(
+            () => SetLinesAsync(project, confirmed.Id, [stray], version: 7));
+        var notDraft = await Assert.ThrowsAsync<ProjectsDomainException>(() => SetLinesAsync(project, confirmed.Id, [stray]));
+        var notMine = await Assert.ThrowsAsync<ResourceNotFoundException>(() => SetLinesAsync(project, ready.Draft.Id, [stray]));
+
+        Assert.Equal("authorization.denied", forbidden.Code);
+        Assert.Equal("ExcludedEntryIds", Assert.Single(invalid.Errors).PropertyName);
+        Assert.Equal("projects.charge.not_found", noCharge.Code);
+        Assert.Equal("concurrency.conflict", stale.Code);
+        Assert.Equal("projects.charge.not_draft", notDraft.Code);
+        Assert.Equal("projects.time_entry.not_found", notMine.Code);
+        Assert.Equal(0, _unitOfWork.Saves);
+    }
+
+    [Fact]
+    public async Task AnEntryOutsideTheDraftIsNotFoundAndNothingChanges()
+    {
+        var ready = Open();
+        var mine = Claimed(ready, 60);
+
+        var error = await Assert.ThrowsAsync<ResourceNotFoundException>(
+            () => SetLinesAsync(ready.Project, ready.Draft.Id, [mine.Id, Guid.CreateVersion7()]));
+
+        Assert.Equal("projects.time_entry.not_found", error.Code);
+        Assert.Empty(ready.Draft.ExcludedEntryIds);
+        Assert.Equal(1, ready.Draft.Version);
+        Assert.Empty(_audit.Entries);
+    }
+
+    [Fact]
+    public async Task TheSameListIsNotAudited()
+    {
+        var ready = Open();
+        var first = Claimed(ready, 90);
+        var second = Claimed(ready, 20);
+
+        var detail = await SetLinesAsync(ready.Project, ready.Draft.Id, [second.Id]);
+        var again = await SetLinesAsync(ready.Project, ready.Draft.Id, [second.Id, second.Id], version: 2);
+
+        Assert.Equal([(first.Id, true), (second.Id, false)],
+            detail.Lines.OrderByDescending(line => line.Minutes).Select(line => (line.TimeEntryId, line.Included)));
+        Assert.Equal(142_500m, detail.Charge.Base);
+        Assert.Equal(2, again.Charge.Version);
+        var audited = Assert.Single(_audit.Entries);
+        Assert.Equal(("projects.charge.lines_set", "charge", ready.Draft.Id.ToString()),
+            (audited.Action, audited.ResourceType, audited.ResourceId));
+        Assert.Equal(1, _unitOfWork.Saves);
+    }
+}

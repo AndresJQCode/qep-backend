@@ -87,6 +87,11 @@ internal static class ProjectsRegistration
         // El borrador no guarda montos: lo comparten el plan de cobro y el detalle.
         services.AddScoped<Modules.Projects.Application.ProjectChargeDraftReader>();
         services.AddScoped<Modules.Projects.Application.ProjectChargeDetailComposer>();
+        // Spec 2026-12-23 (tarjeta 651): las escrituras del borrador.
+        services.AddScoped<Modules.Projects.Application.ProjectChargeDraftWriter>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.SetProjectChargeLinesCommand, Modules.Projects.Application.ProjectChargeDetailDto>,
+            Modules.Projects.Application.SetProjectChargeLinesHandler>();
         // Spec 2026-12-22 (tarjeta 645): el equipo del proyecto con el rol y la tarifa de cada persona. El compositor lo comparten leer y guardar.
         services.AddScoped<
             IQueryHandler<Modules.Projects.Application.GetProjectTeamQuery, Modules.Projects.Application.ProjectTeamDto>,

@@ -16,16 +16,17 @@ public sealed class ProjectChargeDraftsApiTests
 
     private static string DraftsUrl(Guid projectId, string tenantId = TenantId) => $"{ProjectsUrl(tenantId)}/{projectId}/charges/drafts";
 
-    private static async Task<JsonElement> JsonOfAsync(HttpResponseMessage response, HttpStatusCode expected = HttpStatusCode.OK) =>
+    // Los ayudantes internos también los usa ProjectChargeConfirmationApiTests (tarjeta 651).
+    internal static async Task<JsonElement> JsonOfAsync(HttpResponseMessage response, HttpStatusCode expected = HttpStatusCode.OK) =>
         await OpenedBoard.JsonOfAsync(response, expected);
 
-    private static Task<HttpResponseMessage> CreateDraftAsync(HttpClient client, Guid projectId, string through = "2026-12-22") =>
+    internal static Task<HttpResponseMessage> CreateDraftAsync(HttpClient client, Guid projectId, string through = "2026-12-22") =>
         SendAsync(client, HttpMethod.Post, DraftsUrl(projectId), new { through });
 
     /// <summary>Un proyecto en blanco con su empresa que factura y una hora sin cobrar de 60 minutos.</summary>
-    private sealed record Ready(Guid Project, Guid Company, Guid Entry, Guid Story);
+    internal sealed record Ready(Guid Project, Guid Company, Guid Entry, Guid Story, Member Worker);
 
-    private static async Task<Ready> ReadyBlankAsync(QepApiFactory factory, string date = "2026-12-20", bool chargesVat = true)
+    internal static async Task<Ready> ReadyBlankAsync(QepApiFactory factory, string date = "2026-12-20", bool chargesVat = true)
     {
         var members = await SeedMembersAsync(factory);
         var project = await InsertBlankProjectAsync(factory, members.Lead.MembershipId);
@@ -50,10 +51,10 @@ public sealed class ProjectChargeDraftsApiTests
             INSERT INTO projects.project_time_entries (id, tenant_id, project_id, story_id, member_id, date, minutes, source, version, created_at, updated_at)
             VALUES ('{entry}', '{TenantId}', '{project}', '{story}', '{members.Worker.MembershipId}', '{date}', 60, 'Manual', 1, now(), now())
             """);
-        return new Ready(project, company, entry, story);
+        return new Ready(project, company, entry, story, members.Worker);
     }
 
-    private static async Task<(Testcontainers.PostgreSql.PostgreSqlContainer Database, QepApiFactory Factory)> OpenWithClockAsync()
+    internal static async Task<(Testcontainers.PostgreSql.PostgreSqlContainer Database, QepApiFactory Factory)> OpenWithClockAsync()
     {
         var clock = new MutableTenantClock(Now);
         return await OpenAsync(configureServices: clock.Replace());
@@ -127,7 +128,7 @@ public sealed class ProjectChargeDraftsApiTests
         Assert.Equal(HttpStatusCode.Forbidden, readFromOtherTenant.StatusCode);
     }
 
-    private static async Task<Guid> SeedTaxedServiceTypeAsync(QepApiFactory factory, string name, string code, bool taxed)
+    internal static async Task<Guid> SeedTaxedServiceTypeAsync(QepApiFactory factory, string name, string code, bool taxed)
     {
         using var catalog = CreateCatalogManager(factory);
         Guid? rate = taxed ? await CreateTaxRateAsync(catalog) : null;
@@ -138,7 +139,7 @@ public sealed class ProjectChargeDraftsApiTests
         return (await JsonOfAsync(type, HttpStatusCode.Created)).GetProperty("id").GetGuid();
     }
 
-    private static async Task<Guid> SeedEntryAsync(
+    internal static async Task<Guid> SeedEntryAsync(
         QepApiFactory factory, Guid project, Guid story, Guid member, string date, int minutes)
     {
         var id = Guid.CreateVersion7();
@@ -151,25 +152,25 @@ public sealed class ProjectChargeDraftsApiTests
         return id;
     }
 
-    private static async Task<JsonElement> ChargeAsync(HttpClient client, Guid project, Guid charge)
+    internal static async Task<JsonElement> ChargeAsync(HttpClient client, Guid project, Guid charge)
     {
         using var response = await SendAsync(client, HttpMethod.Get, $"{ProjectsUrl()}/{project}/charges/{charge}");
         return await JsonOfAsync(response);
     }
 
-    private static async Task<Guid> DraftIdAsync(HttpClient client, Guid project)
+    internal static async Task<Guid> DraftIdAsync(HttpClient client, Guid project)
     {
         using var response = await CreateDraftAsync(client, project);
         return (await JsonOfAsync(response, HttpStatusCode.Created)).GetProperty("charge").GetProperty("id").GetGuid();
     }
 
-    private static decimal Money(JsonElement element, string name) => element.GetProperty(name).GetDecimal();
+    internal static decimal Money(JsonElement element, string name) => element.GetProperty(name).GetDecimal();
 
     /// <summary>El proyecto cotizado en COP: «Desarrollo» cotizado a 95.000, «Diseño» de la configuración a 80.000, «Talleres» gravado al 19 % y
     /// «Mapa de procesos» exento.</summary>
-    private sealed record Quoted(Guid Project, Guid Workshops, Guid Map, Guid Walter, Guid Lina, IDisposable Setup);
+    internal sealed record Quoted(Guid Project, Guid Workshops, Guid Map, Guid Walter, Guid Lina, IDisposable Setup);
 
-    private static async Task<Quoted> OpenQuotedAsync(QepApiFactory factory)
+    internal static async Task<Quoted> OpenQuotedAsync(QepApiFactory factory)
     {
         var setup = await SetUpApprovedWithBillingAsync(
             factory, ProjectBillingMode.Executed, rates: [new ProjectRoleRate(DevelopmentRole, "Desarrollo", 95_000m)], currency: "COP");
@@ -199,7 +200,7 @@ public sealed class ProjectChargeDraftsApiTests
         return new Quoted(project, workshops, map, walter, lina, setup);
     }
 
-    private static async Task<(Guid Late, Guid Exempt, Guid Taxed)> LogThreeAsync(QepApiFactory factory, Quoted quoted) =>
+    internal static async Task<(Guid Late, Guid Exempt, Guid Taxed)> LogThreeAsync(QepApiFactory factory, Quoted quoted) =>
     (
         await SeedEntryAsync(factory, quoted.Project, quoted.Workshops, quoted.Walter, "2026-11-20", 20),
         await SeedEntryAsync(factory, quoted.Project, quoted.Map, quoted.Lina, "2026-12-11", 60),
@@ -416,7 +417,7 @@ public sealed class ProjectChargeDraftsApiTests
     }
 
     /// <summary>Deja valorable la hora del proyecto en blanco: rol «Desarrollo» (120.000) y un tipo de servicio gravado al 19 %.</summary>
-    private static async Task PriceTheBlankHourAsync(QepApiFactory factory, Ready ready)
+    internal static async Task PriceTheBlankHourAsync(QepApiFactory factory, Ready ready)
     {
         await PutRolesWithDollarRatesAsync(factory);
         var type = await SeedTaxedServiceTypeAsync(factory, "Consultoría", "SRV-CON", taxed: true);

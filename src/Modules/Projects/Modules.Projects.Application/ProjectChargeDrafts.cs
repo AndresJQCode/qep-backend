@@ -163,7 +163,7 @@ public sealed class ProjectChargeDetailComposer(
                     line.ServiceType.Name,
                     line.TaxPercentage,
                     line.Value,
-                    true,
+                    line.Included,
                     line.Late))],
             [.. InReadingOrder(draft.Unpriceable, hour => hour.Hour, NameOf)
                 .Select(hour => new ProjectChargeUnpriceableDto(
