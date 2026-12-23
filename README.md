@@ -2220,6 +2220,14 @@ la API con su nombre:
   otro es `422 validation.failed` con `errors.kind`). En un pedido `Project`, `PUT` y `preview` aceptan `items`
   ausente, vacío o con la línea tal cual, e ignoran `isRetail`, `globalScaleFloor` y `shipping`; cambiar la línea,
   mandar regalos o `POST …/items` es `422 order.project.items_locked`. No exigen el módulo `projects`.
+- **Eliminar** (tarjeta 606): `DELETE /orders/{orderId}` (`quotations.order.manage`, `If-Match` con la versión del pedido)
+  responde `204`. Es un borrado lógico (`deleted_at`): el pedido sale de listas, lecturas, Excel, informes y conteos, y su
+  número no se reutiliza. Sólo un pedido `Quotation` o `Manual`, abierto, con el pago en `PaymentPending`, sin comprobantes,
+  sin preparar y sin facturar. `409 quotations.order.not_deletable` en los demás casos, y también con una factura en curso,
+  una guía viva de Coordinadora o el pedido ya entregado a la bodega; una reserva del WMS sola no bloquea, se libera con el
+  evento `quotations.order.deleted.v1`. La cotización de origen queda `Converted` y el negocio no cambia. Deja la auditoría
+  `quotation.order.deleted`. `428` sin `If-Match`, `412 concurrency.conflict` con una versión vieja, `403` sin permiso o de
+  otro tenant y `404 order.order.not_found` si el id no está en tu tenant o ya se eliminó.
 - **Ajustes por tenant** en `GET`/`PUT /orders-settings` (`tenancy.settings.read` / `.update`; los tres
   campos son obligatorios en el `PUT`):
 
@@ -5580,8 +5588,11 @@ cambio, `quotations.quotation.sent.v1` (también al reenviar), `quotations.quota
 `clientId`, `advisorMemberId`, `total`, `currency`, `occurredAt`; converted suma `orderId` y `orderNumber`;
 cancelled lleva `tenantId`, `orderId`, `quotationId`, `occurredAt`; deleted lleva sólo `tenantId`, `quotationId` y
 `occurredAt`, y Pipeline quita la foto de esa cotización y, si era la principal del negocio, la principal, sin tocar el monto,
-la etapa ni el negocio). El payload es contrato: cambiarlo
-rompe a Pipeline sin error de compilación. `QuotationEventsWorker` los consume cada 3 s con reclamo e
+la etapa ni el negocio). `quotations.order.deleted.v1` (tarjeta 606) lleva `tenantId`, `orderId`, `quotationId` (`null` en un
+pedido manual), `version` (la del pedido) y `occurredAt`: Pipeline quita la foto del pedido sin cotización, o deja sin pedido
+la foto de la cotización, sin tocar el negocio; el inventario básico del WMS lo trata como una anulación y libera lo
+apartado. El payload es contrato: cambiarlo
+rompe a Pipeline y al WMS sin error de compilación. `QuotationEventsWorker` los consume cada 3 s con reclamo e
 inbox propio (consumidor `pipeline.quotation-events`, reintentos a los 5 s, 30 s y cada 5 min). Un evento
 de un tenant sin `pipeline` se marca procesado sin efecto: prender el módulo después no rellena el pasado.
 
