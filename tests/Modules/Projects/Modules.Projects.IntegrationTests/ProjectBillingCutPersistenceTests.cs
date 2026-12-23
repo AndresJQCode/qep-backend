@@ -75,6 +75,41 @@ public sealed class ProjectBillingCutPersistenceTests
     }
 
     [Fact]
+    public async Task TheFeedPagesEveryProjectOfTheTenantWithItsMark()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        await SeedTenantAsync(factory, OtherTenantId);
+        var quoted = await SaveNewProjectAsync(factory);
+        var blank = Project.CreateBlank(
+            Tenant, "Mantenimiento", Walter, await SeedCustomerAsync(factory, Tenant, "Verde Esencial S.A.S."), "Verde Esencial S.A.S.", RunAt);
+        await ProjectPersistenceTests.SaveAsync(factory.Services, blank);
+        var other = Guid.Parse(OtherTenantId);
+        var foreign = ProjectPersistenceTests.NewProject(
+            other, Guid.CreateVersion7(), await SeedCustomerAsync(factory, other, "Verde Esencial S.A.S."));
+        await ProjectPersistenceTests.SaveAsync(factory.Services, foreign);
+        await TryHandleAsync(factory, blank.Id, new DateOnly(2027, 2, 28));
+        await using var scope = factory.Services.CreateAsyncScope();
+        var feed = scope.ServiceProvider.GetRequiredService<IProjectBillingCutFeed>();
+
+        var one = Assert.Single(await feed.ListProjectsAsync(Tenant, null, 1, Ct));
+        var two = Assert.Single(await feed.ListProjectsAsync(Tenant, one.Id, 1, Ct));
+
+        Assert.Empty(await feed.ListProjectsAsync(Tenant, two.Id, 1, Ct));
+        // El orden es el de la base (uuid byte a byte), que es el del texto hexadecimal del id.
+        Assert.Equal(new[] { quoted.Id, blank.Id }.OrderBy(id => id.ToString(), StringComparer.Ordinal), [one.Id, two.Id]);
+        var rows = new[] { one, two };
+        var blankRow = Assert.Single(rows, row => row.Id == blank.Id);
+        Assert.Equal(("Mantenimiento", null, RunAt, new DateOnly(2027, 2, 28)),
+            (blankRow.Name, blankRow.QuotationId, blankRow.CreatedAt, blankRow.HandledThrough));
+        var quotedRow = Assert.Single(rows, row => row.Id == quoted.Id);
+        Assert.Equal(quoted.QuotationId, quotedRow.QuotationId);
+        Assert.Null(quotedRow.HandledThrough);
+        Assert.Equal(new[] { Tenant, other }.OrderBy(id => id.ToString(), StringComparer.Ordinal), await feed.ListTenantIdsAsync(Ct));
+    }
+
+    [Fact]
     public async Task TheMigrationStartsExistingProjectsAtTheirNextCut()
     {
         await using var database = await StartDatabaseAsync();

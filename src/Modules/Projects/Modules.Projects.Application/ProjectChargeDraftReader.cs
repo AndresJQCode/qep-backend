@@ -10,8 +10,8 @@ public sealed record ProjectChargeDraftView(ProjectChargeDraft Draft, ProjectBil
 internal sealed record ProjectBillingIssuerFacts(ProjectBillingCompanyDto? Company, string? Country, bool ChargesVat)
 {
     /// <summary>El único sitio de «qué empresa factura»: la de la cotización o, en un proyecto en blanco, la de los ajustes.</summary>
-    public static Guid? CompanyIdOf(Project project, ProjectsBillingPlan plan, ProjectBillingSettings? settings) =>
-        project.QuotationId is null ? settings?.BillingCompanyId : plan.Issuer?.CompanyId;
+    public static Guid? CompanyIdOf(Guid? quotationId, ProjectsBillingPlan plan, ProjectBillingSettings? settings) =>
+        quotationId is null ? settings?.BillingCompanyId : plan.Issuer?.CompanyId;
 
     public static async Task<ProjectBillingIssuerFacts> FindAsync(
         IProjectsCompanyLookup companies,
@@ -22,7 +22,7 @@ internal sealed record ProjectBillingIssuerFacts(ProjectBillingCompanyDto? Compa
         CancellationToken cancellationToken)
     {
         var quoted = project.QuotationId is not null;
-        var facts = CompanyIdOf(project, plan, settings) is { } id ? await companies.FindAsync(tenantId, id, cancellationToken) : null;
+        var facts = CompanyIdOf(project.QuotationId, plan, settings) is { } id ? await companies.FindAsync(tenantId, id, cancellationToken) : null;
         // Con cotización manda el «cobra IVA» y el país que la cotización congeló, no los de la empresa hoy.
         var chargesVat = quoted ? plan.Issuer?.ChargesVat ?? false : facts?.ChargesVat ?? false;
         var country = quoted ? plan.Issuer?.Country : facts?.Country;
