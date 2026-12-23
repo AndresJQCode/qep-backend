@@ -3,7 +3,7 @@ namespace Modules.Projects.Application;
 // Las APIs de este módulo son backend for frontend: la forma de cada respuesta es la que la pantalla dibuja, y el motivo de cada decisión
 // discutible va en el DTO, porque desde acá no se ve la pantalla que la obligó. Ningún DTO de este archivo trae un campo de precio, valor
 // o tarifa: el proyecto copia el alcance aprobado sin precios, y quien lee el tablero no tiene por qué verlos. Una sola excepción
-// (tarjeta 638): ProjectAdvanceHoldDto lleva el porcentaje y el monto del anticipo pendiente, y sólo con projects.billing.manage.
+// (tarjeta 638): ProjectAdvanceHoldDto lleva el porcentaje, el monto y la moneda del anticipo pendiente, y sólo con projects.billing.manage.
 
 /// <summary>
 /// El cuerpo de <c>POST /from-quotation</c> tal como llega por el cable: todo anulable para que un campo ausente responda 422

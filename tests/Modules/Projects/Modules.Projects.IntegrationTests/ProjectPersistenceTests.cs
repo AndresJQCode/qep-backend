@@ -6,7 +6,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Projects.Application;
 using Modules.Projects.Domain;
 using Modules.Projects.Infrastructure.Persistence;
-using Npgsql;
 using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
 
 namespace Modules.Projects.IntegrationTests;

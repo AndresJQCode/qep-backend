@@ -9,7 +9,7 @@ namespace Modules.Customers.Infrastructure.Persistence;
 /// 2026-10-24 §3.2) es la que más la arriesga: toca filas de diez tablas de seis esquemas en una sola transacción. La regla de qué es una
 /// carrera vive en <c>BuildingBlocks.Infrastructure</c> (tarjeta 692); acá queda <see cref="ToConflict"/> y <see cref="RunAsync"/>, que usan
 /// <see cref="CustomersUnitOfWork"/>, <see cref="CustomerMergeStore"/> y <c>Bootstrapper.CustomerMergeReferences</c> (el SQL de los otros
-/// módulos, que no pasa por el unit of work). Vive en Infrastructure porque Application no referencia Npgsql (<c>CustomersLayerTests</c>).
+/// módulos, que no pasa por el unit of work). Vive en Infrastructure porque usa <c>BuildingBlocks.Infrastructure</c> (<see cref="WriteRaces"/>), que Application no referencia: sólo referencia <c>BuildingBlocks.Application</c>.
 /// </summary>
 public static class CustomersWriteRaces
 {

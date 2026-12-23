@@ -9,8 +9,8 @@ using Modules.Projects.Api;
 namespace Modules.Projects.UnitTests;
 
 /// <summary>Todas las escrituras de Proyectos guardan por <c>ProjectsUnitOfWork</c>, que traduce la carrera de escritura a 412
-/// <c>concurrency.conflict</c> (tarjeta 692, resto de la 682). Si una ruta nueva no declara ese 412, OpenAPI le promete al cliente una respuesta que
-/// no existe. Armar los endpoints no necesita base ni host.</summary>
+/// <c>concurrency.conflict</c> (tarjeta 692, resto de la 682). Si una ruta no declara ese 412, OpenAPI le oculta al cliente una respuesta que
+/// sí existe. Armar los endpoints no necesita base ni host.</summary>
 public sealed class ProjectsRoutesTests
 {
     private const string Base = "/api/v1/tenants/{tenantId:guid}/projects";
