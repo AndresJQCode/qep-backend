@@ -149,6 +149,8 @@ internal static class InAppNotificationMapper
         // se revisa al crear el aviso y no al leerlo, así que una cifra seguiría visible para quien pierda el permiso.
         InAppNotificationKind.ProjectMilestoneDue =>
             ["projectId", "projectName", "milestoneId", "milestoneName", "chargeId", "dueOn"],
+        // Tampoco hay montos: el borrador se recalcula en cada lectura y el permiso se revisa al crear el aviso.
+        InAppNotificationKind.ProjectCutReady => ["projectId", "projectName", "chargeId", "cutOn"],
         _ => [],
     };
 

@@ -95,6 +95,37 @@ public sealed class InAppProjectsKindsTests
         Assert.False(data.TryGetProperty("amount", out _));
     }
 
+    [Fact]
+    public async Task CutReadyServesOnlyItsFourKeys()
+    {
+        var projectId = Guid.CreateVersion7();
+        var chargeId = Guid.CreateVersion7();
+        var stored = JsonSerializer.Serialize(new
+        {
+            projectId,
+            projectName = "Portal de pacientes",
+            chargeId,
+            cutOn = "2027-02-28",
+            amount = 1500000,
+        });
+        var entry = InAppNotification.Create(
+            Tenant, Guid.CreateVersion7(), InAppNotificationKind.ProjectCutReady, chargeId, stored, "k", null, DateTimeOffset.UtcNow);
+
+        var dtos = await InAppNotificationMapper.ToDtosAsync(
+            [entry], Tenant, new NoNames(), DateTimeOffset.UtcNow, TestContext.Current.CancellationToken);
+        var data = dtos[0].Data;
+
+        Assert.Equal("ProjectCutReady", dtos[0].Kind);
+        Assert.Equal(
+            ["chargeId", "cutOn", "projectId", "projectName"],
+            data.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(chargeId, data.GetProperty("chargeId").GetGuid());
+        Assert.Equal("2027-02-28", data.GetProperty("cutOn").GetString());
+        Assert.Equal(projectId, data.GetProperty("projectId").GetGuid());
+        Assert.Equal("Portal de pacientes", data.GetProperty("projectName").GetString());
+        Assert.False(data.TryGetProperty("amount", out _));
+    }
+
     private sealed class NoNames : IInAppNotificationNames
     {
         public Task<IReadOnlyDictionary<Guid, string>> MemberNamesAsync(
