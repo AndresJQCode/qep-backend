@@ -34,6 +34,10 @@ internal interface IPaymentProofDetachProcessor
 // formado se registra y se marca en el inbox, y una entrada que el dominio rechaza se salta. Los
 // transitorios —R2, la base, un timeout que llega como cancelación sin que nadie apague el host—
 // descartan lo pendiente del mensaje, que vuelve en el tick siguiente.
+//
+// Tarjeta 623: este retiro NO pregunta por la eliminación de la empresa, a propósito. Ejecuta algo que Quotations ya pidió, y lo que borra
+// incluye la copia pública de un adjunto que ningún pedido guarda y que Storage puede no tener registrada: ningún purgador conoce esa
+// clave, así que saltarlo dejaría el comprobante público.
 internal sealed partial class PaymentProofDetachProcessor(
     StorageDbContext dbContext,
     IObjectStorage objectStorage,

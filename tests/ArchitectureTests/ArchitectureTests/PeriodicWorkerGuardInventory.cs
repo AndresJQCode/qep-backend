@@ -165,7 +165,9 @@ public static class PeriodicWorkerGuardInventory
                 + "con la eliminación pedida. " + GapCard),
             GuardAnswer.NotNeeded("Retención: borra por edad lo que quedó en el área de paso; no depende de un módulo.")),
         new("Modules.Storage.Infrastructure.PaymentProofs.PaymentProofMoveWorker",
-            GuardAnswer.Gap("PaymentProofMoveProcessor y PaymentProofDetachProcessor cambian archivos de la empresa con la eliminación pedida. " + GapCard),
+            // El movimiento pregunta. El retiro (PaymentProofDetachProcessor, mismo worker) está eximido: ejecuta algo que Quotations ya
+            // pidió, y saltarlo dejaría pública una copia que ningún purgador conoce (tarjeta 623).
+            GuardAnswer.AppliedBy(Deletion, "Modules.Storage.Infrastructure.PaymentProofs.PaymentProofMoveProcessor"),
             GuardAnswer.NotNeeded("Un comprobante de pago se mueve aunque se apague el módulo: el archivo ya es del pedido.")),
         new("Modules.Storage.Infrastructure.PaymentProofs.PaymentProofOrphanCleanupWorker",
             GuardAnswer.NotNeeded("Limpieza por edad de comprobantes huérfanos: no escribe filas nuevas de una empresa."),
@@ -210,7 +212,6 @@ public static class PeriodicWorkerGuardInventory
         "Modules.Notifications.Infrastructure.TaskNotices.TaskNoticeEscalationWorker:module",
         "Modules.Quotations.Infrastructure.Expiration.QuotationExpirationWorker:module",
         "Modules.Storage.Infrastructure.ObjectStorage.StagingCleanupWorker:deletion",
-        "Modules.Storage.Infrastructure.PaymentProofs.PaymentProofMoveWorker:deletion",
         "Modules.Storage.Infrastructure.ProductImages.ProductImageReleaseWorker:deletion",
         "Modules.Storage.Infrastructure.UnreferencedFiles.UnreferencedFileSweepWorker:deletion",
     };
