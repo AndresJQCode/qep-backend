@@ -222,7 +222,7 @@ public sealed class ProjectChargeWriter(
     /// <c>Version</c> (<see cref="Project.ClaimTimeEntry"/>): una edición en vuelo y el reclamo no ganan los dos. El índice
     /// <c>IX_project_charges_open_draft</c> es la red.
     /// </summary>
-    internal async Task<ProjectChargeDto> CreateDraftAsync(
+    internal async Task<Guid> CreateDraftAsync(
         Guid tenantId, Project project, string currency, DateOnly periodFrom, DateOnly periodTo, CancellationToken cancellationToken)
     {
         var memberId = await caller.FindAsync(tenantId, cancellationToken);
@@ -273,7 +273,7 @@ public sealed class ProjectChargeWriter(
                 now),
             cancellationToken);
 
-        return await composer.ComposeOneAsync(tenantId, project.Id, charge!.Id, cancellationToken);
+        return charge!.Id;
     }
 
     /// <summary>Anula un hito pendiente, con el mismo candado del consecutivo que marcar (también ordena anular y marcar a la vez). Sólo se anula
@@ -339,7 +339,7 @@ public sealed class ProjectChargeWriter(
             cancellationToken);
 
         // Sin transacción: el commit ya ocurrió y el cobro se arma ya guardado. decide nunca devuelve null en este camino.
-        return await composer.ComposeOneAsync(tenantId, project.Id, charge!.Id, cancellationToken);
+        return await composer.ComposeOneAsync(tenantId, project, charge!.Id, cancellationToken);
     }
 
     /// <summary>
@@ -504,7 +504,7 @@ public sealed class ProjectChargeWriter(
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
 
-        return await composer.ComposeOneAsync(tenantId, project.Id, charge.Id, cancellationToken);
+        return await composer.ComposeOneAsync(tenantId, project, charge.Id, cancellationToken);
     }
 
     private Task<ProjectCharge?> FindLatestAsync(

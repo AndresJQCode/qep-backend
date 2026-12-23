@@ -153,12 +153,19 @@ public static class ProjectsEndpoints
         group.MapPost("/{id:guid}/charges/drafts", CreateChargeDraftAsync)
             .RequireAuthorization(ProjectsPermissions.BillingManage)
             .Accepts<CreateProjectChargeDraftRequest>("application/json")
-            .Produces<ProjectChargeDto>(StatusCodes.Status201Created)
+            .Produces<ProjectChargeDetailDto>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        // Tarjeta 650: el detalle de un cobro; el de un borrador se calcula al leer.
+        group.MapGet("/{id:guid}/charges/{chargeId:guid}", GetChargeAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Produces<ProjectChargeDetailDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         // Spec 2026-12-22 (tarjeta 633): marcar un hito o el soporte como cobrable. Dinero: mismo permiso que el plan de cobro. Sin cuerpo y sin
         // If-Match: no crean nada del tablero y la carrera la cierran el candado del consecutivo y los índices únicos.
@@ -630,12 +637,16 @@ public static class ProjectsEndpoints
     private static async Task<IResult> CreateChargeDraftAsync(
         Guid tenantId, Guid id, CreateProjectChargeDraftRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
     {
-        var charge = await dispatcher.SendAsync(new CreateProjectChargeDraftCommand(tenantId, id, request), cancellationToken);
-        return Results.Created($"/api/v1/tenants/{tenantId}/projects/{id}/charges/{charge.Id}", charge);
+        var detail = await dispatcher.SendAsync(new CreateProjectChargeDraftCommand(tenantId, id, request), cancellationToken);
+        return Results.Created($"/api/v1/tenants/{tenantId}/projects/{id}/charges/{detail.Charge.Id}", detail);
     }
 
+    private static async Task<IResult> GetChargeAsync(
+        Guid tenantId, Guid id, Guid chargeId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetProjectChargeQuery(tenantId, id, chargeId), cancellationToken));
+
     /// <summary>Marca un hito (cualquier disparador) y devuelve su cobro con 201. El <c>Location</c> es el plan de cobro (<c>GET …/billing</c>), que ya
-    /// lista el cobro nuevo: <c>GET …/charges/{chargeId}</c> llega en otra rebanada (D-14).</summary>
+    /// lista el cobro nuevo (D-14 de la 633).</summary>
     private static async Task<IResult> ChargeMilestoneAsync(
         Guid tenantId, Guid id, Guid milestoneId, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
     {

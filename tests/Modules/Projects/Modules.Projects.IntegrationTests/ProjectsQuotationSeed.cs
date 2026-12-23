@@ -369,13 +369,14 @@ internal static class ProjectsQuotationSeed
         ProjectMilestoneTrigger closingTrigger = ProjectMilestoneTrigger.Date,
         bool advanceRequired = false,
         IReadOnlyList<ProjectRoleRate>? rates = null,
-        int? cutDay = null)
+        int? cutDay = null,
+        string currency = "USD")
     {
         var members = await SeedMembersAsync(factory);
         var lead = CreateLeadClient(factory, members);
         var customerId = await CreateCustomerAsync(lead);
         var quotation = await CreateQuotationWithPlanAsync(factory, lead, members, customerId);
-        await ApproveWithBillingAsync(factory, quotation.Id, mode, closingTrigger, advanceRequired, rates, cutDay);
+        await ApproveWithBillingAsync(factory, quotation.Id, mode, closingTrigger, advanceRequired, rates, cutDay, currency);
         return new Setup(members, lead, customerId, quotation);
     }
 

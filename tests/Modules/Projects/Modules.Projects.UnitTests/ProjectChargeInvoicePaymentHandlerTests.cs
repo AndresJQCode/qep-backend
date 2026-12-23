@@ -41,7 +41,7 @@ public sealed class ProjectChargeInvoicePaymentHandlerTests
         _audit,
         new FakeProjectChargeEventPublisher(),
         new ProjectsCaller(new FakeMembershipDirectory(MemberId), context),
-        new ProjectChargeComposer(_charges, _members));
+        TestChargeComposer.Create(_charges, _members, plans: _plans));
 
     private ChargeProjectMilestoneHandler MarkHandler()
     {

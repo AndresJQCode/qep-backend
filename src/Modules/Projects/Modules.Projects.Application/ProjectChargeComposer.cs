@@ -35,38 +35,60 @@ public sealed class ProjectChargeSet(IReadOnlyList<ProjectCharge> charges, IRead
 
 /// <summary>
 /// El cobro tal como la pestaña Cobros lo dibuja, compartido por marcar, anular y leer el plan (calco de <see cref="TimeEntryListComposer"/>):
-/// una consulta de los cobros del proyecto y <b>una</b> llamada a <c>FindNamesAsync</c> con quienes marcaron, sin una consulta por fila.
+/// una consulta de los cobros del proyecto y <b>una</b> llamada a <c>FindNamesAsync</c> con quienes marcaron, sin una consulta por fila. Un
+/// borrador no guarda montos (tarjeta 650): los calcula <see cref="ProjectChargeDraftReader"/>, y hay a lo sumo uno.
 /// </summary>
-public sealed class ProjectChargeComposer(IProjectChargeRepository charges, IProjectsMemberDirectory members)
+public sealed class ProjectChargeComposer(
+    IProjectChargeRepository charges, IProjectsMemberDirectory members, ProjectChargeDraftReader draftReader)
 {
-    /// <summary>Todos los cobros del proyecto, también los anulados, del más nuevo al más viejo.</summary>
-    public async Task<ProjectChargeSet> LoadAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
+    /// <summary>Todos los cobros del proyecto, también los anulados, del más nuevo al más viejo. <paramref name="computed"/> son los montos de un
+    /// borrador que quien llama ya calculó, para no calcularlo dos veces.</summary>
+    public async Task<ProjectChargeSet> LoadAsync(
+        Guid tenantId,
+        Project project,
+        CancellationToken cancellationToken,
+        (Guid ChargeId, ProjectChargeAmounts Amounts)? computed = null)
     {
-        var all = await charges.ListByProjectAsync(tenantId, projectId, cancellationToken);
+        ArgumentNullException.ThrowIfNull(project);
+        var all = await charges.ListByProjectAsync(tenantId, project.Id, cancellationToken);
+        var drafts = new Dictionary<Guid, ProjectChargeAmounts>();
+        foreach (var draft in all.Where(charge => charge.IsOpenDraft))
+        {
+            drafts[draft.Id] = computed is { } known && known.ChargeId == draft.Id
+                ? known.Amounts
+                : (await draftReader.ReadAsync(tenantId, project, draft, cancellationToken)).Draft.Amounts;
+        }
+
         var names = await members.FindNamesAsync(
             tenantId, all.Where(charge => charge.CreatedByMemberId is not null).Select(charge => charge.CreatedByMemberId!.Value).Distinct().ToList(),
             cancellationToken);
         var lookup = new ProjectChargeSet(all, []);
-        return new ProjectChargeSet(all, [.. all.Select(charge => ToDto(charge, names, ActionsOf(charge, lookup)))]);
+        return new ProjectChargeSet(
+            all,
+            [.. all.Select(charge => ToDto(charge, drafts.GetValueOrDefault(charge.Id) ?? AmountsOf(charge), names, ActionsOf(charge, lookup)))]);
     }
 
     /// <summary>El cobro <paramref name="chargeId"/> ya guardado, con su nombre y sus acciones permitidas.</summary>
     public async Task<ProjectChargeDto> ComposeOneAsync(
-        Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken) =>
-        (await LoadAsync(tenantId, projectId, cancellationToken)).Dtos.Single(dto => dto.Id == chargeId);
+        Guid tenantId, Project project, Guid chargeId, CancellationToken cancellationToken) =>
+        (await LoadAsync(tenantId, project, cancellationToken)).Dtos.Single(dto => dto.Id == chargeId);
 
-    private static ProjectChargeDto ToDto(ProjectCharge charge, IReadOnlyDictionary<Guid, string> names, IReadOnlyList<string> actions) =>
+    private static ProjectChargeAmounts AmountsOf(ProjectCharge charge) =>
+        new(charge.Base, charge.TaxableBase, charge.ExemptBase, charge.TaxAmount);
+
+    private static ProjectChargeDto ToDto(
+        ProjectCharge charge, ProjectChargeAmounts amounts, IReadOnlyDictionary<Guid, string> names, IReadOnlyList<string> actions) =>
         new(
             charge.Id,
             charge.Number,
             charge.Kind.ToString(),
             charge.Status.ToString(),
             charge.Concept,
-            charge.Base,
-            charge.TaxableBase,
-            charge.ExemptBase,
-            charge.TaxAmount,
-            charge.Total,
+            amounts.Base,
+            amounts.TaxableBase,
+            amounts.ExemptBase,
+            amounts.TaxAmount,
+            amounts.Total,
             charge.MilestoneId,
             charge.PeriodFrom,
             charge.PeriodTo,

@@ -9,7 +9,9 @@ namespace Modules.Projects.Application;
 public sealed record CreateProjectChargeDraftRequest(DateOnly? Through);
 
 public sealed record CreateProjectChargeDraftCommand(Guid TenantId, Guid ProjectId, CreateProjectChargeDraftRequest Request)
-    : ICommand<ProjectChargeDto>;
+    : ICommand<ProjectChargeDetailDto>;
+
+public sealed record GetProjectChargeQuery(Guid TenantId, Guid ProjectId, Guid ChargeId) : IQuery<ProjectChargeDetailDto>;
 
 public sealed class CreateProjectChargeDraftValidator : AbstractValidator<CreateProjectChargeDraftRequest>
 {
@@ -32,10 +34,11 @@ public sealed class CreateProjectChargeDraftHandler(
     IProjectBillingSettingsRepository settingsRepository,
     ProjectBillingPlanReader planReader,
     ProjectChargeWriter writer,
+    ProjectChargeDetailComposer detailComposer,
     IValidator<CreateProjectChargeDraftRequest> validator)
-    : ICommandHandler<CreateProjectChargeDraftCommand, ProjectChargeDto>
+    : ICommandHandler<CreateProjectChargeDraftCommand, ProjectChargeDetailDto>
 {
-    public async Task<ProjectChargeDto> HandleAsync(CreateProjectChargeDraftCommand command, CancellationToken cancellationToken)
+    public async Task<ProjectChargeDetailDto> HandleAsync(CreateProjectChargeDraftCommand command, CancellationToken cancellationToken)
     {
         await ProjectsAuthorization.EnsureAsync(
             executionContext, tenantModules, command.TenantId, ProjectsPermissions.BillingManage, cancellationToken);
@@ -66,6 +69,119 @@ public sealed class CreateProjectChargeDraftHandler(
         }
 
         var periodFrom = BillingCutSchedule.Of(plan.CutDay, settings).LastBefore(through).AddDays(1);
-        return await writer.CreateDraftAsync(command.TenantId, project, plan.Currency, periodFrom, through, cancellationToken);
+        var chargeId = await writer.CreateDraftAsync(command.TenantId, project, plan.Currency, periodFrom, through, cancellationToken);
+        return await detailComposer.ComposeAsync(command.TenantId, project, chargeId, cancellationToken);
+    }
+}
+
+/// <summary>El detalle de un cobro (tarjeta 650): permiso de cobros (403), proyecto 404 y cobro de ese proyecto 404
+/// <c>projects.charge.not_found</c>.</summary>
+public sealed class GetProjectChargeHandler(
+    IExecutionContext executionContext,
+    ITenantModules tenantModules,
+    IProjectRepository projects,
+    ProjectChargeDetailComposer detailComposer)
+    : IQueryHandler<GetProjectChargeQuery, ProjectChargeDetailDto>
+{
+    public async Task<ProjectChargeDetailDto> HandleAsync(GetProjectChargeQuery query, CancellationToken cancellationToken)
+    {
+        await ProjectsAuthorization.EnsureAsync(
+            executionContext, tenantModules, query.TenantId, ProjectsPermissions.BillingManage, cancellationToken);
+
+        var project = await projects.FindAsync(query.TenantId, query.ProjectId, cancellationToken)
+            ?? throw ProjectsNotFound.Project(query.ProjectId);
+        return await detailComposer.ComposeAsync(query.TenantId, project, query.ChargeId, cancellationToken);
+    }
+}
+
+/// <summary>
+/// El detalle de un cobro, un solo sitio para leerlo y para la respuesta de crearlo. Un borrador se calcula ahora
+/// (<see cref="ProjectChargeDraftReader"/>); un cobro de hito o de soporte responde sus montos congelados con las cuatro listas vacías. Los nombres
+/// de las personas salen de una sola llamada.
+/// </summary>
+public sealed class ProjectChargeDetailComposer(
+    IProjectChargeRepository charges,
+    ProjectChargeComposer chargeComposer,
+    ProjectChargeDraftReader draftReader,
+    ProjectBillingPlanReader planReader,
+    IProjectBillingSettingsRepository settingsRepository,
+    IProjectsCompanyLookup companies,
+    IProjectsMemberDirectory members)
+{
+    public async Task<ProjectChargeDetailDto> ComposeAsync(
+        Guid tenantId, Project project, Guid chargeId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        var charge = await charges.FindAsync(tenantId, project.Id, chargeId, cancellationToken)
+            ?? throw ProjectsNotFound.Charge(chargeId);
+        var view = charge.IsOpenDraft ? await draftReader.ReadAsync(tenantId, project, charge, cancellationToken) : null;
+        var set = await chargeComposer.LoadAsync(
+            tenantId, project, cancellationToken, view is null ? null : (charge.Id, view.Draft.Amounts));
+        var dto = set.Dtos.Single(candidate => candidate.Id == charge.Id);
+        var company = view?.Company;
+        if (view is null)
+        {
+            var plan = await planReader.ReadAsync(tenantId, project, cancellationToken);
+            var settings = await settingsRepository.FindAsync(tenantId, project.Id, cancellationToken);
+            company = (await ProjectBillingIssuerFacts.FindAsync(companies, tenantId, project, plan, settings, cancellationToken)).Company;
+            return new ProjectChargeDetailDto(dto, charge.Currency, company, [], [], [], []);
+        }
+
+        var draft = view.Draft;
+        var names = await members.FindNamesAsync(
+            tenantId,
+            draft.Lines.Select(line => line.Hour.MemberId).Concat(draft.Unpriceable.Select(hour => hour.Hour.MemberId)).Distinct().ToList(),
+            cancellationToken);
+        var epics = project.Epics.ToDictionary(epic => epic.Id, epic => epic.Name);
+        string NameOf(Guid memberId) => names.GetValueOrDefault(memberId) ?? ProjectBoardComposer.NoName;
+
+        return new ProjectChargeDetailDto(
+            dto,
+            charge.Currency,
+            company,
+            [.. draft.Lines
+                .OrderBy(line => line.Hour.Date)
+                .ThenBy(line => line.Hour.StoryNumber)
+                .ThenBy(line => NameOf(line.Hour.MemberId), StringComparer.OrdinalIgnoreCase)
+                .ThenBy(line => line.Hour.EntryId)
+                .Select(line => new ProjectChargeLineDto(
+                    line.Hour.EntryId,
+                    line.Hour.StoryId,
+                    ProjectStory.KeyOf(line.Hour.StoryNumber),
+                    line.Hour.StoryTitle,
+                    line.Hour.EpicId,
+                    line.Hour.EpicId is { } epicId ? epics.GetValueOrDefault(epicId) : null,
+                    line.Hour.MemberId,
+                    NameOf(line.Hour.MemberId),
+                    line.RoleId,
+                    line.RoleName,
+                    line.Hour.Date,
+                    line.Hour.Minutes,
+                    line.HourlyRate,
+                    line.RateSource.ToString(),
+                    line.ServiceType.Id,
+                    line.ServiceType.Name,
+                    line.TaxPercentage,
+                    line.Value,
+                    true,
+                    line.Late))],
+            [.. draft.Unpriceable
+                .OrderBy(hour => hour.Hour.Date)
+                .ThenBy(hour => hour.Hour.StoryNumber)
+                .ThenBy(hour => NameOf(hour.Hour.MemberId), StringComparer.OrdinalIgnoreCase)
+                .ThenBy(hour => hour.Hour.EntryId)
+                .Select(hour => new ProjectChargeUnpriceableDto(
+                    hour.Hour.EntryId,
+                    hour.Hour.StoryId,
+                    ProjectStory.KeyOf(hour.Hour.StoryNumber),
+                    hour.Hour.StoryTitle,
+                    hour.Hour.MemberId,
+                    NameOf(hour.Hour.MemberId),
+                    hour.Hour.Date,
+                    hour.Hour.Minutes,
+                    hour.Reason.ToString()))],
+            [.. draft.Phases.Select(phase => new ProjectChargePhaseDto(
+                phase.EpicId, phase.Name, phase.Estimated, phase.Billed, phase.ThisCharge, phase.Percent, phase.OverEstimate))],
+            [.. draft.Taxes.Select(tax => new ProjectChargeTaxDto(tax.TaxPercentage, tax.Base, tax.TaxAmount))]);
     }
 }

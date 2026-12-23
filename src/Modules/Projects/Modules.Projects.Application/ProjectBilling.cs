@@ -66,13 +66,9 @@ public sealed class ProjectBillingComposer(ProjectChargeComposer chargeComposer,
     {
         ArgumentNullException.ThrowIfNull(project);
         ArgumentNullException.ThrowIfNull(plan);
-        var charges = await chargeComposer.LoadAsync(tenantId, project.Id, cancellationToken);
+        var charges = await chargeComposer.LoadAsync(tenantId, project, cancellationToken);
         var quoted = project.QuotationId is not null;
-        var companyId = quoted ? plan.Issuer?.CompanyId : settings?.BillingCompanyId;
-        var facts = companyId is { } id ? await companies.FindAsync(tenantId, id, cancellationToken) : null;
-        var company = facts is null
-            ? null
-            : new ProjectBillingCompanyDto(facts.Id, facts.Name, quoted ? plan.Issuer!.ChargesVat : facts.ChargesVat);
+        var company = (await ProjectBillingIssuerFacts.FindAsync(companies, tenantId, project, plan, settings, cancellationToken)).Company;
         var account = quoted
             ? plan.Issuer is { BankName: { } bank, AccountNumber: { } number } issuer
                 ? new ProjectBillingAccountDto(bank, number, issuer.AccountCurrency)

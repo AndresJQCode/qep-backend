@@ -56,13 +56,22 @@ public sealed class ProjectMemberRatesLoader(
         var card = new ProjectRateCard(
             allRoles, plan.RoleRates.ToDictionary(rate => rate.RoleId, rate => rate.HourlyRate), plan.Currency, tenantCurrency);
         return new LoadedProjectRates(
-            new ProjectMemberRates(card, team), plan.Currency, plan.BillingMode, BillingCutSchedule.Of(plan.CutDay, settings));
+            new ProjectMemberRates(card, team), plan.Currency, plan.BillingMode, BillingCutSchedule.Of(plan.CutDay, settings), card, plan,
+            settings);
     }
 }
 
 /// <summary>Las tarifas de un proyecto, su moneda (la del plan: la de la cotización, o la de la empresa si es un proyecto en blanco), su forma de cobro
-/// y su corte vigente (<see cref="BillingCutSchedule"/>).</summary>
-public sealed record LoadedProjectRates(ProjectMemberRates Rates, string Currency, ProjectBillingMode BillingMode, BillingCutSchedule Cut);
+/// y su corte vigente (<see cref="BillingCutSchedule"/>). <c>Card</c>, <c>Plan</c> y <c>Settings</c> son lo que además necesita el borrador de cobro,
+/// para no leerlos dos veces.</summary>
+public sealed record LoadedProjectRates(
+    ProjectMemberRates Rates,
+    string Currency,
+    ProjectBillingMode BillingMode,
+    BillingCutSchedule Cut,
+    ProjectRateCard Card,
+    ProjectsBillingPlan Plan,
+    ProjectBillingSettings? Settings);
 
 /// <summary>Los filtros del listado de horas de un proyecto, ya interpretados. Todos opcionales; <c>From</c> y <c>To</c> son inclusivos.</summary>
 public sealed record ProjectTimeEntryFilter(DateOnly? From, DateOnly? To, Guid? MemberId, TimeEntryState? State);

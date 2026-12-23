@@ -841,6 +841,36 @@ internal sealed class FakeProjectsCompanyLookup : IProjectsCompanyLookup
         Task.FromResult(Stored.GetValueOrDefault(companyId));
 }
 
+/// <summary>El compositor de cobros armado con los dobles de borde: el borrador lee las horas del repositorio en memoria y lo demás de dobles
+/// vacíos.</summary>
+internal static class TestChargeComposer
+{
+    public static ProjectChargeComposer Create(
+        IProjectChargeRepository charges,
+        IProjectsMemberDirectory members,
+        ITimeEntryRepository? entries = null,
+        IProjectsBillingPlanSource? plans = null,
+        IProjectsCompanyLookup? companies = null,
+        IProjectBillingSettingsRepository? settings = null) =>
+        new(charges, members, DraftReader(entries, plans, companies, settings));
+
+    public static ProjectChargeDraftReader DraftReader(
+        ITimeEntryRepository? entries = null,
+        IProjectsBillingPlanSource? plans = null,
+        IProjectsCompanyLookup? companies = null,
+        IProjectBillingSettingsRepository? settings = null) =>
+        new(
+            entries ?? new FakeTimeEntryRepository(),
+            new ProjectMemberRatesLoader(
+                new ProjectBillingPlanReader(plans ?? new FakeProjectsBillingPlanSource(), new FakeTenantDefaultCurrency()),
+                new FakeProjectRoleRepository(),
+                settings ?? new FakeProjectBillingSettingsRepository(),
+                new FakeTenantDefaultCurrency()),
+            companies ?? new FakeProjectsCompanyLookup(),
+            new FakeServiceTypeRepository(),
+            new FakeCatalogLookup());
+}
+
 /// <summary>La moneda por defecto de la empresa, fija por prueba.</summary>
 internal sealed class FakeTenantDefaultCurrency(string currency = "COP") : ITenantDefaultCurrency
 {

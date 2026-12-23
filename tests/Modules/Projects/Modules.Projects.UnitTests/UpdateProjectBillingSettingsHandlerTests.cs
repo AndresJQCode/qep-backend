@@ -41,7 +41,7 @@ public sealed class UpdateProjectBillingSettingsHandlerTests
         _settings,
         new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP")),
         _companies,
-        new ProjectBillingComposer(new ProjectChargeComposer(_charges, new FakeProjectsMemberDirectory()), _companies),
+        new ProjectBillingComposer(TestChargeComposer.Create(_charges, new FakeProjectsMemberDirectory(), plans: _plans, settings: _settings, companies: _companies), _companies),
         _unitOfWork,
         _audit,
         new UpdateProjectBillingSettingsValidator());

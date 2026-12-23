@@ -47,7 +47,7 @@ public sealed class ProjectChargesHandlerTests
         _audit,
         new FakeProjectChargeEventPublisher(),
         new ProjectsCaller(new FakeMembershipDirectory(MemberId), context),
-        new ProjectChargeComposer(_charges, _members));
+        TestChargeComposer.Create(_charges, _members, plans: _plans));
 
     private ProjectBillingPlanReader Reader() => new(_plans, new FakeTenantDefaultCurrency("COP"));
 

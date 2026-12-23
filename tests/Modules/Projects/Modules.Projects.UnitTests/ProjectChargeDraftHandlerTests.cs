@@ -29,6 +29,9 @@ public sealed class ProjectChargeDraftHandlerTests
         var context = new FakeExecutionContext(Tenant, permissions);
         var members = new FakeProjectsMemberDirectory();
         var planReader = new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP"));
+        var companies = new FakeProjectsCompanyLookup();
+        var reader = TestChargeComposer.DraftReader(_entries, _plans, companies, _settings);
+        var composer = new ProjectChargeComposer(_charges, members, reader);
         return new(
             context,
             new FakeTenantModules(),
@@ -39,13 +42,14 @@ public sealed class ProjectChargeDraftHandlerTests
             new ProjectChargeWriter(
                 new FakeClock(Now), context, _unitOfWork, _charges, new FakeProjectChargeNumberGenerator(), _entries, _audit,
                 new FakeProjectChargeEventPublisher(), new ProjectsCaller(new FakeMembershipDirectory(MemberId), context),
-                new ProjectChargeComposer(_charges, members)),
+                composer),
+            new ProjectChargeDetailComposer(_charges, composer, reader, planReader, _settings, companies, members),
             new CreateProjectChargeDraftValidator());
     }
 
-    private Task<ProjectChargeDto> CreateAsync(Project project, DateOnly? through) =>
-        Handler(ProjectsPermissions.BillingManage).HandleAsync(
-            new CreateProjectChargeDraftCommand(Tenant, project.Id, new CreateProjectChargeDraftRequest(through)), CancellationToken.None);
+    private async Task<ProjectChargeDto> CreateAsync(Project project, DateOnly? through) =>
+        (await Handler(ProjectsPermissions.BillingManage).HandleAsync(
+            new CreateProjectChargeDraftCommand(Tenant, project.Id, new CreateProjectChargeDraftRequest(through)), CancellationToken.None)).Charge;
 
     private Project Quoted(ProjectBillingMode mode = ProjectBillingMode.Executed, bool withIssuer = true, int? cutDay = 15)
     {

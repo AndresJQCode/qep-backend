@@ -26,7 +26,7 @@ public sealed class ProjectBillingHandlerTests
         _projects,
         _settings,
         new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP")),
-        new ProjectBillingComposer(new ProjectChargeComposer(_charges, _members), new FakeProjectsCompanyLookup()),
+        new ProjectBillingComposer(TestChargeComposer.Create(_charges, _members, plans: _plans), new FakeProjectsCompanyLookup()),
         new FakeTenantClock(now ?? new DateTimeOffset(2026, 12, 22, 15, 0, 0, TimeSpan.Zero)));
 
     private Project BlankProject()

@@ -162,6 +162,65 @@ public sealed record ProjectChargeDto(
     IReadOnlyList<string> AllowedActions,
     long Version);
 
+/// <summary>
+/// El detalle de un cobro (tarjeta 650), la pantalla del borrador. El cobro va anidado en <c>Charge</c> para reutilizar <see cref="ProjectChargeDto"/>
+/// tal cual; el desglose del total son sus montos más <c>Taxes</c>, una fila por tasa. Las cuatro listas viajan completas, también vacías (un cobro de
+/// hito o de soporte no tiene líneas). <c>Currency</c> es la del cobro.
+/// </summary>
+public sealed record ProjectChargeDetailDto(
+    ProjectChargeDto Charge,
+    string Currency,
+    ProjectBillingCompanyDto? BillingCompany,
+    IReadOnlyList<ProjectChargeLineDto> Lines,
+    IReadOnlyList<ProjectChargeUnpriceableDto> Unpriceable,
+    IReadOnlyList<ProjectChargePhaseDto> Phases,
+    IReadOnlyList<ProjectChargeTaxDto> Taxes);
+
+/// <summary>Una hora del cobro, ya valorada. <c>RateSource</c> viaja por nombre (<c>Quoted</c>, <c>Settings</c>); <c>Included</c> es siempre
+/// <c>true</c> hasta que la rebanada de confirmar deje desmarcarla; <c>Late</c> es una hora de un período anterior. <c>PhaseName</c> es el de la
+/// épica, o <c>null</c> sin ella.</summary>
+public sealed record ProjectChargeLineDto(
+    Guid TimeEntryId,
+    Guid StoryId,
+    string StoryKey,
+    string StoryTitle,
+    Guid? EpicId,
+    string? PhaseName,
+    Guid MemberId,
+    string MemberName,
+    Guid RoleId,
+    string RoleName,
+    DateOnly Date,
+    int Minutes,
+    decimal HourlyRate,
+    string RateSource,
+    Guid ServiceTypeId,
+    string ServiceTypeName,
+    int TaxPercentage,
+    decimal Value,
+    bool Included,
+    bool Late);
+
+/// <summary>Una hora que no se puede valorar, con su razón (<c>NoRole</c>, <c>NoRate</c>, <c>NoServiceType</c>) y lo necesario para que la pantalla
+/// diga a dónde ir a corregirla. No entra al total.</summary>
+public sealed record ProjectChargeUnpriceableDto(
+    Guid TimeEntryId,
+    Guid StoryId,
+    string StoryKey,
+    string StoryTitle,
+    Guid MemberId,
+    string MemberName,
+    DateOnly Date,
+    int Minutes,
+    string Reason);
+
+/// <summary>Lo estimado, lo ya cobrado y este cobro de una fase, antes de IVA. <c>Estimated</c> y <c>Percent</c> son <c>null</c> sin estimado (épica
+/// creada aquí, proyecto en blanco o un rol sin tarifa); <c>EpicId</c> y <c>Name</c> nulos son las horas sin épica.</summary>
+public sealed record ProjectChargePhaseDto(
+    Guid? EpicId, string? Name, decimal? Estimated, decimal Billed, decimal ThisCharge, decimal? Percent, bool OverEstimate);
+
+public sealed record ProjectChargeTaxDto(int TaxPercentage, decimal Base, decimal TaxAmount);
+
 /// <summary>La factura de un cobro: el número y la fecha que se escribieron, con los mismos nombres del cuerpo que los escribe (tarjeta 635).</summary>
 public sealed record ProjectChargeInvoiceDto(string Number, DateOnly IssuedOn);
 

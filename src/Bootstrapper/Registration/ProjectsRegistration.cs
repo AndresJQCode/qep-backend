@@ -79,8 +79,14 @@ internal static class ProjectsRegistration
             Modules.Projects.Application.UpdateProjectBillingSettingsHandler>();
         services.AddScoped<Modules.Projects.Application.ProjectBillingComposer>();
         services.AddScoped<
-            ICommandHandler<Modules.Projects.Application.CreateProjectChargeDraftCommand, Modules.Projects.Application.ProjectChargeDto>,
+            ICommandHandler<Modules.Projects.Application.CreateProjectChargeDraftCommand, Modules.Projects.Application.ProjectChargeDetailDto>,
             Modules.Projects.Application.CreateProjectChargeDraftHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.GetProjectChargeQuery, Modules.Projects.Application.ProjectChargeDetailDto>,
+            Modules.Projects.Application.GetProjectChargeHandler>();
+        // El borrador no guarda montos: lo comparten el plan de cobro y el detalle.
+        services.AddScoped<Modules.Projects.Application.ProjectChargeDraftReader>();
+        services.AddScoped<Modules.Projects.Application.ProjectChargeDetailComposer>();
         // Spec 2026-12-22 (tarjeta 645): el equipo del proyecto con el rol y la tarifa de cada persona. El compositor lo comparten leer y guardar.
         services.AddScoped<
             IQueryHandler<Modules.Projects.Application.GetProjectTeamQuery, Modules.Projects.Application.ProjectTeamDto>,
