@@ -70,7 +70,7 @@ public static class ProjectPreInvoicePdfMapper
             .. taxes.Select(tax => tax.Amount),
             charge.Total,
         ];
-        var decimals = printed.Any(value => value != decimal.Truncate(value)) ? Math.Max(currency.Decimals, 2) : currency.Decimals;
+        var decimals = currency.DecimalsFor(printed);
 
         string Money(decimal value) =>
             $"{(value < 0m ? "-" : string.Empty)}{currency.Symbol} {Math.Abs(value).ToString($"N{decimals}", numbers)}";

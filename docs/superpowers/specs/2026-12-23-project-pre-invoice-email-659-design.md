@@ -146,7 +146,7 @@ La ruta `/prefactura/{slug}` es de la SPA y queda escrita sólo en `AccountLinks
 
 ### 2.7 El correo
 
-`ProjectPreInvoiceEmail` lleva `ToAddress`, `TenantName`, `Number`, `ProjectName`, `Concept`, `Total`, `Currency`, `NumberFormat`, `Account`, `Note` y `Uri? Url`. El adaptador escribe el monto con `WhatsAppTemplateValues.Total`, el mismo formateador que ya usa `ServiceContractsEmailSender`. Los montos son los del cobro.
+`ProjectPreInvoiceEmail` lleva `ToAddress`, `TenantName`, `Number`, `ProjectName`, `Concept`, `Total`, `Currency`, `NumberFormat`, `Account`, `Note` y `Uri? Url`. El adaptador escribe el total exacto del cobro, con el símbolo de la moneda y los separadores de la empresa: los decimales salen de `CurrencyInfo.DecimalsFor`, la misma regla del PDF (si el monto trae fracción, al menos dos). No usa `WhatsAppTemplateValues.Total` porque redondea a los decimales de la moneda y en `COP` se comería los centavos que el PDF sí muestra. Los montos son los del cobro.
 
 Asunto: `{empresa} te envía la prefactura {número}`. Texto plano:
 

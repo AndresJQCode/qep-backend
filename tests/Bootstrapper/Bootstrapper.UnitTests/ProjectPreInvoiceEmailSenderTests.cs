@@ -44,6 +44,21 @@ public sealed class ProjectPreInvoiceEmailSenderTests
         Assert.Contains($"/prefactura/verde#token={Token}", message.TextBody, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(3819533.33, "por $ 3.819.533,33")]
+    [InlineData(3819533, "por $ 3.819.533")]
+    public async Task APesoTotalShowsItsCentsOnlyWhenItHasThem(double total, string expected)
+    {
+        var channel = new RecordingEmailChannel();
+        var sender = new ProjectPreInvoiceEmailSender(channel, Logger(new CapturingLoggerProvider()));
+
+        await sender.SendAsync(Email() with { Total = (decimal)total, Currency = "COP" }, CancellationToken.None);
+
+        var body = Assert.Single(channel.SentTo(Address)).TextBody;
+        Assert.Contains(expected, body, StringComparison.Ordinal);
+        Assert.DoesNotContain(expected + ",", body, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task AChannelFailureIsFailedAndLogsOnlyTheExceptionType()
     {
