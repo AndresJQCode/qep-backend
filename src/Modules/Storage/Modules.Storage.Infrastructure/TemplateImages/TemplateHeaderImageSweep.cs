@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using Modules.Storage.Application;
 using Modules.Storage.Domain;
 using Modules.Storage.Infrastructure.UnreferencedFiles;
+using Modules.Tenancy.Application;
 
 namespace Modules.Storage.Infrastructure.TemplateImages;
 
@@ -13,7 +14,8 @@ internal sealed class TemplateHeaderImageSweep(
     IUnreferencedFileCandidates files,
     ITemplateImageReferences references,
     UnreferencedFileReleaser releaser,
-    ILogger<TemplateHeaderImageSweep> logger) : UnreferencedFileSweep(files, releaser, logger)
+    ITenantDeletionState deletionState,
+    ILogger<TemplateHeaderImageSweep> logger) : UnreferencedFileSweep(files, releaser, deletionState, logger)
 {
     internal const string UnreferencedReason = "template_header_image_unreferenced";
 

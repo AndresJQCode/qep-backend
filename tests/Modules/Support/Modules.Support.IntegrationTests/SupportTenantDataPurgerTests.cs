@@ -192,8 +192,7 @@ public sealed class SupportTenantDataPurgerTests(SupportTenantDeletionHost host)
         await SaveConversationTicketAsync(factory, tenantId, ambiguous, Since.AddMinutes(1));
         await SeedMessageAsync(factory, tenantId, ambiguous, Since.AddMinutes(5));
 
-        await using var scope = factory.Services.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<SupportThreadFollower>().ProcessBatchAsync(Ct);
+        await RunThreadFollowAsync(factory);
     }
 
     /// <summary>El aviso de «sin asignar» prendido desde una semana antes, con un gerente como destinatario, y una pasada del worker

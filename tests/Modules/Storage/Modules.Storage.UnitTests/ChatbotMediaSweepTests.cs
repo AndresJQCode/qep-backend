@@ -22,6 +22,7 @@ public sealed class ChatbotMediaSweepTests
     private readonly FakeFileReferences _references = new();
     private readonly FailingPublicObjectStorage _publicStorage = new();
     private readonly SweepAuditPublisher _audit = new();
+    private readonly FakeDeletionState _deletions = new();
 
     [Fact]
     public async Task AnUnreferencedChatbotFileOlderThanADayIsReleasedWithItsReason()
@@ -96,6 +97,38 @@ public sealed class ChatbotMediaSweepTests
         Assert.Empty(_audit.Entries);
     }
 
+    // Tarjeta 623: el barrido decide solo qué borrar, así que salta la empresa en eliminación; el purgador se lleva sus archivos.
+    [Fact]
+    public async Task AFileOfATenantBeingDeletedIsKeptAndTheOthersAreReleased()
+    {
+        var fileA = _files.Seed(TenantA, FileOwnerType.ChatbotMedia, Now.AddDays(-2));
+        var fileB = _files.Seed(TenantB, FileOwnerType.ChatbotMedia, Now.AddDays(-2));
+        _deletions.Requested.Add(TenantA);
+
+        var released = await NewSweep().SweepAsync(Now, Ct);
+
+        Assert.Equal(1, released);
+        Assert.Equal(FileResourceStatus.Available, fileA.Status);
+        Assert.Equal(FileResourceStatus.Deleted, fileB.Status);
+        Assert.DoesNotContain(_publicStorage.DeletedKeys, key => key.Contains($"{TenantA:N}", StringComparison.Ordinal));
+        Assert.Equal((Guid?)TenantB, Assert.Single(_audit.Entries).TenantId);
+    }
+
+    // Si no se sabe, no se borra.
+    [Fact]
+    public async Task AFailingDeletionCheckKeepsTheFile()
+    {
+        var fileA = _files.Seed(TenantA, FileOwnerType.ChatbotMedia, Now.AddDays(-2));
+        var fileB = _files.Seed(TenantB, FileOwnerType.ChatbotMedia, Now.AddDays(-2));
+        _deletions.FailingTenant = TenantA;
+
+        var released = await NewSweep().SweepAsync(Now, Ct);
+
+        Assert.Equal(1, released);
+        Assert.Equal(FileResourceStatus.Available, fileA.Status);
+        Assert.Equal(FileResourceStatus.Deleted, fileB.Status);
+    }
+
     private ChatbotMediaSweep NewSweep() =>
         new(
             _files,
@@ -106,5 +139,6 @@ public sealed class ChatbotMediaSweepTests
                 new FileObjectPurge(new UntouchableObjectStorage(), new FilePublication(_publicStorage, new FixedClock(Now))),
                 _audit,
                 NullLogger<UnreferencedFileReleaser>.Instance),
+            _deletions,
             NullLogger<ChatbotMediaSweep>.Instance);
 }

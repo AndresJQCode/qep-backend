@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using Modules.Storage.Application;
 using Modules.Storage.Domain;
 using Modules.Storage.Infrastructure.Persistence;
+using Modules.Tenancy.Application;
 
 namespace Modules.Storage.Infrastructure.PaymentProofs;
 
@@ -33,10 +34,14 @@ internal interface IPaymentProofMoveProcessor
 // del mismo mensaje se mueven.
 // Los transitorios —R2, la base, un timeout que llega como cancelación sin que nadie apague el host—
 // descartan el mensaje entero, que vuelve en el tick siguiente.
+//
+// Tarjeta 623: con la eliminación de la empresa pedida no se mueve nada y el mensaje se marca procesado. No queda ningún archivo suelto:
+// el purgador de Storage borra el temporal y el de Quotations borra la copia pública por la clave del comprobante.
 internal sealed partial class PaymentProofMoveProcessor(
     StorageDbContext dbContext,
     IObjectStorage objectStorage,
     IPublicObjectStorage publicObjectStorage,
+    ITenantDeletionState deletionState,
     IClock clock,
     ILogger<PaymentProofMoveProcessor> logger) : IPaymentProofMoveProcessor
 {
@@ -53,6 +58,11 @@ internal sealed partial class PaymentProofMoveProcessor(
         Level = LogLevel.Warning,
         Message = "Outbox message {MessageId} has a malformed payment proof payload; it is marked as processed without moving anything.")]
     private static partial void LogMalformedMessage(ILogger logger, Exception exception, Guid messageId);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Outbox message {MessageId} belongs to tenant {TenantId}, which is being deleted; it is marked as processed without moving anything.")]
+    private static partial void LogTenantDeleted(ILogger logger, Guid messageId, Guid tenantId);
 
     [LoggerMessage(
         Level = LogLevel.Warning,
@@ -111,6 +121,13 @@ internal sealed partial class PaymentProofMoveProcessor(
         if (!AttachedPayload.TryParse(record.PayloadJson, out var payload, out var parseError))
         {
             LogMalformedMessage(logger, parseError, record.Id);
+            await MarkProcessedAsync(record, cancellationToken);
+            return;
+        }
+
+        if (await deletionState.IsDeletionRequestedAsync(payload.TenantId, cancellationToken))
+        {
+            LogTenantDeleted(logger, record.Id, payload.TenantId);
             await MarkProcessedAsync(record, cancellationToken);
             return;
         }

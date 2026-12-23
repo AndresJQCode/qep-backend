@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Infrastructure.Workers;
+using Qep.Testing;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
 
@@ -42,6 +43,35 @@ public sealed class BalanceChangePublisherTests
 
         Assert.Equal(0, await publisher.PublishOnceAsync(TestContext.Current.CancellationToken));
         Assert.Equal(1L, await ScalarAsync<long>(database, EventCount));
+    }
+
+    // Tarjeta 623: la clave de una empresa en eliminación sale de la cola sin publicarse; la de las demás se publica igual.
+    [Fact]
+    public async Task ATenantBeingDeletedPublishesNoBalanceAndTheOthersDo()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        await StockAsync(factory, s, s.BinA, 4);
+        var other = Guid.Parse(OtherTenantId);
+        await SeedTenantAsync(factory, OtherTenantId);
+        await ExecuteAsync(
+            database,
+            "INSERT INTO wms.balance_change_queue (tenant_id, owner_id, warehouse_id, variant_id) VALUES (@t, @o, @w, @v)",
+            ("t", other),
+            ("o", Guid.CreateVersion7()),
+            ("w", Guid.CreateVersion7()),
+            ("v", Guid.CreateVersion7()));
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, s.TenantId, completed: true);
+        var publisher = factory.Services.GetRequiredService<BalanceChangePublisher>();
+
+        // Cuenta claves sacadas, no eventos: el ciclo lo compara con el tamaño del lote para saber si queda más.
+        Assert.Equal(2, await publisher.PublishOnceAsync(TestContext.Current.CancellationToken));
+
+        Assert.Equal(0L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.balance_change_queue"));
+        Assert.Equal(1L, await ScalarAsync<long>(database, EventCount));
+        Assert.Equal(1L, await ScalarAsync<long>(database, EventCount + " AND payload->>'tenantId' = @t", ("t", OtherTenantId)));
     }
 
     [Fact]

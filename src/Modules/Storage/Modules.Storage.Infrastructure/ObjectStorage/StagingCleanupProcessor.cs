@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using Modules.Storage.Application;
 using Modules.Storage.Domain;
 using Modules.Storage.Infrastructure.Persistence;
+using Modules.Tenancy.Application;
 
 namespace Modules.Storage.Infrastructure.ObjectStorage;
 
@@ -17,16 +18,20 @@ internal interface IStagingCleanupProcessor
 // temporizador, mismo criterio que QuotationExpirationProcessor. Dos búsquedas con el mismo reloj y
 // la misma retención: las subidas abandonadas de siempre y, desde el spec 2026-09-16 (D11), los
 // comprobantes de pago que siguen en staging/ sin que nadie los adjunte.
+//
+// Tarjeta 623: es un barrido, así que las tres pasadas saltan la empresa con la eliminación pedida; StorageTenantDataPurger se lleva después
+// todas sus filas y objetos. Las subidas abandonadas la excluyen antes del LIMIT, porque esa pasada no avanza.
 internal sealed partial class StagingCleanupProcessor(
     StorageDbContext dbContext,
     IObjectStorage objectStorage,
     IStorageAuditPublisher auditPublisher,
     IEnumerable<IFileReferenceProbe> probes,
+    ITenantDeletionState deletionState,
     IClock clock,
     IOptions<StorageOptions> options,
     ILogger<StagingCleanupProcessor> logger) : IStagingCleanupProcessor
 {
-    private const int BatchSize = 100;
+    internal const int BatchSize = 100;
 
     private readonly List<IFileReferenceProbe> _probes = probes.ToList();
 
@@ -131,6 +136,12 @@ internal sealed partial class StagingCleanupProcessor(
         var fileId = file.Id.Value;
         try
         {
+            // Devolver false lo deja entre los saltados de la pasada, así no tapa a los demás.
+            if (await deletionState.IsDeletionRequestedAsync(file.TenantId, cancellationToken))
+            {
+                return false;
+            }
+
             if (await FindRetainingSourceAsync(fileId, cancellationToken) is not null)
             {
                 return false;
@@ -189,12 +200,7 @@ internal sealed partial class StagingCleanupProcessor(
 
     private async Task PurgeAbandonedUploadsAsync(DateTimeOffset cutoff, CancellationToken cancellationToken)
     {
-        var abandoned = await dbContext.FileResources
-            .Where(file => file.Status == FileResourceStatus.PendingUpload)
-            .Where(file => file.CreatedAt < cutoff)
-            .OrderBy(file => file.CreatedAt)
-            .Take(BatchSize)
-            .ToArrayAsync(cancellationToken);
+        var abandoned = await ListAbandonedUploadsAsync(cutoff, cancellationToken);
 
         foreach (var file in abandoned)
         {
@@ -204,6 +210,38 @@ internal sealed partial class StagingCleanupProcessor(
         if (abandoned.Length > 0)
         {
             await dbContext.SaveChangesAsync(cancellationToken);
+        }
+    }
+
+    // Las empresas en eliminación se excluyen antes del LIMIT: sus subidas siguen siendo las más viejas y ocuparían el lote. Una página
+    // llena que trajo alguna se vuelve a leer sin ella; termina porque cada vuelta excluye una empresa más. La lista dura una pasada.
+    private async Task<FileResource[]> ListAbandonedUploadsAsync(DateTimeOffset cutoff, CancellationToken cancellationToken)
+    {
+        var blocked = new HashSet<Guid>();
+        while (true)
+        {
+            var excluded = blocked.ToArray();
+            var page = await dbContext.FileResources
+                .Where(file => file.Status == FileResourceStatus.PendingUpload)
+                .Where(file => file.CreatedAt < cutoff)
+                .Where(file => !excluded.Contains(file.TenantId))
+                .OrderBy(file => file.CreatedAt)
+                .Take(BatchSize)
+                .ToArrayAsync(cancellationToken);
+
+            var grew = false;
+            foreach (var tenantId in page.Select(file => file.TenantId).Distinct())
+            {
+                if (await deletionState.IsDeletionRequestedAsync(tenantId, cancellationToken))
+                {
+                    grew |= blocked.Add(tenantId);
+                }
+            }
+
+            if (!grew || page.Length < BatchSize)
+            {
+                return page.Where(file => !blocked.Contains(file.TenantId)).ToArray();
+            }
         }
     }
 
@@ -260,6 +298,11 @@ internal sealed partial class StagingCleanupProcessor(
         var fileId = file.Id.Value;
         try
         {
+            if (await deletionState.IsDeletionRequestedAsync(file.TenantId, cancellationToken))
+            {
+                return false;
+            }
+
             var retainedBy = await FindRetainingSourceAsync(fileId, cancellationToken);
             if (retainedBy is not null)
             {

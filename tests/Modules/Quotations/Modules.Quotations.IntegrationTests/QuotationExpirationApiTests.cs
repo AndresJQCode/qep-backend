@@ -5,6 +5,7 @@ using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
 using Modules.Quotations.Infrastructure.Expiration;
 using Modules.Quotations.Infrastructure.Persistence;
+using Modules.Tenancy.Domain;
 using Qep.Testing;
 using static Modules.Quotations.IntegrationTests.QuotationsApiHarness;
 
@@ -195,15 +196,34 @@ public sealed class QuotationExpirationApiTests
         Assert.Equal([other], expiredEntries);
     }
 
-    private static async Task RequestDeletionOfTenantOfAsync(QepApiFactory factory, QuotationId quotationId)
+    // Tarjeta 623: vencer es un hecho de la fecha, así que el barrido no mira el módulo.
+    [Fact]
+    public async Task SweepExpiresTheQuotationsOfATenantWithQuotationsOff()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString(), utcNow: NewYearsEveInBogota);
+        var quotationId = await SentQuotationValidUntilAsync(
+            factory, "America/Bogota", new DateOnly(2026, 12, 30));
+        var tenantId = await TenantIdOfAsync(factory, quotationId);
+        await TenantModuleTestSupport.TurnModuleOffAsync(factory.Services, tenantId, TenantModuleKeys.Quotations);
+
+        var expiredCount = await RunExpirationSweepAsync(factory);
+
+        Assert.Equal(1, expiredCount);
+        Assert.Equal(QuotationStatus.Expired, await StatusOfAsync(factory, quotationId));
+    }
+
+    private static async Task RequestDeletionOfTenantOfAsync(QepApiFactory factory, QuotationId quotationId) =>
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, await TenantIdOfAsync(factory, quotationId));
+
+    private static async Task<Guid> TenantIdOfAsync(QepApiFactory factory, QuotationId quotationId)
     {
         await using var scope = factory.Services.CreateAsyncScope();
-        var tenantId = await scope.ServiceProvider.GetRequiredService<QuotationsDbContext>().Quotations
+        return await scope.ServiceProvider.GetRequiredService<QuotationsDbContext>().Quotations
             .AsNoTracking()
             .Where(quotation => quotation.Id == quotationId)
             .Select(quotation => quotation.TenantId)
             .SingleAsync(TestContext.Current.CancellationToken);
-        await TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, tenantId);
     }
 
     // Sin fila en tenancy.tenants: el mismo estado que deja un tenant borrado a mano.

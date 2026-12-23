@@ -50,10 +50,12 @@ internal sealed class SupportSurveyFeed(SupportDbContext support, IOptions<Suppo
 
     private TimeSpan Lookback => TimeSpan.FromDays(Math.Max(1, options.Value.SurveyAnswerLookbackDays));
 
-    public async Task<IReadOnlyList<SupportSurveyTap>> ListTapsAsync(int take, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<SupportSurveyTap>> ListTapsAsync(
+        int take, IReadOnlyCollection<Guid> excludedTenants, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(take);
         var lookback = Lookback;
+        var excluded = excludedTenants.ToArray();
         var rows = await support.Database.SqlQuery<TapRow>($"""
             SELECT s.tenant_id AS "TenantId", s.id AS "SurveyId", m.id AS "MessageId", m.text AS "Text", m.occurred_at AS "OccurredAt"
             FROM support.ticket_surveys s
@@ -72,6 +74,7 @@ internal sealed class SupportSurveyFeed(SupportDbContext support, IOptions<Suppo
                 ORDER BY m.occurred_at, m.id
                 LIMIT {TapsPerSurvey}) m ON true
             WHERE s.status = 'Sent'
+              AND s.tenant_id <> ALL({excluded})
               AND s.channel = 'WhatsApp'
               AND s.rating IS NULL
               AND s.message_id IS NOT NULL
@@ -84,10 +87,12 @@ internal sealed class SupportSurveyFeed(SupportDbContext support, IOptions<Suppo
         return rows.Select(row => new SupportSurveyTap(row.TenantId, row.SurveyId, row.MessageId, row.Text, row.OccurredAt)).ToList();
     }
 
-    public async Task<IReadOnlyList<SupportSurveyComment>> ListCommentsAsync(int take, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<SupportSurveyComment>> ListCommentsAsync(
+        int take, IReadOnlyCollection<Guid> excludedTenants, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(take);
         var lookback = Lookback;
+        var excluded = excludedTenants.ToArray();
         var rows = await support.Database.SqlQuery<CommentRow>($"""
             SELECT s.tenant_id AS "TenantId", s.id AS "SurveyId", m.id AS "MessageId", m.text AS "Text", m.occurred_at AS "OccurredAt"
             FROM support.ticket_surveys s
@@ -107,6 +112,7 @@ internal sealed class SupportSurveyFeed(SupportDbContext support, IOptions<Suppo
                 ORDER BY m.occurred_at, m.id
                 LIMIT 1) m ON true
             WHERE s.rating IS NOT NULL
+              AND s.tenant_id <> ALL({excluded})
               AND s.answered_via = 'WhatsApp'
               AND s.comment IS NULL
               AND s.comment_until > now() - {lookback}

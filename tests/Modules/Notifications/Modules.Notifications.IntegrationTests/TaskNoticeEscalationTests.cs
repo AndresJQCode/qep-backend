@@ -8,6 +8,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Notifications.Application;
 using Modules.Notifications.Infrastructure.TaskNotices;
+using Modules.Tenancy.Domain;
 using Npgsql;
 using Qep.Testing;
 using Testcontainers.PostgreSql;
@@ -273,6 +274,20 @@ public sealed class TaskNoticeEscalationTests
         Assert.Empty(rig.Email.Sent);
         var state = await rig.ReadAsync(row.EscalationId);
         Assert.Equal(("Pending", null), (state.Status, state.SkipReason));
+    }
+
+    // Card 623: the notice finishes a row born with Support on, so switching the module off does not hold it.
+    [Fact]
+    public async Task AnEscalationOfATenantWithSupportOffIsStillSent()
+    {
+        await using var rig = await Rig.StartAsync();
+        var row = await rig.SeedAsync();
+        await rig.DisableModuleAsync(TenantModuleKeys.Support);
+
+        await rig.RunAsync(T0);
+
+        Assert.Equal("Whatsapp", (await rig.ReadAsync(row.EscalationId)).Status);
+        Assert.Single(rig.WhatsApp.Sends);
     }
 
     // Card 621 (CA-4): the rows of a tenant being deleted are the oldest due, so without the exclusion in the claim they would fill the
@@ -816,6 +831,9 @@ public sealed class TaskNoticeEscalationTests
         }
 
         public Task RequestDeletionAsync() => TenantDeletionTestSupport.RequestTenantDeletionAsync(_factory.Services, _tenantId);
+
+        public Task DisableModuleAsync(TenantModuleKey key) =>
+            TenantModuleTestSupport.TurnModuleOffAsync(_factory.Services, _tenantId, key);
 
         /// <summary>One tick of the real worker (several passes, the clock of the host), as opposed to <see cref="RunAsync"/>.</summary>
         public Task TickAsync() =>

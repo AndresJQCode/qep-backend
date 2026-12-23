@@ -1,6 +1,7 @@
 using BuildingBlocks.Application;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Storage.Infrastructure.PaymentProofs;
+using Qep.Testing;
 using static Modules.Storage.IntegrationTests.PaymentProofStorageHarness;
 
 namespace Modules.Storage.IntegrationTests;
@@ -36,6 +37,25 @@ public sealed class PaymentProofDetachTests
         Assert.Equal("payment_proof_detached", audit.Outcome);
         Assert.Equal("System", audit.ActorType);
         Assert.Equal(TenantId, audit.TenantId);
+    }
+
+    // Tarjeta 623, exención: el retiro ejecuta algo que Quotations ya pidió. Saltarlo dejaría pública una copia que Storage puede
+    // no tener registrada y que ningún purgador conoce.
+    [Fact]
+    public async Task ADetachedCopyOfATenantBeingDeletedIsStillDeleted()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new StorageApiFactory(database.GetConnectionString());
+        using var client = CreateClient(factory);
+        var (fileId, _) = await MovedProofAsync(client, factory);
+        var detachedKey = NewPublicKey(".pdf");
+        factory.PublicObjectStorage.Put(detachedKey, DateTimeOffset.UtcNow);
+        await AddDetachedEventAsync(factory, (fileId, detachedKey));
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, TenantId, completed: true);
+
+        Assert.Equal(1, await RunDetachAsync(factory));
+
+        Assert.False(factory.PublicObjectStorage.Exists(detachedKey));
     }
 
     // D19 con Quotations:PaymentProofs:PublicLinks apagada: sin copia, sólo el temporal.

@@ -7,6 +7,7 @@ using Modules.Integrations.Application;
 using Modules.Integrations.Application.Shopify;
 using Modules.Integrations.Domain;
 using Modules.Integrations.Infrastructure.Persistence;
+using Modules.Tenancy.Application;
 
 namespace Modules.Integrations.Infrastructure.Shopify;
 
@@ -36,6 +37,9 @@ internal sealed record ShopifyTokenRefreshRunResult(int Refreshed, int Rejected,
 /// <item>Una conexión que lanza algo inesperado (una carrera de concurrencia al reportar, un dominio que el gateway no acepta)
 /// cuenta como diferida y la vuelta sigue: la lista no tiene orden, así que una que falla siempre dejaría sin refrescar a las
 /// que vienen detrás. Se registra sólo el id y un código fijo, nunca el mensaje, que podría citar un valor.</item>
+/// <item>Eliminación de la empresa (tarjeta 623): el refresco está eximido. El token dura cerca de una hora y la baja ante Shopify no
+/// refresca: con el token vencido anota <c>token_expired</c> y la app queda instalada. Sólo se guarda el reporte del rechazo, que escribe
+/// estado, auditoría y evento y no ayuda a la baja; la conexión cuenta como saltada.</item>
 /// </list>
 /// <see cref="FirstRunCompletion"/> se completa siempre tras la primera corrida: las pruebas la esperan.
 /// </summary>
@@ -192,10 +196,7 @@ internal sealed partial class ShopifyTokenRefreshWorker(
         if (secret is null)
         {
             // §6.3: una conexión anterior a los tokens que expiran no tiene con qué refrescar; la persona reconecta.
-            await services.GetRequiredService<IConnectionHealthReporter>()
-                .ReportTokenExpiredAsync(connection.TenantId, connection.Id, cancellationToken);
-            LogOutcome(logger, connection.Id, "rejected", "no_refresh_token", Unchanged);
-            return Outcome.Rejected;
+            return await ReportRejectionAsync(services, connection, "no_refresh_token", cancellationToken);
         }
 
         var protector = services.GetRequiredService<ISecretProtector>();
@@ -214,11 +215,7 @@ internal sealed partial class ShopifyTokenRefreshWorker(
         }
         catch (ShopifyGatewayException exception) when (IsDefinitiveRejection(exception))
         {
-            // El guardado del reporte confirma la transacción, con el candado todavía tomado.
-            await services.GetRequiredService<IConnectionHealthReporter>()
-                .ReportTokenExpiredAsync(connection.TenantId, connection.Id, cancellationToken);
-            LogOutcome(logger, connection.Id, "rejected", "refresh_rejected", Unchanged);
-            return Outcome.Rejected;
+            return await ReportRejectionAsync(services, connection, "refresh_rejected", cancellationToken);
         }
         catch (ShopifyGatewayException exception)
         {
@@ -259,6 +256,22 @@ internal sealed partial class ShopifyTokenRefreshWorker(
         var newExpiry = ShopifyTokenRefresh.Format(expiresAt);
         LogOutcome(logger, connection.Id, "ok", "refreshed", newExpiry);
         return Outcome.Refreshed;
+    }
+
+    // El guardado del reporte confirma la transacción, con el candado todavía tomado. Con la eliminación pedida no se reporta.
+    private async Task<Outcome> ReportRejectionAsync(
+        IServiceProvider services, IntegrationConnection connection, string reason, CancellationToken cancellationToken)
+    {
+        if (await services.GetRequiredService<ITenantDeletionState>().IsDeletionRequestedAsync(connection.TenantId, cancellationToken))
+        {
+            LogOutcome(logger, connection.Id, "skipped", "tenant_deleted", Unchanged);
+            return Outcome.Skipped;
+        }
+
+        await services.GetRequiredService<IConnectionHealthReporter>()
+            .ReportTokenExpiredAsync(connection.TenantId, connection.Id, cancellationToken);
+        LogOutcome(logger, connection.Id, "rejected", reason, Unchanged);
+        return Outcome.Rejected;
     }
 
     // Owner, 2026-11-12: sólo un 4xx salvo 429 prueba que el refresh token murió.
