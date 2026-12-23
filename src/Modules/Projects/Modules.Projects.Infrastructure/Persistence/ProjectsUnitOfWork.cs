@@ -30,6 +30,10 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
     private static readonly ReferenceSource BillingCompany =
         new(typeof(ProjectBillingSettings), nameof(ProjectBillingSettings.BillingCompanyId), ProjectsErrorCodes.BillingCompanyInvalid);
 
+    // La que un cobro por horas congela al confirmarse (tarjeta 651), mismo caso.
+    private static readonly ReferenceSource ChargeCompany =
+        new(typeof(ProjectCharge), nameof(ProjectCharge.BillingCompanyId), ProjectsErrorCodes.BillingCompanyInvalid);
+
     private Task<int> SaveHoldingReferencesAsync(CancellationToken cancellationToken) =>
         ReferenceLock.SaveHoldingAsync(
             dbContext,
@@ -40,7 +44,7 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
                     _ => ProjectWriteRules.CustomerNotFound()),
                 new ReferenceGroup(
                     CompanyReferenceLock.Protocol,
-                    ReferenceLock.Collect(dbContext.ChangeTracker, BillingCompany),
+                    ReferenceLock.Collect(dbContext.ChangeTracker, BillingCompany, ChargeCompany),
                     _ => ProjectWriteRules.BillingCompanyInvalid()),
             ],
             cancellationToken);
