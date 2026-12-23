@@ -321,7 +321,7 @@ public sealed class ProjectRolesApiTests
         {
             roles = new[]
             {
-                RatesRow(Guid.CreateVersion7(), "Desarrollador", ("XXX", 1m), ("USD", 35m), ("USD", 40m), ("COP", -1m)),
+                RatesRow(Guid.CreateVersion7(), "Desarrollador", ("XXX", 1m), ("USD", 35m), ("USD", -1m)),
                 RatesRow(Guid.CreateVersion7(), "Diseñador"),
             },
         });
@@ -331,7 +331,7 @@ public sealed class ProjectRolesApiTests
         Assert.Equal("validation.failed", code);
         Assert.Equal(["Elige una moneda disponible."], errors["roles[0].rates[0].currency"]);
         Assert.Equal(["Esa moneda ya tiene una tarifa."], errors["roles[0].rates[2].currency"]);
-        Assert.Equal(["La tarifa no puede ser negativa."], errors["roles[0].rates[3].hourlyRate"]);
+        Assert.Equal(["La tarifa no puede ser negativa."], errors["roles[0].rates[2].hourlyRate"]);
         Assert.Equal(["Escribe al menos una tarifa."], errors["roles[1].rates"]);
         Assert.Empty(await GetRolesAsync(manager));
     }
