@@ -20,6 +20,7 @@ public enum ProjectChargeAction
     Confirm,
     Delete,
     GeneratePreInvoice,
+    SendPreInvoice,
     RespondPreInvoice,
     VoidPreInvoice,
 }
@@ -168,6 +169,11 @@ public sealed class ProjectChargeComposer(
         if (charge.CanGeneratePreInvoice(preInvoiceRequired))
         {
             actions.Add(nameof(ProjectChargeAction.GeneratePreInvoice));
+        }
+
+        if (charge.CanSendPreInvoice)
+        {
+            actions.Add(nameof(ProjectChargeAction.SendPreInvoice));
         }
 
         if (charge.CanRespondPreInvoice)

@@ -257,6 +257,18 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
+        // Tarjeta 659: la manda al correo del cliente del proyecto. 502 cuando el proveedor de correo la rechaza.
+        group.MapPost("/{id:guid}/charges/{chargeId:guid}/pre-invoice/send", SendPreInvoiceAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Accepts<SendProjectPreInvoiceRequest>("application/json")
+            .Produces<ProjectChargeDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired)
+            .ProducesProblem(StatusCodes.Status502BadGateway);
+
         group.MapPost("/{id:guid}/charges/{chargeId:guid}/pre-invoice/respond", RespondPreInvoiceAsync)
             .RequireAuthorization(ProjectsPermissions.BillingManage)
             .Accepts<RespondProjectPreInvoiceRequest>("application/json")
@@ -783,6 +795,23 @@ public static class ProjectsEndpoints
                 id,
                 chargeId,
                 IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, ChargeIfMatchRequired)),
+            cancellationToken));
+
+    private static async Task<IResult> SendPreInvoiceAsync(
+        Guid tenantId,
+        Guid id,
+        Guid chargeId,
+        SendProjectPreInvoiceRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new SendProjectPreInvoiceCommand(
+                tenantId,
+                id,
+                chargeId,
+                IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, ChargeIfMatchRequired),
+                request),
             cancellationToken));
 
     private static async Task<IResult> RespondPreInvoiceAsync(

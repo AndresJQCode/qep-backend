@@ -74,7 +74,7 @@ public sealed class ProjectPreInvoicesApiTests
             Assert.Equal(JsonValueKind.Null, preInvoice.GetProperty(name).ValueKind);
         }
 
-        Assert.Equal(["Void", "RespondPreInvoice", "VoidPreInvoice"], Actions(advance));
+        Assert.Equal(["Void", "SendPreInvoice", "RespondPreInvoice", "VoidPreInvoice"], Actions(advance));
         Assert.Equal(2, support.GetProperty("preInvoice").GetProperty("number").GetInt64());
         Assert.Equal(2, await CountAuditEntriesByActionAsync(factory, Generated));
     }
