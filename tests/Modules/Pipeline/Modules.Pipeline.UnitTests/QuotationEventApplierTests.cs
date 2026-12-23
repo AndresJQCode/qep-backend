@@ -800,4 +800,48 @@ public sealed class QuotationEventApplierTests
 
         Assert.Single(bed.Orders.Items);
     }
+
+    // ---- Tarjeta 719: el pedido eliminado no vuelve a entrar por un created o un converted tardíos ----
+
+    [Fact]
+    public async Task ACreatedOfADeletedOrderDoesNothing()
+    {
+        var bed = new ApplierBed();
+        var orderId = Guid.CreateVersion7();
+        bed.Gate.Deleted.Add(orderId);
+
+        Assert.True(await bed.Applier.ApplyOrderCreatedAsync(bed.OrderFact(Guid.CreateVersion7(), orderId, 500m), Later, Ct));
+
+        Assert.Empty(bed.Orders.Items);
+        Assert.Empty(bed.Deals.Items);
+        Assert.Empty(bed.Audit.Entries);
+        Assert.Equal([orderId], bed.Gate.Entered);
+    }
+
+    [Fact]
+    public async Task AConvertedOfADeletedOrderWinsWithoutTheOrder()
+    {
+        var bed = new ApplierBed();
+        var quotationId = Guid.CreateVersion7();
+        var orderId = Guid.CreateVersion7();
+        bed.Gate.Deleted.Add(orderId);
+
+        Assert.True(await bed.Applier.ApplyConvertedAsync(bed.Fact(Guid.CreateVersion7(), quotationId, orderId: orderId), Later, Ct));
+
+        var snapshot = Assert.Single(bed.Quotations.Items);
+        Assert.Equal((DealQuotationStatus.Converted, (Guid?)null), (snapshot.Status, snapshot.OrderId));
+        Assert.Equal(bed.Pipeline.WonStage.Id, Assert.Single(bed.Deals.Items).StageId);
+        Assert.Equal([orderId], bed.Gate.Entered);
+    }
+
+    [Fact]
+    public async Task ADeletedOrderEntersTheGate()
+    {
+        var bed = new ApplierBed();
+        var orderId = Guid.CreateVersion7();
+
+        await bed.Applier.ApplyOrderDeletedAsync(new OrderDeletedFact(bed.TenantId, orderId, null), Later, Ct);
+
+        Assert.Equal([orderId], bed.Gate.Entered);
+    }
 }

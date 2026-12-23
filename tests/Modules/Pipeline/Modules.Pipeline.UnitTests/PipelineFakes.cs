@@ -14,7 +14,7 @@ internal sealed class ApplierBed
     public ApplierBed()
     {
         Provisioner = new FakeProvisioner(SalesPipeline.CreateDefault(TenantId, Now));
-        Applier = new QuotationEventApplier(Modules, Provisioner, Deals, Quotations, Orders, Audit, Customers);
+        Applier = new QuotationEventApplier(Modules, Provisioner, Deals, Quotations, Orders, Audit, Customers, Gate);
     }
 
     public Guid TenantId { get; } = Guid.CreateVersion7();
@@ -37,6 +37,8 @@ internal sealed class ApplierBed
 
     public FakePipelineCustomers Customers { get; } = new();
 
+    public FakeOrderDeletionGate Gate { get; } = new();
+
     public QuotationEventApplier Applier { get; }
 
     public QuotationFact Fact(Guid clientId, Guid quotationId, decimal total = 1_000m, string currency = "COP", Guid? orderId = null) =>
@@ -54,6 +56,20 @@ internal sealed class ApplierBed
     }
 
     public PipelineStage Stage(string name) => Pipeline.OrderedStages.Single(stage => stage.Name == name);
+}
+
+/// <summary><see cref="Deleted"/> son los pedidos ya eliminados; <see cref="Entered"/>, los que entraron al candado.</summary>
+internal sealed class FakeOrderDeletionGate : IOrderDeletionGate
+{
+    public HashSet<Guid> Deleted { get; } = [];
+
+    public List<Guid> Entered { get; } = [];
+
+    public Task<bool> EnterAsync(Guid orderId, CancellationToken cancellationToken)
+    {
+        Entered.Add(orderId);
+        return Task.FromResult(Deleted.Contains(orderId));
+    }
 }
 
 internal sealed class FakeTenantModules : ITenantModules

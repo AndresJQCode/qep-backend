@@ -401,8 +401,9 @@ internal static class PipelineApiHarness
     }
 
     /// <summary>Un evento de Quotations en el outbox de plataforma, como lo escribe <c>QuotationLifecycleEventPublisher</c>
-    /// (payload camelCase, Global Constraints del plan).</summary>
-    public static async Task<Guid> InsertOutboxAsync(string connectionString, string eventName, object payload)
+    /// (payload camelCase, Global Constraints del plan). <paramref name="correlationId"/> es el del publicador real (el id del pedido en
+    /// <c>quotations.order.deleted.v1</c>); sin él, uno propio del mensaje.</summary>
+    public static async Task<Guid> InsertOutboxAsync(string connectionString, string eventName, object payload, Guid? correlationId = null)
     {
         var id = Guid.CreateVersion7();
         await ExecuteAsync(connectionString,
@@ -413,7 +414,7 @@ internal static class PipelineApiHarness
             ("id", id),
             ("name", eventName),
             ("payload", JsonSerializer.Serialize(payload, OutboxJson)),
-            ("correlation", id.ToString()));
+            ("correlation", (correlationId ?? id).ToString("D")));
         return id;
     }
 

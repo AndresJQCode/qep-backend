@@ -223,7 +223,8 @@ Barrido hecho sobre `src/` por `.Orders`, `Set<Order>`, `QuotationsDbContext`, `
   candado compartido, igual que hoy al anular; cerrar esa ventana de milisegundos pide un protocolo entre módulos que esta tarjeta no abre.
 - **D-7. Un `created` o un `converted` atrasado en Pipeline.** Si ese mensaje falla y se reintenta **después** de procesar el `deleted`, vuelve a crear la
   foto o a poner el pedido. `ApplyOrderWithoutQuotationCancelledAsync` tiene hoy el mismo límite. Cerrarlo pide una marca persistente en Pipeline, con
-  migración: queda anotado y no se hace aquí.
+  migración: queda anotado y no se hace aquí. **Cerrado después (tarjeta 719, sin migración):** la marca es el `deleted` del outbox y un
+  candado por pedido ordena los mensajes; ver `2026-12-23-order-delete-edges-719-design.md` § 2.3.
 
 **Consecuencias que el owner debe ver en «Code Review»:**
 

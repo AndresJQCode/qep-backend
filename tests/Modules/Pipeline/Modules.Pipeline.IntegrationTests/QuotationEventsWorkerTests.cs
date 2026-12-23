@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using BuildingBlocks.Application;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -269,6 +270,164 @@ public sealed class QuotationEventsWorkerTests
             "SELECT count(*) FROM audit.entries WHERE tenant_id = @t AND action = 'pipeline.deal.order_unlinked' AND actor_type = 'System'",
             ("t", tenant.TenantId)));
     }
+
+    // Tarjeta 719: un created que falló y se reintenta después del deleted no vuelve a enlazar el pedido.
+    [Fact]
+    public async Task ACreatedRetriedAfterTheDeletedLeavesNoOrder()
+    {
+        await using var lease = await RentAsync();
+        var connectionString = lease.Database.GetConnectionString();
+        var factory = lease.Factory;
+        var tenant = await RegisterTenantAsync(factory);
+        await EnablePipelineAsync(connectionString, tenant.TenantId);
+        var (customerId, _) = await SeedCustomerAsync(factory, tenant.TenantId, "Laura");
+        var advisorId = await OwnerMembershipIdAsync(connectionString, tenant);
+        var orderId = Guid.CreateVersion7();
+        await InsertOutboxAsync(connectionString, OrderDeleted, OrderDeletedPayload(tenant.TenantId, orderId), orderId);
+        await DrainQuotationEventsAsync(factory);
+
+        await InsertOutboxAsync(connectionString, OrderCreated, OrderCreatedPayload(tenant.TenantId, orderId, customerId, advisorId));
+        await DrainQuotationEventsAsync(factory);
+
+        Assert.Equal(0L, await CountAsync(connectionString, "SELECT count(*) FROM pipeline.deal_orders WHERE tenant_id = @t", ("t", tenant.TenantId)));
+        Assert.Equal(0L, await CountAsync(connectionString, "SELECT count(*) FROM pipeline.deals WHERE tenant_id = @t", ("t", tenant.TenantId)));
+        Assert.Equal(2L, await CountAsync(connectionString,
+            "SELECT count(*) FROM pipeline.inbox_messages WHERE consumer = 'pipeline.quotation-events' AND processed_at IS NOT NULL"));
+    }
+
+    // Tarjeta 719 y 606 DP-3: la cotización se gana igual, sin el pedido que ya no existe.
+    [Fact]
+    public async Task AConvertedRetriedAfterTheDeletedLeavesNoOrder()
+    {
+        await using var lease = await RentAsync();
+        var connectionString = lease.Database.GetConnectionString();
+        var factory = lease.Factory;
+        var tenant = await RegisterTenantAsync(factory);
+        await EnablePipelineAsync(connectionString, tenant.TenantId);
+        var (customerId, _) = await SeedCustomerAsync(factory, tenant.TenantId, "Laura");
+        var quotationId = Guid.CreateVersion7();
+        var orderId = Guid.CreateVersion7();
+        await InsertOutboxAsync(connectionString, OrderDeleted, OrderDeletedPayload(tenant.TenantId, orderId, quotationId), orderId);
+        await DrainQuotationEventsAsync(factory);
+
+        await InsertOutboxAsync(connectionString, Converted, ConvertedPayload(tenant.TenantId, quotationId, customerId, orderId));
+        await DrainQuotationEventsAsync(factory);
+
+        Assert.Equal("Ganado", await StageOfAsync(connectionString, tenant.TenantId, customerId));
+        Assert.Equal(1L, await CountAsync(connectionString,
+            "SELECT count(*) FROM pipeline.deal_quotations WHERE tenant_id = @t AND quotation_id = @q AND status = 'Converted' AND order_id IS NULL AND deal_id IS NOT NULL",
+            ("t", tenant.TenantId), ("q", quotationId)));
+    }
+
+    // Tarjeta 719: el deleted que se procesa a la vez que el created espera en el candado del pedido y, al entrar, ve la foto.
+    [Fact]
+    public async Task ADeletedWaitsForAConcurrentCreatedAndClearsIt()
+    {
+        // Host propio, fuera del pool: deriva el host con WithWebHostBuilder, y un par del pool tiene un solo host.
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        await using var factory = new QepApiFactory(connectionString, hostedServices: false);
+        var tenant = await RegisterTenantAsync(factory);
+        await EnablePipelineAsync(connectionString, tenant.TenantId);
+        var (customerId, _) = await SeedCustomerAsync(factory, tenant.TenantId, "Laura");
+        var advisorId = await OwnerMembershipIdAsync(connectionString, tenant);
+        var orderId = Guid.CreateVersion7();
+        await InsertOutboxAsync(connectionString, OrderCreated, OrderCreatedPayload(tenant.TenantId, orderId, customerId, advisorId));
+
+        var deletedWaited = await DeleteWhileApplyingAsync(factory, connectionString, OrderDeletedPayload(tenant.TenantId, orderId), orderId);
+
+        Assert.Equal(0L, await CountAsync(connectionString, "SELECT count(*) FROM pipeline.deal_orders WHERE tenant_id = @t", ("t", tenant.TenantId)));
+        Assert.True(deletedWaited, "El deleted no esperó el candado del pedido.");
+    }
+
+    [Fact]
+    public async Task ADeletedWaitsForAConcurrentConvertedAndClearsIt()
+    {
+        // Host propio, fuera del pool: deriva el host con WithWebHostBuilder, y un par del pool tiene un solo host.
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        await using var factory = new QepApiFactory(connectionString, hostedServices: false);
+        var tenant = await RegisterTenantAsync(factory);
+        await EnablePipelineAsync(connectionString, tenant.TenantId);
+        var (customerId, _) = await SeedCustomerAsync(factory, tenant.TenantId, "Laura");
+        var quotationId = Guid.CreateVersion7();
+        var orderId = Guid.CreateVersion7();
+        await InsertOutboxAsync(connectionString, Converted, ConvertedPayload(tenant.TenantId, quotationId, customerId, orderId));
+
+        var deletedWaited = await DeleteWhileApplyingAsync(
+            factory, connectionString, OrderDeletedPayload(tenant.TenantId, orderId, quotationId), orderId);
+
+        Assert.Equal(1L, await CountAsync(connectionString,
+            "SELECT count(*) FROM pipeline.deal_quotations WHERE tenant_id = @t AND quotation_id = @q AND order_id IS NULL",
+            ("t", tenant.TenantId), ("q", quotationId)));
+        Assert.True(deletedWaited, "El deleted no esperó el candado del pedido.");
+    }
+
+    // Deja pausado el mensaje pendiente con el candado del pedido tomado, procesa el deleted en otra réplica y sólo entonces lo suelta.
+    // Devuelve si el deleted quedó esperando el candado.
+    private static async Task<bool> DeleteWhileApplyingAsync(
+        QepApiFactory factory, string connectionString, object deletedPayload, Guid orderId)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var paused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var hooked = WithProvisionerHook(factory, async () =>
+        {
+            paused.TrySetResult();
+            await resume.Task;
+        });
+        _ = hooked.Services;
+        var first = Task.Run(() => DrainQuotationEventsAsync(hooked), cancellationToken);
+        var waited = false;
+        Task second;
+        try
+        {
+            await paused.Task.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
+            await InsertOutboxAsync(connectionString, OrderDeleted, deletedPayload, orderId);
+            var replica = new QuotationEventsProcessor(
+                factory.Services.GetRequiredService<IServiceScopeFactory>(), NullLogger<QuotationEventsProcessor>.Instance);
+            second = Task.Run(() => replica.ProcessBatchAsync(cancellationToken), cancellationToken);
+
+            // Hasta verlo en la fila del candado o hasta que termine sin haber esperado.
+            var deadline = DateTime.UtcNow.AddSeconds(20);
+            while (!waited && !second.IsCompleted && DateTime.UtcNow < deadline)
+            {
+                waited = await CountAsync(connectionString,
+                    "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND classid = @n::oid AND NOT granted",
+                    ("n", AdvisoryLockNamespaces.PipelineOrder)) == 1;
+                if (!waited)
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(50), cancellationToken);
+                }
+            }
+        }
+        finally
+        {
+            resume.TrySetResult();
+        }
+
+        await Task.WhenAll(first, second);
+        Assert.Equal(2L, await CountAsync(connectionString,
+            "SELECT count(*) FROM pipeline.inbox_messages WHERE consumer = 'pipeline.quotation-events' AND processed_at IS NOT NULL"));
+        return waited;
+    }
+
+    private static object OrderCreatedPayload(Guid tenantId, Guid orderId, Guid clientId, Guid advisorMemberId) => new
+    {
+        tenantId,
+        orderId,
+        orderNumber = "PED-0001",
+        clientId,
+        advisorMemberId,
+        total = 500m,
+        currency = "COP",
+        source = "Manual",
+        quotationId = (Guid?)null,
+        occurredAt = DateTimeOffset.UtcNow,
+    };
+
+    private static object OrderDeletedPayload(Guid tenantId, Guid orderId, Guid? quotationId = null) =>
+        new { tenantId, orderId, quotationId, version = 2L, occurredAt = DateTimeOffset.UtcNow };
 
     // Review Focus 1: el mismo mensaje dos veces no duplica el negocio.
     [Fact]

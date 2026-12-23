@@ -92,6 +92,14 @@ public interface IDealOrderRepository
     void Remove(DealOrder order);
 }
 
+/// <summary>Tarjeta 719: la puerta por pedido de los eventos que enlazan o sueltan un pedido.</summary>
+public interface IOrderDeletionGate
+{
+    /// <summary>Toma el candado del pedido, que dura hasta que la transacción en curso termine, y dice si el pedido ya se eliminó. Va
+    /// antes de leer cualquier foto, y uno solo por mensaje.</summary>
+    Task<bool> EnterAsync(Guid orderId, CancellationToken cancellationToken);
+}
+
 public interface IPipelineReasonRepository
 {
     /// <summary>Activos e inactivos, con tracking: el reemplazo del catálogo (P8) los necesita a todos.</summary>

@@ -29,8 +29,8 @@ Prototipo: ninguno. Necesidad: https://trello.com/c/0hGXUt9w. Evidencia: ninguna
    `Task<bool> EnterAsync(Guid orderId, CancellationToken)`: toma un candado de transacción por pedido y dice si el pedido ya se eliminó. Su adaptador en Infrastructure,
    `OrderDeletionGate`, corre `pg_advisory_xact_lock(AdvisoryLockNamespaces.PipelineOrder, hashtext(orderId))` y **después**, en otra sentencia, pregunta si
    en `platform.outbox_messages` hay un `quotations.order.deleted.v1` con `correlation_id` = id del pedido (índice
-   `IX_outbox_messages_correlation_occurred`). Pipeline ya lee esa tabla. El `deleted` se confirma en el outbox junto con el borrado, y nadie purga
-   el outbox: es la marca persistente que 606 D-7 pedía, sin migración.
+   `IX_outbox_messages_correlation_occurred`). Pipeline ya lee esa tabla. El `deleted` se confirma en el outbox junto con el borrado, y el outbox
+   sólo lo purga Buyers, y sólo sus propios eventos: es la marca persistente que 606 D-7 pedía, sin migración.
    - `ApplyOrderCreatedAsync` (sin cotización): eliminado → no hace nada, devuelve `true`. No nace un negocio por un pedido que ya nadie ve.
    - `converted` (con `OrderId`): eliminado → se aplica igual pero con `OrderId = null`. La cotización sigue `Converted` y gana su negocio, como en 606 DP-3.
    - `ApplyOrderDeletedAsync`: entra al candado y no usa la respuesta. Si el otro mensaje va primero, espera su commit y ve la foto; si va

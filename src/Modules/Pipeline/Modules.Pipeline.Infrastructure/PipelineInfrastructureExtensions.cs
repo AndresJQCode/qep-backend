@@ -42,6 +42,8 @@ public static class PipelineInfrastructureExtensions
         services.AddScoped<DealCreator>();
         // Spec 2026-10-13 §4.4: las reglas de los eventos de Quotations; lo usa el worker (Task 11) en su scope por mensaje.
         services.AddScoped<QuotationEventApplier>();
+        // Tarjeta 719: el candado por pedido y la marca de «ya eliminado» que lee del outbox.
+        services.AddScoped<IOrderDeletionGate, OrderDeletionGate>();
         // Chatbot CRM action spec (2026-11-19): the chatbot moves the conversation's deal as the system.
         services.AddScoped<IChatbotDealMover, ChatbotDealMover>();
         // ...and its editor lists the open stages without provisioning the pipeline.
