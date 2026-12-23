@@ -5,7 +5,6 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Modules.Projects.Application;
-using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 
 namespace Modules.Projects.Infrastructure;
@@ -24,11 +23,8 @@ internal sealed partial class ProjectsBillingCutWorker(
     IOptions<ProjectsWorkerOptions> options,
     ILogger<ProjectsBillingCutWorker> logger) : BackgroundService
 {
-    /// <summary>Proyectos que se leen por página por defecto; la siguiente página sigue después del último <c>Id</c>.</summary>
-    internal const int DefaultPageSize = 200;
-
     /// <summary>Proyectos por página. Es inyectable sólo para que una prueba recorra varias páginas sin sembrar cientos de proyectos.</summary>
-    internal int PageSize { get; set; } = DefaultPageSize;
+    internal int PageSize { get; set; } = ProjectDueSweep.DefaultPageSize;
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Projects billing-cut tick failed; it runs again on the next interval.")]
     private static partial void LogTickFailed(ILogger logger, Exception exception);
@@ -70,62 +66,35 @@ internal sealed partial class ProjectsBillingCutWorker(
             cancellationToken);
     }
 
-    private async Task<int> RunTenantAsync(IServiceProvider services, Guid tenantId, DateTimeOffset now, CancellationToken cancellationToken)
+    // Una empresa que no está activa (suspendida, o el tenant del stub sin fila) no recibe servicio ni se le marca el corte: al reactivarla, la
+    // corrida siguiente recupera el último. El mismo criterio de ProjectsMilestoneDueWorker.
+    private Task<int> RunTenantAsync(IServiceProvider services, Guid tenantId, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        // Una empresa que no está activa (suspendida, o el tenant del stub sin fila) no recibe servicio ni se le marca el corte: al reactivarla, la
-        // corrida siguiente recupera el último. El mismo criterio de ProjectsMilestoneDueWorker.
-        if (await services.GetRequiredService<ITenantDirectory>().GetStatusAsync(new TenantId(tenantId), cancellationToken) != TenantStatus.Active)
-        {
-            return 0;
-        }
-
         var feed = services.GetRequiredService<IProjectBillingCutFeed>();
         var reader = services.GetRequiredService<ProjectDueCutReader>();
-        var created = 0;
-        Guid? after = null;
-        while (true)
-        {
-            var page = await feed.ListProjectsAsync(tenantId, after, PageSize, cancellationToken);
-            foreach (var due in await reader.ListDueAsync(tenantId, now, page, cancellationToken))
-            {
-                if (await DraftAsync(tenantId, due, now, cancellationToken))
-                {
-                    created++;
-                }
-            }
-
-            if (page.Count < PageSize)
-            {
-                return created;
-            }
-
-            after = page[^1].Id;
-        }
+        // El fallo de uno se registra con el id del proyecto y el tipo de la excepción (sin nombres ni montos) y los demás siguen; como su marca
+        // no avanzó, el tick siguiente lo reintenta.
+        return ProjectDueSweep.RunTenantAsync(
+            scopeFactory,
+            services,
+            tenantId,
+            PageSize,
+            (after, take, token) => feed.ListProjectsAsync(tenantId, after, take, token),
+            project => project.Id,
+            (page, token) => reader.ListDueAsync(tenantId, now, page, token),
+            (provider, due, token) => DraftAsync(provider, tenantId, due, now, token),
+            (due, exception) => LogCutFailed(logger, due.ProjectId, exception.GetType().Name),
+            cancellationToken);
     }
 
     // Un corte en su propio scope y transacción: la marca, el borrador, sus horas, la auditoría y el evento se confirman juntos o ninguno.
-    // El fallo de uno se registra con el id del proyecto y el tipo de la excepción (sin nombres ni montos) y los demás siguen; como su marca no
-    // avanzó, el tick siguiente lo reintenta.
-    private async Task<bool> DraftAsync(Guid tenantId, ProjectDueCut due, DateTimeOffset now, CancellationToken cancellationToken)
+    private static async Task<bool> DraftAsync(
+        IServiceProvider services, Guid tenantId, ProjectDueCut due, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        try
-        {
-            await using var scope = scopeFactory.CreateAsyncScope();
-            var project = await scope.ServiceProvider.GetRequiredService<IProjectRepository>()
-                .FindAsync(tenantId, due.ProjectId, cancellationToken);
-            // Borrado entre la lectura de la página y ahora: no hay nada que cortar.
-            return project is not null
-                && await scope.ServiceProvider.GetRequiredService<ProjectChargeWriter>()
-                    .CreateCutDraftAsync(tenantId, project, due, now, cancellationToken);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception exception)
-        {
-            LogCutFailed(logger, due.ProjectId, exception.GetType().Name);
-            return false;
-        }
+        var project = await services.GetRequiredService<IProjectRepository>().FindAsync(tenantId, due.ProjectId, cancellationToken);
+        // Borrado entre la lectura de la página y ahora: no hay nada que cortar.
+        return project is not null
+            && await services.GetRequiredService<ProjectChargeWriter>()
+                .CreateCutDraftAsync(tenantId, project, due, now, cancellationToken);
     }
 }

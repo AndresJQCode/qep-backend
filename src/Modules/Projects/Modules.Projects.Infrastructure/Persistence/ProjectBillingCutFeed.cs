@@ -17,18 +17,10 @@ internal sealed class ProjectBillingCutFeed(ProjectsDbContext dbContext) : IProj
             .ToListAsync(cancellationToken);
 
     public async Task<IReadOnlyList<ProjectBillingCutProject>> ListProjectsAsync(
-        Guid tenantId, Guid? afterProjectId, int take, CancellationToken cancellationToken)
-    {
-        var query = dbContext.Projects.AsNoTracking().Where(project => project.TenantId == tenantId);
-        if (afterProjectId is { } after)
-        {
-            // Se traduce a «id > @after» en la base: el mismo orden (uuid byte a byte) del OrderBy de abajo.
-            query = query.Where(project => project.Id.CompareTo(after) > 0);
-        }
-
-        return await query
-            .OrderBy(project => project.Id)
-            .Take(take)
+        Guid tenantId, Guid? afterProjectId, int take, CancellationToken cancellationToken) =>
+        await dbContext.Projects.AsNoTracking()
+            .Where(project => project.TenantId == tenantId)
+            .PageAfter(afterProjectId, take)
             .Select(project => new ProjectBillingCutProject(
                 project.Id,
                 project.Name,
@@ -39,5 +31,4 @@ internal sealed class ProjectBillingCutFeed(ProjectsDbContext dbContext) : IProj
                     .Select(mark => (DateOnly?)mark.HandledThrough)
                     .FirstOrDefault()))
             .ToListAsync(cancellationToken);
-    }
 }
