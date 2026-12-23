@@ -101,6 +101,25 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        // Spec 2026-12-22 (tarjeta 647): las horas del proyecto con su estado de cobro, y apartarlas del cobro. Leer pide projects.read (el valor y la
+        // moneda sólo viajan con projects.billing.manage, lo decide el handler); apartarlas es dinero y pide projects.billing.manage. Los filtros y la
+        // página son SQL. «billable» va después de «time-entries»: no choca con las rutas de una historia (…/stories/{storyId}/time-entries).
+        group.MapGet("/{id:guid}/time-entries", ListProjectTimeEntriesAsync)
+            .RequireAuthorization(ProjectsPermissions.Read)
+            .Produces<ProjectTimeEntryPageDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPut("/{id:guid}/time-entries/billable", SetTimeEntriesBillableAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Accepts<SetTimeEntriesBillableRequest>("application/json")
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         group.MapPut("/{id:guid}/team", ReplaceTeamAsync)
             .RequireAuthorization(ProjectsPermissions.BillingManage)
             .Accepts<ReplaceProjectTeamRequest>("application/json")
@@ -507,6 +526,31 @@ public static class ProjectsEndpoints
     private static async Task<IResult> GetTeamAsync(
         Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(new GetProjectTeamQuery(tenantId, id), cancellationToken));
+
+    // from y to son DateOnly? (un valor mal escrito es un 400 del binding, como en los demás listados con fechas); state es un texto para que
+    // un nombre desconocido sea 422 validation.failed en `state` y no un 400.
+    private static async Task<IResult> ListProjectTimeEntriesAsync(
+        Guid tenantId,
+        Guid id,
+        DateOnly? from,
+        DateOnly? to,
+        Guid? memberId,
+        string? state,
+        int? page,
+        int? pageSize,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(
+            new ListProjectTimeEntriesQuery(tenantId, id, from, to, memberId, state, page, pageSize), cancellationToken));
+
+    /// <summary>Aparta horas del cobro o las vuelve a poner. Responde 204 sin cuerpo: la pantalla está en una lista filtrada y paginada que sólo ella
+    /// conoce, y la vuelve a pedir.</summary>
+    private static async Task<IResult> SetTimeEntriesBillableAsync(
+        Guid tenantId, Guid id, SetTimeEntriesBillableRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        await dispatcher.SendAsync(new SetTimeEntriesBillableCommand(tenantId, id, request), cancellationToken);
+        return Results.NoContent();
+    }
 
     /// <summary>Reemplaza el equipo con el <c>If-Match</c> de la versión de los ajustes de cobro (428 sin él, antes del handler; el 0 vale: sin fila
     /// es la versión que <c>GET …/billing</c> anuncia) y devuelve el equipo guardado con 200, el mismo cuerpo del <c>GET</c>.</summary>

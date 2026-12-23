@@ -406,6 +406,37 @@ internal sealed class FakeTimeEntryRepository : ITimeEntryRepository
         return Task.FromResult(members);
     }
 
+    /// <summary>Las filas que daría la consulta con la historia y el cobro; el filtro y la página se aplican acá con la misma regla en memoria
+    /// (<see cref="TimeEntryBilling.StateOf"/>). La consulta de verdad es SQL y se prueba contra Postgres.</summary>
+    public List<ProjectTimeEntryRow> ProjectRows { get; } = [];
+
+    /// <summary>Cuántas veces se pidió la lista del proyecto.</summary>
+    public int ProjectListCalls { get; private set; }
+
+    public Task<ProjectTimeEntryPage> ListByProjectAsync(
+        Guid tenantId, Guid projectId, ProjectTimeEntryFilter filter, int page, int pageSize, CancellationToken cancellationToken)
+    {
+        ProjectListCalls++;
+        var filtered = ProjectRows
+            .Where(row => (filter.From is null || row.Date >= filter.From)
+                && (filter.To is null || row.Date <= filter.To)
+                && (filter.MemberId is null || row.MemberId == filter.MemberId)
+                && (filter.State is null || TimeEntryBilling.StateOf(row.Billable, row.ChargeStatus) == filter.State))
+            .OrderByDescending(row => row.Date)
+            .ThenBy(row => row.Id)
+            .ToList();
+        return Task.FromResult(new ProjectTimeEntryPage(filtered.Skip((page - 1) * pageSize).Take(pageSize).ToList(), filtered.Count));
+    }
+
+    public Task<IReadOnlyList<TimeEntry>> ListByIdsAsync(
+        Guid tenantId, Guid projectId, IReadOnlyCollection<Guid> entryIds, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<TimeEntry> found = Stored
+            .Where(entry => entry.TenantId == tenantId && entry.ProjectId == projectId && entryIds.Contains(entry.Id))
+            .ToList();
+        return Task.FromResult(found);
+    }
+
     /// <summary>El estado de cada cobro que reclama un registro, como lo daría la consulta a <c>project_charges</c>.</summary>
     public Dictionary<Guid, ProjectChargeStatus> ChargeStatuses { get; } = [];
 

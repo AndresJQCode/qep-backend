@@ -161,6 +161,78 @@ internal sealed class TimeEntryRepository(ProjectsDbContext dbContext) : ITimeEn
             .Distinct()
             .ToListAsync(cancellationToken);
 
+    // Una sola consulta con la historia y el cobro (LEFT JOIN) y la página en SQL (tarjeta 647). El filtro `state` repite en SQL lo que
+    // TimeEntryBilling.StateOf decide en memoria: lo que no es Billed ni InDraft cuenta como Unbilled, como el `_ =>` de StateOf, para que un estado
+    // nuevo de cobro no deje registros fuera de todos los filtros. Una prueba recorre los cinco estados por los dos caminos.
+    public async Task<ProjectTimeEntryPage> ListByProjectAsync(
+        Guid tenantId, Guid projectId, ProjectTimeEntryFilter filter, int page, int pageSize, CancellationToken cancellationToken)
+    {
+        var billed = TimeEntryBilling.BilledStatuses;
+        var query =
+            from entry in dbContext.TimeEntries.AsNoTracking()
+            join story in dbContext.ProjectStories.AsNoTracking() on entry.StoryId equals story.Id
+            join charge in dbContext.Charges.AsNoTracking() on entry.ChargeId equals charge.Id into claims
+            from claim in claims.DefaultIfEmpty()
+            where entry.TenantId == tenantId && entry.ProjectId == projectId
+            select new { entry, story, claim };
+
+        if (filter.From is { } from)
+        {
+            query = query.Where(row => row.entry.Date >= from);
+        }
+
+        if (filter.To is { } to)
+        {
+            query = query.Where(row => row.entry.Date <= to);
+        }
+
+        if (filter.MemberId is { } memberId)
+        {
+            query = query.Where(row => row.entry.MemberId == memberId);
+        }
+
+        if (filter.State is { } state)
+        {
+            query = state switch
+            {
+                TimeEntryState.NonBillable => query.Where(row => !row.entry.Billable),
+                TimeEntryState.Billed => query.Where(row => row.entry.Billable && row.claim != null && billed.Contains(row.claim.Status)),
+                TimeEntryState.InDraft => query.Where(row => row.entry.Billable && row.claim != null && row.claim.Status == ProjectChargeStatus.Draft),
+                _ => query.Where(row => row.entry.Billable
+                    && (row.claim == null || (row.claim.Status != ProjectChargeStatus.Draft && !billed.Contains(row.claim.Status)))),
+            };
+        }
+
+        var total = await query.CountAsync(cancellationToken);
+        var rows = await query
+            .OrderByDescending(row => row.entry.Date)
+            .ThenByDescending(row => row.entry.CreatedAt)
+            .ThenBy(row => row.entry.Id)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .Select(row => new ProjectTimeEntryRow(
+                row.entry.Id,
+                row.entry.StoryId,
+                row.story.Number,
+                row.story.Title,
+                row.story.OutOfScope,
+                row.entry.MemberId,
+                row.entry.Date,
+                row.entry.Minutes,
+                row.entry.Note,
+                row.entry.Billable,
+                row.entry.ChargeId,
+                row.claim == null ? null : (ProjectChargeStatus?)row.claim.Status))
+            .ToListAsync(cancellationToken);
+        return new ProjectTimeEntryPage(rows, total);
+    }
+
+    public async Task<IReadOnlyList<TimeEntry>> ListByIdsAsync(
+        Guid tenantId, Guid projectId, IReadOnlyCollection<Guid> entryIds, CancellationToken cancellationToken) =>
+        await dbContext.TimeEntries
+            .Where(entry => entry.TenantId == tenantId && entry.ProjectId == projectId && entryIds.Contains(entry.Id))
+            .ToListAsync(cancellationToken);
+
     // Una sola consulta por los cobros que reclaman los registros pedidos (tarjeta 647); el estado del registro se deriva con TimeEntryBilling.
     public async Task<IReadOnlyDictionary<Guid, ProjectChargeStatus>> FindChargeStatusesAsync(
         Guid tenantId, IReadOnlyCollection<Guid> chargeIds, CancellationToken cancellationToken) =>

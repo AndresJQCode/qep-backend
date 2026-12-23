@@ -176,6 +176,17 @@ public interface ITimeEntryRepository
     /// registro y no cuenta. Es el «quién trabajó» del equipo, no la suma de nadie.</summary>
     Task<IReadOnlyList<Guid>> ListMemberIdsByProjectAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
 
+    /// <summary>Una sola consulta (tarjeta 647): una página de las horas del proyecto con su historia y el estado del cobro que las reclama. El filtro
+    /// (fechas inclusivas, persona y estado de cobro) y la página son SQL; el total es el de todo el filtro. Orden: fecha y creación descendentes, después
+    /// <c>Id</c>. Sin seguimiento.</summary>
+    Task<ProjectTimeEntryPage> ListByProjectAsync(
+        Guid tenantId, Guid projectId, ProjectTimeEntryFilter filter, int page, int pageSize, CancellationToken cancellationToken);
+
+    /// <summary>Con seguimiento, en una sola consulta (tarjeta 647): los registros de ese proyecto con esos ids. Los que no son de ese proyecto y empresa
+    /// no vienen; quien llama compara.</summary>
+    Task<IReadOnlyList<TimeEntry>> ListByIdsAsync(
+        Guid tenantId, Guid projectId, IReadOnlyCollection<Guid> entryIds, CancellationToken cancellationToken);
+
     /// <summary>Una sola consulta (tarjeta 647): el estado de cada cobro que reclama un registro, por id. Un id que no existe en el tenant no viene
     /// en el diccionario. El estado de cobro de un registro se deriva de éste (<see cref="TimeEntryBilling"/>); nunca se guarda en el registro.</summary>
     Task<IReadOnlyDictionary<Guid, ProjectChargeStatus>> FindChargeStatusesAsync(

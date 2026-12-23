@@ -1,8 +1,9 @@
 namespace Modules.Projects.Application;
 
 // Las APIs de este módulo son backend for frontend (ver ProjectBoardDtos.cs): la forma de cada respuesta es la que la sección Tiempo y la
-// tarjeta del cronómetro dibujan, y el motivo de cada decisión discutible va en el DTO. Ningún DTO de este archivo trae un valor en pesos:
-// el tiempo no lo tiene en esta entrega.
+// tarjeta del cronómetro dibujan, y el motivo de cada decisión discutible va en el DTO. Tarjeta 647: sólo <c>ProjectTimeEntryItemDto</c> y
+// <c>ProjectTimeEntryPageDto</c> traen un valor en pesos (<c>Value</c>, <c>Currency</c>), y siempre <c>null</c> sin <c>projects.billing.manage</c>;
+// el resto del tiempo (los registros de una historia, el cronómetro) no tiene valor.
 
 /// <summary>
 /// El cuerpo de <c>POST</c> y <c>PUT</c> de un registro de tiempo, tal como llega por el cable. Todo es anulable para que la ausencia de
@@ -47,3 +48,32 @@ public sealed record StoppedTimerDto(
 /// corre en otro proyecto no tiene sentido sobre este tablero y lo da <c>GET /projects/timer</c>.
 /// </summary>
 public sealed record MyRunningTimerDto(Guid StoryId, DateTimeOffset StartedAt);
+
+/// <summary>
+/// Una hora del proyecto tal como la tabla «Horas» la dibuja (tarjeta 647). La historia viene resuelta (<c>StoryKey</c> HU-n y su título) y también la
+/// persona (o «Sin nombre»), para que la pantalla no cruce ids ni pida el tablero. <c>State</c> viaja por nombre (<c>Unbilled</c>, <c>InDraft</c>,
+/// <c>Billed</c>, <c>NonBillable</c>): lo deriva el servidor y la pantalla no replica la regla del cobro. <c>ChargeId</c> sólo viaja con
+/// <c>InDraft</c> y <c>Billed</c>. <c>Value</c> es <c>null</c> sin <c>projects.billing.manage</c>, y también con él si la persona no tiene rol en el
+/// proyecto o su tarifa no es comparable con la moneda del proyecto (<c>ProjectMemberRates</c>): la pantalla dibuja un guion y no un cero.
+/// </summary>
+public sealed record ProjectTimeEntryItemDto(
+    Guid Id,
+    Guid StoryId,
+    string StoryKey,
+    string StoryTitle,
+    Guid MemberId,
+    string MemberName,
+    DateOnly Date,
+    int Minutes,
+    string? Note,
+    bool OutOfScope,
+    string State,
+    Guid? ChargeId,
+    decimal? Value);
+
+/// <summary>
+/// Una página de las horas de un proyecto. <c>Total</c> es el de todo el filtro, no el de la página, para que la pantalla pagine sin sumar.
+/// <c>Currency</c> (la del proyecto) y los <c>Value</c> de los ítems viajan sólo con <c>projects.billing.manage</c>; sin él, ambos son <c>null</c>.
+/// </summary>
+public sealed record ProjectTimeEntryPageDto(
+    IReadOnlyList<ProjectTimeEntryItemDto> Items, int Total, int Page, int PageSize, string? Currency);
