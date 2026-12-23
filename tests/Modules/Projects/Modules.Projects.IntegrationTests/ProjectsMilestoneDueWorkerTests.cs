@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Modules.Projects.Application;
 using Modules.Projects.Infrastructure;
 using Npgsql;
 using Qep.Testing;
@@ -319,6 +320,43 @@ public sealed class ProjectsMilestoneDueWorkerTests
         Assert.Equal(1, await RunAsync(factory, Midnight.AddMinutes(15)));
         Assert.Equal(1, await ChargeCountAsync(factory, failing));
         Assert.Equal(2, (await EventsAsync(factory)).Count);
+    }
+
+    // Un nombre desconocido tumba la consulta al materializar el jsonb; un número desconocido materializa y lanza al traducirlo.
+    [Theory]
+    [InlineData("\"Weekly\"")]
+    [InlineData("99")]
+    public async Task AProjectWithAnUnreadablePlanDoesNotStopTheOthers(string trigger)
+    {
+        var logger = new CapturingLogger<ProjectDueMilestoneReader>();
+        var (database, factory) = await OpenAsync(
+            configureServices: services => services.AddSingleton<ILogger<ProjectDueMilestoneReader>>(logger));
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, QuotationBillingMode.Fixed);
+        var broken = await CreateProjectAsync(factory, setup);
+        var second = await CreateQuotationWithPlanAsync(factory, setup.Lead, setup.Members, setup.CustomerId);
+        await ApproveWithBillingAsync(factory, second.Id, QuotationBillingMode.Fixed);
+        using var manager = CreateManager(factory);
+        using var created = await SendAsync(
+            manager, HttpMethod.Post, $"{ProjectsUrl()}/from-quotation",
+            new { quotationId = second.Id, name = "Tienda en línea", responsibleMemberId = setup.Members.Worker.MembershipId });
+        var healthy = (await JsonOfAsync(created, HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        await ExecuteSqlAsync(
+            factory,
+            $$$"""
+            UPDATE quotations.quotations SET project_approval = jsonb_set(project_approval, '{{milestones,0,trigger}}', '{{{trigger}}}')
+            WHERE id = '{{{setup.Quotation.Id}}}'
+            """);
+
+        Assert.Equal(1, await RunAsync(factory, Midnight));
+
+        Assert.Equal(1, await ChargeCountAsync(factory, healthy));
+        var message = Assert.Single(await EventsAsync(factory));
+        Assert.Equal(healthy, message.GetProperty("projectId").GetGuid());
+        var error = Assert.Single(logger.Errors);
+        Assert.Contains(broken.ToString(), error, StringComparison.Ordinal);
+        Assert.DoesNotContain("Portal de pacientes", error, StringComparison.Ordinal);
     }
 
     [Fact]
