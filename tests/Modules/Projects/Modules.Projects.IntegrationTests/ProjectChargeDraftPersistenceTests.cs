@@ -276,7 +276,7 @@ public sealed class ProjectChargeDraftPersistenceTests
     }
 
     [Fact]
-    public async Task TheClaimedAndBilledHoursAndTheOpenDraftAreFound()
+    public async Task TheClaimedHoursAndTheOpenDraftAreFound()
     {
         var (database, factory) = await OpenAsync();
         await using var _ = database;
@@ -301,8 +301,6 @@ public sealed class ProjectChargeDraftPersistenceTests
         var charges = read.ServiceProvider.GetRequiredService<IProjectChargeRepository>();
 
         Assert.Equal([ids[0]], (await entries.ListByChargeAsync(Tenant, draft.Id, Ct)).Select(entry => entry.Id));
-        Assert.Equal(
-            [new BilledTimeGroup(project.Stories[0].Id, Walter, 90, 2)], await entries.ListBilledGroupsAsync(Tenant, project.Id, Ct));
         Assert.Equal(draft.Id, (await charges.FindOpenDraftAsync(Tenant, project.Id, Ct))!.Id);
         Assert.Null(await charges.FindOpenDraftAsync(Guid.Parse(OtherTenantId), project.Id, Ct));
     }

@@ -42,7 +42,8 @@ public sealed class ProjectChargeDraftReader(
     IProjectsCompanyLookup companies,
     IServiceTypeRepository serviceTypes,
     IProjectsCatalogLookup catalog,
-    IProjectRepository projects)
+    IProjectRepository projects,
+    IProjectChargeRepository charges)
 {
     public async Task<ProjectChargeDraftView> ReadAsync(
         Guid tenantId, Project project, ProjectCharge charge, CancellationToken cancellationToken)
@@ -50,10 +51,10 @@ public sealed class ProjectChargeDraftReader(
         ArgumentNullException.ThrowIfNull(project);
         ArgumentNullException.ThrowIfNull(charge);
         var entries = await timeEntries.ListByChargeAsync(tenantId, charge.Id, cancellationToken);
-        var billed = await timeEntries.ListBilledGroupsAsync(tenantId, project.Id, cancellationToken);
+        var billed = await charges.ListBilledByStoryAsync(tenantId, project.Id, cancellationToken);
         // Quien llama cargó el proyecto antes de leer las horas (al crear, antes del candado): una historia nacida en medio no está en él.
         var known = project.Stories.Select(story => story.Id).ToHashSet();
-        if (entries.Select(entry => entry.StoryId).Concat(billed.Select(group => group.StoryId)).Any(id => !known.Contains(id)))
+        if (entries.Select(entry => entry.StoryId).Concat(billed.Select(row => row.StoryId)).Any(id => !known.Contains(id)))
         {
             project = await projects.FindAsync(tenantId, project.Id, cancellationToken) ?? throw ProjectsNotFound.Project(project.Id);
         }
@@ -72,7 +73,7 @@ public sealed class ProjectChargeDraftReader(
 
         var draft = ChargeDraftCalculator.Compute(
             hours,
-            new HashSet<Guid>(),
+            charge.ExcludedEntryIds.ToHashSet(),
             loaded.Rates,
             await ServiceTypesOfAsync(tenantId, hours, cancellationToken),
             issuer.ChargesVat && TaxCountries.ItemizesTaxIn(charge.Currency, issuer.Country),
@@ -102,21 +103,21 @@ public sealed class ProjectChargeDraftReader(
                 type => new ChargeServiceType(type.Id, type.Name, variants[type.Variant.VariantId].TaxPercentage ?? 0));
     }
 
-    // Una fase por épica, en el orden del tablero, y los ítems sueltos del alcance en la fila sin épica. Lo cobrado se valora con la tarifa de hoy
-    // hasta que la rebanada de confirmar congele líneas.
+    // Una fase por épica, en el orden del tablero, y los ítems sueltos del alcance en la fila sin épica. Lo cobrado es lo congelado en las líneas,
+    // llevado a la épica que la historia tiene hoy, igual que las horas del borrador.
     private static List<ChargePhaseInput> PhasesOf(
         Project project,
         LoadedProjectRates loaded,
-        IReadOnlyList<BilledTimeGroup> billed,
+        IReadOnlyList<BilledStory> billed,
         Dictionary<Guid, ProjectStory> stories)
     {
         var billedByEpic = new Dictionary<Guid, decimal>();
-        foreach (var group in billed)
+        foreach (var row in billed)
         {
-            if (stories.TryGetValue(group.StoryId, out var story) && loaded.Rates.HourlyRateOf(group.MemberId) is { } rate)
+            if (stories.TryGetValue(row.StoryId, out var story))
             {
                 var epic = story.EpicId ?? Guid.Empty;
-                billedByEpic[epic] = billedByEpic.GetValueOrDefault(epic) + (HourValue.Of(group.Minutes, rate) * group.Count);
+                billedByEpic[epic] = billedByEpic.GetValueOrDefault(epic) + row.Value;
             }
         }
 

@@ -65,5 +65,30 @@ internal sealed class ProjectChargeRepository(ProjectsDbContext dbContext) : IPr
             .Distinct()
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<ProjectChargeLine>> ListLinesAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken) =>
+        await dbContext.ChargeLines
+            .AsNoTracking()
+            .Where(line => line.TenantId == tenantId && line.ChargeId == chargeId)
+            .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<BilledStory>> ListBilledByStoryAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
+    {
+        var billed = TimeEntryBilling.BilledStatuses;
+        return await dbContext.ChargeLines
+            .AsNoTracking()
+            .Where(line => line.TenantId == tenantId
+                && dbContext.Charges.Any(charge => charge.Id == line.ChargeId
+                    && charge.TenantId == tenantId
+                    && charge.ProjectId == projectId
+                    && billed.Contains(charge.Status)))
+            .GroupBy(line => line.StoryId)
+            .Select(group => new BilledStory(group.Key, group.Sum(line => line.Value)))
+            .ToListAsync(cancellationToken);
+    }
+
     public void Add(ProjectCharge charge) => dbContext.Charges.Add(charge);
+
+    public void AddLines(IReadOnlyList<ProjectChargeLine> lines) => dbContext.ChargeLines.AddRange(lines);
+
+    public void Remove(ProjectCharge charge) => dbContext.Charges.Remove(charge);
 }
