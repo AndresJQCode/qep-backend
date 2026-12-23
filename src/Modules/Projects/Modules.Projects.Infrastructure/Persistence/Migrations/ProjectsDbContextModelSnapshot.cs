@@ -284,6 +284,11 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .HasColumnType("date")
                         .HasColumnName("cut_day_changed_on");
 
+                    b.Property<bool>("PreInvoiceEnabled")
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("pre_invoice_enabled");
+
                     b.Property<DateOnly?>("PreviousCutBeforeChange")
                         .HasColumnType("date")
                         .HasColumnName("previous_cut_before_change");
@@ -630,6 +635,89 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("IX_project_epics_project_position");
 
                     b.ToTable("project_epics", "projects");
+                });
+
+            modelBuilder.Entity("Modules.Projects.Domain.ProjectPreInvoice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("AccountCurrency")
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("account_currency");
+
+                    b.Property<string>("AccountNumber")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("account_number");
+
+                    b.Property<string>("BankName")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("bank_name");
+
+                    b.Property<Guid>("ChargeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("charge_id");
+
+                    b.Property<string>("Comment")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("comment");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<long>("Number")
+                        .HasColumnType("bigint")
+                        .HasColumnName("number");
+
+                    b.Property<DateTimeOffset?>("RespondedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("responded_at");
+
+                    b.Property<string>("RespondedBy")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("responded_by");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("VoidReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("void_reason");
+
+                    b.Property<DateTimeOffset?>("VoidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("voided_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Number")
+                        .IsUnique()
+                        .HasDatabaseName("IX_project_pre_invoices_tenant_number");
+
+                    b.HasIndex(new[] { "ChargeId" }, "IX_project_pre_invoices_charge")
+                        .HasDatabaseName("IX_project_pre_invoices_charge");
+
+                    b.HasIndex(new[] { "ChargeId" }, "IX_project_pre_invoices_live_charge")
+                        .IsUnique()
+                        .HasDatabaseName("IX_project_pre_invoices_live_charge")
+                        .HasFilter("status NOT IN ('ChangesRequested', 'Voided')");
+
+                    b.ToTable("project_pre_invoices", "projects");
                 });
 
             modelBuilder.Entity("Modules.Projects.Domain.ProjectRole", b =>
@@ -1135,6 +1223,21 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                     b.ToTable("project_charge_number_counters", "projects");
                 });
 
+            modelBuilder.Entity("Modules.Projects.Infrastructure.Persistence.ProjectPreInvoiceNumberCounter", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<long>("NextValue")
+                        .HasColumnType("bigint")
+                        .HasColumnName("next_value");
+
+                    b.HasKey("TenantId");
+
+                    b.ToTable("project_pre_invoice_number_counters", "projects");
+                });
+
             modelBuilder.Entity("Modules.Projects.Infrastructure.Persistence.ProjectsOutboxMessage", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1233,6 +1336,15 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                     b.HasOne("Modules.Projects.Domain.Project", null)
                         .WithMany("Epics")
                         .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Projects.Domain.ProjectPreInvoice", b =>
+                {
+                    b.HasOne("Modules.Projects.Domain.ProjectCharge", null)
+                        .WithMany("PreInvoices")
+                        .HasForeignKey("ChargeId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
@@ -1350,6 +1462,11 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("Modules.Projects.Domain.ProjectBillingSettings", b =>
                 {
                     b.Navigation("Team");
+                });
+
+            modelBuilder.Entity("Modules.Projects.Domain.ProjectCharge", b =>
+                {
+                    b.Navigation("PreInvoices");
                 });
 
             modelBuilder.Entity("Modules.Projects.Domain.ProjectStory", b =>

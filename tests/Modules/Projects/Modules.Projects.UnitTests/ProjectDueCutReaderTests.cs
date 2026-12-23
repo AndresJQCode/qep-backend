@@ -32,7 +32,7 @@ public sealed class ProjectDueCutReaderTests
     private void ChooseCompany(Guid projectId)
     {
         var settings = ProjectBillingSettings.Create(Tenant, projectId, February1);
-        settings.ChangeBilling(new ProjectBillingChange(null, Company, null), null, new DateOnly(2027, 2, 1), February1);
+        settings.ChangeBilling(new ProjectBillingChange(null, Company, null, false), null, new DateOnly(2027, 2, 1), February1);
         _settings.Stored.Add(settings);
     }
 
@@ -94,7 +94,7 @@ public sealed class ProjectDueCutReaderTests
     }
 
     private void ChangeCutDay(int cutDay, DateOnly today) =>
-        Assert.Single(_settings.Stored).ChangeBilling(new ProjectBillingChange(cutDay, Company, null), null, today, February1);
+        Assert.Single(_settings.Stored).ChangeBilling(new ProjectBillingChange(cutDay, Company, null, false), null, today, February1);
 
     [Fact]
     public async Task AHandledCutDoesNotComeOut()

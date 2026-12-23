@@ -61,7 +61,30 @@ public sealed record ProjectChargeDraft(
     IReadOnlyList<ChargeDraftPhase> Phases,
     IReadOnlyList<ChargeDraftTax> Taxes,
     ProjectChargeAmounts Amounts,
-    decimal AdvanceApplied);
+    decimal AdvanceApplied)
+{
+    /// <summary>Lo descontado a cada base (tarjeta 724). No se guarda: la base gravada es la suma de las líneas gravadas incluidas menos su parte
+    /// del anticipo, así que sale exacto de lo que ya hay, en el borrador y en lo congelado; lo exento sale por diferencia y las dos partes suman
+    /// siempre <see cref="AdvanceApplied"/>.</summary>
+    public ProjectAdvanceSplit AdvanceSplit
+    {
+        get
+        {
+            var taxable = Lines.Where(line => line.Included && line.TaxPercentage > 0).Sum(line => line.Value) - Amounts.TaxableBase;
+            return new ProjectAdvanceSplit(taxable, AdvanceApplied - taxable);
+        }
+    }
+}
+
+/// <summary>Lo que un cobro descontó del anticipo, repartido entre la base gravada (todas las tasas mayores que 0 juntas) y la exenta
+/// (tarjeta 724).</summary>
+public sealed record ProjectAdvanceSplit(decimal Taxable, decimal Exempt)
+{
+    /// <summary>El de un cobro que no descuenta: uno de hito o de soporte.</summary>
+    public static readonly ProjectAdvanceSplit None = new(0m, 0m);
+
+    public decimal Total => Taxable + Exempt;
+}
 
 /// <summary>
 /// El cálculo de un borrador de cobro (spec 2026-12-23, tarjeta 650): función pura, el único sitio de estas sumas. Cada registro se valora y se

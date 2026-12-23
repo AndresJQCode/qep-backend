@@ -7928,7 +7928,13 @@ hito de anticipo; con hito y sin pago va en ceros. Todo antes de IVA:
 | `receivedOn`  | Fecha del pago, o `null`               | Igual                                                                            |
 | `applied`     | Lo descontado en los cobros vigentes   | Lo descontado en los **demás** cobros vigentes                                   |
 | `appliedHere` | `null`                                 | Lo que descuenta este cobro (`0` en uno de hito o de soporte)                    |
+| `appliedHereTaxable` | `null`                          | Lo descontado de la base gravada, todas las tasas mayores que 0 juntas           |
+| `appliedHereExempt`  | `null`                          | Lo descontado de la base exenta                                                  |
 | `balance`     | `received − applied`                   | `received − applied − appliedHere`; en un anulado, `received − applied`          |
+
+**Cuánto a cada base** (tarjeta 724). `appliedHereTaxable` y `appliedHereExempt` suman `appliedHere` y son `null` cuando él lo es. No se guardan: se
+derivan al leer de lo congelado (la suma de las líneas gravadas incluidas menos `taxableBase`, y lo exento por diferencia), así que valen también en
+los cobros confirmados antes de este cambio (0 y 0 en los que no descontaron).
 
 **Quitar el pago.** Con el anticipo ya descontado en un cobro vigente, `DELETE …/payment` responde `422 projects.charge.advance_applied` y
 `allowedActions` del anticipo no ofrece `RemovePayment`: primero se anulan esos cobros. Corregir la fecha o la nota del pago sigue libre.

@@ -143,7 +143,8 @@ public sealed class ProjectChargeComposer(
             actions.Add(nameof(ProjectChargeAction.Void));
         }
 
-        if (charge.CanInvoice)
+        // La opción de los ajustes llega aquí con la prefactura en las peticiones (tarjeta 658); hoy nadie la puede activar.
+        if (charge.CanInvoice(preInvoiceRequired: false))
         {
             actions.Add(nameof(ProjectChargeAction.Invoice));
         }

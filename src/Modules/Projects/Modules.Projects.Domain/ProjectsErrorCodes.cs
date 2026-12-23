@@ -115,5 +115,17 @@ public static class ProjectsErrorCodes
     /// <summary>422: un borrador sin líneas incluidas no se confirma (tarjeta 651).</summary>
     public const string ChargeEmpty = "projects.charge.empty";
 
+    /// <summary>422: responder o anular sin una prefactura que lo admita (tarjeta 658).</summary>
+    public const string PreInvoiceClosed = "projects.pre_invoice.closed";
+
+    /// <summary>422: generar una prefactura en un proyecto sin la opción activa (tarjeta 658).</summary>
+    public const string PreInvoiceNotEnabled = "projects.pre_invoice.not_enabled";
+
+    /// <summary>422: generar una prefactura cuando el cobro ya tiene una vigente (tarjeta 658).</summary>
+    public const string PreInvoiceAlreadyGenerated = "projects.pre_invoice.already_generated";
+
+    /// <summary>422: facturar sin prefactura aceptada en un proyecto que la pide (tarjeta 658).</summary>
+    public const string ChargePreInvoiceNotAccepted = "projects.charge.pre_invoice_not_accepted";
+
     public const string ValidationFailed = "validation.failed";
 }
