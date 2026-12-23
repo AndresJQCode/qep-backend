@@ -8,8 +8,8 @@ namespace Modules.Wholesale.Application;
 
 /// <summary>
 /// La invitación vista desde el link, fuera del tenant del mayorista: la consultan sin sesión, la usan las rutas
-/// <c>session*</c> antes de tocar Identity y la acepta quien tiene una sesión con el correo invitado (spec 598). El tenant del mayorista sale
-/// de la invitación, no de un <c>IExecutionContext</c>: quien llama todavía no es miembro de nada.
+/// <c>session*</c> antes de tocar Identity y la acepta quien tiene una sesión con el correo invitado (spec 598). El tenant del
+/// mayorista sale de la invitación, no de un <c>IExecutionContext</c>: quien llama todavía no es miembro de nada.
 /// </summary>
 public interface IDistributorInvitationService
 {
@@ -48,7 +48,8 @@ public interface IDistributorInvitationService
 /// guardado pierde por concurrencia (un <c>PUT</c> o la otra pestaña confirmaron entre la lectura y la marca), se suelta lo
 /// rastreado y se vuelve a empezar desde la lectura: nunca se escribe en otro módulo con datos viejos.</para>
 /// <para>Orden fijo: 1) invitación por hash (404); 2-3) ya aceptada: mismo usuario → el resultado otra vez (D-16, ruling W9),
-/// otro → 409; vencida → 410; 3b) el correo de la cuenta es el invitado (403 <c>email_mismatch</c>, spec 598); 4) mayorista <c>Active</c> con <c>wholesale</c> prendido (409 <c>unavailable</c>); 5) destino:
+/// otro → 409; vencida → 410; 3b) el correo de la cuenta es el invitado (403 <c>email_mismatch</c>, spec 598); 4) mayorista
+/// <c>Active</c> con <c>wholesale</c> prendido (409 <c>unavailable</c>); 5) destino:
 /// sus validaciones, la marca confirmada y recién entonces su escritura (tenant nuevo o módulos);
 /// 6) empresa del distribuidor: siempre si <c>created</c> (el tenant reservado, también en un reintento D-17 con cuerpo
 /// <c>LinkTenant</c>), y al vincular un tenant que ya existía sólo si no tiene ninguna; en los dos casos la invitación tiene que
@@ -170,8 +171,8 @@ public sealed partial class DistributorInvitationService(
                 throw WholesaleConflicts.InvitationExpired();
             }
 
-            // Spec 598: sólo la cuenta del correo invitado. Dentro del bucle, para que la relectura tras perder la marca vuelva a
-            // compararlo con el correo que dejó el mayorista; antes de cualquier escritura.
+            // Spec 598: sólo la cuenta del correo invitado. Dentro del bucle, para que la relectura tras perder la marca vuelva
+            // a compararlo con el correo que dejó el mayorista; antes de cualquier escritura.
             DistributorInvitedEmail.Ensure(distributor, userEmail);
 
             // 4

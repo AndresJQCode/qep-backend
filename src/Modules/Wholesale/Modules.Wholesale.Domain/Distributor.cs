@@ -80,7 +80,8 @@ public sealed class Distributor
     /// <summary>
     /// Cuándo empezó la primera aceptación que llegó a escribir en otro módulo (<see cref="StartAcceptance"/>). No consume la
     /// invitación ni cambia el estado, y no se borra: lo que ese intento haya creado sigue existiendo. Mientras esté puesta no
-    /// se cambia el documento. <c>null</c> también en las aceptaciones a medias anteriores a la columna.
+    /// se cambia el documento, y el correo sólo cambia al de la cuenta dueña del tenant reservado (si existe).
+    /// <c>null</c> también en las aceptaciones a medias anteriores a la columna.
     /// </summary>
     public DateTimeOffset? AcceptanceStartedAt { get; private set; }
 

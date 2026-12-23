@@ -63,8 +63,8 @@ internal static class WholesaleConflicts
     /// dejaría a nadie en condiciones de terminarla. El mensaje no nombra correos.</summary>
     public static ResourceConflictException AcceptanceInProgress() =>
         new(WholesaleErrorCodes.DistributorAcceptanceInProgress,
-            "El distribuidor ya empezó a aceptar la invitación: no puedes cambiar el tipo ni el número de documento, y el correo "
-            + "sólo puede cambiar al de la cuenta que ya está creando su organización.");
+            "El distribuidor ya empezó a aceptar la invitación: no puedes cambiar el tipo ni el número de documento, ni poner "
+            + "ese correo. Si necesitas otros datos, elimina la invitación e invita de nuevo.");
 
     public static WholesaleDomainException AdvisorInvalid() =>
         new(WholesaleErrorCodes.DistributorAdvisorInvalid, "El asesor no es un miembro activo de la organización.");

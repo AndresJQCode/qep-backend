@@ -8,6 +8,7 @@ using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 using Modules.Wholesale.Application;
 using Qep.Testing;
+using Testcontainers.PostgreSql;
 
 namespace Modules.Wholesale.IntegrationTests;
 
@@ -1261,37 +1262,22 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
     // Spec 598 D-7: una aceptación NewTenant que falla a mitad deja el tenant reservado de la cuenta invitada. El mayorista ya no
     // puede cambiar el correo a otro (nadie terminaría la aceptación), y la cuenta invitada sigue sin recibir email_mismatch.
     [Fact]
-    public async Task AHalfDoneNewTenantClosesTheEmailOfTheDistributorExceptToTheOwnerAccount()
+    public async Task AHalfDoneNewTenantClosesTheEmailOfTheDistributorToAnotherAccount()
     {
         await using var database = await WholesaleApiHarness.StartDatabaseAsync();
-        await using var factory = new WholesaleApiHarness.QepApiFactory(
-            database.GetConnectionString(),
-            configureServices: services =>
-            {
-                services.RemoveAll<IWholesaleCustomerProvisioning>();
-                services.AddScoped<IWholesaleCustomerProvisioning, CustomersDown>();
-            });
+        await using var factory = CustomersDownFactory(database);
         var email = NewEmail();
-        var (wholesaler, invited, token) = await WholesaleApiHarness.InvitedAsync(factory, email);
-        var userId = await WholesaleApiHarness.PasswordSessionAsync(factory, token, Password);
-        var halfDone = await AcceptNewTenantAsync(factory, userId, token);
-        Assert.Equal(HttpStatusCode.InternalServerError, halfDone.StatusCode);
-        var reserved = await WholesaleApiHarness.RowsAsync<int>(
-            factory,
-            $"""
-            SELECT count(*)::int AS "Value" FROM tenancy.tenants t
-            JOIN wholesale.distributor_invitations i ON i.reserved_tenant_id = t.id WHERE i.distributor_id = {invited.Id}
-            """);
-        Assert.Equal(1, reserved[0]);
+        var (wholesaler, invited, userId, token) = await HalfDoneNewTenantAsync(factory, email);
         using var manager = WholesaleApiHarness.CreateManager(factory, wholesaler);
         var url = $"{WholesaleApiHarness.DistributorsUrl(wholesaler.TenantId)}/{invited.Id}";
         var current = (await manager.GetFromJsonAsync<DistributorDetailDto>(url, Ct))!;
+        var body = ChangeEmailBody(current, NewEmail());
 
-        using var request = ChangeEmailRequest(wholesaler, current, NewEmail());
+        using var request = ChangeEmailRequest(wholesaler, current, body);
         using var refused = await manager.SendAsync(request, Ct);
 
         await ApiEvidence.WriteAsync(
-            "Wholesale_put_correo_aceptacion_a_medias_devuelve_409.json", request, null, refused);
+            "Wholesale_put_correo_aceptacion_a_medias_devuelve_409.json", request, body, refused);
         Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
         Assert.Equal("wholesale.distributor.acceptance_in_progress", await WholesaleApiHarness.CodeOfAsync(refused));
         var stored = (await manager.GetFromJsonAsync<DistributorDetailDto>(url, Ct))!;
@@ -1306,25 +1292,16 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
     public async Task ChangingTheEmailToTheOwnerOfTheReservedTenantIsAllowedAfterAHalfDoneAcceptance()
     {
         await using var database = await WholesaleApiHarness.StartDatabaseAsync();
-        await using var factory = new WholesaleApiHarness.QepApiFactory(
-            database.GetConnectionString(),
-            configureServices: services =>
-            {
-                services.RemoveAll<IWholesaleCustomerProvisioning>();
-                services.AddScoped<IWholesaleCustomerProvisioning, CustomersDown>();
-            });
+        await using var factory = CustomersDownFactory(database);
         var ownerEmail = NewEmail();
-        var (wholesaler, invited, token) = await WholesaleApiHarness.InvitedAsync(factory, ownerEmail);
-        var userId = await WholesaleApiHarness.PasswordSessionAsync(factory, token, Password);
-        var halfDone = await AcceptNewTenantAsync(factory, userId, token);
-        Assert.Equal(HttpStatusCode.InternalServerError, halfDone.StatusCode);
+        var (wholesaler, invited, _, _) = await HalfDoneNewTenantAsync(factory, ownerEmail);
         await WholesaleApiHarness.ExecuteAsync(
             factory, $"UPDATE wholesale.distributors SET email = {NewEmail()} WHERE id = {invited.Id}");
         using var manager = WholesaleApiHarness.CreateManager(factory, wholesaler);
         var url = $"{WholesaleApiHarness.DistributorsUrl(wholesaler.TenantId)}/{invited.Id}";
         var current = (await manager.GetFromJsonAsync<DistributorDetailDto>(url, Ct))!;
 
-        using var request = ChangeEmailRequest(wholesaler, current, $"  {ownerEmail.ToUpperInvariant()} ");
+        using var request = ChangeEmailRequest(wholesaler, current, ChangeEmailBody(current, $"  {ownerEmail.ToUpperInvariant()} "));
         using var response = await manager.SendAsync(request, Ct);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -1535,20 +1512,48 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
                 version),
             Ct);
 
-    private static HttpRequestMessage ChangeEmailRequest(
-        WholesaleTestTenant wholesaler, DistributorDetailDto distributor, string email) =>
+    private static object ChangeEmailBody(DistributorDetailDto distributor, string email) => new
+    {
+        priceListId = distributor.PriceList.Id,
+        advisorId = distributor.Advisor.MemberId,
+        billingCompanyId = distributor.BillingCompany.Id,
+        email,
+    };
+
+    private static HttpRequestMessage ChangeEmailRequest(WholesaleTestTenant wholesaler, DistributorDetailDto distributor, object body) =>
         WholesaleApiHarness.WithIfMatch(
             new HttpRequestMessage(HttpMethod.Put, $"{WholesaleApiHarness.DistributorsUrl(wholesaler.TenantId)}/{distributor.Id}")
             {
-                Content = JsonContent.Create(new
-                {
-                    priceListId = distributor.PriceList.Id,
-                    advisorId = distributor.Advisor.MemberId,
-                    billingCompanyId = distributor.BillingCompany.Id,
-                    email,
-                }),
+                Content = JsonContent.Create(body),
             },
             distributor.Version);
+
+    private static WholesaleApiHarness.QepApiFactory CustomersDownFactory(PostgreSqlContainer database) =>
+        new(
+            database.GetConnectionString(),
+            configureServices: services =>
+            {
+                services.RemoveAll<IWholesaleCustomerProvisioning>();
+                services.AddScoped<IWholesaleCustomerProvisioning, CustomersDown>();
+            });
+
+    // Una aceptación NewTenant que falla a mitad (Customers caído): deja el tenant reservado de la cuenta invitada.
+    private static async Task<(WholesaleTestTenant Wholesaler, DistributorDetailDto Distributor, Guid UserId, string Token)>
+        HalfDoneNewTenantAsync(WholesaleApiHarness.QepApiFactory factory, string email)
+    {
+        var (wholesaler, invited, token) = await WholesaleApiHarness.InvitedAsync(factory, email);
+        var userId = await WholesaleApiHarness.PasswordSessionAsync(factory, token, Password);
+        var halfDone = await AcceptNewTenantAsync(factory, userId, token);
+        Assert.Equal(HttpStatusCode.InternalServerError, halfDone.StatusCode);
+        var reserved = await WholesaleApiHarness.RowsAsync<int>(
+            factory,
+            $"""
+            SELECT count(*)::int AS "Value" FROM tenancy.tenants t
+            JOIN wholesale.distributor_invitations i ON i.reserved_tenant_id = t.id WHERE i.distributor_id = {invited.Id}
+            """);
+        Assert.Equal(1, reserved[0]);
+        return (wholesaler, invited, userId, token);
+    }
 
     // Customers caído: la aceptación se corta después de haber escrito en otros módulos.
     private sealed class CustomersDown : IWholesaleCustomerProvisioning

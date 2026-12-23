@@ -1190,6 +1190,37 @@ public sealed class DistributorHandlersTests
         AssertEmailUntouched(distributor);
     }
 
+    // Tenant reservado creado y además la marca: otro correo sigue cerrado y no escribe nada.
+    [Fact]
+    public async Task UpdateOfTheEmailToAnotherAccountWithTheReservedTenantAndTheMarkIs409AndWritesNothing()
+    {
+        var distributor = _world.SeedInvited("222222222", cityId: _world.MedellinId);
+        SeedReservedTenant(distributor, ownerEmail: "duena@distri.co");
+        distributor.StartAcceptance(DistributorWorld.Now);
+        _world.Members.Users["otra@distri.co"] = Guid.CreateVersion7();
+
+        var error = await Assert.ThrowsAsync<ResourceConflictException>(() => _world.UpdateHandler().HandleAsync(
+            UpdateCommand(distributor, null, null) with { Email = "otra@distri.co" }, Ct));
+
+        Assert.Equal("wholesale.distributor.acceptance_in_progress", error.Code);
+        Assert.Equal(("ana@distri.co", 2L), (distributor.Email, distributor.Version));
+        Assert.Empty(_world.Audit.Entries);
+        Assert.Equal(0, _world.UnitOfWork.Saves);
+    }
+
+    // Un correo parecido (sigma final) que sí pasa (sin aceptación a medias) queda nombrado en la auditoría, nunca su valor.
+    [Fact]
+    public async Task ALookalikeEmailThatPassesIsNamedInTheAudit()
+    {
+        var distributor = _world.SeedInvited("222222222", cityId: _world.MedellinId, email: "nikosσ@x.com");
+
+        await _world.UpdateHandler().HandleAsync(
+            UpdateCommand(distributor, null, null) with { Email = "nikosς@x.com" }, Ct);
+
+        Assert.Equal("nikosς@x.com", distributor.Email);
+        Assert.Contains("email", _world.Audit.Entries.Single().ChangedFields);
+    }
+
     // Vinculando un tenant existente no hay tenant reservado: ningún correo distinto sirve, ni el de una cuenta que existe.
     [Fact]
     public async Task UpdateOfTheEmailAfterTheAcceptanceStartedWithoutAReservedTenantIs409AndWritesNothing()
