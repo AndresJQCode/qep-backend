@@ -31,6 +31,8 @@ internal sealed class TenantOutboxPurge(TenancyDbContext tenancy) : ITenantOutbo
         new("tenancy.membership-removed.v1", "identity", "identity.orphan-user-cleanup"),
         new("customers.customer.media-released.v1", "messaging", "messaging.customer-media-purge"),
         new("store.buyer-signup-requested.v1", "buyers", "buyers.signup-requested"),
+        // Su payload es la única referencia a la copia pública en R2 que hay que borrar (ver PaymentProofDetachProcessor).
+        new("quotations.order.payment-proofs-detached.v1", "storage", "storage.payment-proof-detach"),
     ];
 
     // Los esquemas salen de la lista de arriba; los ids, los eventos y los consumidores van como parámetros.

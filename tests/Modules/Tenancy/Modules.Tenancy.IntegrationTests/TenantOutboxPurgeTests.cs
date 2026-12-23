@@ -37,6 +37,7 @@ public sealed class TenantOutboxPurgeTests
     [InlineData("tenancy.membership-removed.v1", "identity", "identity.session-revocation,identity.orphan-user-cleanup")]
     [InlineData("customers.customer.media-released.v1", "messaging", "messaging.customer-media-purge")]
     [InlineData("store.buyer-signup-requested.v1", "buyers", "buyers.signup-requested")]
+    [InlineData("quotations.order.payment-proofs-detached.v1", "storage", "storage.payment-proof-detach")]
     public async Task AMessageWaitsForEveryConsumerWithAnEffectOutsideTheTenant(string eventName, string schema, string consumerList)
     {
         var consumers = consumerList.Split(',');
