@@ -791,10 +791,6 @@ internal sealed class FakeProjectBillingSettingsRepository : IProjectBillingSett
     public Task<ProjectBillingSettings?> FindAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
         Task.FromResult(Stored.FirstOrDefault(settings => settings.TenantId == tenantId && settings.ProjectId == projectId));
 
-    public Task<long> FindVersionAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
-        Task.FromResult(
-            Stored.FirstOrDefault(settings => settings.TenantId == tenantId && settings.ProjectId == projectId)?.Version ?? 0L);
-
     public int ListCalls { get; private set; }
 
     public Task<IReadOnlyDictionary<Guid, ProjectBillingSettings>> ListAsync(

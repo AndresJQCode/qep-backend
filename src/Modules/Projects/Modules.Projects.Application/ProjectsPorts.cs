@@ -426,11 +426,11 @@ public interface IProjectChargeRepository
     /// <see cref="FindLatestOfMilestoneAsync"/>.</summary>
     Task<ProjectCharge?> FindLatestOfSupportAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
 
-    /// <summary>Sin seguimiento, en una sola consulta: los pares proyecto-hito de los cobros de hito <c>Paid</c> de esos proyectos. Un cobro
-    /// confirmado, facturado o anulado no es un pago.</summary>
     /// <summary>Sin seguimiento (tarjeta 650). El borrador abierto del proyecto, o <c>null</c>. Se lee <b>bajo el candado del consecutivo</b>.</summary>
     Task<ProjectCharge?> FindOpenDraftAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
 
+    /// <summary>Sin seguimiento, en una sola consulta: los pares proyecto-hito de los cobros de hito <c>Paid</c> de esos proyectos. Un cobro
+    /// confirmado, facturado o anulado no es un pago.</summary>
     Task<IReadOnlyList<ProjectPaidMilestone>> ListPaidMilestonesAsync(
         Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken);
 
@@ -459,10 +459,6 @@ public interface IProjectBillingSettingsRepository
 {
     /// <summary>Con seguimiento y con su equipo. <c>null</c> si el proyecto de esa empresa no tiene fila (versión 0, sin equipo).</summary>
     Task<ProjectBillingSettings?> FindAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
-
-    /// <summary>Sólo la versión, sin seguimiento ni equipo: lo que <c>GET …/billing</c> necesita y nada más. 0 si el proyecto de esa empresa no tiene
-    /// fila.</summary>
-    Task<long> FindVersionAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
 
     /// <summary>Una sola consulta (tarjetas 648 y 650): los ajustes de varios proyectos, con su equipo y sin seguimiento. Un proyecto sin fila no
     /// viene en el diccionario.</summary>

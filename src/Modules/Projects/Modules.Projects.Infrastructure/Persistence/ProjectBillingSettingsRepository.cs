@@ -13,13 +13,6 @@ internal sealed class ProjectBillingSettingsRepository(ProjectsDbContext dbConte
             .FirstOrDefaultAsync(
                 settings => settings.TenantId == tenantId && settings.ProjectId == projectId, cancellationToken);
 
-    public async Task<long> FindVersionAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
-        await dbContext.BillingSettings
-            .AsNoTracking()
-            .Where(settings => settings.TenantId == tenantId && settings.ProjectId == projectId)
-            .Select(settings => settings.Version)
-            .FirstOrDefaultAsync(cancellationToken);
-
     // Una sola consulta con los ajustes y el equipo de todos los proyectos pedidos, sin seguimiento (tarjetas 648 y 650).
     public async Task<IReadOnlyDictionary<Guid, ProjectBillingSettings>> ListAsync(
         Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken) =>
