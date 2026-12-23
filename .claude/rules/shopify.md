@@ -181,7 +181,9 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   (`TheWorkerDoesNotRefreshATokenOfATenantBeingDeleted`). `ShopifyTokenRefreshWorker` **sí refresca** (exención parcial): el token dura
   cerca de una hora y la baja no refresca, así que sin él quedaría `token_expired` con la app instalada
   (`ATokenOfATenantBeingDeletedIsStillRefreshed`); lo que no hace es **reportar** un rechazo, que escribe estado, auditoría y evento
-  (`ARejectedRefreshOfATenantBeingDeletedIsNotReported`). No lo eximas entero ni le pongas la guarda al refresco.
+  (`ARejectedRefreshOfATenantBeingDeletedIsNotReported`). No lo eximas entero ni le pongas la guarda al refresco. **Consecuencia:** como
+  no se reporta, la conexión no cambia de estado y el worker reintenta el refresco rechazado en cada vuelta hasta que la purga borre la
+  fila; también con una eliminación `Failed`, mientras nadie la termine.
 - **`ShopifyCityCorrectionProcessor` corre con el módulo Shopify apagado** (tarjeta 623): corrige pedidos y clientes que ya están en
   QEP por una decisión del operador; el envío a Shopify que encola sí mira el módulo, por `ShopifyConnectionDirectory`
   (`APendingCorrectionIsAppliedWithShopifyOff`).
