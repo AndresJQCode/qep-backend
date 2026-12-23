@@ -19,6 +19,7 @@ internal sealed class QuotationLifecycleEventPublisher(QuotationsDbContext dbCon
     internal const string ConvertedEventName = "quotations.quotation.converted.v1";
     internal const string OrderCreatedEventName = "quotations.order.created.v1";
     internal const string OrderCancelledEventName = "quotations.order.cancelled.v1";
+    internal const string OrderDeletedEventName = "quotations.order.deleted.v1";
     internal const string WholesaleApprovedEventName = "quotations.order.wholesale-approved.v1";
     internal const string WholesaleCancelledEventName = "quotations.order.wholesale-cancelled.v1";
     internal const string ShippingPartyChangedEventName = "quotations.order.shipping-party-changed.v1";
@@ -67,6 +68,13 @@ internal sealed class QuotationLifecycleEventPublisher(QuotationsDbContext dbCon
         Add(OrderCancelledEventName, order.Id.Value, new OrderCancelledPayload(
             order.TenantId, order.Id.Value, order.QuotationId?.Value, order.Source.ToString(), occurredAt,
             order.Version, fromPlatform), occurredAt);
+    }
+
+    public void PublishOrderDeleted(Order order, DateTimeOffset occurredAt)
+    {
+        ArgumentNullException.ThrowIfNull(order);
+        Add(OrderDeletedEventName, order.Id.Value, new OrderDeletedPayload(
+            order.TenantId, order.Id.Value, order.QuotationId?.Value, order.Version, occurredAt), occurredAt);
     }
 
     public void PublishShippingPartyChanged(Order order, DateTimeOffset occurredAt)
@@ -233,6 +241,9 @@ internal sealed class QuotationLifecycleEventPublisher(QuotationsDbContext dbCon
     private sealed record OrderCancelledPayload(
         Guid tenantId, Guid orderId, Guid? quotationId, string source, DateTimeOffset occurredAt,
         long version, bool fromPlatform);
+
+    private sealed record OrderDeletedPayload(
+        Guid tenantId, Guid orderId, Guid? quotationId, long version, DateTimeOffset occurredAt);
 
     private sealed record ShippingPartyChangedPayload(
         Guid tenantId, Guid orderId, string source, DateTimeOffset occurredAt);

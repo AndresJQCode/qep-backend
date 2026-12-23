@@ -80,6 +80,30 @@ public sealed class CompanyUsageCheckerTests
         Assert.True(await checker.IsUsedAsync(TenantId, alsoLive, TestContext.Current.CancellationToken));
     }
 
+    // Tarjeta 606: un pedido eliminado ya no hace usada a su compañía; uno vivo con la misma sí.
+    [Fact]
+    public async Task ADeletedOrderDoesNotMakeTheCompanyUsed()
+    {
+        await using var database = await StartDatabaseAsync();
+        await CreateReplicasAsync(database);
+        var onlyDeleted = Guid.CreateVersion7();
+        var alsoLive = Guid.CreateVersion7();
+        await InsertAsync(database, "quotations.orders", "billing_company_id", TenantId, onlyDeleted);
+        await InsertAsync(database, "quotations.orders", "billing_company_id", TenantId, alsoLive);
+        await InsertAsync(database, "quotations.orders", "billing_company_id", TenantId, alsoLive);
+        await ExecuteAsync(database, $"""
+            UPDATE quotations.orders SET deleted_at = now() WHERE billing_company_id = '{onlyDeleted}';
+            UPDATE quotations.orders SET deleted_at = now()
+            WHERE ctid = (SELECT ctid FROM quotations.orders WHERE billing_company_id = '{alsoLive}' LIMIT 1);
+            """);
+
+        await using var context = CompaniesFor(database);
+        var checker = new CompanyUsageChecker(context);
+
+        Assert.False(await checker.IsUsedAsync(TenantId, onlyDeleted, TestContext.Current.CancellationToken));
+        Assert.True(await checker.IsUsedAsync(TenantId, alsoLive, TestContext.Current.CancellationToken));
+    }
+
     [Fact]
     public async Task ARowOfAnotherTenantDoesNotMakeItUsed()
     {
@@ -199,6 +223,7 @@ public sealed class CompanyUsageCheckerTests
         await ExecuteAsync(database, $"""
             {tables}
             ALTER TABLE quotations.quotations ADD COLUMN deleted_at timestamptz;
+            ALTER TABLE quotations.orders ADD COLUMN deleted_at timestamptz;
             CREATE SCHEMA invoicing;
             CREATE TABLE invoicing.company_providers (tenant_id uuid NOT NULL, company_id uuid NOT NULL, connection_id uuid);
             CREATE SCHEMA ai;

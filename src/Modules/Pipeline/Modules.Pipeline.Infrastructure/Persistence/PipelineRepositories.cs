@@ -119,6 +119,8 @@ internal sealed class DealOrderRepository(PipelineDbContext dbContext) : IDealOr
             .ToListAsync(cancellationToken);
 
     public void Add(DealOrder order) => dbContext.DealOrders.Add(order);
+
+    public void Remove(DealOrder order) => dbContext.DealOrders.Remove(order);
 }
 
 internal sealed class PipelineReasonRepository(PipelineDbContext dbContext) : IPipelineReasonRepository

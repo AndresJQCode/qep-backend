@@ -41,8 +41,9 @@ public sealed record ParsedInventoryEvent(
 }
 
 /// <summary>
-/// Los once eventos del contrato de §5.1, leídos por nombre de campo (camelCase). <c>wholesale-cancelled</c> no está: el
-/// <c>cancelled</c> ya libera, y consumir los dos liberaría dos veces.
+/// Los once eventos del contrato de §5.1 y <c>order.deleted</c> (tarjeta 606), leídos por nombre de campo (camelCase).
+/// <c>wholesale-cancelled</c> no está: el <c>cancelled</c> ya libera, y consumir los dos liberaría dos veces. Un pedido eliminado
+/// entra como anulación: las transiciones son las mismas.
 /// </summary>
 public static class InventoryEventPayloads
 {
@@ -57,6 +58,7 @@ public static class InventoryEventPayloads
             ["quotations.order.prepared.v1"] = (InventoryEventKind.OrderPrepared, InventoryDocumentTypes.Order, "orderId", true),
             ["quotations.order.unprepared.v1"] = (InventoryEventKind.OrderUnprepared, InventoryDocumentTypes.Order, "orderId", false),
             ["quotations.order.cancelled.v1"] = (InventoryEventKind.OrderCancelled, InventoryDocumentTypes.Order, "orderId", false),
+            ["quotations.order.deleted.v1"] = (InventoryEventKind.OrderCancelled, InventoryDocumentTypes.Order, "orderId", false),
             ["quotations.order.archived.v1"] = (InventoryEventKind.OrderArchived, InventoryDocumentTypes.Order, "orderId", true),
             ["quotations.order.unarchived.v1"] = (InventoryEventKind.OrderUnarchived, InventoryDocumentTypes.Order, "orderId", false),
             ["purchases.order.received.v1"] = (InventoryEventKind.PurchaseReceived, InventoryDocumentTypes.PurchaseOrder, "purchaseOrderId", true),

@@ -699,4 +699,105 @@ public sealed class QuotationEventApplierTests
         Assert.Single(bed.Quotations.Items);
         Assert.Equal((Guid?)quotationId, Assert.Single(bed.Deals.Items).PrimaryQuotationId);
     }
+
+    // ---- Tarjeta 606: quotations.order.deleted.v1 suelta el pedido; el negocio no cambia de etapa ni de monto ----
+
+    [Fact]
+    public async Task ADeletedManualOrderLeavesItsDeal()
+    {
+        var bed = new ApplierBed();
+        var orderId = Guid.CreateVersion7();
+        await bed.Applier.ApplyOrderCreatedAsync(bed.OrderFact(Guid.CreateVersion7(), orderId, 500m), Later, Ct);
+        var deal = Assert.Single(bed.Deals.Items);
+        bed.Audit.Entries.Clear();
+
+        Assert.True(await bed.Applier.ApplyOrderDeletedAsync(new OrderDeletedFact(bed.TenantId, orderId, null), Later.AddHours(1), Ct));
+
+        Assert.Empty(bed.Orders.Items);
+        Assert.Equal(((decimal?)500m, bed.Pipeline.WonStage.Id), (deal.Amount, deal.StageId));
+        Assert.Equal([(PipelineAuditActions.OrderUnlinked, deal.Id, true)], bed.Audit.Entries);
+    }
+
+    // Con varios negocios abiertos la foto quedó suelta: también se va, o seguiría ofreciéndose para enlazar.
+    [Fact]
+    public async Task ADeletedUnlinkedOrderIsNoLongerOffered()
+    {
+        var bed = new ApplierBed();
+        var clientId = Guid.CreateVersion7();
+        bed.OpenDeal(clientId, "Uno");
+        bed.OpenDeal(clientId, "Dos");
+        var orderId = Guid.CreateVersion7();
+        await bed.Applier.ApplyOrderCreatedAsync(bed.OrderFact(clientId, orderId, 700m), Later, Ct);
+        Assert.Single(bed.Orders.Items);
+
+        await bed.Applier.ApplyOrderDeletedAsync(new OrderDeletedFact(bed.TenantId, orderId, null), Later.AddHours(1), Ct);
+
+        Assert.Empty(bed.Orders.Items);
+        Assert.Empty(bed.Audit.Entries);
+    }
+
+    [Fact]
+    public async Task ADeletedOrderOfAQuotationClearsItFromTheDeal()
+    {
+        var bed = new ApplierBed();
+        var clientId = Guid.CreateVersion7();
+        var quotationId = Guid.CreateVersion7();
+        var orderId = Guid.CreateVersion7();
+        await bed.Applier.ApplyConvertedAsync(bed.Fact(clientId, quotationId, 1_000m, orderId: orderId), Later, Ct);
+        var deal = Assert.Single(bed.Deals.Items);
+        bed.Audit.Entries.Clear();
+
+        Assert.True(await bed.Applier.ApplyOrderDeletedAsync(new OrderDeletedFact(bed.TenantId, orderId, quotationId), Later.AddHours(1), Ct));
+
+        var snapshot = Assert.Single(bed.Quotations.Items);
+        Assert.Equal((DealQuotationStatus.Converted, (Guid?)deal.Id, (Guid?)null), (snapshot.Status, snapshot.DealId, snapshot.OrderId));
+        Assert.Null(snapshot.OrderCancelledAt);
+        Assert.Equal(((Guid?)quotationId, (decimal?)1_000m, bed.Pipeline.WonStage.Id), (deal.PrimaryQuotationId, deal.Amount, deal.StageId));
+        Assert.Equal([(PipelineAuditActions.OrderUnlinked, deal.Id, true)], bed.Audit.Entries);
+    }
+
+    [Fact]
+    public async Task ADeletionOfAnOrderThatIsNotTheCurrentOneChangesNothing()
+    {
+        var bed = new ApplierBed();
+        var quotationId = Guid.CreateVersion7();
+        var current = Guid.CreateVersion7();
+        await bed.Applier.ApplyConvertedAsync(bed.Fact(Guid.CreateVersion7(), quotationId, orderId: current), Later, Ct);
+        bed.Audit.Entries.Clear();
+
+        Assert.True(await bed.Applier.ApplyOrderDeletedAsync(
+            new OrderDeletedFact(bed.TenantId, Guid.CreateVersion7(), quotationId), Later.AddHours(1), Ct));
+
+        Assert.Equal((Guid?)current, Assert.Single(bed.Quotations.Items).OrderId);
+        Assert.Empty(bed.Audit.Entries);
+    }
+
+    [Fact]
+    public async Task ARepeatedOrderDeletionChangesNothing()
+    {
+        var bed = new ApplierBed();
+        var orderId = Guid.CreateVersion7();
+        await bed.Applier.ApplyOrderCreatedAsync(bed.OrderFact(Guid.CreateVersion7(), orderId, 500m), Later, Ct);
+        var fact = new OrderDeletedFact(bed.TenantId, orderId, null);
+        await bed.Applier.ApplyOrderDeletedAsync(fact, Later.AddHours(1), Ct);
+        var auditAfterFirst = bed.Audit.Entries.Count;
+
+        Assert.True(await bed.Applier.ApplyOrderDeletedAsync(fact, Later.AddHours(2), Ct));
+
+        Assert.Equal(auditAfterFirst, bed.Audit.Entries.Count);
+        Assert.Empty(bed.Orders.Items);
+    }
+
+    [Fact]
+    public async Task AnOrderDeletionInATenantWithoutPipelineHasNoEffect()
+    {
+        var bed = new ApplierBed();
+        var orderId = Guid.CreateVersion7();
+        await bed.Applier.ApplyOrderCreatedAsync(bed.OrderFact(Guid.CreateVersion7(), orderId, 500m), Later, Ct);
+        bed.Modules.PipelineEnabled = false;
+
+        Assert.False(await bed.Applier.ApplyOrderDeletedAsync(new OrderDeletedFact(bed.TenantId, orderId, null), Later.AddHours(1), Ct));
+
+        Assert.Single(bed.Orders.Items);
+    }
 }

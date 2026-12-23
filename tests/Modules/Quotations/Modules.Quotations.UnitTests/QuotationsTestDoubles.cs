@@ -700,6 +700,13 @@ internal sealed class NoOpQuotationAuditPublisher : IQuotationAuditPublisher
     }
 }
 
+/// <summary>Lo que otros módulos tienen de un pedido (tarjeta 606): guía o bodega, sí o no.</summary>
+internal sealed class FixedOrderDeletionBlockers(bool any) : IOrderDeletionBlockers
+{
+    public Task<bool> AnyAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
+        Task.FromResult(any);
+}
+
 /// <summary>Un sujeto sin membresía activa en el tenant: <see cref="QuotationAdvisorResolver"/> responde 403.</summary>
 internal sealed class NoMembershipDirectory : IMembershipDirectory
 {
@@ -1969,6 +1976,12 @@ internal sealed class RecordingQuotationLifecycleEventPublisher : IQuotationLife
         Published.Add(("cancelled", order.Id.Value, 0m, string.Empty));
         Cancelled.Add((order.Id.Value, fromPlatform));
     }
+
+    /// <summary>Los pedidos eliminados que se publicaron (<c>quotations.order.deleted.v1</c>), por id.</summary>
+    public List<Guid> DeletedOrders { get; } = [];
+
+    public void PublishOrderDeleted(Order order, DateTimeOffset occurredAt) =>
+        DeletedOrders.Add(order.Id.Value);
 
     public void PublishShippingPartyChanged(Order order, DateTimeOffset occurredAt) =>
         Published.Add(("order.shipping_party_changed", order.Id.Value, order.Total, order.Currency));

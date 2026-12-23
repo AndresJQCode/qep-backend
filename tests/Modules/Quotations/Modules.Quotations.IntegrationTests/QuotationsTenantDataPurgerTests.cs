@@ -228,6 +228,26 @@ public sealed class QuotationsTenantDataPurgerTests
                 .CountAsync(quotation => quotation.TenantId == tenantId, Ct));
     }
 
+    // Tarjeta 606: el conteo de la vista previa no incluye los pedidos eliminados (nadie los ve), pero la purga sí los borra.
+    [Fact]
+    public async Task TheCountLeavesOutDeletedOrdersAndThePurgeRemovesThem()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString(), publicPaymentProofLinks: true);
+        var tenantId = await SeedAsync(factory);
+        await ExecuteSqlAsync(factory, $"UPDATE quotations.orders SET deleted_at = now() WHERE tenant_id = '{tenantId}'");
+        using var scope = factory.Services.CreateScope();
+        var purger = PurgerOf(scope);
+
+        Assert.Equal(0, (await purger.CountAsync(tenantId, Ct)).Orders);
+        await purger.PurgeAsync(tenantId, Ct);
+
+        Assert.Equal(
+            0,
+            await scope.ServiceProvider.GetRequiredService<QuotationsDbContext>().Orders
+                .CountAsync(order => order.TenantId == tenantId, Ct));
+    }
+
     private static ITenantDataPurger PurgerOf(IServiceScope scope) =>
         scope.ServiceProvider.GetServices<ITenantDataPurger>().Single(purger => purger.Source == "quotations");
 

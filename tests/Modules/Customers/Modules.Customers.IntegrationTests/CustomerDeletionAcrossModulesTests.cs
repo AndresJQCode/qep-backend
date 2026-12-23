@@ -379,6 +379,36 @@ public sealed class CustomerDeletionAcrossModulesTests(CustomerDeletionDatabase 
         Assert.Equal([CustomerDeletionBlockReasons.Quotations], only.Value);
     }
 
+    // Tarjeta 606: igual con un pedido eliminado: no bloquea; con otro vivo del mismo cliente sí.
+    [Fact]
+    public async Task ADeletedOrderDoesNotBlockTheDeletion()
+    {
+        var tenant = Guid.CreateVersion7();
+        var onlyDeleted = await InsertCustomerAsync(tenant, Name, Phone);
+        var alsoLive = await InsertCustomerAsync(tenant, "Con uno vivo", null);
+        await SeedBlockerAsync(tenant, onlyDeleted, "order");
+        await SeedBlockerAsync(tenant, alsoLive, "order");
+        await SeedBlockerAsync(tenant, alsoLive, "order");
+        await SeedAsync(
+            """
+            UPDATE quotations.orders SET deleted_at = now()
+            WHERE tenant_id = @tenant AND (client_id = @onlyDeleted
+                OR id = (SELECT id FROM quotations.orders WHERE tenant_id = @tenant AND client_id = @alsoLive LIMIT 1));
+            """,
+            ("tenant", tenant), ("onlyDeleted", onlyDeleted), ("alsoLive", alsoLive));
+
+        await using var scope = fixture.Services.CreateAsyncScope();
+        var references = scope.ServiceProvider.GetRequiredService<ICustomerDeletionReferences>();
+        await using var transaction = await scope.ServiceProvider.GetRequiredService<ICustomersUnitOfWork>().BeginTransactionAsync(Ct);
+        await references.LockAsync(tenant, [onlyDeleted, alsoLive], Ct);
+
+        var blockers = await references.FindBlockersAsync(tenant, [onlyDeleted, alsoLive], Ct);
+
+        var only = Assert.Single(blockers);
+        Assert.Equal(alsoLive, only.Key);
+        Assert.Equal([CustomerDeletionBlockReasons.Orders], only.Value);
+    }
+
     // §4.2: cada motivo, con el orden del contrato. El otro cliente del lote, con una conversación sin bloquear, no aparece.
     [Theory]
     [MemberData(nameof(Blockers))]

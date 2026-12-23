@@ -74,6 +74,26 @@ public sealed class OrderPricingRecalculationTests
         Assert.Equal(0m, order.Items.Single().DiscountPercentage);
     }
 
+    // Tarjeta 608: con 0 unidades y sin montos, diez unidades no habilitan la escala en el pedido.
+    [Fact]
+    public async Task ZeroMinimumUnitsAlsoTurnsTheDiscountOffInAnOrder()
+    {
+        var productId = Guid.CreateVersion7();
+        var order = Order.CreateManual(
+            OrderId.New(), TenantId, "PED-2026-0004",
+            new OrderHeader(Guid.CreateVersion7(), AdvisorId, "COP", null, IsRetail: false, null, false, []),
+            QuotationParties.Empty, BillingAccount, ShippingDetails.None,
+            [new OrderLineInput(productId, productId, 10m, 10_000m, 5m, 19)],
+            null, AdvisorId, [], Now, orderDate: DateOnly.FromDateTime(Now.UtcDateTime));
+        var settings = QuotationSettings.Create(0, new Dictionary<string, decimal>());
+
+        await OrderPricingRecalculation.ApplyAsync(
+            new StubPricingLookup(Product(productId)), new FixedQuotationSettingsStore(settings), new FixedTenantPriceRounding(),
+            TenantId, order, Now.AddDays(1), TestContext.Current.CancellationToken);
+
+        Assert.Equal(0m, order.Items.Single().DiscountPercentage);
+    }
+
     // Enfoque de revisión 5 en el pedido: dos tallas del mismo producto con escalas distintas. M tiene un
     // tramo al 5 % y L ninguno; si la pasada buscara las escalas por producto, las dos saldrían iguales.
     [Fact]

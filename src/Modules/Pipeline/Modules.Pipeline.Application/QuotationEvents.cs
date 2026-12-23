@@ -20,6 +20,10 @@ public sealed record OrderFact(
 /// <summary>§4.5: lo que trae <c>quotations.order.cancelled.v1</c>. Sin cotización (spec 2026-10-15) <c>QuotationId</c> es <c>null</c>.</summary>
 public sealed record OrderCancelledFact(Guid TenantId, Guid OrderId, Guid? QuotationId, string Source);
 
+/// <summary>Tarjeta 606: lo que Pipeline usa de <c>quotations.order.deleted.v1</c>. En un pedido manual <c>QuotationId</c> es
+/// <c>null</c>.</summary>
+public sealed record OrderDeletedFact(Guid TenantId, Guid OrderId, Guid? QuotationId);
+
 /// <summary>
 /// Spec 2026-10-13 §4.4, D17, D18 y D25–D28: lo que cada evento de Quotations le hace al negocio, con actor <c>System</c>. No
 /// guarda: el worker guarda con la unidad de trabajo, en el mismo SaveChanges que el inbox. El resultado no depende del orden de
@@ -206,6 +210,55 @@ public sealed class QuotationEventApplier(
         }
 
         await ReopenAsync(fact.TenantId, pipeline, deal, now, cancellationToken);
+        return true;
+    }
+
+    /// <summary>
+    /// Tarjeta 606: el pedido se eliminó. Sin cotización se borra su foto (suelta seguiría ofreciéndose para enlazar); con
+    /// cotización, su foto deja de apuntar a él si era el pedido vigente. El negocio no se borra, no cambia de etapa ni de monto y no
+    /// se reabre. Sin foto, o con otro pedido vigente, no hace nada, lo que cubre también el mensaje repetido.
+    /// <para>
+    /// Límite conocido (spec 2026-12-22 §2.7 D-7): un <c>created</c> o un <c>converted</c> que falle y se reintente después de
+    /// esto vuelve a crear la foto o a poner el pedido.
+    /// </para>
+    /// </summary>
+    /// <returns>Ver <see cref="ApplySentAsync"/>.</returns>
+    public async Task<bool> ApplyOrderDeletedAsync(OrderDeletedFact fact, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(fact);
+        if (!await IsEnabledAsync(fact.TenantId, cancellationToken))
+        {
+            return false;
+        }
+
+        Guid? dealId;
+        if (fact.QuotationId is { } quotationId)
+        {
+            var quotation = await quotations.FindAsync(fact.TenantId, quotationId, cancellationToken);
+            if (quotation is null || !quotation.ClearOrder(fact.OrderId, now))
+            {
+                return true;
+            }
+
+            dealId = quotation.DealId;
+        }
+        else
+        {
+            var order = await orders.FindAsync(fact.TenantId, fact.OrderId, cancellationToken);
+            if (order is null)
+            {
+                return true;
+            }
+
+            orders.Remove(order);
+            dealId = order.DealId;
+        }
+
+        if (dealId is { } linked)
+        {
+            Record(fact.TenantId, PipelineAuditActions.OrderUnlinked, linked, now);
+        }
+
         return true;
     }
 

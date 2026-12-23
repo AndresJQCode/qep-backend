@@ -183,6 +183,33 @@ public sealed class CoordinadoraShipmentApiTests
             await world.ShipmentRowsAsync());
     }
 
+    // Tarjeta 606: con una guía viva el pedido no se elimina; anulada la guía, sí.
+    [Fact]
+    public async Task AnOrderWithALiveGuideIsNotDeletableUntilTheGuideIsCancelled()
+    {
+        await using var world = await CoordinadoraShipmentWorld.ArrangeAsync();
+        var ct = TestContext.Current.CancellationToken;
+        var orderRoute = $"/api/v1/tenants/{world.TenantId}/orders/{world.OrderId}";
+        await EnsureSuccessAsync(await world.Client.PostAsync(world.ShipmentRoute, null, ct));
+        var version = (await ReadAsync(await world.Client.GetAsync(orderRoute, ct))).GetProperty("order").GetProperty("version").GetInt64();
+
+        using var blockedRequest = new HttpRequestMessage(HttpMethod.Delete, orderRoute);
+        blockedRequest.Headers.TryAddWithoutValidation("If-Match", $"\"{version}\"");
+        using var blocked = await world.Client.SendAsync(blockedRequest, ct);
+        await ApiEvidence.WriteAsync("Orders_delete_con_guia_409.json", blockedRequest, null, blocked);
+
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        Assert.Equal("quotations.order.not_deletable", await CodeOfAsync(blocked));
+
+        world.Coordinadora.On(FakeCoordinadoraApi.CancelGuide, _ => Task.FromResult(FakeCoordinadoraApi.GuideCancelled()));
+        await EnsureSuccessAsync(await world.Client.PostAsync($"{world.ShipmentRoute}/cancel", null, ct));
+        using var request = new HttpRequestMessage(HttpMethod.Delete, orderRoute);
+        request.Headers.TryAddWithoutValidation("If-Match", $"\"{version}\"");
+        using var deleted = await world.Client.SendAsync(request, ct);
+
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+    }
+
     [Fact]
     public async Task ARejectedQuoteKeepsCoordinadorasTextAndTheCredentialsOutOfTheFailureLog()
     {

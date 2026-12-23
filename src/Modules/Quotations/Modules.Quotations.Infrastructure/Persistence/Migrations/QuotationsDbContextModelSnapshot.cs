@@ -319,6 +319,10 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("customer_vat_surplus");
 
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
                     b.Property<decimal>("DiscountAmount")
                         .HasPrecision(14, 2)
                         .HasColumnType("numeric(14,2)")
@@ -2030,7 +2034,7 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_tenant_quotation_settings_disabled_freight_charge_modes", "disabled_freight_charge_modes <@ ARRAY['Charged', 'OnDelivery', 'Free']::text[]");
 
-                            t.HasCheckConstraint("CK_tenant_quotation_settings_minimum_units", "minimum_units >= 1");
+                            t.HasCheckConstraint("CK_tenant_quotation_settings_minimum_units", "minimum_units >= 0");
                         });
                 });
 

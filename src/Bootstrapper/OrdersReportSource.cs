@@ -553,7 +553,7 @@ internal sealed class OrdersReportSource(
                o.total AS total, (o.status = @order_cancelled) AS is_void, NULL::text AS snapshot_client_name,
                NULL::uuid AS project_id
         FROM quotations.orders AS o
-        WHERE o.tenant_id = @tenant_id
+        WHERE o.tenant_id = @tenant_id AND o.deleted_at IS NULL
         """;
 
     private const string SalesBranch = """

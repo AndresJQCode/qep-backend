@@ -63,6 +63,22 @@ public sealed class QuotationEventPayloadsTests
         Assert.False(QuotationEventPayloads.TryReadQuotation(json, out _));
         Assert.False(QuotationEventPayloads.TryReadOrderCancelled(json, out _));
         Assert.False(QuotationEventPayloads.TryReadQuotationDeleted(json, out _));
+        Assert.False(QuotationEventPayloads.TryReadOrderDeleted(json, out _));
+    }
+
+    // Tarjeta 606: los cinco campos que fija TheDeletedOrderPayloadCarriesOnlyItsIdentityAndVersion del lado de Quotations.
+    // quotationId es null en un pedido manual.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ADeletedOrderPayloadIsReadByName(bool fromQuotation)
+    {
+        var quotation = fromQuotation ? $"\"{QuotationId}\"" : "null";
+        var json = $$"""{"tenantId":"{{TenantId}}","orderId":"{{OrderId}}","quotationId":{{quotation}},"version":4,"occurredAt":"2026-12-23T15:00:00+00:00"}""";
+
+        Assert.True(QuotationEventPayloads.TryReadOrderDeleted(json, out var fact));
+
+        Assert.Equal((TenantId, OrderId, fromQuotation ? (Guid?)QuotationId : null), (fact!.TenantId, fact.OrderId, fact.QuotationId));
     }
 
     [Fact]

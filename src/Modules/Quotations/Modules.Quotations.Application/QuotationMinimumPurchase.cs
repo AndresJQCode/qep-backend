@@ -54,12 +54,13 @@ internal static class QuotationMinimumPurchase
             currency,
             minimumTotal,
             // It is an OR: once met, nothing is missing on either branch.
-            met ? 0m : settings.MinimumUnits - units,
+            // Con 0 la rama de unidades está apagada (tarjeta 608): no le «faltan» unidades.
+            met || settings.MinimumUnits == 0 ? 0m : settings.MinimumUnits - units,
             minimumTotal is null ? null : met ? 0m : minimumTotal.Value - productsTotal);
     }
 
     // Interno y no privado: OrderPricingRecalculation aplica el mismo mínimo al pedido.
     internal static bool IsMet(decimal units, decimal total, string currency, QuotationSettings settings) =>
-        units >= settings.MinimumUnits
+        (settings.MinimumUnits > 0 && units >= settings.MinimumUnits)
         || (settings.MinimumTotalFor(currency) is { } minimum && total >= minimum);
 }

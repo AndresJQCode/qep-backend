@@ -48,6 +48,16 @@ public static class OrderEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        // Tarjeta 606: eliminar un pedido sin consecuencias (borrado lógico), con If-Match.
+        collection.MapDelete("/{orderId:guid}", DeleteOrderAsync)
+            .RequireAuthorization(OrdersPermissions.OrderManage)
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
         collection.MapPost("/export", ExportOrdersAsync)
             .RequireAuthorization(OrdersPermissions.OrderRead)
             .Produces<ExportJobAcceptedResponse>(StatusCodes.Status202Accepted)
@@ -585,6 +595,20 @@ public static class OrderEndpoints
             new RecognizeOrderCarrierCommand(tenantId, orderId, request.CarrierId, request.RememberName),
             cancellationToken);
         return Results.Ok(await composer.ComposeAsync(tenantId, detail, cancellationToken));
+    }
+
+    private static async Task<IResult> DeleteOrderAsync(
+        Guid tenantId,
+        Guid orderId,
+        HttpContext httpContext,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken)
+    {
+        var expectedVersion = QuotationsPreconditions.RequireVersion(httpContext, IfMatchRequired);
+
+        await dispatcher.SendAsync(new DeleteOrderCommand(tenantId, orderId, expectedVersion), cancellationToken);
+
+        return Results.NoContent();
     }
 
     private static async Task<IResult> CancelOrderAsync(
