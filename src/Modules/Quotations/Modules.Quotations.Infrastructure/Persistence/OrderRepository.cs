@@ -91,7 +91,8 @@ internal sealed class OrderRepository(QuotationsDbContext dbContext) : IOrderRep
         }
 
         var ids = orderIds.ToArray();
-        return await Live
+        // No es Live: también nombra un pedido eliminado (tarjeta 719). Sirve sólo para mostrar, nunca para decidir si el pedido existe.
+        return await dbContext.Orders
             .AsNoTracking()
             .Where(order => order.TenantId == tenantId && ids.Contains(order.Id))
             .Select(order => new { order.Id, order.OrderNumber, order.ClientId })

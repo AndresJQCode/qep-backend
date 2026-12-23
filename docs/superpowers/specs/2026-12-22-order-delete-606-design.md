@@ -182,7 +182,7 @@ Barrido hecho sobre `src/` por `.Orders`, `Set<Order>`, `QuotationsDbContext`, `
 | `OrderRepository.FindByIdAsync`, `FindUntrackedByIdAsync` | detalle, edición, estados, envío, PDF, facturación, guía de Coordinadora, `WmsOrderReader`, `WmsOrderPackedApplier` |
 | `OrderRepository.FindByQuotationIdAsync`, `FindByQuotationIdsAsync` | `GET /quotations/{id}/order`, la lista de cotizaciones, el 409 de la 604 |
 | `OrderRepository.Filtered` | lista, Excel (`AnyForExportAsync`, `ListForExportAsync`), conteo por aprobar, pedidos por preparar del WMS, copiloto |
-| `OrderRepository.FindOrderNumbersAsync`, `FindNumbersAndClientsAsync`, `FindIdsRequiringShippingAsync`, `CountByBrowserIpAsync` (la fila y sus pares) | datos de las filas de las listas |
+| `OrderRepository.FindOrderNumbersAsync`, `FindIdsRequiringShippingAsync`, `CountByBrowserIpAsync` (la fila y sus pares) | datos de las filas de las listas |
 | `OrderRepository.ListPaymentProofsForExportAsync`, `ListItemsForExportAsync`, `ListPartiesForExportAsync`, `ListHistoryAsync` | Excel e historial |
 | `OrderRepository.SearchByBuyerAsync`, `FindByBuyerAsync` | la cuenta del comprador; hoy un pedido de la tienda no se elimina, pero usan `Live` para que no haya una excepción que recordar |
 | `QuotationsTenantDataPurger.CountAsync` (`Orders`) | vista previa de eliminar empresa |
@@ -197,6 +197,7 @@ Barrido hecho sobre `src/` por `.Orders`, `Set<Order>`, `QuotationsDbContext`, `
 
 | Lector o escritor | Motivo |
 | --- | --- |
+| `OrderRepository.FindNumbersAndClientsAsync` (cambió con la tarjeta 719) | Sólo sirve para mostrar (historial de tandas, aviso de facturas abiertas y alta de la tanda), nunca para decidir si el pedido existe: un eliminado conserva su número y su cliente. Ver `2026-12-23-order-delete-edges-719-design.md` § 2.4 |
 | `FindByExternalKeyAsync`, `CountBySourceSinceAsync`, `ClearBrowserIpAsync` | Idempotencia, tope diario y privacidad: tienen que ver todas las filas. Esos orígenes no se eliminan (DP-1); si un día se eliminan, así es como deben quedar |
 | `ListByWholesaleBuyerAsync`, `WholesaleDistributorOrders` | Sólo `Wholesale`, que no se elimina; soltar o contar el vínculo necesita todas las filas |
 | `LinkStoreOrdersByBillingEmailAsync` | Sólo `Store`, que no se elimina |
@@ -223,7 +224,8 @@ Barrido hecho sobre `src/` por `.Orders`, `Set<Order>`, `QuotationsDbContext`, `
   candado compartido, igual que hoy al anular; cerrar esa ventana de milisegundos pide un protocolo entre módulos que esta tarjeta no abre.
 - **D-7. Un `created` o un `converted` atrasado en Pipeline.** Si ese mensaje falla y se reintenta **después** de procesar el `deleted`, vuelve a crear la
   foto o a poner el pedido. `ApplyOrderWithoutQuotationCancelledAsync` tiene hoy el mismo límite. Cerrarlo pide una marca persistente en Pipeline, con
-  migración: queda anotado y no se hace aquí.
+  migración: queda anotado y no se hace aquí. **Cerrado después (tarjeta 719, sin migración):** la marca es el `deleted` del outbox y un
+  candado por pedido ordena los mensajes; ver `2026-12-23-order-delete-edges-719-design.md` § 2.3.
 
 **Consecuencias que el owner debe ver en «Code Review»:**
 

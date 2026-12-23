@@ -461,7 +461,15 @@ public sealed class OrderDeleteApiTests(SharedQuotationsHost sharedHost) : Order
         Assert.NotEmpty(await orders.ListHistoryAsync(tenantId, new OrderId(alive.Id), Ct));
         Assert.Empty(await orders.ListHistoryAsync(tenantId, new OrderId(gone.Id), Ct));
         Assert.Equal(onlyAlive, (await orders.FindOrderNumbersAsync(tenantId, both, Ct)).Keys);
-        Assert.Equal(onlyAlive, (await orders.FindNumbersAndClientsAsync(tenantId, both, Ct)).Keys);
+        // La excepción (tarjeta 719): este par rotula filas de facturación que ya existen, así que también responde por el eliminado.
+        var labelled = await orders.FindNumbersAndClientsAsync(tenantId, both, Ct);
+        Assert.Equal(
+            new Dictionary<OrderId, OrderNumberAndClient>
+            {
+                [new OrderId(alive.Id)] = new(alive.OrderNumber, clientId),
+                [new OrderId(gone.Id)] = new(gone.OrderNumber, clientId),
+            },
+            labelled);
         Assert.Equal([alive.Id], await orders.FindIdsRequiringShippingAsync(tenantId, both, Ct));
         // Ni su fila ni como par de otro: el vivo ya sólo se cuenta a sí mismo.
         var sameIp = await orders.CountByBrowserIpAsync(tenantId, both, Ct);
@@ -566,6 +574,26 @@ public sealed class OrderDeleteApiTests(SharedQuotationsHost sharedHost) : Order
             [alive.OrderNumber],
             (await assistant.ListAsync(tenantId, clientId, null, 10, Ct)).Select(order => order.OrderNumber));
         Assert.Empty(await assistant.ListAsync(tenantId, clientId, gone.OrderNumber, 10, Ct));
+    }
+
+    // Tarjeta 719: el historial de tandas y el aviso de facturas abiertas siguen mostrando el pedido eliminado con su número y cliente.
+    [Fact]
+    public async Task TheInvoicingLabelsStillNameADeletedOrder()
+    {
+        var (factory, tenantId, _, client, _, alive, gone) = await TwoOfTheSameClientAsync();
+        using var _ = client;
+        using var deleted = await DeleteAsync(client, tenantId, gone.Id, gone.Version);
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        var (otherTenantId, _, otherClient) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var other = otherClient;
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var invoicing = scope.ServiceProvider.GetRequiredService<IExternalOrderInvoicing>();
+        var labels = await invoicing.ListLabelsAsync(tenantId, [alive.Id, gone.Id], Ct);
+
+        Assert.Equal((gone.OrderNumber, labels[alive.Id].CustomerName), (labels[gone.Id].OrderNumber, labels[gone.Id].CustomerName));
+        Assert.NotNull(labels[gone.Id].CustomerName);
+        Assert.Empty(await invoicing.ListLabelsAsync(otherTenantId, [alive.Id, gone.Id], Ct));
     }
 
     private static async Task<IReadOnlyList<JsonElement>> ListQuotationsAsync(HttpClient client, Guid tenantId)

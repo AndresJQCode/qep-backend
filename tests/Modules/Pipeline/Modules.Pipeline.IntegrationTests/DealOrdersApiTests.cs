@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Pipeline.Api;
 using Modules.Pipeline.Application;
 using Modules.Pipeline.Domain;
+using Modules.Pipeline.Infrastructure.Persistence;
 using static Modules.Pipeline.IntegrationTests.PipelineApiHarness;
 
 namespace Modules.Pipeline.IntegrationTests;
@@ -19,10 +20,13 @@ public sealed class DealOrdersApiTests
     private static async Task OrderCreatedAsync(QepApiFactory factory, Guid tenantId, Guid clientId, Guid orderId, decimal total)
     {
         using var scope = factory.Services.CreateScope();
+        // Como el worker: la puerta del pedido exige una transacción.
+        await using var transaction = await scope.ServiceProvider.GetRequiredService<PipelineDbContext>().Database.BeginTransactionAsync(Ct);
         await scope.ServiceProvider.GetRequiredService<QuotationEventApplier>().ApplyOrderCreatedAsync(
             new OrderFact(tenantId, orderId, "PED-0001", clientId, Guid.CreateVersion7(), total, "COP", "Shopify", null),
             DateTimeOffset.UtcNow, Ct);
         await scope.ServiceProvider.GetRequiredService<IPipelineUnitOfWork>().SaveChangesAsync(Ct);
+        await transaction.CommitAsync(Ct);
     }
 
     private static async Task<DealDetailDto> CreateDealAsync(HttpClient client, Guid tenantId, Guid customerId, string title)

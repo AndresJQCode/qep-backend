@@ -27,6 +27,7 @@ public sealed class OutboundSourceEventsTests
 
         var dto = await f.GetAsync(allocated.Id);
         Assert.Equal("Cancelled", dto.Status);
+        Assert.Equal("El pedido se anuló en Quotations.", dto.CancelReason);
         Assert.Empty(dto.AllowedActions);
         Assert.All(dto.Lines, line => Assert.Equal("Cancelled", line.LineStatus));
         Assert.Equal("Released", await f.StateOfAsync(order.Id));
@@ -80,7 +81,8 @@ public sealed class OutboundSourceEventsTests
         await f.ApplyEventAsync(
             "quotations.order.deleted.v1", order.Id, 2, new Dictionary<string, object?> { ["quotationId"] = null });
 
-        Assert.Equal("Cancelled", (await f.GetAsync(allocated.Id)).Status);
+        var deleted = await f.GetAsync(allocated.Id);
+        Assert.Equal(("Cancelled", "El pedido se eliminó en Quotations."), (deleted.Status, deleted.CancelReason));
         Assert.Equal("Released", await f.StateOfAsync(order.Id));
         Assert.Equal(0m, await f.ReservedAtAsync(f.Bin));
         Assert.Equal(0m, await f.TotalReservedAsync());
