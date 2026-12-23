@@ -95,7 +95,8 @@ public sealed class ProjectsTenantDataPurgerTests
         settings.ReplaceTeam([new ProjectTeamAssignment(actor, developer)], DateTimeOffset.UtcNow);
         scope.ServiceProvider.GetRequiredService<IProjectBillingSettingsRepository>().Add(settings);
         // Un cobro por horas confirmado (tarjeta 651): la tabla de líneas también llega con filas.
-        var (confirmed, lines) = ConfirmedCharge(Guid.Parse(tenantId), project.Id, number + 1000, actor, (storyId, 100m));
+        var (confirmed, lines) = ConfirmedCharge(
+            Guid.Parse(tenantId), project.Id, number + 1000, actor, await SeedCompanyAsync(factory, Guid.Parse(tenantId)), (storyId, 100m));
         var charges = scope.ServiceProvider.GetRequiredService<IProjectChargeRepository>();
         charges.Add(confirmed);
         charges.AddLines(lines);

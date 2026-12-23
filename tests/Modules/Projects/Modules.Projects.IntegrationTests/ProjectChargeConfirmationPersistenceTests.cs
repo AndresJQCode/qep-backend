@@ -79,6 +79,7 @@ public sealed class ProjectChargeConfirmationPersistenceTests
         await SaveChargeAsync(factory, draft);
         var first = Guid.CreateVersion7();
         var second = Guid.CreateVersion7();
+        var company = await SeedCompanyAsync(factory, Tenant);
 
         await using (var scope = factory.Services.CreateAsyncScope())
         {
@@ -100,7 +101,7 @@ public sealed class ProjectChargeConfirmationPersistenceTests
             var lines = tracked!.Confirm(
                 new ProjectChargeDraft(
                     [line], [], [phase], [], new ProjectChargeAmounts(142_500.50m, 142_500.50m, 0m, 27_075.10m)),
-                new ProjectChargeIssuer(Guid.Parse("01900000-0000-7000-8000-0000000000d1"), "QCode S.A.S.", true),
+                new ProjectChargeIssuer(company, "QCode S.A.S.", true),
                 Now.AddHours(1));
             charges.AddLines(lines);
             expected = Assert.Single(lines);
@@ -112,7 +113,7 @@ public sealed class ProjectChargeConfirmationPersistenceTests
         Assert.Empty(stored.ExcludedEntryIds);
         Assert.Equal((142_500.50m, 27_075.10m), (stored.Base, stored.TaxAmount));
         Assert.Equal(
-            (Guid.Parse("01900000-0000-7000-8000-0000000000d1"), "QCode S.A.S.", true),
+            (company, "QCode S.A.S.", true),
             (stored.BillingCompanyId!.Value, stored.BillingCompanyName, stored.BillingChargesVat!.Value));
         Assert.Equal(
             [new ChargeDraftPhase(null, "Sin fase", 1_000_000m, 50_000m, 142_500.50m, 19.25m, false)], stored.Phases!);
@@ -209,10 +210,11 @@ public sealed class ProjectChargeConfirmationPersistenceTests
         var story = project.Stories[0].Id;
         var secondStory = Guid.CreateVersion7();
         var number = 0;
+        var company = await SeedCompanyAsync(factory, Tenant);
 
         async Task ChargeAsync(Project of, ProjectChargeStatus status, params (Guid StoryId, decimal Value)[] lines)
         {
-            var (charge, frozen) = ConfirmedCharge(Tenant, of.Id, ++number, Walter, lines);
+            var (charge, frozen) = ConfirmedCharge(Tenant, of.Id, ++number, Walter, company, lines);
             await SaveChargeAsync(factory, charge, frozen);
             await ProjectsQuotationSeed.ExecuteSqlAsync(factory, $"UPDATE projects.project_charges SET status = '{status}' WHERE id = '{charge.Id}'");
         }

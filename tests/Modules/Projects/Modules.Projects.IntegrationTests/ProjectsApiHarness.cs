@@ -207,9 +207,9 @@ internal static class ProjectsApiHarness
             Included: true);
 
     /// <summary>Un cobro por horas ya confirmado por el agregado, con una línea por cada historia y valor (tarjeta 651). Quien llama guarda el
-    /// cobro y sus líneas.</summary>
+    /// cobro y sus líneas. La empresa tiene que existir: la unidad de trabajo sostiene la referencia al guardar.</summary>
     public static (Modules.Projects.Domain.ProjectCharge Charge, IReadOnlyList<Modules.Projects.Domain.ProjectChargeLine> Lines) ConfirmedCharge(
-        Guid tenantId, Guid projectId, long number, Guid memberId, params (Guid StoryId, decimal Value)[] lines)
+        Guid tenantId, Guid projectId, long number, Guid memberId, Guid companyId, params (Guid StoryId, decimal Value)[] lines)
     {
         var charge = Modules.Projects.Domain.ProjectCharge.StartDraft(
             tenantId, projectId, number, "Horas trabajadas", "COP", new DateOnly(2026, 12, 16), new DateOnly(2026, 12, 20), null, DateTimeOffset.UtcNow);
@@ -221,7 +221,7 @@ internal static class ProjectsApiHarness
                 [],
                 [],
                 new Modules.Projects.Domain.ProjectChargeAmounts(total, total, 0m, 0m)),
-            new Modules.Projects.Domain.ProjectChargeIssuer(Guid.CreateVersion7(), "QCode S.A.S.", true),
+            new Modules.Projects.Domain.ProjectChargeIssuer(companyId, "QCode S.A.S.", true),
             DateTimeOffset.UtcNow);
         return (charge, frozen);
     }

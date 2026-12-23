@@ -212,7 +212,8 @@ public sealed class ProjectsUserReferenceProbeTests
         var project = await InsertBlankProjectAsync(factory, Guid.CreateVersion7());
         Assert.False(await RetainsAsync(factory, worker.UserId));
 
-        var (charge, lines) = ConfirmedCharge(Guid.Parse(TenantId), project, 1, worker.MembershipId, (Guid.CreateVersion7(), 100m));
+        var (charge, lines) = ConfirmedCharge(
+            Guid.Parse(TenantId), project, 1, worker.MembershipId, await SeedCompanyAsync(factory, Guid.Parse(TenantId)), (Guid.CreateVersion7(), 100m));
         await using (var scope = factory.Services.CreateAsyncScope())
         {
             var charges = scope.ServiceProvider.GetRequiredService<IProjectChargeRepository>();
