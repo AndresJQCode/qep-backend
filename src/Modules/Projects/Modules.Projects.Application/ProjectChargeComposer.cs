@@ -46,22 +46,31 @@ public sealed class ProjectChargeSet(IReadOnlyList<ProjectCharge> charges, IRead
 public sealed class ProjectChargeComposer(
     IProjectChargeRepository charges, IProjectsMemberDirectory members, ProjectChargeDraftReader draftReader)
 {
-    /// <summary>Todos los cobros del proyecto, también los anulados, del más nuevo al más viejo. <paramref name="computed"/> son los montos de un
-    /// borrador que quien llama ya calculó, para no calcularlo dos veces.</summary>
-    public async Task<ProjectChargeSet> LoadAsync(
-        Guid tenantId,
-        Project project,
-        CancellationToken cancellationToken,
-        (Guid ChargeId, ProjectChargeAmounts Amounts)? computed = null)
+    /// <summary>Todos los cobros del proyecto, también los anulados, del más nuevo al más viejo.</summary>
+    public async Task<ProjectChargeSet> LoadAsync(Guid tenantId, Project project, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(project);
         var all = await charges.ListByProjectAsync(tenantId, project.Id, cancellationToken);
+        return await ComposeSetAsync(tenantId, project, all, computed: null, cancellationToken);
+    }
+
+    /// <summary>Lo mismo con los cobros ya leídos: los montos de un borrador se calculan con esa misma foto (tarjeta 655).
+    /// <paramref name="computed"/> son los de un borrador que quien llama ya calculó, para no calcularlo dos veces.</summary>
+    public async Task<ProjectChargeSet> ComposeSetAsync(
+        Guid tenantId,
+        Project project,
+        IReadOnlyList<ProjectCharge> all,
+        (Guid ChargeId, ProjectChargeAmounts Amounts)? computed,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        ArgumentNullException.ThrowIfNull(all);
         var drafts = new Dictionary<Guid, ProjectChargeAmounts>();
         foreach (var draft in all.Where(charge => charge.IsOpenDraft))
         {
             drafts[draft.Id] = computed is { } known && known.ChargeId == draft.Id
                 ? known.Amounts
-                : (await draftReader.ReadAsync(tenantId, project, draft, cancellationToken)).Draft.Amounts;
+                : (await draftReader.ReadAsync(tenantId, project, draft, all, cancellationToken)).Draft.Amounts;
         }
 
         var names = await members.FindNamesAsync(

@@ -46,22 +46,34 @@ public sealed class ProjectChargeDraftReader(
     IProjectRepository projects,
     IProjectChargeRepository charges)
 {
+    /// <summary><paramref name="projectCharges"/> son todos los cobros del proyecto, ya leídos por quien llama (tarjeta 655): de ahí salen el pago
+    /// del anticipo y lo aplicado, de la misma foto que lo demás que quien llama responde.</summary>
     public async Task<ProjectChargeDraftView> ReadAsync(
-        Guid tenantId, Project project, ProjectCharge charge, CancellationToken cancellationToken)
+        Guid tenantId,
+        Project project,
+        ProjectCharge charge,
+        IReadOnlyList<ProjectCharge> projectCharges,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(charge);
         var entries = await timeEntries.ListByChargeAsync(tenantId, charge.Id, cancellationToken);
-        return await ReadAsync(tenantId, project, charge, entries, cancellationToken);
+        return await ReadAsync(tenantId, project, charge, entries, projectCharges, cancellationToken);
     }
 
     /// <summary>Con las horas ya leídas (tarjeta 651): confirmar congela lo calculado con las mismas filas cuya <c>Version</c> sube, así que las
     /// lee una sola vez, con seguimiento.</summary>
     public async Task<ProjectChargeDraftView> ReadAsync(
-        Guid tenantId, Project project, ProjectCharge charge, IReadOnlyList<TimeEntry> entries, CancellationToken cancellationToken)
+        Guid tenantId,
+        Project project,
+        ProjectCharge charge,
+        IReadOnlyList<TimeEntry> entries,
+        IReadOnlyList<ProjectCharge> projectCharges,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(project);
         ArgumentNullException.ThrowIfNull(charge);
         ArgumentNullException.ThrowIfNull(entries);
+        ArgumentNullException.ThrowIfNull(projectCharges);
         var billed = await charges.ListBilledByStoryAsync(tenantId, project.Id, cancellationToken);
         // Quien llama cargó el proyecto antes de leer las horas (al crear, antes del candado): una historia nacida en medio no está en él.
         var known = project.Stories.Select(story => story.Id).ToHashSet();
@@ -72,8 +84,7 @@ public sealed class ProjectChargeDraftReader(
 
         var loaded = await ratesLoader.LoadAsync(tenantId, project, charge.Currency, cancellationToken);
         var issuer = await ProjectBillingIssuerFacts.FindAsync(companies, tenantId, project, loaded.Plan, loaded.Settings, cancellationToken);
-        // Una sola consulta: el pago del anticipo y lo aplicado salen de la misma foto.
-        var advance = AdvanceFundsOf(loaded.Plan, await charges.ListByProjectAsync(tenantId, project.Id, cancellationToken), charge.Id);
+        var advance = AdvanceFundsOf(loaded.Plan, projectCharges, charge.Id);
         var stories = project.Stories.ToDictionary(story => story.Id);
         var hours = entries
             .Select(entry =>

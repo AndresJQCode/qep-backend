@@ -119,9 +119,11 @@ public sealed class ProjectChargeDetailComposer(
         ArgumentNullException.ThrowIfNull(project);
         var charge = await charges.FindAsync(tenantId, project.Id, chargeId, cancellationToken)
             ?? throw ProjectsNotFound.Charge(chargeId);
-        var view = charge.IsOpenDraft ? await draftReader.ReadAsync(tenantId, project, charge, cancellationToken) : null;
-        var set = await chargeComposer.LoadAsync(
-            tenantId, project, cancellationToken, view is null ? null : (charge.Id, view.Draft.Amounts));
+        // Una lectura para el borrador, la lista y «advance» (tarjeta 655).
+        var all = await charges.ListByProjectAsync(tenantId, project.Id, cancellationToken);
+        var view = charge.IsOpenDraft ? await draftReader.ReadAsync(tenantId, project, charge, all, cancellationToken) : null;
+        var set = await chargeComposer.ComposeSetAsync(
+            tenantId, project, all, view is null ? null : (charge.Id, view.Draft.Amounts), cancellationToken);
         var dto = set.Dtos.Single(candidate => candidate.Id == charge.Id);
         var company = view?.Company;
         var draft = view?.Draft;

@@ -90,7 +90,8 @@ public sealed class ProjectChargeDraftWriter(
         var charge = await ProjectChargeWriter.FindExpectedAsync(charges, reference, cancellationToken);
         charge.EnsureDraft();
         var entries = await timeEntries.ListByChargeForUpdateAsync(tenantId, charge.Id, cancellationToken);
-        var view = await draftReader.ReadAsync(tenantId, project, charge, entries, cancellationToken);
+        var all = await charges.ListByProjectAsync(tenantId, project.Id, cancellationToken);
+        var view = await draftReader.ReadAsync(tenantId, project, charge, entries, all, cancellationToken);
         var company = view.Company ?? throw ProjectWriteRules.ChargeCompanyRequired();
 
         var now = clock.UtcNow;

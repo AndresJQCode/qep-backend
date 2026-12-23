@@ -290,6 +290,27 @@ public sealed class ProjectChargeDraftWritesHandlerTests
         Assert.Equal(0, _unitOfWork.Saves);
     }
 
+    // Tarjeta 655: el plan de cobro calcula el borrador con los mismos cobros que muestra. Un pago que entra en medio no descuenta los montos
+    // mientras «advance» sigue diciendo que no se ha recibido nada.
+    [Fact]
+    public async Task TheBillingPlanComputesTheDraftWithTheChargesItShows()
+    {
+        var ready = Open();
+        Claimed(ready, 90);
+        var advance = PaidAdvance(ready);
+        advance.RemovePayment(advanceInUse: false, Now);
+        _charges.AfterList = () => advance.SetPayment(Today, null, Today, Now);
+        var services = Build([ProjectsPermissions.BillingManage]);
+        var planReader = new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP"));
+
+        var billing = await new ProjectBillingComposer(services.Composer, _companies).ComposeAsync(
+            Tenant, ready.Project, await planReader.ReadAsync(Tenant, ready.Project, CancellationToken.None),
+            await _settings.FindAsync(Tenant, ready.Project.Id, CancellationToken.None), Today, CancellationToken.None);
+
+        Assert.Equal(0m, billing.Advance!.Received);
+        Assert.Equal(142_500m, billing.Charges.Single(charge => charge.Id == ready.Draft.Id).Base);
+    }
+
     [Fact]
     public async Task ConfirmingWithoutACompanyIsCompanyRequired()
     {
