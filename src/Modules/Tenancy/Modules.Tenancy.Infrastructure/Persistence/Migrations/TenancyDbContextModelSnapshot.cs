@@ -456,6 +456,10 @@ namespace Modules.Tenancy.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(300)")
                         .HasColumnName("note");
 
+                    b.Property<DateTimeOffset?>("OutboxPurgeDueAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("outbox_purge_due_at");
+
                     b.Property<string>("ProviderOffboarding")
                         .HasColumnType("jsonb")
                         .HasColumnName("provider_offboarding");
