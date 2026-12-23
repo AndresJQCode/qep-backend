@@ -32,6 +32,7 @@ public static class ProjectsInfrastructureExtensions
         services.AddScoped<IStoryTimerRepository, StoryTimerRepository>();
         services.AddScoped<IProjectChargeRepository, ProjectChargeRepository>();
         services.AddScoped<IProjectChargeNumberGenerator, ProjectChargeNumberGenerator>();
+        services.AddScoped<IProjectPreInvoiceNumberGenerator, ProjectPreInvoiceNumberGenerator>();
         services.AddScoped<IProjectAdvanceWaiverRepository, ProjectAdvanceWaiverRepository>();
         services.AddScoped<IProjectBillingSettingsRepository, ProjectBillingSettingsRepository>();
         services.AddScoped<IProjectsUnitOfWork, ProjectsUnitOfWork>();
