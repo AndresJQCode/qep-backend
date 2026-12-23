@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Storage.Application;
@@ -154,7 +155,7 @@ public sealed class SupportBootstrapperAdaptersTests : IAsyncLifetime
             ("first", Since.AddMinutes(1)), ("second", Since.AddMinutes(2)));
 
         await using var scope = Factory.Services.CreateAsyncScope();
-        var reassignable = await scope.ServiceProvider.GetRequiredService<ISupportThreadFeed>().ListReassignableUnclassifiedAsync(50, [], Ct);
+        var reassignable = await scope.ServiceProvider.GetRequiredService<ISupportThreadFeed>().ListReassignableUnclassifiedAsync(new TenantBatch(50, []), Ct);
 
         Assert.Equal([fresh], reassignable.Select(item => item.MessageId));
     }
@@ -401,7 +402,7 @@ public sealed class SupportBootstrapperAdaptersTests : IAsyncLifetime
 
         await using (var scope = Factory.Services.CreateAsyncScope())
         {
-            var taps = await scope.ServiceProvider.GetRequiredService<ISupportSurveyFeed>().ListTapsAsync(50, [], Ct);
+            var taps = await scope.ServiceProvider.GetRequiredService<ISupportSurveyFeed>().ListTapsAsync(new TenantBatch(50, []), Ct);
 
             var found = Assert.Single(taps);
             Assert.Equal((tenant, surveyId, tap, "Buena"), (found.TenantId, found.SurveyId, found.MessageId, found.Text));
@@ -428,8 +429,8 @@ public sealed class SupportBootstrapperAdaptersTests : IAsyncLifetime
         {
             var feed = scope.ServiceProvider.GetRequiredService<ISupportSurveyFeed>();
 
-            Assert.Empty(await feed.ListTapsAsync(50, [], Ct));
-            var found = Assert.Single(await feed.ListCommentsAsync(50, [], Ct));
+            Assert.Empty(await feed.ListTapsAsync(new TenantBatch(50, []), Ct));
+            var found = Assert.Single(await feed.ListCommentsAsync(new TenantBatch(50, []), Ct));
             Assert.Equal((tenant, surveyId, comment, "Muy amables."), (found.TenantId, found.SurveyId, found.MessageId, found.Text));
             Assert.True((found.OccurredAt - tappedAt.AddMinutes(1)).Duration() < TimeSpan.FromMilliseconds(1));
         }
@@ -492,7 +493,7 @@ public sealed class SupportBootstrapperAdaptersTests : IAsyncLifetime
             replyTo: validMessage);
 
         await using var scope = Factory.Services.CreateAsyncScope();
-        var tap = Assert.Single(await scope.ServiceProvider.GetRequiredService<ISupportSurveyFeed>().ListTapsAsync(1, [], Ct));
+        var tap = Assert.Single(await scope.ServiceProvider.GetRequiredService<ISupportSurveyFeed>().ListTapsAsync(new TenantBatch(1, []), Ct));
 
         Assert.Equal((validSurvey, valid), (tap.SurveyId, tap.MessageId));
     }
@@ -581,11 +582,11 @@ public sealed class SupportBootstrapperAdaptersTests : IAsyncLifetime
         var surveys = scope.ServiceProvider.GetRequiredService<ISupportSurveyRepository>();
         Func<IReadOnlyCollection<Guid>, Task<IEnumerable<Guid>>>[] reads =
         [
-            async excluded => (await thread.ListPendingAsync(50, excluded, Ct)).Select(item => item.TenantId),
-            async excluded => (await thread.ListReassignableUnclassifiedAsync(50, excluded, Ct)).Select(item => item.TenantId),
-            async excluded => (await survey.ListTapsAsync(50, excluded, Ct)).Select(item => item.TenantId),
-            async excluded => (await survey.ListCommentsAsync(50, excluded, Ct)).Select(item => item.TenantId),
-            async excluded => (await surveys.ListPromptPendingAsync(50, DateTimeOffset.UtcNow, excluded, Ct)).Select(item => item.TenantId),
+            async excluded => (await thread.ListPendingAsync(new TenantBatch(50, excluded), Ct)).Select(item => item.TenantId),
+            async excluded => (await thread.ListReassignableUnclassifiedAsync(new TenantBatch(50, excluded), Ct)).Select(item => item.TenantId),
+            async excluded => (await survey.ListTapsAsync(new TenantBatch(50, excluded), Ct)).Select(item => item.TenantId),
+            async excluded => (await survey.ListCommentsAsync(new TenantBatch(50, excluded), Ct)).Select(item => item.TenantId),
+            async excluded => (await surveys.ListPromptPendingAsync(new TenantBatch(50, excluded), DateTimeOffset.UtcNow, Ct)).Select(item => item.TenantId),
         ];
 
         foreach (var read in reads)
@@ -719,6 +720,6 @@ public sealed class SupportBootstrapperAdaptersTests : IAsyncLifetime
     private async Task<IReadOnlyList<SupportPendingInbound>> FeedAsync()
     {
         await using var scope = Factory.Services.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<ISupportThreadFeed>().ListPendingAsync(50, [], Ct);
+        return await scope.ServiceProvider.GetRequiredService<ISupportThreadFeed>().ListPendingAsync(new TenantBatch(50, []), Ct);
     }
 }

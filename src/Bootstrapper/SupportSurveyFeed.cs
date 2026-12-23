@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Modules.Messaging.Domain;
@@ -50,12 +51,12 @@ internal sealed class SupportSurveyFeed(SupportDbContext support, IOptions<Suppo
 
     private TimeSpan Lookback => TimeSpan.FromDays(Math.Max(1, options.Value.SurveyAnswerLookbackDays));
 
-    public async Task<IReadOnlyList<SupportSurveyTap>> ListTapsAsync(
-        int take, IReadOnlyCollection<Guid> excludedTenants, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<SupportSurveyTap>> ListTapsAsync(TenantBatch batch, CancellationToken cancellationToken)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(take);
+        ArgumentNullException.ThrowIfNull(batch);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(batch.Take);
         var lookback = Lookback;
-        var excluded = excludedTenants.ToArray();
+        var excluded = batch.ExcludedTenants.ToArray();
         var rows = await support.Database.SqlQuery<TapRow>($"""
             SELECT s.tenant_id AS "TenantId", s.id AS "SurveyId", m.id AS "MessageId", m.text AS "Text", m.occurred_at AS "OccurredAt"
             FROM support.ticket_surveys s
@@ -82,17 +83,17 @@ internal sealed class SupportSurveyFeed(SupportDbContext support, IOptions<Suppo
               AND t.status IN ('Resolved', 'Closed')
               AND t.resolution_count = s.resolution_number
             ORDER BY s.sent_at, s.id, m.occurred_at, m.id
-            LIMIT {take}
+            LIMIT {batch.Take}
             """).ToListAsync(cancellationToken);
         return rows.Select(row => new SupportSurveyTap(row.TenantId, row.SurveyId, row.MessageId, row.Text, row.OccurredAt)).ToList();
     }
 
-    public async Task<IReadOnlyList<SupportSurveyComment>> ListCommentsAsync(
-        int take, IReadOnlyCollection<Guid> excludedTenants, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<SupportSurveyComment>> ListCommentsAsync(TenantBatch batch, CancellationToken cancellationToken)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(take);
+        ArgumentNullException.ThrowIfNull(batch);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(batch.Take);
         var lookback = Lookback;
-        var excluded = excludedTenants.ToArray();
+        var excluded = batch.ExcludedTenants.ToArray();
         var rows = await support.Database.SqlQuery<CommentRow>($"""
             SELECT s.tenant_id AS "TenantId", s.id AS "SurveyId", m.id AS "MessageId", m.text AS "Text", m.occurred_at AS "OccurredAt"
             FROM support.ticket_surveys s
@@ -117,7 +118,7 @@ internal sealed class SupportSurveyFeed(SupportDbContext support, IOptions<Suppo
               AND s.comment IS NULL
               AND s.comment_until > now() - {lookback}
             ORDER BY s.answered_at, s.id
-            LIMIT {take}
+            LIMIT {batch.Take}
             """).ToListAsync(cancellationToken);
         return rows.Select(row => new SupportSurveyComment(row.TenantId, row.SurveyId, row.MessageId, row.Text, row.OccurredAt)).ToList();
     }
