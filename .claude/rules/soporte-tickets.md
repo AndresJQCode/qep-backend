@@ -107,6 +107,8 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   Los feeds reciben `excludedTenants` y la excluyen **antes del `LIMIT`**, porque leen los primeros N de todas las empresas y una
   bloqueada ocuparía el lote mientras dure la ventana: un worker nuevo que lea así pasa por `SupportWorkGuard.ListRunnableAsync`, no
   por un `if` por fila (`AFullBatchOfATenantWithSupportOffDoesNotHoldBackTheOthers`, `TheFeedsLeaveOutTheExcludedTenants`).
+  Cada elemento corre en su propio scope (`SupportThreadFollowWorker.RunOnceAsync`): `ITenantModules` memoiza por scope y una pasada
+  en uno solo no ve el módulo apagado a mitad de ella (`TurningSupportOffInTheMiddleOfAPassStopsTheRestOfTheBatch`).
 - **`CustomerDeletionReferences` desvincula la conversación de los tickets que la usaban** (plan E18): `conversation_id` en `NULL`,
   seguimiento apagado, `ticket_messages` y `unclassified_messages` de esa conversación borrados y `ticket_replies.message_id` en `NULL`,
   subiendo `version`. El ticket sobrevive (lo bloquea su propio cliente, no la conversación). Una tabla nueva de Soporte con un id de

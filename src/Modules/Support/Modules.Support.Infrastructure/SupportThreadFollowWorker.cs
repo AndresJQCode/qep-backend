@@ -9,8 +9,8 @@ namespace Modules.Support.Infrastructure;
 
 /// <summary>
 /// Soporte fase 2 (plan E2): corre <see cref="SupportThreadFollower"/> cada <see cref="SupportWorkerOptions.FollowIntervalSeconds"/>, una
-/// pasada por tick, con cada elemento en su propio scope. Varias réplicas pueden correrlo a la vez: el seguimiento es idempotente por índices (plan E3). Un
-/// tick que falla se registra y el siguiente lo intenta de nuevo.
+/// pasada por tick, con cada elemento en su propio scope. Varias réplicas pueden correrlo a la vez: el seguimiento es idempotente por
+/// índices (plan E3). Un tick que falla se registra y el siguiente lo intenta de nuevo.
 /// </summary>
 internal sealed partial class SupportThreadFollowWorker(
     IServiceScopeFactory scopeFactory,
