@@ -62,10 +62,7 @@ public sealed class SupportThreadFollowerResilienceTests
         Assert.Equal(202, await ScalarAsync(
             factory, "SELECT count(*) FROM support.unclassified_messages WHERE tenant_id = @tenant AND resolution IS NULL", ("tenant", tenant)));
 
-        await using (var scope = factory.Services.CreateAsyncScope())
-        {
-            await scope.ServiceProvider.GetRequiredService<SupportThreadFollower>().ProcessBatchAsync(Ct);
-        }
+        await RunThreadFollowAsync(factory);
 
         Assert.Equal(
             "Reassigned",
@@ -114,10 +111,7 @@ public sealed class SupportThreadFollowerResilienceTests
             ("waiting", waiting), ("reassignable", reassignable), ("tenant", tenant), ("orphaned", orphaned), ("live", live),
             ("first", Since.AddMinutes(1)), ("second", Since.AddMinutes(2)));
 
-        await using (var scope = factory.Services.CreateAsyncScope())
-        {
-            await scope.ServiceProvider.GetRequiredService<SupportThreadFollower>().ProcessBatchAsync(Ct);
-        }
+        await RunThreadFollowAsync(factory);
 
         Assert.Null(await TextAsync(factory, "SELECT resolution FROM support.unclassified_messages WHERE message_id = @id", ("id", waiting)));
         Assert.Equal(0, await ScalarAsync(factory, "SELECT count(*) FROM support.ticket_messages WHERE message_id = @id", ("id", waiting)));
@@ -155,11 +149,7 @@ public sealed class SupportThreadFollowerResilienceTests
         await SeedMessageAsync(factory, tenant, first, Since.AddMinutes(1), messageId: poison);
         var good = await SeedMessageAsync(factory, tenant, second, Since.AddMinutes(2));
 
-        int processed;
-        await using (var scope = factory.Services.CreateAsyncScope())
-        {
-            processed = await scope.ServiceProvider.GetRequiredService<SupportThreadFollower>().ProcessBatchAsync(Ct);
-        }
+        var processed = await RunThreadFollowAsync(factory);
 
         Assert.Equal(1, processed);
         Assert.Equal(

@@ -368,11 +368,7 @@ public sealed class SupportRealtimeNoticesApiTests(SupportRealtimeNoticesHost ho
     private IReadOnlyList<RecordingRealtimePublisher.Notice> Since(Guid tenantId, int count) =>
         [.. Publisher.Of(tenantId).Skip(count)];
 
-    private async Task FollowAsync()
-    {
-        await using var scope = Factory.Services.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<SupportThreadFollower>().ProcessBatchAsync(Ct);
-    }
+    private Task<int> FollowAsync() => RunThreadFollowAsync(Factory);
 }
 
 /// <summary>The host of <see cref="SupportRealtimeNoticesApiTests"/>: the recording publisher in place of the NOTIFY one, the reply

@@ -386,11 +386,7 @@ public sealed class SupportTicketThreadApiTests(SupportHostWithoutWorkers host) 
         Assert.Equal(Version(moved), Version(await scenario.DetailAsync(Id(ticket))));
     }
 
-    private async Task FollowAsync()
-    {
-        await using var scope = host.Factory.Services.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<SupportThreadFollower>().ProcessBatchAsync(Ct);
-    }
+    private Task<int> FollowAsync() => RunThreadFollowAsync(host.Factory);
 
     private static async Task<JsonElement> MessagesAsync(SupportTicketScenario scenario, Guid ticketId, int? take = null, string? before = null)
     {

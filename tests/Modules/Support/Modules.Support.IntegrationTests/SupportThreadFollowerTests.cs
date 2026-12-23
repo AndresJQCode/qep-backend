@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Support.Application;
 using Modules.Support.Domain;
 using Modules.Tenancy.Application;
@@ -13,7 +14,7 @@ namespace Modules.Support.IntegrationTests;
 
 /// <summary>
 /// Soporte fase 2 (Tarea 8, plan E2 a E6): el seguimiento del hilo. Host propio por prueba con el worker apagado: la prueba llama
-/// <see cref="SupportThreadFollower.ProcessBatchAsync(CancellationToken)"/> a mano, y el feed lee toda la base.
+/// una pasada del worker (<c>RunThreadFollowAsync</c>) a mano, y el feed lee toda la base.
 /// </summary>
 public sealed class SupportThreadFollowerTests : IAsyncLifetime
 {
@@ -26,7 +27,13 @@ public sealed class SupportThreadFollowerTests : IAsyncLifetime
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public async ValueTask InitializeAsync() => (_database, _factory) = await OpenOwnHostAsync();
+    private readonly HookedRealtime _realtime = new();
+
+    public async ValueTask InitializeAsync() => (_database, _factory) = await OpenOwnHostAsync(services =>
+    {
+        services.RemoveAll<ISupportRealtime>();
+        services.AddSingleton<ISupportRealtime>(_realtime);
+    });
 
     public async ValueTask DisposeAsync()
     {
@@ -135,13 +142,28 @@ public sealed class SupportThreadFollowerTests : IAsyncLifetime
         var older = await SeedMessageAsync(Factory, off, offConversation, Since.AddMinutes(1));
         var newer = await SeedMessageAsync(Factory, on, onConversation, Since.AddMinutes(2));
 
-        await using (var scope = Factory.Services.CreateAsyncScope())
-        {
-            await scope.ServiceProvider.GetRequiredService<SupportThreadFollower>().ProcessBatchAsync(1, Ct);
-        }
+        await RunThreadFollowAsync(Factory, batchSize: 1);
 
         Assert.Equal("Linked", await LinkStateAsync(served.Id, newer));
         Assert.Null(await LinkStateAsync(silenced.Id, older));
+    }
+
+    // Tarjeta 623: Soporte apagado a mitad de pasada, después de leer el lote y con el primer entrante ya vinculado. El siguiente del mismo
+    // lote vuelve a preguntar y no se vincula. El aviso del hub es el borde donde la prueba apaga el módulo; el módulo es el real.
+    [Fact]
+    public async Task TurningSupportOffInTheMiddleOfAPassStopsTheRestOfTheBatch()
+    {
+        var (tenant, conversation) = await NewConversationAsync();
+        var ticket = await SaveConversationTicketAsync(Factory, tenant, conversation, Since);
+        var first = await SeedMessageAsync(Factory, tenant, conversation, Since.AddMinutes(1));
+        var second = await SeedMessageAsync(Factory, tenant, conversation, Since.AddMinutes(2));
+        _realtime.OnTicketChanged = () =>
+            TenantModuleTestSupport.TurnModuleOffAsync(Factory.Services, tenant, TenantModuleKeys.Support);
+
+        await ProcessAsync();
+
+        Assert.Equal("Linked", await LinkStateAsync(ticket.Id, first));
+        Assert.Null(await LinkStateAsync(ticket.Id, second));
     }
 
     // Review Focus 1: Meta reintenta horas después; la hora del mensaje es anterior al ticket aunque su llegada sea posterior.
@@ -339,11 +361,7 @@ public sealed class SupportThreadFollowerTests : IAsyncLifetime
         return (tenantId, await SeedConversationAsync(Factory, tenantId));
     }
 
-    private async Task<int> ProcessAsync()
-    {
-        await using var scope = Factory.Services.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<SupportThreadFollower>().ProcessBatchAsync(Ct);
-    }
+    private Task<int> ProcessAsync() => RunThreadFollowAsync(Factory);
 
     // Dos réplicas: dos scopes con su propio contexto y su propia conexión, a la vez.
     private async Task<int> ConcurrentAsync()
@@ -374,5 +392,17 @@ public sealed class SupportThreadFollowerTests : IAsyncLifetime
     {
         await using var scope = Factory.Services.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<ISupportTicketRepository>().ListEventsAsync(tenant, ticketId, Ct);
+    }
+
+    /// <summary>El aviso del hub, que deja correr algo justo después de un guardado del seguimiento.</summary>
+    private sealed class HookedRealtime : ISupportRealtime
+    {
+        public Func<Task>? OnTicketChanged { get; set; }
+
+        public Task TicketChangedAsync(Guid tenantId, Guid ticketId, CancellationToken cancellationToken) =>
+            OnTicketChanged?.Invoke() ?? Task.CompletedTask;
+
+        public Task TaskChangedAsync(Guid tenantId, Guid ticketId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
     }
 }

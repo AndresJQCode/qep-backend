@@ -5,13 +5,13 @@ using Modules.Support.Domain;
 namespace Modules.Support.Application;
 
 /// <summary>
-/// El seguimiento del hilo (spec §8.2, plan E2 a E6): en cada pasada toma los entrantes en vivo que el feed le da y decide. Un solo
+/// El seguimiento del hilo (spec §8.2, plan E2 a E6): en cada pasada <c>SupportThreadFollowWorker</c> toma los entrantes en vivo que el feed le da y decide. Un solo
 /// ticket abierto de la conversación cuya ventana cubre la hora del mensaje: lo vincula (<see cref="SupportTicketMessageState.Linked"/>,
 /// sin evento ni versión) y, si el ticket esperaba al cliente, lo pasa a <see cref="SupportTicketStatus.Open"/> como sistema. Dos o
 /// más: el entrante queda sin clasificar. Ninguno (el ticket se cerró entre el feed y la carga): nada. Después pasa sola cada fila sin
 /// clasificar que el feed da como reasignable (hoy con un único candidato).
 ///
-/// Cada entrante va en su propio guardado. Es idempotente por índices, no por candados (plan E3): si otra réplica ya vinculó o registró
+/// Cada entrante va en su propio scope y en su propio guardado. Es idempotente por índices, no por candados (plan E3): si otra réplica ya vinculó o registró
 /// el mismo mensaje, el guardado choca con <c>IX_ticket_messages_ticket_message</c> o <c>PK_unclassified_messages</c> y se descarta; si
 /// otra escritura cambió el ticket (versión), el entrante se queda para la siguiente pasada. Entre uno y otro se olvida lo cargado
 /// (<see cref="ISupportUnitOfWork.DiscardChanges"/>), así un guardado fallido no se vuelve a mandar con el siguiente.
@@ -32,39 +32,37 @@ public sealed partial class SupportThreadFollower(
     /// <summary>Entrantes por pasada cuando quien llama no dice otro (<c>Support:Workers:BatchSize</c>).</summary>
     public const int DefaultBatchSize = 200;
 
-    public Task<int> ProcessBatchAsync(CancellationToken cancellationToken) => ProcessBatchAsync(DefaultBatchSize, cancellationToken);
+    /// <summary>Los entrantes sin decidir de la pasada, sólo de empresas que pueden correr.</summary>
+    public Task<IReadOnlyList<SupportPendingInbound>> ListPendingAsync(int take, CancellationToken cancellationToken) =>
+        guard.ListRunnableAsync(
+            take, excluded => feed.ListPendingAsync(take, excluded, cancellationToken), item => item.TenantId, cancellationToken);
 
-    /// <summary>Devuelve cuántos entrantes resolvió en esta pasada (vinculados, registrados sin clasificar o pasados solos).</summary>
-    public async Task<int> ProcessBatchAsync(int batchSize, CancellationToken cancellationToken)
+    /// <summary>Las filas sin clasificar que ya pueden pasar solas, sólo de empresas que pueden correr. Se leen después de resolver los
+    /// pendientes.</summary>
+    public Task<IReadOnlyList<SupportPendingInbound>> ListReassignableAsync(int take, CancellationToken cancellationToken) =>
+        guard.ListRunnableAsync(
+            take, excluded => feed.ListReassignableUnclassifiedAsync(take, excluded, cancellationToken), item => item.TenantId,
+            cancellationToken);
+
+    /// <summary>Vincula el entrante o lo deja sin clasificar. Falso si no hizo nada.</summary>
+    public Task<bool> FollowAsync(SupportPendingInbound inbound, CancellationToken cancellationToken)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(batchSize);
-        var resolved = 0;
-        foreach (var inbound in await guard.ListRunnableAsync(
-            batchSize, excluded => feed.ListPendingAsync(batchSize, excluded, cancellationToken), item => item.TenantId, cancellationToken))
-        {
-            if (await TryAsync(inbound, () => FollowAsync(inbound, cancellationToken)))
-            {
-                resolved++;
-            }
-        }
-
-        foreach (var row in await guard.ListRunnableAsync(
-            batchSize, excluded => feed.ListReassignableUnclassifiedAsync(batchSize, excluded, cancellationToken), item => item.TenantId,
-            cancellationToken))
-        {
-            if (await TryAsync(row, () => ReassignAsync(row.TenantId, row.MessageId, cancellationToken)))
-            {
-                resolved++;
-            }
-        }
-
-        return resolved;
+        ArgumentNullException.ThrowIfNull(inbound);
+        return TryAsync(inbound, () => DecideAsync(inbound, cancellationToken));
     }
 
-    private async Task<bool> FollowAsync(SupportPendingInbound inbound, CancellationToken cancellationToken)
+    /// <summary>Pasa la fila sin clasificar a su único candidato. Falso si no hizo nada.</summary>
+    public Task<bool> ReassignAsync(SupportPendingInbound row, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return TryAsync(row, () => AssignAsync(row.TenantId, row.MessageId, cancellationToken));
+    }
+
+    private async Task<bool> DecideAsync(SupportPendingInbound inbound, CancellationToken cancellationToken)
     {
         // Spec 2026-12-09 §2.6 (Q6) y tarjeta 623: el entrante de una empresa con la eliminación pedida o con Soporte apagado no se vincula,
-        // no reabre el ticket ni queda sin clasificar. Sin caché: entre la lectura y este entrante pasan los demás del lote.
+        // no reabre el ticket ni queda sin clasificar. Cada entrante corre
+        // en su propio scope (ITenantModules memoiza dentro de él), así que ve lo que cambió desde que se leyó el lote.
         if (!await guard.CanRunAsync(inbound.TenantId, cancellationToken))
         {
             return false;
@@ -96,7 +94,7 @@ public sealed partial class SupportThreadFollower(
     }
 
     // Plan E5: la fila pendiente pasa sola cuando queda exactamente un candidato (el otro se cerró o dejó de cubrirla).
-    private async Task<bool> ReassignAsync(Guid tenantId, Guid messageId, CancellationToken cancellationToken)
+    private async Task<bool> AssignAsync(Guid tenantId, Guid messageId, CancellationToken cancellationToken)
     {
         if (!await guard.CanRunAsync(tenantId, cancellationToken))
         {
