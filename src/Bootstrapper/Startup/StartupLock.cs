@@ -1,3 +1,4 @@
+using System.Data;
 using System.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -80,15 +81,20 @@ public static partial class StartupLock
 
     /// <summary>
     /// La misma, pero el trabajo recibe la conexión y la transacción del candado. Sólo para las pruebas, que leen la
-    /// configuración de esa sesión o la matan: el trabajo real nunca escribe por esta conexión.
+    /// configuración de esa sesión o la matan: el trabajo real nunca escribe por esta conexión. <paramref name="pause"/> es la
+    /// pausa entre sondeos (por defecto, <see cref="PollInterval"/>); una prueba la sustituye para actuar entre dos intentos
+    /// sin depender del reloj.
     /// </summary>
     internal static async Task RunAsync(
         string connectionString,
         string keyName,
         ILogger logger,
         Func<NpgsqlConnection, NpgsqlTransaction, CancellationToken, Task> work,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Func<NpgsqlConnection, CancellationToken, Task>? pause = null)
     {
+        pause ??= static (_, token) => Task.Delay(PollInterval, token);
+
         // Sin pool: la conexión es de un solo uso, y al cerrarla se cierra de verdad. Una del pool volvería al pool con
         // la sesión viva.
         var builder = new NpgsqlConnectionStringBuilder(connectionString) { Pooling = false };
@@ -96,32 +102,41 @@ public static partial class StartupLock
 
         await using var connection = new NpgsqlConnection(builder.ConnectionString);
         await connection.OpenAsync(cancellationToken);
-        while (true)
+        var held = false;
+        try
         {
-            await using (var transaction = await connection.BeginTransactionAsync(cancellationToken))
+            while (true)
             {
-                var acquired = false;
-                try
+                await using (var transaction = await connection.BeginTransactionAsync(cancellationToken))
                 {
-                    acquired = await TryAcquireAsync(connection, transaction, cancellationToken);
-                    if (acquired)
+                    try
                     {
-                        LogAcquired(logger, waiting.ElapsedMilliseconds, keyName);
+                        held = await TryAcquireAsync(connection, transaction, cancellationToken);
+                        if (held)
+                        {
+                            LogAcquired(logger, waiting.ElapsedMilliseconds, keyName);
 
-                        var running = Stopwatch.StartNew();
-                        await work(connection, transaction, cancellationToken);
-                        LogFinished(logger, running.ElapsedMilliseconds);
-                        return;
+                            var running = Stopwatch.StartNew();
+                            await work(connection, transaction, cancellationToken);
+                            LogFinished(logger, running.ElapsedMilliseconds);
+                            return;
+                        }
+                    }
+                    finally
+                    {
+                        await ReleaseAsync(transaction, held, keyName, logger);
                     }
                 }
-                finally
-                {
-                    await ReleaseAsync(transaction, acquired, keyName, logger);
-                }
-            }
 
-            // La espera la acotan el cancellationToken (el apagado del host) y el startupProbe, no un timeout.
-            await Task.Delay(PollInterval, cancellationToken);
+                // La espera la acotan el cancellationToken (el apagado del host) y el startupProbe, no un timeout.
+                await pause(connection, cancellationToken);
+            }
+        }
+        catch (InvalidOperationException exception) when (!held && connection.State != ConnectionState.Open)
+        {
+            // Tarjeta 712: si Npgsql ya vio la conexión rota antes del siguiente sondeo, BeginTransactionAsync dice «Connection is
+            // not open» en vez de NpgsqlException. Quien opera ve una sola causa. Lo que lance el trabajo no se traduce (held).
+            throw new NpgsqlException("The startup lock connection was lost while waiting for the lock.", exception);
         }
     }
 

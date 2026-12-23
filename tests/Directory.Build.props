@@ -9,6 +9,8 @@
     <Compile Include="$(MSBuildThisFileDirectory)Shared/TenantDataPurgerRows.cs" Link="Shared/TenantDataPurgerRows.cs" />
     <!-- La empresa que el candado de referencias exige antes de guardar una cuenta de cobro (Store, Shopify). -->
     <Compile Include="$(MSBuildThisFileDirectory)Shared/CompanySeed.cs" Link="Shared/CompanySeed.cs" />
+    <!-- El reintento de arranque de un contenedor de prueba, que ValkeyStartup usa. -->
+    <Compile Include="$(MSBuildThisFileDirectory)Shared/ContainerStartup.cs" Link="Shared/ContainerStartup.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Shared/ValkeyStartup.cs" Link="Shared/ValkeyStartup.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Shared/ValkeyTestServer.cs" Link="Shared/ValkeyTestServer.cs" />
     <!-- Libera el limitador de RateLimitingMiddleware al disponer cada host: un hosting startup del ensamblado, así que ninguna

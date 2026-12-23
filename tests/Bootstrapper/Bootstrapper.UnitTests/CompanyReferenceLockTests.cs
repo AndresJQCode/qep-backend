@@ -1,7 +1,6 @@
 using BuildingBlocks.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Modules.Companies.Infrastructure.Persistence;
-using Testcontainers.PostgreSql;
 
 namespace Bootstrapper.UnitTests;
 
@@ -10,7 +9,7 @@ namespace Bootstrapper.UnitTests;
 /// compañía, exclusivo. Contra PostgreSQL real porque lo que se prueba es la espera del advisory lock. La réplica de
 /// <c>companies.companies</c> lleva sólo <c>id</c> y <c>tenant_id</c>, las columnas que <c>Exists</c> lee.
 /// </summary>
-public sealed class CompanyReferenceLockTests
+public sealed class CompanyReferenceLockTests(PostgresTestServer server) : IClassFixture<PostgresTestServer>
 {
     private static readonly Guid TenantId = Guid.CreateVersion7();
     private static readonly Guid OtherTenantId = Guid.CreateVersion7();
@@ -32,7 +31,7 @@ public sealed class CompanyReferenceLockTests
     public async Task ASharedHolderMakesTheExclusiveWait()
     {
         var ct = TestContext.Current.CancellationToken;
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         var company = Guid.CreateVersion7();
         await using var holder = ContextFor(database);
         await using var writer = ContextFor(database);
@@ -55,7 +54,7 @@ public sealed class CompanyReferenceLockTests
     public async Task ExistsSeesTheDeletionCommittedWhileWaiting()
     {
         var ct = TestContext.Current.CancellationToken;
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         var company = Guid.CreateVersion7();
         await ExecuteAsync(database, $"""
             CREATE SCHEMA companies;
@@ -83,23 +82,12 @@ public sealed class CompanyReferenceLockTests
         Assert.False(exists);
     }
 
-    private static CompaniesDbContext ContextFor(PostgreSqlContainer database) =>
+    private static CompaniesDbContext ContextFor(TestDatabase database) =>
         new(new DbContextOptionsBuilder<CompaniesDbContext>().UseNpgsql(database.GetConnectionString()).Options);
 
-    private static async Task ExecuteAsync(PostgreSqlContainer database, string sql)
+    private static async Task ExecuteAsync(TestDatabase database, string sql)
     {
         await using var context = ContextFor(database);
         await context.Database.ExecuteSqlRawAsync(sql, TestContext.Current.CancellationToken);
-    }
-
-    private static async Task<PostgreSqlContainer> StartDatabaseAsync()
-    {
-        var database = new PostgreSqlBuilder("postgres:18-alpine")
-            .WithDatabase("qep")
-            .WithUsername("qep")
-            .WithPassword("qep-integration")
-            .Build();
-        await database.StartAsync(TestContext.Current.CancellationToken);
-        return database;
     }
 }

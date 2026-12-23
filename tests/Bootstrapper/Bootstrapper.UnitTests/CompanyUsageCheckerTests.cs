@@ -2,7 +2,6 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Ai.Domain;
 using Modules.Companies.Infrastructure.Persistence;
 using Npgsql;
-using Testcontainers.PostgreSql;
 
 namespace Bootstrapper.UnitTests;
 
@@ -14,7 +13,7 @@ namespace Bootstrapper.UnitTests;
 /// entera si una migración nombra distinto una columna: eso lo cubre la gemela contra el esquema migrado,
 /// <c>CompanyDeletionApiTests.TheRealUsageCheckerRunsAgainstTheMigratedSchema</c>.
 /// </summary>
-public sealed class CompanyUsageCheckerTests
+public sealed class CompanyUsageCheckerTests(PostgresTestServer server) : IClassFixture<PostgresTestServer>
 {
     private static readonly Guid TenantId = Guid.CreateVersion7();
     private static readonly Guid OtherTenantId = Guid.CreateVersion7();
@@ -37,7 +36,7 @@ public sealed class CompanyUsageCheckerTests
     [Fact]
     public async Task EachTableWithoutForeignKeyMakesTheCompanyUsed()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         await CreateReplicasAsync(database);
         var companies = new List<Guid>();
         foreach (var (table, column) in ReferencingColumns)
@@ -60,7 +59,7 @@ public sealed class CompanyUsageCheckerTests
     [Fact]
     public async Task ADeletedQuotationDoesNotMakeTheCompanyUsed()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         await CreateReplicasAsync(database);
         var onlyDeleted = Guid.CreateVersion7();
         var alsoLive = Guid.CreateVersion7();
@@ -84,7 +83,7 @@ public sealed class CompanyUsageCheckerTests
     [Fact]
     public async Task ADeletedOrderDoesNotMakeTheCompanyUsed()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         await CreateReplicasAsync(database);
         var onlyDeleted = Guid.CreateVersion7();
         var alsoLive = Guid.CreateVersion7();
@@ -107,7 +106,7 @@ public sealed class CompanyUsageCheckerTests
     [Fact]
     public async Task ARowOfAnotherTenantDoesNotMakeItUsed()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         await CreateReplicasAsync(database);
         var company = Guid.CreateVersion7();
         foreach (var (table, column) in ReferencingColumns)
@@ -126,7 +125,7 @@ public sealed class CompanyUsageCheckerTests
     [Fact]
     public async Task AnUnusedCompanyIsNotUsed()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         await CreateReplicasAsync(database);
         foreach (var (table, column) in ReferencingColumns)
         {
@@ -148,7 +147,7 @@ public sealed class CompanyUsageCheckerTests
     [Fact]
     public async Task AnAgentDraftOrVersionWithTheCompanyAsBillingAccountMakesItUsed()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         await CreateReplicasAsync(database);
         var inDraft = Guid.CreateVersion7();
         var inVersion = Guid.CreateVersion7();
@@ -167,7 +166,7 @@ public sealed class CompanyUsageCheckerTests
     [Fact]
     public async Task ARowWithAConnectionMakesTheCompanyUsedButOneWithoutProviderDoesNot()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         await CreateReplicasAsync(database);
         var withConnection = Guid.CreateVersion7();
         var withoutProvider = Guid.CreateVersion7();
@@ -189,7 +188,7 @@ public sealed class CompanyUsageCheckerTests
     [Fact]
     public async Task AnAssignmentOfAnotherTenantDoesNotMakeTheCompanyUsed()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         await CreateReplicasAsync(database);
         var company = Guid.CreateVersion7();
         await ExecuteAsync(
@@ -210,12 +209,12 @@ public sealed class CompanyUsageCheckerTests
                 Guid.CreateVersion7(), new AgentBillingAccount(companyId, "Bancolombia", "123456789", "COP")),
         }).ToJson();
 
-    private static CompaniesDbContext CompaniesFor(PostgreSqlContainer database) =>
+    private static CompaniesDbContext CompaniesFor(TestDatabase database) =>
         new(new DbContextOptionsBuilder<CompaniesDbContext>()
             .UseNpgsql(database.GetConnectionString())
             .Options);
 
-    private static async Task CreateReplicasAsync(PostgreSqlContainer database)
+    private static async Task CreateReplicasAsync(TestDatabase database)
     {
         // Los nombres de tabla y de columna son constantes de esta clase, nunca entrada: por eso van interpolados.
         var tables = string.Concat(ReferencingColumns.Select(item =>
@@ -232,31 +231,20 @@ public sealed class CompanyUsageCheckerTests
             """);
     }
 
-    private static Task InsertAsync(PostgreSqlContainer database, string table, string column, Guid tenantId, Guid companyId) =>
+    private static Task InsertAsync(TestDatabase database, string table, string column, Guid tenantId, Guid companyId) =>
         ExecuteAsync(database, $"INSERT INTO {table} (tenant_id, {column}) VALUES ('{tenantId}', '{companyId}');");
 
-    private static Task InsertAgentAsync(PostgreSqlContainer database, Guid tenantId, string config) =>
+    private static Task InsertAgentAsync(TestDatabase database, Guid tenantId, string config) =>
         ExecuteAsync(database, $"INSERT INTO ai.agents (tenant_id, draft_config) VALUES ('{tenantId}', '{config}'::jsonb);");
 
-    private static Task InsertVersionAsync(PostgreSqlContainer database, Guid tenantId, string config) =>
+    private static Task InsertVersionAsync(TestDatabase database, Guid tenantId, string config) =>
         ExecuteAsync(database, $"INSERT INTO ai.agent_versions (tenant_id, config) VALUES ('{tenantId}', '{config}'::jsonb);");
 
-    private static async Task ExecuteAsync(PostgreSqlContainer database, string sql)
+    private static async Task ExecuteAsync(TestDatabase database, string sql)
     {
         await using var connection = new NpgsqlConnection(database.GetConnectionString());
         await connection.OpenAsync(TestContext.Current.CancellationToken);
         await using var command = new NpgsqlCommand(sql, connection);
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
-    }
-
-    private static async Task<PostgreSqlContainer> StartDatabaseAsync()
-    {
-        var database = new PostgreSqlBuilder("postgres:18-alpine")
-            .WithDatabase("qep")
-            .WithUsername("qep")
-            .WithPassword("qep-integration")
-            .Build();
-        await database.StartAsync(TestContext.Current.CancellationToken);
-        return database;
     }
 }

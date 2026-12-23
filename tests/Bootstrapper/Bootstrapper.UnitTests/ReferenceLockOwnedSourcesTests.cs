@@ -1,6 +1,5 @@
 using BuildingBlocks.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Testcontainers.PostgreSql;
 
 namespace Bootstrapper.UnitTests;
 
@@ -9,7 +8,7 @@ namespace Bootstrapper.UnitTests;
 /// <c>OwnsOne</c> anidado), y el guardado que sostiene los candados de dos protocolos (spec 2026-12-12). <c>Collect</c> sólo mira el
 /// ChangeTracker y no abre conexión; el guardado va contra PostgreSQL real porque lo que importa es la transacción.
 /// </summary>
-public sealed class ReferenceLockOwnedSourcesTests
+public sealed class ReferenceLockOwnedSourcesTests(PostgresTestServer server) : IClassFixture<PostgresTestServer>
 {
     private static readonly Guid TenantId = Guid.CreateVersion7();
 
@@ -88,7 +87,7 @@ public sealed class ReferenceLockOwnedSourcesTests
     [Fact]
     public async Task SavingWithTwoProtocolsHoldsBothAndFailsWithTheMissingOnesCode()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         var customer = Guid.CreateVersion7();
         var company = Guid.CreateVersion7();
         await using var context = TrackingContext.For(database.GetConnectionString());
@@ -217,16 +216,5 @@ public sealed class ReferenceLockOwnedSourcesTests
                 builder.OwnsOne(row => row.Billing);
             });
         }
-    }
-
-    private static async Task<PostgreSqlContainer> StartDatabaseAsync()
-    {
-        var database = new PostgreSqlBuilder("postgres:18-alpine")
-            .WithDatabase("qep")
-            .WithUsername("qep")
-            .WithPassword("qep-integration")
-            .Build();
-        await database.StartAsync(Ct);
-        return database;
     }
 }
