@@ -78,6 +78,29 @@ public sealed class ProjectBillingSettingsApiTests
     }
 
     [Fact]
+    public async Task ThePreInvoiceOptionGoesAndComesBack()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, ProjectBillingMode.Fixed);
+        var project = await ProjectBillingApiTests.CreateProjectAsync(factory, setup);
+        using var client = CreateBillingClient(factory);
+
+        using var saved = await PutAsync(
+            client, project,
+            new { cutDay = (int?)null, billingCompanyId = (Guid?)null, billingAccount = (object?)null, preInvoiceEnabled = true });
+
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        using var read = await SendAsync(client, HttpMethod.Get, $"{ProjectsUrl()}/{project}/billing");
+        foreach (var body in new[] { await JsonOfAsync(saved), await JsonOfAsync(read) })
+        {
+            Assert.True(body.GetProperty("preInvoiceEnabled").GetBoolean());
+            Assert.Equal(1, body.GetProperty("version").GetInt64());
+        }
+    }
+
+    [Fact]
     public async Task AStaleOrMissingIfMatchIsRejected()
     {
         var (database, factory) = await OpenAsync();

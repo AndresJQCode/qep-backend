@@ -75,7 +75,8 @@ public sealed class SetProjectChargePaymentValidator : AbstractValidator<SetProj
 /// <summary>
 /// Escribe o corrige la factura hecha por fuera (spec 2026-12-22, tarjeta 635). El endpoint exige <c>If-Match</c> (428) antes del handler.
 /// Orden: permiso de cobros (403), validador (422 <c>validation.failed</c> en <c>number</c> o <c>issuedOn</c>), proyecto 404, cobro 404, versión
-/// distinta 412 y el agregado: borrador o anulado 422 <c>not_confirmed</c>, pagado <c>paid</c>, factura electrónica <c>invoice_electronic</c>.
+/// distinta 412 y el agregado: borrador o anulado 422 <c>not_confirmed</c>, pagado <c>paid</c>, factura electrónica <c>invoice_electronic</c>, y al
+/// final, con la prefactura activa y sin aceptar, <c>pre_invoice_not_accepted</c> (tarjeta 658).
 /// Los mismos valores responden 200 sin versión nueva ni auditoría. Se factura con el proyecto pausado y la versión del proyecto no cambia.
 /// Responde 200 con el cobro.
 /// </summary>

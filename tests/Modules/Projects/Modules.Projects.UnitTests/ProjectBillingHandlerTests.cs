@@ -185,7 +185,7 @@ public sealed class ProjectBillingHandlerTests
         Assert.Equal(0m, billing.Totals.Paid);
         Assert.Equal(12500000m, billing.Totals.Pending);
         // Con todo pendiente, la raíz ofrece marcar o anular un hito y marcar el soporte (tarjeta 633, D-6).
-        Assert.Equal(["ChargeMilestone", "VoidMilestone", "ChargeSupport"], billing.AllowedActions);
+        Assert.Equal(["ChargeMilestone", "VoidMilestone", "ChargeSupport", "EditBillingSettings"], billing.AllowedActions);
         // Sin fila de ajustes de cobro la versión es 0, la convención IfMatchZero.
         Assert.Equal(0, billing.Version);
     }
@@ -391,8 +391,8 @@ public sealed class ProjectBillingHandlerTests
         var support = Marked(project, 6, null, new ProjectsBillingAmounts(500000m, 500000m, 0m, 95000m), "Soporte");
         var touched = await BillingOfAsync(project);
 
-        Assert.Equal(["ChargeMilestone", "VoidMilestone", "ChargeSupport"], nothingTouched.AllowedActions);
-        Assert.Empty(touched.AllowedActions);
+        Assert.Equal(["ChargeMilestone", "VoidMilestone", "ChargeSupport", "EditBillingSettings"], nothingTouched.AllowedActions);
+        Assert.Equal(["EditBillingSettings"], touched.AllowedActions);
         string[] ActionsOf(ProjectCharge charge) => touched.Charges.Single(listed => listed.Id == charge.Id).AllowedActions.ToArray();
         // Spec 2026-12-22 (tarjeta 635): un cobro Confirmed también se factura.
         Assert.Equal(["Void", "Invoice"], ActionsOf(advance));

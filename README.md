@@ -7768,6 +7768,8 @@ los anulados, del más nuevo al más viejo; ver [Marcar y anular cobros](#marcar
 ajustes de cobro: 0 mientras el proyecto no tiene fila, y desde la tarjeta 645 sube cada vez que se guarda su equipo; ver
 [Equipo con rol y tarifa](#equipo-con-rol-y-tarifa-tarjeta-645)). Desde la tarjeta 655 trae además `advance` (ver
 [Descuento del anticipo](#descuento-del-anticipo-tarjeta-655)). `percent` es `null` en un hito acordado por monto, también el de una fase opcional aceptada.
+Desde la tarjeta 658 trae `preInvoiceEnabled`, ofrece `EditBillingSettings` también en `Fixed` y suma la acción `ChooseBillingAccount`; cada cobro
+trae `preInvoice` (ver [Prefactura](#prefactura-tarjeta-658)).
 
 **De dónde sale.** Un proyecto en blanco es `Executed`, en la moneda de la empresa y sin hitos. Uno nacido de una cotización lee los hitos y el
 soporte **congelados al aprobarla** (`ProjectApproval`), por el puerto `IProjectsBillingPlanSource` (adaptador `ProjectsBillingPlanSource` en
@@ -7794,7 +7796,8 @@ Errores: `403 authorization.denied` (nunca 404 para otro tenant) y `403 tenancy.
 tiene un cobro vivo, también al anular un hito que ya se cobró); `412 concurrency.conflict`; `428 precondition.if_match_required`; `422
 validation.failed` con `errors.reason` (el motivo es obligatorio y de hasta 500 caracteres, recortado) y `422 projects.charge.already_voided`,
 `projects.charge.invoiced` y `projects.charge.paid` (un cobro facturado o pagado no se anula; se llega a esos estados por
-[Factura a mano y pago](#factura-a-mano-y-pago-tarjeta-635)).
+[Factura a mano y pago](#factura-a-mano-y-pago-tarjeta-635)). Anular un cobro anula también su [prefactura](#prefactura-tarjeta-658) vigente, con el
+mismo motivo.
 
 **El cobro** (`ProjectChargeDto`): `id`, `number` (consecutivo de la empresa, sin prefijo), `kind` (`Milestone`, `Support`, `Executed`,
 `OutOfScope`), `status` (`Draft`, `Confirmed`, `Invoiced`, `Paid`, `Voided`; marcar deja `Confirmed`), `concept` (el nombre congelado del hito, o
@@ -7837,11 +7840,14 @@ ejecutado** pasan a un cobro `Executed` en `Draft` que alguien revisa antes de c
 | `POST /projects/{id}/charges/drafts`      | `projects.billing.manage` | Crea el borrador `{ "through" }` (`201` con el detalle y `Location`)                    |
 | `GET /projects/{id}/charges/{chargeId}`   | `projects.billing.manage` | El detalle de un cobro (`200`, `404 projects.charge.not_found`)                         |
 
-**`PUT …/billing/settings`.** Cuerpo `{ cutDay: 1..28 | null, billingCompanyId | null, billingAccount: { bankName, accountNumber, currency } | null }`; reemplaza
-los tres (`cutDay: null` es «último día del mes»). El `If-Match` es la `version` de `GET …/billing` (`"0"` vale). Sin cambios no sube la versión ni
+**`PUT …/billing/settings`.** Cuerpo `{ cutDay: 1..28 | null, billingCompanyId | null, billingAccount: { bankName, accountNumber, currency } | null, preInvoiceEnabled: bool | null }`;
+reemplaza los tres primeros (`cutDay: null` es «último día del mes»); `preInvoiceEnabled` ausente o `null` conserva lo guardado (tarjeta 658). El `If-Match` es la `version` de `GET …/billing` (`"0"` vale). Sin cambios no sube la versión ni
 audita (`projects.billing_settings.updated`, sólo nombres de campos). Orden: 403, `422 validation.failed` (`cutDay`, campos de la cuenta), 404,
-`422 projects.charge.mode_invalid` (proyecto `Fixed`), 412 (428 sin `If-Match`) y las reglas de empresa. En un proyecto con cotización la empresa y la
-cuenta son las de la cotización: otras dan `422 projects.billing.from_quotation`; nulas o iguales se aceptan y no se guardan. En uno en blanco:
+`422 projects.charge.mode_invalid` (proyecto `Fixed` con `cutDay` distinto de `null`: no tiene corte; el resto lo acepta), 412 (428 sin `If-Match`) y las
+reglas de empresa. En un proyecto con cotización la empresa y la cuenta son las de la cotización: otras dan `422 projects.billing.from_quotation`; nulas
+o iguales se aceptan y no se guardan. Si la cotización no trae cuenta, se acepta y se guarda una de su empresa en la moneda del proyecto; otra es
+`422 projects.billing.company_invalid` en `billingAccount`. Si queda una cuenta, el mismo guardado completa las prefacturas `Generated` que no la
+tenían. En uno en blanco:
 `422 projects.billing.company_invalid` (empresa inexistente o que se elige inactiva; cuenta que no es suya, en otra moneda o sin empresa) y, una vez
 elegida, no se quita (`422 projects.charge.company_required`).
 
@@ -7973,7 +7979,8 @@ la zona de la empresa**: se compara con `ITenantClock`, nunca con la fecha de la
 también el del anticipo), `projects.charge.paid` (tocar la factura de un cobro pagado: primero se quita el pago),
 `projects.charge.invoice_electronic` (corregir o quitar a mano una factura de la factura electrónica de QEP) y
 `projects.charge.advance_applied` (quitar el pago de un anticipo que un cobro vigente ya [descontó](#descuento-del-anticipo-tarjeta-655)). El estado
-se mira antes que la fecha y que el anticipo.
+se mira antes que la fecha y que el anticipo. Con la [prefactura](#prefactura-tarjeta-658) activa, facturar sin una aceptada es
+`422 projects.charge.pre_invoice_not_accepted`, que se mira al final; corregir una factura ya escrita no la pide.
 
 **Qué hace cada ruta con un cobro ya tocado.** `PUT …/invoice` sobre una factura escrita a mano la **reemplaza** (corregir un número mal digitado
 no pide motivo); `PUT …/payment` sobre uno pagado corrige la fecha o la nota. Con los mismos valores responden `200` sin subir la versión ni
@@ -7987,7 +7994,7 @@ la versión del proyecto.
 **El cobro con factura y pago.** `invoice` es `{ number, issuedOn }` y `payment` es `{ paidOn, note }`, con los nombres del cuerpo que los escribe;
 `null` es «no aplica todavía». De dónde salió la factura (`invoice_source`: `Manual` o `Electronic`) no viaja: la pantalla decide con
 `allowedActions`, que separa corregir de marcar. `Confirmed`: `Void`, `Invoice`. `Invoiced` a mano: `EditInvoice`, `RemoveInvoice`, `MarkPaid`
-(electrónica: sólo `MarkPaid`). `Paid`: `EditPayment`, `RemovePayment`. `Voided` y `Draft` no cambian. Esta rebanada sólo escribe `Manual`;
+(electrónica: sólo `MarkPaid`). Con la prefactura activa, `Confirmed` no ofrece `Invoice` hasta que se acepte. `Paid`: `EditPayment`, `RemovePayment`. `Voided` y `Draft` no cambian. Esta rebanada sólo escribe `Manual`;
 `Electronic` se declara para que la rebanada de la factura electrónica no tenga que migrar el enum.
 
 **Totales.** La regla es la de la 633: `totals.paid` suma la base de los `Paid` y `totals.charged`, la de `Confirmed`, `Invoiced` y `Paid`; facturar no
@@ -8202,6 +8209,42 @@ La llave primaria del equipo se traduce igual, como red de seguridad.
 *Rollout:* durante el despliegue un pod anterior responde `version: 0` en `GET …/billing`; el peor caso es un `412` que pide recargar. La
 tarifa de la configuración tiene moneda desde la tarjeta 713 (una por moneda; ver [Proyectos (configuración)](#proyectos-configuración)), así que en un proyecto cotizado en dólares un rol no
 cotizado toma la suya en dólares o ninguna. Evidencia: `TestResults/evidencia/projects_team_*.json`.
+
+#### Prefactura (tarjeta 658)
+
+Rebanada 12 de 21 (spec `docs/superpowers/specs/2026-12-23-project-pre-invoice-658-design.md`). La prefactura es el resumen de un cobro que el
+cliente acepta antes de que se facture; no tiene valor fiscal. Es opcional por proyecto (`preInvoiceEnabled` de `PUT …/billing/settings`, apagada por
+defecto) y la opción se lee viva: apagarla deja facturar con una sin responder. Todavía no se envía (`sentAt` sale `null` hasta la 659).
+
+**Cuándo nace.** Con la opción activa, sola al dejar un cobro listo (marcar un hito o el soporte, el proceso de hitos por fecha y confirmar un borrador
+por horas), en la misma transacción. A mano, con `POST …/pre-invoice`: para un cobro que ya estaba listo al activar la opción y para la siguiente
+después de pedir cambios o anular. Activar la opción no genera nada hacia atrás. El número es un consecutivo de la empresa, en su propia serie, que no
+se repite; si el guardado falla, no se gasta.
+
+**`preInvoice`** va en cada cobro (`ProjectChargeDto`), o `null`; es la de número mayor, también si ya está anulada: `number`, `status` (`Generated`,
+`Sent`, `Accepted`, `ChangesRequested`, `Voided`), `sentAt`, `respondedAt`, `respondedBy` (`Client` o `Member`), `comment` y `billingAccount`
+(`{ bankName, accountNumber, currency }`; `null` si no había cuenta al generarla). La cuenta queda congelada; los montos son los del cobro. La que
+nació sin cuenta se completa al elegirla en los ajustes; cambiarla después no mueve las que ya la tienen.
+
+| Método y ruta                                                  | Cuerpo                                             | Responde |
+| -------------------------------------------------------------- | -------------------------------------------------- | -------- |
+| `POST /projects/{id}/charges/{chargeId}/pre-invoice`           | sin cuerpo                                         | `200` con el cobro |
+| `POST /projects/{id}/charges/{chargeId}/pre-invoice/respond`   | `{ "answer": "Accepted" \| "ChangesRequested", "comment" }` | `200` con el cobro |
+| `POST /projects/{id}/charges/{chargeId}/pre-invoice/void`      | `{ "reason" }`                                     | `200` con el cobro |
+
+Las tres piden `projects.billing.manage` y el `If-Match` de la `version` del cobro, y funcionan con el proyecto pausado. Orden: `428`, `403`,
+`422 validation.failed` (`answer`; `comment`, obligatorio al pedir cambios y de hasta 500 caracteres, recortado; `reason`), `404` del proyecto, `404`
+`projects.charge.not_found`, `412` y la regla: al generar, `422 projects.pre_invoice.not_enabled` (opción apagada), `projects.charge.not_confirmed`
+o `projects.pre_invoice.already_generated`; al responder o anular, `422 projects.pre_invoice.closed`.
+
+`allowedActions` del cobro suma `GeneratePreInvoice`, `RespondPreInvoice` y `VoidPreInvoice`, entre `Void` e `Invoice`.
+
+**Auditoría** (recurso `pre_invoice`, sólo nombres de campos): `projects.pre_invoice.generated`, `.responded`, `.voided` y `.account_set`. No hay
+avisos ni eventos nuevos.
+
+**Migración `AddProjectPreInvoices`:** aditiva. Nadie puede activar la opción hasta que haya pods nuevos; si se activa durante el despliegue, un pod
+viejo puede marcar un cobro sin prefactura, facturar sin aceptación o anular un cobro dejando su prefactura sin anular (queda cerrada igual). El
+backend se despliega antes que el frontend.
 
 ### Soporte
 
