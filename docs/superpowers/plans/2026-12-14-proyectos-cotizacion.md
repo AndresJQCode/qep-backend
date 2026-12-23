@@ -1,5 +1,8 @@
 # Proyectos, entrega 1: la cotización — plan de implementación (backend)
 
+> **Histórico (2026-12-22).** Plan ya ejecutado: las seis rebanadas están en `develop`. Las casillas sin marcar no son trabajo
+> pendiente. Si algo de aquí difiere del código, manda el código.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan. En este repo se
 > ejecuta **por bloques** (`CLAUDE.md`, «Ejecución de planes»): un implementador y una revisión por bloque, un commit por tarea, un
 > gate por rebanada.

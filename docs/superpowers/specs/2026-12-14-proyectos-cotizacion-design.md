@@ -1,5 +1,9 @@
 # Proyectos, entrega 1: la cotización — diseño (backend)
 
+> **Histórico (2026-12-22).** Las seis rebanadas ya están en `develop`, cada una con su propio spec `2026-12-15-…` o su rama. Si algo
+> de aquí difiere del código, manda el código. Diferencia conocida: el enlace del cliente lleva el token en el fragmento
+> (`/cotizacion/{tenantSlug}#token=…`), no en `?token=…`.
+
 Fecha: 2026-12-14. Repo: `qep-backend`. Rama: `feature/proyectos-cotizacion`. Revisado contra `develop` en `698f04210`.
 Prototipo: <https://claude.ai/artifact/88U7kvKxj1XC6NX3N1BqjL>, pantallas 1 a 6 y 10. El frontend recibe sus tarjetas
 aparte; este repo no escribe allá.
