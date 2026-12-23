@@ -265,6 +265,62 @@ public sealed class ProjectsBillingCutWorkerTests
         Assert.Equal("2027-03-31", Assert.Single(await EventsAsync(factory)).GetProperty("cutOn").GetString());
     }
 
+    /// <summary>El host con el reloj de la empresa en el instante de la corrida: las rutas reales validan la fecha del corte contra «hoy».</summary>
+    private static Task<(Testcontainers.PostgreSql.PostgreSqlContainer Database, QepApiFactory Factory)> OpenOnTheRunDayAsync() =>
+        OpenAsync(configureServices: new MutableTenantClock(Midnight).Replace());
+
+    private static async Task DeleteDraftAsync(QepApiFactory factory, Guid projectId, Guid chargeId)
+    {
+        using var biller = CreateBillingClient(factory);
+        var version = (await ChargeAsync(biller, projectId, chargeId)).GetProperty("charge").GetProperty("version").GetInt64();
+        using var deleted = await SendAsync(
+            biller, HttpMethod.Delete, $"{ProjectsUrl()}/{projectId}/charges/{chargeId}", ifMatch: $"\"{version}\"");
+        Assert.Equal(HttpStatusCode.OK, deleted.StatusCode);
+    }
+
+    [Fact]
+    public async Task ADeletedCutDraftIsNotBornAgain()
+    {
+        var (database, factory) = await OpenOnTheRunDayAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var members = await SeedMembersAsync(factory);
+        var blank = await SeedBlankAsync(factory, members);
+        await LogAsync(factory, members, blank, "2027-02-28");
+        Assert.Equal(1, await RunAsync(factory, Midnight));
+        var charge = Assert.Single(await ChargesOfAsync(factory, blank.Project));
+
+        await DeleteDraftAsync(factory, blank.Project, charge.GetProperty("id").GetGuid());
+
+        Assert.Equal(0, await RunAsync(factory, Midnight.AddMinutes(15)));
+        Assert.Empty(await ChargesOfAsync(factory, blank.Project));
+        Assert.Single(await EventsAsync(factory));
+    }
+
+    [Fact]
+    public async Task AnOpenDraftUsesUpTheCut()
+    {
+        var (database, factory) = await OpenOnTheRunDayAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var members = await SeedMembersAsync(factory);
+        var blank = await SeedBlankAsync(factory, members);
+        await LogAsync(factory, members, blank, "2027-02-28");
+        using var biller = CreateBillingClient(factory);
+        using var byHand = await CreateDraftAsync(biller, blank.Project, "2027-02-28");
+        var draft = (await JsonOfAsync(byHand, HttpStatusCode.Created)).GetProperty("charge").GetProperty("id").GetGuid();
+
+        Assert.Equal(0, await RunAsync(factory, Midnight));
+        Assert.Equal(draft, Assert.Single(await ChargesOfAsync(factory, blank.Project)).GetProperty("id").GetGuid());
+
+        // Al borrarlo las horas quedan libres, pero el corte ya se atendió: no nace otro con lo que alguien acababa de soltar.
+        await DeleteDraftAsync(factory, blank.Project, draft);
+
+        Assert.Equal(0, await RunAsync(factory, Midnight.AddMinutes(15)));
+        Assert.Empty(await ChargesOfAsync(factory, blank.Project));
+        Assert.Empty(await EventsAsync(factory));
+    }
+
     [Fact]
     public async Task EveryProjectOfTheCompanyIsCutAcrossPages()
     {
