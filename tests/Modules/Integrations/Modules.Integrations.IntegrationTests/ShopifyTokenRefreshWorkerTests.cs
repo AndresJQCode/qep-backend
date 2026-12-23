@@ -7,6 +7,7 @@ using Microsoft.Extensions.Hosting;
 using Modules.Integrations.Application;
 using Modules.Integrations.Domain;
 using Modules.Integrations.Infrastructure.Shopify;
+using Qep.Testing;
 using static Modules.Integrations.IntegrationTests.IntegrationsApiHarness;
 
 namespace Modules.Integrations.IntegrationTests;
@@ -367,6 +368,63 @@ public sealed class ShopifyTokenRefreshWorkerTests
         Assert.Equal((0, 1, 0, 0), Counts(await linked.Worker.RunOnceAsync(Ct)));
         Assert.Empty(factory.ShopifyHandler.RefreshRequests);
         Assert.Equal("NeedsAttention:token_expired", await StateAsync(linked));
+    }
+
+    // Tarjeta 623, exención: el token dura cerca de una hora y la baja ante Shopify no refresca, así que dejar de refrescar haría
+    // fallar esa baja (token_expired) y la app quedaría instalada.
+    [Fact]
+    public async Task ATokenOfATenantBeingDeletedIsStillRefreshed()
+    {
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        using var factory = new QepApiFactory(connectionString);
+        var linked = await LinkAsync(factory, connectionString);
+        using var _ = linked.Owner;
+        factory.ShopifyHandler.ScriptRefresh(ShopifyFlow.Shop, RefreshedAccess, RefreshedRefresh);
+        await ExpireInAsync(linked, TimeSpan.FromMinutes(5));
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, linked.TenantId, completed: true);
+
+        Assert.Equal((1, 0, 0, 0), Counts(await linked.Worker.RunOnceAsync(Ct)));
+        Assert.Equal(RefreshedAccess, await SecretAsync(linked, ShopifyFieldKeys.AccessToken));
+    }
+
+    // Tarjeta 623: reportar el rechazo escribe estado, auditoría y evento; no ayuda a la baja, y después de appUninstall el rechazo
+    // lo provocamos nosotros.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ARejectedRefreshOfATenantBeingDeletedIsNotReported(bool shopifyRejects)
+    {
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        using var factory = new QepApiFactory(connectionString);
+        var linked = await LinkAsync(factory, connectionString);
+        using var _ = linked.Owner;
+        if (shopifyRejects)
+        {
+            factory.ShopifyHandler.ScriptRefresh(ShopifyFlow.Shop, RefreshedAccess, RefreshedRefresh, HttpStatusCode.Unauthorized);
+        }
+        else
+        {
+            await ExecuteAsync(
+                connectionString,
+                "DELETE FROM integrations.connection_secrets WHERE connection_id = @id AND field_key = 'refreshToken'",
+                ("id", linked.ConnectionId));
+        }
+
+        await ExpireInAsync(linked, TimeSpan.FromMinutes(5));
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, linked.TenantId, completed: true);
+
+        Assert.Equal((0, 0, 0, 1), Counts(await linked.Worker.RunOnceAsync(Ct)));
+        Assert.Equal("Active:", await StateAsync(linked));
+        Assert.Equal(0L, await ScalarAsync<long>(
+            connectionString,
+            "SELECT count(*) FROM audit.entries WHERE action = 'integrations.connection.needs_attention' AND resource_id = @id",
+            ("id", linked.ConnectionId.ToString())));
+        Assert.Equal(0L, await ScalarAsync<long>(
+            connectionString,
+            "SELECT count(*) FROM platform.outbox_messages WHERE event_name = 'integrations.connection-needs-attention.v1' AND payload->>'connectionId' = @id::text",
+            ("id", linked.ConnectionId)));
     }
 
     // §6.2: si el guardado falla después de que Shopify rotó, el par viejo sigue sirviendo (nadie usó el nuevo) y la vuelta

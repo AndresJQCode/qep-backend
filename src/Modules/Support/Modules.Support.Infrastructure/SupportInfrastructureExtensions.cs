@@ -71,6 +71,8 @@ public static class SupportInfrastructureExtensions
                 provider.GetRequiredService<BuildingBlocks.Application.Pdf.IQCodePdfClient>(),
                 provider.GetRequiredService<IOptions<SupportPdfOptions>>()));
 
+        // Tarjeta 623: las guardas de eliminación y de módulo de los workers de Soporte.
+        services.AddScoped<SupportWorkGuard>();
         // Fase 2 (plan E2): el seguimiento del hilo sondea los entrantes de Mensajería. Apagable por configuración para que las pruebas
         // lo llamen a mano sin que el worker se lleve los entrantes por detrás.
         services.AddScoped<SupportThreadFollower>();

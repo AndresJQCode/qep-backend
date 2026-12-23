@@ -4,6 +4,7 @@ using Modules.Storage.Application;
 using Modules.Storage.Domain;
 using Modules.Storage.Infrastructure.HrDocuments;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Storage.IntegrationTests.PaymentProofStorageHarness;
 
 namespace Modules.Storage.IntegrationTests;
@@ -77,6 +78,25 @@ public sealed class HrDocumentOrphanSweepTests
         Assert.Equal(0, await SweepAsync(factory, references));
 
         Assert.Single(await AuditEventsAsync(factory), entry => entry.Action == "storage.file.purged");
+    }
+
+    // Tarjeta 623: este barrido no pasa por UnreferencedFileReleaser y lleva su propia guarda, con el puerto real de Tenancy.
+    [Fact]
+    public async Task AnOrphanOfATenantBeingDeletedIsKept()
+    {
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        using var factory = new StorageApiFactory(connectionString);
+        var orphan = await AvailableHrDocumentAsync(factory, connectionString);
+        var key = (await ReadFileAsync(connectionString, orphan)).StorageKey;
+        await AgeAsync(connectionString, orphan, "2 days");
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, TenantId, completed: true);
+
+        Assert.Equal(0, await SweepAsync(factory, new FixedReferences([])));
+
+        Assert.Equal("Available", (await ReadFileAsync(connectionString, orphan)).Status);
+        Assert.True(factory.ObjectStorage.Exists(key));
+        Assert.DoesNotContain(await AuditEventsAsync(factory), entry => entry.Action == "storage.file.purged");
     }
 
     private static async Task<int> SweepAsync(StorageApiFactory factory, FixedReferences references)

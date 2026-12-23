@@ -3,7 +3,7 @@ using Modules.Support.Application;
 namespace Modules.Support.Infrastructure;
 
 /// <summary>Soporte fase 2 (plan E2): el seguimiento del hilo, con defaults en código. <c>Support:Workers:Enabled</c> (verdadero por
-/// defecto) lo apaga: las pruebas que llaman <see cref="SupportThreadFollower.ProcessBatchAsync(CancellationToken)"/> a mano lo usan.</summary>
+/// defecto) lo apaga: las pruebas que llaman una pasada del worker a mano lo usan.</summary>
 public sealed class SupportWorkerOptions
 {
     public const string SectionName = "Support:Workers";

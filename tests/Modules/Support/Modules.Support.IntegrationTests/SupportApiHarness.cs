@@ -361,8 +361,13 @@ internal static class SupportApiHarness
         return (database, factory);
     }
 
+    /// <summary>Una pasada del seguimiento del hilo como la corre el worker (cada elemento en su scope). Devuelve cuántos resolvió.</summary>
+    public static Task<int> RunThreadFollowAsync(QepApiFactory factory, int batchSize = SupportThreadFollower.DefaultBatchSize) =>
+        ActivatorUtilities.CreateInstance<Modules.Support.Infrastructure.SupportThreadFollowWorker>(factory.Services)
+            .RunOnceAsync(batchSize, TestContext.Current.CancellationToken);
+
     /// <summary>La configuración de un host propio cuyo seguimiento del hilo no corre solo: la prueba llama
-    /// <c>SupportThreadFollower.ProcessBatchAsync</c> a mano, y el feed no se vacía por detrás.</summary>
+    /// <see cref="RunThreadFollowAsync"/> a mano, y el feed no se vacía por detrás.</summary>
     public static readonly IReadOnlyDictionary<string, string> WorkersOff =
         new Dictionary<string, string> { ["Support:Workers:Enabled"] = "false" };
 

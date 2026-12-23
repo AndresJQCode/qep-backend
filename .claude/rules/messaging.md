@@ -255,3 +255,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `free_customer_service`). Sin método de pago, Meta deja de entregar mensajes de servicio al agotar el tramo gratis. Dentro de
   la ventana el mensaje libre nunca cuesta más que la plantilla. Un costo inesperado en la cuenta de Meta es esto, no un bug:
   confirma contra el Business Manager antes de decidir límites o avisos de costo.
+- **El pedido del historial tiene guarda propia de eliminación y ninguna de módulo** (tarjeta 623). `HistorySyncRequestProcessor`
+  pregunta `ITenantDeletionState`; el módulo apagado lo frena `IntegrationConnections`, por donde resuelve el remitente: sin conexión no
+  le pide nada a Meta y la fila queda `Pending` con `connection_unavailable` (`AHistorySyncRequestWithMessagingOffAsksNothing`). Un
+  cambio que resuelva el remitente por otra vía se salta esa guarda.

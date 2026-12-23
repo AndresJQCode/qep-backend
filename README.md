@@ -2302,7 +2302,8 @@ rama del `UNION ALL`, de `projects.project_charges` unida a `projects.projects`)
 `Confirmed` (por ejemplo, tras quitarle la factura) o `Voided` no aparece. El vendedor es el responsable del proyecto, así que
 `advisorId`, el ranking y el alcance de quien no tiene `reporting.all_advisors.read` valen sin cambios. `orderNumber` es el
 consecutivo del cobro, sin prefijo; no trae cotización (`quotationId` y `quotationNumber` nulos, para no revelar las de plan a
-quien no tiene `projects.manage`) ni envío; los montos y la moneda son los congelados del cobro. `paymentStatus` es
+quien no tiene `projects.manage`) ni envío; los montos y la moneda son los congelados del cobro. Cada fila del listado trae además
+`projectId`: en un cobro es su proyecto, con el que la pantalla abre los cobros de ese proyecto, y en pedidos y ventas POS es `null`. `paymentStatus` es
 `FullPaymentReceived` si está pagado y `PaymentPending` si sólo facturado; con `PartialPaymentReceived` o `PendingVerification`
 no sale ninguno. El informe de margen **no** acepta `source=Project` (`422 validation.failed` con `errors.source`).
 

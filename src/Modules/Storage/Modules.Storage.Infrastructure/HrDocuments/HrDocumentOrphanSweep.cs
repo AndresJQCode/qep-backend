@@ -4,6 +4,7 @@ using Modules.Storage.Application;
 using Modules.Storage.Domain;
 using Modules.Storage.Infrastructure.Persistence;
 using Modules.Storage.Infrastructure.UnreferencedFiles;
+using Modules.Tenancy.Application;
 
 namespace Modules.Storage.Infrastructure.HrDocuments;
 
@@ -20,11 +21,14 @@ namespace Modules.Storage.Infrastructure.HrDocuments;
 /// (los backfills, como <c>CustomerPhoneBackfillWorker</c>, corren en cada arranque y convergen), y sumar uno exige una tabla nueva.
 /// Falla cerrado: si Hr no responde por un tenant, no se purga nada de ese tenant en esa página; una purga que falla se registra y el
 /// barrido sigue, y la próxima pasada la reintenta.
+/// <para>Con la eliminación de la empresa pedida no purga nada (tarjeta 623): no pasa por <c>UnreferencedFileReleaser</c>, así que lleva su
+/// propia pregunta. Va acá y no en <see cref="HrDocumentPurge"/>, que también usa el consumidor de un retiro ya pedido, eximido.</para>
 /// </remarks>
 internal sealed partial class HrDocumentOrphanSweep(
     StorageDbContext dbContext,
     IHrDocumentReferences references,
     HrDocumentPurge purge,
+    ITenantDeletionState deletionState,
     ILogger<HrDocumentOrphanSweep> logger) : IUnreferencedFileSweep
 {
     internal const int BatchSize = 100;
@@ -96,6 +100,11 @@ internal sealed partial class HrDocumentOrphanSweep(
 
         try
         {
+            if (await deletionState.IsDeletionRequestedAsync(tenantId, cancellationToken))
+            {
+                return 0;
+            }
+
             // Nadie espera un aviso del outbox acá: no hay mensaje que marcar.
             await purge.PurgeAsync(tenantId, orphans, () => Task.CompletedTask, cancellationToken);
             return orphans.Count;

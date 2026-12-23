@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Storage.Application;
@@ -154,7 +155,7 @@ public sealed class SupportBootstrapperAdaptersTests : IAsyncLifetime
             ("first", Since.AddMinutes(1)), ("second", Since.AddMinutes(2)));
 
         await using var scope = Factory.Services.CreateAsyncScope();
-        var reassignable = await scope.ServiceProvider.GetRequiredService<ISupportThreadFeed>().ListReassignableUnclassifiedAsync(50, Ct);
+        var reassignable = await scope.ServiceProvider.GetRequiredService<ISupportThreadFeed>().ListReassignableUnclassifiedAsync(new TenantBatch(50, []), Ct);
 
         Assert.Equal([fresh], reassignable.Select(item => item.MessageId));
     }
@@ -401,7 +402,7 @@ public sealed class SupportBootstrapperAdaptersTests : IAsyncLifetime
 
         await using (var scope = Factory.Services.CreateAsyncScope())
         {
-            var taps = await scope.ServiceProvider.GetRequiredService<ISupportSurveyFeed>().ListTapsAsync(50, Ct);
+            var taps = await scope.ServiceProvider.GetRequiredService<ISupportSurveyFeed>().ListTapsAsync(new TenantBatch(50, []), Ct);
 
             var found = Assert.Single(taps);
             Assert.Equal((tenant, surveyId, tap, "Buena"), (found.TenantId, found.SurveyId, found.MessageId, found.Text));
@@ -428,8 +429,8 @@ public sealed class SupportBootstrapperAdaptersTests : IAsyncLifetime
         {
             var feed = scope.ServiceProvider.GetRequiredService<ISupportSurveyFeed>();
 
-            Assert.Empty(await feed.ListTapsAsync(50, Ct));
-            var found = Assert.Single(await feed.ListCommentsAsync(50, Ct));
+            Assert.Empty(await feed.ListTapsAsync(new TenantBatch(50, []), Ct));
+            var found = Assert.Single(await feed.ListCommentsAsync(new TenantBatch(50, []), Ct));
             Assert.Equal((tenant, surveyId, comment, "Muy amables."), (found.TenantId, found.SurveyId, found.MessageId, found.Text));
             Assert.True((found.OccurredAt - tappedAt.AddMinutes(1)).Duration() < TimeSpan.FromMilliseconds(1));
         }
@@ -492,7 +493,7 @@ public sealed class SupportBootstrapperAdaptersTests : IAsyncLifetime
             replyTo: validMessage);
 
         await using var scope = Factory.Services.CreateAsyncScope();
-        var tap = Assert.Single(await scope.ServiceProvider.GetRequiredService<ISupportSurveyFeed>().ListTapsAsync(1, Ct));
+        var tap = Assert.Single(await scope.ServiceProvider.GetRequiredService<ISupportSurveyFeed>().ListTapsAsync(new TenantBatch(1, []), Ct));
 
         Assert.Equal((validSurvey, valid), (tap.SurveyId, tap.MessageId));
     }
@@ -564,6 +565,73 @@ public sealed class SupportBootstrapperAdaptersTests : IAsyncLifetime
             """,
             ("tenant", tenant), ("ticket", ticketId), ("conversation", conversation), ("message", message), ("state", state),
             ("occurred", occurredAt));
+    }
+
+    // Tarjeta 623: las cinco lecturas de los workers dejan fuera a las empresas excluidas antes de su LIMIT; sin excluidas salen todas.
+    [Fact]
+    public async Task TheFeedsLeaveOutTheExcludedTenants()
+    {
+        var first = await NewSeededTenantAsync();
+        var second = await NewSeededTenantAsync();
+        await SeedEveryFeedAsync(first);
+        await SeedEveryFeedAsync(second);
+
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var thread = scope.ServiceProvider.GetRequiredService<ISupportThreadFeed>();
+        var survey = scope.ServiceProvider.GetRequiredService<ISupportSurveyFeed>();
+        var surveys = scope.ServiceProvider.GetRequiredService<ISupportSurveyRepository>();
+        Func<IReadOnlyCollection<Guid>, Task<IEnumerable<Guid>>>[] reads =
+        [
+            async excluded => (await thread.ListPendingAsync(new TenantBatch(50, excluded), Ct)).Select(item => item.TenantId),
+            async excluded => (await thread.ListReassignableUnclassifiedAsync(new TenantBatch(50, excluded), Ct)).Select(item => item.TenantId),
+            async excluded => (await survey.ListTapsAsync(new TenantBatch(50, excluded), Ct)).Select(item => item.TenantId),
+            async excluded => (await survey.ListCommentsAsync(new TenantBatch(50, excluded), Ct)).Select(item => item.TenantId),
+            async excluded => (await surveys.ListPromptPendingAsync(new TenantBatch(50, excluded), DateTimeOffset.UtcNow, Ct)).Select(item => item.TenantId),
+        ];
+
+        foreach (var read in reads)
+        {
+            Assert.Equal(new[] { first, second }.Order(), (await read([])).Distinct().Order());
+            Assert.Equal([second], (await read([first])).Distinct());
+        }
+    }
+
+    // Una fila de la empresa para cada lectura: un entrante pendiente, una fila sin clasificar con un solo candidato, una encuesta con
+    // un toque sin calificar y otra calificada por WhatsApp con comentario y sin el mensaje que lo pide anotado.
+    private async Task SeedEveryFeedAsync(Guid tenant)
+    {
+        var followed = await SeedConversationAsync(Factory, tenant, waId: "573001000001");
+        await SupportTicketSeed.SaveConversationTicketAsync(Factory, tenant, followed, Since);
+        await SeedMessageAsync(Factory, tenant, followed, Since.AddMinutes(1));
+        await ExecuteAsync(
+            Factory,
+            """
+            INSERT INTO support.unclassified_messages (message_id, tenant_id, conversation_id, occurred_at, created_at)
+            VALUES (gen_random_uuid(), @tenant, @conversation, @occurred, now())
+            """,
+            ("tenant", tenant), ("conversation", followed), ("occurred", Since.AddMinutes(2)));
+
+        var (_, tapConversation, tapSurveyMessage) =
+            await SentWhatsAppSurveyAsync(tenant, "573001000002", DateTimeOffset.UtcNow.AddMinutes(-30));
+        await SeedMessageAsync(
+            Factory, tenant, tapConversation, DateTimeOffset.UtcNow.AddMinutes(-10), text: "Buena", kind: InteractiveKind,
+            replyTo: tapSurveyMessage);
+
+        var (rated, ratedConversation, ratedSurveyMessage) =
+            await SentWhatsAppSurveyAsync(tenant, "573001000003", DateTimeOffset.UtcNow.AddMinutes(-30));
+        var tap = await SeedMessageAsync(
+            Factory, tenant, ratedConversation, DateTimeOffset.UtcNow.AddMinutes(-10), text: "Buena", kind: InteractiveKind,
+            replyTo: ratedSurveyMessage);
+        await ExecuteAsync(
+            Factory,
+            """
+            UPDATE support.ticket_surveys
+            SET rating = 'Good', answered_via = 'WhatsApp', answered_at = now(), rating_message_id = @tap,
+                comment_until = now() + interval '1 day'
+            WHERE id = @id
+            """,
+            ("tap", tap), ("id", rated));
+        await SeedMessageAsync(Factory, tenant, ratedConversation, DateTimeOffset.UtcNow.AddMinutes(-5), text: "Muy amables.");
     }
 
     // Spec 2026-11-22 §5.2 (Task 9): el conjunto exacto de GET /tasks/assignees y del responsable de una tarea.
@@ -652,6 +720,6 @@ public sealed class SupportBootstrapperAdaptersTests : IAsyncLifetime
     private async Task<IReadOnlyList<SupportPendingInbound>> FeedAsync()
     {
         await using var scope = Factory.Services.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<ISupportThreadFeed>().ListPendingAsync(50, Ct);
+        return await scope.ServiceProvider.GetRequiredService<ISupportThreadFeed>().ListPendingAsync(new TenantBatch(50, []), Ct);
     }
 }

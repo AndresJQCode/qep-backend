@@ -1,5 +1,4 @@
 using Modules.Support.Domain;
-using Modules.Tenancy.Application;
 
 namespace Modules.Support.Application;
 
@@ -23,7 +22,7 @@ public sealed class SupportAutoCloser(
     ISupportAuditPublisher auditPublisher,
     ISupportRealtime realtime,
     ISupportConversationEvents conversationEvents,
-    ITenantDeletionState deletionState)
+    SupportWorkGuard guard)
 {
     public const int DefaultBatchSize = 100;
 
@@ -69,9 +68,10 @@ public sealed class SupportAutoCloser(
     public async Task<bool> CloseIfDueAsync(SupportAutoCloseCandidate candidate, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(candidate);
-        // Spec 2026-12-09 §2.6 (Q6): el ticket de una empresa con la eliminación pedida no se cierra solo (traza, auditoría y evento en el
-        // hilo son filas de la empresa). Sin caché.
-        if (await deletionState.IsDeletionRequestedAsync(candidate.TenantId, cancellationToken))
+        // Spec 2026-12-09 §2.6 (Q6) y tarjeta 623: el ticket de una empresa con la eliminación pedida o con Soporte apagado no se cierra
+        // solo (traza, auditoría y evento en el hilo son filas de la empresa). Sin caché. No hace falta excluirla antes del límite: el
+        // recorrido va por cursor. Al prender Soporte los vencidos se cierran en la pasada siguiente.
+        if (!await guard.CanRunAsync(candidate.TenantId, cancellationToken))
         {
             return false;
         }

@@ -1,6 +1,7 @@
 using Modules.Storage.Application;
 using Modules.Storage.Domain;
 using Modules.Storage.Infrastructure.UnreferencedFiles;
+using Modules.Tenancy.Application;
 
 namespace Modules.Storage.UnitTests;
 
@@ -136,6 +137,19 @@ internal sealed class FakeFileReferences : ITemplateImageReferences, IChatbotMed
 
         return Task.FromResult(result);
     }
+}
+
+/// <summary>Las empresas con la eliminación pedida, de mentira (Tenancy).</summary>
+internal sealed class FakeDeletionState : ITenantDeletionState
+{
+    public HashSet<Guid> Requested { get; } = [];
+
+    public Guid? FailingTenant { get; set; }
+
+    public Task<bool> IsDeletionRequestedAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        tenantId == FailingTenant
+            ? throw new InvalidOperationException("Simulated deletion state failure.")
+            : Task.FromResult(Requested.Contains(tenantId));
 }
 
 internal sealed class FailingPublicObjectStorage : IPublicObjectStorage

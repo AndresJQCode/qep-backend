@@ -1,3 +1,4 @@
+using Qep.Testing;
 using static Modules.Storage.IntegrationTests.PaymentProofStorageHarness;
 
 namespace Modules.Storage.IntegrationTests;
@@ -28,6 +29,28 @@ public sealed class PaymentProofMoveTests
         Assert.Equal("Available", row.Status);
         Assert.Equal(proof.StagingKey, row.StorageKey);
         Assert.False(factory.ObjectStorage.Exists(proof.StagingKey));
+        Assert.True(await IsProcessedByMoveAsync(factory, messageId));
+    }
+
+    // Tarjeta 623: con la eliminación pedida no se mueve nada; el mensaje se marca procesado y los purgadores de Storage y de
+    // Quotations borran el temporal y la copia pública.
+    [Fact]
+    public async Task AnAttachedProofOfATenantBeingDeletedIsNotMoved()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new StorageApiFactory(database.GetConnectionString());
+        using var client = CreateClient(factory);
+        var proof = await CreateAvailableAsync(client, factory, "PaymentProof", "comprobante.pdf", "application/pdf", Pdf());
+        var publicKey = NewPublicKey(".pdf");
+        factory.PublicObjectStorage.Put(publicKey, DateTimeOffset.UtcNow);
+        var messageId = await AddAttachedEventAsync(factory, (proof.FileId, publicKey));
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, TenantId, completed: true);
+
+        Assert.Equal(1, await RunMoveAsync(factory));
+
+        var row = await ReadFileAsync(database.GetConnectionString(), proof.FileId);
+        Assert.Null(row.PublicStorageKey);
+        Assert.True(factory.ObjectStorage.Exists(proof.StagingKey));
         Assert.True(await IsProcessedByMoveAsync(factory, messageId));
     }
 

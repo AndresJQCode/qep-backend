@@ -8,6 +8,7 @@ using Microsoft.Extensions.Options;
 using Modules.Integrations.Application;
 using Modules.Integrations.Domain;
 using Modules.Integrations.Infrastructure.Persistence;
+using Modules.Tenancy.Application;
 
 namespace Modules.Integrations.Infrastructure.Meta;
 
@@ -43,6 +44,7 @@ internal sealed record InstagramRefreshRunResult(int Refreshed, int Rejected, in
 /// a Meta. Si Meta invalida el token viejo al refrescar, el perdedor guardaría uno muerto o recibiría un 4xx y marcaría la
 /// conexión sin motivo, y ese camino no pasa por el <c>Version</c>. Ocupado, se difiere y vuelve en la próxima corrida. El
 /// guardado del token o del rechazo confirma la transacción con el candado tomado; cualquier otra salida la deshace.</item>
+/// <item>Con la eliminación de la empresa pedida no se llama a Meta ni se guarda nada: la conexión cuenta como diferida (tarjeta 623).</item>
 /// </list>
 /// <see cref="FirstRunCompletion"/> se completa siempre tras la primera corrida: las pruebas la esperan.
 /// </summary>
@@ -172,6 +174,14 @@ internal sealed partial class InstagramTokenRefreshWorker(
 
         var connection = await dbContext.Connections.SingleOrDefaultAsync(connection => connection.Id == connectionId, cancellationToken);
         if (connection is not { Status: ConnectionStatus.Active })
+        {
+            return Outcome.Deferred;
+        }
+
+        // Tarjeta 623: con la eliminación pedida no se llama a Meta ni se guarda. La baja corre al comienzo de la eliminación y el token
+        // (60 días, margen de 15) sigue vigente; refrescarlo a la vez podría dejarle a la baja un token ya cambiado.
+        if (await scope.ServiceProvider.GetRequiredService<ITenantDeletionState>()
+            .IsDeletionRequestedAsync(connection.TenantId, cancellationToken))
         {
             return Outcome.Deferred;
         }

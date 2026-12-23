@@ -3,6 +3,12 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-23 — **Deuda de la 623: un solo lector por lotes (`TenantBatchReader`, BuildingBlocks) y el retiro de un comprobante sin fila ya borra su copia pública.**
+  Sin contrato ni migración; rama `refactor/worker-guard-debt-716`, tarjeta https://trello.com/c/d4DeyV0q.
+- 2026-12-23 — **Informe de ventas: la fila de un cobro trae `projectId`, así la pantalla puede abrir los cobros del proyecto.**
+  Sin permiso ni migración; rama `feature/orders-report-project-id-714`, tarjeta https://trello.com/c/A53uxRcY.
+- 2026-12-23 — **Workers: una empresa en eliminación ya no recibe refrescos, publicaciones ni purgas, y con Soporte apagado no se cierran tickets ni salen o entran encuestas ni se sigue el hilo; el inventario de guardas quedó sin brechas.**
+  Sin contrato ni migración; rama `feature/worker-guards-623`, tarjeta https://trello.com/c/CGTXq0f5.
 - 2026-12-23 — **Proyectos: se arma el borrador de cobro por horas (configuración de cobro, crear y leer el borrador) sin que una hora quede en dos cobros; sin la tarjeta 651 no se puede confirmar ni borrar.**
   Migración aditiva `AddProjectChargeDrafts`; rama `feature/project-charge-drafts-650`, tarjeta https://trello.com/c/36HtGWpC.
 - 2026-12-23 — **Proyectos: cada rol tiene una tarifa por moneda (`rates` en `GET`/`PUT …/projects/roles`); el equipo, las horas y el precio de la cotización usan la de su moneda y nunca convierten, así que una cotización en dólares deja de sugerir la cifra en pesos.**

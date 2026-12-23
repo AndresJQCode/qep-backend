@@ -34,9 +34,31 @@ public sealed class SupportSurveySenderTests
 
     private static SupportTicketType Petition => SupportTicketTypeDefaults.For(TenantId, Received)[0];
 
-    private SupportSurveySender Sender() =>
+    // Tarjeta 623: con Soporte apagado la encuesta queda «sin encuesta», no Pending: así no le llega al cliente meses después.
+    [Fact]
+    public async Task ATenantWithSupportOffSkipsWithSurveyDisabled()
+    {
+        var ticket = FromConversation("WhatsApp");
+        var survey = Resolve(ticket);
+        WhatsAppThread();
+        var modules = new FixedModules(TenantModuleSet.FromStored(TenantModuleKeys.All.Where(key => key != TenantModuleKeys.Support)));
+
+        await Sender(modules).DecideAsync(survey, ticket, Settings(surveyEnabled: true), TestContext.Current.CancellationToken);
+
+        Assert.Equal((SupportSurveyStatus.Skipped, "survey_disabled"), (survey.Status, survey.ReasonCode));
+        Assert.Empty(_channels.SurveySends);
+        Assert.Empty(_email.Sent);
+    }
+
+    private sealed class FixedModules(TenantModuleSet set) : ITenantModules
+    {
+        public Task<TenantModuleSet?> FindAsync(Guid tenantId, CancellationToken cancellationToken) =>
+            Task.FromResult<TenantModuleSet?>(set);
+    }
+
+    private SupportSurveySender Sender(ITenantModules? modules = null) =>
         new(
-            null!, null!, null!, new NullModules(), new FakeTenants(), _channels, _email, new FakePublicOptions(), null!,
+            null!, null!, null!, modules ?? new NullModules(), new FakeTenants(), _channels, _email, new FakePublicOptions(), null!,
             new SupportSystemAuthor(_members, null!), null!, null!, null!, new NoDeletions(), new FixedClock(Now));
 
     private static SupportTenantSettings Settings(bool surveyEnabled)

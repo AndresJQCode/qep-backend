@@ -78,7 +78,7 @@ internal sealed class OrdersReportSource(
                    r.status AS "Status", r.payment_status AS "PaymentStatus", r.currency AS "Currency",
                    r.subtotal AS "Subtotal", r.tax_amount AS "TaxAmount", r.freight_subtotal AS "FreightSubtotal",
                    r.freight_tax_amount AS "FreightTaxAmount", r.total AS "Total",
-                   r.snapshot_client_name AS "SnapshotClientName"
+                   r.snapshot_client_name AS "SnapshotClientName", r.project_id AS "ProjectId"
             FROM r
             WHERE NOT r.is_void
             ORDER BY r.occurred_on DESC, r.occurred_at DESC, r.number, r.id
@@ -550,7 +550,8 @@ internal sealed class OrdersReportSource(
                o.client_id AS client_id, o.status::text AS status, o.payment_status::text AS payment_status,
                o.currency::text AS currency, o.subtotal AS subtotal, o.tax_amount AS tax_amount,
                o.freight_subtotal AS freight_subtotal, o.freight_tax_amount AS freight_tax_amount,
-               o.total AS total, (o.status = @order_cancelled) AS is_void, NULL::text AS snapshot_client_name
+               o.total AS total, (o.status = @order_cancelled) AS is_void, NULL::text AS snapshot_client_name,
+               NULL::uuid AS project_id
         FROM quotations.orders AS o
         WHERE o.tenant_id = @tenant_id
         """;
@@ -562,7 +563,8 @@ internal sealed class OrdersReportSource(
                s.customer_id AS client_id, s.status::text AS status, @full_payment_status::text AS payment_status,
                s.currency::text AS currency, s.subtotal AS subtotal, s.tax_amount AS tax_amount,
                0::numeric(14, 2) AS freight_subtotal, 0::numeric(14, 2) AS freight_tax_amount,
-               s.total AS total, (s.status = @sale_voided) AS is_void, s.customer_name::text AS snapshot_client_name
+               s.total AS total, (s.status = @sale_voided) AS is_void, s.customer_name::text AS snapshot_client_name,
+               NULL::uuid AS project_id
         FROM pos.sales AS s
         WHERE s.tenant_id = @tenant_id
         """;
@@ -578,7 +580,8 @@ internal sealed class OrdersReportSource(
                (CASE WHEN c.status = @charge_paid THEN @charge_paid_payment_status ELSE @charge_pending_payment_status END)::text AS payment_status,
                c.currency::text AS currency, c.base AS subtotal, c.tax_amount AS tax_amount,
                0::numeric(14, 2) AS freight_subtotal, 0::numeric(14, 2) AS freight_tax_amount,
-               (c.base + c.tax_amount) AS total, false AS is_void, NULL::text AS snapshot_client_name
+               (c.base + c.tax_amount) AS total, false AS is_void, NULL::text AS snapshot_client_name,
+               c.project_id AS project_id
         FROM projects.project_charges AS c
         JOIN projects.projects AS p ON p.id = c.project_id AND p.tenant_id = c.tenant_id
         WHERE c.tenant_id = @tenant_id AND c.status IN (@charge_invoiced, @charge_paid)
@@ -591,7 +594,8 @@ internal sealed class OrdersReportSource(
                NULL::text AS status, NULL::text AS payment_status, NULL::text AS currency,
                NULL::numeric(14, 2) AS subtotal, NULL::numeric(14, 2) AS tax_amount,
                NULL::numeric(14, 2) AS freight_subtotal, NULL::numeric(14, 2) AS freight_tax_amount,
-               NULL::numeric(14, 2) AS total, NULL::boolean AS is_void, NULL::text AS snapshot_client_name
+               NULL::numeric(14, 2) AS total, NULL::boolean AS is_void, NULL::text AS snapshot_client_name,
+               NULL::uuid AS project_id
         WHERE false
         """;
 
@@ -656,7 +660,8 @@ internal sealed class OrdersReportSource(
                     row.TaxAmount,
                     row.FreightSubtotal,
                     row.FreightTaxAmount,
-                    row.Total);
+                    row.Total,
+                    row.ProjectId);
             })
             .ToArray();
     }
@@ -741,6 +746,9 @@ internal sealed class OrdersReportSource(
 
         /// <summary>El nombre que guardó la venta POS; nulo en los pedidos.</summary>
         public string? SnapshotClientName { get; init; }
+
+        /// <summary>El proyecto de un Cobro; nulo en pedidos y ventas POS.</summary>
+        public Guid? ProjectId { get; init; }
     }
 
     private sealed class MoneyRow

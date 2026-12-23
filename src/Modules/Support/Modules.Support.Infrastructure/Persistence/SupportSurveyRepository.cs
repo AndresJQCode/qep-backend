@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Modules.Support.Application;
 using Modules.Support.Domain;
@@ -63,21 +64,25 @@ internal sealed class SupportSurveyRepository(SupportDbContext dbContext) : ISup
             .ToListAsync(cancellationToken)).SingleOrDefault();
     }
 
-    public async Task<IReadOnlyList<Guid>> ListPromptPendingAsync(int take, DateTimeOffset now, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<SupportPendingPrompt>> ListPromptPendingAsync(
+        TenantBatch batch, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(take);
+        ArgumentNullException.ThrowIfNull(batch);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(batch.Take);
         DateTimeOffset? at = now.ToUniversalTime();
+        var excluded = batch.ExcludedTenants.ToArray();
         return await dbContext.TicketSurveys
             .AsNoTracking()
             .Where(survey => survey.Rating != null
                 && survey.AnsweredVia == SupportSurveyChannel.WhatsApp
                 && survey.PromptSentAt == null
                 && survey.PromptFailureCode == null
-                && survey.CommentUntil > at)
+                && survey.CommentUntil > at
+                && !excluded.Contains(survey.TenantId))
             .OrderBy(survey => survey.AnsweredAt)
             .ThenBy(survey => survey.Id)
-            .Select(survey => survey.Id)
-            .Take(take)
+            .Select(survey => new SupportPendingPrompt(survey.TenantId, survey.Id))
+            .Take(batch.Take)
             .ToListAsync(cancellationToken);
     }
 

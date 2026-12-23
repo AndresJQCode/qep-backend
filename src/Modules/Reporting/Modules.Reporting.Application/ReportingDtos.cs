@@ -58,7 +58,10 @@ public sealed record OrdersReportItemDto(
     /// sin que la pantalla sepa del envío (spec 2026-10-17 §7).</summary>
     decimal FreightSubtotal,
     decimal FreightTaxAmount,
-    decimal Total);
+    decimal Total,
+    /// <summary>El proyecto de un cobro: la pantalla abre con él los cobros de ese proyecto, que con <c>OrderId</c> (el id del cobro) no
+    /// puede armar el enlace (tarjeta 714). Nulo en pedidos y ventas POS.</summary>
+    Guid? ProjectId);
 
 /// <summary>
 /// Una cotización, en cualquiera de sus cinco estados. Ver <see cref="OrdersReportItemDto"/> sobre

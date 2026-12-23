@@ -42,22 +42,17 @@ public sealed record PeriodicWorkerEntry(string TypeFullName, GuardAnswer Deleti
 /// del cronómetro nació sin revisar si Proyectos estaba prendido, tarjeta iO8f9mKp). Lo exige <c>PeriodicWorkerGuardInventoryTests</c>: un
 /// periódico nuevo sin entrada rompe la prueba, y quien lo agrega contesta las dos preguntas en el mismo commit.
 /// <para>Un worker de cola descubre el tenant al reclamar la fila y su procesador ya pregunta ahí; meterlo en <c>TenantSweep</c> cambiaría
-/// reclamos y transacciones. Por eso <see cref="GuardKind.AppliedBy"/> nombra al tipo que pregunta. Las brechas
-/// (<see cref="GuardKind.Gap"/>) no se arreglan en la tarjeta 594: cada una va a una tarjeta aparte.</para>
+/// reclamos y transacciones. Por eso <see cref="GuardKind.AppliedBy"/> nombra al tipo que pregunta. Las brechas que dejó la tarjeta 594 las
+/// cerró la 623; una brecha nueva (<see cref="GuardKind.Gap"/>) va con su tarjeta y entra en <see cref="FrozenGaps"/>.</para>
 /// </summary>
 public static class PeriodicWorkerGuardInventory
 {
     private const string Deletion = "ITenantDeletionState.IsDeletionRequestedAsync";
     private const string Modules = "ITenantModules.FindAsync";
+    private const string SupportGuard = "SupportWorkGuard.CanRunAsync";
 
     private const string Retention =
         "Retención: un DELETE o UPDATE por fecha sobre filas viejas; correr sobre una empresa con la eliminación pedida no escribe nada nuevo de ella.";
-
-    private const string GapCard =
-        "Brecha conocida del inventario de la tarjeta 594 («Brechas de guardas»); no se arregla en esa rama: tarjeta aparte, https://trello.com/c/CGTXq0f5 .";
-
-    private const string UndecidedCard =
-        "Sin guarda de módulo y sin una regla escrita que diga si hace falta (inventario de la tarjeta 594); se resuelve en una tarjeta de deuda, https://trello.com/c/CGTXq0f5 .";
 
     // Verificado contra el código el 2026-12-22, rama chore/periodic-workers-common-594 (45 periódicos). Los cinco que recorren tenants uno
     // a uno (Hr, Loans, ServiceContracts, Projects y Support) pasan a TenantSweep al migrarse.
@@ -101,15 +96,15 @@ public static class PeriodicWorkerGuardInventory
         new("Modules.Projects.Infrastructure.ProjectsMilestoneDueWorker", GuardAnswer.Sweep, GuardAnswer.Sweep),
         new("Modules.Support.Infrastructure.SupportUnassignedAlertWorker", GuardAnswer.Sweep, GuardAnswer.Sweep),
         new("Modules.Support.Infrastructure.SupportAutoCloseWorker",
-            GuardAnswer.AppliedBy(Deletion, "Modules.Support.Application.SupportAutoCloser"),
-            GuardAnswer.Gap("SupportAutoCloser cierra tickets y publica en el hilo con el módulo Soporte apagado. " + GapCard)),
+            GuardAnswer.AppliedBy(SupportGuard, "Modules.Support.Application.SupportAutoCloser"),
+            GuardAnswer.AppliedBy(SupportGuard, "Modules.Support.Application.SupportAutoCloser")),
         new("Modules.Support.Infrastructure.SupportThreadFollowWorker",
-            GuardAnswer.AppliedBy(Deletion, "Modules.Support.Application.SupportThreadFollower"),
-            GuardAnswer.Gap("SupportThreadFollower vincula mensajes y reabre tickets con el módulo Soporte apagado. " + GapCard)),
+            GuardAnswer.AppliedBy(SupportGuard, "Modules.Support.Application.SupportThreadFollower"),
+            GuardAnswer.AppliedBy(SupportGuard, "Modules.Support.Application.SupportThreadFollower")),
 
         // --- Integrations y Shopify ---
         new("Modules.Integrations.Infrastructure.Meta.InstagramTokenRefreshWorker",
-            GuardAnswer.Gap("Refresca el token, o marca la conexión, audita y publica, con la eliminación de la empresa pedida. " + GapCard),
+            GuardAnswer.AppliedBy(Deletion, "Modules.Integrations.Infrastructure.Meta.InstagramTokenRefreshWorker"),
             GuardAnswer.NotNeeded("Mantenimiento del token de la conexión: con el módulo apagado el token se mantiene vivo para poder prenderlo otra vez.")),
         new("Modules.Integrations.Infrastructure.SecretProtection.ConnectionSecretRekeyWorker",
             GuardAnswer.NotNeeded("Mantenimiento de la llave de los secretos: no cambia ningún valor ni publica nada."),
@@ -118,13 +113,15 @@ public static class PeriodicWorkerGuardInventory
             GuardAnswer.NotNeeded("Una instalación a medias no es de ningún tenant, y la barre un DELETE por fecha."),
             GuardAnswer.NotNeeded("Una instalación a medias no es de ningún tenant, y la barre un DELETE por fecha.")),
         new("Modules.Integrations.Infrastructure.Shopify.ShopifyTokenRefreshWorker",
-            GuardAnswer.Gap(
-                "Refresca el token, o marca la conexión, audita y publica, con la eliminación pedida. Matiz: la baja ante Shopify necesita un token "
-                + "vigente (token_expired si venció), así que la guarda ingenua puede dañar esa baja; la tarjeta decide si se exime. " + GapCard),
+            // El refresco está eximido (la baja ante Shopify necesita un token vigente y no refresca); la guarda sólo frena el reporte del
+            // rechazo, que escribe estado, auditoría y evento.
+            GuardAnswer.AppliedBy(Deletion, "Modules.Integrations.Infrastructure.Shopify.ShopifyTokenRefreshWorker"),
             GuardAnswer.NotNeeded("Mantenimiento del token de la conexión, como el de Instagram: con el módulo apagado el token se mantiene vivo.")),
         new("Modules.Shopify.Infrastructure.Workers.ShopifyCityCorrectionWorker",
             GuardAnswer.AppliedBy(Deletion, "Modules.Shopify.Application.ShopifyCityCorrectionProcessor"),
-            GuardAnswer.Gap(UndecidedCard)),
+            GuardAnswer.NotNeeded(
+                "Corrige pedidos y clientes que ya están en QEP, por una decisión del operador sobre el sinónimo. El envío a Shopify que "
+                + "encola sí mira el módulo, por ShopifyConnectionDirectory.")),
         new("Modules.Shopify.Infrastructure.Workers.ShopifyOrderPushWorker",
             GuardAnswer.AppliedBy(Deletion, "Bootstrapper.ShopifyConnectionDirectory"),
             GuardAnswer.AppliedBy(Modules, "Bootstrapper.ShopifyConnectionDirectory")),
@@ -139,15 +136,20 @@ public static class PeriodicWorkerGuardInventory
             GuardAnswer.NotNeeded("Sólo borra en R2 y marca su inbox: no depende de un módulo.")),
         new("Modules.Messaging.Infrastructure.Coexistence.HistorySyncRequestWorker",
             GuardAnswer.AppliedBy(Deletion, "Modules.Messaging.Infrastructure.Coexistence.HistorySyncRequestProcessor"),
-            GuardAnswer.Gap(UndecidedCard)),
+            // Sin guarda propia: ResolveSenderAsync llega a IntegrationConnections, que con Mensajería apagada no entrega la conexión.
+            GuardAnswer.AppliedBy(Modules, "Modules.Integrations.Application.IntegrationConnections")),
         new("Modules.Messaging.Infrastructure.Webhook.WebhookPurgeWorker", GuardAnswer.NotNeeded(Retention), GuardAnswer.NotNeeded(Retention)),
         new("Modules.Notifications.Infrastructure.HrBirthdays.HrBirthdayDeliveryWorker",
             GuardAnswer.AppliedBy(Deletion, "Modules.Notifications.Infrastructure.LeasedClaimLoop"),
-            GuardAnswer.Gap(UndecidedCard)),
+            GuardAnswer.NotNeeded(
+                "Manda a lo sumo un aviso por una fila que nació con el módulo prendido, y antes de mandarlo revisa que no haya vencido ese "
+                + "mismo día.")),
         new("Modules.Notifications.Infrastructure.InApp.InAppNotificationRetentionWorker", GuardAnswer.NotNeeded(Retention), GuardAnswer.NotNeeded(Retention)),
         new("Modules.Notifications.Infrastructure.TaskNotices.TaskNoticeEscalationWorker",
             GuardAnswer.AppliedBy(Deletion, "Modules.Notifications.Infrastructure.LeasedClaimLoop"),
-            GuardAnswer.Gap(UndecidedCard)),
+            GuardAnswer.NotNeeded(
+                "Manda a lo sumo un aviso por una fila que nació con el módulo prendido, y antes de mandarlo revisa que la tarea no esté "
+                + "leída, cerrada ni reasignada.")),
         new("Modules.Scheduling.Infrastructure.Reminders.AppointmentReminderWorker",
             GuardAnswer.AppliedBy(Deletion, "Modules.Scheduling.Infrastructure.Reminders.AppointmentReminderProcessor"),
             GuardAnswer.AppliedBy(Modules, "Modules.Scheduling.Infrastructure.Reminders.AppointmentReminderProcessor")),
@@ -156,26 +158,30 @@ public static class PeriodicWorkerGuardInventory
         new("Modules.Platform.Infrastructure.Retention.RequestFailurePurgeWorker", GuardAnswer.NotNeeded(Retention), GuardAnswer.NotNeeded(Retention)),
         new("Modules.Quotations.Infrastructure.Expiration.QuotationExpirationWorker",
             GuardAnswer.AppliedBy(Deletion, "Modules.Quotations.Infrastructure.Expiration.QuotationExpirationProcessor"),
-            GuardAnswer.Gap(UndecidedCard)),
+            GuardAnswer.NotNeeded(
+                "Vencer es un hecho de la fecha, no un aviso: congelarlo dejaría vigentes cotizaciones vencidas, que otros módulos leen.")),
         new("Modules.Quotations.Infrastructure.Retention.OrderBrowserIpPurgeWorker", GuardAnswer.NotNeeded(Retention), GuardAnswer.NotNeeded(Retention)),
         new("Modules.Storage.Infrastructure.ObjectStorage.StagingCleanupWorker",
-            GuardAnswer.Gap(
-                "StagingCleanupProcessor purga adjuntos de Soporte y comprobantes sin vincular y publica auditoría (storage.file.purged) con el tenant, "
-                + "con la eliminación pedida. " + GapCard),
+            GuardAnswer.AppliedBy(Deletion, "Modules.Storage.Infrastructure.ObjectStorage.StagingCleanupProcessor"),
             GuardAnswer.NotNeeded("Retención: borra por edad lo que quedó en el área de paso; no depende de un módulo.")),
         new("Modules.Storage.Infrastructure.PaymentProofs.PaymentProofMoveWorker",
-            GuardAnswer.Gap("PaymentProofMoveProcessor y PaymentProofDetachProcessor cambian archivos de la empresa con la eliminación pedida. " + GapCard),
+            // El movimiento pregunta. El retiro (PaymentProofDetachProcessor, mismo worker) está eximido: ejecuta algo que Quotations ya
+            // pidió, y saltarlo dejaría pública una copia que ningún purgador conoce (tarjeta 623).
+            GuardAnswer.AppliedBy(Deletion, "Modules.Storage.Infrastructure.PaymentProofs.PaymentProofMoveProcessor"),
             GuardAnswer.NotNeeded("Un comprobante de pago se mueve aunque se apague el módulo: el archivo ya es del pedido.")),
         new("Modules.Storage.Infrastructure.PaymentProofs.PaymentProofOrphanCleanupWorker",
             GuardAnswer.NotNeeded("Limpieza por edad de comprobantes huérfanos: no escribe filas nuevas de una empresa."),
             GuardAnswer.NotNeeded("Limpieza por edad de comprobantes huérfanos: no depende de un módulo.")),
         new("Modules.Storage.Infrastructure.ProductImages.ProductImageReleaseWorker",
-            GuardAnswer.Gap("ProductImageReleaseProcessor purga archivos y audita con la eliminación de la empresa pedida. " + GapCard),
+            GuardAnswer.NotNeeded(
+                "Ejecuta un retiro que Catalog ya pidió, con las copias públicas de la foto: saltarlo las dejaría públicas hasta que la purga "
+                + "termine. La auditoría se conserva al eliminar la empresa, y después de la purga no hay fila."),
             GuardAnswer.NotNeeded("Soltar un archivo que ya nadie usa no depende del módulo.")),
         new("Modules.Storage.Infrastructure.UnreferencedFiles.UnreferencedFileSweepWorker",
-            GuardAnswer.Gap(
-                "UnreferencedFileReleaser.ClaimAndDisposeAsync borra archivos sin uso y publica auditoría (storage.file.deleted) con el tenant, "
-                + "con la eliminación pedida. " + GapCard),
+            GuardAnswer.AppliedBy(
+                Deletion,
+                "Modules.Storage.Infrastructure.UnreferencedFiles.UnreferencedFileSweep",
+                "Modules.Storage.Infrastructure.HrDocuments.HrDocumentOrphanSweep"),
             GuardAnswer.NotNeeded("Limpieza de archivos sin uso: no depende de un módulo.")),
         new("Modules.Tenancy.Infrastructure.TenantDeletionWorker",
             GuardAnswer.NotNeeded("Es el worker que ejecuta la eliminación: con la guarda no haría nada."),
@@ -183,7 +189,7 @@ public static class PeriodicWorkerGuardInventory
 
         // --- Wms ---
         new("Modules.Wms.Infrastructure.Workers.BalanceChangePublisher",
-            GuardAnswer.Gap("Publica wms.balance.changed.v1 de la empresa con la eliminación pedida. " + GapCard),
+            GuardAnswer.AppliedBy(Deletion, "Modules.Wms.Infrastructure.Workers.BalanceChangePublisher"),
             GuardAnswer.NotNeeded("Publica saldos que ya cambiaron: apagar el módulo no los deshace.")),
         new("Modules.Wms.Infrastructure.Workers.BalanceReconciliationWorker",
             GuardAnswer.NotNeeded("Sólo compara saldos con el ledger, una vez al día: no escribe filas de la empresa."),
@@ -201,21 +207,5 @@ public static class PeriodicWorkerGuardInventory
     /// Las brechas congeladas, «worker:guarda»: la lista sólo puede encoger. Arreglar una la saca de acá y de <see cref="Workers"/> en el mismo
     /// commit; una brecha nueva no entra sin cambiar esta lista, que es una decisión visible en el diff.
     /// </summary>
-    public static readonly IReadOnlySet<string> FrozenGaps = new HashSet<string>(StringComparer.Ordinal)
-    {
-        "Modules.Support.Infrastructure.SupportAutoCloseWorker:module",
-        "Modules.Support.Infrastructure.SupportThreadFollowWorker:module",
-        "Modules.Integrations.Infrastructure.Meta.InstagramTokenRefreshWorker:deletion",
-        "Modules.Integrations.Infrastructure.Shopify.ShopifyTokenRefreshWorker:deletion",
-        "Modules.Shopify.Infrastructure.Workers.ShopifyCityCorrectionWorker:module",
-        "Modules.Messaging.Infrastructure.Coexistence.HistorySyncRequestWorker:module",
-        "Modules.Notifications.Infrastructure.HrBirthdays.HrBirthdayDeliveryWorker:module",
-        "Modules.Notifications.Infrastructure.TaskNotices.TaskNoticeEscalationWorker:module",
-        "Modules.Quotations.Infrastructure.Expiration.QuotationExpirationWorker:module",
-        "Modules.Storage.Infrastructure.ObjectStorage.StagingCleanupWorker:deletion",
-        "Modules.Storage.Infrastructure.PaymentProofs.PaymentProofMoveWorker:deletion",
-        "Modules.Storage.Infrastructure.ProductImages.ProductImageReleaseWorker:deletion",
-        "Modules.Storage.Infrastructure.UnreferencedFiles.UnreferencedFileSweepWorker:deletion",
-        "Modules.Wms.Infrastructure.Workers.BalanceChangePublisher:deletion",
-    };
+    public static readonly IReadOnlySet<string> FrozenGaps = new HashSet<string>(StringComparer.Ordinal);
 }

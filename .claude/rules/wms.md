@@ -143,6 +143,9 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   mensaje procesado sin efecto (`LogTenantDeleted`), sin reserva, asiento, estado ni detención. Un asiento escrito después del purgador
   dejaría filas inmutables que ninguna eliminación posterior borra (una `Completed` no se reintenta). Un worker nuevo de Wms que escriba
   filas de una empresa lleva la misma guarda.
+- **`BalanceChangePublisher` no publica los saldos de una empresa en eliminación** (tarjeta 623): pregunta una vez por empresa del lote,
+  las claves salen de la cola igual (lo mismo haría el purgador) y **devuelve las claves sacadas, no los eventos publicados**, porque el
+  ciclo compara ese número con `BatchSize` para saber si queda más (`ATenantBeingDeletedPublishesNoBalanceAndTheOthersDo`).
 - **Almacenamiento dirigido (`Putaway`, T4): el `task-seq` va antes que los saldos y `DestinationStatus` en los tres sitios.** Lo que la recepción
   deja `Received` en el muelle lo recoge una tarea `Putaway` por línea suelta (variante + lote), generada en la **misma transacción** por
   `PutawayTaskGenerator` desde `ReceivingStockPoster` (confirmar, `CompleteLot`, `LateCount`) y `ReceivingIncidentResolver`

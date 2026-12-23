@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Modules.Integrations.Application;
 using Modules.Integrations.Infrastructure.Meta;
+using Qep.Testing;
 using static Modules.Integrations.IntegrationTests.IntegrationsApiHarness;
 
 namespace Modules.Integrations.IntegrationTests;
@@ -373,6 +374,38 @@ public sealed class InstagramConnectApiTests
         var released = await worker.RunOnceAsync(Ct);
         Assert.Equal((1, 0, 0), (released.Refreshed, released.Rejected, released.Deferred));
         Assert.Equal("/refresh_access_token", Assert.Single(factory.InstagramHandler.Requests).Uri!.AbsolutePath);
+    }
+
+    // Tarjeta 623: con la eliminación pedida no se llama a Meta ni se guarda nada. El token vive 60 días y se refresca con 15 de
+    // margen, así que la baja lo encuentra vigente.
+    [Fact]
+    public async Task TheWorkerDoesNotRefreshATokenOfATenantBeingDeleted()
+    {
+        // Host propio, fuera del pool: la prueba espera la primera vuelta del InstagramTokenRefreshWorker que corre solo, y los hosts del pool no corren workers.
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        using var factory = new QepApiFactory(connectionString);
+        ScriptHappyConnect(factory.InstagramHandler);
+        var (tenant, client) = await TenantWithMessagingAsync(factory, connectionString);
+        using var _ = client;
+        var created = await (await SendAsync(client, HttpMethod.Post, InstagramConnectUrl(tenant.TenantId), ConnectBody())).Content.ReadFromJsonAsync<ConnectionResponse>(Ct);
+        var worker = factory.Services.GetServices<IHostedService>().OfType<InstagramTokenRefreshWorker>().Single();
+        await worker.FirstRunCompletion;
+        await ExecuteAsync(connectionString,
+            "UPDATE integrations.connections SET fields = jsonb_set(fields, '{tokenExpiresAt}', to_jsonb((now() + interval '10 days')::text)) WHERE id = @id",
+            ("id", created!.Id));
+        await ExecuteAsync(connectionString, "UPDATE integrations.connection_secrets SET updated_at = now() - interval '2 days' WHERE connection_id = @id", ("id", created.Id));
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, tenant.TenantId, completed: true);
+        factory.InstagramHandler.Requests.Clear();
+        var secretBefore = await ScalarAsync<string>(connectionString,
+            "SELECT md5(row_to_json(s)::text) FROM integrations.connection_secrets s WHERE connection_id = @id", ("id", created.Id));
+
+        var run = await worker.RunOnceAsync(Ct);
+
+        Assert.Equal((0, 0, 1), (run.Refreshed, run.Rejected, run.Deferred));
+        Assert.Empty(factory.InstagramHandler.Requests);
+        Assert.Equal(secretBefore, await ScalarAsync<string>(connectionString,
+            "SELECT md5(row_to_json(s)::text) FROM integrations.connection_secrets s WHERE connection_id = @id", ("id", created.Id)));
     }
 
     // Owner, 2026-11-14: un conflicto de concurrencia al reportar el rechazo de una conexión no corta la corrida. Esa

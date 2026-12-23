@@ -22,6 +22,8 @@
     <Compile Include="$(MSBuildThisFileDirectory)Shared/StubPermissions.cs" Link="Shared/StubPermissions.cs" />
     <!-- Quitar el worker de la eliminación de empresas del host y pedir esa eliminación por el agregado, una sola copia. -->
     <Compile Include="$(MSBuildThisFileDirectory)Shared/TenantDeletionTestSupport.cs" Link="Shared/TenantDeletionTestSupport.cs" />
+    <!-- Apagar y prender un módulo de una empresa comprobándolo por ITenantModules, una sola copia. -->
+    <Compile Include="$(MSBuildThisFileDirectory)Shared/TenantModuleTestSupport.cs" Link="Shared/TenantModuleTestSupport.cs" />
     <!-- Las carreras contra un candado de referencias: esperar en pg_locks a que la petición esté en cola. -->
     <Compile Include="$(MSBuildThisFileDirectory)Shared/AdvisoryLockQueue.cs" Link="Shared/AdvisoryLockQueue.cs" />
     <!-- La fusión de clientes real (vista previa y POST) para las carreras contra el candado del cliente. -->

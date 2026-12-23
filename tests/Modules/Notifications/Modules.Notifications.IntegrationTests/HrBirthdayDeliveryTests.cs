@@ -7,6 +7,7 @@ using Microsoft.Extensions.Hosting;
 using Modules.Notifications.Application;
 using Modules.Notifications.Domain;
 using Modules.Notifications.Infrastructure.HrBirthdays;
+using Modules.Tenancy.Domain;
 using Qep.Testing;
 using Testcontainers.PostgreSql;
 using static Modules.Notifications.IntegrationTests.HrBirthdayTestSupport;
@@ -254,6 +255,20 @@ public sealed class HrBirthdayDeliveryTests
         Assert.All(rows, row => Assert.Equal(("Pending", null), (row.Status, row.ResultCode)));
     }
 
+    // Card 623: the delivery finishes a row born with HR on, so switching the module off does not hold it.
+    [Fact]
+    public async Task ADeliveryOfATenantWithHrOffIsStillSent()
+    {
+        await using var rig = await Rig.StartAsync();
+        await rig.SeedAsync(HrBirthdayDeliveryChannels.Email);
+        await rig.DisableModuleAsync(TenantModuleKeys.Hr);
+
+        await rig.RunAsync(T0);
+
+        Assert.Single(rig.Email.Sent);
+        Assert.Equal("Sent", Assert.Single(await DeliveriesAsync(rig.ConnectionString, rig.TenantId)).Status);
+    }
+
     // Card 621 (CA-4): the rows of a tenant being deleted are the oldest (the claim orders by created_at, which the seed computes as
     // expiresAt - 10 h), so without the exclusion in the claim they would fill the whole batch every time and the others would never get a turn.
     [Fact]
@@ -441,6 +456,8 @@ public sealed class HrBirthdayDeliveryTests
         }
 
         public Task RequestDeletionAsync() => TenantDeletionTestSupport.RequestTenantDeletionAsync(_factory.Services, TenantId);
+
+        public Task DisableModuleAsync(TenantModuleKey key) => TenantModuleTestSupport.TurnModuleOffAsync(_factory.Services, TenantId, key);
 
         public async Task<int> RunAsync(DateTimeOffset now)
         {
