@@ -434,12 +434,13 @@ internal static class ProjectsApiHarness
     }
 
     /// <summary>Abre base, fábrica y tenant sembrado: el arranque que repiten todas las pruebas. <paramref name="configureServices"/>
-    /// reemplaza un servicio en el host cuando una prueba necesita un doble.</summary>
+    /// reemplaza un servicio en el host cuando una prueba necesita un doble; <paramref name="configureHost"/> fija configuración.</summary>
     public static async Task<(PostgreSqlContainer Database, QepApiFactory Factory)> OpenAsync(
-        IEnumerable<TenantModuleKey>? modules = null, Action<IServiceCollection>? configureServices = null)
+        IEnumerable<TenantModuleKey>? modules = null, Action<IServiceCollection>? configureServices = null,
+        Action<IWebHostBuilder>? configureHost = null)
     {
         var database = await StartDatabaseAsync();
-        var factory = new QepApiFactory(database.GetConnectionString(), configureServices);
+        var factory = new QepApiFactory(database.GetConnectionString(), configureServices, configureHost);
         await SeedTenantAsync(factory, modules: modules);
         return (database, factory);
     }
@@ -574,7 +575,8 @@ internal static class ProjectsApiHarness
         HttpClient client, OpenedBoard opened, string key, object body, string? evidenceFile = null) =>
         SendAsync(client, HttpMethod.Post, $"{opened.StoryUrl(key)}/time-entries", body, evidenceFile);
 
-    public sealed class QepApiFactory(string connectionString, Action<IServiceCollection>? configureServices = null)
+    public sealed class QepApiFactory(
+        string connectionString, Action<IServiceCollection>? configureServices = null, Action<IWebHostBuilder>? configureHost = null)
         : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -596,6 +598,9 @@ internal static class ProjectsApiHarness
             builder.UseSetting("Seed:Enabled", "false");
             // Spec 2026-12-20 (rebanada 8): ningún worker del host le gana la carrera a la prueba, que llama RunOnceAsync con el instante que quiere.
             builder.UseSetting("Projects:Workers:Enabled", "false");
+            // Tarjeta 659: apagada como en producción; la prueba que la necesita la enciende con `configureHost`.
+            builder.UseSetting("Projects:PreInvoices:PublicLinks", "false");
+            configureHost?.Invoke(builder);
 
             if (configureServices is not null)
             {

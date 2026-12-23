@@ -53,6 +53,8 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
     public async Task<IProjectsTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
         new ProjectsTransaction(await dbContext.Database.BeginTransactionAsync(cancellationToken));
 
+    public void DiscardPendingChanges() => dbContext.ChangeTracker.Clear();
+
     public async Task SaveChangesAsync(CancellationToken cancellationToken)
     {
         // La actividad pendiente de cada proyecto rastreado entra en el mismo SaveChanges que el cambio (calco de PipelineUnitOfWork).

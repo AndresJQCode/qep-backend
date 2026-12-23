@@ -278,8 +278,8 @@ public sealed record ProjectChargePhaseDto(
 public sealed record ProjectChargeTaxDto(int TaxPercentage, decimal Base, decimal TaxAmount);
 
 /// <summary>La prefactura de un cobro (tarjeta 658). <c>Status</c> (<c>Generated</c>, <c>Sent</c>, <c>Accepted</c>, <c>ChangesRequested</c>,
-/// <c>Voided</c>) y <c>RespondedBy</c> (<c>Client</c>, <c>Member</c>) viajan por nombre. <c>SentAt</c> sale siempre <c>null</c>: el envío es de la
-/// rebanada del correo y se declara ya para que la pantalla no cambie de forma. <c>BillingAccount</c> es la cuenta congelada, con el mismo cuerpo
+/// <c>Voided</c>) y <c>RespondedBy</c> (<c>Client</c>, <c>Member</c>) viajan por nombre. <c>SentAt</c> es la última vez que salió por
+/// correo (tarjeta 659), <c>null</c> si nunca salió. <c>BillingAccount</c> es la cuenta congelada, con el mismo cuerpo
 /// que la de los ajustes porque una cuenta de empresa no tiene id; <c>null</c> es que no hay cuenta, y la pantalla lo tiene que decir. El motivo de
 /// anular se guarda y no viaja.</summary>
 public sealed record ProjectPreInvoiceDto(

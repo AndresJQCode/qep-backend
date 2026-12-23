@@ -70,6 +70,9 @@ public interface IProjectsUnitOfWork
 {
     Task SaveChangesAsync(CancellationToken cancellationToken);
 
+    /// <summary>Suelta todo lo rastreado sin guardar, para releer lo que otra petición escribió (tarjeta 659).</summary>
+    void DiscardPendingChanges();
+
     /// <summary>Copia de <c>ISuppliersUnitOfWork.BeginTransactionAsync</c>: soltarla sin <c>CommitAsync</c> deshace todo.</summary>
     Task<IProjectsTransaction> BeginTransactionAsync(CancellationToken cancellationToken);
 }
@@ -328,7 +331,11 @@ public interface IProjectsQuotationSource
 /// <summary>Lo que Proyectos lee de un cliente. El adaptador vive en Bootstrapper (Projects.Application no ve Customers) y no decide
 /// nada: que un inactivo cuente como no encontrado lo decide el caso de uso. Un fusionado llega inactivo (<c>Customer.ApplyMergedInto</c>).</summary>
 public sealed record ProjectsCustomerFacts(
-    Guid Id, string Name, bool IsActive, string? IdentificationType, string? IdentificationNumber);
+    Guid Id, string Name, bool IsActive, string? IdentificationType, string? IdentificationNumber, string? Email)
+{
+    /// <summary>El correo al que se le puede escribir: <c>null</c> si la ficha lo tiene vacío o en blanco (tarjeta 659).</summary>
+    public string? DeliveryEmail => string.IsNullOrWhiteSpace(Email) ? null : Email;
+}
 
 public interface IProjectsCustomerLookup
 {
@@ -509,6 +516,12 @@ public interface IProjectPreInvoiceNumberGenerator
     /// <summary>El siguiente número de prefactura de la empresa, en su propia serie (tarjeta 658). Exige la transacción de
     /// <see cref="IProjectsUnitOfWork.BeginTransactionAsync"/>, igual que el del cobro, y quien pide los dos pide primero el del cobro.</summary>
     Task<long> NextAsync(Guid tenantId, CancellationToken cancellationToken);
+}
+
+public interface IProjectPreInvoiceLinkRepository
+{
+    /// <summary>El enlace de un envío (tarjeta 659); se guarda con el envío, en el mismo <c>SaveChanges</c>.</summary>
+    void Add(ProjectPreInvoiceLink link);
 }
 
 public interface IProjectChargeNumberGenerator

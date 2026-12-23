@@ -97,6 +97,8 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
 
     internal DbSet<ProjectChargeNumberCounter> ChargeNumberCounters => Set<ProjectChargeNumberCounter>();
 
+    public DbSet<ProjectPreInvoiceLink> PreInvoiceLinks => Set<ProjectPreInvoiceLink>();
+
     internal DbSet<ProjectPreInvoiceNumberCounter> PreInvoiceNumberCounters => Set<ProjectPreInvoiceNumberCounter>();
 
     public DbSet<ProjectAdvanceWaiver> AdvanceWaivers => Set<ProjectAdvanceWaiver>();
@@ -131,6 +133,7 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         ConfigureChargeLine(modelBuilder);
         ConfigureChargeNumberCounter(modelBuilder);
         ConfigurePreInvoice(modelBuilder);
+        ConfigurePreInvoiceLink(modelBuilder);
         ConfigurePreInvoiceNumberCounter(modelBuilder);
         ConfigureAdvanceWaiver(modelBuilder);
         ConfigureBillingSettings(modelBuilder);
@@ -508,6 +511,7 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         charge.Ignore(value => value.CanRemovePayment);
         charge.Ignore(value => value.CanChargeAgain);
         charge.Ignore(value => value.CanRespondPreInvoice);
+        charge.Ignore(value => value.CanSendPreInvoice);
         charge.Ignore(value => value.CanVoidPreInvoice);
         charge.Ignore(value => value.LatestPreInvoice);
         charge.Ignore(value => value.CanEditLines);
@@ -709,6 +713,10 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
             .HasColumnName("account_number")
             .HasMaxLength(ProjectBillingAccount.AccountNumberMaxLength);
         preInvoice.Property(value => value.AccountCurrency).HasColumnName("account_currency").HasMaxLength(3);
+        preInvoice.Property(value => value.SentAt).HasColumnName("sent_at");
+        // Sin FK: la relación con el enlace sería circular, y sin página pública no hay fila a la que apuntar.
+        preInvoice.Property(value => value.SendId).HasColumnName("send_id");
+        preInvoice.Property(value => value.SendingSince).HasColumnName("sending_since");
         preInvoice.Property(value => value.RespondedAt).HasColumnName("responded_at");
         preInvoice.Property(value => value.RespondedBy).HasColumnName("responded_by").HasConversion<string>().HasMaxLength(16);
         preInvoice.Property(value => value.Comment).HasColumnName("comment").HasMaxLength(ProjectPreInvoice.CommentMaxLength);
@@ -725,6 +733,24 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
             .HasFilter("status NOT IN ('ChangesRequested', 'Voided')")
             .HasDatabaseName(LivePreInvoiceIndex);
         preInvoice.HasIndex(value => value.ChargeId, "IX_project_pre_invoices_charge").HasDatabaseName("IX_project_pre_invoices_charge");
+    }
+
+    private static void ConfigurePreInvoiceLink(ModelBuilder modelBuilder)
+    {
+        var link = modelBuilder.Entity<ProjectPreInvoiceLink>();
+        link.ToTable("project_pre_invoice_links", Schema);
+        link.HasKey(value => value.Id);
+        link.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        link.Property(value => value.TenantId).HasColumnName("tenant_id");
+        link.Property(value => value.PreInvoiceId).HasColumnName("pre_invoice_id");
+        link.Property(value => value.TokenHash).HasColumnName("token_hash");
+        link.Property(value => value.CreatedAt).HasColumnName("created_at");
+        link.HasOne<ProjectPreInvoice>()
+            .WithMany()
+            .HasForeignKey(value => value.PreInvoiceId)
+            .OnDelete(DeleteBehavior.Cascade);
+        link.HasIndex(value => value.TokenHash).IsUnique().HasDatabaseName("IX_project_pre_invoice_links_token_hash");
+        link.HasIndex(value => value.PreInvoiceId).HasDatabaseName("IX_project_pre_invoice_links_pre_invoice");
     }
 
     private static void ConfigurePreInvoiceNumberCounter(ModelBuilder modelBuilder)

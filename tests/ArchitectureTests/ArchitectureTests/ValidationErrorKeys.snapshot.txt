@@ -1187,6 +1187,7 @@ Modules.Projects.Application.ScopeTemplateWriteValidator | content.phases[] Chil
 Modules.Projects.Application.ScopeTemplateWriteValidator | content.phases[] ChildRules | items[]
 Modules.Projects.Application.ScopeTemplateWriteValidator | content.phases[] ChildRules | name
 Modules.Projects.Application.ScopeTemplateWriteValidator | content.phases[] ChildRules | optional
+Modules.Projects.Application.SendProjectPreInvoiceValidator | . | note
 Modules.Projects.Application.ServiceTypeWriteValidator | . | isDefault
 Modules.Projects.Application.ServiceTypeWriteValidator | . | name
 Modules.Projects.Application.ServiceTypeWriteValidator | . | variantId

@@ -19,4 +19,9 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\..\src\Api\Api.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\..\..\Shared\RecordingEmailChannel.cs" Link="Shared\RecordingEmailChannel.cs" />
+    <Compile Include="..\..\..\Shared\CapturingLoggerProvider.cs" Link="Shared\CapturingLoggerProvider.cs" />
+    <Using Include="Qep.Testing" />
+  </ItemGroup>
 </Project>

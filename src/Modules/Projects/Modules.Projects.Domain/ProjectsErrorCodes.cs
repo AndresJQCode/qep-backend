@@ -124,6 +124,15 @@ public static class ProjectsErrorCodes
     /// <summary>422: generar una prefactura cuando el cobro ya tiene una vigente (tarjeta 658).</summary>
     public const string PreInvoiceAlreadyGenerated = "projects.pre_invoice.already_generated";
 
+    /// <summary>422: enviar la prefactura a un cliente sin correo (tarjeta 659).</summary>
+    public const string PreInvoiceCustomerEmailRequired = "projects.pre_invoice.customer_email_required";
+
+    /// <summary>422: enviar una prefactura sin cuenta a la que transferir (tarjeta 659).</summary>
+    public const string PreInvoiceBillingAccountRequired = "projects.pre_invoice.billing_account_required";
+
+    /// <summary>502: el proveedor rechazó el correo de la prefactura; el envío se deshizo (tarjeta 659).</summary>
+    public const string PreInvoiceEmailFailed = "projects.pre_invoice.email_failed";
+
     /// <summary>422: facturar sin prefactura aceptada en un proyecto que la pide (tarjeta 658).</summary>
     public const string ChargePreInvoiceNotAccepted = "projects.charge.pre_invoice_not_accepted";
 

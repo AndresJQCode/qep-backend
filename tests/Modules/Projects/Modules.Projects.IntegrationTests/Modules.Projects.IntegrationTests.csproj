@@ -12,6 +12,13 @@
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="..\..\..\Shared\IssuedPublicLinkToken.cs" Link="Shared\IssuedPublicLinkToken.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\..\..\..\src\Api\Api.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\..\..\Shared\RecordingEmailChannel.cs" Link="Shared\RecordingEmailChannel.cs" />
+    <Compile Include="..\..\..\Shared\CapturingLoggerProvider.cs" Link="Shared\CapturingLoggerProvider.cs" />
   </ItemGroup>
 </Project>

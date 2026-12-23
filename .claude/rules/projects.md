@@ -189,3 +189,8 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   `ProjectChargeDetailComposer` que dibuja la pantalla. **No sumes las líneas:** van sin el anticipo descontado y el cobro ya viene descontado. Un
   cobro en pesos puede traer centavos y entonces todo el documento va con dos decimales. No viajan al servicio la tarifa, la persona, el
   comentario del cliente ni el motivo de anulación.
+- **Enviar la prefactura guarda antes de mandar, y deshace encima de lo que otro cambió** (spec `2026-12-23-project-pre-invoice-email-659-design.md`,
+  tarjeta 659). Primero se guarda `Sent` y el hash del enlace, después sale el correo con `CancellationToken.None`; si el proveedor lo rechaza se
+  deshace releyendo y repitiendo ante un 412, porque un anular o responder pudo llegar entretanto y su cambio gana. El enlace abre sólo si
+  `CanRespondPreInvoice` y su id es el `SendId` de la prefactura vigente: cerrar no borra filas. El token sólo vive en memoria; nunca en un log, la
+  auditoría ni la respuesta. Que la página exista lo sabe sólo `ProjectPreInvoiceUrls` (`Projects:PreInvoices:PublicLinks`), no el handler.

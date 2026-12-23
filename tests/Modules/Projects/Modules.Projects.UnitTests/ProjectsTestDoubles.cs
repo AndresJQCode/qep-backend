@@ -98,6 +98,11 @@ internal sealed class FakeProjectsUnitOfWork : IProjectsUnitOfWork
         return Task.CompletedTask;
     }
 
+    /// <summary>Los dobles no rastrean nada: soltar lo pendiente no tiene qué soltar.</summary>
+    public void DiscardPendingChanges()
+    {
+    }
+
     public Task<IProjectsTransaction> BeginTransactionAsync(CancellationToken cancellationToken)
     {
         TransactionsBegun++;
@@ -627,6 +632,50 @@ internal sealed class FakeProjectsCustomerLookup : IProjectsCustomerLookup
 
     public Task<ProjectsCustomerFacts?> FindAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken) =>
         Task.FromResult(Customers.GetValueOrDefault(customerId));
+}
+
+/// <summary>El correo de la prefactura es un borde: anota lo que se le pidió mandar.</summary>
+internal sealed class FakeProjectPreInvoiceEmail : IProjectPreInvoiceEmail
+{
+    public List<ProjectPreInvoiceEmail> Sent { get; } = [];
+
+    public Task<ProjectPreInvoiceEmailResult> SendAsync(ProjectPreInvoiceEmail email, CancellationToken cancellationToken)
+    {
+        Sent.Add(email);
+        return Task.FromResult(ProjectPreInvoiceEmailResult.Sent);
+    }
+}
+
+internal sealed class FakeProjectPreInvoiceUrls : IProjectPreInvoiceUrls
+{
+    public Uri? Compose(string tenantSlug, string token) => new($"https://app.example.com/prefactura/{tenantSlug}#token={token}");
+}
+
+internal sealed class FakeProjectPreInvoiceLinkRepository : IProjectPreInvoiceLinkRepository
+{
+    public List<ProjectPreInvoiceLink> Added { get; } = [];
+
+    public void Add(ProjectPreInvoiceLink link) => Added.Add(link);
+}
+
+/// <summary>Lo que Tenancy dice de la empresa, fijo: es el borde hacia otro módulo.</summary>
+internal sealed class FakeProjectsTenantDirectory : ITenantDirectory
+{
+    public Task<string?> GetSlugAsync(TenantId tenantId, CancellationToken cancellationToken) => Task.FromResult<string?>("acme");
+
+    public Task<string?> GetDisplayNameAsync(TenantId tenantId, CancellationToken cancellationToken) => Task.FromResult<string?>("Acme");
+
+    public Task<string?> GetTimeZoneAsync(TenantId tenantId, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
+
+    public Task<string?> GetDefaultCurrencyAsync(TenantId tenantId, CancellationToken cancellationToken) => Task.FromResult<string?>("COP");
+
+    public Task<Guid?> GetLogoFileIdAsync(TenantId tenantId, CancellationToken cancellationToken) => Task.FromResult<Guid?>(null);
+
+    public Task<TenantStatus?> GetStatusAsync(TenantId tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult<TenantStatus?>(null);
+
+    public Task<TenantRegionalSettings?> GetRegionalSettingsAsync(TenantId tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult<TenantRegionalSettings?>(null);
 }
 
 /// <summary>El compositor del tablero con dobles vacíos de tiempo (sin registros ni cronómetro) y sin membresía: lo que las pruebas que sólo
