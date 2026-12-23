@@ -253,10 +253,7 @@ public sealed class ProjectTeamHandlerTests
             new FakeClock(Now),
             _projects,
             _settings,
-            _roles,
-            _entries,
             _members,
-            new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP")),
             Composer(context),
             _unitOfWork,
             _audit,
@@ -374,6 +371,19 @@ public sealed class ProjectTeamHandlerTests
         Assert.Equal(["Members[0].MemberId", "Members[2].MemberId"], error.FieldErrors.Keys.Order());
         Assert.Equal(0, _unitOfWork.Saves);
         Assert.Empty(_settings.Added);
+    }
+
+    [Fact]
+    public async Task ARowWithABadMemberAndABadRoleIsMarkedAsTheMember()
+    {
+        var project = QuotedProject();
+        Eligible((Lina, "Lina Líder"));
+
+        var error = await Assert.ThrowsAsync<ProjectsDomainException>(() =>
+            SaveAsync(project, 0, [Row(Lina, Developer), Row(Guid.CreateVersion7(), Guid.CreateVersion7())]));
+
+        Assert.Equal("projects.team.member_not_eligible", error.Code);
+        Assert.Equal("Members[1].MemberId", Assert.Single(error.FieldErrors.Keys));
     }
 
     [Theory]

@@ -79,6 +79,17 @@ public sealed class ProjectRateCardTests
     }
 
     [Fact]
+    public void TheViewSaysWhetherTheRoleIsArchived()
+    {
+        var card = new ProjectRateCard(
+            [Role(Developer, "Desarrollo", 120_000m), Role(Designer, "Diseño", 80_000m, archived: true)],
+            new Dictionary<Guid, decimal>());
+
+        Assert.False(card.Find(Developer)!.IsArchived);
+        Assert.True(card.Find(Designer)!.IsArchived);
+    }
+
+    [Fact]
     public void AnUnknownRoleHasNoRate()
     {
         var card = new ProjectRateCard(

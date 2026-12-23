@@ -10,8 +10,8 @@ public enum ProjectRateSource
     Settings,
 }
 
-/// <summary>Lo que se ve de un rol en un proyecto: su nombre actual, su tarifa y de dónde sale.</summary>
-public sealed record ProjectRoleRateView(string Name, decimal HourlyRate, ProjectRateSource Source);
+/// <summary>Lo que se ve de un rol en un proyecto: su nombre actual, su tarifa, de dónde sale y si la configuración lo archivó.</summary>
+public sealed record ProjectRoleRateView(string Name, decimal HourlyRate, ProjectRateSource Source, bool IsArchived);
 
 /// <summary>
 /// La tarifa de cada rol en un proyecto (spec 2026-12-22, tarjeta 645), calculada al leer y nunca guardada: la cotizada ya está congelada en su
@@ -41,8 +41,8 @@ public sealed class ProjectRateCard
         }
 
         return _quotedRates.TryGetValue(roleId, out var quoted)
-            ? new ProjectRoleRateView(role.Name, quoted, ProjectRateSource.Quoted)
-            : new ProjectRoleRateView(role.Name, role.HourlyRate, ProjectRateSource.Settings);
+            ? new ProjectRoleRateView(role.Name, quoted, ProjectRateSource.Quoted, role.IsArchived)
+            : new ProjectRoleRateView(role.Name, role.HourlyRate, ProjectRateSource.Settings, role.IsArchived);
     }
 
     /// <summary>El rol tiene tarifa congelada en la cotización del proyecto.</summary>

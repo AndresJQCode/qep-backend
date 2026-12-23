@@ -103,7 +103,12 @@ public sealed class ProjectTeamComposer(
     IProjectsMemberDirectory members)
 {
     public async Task<ProjectTeamDto> ComposeAsync(
-        Guid tenantId, Project project, ProjectBillingSettings? settings, CancellationToken cancellationToken)
+        Guid tenantId, Project project, ProjectBillingSettings? settings, CancellationToken cancellationToken) =>
+        await ComposeAsync(await LoadAsync(tenantId, project, cancellationToken), settings, cancellationToken);
+
+    /// <summary>Los tres datos que el <c>PUT</c> usa para validar y para responder, leídos una sola vez: las tarifas (plan y roles) y las personas
+    /// con tiempo en el proyecto.</summary>
+    internal async Task<ProjectTeamFacts> LoadAsync(Guid tenantId, Project project, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(project);
 
@@ -111,12 +116,17 @@ public sealed class ProjectTeamComposer(
         var card = new ProjectRateCard(
             await roles.ListAsync(tenantId, cancellationToken),
             plan.RoleRates.ToDictionary(rate => rate.RoleId, rate => rate.HourlyRate));
+        var withTime = await timeEntries.ListMemberIdsByProjectAsync(tenantId, project.Id, cancellationToken);
+        return new ProjectTeamFacts(tenantId, card, withTime.ToHashSet());
+    }
 
+    internal async Task<ProjectTeamDto> ComposeAsync(
+        ProjectTeamFacts facts, ProjectBillingSettings? settings, CancellationToken cancellationToken)
+    {
+        var card = facts.Card;
         var assigned = (settings?.Team ?? []).ToDictionary(member => member.MemberId, member => member.RoleId);
-        var memberIds = assigned.Keys
-            .Union(await timeEntries.ListMemberIdsByProjectAsync(tenantId, project.Id, cancellationToken))
-            .ToList();
-        var names = await members.FindNamesAsync(tenantId, memberIds, cancellationToken);
+        var memberIds = assigned.Keys.Union(facts.MembersWithTime).ToList();
+        var names = await members.FindNamesAsync(facts.TenantId, memberIds, cancellationToken);
 
         var canSeeRates = executionContext.HasPermission(ProjectsPermissions.BillingManage);
         var rows = memberIds
@@ -139,6 +149,10 @@ public sealed class ProjectTeamComposer(
     }
 }
 
+/// <summary>Lo que se lee una sola vez por petición del equipo: la tarifa de cada rol (<see cref="ProjectRateCard"/>) y quiénes registraron
+/// tiempo en el proyecto.</summary>
+internal sealed record ProjectTeamFacts(Guid TenantId, ProjectRateCard Card, IReadOnlySet<Guid> MembersWithTime);
+
 public sealed record ReplaceProjectTeamCommand(Guid TenantId, Guid ProjectId, long ExpectedVersion, ReplaceProjectTeamRequest Request)
     : ICommand<ProjectTeamDto>;
 
@@ -157,10 +171,7 @@ public sealed class ReplaceProjectTeamHandler(
     IClock clock,
     IProjectRepository projects,
     IProjectBillingSettingsRepository settingsRepository,
-    IProjectRoleRepository roles,
-    ITimeEntryRepository timeEntries,
     IProjectsMemberDirectory members,
-    ProjectBillingPlanReader planReader,
     ProjectTeamComposer composer,
     IProjectsUnitOfWork unitOfWork,
     IProjectsAuditPublisher auditPublisher,
@@ -191,8 +202,11 @@ public sealed class ReplaceProjectTeamHandler(
         // El validador ya garantizó que la lista y sus filas no son nulas y que cada fila trae persona.
         var rows = command.Request.Members!.Select(row => row!).ToList();
         var held = (settings?.Team ?? []).ToDictionary(member => member.MemberId, member => member.RoleId);
-        await EnsureMembersCanBeOnTheTeamAsync(command.TenantId, project, held.Keys, rows, cancellationToken);
-        await EnsureRolesAreValidAsync(command.TenantId, project, held, rows, cancellationToken);
+
+        // El plan, los roles y las personas con tiempo se leen una vez y sirven a la validación y a la respuesta.
+        var facts = await composer.LoadAsync(command.TenantId, project, cancellationToken);
+        await EnsureMembersCanBeOnTheTeamAsync(facts, held.Keys, rows, cancellationToken);
+        EnsureRolesAreValid(facts.Card, held, rows);
 
         var now = clock.UtcNow;
         var isNew = settings is null;
@@ -220,73 +234,66 @@ public sealed class ReplaceProjectTeamHandler(
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
 
-        return await composer.ComposeAsync(command.TenantId, project, settings, cancellationToken);
+        return await composer.ComposeAsync(facts, settings, cancellationToken);
     }
 
     /// <summary>Puede estar quien trabaja en proyectos, quien ya está en el equipo y quien registró tiempo aquí: las dos últimas evitan que un
     /// equipo quede imposible de guardar cuando alguien se va o pierde el permiso, porque sus horas todavía hay que valorarlas. Una sola consulta
     /// de personas del directorio, y sólo si alguna fila no se resolvió con lo que ya se sabe.</summary>
     private async Task EnsureMembersCanBeOnTheTeamAsync(
-        Guid tenantId,
-        Project project,
+        ProjectTeamFacts facts,
         IReadOnlyCollection<Guid> onTheTeam,
         IReadOnlyList<ProjectTeamMemberRequest> rows,
         CancellationToken cancellationToken)
     {
         var known = onTheTeam.ToHashSet();
-        known.UnionWith(await timeEntries.ListMemberIdsByProjectAsync(tenantId, project.Id, cancellationToken));
+        known.UnionWith(facts.MembersWithTime);
         if (rows.Any(row => !known.Contains(row.MemberId!.Value)))
         {
-            known.UnionWith((await members.ListEligibleAsync(tenantId, cancellationToken)).Select(member => member.MemberId));
+            known.UnionWith((await members.ListEligibleAsync(facts.TenantId, cancellationToken)).Select(member => member.MemberId));
         }
 
-        var bad = rows
-            .Select((row, index) => (row, index))
-            .Where(item => !known.Contains(item.row.MemberId!.Value))
-            .ToList();
-        if (bad.Count == 0)
-        {
-            return;
-        }
-
-        throw new ProjectsDomainException(
+        ThrowIfAnyRowIsBad(
+            rows,
+            row => !known.Contains(row.MemberId!.Value),
+            "MemberId",
             ProjectsErrorCodes.TeamMemberNotEligible,
             "Every member of the team must be an active member who can work on projects, or already be on the team or have logged time in it.",
-            bad.ToDictionary(
-                item => $"Members[{item.index}].MemberId",
-                _ => NotEligibleMessage,
-                StringComparer.Ordinal));
+            NotEligibleMessage);
     }
 
     /// <summary>Un rol vale si existe en la empresa y además no está archivado, o se cotizó en este proyecto, o es el que esa persona ya tenía.
     /// Los roles de otra empresa no están en la lista del tenant: no se distinguen de uno inexistente.</summary>
-    private async Task EnsureRolesAreValidAsync(
-        Guid tenantId,
-        Project project,
-        IReadOnlyDictionary<Guid, Guid> held,
-        IReadOnlyList<ProjectTeamMemberRequest> rows,
-        CancellationToken cancellationToken)
-    {
-        var byId = (await roles.ListAsync(tenantId, cancellationToken)).ToDictionary(role => role.Id);
-        var quoted = (await planReader.ReadAsync(tenantId, project, cancellationToken)).RoleRates.Select(rate => rate.RoleId).ToHashSet();
+    private static void EnsureRolesAreValid(
+        ProjectRateCard card, IReadOnlyDictionary<Guid, Guid> held, IReadOnlyList<ProjectTeamMemberRequest> rows) =>
+        ThrowIfAnyRowIsBad(
+            rows,
+            row => row.RoleId is { } roleId
+                && !(card.Find(roleId) is { } role
+                    && (!role.IsArchived || card.IsQuoted(roleId) || held.GetValueOrDefault(row.MemberId!.Value) == roleId)),
+            "RoleId",
+            ProjectsErrorCodes.TeamRoleInvalid,
+            "Every role must exist in the tenant and not be archived, unless it was quoted in this project or the member already had it.",
+            InvalidRoleMessage);
 
-        var bad = rows
-            .Select((row, index) => (row, index))
-            .Where(item => item.row.RoleId is { } roleId
-                && !(byId.TryGetValue(roleId, out var role)
-                    && (!role.IsArchived || quoted.Contains(roleId) || held.GetValueOrDefault(item.row.MemberId!.Value) == roleId)))
-            .ToList();
+    /// <summary>Si alguna fila no cumple, un 422 con todas las filas malas en <c>Members[i].{field}</c>; si no, no hace nada.</summary>
+    private static void ThrowIfAnyRowIsBad(
+        IReadOnlyList<ProjectTeamMemberRequest> rows,
+        Func<ProjectTeamMemberRequest, bool> isBad,
+        string field,
+        string code,
+        string message,
+        string[] fieldMessage)
+    {
+        var bad = rows.Select((row, index) => (row, index)).Where(item => isBad(item.row)).ToList();
         if (bad.Count == 0)
         {
             return;
         }
 
         throw new ProjectsDomainException(
-            ProjectsErrorCodes.TeamRoleInvalid,
-            "Every role must exist in the tenant and not be archived, unless it was quoted in this project or the member already had it.",
-            bad.ToDictionary(
-                item => $"Members[{item.index}].RoleId",
-                _ => InvalidRoleMessage,
-                StringComparer.Ordinal));
+            code,
+            message,
+            bad.ToDictionary(item => $"Members[{item.index}].{field}", _ => fieldMessage, StringComparer.Ordinal));
     }
 }
