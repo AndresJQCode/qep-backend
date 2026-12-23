@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Modules.Projects.Infrastructure;
 using Npgsql;
 using Qep.Testing;
@@ -93,6 +94,99 @@ public sealed class ProjectsBillingCutWorkerTests
         }
 
         return events;
+    }
+
+    /// <summary>Lo que el worker registra, para afirmar qué falló y que ninguna réplica perdió contra el índice del borrador abierto.</summary>
+    private sealed class CapturingLogger<T> : ILogger<T>
+    {
+        public List<string> Errors { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel >= LogLevel.Error)
+            {
+                Errors.Add(formatter(state, exception));
+            }
+        }
+    }
+
+    private static async Task<int> CountBlockedOnTheCounterAsync(QepApiFactory factory)
+    {
+        var connectionString = factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = new NpgsqlCommand(
+            """
+            SELECT count(*) FROM pg_stat_activity
+            WHERE wait_event_type = 'Lock' AND query ILIKE '%UPDATE projects.project_charge_number_counters%'
+            """,
+            connection);
+        return (int)(long)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+    }
+
+    [Fact]
+    public async Task TwoReplicasAtOnceLeaveOneDraftAndOneEvent()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var members = await SeedMembersAsync(factory);
+        var blank = await SeedBlankAsync(factory, members);
+        await LogAsync(factory, members, blank, "2027-02-28");
+        // La fila del contador de la empresa, con el 7 como siguiente número: es la que la prueba retiene.
+        await ExecuteSqlAsync(
+            factory, $"INSERT INTO projects.project_charge_number_counters (tenant_id, next_value) VALUES ('{TenantId}', 7)");
+        var connectionString = factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
+        await using var holder = new NpgsqlConnection(connectionString);
+        await holder.OpenAsync(TestContext.Current.CancellationToken);
+        var holding = await holder.BeginTransactionAsync(TestContext.Current.CancellationToken);
+        await using (var hold = new NpgsqlCommand(
+            "SELECT 1 FROM projects.project_charge_number_counters WHERE tenant_id = @tenant FOR UPDATE", holder, holding))
+        {
+            hold.Parameters.AddWithValue("tenant", Tenant);
+            await hold.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }
+
+        var replicas = new[] { new CapturingLogger<ProjectsBillingCutWorker>(), new CapturingLogger<ProjectsBillingCutWorker>() };
+        var runs = replicas
+            .Select(logger => Task.Run(
+                () => ActivatorUtilities.CreateInstance<ProjectsBillingCutWorker>(factory.Services, logger)
+                    .RunOnceAsync(Midnight, TestContext.Current.CancellationToken),
+                TestContext.Current.CancellationToken))
+            .ToList();
+
+        // Las dos réplicas tienen que estar esperando el candado antes de soltarlo: sin esta espera una podría terminar antes de que la otra
+        // lea, y la prueba pasaría sin candado.
+        var deadline = DateTime.UtcNow.AddSeconds(60);
+        while (await CountBlockedOnTheCounterAsync(factory) < 2)
+        {
+            if (DateTime.UtcNow > deadline)
+            {
+                await holding.RollbackAsync(TestContext.Current.CancellationToken);
+                Assert.Fail("The two replicas never both waited for the number counter.");
+            }
+
+            await Task.Delay(100, TestContext.Current.CancellationToken);
+        }
+
+        await holding.CommitAsync(TestContext.Current.CancellationToken);
+        var created = await Task.WhenAll(runs);
+
+        Assert.Empty(replicas.SelectMany(logger => logger.Errors));
+        Assert.Equal(1, created.Sum());
+        var charge = Assert.Single(await ChargesOfAsync(factory, blank.Project));
+        Assert.Equal(7, charge.GetProperty("number").GetInt64());
+        Assert.Equal(charge.GetProperty("id").GetGuid(), Assert.Single(await EventsAsync(factory)).GetProperty("chargeId").GetGuid());
+        // La réplica que perdió no se quedó con un número: el siguiente cobro de la empresa toma el 8.
+        var next = await SeedBlankAsync(factory, members);
+        await LogAsync(factory, members, next, "2027-02-28");
+        Assert.Equal(1, await RunAsync(factory, Midnight.AddMinutes(15)));
+        Assert.Equal(8, Assert.Single(await ChargesOfAsync(factory, next.Project)).GetProperty("number").GetInt64());
     }
 
     [Fact]
