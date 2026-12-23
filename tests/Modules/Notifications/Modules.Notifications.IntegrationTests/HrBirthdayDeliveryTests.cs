@@ -7,6 +7,8 @@ using Microsoft.Extensions.Hosting;
 using Modules.Notifications.Application;
 using Modules.Notifications.Domain;
 using Modules.Notifications.Infrastructure.HrBirthdays;
+using Modules.Tenancy.Application;
+using Modules.Tenancy.Domain;
 using Qep.Testing;
 using Testcontainers.PostgreSql;
 using static Modules.Notifications.IntegrationTests.HrBirthdayTestSupport;
@@ -254,6 +256,20 @@ public sealed class HrBirthdayDeliveryTests
         Assert.All(rows, row => Assert.Equal(("Pending", null), (row.Status, row.ResultCode)));
     }
 
+    // Card 623: the delivery finishes a row born with HR on, so switching the module off does not hold it.
+    [Fact]
+    public async Task ADeliveryOfATenantWithHrOffIsStillSent()
+    {
+        await using var rig = await Rig.StartAsync();
+        await rig.SeedAsync(HrBirthdayDeliveryChannels.Email);
+        await rig.DisableModuleAsync(TenantModuleKeys.Hr);
+
+        await rig.RunAsync(T0);
+
+        Assert.Single(rig.Email.Sent);
+        Assert.Equal("Sent", Assert.Single(await DeliveriesAsync(rig.ConnectionString, rig.TenantId)).Status);
+    }
+
     // Card 621 (CA-4): the rows of a tenant being deleted are the oldest (the claim orders by created_at, which the seed computes as
     // expiresAt - 10 h), so without the exclusion in the claim they would fill the whole batch every time and the others would never get a turn.
     [Fact]
@@ -441,6 +457,18 @@ public sealed class HrBirthdayDeliveryTests
         }
 
         public Task RequestDeletionAsync() => TenantDeletionTestSupport.RequestTenantDeletionAsync(_factory.Services, TenantId);
+
+        /// <summary>Switches the module off and checks it through the port: an UPDATE that touches no row would prove nothing.</summary>
+        public async Task DisableModuleAsync(TenantModuleKey key)
+        {
+            await ExecuteAsync(
+                ConnectionString,
+                "UPDATE tenancy.tenant_modules SET status = 'inactive' WHERE tenant_id = @tenant AND module_key = @key",
+                ("tenant", TenantId), ("key", key.Value));
+            await using var scope = _factory.Services.CreateAsyncScope();
+            var modules = await scope.ServiceProvider.GetRequiredService<ITenantModules>().FindAsync(TenantId, Ct);
+            Assert.False(modules!.IsEnabled(key));
+        }
 
         public async Task<int> RunAsync(DateTimeOffset now)
         {

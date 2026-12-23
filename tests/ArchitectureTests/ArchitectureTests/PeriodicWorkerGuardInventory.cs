@@ -125,7 +125,9 @@ public static class PeriodicWorkerGuardInventory
             GuardAnswer.NotNeeded("Mantenimiento del token de la conexión, como el de Instagram: con el módulo apagado el token se mantiene vivo.")),
         new("Modules.Shopify.Infrastructure.Workers.ShopifyCityCorrectionWorker",
             GuardAnswer.AppliedBy(Deletion, "Modules.Shopify.Application.ShopifyCityCorrectionProcessor"),
-            GuardAnswer.Gap(UndecidedCard)),
+            GuardAnswer.NotNeeded(
+                "Corrige pedidos y clientes que ya están en QEP, por una decisión del operador sobre el sinónimo. El envío a Shopify que "
+                + "encola sí mira el módulo, por ShopifyConnectionDirectory.")),
         new("Modules.Shopify.Infrastructure.Workers.ShopifyOrderPushWorker",
             GuardAnswer.AppliedBy(Deletion, "Bootstrapper.ShopifyConnectionDirectory"),
             GuardAnswer.AppliedBy(Modules, "Bootstrapper.ShopifyConnectionDirectory")),
@@ -140,15 +142,20 @@ public static class PeriodicWorkerGuardInventory
             GuardAnswer.NotNeeded("Sólo borra en R2 y marca su inbox: no depende de un módulo.")),
         new("Modules.Messaging.Infrastructure.Coexistence.HistorySyncRequestWorker",
             GuardAnswer.AppliedBy(Deletion, "Modules.Messaging.Infrastructure.Coexistence.HistorySyncRequestProcessor"),
-            GuardAnswer.Gap(UndecidedCard)),
+            // Sin guarda propia: ResolveSenderAsync llega a IntegrationConnections, que con Mensajería apagada no entrega la conexión.
+            GuardAnswer.AppliedBy(Modules, "Modules.Integrations.Application.IntegrationConnections")),
         new("Modules.Messaging.Infrastructure.Webhook.WebhookPurgeWorker", GuardAnswer.NotNeeded(Retention), GuardAnswer.NotNeeded(Retention)),
         new("Modules.Notifications.Infrastructure.HrBirthdays.HrBirthdayDeliveryWorker",
             GuardAnswer.AppliedBy(Deletion, "Modules.Notifications.Infrastructure.LeasedClaimLoop"),
-            GuardAnswer.Gap(UndecidedCard)),
+            GuardAnswer.NotNeeded(
+                "Manda a lo sumo un aviso por una fila que nació con el módulo prendido, y antes de mandarlo revisa que no haya vencido ese "
+                + "mismo día.")),
         new("Modules.Notifications.Infrastructure.InApp.InAppNotificationRetentionWorker", GuardAnswer.NotNeeded(Retention), GuardAnswer.NotNeeded(Retention)),
         new("Modules.Notifications.Infrastructure.TaskNotices.TaskNoticeEscalationWorker",
             GuardAnswer.AppliedBy(Deletion, "Modules.Notifications.Infrastructure.LeasedClaimLoop"),
-            GuardAnswer.Gap(UndecidedCard)),
+            GuardAnswer.NotNeeded(
+                "Manda a lo sumo un aviso por una fila que nació con el módulo prendido, y antes de mandarlo revisa que la tarea no esté "
+                + "leída, cerrada ni reasignada.")),
         new("Modules.Scheduling.Infrastructure.Reminders.AppointmentReminderWorker",
             GuardAnswer.AppliedBy(Deletion, "Modules.Scheduling.Infrastructure.Reminders.AppointmentReminderProcessor"),
             GuardAnswer.AppliedBy(Modules, "Modules.Scheduling.Infrastructure.Reminders.AppointmentReminderProcessor")),
@@ -157,7 +164,8 @@ public static class PeriodicWorkerGuardInventory
         new("Modules.Platform.Infrastructure.Retention.RequestFailurePurgeWorker", GuardAnswer.NotNeeded(Retention), GuardAnswer.NotNeeded(Retention)),
         new("Modules.Quotations.Infrastructure.Expiration.QuotationExpirationWorker",
             GuardAnswer.AppliedBy(Deletion, "Modules.Quotations.Infrastructure.Expiration.QuotationExpirationProcessor"),
-            GuardAnswer.Gap(UndecidedCard)),
+            GuardAnswer.NotNeeded(
+                "Vencer es un hecho de la fecha, no un aviso: congelarlo dejaría vigentes cotizaciones vencidas, que otros módulos leen.")),
         new("Modules.Quotations.Infrastructure.Retention.OrderBrowserIpPurgeWorker", GuardAnswer.NotNeeded(Retention), GuardAnswer.NotNeeded(Retention)),
         new("Modules.Storage.Infrastructure.ObjectStorage.StagingCleanupWorker",
             GuardAnswer.AppliedBy(Deletion, "Modules.Storage.Infrastructure.ObjectStorage.StagingCleanupProcessor"),
@@ -205,12 +213,5 @@ public static class PeriodicWorkerGuardInventory
     /// Las brechas congeladas, «worker:guarda»: la lista sólo puede encoger. Arreglar una la saca de acá y de <see cref="Workers"/> en el mismo
     /// commit; una brecha nueva no entra sin cambiar esta lista, que es una decisión visible en el diff.
     /// </summary>
-    public static readonly IReadOnlySet<string> FrozenGaps = new HashSet<string>(StringComparer.Ordinal)
-    {
-        "Modules.Shopify.Infrastructure.Workers.ShopifyCityCorrectionWorker:module",
-        "Modules.Messaging.Infrastructure.Coexistence.HistorySyncRequestWorker:module",
-        "Modules.Notifications.Infrastructure.HrBirthdays.HrBirthdayDeliveryWorker:module",
-        "Modules.Notifications.Infrastructure.TaskNotices.TaskNoticeEscalationWorker:module",
-        "Modules.Quotations.Infrastructure.Expiration.QuotationExpirationWorker:module",
-    };
+    public static readonly IReadOnlySet<string> FrozenGaps = new HashSet<string>(StringComparer.Ordinal);
 }

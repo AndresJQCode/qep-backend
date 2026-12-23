@@ -10,6 +10,8 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Messaging.Application;
 using Modules.Messaging.Domain;
+using Modules.Tenancy.Application;
+using Modules.Tenancy.Domain;
 using Qep.Testing;
 using static Modules.Messaging.IntegrationTests.MessagingApiHarness;
 
@@ -251,6 +253,38 @@ public sealed class TenantDeletionIntakeTests
                 """,
                 ("t", f.TenantId)));
         Assert.Equal(["messaging.history_syncs.tenant_id"], TenantDataPurgerRows.Changed(before, await FingerprintAsync(f, f.TenantId)));
+    }
+
+    // Tarjeta 623: el módulo apagado lo frena la resolución del remitente (IntegrationConnections), sin guarda propia en el procesador.
+    [Fact]
+    public async Task AHistorySyncRequestWithMessagingOffAsksNothing()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var f = await ArrangeWhatsAppAsync(database.GetConnectionString());
+        await InsertCoexistenceEventAsync(f);
+        await DrainCoexistenceEventsAsync(f.Host);
+        f.Factory.MetaHandler.Respond($"/{PhoneNumberId}/smb_app_data", HttpStatusCode.OK, """{"request_id":"R-1"}""");
+        await ExecuteAsync(
+            f.ConnectionString, "UPDATE tenancy.tenant_modules SET status = 'inactive' WHERE tenant_id = @t AND module_key = 'messaging'", ("t", f.TenantId));
+        await using (var scope = f.Host.Services.CreateAsyncScope())
+        {
+            var modules = await scope.ServiceProvider.GetRequiredService<ITenantModules>().FindAsync(f.TenantId, Ct);
+            Assert.False(modules!.IsEnabled(TenantModuleKeys.Messaging));
+        }
+
+        await DrainHistorySyncRequestsAsync(f.Host);
+
+        Assert.DoesNotContain(
+            f.Factory.MetaHandler.Requests, request => request.Uri?.AbsolutePath.EndsWith("/smb_app_data", StringComparison.Ordinal) == true);
+        Assert.Equal(
+            "Pending|connection_unavailable|Pending|connection_unavailable",
+            await ScalarAsync<string>(
+                f.ConnectionString,
+                """
+                SELECT contacts_state || '|' || coalesce(contacts_error_code, '-') || '|' || history_state || '|' || coalesce(history_error_code, '-')
+                  FROM messaging.history_syncs WHERE tenant_id = @t
+                """,
+                ("t", f.TenantId)));
     }
 
     // El evento de una conexión por coexistencia que seguía en el outbox no abre la importación del historial.

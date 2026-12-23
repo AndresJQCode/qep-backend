@@ -9,6 +9,8 @@ using Modules.Shopify.Application;
 using Modules.Shopify.Domain;
 using Modules.Shopify.Infrastructure.Messaging;
 using Modules.Shopify.Infrastructure.Workers;
+using Modules.Tenancy.Application;
+using Modules.Tenancy.Domain;
 using Npgsql;
 using static Modules.Shopify.IntegrationTests.ShopifyApiHarness;
 
@@ -326,6 +328,33 @@ public sealed class ShopifyCityCorrectionFlowTests
                 """,
                 ("tenant", shop.World.TenantId),
                 ("order", shop.OrderId.ToString())));
+    }
+
+    // Tarjeta 623: la corrección termina algo que ya se pidió (el operador corrigió el sinónimo), así que no mira el módulo.
+    [Fact]
+    public async Task APendingCorrectionIsAppliedWithShopifyOff()
+    {
+        await using var shop = await CalliShop.StartAsync();
+        var job = await shop.SeedResolveAsync();
+        await ExecuteAsync(
+            shop.ConnectionString,
+            "UPDATE tenancy.tenant_modules SET status = 'inactive', status_changed_at = now() WHERE tenant_id = @t AND module_key = 'shopify'",
+            ("t", shop.World.TenantId));
+        await using (var scope = shop.Factory.Services.CreateAsyncScope())
+        {
+            var modules = await scope.ServiceProvider.GetRequiredService<ITenantModules>().FindAsync(shop.World.TenantId, Ct);
+            Assert.False(modules!.IsEnabled(TenantModuleKeys.Shopify));
+        }
+
+        await shop.DrainCorrectionsAsync();
+
+        Assert.Equal("Applied|none|1", await shop.JobAsync(job));
+        Assert.Equal(
+            shop.CaliId,
+            await ScalarAsync<Guid>(
+                shop.ConnectionString,
+                "SELECT city_id FROM quotations.order_parties WHERE order_id = @order AND role = 'Shipping'",
+                ("order", shop.OrderId)));
     }
 
     // La huella guarda el código postal: sin él, la recorrección tomaría el del pedido por una edición de otra persona
