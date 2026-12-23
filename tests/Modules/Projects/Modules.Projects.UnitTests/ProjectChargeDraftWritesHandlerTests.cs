@@ -273,6 +273,43 @@ public sealed class ProjectChargeDraftWritesHandlerTests
         Assert.Equal(142_500m, detail.Charge.Base);
     }
 
+    private Task<ProjectChargeDetailDto> GetAsync(Project project, Guid chargeId)
+    {
+        var services = Build([ProjectsPermissions.BillingManage]);
+        var handler = new GetProjectChargeHandler(services.Context, new FakeTenantModules(), _projects, services.Detail);
+        return handler.HandleAsync(new GetProjectChargeQuery(Tenant, project.Id, chargeId), CancellationToken.None);
+    }
+
+    private static (decimal? AppliedHere, decimal? Taxable, decimal? Exempt) SplitOf(ProjectChargeDetailDto detail) =>
+        (detail.Advance!.AppliedHere, detail.Advance.AppliedHereTaxable, detail.Advance.AppliedHereExempt);
+
+    [Fact]
+    public async Task AConfirmedChargeKeepsTheSplitOfItsAdvance()
+    {
+        var ready = Open();
+        Claimed(ready, 90);
+        PaidAdvance(ready);
+
+        var confirmed = await ConfirmAsync(ready.Project, ready.Draft.Id);
+        var variant = Assert.Single(_catalog.Variants.Values);
+        _catalog.Variants[variant.VariantId] = variant with { TaxPercentage = 0 };
+        var reread = await GetAsync(ready.Project, ready.Draft.Id);
+
+        Assert.Equal((142_500m, 142_500m, 0m), SplitOf(confirmed));
+        Assert.Equal((142_500m, 142_500m, 0m), SplitOf(reread));
+    }
+
+    [Fact]
+    public async Task AMilestoneChargeSplitsNothing()
+    {
+        var ready = Open();
+        var advance = PaidAdvance(ready);
+
+        var detail = await GetAsync(ready.Project, advance.Id);
+
+        Assert.Equal((0m, 0m, 0m), SplitOf(detail));
+    }
+
     // El anticipo cambia entre la foto con que se calculó el descuento y la búsqueda con seguimiento: 412, no un error del agregado.
     [Fact]
     public async Task AnAdvanceThatChangedWhileConfirmingIsAConflict()

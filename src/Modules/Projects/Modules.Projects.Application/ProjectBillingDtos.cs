@@ -39,26 +39,38 @@ public sealed record ProjectBillingDto(
     ProjectAdvanceDto? Advance);
 
 /// <summary>
-/// El anticipo de un proyecto por lo ejecutado, antes de IVA (tarjeta 655). Las cuatro cifras viajan ya restadas, para que la pantalla dibuje
+/// El anticipo de un proyecto por lo ejecutado, antes de IVA (tarjeta 655). Las cifras viajan ya restadas, para que la pantalla dibuje
 /// recibido, ya descontado, descontado aquí y saldo sin calcular nada, y siempre cuadran: <c>Received</c> es la base del anticipo pagado (0 si no
 /// se ha pagado, con <c>ReceivedOn</c> en <c>null</c>); <c>Applied</c>, lo descontado en los cobros vigentes (en el detalle de un cobro, en los
 /// <b>demás</b>); <c>AppliedHere</c>, lo que descuenta este cobro (calculado en un borrador, congelado en los demás, 0 en uno de hito o de
 /// soporte) y <c>null</c> en el plan, que no es un cobro; <c>Balance</c>, lo que queda después: en un borrador, lo que quedará al confirmarlo (el
 /// plan todavía no lo cuenta), y en un anulado, <c>Received − Applied</c>. El objeto entero es <c>null</c> cuando no hay anticipo que descontar
 /// (por cotización, en blanco o sin hito de anticipo); con hito y sin pago va en ceros.
+/// <para><c>AppliedHereTaxable</c> y <c>AppliedHereExempt</c> (tarjeta 724) son la parte de <c>AppliedHere</c> que se le quitó a la base gravada
+/// (todas las tasas mayores que 0) y a la exenta: suman <c>AppliedHere</c> y son <c>null</c> cuando él lo es. Viajan porque las bases del cobro ya
+/// vienen netas y la pantalla muestra cuánto se le descontó a cada una sin calcularlo.</para>
 /// </summary>
-public sealed record ProjectAdvanceDto(decimal Received, DateOnly? ReceivedOn, decimal Applied, decimal? AppliedHere, decimal Balance)
+public sealed record ProjectAdvanceDto(
+    decimal Received,
+    DateOnly? ReceivedOn,
+    decimal Applied,
+    decimal? AppliedHere,
+    decimal? AppliedHereTaxable,
+    decimal? AppliedHereExempt,
+    decimal Balance)
 {
     /// <summary>El único sitio donde se resta el saldo. <paramref name="voided"/>: un anulado muestra lo que había descontado, pero ya no cuenta.</summary>
-    public static ProjectAdvanceDto? Of(ProjectAdvanceFunds? funds, decimal? appliedHere, bool voided = false) =>
+    public static ProjectAdvanceDto? Of(ProjectAdvanceFunds? funds, ProjectAdvanceSplit? here, bool voided = false) =>
         funds is null
             ? null
             : new ProjectAdvanceDto(
                 funds.Received,
                 funds.ReceivedOn,
                 funds.Applied,
-                appliedHere,
-                funds.Received - funds.Applied - (voided ? 0m : appliedHere ?? 0m));
+                here?.Total,
+                here?.Taxable,
+                here?.Exempt,
+                funds.Received - funds.Applied - (voided ? 0m : here?.Total ?? 0m));
 }
 
 /// <summary>La empresa que factura. <c>ChargesVat</c> es el congelado en la cotización, o el de la empresa hoy en un proyecto en blanco.</summary>

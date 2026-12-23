@@ -77,7 +77,7 @@ public sealed class ProjectBillingComposer(ProjectChargeComposer chargeComposer,
                 ? new ProjectBillingAccountDto(stored.BankName, stored.AccountNumber, stored.Currency)
                 : null;
         var advance = ProjectAdvanceDto.Of(
-            ProjectChargeDraftReader.AdvanceFundsOf(plan, charges.Charges, exceptChargeId: null), appliedHere: null);
+            ProjectChargeDraftReader.AdvanceFundsOf(plan, charges.Charges, exceptChargeId: null), here: null);
         return Compose(
             plan, charges, BillingCutSchedule.Of(plan.CutDay, settings), today, settings?.Version ?? 0, company, account, quoted, advance);
     }
