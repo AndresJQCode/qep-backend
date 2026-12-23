@@ -1,13 +1,11 @@
-namespace Modules.Quotations.Application;
+namespace BuildingBlocks.Domain.Identification;
 
 /// <summary>
-/// Cómo se rotula el documento de la empresa emisora en el PDF. Quotations no referencia
-/// Companies, así que la tabla se indexa por el código de wire que llega por
-/// <see cref="IQuotationCompanyLookup"/>. Tiene que coincidir con <c>companyDocumentPrefix</c>
-/// del frontend (<c>qep-frontend/src/components/company-document-types.ts</c>): si cambias una,
-/// cambia la otra.
+/// Cómo se rotula un tipo de documento en los PDF (cotización, orden de compra, prefactura), indexado por el código de wire. Tiene que
+/// coincidir con <c>companyDocumentPrefix</c> del frontend (<c>qep-frontend/src/components/company-document-types.ts</c>): si cambias
+/// una, cambia la otra.
 /// </summary>
-public static class CompanyDocumentLabels
+public static class DocumentTypeLabels
 {
     /// <summary>Null es una empresa anterior al tipo: siempre fue NIT. Un código que no conoces
     /// se imprime tal cual, para no esconder un tipo nuevo detrás de un rótulo inventado.</summary>
