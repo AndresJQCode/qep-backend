@@ -1,13 +1,15 @@
+using BuildingBlocks.Application;
 using Modules.Identity.Application;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
+using Modules.Wholesale.Domain;
 
 namespace Bootstrapper.UnitTests;
 
 /// <summary>
 /// <c>POST /wholesale-invitations/{token}/session</c> con Google: la sesión se abre para el usuario que el subject ya tiene o,
-/// si no tiene ninguno, para el que se aprovisiona por el <b>correo verificado de Google</b> (spec 2026-11-19: el link ya no
-/// exige el correo invitado). Nunca se aprovisiona un usuario que después no se usa.
+/// si no tiene ninguno, para el que se aprovisiona por el <b>correo verificado de Google</b>. Spec 598: sólo si la cuenta es la
+/// del correo invitado, y se comprueba antes de vincular o aprovisionar. Nunca se aprovisiona un usuario que después no se usa.
 /// </summary>
 public sealed class WholesaleInvitationGoogleSessionTests
 {
@@ -17,25 +19,34 @@ public sealed class WholesaleInvitationGoogleSessionTests
     private readonly FakeIdentity _identity = new();
     private readonly FakeTenancyUnitOfWork _tenancy = new();
 
-    private WholesaleInvitationGoogleSession Session() => new(_tenancy, _identity, _identity);
+    private WholesaleInvitationGoogleSession Session() => new(_tenancy, _identity, _identity, _identity, _identity);
+
+    private static Distributor Invitation(string email = GoogleEmail) =>
+        Distributor.Invite(
+            Guid.CreateVersion7(), email, "Distribuciones Norte", "CO", "NIT", "900123456", "Ana Perez", PriceListId.New(),
+            Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), InvitationTokens.HashOf(InvitationTokens.Generate()), Guid.CreateVersion7(), null, null,
+            DateTimeOffset.UtcNow);
+
+    private Task<ProviderLinkOutcome> OpenAsync(Distributor invitation, string verifiedEmail = GoogleEmail) =>
+        Session().OpenAsync(invitation, verifiedEmail, Subject, TestContext.Current.CancellationToken);
 
     [Fact]
     public async Task ASubjectAlreadyLinkedUsesThatUserAndProvisionsNothing()
     {
         var existing = _identity.AddUser(GoogleEmail, Subject);
 
-        var outcome = await Session().OpenAsync(GoogleEmail, Subject, TestContext.Current.CancellationToken);
+        var outcome = await OpenAsync(Invitation());
 
         Assert.Equal(ProviderLinkOutcome.Linked(existing), outcome);
         Assert.Empty(_identity.Provisioned);
         Assert.Equal((1, 1, GoogleEmail), (_tenancy.Scopes, _tenancy.Commits, _tenancy.LockedEmail));
     }
 
-    // Spec 2026-11-19 §6: la invitación fue a otro correo; la cuenta es la de Google y su correo reemplaza al invitado al aceptar.
+    // El correo invitado sin usuario: se aprovisiona y se vincula, como antes.
     [Fact]
-    public async Task GoogleOpensTheSessionForTheVerifiedEmailEvenIfItIsNotTheInvitedOne()
+    public async Task TheInvitedEmailWithoutAUserIsProvisionedAndLinked()
     {
-        var outcome = await Session().OpenAsync(GoogleEmail, Subject, TestContext.Current.CancellationToken);
+        var outcome = await OpenAsync(Invitation());
 
         var provisioned = Assert.Single(_identity.Provisioned);
         Assert.Equal(ProviderLinkOutcome.Linked(provisioned), outcome);
@@ -44,24 +55,55 @@ public sealed class WholesaleInvitationGoogleSessionTests
         Assert.Equal((1, GoogleEmail), (_tenancy.Commits, _tenancy.LockedEmail));
     }
 
+    // Spec 598 D-4: un subject sin vincular con otro correo no vincula ni aprovisiona; tampoco si ese otro correo ya tiene usuario.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnUnlinkedSubjectWithAnotherEmailIs403AndNothingIsLinkedOrProvisioned(bool otherEmailHasAUser)
+    {
+        if (otherEmailHasAUser)
+        {
+            _identity.AddUser(GoogleEmail, subject: null);
+        }
+
+        var error = await Assert.ThrowsAsync<RequestForbiddenException>(() => OpenAsync(Invitation("invitada@distri.co")));
+
+        Assert.Equal("wholesale.invitation.email_mismatch", error.Code);
+        Assert.Empty(_identity.Provisioned);
+        Assert.Null(_identity.UserForSubject(Subject));
+        Assert.Equal(0, _tenancy.Commits);
+    }
+
     [Fact]
     public async Task AnEmailWithAUserAndANewSubjectLinksThatUserWithoutProvisioning()
     {
         var existing = _identity.AddUser(GoogleEmail, subject: null);
 
-        var outcome = await Session().OpenAsync(GoogleEmail, Subject, TestContext.Current.CancellationToken);
+        var outcome = await OpenAsync(Invitation());
 
         Assert.Equal(ProviderLinkOutcome.Linked(existing), outcome);
         Assert.Empty(_identity.Provisioned);
     }
 
-    // Antes era email_mismatch. Ahora el subject manda: la sesión es la de su cuenta, y nada se aprovisiona.
+    // Spec 598 D-4: manda el correo de la cuenta del subject, no el del token.
     [Fact]
-    public async Task ASubjectLinkedToAnAccountWithAnotherEmailOpensThatAccount()
+    public async Task ASubjectLinkedToAnAccountWithAnotherEmailIs403()
     {
-        var existing = _identity.AddUser("otra@distri.co", Subject);
+        _identity.AddUser("otra@distri.co", Subject);
 
-        var outcome = await Session().OpenAsync(GoogleEmail, Subject, TestContext.Current.CancellationToken);
+        var error = await Assert.ThrowsAsync<RequestForbiddenException>(() => OpenAsync(Invitation()));
+
+        Assert.Equal("wholesale.invitation.email_mismatch", error.Code);
+        Assert.Empty(_identity.Provisioned);
+        Assert.Equal(0, _tenancy.Commits);
+    }
+
+    [Fact]
+    public async Task ASubjectLinkedToTheInvitedAccountOpensItEvenIfGoogleReportsAnotherEmail()
+    {
+        var existing = _identity.AddUser(GoogleEmail, Subject);
+
+        var outcome = await OpenAsync(Invitation(), verifiedEmail: "cambiada@gmail.com");
 
         Assert.Equal(ProviderLinkOutcome.Linked(existing), outcome);
         Assert.Empty(_identity.Provisioned);
@@ -73,7 +115,7 @@ public sealed class WholesaleInvitationGoogleSessionTests
     {
         _identity.DenyWith = "email_invalid";
 
-        var outcome = await Session().OpenAsync(GoogleEmail, Subject, TestContext.Current.CancellationToken);
+        var outcome = await OpenAsync(Invitation());
 
         Assert.Equal(ProviderLinkOutcome.Denied("email_invalid"), outcome);
         Assert.Empty(_identity.Provisioned);
@@ -81,7 +123,7 @@ public sealed class WholesaleInvitationGoogleSessionTests
     }
 
     /// <summary>Las reglas de <c>ProviderLinkingService</c> e <c>IdentityProvisioningService</c> sobre un directorio en memoria.</summary>
-    private sealed class FakeIdentity : IIdentityProvisioning, IProviderLinking
+    private sealed class FakeIdentity : IIdentityProvisioning, IProviderLinking, IProviderIdentityResolver, IUserDirectory
     {
         private readonly Dictionary<Guid, string> _emails = [];
         private readonly Dictionary<string, Guid> _subjects = [];
@@ -105,6 +147,15 @@ public sealed class WholesaleInvitationGoogleSessionTests
         public string? EmailOf(Guid userId) => _emails.TryGetValue(userId, out var email) ? email : null;
 
         public Guid? UserForSubject(string subject) => _subjects.TryGetValue(subject, out var id) ? id : null;
+
+        public Task<Guid?> ResolveUserIdAsync(string provider, string subject, CancellationToken cancellationToken) =>
+            Task.FromResult(UserForSubject(subject));
+
+        public Task<string?> GetEmailAsync(Guid userId, CancellationToken cancellationToken) =>
+            Task.FromResult(EmailOf(userId));
+
+        public Task<Guid?> FindUserIdByEmailAsync(string email, CancellationToken cancellationToken) =>
+            Task.FromResult(FindByEmail(email));
 
         public Task<Guid> GetOrProvisionInvitedUserAsync(string email, CancellationToken cancellationToken)
         {

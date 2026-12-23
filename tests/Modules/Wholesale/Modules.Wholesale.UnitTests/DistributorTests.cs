@@ -304,6 +304,14 @@ public sealed class DistributorTests
         Assert.False(distributor.InvitedEmailMatches("  "));
     }
 
+    // Spec 598: InvitedEmailMatches decide un acceso, así que compara como Identity (recortar y minúsculas, carácter a
+    // carácter): la sigma final, y la mu griega frente al signo micro (U+03BC y U+00B5), son cuentas distintas allá.
+    [Theory]
+    [InlineData("nikosσ@x.com", "nikosς@x.com")]
+    [InlineData("\u03bc@x.com", "\u00b5@x.com")]
+    public void InvitedEmailMatchesRejectsALookalikeThatIdentityKeepsApart(string invited, string typed) =>
+        Assert.False(Invite(email: invited).InvitedEmailMatches(typed));
+
     [Fact]
     public void ChangeTermsWorksInAnyStateAndBumpsTheVersion()
     {
@@ -545,37 +553,6 @@ public sealed class DistributorTests
         Assert.Equal((version, updatedAt), (distributor.Version, distributor.UpdatedAt));
     }
 
-    // Spec 2026-11-19 §6: el correo que confirma el distribuidor reemplaza al del mayorista, normalizado igual que al invitar.
-    // El mismo correo con otras mayúsculas o espacios no es un cambio: no escribe nada.
-    [Fact]
-    public void ReplaceEmailNormalizesAndReportsTheChange()
-    {
-        var distributor = Invite();
-
-        var same = distributor.ReplaceEmail("  ANA@Distri.co ", Now.AddHours(1));
-
-        Assert.False(same);
-        Assert.Equal(("ana@distri.co", 1L, Now), (distributor.Email, distributor.Version, distributor.UpdatedAt));
-
-        var changed = distributor.ReplaceEmail(" Compras@Norte.CO ", Now.AddHours(2));
-
-        Assert.True(changed);
-        Assert.Equal(("compras@norte.co", 2L, Now.AddHours(2)), (distributor.Email, distributor.Version, distributor.UpdatedAt));
-    }
-
-    [Fact]
-    public void ReplaceEmailOnAnAcceptedDistributorIsRejected()
-    {
-        var active = Active();
-        var blocked = Blocked();
-
-        var error = Assert.Throws<WholesaleDomainException>(() => active.ReplaceEmail("otra@distri.co", Now.AddHours(3)));
-        Assert.Throws<WholesaleDomainException>(() => blocked.ReplaceEmail("otra@distri.co", Now.AddHours(3)));
-
-        Assert.Equal("wholesale.distributor.invalid_transition", error.Code);
-        Assert.Equal(("ana@distri.co", "ana@distri.co"), (active.Email, blocked.Email));
-    }
-
     // Spec 2026-11-19 §1: «Copiar» rota token y vigencia (72 h desde ahora), aunque la invitación ya haya vencido, y no toca
     // el aviso por WhatsApp: no reenvía nada.
     [Fact]
@@ -708,22 +685,6 @@ public sealed class DistributorTests
     [Fact]
     public void ProvesInvitedMailboxAcceptsTheInvitedEmailInUpperCase() =>
         Assert.True(Invite(email: "mike@x.com", emailProofHash: Proof1).ProvesInvitedMailbox(Proof1, " MIKE@X.COM "));
-
-    // El reemplazo del correo al aceptar anula la prueba igual que la edición: la prueba es del buzón anterior.
-    [Fact]
-    public void ReplaceEmailVoidsTheEmailProofOnlyWhenTheEmailChanges()
-    {
-        var distributor = Invite(emailProofHash: Proof1);
-
-        distributor.ReplaceEmail(" Ana@Distri.CO ", Now.AddHours(1));
-
-        Assert.Equal(Proof1, distributor.Invitation.EmailProofHash);
-
-        distributor.ReplaceEmail("otra@distri.co", Now.AddHours(2));
-
-        Assert.Null(distributor.Invitation.EmailProofHash);
-        Assert.Equal(Hash1, distributor.Invitation.TokenHash);
-    }
 
     // Decisión del owner 2026-11-24: los datos de la invitación se editan mientras está invitado. Recorta como Invite y, igual
     // que ChangeNoticeTarget, no sube Version: lo hace ChangeTerms, que corre en el mismo PUT.

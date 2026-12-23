@@ -95,7 +95,7 @@ internal sealed class DistributorWorld
     public RotateInvitationLinkHandler RotateHandler() => new(Context, Clock, Distributors, UnitOfWork, Audit, Links, Composer());
 
     public UpdateDistributorHandler UpdateHandler() => new(
-        Context, Clock, PriceLists, Distributors, Members, Companies, Cities, Tenancy, Phones, WhatsApp, UnitOfWork, Audit,
+        Context, Clock, PriceLists, Distributors, Members, Companies, Cities, Tenancy, Tenancy, Phones, WhatsApp, UnitOfWork, Audit,
         Composer(), BillingCompanyEmail, new UpdateDistributorValidator());
 
     public TransitionDistributorHandler TransitionHandler() =>
@@ -136,11 +136,12 @@ internal sealed class DistributorWorld
         Guid? cityId = null,
         string? cityName = null,
         string? address = null,
-        string? emailProofHash = null)
+        string? emailProofHash = null,
+        string email = "ana@distri.co")
     {
         var distributor = Distributor.Invite(
             Tenant,
-            "ana@distri.co",
+            email,
             "Distribuciones " + identification,
             country,
             identificationType,
