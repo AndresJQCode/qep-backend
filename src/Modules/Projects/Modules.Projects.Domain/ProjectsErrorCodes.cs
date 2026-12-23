@@ -94,5 +94,14 @@ public static class ProjectsErrorCodes
     /// (la carrera con el borrado de la empresa).</summary>
     public const string BillingCompanyInvalid = "projects.billing.company_invalid";
 
+    /// <summary>422: en un proyecto con cotización la empresa y la cuenta son las de la cotización (tarjeta 650).</summary>
+    public const string BillingFromQuotation = "projects.billing.from_quotation";
+
+    /// <summary>422: la operación es de los proyectos por lo ejecutado y éste es por cotización.</summary>
+    public const string ChargeModeInvalid = "projects.charge.mode_invalid";
+
+    /// <summary>422: falta la empresa que factura, o se quiso quitar la que ya estaba elegida.</summary>
+    public const string ChargeCompanyRequired = "projects.charge.company_required";
+
     public const string ValidationFailed = "validation.failed";
 }

@@ -144,6 +144,23 @@ public sealed class ProjectUnbilledTimeHandlerTests
     }
 
     [Fact]
+    public async Task AChangedCutMovesOverdueOnlyFromTheNextCut()
+    {
+        // Sin día acordado el corte es el último del mes; hoy (22 de diciembre) se cambia al 10. El 10 de diciembre ya pasó pero nunca hubo
+        // corte: sólo lo anterior al 30 de noviembre está vencido.
+        var project = StoredProject("Mantenimiento");
+        Team(project, (Walter, Developer), (Lina, Developer));
+        _settings.Stored.Single().ChangeBilling(new ProjectBillingChange(10, null, null), null, Today, Now);
+        Logged(project, Walter, 60, new DateOnly(2026, 12, 5));
+        Logged(project, Lina, 45, new DateOnly(2026, 11, 30));
+
+        var view = await Handler(Billing).HandleAsync(Query(), CancellationToken.None);
+
+        Assert.False(view.Items.Single(row => row.MemberId == Walter).Overdue);
+        Assert.True(view.Items.Single(row => row.MemberId == Lina).Overdue);
+    }
+
+    [Fact]
     public async Task TheQueriesAreConstantAndNeverOnePerRowOrPerProject()
     {
         var first = StoredProject("Alfa");
@@ -161,7 +178,7 @@ public sealed class ProjectUnbilledTimeHandlerTests
         Assert.Equal(2, view.Items.Count);
         Assert.Single(_plans.ManyCalls);
         Assert.Equal(1, _roles.ListCalls);
-        Assert.Equal(1, _settings.ListTeamsCalls);
+        Assert.Equal(1, _settings.ListCalls);
         Assert.Equal(1, _entries.UnbilledGroupCalls);
         Assert.Equal(1, _entries.UnbilledOldestCalls);
         Assert.Equal(1, _entries.UnbilledMemberCalls);

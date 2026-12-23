@@ -23,9 +23,8 @@ public sealed class ProjectMemberRatesLoader(
         var plan = await planReader.ReadAsync(tenantId, project, cancellationToken);
         var allRoles = await roles.ListAsync(tenantId, cancellationToken);
         var stored = await settings.FindAsync(tenantId, project.Id, cancellationToken);
-        var team = (stored?.Team ?? []).ToDictionary(member => member.MemberId, member => member.RoleId);
         var tenantCurrency = await defaultCurrency.GetAsync(tenantId, cancellationToken);
-        return Assemble(plan, allRoles, team, tenantCurrency);
+        return Assemble(plan, allRoles, stored, tenantCurrency);
     }
 
     /// <summary>Las tarifas de varios proyectos con una consulta de planes, una de roles, una de equipos y una de moneda (tarjeta 648): quien valora las
@@ -42,30 +41,28 @@ public sealed class ProjectMemberRatesLoader(
 
         var plansOf = await planReader.ReadManyAsync(tenantId, projects, cancellationToken);
         var allRoles = await roles.ListAsync(tenantId, cancellationToken);
-        var teams = await settings.ListTeamsAsync(tenantId, [.. projects.Select(project => project.Id)], cancellationToken);
+        var stored = await settings.ListAsync(tenantId, [.. projects.Select(project => project.Id)], cancellationToken);
         var tenantCurrency = await defaultCurrency.GetAsync(tenantId, cancellationToken);
         // Un proyecto sin plan (dato roto) no está en plansOf: queda fuera y los demás se cargan.
         return projects.Where(project => plansOf.ContainsKey(project.Id)).ToDictionary(
             project => project.Id,
-            project => Assemble(
-                plansOf[project.Id],
-                allRoles,
-                teams.GetValueOrDefault(project.Id) ?? new Dictionary<Guid, Guid>(),
-                tenantCurrency));
+            project => Assemble(plansOf[project.Id], allRoles, stored.GetValueOrDefault(project.Id), tenantCurrency));
     }
 
     private static LoadedProjectRates Assemble(
-        ProjectsBillingPlan plan, IReadOnlyList<ProjectRole> allRoles, IReadOnlyDictionary<Guid, Guid> team, string tenantCurrency)
+        ProjectsBillingPlan plan, IReadOnlyList<ProjectRole> allRoles, ProjectBillingSettings? settings, string tenantCurrency)
     {
+        var team = (settings?.Team ?? []).ToDictionary(member => member.MemberId, member => member.RoleId);
         var card = new ProjectRateCard(
             allRoles, plan.RoleRates.ToDictionary(rate => rate.RoleId, rate => rate.HourlyRate), plan.Currency, tenantCurrency);
-        return new LoadedProjectRates(new ProjectMemberRates(card, team), plan.Currency, plan.BillingMode, plan.CutDay);
+        return new LoadedProjectRates(
+            new ProjectMemberRates(card, team), plan.Currency, plan.BillingMode, BillingCutSchedule.Of(plan.CutDay, settings));
     }
 }
 
 /// <summary>Las tarifas de un proyecto, su moneda (la del plan: la de la cotización, o la de la empresa si es un proyecto en blanco), su forma de cobro
-/// y su día de corte (<c>null</c> es el último día del mes).</summary>
-public sealed record LoadedProjectRates(ProjectMemberRates Rates, string Currency, ProjectBillingMode BillingMode, int? CutDay);
+/// y su corte vigente (<see cref="BillingCutSchedule"/>).</summary>
+public sealed record LoadedProjectRates(ProjectMemberRates Rates, string Currency, ProjectBillingMode BillingMode, BillingCutSchedule Cut);
 
 /// <summary>Los filtros del listado de horas de un proyecto, ya interpretados. Todos opcionales; <c>From</c> y <c>To</c> son inclusivos.</summary>
 public sealed record ProjectTimeEntryFilter(DateOnly? From, DateOnly? To, Guid? MemberId, TimeEntryState? State);

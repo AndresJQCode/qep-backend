@@ -206,7 +206,7 @@ public sealed class ListUnbilledTimeHandler(
                     project.Name,
                     loaded[project.Id].Rates,
                     loaded[project.Id].Currency,
-                    BillingCut.LastBefore(today, loaded[project.Id].CutDay)));
+                    loaded[project.Id].Cut.LastBefore(today)));
         if (executed.Count == 0)
         {
             return UnbilledTimeComposer.Compose([], null, executed, [], new Dictionary<Guid, string>());

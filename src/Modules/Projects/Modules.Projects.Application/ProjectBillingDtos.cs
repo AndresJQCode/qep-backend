@@ -8,11 +8,14 @@ namespace Modules.Projects.Application;
 /// <c>Currency</c> es la de la cotización, o la de la empresa en un proyecto en blanco. <c>CutDay</c> (1 a 28) es el que acordó
 /// la cotización (tarjeta 648), y <c>null</c> significa «último día del mes». <c>NextCutOn</c> sólo existe en <c>Executed</c> (el próximo corte con
 /// ese día, desde hoy en la zona de la empresa; hoy mismo si hoy es el día de corte); en <c>Fixed</c> no hay corte y es <c>null</c>. La vista de
-/// horas sin cobrar usa el mismo día: si no, las dos pantallas darían cortes distintos.
+/// horas sin cobrar usa el mismo día: si no, las dos pantallas darían cortes distintos. Desde la tarjeta 650 el corte es el vigente (el cambiado
+/// en <c>PUT …/billing/settings</c>, o el de la cotización) y viajan <c>BillingCompany</c> y <c>BillingAccount</c>: sin ellos el formulario no
+/// puede mostrar lo guardado.
 /// <c>Milestones</c>, <c>Charges</c> y <c>AllowedActions</c> viajan completas, también vacías. <c>Charges</c> trae todos los cobros del
 /// proyecto, también los anulados, del más nuevo al más viejo: lo anulado es historial, con su motivo. <c>AllowedActions</c> (<c>ChargeMilestone</c>,
 /// <c>VoidMilestone</c>, <c>ChargeSupport</c>) es lo que se puede hacer con lo que nadie ha tocado todavía (<c>ChargeId</c> en <c>null</c>), y
-/// sale vacía si no queda nada así; las acciones de un cobro viajan en el cobro. <c>Version</c> es la de los ajustes de cobro del proyecto: 0
+/// sale vacía si no queda nada así; en un proyecto por lo ejecutado suma <c>EditBillingSettings</c>, <c>ChooseBillingCompany</c> (en blanco) y
+/// <c>CreateChargeDraft</c> (sin borrador abierto) (tarjeta 650). Las acciones de un cobro viajan en el cobro. <c>Version</c> es la de los ajustes de cobro del proyecto: 0
 /// mientras no tengan fila (convención <c>IfMatchZero</c>) y la que sube cada vez que se guarda el equipo (<c>PUT …/team</c>, que la pide en el
 /// <c>If-Match</c> y la devuelve igual en su cuerpo); no es la versión del tablero ni la de un cobro (esa va en cada cobro), para que cobrar no
 /// choque con mover historias.
@@ -22,12 +25,20 @@ public sealed record ProjectBillingDto(
     string Currency,
     int? CutDay,
     DateOnly? NextCutOn,
+    ProjectBillingCompanyDto? BillingCompany,
+    ProjectBillingAccountDto? BillingAccount,
     IReadOnlyList<ProjectBillingMilestoneDto> Milestones,
     ProjectBillingSupportDto? Support,
     IReadOnlyList<ProjectChargeDto> Charges,
     ProjectBillingTotalsDto Totals,
     IReadOnlyList<string> AllowedActions,
     long Version);
+
+/// <summary>La empresa que factura. <c>ChargesVat</c> es el congelado en la cotización, o el de la empresa hoy en un proyecto en blanco.</summary>
+public sealed record ProjectBillingCompanyDto(Guid Id, string Name, bool ChargesVat);
+
+/// <summary>La cuenta de cobro, con los mismos nombres del cuerpo que la escribe: una cuenta de empresa no tiene id.</summary>
+public sealed record ProjectBillingAccountDto(string BankName, string AccountNumber, string Currency);
 
 /// <summary>
 /// Los montos de lo que se cobra del plan (un hito o el soporte), congelados al aprobar la cotización: no se recalculan aunque el precio guardado

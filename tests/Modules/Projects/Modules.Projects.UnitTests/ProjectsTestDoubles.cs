@@ -761,18 +761,16 @@ internal sealed class FakeProjectBillingSettingsRepository : IProjectBillingSett
         Task.FromResult(
             Stored.FirstOrDefault(settings => settings.TenantId == tenantId && settings.ProjectId == projectId)?.Version ?? 0L);
 
-    public int ListTeamsCalls { get; private set; }
+    public int ListCalls { get; private set; }
 
-    public Task<IReadOnlyDictionary<Guid, IReadOnlyDictionary<Guid, Guid>>> ListTeamsAsync(
+    public Task<IReadOnlyDictionary<Guid, ProjectBillingSettings>> ListAsync(
         Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken)
     {
-        ListTeamsCalls++;
-        IReadOnlyDictionary<Guid, IReadOnlyDictionary<Guid, Guid>> teams = Stored
+        ListCalls++;
+        IReadOnlyDictionary<Guid, ProjectBillingSettings> found = Stored
             .Where(settings => settings.TenantId == tenantId && projectIds.Contains(settings.ProjectId))
-            .ToDictionary(
-                settings => settings.ProjectId,
-                settings => (IReadOnlyDictionary<Guid, Guid>)settings.Team.ToDictionary(member => member.MemberId, member => member.RoleId));
-        return Task.FromResult(teams);
+            .ToDictionary(settings => settings.ProjectId);
+        return Task.FromResult(found);
     }
 
     public void Add(ProjectBillingSettings settings)
@@ -798,6 +796,15 @@ internal static class TestAdvanceReader
             charges ?? new FakeProjectChargeRepository(),
             waivers ?? new FakeProjectAdvanceWaiverRepository());
     }
+}
+
+/// <summary>Las empresas vistas desde Proyectos: es el borde hacia Companies (el adaptador real se prueba contra Postgres).</summary>
+internal sealed class FakeProjectsCompanyLookup : IProjectsCompanyLookup
+{
+    public Dictionary<Guid, ProjectsCompanyFacts> Stored { get; } = [];
+
+    public Task<ProjectsCompanyFacts?> FindAsync(Guid tenantId, Guid companyId, CancellationToken cancellationToken) =>
+        Task.FromResult(Stored.GetValueOrDefault(companyId));
 }
 
 /// <summary>La moneda por defecto de la empresa, fija por prueba.</summary>

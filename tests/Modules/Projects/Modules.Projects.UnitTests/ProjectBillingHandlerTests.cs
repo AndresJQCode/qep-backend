@@ -26,7 +26,7 @@ public sealed class ProjectBillingHandlerTests
         _projects,
         _settings,
         new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP")),
-        new ProjectChargeComposer(_charges, _members),
+        new ProjectBillingComposer(new ProjectChargeComposer(_charges, _members), new FakeProjectsCompanyLookup()),
         new FakeTenantClock(now ?? new DateTimeOffset(2026, 12, 22, 15, 0, 0, TimeSpan.Zero)));
 
     private Project BlankProject()
@@ -54,7 +54,7 @@ public sealed class ProjectBillingHandlerTests
         Assert.Equal(0m, billing.Totals.Paid);
         Assert.Equal(0m, billing.Totals.Pending);
         Assert.Null(billing.CutDay);
-        Assert.Empty(billing.AllowedActions);
+        Assert.Equal(["EditBillingSettings", "ChooseBillingCompany", "CreateChargeDraft"], billing.AllowedActions);
         Assert.Equal(0, billing.Version);
     }
 
@@ -271,7 +271,7 @@ public sealed class ProjectBillingHandlerTests
         Assert.Equal(2000000m, billing.Totals.Pending);
         Assert.Equal(new DateOnly(2026, 12, 31), billing.NextCutOn);
         // Sin soporte, no se ofrece marcarlo.
-        Assert.Equal(["ChargeMilestone", "VoidMilestone"], billing.AllowedActions);
+        Assert.Equal(["ChargeMilestone", "VoidMilestone", "EditBillingSettings", "CreateChargeDraft"], billing.AllowedActions);
     }
 
     // Spec 2026-12-22 (tarjeta 633), paso 7: el plan con cobros. Los mismos montos congelados de la siembra de la 631.

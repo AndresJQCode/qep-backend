@@ -13,14 +13,15 @@ public enum ProjectBillingAction
     ChargeMilestone,
     VoidMilestone,
     ChargeSupport,
+    EditBillingSettings,
+    ChooseBillingCompany,
+    CreateChargeDraft,
 }
 
 /// <summary>
 /// El plan de cobro de un proyecto (spec 2026-12-22, tarjetas 631 y 633). Pide <c>projects.billing.manage</c>, no <c>projects.manage</c>: es
-/// dinero. El plan sale de <see cref="ProjectBillingPlanReader"/> (en blanco o congelado, nunca recalculado) y los cobros de
-/// <see cref="ProjectChargeComposer"/>. <c>ChargeId</c> de un hito o del soporte es su cobro más reciente, también si está anulado (D-1):
-/// <c>null</c> sólo para lo que nadie ha tocado, y eso es lo único que cuenta como «por cobrar». <c>Version</c> es la de los ajustes de cobro
-/// (<see cref="IProjectBillingSettingsRepository"/>; 0 sin fila), la misma que lleva <c>GET …/team</c> (tarjeta 645).
+/// dinero. El plan sale de <see cref="ProjectBillingPlanReader"/> (en blanco o congelado, nunca recalculado) y la respuesta la arma
+/// <see cref="ProjectBillingComposer"/>, la misma del <c>PUT …/billing/settings</c>.
 /// </summary>
 public sealed class GetProjectBillingHandler(
     IExecutionContext executionContext,
@@ -28,7 +29,7 @@ public sealed class GetProjectBillingHandler(
     IProjectRepository projects,
     IProjectBillingSettingsRepository settings,
     ProjectBillingPlanReader planReader,
-    ProjectChargeComposer chargeComposer,
+    ProjectBillingComposer composer,
     ITenantClock clock)
     : IQueryHandler<GetProjectBillingQuery, ProjectBillingDto>
 {
@@ -42,13 +43,56 @@ public sealed class GetProjectBillingHandler(
 
         var calendar = await clock.GetAsync(query.TenantId, cancellationToken);
         var plan = await planReader.ReadAsync(query.TenantId, project, cancellationToken);
-        var charges = await chargeComposer.LoadAsync(query.TenantId, project.Id, cancellationToken);
-        var version = await settings.FindVersionAsync(query.TenantId, project.Id, cancellationToken);
-        return Compose(plan, charges, calendar.Today, version);
+        var stored = await settings.FindAsync(query.TenantId, project.Id, cancellationToken);
+        return await composer.ComposeAsync(query.TenantId, project, plan, stored, calendar.Today, cancellationToken);
+    }
+}
+
+/// <summary>
+/// Arma el plan de cobro, un solo sitio para el <c>GET</c> y el <c>PUT …/billing/settings</c>. <c>ChargeId</c> de un hito o del soporte es su
+/// cobro más reciente, también si está anulado (D-1): <c>null</c> sólo para lo que nadie ha tocado, y eso es lo único que cuenta como «por
+/// cobrar». <c>Version</c> es la de los ajustes de cobro (0 sin fila), la misma que lleva <c>GET …/team</c> (tarjeta 645). El corte es el vigente
+/// (<see cref="BillingCutSchedule"/>). La empresa que factura es la congelada en la cotización o, en un proyecto en blanco, la de los ajustes.
+/// </summary>
+public sealed class ProjectBillingComposer(ProjectChargeComposer chargeComposer, IProjectsCompanyLookup companies)
+{
+    public async Task<ProjectBillingDto> ComposeAsync(
+        Guid tenantId,
+        Project project,
+        ProjectsBillingPlan plan,
+        ProjectBillingSettings? settings,
+        DateOnly today,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        ArgumentNullException.ThrowIfNull(plan);
+        var charges = await chargeComposer.LoadAsync(tenantId, project.Id, cancellationToken);
+        var quoted = project.QuotationId is not null;
+        var companyId = quoted ? plan.Issuer?.CompanyId : settings?.BillingCompanyId;
+        var facts = companyId is { } id ? await companies.FindAsync(tenantId, id, cancellationToken) : null;
+        var company = facts is null
+            ? null
+            : new ProjectBillingCompanyDto(facts.Id, facts.Name, quoted ? plan.Issuer!.ChargesVat : facts.ChargesVat);
+        var account = quoted
+            ? plan.Issuer is { BankName: { } bank, AccountNumber: { } number } issuer
+                ? new ProjectBillingAccountDto(bank, number, issuer.AccountCurrency)
+                : null
+            : settings?.BillingAccount is { } stored
+                ? new ProjectBillingAccountDto(stored.BankName, stored.AccountNumber, stored.Currency)
+                : null;
+        return Compose(plan, charges, BillingCutSchedule.Of(plan.CutDay, settings), today, settings?.Version ?? 0, company, account, quoted);
     }
 
     // Nada acá calcula un monto de la cotización: sólo suma lo congelado para los totales; el total de cada hito y del soporte (base + IVA) lo arma ProjectBillingAmountsDto.
-    private static ProjectBillingDto Compose(ProjectsBillingPlan plan, ProjectChargeSet charges, DateOnly today, long version)
+    private static ProjectBillingDto Compose(
+        ProjectsBillingPlan plan,
+        ProjectChargeSet charges,
+        BillingCutSchedule cut,
+        DateOnly today,
+        long version,
+        ProjectBillingCompanyDto? company,
+        ProjectBillingAccountDto? account,
+        bool quoted)
     {
         var mode = plan.BillingMode;
         var support = plan.Support;
@@ -80,11 +124,27 @@ public sealed class GetProjectBillingHandler(
             actions.Add(nameof(ProjectBillingAction.ChargeSupport));
         }
 
+        if (mode == ProjectBillingMode.Executed)
+        {
+            actions.Add(nameof(ProjectBillingAction.EditBillingSettings));
+            if (!quoted)
+            {
+                actions.Add(nameof(ProjectBillingAction.ChooseBillingCompany));
+            }
+
+            if (!charges.Charges.Any(charge => charge.IsOpenDraft))
+            {
+                actions.Add(nameof(ProjectBillingAction.CreateChargeDraft));
+            }
+        }
+
         return new ProjectBillingDto(
             mode.ToString(),
             plan.Currency,
-            plan.CutDay,
-            mode == ProjectBillingMode.Executed ? BillingCut.NextOn(today, plan.CutDay) : null,
+            cut.CutDay,
+            mode == ProjectBillingMode.Executed ? cut.NextOn(today) : null,
+            company,
+            account,
             milestoneDtos,
             supportDto,
             charges.Dtos,

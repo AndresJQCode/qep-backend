@@ -447,12 +447,26 @@ public interface IProjectBillingSettingsRepository
     /// fila.</summary>
     Task<long> FindVersionAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
 
-    /// <summary>Una sola consulta (tarjeta 648): el equipo de varios proyectos como proyecto → persona → rol, sin seguimiento. Un proyecto sin fila de
-    /// ajustes no viene en el diccionario.</summary>
-    Task<IReadOnlyDictionary<Guid, IReadOnlyDictionary<Guid, Guid>>> ListTeamsAsync(
+    /// <summary>Una sola consulta (tarjetas 648 y 650): los ajustes de varios proyectos, con su equipo y sin seguimiento. Un proyecto sin fila no
+    /// viene en el diccionario.</summary>
+    Task<IReadOnlyDictionary<Guid, ProjectBillingSettings>> ListAsync(
         Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken);
 
     void Add(ProjectBillingSettings settings);
+}
+
+/// <summary>Una cuenta de cobro de una empresa, tal como la empresa la tiene.</summary>
+public sealed record ProjectsCompanyAccount(string BankName, string AccountNumber, string Currency);
+
+/// <summary>Lo que Proyectos lee de una Empresa (tarjeta 650): el nombre, el país, si cobra IVA, si está activa y sus cuentas.</summary>
+public sealed record ProjectsCompanyFacts(
+    Guid Id, string Name, string Country, bool ChargesVat, bool IsActive, IReadOnlyList<ProjectsCompanyAccount> BankAccounts);
+
+/// <summary>Las empresas vistas desde Proyectos. El adaptador vive en Bootstrapper (Projects no referencia Companies) y no decide nada.</summary>
+public interface IProjectsCompanyLookup
+{
+    /// <summary><c>null</c> si no existe en el tenant.</summary>
+    Task<ProjectsCompanyFacts?> FindAsync(Guid tenantId, Guid companyId, CancellationToken cancellationToken);
 }
 
 /// <summary>El consecutivo del cobro, por empresa. Copia de <c>IPurchaseOrderNumberGenerator</c>.</summary>

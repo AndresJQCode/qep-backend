@@ -99,6 +99,17 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        // Spec 2026-12-23 (tarjeta 650): día de corte, empresa que factura y cuenta. If-Match con la versión de los ajustes (la de GET …/billing).
+        group.MapPut("/{id:guid}/billing/settings", UpdateBillingSettingsAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Accepts<UpdateProjectBillingSettingsRequest>("application/json")
+            .Produces<ProjectBillingDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
         // Spec 2026-12-22 (tarjeta 645): el equipo del proyecto con el rol de cada persona. Leerlo pide projects.read (la tarifa sólo viaja con
         // projects.billing.manage, lo decide el compositor); guardarlo es dinero y pide projects.billing.manage. Reemplaza la lista entera, con el
         // If-Match de la versión de los ajustes de cobro (la de GET …/billing, 0 si no tienen fila) y no la del tablero.
@@ -539,6 +550,23 @@ public static class ProjectsEndpoints
     private static async Task<IResult> GetBillingAsync(
         Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(new GetProjectBillingQuery(tenantId, id), cancellationToken));
+
+    /// <summary>Reemplaza el día de corte, la empresa y la cuenta y devuelve el plan de cobro con 200. El <c>If-Match</c> es la versión de los
+    /// ajustes (el 0 vale: sin fila), la misma del equipo.</summary>
+    private static async Task<IResult> UpdateBillingSettingsAsync(
+        Guid tenantId,
+        Guid id,
+        UpdateProjectBillingSettingsRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new UpdateProjectBillingSettingsCommand(
+                tenantId,
+                id,
+                IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Accepted, TeamIfMatchRequired),
+                request),
+            cancellationToken));
 
     private static async Task<IResult> GetTeamAsync(
         Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
