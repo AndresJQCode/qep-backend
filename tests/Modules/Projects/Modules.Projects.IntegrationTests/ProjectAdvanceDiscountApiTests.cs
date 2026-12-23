@@ -133,4 +133,95 @@ public sealed class ProjectAdvanceDiscountApiTests
         Assert.Equal((2_000_000m, "2026-12-21", 0m, 480_000m, 1_520_000m), AdvanceOf(detail));
         Assert.Equal(0m, Money(detail.GetProperty("charge"), "total"));
     }
+
+    private static async Task<JsonElement> ConfirmAsync(HttpClient client, Guid project, Guid charge, long version = 1)
+    {
+        using var response = await SendAsync(
+            client, HttpMethod.Post, $"{ChargeUrl(project, charge)}/confirm", ifMatch: IfMatch(version));
+        return await JsonOfAsync(response);
+    }
+
+    [Fact]
+    public async Task TheAdvanceRunsOutAcrossCharges()
+    {
+        var (database, factory) = await OpenWithClockAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var quoted = await OpenQuotedAsync(factory);
+        using var ___ = quoted.Setup;
+        await LogThreeAsync(factory, quoted);
+        using var client = CreateBillingClient(factory);
+        await PaidAdvanceAsync(client, quoted.Project);
+        var first = await DraftIdAsync(client, quoted.Project);
+
+        var covered = await ConfirmAsync(client, quoted.Project, first);
+        await InvoiceAsync(client, quoted.Project, first, 2);
+        await PayAsync(client, quoted.Project, first, 3);
+        await SeedEntryAsync(factory, quoted.Project, quoted.Map, quoted.Lina, "2026-12-09", 1_320);
+        await SeedEntryAsync(factory, quoted.Project, quoted.Map, quoted.Lina, "2026-12-10", 1_320);
+        await SeedEntryAsync(factory, quoted.Project, quoted.Map, quoted.Lina, "2026-12-11", 1_320);
+        var second = await DraftIdAsync(client, quoted.Project);
+        var rest = await ChargeAsync(client, quoted.Project, second);
+        await ConfirmAsync(client, quoted.Project, second);
+        await SeedEntryAsync(factory, quoted.Project, quoted.Map, quoted.Lina, "2026-12-14", 60);
+        var third = await ChargeAsync(client, quoted.Project, await DraftIdAsync(client, quoted.Project));
+
+        Assert.Equal((2_000_000m, "2026-12-21", 0m, 254_166.67m, 1_745_833.33m), AdvanceOf(covered));
+        Assert.Equal("Confirmed", covered.GetProperty("charge").GetProperty("status").GetString());
+        Assert.Equal((0m, 0m, 0m, 0m, 0m), AmountsOf(covered.GetProperty("charge")));
+        Assert.Equal((2_000_000m, "2026-12-21", 254_166.67m, 1_745_833.33m, 0m), AdvanceOf(rest));
+        Assert.Equal(3_534_166.67m, Money(rest.GetProperty("charge"), "base"));
+        Assert.Equal((2_000_000m, "2026-12-21", 2_000_000m, 0m, 0m), AdvanceOf(third));
+        Assert.Equal(80_000m, Money(third.GetProperty("charge"), "base"));
+    }
+
+    [Fact]
+    public async Task TheTotalsCountTheAdvanceOnce()
+    {
+        var (database, factory) = await OpenWithClockAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var quoted = await OpenQuotedAsync(factory);
+        using var ___ = quoted.Setup;
+        await LogBigHoursAsync(factory, quoted);
+        using var client = CreateBillingClient(factory);
+        await PaidAdvanceAsync(client, quoted.Project);
+        var id = await DraftIdAsync(client, quoted.Project);
+
+        await ConfirmAsync(client, quoted.Project, id);
+        var billing = await BillingOfAsync(client, quoted.Project);
+        var detail = await ChargeAsync(client, quoted.Project, id);
+
+        Assert.Equal(5_760_000m, Money(billing.GetProperty("totals"), "charged"));
+        Assert.Equal(2_000_000m, Money(billing.GetProperty("totals"), "paid"));
+        Assert.Equal((2_000_000m, "2026-12-21", 2_000_000m, null, 0m), AdvanceOf(billing));
+        Assert.Equal((2_000_000m, "2026-12-21", 0m, 2_000_000m, 0m), AdvanceOf(detail));
+        var taxed = detail.GetProperty("taxes").EnumerateArray().Single(tax => tax.GetProperty("taxPercentage").GetInt32() == 19);
+        Assert.Equal((313_333.33m, 59_533.33m), (Money(taxed, "base"), Money(taxed, "taxAmount")));
+    }
+
+    [Fact]
+    public async Task AnAdvancePaidAfterConfirmingGoesToTheNextCharge()
+    {
+        var (database, factory) = await OpenWithClockAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var quoted = await OpenQuotedAsync(factory);
+        using var ___ = quoted.Setup;
+        await LogThreeAsync(factory, quoted);
+        using var client = CreateBillingClient(factory);
+        var advance = await InvoicedAdvanceAsync(client, quoted.Project);
+        var first = await DraftIdAsync(client, quoted.Project);
+        var confirmed = await ConfirmAsync(client, quoted.Project, first);
+
+        await PayAsync(client, quoted.Project, advance, 2);
+        var after = await ChargeAsync(client, quoted.Project, first);
+        await SeedEntryAsync(factory, quoted.Project, quoted.Map, quoted.Lina, "2026-12-14", 60);
+        var next = await ChargeAsync(client, quoted.Project, await DraftIdAsync(client, quoted.Project));
+
+        Assert.Equal(AmountsOf(confirmed.GetProperty("charge")), AmountsOf(after.GetProperty("charge")));
+        Assert.Equal(254_166.67m, Money(after.GetProperty("charge"), "base"));
+        Assert.Equal((2_000_000m, "2026-12-21", 0m, 0m, 2_000_000m), AdvanceOf(after));
+        Assert.Equal((2_000_000m, "2026-12-21", 0m, 80_000m, 1_920_000m), AdvanceOf(next));
+    }
 }

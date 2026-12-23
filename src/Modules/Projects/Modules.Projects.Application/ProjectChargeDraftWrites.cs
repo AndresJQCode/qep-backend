@@ -51,7 +51,8 @@ public sealed class ProjectChargeDraftWriter(
 {
     private static readonly string[] LinesFields = ["excludedEntryIds"];
 
-    private static readonly string[] ConfirmedFields = ["status", "amounts", "billingCompany", "phases", "excludedEntryIds"];
+    private static readonly string[] ConfirmedFields =
+        ["status", "amounts", "billingCompany", "phases", "excludedEntryIds", "advanceApplied", "advanceChargeId"];
 
     private static readonly string[] DeletedFields = ["number", "status"];
 
@@ -81,7 +82,8 @@ public sealed class ProjectChargeDraftWriter(
     }
 
     /// <summary>Confirma el borrador: congela lo que vale ahora, calculado con las mismas horas rastreadas cuya <c>Version</c> sube. Las incluidas
-    /// se sostienen; las desmarcadas y las no valorables se sueltan para el siguiente borrador. Todo va en un solo guardado.</summary>
+    /// se sostienen; las desmarcadas y las no valorables se sueltan para el siguiente borrador. Si descuenta del anticipo, su cobro sube de
+    /// <c>Version</c> (tarjeta 655): quitarle el pago a la vez da 412 a quien pierda. Todo va en un solo guardado.</summary>
     internal async Task ConfirmAsync(ProjectChargeReference reference, CancellationToken cancellationToken)
     {
         var (tenantId, project, _, _) = reference;
@@ -92,6 +94,16 @@ public sealed class ProjectChargeDraftWriter(
         var company = view.Company ?? throw ProjectWriteRules.ChargeCompanyRequired();
 
         var now = clock.UtcNow;
+        if (view.Draft.AdvanceApplied > 0m)
+        {
+            // Con la versión de la foto con que se calculó: si el anticipo cambió desde entonces, 412.
+            var advance = await ProjectChargeWriter.FindExpectedAsync(
+                charges,
+                new ProjectChargeReference(tenantId, project, view.Advance!.ChargeId!.Value, view.Advance.ChargeVersion),
+                cancellationToken);
+            advance.HoldAsAdvance(now);
+        }
+
         var lines = charge.Confirm(
             view.Draft, new ProjectChargeIssuer(company.Id, company.Name, company.ChargesVat), view.Advance?.ChargeId, now);
         charges.AddLines(lines);

@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
@@ -65,6 +66,80 @@ public sealed class ProjectAdvanceDiscountPersistenceTests
             "1|120000.00|22800.00|2|0.00|true;2|0.00|0.00|1|0.00|true", (string?)await command.ExecuteScalarAsync(Ct));
         var stored = await FindAsync(factory, projectId, confirmedId);
         Assert.Equal((0m, (Guid?)null), (stored.AdvanceApplied, stored.AdvanceChargeId));
+    }
+
+    // Quitar el pago del anticipo y confirmar un cobro que lo descuenta escriben la misma fila: gana uno y el otro choca, en los dos órdenes.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RemovingThePaymentAndConfirmingDoNotBothWin(bool removalFirst)
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        await SeedTenantAsync(factory, TenantId);
+        var project = ProjectPersistenceTests.NewProject(
+            Tenant, Guid.CreateVersion7(), await SeedCustomerAsync(factory, Tenant, "Verde Esencial S.A.S."));
+        await ProjectPersistenceTests.SaveAsync(factory.Services, project);
+        var company = await SeedCompanyAsync(factory, Tenant);
+        var today = new DateOnly(2026, 12, 20);
+        var advance = ProjectCharge.Mark(
+            Tenant, project.Id, 1, ProjectChargeKind.Milestone, "Anticipo", "COP",
+            new ProjectChargeAmounts(2_000_000m, 2_000_000m, 0m, 380_000m), Guid.CreateVersion7(), null, Now);
+        advance.SetInvoice("FV-1024", today, Now);
+        advance.SetPayment(today, null, today, Now);
+        var draft = ProjectCharge.StartDraft(
+            Tenant, project.Id, 2, "Horas trabajadas", "COP", new DateOnly(2026, 12, 16), today, null, Now);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var charges = scope.ServiceProvider.GetRequiredService<IProjectChargeRepository>();
+            charges.Add(advance);
+            charges.Add(draft);
+            await scope.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(Ct);
+        }
+
+        await using var removing = factory.Services.CreateAsyncScope();
+        await using var confirming = factory.Services.CreateAsyncScope();
+        var removed = await removing.ServiceProvider.GetRequiredService<IProjectChargeRepository>().FindAsync(Tenant, project.Id, advance.Id, Ct);
+        var confirmingCharges = confirming.ServiceProvider.GetRequiredService<IProjectChargeRepository>();
+        var held = await confirmingCharges.FindAsync(Tenant, project.Id, advance.Id, Ct);
+        var confirmed = await confirmingCharges.FindAsync(Tenant, project.Id, draft.Id, Ct);
+        removed!.RemovePayment(advanceInUse: false, Now.AddMinutes(1));
+        held!.HoldAsAdvance(Now.AddMinutes(1));
+        confirmingCharges.AddLines(confirmed!.Confirm(
+            new ProjectChargeDraft(
+                [FrozenLine(project.Stories[0].Id, Walter, 142_500m)],
+                [],
+                [],
+                [],
+                new ProjectChargeAmounts(0m, 0m, 0m, 0m),
+                142_500m),
+            new ProjectChargeIssuer(company, "QCode S.A.S.", true),
+            held.Id,
+            Now.AddMinutes(1)));
+
+        var removal = removing.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>();
+        var confirmation = confirming.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>();
+        var (first, second) = removalFirst ? (removal, confirmation) : (confirmation, removal);
+        await first.SaveChangesAsync(Ct);
+        var conflict = await Assert.ThrowsAsync<RequestConcurrencyException>(() => second.SaveChangesAsync(Ct));
+
+        Assert.Equal("concurrency.conflict", conflict.Code);
+        var storedAdvance = await FindAsync(factory, project.Id, advance.Id);
+        var storedCharge = await FindAsync(factory, project.Id, draft.Id);
+        Assert.Equal(4, storedAdvance.Version);
+        if (removalFirst)
+        {
+            Assert.Equal((ProjectChargeStatus.Invoiced, (DateOnly?)null), (storedAdvance.Status, storedAdvance.PaidOn));
+            Assert.Equal(
+                (ProjectChargeStatus.Draft, 0m, (Guid?)null), (storedCharge.Status, storedCharge.AdvanceApplied, storedCharge.AdvanceChargeId));
+        }
+        else
+        {
+            Assert.Equal((ProjectChargeStatus.Paid, (DateOnly?)today), (storedAdvance.Status, storedAdvance.PaidOn));
+            Assert.Equal(
+                (ProjectChargeStatus.Confirmed, 142_500m, (Guid?)advance.Id),
+                (storedCharge.Status, storedCharge.AdvanceApplied, storedCharge.AdvanceChargeId));
+        }
     }
 
     [Fact]
