@@ -123,9 +123,30 @@ implementación, constante y payload; y `WholesaleAuditActions.DistributorEmailC
 haber eventos sin entregar en el outbox, y durante el despliegue los pods viejos todavía los publican. Retirarlos es otra
 tarjeta, después del despliegue.
 
+**D-7. Con la aceptación a medias, el correo del distribuidor queda cerrado** (hallazgo grave de la revisión; aprobado por el
+owner el 2026-12-22). Sin esto, el `PUT` cambia el correo, quien empezó recibe `email_mismatch` y la cuenta nueva
+`not_tenant_owner`: nadie termina la aceptación. En `UpdateDistributorHandler`, invitado y con cambio de correo:
+
+| Estado de la aceptación | Correo nuevo | Respuesta |
+| --- | --- | --- |
+| sin marca y sin tenant reservado creado | cualquiera | pasa, como hoy |
+| tenant reservado creado (con o sin marca) | el de la cuenta dueña de ese tenant | pasa: es la salida de una aceptación vieja |
+| tenant reservado creado (con o sin marca) | otro, o un correo sin cuenta | `409 wholesale.distributor.acceptance_in_progress` |
+| marca sin tenant reservado (vinculaba uno existente) | cualquiera distinto | `409 wholesale.distributor.acceptance_in_progress` |
+
+- El código ya existe: hoy sale al cambiar el documento. El documento sigue cerrado **siempre** con la aceptación a medias, también
+  si en el mismo `PUT` el correo es el permitido. Mismo lugar en el orden: después de `EnsureProfileValidAsync`, antes de escribir.
+- «Dueña» es lo mismo que exige `AcceptAsync`: el tenant reservado está en `ITenantOwnership.ListOwnedActiveTenantsAsync` del
+  usuario. El usuario sale de un método nuevo de `IWholesaleMemberDirectory`, que su adaptador resuelve con
+  `IUserDirectory.FindUserIdByEmailAsync`: Wholesale no referencia Identity.
+- `DistributorProfile.ChangedFields` compara el correo con `Distributor.InvitedEmailMatches` y no con `OrdinalIgnoreCase`: si no,
+  un correo parecido (`ς`/`σ`) cambia sin contar como cambio y se salta esta regla y la auditoría.
+- El mensaje del 409 hoy habla sólo del documento; se generaliza a documento y correo.
+
 **Efecto en invitaciones vivas** (consecuencia de la decisión, no pide otra): quien empezó a aceptar con otro correo y quedó a
-medias recibe 403 al reintentar. Sale si el mayorista corrige el correo del distribuidor con el `PUT` que ya existe (permitido
-mientras está `Invited`). No hay migración ni cambio de datos.
+medias recibe 403 al reintentar. Si alcanzó a crear el tenant reservado, sale cuando el mayorista pone en el distribuidor el
+correo de esa cuenta (D-7). Si vinculaba un tenant existente, acepta la cuenta del correo invitado, o el mayorista elimina la
+invitación y crea otra. No hay migración ni cambio de datos.
 
 Alternativas descartadas:
 
@@ -306,6 +327,20 @@ que afirmaban la regla vieja se cambian en el mismo paso que las rompe.
     `EmailOf(first)`. La segunda cuenta, con otro correo, sigue recibiendo 409 en `accept` y `linkable-tenants`: fija el orden.
   - `TheTokenNeverAppearsInAuditOrRequestLogs`: el desconocido recibe 403, que se guarda por tener sesión.
 
+### Bloque 4: correo cerrado con la aceptación a medias (D-7)
+
+**Paso 10.** Va después de los demás, ya cerrados.
+
+- RED en `DistributorHandlersTests`: un caso por fila de la tabla de D-7 (los `409` afirman que no se escribe nada, como
+  `UpdateOfTheDocumentAfterTheAcceptanceStartedIs409AndWritesNothing`), más: el documento sigue en `409` aunque el correo sea el
+  permitido; reenviar el mismo correo con mayúsculas y espacios no es un cambio; un correo parecido (`ς`/`σ`) sí lo es.
+  `UpdateOfOtherFieldsAfterTheReservedTenantExistsPassesWithoutAskingTenancy` deja de cambiar el correo.
+- RED en `InvitationAcceptanceApiTests`: una aceptación `NewTenant` que falla a mitad (`CustomersDown`) deja el tenant reservado;
+  el `PUT` con otro correo es `409` y deja `Wholesale_put_correo_aceptacion_a_medias_devuelve_409.json`; la cuenta invitada
+  sigue sin recibir `email_mismatch` al reintentar.
+- GREEN: `UpdateDistributor.cs`, `DistributorProfile.cs`, `WholesaleConflicts.cs`, `Ports.cs` y
+  `src/Bootstrapper/WholesaleMemberDirectory.cs`. Documentos: regla del módulo y README («Editar un distribuidor»).
+
 ### Bloque 3: limpieza y documentos
 
 **Paso 8. Retirar el reemplazo del correo (D-6).** Sin comportamiento nuevo, no lleva RED: la red son las pruebas de los pasos 2
@@ -326,6 +361,7 @@ Evidencia que se sube, en `TestResults/evidencia`, escrita con `ApiEvidence.Writ
 | `Wholesale_linkable_tenants_otro_correo_devuelve_403.json` | `LinkableTenantsWithAnotherAccountIs403` |
 | `Wholesale_session_otro_correo_devuelve_403.json` | `AGoogleSessionWithAnotherEmailIs403AndCreatesNoUser` |
 | `Wholesale_session_with_password_otro_correo_devuelve_403.json` | `APasswordSessionWithAnotherEmailIs403WhetherOrNotItHasAnAccount` |
+| `Wholesale_put_correo_aceptacion_a_medias_devuelve_409.json` | la de integración del paso 10 |
 
 La ruta y el `instance` de esos archivos llevan el token de la invitación, y la redacción del plugin no lo tapa. Es un token de
 seed cuya base muere con el contenedor de la prueba. Nunca se genera esta evidencia contra otro ambiente.
