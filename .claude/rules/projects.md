@@ -174,3 +174,11 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   (`HoldAsAdvance`, con la versión de la foto): nunca lo hagas por SQL ni `ExecuteUpdate`, o quitar el pago a la vez deja descontado dinero que
   nadie recibió. «En uso» es `ProjectAdvance.IsInUse`, el mismo en el handler de quitar el pago y en `allowedActions`. Quien cree la factura
   electrónica de un cobro toma los montos del cobro, **no** la suma de sus líneas: las líneas van sin descontar.
+- **La prefactura decide en el cobro, y su número va después del candado de cobros** (spec `2026-12-23-project-pre-invoice-658-design.md`,
+  tarjeta 658). Se congela la cuenta (una numerada se pudo entregar por fuera: para otra cuenta se anula y se genera) y los montos no se copian; la
+  opción se lee viva y la cuenta sólo vale si es de la empresa que factura ese cobro. La única comprobación de aceptación es
+  `ProjectCharge.CanInvoice`: la factura electrónica (676/677) tiene que decidir con `CanInvoice(preInvoiceRequired)`, leyendo la opción real, nunca
+  un `false` fijo. `ProjectPreInvoiceGenerator` genera **dentro de la transacción del cobro**, también en el proceso por fecha; el orden de candados es
+  contador de cobros, contador de prefacturas y filas, y con la opción apagada no se pide número. Todo cambio va por el agregado y sube la `Version`
+  del cobro (nunca SQL ni `ExecuteUpdate`), y quien cambie un cobro lo carga con sus prefacturas, o anularlo deja una vigente. La que nació sin
+  cuenta (incluida la que se generó mientras alguien la elegía) la completa volver a guardar los ajustes.
