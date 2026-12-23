@@ -174,9 +174,10 @@ public static class PeriodicWorkerGuardInventory
             GuardAnswer.Gap("ProductImageReleaseProcessor purga archivos y audita con la eliminación de la empresa pedida. " + GapCard),
             GuardAnswer.NotNeeded("Soltar un archivo que ya nadie usa no depende del módulo.")),
         new("Modules.Storage.Infrastructure.UnreferencedFiles.UnreferencedFileSweepWorker",
-            GuardAnswer.Gap(
-                "UnreferencedFileReleaser.ClaimAndDisposeAsync borra archivos sin uso y publica auditoría (storage.file.deleted) con el tenant, "
-                + "con la eliminación pedida. " + GapCard),
+            GuardAnswer.AppliedBy(
+                Deletion,
+                "Modules.Storage.Infrastructure.UnreferencedFiles.UnreferencedFileSweep",
+                "Modules.Storage.Infrastructure.HrDocuments.HrDocumentOrphanSweep"),
             GuardAnswer.NotNeeded("Limpieza de archivos sin uso: no depende de un módulo.")),
         new("Modules.Tenancy.Infrastructure.TenantDeletionWorker",
             GuardAnswer.NotNeeded("Es el worker que ejecuta la eliminación: con la guarda no haría nada."),
@@ -210,6 +211,5 @@ public static class PeriodicWorkerGuardInventory
         "Modules.Notifications.Infrastructure.TaskNotices.TaskNoticeEscalationWorker:module",
         "Modules.Quotations.Infrastructure.Expiration.QuotationExpirationWorker:module",
         "Modules.Storage.Infrastructure.ProductImages.ProductImageReleaseWorker:deletion",
-        "Modules.Storage.Infrastructure.UnreferencedFiles.UnreferencedFileSweepWorker:deletion",
     };
 }

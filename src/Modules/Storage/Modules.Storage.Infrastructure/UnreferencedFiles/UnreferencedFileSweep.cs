@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Modules.Storage.Domain;
+using Modules.Tenancy.Application;
 
 namespace Modules.Storage.Infrastructure.UnreferencedFiles;
 
@@ -22,9 +23,13 @@ internal interface IUnreferencedFileSweep
 //
 // Falla cerrado: si el módulo dueño no responde por un tenant, no se suelta nada de ese tenant en esa página. Un archivo que falla (R2, la
 // base) se registra y el barrido sigue; mañana vuelve a aparecer.
+//
+// Tarjeta 623: un barrido decide solo qué borrar, así que salta la empresa con la eliminación pedida (StorageTenantDataPurger se lleva todas
+// sus filas). La pregunta va acá y no en UnreferencedFileReleaser, que también usan los consumidores de un retiro ya pedido, eximidos.
 internal abstract partial class UnreferencedFileSweep(
     IUnreferencedFileCandidates files,
     UnreferencedFileReleaser releaser,
+    ITenantDeletionState deletionState,
     ILogger logger) : IUnreferencedFileSweep
 {
     internal const int BatchSize = 200;
@@ -115,6 +120,11 @@ internal abstract partial class UnreferencedFileSweep(
     {
         try
         {
+            if (await deletionState.IsDeletionRequestedAsync(tenantId, cancellationToken))
+            {
+                return false;
+            }
+
             Func<Task<bool>> stillReferenced =
                 async () => (await FindReferencedAsync(tenantId, [id.Value], cancellationToken)).Contains(id.Value);
             return PurgesObjects
