@@ -30,14 +30,6 @@ public sealed class ProjectBillingCutPersistenceTests
         return (database, factory);
     }
 
-    private static async Task<Project> SaveNewProjectAsync(QepApiFactory factory)
-    {
-        var project = ProjectPersistenceTests.NewProject(
-            Tenant, Guid.CreateVersion7(), await SeedCustomerAsync(factory, Tenant, "Verde Esencial S.A.S."));
-        await ProjectPersistenceTests.SaveAsync(factory.Services, project);
-        return project;
-    }
-
     private static async Task<bool> TryHandleAsync(QepApiFactory factory, Guid projectId, DateOnly cutOn)
     {
         await using var scope = factory.Services.CreateAsyncScope();
@@ -106,7 +98,7 @@ public sealed class ProjectBillingCutPersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var project = await SaveNewProjectAsync(factory);
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
         var onCutDay = await LogAsync(factory, project, CutOn);
         var nextDay = await LogAsync(factory, project, CutOn.AddDays(1));
 
@@ -157,8 +149,8 @@ public sealed class ProjectBillingCutPersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var project = await SaveNewProjectAsync(factory);
-        var other = await SaveNewProjectAsync(factory);
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
+        var other = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
         var january = new DateOnly(2027, 1, 31);
         if (scenario == "only non billable hours")
         {
@@ -191,7 +183,7 @@ public sealed class ProjectBillingCutPersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var project = await SaveNewProjectAsync(factory);
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
 
         Assert.True(await TryHandleAsync(factory, project.Id, new DateOnly(2027, 2, 28)));
         Assert.False(await TryHandleAsync(factory, project.Id, new DateOnly(2027, 2, 28)));
@@ -209,7 +201,7 @@ public sealed class ProjectBillingCutPersistenceTests
         await using var _ = database;
         using var __ = factory;
         await SeedTenantAsync(factory, OtherTenantId);
-        var quoted = await SaveNewProjectAsync(factory);
+        var quoted = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
         var blank = Project.CreateBlank(
             Tenant, "Mantenimiento", Walter, await SeedCustomerAsync(factory, Tenant, "Verde Esencial S.A.S."), "Verde Esencial S.A.S.", RunAt);
         await ProjectPersistenceTests.SaveAsync(factory.Services, blank);

@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-23 — **Eliminar una empresa borra también sus eventos del outbox, y un proyecto con el plan ilegible ya no frena el corte ni los cobros de los demás.**
+  Migración aditiva `AddTenantDeletionOutboxPurge`; rama `fix/billing-cut-debt-720`, tarjeta https://trello.com/c/iPZNRNxc.
 - 2026-12-23 — **Proyectos: el anticipo pagado se descuenta de los cobros por horas hasta agotarlo, y anular un cobro devuelve el saldo.**
   Migración aditiva `AddProjectChargeAdvance`, 422 nuevo `projects.charge.advance_applied`; rama `feature/project-advance-discount-655`, tarjeta https://trello.com/c/T4jxZctS.
 - 2026-12-23 — **Proyectos: al terminar el día de corte nace solo el borrador del cobro por horas y la campana avisa a quien administra los cobros (`ProjectCutReady`).**

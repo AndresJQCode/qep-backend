@@ -56,6 +56,14 @@ public sealed class ProjectPersistenceTests
             .SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
+    /// <summary>Un proyecto nuevo ya guardado en la empresa sembrada, con su cliente.</summary>
+    internal static async Task<Project> SaveNewProjectAsync(QepApiFactory factory, string name = "Portal de pacientes")
+    {
+        var project = NewProject(Tenant, Guid.CreateVersion7(), await SeedCustomerAsync(factory, Tenant, "Verde Esencial S.A.S."), name);
+        await SaveAsync(factory.Services, project);
+        return project;
+    }
+
     [Fact]
     public async Task AProjectRoundTripsWithItsEpicsStoriesAndQuotedScope()
     {

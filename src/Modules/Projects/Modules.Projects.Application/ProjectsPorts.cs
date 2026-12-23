@@ -396,7 +396,8 @@ public interface IProjectsBillingPlanSource
     Task<ProjectsBillingPlan?> FindAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken);
 
     /// <summary>Los planes de varias cotizaciones en una sola consulta (la lista de proyectos no consulta por fila), con el mismo mapeo que
-    /// <see cref="FindAsync"/>. Una cotización que no existe en el tenant o no tiene precio ni aprobación no viene en el diccionario.</summary>
+    /// <see cref="FindAsync"/>. Una cotización que no existe en el tenant, no tiene precio ni aprobación o tiene uno ilegible no viene en el
+    /// diccionario; <see cref="FindAsync"/> sí lanza ante un plan ilegible.</summary>
     Task<IReadOnlyDictionary<Guid, ProjectsBillingPlan>> FindManyAsync(
         Guid tenantId, IReadOnlyCollection<Guid> quotationIds, CancellationToken cancellationToken);
 }

@@ -152,6 +152,19 @@ tenancy.membership.role_unavailable`, y el catálogo lo marca `assignable: false
   reordenando el composition root ni capturando el `23001`. Los vínculos a **otra** empresa (pedidos mayoristas, órdenes de compra,
   proveedores vinculados, distribuidores) no se borran: se sueltan por el agregado y se auditan en esa empresa con actor
   `Guid.Empty` (ver `mayorista-compras`).
+  **El outbox de la empresa eliminada se purga** (tarjeta 720): los payload llevan nombres y `platform.outbox_messages` no tiene
+  `tenant_id`, así que no entra en un purgador. `TenantDeletion.Complete` fija `outbox_purge_due_at` (15 min) y al final de cada pasada
+  `TenantDeletionWorker` reclama las vencidas y llama a `ITenantOutboxPurge` hasta que no encuentra filas; va después de `Completed`
+  porque el cierre publica los `membership-removed`. La fila es de la empresa por el `tenantId` de su payload, plano o `{ "value": … }`;
+  las de otra que la nombren se quedan. **Un consumidor nuevo del outbox con efecto fuera de los datos de la empresa** (la auditoría que
+  sobrevive, cuentas, objetos en R2) **se declara en `TenantOutboxPurge.Holds`** (Bootstrapper) con su prueba; sin eso, la purga le
+  borra el mensaje sin procesar. Las eliminaciones anteriores a la tarjeta no se purgan (columna `null`).
+  **Lo único de la empresa que se conserva en el outbox son las auditorías apartadas**: `AuditProjectionWorker` da por terminado un
+  mensaje ilegible (o que Postgres rechaza) sin escribir `audit.entries`, así que el outbox es su única copia y reproyectarlo es borrar
+  su fila del inbox. `processed_at` solo no prueba que se proyectó: una auditoría se borra sólo si además existe su entrada (misma empresa,
+  actor, acción, recurso y fecha del payload). Si el worker cambia lo que copia del payload a `audit.entries`, ese cruce cambia con él o
+  la purga deja las proyectadas en el outbox. Las apartadas no se borran ni cuentan, para que la purga termine. El retiro de comprobantes
+  (`quotations.order.payment-proofs-detached.v1`) espera a Storage: su payload es la única referencia a la copia pública en R2.
   **La guarda de eliminación** (spec 2026-12-09 §2.5): un webhook, un worker o un consumidor del outbox que escriba filas de una
   empresa pregunta antes `ITenantDeletionState.IsDeletionRequestedAsync(tenantId)` (Tenancy.Application) y, con `true`, no escribe
   nada de esa empresa, en ningún módulo (ni el cliente por teléfono, ni el `StandDownAsync` del motor, ni la auditoría). Pregunta por

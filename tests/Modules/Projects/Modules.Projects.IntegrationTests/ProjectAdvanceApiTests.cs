@@ -354,6 +354,36 @@ public sealed class ProjectAdvanceApiTests
     }
 
     [Fact]
+    public async Task AnUnreadablePlanDoesNotBreakTheListButItsOwnBillingFails()
+    {
+        var clock = new MutableTenantClock(Today);
+        var (database, factory) = await OpenAsync(configureServices: clock.Replace());
+        await using var _ = database;
+        using var __ = factory;
+        using var broken = await OpenAdvanceAsync(factory);
+        var secondQuotation = await CreateQuotationWithPlanAsync(factory, broken.Setup.Lead, broken.Setup.Members, broken.Setup.CustomerId);
+        await ApproveWithBillingAsync(factory, secondQuotation.Id, ProjectBillingMode.Fixed, advanceRequired: true);
+        var healthy = await OpenProjectOfAsync(factory, broken.Setup, secondQuotation.Id);
+        using var reader = CreateReader(factory);
+        using var biller = CreateBillingClient(factory);
+        await ExecuteSqlAsync(
+            factory,
+            $$$"""
+            UPDATE quotations.quotations SET project_plan_pricing = jsonb_set(project_plan_pricing, '{{billingMode}}', '"Weekly"')
+            WHERE id = '{{{broken.Setup.Quotation.Id}}}'
+            """);
+
+        var all = await WaitingOfAsync(reader);
+        using var billing = await SendAsync(biller, HttpMethod.Get, $"{ProjectsUrl()}/{broken.ProjectId}/billing");
+
+        // La fila del proyecto roto sale sin anticipo pendiente; su propio plan de cobro no se disfraza.
+        Assert.Equal(2, all.Count);
+        Assert.False(all[broken.ProjectId]);
+        Assert.True(all[healthy.ProjectId]);
+        Assert.Equal(HttpStatusCode.InternalServerError, billing.StatusCode);
+    }
+
+    [Fact]
     public async Task AnInvalidWaitingAdvanceIs422()
     {
         var (database, factory) = await OpenAsync();

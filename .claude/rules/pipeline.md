@@ -46,4 +46,5 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   (`AdvisoryLockNamespaces.PipelineOrder`), justo después de `IsEnabledAsync` y antes de aprovisionar o leer fotos, uno solo por mensaje.
   La marca de «eliminado» es el `quotations.order.deleted.v1` del outbox de plataforma (`correlation_id` = id del pedido y `tenantId` del payload = el del mensaje): con él, el
   `created` no hace nada y el `converted` se aplica sin pedido. Si alguna purga de `platform.outbox_messages` llega a borrar eventos de
-  Quotations, esa marca se pierde (hoy sólo Buyers purga, y sólo los suyos). Un evento nuevo que enlace un pedido entra por la misma puerta.
+  Quotations, esa marca se pierde. Purgan Buyers (sólo sus eventos) y `TenantOutboxPurge` (tarjeta 720), que borra a la vez todos los
+  eventos de una empresa eliminada, incluido el `created` que la marca frena, así que la puerta no pierde nada. Un evento nuevo que enlace un pedido entra por la misma puerta.

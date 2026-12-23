@@ -31,14 +31,6 @@ public sealed class ProjectChargeConfirmationPersistenceTests
         return (database, factory);
     }
 
-    private static async Task<Project> SaveNewProjectAsync(QepApiFactory factory)
-    {
-        var project = ProjectPersistenceTests.NewProject(
-            Tenant, Guid.CreateVersion7(), await SeedCustomerAsync(factory, Tenant, "Verde Esencial S.A.S."));
-        await ProjectPersistenceTests.SaveAsync(factory.Services, project);
-        return project;
-    }
-
     private static ProjectCharge Draft(Guid projectId, long number) =>
         ProjectCharge.StartDraft(
             Tenant, projectId, number, "Horas trabajadas", "COP", new DateOnly(2026, 12, 16), Today, null, Now);
@@ -73,7 +65,7 @@ public sealed class ProjectChargeConfirmationPersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var project = await SaveNewProjectAsync(factory);
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
         var draft = Draft(project.Id, 1);
         draft.ExcludeEntries([Guid.CreateVersion7()], Now);
         await SaveChargeAsync(factory, draft);
@@ -176,7 +168,7 @@ public sealed class ProjectChargeConfirmationPersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var project = await SaveNewProjectAsync(factory);
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
         var draft = Draft(project.Id, 1);
         await SaveChargeAsync(factory, draft);
         var entry = await SaveEntryAsync(factory, project);
@@ -206,8 +198,8 @@ public sealed class ProjectChargeConfirmationPersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var project = await SaveNewProjectAsync(factory);
-        var other = await SaveNewProjectAsync(factory);
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
+        var other = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
         var story = project.Stories[0].Id;
         var secondStory = Guid.CreateVersion7();
         var number = 0;
@@ -244,7 +236,7 @@ public sealed class ProjectChargeConfirmationPersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var project = await SaveNewProjectAsync(factory);
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
         var draft = Draft(project.Id, 1);
         await SaveChargeAsync(factory, draft);
         var entry = await SaveEntryAsync(factory, project);
@@ -291,7 +283,7 @@ public sealed class ProjectChargeConfirmationPersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var project = await SaveNewProjectAsync(factory);
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
         var draft = Draft(project.Id, 1);
         await SaveChargeAsync(factory, draft);
         var entry = await SaveEntryAsync(factory, project);

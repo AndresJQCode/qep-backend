@@ -249,6 +249,13 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   pedida sale no operativa (sin token) y `ListOperationalAsync` no la lista. La ruta sigue saliendo para que el webhook la descarte con
   `tenant_deleted`. Lo amarran `ConnectionDirectoryOfATenantBeingDeletedIsNotOperational` y
   `ShopifyTenantDeletionIntakeTests.AnOperationalConnectionOfATenantBeingDeletedIsNotOperational`.
+- **`TenantOutboxPurge` lee `audit.inbox_messages`, `identity.inbox_messages`, `messaging.inbox_messages`, `buyers.inbox_messages` y
+  `storage.inbox_messages` `(consumer, message_id, processed_at)` por nombre** (tarjeta 720), más `audit.entries (tenant_id, actor_id,
+  action, resource_type, resource_id, occurred_at)` y `platform.outbox_messages (id, event_name, payload)`. Es SQL crudo en Bootstrapper
+  sobre la conexión del `TenancyDbContext`, y repite como literales los nombres de evento y de consumidor:
+  renombrar una columna compila y deja la purga fallando (`42703`, sólo en el log); renombrar un consumidor deja sus filas retenidas
+  para siempre, y renombrar un evento las borra sin esperar. Lo amarran `TenantOutboxPurgeTests` (esquema migrado) y
+  `TenantDeletionApiTests.TheDeletedTenantEndsWithNoOutboxRows` (los consumidores de Audit e Identity de verdad).
 - **`ProjectsSiigoCodes` lee `siigo.variant_links (tenant_id, variant_id, siigo_product_code, linked_at)` por nombre** (spec 2026-12-15,
   tarjeta 487). Es SQL crudo en Bootstrapper sobre la conexión del `SiigoDbContext` (los `DbSet` de Siigo son internos y Projects no ve
   Siigo), con `DISTINCT ON (variant_id) ... ORDER BY variant_id, linked_at DESC`: un tenant puede tener varias conexiones de Siigo y

@@ -12,6 +12,11 @@ namespace Modules.Tenancy.Infrastructure;
 /// (un solo ganador entre réplicas) y la procesa en su propio scope. Un intento que lanza deja el reclamo vivo y vuelve al vencer
 /// el lease, que crece por intento; al <see cref="MaxAttempts"/> la eliminación queda <c>Failed</c> con el tipo y el mensaje del
 /// error, y el operador la reintenta desde la consola.
+///
+/// <para>Tarjeta 720: al final de cada pasada purga del outbox lo que dejaron las eliminaciones <c>Completed</c> vencidas
+/// (<see cref="ITenantOutboxPurge"/>). Es posterior al cierre porque éste publica eventos, y se repite hasta no encontrar filas,
+/// porque las de los consumidores que aún no terminan se retienen. Una falla se registra y se reintenta; no cambia la
+/// eliminación.</para>
 /// </summary>
 internal sealed partial class TenantDeletionWorker(
     IServiceScopeFactory scopeFactory, ILogger<TenantDeletionWorker> logger) : BackgroundService
@@ -41,6 +46,9 @@ internal sealed partial class TenantDeletionWorker(
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Tenant deletion {DeletionId} failed on its last attempt ({Attempt}); closing it as Failed: {Reason}.")]
     private static partial void LogGaveUp(ILogger logger, Exception exception, Guid deletionId, int attempt, string reason);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Purging the outbox of tenant deletion {DeletionId} failed; it is retried after the purge delay.")]
+    private static partial void LogOutboxPurgeFailed(ILogger logger, Exception exception, Guid deletionId);
 
     // Tarjeta 594: el ciclo es el común (PeriodicLoop). Es el worker que ejecuta la eliminación: no pregunta la guarda de eliminación
     // (con ella no haría nada) y no es de ningún módulo.
@@ -99,6 +107,43 @@ internal sealed partial class TenantDeletionWorker(
                 var lastError = TenantDeletion.TruncateError($"{cause.GetType().Name}: {cause.Message}");
                 LogGaveUp(logger, exception, id, attempt, lastError);
                 await queue.MarkFailedAsync(id, lastError, cancellationToken);
+            }
+        }
+
+        await PurgeOutboxesAsync(cancellationToken);
+    }
+
+    private async Task PurgeOutboxesAsync(CancellationToken cancellationToken)
+    {
+        IReadOnlyList<TenantOutboxPurgeClaim> claims;
+        await using (var scope = scopeFactory.CreateAsyncScope())
+        {
+            var now = scope.ServiceProvider.GetRequiredService<IClock>().UtcNow;
+            claims = await scope.ServiceProvider.GetRequiredService<ITenantDeletionQueue>()
+                .ClaimOutboxPurgesAsync(now, BatchSize, cancellationToken);
+        }
+
+        foreach (var claim in claims)
+        {
+            await using var scope = scopeFactory.CreateAsyncScope();
+            try
+            {
+                var found = await scope.ServiceProvider.GetRequiredService<ITenantOutboxPurge>()
+                    .PurgeAsync(claim.TenantId, cancellationToken);
+                // Con filas, aunque las haya borrado todas, se vuelve a mirar: un evento del cierre puede publicarse después.
+                if (found == 0)
+                {
+                    await scope.ServiceProvider.GetRequiredService<ITenantDeletionQueue>()
+                        .FinishOutboxPurgeAsync(claim.DeletionId, cancellationToken);
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                LogOutboxPurgeFailed(logger, exception, claim.DeletionId);
             }
         }
     }

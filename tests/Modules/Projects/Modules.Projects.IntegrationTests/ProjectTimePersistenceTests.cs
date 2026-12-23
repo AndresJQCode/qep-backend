@@ -18,14 +18,6 @@ public sealed class ProjectTimePersistenceTests
     private static readonly DateTimeOffset Now = new(2026, 12, 20, 15, 0, 0, TimeSpan.Zero);
     private static readonly DateOnly Today = new(2026, 12, 20);
 
-    private static async Task<Project> SaveNewProjectAsync(QepApiFactory factory, string name = "Portal de pacientes")
-    {
-        var project = ProjectPersistenceTests.NewProject(
-            Tenant, Guid.CreateVersion7(), await SeedCustomerAsync(factory, Tenant, "Verde Esencial S.A.S."), name);
-        await ProjectPersistenceTests.SaveAsync(factory.Services, project);
-        return project;
-    }
-
     private static async Task LogAsync(QepApiFactory factory, Project project, int storyIndex, DateOnly date, int minutes)
     {
         await using var scope = factory.Services.CreateAsyncScope();
@@ -48,8 +40,8 @@ public sealed class ProjectTimePersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var project = await SaveNewProjectAsync(factory);
-        var other = await SaveNewProjectAsync(factory, "Otro proyecto");
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
+        var other = await ProjectPersistenceTests.SaveNewProjectAsync(factory, "Otro proyecto");
         await LogAsync(factory, project, 0, new DateOnly(2026, 12, 19), 30);
         await LogAsync(factory, project, 0, new DateOnly(2026, 12, 20), 45);
         await LogAsync(factory, project, 1, new DateOnly(2026, 12, 20), 20);
@@ -74,7 +66,7 @@ public sealed class ProjectTimePersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var project = await SaveNewProjectAsync(factory);
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
         await LogAsync(factory, project, 0, new DateOnly(2026, 12, 18), 10);
         await LogAsync(factory, project, 0, new DateOnly(2026, 12, 19), 20);
         await LogAsync(factory, project, 0, new DateOnly(2026, 12, 19), 30);
@@ -96,7 +88,7 @@ public sealed class ProjectTimePersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var project = await SaveNewProjectAsync(factory);
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
         await StartTimerAsync(factory, project, 0, Walter);
 
         await using var scope = factory.Services.CreateAsyncScope();
@@ -118,7 +110,7 @@ public sealed class ProjectTimePersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var project = await SaveNewProjectAsync(factory);
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
         await LogAsync(factory, project, 1, new DateOnly(2026, 12, 20), 15);
         await StartTimerAsync(factory, project, 2, Walter);
 
@@ -138,7 +130,7 @@ public sealed class ProjectTimePersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var project = await SaveNewProjectAsync(factory);
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
         await using var first = factory.Services.CreateAsyncScope();
         await using var second = factory.Services.CreateAsyncScope();
         first.ServiceProvider.GetRequiredService<IStoryTimerRepository>().Add(project.StartTimer(project.Stories[0].Id, Walter, Now));
@@ -157,7 +149,7 @@ public sealed class ProjectTimePersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var saved = await SaveNewProjectAsync(factory);
+        var saved = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
         Guid addedId;
         await using (var add = factory.Services.CreateAsyncScope())
         {

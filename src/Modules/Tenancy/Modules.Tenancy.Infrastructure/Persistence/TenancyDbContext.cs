@@ -415,6 +415,8 @@ public sealed class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
         deletion.Property(value => value.LeaseUntil).HasColumnName("lease_until");
         deletion.Property(value => value.LastError).HasColumnName("last_error").HasMaxLength(TenantDeletion.LastErrorMaxLength);
         deletion.Property(value => value.CompletedAt).HasColumnName("completed_at");
+        // Tarjeta 720: nullable y sin DEFAULT, un pod viejo no la nombra y sus eliminaciones quedan sin purga.
+        deletion.Property(value => value.OutboxPurgeDueAt).HasColumnName("outbox_purge_due_at");
         deletion.Property(value => value.PurgedRows)
             .HasColumnName("purged_rows")
             .HasColumnType("jsonb")

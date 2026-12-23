@@ -21,14 +21,6 @@ public sealed class ProjectTeamPersistenceTests
     private static readonly DateTimeOffset Now = new(2026, 12, 22, 15, 0, 0, TimeSpan.Zero);
     private static readonly DateOnly Today = new(2026, 12, 22);
 
-    private static async Task<Project> SaveNewProjectAsync(QepApiFactory factory, string name = "Portal de pacientes")
-    {
-        var project = ProjectPersistenceTests.NewProject(
-            Tenant, Guid.CreateVersion7(), await SeedCustomerAsync(factory, Tenant, "Verde Esencial S.A.S."), name);
-        await ProjectPersistenceTests.SaveAsync(factory.Services, project);
-        return project;
-    }
-
     private static async Task SaveSettingsAsync(
         QepApiFactory factory, Guid projectId, params ProjectTeamAssignment[] team)
     {
@@ -45,7 +37,7 @@ public sealed class ProjectTeamPersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var project = await SaveNewProjectAsync(factory);
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
         var ct = TestContext.Current.CancellationToken;
         await SaveSettingsAsync(
             factory, project.Id, new ProjectTeamAssignment(Walter, RoleX), new ProjectTeamAssignment(Lina, RoleY));
@@ -84,7 +76,7 @@ public sealed class ProjectTeamPersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var project = await SaveNewProjectAsync(factory);
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
         var ct = TestContext.Current.CancellationToken;
 
         await using (var before = factory.Services.CreateAsyncScope())
@@ -106,7 +98,7 @@ public sealed class ProjectTeamPersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var project = await SaveNewProjectAsync(factory);
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
         await using var first = factory.Services.CreateAsyncScope();
         await using var second = factory.Services.CreateAsyncScope();
         foreach (var (scope, member) in new[] { (first, Walter), (second, Walter) })
@@ -138,7 +130,7 @@ public sealed class ProjectTeamPersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var project = await SaveNewProjectAsync(factory);
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
         var ct = TestContext.Current.CancellationToken;
         await SaveSettingsAsync(factory, project.Id, new ProjectTeamAssignment(Walter, RoleX));
         await using var first = factory.Services.CreateAsyncScope();
@@ -171,8 +163,8 @@ public sealed class ProjectTeamPersistenceTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        var project = await SaveNewProjectAsync(factory);
-        var other = await SaveNewProjectAsync(factory, "Otro proyecto");
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
+        var other = await ProjectPersistenceTests.SaveNewProjectAsync(factory, "Otro proyecto");
         await LogAsync(factory, project, 0, Walter);
         await LogAsync(factory, project, 0, Walter);
         await LogAsync(factory, project, 1, Walter);

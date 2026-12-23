@@ -5,6 +5,7 @@ using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Modules.Hr.Application;
 using Modules.Payroll.Application;
 using Modules.Quotations.Application;
@@ -447,6 +448,183 @@ public sealed class TenantDeletionApiTests
         Assert.Equal(1, await ScalarAsync(factory, Memberships, alsoElsewhereId));
         Assert.Equal(1, await ScalarAsync(
             factory, "SELECT count(*) AS \"Value\" FROM tenancy.memberships WHERE tenant_id = {0}", otherTenantId));
+    }
+
+    // Tarjeta 720: los eventos de la empresa eliminada llevan nombres. Se purgan cuando los consumidores con efecto fuera de ella
+    // (auditoría, cuentas) ya los procesaron, así que aquí corren los workers de verdad.
+    [Fact]
+    public async Task TheDeletedTenantEndsWithNoOutboxRows()
+    {
+        await using var database = await StartDatabaseAsync();
+        var clock = new AdvancingClock();
+        using var factory = Host(database.GetConnectionString(), services =>
+        {
+            services.RemoveAll<IClock>();
+            services.AddSingleton<IClock>(clock);
+        });
+        var (tenantId, ownerId) = await RegisterAsync(factory);
+        await AddMembershipsAsync(factory, (Guid.CreateVersion7(), tenantId, Removed: false));
+        await AddProjectsEventAsync(factory, tenantId);
+        using var client = Client(factory);
+        await RequestDeletionAsync(client, tenantId);
+
+        await DrainAsync(factory);
+
+        Assert.Equal("Completed", await DeletionStatusAsync(factory, tenantId));
+        Assert.True(await OutboxRowsAsync(factory, tenantId) > 0, "The tenant has no outbox row to purge.");
+        const string AuditEntries = "SELECT count(*) AS \"Value\" FROM audit.entries WHERE tenant_id = {0}";
+        var audited = await ScalarAsync(factory, AuditEntries, tenantId);
+
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(90);
+        do
+        {
+            Assert.True(DateTimeOffset.UtcNow < deadline, "The outbox rows of the deleted tenant were never purged.");
+            await Task.Delay(TimeSpan.FromMilliseconds(250), TestContext.Current.CancellationToken);
+            clock.Offset += TimeSpan.FromMinutes(16);
+            await DrainAsync(factory);
+        }
+        while (await OutboxRowsAsync(factory, tenantId) > 0);
+
+        Assert.Equal(0, await ScalarAsync(factory, "SELECT count(*) AS \"Value\" FROM identity.users WHERE id = {0}", ownerId));
+        Assert.True(await ScalarAsync(factory, AuditEntries, tenantId) >= audited, "The purge lost audit entries.");
+        Assert.Equal(1, await AuditCountAsync(factory, tenantId, "tenancy.tenant.deleted"));
+        clock.Offset += TimeSpan.FromMinutes(16);
+        await DrainAsync(factory);
+        Assert.Equal(0, await ScalarAsync(
+            factory,
+            "SELECT count(*) AS \"Value\" FROM tenancy.tenant_deletions WHERE tenant_id = {0} AND outbox_purge_due_at IS NOT NULL",
+            tenantId));
+    }
+
+    [Fact]
+    public async Task AFailingOutboxPurgeKeepsTheDeletionCompleted()
+    {
+        await using var database = await StartDatabaseAsync();
+        var clock = new AdvancingClock();
+        using var factory = Host(database.GetConnectionString(), services =>
+        {
+            services.RemoveAll<IClock>();
+            services.AddSingleton<IClock>(clock);
+            services.RemoveAll<ITenantOutboxPurge>();
+            services.AddSingleton<ITenantOutboxPurge, FailingOutboxPurge>();
+        });
+        var (tenantId, _) = await RegisterAsync(factory);
+        using var client = Client(factory);
+        await RequestDeletionAsync(client, tenantId);
+        await DrainAsync(factory);
+        clock.Offset = TimeSpan.FromMinutes(16);
+        var before = clock.UtcNow;
+
+        await DrainAsync(factory);
+
+        Assert.Equal("Completed", await DeletionStatusAsync(factory, tenantId));
+        await using var scope = factory.Services.CreateAsyncScope();
+        var due = await scope.ServiceProvider.GetRequiredService<TenancyDbContext>().Database
+            .SqlQuery<DateTimeOffset>(
+                $"SELECT outbox_purge_due_at AS \"Value\" FROM tenancy.tenant_deletions WHERE tenant_id = {tenantId}")
+            .SingleAsync(TestContext.Current.CancellationToken);
+        Assert.InRange(due, before.AddMinutes(14), clock.UtcNow.AddMinutes(15));
+    }
+
+    [Fact]
+    public async Task AFailingOutboxPurgeDoesNotStopTheOthers()
+    {
+        await using var database = await StartDatabaseAsync();
+        var clock = new AdvancingClock();
+        var purge = new FirstFailingOutboxPurge();
+        using var factory = Host(database.GetConnectionString(), services =>
+        {
+            services.RemoveAll<IClock>();
+            services.AddSingleton<IClock>(clock);
+            services.RemoveAll<ITenantOutboxPurge>();
+            services.AddSingleton<ITenantOutboxPurge>(purge);
+        });
+        var (first, _) = await RegisterAsync(factory);
+        var (second, _) = await RegisterAsync(factory);
+        using var client = Client(factory);
+        await RequestDeletionAsync(client, first);
+        await RequestDeletionAsync(client, second);
+        await DrainAsync(factory);
+        clock.Offset = TimeSpan.FromMinutes(16);
+        var logger = new CapturingWorkerLogger();
+
+        await ActivatorUtilities.CreateInstance<TenantDeletionWorker>(factory.Services, logger)
+            .DrainAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, purge.Tenants.Count);
+        const string Pending =
+            "SELECT count(*) AS \"Value\" FROM tenancy.tenant_deletions WHERE tenant_id = {0} AND outbox_purge_due_at IS NOT NULL";
+        Assert.Equal(1, await ScalarAsync(factory, Pending, purge.Tenants[0]));
+        Assert.Equal(0, await ScalarAsync(factory, Pending, purge.Tenants[1]));
+        await using var scope = factory.Services.CreateAsyncScope();
+        var failed = purge.Tenants[0];
+        var deletionId = await scope.ServiceProvider.GetRequiredService<TenancyDbContext>().Database
+            .SqlQuery<Guid>($"SELECT id AS \"Value\" FROM tenancy.tenant_deletions WHERE tenant_id = {failed}")
+            .SingleAsync(TestContext.Current.CancellationToken);
+        Assert.Contains(deletionId.ToString(), Assert.Single(logger.Errors), StringComparison.Ordinal);
+    }
+
+    private sealed class FirstFailingOutboxPurge : ITenantOutboxPurge
+    {
+        public List<Guid> Tenants { get; } = [];
+
+        public Task<int> PurgeAsync(Guid tenantId, CancellationToken cancellationToken)
+        {
+            Tenants.Add(tenantId);
+            return Tenants.Count == 1 ? throw new TimeoutException("The database did not answer.") : Task.FromResult(0);
+        }
+    }
+
+    private sealed class CapturingWorkerLogger : ILogger<TenantDeletionWorker>
+    {
+        public List<string> Errors { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel >= LogLevel.Error)
+            {
+                Errors.Add(formatter(state, exception));
+            }
+        }
+    }
+
+    private sealed class FailingOutboxPurge : ITenantOutboxPurge
+    {
+        public Task<int> PurgeAsync(Guid tenantId, CancellationToken cancellationToken) =>
+            throw new TimeoutException("The database did not answer.");
+    }
+
+    /// <summary>Las filas del outbox cuyo payload nombra a la empresa en cualquier parte: a propósito no repite el filtro de la purga.</summary>
+    private static Task<long> OutboxRowsAsync(QepApiFactory factory, Guid tenantId) =>
+        ScalarAsync(
+            factory,
+            "SELECT count(*) AS \"Value\" FROM platform.outbox_messages WHERE strpos(payload::text, {0}::text) > 0",
+            tenantId);
+
+    /// <summary>Un evento de Proyectos, que lleva el nombre del proyecto.</summary>
+    private static async Task AddProjectsEventAsync(QepApiFactory factory, Guid tenantId)
+    {
+        var payload = JsonSerializer.Serialize(new
+        {
+            tenantId,
+            projectId = Guid.CreateVersion7(),
+            projectName = "Portal de pacientes",
+            chargeId = Guid.CreateVersion7(),
+            cutOn = "2026-11-30",
+            occurredAt = DateTimeOffset.UtcNow,
+        });
+        await using var scope = factory.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<TenancyDbContext>().Database.ExecuteSqlAsync(
+            $"""
+            INSERT INTO platform.outbox_messages (id, event_name, payload, correlation_id, occurred_at, attempts)
+            VALUES (gen_random_uuid(), 'projects.billing-cut.ready.v1', {payload}::jsonb, 'test', now(), 0)
+            """,
+            TestContext.Current.CancellationToken);
     }
 
     [Fact]
