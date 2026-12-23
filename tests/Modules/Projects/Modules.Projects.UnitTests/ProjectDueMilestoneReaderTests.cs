@@ -144,4 +144,25 @@ public sealed class ProjectDueMilestoneReaderTests
 
         Assert.Equal(SecondProject, Assert.Single(due).ProjectId);
     }
+
+    [Fact]
+    public async Task AProjectWithoutAPlanIsLoggedAndTheOthersAreListed()
+    {
+        _plans.Plans[SecondQuotation] = Plan();
+        var logger = new CapturingLogger<ProjectDueMilestoneReader>();
+        var now = new DateTimeOffset(2027, 3, 31, 15, 0, 0, TimeSpan.Zero);
+
+        var due = await new ProjectDueMilestoneReader(_plans, _charges, new FakeTenantClock(now, "America/Bogota"), logger).ListDueAsync(
+            Tenant,
+            now,
+            [ProjectOf(FirstProject, FirstQuotation), ProjectOf(SecondProject, SecondQuotation)],
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(SecondProject, Assert.Single(due).ProjectId);
+        var (level, message) = Assert.Single(logger.Entries);
+        Assert.Equal(Microsoft.Extensions.Logging.LogLevel.Error, level);
+        Assert.Contains(FirstProject.ToString(), message, StringComparison.Ordinal);
+        Assert.Contains(FirstQuotation.ToString(), message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Portal de pacientes", message, StringComparison.Ordinal);
+    }
 }

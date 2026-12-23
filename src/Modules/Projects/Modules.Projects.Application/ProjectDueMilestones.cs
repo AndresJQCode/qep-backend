@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Modules.Projects.Domain;
 using Modules.Tenancy.Application;
 
@@ -35,10 +36,11 @@ internal sealed record ProjectDueMilestone(Guid ProjectId, string ProjectName, P
 /// salen del mismo instante. Un hito con <b>cualquier</b> cobro, también anulado, no sale: lo que una persona marcó o anuló no se deshace solo.
 /// Es sólo lectura: no decide ni escribe nada.
 /// </summary>
-public sealed class ProjectDueMilestoneReader(
+public sealed partial class ProjectDueMilestoneReader(
     IProjectsBillingPlanSource plans,
     IProjectChargeRepository charges,
-    ITenantClock tenantClock)
+    ITenantClock tenantClock,
+    ILogger<ProjectDueMilestoneReader>? logger = null)
 {
     internal async Task<IReadOnlyList<ProjectDueMilestone>> ListDueAsync(
         Guid tenantId,
@@ -55,8 +57,16 @@ public sealed class ProjectDueMilestoneReader(
         var calendar = await tenantClock.GetAsync(tenantId, cancellationToken);
         var today = new TenantCalendar(now, calendar.TimeZone).Today;
 
-        // Un proyecto cuya cotización ya no tiene plan queda fuera del diccionario y se salta, como en ProjectAdvanceReader.ListWaitingAsync.
+        // Un proyecto cuya cotización no tiene plan, o tiene uno ilegible, queda fuera del diccionario: se salta y se registra con su id.
         var found = await plans.FindManyAsync(tenantId, page.Select(project => project.QuotationId).Distinct().ToList(), cancellationToken);
+        if (logger is not null)
+        {
+            foreach (var project in page.Where(project => !found.ContainsKey(project.QuotationId)))
+            {
+                LogNoPlan(logger, project.Id, project.QuotationId);
+            }
+        }
+
         var candidates = page
             .Where(project => found.TryGetValue(project.QuotationId, out var plan)
                 && plan.Milestones.Any(milestone => ProjectDateMilestone.IsDue(milestone.Trigger, milestone.Date, today)))
@@ -84,4 +94,7 @@ public sealed class ProjectDueMilestoneReader(
             .ThenBy(due => due.ProjectId)
             .ToList();
     }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The quotation {QuotationId} of project {ProjectId} has no readable frozen billing plan; its milestones are not charged.")]
+    private static partial void LogNoPlan(ILogger logger, Guid projectId, Guid quotationId);
 }
