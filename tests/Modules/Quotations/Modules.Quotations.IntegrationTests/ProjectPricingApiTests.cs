@@ -193,6 +193,61 @@ public sealed class ProjectPricingApiTests(SharedQuotationsHost sharedHost) : IC
         Assert.Equal(300m * 150_000m, fresh.SuggestedTotal);
     }
 
+    // Tarjeta 713 (A-1, A-2, A-5): la cotización en dólares sugiere con la tarifa en dólares del rol (35 por hora), un rol sin ella sale en 0 y marcado, y
+    // lo ya guardado no cambia. La moneda de la empresa es pesos: el adaptador lee las tarifas de Proyectos y no mezcla una con otra.
+    [Fact]
+    public async Task ADollarQuotationSuggestsWithTheDollarRateAndMarksARoleWithoutOne()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        var quotation = await InPricingAsync(setup);
+        await using (var scope = setup.Factory.Services.CreateAsyncScope())
+        {
+            var updated = await scope.ServiceProvider.GetRequiredService<QuotationsDbContext>().Database.ExecuteSqlAsync(
+                $"UPDATE quotations.quotations SET currency = 'USD' WHERE id = {quotation.Id}", Ct);
+            Assert.Equal(1, updated);
+        }
+
+        async Task PutRolesAsync(object[] roles)
+        {
+            using var response = await setup.Manager.PutAsJsonAsync($"{ProjectsUrl(setup.TenantId)}/roles", new { roles }, Ct);
+            Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(Ct));
+        }
+
+        async Task<ProjectPlanPricingDto> PricingAsync()
+        {
+            using var detail = await SendAsync(setup.Manager, HttpMethod.Get, $"{QuotationsOf(setup.TenantId)}/{quotation.Id}");
+            return (await ReadAsync(detail, HttpStatusCode.OK)).Pricing!;
+        }
+
+        await PutRolesAsync(
+        [
+            new { id = setup.Prototype.Development, name = "Desarrollo", archived = false, rates = new[] { new { currency = "COP", hourlyRate = 120_000m }, new { currency = "USD", hourlyRate = 35m } } },
+            new { id = setup.Prototype.Design, name = "Diseño", archived = false, rates = new[] { new { currency = "COP", hourlyRate = 110_000m } } },
+        ]);
+
+        var withDollars = await PricingAsync();
+
+        var development = withDollars.Rates.Single(rate => rate.RoleId == setup.Prototype.Development);
+        Assert.Equal((35m, false), (development.HourlyRate, development.RateMissing));
+        Assert.Equal(300m * 35m, withDollars.SuggestedTotal);
+        Assert.DoesNotContain(withDollars.Rates, rate => rate.HourlyRate is 120_000m or 110_000m);
+
+        // Un rol con horas y sin tarifa en dólares: 0 y marcado, nunca la de pesos.
+        await PutRolesAsync(
+        [
+            new { id = setup.Prototype.Development, name = "Desarrollo", archived = false, rates = new[] { new { currency = "COP", hourlyRate = 120_000m } } },
+            new { id = setup.Prototype.Design, name = "Diseño", archived = false, rates = new[] { new { currency = "COP", hourlyRate = 110_000m } } },
+        ]);
+
+        var without = await PricingAsync();
+
+        var missing = without.Rates.Single(rate => rate.RoleId == setup.Prototype.Development);
+        Assert.Equal((0m, 0m, true), (missing.HourlyRate, missing.Suggested, missing.RateMissing));
+        Assert.Equal(0m, without.SuggestedTotal);
+    }
+
     // CA-5: un plan que no cuadra marca `milestones` y no guarda nada.
     [Fact]
     public async Task AnUnbalancedPlanMarksMilestones()

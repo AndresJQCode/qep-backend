@@ -24,15 +24,15 @@ public sealed class ProjectQuotationHandlerTests
 
     private static ProjectRoleFacts[] Roles =>
     [
-        new(Development, "Desarrollo", 120_000m, false, 1),
-        new(Design, "Diseño", 110_000m, false, 2),
+        RoleFacts.Of(Development, "Desarrollo", 120_000m, false, 1),
+        RoleFacts.Of(Design, "Diseño", 110_000m, false, 2),
     ];
 
-    private static Quotation NewPlan() =>
+    private static Quotation NewPlan(string currency = "COP") =>
         Quotation.CreateProjectPlan(
             QuotationId.New(), TenantId, "QUO-2026-0001", ClientId, Lead,
             new ProjectPlanHeader("Portal de pacientes", "Un portal para agendar citas", Estimator.Value, null),
-            "COP", false, [], Lead, Now);
+            currency, false, [], Lead, Now);
 
     private static StubQuotationCustomerLookup Customer() =>
         new(new QuotationCustomerRef(ClientId, TenantId, "CUC-1", true, "Ferretería El Tornillo", null, null, false, false));
@@ -41,11 +41,12 @@ public sealed class ProjectQuotationHandlerTests
         IExecutionContext context,
         ITenantModules? modules = null,
         IQuotationAdvisorLookup? advisors = null,
-        IQuotationProjectLookup? projects = null) =>
+        IQuotationProjectLookup? projects = null,
+        ProjectRoleFacts[]? roles = null) =>
         new(
             Customer(),
             advisors ?? new StubQuotationAdvisorLookup("lider@example.com", "Líder Uno"),
-            new StubProjectRoleDirectory(Roles),
+            new StubProjectRoleDirectory(roles ?? Roles),
             modules ?? FixedTenantModules.Simulated,
             new StubMembershipDirectory(Lead.Value),
             context,
@@ -261,7 +262,7 @@ public sealed class ProjectQuotationHandlerTests
     [Fact]
     public async Task AnUnknownOrNewlyArchivedRoleIsRoleInvalid()
     {
-        var archived = new ProjectRoleFacts(Guid.CreateVersion7(), "Soporte", 90_000m, true, 3);
+        var archived = RoleFacts.Of(Guid.CreateVersion7(), "Soporte", 90_000m, true, 3);
         ProjectRoleFacts[] catalog = [.. Roles, archived];
         var manager = new StubExecutionContext(SubjectId, TenantId);
 
@@ -760,8 +761,8 @@ public sealed class ProjectQuotationHandlerTests
             products,
             types,
             new StubProjectRoleDirectory(
-                new ProjectRoleFacts(prices.DevelopmentRole, "Desarrollo", 120_000m, false, 1),
-                new ProjectRoleFacts(prices.DesignRole, "Diseño", 110_000m, false, 2)),
+                RoleFacts.Of(prices.DevelopmentRole, "Desarrollo", 120_000m, false, 1),
+                RoleFacts.Of(prices.DesignRole, "Diseño", 110_000m, false, 2)),
             new StubQuotationWithholdingLookup(),
             new StubQuotationGeographyLookup(new Dictionary<Guid, string>()),
             new FixedTenantClock(Now),
@@ -1170,8 +1171,116 @@ public sealed class ProjectQuotationHandlerTests
         Assert.Empty(audit.Actions);
     }
 
-    private static async Task<ProjectQuotationDto> GetAsync(Quotation quotation, IExecutionContext context) =>
+    private static async Task<ProjectQuotationDto> GetAsync(
+        Quotation quotation, IExecutionContext context, ProjectRoleFacts[]? roles = null) =>
         await new GetProjectQuotationHandler(
-            new StubQuotationRepository(quotation), context, FixedTenantModules.Simulated, NewComposer(context))
+            new StubQuotationRepository(quotation), context, FixedTenantModules.Simulated, NewComposer(context, roles: roles))
             .HandleAsync(new GetProjectQuotationQuery(TenantId, quotation.Id.Value), TestContext.Current.CancellationToken);
+
+    // --- Tarifa por moneda (spec 2026-12-22, tarjeta 713) ---
+
+    private static Quotation WithHours(Quotation quotation)
+    {
+        quotation.ReplaceProjectPlanScope(
+            ProjectPlanScope.Create(
+                [
+                    new ProjectPlanPhase(
+                        Guid.CreateVersion7(), "Fase", false,
+                        [
+                            new ProjectPlanItem(
+                                Guid.CreateVersion7(), "Uno", null,
+                                [new ProjectPlanEstimate(Development, 16m), new ProjectPlanEstimate(Design, 4m)])
+                        ])
+                ],
+                [],
+                string.Empty,
+                string.Empty),
+            Estimator,
+            Now);
+        return quotation;
+    }
+
+    // Una cotización en dólares sugiere con la tarifa en dólares del rol (35 y 28), no con la de pesos (120000 y 110000).
+    [Fact]
+    public async Task ADollarQuotationSuggestsTheDollarRateOfEachRole()
+    {
+        ProjectRoleFacts[] catalog =
+        [
+            RoleFacts.Of(Development, "Desarrollo", 120_000m, false, 1, dollars: 35m),
+            RoleFacts.Of(Design, "Diseño", 110_000m, false, 2, dollars: 28m),
+        ];
+
+        var detail = await GetAsync(WithHours(NewPlan("USD")), new StubExecutionContext(SubjectId, TenantId), catalog);
+
+        var pricing = Assert.IsType<ProjectPlanPricingDto>(detail.Pricing);
+        Assert.Equal(
+            [
+                (Development, "Desarrollo", 35m, 16m, 560m, false),
+                (Design, "Diseño", 28m, 4m, 112m, false),
+            ],
+            pricing.Rates.Select(rate => (rate.RoleId, rate.RoleName, rate.HourlyRate, rate.Hours, rate.Suggested, rate.RateMissing)));
+        Assert.Equal(672m, pricing.SuggestedTotal);
+    }
+
+    // Un rol sin tarifa en la moneda de la cotización sale en 0 y marcado, y no aporta al sugerido: la de pesos no se usa de reemplazo.
+    [Fact]
+    public async Task ARoleWithoutADollarRateShowsZeroAndIsMarkedMissing()
+    {
+        ProjectRoleFacts[] catalog =
+        [
+            RoleFacts.Of(Development, "Desarrollo", 120_000m, false, 1, dollars: 35m),
+            RoleFacts.Of(Design, "Diseño", 110_000m, false, 2),
+        ];
+        var detail = await GetAsync(WithHours(NewPlan("USD")), new StubExecutionContext(SubjectId, TenantId), catalog);
+
+        var pricing = Assert.IsType<ProjectPlanPricingDto>(detail.Pricing);
+        Assert.Equal(
+            [
+                (Development, 35m, 560m, false),
+                (Design, 0m, 0m, true),
+            ],
+            pricing.Rates.Select(rate => (rate.RoleId, rate.HourlyRate, rate.Suggested, rate.RateMissing)));
+        Assert.Equal(560m, pricing.SuggestedTotal);
+    }
+
+    // La misma cotización en pesos sigue con la tarifa de pesos aunque el rol también tenga una en dólares.
+    [Fact]
+    public async Task APesoQuotationKeepsTheRateInPesosEvenWhenTheRoleHasADollarOne()
+    {
+        ProjectRoleFacts[] catalog =
+        [
+            RoleFacts.Of(Development, "Desarrollo", 120_000m, false, 1, dollars: 35m),
+            RoleFacts.Of(Design, "Diseño", 110_000m, false, 2, dollars: 28m),
+        ];
+
+        var detail = await GetAsync(WithHours(NewPlan()), new StubExecutionContext(SubjectId, TenantId), catalog);
+
+        var pricing = Assert.IsType<ProjectPlanPricingDto>(detail.Pricing);
+        Assert.Equal([120_000m, 110_000m], pricing.Rates.Select(rate => rate.HourlyRate));
+        Assert.All(pricing.Rates, rate => Assert.False(rate.RateMissing));
+        Assert.Equal(2_360_000m, pricing.SuggestedTotal);
+    }
+
+    // A-5: una tarifa ya congelada no cambia porque la configuración tenga ahora otra en la moneda de la cotización, ni se marca como faltante.
+    [Fact]
+    public async Task AFrozenRateDoesNotChangeNorIsMissingWhenTheSettingsLackOrChangeTheDollarRate()
+    {
+        var quotation = NewPlan("USD");
+        quotation.ReplaceProjectPlanScope(_prices.UnpricedScope(), Estimator, Now);
+        quotation.SubmitProjectScope(Estimator, Now);
+        quotation.ApplyProjectPricing(
+            _prices.Edit(), null, null, MunicipalContext.None, _prices.ServiceTypes, Lead, Now);
+        ProjectRoleFacts[] catalog =
+        [
+            RoleFacts.Of(_prices.DevelopmentRole, "Desarrollo", 999_000m, false, 1, dollars: 35m),
+            RoleFacts.Of(_prices.DesignRole, "Diseño", 998_000m, false, 2),
+        ];
+
+        var detail = await GetAsync(quotation, new StubExecutionContext(SubjectId, TenantId), catalog);
+
+        var pricing = Assert.IsType<ProjectPlanPricingDto>(detail.Pricing);
+        // El alcance de la fixture sólo estima horas de Desarrollo: su tarifa congelada (120000) no es la de la configuración (999000 ni 35).
+        var rate = Assert.Single(pricing.Rates);
+        Assert.Equal((_prices.DevelopmentRole, 120_000m, false), (rate.RoleId, rate.HourlyRate, rate.RateMissing));
+    }
 }
