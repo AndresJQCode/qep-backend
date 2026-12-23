@@ -265,16 +265,23 @@ public sealed class ProjectCharge
     {
         if (!IsOpenDraft)
         {
-            throw new ProjectsDomainException(ProjectsErrorCodes.ChargeNotDraft, "Only a draft charge can be changed.");
+            throw NotDraft();
         }
     }
+
+    private static ProjectsDomainException NotDraft() =>
+        new(ProjectsErrorCodes.ChargeNotDraft, "Only a draft charge can be changed.");
 
     /// <summary>Reemplaza la lista completa de horas desmarcadas (tarjeta 651). La misma lista, sin importar el orden ni los repetidos,
     /// devuelve <c>false</c> sin tocar nada. Que cada id sea del borrador lo comprueba quien llama, que ve las horas.</summary>
     public bool ExcludeEntries(IReadOnlyCollection<Guid> entryIds, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(entryIds);
-        EnsureDraft();
+        if (!CanEditLines)
+        {
+            throw NotDraft();
+        }
+
         var next = entryIds.Distinct().ToList();
         if (next.Count == _excludedEntryIds.Count && next.ToHashSet().SetEquals(_excludedEntryIds))
         {
@@ -295,7 +302,11 @@ public sealed class ProjectCharge
     {
         ArgumentNullException.ThrowIfNull(draft);
         ArgumentNullException.ThrowIfNull(issuer);
-        EnsureDraft();
+        if (!CanConfirm)
+        {
+            throw NotDraft();
+        }
+
         var lines = draft.Lines.Where(line => line.Included).Select(line => ProjectChargeLine.From(this, line)).ToList();
         if (lines.Count == 0)
         {
