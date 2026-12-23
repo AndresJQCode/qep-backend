@@ -88,7 +88,8 @@ public sealed class ProjectChargeDraftReader(
             await ServiceTypesOfAsync(tenantId, hours, cancellationToken),
             issuer.ChargesVat && TaxCountries.ItemizesTaxIn(charge.Currency, issuer.Country),
             charge.PeriodFrom ?? DateOnly.MinValue,
-            PhasesOf(project, loaded, billed, stories));
+            PhasesOf(project, loaded, billed, stories),
+            advanceAvailable: 0m);
         return new ProjectChargeDraftView(draft, issuer.Company);
     }
 

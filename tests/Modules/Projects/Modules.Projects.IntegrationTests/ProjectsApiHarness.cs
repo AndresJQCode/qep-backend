@@ -220,7 +220,8 @@ internal static class ProjectsApiHarness
                 [],
                 [],
                 [],
-                new Modules.Projects.Domain.ProjectChargeAmounts(total, total, 0m, 0m)),
+                new Modules.Projects.Domain.ProjectChargeAmounts(total, total, 0m, 0m),
+                0m),
             new Modules.Projects.Domain.ProjectChargeIssuer(companyId, "QCode S.A.S.", true),
             DateTimeOffset.UtcNow);
         return (charge, frozen);

@@ -198,8 +198,9 @@ public sealed class ProjectChargeDetailComposer(
             lines,
             [],
             phases,
-            ChargeDraftCalculator.TaxesOf(lines),
-            new ProjectChargeAmounts(charge.Base, charge.TaxableBase, charge.ExemptBase, charge.TaxAmount));
+            ChargeDraftCalculator.TaxesOf(lines, advanceApplied: 0m),
+            new ProjectChargeAmounts(charge.Base, charge.TaxableBase, charge.ExemptBase, charge.TaxAmount),
+            AdvanceApplied: 0m);
     }
 
     // El orden de las horas del detalle: fecha, historia por número, persona por nombre e id. Sólo aquí: el cálculo no ordena.

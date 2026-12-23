@@ -40,7 +40,8 @@ public sealed class ProjectChargeConfirmationTests
             new Dictionary<Guid, ChargeServiceType> { [Consulting] = new ChargeServiceType(Consulting, "Consultoría", 19) },
             true,
             PeriodFrom,
-            [new ChargePhaseInput(Discovery, "Descubrimiento", 1_000_000m, billed)]);
+            [new ChargePhaseInput(Discovery, "Descubrimiento", 1_000_000m, billed)],
+            0m);
 
     [Fact]
     public void ConfirmingFreezesAmountsCompanyAndPhasesAndReturnsOnlyTheIncludedLines()
