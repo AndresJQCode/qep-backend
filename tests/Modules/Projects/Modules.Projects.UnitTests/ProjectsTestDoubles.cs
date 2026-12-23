@@ -691,6 +691,30 @@ internal sealed class FakeProjectsBillingPlanSource : IProjectsBillingPlanSource
     }
 }
 
+internal static class TestCharges
+{
+    /// <summary>Un cobro por horas confirmado que descontó <paramref name="applied"/> del anticipo <paramref name="advanceChargeId"/>.</summary>
+    public static ProjectCharge Discounting(
+        Guid tenantId, Guid projectId, int number, string currency, Guid advanceChargeId, decimal applied)
+    {
+        var at = new DateTimeOffset(2026, 12, 22, 10, 0, 0, TimeSpan.Zero);
+        var charge = ProjectCharge.StartDraft(
+            tenantId, projectId, number, "Horas trabajadas", currency, new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 15), null, at);
+        var line = new ChargeDraftLine(
+            new ClaimedHour(
+                Guid.CreateVersion7(), Guid.CreateVersion7(), 1, "Talleres", null, Guid.CreateVersion7(), new DateOnly(2026, 12, 10), 60,
+                Guid.CreateVersion7()),
+            Guid.CreateVersion7(), "Desarrollo", applied, ProjectRateSource.Quoted,
+            new ChargeServiceType(Guid.CreateVersion7(), "Consultoría", 19), 19, applied, Late: false, Included: true);
+        charge.Confirm(
+            new ProjectChargeDraft([line], [], [], [], new ProjectChargeAmounts(0m, 0m, 0m, 0m), applied),
+            new ProjectChargeIssuer(Guid.CreateVersion7(), "QCode S.A.S.", true),
+            advanceChargeId,
+            at);
+        return charge;
+    }
+}
+
 /// <summary>Los cobros guardados en memoria (spec 2026-12-22, tarjeta 633). «El más reciente» es el de número mayor, como en la consulta de
 /// verdad (<c>ProjectChargeRepository</c>, que se prueba contra Postgres).</summary>
 internal sealed class FakeProjectChargeRepository : IProjectChargeRepository

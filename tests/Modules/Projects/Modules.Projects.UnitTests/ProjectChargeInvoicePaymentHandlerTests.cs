@@ -282,17 +282,7 @@ public sealed class ProjectChargeInvoicePaymentHandlerTests
     {
         var project = ProjectWithPlan();
         var paid = await PayAsync(project, await InvoiceAsync(project, await MarkAsync(project)));
-        var discounting = ProjectCharge.StartDraft(
-            Tenant, project.Id, 9, "Horas trabajadas", "USD", new DateOnly(2026, 12, 16), new DateOnly(2026, 12, 22), null, Now);
-        discounting.Confirm(
-            new ProjectChargeDraft(
-                [new ChargeDraftLine(
-                    new ClaimedHour(Guid.CreateVersion7(), Guid.CreateVersion7(), 1, "Talleres", null, MemberId, IssuedOn, 60, Guid.CreateVersion7()),
-                    Guid.CreateVersion7(), "Desarrollo", 100m, ProjectRateSource.Quoted,
-                    new ChargeServiceType(Guid.CreateVersion7(), "Consultoría", 19), 19, 100m, Late: false, Included: true)],
-                [], [], [], new ProjectChargeAmounts(0m, 0m, 0m, 0m), 100m),
-            new ProjectChargeIssuer(Guid.CreateVersion7(), "QCode S.A.S.", true), paid.Id, Now);
-        _charges.Stored.Add(discounting);
+        _charges.Stored.Add(TestCharges.Discounting(Tenant, project.Id, 9, "USD", paid.Id, 100m));
         var savesBefore = _unitOfWork.Saves;
         var entriesBefore = _audit.Entries.Count;
 

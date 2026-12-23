@@ -48,23 +48,8 @@ public sealed class ProjectAdvanceTests
         return charge;
     }
 
-    // Un cobro por horas confirmado que descontó «applied» del anticipo «advanceChargeId».
-    private static ProjectCharge Discounting(decimal applied, Guid advanceChargeId)
-    {
-        var charge = ProjectCharge.StartDraft(
-            TenantId, Guid.CreateVersion7(), 2, "Horas", "COP", new DateOnly(2026, 12, 16), new DateOnly(2026, 12, 22), null, Now);
-        var line = new ChargeDraftLine(
-            new ClaimedHour(
-                Guid.CreateVersion7(), Guid.CreateVersion7(), 1, "Talleres", null, Walter, new DateOnly(2026, 12, 18), 90, Guid.CreateVersion7()),
-            Developer, "Desarrollo", 95_000m, ProjectRateSource.Quoted,
-            new ChargeServiceType(Guid.CreateVersion7(), "Consultoría", 19), 19, 2_000_000m, Late: false, Included: true);
-        charge.Confirm(
-            new ProjectChargeDraft([line], [], [], [], new ProjectChargeAmounts(1_000_000m, 1_000_000m, 0m, 190_000m), applied),
-            new ProjectChargeIssuer(Guid.CreateVersion7(), "QCode S.A.S.", true),
-            advanceChargeId,
-            Now);
-        return charge;
-    }
+    private static ProjectCharge Discounting(decimal applied, Guid advanceChargeId) =>
+        TestCharges.Discounting(TenantId, Guid.CreateVersion7(), 2, "COP", advanceChargeId, applied);
 
     private static ProjectAdvanceFunds? Funds(Guid? except = null, params ProjectCharge[] charges) =>
         ProjectAdvance.FundsOf(ProjectBillingMode.Executed, [AdvanceMilestone], charges, except);

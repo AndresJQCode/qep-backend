@@ -39,7 +39,7 @@ public sealed class ProjectAdvanceDiscountApiTests
     }
 
     /// <summary>Marca el cobro del anticipo y lo factura: queda en la versión 2.</summary>
-    private static async Task<Guid> InvoicedAdvanceAsync(HttpClient client, Guid project)
+    internal static async Task<Guid> InvoicedAdvanceAsync(HttpClient client, Guid project)
     {
         using var marked = await SendAsync(client, HttpMethod.Post, $"{ProjectsUrl()}/{project}/milestones/{AdvanceMilestone}/charge");
         var id = (await JsonOfAsync(marked, HttpStatusCode.Created)).GetProperty("id").GetGuid();
@@ -48,7 +48,7 @@ public sealed class ProjectAdvanceDiscountApiTests
     }
 
     /// <summary>El anticipo marcado, facturado y pagado el 2026-12-21: queda en la versión 3.</summary>
-    private static async Task<Guid> PaidAdvanceAsync(HttpClient client, Guid project)
+    internal static async Task<Guid> PaidAdvanceAsync(HttpClient client, Guid project)
     {
         var id = await InvoicedAdvanceAsync(client, project);
         await PayAsync(client, project, id, 2);

@@ -8,6 +8,7 @@ using Modules.Projects.Domain;
 using Modules.Projects.Infrastructure;
 using Npgsql;
 using Qep.Testing;
+using static Modules.Projects.IntegrationTests.ProjectAdvanceDiscountApiTests;
 using static Modules.Projects.IntegrationTests.ProjectChargeDraftsApiTests;
 using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
 using static Modules.Projects.IntegrationTests.ProjectsQuotationSeed;
@@ -180,16 +181,7 @@ public sealed class ProjectsBillingCutWorkerTests
         var quoted = await OpenQuotedAsync(factory);
         using var ___ = quoted.Setup;
         using var biller = CreateBillingClient(factory);
-        using var marked = await SendAsync(
-            biller, HttpMethod.Post, $"{ProjectsUrl()}/{quoted.Project}/milestones/{AdvanceMilestone}/charge");
-        var advance = (await JsonOfAsync(marked, HttpStatusCode.Created)).GetProperty("id").GetGuid();
-        var advanceUrl = $"{ProjectsUrl()}/{quoted.Project}/charges/{advance}";
-        using var invoiced = await SendAsync(
-            biller, HttpMethod.Put, $"{advanceUrl}/invoice", new { number = "FV-1024", issuedOn = "2026-12-20" }, ifMatch: "\"1\"");
-        Assert.Equal(HttpStatusCode.OK, invoiced.StatusCode);
-        using var paid = await SendAsync(
-            biller, HttpMethod.Put, $"{advanceUrl}/payment", new { paidOn = "2026-12-21" }, ifMatch: "\"2\"");
-        Assert.Equal(HttpStatusCode.OK, paid.StatusCode);
+        await PaidAdvanceAsync(biller, quoted.Project);
         await SeedEntryAsync(factory, quoted.Project, quoted.Map, quoted.Lina, "2027-02-10", 60);
 
         Assert.Equal(1, await RunAsync(factory, Midnight));

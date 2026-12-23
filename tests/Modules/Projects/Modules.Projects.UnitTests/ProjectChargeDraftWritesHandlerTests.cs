@@ -264,17 +264,7 @@ public sealed class ProjectChargeDraftWritesHandlerTests
         Claimed(ready, 90);
         var advance = PaidAdvance(ready);
         // Un cobro vigente ya descontó el anticipo entero.
-        var spent = ProjectCharge.StartDraft(
-            Tenant, ready.Project.Id, 3, "Horas trabajadas", "COP", new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 15), null, Now);
-        spent.Confirm(
-            new ProjectChargeDraft(
-                [new ChargeDraftLine(
-                    new ClaimedHour(Guid.CreateVersion7(), Guid.CreateVersion7(), 1, "Talleres", null, Walter, Today, 60, Guid.CreateVersion7()),
-                    Developer, "Desarrollo", 95_000m, ProjectRateSource.Quoted,
-                    new ChargeServiceType(Guid.CreateVersion7(), "Consultoría", 19), 19, 2_000_000m, Late: false, Included: true)],
-                [], [], [], new ProjectChargeAmounts(0m, 0m, 0m, 0m), 2_000_000m),
-            new ProjectChargeIssuer(Company, "QCode S.A.S.", true), advance.Id, Now);
-        _charges.Stored.Add(spent);
+        _charges.Stored.Add(TestCharges.Discounting(Tenant, ready.Project.Id, 3, "COP", advance.Id, 2_000_000m));
 
         var detail = await ConfirmAsync(ready.Project, ready.Draft.Id);
 
