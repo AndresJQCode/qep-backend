@@ -16,7 +16,7 @@ public sealed class ProjectRolesHandlerTests
     private FakeProjectRoleQuotationCounts _counts = new();
 
     private ListProjectRolesHandler ListHandler(params string[] permissions) =>
-        new(new FakeExecutionContext(Tenant, permissions), new FakeTenantModules(), _roles, _counts);
+        new(new FakeExecutionContext(Tenant, permissions), new FakeTenantModules(), _roles, _counts, new FakeTenantDefaultCurrency("COP"));
 
     private ReplaceProjectRolesHandler ReplaceHandler(Guid contextTenant, params string[] permissions) =>
         new(
@@ -25,12 +25,13 @@ public sealed class ProjectRolesHandlerTests
             new FakeClock(Now),
             _roles,
             _counts,
+            new FakeTenantDefaultCurrency("COP"),
             _unitOfWork,
             _audit,
             new ReplaceProjectRolesValidator());
 
     private void Save(string name, decimal rate, bool archived, int position) =>
-        _roles.Stored.Add(ProjectRole.Create(Tenant, Guid.CreateVersion7(), name, rate, archived, position, Now.AddDays(-1)));
+        _roles.Stored.Add(ProjectRole.Create(Tenant, Guid.CreateVersion7(), name, RoleRates.Of(("COP", rate)), "COP", archived, position, Now.AddDays(-1)));
 
     [Fact]
     public async Task WithOnlyReadTheListHasNoRate()
@@ -60,8 +61,8 @@ public sealed class ProjectRolesHandlerTests
     {
         var development = Guid.CreateVersion7();
         var design = Guid.CreateVersion7();
-        _roles.Stored.Add(ProjectRole.Create(Tenant, development, "Desarrollo", 120_000m, false, 1, Now.AddDays(-1)));
-        _roles.Stored.Add(ProjectRole.Create(Tenant, design, "Diseño", 110_000m, false, 2, Now.AddDays(-1)));
+        _roles.Stored.Add(ProjectRole.Create(Tenant, development, "Desarrollo", RoleRates.Of(("COP", 120_000m)), "COP", false, 1, Now.AddDays(-1)));
+        _roles.Stored.Add(ProjectRole.Create(Tenant, design, "Diseño", RoleRates.Of(("COP", 110_000m)), "COP", false, 2, Now.AddDays(-1)));
         _counts = new FakeProjectRoleQuotationCounts(new Dictionary<Guid, int> { [development] = 2 });
 
         var asReader = await ListHandler(ProjectsPermissions.Read)

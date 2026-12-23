@@ -12,7 +12,7 @@ public sealed class ProjectRateCardTests
     private static readonly DateTimeOffset Now = new(2026, 12, 22, 10, 0, 0, TimeSpan.Zero);
 
     private static ProjectRole Role(Guid id, string name, decimal rate, bool archived = false) =>
-        ProjectRole.Create(TenantId, id, name, rate, archived, 1, Now);
+        ProjectRole.Create(TenantId, id, name, RoleRates.Of(("COP", rate)), "COP", archived, 1, Now);
 
     [Fact]
     public void AQuotedRoleKeepsTheFrozenRate()

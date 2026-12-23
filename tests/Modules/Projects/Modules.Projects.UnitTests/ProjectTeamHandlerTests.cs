@@ -32,8 +32,8 @@ public sealed class ProjectTeamHandlerTests
         _members.Names[Walter] = "Walter Trabajador";
         _members.Names[Lina] = "Lina Líder";
         _members.Names[Ada] = "Ada Asesora";
-        _roles.Stored.Add(ProjectRole.Create(Tenant, Developer, "Desarrollo", 120_000m, false, 1, Now));
-        _roles.Stored.Add(ProjectRole.Create(Tenant, Designer, "Diseño", 80_000m, false, 2, Now));
+        _roles.Stored.Add(ProjectRole.Create(Tenant, Developer, "Desarrollo", RoleRates.Of(("COP", 120_000m)), "COP", false, 1, Now));
+        _roles.Stored.Add(ProjectRole.Create(Tenant, Designer, "Diseño", RoleRates.Of(("COP", 80_000m)), "COP", false, 2, Now));
     }
 
     private ProjectTeamComposer Composer(FakeExecutionContext context) => new(
@@ -420,12 +420,12 @@ public sealed class ProjectTeamHandlerTests
         var roleId = Guid.CreateVersion7();
         if (scenario == "another tenant")
         {
-            _roles.Stored.Add(ProjectRole.Create(OtherTenant, roleId, "Ajeno", 10m, false, 1, Now));
+            _roles.Stored.Add(ProjectRole.Create(OtherTenant, roleId, "Ajeno", RoleRates.Of(("COP", 10m)), "COP", false, 1, Now));
         }
         else if (scenario == "archived and not quoted")
         {
             roleId = ArchivedRole;
-            _roles.Stored.Add(ProjectRole.Create(Tenant, ArchivedRole, "Antiguo", 50_000m, true, 3, Now));
+            _roles.Stored.Add(ProjectRole.Create(Tenant, ArchivedRole, "Antiguo", RoleRates.Of(("COP", 50_000m)), "COP", true, 3, Now));
         }
 
         var error = await Assert.ThrowsAsync<ProjectsDomainException>(() =>
@@ -443,8 +443,8 @@ public sealed class ProjectTeamHandlerTests
         Eligible((Lina, "Lina Líder"), (Walter, "Walter Trabajador"), (Ada, "Ada Asesora"));
         // Desarrollo se archiva después de cotizarse; Antiguo no se cotizó pero Lina ya lo tenía.
         _roles.Stored.RemoveAll(role => role.Id == Developer);
-        _roles.Stored.Add(ProjectRole.Create(Tenant, Developer, "Desarrollo", 120_000m, true, 1, Now));
-        _roles.Stored.Add(ProjectRole.Create(Tenant, ArchivedRole, "Antiguo", 50_000m, true, 3, Now));
+        _roles.Stored.Add(ProjectRole.Create(Tenant, Developer, "Desarrollo", RoleRates.Of(("COP", 120_000m)), "COP", true, 1, Now));
+        _roles.Stored.Add(ProjectRole.Create(Tenant, ArchivedRole, "Antiguo", RoleRates.Of(("COP", 50_000m)), "COP", true, 3, Now));
         StoredTeam(project, (Lina, ArchivedRole));
 
         var team = await SaveAsync(project, 1, [Row(Lina, ArchivedRole), Row(Walter, Developer)]);

@@ -47,7 +47,8 @@ public sealed class ListProjectRolesHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
     IProjectRoleRepository roles,
-    IProjectRoleQuotationCounts quotationCounts)
+    IProjectRoleQuotationCounts quotationCounts,
+    ITenantDefaultCurrency tenantDefaultCurrency)
     : IQueryHandler<ListProjectRolesQuery, IReadOnlyList<ProjectRoleDto>>
 {
     public async Task<IReadOnlyList<ProjectRoleDto>> HandleAsync(ListProjectRolesQuery query, CancellationToken cancellationToken)
@@ -58,6 +59,7 @@ public sealed class ListProjectRolesHandler(
         return ProjectRoleMapping.ToDtos(
             await roles.ListAsync(query.TenantId, cancellationToken),
             await quotationCounts.CountAsync(query.TenantId, cancellationToken),
+            await tenantDefaultCurrency.GetAsync(query.TenantId, cancellationToken),
             ProjectsAuthorization.CanSeeRates(executionContext));
     }
 }
@@ -72,6 +74,7 @@ public sealed class ReplaceProjectRolesHandler(
     IClock clock,
     IProjectRoleRepository roles,
     IProjectRoleQuotationCounts quotationCounts,
+    ITenantDefaultCurrency tenantDefaultCurrency,
     IProjectsUnitOfWork unitOfWork,
     IProjectsAuditPublisher auditPublisher,
     IValidator<ReplaceProjectRolesRequest> validator)
@@ -86,13 +89,16 @@ public sealed class ReplaceProjectRolesHandler(
             executionContext, tenantModules, command.TenantId, ProjectsPermissions.Manage, cancellationToken);
         await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
 
+        var tenantCurrency = await tenantDefaultCurrency.GetAsync(command.TenantId, cancellationToken);
+        var current = await roles.ListAsync(command.TenantId, cancellationToken);
+        var saved = current.ToDictionary(role => role.Id);
         // El validador ya garantizó que ningún campo es nulo.
         var inputs = command.Request.Roles!
-            .Select(role => new ProjectRoleInput(role!.Id!.Value, role.Name!, role.HourlyRate!.Value, role.Archived!.Value))
+            .Select(role => new ProjectRoleInput(
+                role!.Id!.Value, role.Name!, RatesOf(role, saved, tenantCurrency), role.Archived!.Value))
             .ToList();
         var now = clock.UtcNow;
-        var current = await roles.ListAsync(command.TenantId, cancellationToken);
-        foreach (var created in ProjectRoleCatalog.Replace(command.TenantId, current, inputs, now))
+        foreach (var created in ProjectRoleCatalog.Replace(command.TenantId, current, inputs, tenantCurrency, now))
         {
             roles.Add(created);
         }
@@ -111,21 +117,32 @@ public sealed class ReplaceProjectRolesHandler(
         return ProjectRoleMapping.ToDtos(
             await roles.ListAsync(command.TenantId, cancellationToken),
             await quotationCounts.CountAsync(command.TenantId, cancellationToken),
+            tenantCurrency,
             ProjectsAuthorization.CanSeeRates(executionContext));
     }
+
+    // El cuerpo sin rates cambia sólo la tarifa de la moneda de la empresa y conserva las demás del rol guardado.
+    private static RoleRates RatesOf(
+        ProjectRoleRequest role, Dictionary<Guid, ProjectRole> saved, string tenantCurrency) =>
+        saved.TryGetValue(role.Id!.Value, out var existing)
+            ? existing.RatesOf(tenantCurrency).With(tenantCurrency, role.HourlyRate!.Value)
+            : RoleRates.Of((tenantCurrency, role.HourlyRate!.Value));
 }
 
 internal static class ProjectRoleMapping
 {
     // QuotationCount sale del puerto de Quotations (D-17); el rol que ninguna cotización usa no aparece en él y vale 0.
     public static IReadOnlyList<ProjectRoleDto> ToDtos(
-        IReadOnlyList<ProjectRole> roles, IReadOnlyDictionary<Guid, int> quotationCounts, bool canSeeRates) =>
+        IReadOnlyList<ProjectRole> roles,
+        IReadOnlyDictionary<Guid, int> quotationCounts,
+        string tenantCurrency,
+        bool canSeeRates) =>
         roles
             .OrderBy(role => role.Position)
             .Select(role => new ProjectRoleDto(
                 role.Id,
                 role.Name,
-                canSeeRates ? role.HourlyRate : null,
+                canSeeRates ? role.RateIn(tenantCurrency, tenantCurrency) : null,
                 role.IsArchived,
                 quotationCounts.GetValueOrDefault(role.Id)))
             .ToList();

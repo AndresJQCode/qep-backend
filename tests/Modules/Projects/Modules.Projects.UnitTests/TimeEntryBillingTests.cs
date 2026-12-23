@@ -36,7 +36,7 @@ public sealed class TimeEntryBillingTests
         project.LogTime(project.Stories[0].Id, Walter, new TimeEntryValues(new DateOnly(2026, 12, 19), 90, "Taller"), Today, Now);
 
     // El reclamo lo escribirá la rebanada de cobrar; acá se pone por reflexión para no abrir una API que nada usa todavía.
-    private static ProjectRole Role(Guid id, string name, decimal rate) => ProjectRole.Create(TenantId, id, name, rate, false, 1, Now);
+    private static ProjectRole Role(Guid id, string name, decimal rate) => ProjectRole.Create(TenantId, id, name, RoleRates.Of(("COP", rate)), "COP", false, 1, Now);
 
     [Fact]
     public void AnEntryIsBornBillableAndWithoutACharge()

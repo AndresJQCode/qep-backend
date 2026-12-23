@@ -26,7 +26,7 @@ public sealed class UnbilledTimeComposerTests
     // Un proyecto en la moneda dada, con la tarifa de Desarrollo y a Walter y a Lina con ese rol; Pablo no tiene rol.
     private static UnbilledProjectInfo Project(string name, string currency, decimal rate, DateOnly lastCut)
     {
-        var role = ProjectRole.Create(Tenant, Developer, "Desarrollo", rate, false, 1, DateTimeOffset.UtcNow);
+        var role = ProjectRole.Create(Tenant, Developer, "Desarrollo", RoleRates.Of(("COP", rate)), "COP", false, 1, DateTimeOffset.UtcNow);
         var rates = new ProjectMemberRates(
             new ProjectRateCard([role], new Dictionary<Guid, decimal>()),
             new Dictionary<Guid, Guid> { [Walter] = Developer, [Lina] = Developer },

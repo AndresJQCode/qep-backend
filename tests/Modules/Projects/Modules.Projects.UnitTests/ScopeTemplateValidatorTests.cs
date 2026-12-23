@@ -81,8 +81,8 @@ public sealed class ScopeTemplateValidatorTests
     public async Task AnUnknownRoleIsAValidationErrorOnItsEstimate()
     {
         var roles = new FakeProjectRoleRepository();
-        roles.Stored.Add(ProjectRole.Create(Tenant, Developer, "Desarrollador", 100m, archived: false, position: 1, DateTimeOffset.UnixEpoch));
-        roles.Stored.Add(ProjectRole.Create(Tenant, Designer, "Diseñador", 90m, archived: true, position: 2, DateTimeOffset.UnixEpoch));
+        roles.Stored.Add(ProjectRole.Create(Tenant, Developer, "Desarrollador", RoleRates.Of(("COP", 100m)), "COP", archived: false, position: 1, DateTimeOffset.UnixEpoch));
+        roles.Stored.Add(ProjectRole.Create(Tenant, Designer, "Diseñador", RoleRates.Of(("COP", 90m)), "COP", archived: true, position: 2, DateTimeOffset.UnixEpoch));
         var unknown = Guid.CreateVersion7();
         var content = new ScopeTemplateContentRequest(
             [Phase("Construcción", false, Item("Uno", null, new ScopeEstimateRequest(Developer, 1m)), Item("Dos", null, new ScopeEstimateRequest(unknown, 2m)))],
