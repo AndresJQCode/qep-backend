@@ -74,10 +74,18 @@ public sealed class OutboundAutoRelease(
             return false;
         }
 
+        // El evento se escribe en la transacción que crea el pedido: si no se encuentra, el pedido se eliminó (o es de otro tenant). Queda
+        // Reserved y el deleted, que llega detrás, libera la reserva (tarjeta 719).
+        var order = await orders.GetAsync(evt.TenantId, evt.DocumentId, cancellationToken);
+        if (order is null)
+        {
+            Skip(evt, source, "the order no longer exists in Quotations");
+            return false;
+        }
+
         // Quotations puede ir por delante del evento: si el pedido ya no está abierto y sin preparar, el evento que lo cambió va a llegar
         // detrás de éste, y liberar ahora apartaría lo de un pedido que la consola ya movió.
-        var order = await orders.GetAsync(evt.TenantId, evt.DocumentId, cancellationToken);
-        if (order is not null && order is not { Status: WmsOrderStatus.Open, Fulfillment: WmsOrderFulfillment.NotPrepared })
+        if (order is not { Status: WmsOrderStatus.Open, Fulfillment: WmsOrderFulfillment.NotPrepared })
         {
             Skip(evt, source, $"the order is {order.Status}/{order.Fulfillment} in Quotations");
             return false;
@@ -90,9 +98,9 @@ public sealed class OutboundAutoRelease(
             warehouse.Id.Value,
             owner.Id.Value,
             evt.DocumentId,
-            evt.OrderNumber ?? order?.Number ?? evt.DocumentId.ToString("N")[..8],
-            Truncate(order?.CustomerName),
-            Truncate(order?.CarrierName),
+            evt.OrderNumber ?? order.Number,
+            Truncate(order.CustomerName),
+            Truncate(order.CarrierName),
             source,
             evt.Version,
             null,
