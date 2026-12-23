@@ -55,6 +55,9 @@ internal sealed class WholesaleMemberDirectory(TenancyDbContext tenancy, IUserDi
             .Where(row => row.Name is not null)
             .ToDictionary(row => row.Id.Value, row => row.Name!);
     }
+
+    public Task<Guid?> FindUserIdByEmailAsync(string email, CancellationToken cancellationToken) =>
+        users.FindUserIdByEmailAsync(email, cancellationToken);
 }
 
 /// <summary>Tenancy → Wholesale: el nombre vigente de los tenants distribuidores, en una consulta por página.</summary>

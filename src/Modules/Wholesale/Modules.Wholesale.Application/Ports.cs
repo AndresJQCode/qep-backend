@@ -354,6 +354,10 @@ public interface IWholesaleMemberDirectory
     /// <summary>Nombres visibles en cualquier estado (sin nombre, el correo); una membresía sin ninguno o que no existe no viene.</summary>
     Task<IReadOnlyDictionary<Guid, string>> FindNamesAsync(
         Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken);
+
+    /// <summary>La cuenta con ese correo (Identity, sin importar mayúsculas ni espacios), o <c>null</c> si no existe. Sirve para
+    /// saber si el correo nuevo de una invitación a medias es el de la cuenta dueña del tenant reservado (D-7).</summary>
+    Task<Guid?> FindUserIdByEmailAsync(string email, CancellationToken cancellationToken);
 }
 
 /// <summary>

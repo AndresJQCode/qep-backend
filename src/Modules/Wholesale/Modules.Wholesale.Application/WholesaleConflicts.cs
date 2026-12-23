@@ -59,10 +59,12 @@ internal static class WholesaleConflicts
         new(WholesaleErrorCodes.DistributorIdentificationTaken, "Another distributor already has that identification number.");
 
     /// <summary>La aceptación ya empezó (la marca, o el tenant reservado ya creado) con la invitación pendiente: cambiar el
-    /// documento duplicaría lo que ese intento creó.</summary>
+    /// documento duplicaría lo que ese intento creó, y cambiar el correo (salvo hacia la cuenta dueña del tenant reservado, D-7)
+    /// dejaría a nadie en condiciones de terminarla. El mensaje no nombra correos.</summary>
     public static ResourceConflictException AcceptanceInProgress() =>
         new(WholesaleErrorCodes.DistributorAcceptanceInProgress,
-            "El distribuidor ya empezó a aceptar la invitación: no puedes cambiar el tipo ni el número de documento.");
+            "El distribuidor ya empezó a aceptar la invitación: no puedes cambiar el tipo ni el número de documento, y el correo "
+            + "sólo puede cambiar al de la cuenta que ya está creando su organización.");
 
     public static WholesaleDomainException AdvisorInvalid() =>
         new(WholesaleErrorCodes.DistributorAdvisorInvalid, "El asesor no es un miembro activo de la organización.");

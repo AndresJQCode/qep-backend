@@ -250,6 +250,12 @@ internal sealed class FakeMemberDirectory : IWholesaleMemberDirectory
 
     public int FindNamesCalls { get; private set; }
 
+    /// <summary>Cuentas por correo (en minúsculas, recortado como lo guarda Identity).</summary>
+    public Dictionary<string, Guid> Users { get; } = [];
+
+    public Task<Guid?> FindUserIdByEmailAsync(string email, CancellationToken cancellationToken) =>
+        Task.FromResult(Users.TryGetValue(email.Trim().ToLowerInvariant(), out var userId) ? (Guid?)userId : null);
+
     public Guid AddActive(string name)
     {
         var id = Guid.CreateVersion7();

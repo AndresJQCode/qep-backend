@@ -64,13 +64,14 @@ internal sealed record DistributorProfile(
 
     /// <summary>
     /// Los campos que quedarían distintos de lo guardado, comparados como los guarda el dominio (recortados, el correo en
-    /// minúsculas, vacío = <c>null</c>). Son los nombres que van a la auditoría: nunca los valores.
+    /// minúsculas, vacío = <c>null</c>). El correo se compara como Identity (<c>InvitedEmailMatches</c>, carácter a carácter): un
+    /// correo parecido (<c>ς</c>/<c>σ</c>) es otra cuenta y cuenta como cambio. Son los nombres que van a la auditoría: nunca los valores.
     /// </summary>
     public IReadOnlyList<string> ChangedFields(Distributor distributor)
     {
         (string Name, bool Changed)[] fields =
         [
-            ("email", !string.Equals(Email.Trim(), distributor.Email, StringComparison.OrdinalIgnoreCase)),
+            ("email", !distributor.InvitedEmailMatches(Email)),
             ("businessName", BusinessName.Trim() != distributor.BusinessName),
             ("country", Code(Country) != distributor.Country),
             ("identificationType", Code(IdentificationType) != distributor.IdentificationType),
