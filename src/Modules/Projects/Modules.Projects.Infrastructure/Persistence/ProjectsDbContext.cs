@@ -126,14 +126,15 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         outbox.Property(value => value.LastError).HasColumnName("last_error");
     }
 
+    // Las opciones con que se lee y escribe el mapa other_rates.
+    private static readonly JsonSerializerOptions OtherRatesJson = new(JsonSerializerDefaults.General);
+
     // Sin índice único sobre el nombre: el PUT reemplaza la lista entera, y intercambiar dos nombres en un guardado chocaría a mitad
     // del UPDATE fila por fila con un índice no diferible y saldría un name_taken falso. La unicidad la garantiza
     // ProjectRoleCatalog.Replace sobre la lista completa. El CHECK repite lo que el dominio ya valida, para que la base no dependa de
     // quien escribe. La tarifa base es hourly_rate con su moneda (currency, NULL si la escribió el binario viejo) y las demás monedas van en
     // other_rates (jsonb, {"USD": 35}, sin repetir la base): una sola cifra por moneda en un solo sitio, y un pod viejo que guarda hourly_rate
     // no deja otra copia vieja (spec 2026-12-22, tarjeta 713).
-    private static readonly JsonSerializerOptions OtherRatesJson = new(JsonSerializerDefaults.General);
-
     private static void ConfigureRole(ModelBuilder modelBuilder)
     {
         var role = modelBuilder.Entity<ProjectRole>();

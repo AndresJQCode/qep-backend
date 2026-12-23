@@ -8,6 +8,8 @@ namespace Modules.Projects.Domain;
 /// guarda las demás monedas y nunca repite la base. Se partió así y no en una tabla aparte porque durante un despliegue el pod viejo sigue
 /// escribiendo <c>hourly_rate</c>: de este modo no queda una copia vieja en otro sitio. <see cref="Currency"/> <c>null</c> es un rol que escribió ese pod
 /// viejo: su base se lee en la moneda de la empresa (<c>tenantCurrency</c>), que es la única que hoy resuelve el <c>null</c>.</para>
+/// <para><b>Riesgo del despliegue:</b> un pod viejo que edita un rol cuya base es USD escribe su cifra (pensada en la moneda de la empresa) sobre <c>hourly_rate</c>
+/// y queda marcada como USD: la pantalla que manda <c>rates</c> se publica cuando no queden pods viejos.</para>
 /// </summary>
 public sealed class ProjectRole
 {
