@@ -133,7 +133,8 @@ public sealed record ProjectBillingSupportDto : ProjectBillingAmountsDto
 /// separa corregir (<c>EditInvoice</c>, <c>EditPayment</c>) de marcar (<c>Invoice</c>, <c>MarkPaid</c>), y así no conoce el enum del servidor.
 /// <c>VoidReason</c> y <c>VoidedAt</c> sólo existen en un cobro anulado, que sigue en la lista como historial. <c>CreatedByName</c> es quien
 /// marcó, o <c>null</c> si no tenía membresía activa; quién anuló, facturó o registró el pago queda en la auditoría. <c>AllowedActions</c>
-/// sale ya decidido del servidor: en uno <c>Confirmed</c>, <c>Void</c> e <c>Invoice</c>; en uno <c>Invoiced</c> a mano, <c>EditInvoice</c>,
+/// sale ya decidido del servidor: en un borrador, <c>EditLines</c>, <c>Confirm</c> y <c>Delete</c> (tarjeta 651; <c>Confirm</c> también sin líneas
+/// incluidas: confirmarlo así es 422); en uno <c>Confirmed</c>, <c>Void</c> e <c>Invoice</c>; en uno <c>Invoiced</c> a mano, <c>EditInvoice</c>,
 /// <c>RemoveInvoice</c> y <c>MarkPaid</c>, y si la factura es electrónica sólo <c>MarkPaid</c>; en uno <c>Paid</c>, <c>EditPayment</c> y
 /// <c>RemovePayment</c> (la factura de un cobro pagado no se toca: primero se quita el pago); y <c>Charge</c> (volver a marcar) en uno
 /// <c>Voided</c> sólo si es el más reciente de su hito o del soporte. <c>Version</c> es el token de concurrencia de este cobro y es lo que va
@@ -165,7 +166,8 @@ public sealed record ProjectChargeDto(
 /// <summary>
 /// El detalle de un cobro (tarjeta 650), la pantalla del borrador. El cobro va anidado en <c>Charge</c> para reutilizar <see cref="ProjectChargeDto"/>
 /// tal cual; el desglose del total son sus montos más <c>Taxes</c>, una fila por tasa. Las cuatro listas viajan completas, también vacías (un cobro de
-/// hito o de soporte no tiene líneas). <c>Currency</c> es la del cobro.
+/// hito o de soporte no tiene líneas). <c>Currency</c> es la del cobro. En un cobro por horas confirmado (y facturado, pagado o anulado) las líneas,
+/// las fases, los impuestos y la empresa son los congelados al confirmar y <c>Unpriceable</c> viaja vacía (tarjeta 651).
 /// </summary>
 public sealed record ProjectChargeDetailDto(
     ProjectChargeDto Charge,

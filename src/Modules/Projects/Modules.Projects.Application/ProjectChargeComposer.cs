@@ -3,7 +3,9 @@ using Modules.Projects.Domain;
 namespace Modules.Projects.Application;
 
 /// <summary>Lo que se puede hacer con un cobro. Viaja por nombre: el frontend tiene el diccionario. <see cref="Invoice"/> y
-/// <see cref="MarkPaid"/> marcan; <see cref="EditInvoice"/> y <see cref="EditPayment"/> corrigen, para que corregir no se confunda con marcar.</summary>
+/// <see cref="MarkPaid"/> marcan; <see cref="EditInvoice"/> y <see cref="EditPayment"/> corrigen, para que corregir no se confunda con marcar.
+/// <see cref="EditLines"/>, <see cref="Confirm"/> y <see cref="Delete"/> son las del borrador por horas (tarjeta 651). <c>Confirm</c> se ofrece
+/// también sin líneas incluidas: el agregado no conoce sus líneas y la pantalla sí.</summary>
 public enum ProjectChargeAction
 {
     Void,
@@ -14,6 +16,9 @@ public enum ProjectChargeAction
     MarkPaid,
     EditPayment,
     RemovePayment,
+    EditLines,
+    Confirm,
+    Delete,
 }
 
 /// <summary>Los cobros de un proyecto, del más nuevo al más viejo, en su forma de dominio y como la pantalla los dibuja. Quien lee el plan usa
@@ -108,6 +113,21 @@ public sealed class ProjectChargeComposer(
     private static List<string> ActionsOf(ProjectCharge charge, ProjectChargeSet all)
     {
         List<string> actions = [];
+        if (charge.CanEditLines)
+        {
+            actions.Add(nameof(ProjectChargeAction.EditLines));
+        }
+
+        if (charge.CanConfirm)
+        {
+            actions.Add(nameof(ProjectChargeAction.Confirm));
+        }
+
+        if (charge.CanDelete)
+        {
+            actions.Add(nameof(ProjectChargeAction.Delete));
+        }
+
         if (charge.CanVoid)
         {
             actions.Add(nameof(ProjectChargeAction.Void));
