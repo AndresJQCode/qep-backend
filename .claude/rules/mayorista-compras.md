@@ -63,7 +63,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `acceptance_in_progress` a cualquier cambio de correo, salvo hacia la cuenta dueña del tenant reservado (la salida de una
   aceptación vieja; «dueña» es lo que exige `AcceptAsync`: `ITenantOwnership.ListOwnedActiveTenantsAsync`, con el usuario de
   `IWholesaleMemberDirectory.FindUserIdByEmailAsync`). Con la marca y sin tenant reservado (vinculaba uno existente) no hay
-  salida por el correo. Sin esto, quien empezó recibe `email_mismatch` y la cuenta nueva `not_tenant_owner`. El documento sigue
+  salida por el correo: hay que eliminar la invitación e invitar de nuevo. Sin esto, quien empezó recibe `email_mismatch` y la cuenta nueva `not_tenant_owner`. El documento sigue
   cerrado siempre. `ChangedFields` compara el correo con `InvitedEmailMatches`, no con `OrdinalIgnoreCase`.
 - **Sin contraseña hace falta el código o la prueba del link del correo** (foco 1 del spec 2026-11-19; spec 2026-11-24). En
   `session-with-password`, una cuenta que no existe o existe sin contraseña necesita un código válido de `email-code`
@@ -134,7 +134,8 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   cliente del mayorista son idempotentes **por documento**. Si el distribuidor está `Invited`, el `PUT` cambia el tipo o el número
   (normalizados) y hay marca `acceptance_started_at` **o** el tenant reservado ya existe (`ITenantDirectory.GetStatusAsync`, como
   D-17; cubre las aceptaciones a medias anteriores a la columna), responde 409 `wholesale.distributor.acceptance_in_progress` y
-  no escribe. Los demás campos se siguen editando y sin cambio de documento no se consulta Tenancy.
+  no escribe. Los demás campos se siguen editando; sin cambio de documento ni de correo no se consulta Tenancy, y un cambio
+  de correo sí la consulta (y puede dar 409, ver la viñeta de la invitación sólo para el correo invitado).
 - **La aceptación confirma su marca antes de la primera escritura en otro módulo** (`Distributor.StartAcceptance`,
   `DistributorInvitationService`). Reglas que no se aflojan: va **después** de todo lo que rechaza sin escribir (un accept
   rechazado no bloquea el documento) y **antes** del tenant, los módulos, la empresa, el proveedor y el cliente: una validación
@@ -143,10 +144,12 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   la aceptación suelta lo rastreado y **vuelve a empezar desde la lectura** (hasta 3 veces, después 412). No la cambies a un
   `UPDATE` suelto que no mire la versión: la aceptación seguiría con datos viejos. No consume la invitación, no cambia el estado,
   no se repite en un reintento y **no se borra**.
-  **Límites conocidos:** una aceptación que falla después de la marca deja el documento bloqueado aunque no haya creado nada con
-  él (Companies rechaza los datos, una carrera por el slug que escribió el distribuidor), y para corregirlo hay que borrar la
-  invitación e invitar de nuevo; borrar e invitar con otro documento después de una aceptación a medias sí puede duplicar; y no se
-  detectan las vinculaciones de un tenant existente que quedaron a medias antes de la migración y no se han reintentado.
+  **Límites conocidos:** una aceptación que falla después de la marca deja el documento y el correo bloqueados aunque no haya
+  creado nada con ellos (Companies rechaza los datos, una carrera por el slug que escribió el distribuidor), y para corregirlo
+  hay que borrar la invitación e invitar de nuevo (con la marca y sin tenant reservado, también es la única salida del correo);
+  la marca no se quita al soltar el tenant reservado; borrar e invitar con otro documento después de una aceptación a
+  medias sí puede duplicar; y no se detectan las vinculaciones de un tenant existente que quedaron a medias antes de la
+  migración y no se han reintentado.
 - **El aviso de WhatsApp de la invitación es un evento aparte, y desde el spec 2026-11-19 lleva el token**: invitar y
   «Reenviar» escriben `wholesale.distributor-invitation-link.v1` (token sólo en el payload del outbox). El viejo
   `wholesale.distributor-invitation-notice.v1`, sin token, ya no se escribe: el procesador sólo lo drena. El mensaje de WhatsApp
