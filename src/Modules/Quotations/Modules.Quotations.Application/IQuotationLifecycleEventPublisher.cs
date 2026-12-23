@@ -30,6 +30,13 @@ public interface IQuotationLifecycleEventPublisher
     /// </summary>
     void PublishOrderCancelled(Order order, bool fromPlatform, DateTimeOffset occurredAt);
 
+    /// <summary>
+    /// <c>quotations.order.deleted.v1</c> (tarjeta 606): el pedido se eliminó (borrado lógico). Pipeline quita su foto y el WMS
+    /// suelta lo que apartó. Lleva <c>quotationId</c> (nulo en un pedido manual) y la <c>version</c> que dejó el borrado, con la que
+    /// el WMS ordena; ni número, ni cliente, ni total.
+    /// </summary>
+    void PublishOrderDeleted(Order order, DateTimeOffset occurredAt);
+
     /// <summary>Spec 2026-11-24 §11.1.1: <c>quotations.order.shipping-party-changed.v1</c>: «Editar pedido» cambió la dirección
     /// de envío propia de un pedido de Shopify, y Shopify la encola para mandarla. No lleva la dirección: el envío lee el pedido
     /// al mandar.</summary>

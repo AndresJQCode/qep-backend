@@ -1970,6 +1970,12 @@ internal sealed class RecordingQuotationLifecycleEventPublisher : IQuotationLife
         Cancelled.Add((order.Id.Value, fromPlatform));
     }
 
+    /// <summary>Los pedidos eliminados que se publicaron (<c>quotations.order.deleted.v1</c>), por id.</summary>
+    public List<Guid> DeletedOrders { get; } = [];
+
+    public void PublishOrderDeleted(Order order, DateTimeOffset occurredAt) =>
+        DeletedOrders.Add(order.Id.Value);
+
     public void PublishShippingPartyChanged(Order order, DateTimeOffset occurredAt) =>
         Published.Add(("order.shipping_party_changed", order.Id.Value, order.Total, order.Currency));
 
