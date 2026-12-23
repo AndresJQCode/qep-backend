@@ -3774,7 +3774,9 @@ transacción, despacha cada mensaje y marca `processed_at`, o incrementa
 `attempts` / `last_error` si falla. `OutboxPublisherWorker` es un
 `BackgroundService` con `PeriodicTimer` (poll cada 2 segundos) que abre un
 scope de DI nuevo en cada tick. `InboxMessage` (clave compuesta
-`consumer` + `messageId`) da idempotencia del lado del consumidor.
+`consumer` + `messageId`) da idempotencia del lado del consumidor. Al eliminar una empresa, `TenantDeletionWorker` borra sus filas
+del outbox (por el `tenantId` del payload) desde 15 minutos después de `Completed`, y las de los consumidores con efecto fuera de la
+empresa sólo cuando ya las procesaron.
 
 **El reclamo por consumidor vive en `BuildingBlocks.Infrastructure.Messaging`** (spec
 `docs/superpowers/specs/2026-12-12-generic-inbox-outbox-design.md`, tarjeta 381). Cada módulo

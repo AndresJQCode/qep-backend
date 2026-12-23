@@ -152,6 +152,13 @@ tenancy.membership.role_unavailable`, y el catálogo lo marca `assignable: false
   reordenando el composition root ni capturando el `23001`. Los vínculos a **otra** empresa (pedidos mayoristas, órdenes de compra,
   proveedores vinculados, distribuidores) no se borran: se sueltan por el agregado y se auditan en esa empresa con actor
   `Guid.Empty` (ver `mayorista-compras`).
+  **El outbox de la empresa eliminada se purga** (tarjeta 720): los payload llevan nombres y `platform.outbox_messages` no tiene
+  `tenant_id`, así que no entra en un purgador. `TenantDeletion.Complete` fija `outbox_purge_due_at` (15 min) y al final de cada pasada
+  `TenantDeletionWorker` reclama las vencidas y llama a `ITenantOutboxPurge` hasta que no encuentra filas; va después de `Completed`
+  porque el cierre publica los `membership-removed`. La fila es de la empresa por el `tenantId` de su payload, plano o `{ "value": … }`;
+  las de otra que la nombren se quedan. **Un consumidor nuevo del outbox con efecto fuera de los datos de la empresa** (la auditoría que
+  sobrevive, cuentas, objetos en R2) **se declara en `TenantOutboxPurge.Holds`** (Bootstrapper) con su prueba; sin eso, la purga le
+  borra el mensaje sin procesar. Las eliminaciones anteriores a la tarjeta no se purgan (columna `null`).
   **La guarda de eliminación** (spec 2026-12-09 §2.5): un webhook, un worker o un consumidor del outbox que escriba filas de una
   empresa pregunta antes `ITenantDeletionState.IsDeletionRequestedAsync(tenantId)` (Tenancy.Application) y, con `true`, no escribe
   nada de esa empresa, en ningún módulo (ni el cliente por teléfono, ni el `StandDownAsync` del motor, ni la auditoría). Pregunta por
