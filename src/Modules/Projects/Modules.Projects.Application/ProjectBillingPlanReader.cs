@@ -16,16 +16,47 @@ public sealed class ProjectBillingPlanReader(IProjectsBillingPlanSource plans, I
         ArgumentNullException.ThrowIfNull(project);
         if (project.QuotationId is null)
         {
-            // Sin cotización no hay plan acordado: se cobra lo ejecutado, en la moneda de la empresa, y nunca se exige el anticipo. Tampoco hay
-            // tarifas congeladas: todo rol usa la de la configuración.
-            return new ProjectsBillingPlan(
-                ProjectBillingMode.Executed, await defaultCurrency.GetAsync(tenantId, cancellationToken), false, [], null, [], null);
+            return Blank(await defaultCurrency.GetAsync(tenantId, cancellationToken));
         }
 
         // Un proyecto sólo nace de una cotización aprobada, y ésta no se puede anular (EnsureEditable) ni eliminar (CanBeDeleted): que el
         // plan falte es un dato roto, y no se disfraza de proyecto en blanco.
         return await plans.FindAsync(tenantId, project.QuotationId.Value, cancellationToken)
-            ?? throw new InvalidOperationException(
-                $"The quotation '{project.QuotationId}' of project '{project.Id}' has no frozen billing plan.");
+            ?? throw NoPlan(project.Id, project.QuotationId.Value);
     }
+
+    /// <summary>El plan de varios proyectos en una sola consulta de planes y una de moneda (tarjeta 648), con la misma regla que
+    /// <see cref="ReadAsync"/>: uno en blanco es por lo ejecutado en la moneda de la empresa, y uno cotizado sin plan es un dato roto que lanza.</summary>
+    public async Task<IReadOnlyDictionary<Guid, ProjectsBillingPlan>> ReadManyAsync(
+        Guid tenantId, IReadOnlyCollection<ProjectBillingRef> projects, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(projects);
+        var quotationIds = projects.Where(project => project.QuotationId is not null).Select(project => project.QuotationId!.Value).Distinct().ToList();
+        var found = quotationIds.Count == 0
+            ? new Dictionary<Guid, ProjectsBillingPlan>()
+            : await plans.FindManyAsync(tenantId, quotationIds, cancellationToken);
+        var result = new Dictionary<Guid, ProjectsBillingPlan>();
+        ProjectsBillingPlan? blank = null;
+        foreach (var project in projects)
+        {
+            if (project.QuotationId is not { } quotationId)
+            {
+                blank ??= Blank(await defaultCurrency.GetAsync(tenantId, cancellationToken));
+                result[project.Id] = blank;
+                continue;
+            }
+
+            result[project.Id] = found.TryGetValue(quotationId, out var plan) ? plan : throw NoPlan(project.Id, quotationId);
+        }
+
+        return result;
+    }
+
+    // Sin cotización no hay plan acordado: se cobra lo ejecutado, en la moneda de la empresa, sin hitos ni soporte y nunca se exige el anticipo. Tampoco
+    // hay tarifas congeladas (todo rol usa la de la configuración) ni día de corte (el último día del mes).
+    private static ProjectsBillingPlan Blank(string currency) =>
+        new(ProjectBillingMode.Executed, currency, false, [], null, [], null);
+
+    private static InvalidOperationException NoPlan(Guid projectId, Guid quotationId) =>
+        new($"The quotation '{quotationId}' of project '{projectId}' has no frozen billing plan.");
 }

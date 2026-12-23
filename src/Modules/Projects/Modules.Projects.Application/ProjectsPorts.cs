@@ -22,6 +22,9 @@ public interface IProjectRoleQuotationCounts
     Task<IReadOnlyDictionary<Guid, int>> CountAsync(Guid tenantId, CancellationToken cancellationToken);
 }
 
+/// <summary>Lo mínimo de un proyecto para leer su plan de cobro: el id, el nombre y la cotización de la que nació (<c>null</c> en un proyecto en blanco).</summary>
+public sealed record ProjectBillingRef(Guid Id, string Name, Guid? QuotationId);
+
 /// <summary>Una fila de la lista de proyectos: los conteos los calcula la base, la lista no carga las historias.</summary>
 public sealed record ProjectListRow(
     Guid Id,
@@ -46,6 +49,10 @@ public interface IProjectRepository
     /// <summary>Con épicas, historias y los criterios de cada historia (una sola forma del agregado: ninguna instancia tiene historias con
     /// criterios a medio cargar). <c>null</c> si no existe en el tenant.</summary>
     Task<Project?> FindAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
+
+    /// <summary>Una sola consulta (tarjeta 648): el id, el nombre y la cotización de todos los proyectos del tenant, sin cargar historias ni épicas. Sin
+    /// seguimiento ni orden.</summary>
+    Task<IReadOnlyList<ProjectBillingRef>> ListBillingRefsAsync(Guid tenantId, CancellationToken cancellationToken);
 
     /// <summary>La actividad de una historia, sin seguimiento, de la más nueva a la más vieja (<c>Ordinal</c> descendente).</summary>
     Task<IReadOnlyList<ProjectStoryActivity>> ListActivityAsync(Guid tenantId, Guid storyId, CancellationToken cancellationToken);
@@ -159,6 +166,17 @@ public interface IProjectStoryTimeProbe
     Task<bool> HasTimeAsync(Guid tenantId, Guid storyId, CancellationToken cancellationToken);
 }
 
+/// <summary>Los filtros de la vista de horas sin cobrar (tarjeta 648), todos opcionales; <c>Through</c> es inclusivo.</summary>
+public sealed record UnbilledTimeFilter(Guid? ProjectId, Guid? MemberId, DateOnly? Through);
+
+/// <summary>Un grupo de horas sin cobrar (tarjeta 648): los registros de una persona en un proyecto con los mismos minutos y el mismo valor de
+/// <c>billable</c>. Se agrupa por minutos para que quien valora multiplique el valor de <b>un</b> registro, redondeado, por <c>Count</c>: así el
+/// total suma valores redondeados por registro sin traer una fila por registro. <c>OldestDate</c> es la fecha más vieja del grupo.</summary>
+public sealed record UnbilledTimeGroup(Guid ProjectId, Guid MemberId, bool Billable, int Minutes, int Count, DateOnly OldestDate);
+
+/// <summary>El registro facturable sin cobrar más viejo de un filtro, con la historia para su clave <c>HU-n</c> (tarjeta 648).</summary>
+public sealed record OldestUnbilledEntry(DateOnly Date, Guid MemberId, Guid ProjectId, Guid StoryId, int StoryNumber);
+
 /// <summary>Todo método recibe <c>tenantId</c>: un registro de otro tenant no se alcanza ni por error.</summary>
 public interface ITimeEntryRepository
 {
@@ -191,6 +209,22 @@ public interface ITimeEntryRepository
     /// en el diccionario. El estado de cobro de un registro se deriva de éste (<see cref="TimeEntryBilling"/>); nunca se guarda en el registro.</summary>
     Task<IReadOnlyDictionary<Guid, ProjectChargeStatus>> FindChargeStatusesAsync(
         Guid tenantId, IReadOnlyCollection<Guid> chargeIds, CancellationToken cancellationToken);
+
+    /// <summary>Una sola consulta agrupada (tarjeta 648): las horas de esos proyectos que no se han cobrado, por proyecto, persona, <c>billable</c> y
+    /// minutos. Entran los registros no facturables (se cuentan aparte) y los facturables cuyo cobro no está confirmado, facturado ni pagado: sin cobro,
+    /// en un borrador o con el cobro anulado. La regla es la de <see cref="TimeEntryBilling"/> escrita en SQL (la tercera copia de la regla del estado: si
+    /// cambia, cambia acá también). Sin seguimiento.</summary>
+    Task<IReadOnlyList<UnbilledTimeGroup>> ListUnbilledGroupsAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> projectIds, UnbilledTimeFilter filter, CancellationToken cancellationToken);
+
+    /// <summary>Una sola consulta (tarjeta 648): el registro facturable sin cobrar más viejo del filtro (fecha, creación, id), o <c>null</c> si no hay.</summary>
+    Task<OldestUnbilledEntry?> FindOldestUnbilledAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> projectIds, UnbilledTimeFilter filter, CancellationToken cancellationToken);
+
+    /// <summary>Una sola consulta (tarjeta 648): las personas con alguna hora sin cobrar o no facturable en esos proyectos, sin filtros: son las opciones
+    /// del selector de personas, que no deben encogerse al filtrar.</summary>
+    Task<IReadOnlyList<Guid>> ListMemberIdsWithUnbilledAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken);
 
     void Add(TimeEntry entry);
 
@@ -405,6 +439,11 @@ public interface IProjectBillingSettingsRepository
     /// <summary>Sólo la versión, sin seguimiento ni equipo: lo que <c>GET …/billing</c> necesita y nada más. 0 si el proyecto de esa empresa no tiene
     /// fila.</summary>
     Task<long> FindVersionAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+
+    /// <summary>Una sola consulta (tarjeta 648): el equipo de varios proyectos como proyecto → persona → rol, sin seguimiento. Un proyecto sin fila de
+    /// ajustes no viene en el diccionario.</summary>
+    Task<IReadOnlyDictionary<Guid, IReadOnlyDictionary<Guid, Guid>>> ListTeamsAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken);
 
     void Add(ProjectBillingSettings settings);
 }

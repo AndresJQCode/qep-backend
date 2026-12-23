@@ -20,5 +20,17 @@ internal sealed class ProjectBillingSettingsRepository(ProjectsDbContext dbConte
             .Select(settings => settings.Version)
             .FirstOrDefaultAsync(cancellationToken);
 
+    // Una sola consulta con el equipo de todos los proyectos pedidos, sin seguimiento (tarjeta 648).
+    public async Task<IReadOnlyDictionary<Guid, IReadOnlyDictionary<Guid, Guid>>> ListTeamsAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken) =>
+        (await dbContext.BillingSettings
+            .AsNoTracking()
+            .Include(settings => settings.Team)
+            .Where(settings => settings.TenantId == tenantId && projectIds.Contains(settings.ProjectId))
+            .ToListAsync(cancellationToken))
+        .ToDictionary(
+            settings => settings.ProjectId,
+            settings => (IReadOnlyDictionary<Guid, Guid>)settings.Team.ToDictionary(member => member.MemberId, member => member.RoleId));
+
     public void Add(ProjectBillingSettings settings) => dbContext.BillingSettings.Add(settings);
 }

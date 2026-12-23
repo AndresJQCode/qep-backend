@@ -46,6 +46,13 @@ public static class ProjectsEndpoints
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status403Forbidden);
 
+        // Spec 2026-12-22 (tarjeta 648): las horas sin cobrar de todos los proyectos por lo ejecutado. Es dinero, así que pide projects.billing.manage. El
+        // literal «unbilled-time» no choca con «{id:guid}»: el guid no lo captura; va aquí con los demás literales.
+        group.MapGet("/unbilled-time", ListUnbilledTimeAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Produces<UnbilledTimeDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
         group.MapPost("/timer/stop", StopMyTimerAsync)
             .RequireAuthorization(ProjectsPermissions.Work)
             .Produces<StoppedTimerDto>()
@@ -514,6 +521,16 @@ public static class ProjectsEndpoints
         IRequestDispatcher dispatcher,
         CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(new ListProjectsQuery(tenantId, status, q, waitingAdvance), cancellationToken));
+
+    // projectId, memberId y through son opcionales; uno sin coincidencias da la vista vacía y no un 404, porque la pantalla pinta el estado vacío.
+    private static async Task<IResult> ListUnbilledTimeAsync(
+        Guid tenantId,
+        Guid? projectId,
+        Guid? memberId,
+        DateOnly? through,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new ListUnbilledTimeQuery(tenantId, projectId, memberId, through), cancellationToken));
 
     private static async Task<IResult> GetProjectAsync(
         Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>

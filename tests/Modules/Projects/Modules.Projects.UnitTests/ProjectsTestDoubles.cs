@@ -282,6 +282,15 @@ internal sealed class FakeProjectRepository : IProjectRepository
     public Task<Project?> FindAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
         Task.FromResult(Stored.FirstOrDefault(project => project.TenantId == tenantId && project.Id == id));
 
+    public Task<IReadOnlyList<ProjectBillingRef>> ListBillingRefsAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<ProjectBillingRef> refs = Stored
+            .Where(project => project.TenantId == tenantId)
+            .Select(project => new ProjectBillingRef(project.Id, project.Name, project.QuotationId))
+            .ToList();
+        return Task.FromResult(refs);
+    }
+
     public List<ProjectStoryActivity> Activity { get; } = [];
 
     public Task<IReadOnlyList<ProjectStoryActivity>> ListActivityAsync(
@@ -447,6 +456,66 @@ internal sealed class FakeTimeEntryRepository : ITimeEntryRepository
             .Where(pair => chargeIds.Contains(pair.Key))
             .ToDictionary(pair => pair.Key, pair => pair.Value);
         return Task.FromResult(found);
+    }
+
+    /// <summary>El número de historia de cada historia (<c>HU-n</c>) para la hora más vieja; la consulta de verdad lo une con la historia. Sin dato, 1.</summary>
+    public Dictionary<Guid, int> StoryNumbers { get; } = [];
+
+    public int UnbilledGroupCalls { get; private set; }
+
+    public int UnbilledOldestCalls { get; private set; }
+
+    public int UnbilledMemberCalls { get; private set; }
+
+    // Lo que decide la consulta de verdad: sin cobrar es lo no facturable (se cuenta aparte) y lo facturable cuyo cobro no está confirmado,
+    // facturado ni pagado (nada lo reclama, está en un borrador o el cobro se anuló).
+    private IEnumerable<TimeEntry> Unbilled(Guid tenantId, IReadOnlyCollection<Guid> projectIds, UnbilledTimeFilter filter) =>
+        Stored.Where(entry => entry.TenantId == tenantId
+            && projectIds.Contains(entry.ProjectId)
+            && (filter.ProjectId is null || entry.ProjectId == filter.ProjectId)
+            && (filter.MemberId is null || entry.MemberId == filter.MemberId)
+            && (filter.Through is null || entry.Date <= filter.Through)
+            && (!entry.Billable
+                || entry.ChargeId is not { } chargeId
+                || !ChargeStatuses.TryGetValue(chargeId, out var status)
+                || !TimeEntryBilling.BilledStatuses.Contains(status)));
+
+    public Task<IReadOnlyList<UnbilledTimeGroup>> ListUnbilledGroupsAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> projectIds, UnbilledTimeFilter filter, CancellationToken cancellationToken)
+    {
+        UnbilledGroupCalls++;
+        IReadOnlyList<UnbilledTimeGroup> groups = Unbilled(tenantId, projectIds, filter)
+            .GroupBy(entry => (entry.ProjectId, entry.MemberId, entry.Billable, entry.Minutes))
+            .Select(group => new UnbilledTimeGroup(
+                group.Key.ProjectId, group.Key.MemberId, group.Key.Billable, group.Key.Minutes, group.Count(), group.Min(entry => entry.Date)))
+            .ToList();
+        return Task.FromResult(groups);
+    }
+
+    public Task<OldestUnbilledEntry?> FindOldestUnbilledAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> projectIds, UnbilledTimeFilter filter, CancellationToken cancellationToken)
+    {
+        UnbilledOldestCalls++;
+        var oldest = Unbilled(tenantId, projectIds, filter)
+            .Where(entry => entry.Billable)
+            .OrderBy(entry => entry.Date)
+            .ThenBy(entry => entry.CreatedAt)
+            .ThenBy(entry => entry.Id)
+            .FirstOrDefault();
+        return Task.FromResult(oldest is null
+            ? null
+            : new OldestUnbilledEntry(oldest.Date, oldest.MemberId, oldest.ProjectId, oldest.StoryId, StoryNumbers.GetValueOrDefault(oldest.StoryId, 1)));
+    }
+
+    public Task<IReadOnlyList<Guid>> ListMemberIdsWithUnbilledAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken)
+    {
+        UnbilledMemberCalls++;
+        IReadOnlyList<Guid> members = Unbilled(tenantId, projectIds, new UnbilledTimeFilter(null, null, null))
+            .Select(entry => entry.MemberId)
+            .Distinct()
+            .ToList();
+        return Task.FromResult(members);
     }
 
     public void Add(TimeEntry entry)
@@ -682,6 +751,20 @@ internal sealed class FakeProjectBillingSettingsRepository : IProjectBillingSett
     public Task<long> FindVersionAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
         Task.FromResult(
             Stored.FirstOrDefault(settings => settings.TenantId == tenantId && settings.ProjectId == projectId)?.Version ?? 0L);
+
+    public int ListTeamsCalls { get; private set; }
+
+    public Task<IReadOnlyDictionary<Guid, IReadOnlyDictionary<Guid, Guid>>> ListTeamsAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken)
+    {
+        ListTeamsCalls++;
+        IReadOnlyDictionary<Guid, IReadOnlyDictionary<Guid, Guid>> teams = Stored
+            .Where(settings => settings.TenantId == tenantId && projectIds.Contains(settings.ProjectId))
+            .ToDictionary(
+                settings => settings.ProjectId,
+                settings => (IReadOnlyDictionary<Guid, Guid>)settings.Team.ToDictionary(member => member.MemberId, member => member.RoleId));
+        return Task.FromResult(teams);
+    }
 
     public void Add(ProjectBillingSettings settings)
     {
