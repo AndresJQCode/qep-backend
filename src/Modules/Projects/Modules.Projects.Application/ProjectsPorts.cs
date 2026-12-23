@@ -383,6 +383,10 @@ public interface IProjectBillingSettingsRepository
     /// <summary>Con seguimiento y con su equipo. <c>null</c> si el proyecto de esa empresa no tiene fila (versión 0, sin equipo).</summary>
     Task<ProjectBillingSettings?> FindAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
 
+    /// <summary>Sólo la versión, sin seguimiento ni equipo: lo que <c>GET …/billing</c> necesita y nada más. 0 si el proyecto de esa empresa no tiene
+    /// fila.</summary>
+    Task<long> FindVersionAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+
     void Add(ProjectBillingSettings settings);
 }
 

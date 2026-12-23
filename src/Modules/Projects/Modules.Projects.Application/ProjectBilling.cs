@@ -43,7 +43,7 @@ public sealed class GetProjectBillingHandler(
         var calendar = await clock.GetAsync(query.TenantId, cancellationToken);
         var plan = await planReader.ReadAsync(query.TenantId, project, cancellationToken);
         var charges = await chargeComposer.LoadAsync(query.TenantId, project.Id, cancellationToken);
-        var version = (await settings.FindAsync(query.TenantId, project.Id, cancellationToken))?.Version ?? 0;
+        var version = await settings.FindVersionAsync(query.TenantId, project.Id, cancellationToken);
         return Compose(plan.BillingMode, plan.Currency, plan.Milestones, plan.Support, charges, calendar.Today, version);
     }
 

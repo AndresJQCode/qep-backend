@@ -13,5 +13,12 @@ internal sealed class ProjectBillingSettingsRepository(ProjectsDbContext dbConte
             .FirstOrDefaultAsync(
                 settings => settings.TenantId == tenantId && settings.ProjectId == projectId, cancellationToken);
 
+    public async Task<long> FindVersionAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
+        await dbContext.BillingSettings
+            .AsNoTracking()
+            .Where(settings => settings.TenantId == tenantId && settings.ProjectId == projectId)
+            .Select(settings => settings.Version)
+            .FirstOrDefaultAsync(cancellationToken);
+
     public void Add(ProjectBillingSettings settings) => dbContext.BillingSettings.Add(settings);
 }
