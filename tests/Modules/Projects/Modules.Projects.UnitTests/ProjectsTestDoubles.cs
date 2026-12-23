@@ -534,7 +534,7 @@ internal sealed class FakeTimeEntryRepository : ITimeEntryRepository
         return Task.FromResult(found);
     }
 
-    public Task<IReadOnlyList<TimeEntry>> ListClaimedAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken) =>
+    public Task<IReadOnlyList<TimeEntry>> ListByChargeForUpdateAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken) =>
         ListByChargeAsync(tenantId, chargeId, cancellationToken);
 
     private ProjectChargeStatus? StatusOf(TimeEntry entry) =>

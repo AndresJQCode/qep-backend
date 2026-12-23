@@ -427,7 +427,7 @@ public sealed class ProjectChargeWriter(
             cancellationToken,
             async (charge, now) =>
             {
-                foreach (var entry in await timeEntries.ListClaimedAsync(reference.TenantId, charge.Id, cancellationToken))
+                foreach (var entry in await timeEntries.ListByChargeForUpdateAsync(reference.TenantId, charge.Id, cancellationToken))
                 {
                     reference.Project.ReleaseTimeEntry(entry, charge.Id, now);
                 }

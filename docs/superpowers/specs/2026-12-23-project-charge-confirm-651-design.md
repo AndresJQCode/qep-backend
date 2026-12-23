@@ -71,7 +71,7 @@ no choca con quien edita sus horas. La hora desmarcada **sigue reclamada** (`InD
 `ProjectChargeWriter.ConfirmAsync`, en un solo guardado:
 
 1. Cobro con seguimiento: 404, versión distinta 412, no es borrador 422 `projects.charge.not_draft`.
-2. Horas del cobro **con seguimiento** (`ListClaimedAsync`) y `ProjectChargeDraftReader.ReadAsync` con esas mismas instancias.
+2. Horas del cobro **con seguimiento** (`ListByChargeForUpdateAsync`) y `ProjectChargeDraftReader.ReadAsync` con esas mismas instancias.
 3. `ProjectCharge.Confirm`: sin líneas incluidas es 422 `projects.charge.empty`. Si no, escribe montos, empresa y fases, pasa a `Confirmed`, sube la `Version` y devuelve las líneas congeladas.
 4. Las horas incluidas se sostienen (`HoldTimeEntry`); las desmarcadas y las no valorables se sueltan (`ReleaseTimeEntry`). **Todas suben su `Version`.**
 5. Auditoría y `SaveChanges`.
@@ -209,7 +209,7 @@ El contrato no nombra estos detalles; ninguna cambia una ruta, un campo, un cód
 - `ProjectsDbContext.cs`: columnas, tabla `project_charge_lines` e `Ignore` de las `Can…`.
 - `Migrations/<fecha>_AddProjectChargeConfirmation.cs` (nuevo, con Designer y snapshot).
 - `ProjectChargeRepository.cs`: líneas, `billed` por historia y `Remove`.
-- `ProjectsRepositories.cs`: `ListClaimedAsync`; sale `ListBilledGroupsAsync`.
+- `ProjectsRepositories.cs`: `ListByChargeForUpdateAsync`; sale `ListBilledGroupsAsync`.
 - `ProjectsUnitOfWork.cs`: `ProjectCharge.BillingCompanyId` en el grupo de la empresa.
 - `ProjectsTenantDataPurger.cs` y `ProjectsUserReferenceProbe.cs`: la tabla y la persona nuevas.
 
@@ -281,7 +281,7 @@ public void EnsureDraft();
 
 ```csharp
 public sealed record BilledStory(Guid StoryId, decimal Value);
-Task<IReadOnlyList<TimeEntry>> ListClaimedAsync(Guid tenantId, Guid chargeId, CancellationToken ct);          // ITimeEntryRepository, con seguimiento
+Task<IReadOnlyList<TimeEntry>> ListByChargeForUpdateAsync(Guid tenantId, Guid chargeId, CancellationToken ct);          // ITimeEntryRepository, con seguimiento
 Task<IReadOnlyList<ProjectChargeLine>> ListLinesAsync(Guid tenantId, Guid chargeId, CancellationToken ct);    // IProjectChargeRepository, sin seguimiento
 Task<IReadOnlyList<BilledStory>> ListBilledByStoryAsync(Guid tenantId, Guid projectId, CancellationToken ct); // IProjectChargeRepository
 void AddLines(IReadOnlyList<ProjectChargeLine> lines);

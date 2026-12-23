@@ -364,7 +364,7 @@ internal sealed class TimeEntryRepository(ProjectsDbContext dbContext) : ITimeEn
             .Where(entry => entry.TenantId == tenantId && entry.ChargeId == chargeId)
             .ToListAsync(cancellationToken);
 
-    public async Task<IReadOnlyList<TimeEntry>> ListClaimedAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken) =>
+    public async Task<IReadOnlyList<TimeEntry>> ListByChargeForUpdateAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken) =>
         await dbContext.TimeEntries
             .Where(entry => entry.TenantId == tenantId && entry.ChargeId == chargeId)
             .ToListAsync(cancellationToken);

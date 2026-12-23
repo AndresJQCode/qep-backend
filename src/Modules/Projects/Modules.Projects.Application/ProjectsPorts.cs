@@ -238,7 +238,7 @@ public interface ITimeEntryRepository
     Task<IReadOnlyList<TimeEntry>> ListByChargeAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken);
 
     /// <summary>Con seguimiento (tarjeta 651): los registros que reclama ese cobro, para sostenerlos o soltarlos.</summary>
-    Task<IReadOnlyList<TimeEntry>> ListClaimedAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<TimeEntry>> ListByChargeForUpdateAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken);
 
     void Add(TimeEntry entry);
 

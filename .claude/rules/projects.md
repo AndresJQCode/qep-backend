@@ -52,7 +52,7 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   `BillingCut` directo; un día cambiado guarda el último corte que de verdad pasó.
 - **Confirmar congela y desde ahí nada se recalcula** (spec `2026-12-23-project-charge-confirm-651-design.md`, tarjeta 651): montos, empresa, fases y una
   línea por hora en `project_charge_lines`. El detalle de lo confirmado sale de ahí (`charge.Phases` no nulo) y `billed` suma esas líneas. Las horas
-  se leen **una sola vez, con seguimiento** (`ListClaimedAsync`), y esas instancias calculan y suben su `Version`. Confirmar, borrar el borrador y
+  se leen **una sola vez, con seguimiento** (`ListByChargeForUpdateAsync`), y esas instancias calculan y suben su `Version`. Confirmar, borrar el borrador y
   anular pasan por `HoldTimeEntry`/`ReleaseTimeEntry`: toda hora que queda o sale sube su `Version`; nunca por `ExecuteUpdate` ni confiando en el
   `SET NULL` de la FK. Dos confirmaciones a la vez chocan en `PK_project_charge_lines` antes que en la versión del cobro; `ProjectsUnitOfWork` la
   traduce a 412, igual que la FK de las líneas al cobro (confirmar mientras otra petición borra el borrador). Editar una hora de un borrador no sube la versión del cobro: confirmar congela lo que vale en ese instante.

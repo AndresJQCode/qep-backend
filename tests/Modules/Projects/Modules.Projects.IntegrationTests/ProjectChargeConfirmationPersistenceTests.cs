@@ -186,7 +186,7 @@ public sealed class ProjectChargeConfirmationPersistenceTests
             var charges = scope.ServiceProvider.GetRequiredService<IProjectChargeRepository>();
             var tracked = await charges.FindAsync(Tenant, project.Id, draft.Id, Ct);
             var claimed = Assert.Single(
-                await scope.ServiceProvider.GetRequiredService<ITimeEntryRepository>().ListClaimedAsync(Tenant, draft.Id, Ct));
+                await scope.ServiceProvider.GetRequiredService<ITimeEntryRepository>().ListByChargeForUpdateAsync(Tenant, draft.Id, Ct));
             project.ReleaseTimeEntry(claimed, draft.Id, Now.AddHours(1));
             charges.Remove(tracked!);
             await scope.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(Ct);
@@ -254,14 +254,14 @@ public sealed class ProjectChargeConfirmationPersistenceTests
         var charges = confirming.ServiceProvider.GetRequiredService<IProjectChargeRepository>();
         var charge = await charges.FindAsync(Tenant, project.Id, draft.Id, Ct);
         var claimed = Assert.Single(
-            await confirming.ServiceProvider.GetRequiredService<ITimeEntryRepository>().ListClaimedAsync(Tenant, draft.Id, Ct));
+            await confirming.ServiceProvider.GetRequiredService<ITimeEntryRepository>().ListByChargeForUpdateAsync(Tenant, draft.Id, Ct));
 
         await using (var deleting = factory.Services.CreateAsyncScope())
         {
             var repository = deleting.ServiceProvider.GetRequiredService<IProjectChargeRepository>();
             var doomed = await repository.FindAsync(Tenant, project.Id, draft.Id, Ct);
             var released = Assert.Single(
-                await deleting.ServiceProvider.GetRequiredService<ITimeEntryRepository>().ListClaimedAsync(Tenant, draft.Id, Ct));
+                await deleting.ServiceProvider.GetRequiredService<ITimeEntryRepository>().ListByChargeForUpdateAsync(Tenant, draft.Id, Ct));
             project.ReleaseTimeEntry(released, draft.Id, Now.AddHours(1));
             repository.Remove(doomed!);
             await deleting.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(Ct);
@@ -298,7 +298,7 @@ public sealed class ProjectChargeConfirmationPersistenceTests
         await using var writing = factory.Services.CreateAsyncScope();
         await using var editing = factory.Services.CreateAsyncScope();
         var claimed = Assert.Single(
-            await writing.ServiceProvider.GetRequiredService<ITimeEntryRepository>().ListClaimedAsync(Tenant, draft.Id, Ct));
+            await writing.ServiceProvider.GetRequiredService<ITimeEntryRepository>().ListByChargeForUpdateAsync(Tenant, draft.Id, Ct));
         var edited = await editing.ServiceProvider.GetRequiredService<ITimeEntryRepository>().FindAsync(Tenant, entry.StoryId, entry.Id, Ct);
         if (hold)
         {

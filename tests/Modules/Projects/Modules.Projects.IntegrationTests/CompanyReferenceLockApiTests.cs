@@ -98,7 +98,7 @@ public sealed class CompanyReferenceLockApiTests
         var charges = scope.ServiceProvider.GetRequiredService<IProjectChargeRepository>();
         var charge = await charges.FindAsync(Tenant, project.Id, draft.Id, Ct);
         var claimed = Assert.Single(
-            await scope.ServiceProvider.GetRequiredService<ITimeEntryRepository>().ListClaimedAsync(Tenant, draft.Id, Ct));
+            await scope.ServiceProvider.GetRequiredService<ITimeEntryRepository>().ListByChargeForUpdateAsync(Tenant, draft.Id, Ct));
         var line = FrozenLine(project.Stories[0].Id, claimed.MemberId, 142_500m);
         charges.AddLines(charge!.Confirm(
             new ProjectChargeDraft([line], [], [], [], new ProjectChargeAmounts(142_500m, 142_500m, 0m, 27_075m)),
