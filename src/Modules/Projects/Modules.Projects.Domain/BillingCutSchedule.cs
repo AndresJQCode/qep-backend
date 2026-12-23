@@ -15,6 +15,14 @@ public sealed record BillingCutSchedule(int? CutDay, DateOnly? ChangedOn, DateOn
 
     public DateOnly NextOn(DateOnly today) => BillingCut.NextOn(today, CutDay);
 
+    /// <summary>El corte que falta atender hoy, o <c>null</c> (tarjeta 653): el último que terminó, si es posterior a
+    /// <paramref name="handledThrough"/>. Con varios cortes perdidos sólo sale el último.</summary>
+    public DateOnly? DueOn(DateOnly today, DateOnly handledThrough)
+    {
+        var last = LastBefore(today);
+        return last > handledThrough ? last : null;
+    }
+
     /// <summary>El último corte estrictamente anterior a <paramref name="date"/>. El corte con el día vigente vale si cayó en la fecha del cambio
     /// o después; si no, el último que hubo antes del cambio, mientras sea anterior a <paramref name="date"/>.</summary>
     public DateOnly LastBefore(DateOnly date)
