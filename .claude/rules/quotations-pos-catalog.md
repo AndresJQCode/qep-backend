@@ -305,3 +305,6 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   `ThePublicRoutesNeedNoSessionAndIgnoreTheCookieWithRealAuth`). `regional` siempre viaja: una empresa cuya fila no existe es el mismo 404
   (`ComposeAsync`; en la práctica `TenantClock` falla antes), no un formato inventado. El enlace y la cotización se leen en dos consultas:
   antes de decir «cerrado» se relee una vez (`PublicProjectApprovals.FindSettledAsync`), o dos aprobaciones a la vez dan un 409 falso (`TwoPublicApprovalsAtOnceLeaveOne`).
+- **El vencimiento de cotizaciones salta a la empresa en eliminación y no mira el módulo** (tarjeta 623). `QuotationExpirationProcessor`
+  pregunta `ITenantDeletionState`; con Cotizaciones apagado vence igual, porque vencer es un hecho de la fecha y congelarlo dejaría
+  vigentes cotizaciones vencidas que otros módulos leen (`SweepExpiresTheQuotationsOfATenantWithQuotationsOff`).

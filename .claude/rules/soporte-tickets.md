@@ -100,6 +100,13 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **El feed del seguimiento mira sólo las últimas `Support:Workers:FeedLookbackHours` (24) por `created_at`** (`SupportThreadFeed`,
   revisión final). Sin el límite recorría cada conversación seguida desde `follow_since` en cada tick, para siempre. Un worker caído más
   que el lookback deja sin vincular lo que llegó mientras tanto: no lo «arregles» quitando el límite, sube la configuración.
+- **Con la eliminación pedida o Soporte apagado no se sigue el hilo ni se cierra nada** (tarjeta 623). `SupportThreadFollower` y
+  `SupportAutoCloser` preguntan `SupportWorkGuard.CanRunAsync` (la eliminación primero, después el módulo `support`; sin caché). Al
+  prender Soporte se vincula lo de las últimas `FeedLookbackHours` y los vencidos se cierran en la pasada siguiente
+  (`AnInboundOfATenantWithSupportOffIsNotLinkedUntilItIsTurnedOn`, `ATicketOfATenantWithSupportOffIsNotClosedUntilItIsTurnedOn`).
+  Los feeds reciben `excludedTenants` y la excluyen **antes del `LIMIT`**, porque leen los primeros N de todas las empresas y una
+  bloqueada ocuparía el lote mientras dure la ventana: un worker nuevo que lea así pasa por `SupportWorkGuard.ListRunnableAsync`, no
+  por un `if` por fila (`AFullBatchOfATenantWithSupportOffDoesNotHoldBackTheOthers`, `TheFeedsLeaveOutTheExcludedTenants`).
 - **`CustomerDeletionReferences` desvincula la conversación de los tickets que la usaban** (plan E18): `conversation_id` en `NULL`,
   seguimiento apagado, `ticket_messages` y `unclassified_messages` de esa conversación borrados y `ticket_replies.message_id` en `NULL`,
   subiendo `version`. El ticket sobrevive (lo bloquea su propio cliente, no la conversación). Una tabla nueva de Soporte con un id de
