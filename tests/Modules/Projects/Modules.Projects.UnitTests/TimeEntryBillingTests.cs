@@ -36,9 +36,6 @@ public sealed class TimeEntryBillingTests
         project.LogTime(project.Stories[0].Id, Walter, new TimeEntryValues(new DateOnly(2026, 12, 19), 90, "Taller"), Today, Now);
 
     // El reclamo lo escribirá la rebanada de cobrar; acá se pone por reflexión para no abrir una API que nada usa todavía.
-    private static void ClaimedBy(TimeEntry entry, Guid chargeId) =>
-        typeof(TimeEntry).GetProperty(nameof(TimeEntry.ChargeId), BindingFlags.Instance | BindingFlags.Public)!.SetValue(entry, chargeId);
-
     private static ProjectRole Role(Guid id, string name, decimal rate) => ProjectRole.Create(TenantId, id, name, rate, false, 1, Now);
 
     [Fact]
@@ -115,7 +112,7 @@ public sealed class TimeEntryBillingTests
     {
         var project = Create();
         var entry = NewEntry(project);
-        ClaimedBy(entry, Guid.CreateVersion7());
+        TestEntries.ClaimedBy(entry, Guid.CreateVersion7());
 
         var changed = project.SetTimeEntryBillable(entry, false, ProjectChargeStatus.Draft, Now);
 
@@ -132,7 +129,7 @@ public sealed class TimeEntryBillingTests
     {
         var project = Create();
         var entry = NewEntry(project);
-        ClaimedBy(entry, Guid.CreateVersion7());
+        TestEntries.ClaimedBy(entry, Guid.CreateVersion7());
 
         var edit = Assert.Throws<ProjectsDomainException>(
             () => project.EditTimeEntry(entry, new TimeEntryValues(Today, 45, null), Today, Now, status));
@@ -151,7 +148,7 @@ public sealed class TimeEntryBillingTests
     {
         var project = Create();
         var entry = NewEntry(project);
-        ClaimedBy(entry, Guid.CreateVersion7());
+        TestEntries.ClaimedBy(entry, Guid.CreateVersion7());
 
         // Pedir lo mismo que ya tiene no abre la puerta: el 422 no depende de que haya algo que cambiar.
         var error = Assert.Throws<ProjectsDomainException>(() => project.SetTimeEntryBillable(entry, true, ProjectChargeStatus.Paid, Now));
@@ -166,7 +163,7 @@ public sealed class TimeEntryBillingTests
     {
         var project = Create();
         var entry = NewEntry(project);
-        ClaimedBy(entry, Guid.CreateVersion7());
+        TestEntries.ClaimedBy(entry, Guid.CreateVersion7());
 
         var changed = project.EditTimeEntry(entry, new TimeEntryValues(Today, 45, "Taller"), Today, Now.AddHours(1), status);
         project.RemoveTimeEntry(entry, status);
@@ -179,7 +176,7 @@ public sealed class TimeEntryBillingTests
     {
         var project = Create();
         var entry = NewEntry(project);
-        ClaimedBy(entry, Guid.CreateVersion7());
+        TestEntries.ClaimedBy(entry, Guid.CreateVersion7());
         var tomorrow = new TimeEntryValues(new DateOnly(2026, 12, 21), 30, null);
 
         // Con fecha futura, cobrado gana: el 422 de la fecha no tapa el de cobrado.
@@ -247,7 +244,7 @@ public sealed class TimeEntryBillingTests
 
         Assert.Equal(95_000m, rates.HourlyRateOf(Walter));
         Assert.Equal(80_000m, rates.HourlyRateOf(Lina));
-        Assert.Equal(95_000m * 90 / 60, rates.ValueOf(Walter, 90));
+        Assert.Equal(142_500m, rates.ValueOf(Walter, 90));
     }
 
     [Fact]

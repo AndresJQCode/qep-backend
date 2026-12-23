@@ -35,9 +35,6 @@ public sealed class ProjectUnbilledTimeApiTests
     private static async Task<JsonElement> JsonOfAsync(HttpResponseMessage response, HttpStatusCode expected = HttpStatusCode.OK) =>
         await OpenedBoard.JsonOfAsync(response, expected);
 
-    private static HttpClient CreateBillingReader(QepApiFactory factory) =>
-        CreateClient(factory, SubjectId, TenantId, ProjectsPermissions.Read, ProjectsPermissions.BillingManage);
-
     private static async Task<(Guid ProjectId, Guid StoryId, string StoryKey)> OpenQuotedAsync(QepApiFactory factory, Setup setup, Guid quotationId)
     {
         using var manager = CreateManager(factory);
@@ -47,15 +44,6 @@ public sealed class ProjectUnbilledTimeApiTests
         var board = await JsonOfAsync(created, HttpStatusCode.Created);
         var first = board.GetProperty("stories").EnumerateArray().First();
         return (board.GetProperty("id").GetGuid(), first.GetProperty("id").GetGuid(), first.GetProperty("key").GetString()!);
-    }
-
-    private static async Task PutTeamAsync(QepApiFactory factory, Guid projectId, Guid memberId)
-    {
-        using var client = CreateBillingReader(factory);
-        using var saved = await SendAsync(
-            client, HttpMethod.Put, $"{ProjectsUrl()}/{projectId}/team",
-            new { members = new[] { new { memberId, roleId = (Guid?)DevelopmentRole } } }, ifMatch: "\"0\"");
-        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
     }
 
     private static async Task<World> OpenWorldAsync(QepApiFactory factory, bool withOtherProjects = true)
@@ -95,21 +83,6 @@ public sealed class ProjectUnbilledTimeApiTests
             .Single(item => item.GetProperty("date").GetString() == date && item.GetProperty("minutes").GetInt32() == minutes)
             .GetProperty("id").GetGuid();
     }
-
-    private static async Task<Guid> SeedChargeAsync(QepApiFactory factory, Guid projectId, long number, ProjectChargeStatus status)
-    {
-        await using var scope = factory.Services.CreateAsyncScope();
-        var charge = ProjectCharge.Mark(
-            Guid.Parse(TenantId), projectId, number, ProjectChargeKind.Milestone, "Anticipo", "USD",
-            new ProjectChargeAmounts(4000000m, 3000000m, 1000000m, 570000m), Guid.CreateVersion7(), null, DateTimeOffset.UtcNow);
-        scope.ServiceProvider.GetRequiredService<IProjectChargeRepository>().Add(charge);
-        await scope.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
-        await ExecuteSqlAsync(factory, $"UPDATE projects.project_charges SET status = '{status}' WHERE id = '{charge.Id}'");
-        return charge.Id;
-    }
-
-    private static async Task ClaimAsync(QepApiFactory factory, Guid entryId, Guid chargeId) =>
-        await ExecuteSqlAsync(factory, $"UPDATE projects.project_time_entries SET charge_id = '{chargeId}' WHERE id = '{entryId}'");
 
     private static async Task<JsonElement> ViewAsync(QepApiFactory factory, string query = "", string? evidenceFile = null)
     {
@@ -192,8 +165,8 @@ public sealed class ProjectUnbilledTimeApiTests
             var minutes = 10 + (int)status;
             var entry = await LogAsync(factory, world, world.Executed, world.ExecutedStory, false, $"2026-12-0{(int)status + 1}", minutes);
             await ClaimAsync(factory, entry, await SeedChargeAsync(factory, world.Executed, ++number, status));
-            // La misma regla del estado de la lista de horas: sin cobrar es Unbilled o InDraft.
-            if (TimeEntryBilling.StateOf(true, status) is TimeEntryState.Unbilled or TimeEntryState.InDraft)
+            // Sin cobrar es el borrador y el cobro anulado (literal); confirmado, facturado y pagado quedan fuera.
+            if (status is ProjectChargeStatus.Draft or ProjectChargeStatus.Voided)
             {
                 expectedUnbilled += minutes;
             }
@@ -218,7 +191,7 @@ public sealed class ProjectUnbilledTimeApiTests
         // Lo confirmado, facturado y pagado quedó fuera: el más viejo sin cobrar es el borrador, o lo anulado, o lo libre, nunca ellos.
         Assert.Equal(
             Enum.GetValues<ProjectChargeStatus>()
-                .Where(status => TimeEntryBilling.StateOf(true, status) is TimeEntryState.Unbilled or TimeEntryState.InDraft)
+                .Where(status => status is ProjectChargeStatus.Draft or ProjectChargeStatus.Voided)
                 .Select(status => $"2026-12-0{(int)status + 1}")
                 .Concat(["2026-12-08"])
                 .Min(),

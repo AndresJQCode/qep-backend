@@ -211,12 +211,13 @@ internal sealed class TimeEntryRepository(ProjectsDbContext dbContext) : ITimeEn
             };
         }
 
+        // El salto va en long: con page = int.MaxValue, (page - 1) * pageSize desbordaba el entero (como ApiKeyRequestRepository).
         var total = await query.CountAsync(cancellationToken);
         var rows = await query
             .OrderByDescending(row => row.entry.Date)
             .ThenByDescending(row => row.entry.CreatedAt)
             .ThenBy(row => row.entry.Id)
-            .Skip((page - 1) * pageSize)
+            .Skip((int)Math.Min((long)(page - 1) * pageSize, int.MaxValue))
             .Take(pageSize)
             .Select(row => new ProjectTimeEntryRow(
                 row.entry.Id,

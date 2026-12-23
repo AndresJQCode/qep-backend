@@ -422,9 +422,6 @@ public sealed class ProjectTimeEntriesHandlerTests
         AssertNothingHappened();
     }
 
-    private static void ClaimedBy(TimeEntry entry, Guid chargeId) =>
-        typeof(TimeEntry).GetProperty(nameof(TimeEntry.ChargeId))!.SetValue(entry, chargeId);
-
     [Theory]
     [InlineData(ProjectChargeStatus.Confirmed)]
     [InlineData(ProjectChargeStatus.Invoiced)]
@@ -435,7 +432,7 @@ public sealed class ProjectTimeEntriesHandlerTests
         var entry = StoredEntry(project, Walter);
         var open = StoredEntry(project, Walter, minutes: 30);
         var charge = Guid.CreateVersion7();
-        ClaimedBy(entry, charge);
+        TestEntries.ClaimedBy(entry, charge);
         _entries.ChargeStatuses[charge] = status;
         var story = project.Stories[0].Id;
 
@@ -464,7 +461,7 @@ public sealed class ProjectTimeEntriesHandlerTests
         var project = StoredProject();
         var entry = StoredEntry(project, Walter);
         var charge = Guid.CreateVersion7();
-        ClaimedBy(entry, charge);
+        TestEntries.ClaimedBy(entry, charge);
         _entries.ChargeStatuses[charge] = ProjectChargeStatus.Paid;
         var story = project.Stories[0].Id;
         project.Pause(null, Now);
@@ -483,5 +480,32 @@ public sealed class ProjectTimeEntriesHandlerTests
 
         Assert.Equal(120, Assert.Single(list.Items).Minutes);
         Assert.False(list.Items[0].Billed);
+    }
+
+    [Fact]
+    public async Task ABilledEntryOfSomeoneElseIsNotEditedNorDeletedEvenWithManage()
+    {
+        // A-3: «tampoco con projects.manage». El registro es de Walter y quien llama gestiona proyectos sin ser el autor.
+        var project = StoredProject();
+        var entry = StoredEntry(project, Walter);
+        var charge = Guid.CreateVersion7();
+        TestEntries.ClaimedBy(entry, charge);
+        _entries.ChargeStatuses[charge] = ProjectChargeStatus.Confirmed;
+        var story = project.Stories[0].Id;
+
+        var edit = await Assert.ThrowsAsync<ProjectsDomainException>(() => UpdateHandler(null, Manage).HandleAsync(
+            new UpdateTimeEntryCommand(Tenant, project.Id, story, entry.Id, new TimeEntryWriteRequest(Yesterday, 120, "Taller")),
+            CancellationToken.None));
+        var delete = await Assert.ThrowsAsync<ProjectsDomainException>(() => DeleteHandler(null, Manage).HandleAsync(
+            new DeleteTimeEntryCommand(Tenant, project.Id, story, entry.Id), CancellationToken.None));
+        var list = await ListHandler(null, Manage).HandleAsync(new ListStoryTimeEntriesQuery(Tenant, project.Id, story), CancellationToken.None);
+
+        Assert.Equal("projects.time_entry.billed", edit.Code);
+        Assert.Equal("projects.time_entry.billed", delete.Code);
+        Assert.Equal(90, entry.Minutes);
+        AssertNothingHappened();
+        var item = Assert.Single(list.Items);
+        Assert.True(item.Billed);
+        Assert.False(item.CanEdit);
     }
 }

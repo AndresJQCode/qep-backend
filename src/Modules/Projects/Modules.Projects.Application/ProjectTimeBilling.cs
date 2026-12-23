@@ -44,7 +44,8 @@ public sealed class ProjectMemberRatesLoader(
         var allRoles = await roles.ListAsync(tenantId, cancellationToken);
         var teams = await settings.ListTeamsAsync(tenantId, [.. projects.Select(project => project.Id)], cancellationToken);
         var tenantCurrency = await defaultCurrency.GetAsync(tenantId, cancellationToken);
-        return projects.ToDictionary(
+        // Un proyecto sin plan (dato roto) no está en plansOf: queda fuera y los demás se cargan.
+        return projects.Where(project => plansOf.ContainsKey(project.Id)).ToDictionary(
             project => project.Id,
             project => Assemble(
                 plansOf[project.Id],

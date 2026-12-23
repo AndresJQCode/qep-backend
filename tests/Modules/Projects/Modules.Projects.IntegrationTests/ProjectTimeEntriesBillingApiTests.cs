@@ -23,9 +23,6 @@ public sealed class ProjectTimeEntriesBillingApiTests
 
     private static string BillableUrl(Guid projectId, string tenantId = TenantId) => $"{ProjectsUrl(tenantId)}/{projectId}/time-entries/billable";
 
-    private static HttpClient CreateBillingReader(QepApiFactory factory) =>
-        CreateClient(factory, SubjectId, TenantId, ProjectsPermissions.Read, ProjectsPermissions.BillingManage);
-
     private static async Task<JsonElement> JsonOfAsync(HttpResponseMessage response, HttpStatusCode expected = HttpStatusCode.OK) =>
         await OpenedBoard.JsonOfAsync(response, expected);
 
@@ -47,16 +44,6 @@ public sealed class ProjectTimeEntriesBillingApiTests
             board.GetProperty("epics").EnumerateArray().ToDictionary(epic => epic.GetProperty("name").GetString()!, epic => epic.GetProperty("id").GetGuid()));
     }
 
-    /// <summary>Walter queda con el rol «Desarrollo» en el equipo del proyecto; Lina, sin rol.</summary>
-    private static async Task PutTeamAsync(QepApiFactory factory, OpenedBoard opened)
-    {
-        using var client = CreateBillingReader(factory);
-        using var saved = await SendAsync(
-            client, HttpMethod.Put, $"{ProjectsUrl()}/{opened.ProjectId}/team",
-            new { members = new[] { new { memberId = opened.Setup.Members.Worker.MembershipId, roleId = (Guid?)DevelopmentRole } } }, ifMatch: "\"0\"");
-        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
-    }
-
     private static async Task<Guid> LogAsync(QepApiFactory factory, OpenedBoard opened, string key, string date, int minutes, bool byLina = false)
     {
         using var client = byLina
@@ -68,22 +55,6 @@ public sealed class ProjectTimeEntriesBillingApiTests
             .Single(item => item.GetProperty("date").GetString() == date && item.GetProperty("minutes").GetInt32() == minutes)
             .GetProperty("id").GetGuid();
     }
-
-    /// <summary>Un cobro del proyecto en ese estado, sembrado por el agregado y el estado puesto por SQL.</summary>
-    private static async Task<Guid> SeedChargeAsync(QepApiFactory factory, Guid projectId, long number, ProjectChargeStatus status)
-    {
-        await using var scope = factory.Services.CreateAsyncScope();
-        var charge = ProjectCharge.Mark(
-            Guid.Parse(TenantId), projectId, number, ProjectChargeKind.Milestone, "Anticipo", "USD",
-            new ProjectChargeAmounts(4000000m, 3000000m, 1000000m, 570000m), Guid.CreateVersion7(), null, DateTimeOffset.UtcNow);
-        scope.ServiceProvider.GetRequiredService<IProjectChargeRepository>().Add(charge);
-        await scope.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
-        await ExecuteSqlAsync(factory, $"UPDATE projects.project_charges SET status = '{status}' WHERE id = '{charge.Id}'");
-        return charge.Id;
-    }
-
-    private static async Task ClaimAsync(QepApiFactory factory, Guid entryId, Guid chargeId) =>
-        await ExecuteSqlAsync(factory, $"UPDATE projects.project_time_entries SET charge_id = '{chargeId}' WHERE id = '{entryId}'");
 
     private static async Task<JsonElement> ListAsync(HttpClient client, Guid projectId, string query = "", string? evidenceFile = null)
     {
@@ -128,9 +99,18 @@ public sealed class ProjectTimeEntriesBillingApiTests
         var byId = page.GetProperty("items").EnumerateArray().ToDictionary(item => item.GetProperty("id").GetGuid());
         string StateOf(string key) => byId[entries[key]].GetProperty("state").GetString()!;
         // La regla en memoria (StateOf) y la de SQL (el filtro) coinciden en los cinco estados del cobro.
-        foreach (var status in Enum.GetValues<ProjectChargeStatus>())
+        Dictionary<ProjectChargeStatus, string> expectedStates = new()
         {
-            Assert.Equal(TimeEntryBilling.StateOf(true, status).ToString(), StateOf(status.ToString()));
+            [ProjectChargeStatus.Draft] = "InDraft",
+            [ProjectChargeStatus.Confirmed] = "Billed",
+            [ProjectChargeStatus.Invoiced] = "Billed",
+            [ProjectChargeStatus.Paid] = "Billed",
+            [ProjectChargeStatus.Voided] = "Unbilled",
+        };
+        Assert.Equal(Enum.GetValues<ProjectChargeStatus>().Order(), expectedStates.Keys.Order());
+        foreach (var (status, expected) in expectedStates)
+        {
+            Assert.Equal(expected, StateOf(status.ToString()));
         }
 
         Assert.Equal("Unbilled", StateOf("Plain"));
@@ -161,7 +141,7 @@ public sealed class ProjectTimeEntriesBillingApiTests
         await using var _ = database;
         using var __ = factory;
         using var opened = await OpenQuotedAsync(factory);
-        await PutTeamAsync(factory, opened);
+        await PutTeamAsync(factory, opened.ProjectId, opened.Setup.Members.Worker.MembershipId);
         var walter = await LogAsync(factory, opened, "HU-1", "2026-12-19", 90);
         var lina = await LogAsync(factory, opened, "HU-1", "2026-12-18", 60, byLina: true);
         using var billing = CreateBillingReader(factory);
@@ -172,7 +152,7 @@ public sealed class ProjectTimeEntriesBillingApiTests
         var without = await JsonOfAsync(withoutResponse);
 
         var items = withValue.GetProperty("items").EnumerateArray().ToDictionary(item => item.GetProperty("id").GetGuid());
-        Assert.Equal(QuotedRate * 90 / 60, items[walter].GetProperty("value").GetDecimal());
+        Assert.Equal(142_500m, items[walter].GetProperty("value").GetDecimal());
         Assert.Equal(JsonValueKind.Null, items[lina].GetProperty("value").ValueKind);
         Assert.Equal("Walter Trabajador", items[walter].GetProperty("memberName").GetString());
         Assert.Equal("HU-1", items[walter].GetProperty("storyKey").GetString());
@@ -396,6 +376,48 @@ public sealed class ProjectTimeEntriesBillingApiTests
         // Un registro no facturable se edita y se borra como cualquier otro.
         using var editFree = await SendAsync(walter, HttpMethod.Put, $"{entriesUrl}/{free}", new { date = "2026-12-18", minutes = 50, note = (string?)null });
         Assert.Equal(HttpStatusCode.OK, editFree.StatusCode);
+    }
+
+    [Fact]
+    public async Task ABilledEntryOfSomeoneElseIsNotEditedNorDeletedEvenWithManage()
+    {
+        // A-3: «tampoco con projects.manage». La hora es de Walter y quien llama gestiona proyectos sin ser el autor.
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenQuotedAsync(factory);
+        var billed = await LogAsync(factory, opened, "HU-1", "2026-12-19", 30);
+        await ClaimAsync(factory, billed, await SeedChargeAsync(factory, opened.ProjectId, 1, ProjectChargeStatus.Confirmed));
+        using var manager = CreateManagerMemberClient(factory, opened.Setup.Members.Lead);
+        var entriesUrl = $"{opened.StoryUrl("HU-1")}/time-entries";
+
+        using var edit = await SendAsync(manager, HttpMethod.Put, $"{entriesUrl}/{billed}", new { date = "2026-12-19", minutes = 60, note = (string?)null });
+        using var delete = await SendAsync(manager, HttpMethod.Delete, $"{entriesUrl}/{billed}");
+        var list = await JsonOfAsync(await SendAsync(manager, HttpMethod.Get, entriesUrl));
+
+        Assert.Equal("projects.time_entry.billed", (await ProblemOfAsync(edit)).Code);
+        Assert.Equal("projects.time_entry.billed", (await ProblemOfAsync(delete)).Code);
+        var item = Assert.Single(list.GetProperty("items").EnumerateArray());
+        Assert.Equal(30, item.GetProperty("minutes").GetInt32());
+        Assert.False(item.GetProperty("canEdit").GetBoolean());
+    }
+
+    [Fact]
+    public async Task APageFarBeyondTheEndIsEmptyAndTheTotalIsStillRight()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var opened = await OpenQuotedAsync(factory);
+        await LogAsync(factory, opened, "HU-1", "2026-12-19", 30);
+        await LogAsync(factory, opened, "HU-1", "2026-12-18", 45);
+        using var client = CreateReader(factory);
+
+        // El salto (page - 1) * pageSize desbordaba el entero y respondía 500.
+        var page = await ListAsync(client, opened.ProjectId, "?page=2147483647&pageSize=100");
+
+        Assert.Equal(0, page.GetProperty("items").GetArrayLength());
+        Assert.Equal(2, page.GetProperty("total").GetInt32());
     }
 
     private static async Task<int> ExecuteScalarAsync(QepApiFactory factory, string sql)

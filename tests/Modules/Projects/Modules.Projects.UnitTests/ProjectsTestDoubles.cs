@@ -620,8 +620,17 @@ internal sealed class FakeProjectsBillingPlanSource : IProjectsBillingPlanSource
     /// <summary>El plan de cualquier cotización que la prueba no puso en <see cref="Plans"/>; <c>null</c> (lo normal) la deja sin plan.</summary>
     public ProjectsBillingPlan? DefaultPlan { get; init; }
 
-    public Task<ProjectsBillingPlan?> FindAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken) =>
-        Task.FromResult(Plans.GetValueOrDefault(quotationId) ?? DefaultPlan);
+    /// <summary>Cuántas veces se pidió el plan de una cotización.</summary>
+    public int FindCalls { get; private set; }
+
+    /// <summary>Cotizaciones que la prueba deja sin plan congelado aunque haya <see cref="DefaultPlan"/>: el dato roto.</summary>
+    public HashSet<Guid> Missing { get; } = [];
+
+    public Task<ProjectsBillingPlan?> FindAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken)
+    {
+        FindCalls++;
+        return Task.FromResult(Missing.Contains(quotationId) ? null : Plans.GetValueOrDefault(quotationId) ?? DefaultPlan);
+    }
 
     /// <summary>Las consultas que hizo el caso de uso: «sin consultas de más» se afirma con esto.</summary>
     public List<IReadOnlyCollection<Guid>> ManyCalls { get; } = [];
@@ -632,7 +641,7 @@ internal sealed class FakeProjectsBillingPlanSource : IProjectsBillingPlanSource
         ManyCalls.Add(quotationIds);
         IReadOnlyDictionary<Guid, ProjectsBillingPlan> found = quotationIds
             .Distinct()
-            .Where(id => Plans.ContainsKey(id) || DefaultPlan is not null)
+            .Where(id => !Missing.Contains(id) && (Plans.ContainsKey(id) || DefaultPlan is not null))
             .ToDictionary(id => id, id => Plans.GetValueOrDefault(id) ?? DefaultPlan!);
         return Task.FromResult(found);
     }
@@ -795,4 +804,31 @@ internal static class TestAdvanceReader
 internal sealed class FakeTenantDefaultCurrency(string currency = "COP") : ITenantDefaultCurrency
 {
     public Task<string> GetAsync(Guid tenantId, CancellationToken cancellationToken) => Task.FromResult(currency);
+}
+
+/// <summary>Ayudas de las pruebas sobre registros de tiempo.</summary>
+internal static class TestEntries
+{
+    /// <summary>Marca el registro como reclamado por ese cobro: <c>ChargeId</c> no tiene setter público, sólo lo escribe el cobro que se confirma.</summary>
+    public static void ClaimedBy(TimeEntry entry, Guid chargeId) =>
+        typeof(TimeEntry).GetProperty(nameof(TimeEntry.ChargeId))!.SetValue(entry, chargeId);
+}
+
+/// <summary>Un logger que guarda lo que se registró: nivel y mensaje ya formateado.</summary>
+internal sealed class CapturingLogger<T> : Microsoft.Extensions.Logging.ILogger<T>
+{
+    public List<(Microsoft.Extensions.Logging.LogLevel Level, string Message)> Entries { get; } = [];
+
+    public IDisposable? BeginScope<TState>(TState state)
+        where TState : notnull => null;
+
+    public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+    public void Log<TState>(
+        Microsoft.Extensions.Logging.LogLevel logLevel,
+        Microsoft.Extensions.Logging.EventId eventId,
+        TState state,
+        Exception? exception,
+        Func<TState, Exception?, string> formatter) =>
+        Entries.Add((logLevel, formatter(state, exception)));
 }

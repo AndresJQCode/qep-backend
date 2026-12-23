@@ -62,9 +62,6 @@ public sealed class ProjectUnbilledTimeHandlerTests
         return entry;
     }
 
-    private static void ClaimedBy(TimeEntry entry, Guid chargeId) =>
-        typeof(TimeEntry).GetProperty(nameof(TimeEntry.ChargeId), BindingFlags.Instance | BindingFlags.Public)!.SetValue(entry, chargeId);
-
     private void Team(Project project, params (Guid Member, Guid Role)[] assignments)
     {
         var settings = ProjectBillingSettings.Create(Tenant, project.Id, Now);
@@ -72,13 +69,18 @@ public sealed class ProjectUnbilledTimeHandlerTests
         _settings.Stored.Add(settings);
     }
 
+    private readonly CapturingLogger<ProjectBillingPlanReader> _log = new();
+
     private ListUnbilledTimeHandler Handler(params string[] permissions) => new(
         new FakeExecutionContext(Tenant, permissions),
         new FakeTenantModules(),
         new FakeTenantClock(Now),
         _projects,
         new ProjectMemberRatesLoader(
-            new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP")), _roles, _settings, new FakeTenantDefaultCurrency("COP")),
+            new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP"), _log),
+            _roles,
+            _settings,
+            new FakeTenantDefaultCurrency("COP")),
         _entries,
         _members);
 
@@ -130,7 +132,7 @@ public sealed class ProjectUnbilledTimeHandlerTests
         })
         {
             var chargeId = Guid.CreateVersion7();
-            ClaimedBy(entry, chargeId);
+            TestEntries.ClaimedBy(entry, chargeId);
             _entries.ChargeStatuses[chargeId] = status;
         }
 
@@ -163,6 +165,28 @@ public sealed class ProjectUnbilledTimeHandlerTests
         Assert.Equal(1, _entries.UnbilledGroupCalls);
         Assert.Equal(1, _entries.UnbilledOldestCalls);
         Assert.Equal(1, _entries.UnbilledMemberCalls);
+    }
+
+    [Fact]
+    public async Task AQuotedProjectWithoutAFrozenPlanIsSkippedAndLoggedAndTheOthersStillShow()
+    {
+        var healthy = StoredProject("Mantenimiento");
+        var brokenQuotation = Guid.CreateVersion7();
+        var broken = StoredProject("Portal roto", brokenQuotation);
+        _plans.Missing.Add(brokenQuotation);
+        Team(healthy, (Walter, Developer));
+        Logged(healthy, Walter, 60, new DateOnly(2026, 12, 10));
+        Logged(broken, Walter, 600, new DateOnly(2026, 11, 1));
+
+        var view = await Handler(Billing).HandleAsync(Query(), CancellationToken.None);
+
+        Assert.Equal(60, view.Totals.Minutes);
+        Assert.Equal([healthy.Id], view.ProjectOptions.Select(option => option.Id));
+        var entry = Assert.Single(_log.Entries);
+        Assert.Equal(Microsoft.Extensions.Logging.LogLevel.Error, entry.Level);
+        Assert.Contains(broken.Id.ToString(), entry.Message, StringComparison.Ordinal);
+        Assert.Contains(brokenQuotation.ToString(), entry.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Portal roto", entry.Message, StringComparison.Ordinal);
     }
 
     [Fact]

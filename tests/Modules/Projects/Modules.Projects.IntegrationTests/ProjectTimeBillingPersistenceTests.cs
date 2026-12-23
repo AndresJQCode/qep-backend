@@ -95,9 +95,6 @@ public sealed class ProjectTimeBillingPersistenceTests
         return charge.Id;
     }
 
-    private static async Task ClaimAsync(QepApiFactory factory, Guid entryId, Guid chargeId) =>
-        await ExecuteSqlAsync(factory, $"UPDATE projects.project_time_entries SET charge_id = '{chargeId}' WHERE id = '{entryId}'");
-
     private static async Task<(bool Billable, Guid? ChargeId)> ReadAsync(QepApiFactory factory, Guid entryId)
     {
         await using var scope = factory.Services.CreateAsyncScope();

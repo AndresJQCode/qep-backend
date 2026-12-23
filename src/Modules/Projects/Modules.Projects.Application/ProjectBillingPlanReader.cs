@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Modules.Projects.Domain;
 using Modules.Tenancy.Application;
 
@@ -9,7 +10,8 @@ namespace Modules.Projects.Application;
 /// se cobra por lo ejecutado, en la moneda de la empresa, sin hitos ni soporte. Uno nacido de una cotización lee sus hitos y su soporte
 /// congelados por <see cref="IProjectsBillingPlanSource"/> y nunca los recalcula.
 /// </summary>
-public sealed class ProjectBillingPlanReader(IProjectsBillingPlanSource plans, ITenantDefaultCurrency defaultCurrency)
+public sealed partial class ProjectBillingPlanReader(
+    IProjectsBillingPlanSource plans, ITenantDefaultCurrency defaultCurrency, ILogger<ProjectBillingPlanReader>? logger = null)
 {
     public async Task<ProjectsBillingPlan> ReadAsync(Guid tenantId, Project project, CancellationToken cancellationToken)
     {
@@ -25,8 +27,10 @@ public sealed class ProjectBillingPlanReader(IProjectsBillingPlanSource plans, I
             ?? throw NoPlan(project.Id, project.QuotationId.Value);
     }
 
-    /// <summary>El plan de varios proyectos en una sola consulta de planes y una de moneda (tarjeta 648), con la misma regla que
-    /// <see cref="ReadAsync"/>: uno en blanco es por lo ejecutado en la moneda de la empresa, y uno cotizado sin plan es un dato roto que lanza.</summary>
+    /// <summary>El plan de varios proyectos en una sola consulta de planes y una de moneda (tarjeta 648). Uno en blanco es por lo ejecutado en la
+    /// moneda de la empresa. Uno cotizado sin plan es un dato roto, pero aquí NO lanza: una vista de toda la empresa no se cae por un proyecto.
+    /// Queda fuera del resultado y se registra con su id y el de su cotización, como <c>ProjectAdvanceReader.ListWaitingAsync</c> y
+    /// <c>ProjectDueMilestones</c>. <see cref="ReadAsync"/>, la del proyecto que se mira, sigue lanzando.</summary>
     public async Task<IReadOnlyDictionary<Guid, ProjectsBillingPlan>> ReadManyAsync(
         Guid tenantId, IReadOnlyCollection<ProjectBillingRef> projects, CancellationToken cancellationToken)
     {
@@ -46,7 +50,14 @@ public sealed class ProjectBillingPlanReader(IProjectsBillingPlanSource plans, I
                 continue;
             }
 
-            result[project.Id] = found.TryGetValue(quotationId, out var plan) ? plan : throw NoPlan(project.Id, quotationId);
+            if (found.TryGetValue(quotationId, out var plan))
+            {
+                result[project.Id] = plan;
+            }
+            else if (logger is not null)
+            {
+                LogNoPlan(logger, project.Id, quotationId);
+            }
         }
 
         return result;
@@ -56,6 +67,9 @@ public sealed class ProjectBillingPlanReader(IProjectsBillingPlanSource plans, I
     // hay tarifas congeladas (todo rol usa la de la configuración) ni día de corte (el último día del mes).
     private static ProjectsBillingPlan Blank(string currency) =>
         new(ProjectBillingMode.Executed, currency, false, [], null, [], null);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The quotation {QuotationId} of project {ProjectId} has no frozen billing plan; the project is left out of the view.")]
+    private static partial void LogNoPlan(ILogger logger, Guid projectId, Guid quotationId);
 
     private static InvalidOperationException NoPlan(Guid projectId, Guid quotationId) =>
         new($"The quotation '{quotationId}' of project '{projectId}' has no frozen billing plan.");

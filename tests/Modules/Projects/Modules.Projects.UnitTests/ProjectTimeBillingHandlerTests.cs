@@ -65,9 +65,6 @@ public sealed class ProjectTimeBillingHandlerTests
         return entry;
     }
 
-    private static void ClaimedBy(TimeEntry entry, Guid chargeId) =>
-        typeof(TimeEntry).GetProperty(nameof(TimeEntry.ChargeId), BindingFlags.Instance | BindingFlags.Public)!.SetValue(entry, chargeId);
-
     private static ProjectTimeEntryRow Row(
         Guid member, int minutes, DateOnly date, bool billable = true, ProjectChargeStatus? status = null, Guid? chargeId = null) =>
         new(Guid.CreateVersion7(), Guid.CreateVersion7(), 3, "Talleres", false, member, date, minutes, null, billable, chargeId, status);
@@ -116,7 +113,10 @@ public sealed class ProjectTimeBillingHandlerTests
         var item = Assert.Single(page.Items);
         Assert.Null(item.Value);
         Assert.Null(page.Currency);
+        // Sin projects.billing.manage no se lee nada del dinero: ni los roles, ni el plan (uno ni varios), ni el equipo.
         Assert.Equal(0, _roles.ListCalls);
+        Assert.Equal(0, _plans.FindCalls);
+        Assert.Empty(_plans.ManyCalls);
     }
 
     [Fact]
@@ -225,7 +225,7 @@ public sealed class ProjectTimeBillingHandlerTests
         var first = StoredEntry(project);
         var second = StoredEntry(project);
         var third = StoredEntry(project);
-        third.GetType().GetMethod("SetBillable", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(third, [false, Now]);
+        project.SetTimeEntryBillable(third, false, null, Now);
 
         await SetHandler(Billing).HandleAsync(
             new SetTimeEntriesBillableCommand(Tenant, project.Id, new SetTimeEntriesBillableRequest([first.Id, second.Id, third.Id, first.Id], false)),
@@ -263,7 +263,7 @@ public sealed class ProjectTimeBillingHandlerTests
         var project = StoredProject();
         var entry = StoredEntry(project);
         var charge = Guid.CreateVersion7();
-        ClaimedBy(entry, charge);
+        TestEntries.ClaimedBy(entry, charge);
         _entries.ChargeStatuses[charge] = ProjectChargeStatus.Draft;
 
         await SetHandler(Billing).HandleAsync(
@@ -272,6 +272,10 @@ public sealed class ProjectTimeBillingHandlerTests
         Assert.False(entry.Billable);
         Assert.Null(entry.ChargeId);
         Assert.Equal(1, _unitOfWork.Saves);
+        var audit = Assert.Single(_audit.Entries);
+        Assert.Equal("projects.time_entry.updated", audit.Action);
+        Assert.Equal(entry.Id.ToString(), audit.ResourceId);
+        Assert.Equal(["billable"], Assert.Single(_audit.ChangedFields));
     }
 
     [Fact]
@@ -281,7 +285,7 @@ public sealed class ProjectTimeBillingHandlerTests
         var free = StoredEntry(project);
         var billed = StoredEntry(project);
         var charge = Guid.CreateVersion7();
-        ClaimedBy(billed, charge);
+        TestEntries.ClaimedBy(billed, charge);
         _entries.ChargeStatuses[charge] = ProjectChargeStatus.Invoiced;
 
         var error = await Assert.ThrowsAsync<ProjectsDomainException>(() => SetHandler(Billing).HandleAsync(
@@ -301,7 +305,7 @@ public sealed class ProjectTimeBillingHandlerTests
         var billed = StoredEntry(project);
         var foreign = StoredEntry(other);
         var charge = Guid.CreateVersion7();
-        ClaimedBy(billed, charge);
+        TestEntries.ClaimedBy(billed, charge);
         _entries.ChargeStatuses[charge] = ProjectChargeStatus.Paid;
 
         var error = await Assert.ThrowsAsync<ResourceNotFoundException>(() => SetHandler(Billing).HandleAsync(
