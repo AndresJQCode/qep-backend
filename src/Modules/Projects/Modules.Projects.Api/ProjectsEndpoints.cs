@@ -148,6 +148,18 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
+        // Spec 2026-12-23 (tarjeta 650): el borrador de cobro por horas. Sin If-Match: la carrera la cierran el candado del consecutivo y el índice
+        // del borrador abierto (409 con el chargeId).
+        group.MapPost("/{id:guid}/charges/drafts", CreateChargeDraftAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Accepts<CreateProjectChargeDraftRequest>("application/json")
+            .Produces<ProjectChargeDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         // Spec 2026-12-22 (tarjeta 633): marcar un hito o el soporte como cobrable. Dinero: mismo permiso que el plan de cobro. Sin cuerpo y sin
         // If-Match: no crean nada del tablero y la carrera la cierran el candado del consecutivo y los índices únicos.
         group.MapPost("/{id:guid}/milestones/{milestoneId:guid}/charge", ChargeMilestoneAsync)
@@ -613,6 +625,14 @@ public static class ProjectsEndpoints
                 IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Accepted, TeamIfMatchRequired),
                 request),
             cancellationToken));
+
+    /// <summary>Crea el borrador de cobro por horas y lo devuelve con 201; <c>Location</c> apunta a su lectura.</summary>
+    private static async Task<IResult> CreateChargeDraftAsync(
+        Guid tenantId, Guid id, CreateProjectChargeDraftRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var charge = await dispatcher.SendAsync(new CreateProjectChargeDraftCommand(tenantId, id, request), cancellationToken);
+        return Results.Created($"/api/v1/tenants/{tenantId}/projects/{id}/charges/{charge.Id}", charge);
+    }
 
     /// <summary>Marca un hito (cualquier disparador) y devuelve su cobro con 201. El <c>Location</c> es el plan de cobro (<c>GET …/billing</c>), que ya
     /// lista el cobro nuevo: <c>GET …/charges/{chargeId}</c> llega en otra rebanada (D-14).</summary>

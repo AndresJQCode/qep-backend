@@ -78,6 +78,9 @@ internal static class ProjectsRegistration
             ICommandHandler<Modules.Projects.Application.UpdateProjectBillingSettingsCommand, Modules.Projects.Application.ProjectBillingDto>,
             Modules.Projects.Application.UpdateProjectBillingSettingsHandler>();
         services.AddScoped<Modules.Projects.Application.ProjectBillingComposer>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.CreateProjectChargeDraftCommand, Modules.Projects.Application.ProjectChargeDto>,
+            Modules.Projects.Application.CreateProjectChargeDraftHandler>();
         // Spec 2026-12-22 (tarjeta 645): el equipo del proyecto con el rol y la tarifa de cada persona. El compositor lo comparten leer y guardar.
         services.AddScoped<
             IQueryHandler<Modules.Projects.Application.GetProjectTeamQuery, Modules.Projects.Application.ProjectTeamDto>,

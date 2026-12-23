@@ -37,6 +37,7 @@ public sealed class ProjectChargeInvoicePaymentHandlerTests
         _unitOfWork,
         _charges,
         _numbers,
+        new FakeTimeEntryRepository(),
         _audit,
         new FakeProjectChargeEventPublisher(),
         new ProjectsCaller(new FakeMembershipDirectory(MemberId), context),

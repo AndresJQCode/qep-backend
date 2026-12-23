@@ -103,5 +103,8 @@ public static class ProjectsErrorCodes
     /// <summary>422: falta la empresa que factura, o se quiso quitar la que ya estaba elegida.</summary>
     public const string ChargeCompanyRequired = "projects.charge.company_required";
 
+    /// <summary>422: no hay ninguna hora facturable sin cobrar hasta esa fecha.</summary>
+    public const string ChargeNothingToBill = "projects.charge.nothing_to_bill";
+
     public const string ValidationFailed = "validation.failed";
 }

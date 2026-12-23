@@ -43,6 +43,7 @@ public sealed class ProjectChargesHandlerTests
         _unitOfWork,
         _charges,
         _numbers,
+        new FakeTimeEntryRepository(),
         _audit,
         new FakeProjectChargeEventPublisher(),
         new ProjectsCaller(new FakeMembershipDirectory(MemberId), context),
