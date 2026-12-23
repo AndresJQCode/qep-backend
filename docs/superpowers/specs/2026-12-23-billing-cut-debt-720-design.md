@@ -110,14 +110,19 @@ inbox con `processed_at`:
 | `tenancy.membership-removed.v1` | `identity.inbox_messages` | `identity.orphan-user-cleanup` |
 | `customers.customer.media-released.v1` | `messaging.inbox_messages` | `messaging.customer-media-purge` |
 | `store.buyer-signup-requested.v1` | `buyers.inbox_messages` | `buyers.signup-requested` |
+| `quotations.order.payment-proofs-detached.v1` | `storage.inbox_messages` | `storage.payment-proof-detach` |
 
-El `processed_at` del outbox no sirve como señal: `OutboxProcessor` lo marca en todas. Los demás consumidores sólo tocan datos que ya se purgaron,
-así que sus pendientes se borran.
+El `processed_at` del outbox no sirve como señal: `OutboxProcessor` lo marca en todas. El retiro de comprobantes está en la lista porque su payload
+es la única referencia a la copia pública en R2 que hay que borrar (ver el comentario de `PaymentProofDetachProcessor`). Los pendientes de los
+consumidores que no están en la tabla se borran.
 
 **Las auditorías apartadas se quedan.** `AuditProjectionWorker.SetAsideAsync` marca `audit.inbox_messages.processed_at` sin escribir
 `audit.entries` (payload ilegible o dato que Postgres rechaza) y deja el mensaje en el outbox para reproyectarlo: es la única copia. Por eso
-`processed_at` de Audit no prueba que se proyectó. La fila del inbox gana `set_aside_at` (`timestamptz`, nullable), que sólo pone ese camino y
-en el mismo guardado; `platform.audit.recorded.v1` se borra sólo con `processed_at` y sin `set_aside_at`.
+`processed_at` de Audit no prueba que se proyectó. `platform.audit.recorded.v1` se borra sólo si tiene `processed_at` **y** existe su entrada en
+`audit.entries`: misma empresa, y `actor_id`, `action`, `resource_type`, `resource_id` y `occurred_at` iguales a los del payload, como los copia
+`AuditProjectionWorker.ParsePayload`. La fecha se compara con 1 ms de holgura (el payload trae 100 ns y la columna microsegundos) y se convierte
+dentro de un `CASE` con `pg_input_is_valid`, para que un payload ilegible no lance. Sin cruce, la fila se conserva. No depende de ninguna marca, así
+que vale también para las apartadas antes del despliegue. El módulo Audit no cambia.
 
 **Cuándo.** Después de `Completed`, porque `TenantDeletionCompletion` publica los `membership-removed` al cerrar, cuando los purgadores ya pasaron:
 
@@ -129,17 +134,17 @@ en el mismo guardado; `platform.audit.recorded.v1` se borra sólo con `processed
 - Una falla se registra en Error con el id de la eliminación y se reintenta en la vuelta siguiente. No cambia el estado `Completed` ni frena a las demás.
 
 `TenantOutboxPurge` (Bootstrapper) lee una vez los ids de la empresa y borra por llave primaria, en lotes de 1000, los que no esperan a nadie. Las
-filas de inbox se quedan: sólo tienen ids.
+filas de inbox se quedan: sólo tienen ids. La condición de «apartada» existe una sola vez y la usan la lectura y el borrado. Los comandos de la purga
+corren con un timeout propio de 5 minutos, porque la lectura recorre todo el outbox; al terminar, el contexto queda con el que tenía.
 
-**Migraciones.** `AddTenantDeletionOutboxPurge` (Tenancy) y `AddAuditInboxSetAsideAt` (Audit): cada `Up` es un solo `AddColumn` nullable,
-aditivo y sin borrar datos; cada `Down` quita su columna.
+**Migraciones.** `AddTenantDeletionOutboxPurge` (Tenancy): el `Up` es un solo `AddColumn` nullable, aditivo y sin borrar datos; el `Down` quita
+la columna.
 
 **Consecuencias que se aceptan y se nombran al cerrar:**
 
 - Las filas desaparecen al menos 15 min después de `Completed`, no en el mismo instante.
 - Las eliminaciones ya completadas, y la que cierre un pod viejo durante el despliegue, quedan en `null` y no se purgan.
 - Una auditoría apartada por ilegible se queda en el outbox después de eliminar la empresa: es su única copia.
-- Las apartadas antes de este despliegue (o por un pod viejo durante él) no llevan `set_aside_at` y no se distinguen de las proyectadas.
 - Cada pasada recorre la tabla completa, porque no hay índice por empresa. Sólo ocurre con una eliminación reciente.
 - Si un consumidor retenido nunca procesa su mensaje, la fila se queda y la pasada se repite cada 15 min: falla hacia no perder.
 
@@ -157,7 +162,7 @@ Un solo `ProjectPersistenceTests.SaveNewProjectAsync(QepApiFactory factory, stri
 - Decisión tomada: 15 minutos de espera y de reintento; alternativa: otro plazo; se deshace con: cambiar la constante `TenantDeletion.OutboxPurgeDelay`.
 - Decisión tomada: las eliminaciones ya completadas no se purgan; alternativa: rellenar la columna para ellas; se deshace con: un `UPDATE` de `outbox_purge_due_at` si el owner lo pide.
 - Decisión tomada: `SaveNewProjectAsync` vive en `ProjectPersistenceTests`; alternativa: `ProjectsApiHarness`, que la rama de la 655 está editando; se deshace con: moverlo.
-- Decisión tomada: una auditoría apartada por ilegible no se borra del outbox al purgar la empresa; se marca en audit.inbox_messages y la purga termina cuando sólo quedan apartadas; alternativa: borrarla y perder su única copia; se deshace con: quitar esa condición en TenantOutboxPurge.
+- Decisión tomada: una auditoría apartada por ilegible no se borra del outbox al purgar la empresa; se reconoce porque no tiene su entrada en audit.entries, y la purga termina cuando sólo quedan apartadas; alternativa: marcarla con una columna nueva, que no alcanza las apartadas antes del despliegue; se deshace con: quitar esa condición en TenantOutboxPurge.
 
 ### 2.5 Alternativas descartadas
 
@@ -188,7 +193,7 @@ Un solo `ProjectPersistenceTests.SaveNewProjectAsync(QepApiFactory factory, stri
 - `CLAUDE.md`: TDD, el `Up` no borra datos, sin `docs/estado.md` en la rama, `.cs` con la herramienta de edición, línea `Session:` en cada commit.
 - `.claude/rules/projects.md`: una vista de toda la empresa no se cae por un proyecto roto; `ReadAsync` sigue lanzando.
 - `.claude/rules/tenancy-y-servicios.md`: eliminar una empresa, `Kept`, y las cuentas las decide `OrphanUserCleanupWorker`.
-- `.claude/rules/sql-entre-modulos.md`: el adaptador lee por nombre los inbox de cuatro módulos; se anota ahí y se amarra con una prueba.
+- `.claude/rules/sql-entre-modulos.md`: el adaptador lee por nombre los inbox de cinco módulos y `audit.entries`; se anota ahí y se amarra con una prueba.
 - `.claude/rules/build-y-despliegue.md`: migración aditiva, segura con pods viejos.
 - `.claude/rules/pipeline.md`: la marca de pedido eliminado vive en el outbox. Aquí se borran a la vez todos los eventos de la empresa, incluido el
   `created` que esa marca frena, así que la puerta no pierde nada.
@@ -228,10 +233,6 @@ Un solo `ProjectPersistenceTests.SaveNewProjectAsync(QepApiFactory factory, stri
 - `.claude/rules/sql-entre-modulos.md` — modificar: las tablas y columnas que lee `TenantOutboxPurge`.
 - `.claude/rules/pipeline.md` — modificar: la nota de `IOrderDeletionGate` («hoy sólo Buyers purga»).
 - `README.md` — modificar: una frase donde describe `platform.outbox_messages`.
-- `src/Modules/Audit/Modules.Audit.Infrastructure/Messaging/AuditProjectionWorker.cs` — modificar: `SetAsideAsync` pone `set_aside_at`.
-- `src/Modules/Audit/Modules.Audit.Infrastructure/Persistence/AuditInboxMessage.cs` y `AuditDbContext.cs` — modificar: la columna.
-- `src/Modules/Audit/Modules.Audit.Infrastructure/Persistence/Migrations/*_AddAuditInboxSetAsideAt.cs`, su `Designer` y el snapshot — crear con `dotnet ef`.
-- `tests/Modules/Audit/Modules.Audit.IntegrationTests/AuditRecordingTests.cs` — modificar: el apartado queda marcado y el proyectado no.
 - `tests/ArchitectureTests/ArchitectureTests/MultiReplicaInventory.cs` — modificar: sólo el texto de `TenantDeletionWorker`.
 
 **Bloque 3**
@@ -295,6 +296,8 @@ dotnet test tests/Modules/Projects/Modules.Projects.IntegrationTests -e DOCKER_H
      `processed_at` la fila se queda y con todos sus consumidores procesados se borra. `membership-removed` con uno solo de sus dos se queda.
    - `APendingMessageOfAnotherConsumerIsDeleted`: `projects.*` sin ningún inbox se borra.
    - `ItReturnsHowManyRowsItFound`: cuenta también las retenidas; sin filas devuelve 0.
+   - `ItDeletesMoreRowsThanOneBatch`: 2500 filas se van en una pasada.
+   - `ItsCommandsRunWithTheirOwnTimeoutAndTheContextKeepsItsOwn`: la lectura y el borrado llevan 300 s y el contexto conserva el suyo.
 
    Cambio: `ITenantOutboxPurge` y `TenantOutboxPurge`, registrado `Scoped`:
 
@@ -309,13 +312,14 @@ dotnet test tests/Modules/Projects/Modules.Projects.IntegrationTests -e DOCKER_H
    `ITenantOutboxPurge` que lanza, sigue `Completed` y la fecha queda 15 min adelante. Cambio: la pasada en `TenantDeletionWorker`. Las pruebas
    existentes de la clase no cambian lo que afirman.
 5. **Reglas y README.**
-6. **Auditorías apartadas.** Primero `AuditRecordingTests.AMessageThatCannotBeProjectedIsSetAsideAndTheRestKeepFlowing`: el apartado queda con
-   `set_aside_at` y el proyectado en `null`. Cambio: la columna, su migración y `SetAsideAsync`. Después
-   `TenantOutboxPurgeTests.ASetAsideAuditIsKeptAndDoesNotHoldThePurgeOpen`: con `processed_at` y `set_aside_at` la fila del outbox sigue y, sin
-   otras, `PurgeAsync` devuelve 0; la proyectada se borra. Cambio: la condición y el conteo en `TenantOutboxPurge`.
+6. **Auditorías apartadas.** `TenantOutboxPurgeTests.ASetAsideAuditIsKeptAndDoesNotHoldThePurgeOpen`, `Theory` (payload sin `occurredAt`,
+   `occurredAt` que no es fecha y `resourceId` demasiado largo): la apartada sigue y, sin otras, `PurgeAsync` devuelve 0; la proyectada se borra.
+   `AnAuditProjectedByTheRealWorkerIsDeleted`: la proyecta `AuditProjectionWorker`, con `occurredAt` por debajo del microsegundo.
+7. **Fallas y registro.** `TenantDeletionApiTests.AFailingOutboxPurgeDoesNotStopTheOthers`,
+   `ProjectsMilestoneDueWorkerTests.TheBillingPlanSourceLogsTheQuotationItLeavesOut` y, en `ProjectsBillingPlanSourceTests`, una base caída y una
+   cancelación que no se toman por plan ilegible.
 
 ```powershell
-dotnet test tests/Modules/Audit/Modules.Audit.IntegrationTests -e DOCKER_HOST=npipe://./pipe/kiri --filter "FullyQualifiedName~SetAside"
 dotnet test tests/Modules/Tenancy/Modules.Tenancy.UnitTests --filter "FullyQualifiedName~TenantDeletion"
 dotnet test tests/Modules/Tenancy/Modules.Tenancy.IntegrationTests -e DOCKER_HOST=npipe://./pipe/kiri --filter "FullyQualifiedName~TenantOutboxPurgeTests|FullyQualifiedName~TenantDeletionPersistenceTests|FullyQualifiedName~OutboxRows|FullyQualifiedName~AFailingOutboxPurge|FullyQualifiedName~TheDeletedTenantLeavesNoRowInTheCoveredTables|FullyQualifiedName~AccountsOnlyInTheTenantAreDeletedAndOthersKept"
 dotnet test tests/ArchitectureTests/ArchitectureTests --filter "FullyQualifiedName~MultiReplicaInventoryTests|FullyQualifiedName~PeriodicWorkerGuardInventoryTests|FullyQualifiedName~TenancyLayerTests"
