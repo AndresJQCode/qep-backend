@@ -868,7 +868,8 @@ internal static class TestChargeComposer
                 new FakeTenantDefaultCurrency()),
             companies ?? new FakeProjectsCompanyLookup(),
             new FakeServiceTypeRepository(),
-            new FakeCatalogLookup());
+            new FakeCatalogLookup(),
+            new FakeProjectRepository());
 }
 
 /// <summary>La moneda por defecto de la empresa, fija por prueba.</summary>

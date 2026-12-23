@@ -17,10 +17,21 @@ public sealed class ProjectMemberRatesLoader(
     IProjectBillingSettingsRepository settings,
     ITenantDefaultCurrency defaultCurrency)
 {
-    public async Task<LoadedProjectRates> LoadAsync(Guid tenantId, Project project, CancellationToken cancellationToken)
+    public Task<LoadedProjectRates> LoadAsync(Guid tenantId, Project project, CancellationToken cancellationToken) =>
+        LoadAsync(tenantId, project, currency: null, cancellationToken);
+
+    /// <summary>Con <paramref name="currency"/>, las tarifas se leen en esa moneda y no en la del plan de hoy: un cobro congela la suya, y en un
+    /// proyecto en blanco la del plan sigue a la de la empresa. Una cotización no cambia de moneda, así que sus tarifas cotizadas siguen valiendo.</summary>
+    public async Task<LoadedProjectRates> LoadAsync(
+        Guid tenantId, Project project, string? currency, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(project);
         var plan = await planReader.ReadAsync(tenantId, project, cancellationToken);
+        if (currency is not null)
+        {
+            plan = plan with { Currency = currency };
+        }
+
         var allRoles = await roles.ListAsync(tenantId, cancellationToken);
         var stored = await settings.FindAsync(tenantId, project.Id, cancellationToken);
         var tenantCurrency = await defaultCurrency.GetAsync(tenantId, cancellationToken);

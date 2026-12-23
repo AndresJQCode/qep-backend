@@ -67,8 +67,7 @@ public sealed class CreateProjectChargeDraftHandler(
         }
 
         var settings = await settingsRepository.FindAsync(command.TenantId, project.Id, cancellationToken);
-        var companyId = project.QuotationId is null ? settings?.BillingCompanyId : plan.Issuer?.CompanyId;
-        if (companyId is null)
+        if (ProjectBillingIssuerFacts.CompanyIdOf(project, plan, settings) is null)
         {
             throw ProjectWriteRules.ChargeCompanyRequired();
         }

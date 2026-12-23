@@ -9,6 +9,10 @@ public sealed record ProjectChargeDraftView(ProjectChargeDraft Draft, ProjectBil
 /// <summary>La empresa que factura un proyecto, con lo que decide su IVA: la congelada en la cotización o, en uno en blanco, la de los ajustes.</summary>
 internal sealed record ProjectBillingIssuerFacts(ProjectBillingCompanyDto? Company, string? Country, bool ChargesVat)
 {
+    /// <summary>El único sitio de «qué empresa factura»: la de la cotización o, en un proyecto en blanco, la de los ajustes.</summary>
+    public static Guid? CompanyIdOf(Project project, ProjectsBillingPlan plan, ProjectBillingSettings? settings) =>
+        project.QuotationId is null ? settings?.BillingCompanyId : plan.Issuer?.CompanyId;
+
     public static async Task<ProjectBillingIssuerFacts> FindAsync(
         IProjectsCompanyLookup companies,
         Guid tenantId,
@@ -18,8 +22,7 @@ internal sealed record ProjectBillingIssuerFacts(ProjectBillingCompanyDto? Compa
         CancellationToken cancellationToken)
     {
         var quoted = project.QuotationId is not null;
-        var companyId = quoted ? plan.Issuer?.CompanyId : settings?.BillingCompanyId;
-        var facts = companyId is { } id ? await companies.FindAsync(tenantId, id, cancellationToken) : null;
+        var facts = CompanyIdOf(project, plan, settings) is { } id ? await companies.FindAsync(tenantId, id, cancellationToken) : null;
         // Con cotización manda el «cobra IVA» y el país que la cotización congeló, no los de la empresa hoy.
         var chargesVat = quoted ? plan.Issuer?.ChargesVat ?? false : facts?.ChargesVat ?? false;
         var country = quoted ? plan.Issuer?.Country : facts?.Country;
@@ -38,17 +41,25 @@ public sealed class ProjectChargeDraftReader(
     ProjectMemberRatesLoader ratesLoader,
     IProjectsCompanyLookup companies,
     IServiceTypeRepository serviceTypes,
-    IProjectsCatalogLookup catalog)
+    IProjectsCatalogLookup catalog,
+    IProjectRepository projects)
 {
     public async Task<ProjectChargeDraftView> ReadAsync(
         Guid tenantId, Project project, ProjectCharge charge, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(project);
         ArgumentNullException.ThrowIfNull(charge);
-        var loaded = await ratesLoader.LoadAsync(tenantId, project, cancellationToken);
-        var issuer = await ProjectBillingIssuerFacts.FindAsync(companies, tenantId, project, loaded.Plan, loaded.Settings, cancellationToken);
         var entries = await timeEntries.ListByChargeAsync(tenantId, charge.Id, cancellationToken);
         var billed = await timeEntries.ListBilledGroupsAsync(tenantId, project.Id, cancellationToken);
+        // Quien llama cargó el proyecto antes de leer las horas (al crear, antes del candado): una historia nacida en medio no está en él.
+        var known = project.Stories.Select(story => story.Id).ToHashSet();
+        if (entries.Select(entry => entry.StoryId).Concat(billed.Select(group => group.StoryId)).Any(id => !known.Contains(id)))
+        {
+            project = await projects.FindAsync(tenantId, project.Id, cancellationToken) ?? throw ProjectsNotFound.Project(project.Id);
+        }
+
+        var loaded = await ratesLoader.LoadAsync(tenantId, project, charge.Currency, cancellationToken);
+        var issuer = await ProjectBillingIssuerFacts.FindAsync(companies, tenantId, project, loaded.Plan, loaded.Settings, cancellationToken);
         var stories = project.Stories.ToDictionary(story => story.Id);
         var hours = entries
             .Select(entry =>

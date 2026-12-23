@@ -87,6 +87,40 @@ public sealed class ProjectChargeDraftPersistenceTests
         Assert.Equal(2, charges.Count);
     }
 
+    // Quien lee el borrador cargó el proyecto antes de tomar el candado: entre una cosa y la otra puede nacer una historia con horas.
+    [Fact]
+    public async Task ADraftCanBeReadWithAStoryCreatedAfterTheProjectWasLoaded()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        // En blanco: un proyecto cotizado exigiría su plan de cobro congelado.
+        var project = Project.CreateBlank(
+            Tenant, "Mantenimiento", Walter, await SeedCustomerAsync(factory, Tenant, "Verde Esencial S.A.S."), "Verde Esencial S.A.S.", Now);
+        await ProjectPersistenceTests.SaveAsync(factory.Services, project);
+        var draft = Draft(project.Id, 1);
+        await SaveChargeAsync(factory, draft);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var stale = await scope.ServiceProvider.GetRequiredService<IProjectRepository>().FindAsync(Tenant, project.Id, Ct);
+        var story = Guid.CreateVersion7();
+        await ProjectsQuotationSeed.ExecuteSqlAsync(
+            factory,
+            $"""
+            INSERT INTO projects.project_stories (id, tenant_id, project_id, number, title, "column", out_of_scope, activity_count, created_at, updated_at)
+            VALUES ('{story}', '{TenantId}', '{project.Id}', 99, 'Llegó tarde', 'ToDo', false, 0, now(), now())
+            """);
+        await ProjectsQuotationSeed.ExecuteSqlAsync(
+            factory,
+            $"""
+            INSERT INTO projects.project_time_entries (id, tenant_id, project_id, story_id, member_id, date, minutes, source, charge_id, version, created_at, updated_at)
+            VALUES ('{Guid.CreateVersion7()}', '{TenantId}', '{project.Id}', '{story}', '{Walter}', '2026-12-18', 60, 'Manual', '{draft.Id}', 1, now(), now())
+            """);
+
+        var view = await scope.ServiceProvider.GetRequiredService<ProjectChargeDraftReader>().ReadAsync(Tenant, stale!, draft, Ct);
+
+        Assert.Equal("Llegó tarde", Assert.Single(view.Draft.Unpriceable).Hour.StoryTitle);
+    }
+
     [Fact]
     public async Task TheSettingsAndThePeriodSurviveTheRoundTrip()
     {

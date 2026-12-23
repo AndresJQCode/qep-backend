@@ -117,9 +117,14 @@ public sealed class ProjectChargeDraftsApiTests
 
         using var withoutPermission = await CreateDraftAsync(manager, ready.Project);
         using var otherTenant = await CreateDraftAsync(stranger, ready.Project);
+        var chargeUrl = $"{ProjectsUrl()}/{ready.Project}/charges/{Guid.CreateVersion7()}";
+        using var readWithoutPermission = await SendAsync(manager, HttpMethod.Get, chargeUrl);
+        using var readFromOtherTenant = await SendAsync(stranger, HttpMethod.Get, chargeUrl);
 
         Assert.Equal(HttpStatusCode.Forbidden, withoutPermission.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, otherTenant.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, readWithoutPermission.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, readFromOtherTenant.StatusCode);
     }
 
     private static async Task<Guid> SeedTaxedServiceTypeAsync(QepApiFactory factory, string name, string code, bool taxed)
@@ -346,6 +351,28 @@ public sealed class ProjectChargeDraftsApiTests
         Assert.Equal(0m, billing.GetProperty("totals").GetProperty("charged").GetDecimal());
         Assert.DoesNotContain(
             "CreateChargeDraft", billing.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()));
+    }
+
+    [Fact]
+    public async Task ADraftKeepsItsCurrencyWhenTheCompanyChangesItsDefault()
+    {
+        var (database, factory) = await OpenWithClockAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var ready = await ReadyBlankAsync(factory);
+        await PriceTheBlankHourAsync(factory, ready);
+        using var client = CreateBillingClient(factory);
+        var id = await DraftIdAsync(client, ready.Project);
+
+        await ExecuteSqlAsync(factory, $"UPDATE tenancy.tenants SET default_currency = 'USD' WHERE id = '{TenantId}'");
+        var detail = await ChargeAsync(client, ready.Project, id);
+        using var response = await SendAsync(client, HttpMethod.Get, $"{ProjectsUrl()}/{ready.Project}/billing");
+
+        // La hora de «Desarrollo» sigue a 120.000 COP, no a la tarifa de 35 USD.
+        Assert.Equal("COP", detail.GetProperty("currency").GetString());
+        Assert.Equal(120_000m, Money(Assert.Single(detail.GetProperty("lines").EnumerateArray()), "hourlyRate"));
+        Assert.Equal(120_000m, Money(detail.GetProperty("charge"), "base"));
+        Assert.Equal(120_000m, Money(Assert.Single((await JsonOfAsync(response)).GetProperty("charges").EnumerateArray()), "base"));
     }
 
     [Fact]
