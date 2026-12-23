@@ -181,7 +181,8 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   opción se lee viva y la cuenta sólo vale si es de la empresa que factura ese cobro. La única comprobación de aceptación es
   `ProjectCharge.CanInvoice`: la factura electrónica (676/677) tiene que decidir con `CanInvoice(preInvoiceRequired)`, leyendo la opción real, nunca
   un `false` fijo. `ProjectPreInvoiceGenerator` genera **dentro de la transacción del cobro**, también en el proceso por fecha; el orden de candados es
-  contador de cobros, contador de prefacturas y filas, y con la opción apagada no se pide número. Todo cambio va por el agregado y sube la `Version`
+  contador de cobros, contador de prefacturas y filas. En los caminos automáticos, con la opción apagada no se pide número; al generar a mano se pide
+  siempre y, si el agregado rechaza, la transacción lo devuelve. Todo cambio va por el agregado y sube la `Version`
   del cobro (nunca SQL ni `ExecuteUpdate`), y quien cambie un cobro lo carga con sus prefacturas, o anularlo deja una vigente. La que nació sin
   cuenta (incluida la que se generó mientras alguien la elegía) la completa volver a guardar los ajustes.
 - **El PDF de la prefactura se arma al descargarlo y no calcula montos** (spec `2026-12-23-project-pre-invoice-pdf-660-design.md`, tarjeta 660).

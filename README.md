@@ -8239,8 +8239,9 @@ nació sin cuenta se completa al elegirla en los ajustes; cambiarla después no 
 
 Las tres piden `projects.billing.manage` y el `If-Match` de la `version` del cobro, y funcionan con el proyecto pausado. Orden: `428`, `403`,
 `422 validation.failed` (`answer`; `comment`, obligatorio al pedir cambios y de hasta 500 caracteres, recortado; `reason`), `404` del proyecto, `404`
-`projects.charge.not_found`, `412` y la regla: al generar, `422 projects.pre_invoice.not_enabled` (opción apagada), `projects.charge.not_confirmed`
-o `projects.pre_invoice.already_generated`; al responder o anular, `422 projects.pre_invoice.closed`.
+`projects.charge.not_found`, `412` y la regla: al generar, `422`, primero por el estado del cobro (`projects.charge.not_confirmed`,
+`projects.charge.invoiced`, `projects.charge.paid`), después `projects.pre_invoice.not_enabled` (opción apagada) y al final
+`projects.pre_invoice.already_generated`; al responder o anular, `422 projects.pre_invoice.closed`.
 
 `allowedActions` del cobro suma `GeneratePreInvoice`, `RespondPreInvoice` y `VoidPreInvoice`, entre `Void` e `Invoice`.
 
@@ -8251,10 +8252,10 @@ correo del cliente del proyecto, con el número, el concepto, el total, la cuent
 (entre `GeneratePreInvoice` y `RespondPreInvoice`) mientras la prefactura está `Generated` o `Sent` y tiene cuenta. Orden: `428`, `403`,
 `422 validation.failed` (`note`), `404` del proyecto, `404 projects.charge.not_found`, `412`, `422 projects.pre_invoice.closed`,
 `422 projects.pre_invoice.billing_account_required`, `412 concurrency.conflict` (otro envío en curso),
-`422 projects.pre_invoice.customer_email_required` y `502 projects.pre_invoice.email_failed` (el proveedor la rechazó: queda como estaba y se
-puede reintentar; el enlace anterior sigue abriendo).
+`422 projects.pre_invoice.customer_email_required` y `502 projects.pre_invoice.email_failed` (el proveedor la rechazó: la prefactura vuelve a como
+estaba y el enlace anterior sigue abriendo, pero la `version` del cobro subió: relee el cobro antes de reintentar, o da `412`).
 
-Con la página pública encendida (`Projects:PreInvoices:PublicLinks`, abajo) el correo lleva el enlace
+Con la página pública encendida (`Projects:PreInvoices:PublicLinks`, arriba) el correo lleva el enlace
 `{Notifications:AppBaseUrl}/prefactura/{slug}#token=…`; sólo se guarda el SHA-256 del token y cada envío cierra el enlace anterior. Apagada, el
 correo sale sin enlace y pide comunicarse con la empresa.
 

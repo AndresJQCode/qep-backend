@@ -57,8 +57,8 @@ public sealed class ProjectPreInvoiceGenerator(
         }
     }
 
-    /// <summary>La que pide una persona (<c>POST …/pre-invoice</c>): aquí el número se pide siempre y el agregado decide si se puede (opción
-    /// apagada, cobro sin confirmar, ya hay una vigente). Si rechaza, la transacción se deshace y el número vuelve.</summary>
+    /// <summary>La que pide una persona (<c>POST …/pre-invoice</c>): aquí el número se pide siempre y el agregado decide si se puede (el estado
+    /// del cobro, la opción apagada, ya hay una vigente). Si rechaza, la transacción se deshace y el número vuelve.</summary>
     internal async Task GenerateOnDemandAsync(
         Guid tenantId,
         bool quoted,
@@ -146,8 +146,8 @@ public sealed class RespondProjectPreInvoiceValidator : AbstractValidator<Respon
 
 /// <summary>
 /// Genera a mano la prefactura de un cobro listo (spec 2026-12-23, tarjeta 658). El endpoint exige <c>If-Match</c> (428) antes del handler.
-/// Orden: permiso de cobros (403), proyecto 404, cobro 404, versión distinta 412 y el agregado: opción apagada, cobro sin confirmar o ya con una
-/// vigente (422). Responde 200 con el cobro.
+/// Orden: permiso de cobros (403), proyecto 404, cobro 404, versión distinta 412 y el agregado (422): el estado del cobro, después la opción
+/// apagada y al final ya con una vigente. Responde 200 con el cobro.
 /// </summary>
 public sealed class GenerateProjectPreInvoiceHandler(
     IExecutionContext executionContext,
