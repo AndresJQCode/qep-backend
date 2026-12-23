@@ -31,12 +31,49 @@ public sealed class ReplaceProjectRolesValidator : AbstractValidator<ReplaceProj
                     .NotEmpty().WithMessage("Escribe el nombre del rol.")
                     .Must(name => name!.Trim().Length <= ProjectRole.NameMaxLength)
                     .WithMessage($"El nombre del rol admite hasta {ProjectRole.NameMaxLength} caracteres.");
+                // Sin rates, la tarifa de la moneda de la empresa es obligatoria (la pantalla de antes); con rates, manda esa lista y hourlyRate se ignora.
                 role.RuleFor(item => item!.HourlyRate)
                     .Cascade(CascadeMode.Stop)
                     .NotNull().WithMessage("Escribe la tarifa por hora.")
                     .GreaterThanOrEqualTo(0m).WithMessage("La tarifa no puede ser negativa.")
                     .LessThanOrEqualTo(ProjectRole.MaxHourlyRate).WithMessage("La tarifa es demasiado alta.")
-                    .Must(rate => decimal.Round(rate!.Value, 2) == rate).WithMessage("La tarifa admite hasta dos decimales.");
+                    .Must(rate => decimal.Round(rate!.Value, 2) == rate).WithMessage("La tarifa admite hasta dos decimales.")
+                    .When(item => item!.Rates is null);
+                role.RuleFor(item => item!.Rates)
+                    .NotEmpty().WithMessage("Escribe al menos una tarifa.")
+                    .When(item => item!.Rates is not null);
+                role.RuleForEach(item => item!.Rates)
+                    .NotNull()
+                    .ChildRules(rate =>
+                    {
+                        rate.RuleFor(value => value!.Currency)
+                            .Must(code => Currencies.IsSupported(code)).WithMessage("Elige una moneda disponible.");
+                        rate.RuleFor(value => value!.HourlyRate)
+                            .Cascade(CascadeMode.Stop)
+                            .NotNull().WithMessage("Escribe la tarifa por hora.")
+                            .GreaterThanOrEqualTo(0m).WithMessage("La tarifa no puede ser negativa.")
+                            .LessThanOrEqualTo(ProjectRole.MaxHourlyRate).WithMessage("La tarifa es demasiado alta.")
+                            .Must(value => decimal.Round(value!.Value, 2) == value).WithMessage("La tarifa admite hasta dos decimales.");
+                    });
+                // Una moneda repetida marca la segunda fila, con el campo que el formulario tiene. Va aparte para ver la lista entera.
+                role.RuleForEach(item => item!.Rates)
+                    .Custom((rate, context) =>
+                    {
+                        var owner = context.InstanceToValidate;
+                        var code = rate?.Currency?.Trim().ToUpperInvariant();
+                        if (code is null || !Currencies.IsSupported(code))
+                        {
+                            return;
+                        }
+
+                        var repeated = owner!.Rates!
+                            .TakeWhile(previous => !ReferenceEquals(previous, rate))
+                            .Any(previous => previous?.Currency?.Trim().ToUpperInvariant() == code);
+                        if (repeated)
+                        {
+                            context.AddFailure("Currency", "Esa moneda ya tiene una tarifa.");
+                        }
+                    });
                 role.RuleFor(item => item!.Archived).NotNull();
             });
     }
@@ -121,10 +158,13 @@ public sealed class ReplaceProjectRolesHandler(
             ProjectsAuthorization.CanSeeRates(executionContext));
     }
 
-    // El cuerpo sin rates cambia sólo la tarifa de la moneda de la empresa y conserva las demás del rol guardado.
+    // Con rates mandan ellas (reemplazan todas y hourlyRate se ignora). Sin rates, el cuerpo cambia sólo la tarifa de la moneda de la empresa y
+    // conserva las demás del rol guardado.
     private static RoleRates RatesOf(
         ProjectRoleRequest role, Dictionary<Guid, ProjectRole> saved, string tenantCurrency) =>
-        saved.TryGetValue(role.Id!.Value, out var existing)
+        role.Rates is { } rates
+            ? RoleRates.Of(rates.Select(rate => (rate!.Currency!.Trim().ToUpperInvariant(), rate.HourlyRate!.Value)))
+            : saved.TryGetValue(role.Id!.Value, out var existing)
             ? existing.RatesOf(tenantCurrency).With(tenantCurrency, role.HourlyRate!.Value)
             : RoleRates.Of((tenantCurrency, role.HourlyRate!.Value));
 }
@@ -143,7 +183,14 @@ internal static class ProjectRoleMapping
                 role.Id,
                 role.Name,
                 canSeeRates ? role.RateIn(tenantCurrency, tenantCurrency) : null,
+                canSeeRates ? RatesOf(role, tenantCurrency) : null,
                 role.IsArchived,
                 quotationCounts.GetValueOrDefault(role.Id)))
             .ToList();
+
+    // En el orden del catálogo de monedas, para que la pantalla dibuje las columnas sin conocerlo. Un rol viejo (sin moneda) trae su base en la de la empresa.
+    private static IReadOnlyList<RoleRateDto> RatesOf(ProjectRole role, string tenantCurrency) =>
+        [.. role.RatesOf(tenantCurrency).Entries
+            .OrderBy(entry => Currencies.OrderOf(entry.Currency))
+            .Select(entry => new RoleRateDto(entry.Currency, entry.HourlyRate))];
 }

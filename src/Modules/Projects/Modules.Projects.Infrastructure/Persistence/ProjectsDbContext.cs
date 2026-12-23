@@ -129,17 +129,37 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
     // Sin índice único sobre el nombre: el PUT reemplaza la lista entera, y intercambiar dos nombres en un guardado chocaría a mitad
     // del UPDATE fila por fila con un índice no diferible y saldría un name_taken falso. La unicidad la garantiza
     // ProjectRoleCatalog.Replace sobre la lista completa. El CHECK repite lo que el dominio ya valida, para que la base no dependa de
-    // quien escribe.
+    // quien escribe. La tarifa base es hourly_rate con su moneda (currency, NULL si la escribió el binario viejo) y las demás monedas van en
+    // other_rates (jsonb, {"USD": 35}, sin repetir la base): una sola cifra por moneda en un solo sitio, y un pod viejo que guarda hourly_rate
+    // no deja otra copia vieja (spec 2026-12-22, tarjeta 713).
+    private static readonly JsonSerializerOptions OtherRatesJson = new(JsonSerializerDefaults.General);
+
     private static void ConfigureRole(ModelBuilder modelBuilder)
     {
         var role = modelBuilder.Entity<ProjectRole>();
         role.ToTable("roles", Schema, table =>
-            table.HasCheckConstraint("CK_roles_hourly_rate", "hourly_rate >= 0"));
+        {
+            table.HasCheckConstraint("CK_roles_hourly_rate", "hourly_rate >= 0");
+            table.HasCheckConstraint("CK_roles_currency", "currency IS NULL OR currency ~ '^[A-Z]{3}$'");
+        });
         role.HasKey(value => value.Id);
         role.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
         role.Property(value => value.TenantId).HasColumnName("tenant_id");
         role.Property(value => value.Name).HasColumnName("name").HasMaxLength(ProjectRole.NameMaxLength);
         role.Property(value => value.HourlyRate).HasColumnName("hourly_rate").HasPrecision(14, 2);
+        role.Property(value => value.Currency).HasColumnName("currency").HasMaxLength(3);
+        role.Property(value => value.OtherRates)
+            .HasColumnName("other_rates")
+            .HasColumnType("jsonb")
+            .HasDefaultValueSql("'{}'::jsonb")
+            .HasConversion(
+                new ValueConverter<IReadOnlyDictionary<string, decimal>, string>(
+                    value => JsonSerializer.Serialize(value, OtherRatesJson),
+                    text => JsonSerializer.Deserialize<Dictionary<string, decimal>>(text, OtherRatesJson)!),
+                new ValueComparer<IReadOnlyDictionary<string, decimal>>(
+                    (left, right) => JsonSerializer.Serialize(left, OtherRatesJson) == JsonSerializer.Serialize(right, OtherRatesJson),
+                    value => JsonSerializer.Serialize(value, OtherRatesJson).GetHashCode(StringComparison.Ordinal),
+                    value => JsonSerializer.Deserialize<Dictionary<string, decimal>>(JsonSerializer.Serialize(value, OtherRatesJson), OtherRatesJson)!));
         role.Property(value => value.IsArchived).HasColumnName("is_archived");
         role.Property(value => value.Position).HasColumnName("position");
         role.Property(value => value.CreatedAt).HasColumnName("created_at");
