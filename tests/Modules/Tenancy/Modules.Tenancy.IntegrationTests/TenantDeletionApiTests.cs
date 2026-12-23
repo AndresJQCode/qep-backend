@@ -531,22 +531,30 @@ public sealed class TenantDeletionApiTests
             throw new TimeoutException("The database did not answer.");
     }
 
-    /// <summary>Las filas de la empresa en el outbox, con el <c>tenantId</c> plano o como <c>{ "value": … }</c>.</summary>
+    /// <summary>Las filas del outbox cuyo payload nombra a la empresa en cualquier parte: a propósito no repite el filtro de la purga.</summary>
     private static Task<long> OutboxRowsAsync(QepApiFactory factory, Guid tenantId) =>
         ScalarAsync(
             factory,
-            "SELECT count(*) AS \"Value\" FROM platform.outbox_messages WHERE payload->>'tenantId' = {0}::text OR payload->'tenantId'->>'value' = {0}::text",
+            "SELECT count(*) AS \"Value\" FROM platform.outbox_messages WHERE strpos(payload::text, {0}::text) > 0",
             tenantId);
 
     /// <summary>Un evento de Proyectos, que lleva el nombre del proyecto.</summary>
     private static async Task AddProjectsEventAsync(QepApiFactory factory, Guid tenantId)
     {
-        var payload = JsonSerializer.Serialize(new { tenantId, projectName = "Portal de pacientes" });
+        var payload = JsonSerializer.Serialize(new
+        {
+            tenantId,
+            projectId = Guid.CreateVersion7(),
+            projectName = "Portal de pacientes",
+            chargeId = Guid.CreateVersion7(),
+            cutOn = "2026-11-30",
+            occurredAt = DateTimeOffset.UtcNow,
+        });
         await using var scope = factory.Services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<TenancyDbContext>().Database.ExecuteSqlAsync(
             $"""
             INSERT INTO platform.outbox_messages (id, event_name, payload, correlation_id, occurred_at, attempts)
-            VALUES (gen_random_uuid(), 'projects.cut.ready.v1', {payload}::jsonb, 'test', now(), 0)
+            VALUES (gen_random_uuid(), 'projects.billing-cut.ready.v1', {payload}::jsonb, 'test', now(), 0)
             """,
             TestContext.Current.CancellationToken);
     }

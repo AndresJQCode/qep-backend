@@ -19,11 +19,11 @@ public sealed class TenantOutboxPurgeTests
         await using var lease = await TenancyTestDatabase.RentAsync();
         var tenant = Guid.CreateVersion7();
         var other = Guid.CreateVersion7();
-        var flat = await AddOutboxAsync(lease.Factory.Services, "projects.cut.ready.v1", $$"""{"tenantId":"{{tenant}}","projectName":"Portal"}""");
-        var nested = await AddOutboxAsync(lease.Factory.Services, "tenancy.tenant-created.v1", $$$"""{"tenantId":{"value":"{{{tenant}}}"}}""");
+        var flat = await AddOutboxAsync(lease.Factory.Services, "projects.billing-cut.ready.v1", $$"""{"tenantId":"{{tenant}}","projectName":"Portal"}""");
+        var nested = await AddOutboxAsync(lease.Factory.Services, "tenancy.membership-invited.v1", $$$"""{"tenantId":{"value":"{{{tenant}}}"}}""");
         Guid[] others =
         [
-            await AddOutboxAsync(lease.Factory.Services, "projects.cut.ready.v1", $$"""{"tenantId":"{{other}}"}"""),
+            await AddOutboxAsync(lease.Factory.Services, "projects.billing-cut.ready.v1", $$"""{"tenantId":"{{other}}"}"""),
             await AddOutboxAsync(lease.Factory.Services, "wholesale.distributor-invited.v1", $$"""{"tenantId":"{{other}}","buyerTenantId":"{{tenant}}"}"""),
             await AddOutboxAsync(
                 lease.Factory.Services, "geography.city_synonym.resolved.v1",
@@ -160,7 +160,7 @@ public sealed class TenantOutboxPurgeTests
     {
         await using var lease = await TenancyTestDatabase.RentAsync();
         var tenant = Guid.CreateVersion7();
-        await AddOutboxAsync(lease.Factory.Services, "projects.cut.ready.v1", $$"""{"tenantId":"{{tenant}}"}""");
+        await AddOutboxAsync(lease.Factory.Services, "projects.billing-cut.ready.v1", $$"""{"tenantId":"{{tenant}}"}""");
         await AddOutboxAsync(lease.Factory.Services, "platform.audit.recorded.v1", $$"""{"tenantId":"{{tenant}}"}""");
 
         // Encontró las dos aunque retenga la auditoría sin proyectar; después sólo queda esa.
