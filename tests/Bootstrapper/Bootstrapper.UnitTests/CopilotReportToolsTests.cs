@@ -149,6 +149,22 @@ public sealed class CopilotReportToolsTests
         Assert.Equal((CopilotCitationKinds.Order, "P-1"), (cited.Kind, cited.Label));
     }
 
+    // Tarjeta 714: el informe gana projectId para la pantalla; el modelo sigue leyendo los mismos campos.
+    [Fact]
+    public async Task TheOrdersListKeepsItsFieldsForAProjectCharge()
+    {
+        var dispatcher = new CannedDispatcher { OrdersTotal = 1, SourceOf = _ => "Project" };
+
+        var result = await Tool("list_orders_report").ExecuteAsync(Call(EmptyArguments(Tool("list_orders_report")), dispatcher), Ct);
+
+        using var json = JsonDocument.Parse(result.ResultJson);
+        string[] fields =
+            ["ref", "orderNumber", "source", "quotationNumber", "convertedAt", "advisor", "client", "status", "paymentStatus", "currency", "total"];
+        Assert.Equal(
+            fields.Order(StringComparer.Ordinal),
+            json.RootElement.GetProperty("items")[0].EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
+    }
+
     [Fact]
     public void TheSalesToolsOfferTheProjectSource()
     {
