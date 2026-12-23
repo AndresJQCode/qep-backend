@@ -68,6 +68,16 @@ public sealed class ProjectBillingSettings
 
     public IReadOnlyList<ProjectTeamMember> Team => _team;
 
+    /// <summary>El día de corte cambiado aquí (tarjeta 650); <c>null</c> es «último día del mes». Sólo cuenta con
+    /// <see cref="CutDayChangedOn"/>: sin él rige el de la cotización.</summary>
+    public int? CutDay { get; private set; }
+
+    /// <summary>Cuándo se cambió el corte; <c>null</c> si nadie lo ha cambiado.</summary>
+    public DateOnly? CutDayChangedOn { get; private set; }
+
+    /// <summary>El último corte que de verdad pasó antes del último cambio (<see cref="BillingCutSchedule"/>).</summary>
+    public DateOnly? CutBeforeChange { get; private set; }
+
     /// <summary>Ajustes nuevos, en versión 0 y sin equipo. Quien los guarda decide si hay algo que escribir (<see cref="ReplaceTeam"/>).</summary>
     public static ProjectBillingSettings Create(Guid tenantId, Guid projectId, DateTimeOffset now) =>
         new() { TenantId = tenantId, ProjectId = projectId, Version = 0, CreatedAt = now, UpdatedAt = now };
