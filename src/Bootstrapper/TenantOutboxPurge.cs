@@ -15,6 +15,9 @@ namespace Bootstrapper;
 /// cuentas, los objetos de R2): su mensaje espera hasta tener la fila del inbox con <c>processed_at</c>. El <c>processed_at</c> del
 /// outbox no sirve: <c>OutboxProcessor</c> lo marca en todas. Lee por nombre los inbox de Audit, Identity, Messaging y Buyers y
 /// repite sus nombres de evento y de consumidor: renombrar uno compila (ver <c>sql-entre-modulos.md</c>).</para>
+///
+/// <para>Una auditoría que la proyección apartó (<c>audit.inbox_messages.set_aside_at</c>) tiene <c>processed_at</c> pero no está en
+/// <c>audit.entries</c>: el outbox es su única copia. No se borra ni se cuenta, para que la purga termine.</para>
 /// </summary>
 internal sealed class TenantOutboxPurge(TenancyDbContext tenancy) : ITenantOutboxPurge
 {
@@ -22,7 +25,7 @@ internal sealed class TenantOutboxPurge(TenancyDbContext tenancy) : ITenantOutbo
 
     private static readonly Hold[] Holds =
     [
-        new("platform.audit.recorded.v1", "audit", "audit.projection"),
+        new("platform.audit.recorded.v1", "audit", "audit.projection", CanSetAside: true),
         new("tenancy.membership-suspended.v1", "identity", "identity.session-revocation"),
         new("tenancy.membership-removed.v1", "identity", "identity.session-revocation"),
         new("tenancy.membership-removed.v1", "identity", "identity.orphan-user-cleanup"),
@@ -38,7 +41,7 @@ internal sealed class TenantOutboxPurge(TenancyDbContext tenancy) : ITenantOutbo
             $$"""
              AND NOT (outbox.event_name = {{{(2 * index) + 1}}} AND NOT EXISTS (
                 SELECT 1 FROM {{hold.Schema}}.inbox_messages AS inbox
-                 WHERE inbox.consumer = {{{(2 * index) + 2}}} AND inbox.message_id = outbox.id AND inbox.processed_at IS NOT NULL))
+                 WHERE inbox.consumer = {{{(2 * index) + 2}}} AND inbox.message_id = outbox.id AND inbox.processed_at IS NOT NULL{{(hold.CanSetAside ? " AND inbox.set_aside_at IS NULL" : string.Empty)}}))
             """))));
 
     public async Task<int> PurgeAsync(Guid tenantId, CancellationToken cancellationToken)
@@ -47,8 +50,11 @@ internal sealed class TenantOutboxPurge(TenancyDbContext tenancy) : ITenantOutbo
         var tenant = tenantId.ToString("D", CultureInfo.InvariantCulture);
         var found = await tenancy.Database.SqlQuery<Guid>(
                 $"""
-                SELECT id AS "Value" FROM platform.outbox_messages
-                 WHERE payload->>'tenantId' = {tenant} OR payload->'tenantId'->>'value' = {tenant}
+                SELECT outbox.id AS "Value" FROM platform.outbox_messages AS outbox
+                 WHERE (outbox.payload->>'tenantId' = {tenant} OR outbox.payload->'tenantId'->>'value' = {tenant})
+                   AND NOT EXISTS (
+                       SELECT 1 FROM audit.inbox_messages AS inbox
+                        WHERE inbox.consumer = 'audit.projection' AND inbox.message_id = outbox.id AND inbox.set_aside_at IS NOT NULL)
                 """)
             .ToListAsync(cancellationToken);
 
@@ -61,5 +67,6 @@ internal sealed class TenantOutboxPurge(TenancyDbContext tenancy) : ITenantOutbo
         return found.Count;
     }
 
-    private sealed record Hold(string EventName, string Schema, string Consumer);
+    /// <param name="CanSetAside">El consumidor puede dar un mensaje por terminado sin haberlo proyectado, y lo marca.</param>
+    private sealed record Hold(string EventName, string Schema, string Consumer, bool CanSetAside = false);
 }

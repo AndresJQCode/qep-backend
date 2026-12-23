@@ -78,6 +78,25 @@ public sealed class TenantOutboxPurgeTests
         Assert.Equal(waiting.Order(), (await ExistingAsync(lease, [processed, .. waiting])).Order());
     }
 
+    // Una auditoría que la proyección apartó tiene processed_at y no está en audit.entries: el outbox es su única copia.
+    [Fact]
+    public async Task ASetAsideAuditIsKeptAndDoesNotHoldThePurgeOpen()
+    {
+        await using var lease = await TenancyTestDatabase.RentAsync();
+        var tenant = Guid.CreateVersion7();
+        var payload = $$"""{"tenantId":"{{tenant}}"}""";
+        var setAside = await AddOutboxAsync(lease, "platform.audit.recorded.v1", payload);
+        await AddInboxAsync(lease, "audit", "audit.projection", setAside, processed: true);
+        await SetAsideAsync(lease, setAside);
+        var projected = await AddOutboxAsync(lease, "platform.audit.recorded.v1", payload);
+        await AddInboxAsync(lease, "audit", "audit.projection", projected, processed: true);
+
+        await PurgeAsync(lease, tenant);
+
+        Assert.Equal([setAside], await ExistingAsync(lease, [setAside, projected]));
+        Assert.Equal(0, await PurgeAsync(lease, tenant));
+    }
+
     [Fact]
     public async Task APendingMessageOfAnotherConsumerIsDeleted()
     {
@@ -134,6 +153,14 @@ public sealed class TenantOutboxPurgeTests
             : $"INSERT INTO {schema}.inbox_messages (consumer, message_id, processed_at, attempts) VALUES ({{0}}, {{1}}, CASE WHEN {{2}} THEN now() END, 1)";
         await scope.ServiceProvider.GetRequiredService<TenancyDbContext>().Database.ExecuteSqlRawAsync(
             sql, [consumer, messageId, processed], TestContext.Current.CancellationToken);
+    }
+
+    private static async Task SetAsideAsync(PooledLease lease, Guid messageId)
+    {
+        await using var scope = lease.Factory.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<TenancyDbContext>().Database.ExecuteSqlAsync(
+            $"UPDATE audit.inbox_messages SET set_aside_at = now() WHERE message_id = {messageId}",
+            TestContext.Current.CancellationToken);
     }
 
     private static async Task<List<Guid>> ExistingAsync(PooledLease lease, Guid[] ids)

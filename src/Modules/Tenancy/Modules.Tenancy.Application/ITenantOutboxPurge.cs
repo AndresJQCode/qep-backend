@@ -6,6 +6,7 @@ namespace Modules.Tenancy.Application;
 /// </summary>
 public interface ITenantOutboxPurge
 {
-    /// <summary>Borra lo que ya no espera a nadie; devuelve cuántas filas de la empresa encontró, retenidas incluidas.</summary>
+    /// <summary>Borra lo que ya no espera a nadie; devuelve cuántas filas de la empresa encontró, retenidas incluidas. Las auditorías
+    /// apartadas por ilegibles se conservan y no cuentan: con sólo ellas devuelve 0 y la purga termina.</summary>
     Task<int> PurgeAsync(Guid tenantId, CancellationToken cancellationToken);
 }
