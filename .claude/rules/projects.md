@@ -36,6 +36,13 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   `projects.billing.manage`: quien lee el informe ve el dinero ya facturado de los proyectos sin poder ver el plan ni las tarifas. No es una
   fuga que haya que cerrar ni un motivo para sumar el permiso del cobro al informe; tampoco abre otro camino a lo que aún no se cobró (el plan,
   las tarifas y las horas siguen detrás de `projects.billing.manage`). Las columnas leídas están en `sql-entre-modulos.md`.
+- **Horas facturables: el cobro reclama el registro por `charge_id` y el estado se deriva, no se guarda** (spec `2026-12-22-project-time-billing-647-648-design.md`,
+  tarjeta 647). `project_time_entries.charge_id` es el reclamo; el FK a `project_charges` es `ON DELETE SET NULL` porque el purgador de la empresa
+  borra los cobros antes que los registros y un `Restrict` lo trabaría. `CK_project_time_entries_claim` impide un registro no facturable con cobro.
+  El estado (`Unbilled`, `InDraft`, `Billed`, `NonBillable`) lo decide `TimeEntryBilling.StateOf` en memoria y el filtro `state` de
+  `TimeEntryRepository.ListByProjectAsync` en SQL: **dos sitios con la misma regla**; si cambias uno, cambia el otro (una prueba de integración
+  recorre los cinco estados del cobro por los dos caminos). Un cobro anulado (`Voided`) o sin cobro cuenta como `Unbilled`. La tarifa de una persona
+  la arma `ProjectMemberRates` (rol del equipo, tarifa del proyecto, y la de la configuración sólo si la moneda coincide); la reutiliza el corte.
 - **El anticipo no se guarda: se calcula al leer** (spec `2026-12-22-projects-advance-hold-638-design.md`, tarjeta 638). El proyecto espera el
   anticipo si la cotización lo exige (`ProjectsBillingPlan.AdvanceRequired`, del plan, **nunca copiada al proyecto**), nadie quitó la exigencia
   (`project_advance_waivers`) y algún hito `Approval` congelado no tiene un cobro `Paid` (`ProjectAdvance.IsPending`). No guardes un «esperando

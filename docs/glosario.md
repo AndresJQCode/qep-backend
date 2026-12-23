@@ -107,6 +107,10 @@ Marca de una historia agregada después en un proyecto que nació de una cotizac
 Trabajo concreto del tablero, con clave HU-n por proyecto; nace de un ítem o se agrega.
 _Evitar:_ tarea (es de Soporte).
 
+**Hora no facturable** (`TimeEntry.Billable` en `false`):
+Registro de tiempo que el equipo aparta del cobro; sigue en la historia y en la tabla «Horas», pero ningún cobro **Por lo ejecutado** lo reclama. Se puede volver a poner mientras ningún cobro confirmado lo cobre.
+_Evitar:_ hora gratis, hora perdonada.
+
 **Líder** (`Lead`):
 Quien responde por una cotización de proyecto y le pone precio.
 
