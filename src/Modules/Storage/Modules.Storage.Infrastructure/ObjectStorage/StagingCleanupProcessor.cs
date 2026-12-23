@@ -200,49 +200,36 @@ internal sealed partial class StagingCleanupProcessor(
 
     private async Task PurgeAbandonedUploadsAsync(DateTimeOffset cutoff, CancellationToken cancellationToken)
     {
-        var abandoned = await ListAbandonedUploadsAsync(cutoff, cancellationToken);
+        // Las empresas en eliminación se excluyen antes del LIMIT: sus subidas siguen siendo las más viejas y ocuparían el lote.
+        var abandoned = await TenantBatchReader.ReadRunnableAsync(
+            BatchSize,
+            (batch, token) => ListAbandonedUploadsAsync(cutoff, batch, token),
+            file => file.TenantId,
+            async (tenantId, token) => !await deletionState.IsDeletionRequestedAsync(tenantId, token),
+            cancellationToken);
 
         foreach (var file in abandoned)
         {
             await objectStorage.DeleteAsync(file.StorageKey, cancellationToken);
             file.PurgeAbandonedUpload(clock.UtcNow);
         }
-        if (abandoned.Length > 0)
+        if (abandoned.Count > 0)
         {
             await dbContext.SaveChangesAsync(cancellationToken);
         }
     }
 
-    // Las empresas en eliminación se excluyen antes del LIMIT: sus subidas siguen siendo las más viejas y ocuparían el lote. Una página
-    // llena que trajo alguna se vuelve a leer sin ella; termina porque cada vuelta excluye una empresa más. La lista dura una pasada.
-    private async Task<FileResource[]> ListAbandonedUploadsAsync(DateTimeOffset cutoff, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<FileResource>> ListAbandonedUploadsAsync(
+        DateTimeOffset cutoff, TenantBatch batch, CancellationToken cancellationToken)
     {
-        var blocked = new HashSet<Guid>();
-        while (true)
-        {
-            var excluded = blocked.ToArray();
-            var page = await dbContext.FileResources
-                .Where(file => file.Status == FileResourceStatus.PendingUpload)
-                .Where(file => file.CreatedAt < cutoff)
-                .Where(file => !excluded.Contains(file.TenantId))
-                .OrderBy(file => file.CreatedAt)
-                .Take(BatchSize)
-                .ToArrayAsync(cancellationToken);
-
-            var grew = false;
-            foreach (var tenantId in page.Select(file => file.TenantId).Distinct())
-            {
-                if (await deletionState.IsDeletionRequestedAsync(tenantId, cancellationToken))
-                {
-                    grew |= blocked.Add(tenantId);
-                }
-            }
-
-            if (!grew || page.Length < BatchSize)
-            {
-                return page.Where(file => !blocked.Contains(file.TenantId)).ToArray();
-            }
-        }
+        var excluded = batch.ExcludedTenants.ToArray();
+        return await dbContext.FileResources
+            .Where(file => file.Status == FileResourceStatus.PendingUpload)
+            .Where(file => file.CreatedAt < cutoff)
+            .Where(file => !excluded.Contains(file.TenantId))
+            .OrderBy(file => file.CreatedAt)
+            .Take(batch.Take)
+            .ToArrayAsync(cancellationToken);
     }
 
     private async Task PurgeUnattachedPaymentProofsAsync(
