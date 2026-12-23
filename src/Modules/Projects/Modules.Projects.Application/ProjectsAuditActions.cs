@@ -76,6 +76,8 @@ internal static class ProjectsAuditActions
     // Las tres del borrador por horas (tarjeta 651).
     public const string ChargeLinesSet = "projects.charge.lines_set";
 
+    public const string ChargeConfirmed = "projects.charge.confirmed";
+
     public static class Resources
     {
         // La lista de roles es un solo recurso por tenant: el resourceId es el tenant.

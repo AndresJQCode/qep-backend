@@ -178,6 +178,15 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
+        group.MapPost("/{id:guid}/charges/{chargeId:guid}/confirm", ConfirmChargeAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Produces<ProjectChargeDetailDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
         // Spec 2026-12-22 (tarjeta 633): marcar un hito o el soporte como cobrable. Dinero: mismo permiso que el plan de cobro. Sin cuerpo y sin
         // If-Match: no crean nada del tablero y la carrera la cierran el candado del consecutivo y los índices únicos.
         group.MapPost("/{id:guid}/milestones/{milestoneId:guid}/charge", ChargeMilestoneAsync)
@@ -673,6 +682,16 @@ public static class ProjectsEndpoints
                 chargeId,
                 IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, ChargeIfMatchRequired),
                 request),
+            cancellationToken));
+
+    private static async Task<IResult> ConfirmChargeAsync(
+        Guid tenantId, Guid id, Guid chargeId, IRequestDispatcher dispatcher, HttpContext httpContext, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new ConfirmProjectChargeCommand(
+                tenantId,
+                id,
+                chargeId,
+                IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, ChargeIfMatchRequired)),
             cancellationToken));
 
     /// <summary>Marca un hito (cualquier disparador) y devuelve su cobro con 201. El <c>Location</c> es el plan de cobro (<c>GET …/billing</c>), que ya

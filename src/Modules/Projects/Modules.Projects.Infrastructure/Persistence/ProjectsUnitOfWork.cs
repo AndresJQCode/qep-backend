@@ -164,6 +164,15 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
                 "The charge number was taken while the charge was being saved.",
                 exception);
         }
+        // Dos confirmaciones a la vez del mismo borrador (tarjeta 651): EF puede mandar el INSERT de las líneas antes del UPDATE que revisa la
+        // versión del cobro, y entonces la carrera asoma como la llave primaria de las líneas y no como DbUpdateConcurrencyException.
+        catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.ChargeLinePrimaryKey))
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict",
+                "The charge changed while it was being confirmed.",
+                exception);
+        }
         // Dos quitas de la exigencia del anticipo a la vez sobre el mismo proyecto: la comprobación previa del handler no las separa, la llave
         // primaria sí. La segunda ya no encuentra nada pendiente.
         catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.AdvanceWaiverPrimaryKey))

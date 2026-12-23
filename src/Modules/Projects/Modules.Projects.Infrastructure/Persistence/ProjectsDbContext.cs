@@ -53,6 +53,9 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
     /// <summary>La llave primaria de la exigencia quitada: dos quitas a la vez del mismo proyecto chocan aquí y es 422 <c>advance_not_pending</c>.</summary>
     internal const string AdvanceWaiverPrimaryKey = "PK_project_advance_waivers";
 
+    // Dos confirmaciones a la vez del mismo borrador (tarjeta 651): las líneas chocan antes de que se revise la versión del cobro.
+    internal const string ChargeLinePrimaryKey = "PK_project_charge_lines";
+
     /// <summary>La llave primaria de los ajustes de cobro (tarjeta 645): dos primeros guardados a la vez del mismo proyecto chocan aquí y son 412.</summary>
     internal const string BillingSettingsPrimaryKey = "PK_project_billing_settings";
 

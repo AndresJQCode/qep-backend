@@ -48,7 +48,7 @@ public sealed class ProjectChargeDraftWritesHandlerTests
             _charges);
         var composer = new ProjectChargeComposer(_charges, _members, reader);
         var writer = new ProjectChargeDraftWriter(
-            new FakeClock(Now), context, _unitOfWork, _charges, _entries, _audit);
+            new FakeClock(Now), context, _unitOfWork, _charges, _entries, _audit, reader);
         return new Services(
             writer, new ProjectChargeDetailComposer(_charges, composer, reader, planReader, _settings, _companies, _members), context);
     }
@@ -72,8 +72,13 @@ public sealed class ProjectChargeDraftWritesHandlerTests
         var type = _serviceTypes.Seed(Tenant, "Consultoría");
         _catalog.Variants[type.Variant.VariantId] = new ProjectsVariantFacts(
             type.Variant.ProductId, type.Variant.VariantId, "Consultoría", "SRV-001", true, true, 19, "IVA");
-        _roles.Stored.Add(ProjectRole.Create(
-            Tenant, Developer, "Desarrollo", RoleRates.Of(("COP", 95_000m)), "COP", false, 1, Now));
+        // Las pruebas abren dos proyectos de la misma empresa: el rol se siembra una sola vez.
+        if (_roles.Stored.Count == 0)
+        {
+            _roles.Stored.Add(ProjectRole.Create(
+                Tenant, Developer, "Desarrollo", RoleRates.Of(("COP", 95_000m)), "COP", false, 1, Now));
+        }
+
         var project = Project.CreateFromQuotation(
             Tenant, "Portal", Walter, new ProjectQuotationOrigin(QuotationId, "COT-0001", ClientId, "Verde Esencial S.A.S."),
             new QuotedScope(
@@ -154,6 +159,76 @@ public sealed class ProjectChargeDraftWritesHandlerTests
         Assert.Empty(ready.Draft.ExcludedEntryIds);
         Assert.Equal(1, ready.Draft.Version);
         Assert.Empty(_audit.Entries);
+    }
+
+    private Task<ProjectChargeDetailDto> ConfirmAsync(Project project, Guid chargeId, long version = 1, params string[] permissions)
+    {
+        var services = Build(permissions.Length == 0 ? [ProjectsPermissions.BillingManage] : permissions);
+        var handler = new ConfirmProjectChargeHandler(
+            services.Context, new FakeTenantModules(), _projects, services.Writer, services.Detail);
+        return handler.HandleAsync(new ConfirmProjectChargeCommand(Tenant, project.Id, chargeId, version), CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TheErrorsOfConfirmingComeInTheOrderOfTheContract()
+    {
+        var ready = Open();
+        var other = Open();
+        var confirmed = ProjectCharge.Mark(
+            Tenant, ready.Project.Id, 9, ProjectChargeKind.Milestone, "Anticipo", "COP", new ProjectChargeAmounts(1m, 1m, 0m, 0m),
+            Guid.CreateVersion7(), null, Now);
+        _charges.Stored.Add(confirmed);
+        var project = ready.Project;
+
+        var forbidden = await Assert.ThrowsAsync<RequestForbiddenException>(
+            () => ConfirmAsync(project, Guid.CreateVersion7(), permissions: ProjectsPermissions.Manage));
+        var noCharge = await Assert.ThrowsAsync<ResourceNotFoundException>(() => ConfirmAsync(project, other.Draft.Id));
+        var stale = await Assert.ThrowsAsync<RequestConcurrencyException>(() => ConfirmAsync(project, confirmed.Id, version: 7));
+        var notDraft = await Assert.ThrowsAsync<ProjectsDomainException>(() => ConfirmAsync(project, confirmed.Id));
+        var empty = await Assert.ThrowsAsync<ProjectsDomainException>(() => ConfirmAsync(project, ready.Draft.Id));
+
+        Assert.Equal("authorization.denied", forbidden.Code);
+        Assert.Equal("projects.charge.not_found", noCharge.Code);
+        Assert.Equal("concurrency.conflict", stale.Code);
+        Assert.Equal("projects.charge.not_draft", notDraft.Code);
+        Assert.Equal("projects.charge.empty", empty.Code);
+        Assert.Equal(0, _unitOfWork.Saves);
+    }
+
+    [Fact]
+    public async Task ConfirmingRaisesTheVersionOfEveryHour()
+    {
+        var ready = Open();
+        var included = Claimed(ready, 90);
+        var excluded = Claimed(ready, 20);
+        var unpriceable = Claimed(ready, 60, Stranger);
+        await SetLinesAsync(ready.Project, ready.Draft.Id, [excluded.Id]);
+        long[] before = [included.Version, excluded.Version, unpriceable.Version];
+        _audit.Entries.Clear();
+
+        var detail = await ConfirmAsync(ready.Project, ready.Draft.Id, version: 2);
+
+        Assert.Equal(before.Select(version => version + 1), [included.Version, excluded.Version, unpriceable.Version]);
+        Assert.Equal((ready.Draft.Id, null, null), (included.ChargeId!.Value, excluded.ChargeId, unpriceable.ChargeId));
+        Assert.Equal(("Confirmed", 142_500m), (detail.Charge.Status, detail.Charge.Base));
+        Assert.Equal(included.Id, Assert.Single(detail.Lines).TimeEntryId);
+        Assert.Empty(detail.Unpriceable);
+        var audited = Assert.Single(_audit.Entries);
+        Assert.Equal(("projects.charge.confirmed", ready.Draft.Id.ToString()), (audited.Action, audited.ResourceId));
+    }
+
+    [Fact]
+    public async Task ConfirmingWithoutACompanyIsCompanyRequired()
+    {
+        var ready = Open(withCompany: false);
+        var entry = Claimed(ready, 90);
+        var version = entry.Version;
+
+        var error = await Assert.ThrowsAsync<ProjectsDomainException>(() => ConfirmAsync(ready.Project, ready.Draft.Id));
+
+        Assert.Equal("projects.charge.company_required", error.Code);
+        Assert.Equal((ProjectChargeStatus.Draft, version), (ready.Draft.Status, entry.Version));
+        Assert.Equal(0, _unitOfWork.Saves);
     }
 
     [Fact]

@@ -12,6 +12,9 @@ public sealed record SetProjectChargeLinesRequest(IReadOnlyList<Guid>? ExcludedE
 public sealed record SetProjectChargeLinesCommand(
     Guid TenantId, Guid ProjectId, Guid ChargeId, long ExpectedVersion, SetProjectChargeLinesRequest Request) : ICommand<ProjectChargeDetailDto>;
 
+public sealed record ConfirmProjectChargeCommand(Guid TenantId, Guid ProjectId, Guid ChargeId, long ExpectedVersion)
+    : ICommand<ProjectChargeDetailDto>;
+
 /// <summary>La lista presente, sin un id vacío y de hasta <see cref="MaxEntries"/>. La clave del 422 queda <c>excludedEntryIds</c>.</summary>
 public sealed class SetProjectChargeLinesValidator : AbstractValidator<SetProjectChargeLinesRequest>
 {
@@ -40,9 +43,12 @@ public sealed class ProjectChargeDraftWriter(
     IProjectsUnitOfWork unitOfWork,
     IProjectChargeRepository charges,
     ITimeEntryRepository timeEntries,
-    IProjectsAuditPublisher auditPublisher)
+    IProjectsAuditPublisher auditPublisher,
+    ProjectChargeDraftReader draftReader)
 {
     private static readonly string[] LinesFields = ["excludedEntryIds"];
+
+    private static readonly string[] ConfirmedFields = ["status", "amounts", "billingCompany", "phases", "excludedEntryIds"];
 
     /// <summary>Reemplaza las horas desmarcadas. Un id que no es del borrador es 404 <c>time_entry.not_found</c> y no cambia nada; la misma lista
     /// no sube la versión ni audita.</summary>
@@ -67,6 +73,36 @@ public sealed class ProjectChargeDraftWriter(
         {
             await SaveAsync(reference.TenantId, charge, ProjectsAuditActions.ChargeLinesSet, LinesFields, now, cancellationToken);
         }
+    }
+
+    /// <summary>Confirma el borrador: congela lo que vale ahora, calculado con las mismas horas rastreadas cuya <c>Version</c> sube. Las incluidas
+    /// se sostienen; las desmarcadas y las no valorables se sueltan para el siguiente borrador. Todo va en un solo guardado.</summary>
+    internal async Task ConfirmAsync(ProjectChargeReference reference, CancellationToken cancellationToken)
+    {
+        var (tenantId, project, _, _) = reference;
+        var charge = await ProjectChargeWriter.FindExpectedAsync(charges, reference, cancellationToken);
+        charge.EnsureDraft();
+        var entries = await timeEntries.ListClaimedAsync(tenantId, charge.Id, cancellationToken);
+        var view = await draftReader.ReadAsync(tenantId, project, charge, entries, cancellationToken);
+        var company = view.Company ?? throw ProjectWriteRules.ChargeCompanyRequired();
+
+        var now = clock.UtcNow;
+        var lines = charge.Confirm(view.Draft, new ProjectChargeIssuer(company.Id, company.Name, company.ChargesVat), now);
+        charges.AddLines(lines);
+        var included = lines.Select(line => line.TimeEntryId).ToHashSet();
+        foreach (var entry in entries)
+        {
+            if (included.Contains(entry.Id))
+            {
+                project.HoldTimeEntry(entry, charge.Id, now);
+            }
+            else
+            {
+                project.ReleaseTimeEntry(entry, charge.Id, now);
+            }
+        }
+
+        await SaveAsync(tenantId, charge, ProjectsAuditActions.ChargeConfirmed, ConfirmedFields, now, cancellationToken);
     }
 
     private async Task SaveAsync(
@@ -110,6 +146,31 @@ public sealed class SetProjectChargeLinesHandler(
             new ProjectChargeReference(command.TenantId, project, command.ChargeId, command.ExpectedVersion),
             command.Request.ExcludedEntryIds!,
             cancellationToken);
+        return await detailComposer.ComposeAsync(command.TenantId, project, command.ChargeId, cancellationToken);
+    }
+}
+
+/// <summary>
+/// Confirma el borrador (tarjeta 651). El endpoint exige <c>If-Match</c> (428) antes del handler. Sin cuerpo. Orden: permiso de cobros (403),
+/// proyecto 404 y lo de <see cref="ProjectChargeDraftWriter.ConfirmAsync"/>. Responde 200 con el detalle congelado.
+/// </summary>
+public sealed class ConfirmProjectChargeHandler(
+    IExecutionContext executionContext,
+    ITenantModules tenantModules,
+    IProjectRepository projects,
+    ProjectChargeDraftWriter writer,
+    ProjectChargeDetailComposer detailComposer)
+    : ICommandHandler<ConfirmProjectChargeCommand, ProjectChargeDetailDto>
+{
+    public async Task<ProjectChargeDetailDto> HandleAsync(ConfirmProjectChargeCommand command, CancellationToken cancellationToken)
+    {
+        await ProjectsAuthorization.EnsureAsync(
+            executionContext, tenantModules, command.TenantId, ProjectsPermissions.BillingManage, cancellationToken);
+
+        var project = await projects.FindAsync(command.TenantId, command.ProjectId, cancellationToken)
+            ?? throw ProjectsNotFound.Project(command.ProjectId);
+        await writer.ConfirmAsync(
+            new ProjectChargeReference(command.TenantId, project, command.ChargeId, command.ExpectedVersion), cancellationToken);
         return await detailComposer.ComposeAsync(command.TenantId, project, command.ChargeId, cancellationToken);
     }
 }

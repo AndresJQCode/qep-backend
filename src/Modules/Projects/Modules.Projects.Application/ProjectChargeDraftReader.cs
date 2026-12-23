@@ -48,9 +48,19 @@ public sealed class ProjectChargeDraftReader(
     public async Task<ProjectChargeDraftView> ReadAsync(
         Guid tenantId, Project project, ProjectCharge charge, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(project);
         ArgumentNullException.ThrowIfNull(charge);
         var entries = await timeEntries.ListByChargeAsync(tenantId, charge.Id, cancellationToken);
+        return await ReadAsync(tenantId, project, charge, entries, cancellationToken);
+    }
+
+    /// <summary>Con las horas ya leídas (tarjeta 651): confirmar congela lo calculado con las mismas filas cuya <c>Version</c> sube, así que las
+    /// lee una sola vez, con seguimiento.</summary>
+    public async Task<ProjectChargeDraftView> ReadAsync(
+        Guid tenantId, Project project, ProjectCharge charge, IReadOnlyList<TimeEntry> entries, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        ArgumentNullException.ThrowIfNull(charge);
+        ArgumentNullException.ThrowIfNull(entries);
         var billed = await charges.ListBilledByStoryAsync(tenantId, project.Id, cancellationToken);
         // Quien llama cargó el proyecto antes de leer las horas (al crear, antes del candado): una historia nacida en medio no está en él.
         var known = project.Stories.Select(story => story.Id).ToHashSet();

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using Modules.Projects.Application;
 using static Modules.Projects.IntegrationTests.ProjectChargeDraftsApiTests;
 using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
 using static Modules.Projects.IntegrationTests.ProjectsQuotationSeed;
@@ -24,6 +25,154 @@ public sealed class ProjectChargeConfirmationApiTests
     private static List<(Guid Entry, bool Included)> IncludedOf(JsonElement detail) =>
         [.. detail.GetProperty("lines").EnumerateArray()
             .Select(line => (line.GetProperty("timeEntryId").GetGuid(), line.GetProperty("included").GetBoolean()))];
+
+    private static Task<HttpResponseMessage> ConfirmAsync(HttpClient client, Guid project, Guid charge, long version = 1) =>
+        SendAsync(client, HttpMethod.Post, $"{ChargeUrl(project, charge)}/confirm", ifMatch: IfMatch(version));
+
+    private static async Task<JsonElement> ConfirmedAsync(HttpClient client, Guid project, Guid charge, long version = 1)
+    {
+        using var response = await ConfirmAsync(client, project, charge, version);
+        return await JsonOfAsync(response);
+    }
+
+    private static async Task<JsonElement> BillingOfAsync(HttpClient client, Guid project)
+    {
+        using var response = await SendAsync(client, HttpMethod.Get, $"{ProjectsUrl()}/{project}/billing");
+        return await JsonOfAsync(response);
+    }
+
+    private static List<Guid> EntriesOf(JsonElement detail, string list) =>
+        [.. detail.GetProperty(list).EnumerateArray().Select(row => row.GetProperty("timeEntryId").GetGuid())];
+
+    [Fact]
+    public async Task WhatWasUnmarkedOrUnpriceableComesInTheNextDraft()
+    {
+        var (database, factory) = await OpenWithClockAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var quoted = await OpenQuotedAsync(factory);
+        using var ___ = quoted.Setup;
+        var (late, exempt, taxed) = await LogThreeAsync(factory, quoted);
+        var stranger = (await SeedMemberAsync(factory, "Iván Invitado", "ivan@example.com", "Active", "board_worker")).MembershipId;
+        var noRole = await SeedEntryAsync(factory, quoted.Project, quoted.Workshops, stranger, "2026-12-12", 60);
+        using var client = CreateBillingClient(factory);
+        var id = await DraftIdAsync(client, quoted.Project);
+        await SetLinesAsync(client, quoted.Project, id, 1, exempt);
+
+        var confirmed = await ConfirmedAsync(client, quoted.Project, id, version: 2);
+        var next = await ChargeAsync(client, quoted.Project, await DraftIdAsync(client, quoted.Project));
+
+        Assert.Equal("Confirmed", confirmed.GetProperty("charge").GetProperty("status").GetString());
+        Assert.Equal([late, taxed], EntriesOf(confirmed, "lines"));
+        Assert.Empty(confirmed.GetProperty("unpriceable").EnumerateArray());
+        Assert.Equal([exempt], EntriesOf(next, "lines"));
+        Assert.Equal([noRole], EntriesOf(next, "unpriceable"));
+        Assert.Equal(174_166.67m, Money(next.GetProperty("phases")[0], "billed"));
+    }
+
+    [Fact]
+    public async Task ChangingRatesRolesServiceTypesOrTheCompanyDoesNotMoveAConfirmedCharge()
+    {
+        var (database, factory) = await OpenWithClockAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var ready = await ReadyBlankAsync(factory);
+        await PriceTheBlankHourAsync(factory, ready);
+        using var client = CreateBillingClient(factory);
+        var id = await DraftIdAsync(client, ready.Project);
+        var confirmed = await ConfirmedAsync(client, ready.Project, id);
+        var billingBefore = await BillingOfAsync(client, ready.Project);
+        Assert.Equal(142_800m, Money(confirmed.GetProperty("charge"), "total"));
+
+        var exemptType = await SeedTaxedServiceTypeAsync(factory, "Capacitación", "SRV-CAP", taxed: false);
+        using var manager = CreateManager(factory);
+        using var rates = await SendAsync(manager, HttpMethod.Put, $"{ProjectsUrl()}/roles", new
+        {
+            roles = new[]
+            {
+                new { id = DevelopmentRole, name = "Ingeniería", archived = false, rates = new[] { new { currency = "COP", hourlyRate = 200_000m } } },
+                new { id = DesignRole, name = "Diseño", archived = false, rates = new[] { new { currency = "COP", hourlyRate = 80_000m } } },
+                new { id = SupportRole, name = "Soporte", archived = false, rates = new[] { new { currency = "COP", hourlyRate = 60_000m } } },
+            },
+        });
+        Assert.Equal(HttpStatusCode.OK, rates.StatusCode);
+        await ExecuteSqlAsync(factory, $"UPDATE projects.project_team_members SET role_id = '{DesignRole}' WHERE project_id = '{ready.Project}'");
+        await ExecuteSqlAsync(factory, $"UPDATE projects.project_stories SET service_type_id = '{exemptType}' WHERE id = '{ready.Story}'");
+        await ExecuteSqlAsync(factory, $"UPDATE companies.companies SET charges_vat = false WHERE id = '{ready.Company}'");
+
+        var after = await ChargeAsync(client, ready.Project, id);
+        var billingAfter = await BillingOfAsync(client, ready.Project);
+
+        Assert.Equal(confirmed.GetRawText(), after.GetRawText());
+        Assert.Equal(billingBefore.GetProperty("charges").GetRawText(), billingAfter.GetProperty("charges").GetRawText());
+        Assert.Equal(billingBefore.GetProperty("totals").GetRawText(), billingAfter.GetProperty("totals").GetRawText());
+        await SeedEntryAsync(factory, ready.Project, ready.Story, ready.Worker.MembershipId, "2026-12-21", 30);
+        var next = await ChargeAsync(client, ready.Project, await DraftIdAsync(client, ready.Project));
+        Assert.Equal(120_000m, Money(Assert.Single(next.GetProperty("phases").EnumerateArray()), "billed"));
+    }
+
+    [Fact]
+    public async Task PassingTheEstimateWarnsAndLetsConfirm()
+    {
+        var (database, factory) = await OpenWithClockAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var quoted = await OpenQuotedAsync(factory);
+        using var ___ = quoted.Setup;
+        await SeedEntryAsync(factory, quoted.Project, quoted.Workshops, quoted.Walter, "2026-12-10", 1_000);
+        using var client = CreateBillingClient(factory);
+        var id = await DraftIdAsync(client, quoted.Project);
+        var before = (await ChargeAsync(client, quoted.Project, id)).GetProperty("phases")[0];
+
+        var after = (await ConfirmedAsync(client, quoted.Project, id)).GetProperty("phases")[0];
+
+        foreach (var phase in new[] { before, after })
+        {
+            Assert.Equal(104.17m, Money(phase, "percent"));
+            Assert.True(phase.GetProperty("overEstimate").GetBoolean());
+        }
+    }
+
+    [Fact]
+    public async Task ADraftWithEverythingUnmarkedIsEmpty()
+    {
+        var (database, factory) = await OpenWithClockAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var ready = await ReadyBlankAsync(factory);
+        await PriceTheBlankHourAsync(factory, ready);
+        using var client = CreateBillingClient(factory);
+        var id = await DraftIdAsync(client, ready.Project);
+        await SetLinesAsync(client, ready.Project, id, 1, ready.Entry);
+
+        using var response = await ConfirmAsync(client, ready.Project, id, version: 2);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("projects.charge.empty", (await ProblemOfAsync(response)).Code);
+        Assert.Equal("Draft", (await ChargeAsync(client, ready.Project, id)).GetProperty("charge").GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task TwoConfirmationsAtOnceLeaveOne()
+    {
+        var (database, factory) = await OpenWithClockAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var ready = await ReadyBlankAsync(factory);
+        await PriceTheBlankHourAsync(factory, ready);
+        using var first = CreateBillingClient(factory);
+        using var second = CreateBillingClient(factory);
+        var id = await DraftIdAsync(first, ready.Project);
+
+        var responses = await Task.WhenAll(ConfirmAsync(first, ready.Project, id), ConfirmAsync(second, ready.Project, id));
+
+        await AssertRaceStatusesAsync(factory, [HttpStatusCode.OK, HttpStatusCode.PreconditionFailed], responses);
+        Assert.Equal(1, await CountAuditEntriesAsync(factory, "projects.charge.confirmed", id.ToString()));
+        foreach (var response in responses)
+        {
+            response.Dispose();
+        }
+    }
 
     [Fact]
     public async Task UnmarkingALineTakesItOutOfTheTotal()
