@@ -372,7 +372,7 @@ public sealed class ProjectChargesApiTests
         Assert.Equal("Cobro duplicado", listed.GetProperty("voidReason").GetString());
         Assert.Equal(chargeId, billing.GetProperty("milestones")[0].GetProperty("chargeId").GetGuid());
         Assert.Equal(
-            ["ChargeMilestone", "VoidMilestone", "ChargeSupport"],
+            ["ChargeMilestone", "VoidMilestone", "ChargeSupport", "EditBillingSettings"],
             billing.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()));
     }
 
