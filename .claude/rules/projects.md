@@ -39,12 +39,22 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
 - **Horas facturables: el cobro reclama el registro por `charge_id` y el estado se deriva, no se guarda** (spec `2026-12-22-project-time-billing-647-648-design.md`,
   tarjeta 647). `project_time_entries.charge_id` es el reclamo; el FK a `project_charges` es `ON DELETE SET NULL` porque el purgador de la empresa
   borra los cobros antes que los registros y un `Restrict` lo trabaría. `CK_project_time_entries_claim` impide un registro no facturable con cobro.
-  El estado (`Unbilled`, `InDraft`, `Billed`, `NonBillable`) lo decide `TimeEntryBilling.StateOf` en memoria y el filtro `state` de
-  `TimeEntryRepository.ListByProjectAsync` y `UnbilledRows` en SQL: **tres sitios con la misma regla**; si cambias uno, cambian los otros dos (las
-  pruebas de integración recorren los cinco estados del cobro por los tres; no comparten predicado porque proyectan filas distintas). Un cobro anulado (`Voided`) o sin cobro cuenta como `Unbilled`. La tarifa de una persona
+  El estado (`Unbilled`, `InDraft`, `Billed`, `NonBillable`) lo decide `TimeEntryBilling.StateOf` en memoria y, en SQL, el filtro `state` de
+  `TimeEntryRepository.ListByProjectAsync`, `UnbilledRows` y `ListClaimableAsync`: **cuatro sitios con la misma regla**; si cambias uno, cambian los
+  otros (las pruebas de integración recorren los cinco estados del cobro por los cuatro; no comparten predicado porque proyectan filas distintas). Un cobro anulado (`Voided`) o sin cobro cuenta como `Unbilled`. La tarifa de una persona
   la arma `ProjectMemberRates` (rol del equipo y `ProjectRateCard`: la cotizada, o la de la configuración en la moneda del proyecto; sin tarifa en esa moneda no hay valor); la reutiliza el corte.
+- **El borrador por horas no guarda montos ni líneas: se calculan al leer** (spec `2026-12-23-project-charge-drafts-650-design.md`, tarjeta 650).
+  `project_charges` de un `Draft` vale 0 en sus montos; el único camino a sus cifras es `ProjectChargeDraftReader` + `ChargeDraftCalculator`. No
+  los guardes «para la lista» ni los sumes en otro sitio. Crear el borrador reclama las horas bajo el candado del consecutivo
+  (`ProjectChargeWriter.CreateDraftAsync`), subiendo su `Version`; nunca por `UPDATE` directo. Un borrador abierto por proyecto
+  (`IX_project_charges_open_draft`, de cualquier `kind`).
+- **El corte vigente sale sólo de `BillingCutSchedule`** (tarjeta 650): plan de cobro, horas sin cobrar y borrador. Nadie vuelve a llamar a
+  `BillingCut` directo; un día cambiado guarda el último corte que de verdad pasó.
+- **Lo que la rebanada de confirmar (651) tiene que hacer:** congelar líneas, montos, empresa e IVA; soltar lo desmarcado y lo que siga sin valorar;
+  subir la `Version` de cada registro que quede o salga (también al borrar el borrador o anular el cobro, que deja `charge_id` en `null`); y cambiar
+  `billed` de `phases[]` a las líneas congeladas (hoy usa la tarifa de hoy). Editar una hora de un borrador no sube la versión del cobro.
 - **El último corte es estrictamente anterior a hoy, y las horas sin cobrar se suman por moneda y por registro** (spec `2026-12-22-project-time-billing-647-648-design.md`,
-  tarjeta 648). `BillingCut.LastBefore(today, cutDay)` no incluye hoy: el día de corte, el último corte es el del mes pasado, porque las horas de hoy aún no
+  tarjeta 648). `BillingCut.LastBefore(today, cutDay)` (envuelta por `BillingCutSchedule`) no incluye hoy: el día de corte, el último corte es el del mes pasado, porque las horas de hoy aún no
   están cortadas; `NextOn` sí devuelve hoy. `ProjectsBillingPlan.CutDay` no lleva valor por defecto (un `null` callado sería «último día»). `GET …/billing` y
   `GET /projects/unbilled-time` usan el mismo día, o las dos pantallas darían cortes distintos. La vista no suma minutos × tarifa de un total: agrupa por
   minutos y multiplica el valor **redondeado de un registro** por el conteo (`HourValue.Of`), para que coincida con la lista de horas. `values` va por moneda
@@ -52,8 +62,8 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   estado (`TimeEntryBilling`, filtro `state`, `UnbilledRows`): si cambia uno, cambian los tres. Un proyecto `Fixed` no entra ni en las opciones, y
   `oldest` y `oldestDate` son sólo de lo facturable sin cobrar. Las consultas son constantes (`ProjectMemberRatesLoader.LoadManyAsync` arma varios proyectos en
   lote): no lo llames en un bucle.
-- **Quien cobre horas debe subir la `Version` de los registros o tomar un candado común** (revisión final de la tarjeta 647). Hoy ningún código
-  escribe `charge_id`: el reclamo lo pondrá la rebanada que confirme un cobro. Si confirma o reclama registros sin subir su `Version` (concurrencia
+- **Quien cobre horas debe subir la `Version` de los registros o tomar un candado común** (revisión final de la tarjeta 647). El reclamo lo pone el
+  borrador (`Project.ClaimTimeEntry`, tarjeta 650). Si confirma o reclama registros sin subir su `Version` (concurrencia
   optimista) ni tomar un candado que compartan `PUT`, `DELETE` y `PUT …/billable`, uno de ellos en vuelo suelta, edita o borra una hora de un cobro
   ya confirmado, y nadie recibe el 412. Esas tres rutas dependen de la `Version` del registro (token de concurrencia): una prueba de persistencia
   (`TwoScopesSettingTheSameEntryAsideTheSecondOneGetsTheConcurrencyConflict`) fija el comportamiento.

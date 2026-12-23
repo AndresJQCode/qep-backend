@@ -248,9 +248,40 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("project_id");
 
+                    b.Property<string>("BillingAccountCurrency")
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("billing_account_currency");
+
+                    b.Property<string>("BillingAccountNumber")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("billing_account_number");
+
+                    b.Property<string>("BillingBankName")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("billing_bank_name");
+
+                    b.Property<Guid?>("BillingCompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("billing_company_id");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
+
+                    b.Property<DateOnly?>("CutBeforeChange")
+                        .HasColumnType("date")
+                        .HasColumnName("cut_before_change");
+
+                    b.Property<int?>("CutDay")
+                        .HasColumnType("integer")
+                        .HasColumnName("cut_day");
+
+                    b.Property<DateOnly?>("CutDayChangedOn")
+                        .HasColumnType("date")
+                        .HasColumnName("cut_day_changed_on");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
@@ -268,7 +299,10 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                     b.HasKey("ProjectId")
                         .HasName("PK_project_billing_settings");
 
-                    b.ToTable("project_billing_settings", "projects");
+                    b.ToTable("project_billing_settings", "projects", t =>
+                        {
+                            t.HasCheckConstraint("CK_project_billing_settings_cut_day", "cut_day IS NULL OR cut_day BETWEEN 1 AND 28");
+                        });
                 });
 
             modelBuilder.Entity("Modules.Projects.Domain.ProjectCharge", b =>
@@ -353,6 +387,14 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("payment_note");
 
+                    b.Property<DateOnly?>("PeriodFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("period_from");
+
+                    b.Property<DateOnly?>("PeriodTo")
+                        .HasColumnType("date")
+                        .HasColumnName("period_to");
+
                     b.Property<Guid>("ProjectId")
                         .HasColumnType("uuid")
                         .HasColumnName("project_id");
@@ -413,6 +455,11 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("TenantId", "ProjectId")
                         .HasDatabaseName("IX_project_charges_tenant_project");
+
+                    b.HasIndex(new[] { "ProjectId" }, "IX_project_charges_open_draft")
+                        .IsUnique()
+                        .HasDatabaseName("IX_project_charges_open_draft")
+                        .HasFilter("status = 'Draft'");
 
                     b.ToTable("project_charges", "projects");
                 });

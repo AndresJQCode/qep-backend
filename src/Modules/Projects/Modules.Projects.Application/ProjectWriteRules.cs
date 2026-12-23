@@ -68,4 +68,35 @@ public static class ProjectWriteRules
         {
             ["QuotationId"] = ["El cliente de esta cotización no está disponible."],
         });
+
+    /// <summary>422 <c>company_invalid</c> en <c>billingCompanyId</c> (tarjeta 650): la empresa no existe en este espacio de trabajo o se está
+    /// eligiendo una inactiva. Público porque Infrastructure lo usa cuando el borrado de la empresa gana la carrera.</summary>
+    public static ProjectsDomainException BillingCompanyInvalid() => new(
+        ProjectsErrorCodes.BillingCompanyInvalid,
+        "The billing company does not exist in this tenant or cannot be chosen.",
+        new Dictionary<string, string[]>(StringComparer.Ordinal)
+        {
+            ["BillingCompanyId"] = ["Esa empresa no está disponible; elige otra."],
+        });
+
+    /// <summary>El mismo <c>company_invalid</c>, en <c>billingAccount</c>: la cuenta no es de la empresa, no está en la moneda del proyecto o
+    /// viene sin empresa.</summary>
+    public static ProjectsDomainException BillingAccountInvalid() => new(
+        ProjectsErrorCodes.BillingCompanyInvalid,
+        "The billing account does not belong to the company or is not in the project currency.",
+        new Dictionary<string, string[]>(StringComparer.Ordinal)
+        {
+            ["BillingAccount"] = ["Elige una cuenta de la empresa en la moneda del proyecto."],
+        });
+
+    public static ProjectsDomainException ChargeModeInvalid() => new(
+        ProjectsErrorCodes.ChargeModeInvalid, "Only a project billed by what was executed can do this.");
+
+    public static ProjectsDomainException ChargeCompanyRequired() => new(
+        ProjectsErrorCodes.ChargeCompanyRequired,
+        "The project needs a billing company.",
+        new Dictionary<string, string[]>(StringComparer.Ordinal)
+        {
+            ["BillingCompanyId"] = ["Elige la empresa que factura."],
+        });
 }

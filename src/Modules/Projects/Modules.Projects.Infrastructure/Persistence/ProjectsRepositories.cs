@@ -342,6 +342,42 @@ internal sealed class TimeEntryRepository(ProjectsDbContext dbContext) : ITimeEn
                 .ToListAsync(cancellationToken))
             .ToDictionary(row => row.Id, row => row.Status);
 
+    // Tarjeta 650: facturable, hasta la fecha y sin cobro vivo (sin cobro o anulado): el complemento de InDraft y Billed de
+    // TimeEntryBilling.StateOf. Cuarto sitio de la regla. Con seguimiento: el borrador sube la Version de cada uno.
+    public async Task<IReadOnlyList<TimeEntry>> ListClaimableAsync(
+        Guid tenantId, Guid projectId, DateOnly through, CancellationToken cancellationToken)
+    {
+        var billed = TimeEntryBilling.BilledStatuses;
+        return await dbContext.TimeEntries
+            .Where(entry => entry.TenantId == tenantId
+                && entry.ProjectId == projectId
+                && entry.Billable
+                && entry.Date <= through
+                && !dbContext.Charges.Any(charge => charge.Id == entry.ChargeId
+                    && (charge.Status == ProjectChargeStatus.Draft || billed.Contains(charge.Status))))
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<TimeEntry>> ListByChargeAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken) =>
+        await dbContext.TimeEntries
+            .AsNoTracking()
+            .Where(entry => entry.TenantId == tenantId && entry.ChargeId == chargeId)
+            .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<BilledTimeGroup>> ListBilledGroupsAsync(
+        Guid tenantId, Guid projectId, CancellationToken cancellationToken)
+    {
+        var billed = TimeEntryBilling.BilledStatuses;
+        return await dbContext.TimeEntries
+            .AsNoTracking()
+            .Where(entry => entry.TenantId == tenantId
+                && entry.ProjectId == projectId
+                && dbContext.Charges.Any(charge => charge.Id == entry.ChargeId && billed.Contains(charge.Status)))
+            .GroupBy(entry => new { entry.StoryId, entry.MemberId, entry.Minutes })
+            .Select(group => new BilledTimeGroup(group.Key.StoryId, group.Key.MemberId, group.Key.Minutes, group.Count()))
+            .ToListAsync(cancellationToken);
+    }
+
     public void Add(TimeEntry entry) => dbContext.TimeEntries.Add(entry);
 
     public void Remove(TimeEntry entry) => dbContext.TimeEntries.Remove(entry);

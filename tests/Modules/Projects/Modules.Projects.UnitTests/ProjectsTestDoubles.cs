@@ -518,6 +518,36 @@ internal sealed class FakeTimeEntryRepository : ITimeEntryRepository
         return Task.FromResult(members);
     }
 
+    public Task<IReadOnlyList<TimeEntry>> ListClaimableAsync(
+        Guid tenantId, Guid projectId, DateOnly through, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<TimeEntry> found = Stored
+            .Where(entry => entry.TenantId == tenantId && entry.ProjectId == projectId && entry.Date <= through
+                && TimeEntryBilling.StateOf(entry.Billable, StatusOf(entry)) == TimeEntryState.Unbilled)
+            .ToList();
+        return Task.FromResult(found);
+    }
+
+    public Task<IReadOnlyList<TimeEntry>> ListByChargeAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<TimeEntry> found = Stored.Where(entry => entry.TenantId == tenantId && entry.ChargeId == chargeId).ToList();
+        return Task.FromResult(found);
+    }
+
+    public Task<IReadOnlyList<BilledTimeGroup>> ListBilledGroupsAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<BilledTimeGroup> groups = Stored
+            .Where(entry => entry.TenantId == tenantId && entry.ProjectId == projectId
+                && TimeEntryBilling.StateOf(entry.Billable, StatusOf(entry)) == TimeEntryState.Billed)
+            .GroupBy(entry => (entry.StoryId, entry.MemberId, entry.Minutes))
+            .Select(group => new BilledTimeGroup(group.Key.StoryId, group.Key.MemberId, group.Key.Minutes, group.Count()))
+            .ToList();
+        return Task.FromResult(groups);
+    }
+
+    private ProjectChargeStatus? StatusOf(TimeEntry entry) =>
+        entry.ChargeId is { } chargeId && ChargeStatuses.TryGetValue(chargeId, out var status) ? status : null;
+
     public void Add(TimeEntry entry)
     {
         Added.Add(entry);
@@ -607,7 +637,7 @@ internal static class TestBoardComposer
     // Una cotización aprobada siempre tiene su plan: el tablero lo lee. Por defecto, uno Fixed sin hitos ni exigencia, que no bloquea nada.
     private static readonly FakeProjectsBillingPlanSource NoAdvancePlans = new()
     {
-        DefaultPlan = new ProjectsBillingPlan(ProjectBillingMode.Fixed, "USD", false, [], null, [], null),
+        DefaultPlan = new ProjectsBillingPlan(ProjectBillingMode.Fixed, "USD", false, [], null, [], null, null),
     };
 }
 
@@ -676,6 +706,10 @@ internal sealed class FakeProjectChargeRepository : IProjectChargeRepository
         Task.FromResult(Stored
             .Where(charge => charge.TenantId == tenantId && charge.ProjectId == projectId && charge.Kind == ProjectChargeKind.Support)
             .MaxBy(charge => charge.Number));
+
+    public Task<ProjectCharge?> FindOpenDraftAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
+        Task.FromResult(Stored.FirstOrDefault(
+            charge => charge.TenantId == tenantId && charge.ProjectId == projectId && charge.IsOpenDraft));
 
     /// <summary>Cuántas veces se preguntó por los pagos: sin la exigencia no se pregunta.</summary>
     public int PaidMilestoneCalls { get; private set; }
@@ -757,22 +791,16 @@ internal sealed class FakeProjectBillingSettingsRepository : IProjectBillingSett
     public Task<ProjectBillingSettings?> FindAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
         Task.FromResult(Stored.FirstOrDefault(settings => settings.TenantId == tenantId && settings.ProjectId == projectId));
 
-    public Task<long> FindVersionAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
-        Task.FromResult(
-            Stored.FirstOrDefault(settings => settings.TenantId == tenantId && settings.ProjectId == projectId)?.Version ?? 0L);
+    public int ListCalls { get; private set; }
 
-    public int ListTeamsCalls { get; private set; }
-
-    public Task<IReadOnlyDictionary<Guid, IReadOnlyDictionary<Guid, Guid>>> ListTeamsAsync(
+    public Task<IReadOnlyDictionary<Guid, ProjectBillingSettings>> ListAsync(
         Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken)
     {
-        ListTeamsCalls++;
-        IReadOnlyDictionary<Guid, IReadOnlyDictionary<Guid, Guid>> teams = Stored
+        ListCalls++;
+        IReadOnlyDictionary<Guid, ProjectBillingSettings> found = Stored
             .Where(settings => settings.TenantId == tenantId && projectIds.Contains(settings.ProjectId))
-            .ToDictionary(
-                settings => settings.ProjectId,
-                settings => (IReadOnlyDictionary<Guid, Guid>)settings.Team.ToDictionary(member => member.MemberId, member => member.RoleId));
-        return Task.FromResult(teams);
+            .ToDictionary(settings => settings.ProjectId);
+        return Task.FromResult(found);
     }
 
     public void Add(ProjectBillingSettings settings)
@@ -798,6 +826,46 @@ internal static class TestAdvanceReader
             charges ?? new FakeProjectChargeRepository(),
             waivers ?? new FakeProjectAdvanceWaiverRepository());
     }
+}
+
+/// <summary>Las empresas vistas desde Proyectos: es el borde hacia Companies (el adaptador real se prueba contra Postgres).</summary>
+internal sealed class FakeProjectsCompanyLookup : IProjectsCompanyLookup
+{
+    public Dictionary<Guid, ProjectsCompanyFacts> Stored { get; } = [];
+
+    public Task<ProjectsCompanyFacts?> FindAsync(Guid tenantId, Guid companyId, CancellationToken cancellationToken) =>
+        Task.FromResult(Stored.GetValueOrDefault(companyId));
+}
+
+/// <summary>El compositor de cobros armado con los dobles de borde: el borrador lee las horas del repositorio en memoria y lo demás de dobles
+/// vacíos.</summary>
+internal static class TestChargeComposer
+{
+    public static ProjectChargeComposer Create(
+        IProjectChargeRepository charges,
+        IProjectsMemberDirectory members,
+        ITimeEntryRepository? entries = null,
+        IProjectsBillingPlanSource? plans = null,
+        IProjectsCompanyLookup? companies = null,
+        IProjectBillingSettingsRepository? settings = null) =>
+        new(charges, members, DraftReader(entries, plans, companies, settings));
+
+    public static ProjectChargeDraftReader DraftReader(
+        ITimeEntryRepository? entries = null,
+        IProjectsBillingPlanSource? plans = null,
+        IProjectsCompanyLookup? companies = null,
+        IProjectBillingSettingsRepository? settings = null) =>
+        new(
+            entries ?? new FakeTimeEntryRepository(),
+            new ProjectMemberRatesLoader(
+                new ProjectBillingPlanReader(plans ?? new FakeProjectsBillingPlanSource(), new FakeTenantDefaultCurrency()),
+                new FakeProjectRoleRepository(),
+                settings ?? new FakeProjectBillingSettingsRepository(),
+                new FakeTenantDefaultCurrency()),
+            companies ?? new FakeProjectsCompanyLookup(),
+            new FakeServiceTypeRepository(),
+            new FakeCatalogLookup(),
+            new FakeProjectRepository());
 }
 
 /// <summary>La moneda por defecto de la empresa, fija por prueba.</summary>

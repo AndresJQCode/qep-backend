@@ -7783,10 +7783,10 @@ validation.failed` con `errors.reason` (el motivo es obligatorio y de hasta 500 
 **El cobro** (`ProjectChargeDto`): `id`, `number` (consecutivo de la empresa, sin prefijo), `kind` (`Milestone`, `Support`, `Executed`,
 `OutOfScope`), `status` (`Draft`, `Confirmed`, `Invoiced`, `Paid`, `Voided`; marcar deja `Confirmed`), `concept` (el nombre congelado del hito, o
 «Soporte»), `base`, `taxableBase`, `exemptBase`, `taxAmount`, `total`, `milestoneId`, `periodFrom`, `periodTo`, `invoice`, `payment`, `voidReason`,
-`voidedAt`, `createdAt`, `createdByName`, `allowedActions[]` y `version`. Los montos son los **congelados al aprobar la cotización**: nunca vienen
-del cuerpo ni se recalculan. `invoice` y `payment` salen `null` hasta que el cobro se factura y se paga
-([Factura a mano y pago](#factura-a-mano-y-pago-tarjeta-635)); `periodFrom` y `periodTo` salen siempre `null` hasta la rebanada de los cobros por
-horas; la moneda ya está en la raíz del plan.
+`voidedAt`, `createdAt`, `createdByName`, `allowedActions[]` y `version`. Los montos de un hito o del soporte son los **congelados al aprobar la
+cotización**: nunca vienen del cuerpo ni se recalculan (los de un borrador por horas se calculan al leer: [abajo](#borrador-de-cobro-por-horas-tarjeta-650)). `invoice` y `payment` salen `null` hasta que el cobro se factura y se paga
+([Factura a mano y pago](#factura-a-mano-y-pago-tarjeta-635)); `periodFrom` y `periodTo` sólo los tiene un cobro por lo ejecutado; la moneda ya está
+en la raíz del plan.
 
 **Cómo se lee con cobros.** `chargeId` de un hito o del soporte es su cobro más reciente, **también si está anulado**: `null` sólo es lo que
 nadie ha tocado, y sólo eso cuenta como «por cobrar» (`totals.pending`). `totals.charged` suma la base de los cobros `Confirmed`, `Invoiced` y
@@ -7808,6 +7808,46 @@ montos ni el motivo.
 índices y la llave al proyecto. No toca ni borra nada. Un pod viejo no las lee ni las escribe y sigue respondiendo `charges: []`; su purgador no
 conoce la tabla y la llave le impediría borrar una empresa que ya tenga cobros, algo que pasa sólo durante el rollout. El backend se despliega antes
 que el frontend. `created_by_member_id` retiene al usuario (`ProjectsUserReferenceProbe`) y las dos tablas entran al purgador de la empresa.
+
+#### Borrador de cobro por horas (tarjeta 650)
+
+Rebanada 9 de 21 (spec `docs/superpowers/specs/2026-12-23-project-charge-drafts-650-design.md`). Las horas sin cobrar de un proyecto **por lo
+ejecutado** pasan a un cobro `Executed` en `Draft` que alguien revisa antes de confirmar. Confirmar y borrar el borrador llegan en la 651. Mismo
+permiso, `projects.billing.manage`.
+
+| Método y ruta                             | Política                  | Qué hace                                                                                |
+| ----------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------- |
+| `PUT /projects/{id}/billing/settings`     | `projects.billing.manage` | Día de corte, empresa que factura y cuenta, con `If-Match` (`200` con el plan de cobro) |
+| `POST /projects/{id}/charges/drafts`      | `projects.billing.manage` | Crea el borrador `{ "through" }` (`201` con el detalle y `Location`)                    |
+| `GET /projects/{id}/charges/{chargeId}`   | `projects.billing.manage` | El detalle de un cobro (`200`, `404 projects.charge.not_found`)                         |
+
+**`PUT …/billing/settings`.** Cuerpo `{ cutDay: 1..28 | null, billingCompanyId | null, billingAccount: { bankName, accountNumber, currency } | null }`; reemplaza
+los tres (`cutDay: null` es «último día del mes»). El `If-Match` es la `version` de `GET …/billing` (`"0"` vale). Sin cambios no sube la versión ni
+audita (`projects.billing_settings.updated`, sólo nombres de campos). Orden: 403, `422 validation.failed` (`cutDay`, campos de la cuenta), 404,
+`422 projects.charge.mode_invalid` (proyecto `Fixed`), 412 (428 sin `If-Match`) y las reglas de empresa. En un proyecto con cotización la empresa y la
+cuenta son las de la cotización: otras dan `422 projects.billing.from_quotation`; nulas o iguales se aceptan y no se guardan. En uno en blanco:
+`422 projects.billing.company_invalid` (empresa inexistente o que se elige inactiva; cuenta que no es suya, en otra moneda o sin empresa) y, una vez
+elegida, no se quita (`422 projects.charge.company_required`).
+
+**Corte.** El corte vigente sale sólo de `BillingCutSchedule` (plan de cobro, horas sin cobrar y borrador). Un día cambiado rige desde el
+siguiente corte: se guarda el último que de verdad pasó.
+
+**`POST …/charges/drafts`.** Orden: 403, `422 validation.failed` (`through` ausente o anterior a 2000-01-01), 404, `mode_invalid`, `validation.failed` (`through` posterior a
+hoy), `422 projects.charge.company_required`, y bajo el candado del consecutivo `409 projects.charge.draft_open` (con `chargeId`) y
+`422 projects.charge.nothing_to_bill`. `412` si una hora cambió en ese instante. Funciona pausado. Reclama todas las horas facturables sin cobrar
+hasta `through`, también las que hoy no se pueden valorar, y sube la `Version` de cada una.
+
+**El borrador no guarda montos ni líneas: se calculan al leer** (`ProjectChargeDraftReader` y `ChargeDraftCalculator`); en la base sus montos valen
+`0`. El detalle trae `charge`, `currency`, `billingCompany`, `lines[]` (valor redondeado por registro, `rateSource`, `late`, `included`),
+`unpriceable[]` (`NoRole`, `NoRate`, `NoServiceType`; no entran al total), `phases[]` (estimado, cobrado y este cobro en dinero antes de IVA; la fila
+sin épica sólo si hay algo que mostrar) y `taxes[]`. El IVA es el del producto del tipo de servicio si la empresa cobra IVA y su país lo discrimina en
+esa moneda; con cotización manda el «cobra IVA» que ésta congeló. Un cobro de hito o soporte responde las cuatro listas vacías. `GET …/billing`
+suma `billingCompany`, `billingAccount` y las acciones `EditBillingSettings`, `ChooseBillingCompany` y `CreateChargeDraft`. `POST …/void` sobre un
+borrador es `422 projects.charge.not_confirmed`.
+
+**Migración `AddProjectChargeDrafts`:** aditiva (columnas nulas en `project_billing_settings` y `project_charges`, `CHECK` del día de corte e
+índice único parcial `IX_project_charges_open_draft`). `billing_company_id` no tiene llave foránea: lo cubren `CompanyReferenceLock` y
+`CompanyUsageChecker`. Durante el despliegue un pod viejo muestra el corte de la cotización y un borrador en 0.
 
 #### Factura a mano y pago (tarjeta 635)
 

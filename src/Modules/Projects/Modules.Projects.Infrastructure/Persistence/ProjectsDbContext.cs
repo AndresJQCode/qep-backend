@@ -43,6 +43,10 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
     /// <summary>El índice único parcial de «un soporte, un cobro vivo» por proyecto.</summary>
     internal const string LiveChargeSupportIndex = "IX_project_charges_live_support";
 
+    /// <summary>El índice único parcial de «un solo borrador abierto por proyecto» (tarjeta 650), de cualquier <c>kind</c>: la red de la carrera
+    /// entre dos borradores; la primera defensa es el candado del consecutivo.</summary>
+    internal const string OpenDraftChargeIndex = "IX_project_charges_open_draft";
+
     /// <summary>El índice único del consecutivo de la empresa: la red de la carrera entre dos números iguales.</summary>
     internal const string ChargeNumberIndex = "IX_project_charges_tenant_number";
 
@@ -454,6 +458,8 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         charge.Property(value => value.TaxableBase).HasColumnName("taxable_base").HasPrecision(18, 2);
         charge.Property(value => value.ExemptBase).HasColumnName("exempt_base").HasPrecision(18, 2);
         charge.Property(value => value.TaxAmount).HasColumnName("tax_amount").HasPrecision(18, 2);
+        charge.Property(value => value.PeriodFrom).HasColumnName("period_from").HasColumnType("date");
+        charge.Property(value => value.PeriodTo).HasColumnName("period_to").HasColumnType("date");
         charge.Property(value => value.MilestoneId).HasColumnName("milestone_id");
         charge.Property(value => value.VoidReason).HasColumnName("void_reason").HasMaxLength(ProjectCharge.ReasonMaxLength);
         charge.Property(value => value.VoidedAt).HasColumnName("voided_at");
@@ -471,6 +477,7 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         charge.Property(value => value.CreatedAt).HasColumnName("created_at");
         charge.Property(value => value.UpdatedAt).HasColumnName("updated_at");
         charge.Ignore(value => value.Total);
+        charge.Ignore(value => value.IsOpenDraft);
         charge.Ignore(value => value.CanVoid);
         charge.Ignore(value => value.CanInvoice);
         charge.Ignore(value => value.CanEditInvoice);
@@ -488,6 +495,11 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
             .IsUnique()
             .HasFilter("kind = 'Support' AND status <> 'Voided'")
             .HasDatabaseName(LiveChargeSupportIndex);
+        // Con nombre: sobre project_id ya está el índice del soporte y EF guarda uno sólo por cada lista de columnas sin nombre.
+        charge.HasIndex(value => value.ProjectId, OpenDraftChargeIndex)
+            .IsUnique()
+            .HasFilter("status = 'Draft'")
+            .HasDatabaseName(OpenDraftChargeIndex);
         charge.HasIndex(value => new { value.TenantId, value.Number }).IsUnique().HasDatabaseName(ChargeNumberIndex);
         charge.HasIndex(value => new { value.TenantId, value.ProjectId }).HasDatabaseName("IX_project_charges_tenant_project");
     }
@@ -515,13 +527,25 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
     private static void ConfigureBillingSettings(ModelBuilder modelBuilder)
     {
         var settings = modelBuilder.Entity<ProjectBillingSettings>();
-        settings.ToTable("project_billing_settings", Schema);
+        settings.ToTable("project_billing_settings", Schema, table =>
+            table.HasCheckConstraint("CK_project_billing_settings_cut_day", "cut_day IS NULL OR cut_day BETWEEN 1 AND 28"));
         settings.HasKey(value => value.ProjectId).HasName(BillingSettingsPrimaryKey);
         settings.Property(value => value.ProjectId).HasColumnName("project_id").ValueGeneratedNever();
         settings.Property(value => value.TenantId).HasColumnName("tenant_id");
         settings.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
         settings.Property(value => value.CreatedAt).HasColumnName("created_at");
         settings.Property(value => value.UpdatedAt).HasColumnName("updated_at");
+        // Tarjeta 650: el corte cambiado, la empresa que factura y su cuenta. billing_company_id es referencia blanda (CompanyReferenceLock).
+        settings.Property(value => value.CutDay).HasColumnName("cut_day");
+        settings.Property(value => value.CutDayChangedOn).HasColumnName("cut_day_changed_on").HasColumnType("date");
+        settings.Property(value => value.CutBeforeChange).HasColumnName("cut_before_change").HasColumnType("date");
+        settings.Property(value => value.BillingCompanyId).HasColumnName("billing_company_id");
+        settings.Property(value => value.BillingBankName).HasColumnName("billing_bank_name").HasMaxLength(ProjectBillingAccount.BankNameMaxLength);
+        settings.Property(value => value.BillingAccountNumber)
+            .HasColumnName("billing_account_number")
+            .HasMaxLength(ProjectBillingAccount.AccountNumberMaxLength);
+        settings.Property(value => value.BillingAccountCurrency).HasColumnName("billing_account_currency").HasMaxLength(3);
+        settings.Ignore(value => value.BillingAccount);
         settings.HasOne<Project>().WithMany().HasForeignKey(value => value.ProjectId).OnDelete(DeleteBehavior.Cascade);
         settings.HasMany(value => value.Team)
             .WithOne()

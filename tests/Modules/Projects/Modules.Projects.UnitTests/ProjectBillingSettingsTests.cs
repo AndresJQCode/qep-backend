@@ -110,4 +110,66 @@ public sealed class ProjectBillingSettingsTests
         Assert.Equal(0, settings.Version);
         Assert.Equal(Now, settings.UpdatedAt);
     }
+
+    private static readonly Guid CompanyId = Guid.Parse("01900000-0000-7000-8000-0000000000c1");
+    private static readonly ProjectBillingAccount Account = new("Bancolombia", "123456", "COP");
+
+    [Fact]
+    public void ChangingTheCutDayKeepsTheCutThatAlreadyHappened()
+    {
+        var settings = Create();
+
+        var changed = settings.ChangeBilling(new ProjectBillingChange(18, null, null), 15, new DateOnly(2026, 12, 20), Later);
+
+        Assert.True(changed);
+        Assert.Equal(1, settings.Version);
+        Assert.Equal(18, settings.CutDay);
+        Assert.Equal(new DateOnly(2026, 12, 20), settings.CutDayChangedOn);
+        Assert.Equal(new DateOnly(2026, 12, 15), settings.CutBeforeChange);
+        Assert.Equal(new DateOnly(2026, 12, 15), BillingCutSchedule.Of(15, settings).LastBefore(new DateOnly(2026, 12, 22)));
+    }
+
+    [Fact]
+    public void ChangingOnlyTheCompanyDoesNotTouchTheCut()
+    {
+        var settings = Create();
+
+        var changed = settings.ChangeBilling(new ProjectBillingChange(15, CompanyId, Account), 15, new DateOnly(2026, 12, 20), Later);
+
+        Assert.True(changed);
+        Assert.Null(settings.CutDay);
+        Assert.Null(settings.CutDayChangedOn);
+        Assert.Null(settings.CutBeforeChange);
+        Assert.Equal(CompanyId, settings.BillingCompanyId);
+        Assert.Equal(Account, settings.BillingAccount);
+        Assert.Equal(15, BillingCutSchedule.Of(15, settings).CutDay);
+    }
+
+    [Fact]
+    public void TheSameValuesDoNotRaiseTheVersion()
+    {
+        var settings = Create();
+        var values = new ProjectBillingChange(18, CompanyId, Account);
+        settings.ChangeBilling(values, 15, new DateOnly(2026, 12, 20), Now);
+
+        var changed = settings.ChangeBilling(values, 15, new DateOnly(2026, 12, 25), Later);
+
+        Assert.False(changed);
+        Assert.Equal(1, settings.Version);
+        Assert.Equal(Now, settings.UpdatedAt);
+        Assert.Equal(new DateOnly(2026, 12, 20), settings.CutDayChangedOn);
+    }
+
+    [Fact]
+    public void ChangingBillingAndTheTeamShareTheVersion()
+    {
+        var settings = Create();
+        settings.ReplaceTeam([new ProjectTeamAssignment(MemberA, RoleX)], Now);
+
+        settings.ChangeBilling(new ProjectBillingChange(18, CompanyId, null), 15, new DateOnly(2026, 12, 20), Later);
+
+        Assert.Equal(2, settings.Version);
+        Assert.Null(settings.BillingAccount);
+        Assert.Single(settings.Team);
+    }
 }
