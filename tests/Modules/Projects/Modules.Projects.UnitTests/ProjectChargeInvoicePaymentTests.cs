@@ -32,7 +32,7 @@ public sealed class ProjectChargeInvoicePaymentTests
     private static ProjectCharge Invoiced()
     {
         var charge = Marked();
-        charge.SetInvoice("FV-1024", IssuedOn, preInvoiceRequired: false, Now);
+        charge.SetInvoice("FV-1024", IssuedOn, InvoiceGates.Of(preInvoice: false), Now);
         return charge;
     }
 
@@ -50,7 +50,7 @@ public sealed class ProjectChargeInvoicePaymentTests
     {
         var charge = Marked();
 
-        var changed = charge.SetInvoice("  FV-1024  ", IssuedOn, preInvoiceRequired: false, Later);
+        var changed = charge.SetInvoice("  FV-1024  ", IssuedOn, InvoiceGates.Of(preInvoice: false), Later);
 
         Assert.True(changed);
         Assert.Equal(ProjectChargeStatus.Invoiced, charge.Status);
@@ -68,9 +68,9 @@ public sealed class ProjectChargeInvoicePaymentTests
     {
         var charge = Invoiced();
 
-        var same = charge.SetInvoice(" FV-1024 ", IssuedOn, preInvoiceRequired: false, Later);
-        var otherNumber = charge.SetInvoice("FV-1025", IssuedOn, preInvoiceRequired: false, Later);
-        var otherDate = charge.SetInvoice("FV-1025", new DateOnly(2026, 12, 19), preInvoiceRequired: false, Later.AddHours(1));
+        var same = charge.SetInvoice(" FV-1024 ", IssuedOn, InvoiceGates.Of(preInvoice: false), Later);
+        var otherNumber = charge.SetInvoice("FV-1025", IssuedOn, InvoiceGates.Of(preInvoice: false), Later);
+        var otherDate = charge.SetInvoice("FV-1025", new DateOnly(2026, 12, 19), InvoiceGates.Of(preInvoice: false), Later.AddHours(1));
 
         Assert.False(same);
         Assert.True(otherNumber);
@@ -87,7 +87,7 @@ public sealed class ProjectChargeInvoicePaymentTests
     {
         var charge = Invoiced();
 
-        Assert.False(charge.SetInvoice("FV-1024", IssuedOn, preInvoiceRequired: false, Later));
+        Assert.False(charge.SetInvoice("FV-1024", IssuedOn, InvoiceGates.Of(preInvoice: false), Later));
 
         Assert.Equal(2, charge.Version);
         Assert.Equal(Now, charge.UpdatedAt);
@@ -184,7 +184,7 @@ public sealed class ProjectChargeInvoicePaymentTests
     {
         var charge = Paid();
 
-        var onSet = CodeOf(() => charge.SetInvoice("FV-1025", IssuedOn, preInvoiceRequired: false, Later));
+        var onSet = CodeOf(() => charge.SetInvoice("FV-1025", IssuedOn, InvoiceGates.Of(preInvoice: false), Later));
         var onRemove = CodeOf(() => charge.RemoveInvoice("Número mal digitado", Later));
 
         Assert.Equal("projects.charge.paid", onSet);
@@ -254,7 +254,7 @@ public sealed class ProjectChargeInvoicePaymentTests
         var voided = Voided();
         var confirmed = Marked();
 
-        Assert.Equal("projects.charge.not_confirmed", CodeOf(() => voided.SetInvoice("FV-1024", IssuedOn, preInvoiceRequired: false, Later)));
+        Assert.Equal("projects.charge.not_confirmed", CodeOf(() => voided.SetInvoice("FV-1024", IssuedOn, InvoiceGates.Of(preInvoice: false), Later)));
         Assert.Equal("projects.charge.not_invoiced", CodeOf(() => confirmed.RemoveInvoice("Número mal digitado", Later)));
         Assert.Equal("projects.charge.not_invoiced", CodeOf(() => voided.RemoveInvoice("Número mal digitado", Later)));
         Assert.Equal(ProjectChargeStatus.Voided, voided.Status);

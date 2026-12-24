@@ -85,7 +85,7 @@ public sealed class ProjectAdvanceDiscountPersistenceTests
         var advance = ProjectCharge.Mark(
             Tenant, project.Id, 1, ProjectChargeKind.Milestone, "Anticipo", "COP",
             new ProjectChargeAmounts(2_000_000m, 2_000_000m, 0m, 380_000m), Guid.CreateVersion7(), null, Now);
-        advance.SetInvoice("FV-1024", today, preInvoiceRequired: false, Now);
+        advance.SetInvoice("FV-1024", today, new ProjectInvoiceGate(false, false, new HashSet<Guid>()), Now);
         advance.SetPayment(today, null, today, Now);
         var draft = ProjectCharge.StartDraft(
             Tenant, project.Id, 2, "Horas trabajadas", "COP", new DateOnly(2026, 12, 16), today, null, Now);

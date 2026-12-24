@@ -206,7 +206,7 @@ public sealed class ProjectChargeConfirmationTests
             Tenant, ProjectId, 1, ProjectChargeKind.Milestone, "Hito", "COP", amounts, Guid.CreateVersion7(), null, Now);
         if (status is ProjectChargeStatus.Invoiced or ProjectChargeStatus.Paid)
         {
-            charge.SetInvoice("FE-1", PeriodFrom, preInvoiceRequired: false, Now);
+            charge.SetInvoice("FE-1", PeriodFrom, InvoiceGates.Of(preInvoice: false), Now);
         }
 
         if (status == ProjectChargeStatus.Paid)

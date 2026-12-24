@@ -1023,7 +1023,10 @@ internal static class TestChargeComposer
         IProjectsBillingPlanSource? plans = null,
         IProjectsCompanyLookup? companies = null,
         IProjectBillingSettingsRepository? settings = null) =>
-        new(charges, members, DraftReader(entries, plans, companies, settings, charges), PreInvoices(settings));
+        new(charges, members, DraftReader(entries, plans, companies, settings, charges), Gates(settings));
+
+    public static ProjectInvoiceGateReader Gates(IProjectBillingSettingsRepository? settings = null) =>
+        new(settings ?? new FakeProjectBillingSettingsRepository());
 
     public static ProjectPreInvoiceGenerator PreInvoices(
         IProjectBillingSettingsRepository? settings = null,
@@ -1107,4 +1110,11 @@ internal sealed class FakeProjectsTenantLogo : IProjectsTenantLogo
 {
     public Task<ProjectsPdfLogo?> FindAsync(Guid tenantId, CancellationToken cancellationToken) =>
         Task.FromResult<ProjectsPdfLogo?>(null);
+}
+
+/// <summary>Lo que un proyecto exige para facturar, armado para las pruebas del dominio (tarjeta 664).</summary>
+internal static class InvoiceGates
+{
+    public static ProjectInvoiceGate Of(bool preInvoice = false, bool purchaseOrder = false, params Guid[] inForce) =>
+        new(preInvoice, purchaseOrder, inForce.ToHashSet());
 }

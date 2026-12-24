@@ -405,9 +405,9 @@ public sealed class ProjectBillingHandlerTests
         // Facturado a mano: corregir o quitar la factura, o marcar el pago. Pagado: corregir o quitar el pago, y la factura no se toca.
         var other = ProjectFromQuotation();
         var invoiced = Marked(other, 7, AdvanceId, AdvanceAmounts);
-        invoiced.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), preInvoiceRequired: false, voidedAt);
+        invoiced.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), InvoiceGates.Of(preInvoice: false), voidedAt);
         var paid = Marked(other, 8, DiscoveryDeliveryId, new ProjectsBillingAmounts(5000000m, 5000000m, 0m, 950000m), "Entrega de Descubrimiento");
-        paid.SetInvoice("FV-1025", new DateOnly(2026, 12, 20), preInvoiceRequired: false, voidedAt);
+        paid.SetInvoice("FV-1025", new DateOnly(2026, 12, 20), InvoiceGates.Of(preInvoice: false), voidedAt);
         paid.SetPayment(new DateOnly(2026, 12, 21), null, new DateOnly(2026, 12, 22), voidedAt);
         var billing = await BillingOfAsync(other);
         string[] ActionsOfOther(ProjectCharge charge) => billing.Charges.Single(listed => listed.Id == charge.Id).AllowedActions.ToArray();
@@ -425,9 +425,9 @@ public sealed class ProjectBillingHandlerTests
         var delivery = Marked(project, 2, DiscoveryDeliveryId, new ProjectsBillingAmounts(5000000m, 5000000m, 0m, 950000m), "Entrega de Descubrimiento");
         var today = new DateOnly(2026, 12, 22);
         var at = new DateTimeOffset(2026, 12, 22, 16, 0, 0, TimeSpan.Zero);
-        advance.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), preInvoiceRequired: false, at);
+        advance.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), InvoiceGates.Of(preInvoice: false), at);
         advance.SetPayment(new DateOnly(2026, 12, 21), null, today, at);
-        delivery.SetInvoice("FV-1025", new DateOnly(2026, 12, 20), preInvoiceRequired: false, at);
+        delivery.SetInvoice("FV-1025", new DateOnly(2026, 12, 20), InvoiceGates.Of(preInvoice: false), at);
 
         var paid = await BillingOfAsync(project);
 
@@ -467,7 +467,7 @@ public sealed class ProjectBillingHandlerTests
         _plans.Plans[QuotationId] = PlanOf(ProjectBillingMode.Executed, withAdvance: true);
         var project = ProjectFromQuotation();
         var advance = Marked(project, 1, AdvanceId, advanceAmounts);
-        advance.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), preInvoiceRequired: false, at);
+        advance.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), InvoiceGates.Of(preInvoice: false), at);
 
         var unpaid = (await BillingOfAsync(project)).Advance;
         advance.SetPayment(new DateOnly(2026, 12, 21), null, new DateOnly(2026, 12, 22), at);

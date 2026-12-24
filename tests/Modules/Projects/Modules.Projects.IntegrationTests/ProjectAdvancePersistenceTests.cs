@@ -58,7 +58,7 @@ public sealed class ProjectAdvancePersistenceTests
 
     private static ProjectCharge Invoiced(ProjectCharge charge)
     {
-        charge.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), preInvoiceRequired: false, DateTimeOffset.UtcNow);
+        charge.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), new ProjectInvoiceGate(false, false, new HashSet<Guid>()), DateTimeOffset.UtcNow);
         return charge;
     }
 

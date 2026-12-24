@@ -46,7 +46,7 @@ public sealed class ProjectChargeDraftWritesHandlerTests
             _catalog,
             _projects,
             _charges);
-        var composer = new ProjectChargeComposer(_charges, _members, reader, TestChargeComposer.PreInvoices(_settings));
+        var composer = new ProjectChargeComposer(_charges, _members, reader, TestChargeComposer.Gates(_settings));
         var writer = new ProjectChargeDraftWriter(
             new FakeClock(Now), context, _unitOfWork, _charges, _entries, _audit, reader,
             TestChargeComposer.PreInvoices(_settings, audit: _audit, context: context));
@@ -237,7 +237,7 @@ public sealed class ProjectChargeDraftWritesHandlerTests
         var advance = ProjectCharge.Mark(
             Tenant, ready.Project.Id, 2, ProjectChargeKind.Milestone, "Anticipo", "COP",
             new ProjectChargeAmounts(2_000_000m, 2_000_000m, 0m, 380_000m), AdvanceMilestone, null, Now);
-        advance.SetInvoice("FV-1024", Today, preInvoiceRequired: false, Now);
+        advance.SetInvoice("FV-1024", Today, InvoiceGates.Of(preInvoice: false), Now);
         advance.SetPayment(Today, null, Today, Now);
         _charges.Stored.Add(advance);
         return advance;

@@ -156,6 +156,7 @@ internal static class ProjectsRegistration
         services.AddScoped<Modules.Projects.Application.ProjectChargeComposer>();
         services.AddScoped<Modules.Projects.Application.ProjectChargeWriter>();
         services.AddScoped<Modules.Projects.Application.ProjectPreInvoiceGenerator>();
+        services.AddScoped<Modules.Projects.Application.ProjectInvoiceGateReader>();
         // Spec 2026-12-23 (tarjeta 660): el PDF de la prefactura.
         services.AddScoped<
             IQueryHandler<Modules.Projects.Application.GetProjectPreInvoicePdfQuery, Modules.Projects.Application.ProjectPreInvoicePdfFile>,

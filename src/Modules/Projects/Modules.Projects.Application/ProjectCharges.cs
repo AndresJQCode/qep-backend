@@ -182,7 +182,8 @@ public sealed class ProjectChargeWriter(
     IProjectBillingCutMarks cutMarks,
     ProjectsCaller caller,
     ProjectChargeComposer composer,
-    ProjectPreInvoiceGenerator preInvoices)
+    ProjectPreInvoiceGenerator preInvoices,
+    ProjectInvoiceGateReader gates)
 {
     // Los nombres de los campos que cambian, nunca sus valores: ni los montos ni el motivo viajan a la auditoría.
     private static readonly string[] CreatedFields = ["number", "kind", "status", "concept", "amounts", "milestoneId"];
@@ -599,10 +600,11 @@ public sealed class ProjectChargeWriter(
     internal async Task<ProjectChargeDto> SetInvoiceAsync(
         ProjectChargeReference reference, string number, DateOnly issuedOn, CancellationToken cancellationToken)
     {
-        var required = await preInvoices.IsRequiredAsync(reference.TenantId, reference.Project.Id, cancellationToken);
+        // Antes que el cobro: si la orden se anula en medio, el cobro llega con otra versión y es 412.
+        var gate = await gates.ReadAsync(reference.TenantId, reference.Project.Id, cancellationToken);
         return await ChangeChargeAsync(
             reference,
-            (charge, now) => charge.SetInvoice(number, issuedOn, required, now),
+            (charge, now) => charge.SetInvoice(number, issuedOn, gate, now),
             ProjectsAuditActions.ChargeInvoiceSet,
             InvoiceSetFields,
             cancellationToken);

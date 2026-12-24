@@ -130,6 +130,10 @@ public sealed class ProjectCharge
     /// <summary>Referencia blanda al hito congelado en la cotización; <c>null</c> en el soporte.</summary>
     public Guid? MilestoneId { get; private set; }
 
+    /// <summary>La orden de compra del cliente que cubre el cobro (tarjeta 664): una como máximo, por construcción. Referencia blanda, como
+    /// <see cref="AdvanceChargeId"/>: una orden no se borra. Puede quedar apuntando a una anulada en un cobro facturado.</summary>
+    public Guid? PurchaseOrderId { get; private set; }
+
     public string? VoidReason { get; private set; }
 
     public DateTimeOffset? VoidedAt { get; private set; }
@@ -189,11 +193,54 @@ public sealed class ProjectCharge
     /// <summary>Anular: sólo un cobro <see cref="ProjectChargeStatus.Confirmed"/>.</summary>
     public bool CanVoid => Status == ProjectChargeStatus.Confirmed;
 
-    /// <summary>Escribir la factura: sólo un cobro <see cref="ProjectChargeStatus.Confirmed"/> y, si <paramref name="preInvoiceRequired"/> (la opción
-    /// de los ajustes, que el agregado no conoce), con su prefactura aceptada (tarjeta 658).</summary>
-    public bool CanInvoice(bool preInvoiceRequired) =>
-        Status == ProjectChargeStatus.Confirmed
-        && (!preInvoiceRequired || LivePreInvoice is { Status: ProjectPreInvoiceStatus.Accepted });
+    /// <summary>La única regla de facturar: sólo un cobro <see cref="ProjectChargeStatus.Confirmed"/> y, según <paramref name="gate"/> (lo que el
+    /// proyecto exige, que el agregado no conoce), con su prefactura aceptada (tarjeta 658) y con una orden de compra vigente (tarjeta 664).</summary>
+    public bool CanInvoice(ProjectInvoiceGate gate)
+    {
+        ArgumentNullException.ThrowIfNull(gate);
+        return Status == ProjectChargeStatus.Confirmed && HasAcceptedPreInvoiceIfRequired(gate) && HasPurchaseOrderIfRequired(gate);
+    }
+
+    private bool HasAcceptedPreInvoiceIfRequired(ProjectInvoiceGate gate) =>
+        !gate.PreInvoiceRequired || LivePreInvoice is { Status: ProjectPreInvoiceStatus.Accepted };
+
+    private bool HasPurchaseOrderIfRequired(ProjectInvoiceGate gate) =>
+        !gate.PurchaseOrderRequired || (PurchaseOrderId is { } order && gate.PurchaseOrdersInForce.Contains(order));
+
+    /// <summary>Poner, cambiar o quitar la orden (tarjeta 664): un borrador o un confirmado, siempre; uno facturado o pagado, sólo si no tiene una
+    /// vigente (<paramref name="currentInForce"/>: la orden llegó después, o se anuló y la reemplaza otra); uno anulado, nunca.</summary>
+    public bool CanSetPurchaseOrder(bool currentInForce) => Status switch
+    {
+        ProjectChargeStatus.Draft or ProjectChargeStatus.Confirmed => true,
+        ProjectChargeStatus.Invoiced or ProjectChargeStatus.Paid => !currentInForce,
+        _ => false,
+    };
+
+    /// <summary>Deja la orden del cobro en <paramref name="purchaseOrderId"/> (<c>null</c> la quita). La misma devuelve <c>false</c> sin tocar
+    /// nada. Uno anulado es 422 <c>already_voided</c>; uno facturado o pagado con una vigente, <c>invoiced</c> o <c>paid</c>.</summary>
+    public bool SetPurchaseOrder(Guid? purchaseOrderId, bool currentInForce, DateTimeOffset now)
+    {
+        if (Status == ProjectChargeStatus.Voided)
+        {
+            throw new ProjectsDomainException(ProjectsErrorCodes.ChargeAlreadyVoided, "The charge is already voided.");
+        }
+
+        if (PurchaseOrderId == purchaseOrderId)
+        {
+            return false;
+        }
+
+        if (!CanSetPurchaseOrder(currentInForce))
+        {
+            throw Status == ProjectChargeStatus.Paid
+                ? PaidError("A paid charge keeps its purchase order.")
+                : new ProjectsDomainException(ProjectsErrorCodes.ChargeInvoiced, "An invoiced charge keeps its purchase order.");
+        }
+
+        PurchaseOrderId = purchaseOrderId;
+        Touch(now);
+        return true;
+    }
 
     /// <summary>Corregir la factura: una facturada a mano. Una pagada no se toca hasta quitar el pago, ni una electrónica.</summary>
     public bool CanEditInvoice => Status == ProjectChargeStatus.Invoiced && InvoiceSource != ProjectInvoiceSource.Electronic;
@@ -536,18 +583,22 @@ public sealed class ProjectCharge
     /// Escribe la factura hecha por fuera: pasa de <see cref="ProjectChargeStatus.Confirmed"/> a <see cref="ProjectChargeStatus.Invoiced"/>, con
     /// origen <see cref="ProjectInvoiceSource.Manual"/>. Sobre una factura escrita a mano la reemplaza (corregir un número mal digitado) y
     /// devuelve <c>false</c> sin tocar nada si los valores son los mismos. Uno en borrador o anulado es 422 <c>not_confirmed</c>, uno pagado,
-    /// <c>paid</c>, y una factura electrónica, <c>invoice_electronic</c>. Por último, con <paramref name="preInvoiceRequired"/> y sin prefactura
-    /// aceptada es <c>pre_invoice_not_accepted</c>; corregir una factura no mira la prefactura. Falla antes de tocar nada.
+    /// <c>paid</c>, y una factura electrónica, <c>invoice_electronic</c>. Por último, según <paramref name="gate"/>: sin prefactura aceptada es
+    /// <c>pre_invoice_not_accepted</c> y después, sin orden vigente, <c>purchase_order_required</c> (tarjeta 664). Corregir una factura no mira ni
+    /// la prefactura ni la orden. Falla antes de tocar nada.
     /// </summary>
-    public bool SetInvoice(string number, DateOnly issuedOn, bool preInvoiceRequired, DateTimeOffset now)
+    public bool SetInvoice(string number, DateOnly issuedOn, ProjectInvoiceGate gate, DateTimeOffset now)
     {
         var normalized = NormalizeInvoiceNumber(number);
-        if (!CanInvoice(preInvoiceRequired) && !CanEditInvoice)
+        if (!CanInvoice(gate) && !CanEditInvoice)
         {
             if (Status == ProjectChargeStatus.Confirmed)
             {
-                throw new ProjectsDomainException(
-                    ProjectsErrorCodes.ChargePreInvoiceNotAccepted, "The pre-invoice of this charge has not been accepted.");
+                throw !HasAcceptedPreInvoiceIfRequired(gate)
+                    ? new ProjectsDomainException(
+                        ProjectsErrorCodes.ChargePreInvoiceNotAccepted, "The pre-invoice of this charge has not been accepted.")
+                    : new ProjectsDomainException(
+                        ProjectsErrorCodes.ChargePurchaseOrderRequired, "The project requires a purchase order in force to invoice this charge.");
             }
 
             throw InvoiceChangeNotAllowed(

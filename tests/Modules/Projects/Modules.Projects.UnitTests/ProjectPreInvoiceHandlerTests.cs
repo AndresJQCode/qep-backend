@@ -31,7 +31,8 @@ public sealed class ProjectPreInvoiceHandlerTests
         new FakeProjectBillingCutMarks(),
         new ProjectsCaller(new FakeMembershipDirectory(MemberId), context),
         TestChargeComposer.Create(_charges, new FakeProjectsMemberDirectory()),
-        TestChargeComposer.PreInvoices(audit: _audit, context: context));
+        TestChargeComposer.PreInvoices(audit: _audit, context: context),
+        TestChargeComposer.Gates());
 
     private RespondProjectPreInvoiceHandler Handler(params string[] permissions)
     {

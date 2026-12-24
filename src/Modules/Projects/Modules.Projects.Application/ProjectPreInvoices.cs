@@ -20,10 +20,6 @@ public sealed class ProjectPreInvoiceGenerator(
     // Los nombres de los campos, nunca sus valores: la cuenta no viaja a la auditoría.
     private static readonly string[] GeneratedFields = ["number", "status", "billingAccount"];
 
-    /// <summary>La opción viva: apagada en un proyecto sin ajustes.</summary>
-    internal async Task<bool> IsRequiredAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
-        (await settings.FindAsync(tenantId, projectId, cancellationToken))?.PreInvoiceEnabled ?? false;
-
     /// <summary>La prefactura, con su auditoría, de un cobro que una persona acaba de dejar listo. Con la opción apagada no pide número ni hace
     /// nada.</summary>
     internal async Task GenerateIfRequiredAsync(

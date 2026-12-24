@@ -73,7 +73,7 @@ public sealed class ProjectPreInvoiceLinkStateTests
         var charge = Sent();
         Answer(charge, ProjectPreInvoiceAnswer.Accepted, ProjectPreInvoiceResponder.Client);
 
-        charge.SetInvoice("FV-1024", Today, preInvoiceRequired: true, Later);
+        charge.SetInvoice("FV-1024", Today, InvoiceGates.Of(preInvoice: true), Later);
         var invoiced = charge.PreInvoiceLinkStateOf(SendA);
         charge.SetPayment(Today, null, Today, Later);
 
@@ -91,7 +91,7 @@ public sealed class ProjectPreInvoiceLinkStateTests
         var chargeVoided = Sent();
         chargeVoided.Void("Se anuló", Later);
         var invoiced = Sent();
-        invoiced.SetInvoice("FV-1024", Today, preInvoiceRequired: false, Later);
+        invoiced.SetInvoice("FV-1024", Today, InvoiceGates.Of(preInvoice: false), Later);
 
         Assert.All(
             new[] { byMember, voided, chargeVoided, invoiced },
