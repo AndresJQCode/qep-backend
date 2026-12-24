@@ -13,14 +13,17 @@ public sealed record ProjectInvoiceLine(ProjectInvoiceService Service, decimal B
 /// Las líneas de la factura de un cobro, al centavo con él (spec 2026-12-23, tarjeta 676): función pura. Los montos salen <b>siempre del
 /// cobro</b> (<see cref="ProjectChargeAmounts"/>); las líneas los reparten y nunca los deciden. Una línea por tipo de servicio, ordenadas por
 /// tasa descendente y después por id del tipo, porque el orden decide el centavo de un empate. El IVA de cada línea es el que calcula el
-/// proveedor desde su base; si la suma no da el del cobro, la línea gravada mayor se parte, y si ni así, no se tapa: las líneas quedan y quien
-/// las usa compara el total.
+/// proveedor desde su base; si la suma no da el del cobro, las líneas gravadas se parten, de la de mayor base en adelante, hasta cubrir la
+/// diferencia, y si ni así, no se tapa: las líneas quedan y quien las usa compara el total.
 /// </summary>
 public static class ProjectInvoiceLines
 {
     private const int MaxParts = 5;
 
     private const int AttemptsPerParts = 100;
+
+    // Lo más que mueve el IVA partir una línea: cada una de las hasta cinco partes redondea, como mucho, medio centavo.
+    private const decimal MaxShiftPerLine = 0.03m;
 
     /// <summary>Un cobro por horas: a cada tipo se le resta su parte de lo que el cobro descontó del anticipo (<paramref name="advance"/>).</summary>
     public static IReadOnlyList<ProjectInvoiceLine> OfHours(
@@ -109,20 +112,42 @@ public static class ProjectInvoiceLines
             .Select(entry => new ProjectInvoiceLine(entry.Service, entry.Base, TaxOf(entry.Base, entry.Service.TaxPercentage)))
             .ToList();
         var difference = amounts.TaxAmount - lines.Sum(line => line.TaxAmount);
-        if (difference == 0m)
+        return difference == 0m ? lines : Adjusted(lines, difference) ?? lines;
+    }
+
+    // Cada línea gravada, de la de mayor base en adelante (en un empate, la del orden fijo), se lleva de la diferencia lo más que puede
+    // partiéndose. Null si entre todas no la cubren.
+    private static List<ProjectInvoiceLine>? Adjusted(List<ProjectInvoiceLine> lines, decimal difference)
+    {
+        var taxed = Enumerable.Range(0, lines.Count)
+            .Where(index => lines[index].Service.TaxPercentage > 0)
+            .OrderByDescending(index => lines[index].Base)
+            .ToList();
+        if (Math.Abs(difference) > MaxShiftPerLine * taxed.Count)
         {
-            return lines;
+            return null;
         }
 
-        var largest = lines.Where(line => line.Service.TaxPercentage > 0).MaxBy(line => line.Base);
-        if (largest is not null && Split(largest, largest.TaxAmount + difference) is { } parts)
+        var splits = new Dictionary<int, List<ProjectInvoiceLine>>();
+        foreach (var index in taxed)
         {
-            var position = lines.IndexOf(largest);
-            lines.RemoveAt(position);
-            lines.InsertRange(position, parts);
+            for (var share = Math.Clamp(difference, -MaxShiftPerLine, MaxShiftPerLine); share != 0m; share -= Math.Sign(share) * 0.01m)
+            {
+                if (Split(lines[index], lines[index].TaxAmount + share) is { } parts)
+                {
+                    splits[index] = parts;
+                    difference -= share;
+                    break;
+                }
+            }
+
+            if (difference == 0m)
+            {
+                return [.. lines.SelectMany((line, position) => splits.GetValueOrDefault(position) ?? [line])];
+            }
         }
 
-        return lines;
+        return null;
     }
 
     // Partes del mismo producto que suman la misma base y cuyos redondeos dan el IVA exacto: con las menos partes, todas iguales salvo la

@@ -124,4 +124,40 @@ public sealed class ProjectInvoiceLinesTests
         Assert.Throws<InvalidOperationException>(() =>
             ProjectInvoiceLines.OfAmounts([Service(Training, 0, 2_000_000m)], Amounts(1_000m, 0m, 190m)));
     }
+
+    // Seis tipos a la misma tasa y tres centavos de diferencia: partir sólo la línea mayor no alcanza.
+    [Fact]
+    public void ThreeCentsAreSharedAmongSeveralLines()
+    {
+        int[] quoted = [2, 19, 2, 11, 19, 2];
+        var services = quoted
+            .Select((value, index) => Service(Guid.Parse($"00000000-0000-0000-0000-00000000010{index}"), 19, value))
+            .ToList();
+
+        var lines = ProjectInvoiceLines.OfAmounts(services, Amounts(1_577_160_921.50m, 0m, 299_660_575.08m));
+
+        Assert.Equal((1_577_160_921.50m, 299_660_575.08m), (lines.Sum(line => line.Base), lines.Sum(line => line.TaxAmount)));
+    }
+
+    // Barrido con semilla fija: hasta ocho tipos, el IVA del cobro calculado sobre la base entera y hasta un centavo corrido.
+    [Fact]
+    public void TheLinesAddUpToTheChargeForManyShapes()
+    {
+        var random = new Random(676);
+        for (var run = 0; run < 2_000; run++)
+        {
+            var services = Enumerable.Range(0, random.Next(2, 9))
+                .Select(index => Service(
+                    Guid.Parse($"00000000-0000-0000-0000-00000000020{index}"), 19, random.Next(1, 1_000_000)))
+                .ToList();
+            var taxable = random.NextInt64(10_000_000, 200_000_000_000) / 100m;
+            var tax = Math.Round(taxable * 0.19m, 2, MidpointRounding.AwayFromZero) + random.Next(-1, 2) / 100m;
+
+            var lines = ProjectInvoiceLines.OfAmounts(services, Amounts(taxable, 0m, tax));
+
+            Assert.Equal((run, taxable, tax), (run, lines.Sum(line => line.Base), lines.Sum(line => line.TaxAmount)));
+            Assert.All(lines, line => Assert.Equal(
+                Math.Round(line.Base * 0.19m, 2, MidpointRounding.AwayFromZero), line.TaxAmount));
+        }
+    }
 }
