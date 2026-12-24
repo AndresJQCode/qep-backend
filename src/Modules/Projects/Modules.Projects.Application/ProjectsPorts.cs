@@ -440,10 +440,28 @@ public interface IProjectsBillingPlanSource
     /// los procesos leen ese plan y no necesitan los precios de fase.</summary>
     Task<IReadOnlyList<ProjectsQuotedItemValue>?> ListItemValuesAsync(
         Guid tenantId, Guid quotationId, CancellationToken cancellationToken);
+
+    /// <summary>El valor cotizado por fase y tipo de servicio, con la tasa de IVA del documento (tarjeta 676), para repartir la factura de un
+    /// hito o del soporte. El adaptador no suma ni elige. <c>null</c> si la cotización no existe en el tenant o no tiene plan y precio.</summary>
+    Task<IReadOnlyList<ProjectsQuotedServiceValue>?> ListServiceValuesAsync(
+        Guid tenantId, Guid quotationId, CancellationToken cancellationToken);
 }
 
 /// <summary>El valor cotizado de un ítem del plan de una cotización; <c>PhaseId</c> nulo es un ítem suelto y <c>Value</c> nulo uno sin precio.</summary>
 public sealed record ProjectsQuotedItemValue(Guid? PhaseId, decimal? Value);
+
+/// <summary>Un valor cotizado con la fase de la que sale (<c>null</c> en un ítem suelto y en el soporte), su tipo de servicio, el producto
+/// que lo factura y la tasa de IVA del documento.</summary>
+public sealed record ProjectsQuotedServiceValue(
+    Guid? PhaseId,
+    bool InOptionalPhase,
+    bool IsSupport,
+    Guid ServiceTypeId,
+    string Name,
+    Guid VariantId,
+    bool IsService,
+    int TaxPercentage,
+    decimal Value);
 
 /// <summary>Un hito de un proyecto con su cobro pagado (tarjeta 638). Los ids de hito salen de la foto de la cotización y nada garantiza que
 /// no se repitan entre cotizaciones, así que un pago se identifica por proyecto <b>e</b> hito.</summary>

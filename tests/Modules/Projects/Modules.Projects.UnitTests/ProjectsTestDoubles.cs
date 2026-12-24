@@ -796,6 +796,12 @@ internal sealed class FakeProjectsBillingPlanSource : IProjectsBillingPlanSource
         return Task.FromResult(ItemValues);
     }
 
+    /// <summary>Lo cotizado por tipo que la prueba deja (tarjeta 676).</summary>
+    public IReadOnlyList<ProjectsQuotedServiceValue>? ServiceValues { get; set; } = [];
+
+    public Task<IReadOnlyList<ProjectsQuotedServiceValue>?> ListServiceValuesAsync(
+        Guid tenantId, Guid quotationId, CancellationToken cancellationToken) => Task.FromResult(ServiceValues);
+
     /// <summary>Lo que valdría el hito de cada fase opcional, por id de fase (tarjeta 670); sin la fase, <c>null</c>.</summary>
     public Dictionary<Guid, ProjectsBillingAmounts> OptionalPhases { get; } = [];
 

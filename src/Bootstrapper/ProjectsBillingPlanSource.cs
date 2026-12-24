@@ -102,6 +102,21 @@ internal sealed partial class ProjectsBillingPlanSource(QuotationsDbContext quot
             .ToList();
     }
 
+    // La cotización entera sin rastreo: su método proyecta el plan con el precio y la regla de IVA congelados. No se escribe.
+    public async Task<IReadOnlyList<ProjectsQuotedServiceValue>?> ListServiceValuesAsync(
+        Guid tenantId, Guid quotationId, CancellationToken cancellationToken)
+    {
+        var id = new QuotationId(quotationId);
+        var quotation = await quotations.Quotations.AsNoTracking()
+            .SingleOrDefaultAsync(
+                candidate => candidate.TenantId == tenantId && candidate.Id == id && candidate.DeletedAt == null, cancellationToken);
+        return quotation?.ProjectServiceValues()?
+            .Select(value => new ProjectsQuotedServiceValue(
+                value.PhaseId, value.InOptionalPhase, value.IsSupport, value.ServiceTypeId, value.Name, value.VariantId, value.IsService,
+                value.TaxPercentage, value.Value))
+            .ToList();
+    }
+
     // Un jsonb que no se puede leer (un nombre de enum desconocido) tumba la consulta entera al materializar: sólo entonces se relee una por
     // una, para omitir la rota. Una falla de base o de conexión y una cancelación no son un dato roto: suben.
     private async Task<IReadOnlyList<Row>> RowsOfAsync(Guid tenantId, QuotationId[] ids, CancellationToken cancellationToken)

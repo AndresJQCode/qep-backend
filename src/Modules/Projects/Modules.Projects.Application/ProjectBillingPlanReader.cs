@@ -71,6 +71,17 @@ public sealed partial class ProjectBillingPlanReader(
         return await plans.ListItemValuesAsync(tenantId, quotationId, cancellationToken) ?? throw NoPlan(project.Id, quotationId);
     }
 
+    /// <summary>Lo cotizado por fase y tipo de servicio (tarjeta 676), sólo de un proyecto con cotización. Como en <see cref="ListItemValuesAsync"/>,
+    /// un plan que falta es un dato roto y lanza.</summary>
+    public async Task<IReadOnlyList<ProjectsQuotedServiceValue>> ListServiceValuesAsync(
+        Guid tenantId, Project project, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        var quotationId = project.QuotationId
+            ?? throw new InvalidOperationException($"The project '{project.Id}' has no quotation to read service values from.");
+        return await plans.ListServiceValuesAsync(tenantId, quotationId, cancellationToken) ?? throw NoPlan(project.Id, quotationId);
+    }
+
     /// <summary>El plan de varios proyectos en una sola consulta de planes y una de moneda (tarjeta 648). Uno en blanco es por lo ejecutado en la
     /// moneda de la empresa. Uno cotizado sin plan, o con uno ilegible, es un dato roto, pero aquí NO lanza: una vista de toda la empresa no se cae por un proyecto.
     /// Queda fuera del resultado y se registra con su id y el de su cotización.

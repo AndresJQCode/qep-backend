@@ -1025,6 +1025,11 @@ public sealed class Quotation
         return ProjectMilestoneAllocation.OptionalPhase(plan, pricing, phaseId, ItemizesVat);
     }
 
+    /// <summary>Lo cotizado por fase y tipo de servicio con la tasa del documento (tarjeta 676), o <c>null</c> sin plan o sin precio. Con
+    /// ello la factura de un hito reparte sus bases. No escribe nada.</summary>
+    public IReadOnlyList<ProjectServiceValue>? ProjectServiceValues() =>
+        ProjectPlan is { } plan && ProjectPricing is { } pricing ? ProjectPlanLines.ServiceValues(plan, pricing, ItemizesVat) : null;
+
     /// <summary>Lo que el cliente ve de la vista: el precio de cada fase y las horas. Sólo en borrador y en
     /// <see cref="ProjectQuotationStage.Pricing"/> o <see cref="ProjectQuotationStage.Ready"/>. Sube la versión.</summary>
     public void SetProjectClientView(ProjectClientViewSettings settings, MemberId updatedBy, DateTimeOffset occurredAt)

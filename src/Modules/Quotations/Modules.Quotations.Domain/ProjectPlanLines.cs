@@ -12,6 +12,19 @@ public sealed record ProjectPlanLine(
     ProductKind Kind,
     SalesUnit SalesUnit);
 
+/// <summary>Un valor cotizado con la fase de la que sale, su tipo de servicio y la tasa de IVA del documento (0 si no lo discrimina),
+/// tal como está: nadie lo suma (tarjeta 676).</summary>
+public sealed record ProjectServiceValue(
+    Guid? PhaseId,
+    bool InOptionalPhase,
+    bool IsSupport,
+    Guid ServiceTypeId,
+    string Name,
+    Guid VariantId,
+    bool IsService,
+    int TaxPercentage,
+    decimal Value);
+
 /// <summary>Un valor del plan con el tipo de servicio que lo factura (<c>null</c> si no se resuelve) y la fase de la que sale
 /// (<c>null</c> en un ítem suelto y en el soporte).</summary>
 internal sealed record ProjectValuedEntry(
@@ -49,6 +62,27 @@ public static class ProjectPlanLines
         }
 
         return lines;
+    }
+
+    /// <summary>Lo cotizado de todo el plan, también de las fases opcionales que no se aceptaron (su hito puede agregarse después, tarjeta
+    /// 670): una entrada por ítem y el soporte con precio. Lo que no tiene tipo de servicio o vale 0 no factura nada y no sale.</summary>
+    public static IReadOnlyList<ProjectServiceValue> ServiceValues(ProjectPlan plan, ProjectPricing pricing, bool itemizesVat)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        var everyPhase = plan.Scope.Phases.Select(phase => phase.Id).ToHashSet();
+        return Entries(plan, pricing, everyPhase)
+            .Where(entry => entry.Type is not null && entry.Value != 0m)
+            .Select(entry => new ProjectServiceValue(
+                entry.PhaseId,
+                entry.InOptionalPhase,
+                entry.IsSupport,
+                entry.Type!.Id,
+                entry.Type.Name,
+                entry.Type.VariantId,
+                entry.Type.Kind == ProductKind.Service,
+                itemizesVat ? entry.Type.TaxPercentage : 0,
+                entry.Value))
+            .ToList();
     }
 
     /// <summary>
