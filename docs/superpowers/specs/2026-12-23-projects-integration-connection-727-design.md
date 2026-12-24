@@ -80,8 +80,15 @@ internal static async Task StartWithCleanPoolAsync(this PostgreSqlContainer cont
 Al volver `StartAsync` el puerto ya es de este contenedor, así que lo que quede en el pool con esa cadena es de uno anterior. `ClearPool` cierra las
 ociosas y marca las prestadas para que no vuelvan. La cadena es la misma que las factorías le pasan al host.
 
-Lo usan `MigratedPostgres.StartAsync` (como su `start`) y los arneses que levantan un contenedor propio por prueba. `MigratedPostgres.StartAsync` recibe
-un parámetro opcional `Func<PostgreSqlBuilder, PostgreSqlBuilder>? configure = null`, para que la prueba fije el puerto repetido.
+Lo usa **todo contenedor de Postgres de `tests/`**, sin excepciones: `MigratedPostgres.StartAsync` (como su `start`) y la semilla con la que
+construye la imagen, los contenedores por prueba, los propios de una clase y los servidores compartidos por proceso, incluidos los de
+`Bootstrapper.UnitTests`. El defecto es de cualquier par de contenedores del mismo proceso con la misma cadena salvo el puerto, y un compartido
+puede quedar en el puerto de uno anterior. `IntegrationTestPostgresStartupTests` (ArchitectureTests) recorre los `.cs` de `tests/` y falla si un
+contenedor de Postgres se arranca sin el apoyo; el único sitio permitido es el apoyo.
+
+`MigratedPostgres.StartAsync` recibe dos parámetros opcionales: `Func<PostgreSqlBuilder, PostgreSqlBuilder>? configure`, para que la prueba fije el
+puerto repetido, y `ImageCache? cache`, la imagen de la que arranca (lo que antes eran campos estáticos). La prueba de la migración rota pasa una
+propia: construye de verdad, falla y el fallo no queda guardado para las demás pruebas del proceso.
 
 ### Alternativas descartadas
 
@@ -94,7 +101,7 @@ un parámetro opcional `Func<PostgreSqlBuilder, PostgreSqlBuilder>? configure = 
 
 Decisión tomada: se corrige la causa soltando el pool, sin reintento; alternativa: reintentar el arranque del host ante el corte; se deshace con: revertir el commit de `PostgresContainerStartup.cs` y sus usos.
 Decisión tomada: el arreglo cubre todos los arneses con contenedor por prueba, no sólo Proyectos, porque las 7 rojas del 2026-12-22 son la misma falla en otros seis módulos; alternativa: sólo `MigratedPostgres`, que deja fuera a Buyers y a las bases vacías; se deshace con: devolver `container.StartAsync` en esos arneses.
-Decisión tomada: los servidores compartidos por proceso no cambian, porque no reciclan contenedor en cada prueba; alternativa: pasarlos también por el apoyo; se deshace con: usar `StartWithCleanPoolAsync` en ellos.
+Decisión tomada: los servidores compartidos, los contenedores de clase y la semilla de la imagen también pasan por el apoyo (cambiada en la revisión), porque el puerto repetido no depende de cada cuánto se cambie de contenedor; alternativa: sólo los de una prueba; se deshace con: devolver `StartAsync` en ellos y exceptuarlos en la guarda.
 
 ## Código a imitar
 
@@ -102,6 +109,7 @@ Decisión tomada: los servidores compartidos por proceso no cambian, porque no r
 - `tests/Bootstrapper/Bootstrapper.UnitTests/PostgresTestServer.cs`, `TestDatabase.DisposeAsync`: `ClearPool` con una conexión de la misma cadena.
 - `tests/Modules/Loans/Modules.Loans.IntegrationTests/MigratedDatabaseTests.cs`: dónde y cómo se prueba el apoyo con un Postgres real.
 - `tests/Directory.Build.props`: el enlace de un archivo de `Shared` a todo `*.IntegrationTests`, con su comentario.
+- `tests/ArchitectureTests/ArchitectureTests/IntegrationTestSeedPinTests.cs`: la guarda que recorre los `.cs` de `tests/`.
 
 ## Reglas del repo que aplican
 
@@ -118,45 +126,65 @@ Nuevos:
 
 - `tests/Shared/PostgresContainerStartup.cs`
 - `tests/Modules/Loans/Modules.Loans.IntegrationTests/RecycledPortTests.cs`
+- `tests/ArchitectureTests/ArchitectureTests/IntegrationTestPostgresStartupTests.cs`: la guarda.
 
 Modificados:
 
-- `tests/Directory.Build.props`: enlaza el archivo nuevo.
-- `tests/Shared/MigratedPostgres.cs`: `start` y el parámetro `configure`.
-- Bajo `tests/Modules/`, el `StartAsync` del contenedor propio en:
+- `tests/Directory.Build.props` y `tests/Bootstrapper/Bootstrapper.UnitTests/Bootstrapper.UnitTests.csproj`: enlazan el apoyo.
+- `tests/Shared/MigratedPostgres.cs`: `start`, la semilla, `configure` e `ImageCache`.
+- `tests/Modules/Loans/Modules.Loans.IntegrationTests/LoansApiHarness.cs`: `StartDatabaseAsync(configure)` y `MigrateAsync`.
+- Bajo `tests/Bootstrapper/Bootstrapper.UnitTests/`: `PostgresTestServer.cs`, `StartupLockTests.cs` y `Valkey/QueueDoorbellInterceptorTests.cs`.
+- Bajo `tests/Modules/`, el arranque del contenedor en:
+  - `Automations/Modules.Automations.IntegrationTests/AutomationsApiHarness.cs`
   - `Buyers/Modules.Buyers.IntegrationTests/BuyersApiHarness.cs`
+  - `Catalog/Modules.Catalog.IntegrationTests/CatalogTestDatabase.cs`
   - `Companies/Modules.Companies.IntegrationTests/CompaniesSeedTests.cs`
+  - `Coordinadora/Modules.Coordinadora.IntegrationTests/CoordinadoraApiHarness.cs`
+  - `Customers/Modules.Customers.IntegrationTests/CustomersApiHarness.cs`
   - `Geography/Modules.Geography.IntegrationTests/GeographyApiHarness.cs`
   - `Identity/Modules.Identity.IntegrationTests/PasswordAuthApiHarness.cs`
+  - `Integrations/Modules.Integrations.IntegrationTests/IntegrationsApiHarness.cs`
+  - `Invoicing/Modules.Invoicing.IntegrationTests/InvoicingApiHarness.cs`
+  - `Messaging/Modules.Messaging.IntegrationTests/MessagingApiHarness.cs`
+  - `Pipeline/Modules.Pipeline.IntegrationTests/PipelineApiHarness.cs`
   - `Purchases/Modules.Purchases.IntegrationTests/ProductSuppliersMigrationTests.cs`
   - `Purchases/Modules.Purchases.IntegrationTests/SupplierProductsMigrationTests.cs`
+  - `Quotations/Modules.Quotations.IntegrationTests/QuotationsApiHarness.cs`
+  - `Scheduling/Modules.Scheduling.IntegrationTests/SchedulingDatabase.cs`
   - `ServiceContracts/Modules.ServiceContracts.IntegrationTests/ServiceContractsApiHarness.cs`
+  - `Shopify/Modules.Shopify.IntegrationTests/ShopifyApiHarness.cs`
+  - `Siigo/Modules.Siigo.IntegrationTests/SiigoApiHarness.cs`
   - `Storage/Modules.Storage.IntegrationTests/PaymentProofStorageHarness.cs`
   - `Support/Modules.Support.IntegrationTests/SupportApiHarness.cs`
   - `Tenancy/Modules.Tenancy.IntegrationTests/ReadinessApiTests.cs`
+  - `Tenancy/Modules.Tenancy.IntegrationTests/TenancyTestDatabase.cs`
   - `Wms/Modules.Wms.IntegrationTests/WmsApiHarness.cs`
-- `.claude/rules/pruebas-y-entorno-local.md`: la causa, el síntoma y la regla de arrancar con `StartWithCleanPoolAsync`.
+- `.claude/rules/pruebas-y-entorno-local.md`: la causa, el síntoma, la regla y el nombre de la guarda.
 
 ## Pasos
 
-1. **Un puerto repetido no rompe el arranque del host.** Prueba primero, en `RecycledPortTests`: levanta una base con `MigratedPostgres.StartAsync`,
-   arranca un host, guarda el puerto y suelta los dos; levanta otra en ese mismo puerto (`configure: b => b.WithPortBinding(port, 5432)`) y arranca un
-   host nuevo, que debe responder 200. Para el RED se agrega sólo el parámetro `configure`, sin soltar el pool: falla con el 10053 en
-   `GetAppliedMigrationsAsync`. GREEN: `PostgresContainerStartup` y su uso en `MigratedPostgres`.
-2. **Una migración rota falla al instante, sin reintento.** Prueba primero, en `RecycledPortTests`: sobre una base vacía crea `tenancy.tenants` a mano,
-   arranca la factoría y afirma que sale `PostgresException` con `SqlState` 42P07 y que el host se armó **una** sola vez. Es una prueba de guarda: nace
-   en verde, porque hoy no hay reintento. Para demostrar que protege, se envuelve por un momento el arranque en un reintento, se ve fallar el conteo y
-   se quita; las dos salidas van en el reporte. El host se cuenta desde la configuración de la factoría (`configureServices` en Loans).
-3. **Las bases vacías también arrancan con el pool limpio.** Prueba primero, en `RecycledPortTests`: el caso del paso 1 con dos contenedores de
-   `MigratedPostgres.BaseImage` en el mismo puerto y una consulta con pool en cada uno. RED: con `container.StartAsync`, falla con el 10053. GREEN: con
-   `StartWithCleanPoolAsync`. Después se cambian los once arneses de la lista y se corre, filtrada, una prueba de cada uno.
-4. **La regla queda escrita** en `.claude/rules/pruebas-y-entorno-local.md`, en un commit `docs:` aparte. No lleva prueba.
-5. **Verificación de la sesión, no del implementador:** `Modules.Projects.IntegrationTests` completo, tres veces seguidas con Kiri. Tres verdes no
+1. **Un puerto repetido no rompe el arranque del host.** Prueba primero, en `RecycledPortTests`: levanta una base con
+   `LoansApiHarness.StartDatabaseAsync`, arranca un host, guarda el puerto y suelta los dos; levanta otra en ese mismo puerto y arranca un host
+   nuevo, que debe responder 200. RED sin soltar el pool: el 10053 en `GetAppliedMigrationsAsync`. GREEN: `PostgresContainerStartup` y su uso en
+   `MigratedPostgres`.
+2. **Una migración rota falla al instante, sin reintento.** La prueba entra por `MigratedPostgres.StartAsync` con una `ImageCache` propia y la
+   migración del harness (`LoansApiHarness.MigrateAsync`) sobre una base que ya trae `tenancy.tenants`: sale `PostgresException` 42P07 tras **una**
+   invocación y **un** host, y una segunda llamada recibe la misma causa sin volver a migrar. Nace en verde; se demuestra que protege con una
+   mutación (reintento en la construcción de la imagen) que se deshace.
+3. **Las bases vacías también arrancan con el pool limpio.** El caso del paso 1 con dos contenedores de `MigratedPostgres.BaseImage` en el mismo
+   puerto y una consulta con pool en cada uno.
+4. **Ningún contenedor de Postgres se arranca sin el apoyo.** La guarda, en rojo antes de cambiar los arranques que faltan, y en verde después; se
+   corre además una prueba filtrada de cada arnés cambiado.
+5. **La regla queda escrita** en `.claude/rules/pruebas-y-entorno-local.md`. No lleva prueba.
+6. **Verificación de la sesión, no del implementador:** `Modules.Projects.IntegrationTests` completo, tres veces seguidas con Kiri. Tres verdes no
    demuestran por sí solas el arreglo, porque la falla es rara; lo demuestran las pruebas de los pasos 1 y 3, que fuerzan el puerto repetido.
+
+El puerto fijo puede tomarlo otro contenedor entre los dos arranques: las pruebas de los pasos 1 y 3 repiten la preparación entera, hasta tres
+veces, sólo ante el `port is already allocated` de Docker, y van en una colección sin paralelismo.
 
 ## Atajos prohibidos
 
-- Reintentar la prueba, el host o la migración; `[Fact(Skip)]`; atrapar `NpgsqlException` o `SocketException`.
+- Reintentar la prueba, el host o la migración (salvo repetir la preparación ante un puerto ya ocupado, ver `Pasos`); `[Fact(Skip)]`; atrapar `NpgsqlException` o `SocketException`.
 - Apagar el pool en las pruebas, o bajar `MaxParallelThreads` para que la falla sea menos frecuente.
 - Subir esperas, o agregar un `Task.Delay` tras arrancar el contenedor.
 - Tocar `src/` (`StartupLock`, los inicializadores o las cadenas de producción): en producción un puerto no cambia de base.
