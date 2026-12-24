@@ -152,10 +152,14 @@ internal sealed class FakeUnitOfWork(EventLog log) : IInvoicingUnitOfWork
 
     public List<Guid> LockedCharges { get; } = [];
 
+    /// <summary>Lo que otro alcanzó a dejar guardado cuando se concede el candado del Cobro.</summary>
+    public Action? OnChargeLock { get; set; }
+
     public Task LockProjectChargeAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken)
     {
         LockedCharges.Add(chargeId);
         log.Events.Add("lock");
+        OnChargeLock?.Invoke();
         return Task.CompletedTask;
     }
 

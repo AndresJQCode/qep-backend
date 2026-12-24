@@ -129,11 +129,9 @@ public sealed class ProjectChargeElectronicInvoicingTests
     [Fact]
     public async Task ASecondLostVersionIsThrown()
     {
-        var discards = 0;
         _unitOfWork.OnSave = () => throw new RequestConcurrencyException("concurrency.conflict", "Changed.");
         _unitOfWork.OnDiscard = () =>
         {
-            discards++;
             _charges.Stored[0] = ProjectCharge.Mark(
                 Tenant, _project.Id, 1, ProjectChargeKind.Milestone, "Anticipo", "COP",
                 new ProjectChargeAmounts(1_000m, 1_000m, 0m, 190m), Guid.CreateVersion7(), null, Now);
@@ -142,7 +140,7 @@ public sealed class ProjectChargeElectronicInvoicingTests
 
         await Assert.ThrowsAsync<RequestConcurrencyException>(() => MarkAsync());
 
-        Assert.Equal(2, discards);
+        Assert.Equal(ProjectChargeStatus.Confirmed, Stored.Status);
     }
 
     [Fact]

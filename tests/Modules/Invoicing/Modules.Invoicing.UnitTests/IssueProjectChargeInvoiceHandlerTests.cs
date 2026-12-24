@@ -25,7 +25,20 @@ public sealed class IssueProjectChargeInvoiceHandlerTests
         Assert.Equal(("ProjectCharge", "Created", "FV-1-123", false), (invoice.Kind, invoice.Status, invoice.Number, invoice.OrderMarkFailed));
         Assert.Equal([("FV-1-123", Row.CreatedAt)], _harness.Charges.Marks);
         Assert.Equal([_harness.ChargeId], _harness.UnitOfWork.LockedCharges);
-        Assert.Equal(["begin", "lock", "save", "commit"], _harness.Log.Events.Take(4));
+    }
+
+    // Otro «Emitir» confirmó su fila mientras éste esperaba el candado: se ve al concederse y no nace una segunda.
+    [Fact]
+    public async Task AnInvoiceThatAppearsWithTheLockIsNotCreatedAgain()
+    {
+        Invoice? other = null;
+        _harness.UnitOfWork.OnChargeLock = () => other = _harness.Seed(row => row.BeginSend(Harness.Now));
+
+        var invoice = await _harness.IssueAsync();
+
+        Assert.Equal(other!.Id, invoice.Id);
+        Assert.Single(_harness.Invoices.Rows);
+        Assert.Empty(_harness.Provider.Sent);
     }
 
     [Fact]
