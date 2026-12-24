@@ -132,6 +132,29 @@ public sealed class ClientPurchaseOrderPersistenceTests
         Assert.Equal(2, (await ReadAsync(factory, project.Id)).Count);
     }
 
+    [Fact]
+    public async Task TheFileOfAVoidedOrderIsStillNamed()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
+        var live = New(project.Id, Data("OC-1"));
+        var voided = New(project.Id, Data("OC-2"));
+        voided.Void("Error", [], DateTimeOffset.UtcNow);
+        await SaveAsync(factory, live, voided);
+        var unnamed = Guid.CreateVersion7();
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var named = await scope.ServiceProvider.GetRequiredService<IClientPurchaseOrderRepository>()
+            .FindNamedFilesAsync(Tenant, [live.FileId, voided.FileId, unnamed], Ct);
+        var ofAnotherTenant = await scope.ServiceProvider.GetRequiredService<IClientPurchaseOrderRepository>()
+            .FindNamedFilesAsync(Guid.CreateVersion7(), [live.FileId], Ct);
+
+        Assert.Equal(new[] { live.FileId, voided.FileId }.Order(), named.Order());
+        Assert.Empty(ofAnotherTenant);
+    }
+
     private sealed class SystemTester : IExecutionContext
     {
         public Guid SubjectId { get; } = Guid.CreateVersion7();

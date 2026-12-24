@@ -112,6 +112,9 @@ public static class StorageInfrastructureExtensions
         // ILeaveAttachmentReferences lo registra Bootstrapper (Storage no conoce a Payroll).
         services.AddScoped<LeaveAttachmentSweep>();
         services.AddScoped<IUnreferencedFileSweep>(provider => provider.GetRequiredService<LeaveAttachmentSweep>());
+        // IClientPurchaseOrderFileReferences lo registra Bootstrapper (Storage no conoce a Proyectos).
+        services.AddScoped<ClientPurchaseOrderFileSweep>();
+        services.AddScoped<IUnreferencedFileSweep>(provider => provider.GetRequiredService<ClientPurchaseOrderFileSweep>());
         services.AddHostedService<UnreferencedFileSweepWorker>();
         // Spec 2026-09-16, D12: la reconciliación de payment-proofs/, en modo solo-registrar hasta
         // que alguien apague Storage:PaymentProofOrphanCleanup:DryRun.
