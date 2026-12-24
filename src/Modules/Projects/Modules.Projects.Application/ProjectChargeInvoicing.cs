@@ -103,6 +103,13 @@ public sealed class ProjectChargeInvoicing(
 
         var quoted = await planReader.ListServiceValuesAsync(tenantId, project, cancellationToken);
         var (values, others) = QuotedFor(charge, plan, quoted, amounts);
+        // Con el desglose congelado (tarjeta 731) cada tasa sale de los tipos de su tasa: los de la fase y, si no la tiene, los del alcance, que
+        // son los que trae Others.
+        if (charge.TaxedBases is { } taxedBases)
+        {
+            return ProjectInvoiceLines.OfTaxedBases(ServicesOf([.. values, .. others]), taxedBases, amounts);
+        }
+
         var lines = LinesOf(values, amounts);
         // Lo que pasó del valor de su fase salió de la mezcla de lo demás: si el IVA del cobro no sale de las tasas de la fase, entran las otras.
         return others.Count == 0 || lines.Sum(line => line.TaxAmount) == amounts.TaxAmount
@@ -112,10 +119,11 @@ public sealed class ProjectChargeInvoicing(
 
     private static IReadOnlyList<ProjectInvoiceLine> LinesOf(
         IEnumerable<ProjectsQuotedServiceValue> values, ProjectChargeAmounts amounts) =>
-        ProjectInvoiceLines.OfAmounts(
-            [.. values.Select(value => new ProjectInvoiceService(
-                value.ServiceTypeId, value.Name, value.VariantId, value.IsService, value.TaxPercentage, value.Value))],
-            amounts);
+        ProjectInvoiceLines.OfAmounts(ServicesOf(values), amounts);
+
+    private static List<ProjectInvoiceService> ServicesOf(IEnumerable<ProjectsQuotedServiceValue> values) =>
+        [.. values.Select(value => new ProjectInvoiceService(
+            value.ServiceTypeId, value.Name, value.VariantId, value.IsService, value.TaxPercentage, value.Value))];
 
     // Soporte: su tipo. La entrega de una fase acordada por monto (también la agregada después): los de la fase, y aparte (Others) los del
     // alcance con las tasas gravadas que a la fase le faltan. Cualquier otro hito, también el de entrega por porcentaje: todo el alcance no
