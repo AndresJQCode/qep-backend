@@ -230,3 +230,9 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   tarjeta 676): la lista completa y en orden, y `CanInvoice` es «está vacía». Una exigencia nueva entra ahí, no en el handler de Facturación. **Las líneas
   de la factura salen de `ProjectInvoiceLines`**, desde los montos del cobro (nunca sumando sus líneas, que van sin el anticipo descontado): una por tipo
   de servicio, IVA como lo calcula el proveedor desde la base, y si no da el del cobro la línea gravada mayor se parte; lo que aun así no cuadra no se tapa.
+- **La base de cada tasa gravada de un hito se congela al aprobar y no se rellena** (tarjeta 731, `ProjectCharge.TaxedBases`, columna `taxed_bases`):
+  con ella las líneas de la factura salen de `ProjectInvoiceLines.OfTaxedBases` y cuadran con cualquier número de tasas. Un cobro sin desglose
+  (`null`: aprobación anterior, soporte, fuera de alcance, horas o hito agregado) sigue por `OfAmounts`, y con tres tasas o más queda
+  `totals_mismatch` a la vista. No se reconstruye desde las líneas actuales.
+- **Los totales de cobros por moneda salen de `ProjectChargeTotals.ByCurrency`** (tarjeta 731), que usan el plan de cobro y la rentabilidad: un monto
+  de otra moneda no se suma ni se convierte.

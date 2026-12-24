@@ -68,6 +68,9 @@ proveedor concreto (cuerpo de la factura, retenciones, redondeo, cliente, ciudad
 - **La disponibilidad y la vista previa de un cobro pasan por `ProjectChargeInvoiceReader`,** el único camino: junta **toda** la lista (no se detiene en
   el primer problema ni lanza 422) y compara la factura armada con el total del cobro **sin tolerancia** (`totals_mismatch`). Un cobro que no está
   `Confirmed` da un solo código. Consultar no escribe ni en el proveedor ni en QEP: `PrepareProjectChargeAsync` arma en modo `ReadOnly`.
+- **El cobro se lee una sola vez y esa instantánea (`InvoicingProjectCharge`) viaja hasta el proveedor** (tarjeta 731): el adaptador del proveedor no
+  vuelve a leer el cobro, así que una anulación en medio no deja la factura mezclada. Quien emite después de leer (la 677) usa la sobrecarga
+  `ReadAsync(tenantId, charge, ct)` con la instantánea que ya tiene. Un dato nuevo del cobro que el proveedor necesite entra en la instantánea.
 - **`invoicing` y `projects` exigen `orders`** (`TenantModuleKeys`), así que una empresa con Proyectos puede prender `invoicing`; la dependencia no se
   toca. Las rutas de la factura de un cobro son de Invoicing aunque cuelguen de `/projects`, con la política
   `InvoicingPolicies.ProjectChargeInvoice`, que exige los dos permisos.

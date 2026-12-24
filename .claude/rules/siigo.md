@@ -6,7 +6,7 @@ paths:
   - "src/Bootstrapper/SiigoInvoicingGateway.cs"
   - "src/Bootstrapper/SiigoOrderSource.cs"
   - "src/Bootstrapper/SiigoBilledPartyReader.cs"
-  - "src/Bootstrapper/SiigoProjectChargeSource.cs"
+  - "src/Bootstrapper/SiigoProjectChargeInput.cs"
   - "src/Bootstrapper/SiigoGeographyLookup.cs"
   - "src/Bootstrapper/SiigoForeignCityInbox.cs"
 ---

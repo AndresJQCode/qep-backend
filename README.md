@@ -7856,7 +7856,8 @@ lo ejecutado»), `currency`, `cutDay` (1 a 28, el de la cotización; `null` sign
 próximo corte desde hoy, en la zona de la empresa: hoy mismo si hoy es el día de corte; un día que el mes no tiene, como el 30 de febrero, cae en el último), `milestones[]` (`id`, `name`, `trigger`, `phaseId`, `date`, `percent`, `base`,
 `taxableBase`, `exemptBase`, `taxAmount`, `total`, `chargeId`), `support` (`null` sin soporte con precio), `charges[]` (todos los cobros, también
 los anulados, del más nuevo al más viejo; ver [Marcar y anular cobros](#marcar-y-anular-cobros-tarjeta-633)), `totals` (`agreed`, `charged`,
-`paid`, `pending`; `agreed` es `null` en `Executed`), `allowedActions[]` (lo que se puede hacer con lo que nadie ha tocado) y `version` (la de los
+`paid`, `pending`, `otherCurrencies[] { currency, charged, paid }`; `agreed` es `null` en `Executed`; `charged` y `paid` son sólo de la moneda del plan, ver
+[Totales](#marcar-y-anular-cobros-tarjeta-633)), `allowedActions[]` (lo que se puede hacer con lo que nadie ha tocado) y `version` (la de los
 ajustes de cobro: 0 mientras el proyecto no tiene fila, y desde la tarjeta 645 sube cada vez que se guarda su equipo; ver
 [Equipo con rol y tarifa](#equipo-con-rol-y-tarifa-tarjeta-645)). Desde la tarjeta 655 trae además `advance` (ver
 [Descuento del anticipo](#descuento-del-anticipo-tarjeta-655)). `percent` es `null` en un hito acordado por monto, también el de una fase opcional aceptada.
@@ -8100,7 +8101,9 @@ la versión del proyecto.
 `Electronic` se declara para que la rebanada de la factura electrónica no tenga que migrar el enum.
 
 **Totales.** La regla es la de la 633: `totals.paid` suma la base de los `Paid` y `totals.charged`, la de `Confirmed`, `Invoiced` y `Paid`; facturar no
-mueve ningún total y pagar mueve sólo `paid`. No hay un total «facturado sin pagar», que el contrato no trae.
+mueve ningún total y pagar mueve sólo `paid`. No hay un total «facturado sin pagar», que el contrato no trae. Desde la tarjeta 731 `charged` y
+`paid` son sólo de la moneda del plan (`currency`); lo de cualquier otra (una empresa que cambió de moneda) va aparte en `totals.otherCurrencies`,
+`{ currency, charged, paid }` por código de moneda, sin convertir. La lista viaja siempre y lo normal es que esté vacía.
 
 **Auditoría** (`IProjectsAuditPublisher`, recurso `charge`, en el mismo `SaveChanges`): `projects.charge.invoice_set`,
 `projects.charge.invoice_removed`, `projects.charge.payment_set` y `projects.charge.payment_removed`. Sólo nombres de campos: nunca el número, las
