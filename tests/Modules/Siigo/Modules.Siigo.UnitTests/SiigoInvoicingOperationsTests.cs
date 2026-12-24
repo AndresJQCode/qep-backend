@@ -82,7 +82,7 @@ public sealed class SiigoInvoicingOperationsTests
         var harness = new Harness { Input = unlinkedForeignCity ? abroad : Order() };
 
         var result = await harness.Operations.PrepareProjectChargeAsync(
-            TenantId, ConnectionId, Guid.CreateVersion7(), harness.Input.OrderId, CancellationToken.None);
+            TenantId, ConnectionId, harness.Input, CancellationToken.None);
 
         if (unlinkedForeignCity)
         {
@@ -464,7 +464,7 @@ public sealed class SiigoInvoicingOperationsTests
 
         public SiigoInvoicingOperations Operations =>
             new(
-                new FakeOrders(Input), new FakeProjectCharges(Input), new FakeSettings(Settings), Connections, Api, Inbox,
+                new FakeOrders(Input), new FakeSettings(Settings), Connections, Api, Inbox,
                 NullLogger<SiigoInvoicingOperations>.Instance);
 
         public Task<SiigoPreparation> Prepare(SiigoPreparationMode mode) =>
@@ -492,12 +492,6 @@ public sealed class SiigoInvoicingOperationsTests
         public Task<IReadOnlyDictionary<Guid, SiigoOrderLabel>> ListLabelsAsync(
             Guid tenantId, IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
-    }
-
-    private sealed class FakeProjectCharges(SiigoInvoiceInput input) : ISiigoProjectChargeSource
-    {
-        public Task<SiigoInvoiceInput> GetAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken) =>
-            Task.FromResult(input);
     }
 
     private sealed class FakeSettings(SiigoSettings? settings) : ISiigoSettingsRepository

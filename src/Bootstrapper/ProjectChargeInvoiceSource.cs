@@ -11,9 +11,9 @@ internal sealed record ProjectChargeInvoiceData(ProjectChargeInvoicingFacts Fact
 }
 
 /// <summary>
-/// Junta Proyectos (el cobro, sus líneas y lo que lo frena) y Cotizaciones (a quién se le factura y sus retenciones) para los dos adaptadores
-/// que facturan un cobro: el de Facturación electrónica y el de Siigo (spec 2026-12-23, tarjeta 676). Vive acá porque ningún módulo de negocio
-/// referencia a otro.
+/// Junta Proyectos (el cobro, sus líneas y lo que lo frena) y Cotizaciones (a quién se le factura y sus retenciones) para el adaptador de
+/// Facturación electrónica (<see cref="InvoicingProjectCharges"/>), que se lo entrega al proveedor ya leído (spec 2026-12-23, tarjetas 676 y
+/// 731). Vive acá porque ningún módulo de negocio referencia a otro.
 /// </summary>
 internal sealed class ProjectChargeInvoiceSource(IProjectChargeInvoicing projects, IExternalProjectInvoicing quotations)
 {

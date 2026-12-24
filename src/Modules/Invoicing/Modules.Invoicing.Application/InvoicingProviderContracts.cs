@@ -109,7 +109,7 @@ public sealed record PreparedInvoiceDetail(
 }
 
 /// <summary>Prepara la factura de un cobro de proyecto con la conexión indicada, sólo para mostrarla (spec 2026-12-23, tarjeta 676).</summary>
-public sealed record ProjectChargePreparationRequest(Guid TenantId, Guid ConnectionId, Guid ProjectId, Guid ProjectChargeId);
+public sealed record ProjectChargePreparationRequest(Guid TenantId, Guid ConnectionId, InvoicingProjectCharge Charge);
 
 /// <summary>Una factura armada: su tipo, el cuerpo exacto que el proveedor mandará y lo que suman sus pagos (el neto). El cuerpo es opaco
 /// para Invoicing y lleva datos del cliente: se guarda en <c>request_json</c> y nunca sale de la capa de aplicación.</summary>

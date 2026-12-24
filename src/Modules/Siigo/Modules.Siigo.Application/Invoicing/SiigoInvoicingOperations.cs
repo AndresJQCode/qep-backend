@@ -126,7 +126,6 @@ public abstract record SiigoLookupResult
 /// </summary>
 public sealed class SiigoInvoicingOperations(
     ISiigoOrderSource orders,
-    ISiigoProjectChargeSource projectCharges,
     ISiigoSettingsRepository settingsRepository,
     ISiigoConnectionDirectory connections,
     ISiigoApi api,
@@ -157,13 +156,11 @@ public sealed class SiigoInvoicingOperations(
     }
 
     /// <summary>La factura de un cobro de proyecto, armada sólo para mostrarla (<see cref="SiigoPreparationMode.ReadOnly"/>): ni llama a
-    /// Siigo ni escribe. No mira las credenciales: eso lo pregunta quien la pide, para mostrar el armado aunque la conexión esté pausada.</summary>
-    public async Task<SiigoPreparation> PrepareProjectChargeAsync(
-        Guid tenantId, Guid connectionId, Guid projectId, Guid chargeId, CancellationToken cancellationToken)
-    {
-        var input = await projectCharges.GetAsync(tenantId, projectId, chargeId, cancellationToken);
-        return await PrepareAsync(tenantId, connectionId, input, [], SiigoPreparationMode.ReadOnly, cancellationToken);
-    }
+    /// Siigo ni escribe. No mira las credenciales: eso lo pregunta quien la pide, para mostrar el armado aunque la conexión esté pausada. El
+    /// cobro llega ya leído (tarjeta 731).</summary>
+    public Task<SiigoPreparation> PrepareProjectChargeAsync(
+        Guid tenantId, Guid connectionId, SiigoInvoiceInput input, CancellationToken cancellationToken) =>
+        PrepareAsync(tenantId, connectionId, input, [], SiigoPreparationMode.ReadOnly, cancellationToken);
 
     /// <summary>La misma preparación con el pedido ya leído, para quien lo tiene en la mano (la vista previa).</summary>
     public async Task<SiigoPreparation> PrepareAsync(

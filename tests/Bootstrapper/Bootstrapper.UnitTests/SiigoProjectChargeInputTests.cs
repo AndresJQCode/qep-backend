@@ -1,4 +1,5 @@
 using Modules.Customers.Application;
+using Modules.Invoicing.Application;
 using Modules.Projects.Application;
 using Modules.Projects.Domain;
 using Modules.Quotations.Application;
@@ -10,7 +11,7 @@ namespace Bootstrapper.UnitTests;
 
 /// <summary>El cobro de un proyecto como lo arma Siigo (spec 2026-12-23, tarjeta 676). Projects y Quotations son dobles de sus contratos; la
 /// ciudad y el teléfono salen del mismo lector que los de un pedido.</summary>
-public sealed class SiigoProjectChargeSourceTests
+public sealed class SiigoProjectChargeInputTests
 {
     private static readonly Guid TenantId = Guid.CreateVersion7();
     private static readonly Guid ProjectId = Guid.CreateVersion7();
@@ -26,7 +27,37 @@ public sealed class SiigoProjectChargeSourceTests
     [Fact]
     public async Task TheChargeBecomesTheInputOfTheBuilder()
     {
-        var facts = new ProjectChargeInvoicingFacts(
+        var (charges, chargeInput) = Adapters(new FakeProjects(Mesa16()), new FakeQuotations(External()));
+        var charge = await charges.GetAsync(TenantId, ProjectId, ChargeId, TestContext.Current.CancellationToken);
+
+        var input = await chargeInput.OfAsync(charge, TestContext.Current.CancellationToken);
+
+        AssertTheInput(input);
+    }
+
+    // Tarjeta 731: el cobro se lee una sola vez; anularlo después no cambia lo que se arma.
+    [Fact]
+    public async Task AChargeVoidedInTheMiddleIsPreparedAsItWasRead()
+    {
+        var voided = Mesa16() with { Lines = [], CanBePrepared = false, IsConfirmed = false, Blockers = ["projects.charge.voided"] };
+        var projects = new FakeProjects(Mesa16(), voided);
+        var quotations = new FakeQuotations(External());
+        var (charges, chargeInput) = Adapters(projects, quotations);
+        var charge = await charges.GetAsync(TenantId, ProjectId, ChargeId, TestContext.Current.CancellationToken);
+
+        var input = await chargeInput.OfAsync(charge, TestContext.Current.CancellationToken);
+
+        AssertTheInput(input);
+        Assert.Equal((1, 1), (projects.Reads, quotations.Reads));
+    }
+
+    private static (InvoicingProjectCharges Charges, SiigoProjectChargeInput Input) Adapters(
+        FakeProjects projects, FakeQuotations quotations) =>
+        (new InvoicingProjectCharges(new ProjectChargeInvoiceSource(projects, quotations)),
+            new SiigoProjectChargeInput(new SiigoBilledPartyReader(new FakeGeography(), new FakeSplitter())));
+
+    private static ProjectChargeInvoicingFacts Mesa16() =>
+        new(
             ProjectId, ChargeId, 3, Guid.CreateVersion7(), null, CompanyId, "COP", Today,
             new ProjectChargeAmounts(1_760_000m, 146_666.67m, 1_613_333.33m, 27_866.67m),
             [
@@ -41,18 +72,17 @@ public sealed class SiigoProjectChargeSourceTests
             "Walter Trabajador",
             "Horas trabajadas",
             "Cobro 12. Horas trabajadas. Proyecto Portal.");
-        var external = new ExternalProjectInvoicing(
+
+    private static ExternalProjectInvoicing External() =>
+        new(
             new ExternalInvoicingParty(
                 false, PartyPersonType.Juridica, PartyIdentificationType.Nit, "900.123.456-7", "Verde Esencial S.A.S.", "Calle 10", CityId,
                 null, "CO", "compras@verde.co", "3109352187"),
             [],
             [new ExternalInvoicingWithholding(Rate, "ReteFuente", "Retefuente", 193_600m, 11m)]);
-        var source = new SiigoProjectChargeSource(
-            new ProjectChargeInvoiceSource(new FakeProjects(facts), new FakeQuotations(external)),
-            new SiigoBilledPartyReader(new FakeGeography(), new FakeSplitter()));
 
-        var input = await source.GetAsync(TenantId, ProjectId, ChargeId, TestContext.Current.CancellationToken);
-
+    private static void AssertTheInput(SiigoInvoiceInput input)
+    {
         Assert.Equal(
             [
                 new SiigoInvoiceLineInput(Variant, "Horas trabajadas (Desarrollo)", 1m, 146_666.67m, 0m, 19, 27_866.67m),
@@ -78,16 +108,23 @@ public sealed class SiigoProjectChargeSourceTests
     private static ProjectInvoiceLine Line(string type, Guid variant, int tax, decimal @base, decimal taxAmount) =>
         new(new ProjectInvoiceService(Guid.CreateVersion7(), type, variant, true, tax, @base), @base, taxAmount);
 
-    private sealed class FakeProjects(ProjectChargeInvoicingFacts facts) : IProjectChargeInvoicing
+    private sealed class FakeProjects(ProjectChargeInvoicingFacts facts, ProjectChargeInvoicingFacts? later = null) : IProjectChargeInvoicing
     {
+        public int Reads { get; private set; }
+
         public Task<ProjectChargeInvoicingFacts> GetAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken) =>
-            Task.FromResult(facts);
+            Task.FromResult(++Reads > 1 && later is not null ? later : facts);
     }
 
     private sealed class FakeQuotations(ExternalProjectInvoicing external) : IExternalProjectInvoicing
     {
-        public Task<ExternalProjectInvoicing> GetAsync(ExternalProjectInvoicingRequest request, CancellationToken cancellationToken) =>
-            Task.FromResult(external);
+        public int Reads { get; private set; }
+
+        public Task<ExternalProjectInvoicing> GetAsync(ExternalProjectInvoicingRequest request, CancellationToken cancellationToken)
+        {
+            Reads++;
+            return Task.FromResult(external);
+        }
     }
 
     private sealed class FakeGeography : ISiigoGeographyLookup

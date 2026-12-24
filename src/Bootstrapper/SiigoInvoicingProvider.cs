@@ -32,6 +32,7 @@ namespace Bootstrapper;
 internal sealed class SiigoInvoicingProvider(
     SiigoInvoicingFacts facts,
     SiigoInvoicingOperations operations,
+    SiigoProjectChargeInput projectChargeInput,
     InvoicingDbContext invoicing,
     IServiceScopeFactory scopeFactory) : IInvoicingProvider
 {
@@ -112,8 +113,9 @@ internal sealed class SiigoInvoicingProvider(
         ProjectChargePreparationRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
+        var input = await projectChargeInput.OfAsync(request.Charge, cancellationToken);
         var preparation = await Translating(() => operations.PrepareProjectChargeAsync(
-            request.TenantId, request.ConnectionId, request.ProjectId, request.ProjectChargeId, cancellationToken));
+            request.TenantId, request.ConnectionId, input, cancellationToken));
         return ToInvoicing(preparation, _ => InvoiceKind.ProjectCharge);
     }
 

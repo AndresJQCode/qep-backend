@@ -359,27 +359,50 @@ public sealed record InvoicingBilledParty(
     public override string ToString() => "InvoicingBilledParty { }";
 }
 
-/// <summary>Lo que Facturación electrónica necesita saber de un cobro de proyecto para elegir proveedor y decir lo que falta: la moneda, la
-/// empresa que factura (<c>null</c> si no tiene), sus montos y lo que lo frena del lado de Proyectos y del cliente.
+/// <summary>La foto de un cobro de proyecto, tomada una sola vez (tarjeta 731): con ella Facturación electrónica elige proveedor, dice lo que
+/// falta y hace armar la factura, sin volver a leer. <paramref name="CompanyId"/> es la empresa que factura (<c>null</c> si no tiene).
 /// <paramref name="CanBePrepared"/> es que está confirmado (<paramref name="IsConfirmed"/>) y tiene algo que facturar: uno cubierto del todo por el
-/// anticipo está confirmado y no se arma, pero la empresa y su conexión se le siguen exigiendo.</summary>
-public sealed record InvoicingProjectChargeRef(
+/// anticipo está confirmado y no se arma, pero la empresa y su conexión se le siguen exigiendo. <paramref name="Blockers"/> son los códigos de
+/// Proyectos; <paramref name="Missing"/> es eso y, en un cobro confirmado, lo que le falta al cliente. Lleva la cuenta bancaria y datos del
+/// cliente: el <c>ToString</c> no los escribe.</summary>
+public sealed record InvoicingProjectCharge(
+    Guid ProjectId,
     Guid ChargeId,
+    long Version,
     string Currency,
+    DateOnly Today,
     Guid? CompanyId,
     decimal Base,
     decimal TaxAmount,
     decimal Total,
     bool CanBePrepared,
     bool IsConfirmed,
-    IReadOnlyList<InvoiceMissing> Missing);
+    IReadOnlyList<string> Blockers,
+    IReadOnlyList<InvoiceMissing> Missing,
+    IReadOnlyList<InvoicingChargeLine> Lines,
+    IReadOnlyList<InvoicingChargeWithholding> Withholdings,
+    string? BankName,
+    string? AccountNumber,
+    InvoicingBilledParty BilledParty,
+    Guid ResponsibleMemberId,
+    string? ResponsibleName,
+    string Observations)
+{
+    public override string ToString() => "InvoicingProjectCharge { }";
+}
+
+/// <summary>Una línea del cobro. <paramref name="Description"/> es el concepto del cobro y el tipo de servicio.</summary>
+public sealed record InvoicingChargeLine(Guid VariantId, string Description, decimal Base, int TaxPercentage, decimal TaxAmount);
+
+/// <summary>Una retención que aplica al cobro.</summary>
+public sealed record InvoicingChargeWithholding(Guid TaxRateId, string Name, string Type, decimal Percentage, decimal Amount);
 
 /// <summary>Proyectos y Cotizaciones. El cobro visto desde Facturación electrónica; el adaptador vive en Bootstrapper. Invoicing no
 /// referencia esos módulos.</summary>
 public interface IInvoicingProjectCharges
 {
-    /// <summary>403 sin el permiso de cobros y 404 sin el proyecto o el cobro los lanza Proyectos.</summary>
-    Task<InvoicingProjectChargeRef> GetAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken);
+    /// <summary>403 sin el permiso de cobros y 404 sin el proyecto o el cobro los lanza Proyectos. Es la única lectura del cobro.</summary>
+    Task<InvoicingProjectCharge> GetAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken);
 }
 
 /// <summary>Auditoría atómica del módulo (ADR 0019): la entrada se acumula en el contexto de Invoicing y commitea o se deshace con el
