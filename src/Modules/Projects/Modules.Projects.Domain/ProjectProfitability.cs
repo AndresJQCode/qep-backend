@@ -1,0 +1,249 @@
+namespace Modules.Projects.Domain;
+
+/// <summary>Una hora registrada con lo que la rentabilidad necesita de ella.</summary>
+public sealed record CostedHour(Guid StoryId, Guid MemberId, DateOnly Date, int Minutes, bool Billable);
+
+/// <summary>El estado de una fase por sus historias dentro del alcance. Viaja por nombre; «Entregada» llega con la entrega 4.</summary>
+public enum ProjectPhaseStatus
+{
+    NotStarted,
+    InProgress,
+    Done,
+}
+
+public sealed record CurrencyRevenue(string Currency, decimal Value);
+
+/// <summary>Una fila por épica, o la suelta (<c>EpicId</c> y <c>Name</c> nulos). <c>Margin</c> sólo con la fase hecha, con valor y sin minutos sin
+/// costo.</summary>
+public sealed record PhaseProfitability(
+    Guid? EpicId,
+    string? Name,
+    int Minutes,
+    int? EstimatedMinutes,
+    decimal? Value,
+    decimal Cost,
+    decimal? Margin,
+    ProjectPhaseStatus Status,
+    int MinutesWithoutCost);
+
+/// <summary>Las historias fuera del alcance, de cualquier épica. Sin margen ni estimado: no hay contra qué.</summary>
+public sealed record OutOfScopeProfitability(int Minutes, decimal? Value, decimal Cost, int MinutesWithoutCost);
+
+/// <summary>Las horas de una persona. <c>ValueAtRate</c> son todas sus horas por la tarifa de su rol: no es lo facturado.</summary>
+public sealed record MemberProfitability(
+    Guid MemberId,
+    string? RoleName,
+    int Minutes,
+    decimal? ValueAtRate,
+    decimal Cost,
+    decimal? Margin,
+    int MinutesWithoutCost);
+
+public sealed record ProjectProfitability(
+    string Currency,
+    decimal? Agreed,
+    decimal Revenue,
+    IReadOnlyList<CurrencyRevenue> OtherCurrencyRevenue,
+    decimal Cost,
+    decimal Margin,
+    decimal? MarginPercent,
+    int Minutes,
+    int MinutesWithoutCost,
+    IReadOnlyList<PhaseProfitability> Phases,
+    OutOfScopeProfitability OutOfScope,
+    IReadOnlyList<MemberProfitability> Members);
+
+/// <summary>
+/// Todas las sumas y reglas de la rentabilidad de un proyecto (spec 2026-12-23, tarjeta 673). Función pura y único sitio que la calcula. Cada hora
+/// se valora una vez: su costo es <see cref="ProjectRoleCosts.InForce"/> del rol que la persona tiene hoy, en la moneda del proyecto y en su fecha,
+/// redondeado por registro; sin costo, sus minutos van a <c>MinutesWithoutCost</c> y no suman como cero. Los totales suman esos valores ya
+/// redondeados, así que minutos, costo y minutos sin costo cuadran exactamente por fase más fuera del alcance y por persona. Los márgenes no
+/// cuadran entre sí y no deben: el total compara lo cobrado, la fase su valor y la persona su tarifa. Los montos van antes de IVA.
+/// </summary>
+public static class ProjectProfitabilityCalculator
+{
+    /// <summary>El valor cotizado por fase (<see cref="Guid.Empty"/> para los ítems sueltos): la suma del de sus ítems, o <c>null</c> si alguno no
+    /// tiene.</summary>
+    public static IReadOnlyDictionary<Guid, decimal?> ValuesByPhase(IEnumerable<(Guid? PhaseId, decimal? Value)> items) =>
+        items.GroupBy(item => item.PhaseId ?? Guid.Empty)
+            .ToDictionary(
+                group => group.Key,
+                group => group.All(item => item.Value is not null) ? group.Sum(item => item.Value) : null);
+
+    /// <param name="quotedValues">El valor cotizado por fase (<see cref="ValuesByPhase"/>); <c>null</c> cuando el proyecto se cobra por lo
+    /// ejecutado, y entonces cada fase vale sus horas facturables a tarifa.</param>
+    public static ProjectProfitability Compute(
+        Project project,
+        string currency,
+        decimal? agreed,
+        IReadOnlyCollection<ProjectCharge> charges,
+        IReadOnlyList<CostedHour> hours,
+        ProjectMemberRates rates,
+        ProjectRoleCosts costs,
+        IReadOnlyDictionary<Guid, decimal?>? quotedValues)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        ArgumentNullException.ThrowIfNull(charges);
+        ArgumentNullException.ThrowIfNull(hours);
+        ArgumentNullException.ThrowIfNull(rates);
+        ArgumentNullException.ThrowIfNull(costs);
+
+        var stories = project.Stories.ToDictionary(story => story.Id);
+        // Una hora cuya historia ya no está se descarta antes de sumar, para que todo siga cuadrando.
+        var valued = hours
+            .Where(hour => stories.ContainsKey(hour.StoryId))
+            .Select(hour => Value(hour, stories[hour.StoryId], rates, costs, currency))
+            .ToList();
+
+        var revenue = ProjectChargeTotals.Billed(charges.Where(charge => charge.Currency == currency));
+        var otherCurrency = charges
+            .Where(charge => charge.Currency != currency)
+            .GroupBy(charge => charge.Currency)
+            .Select(group => new CurrencyRevenue(group.Key, ProjectChargeTotals.Billed(group)))
+            .Where(row => row.Value != 0m)
+            .OrderBy(row => row.Currency, StringComparer.Ordinal)
+            .ToList();
+        var cost = valued.Sum(hour => hour.Cost);
+        var margin = revenue - cost;
+
+        return new ProjectProfitability(
+            currency,
+            agreed,
+            revenue,
+            otherCurrency,
+            cost,
+            margin,
+            revenue == 0m ? null : Math.Round(margin / revenue * 100m, 2, MidpointRounding.AwayFromZero),
+            valued.Sum(hour => hour.Hour.Minutes),
+            valued.Sum(hour => hour.MinutesWithoutCost),
+            PhasesOf(project, valued, quotedValues),
+            OutOfScopeOf(valued.Where(hour => hour.Story.OutOfScope).ToList()),
+            MembersOf(valued, rates));
+    }
+
+    // Una hora ya valorada: su costo, o sus minutos sin costo, y lo que vale a la tarifa de la persona (null sin tarifa).
+    private sealed record ValuedHour(CostedHour Hour, ProjectStory Story, decimal Cost, int MinutesWithoutCost, decimal? RateValue);
+
+    private static ValuedHour Value(
+        CostedHour hour, ProjectStory story, ProjectMemberRates rates, ProjectRoleCosts costs, string currency)
+    {
+        var role = rates.RoleOf(hour.MemberId);
+        var inForce = role is null ? null : costs.InForce(role.RoleId, currency, hour.Date);
+        return new ValuedHour(
+            hour,
+            story,
+            inForce is null ? 0m : HourValue.Of(hour.Minutes, inForce.HourlyCost),
+            inForce is null ? hour.Minutes : 0,
+            rates.ValueOf(hour.MemberId, hour.Minutes));
+    }
+
+    // Las horas facturables a tarifa; null si a alguna le falta: un total a medias engaña.
+    private static decimal? BillableValue(IReadOnlyCollection<ValuedHour> hours)
+    {
+        var billable = hours.Where(hour => hour.Hour.Billable).ToList();
+        return billable.Any(hour => hour.RateValue is null) ? null : billable.Sum(hour => hour.RateValue!.Value);
+    }
+
+    // Una fila por épica, en el orden del tablero, y la suelta sólo si hay historias dentro del alcance sin épica o ítems cotizados sueltos.
+    private static List<PhaseProfitability> PhasesOf(
+        Project project, IReadOnlyList<ValuedHour> valued, IReadOnlyDictionary<Guid, decimal?>? quotedValues)
+    {
+        var scope = project.QuotedScope;
+        var inScope = project.Stories.Where(story => !story.OutOfScope).ToList();
+        var rows = project.Epics
+            .OrderBy(epic => epic.Position)
+            .Select(epic =>
+            {
+                var phase = epic.SourcePhaseId is { } source ? scope?.FindPhase(source) : null;
+                return PhaseOf(
+                    epic.Id,
+                    epic.Name,
+                    inScope.Where(story => story.EpicId == epic.Id).ToList(),
+                    valued,
+                    phase is null ? null : EstimatedMinutesOf(phase.Items),
+                    quotedValues,
+                    epic.SourcePhaseId);
+            })
+            .ToList();
+
+        var loose = inScope.Where(story => story.EpicId is null).ToList();
+        var looseItems = scope?.Items ?? [];
+        if (loose.Count > 0 || looseItems.Count > 0)
+        {
+            rows.Add(PhaseOf(
+                null, null, loose, valued, looseItems.Count > 0 ? EstimatedMinutesOf(looseItems) : null, quotedValues, Guid.Empty));
+        }
+
+        return rows;
+    }
+
+    private static PhaseProfitability PhaseOf(
+        Guid? epicId,
+        string? name,
+        IReadOnlyList<ProjectStory> stories,
+        IReadOnlyList<ValuedHour> valued,
+        int? estimatedMinutes,
+        IReadOnlyDictionary<Guid, decimal?>? quotedValues,
+        Guid? quotedPhaseId)
+    {
+        var ids = stories.Select(story => story.Id).ToHashSet();
+        var hours = valued.Where(hour => ids.Contains(hour.Story.Id)).ToList();
+        var status = StatusOf(stories, hours.Count > 0);
+        var value = quotedValues is null
+            ? BillableValue(hours)
+            : quotedPhaseId is { } phaseId && quotedValues.TryGetValue(phaseId, out var quoted) ? quoted : null;
+        var cost = hours.Sum(hour => hour.Cost);
+        var withoutCost = hours.Sum(hour => hour.MinutesWithoutCost);
+        return new PhaseProfitability(
+            epicId,
+            name,
+            hours.Sum(hour => hour.Hour.Minutes),
+            estimatedMinutes,
+            value,
+            cost,
+            status == ProjectPhaseStatus.Done && withoutCost == 0 && value is { } worth ? worth - cost : null,
+            status,
+            withoutCost);
+    }
+
+    private static ProjectPhaseStatus StatusOf(IReadOnlyList<ProjectStory> stories, bool hasTime)
+    {
+        if (stories.Count == 0 || (!hasTime && stories.All(story => story.Column == StoryColumn.ToDo)))
+        {
+            return ProjectPhaseStatus.NotStarted;
+        }
+
+        return stories.All(story => story.Column == StoryColumn.Done) ? ProjectPhaseStatus.Done : ProjectPhaseStatus.InProgress;
+    }
+
+    private static int EstimatedMinutesOf(IReadOnlyList<QuotedItem> items) =>
+        (int)Math.Round(
+            items.SelectMany(item => item.Estimates).Sum(estimate => estimate.Hours) * 60m, 0, MidpointRounding.AwayFromZero);
+
+    private static OutOfScopeProfitability OutOfScopeOf(IReadOnlyList<ValuedHour> hours) =>
+        new(
+            hours.Sum(hour => hour.Hour.Minutes),
+            BillableValue(hours),
+            hours.Sum(hour => hour.Cost),
+            hours.Sum(hour => hour.MinutesWithoutCost));
+
+    private static List<MemberProfitability> MembersOf(IReadOnlyList<ValuedHour> valued, ProjectMemberRates rates) =>
+        valued
+            .GroupBy(hour => hour.Hour.MemberId)
+            .OrderBy(group => group.Key)
+            .Select(group =>
+            {
+                var valueAtRate = group.Any(hour => hour.RateValue is null) ? null : group.Sum(hour => hour.RateValue);
+                var cost = group.Sum(hour => hour.Cost);
+                var withoutCost = group.Sum(hour => hour.MinutesWithoutCost);
+                return new MemberProfitability(
+                    group.Key,
+                    rates.RoleOf(group.Key)?.Name,
+                    group.Sum(hour => hour.Hour.Minutes),
+                    valueAtRate,
+                    cost,
+                    withoutCost == 0 && valueAtRate is { } worth ? worth - cost : null,
+                    withoutCost);
+            })
+            .ToList();
+}

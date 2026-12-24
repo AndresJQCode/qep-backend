@@ -122,12 +122,10 @@ public sealed class ProjectBillingComposer(ProjectChargeComposer chargeComposer,
             : new ProjectBillingSupportDto(support, charges.LatestOfSupport()?.Id);
 
         // Antes de IVA. «Por cobrar» es lo que nadie ha tocado: un hito o el soporte anulados no vuelven a esa suma al anularse (D-3).
-        var agreed = milestoneDtos.Sum(milestone => milestone.Base) + (supportDto?.Base ?? 0m);
+        var agreed = ProjectChargeTotals.Agreed(milestoneDtos.Select(milestone => milestone.Base), supportDto?.Base);
         var pending = milestoneDtos.Where(milestone => milestone.ChargeId is null).Sum(milestone => milestone.Base)
             + (supportDto is { ChargeId: null } ? supportDto.Base : 0m);
-        var charged = charges.Charges
-            .Where(charge => charge.Status is ProjectChargeStatus.Confirmed or ProjectChargeStatus.Invoiced or ProjectChargeStatus.Paid)
-            .Sum(charge => charge.Base);
+        var charged = ProjectChargeTotals.Billed(charges.Charges);
         var paid = charges.Charges.Where(charge => charge.Status == ProjectChargeStatus.Paid).Sum(charge => charge.Base);
 
         var actions = new List<string>();
