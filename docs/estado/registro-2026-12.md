@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-24 — **Proyectos: emitir, marcar y soltar la factura electrónica leen sólo ese cobro; un cambio durante el envío ya no deja la marca con datos viejos.**
+  Sin migración ni cambio de contrato; rama `refactor/project-charge-reference-739`, tarjeta https://trello.com/c/4OsgrGe3.
 - 2026-12-24 — **Proyectos: se emite desde QEP la factura electrónica de un cobro; dos clics dejan una sola y, si Siigo no contesta, queda por confirmar.**
   Sin migración; rama `feature/project-charge-invoice-lot-731`, tarjeta https://trello.com/c/s2ITrPtA. Deuda: https://trello.com/c/4OsgrGe3.
 - 2026-12-24 — **Proyectos: la factura de un cobro con tres tasas de IVA cuadra, y los totales del plan ya no mezclan monedas.**
