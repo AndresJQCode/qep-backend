@@ -83,6 +83,7 @@ proveedor concreto (cuerpo de la factura, retenciones, redondeo, cliente, ciudad
   `InvoiceTaxSubmission` e `InvoiceAnnulmentCheck` son los del sellado y la anulación. Una factura nueva no copia ese recorrido.
 - **El cobro se marca y se suelta por el puerto `IInvoicingProjectCharges`** (el agregado de Proyectos, no SQL). Si falla, la factura queda
   guardada, la respuesta lo dice (`orderMarkFailed` u `orderUnmarkFailed`) y repetir la acción reintenta sólo eso.
+  El cobro se nombra con `InvoicingProjectChargeKey` (tarjeta 739): un método nuevo del puerto la recibe y no vuelve a los tres ids sueltos.
 
 ## Llamadas fallidas
 
