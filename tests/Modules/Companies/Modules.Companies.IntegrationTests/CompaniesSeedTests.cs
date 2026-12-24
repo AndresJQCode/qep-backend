@@ -8,6 +8,7 @@ using Modules.Companies.Infrastructure.Seed;
 using Modules.Geography.Application;
 using Modules.Geography.Domain;
 using Modules.Tenancy.Infrastructure.Seed;
+using Qep.Testing;
 using Testcontainers.PostgreSql;
 
 namespace Modules.Companies.IntegrationTests;
@@ -132,7 +133,7 @@ public sealed class CompaniesSeedTests
             .WithUsername("qep")
             .WithPassword("qep-integration")
             .Build();
-        await database.StartAsync(TestContext.Current.CancellationToken);
+        await database.StartWithCleanPoolAsync(TestContext.Current.CancellationToken);
         return database;
     }
 

@@ -2,6 +2,7 @@ using Bootstrapper.Startup;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
+using Qep.Testing;
 using Testcontainers.PostgreSql;
 
 namespace Bootstrapper.UnitTests;
@@ -417,7 +418,7 @@ public sealed class StartupLockTests(StartupLockTests.Database database) : IClas
 
         public string ConnectionString => container.GetConnectionString();
 
-        public async ValueTask InitializeAsync() => await container.StartAsync();
+        public async ValueTask InitializeAsync() => await container.StartWithCleanPoolAsync(TestContext.Current.CancellationToken);
 
         public async ValueTask DisposeAsync() => await container.DisposeAsync();
     }

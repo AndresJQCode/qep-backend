@@ -36,30 +36,35 @@ internal static class MigratedPostgres
     private static readonly TimeSpan BuildLockTimeout = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan StaleImageAge = TimeSpan.FromDays(3);
     private static readonly SemaphoreSlim Gate = new(1, 1);
-    private static string? _image;
-
-    // Una construcción que falló no se reintenta en este proceso: cada prueba volvería a pagar un arranque con migraciones para
-    // fallar igual. Las demás reciben la misma causa al instante.
-    private static Exception? _buildFailure;
+    private static readonly ImageCache Shared = new();
 
     internal static bool Enabled =>
         !string.Equals(Environment.GetEnvironmentVariable("QEP_TEST_POSTGRES_MIGRATED"), "0", StringComparison.Ordinal);
 
     /// <summary>
     /// Arranca un Postgres para una prueba. <paramref name="migrate"/> arranca y apaga la factoría del harness sobre la cadena que
-    /// recibe: sólo se usa la vez que hay que construir la imagen.
+    /// recibe: sólo se usa la vez que hay que construir la imagen. <paramref name="configure"/> ajusta el contenedor antes de
+    /// arrancarlo (las pruebas del puerto repetido lo fijan). <paramref name="cache"/> es de qué imagen arranca: sólo la prueba de
+    /// la migración rota pasa una propia, para que su fallo no quede guardado para las demás.
     /// </summary>
-    internal static async Task<PostgreSqlContainer> StartAsync(Func<string, Task> migrate, CancellationToken cancellationToken)
+    internal static async Task<PostgreSqlContainer> StartAsync(
+        Func<string, Task> migrate,
+        CancellationToken cancellationToken,
+        Func<PostgreSqlBuilder, PostgreSqlBuilder>? configure = null,
+        ImageCache? cache = null)
     {
         ArgumentNullException.ThrowIfNull(migrate);
-        var image = Enabled ? await ImageAsync(migrate, cancellationToken) : BaseImage;
+        var image = cache is not null || Enabled ? await (cache ?? Shared).ResolveAsync(migrate, cancellationToken) : BaseImage;
         return await StartVerifiedAsync(
-            create: () => new PostgreSqlBuilder(image)
-                .WithDatabase(Database)
-                .WithUsername(Username)
-                .WithPassword(Password)
-                .Build(),
-            start: (container, token) => container.StartAsync(token),
+            create: () =>
+            {
+                var builder = new PostgreSqlBuilder(image)
+                    .WithDatabase(Database)
+                    .WithUsername(Username)
+                    .WithPassword(Password);
+                return (configure?.Invoke(builder) ?? builder).Build();
+            },
+            start: (container, token) => container.StartWithCleanPoolAsync(token),
             verify: AnswersPostgresAsync,
             describe: DescribeAsync,
             dispose: container => container.DisposeAsync(),
@@ -209,53 +214,66 @@ internal static class MigratedPostgres
             || fileName.StartsWith("Modules.", StringComparison.Ordinal);
     }
 
-    private static async Task<string> ImageAsync(Func<string, Task> migrate, CancellationToken cancellationToken)
+    /// <summary>
+    /// La imagen migrada ya resuelta en este proceso, o por qué no se pudo construir. Sin <paramref name="tag"/> es la del código
+    /// de producción del assembly de pruebas (<see cref="TagFor"/>).
+    /// </summary>
+    internal sealed class ImageCache(string? tag = null)
     {
-        if (_image is { } known)
-        {
-            return known;
-        }
+        private string? _image;
 
-        await Gate.WaitAsync(cancellationToken);
-        try
+        // Una construcción que falló no se reintenta en este proceso: cada prueba volvería a pagar un arranque con migraciones para
+        // fallar igual. Las demás reciben la misma causa al instante.
+        private Exception? _buildFailure;
+
+        internal async Task<string> ResolveAsync(Func<string, Task> migrate, CancellationToken cancellationToken)
         {
-            if (_image is { } built)
+            if (_image is { } known)
             {
-                return built;
+                return known;
             }
 
-            if (_buildFailure is { } failure)
-            {
-                throw new InvalidOperationException(
-                    $"{Repository} could not be built earlier in this run; set QEP_TEST_POSTGRES_MIGRATED=0 to test without it.", failure);
-            }
-
-            var image = $"{Repository}:{TagFor(AppContext.BaseDirectory)}";
+            await Gate.WaitAsync(cancellationToken);
             try
             {
-                if (!await ExistsAsync(image, cancellationToken))
+                if (_image is { } built)
                 {
-                    // Otro proceso (otro proyecto de pruebas, otra sesión) puede estar construyendo la misma: se espera su candado.
-                    using var buildLock = await AcquireBuildLockAsync(image, cancellationToken);
+                    return built;
+                }
+
+                if (_buildFailure is { } failure)
+                {
+                    throw new InvalidOperationException(
+                        $"{Repository} could not be built earlier in this run; set QEP_TEST_POSTGRES_MIGRATED=0 to test without it.", failure);
+                }
+
+                var image = tag ?? $"{Repository}:{TagFor(AppContext.BaseDirectory)}";
+                try
+                {
                     if (!await ExistsAsync(image, cancellationToken))
                     {
-                        await BuildAsync(image, migrate, cancellationToken);
-                        await RemoveStaleImagesAsync(image, cancellationToken);
+                        // Otro proceso (otro proyecto de pruebas, otra sesión) puede estar construyendo la misma: se espera su candado.
+                        using var buildLock = await AcquireBuildLockAsync(image, cancellationToken);
+                        if (!await ExistsAsync(image, cancellationToken))
+                        {
+                            await BuildAsync(image, migrate, cancellationToken);
+                            await RemoveStaleImagesAsync(image, cancellationToken);
+                        }
                     }
                 }
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                _buildFailure = exception;
-                throw;
-            }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    _buildFailure = exception;
+                    throw;
+                }
 
-            _image = image;
-            return image;
-        }
-        finally
-        {
-            Gate.Release();
+                _image = image;
+                return image;
+            }
+            finally
+            {
+                Gate.Release();
+            }
         }
     }
 
@@ -269,7 +287,7 @@ internal static class MigratedPostgres
             .Build();
         await using (seed)
         {
-            await seed.StartAsync(cancellationToken);
+            await seed.StartWithCleanPoolAsync(cancellationToken);
             await migrate(seed.GetConnectionString());
 
             // Apagado limpio antes del commit. Con docker stop la base queda marcada como no cerrada y cada contenedor de la imagen

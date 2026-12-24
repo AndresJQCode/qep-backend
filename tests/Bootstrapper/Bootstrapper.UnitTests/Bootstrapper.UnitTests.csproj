@@ -20,6 +20,8 @@
   <ItemGroup>
     <!-- El reintento de arranque de un contenedor de prueba: lo usan ValkeyStartup y PostgresTestServer. -->
     <Compile Include="..\..\Shared\ContainerStartup.cs" Link="Shared\ContainerStartup.cs" />
+    <!-- Arrancar un Postgres de prueba soltando el pool de su cadena (tarjeta 727), como en los *.IntegrationTests. -->
+    <Compile Include="..\..\Shared\PostgresContainerStartup.cs" Link="Shared\PostgresContainerStartup.cs" />
     <!-- El arranque con reintento del Valkey de prueba, compartido con los *.IntegrationTests (el ValkeyTestServer con ACL es el propio de este proyecto). -->
     <Compile Include="..\..\Shared\ValkeyStartup.cs" Link="Shared\ValkeyStartup.cs" />
     <!-- Un token de enlace público ya emitido y su SHA-256, una sola copia con las pruebas de integración que lo usan. -->

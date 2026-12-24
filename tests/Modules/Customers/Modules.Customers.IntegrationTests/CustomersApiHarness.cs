@@ -110,7 +110,7 @@ internal static class CustomersApiHarness
             .WithUsername("qep")
             .WithPassword("qep-integration")
             .Build();
-        await server.StartAsync(TestContext.Current.CancellationToken);
+        await server.StartWithCleanPoolAsync(TestContext.Current.CancellationToken);
         return server;
     }
 
@@ -154,7 +154,7 @@ internal static class CustomersApiHarness
             .Build();
         try
         {
-            await server.StartAsync(CancellationToken.None);
+            await server.StartWithCleanPoolAsync(CancellationToken.None);
         }
         catch (Exception exception)
         {

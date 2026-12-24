@@ -35,14 +35,17 @@ internal static class LoansApiHarness
 
     // Desde la imagen ya migrada (spec 2026-11-29): el host de la prueba no vuelve a migrar. La factoría sólo se usa la vez que hay
     // que construir la imagen.
-    public static Task<PostgreSqlContainer> StartDatabaseAsync() =>
+    public static Task<PostgreSqlContainer> StartDatabaseAsync(
+        Func<PostgreSqlBuilder, PostgreSqlBuilder>? configure = null) =>
         MigratedPostgres.StartAsync(
-            async connectionString =>
-            {
-                await using var factory = new QepApiFactory(connectionString);
-                _ = factory.Services;
-            },
-            TestContext.Current.CancellationToken);
+            connectionString => MigrateAsync(connectionString), TestContext.Current.CancellationToken, configure);
+
+    /// <summary>La migración del harness: arranca y apaga la factoría sobre la base. La usa la construcción de la imagen.</summary>
+    public static async Task MigrateAsync(string connectionString, Action<IServiceCollection>? configureServices = null)
+    {
+        await using var factory = new QepApiFactory(connectionString, configureServices);
+        _ = factory.Services;
+    }
 
     /// <summary>
     /// Siembra la fila del tenant, sus roles de fábrica y sus módulos. Inserta únicamente las claves que faltan, por lo
