@@ -17,7 +17,8 @@ public sealed record CurrencyRevenue(string Currency, decimal Value);
 public sealed record RevenueCharge(Guid ChargeId, long Number, ProjectChargeKind Kind, string Concept, decimal Value);
 
 /// <summary>Una fila por épica, o la suelta (<c>EpicId</c> y <c>Name</c> nulos). <c>Margin</c> sólo con la fase hecha, con valor y sin minutos sin
-/// costo.</summary>
+/// costo. <c>MarginPercent</c> es el margen sobre el valor; <c>MinutesOverEstimate</c>, cuánto pasan sus minutos del estimado (<c>null</c> sin
+/// estimado).</summary>
 public sealed record PhaseProfitability(
     Guid? EpicId,
     string? Name,
@@ -27,7 +28,9 @@ public sealed record PhaseProfitability(
     decimal Cost,
     decimal? Margin,
     ProjectPhaseStatus Status,
-    int MinutesWithoutCost);
+    int MinutesWithoutCost,
+    decimal? MarginPercent,
+    int? MinutesOverEstimate);
 
 /// <summary>Las historias fuera del alcance, de cualquier épica. Sin margen ni estimado: no hay contra qué.</summary>
 public sealed record OutOfScopeProfitability(int Minutes, decimal? Value, decimal Cost, int MinutesWithoutCost);
@@ -115,7 +118,7 @@ public static class ProjectProfitabilityCalculator
             otherCurrency,
             cost,
             margin,
-            revenue == 0m ? null : Math.Round(margin / revenue * 100m, 2, MidpointRounding.AwayFromZero),
+            PercentOf(margin, revenue),
             valued.Sum(hour => hour.Hour.Minutes),
             valued.Sum(hour => hour.MinutesWithoutCost),
             PhasesOf(project, valued, quotedValues),
@@ -128,6 +131,12 @@ public static class ProjectProfitabilityCalculator
         ProjectChargeTotals.BilledIn(charges, currency)
             .Select(charge => new RevenueCharge(charge.Id, charge.Number, charge.Kind, charge.Concept, charge.Base))
             .ToList();
+
+    // Sin margen o sin nada contra qué compararlo no hay porcentaje.
+    private static decimal? PercentOf(decimal? margin, decimal? basis) =>
+        margin is { } earned && basis is { } total && total != 0m
+            ? Math.Round(earned / total * 100m, 2, MidpointRounding.AwayFromZero)
+            : null;
 
     // Una hora ya valorada: su costo, o sus minutos sin costo, y lo que vale a la tarifa de la persona (null sin tarifa).
     private sealed record ValuedHour(CostedHour Hour, ProjectStory Story, decimal Cost, int MinutesWithoutCost, decimal? RateValue);
@@ -202,16 +211,20 @@ public static class ProjectProfitabilityCalculator
             : quotedPhaseId is { } phaseId && quotedValues.TryGetValue(phaseId, out var quoted) ? quoted : null;
         var cost = hours.Sum(hour => hour.Cost);
         var withoutCost = hours.Sum(hour => hour.MinutesWithoutCost);
+        var minutes = hours.Sum(hour => hour.Hour.Minutes);
+        var margin = status == ProjectPhaseStatus.Done && withoutCost == 0 && value is { } worth ? worth - cost : (decimal?)null;
         return new PhaseProfitability(
             epicId,
             name,
-            hours.Sum(hour => hour.Hour.Minutes),
+            minutes,
             estimatedMinutes,
             value,
             cost,
-            status == ProjectPhaseStatus.Done && withoutCost == 0 && value is { } worth ? worth - cost : null,
+            margin,
             status,
-            withoutCost);
+            withoutCost,
+            PercentOf(margin, value),
+            estimatedMinutes is { } estimate ? Math.Max(0, minutes - estimate) : null);
     }
 
     private static ProjectPhaseStatus StatusOf(IReadOnlyList<ProjectStory> stories, bool hasTime)

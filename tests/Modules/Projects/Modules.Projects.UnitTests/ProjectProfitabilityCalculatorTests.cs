@@ -269,6 +269,88 @@ public sealed class ProjectProfitabilityCalculatorTests
     public void WithoutChargesTheRevenueListIsEmpty() => Assert.Empty(Compute(Quotation(), [], Quoted).RevenueCharges);
 
     [Fact]
+    public void APhasePercentIsItsMarginOverItsValue()
+    {
+        var project = Quotation();
+        var story = StoriesOf(project, Build)[0];
+        CostedHour[] hours = [Hour(story, Ana, 60)];
+
+        var pending = Phase(Compute(project, hours, Quoted), project, Build);
+        Move(project, story, StoryColumn.Done);
+        var done = Phase(Compute(project, hours, Quoted), project, Build);
+
+        Assert.Null(pending.MarginPercent);
+        Assert.Equal(((decimal?)835_000m, (decimal?)92.78m), (done.Margin, done.MarginPercent));
+    }
+
+    [Theory]
+    [InlineData(79_900, 0.13)]
+    [InlineData(80_100, -0.13)]
+    public void ThePhasePercentRoundsAwayFromZero(int hourlyCost, double expected)
+    {
+        _costs.Clear();
+        _costs.Add(ProjectRoleCost.Create(Tenant, Developer, "COP", January, hourlyCost, Now));
+        var project = Quotation();
+        var story = StoriesOf(project, Build)[0];
+        Move(project, story, StoryColumn.Done);
+        var quoted = new Dictionary<Guid, decimal?> { [Build] = 80_000m };
+
+        var build = Phase(Compute(project, [Hour(story, Ana, 60)], quoted), project, Build);
+
+        Assert.Equal((decimal?)(decimal)expected, build.MarginPercent);
+    }
+
+    [Fact]
+    public void APhaseWorthNothingHasNoPercent()
+    {
+        var project = Quotation();
+        var story = StoriesOf(project, Build)[0];
+        Move(project, story, StoryColumn.Done);
+
+        var build = Phase(Compute(project, [Hour(story, Ana, 60, billable: false)]), project, Build);
+
+        Assert.Equal(((decimal?)0m, (decimal?)-65_000m, (decimal?)null), (build.Value, build.Margin, build.MarginPercent));
+    }
+
+    [Fact]
+    public void APhaseSaysHowManyMinutesItWentOver()
+    {
+        var project = Quotation();
+        var story = StoriesOf(project, Discovery)[0];
+
+        var over = Phase(Compute(project, [Hour(story, Ana, 215)], Quoted), project, Discovery);
+        var exact = Phase(Compute(project, [Hour(story, Ana, 210)], Quoted), project, Discovery);
+        var untouched = Phase(Compute(project, [], Quoted), project, Discovery);
+
+        Assert.Equal((ProjectPhaseStatus.InProgress, (int?)5), (over.Status, over.MinutesOverEstimate));
+        Assert.Equal((int?)0, exact.MinutesOverEstimate);
+        Assert.Equal((int?)0, untouched.MinutesOverEstimate);
+    }
+
+    [Fact]
+    public void OutOfScopeHoursDoNotGoOverTheEstimate()
+    {
+        var project = Quotation();
+        var story = StoriesOf(project, Build)[0];
+        var extra = project.AddStory("Extra", EpicOf(project, Build), Guid.CreateVersion7(), Responsible, Now);
+
+        var build = Phase(Compute(project, [Hour(story, Ana, 480), Hour(extra.Id, Ana, 60)], Quoted), project, Build);
+
+        Assert.Equal((480, (int?)480, (int?)0), (build.Minutes, build.EstimatedMinutes, build.MinutesOverEstimate));
+    }
+
+    [Fact]
+    public void APhaseWithoutAnEstimateHasNothingToGoOver()
+    {
+        var blank = Blank();
+        var note = blank.AddStory("Soporte", null, Guid.CreateVersion7(), Responsible, Now);
+
+        var loose = Assert.Single(Compute(blank, [Hour(note.Id, Ana, 30)]).Phases);
+
+        Assert.Null(loose.MinutesOverEstimate);
+    }
+
+    [Fact]
     public void APhaseHasNoMarginUntilEveryStoryIsDone()
     {
         var project = Quotation();
