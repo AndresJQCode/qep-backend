@@ -37,9 +37,11 @@ public sealed class QuotationEditsCurrencyChangeTests
     [InlineData(FreightChargeMode.Free, 0, "Free", 0, "USD", FreightChargeMode.Free)]
     [InlineData(FreightChargeMode.OnDelivery, 15_000, "OnDelivery", 12.50, "USD", FreightChargeMode.OnDelivery)]
     [InlineData(FreightChargeMode.OnDelivery, 15_000, "OnDelivery", 0, "USD", FreightChargeMode.OnDelivery)]
+    // Un `null` explícito también quita el «Lo paga al recibir» guardado.
+    [InlineData(FreightChargeMode.OnDelivery, 15_000, null, 0, "USD", null)]
     public async Task ShippingWrittenInTheNewCurrencyIsSaved(
-        FreightChargeMode storedMode, double storedAmount, string sentMode, double sentAmount, string sentCurrency,
-        FreightChargeMode expectedMode)
+        FreightChargeMode storedMode, double storedAmount, string? sentMode, double sentAmount, string sentCurrency,
+        FreightChargeMode? expectedMode)
     {
         var quotation = CopQuotationWith(storedMode, (decimal)storedAmount);
 
