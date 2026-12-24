@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using BuildingBlocks.Infrastructure;
 using Modules.Invoicing.Application;
 using Modules.Projects.Application;
 using Modules.Siigo.IntegrationTests;
@@ -13,6 +15,8 @@ public sealed class ProjectChargeElectronicInvoiceApiTests
 {
     private const string CustomersPath = "/v1/customers";
     private const string InvoicesPath = "/v1/invoices";
+
+    private static readonly TimeSpan LockWindow = TimeSpan.FromSeconds(20);
 
     private static readonly string[] Both = [InvoicingPermissions.InvoiceIssue, ProjectsPermissions.BillingManage];
 
@@ -158,30 +162,54 @@ public sealed class ProjectChargeElectronicInvoiceApiTests
         Assert.Equal("Invoiced|Electronic|FV-1-123", await charged.SourceAsync());
     }
 
-    [Fact]
-    public async Task VoidingAndIssuingAtOnceNeverLeaveBoth()
+    // Las dos mitades de la carrera, sin azar: la emisión se detiene con el candado del cobro tomado (mirando al cliente en Siigo), anular o
+    // escribir la factura a mano tiene que hacer fila, y la factura no sale hasta que ese otro contestó.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task VoidingOrWritingByHandDuringAnIssueWaitsAndSeesTheOpenInvoice(bool byHand)
     {
+        using var preparing = new ManualResetEventSlim(false);
+        using var prepare = new ManualResetEventSlim(false);
+        using var send = new ManualResetEventSlim(false);
         await using var charged = await ArrangeAsync();
-
+        charged.Siigo.OnRequest(CustomersPath, call =>
+        {
+            preparing.Set();
+            prepare.Wait(LockWindow);
+            return InvoicingWorld.AnswerSiigoCustomers(call);
+        });
+        charged.Siigo.OnRequest(InvoicesPath, _ =>
+        {
+            send.Wait(LockWindow);
+            return FakeSiigoApi.Respond(
+                HttpStatusCode.Created,
+                $$$"""{"id":"{{{InvoicingWorld.SiigoInvoiceId}}}","name":"FV-1-123","total":1594266.67}""");
+        });
         var version = await charged.VersionAsync();
 
-        var issue = charged.SendAsync(HttpMethod.Post, charged.Invoice("/issue"));
-        var voided = charged.VoidAsync(version);
-        await Task.WhenAll(issue, voided);
+        var issue = Task.Run(() => charged.SendAsync(HttpMethod.Post, charged.Invoice("/issue")), Ct);
+        Assert.True(await Task.Run(() => preparing.Wait(LockWindow, Ct), Ct), "The issue never reached Siigo.");
+        var other = byHand
+            ? charged.SendAsync(HttpMethod.Put, charged.Manual, new { number = "FV-9", issuedOn = "2026-12-20" }, version)
+            : charged.VoidAsync(version);
+        var key = ProjectChargeInvoiceLock.KeyFor(charged.World.TenantId, charged.Seed.ChargeId);
+        var waited = Stopwatch.StartNew();
+        while (await charged.World.UngrantedAdvisoryLocksAsync(key) == 0)
+        {
+            Assert.False(other.IsCompleted, "The other request did not wait for the issue.");
+            Assert.True(waited.Elapsed < LockWindow, "The other request never queued behind the issue.");
+            await Task.Delay(50, Ct);
+        }
 
-        var source = await charged.SourceAsync();
-        if ((await voided).Status == HttpStatusCode.OK)
-        {
-            Assert.Equal("Voided||", source);
-            Assert.Equal(HttpStatusCode.UnprocessableEntity, (await issue).Status);
-            Assert.Equal(0, await charged.InvoiceRowsAsync());
-        }
-        else
-        {
-            Assert.Equal(HttpStatusCode.OK, (await issue).Status);
-            Assert.Equal("Invoiced|Electronic|FV-1-123", source);
-            Assert.Equal(1, await charged.InvoiceRowsAsync());
-        }
+        prepare.Set();
+        var (status, problem) = await other.WaitAsync(LockWindow, Ct);
+        send.Set();
+
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "projects.charge.invoice_electronic"), (status, CodeOf(problem)));
+        Assert.Equal(HttpStatusCode.OK, (await issue).Status);
+        Assert.Equal("Invoiced|Electronic|FV-1-123", await charged.SourceAsync());
+        Assert.Equal(1, await charged.InvoiceRowsAsync());
     }
 
     [Fact]
