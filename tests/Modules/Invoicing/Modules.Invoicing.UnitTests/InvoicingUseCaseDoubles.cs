@@ -59,6 +59,8 @@ internal sealed class ScriptedProvider(string key = InvoiceFixtures.Provider) : 
 
     public List<InvoiceSendRequest> Sent { get; } = [];
 
+    public Func<InvoiceProviderRef, InvoiceLookupResult>? Lookup { get; set; }
+
     public Task<InvoicePreparation> PrepareProjectChargeAsync(
         ProjectChargePreparationRequest request, CancellationToken cancellationToken) => Task.FromResult(ProjectPreparation!(request));
 
@@ -107,8 +109,16 @@ internal sealed class ScriptedProvider(string key = InvoiceFixtures.Provider) : 
         return Task.FromResult(Send(request));
     }
 
-    public Task<InvoiceLookupResult> LookupAsync(InvoiceProviderRef invoice, CancellationToken cancellationToken) =>
-        throw new NotSupportedException();
+    public Task<InvoiceLookupResult> LookupAsync(InvoiceProviderRef invoice, CancellationToken cancellationToken)
+    {
+        if (Lookup is null)
+        {
+            throw new NotSupportedException();
+        }
+
+        Calls.Add(invoice);
+        return Task.FromResult(Lookup(invoice));
+    }
 }
 
 /// <summary>Las tandas: ninguna tiene el pedido, salvo que la prueba diga otra cosa.</summary>

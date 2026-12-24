@@ -33,6 +33,11 @@ public sealed class InvoicingProjectChargesTests
     private static async Task<string[]> CodesAsync(ProjectChargeInvoicingFacts facts) =>
         [.. (await ReadAsync(facts, Incomplete)).Missing.Select(missing => missing.Code)];
 
+    // Tarjeta 677: Facturación electrónica no ve el dominio de Proyectos, así que su tope del número va escrito aparte.
+    [Fact]
+    public void TheNumberLimitIsTheOneOfTheCharge() =>
+        Assert.Equal(ProjectCharge.InvoiceNumberMaxLength, ResolveProjectChargeInvoiceValidator.NumberMaxLength);
+
     [Fact]
     public async Task AChargeThatIsNotConfirmedOnlySaysSo() =>
         Assert.Equal(["projects.charge.not_confirmed"], await CodesAsync(Facts(false, "projects.charge.not_confirmed")));
