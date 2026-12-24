@@ -54,7 +54,7 @@ public sealed class ProjectChargesHandlerTests
         TestChargeComposer.Gates(),
         TestChargeComposer.PurchaseOrders(_charges, context));
 
-    private ProjectBillingPlanReader Reader() => new(_plans, new FakeTenantDefaultCurrency("COP"));
+    private ProjectBillingPlanReader Reader() => new(_plans, new FakeTenantDefaultCurrency("COP"), new FakeProjectAddedMilestoneRepository());
 
     private ChargeProjectMilestoneHandler MilestoneHandler(FakeExecutionContext? context = null, FakeTenantModules? modules = null)
     {

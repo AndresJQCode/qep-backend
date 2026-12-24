@@ -8,10 +8,14 @@ namespace Modules.Projects.Application;
 /// El plan de cobro de un proyecto, leído en un solo sitio para que leer el plan (<see cref="GetProjectBillingHandler"/>) y marcar un cobro
 /// (<see cref="ChargeProjectMilestoneHandler"/>) vean lo mismo (spec 2026-12-22, tarjeta 633). Un proyecto en blanco no tiene plan acordado:
 /// se cobra por lo ejecutado, en la moneda de la empresa, sin hitos ni soporte. Uno nacido de una cotización lee sus hitos y su soporte
-/// congelados por <see cref="IProjectsBillingPlanSource"/> y nunca los recalcula.
+/// congelados por <see cref="IProjectsBillingPlanSource"/> y nunca los recalcula. Es el <b>único</b> consumidor de ese puerto en Proyectos y el
+/// único sitio donde los hitos de las fases opcionales agregadas después se unen al plan (tarjeta 670, <see cref="ProjectAddedMilestonePlan"/>).
 /// </summary>
 public sealed partial class ProjectBillingPlanReader(
-    IProjectsBillingPlanSource plans, ITenantDefaultCurrency defaultCurrency, ILogger<ProjectBillingPlanReader>? logger = null)
+    IProjectsBillingPlanSource plans,
+    ITenantDefaultCurrency defaultCurrency,
+    IProjectAddedMilestoneRepository addedMilestones,
+    ILogger<ProjectBillingPlanReader>? logger = null)
 {
     public async Task<ProjectsBillingPlan> ReadAsync(Guid tenantId, Project project, CancellationToken cancellationToken)
     {
@@ -23,14 +27,43 @@ public sealed partial class ProjectBillingPlanReader(
 
         // Un proyecto sólo nace de una cotización aprobada, y ésta no se puede anular (EnsureEditable) ni eliminar (CanBeDeleted): que el
         // plan falte es un dato roto, y no se disfraza de proyecto en blanco.
-        return await plans.FindAsync(tenantId, project.QuotationId.Value, cancellationToken)
+        var plan = await plans.FindAsync(tenantId, project.QuotationId.Value, cancellationToken)
             ?? throw NoPlan(project.Id, project.QuotationId.Value);
+        if (plan.BillingMode != ProjectBillingMode.Fixed)
+        {
+            return plan;
+        }
+
+        var added = await addedMilestones.ListByProjectsAsync(tenantId, [project.Id], cancellationToken);
+        return ProjectAddedMilestonePlan.Merge(plan, added);
+    }
+
+    /// <summary>Lo que valdría el hito de una fase opcional que se agrega (tarjeta 670). <c>null</c> si el proyecto está en blanco o se cobra por lo
+    /// ejecutado: no hay hito que crear. Uno de cobro fijo sin monto es un dato roto y lanza, como el que no tiene plan.</summary>
+    public async Task<ProjectsBillingAmounts?> PriceOptionalPhaseAsync(
+        Guid tenantId, Project project, Guid phaseId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        if (project.QuotationId is not { } quotationId)
+        {
+            return null;
+        }
+
+        var plan = await plans.FindAsync(tenantId, quotationId, cancellationToken) ?? throw NoPlan(project.Id, quotationId);
+        if (plan.BillingMode != ProjectBillingMode.Fixed)
+        {
+            return null;
+        }
+
+        return await plans.FindOptionalPhaseAsync(tenantId, quotationId, phaseId, cancellationToken)
+            ?? throw new InvalidOperationException(
+                $"The quotation '{quotationId}' of project '{project.Id}' has no price for the optional phase '{phaseId}'.");
     }
 
     /// <summary>El plan de varios proyectos en una sola consulta de planes y una de moneda (tarjeta 648). Uno en blanco es por lo ejecutado en la
     /// moneda de la empresa. Uno cotizado sin plan, o con uno ilegible, es un dato roto, pero aquí NO lanza: una vista de toda la empresa no se cae por un proyecto.
-    /// Queda fuera del resultado y se registra con su id y el de su cotización, como hace
-    /// <c>ProjectDueMilestoneReader</c>. <see cref="ReadAsync"/>, la del proyecto que se mira, sigue lanzando.</summary>
+    /// Queda fuera del resultado y se registra con su id y el de su cotización.
+    /// <see cref="ReadAsync"/>, la del proyecto que se mira, sigue lanzando.</summary>
     public async Task<IReadOnlyDictionary<Guid, ProjectsBillingPlan>> ReadManyAsync(
         Guid tenantId, IReadOnlyCollection<ProjectBillingRef> projects, CancellationToken cancellationToken)
     {
@@ -57,6 +90,17 @@ public sealed partial class ProjectBillingPlanReader(
             else if (logger is not null)
             {
                 LogNoPlan(logger, project.Id, quotationId);
+            }
+        }
+
+        var fixedIds = result.Where(pair => pair.Value.BillingMode == ProjectBillingMode.Fixed).Select(pair => pair.Key).ToList();
+        if (fixedIds.Count > 0)
+        {
+            var added = (await addedMilestones.ListByProjectsAsync(tenantId, fixedIds, cancellationToken))
+                .ToLookup(milestone => milestone.ProjectId);
+            foreach (var projectId in fixedIds)
+            {
+                result[projectId] = ProjectAddedMilestonePlan.Merge(result[projectId], [.. added[projectId]]);
             }
         }
 

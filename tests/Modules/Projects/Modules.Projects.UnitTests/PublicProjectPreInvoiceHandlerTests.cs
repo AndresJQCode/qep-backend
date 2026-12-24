@@ -26,7 +26,7 @@ public sealed class PublicProjectPreInvoiceHandlerTests
     private RequestPublicProjectPreInvoiceChangesHandler Handler()
     {
         var members = new FakeProjectsMemberDirectory();
-        var planReader = new ProjectBillingPlanReader(new FakeProjectsBillingPlanSource(), new FakeTenantDefaultCurrency("COP"));
+        var planReader = new ProjectBillingPlanReader(new FakeProjectsBillingPlanSource(), new FakeTenantDefaultCurrency("COP"), new FakeProjectAddedMilestoneRepository());
         var settings = new FakeProjectBillingSettingsRepository();
         var companies = new FakeProjectsCompanyLookup();
         var detail = new ProjectChargeDetailComposer(

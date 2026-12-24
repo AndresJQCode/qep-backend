@@ -28,7 +28,7 @@ public sealed class ProjectChargeDraftHandlerTests
     {
         var context = new FakeExecutionContext(Tenant, permissions);
         var members = new FakeProjectsMemberDirectory();
-        var planReader = new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP"));
+        var planReader = new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP"), new FakeProjectAddedMilestoneRepository());
         var companies = new FakeProjectsCompanyLookup();
         var reader = TestChargeComposer.DraftReader(_entries, _plans, companies, _settings, _charges);
         var preInvoices = TestChargeComposer.PreInvoices(_settings, audit: _audit, context: context);

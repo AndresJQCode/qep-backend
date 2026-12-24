@@ -32,7 +32,7 @@ public sealed class ProjectPreInvoicePdfHandlerTests
         var context = new FakeExecutionContext(
             Tenant, permissions.Length == 0 ? [ProjectsPermissions.BillingManage] : permissions);
         var members = new FakeProjectsMemberDirectory();
-        var planReader = new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("USD"));
+        var planReader = new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("USD"), new FakeProjectAddedMilestoneRepository());
         var composer = TestChargeComposer.Create(_charges, members, plans: _plans, companies: _companies, settings: _settings);
         var detail = new ProjectChargeDetailComposer(
             _charges, composer, TestChargeComposer.DraftReader(plans: _plans, companies: _companies, settings: _settings, charges: _charges),

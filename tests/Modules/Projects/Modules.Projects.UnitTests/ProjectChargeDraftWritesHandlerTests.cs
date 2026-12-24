@@ -37,7 +37,7 @@ public sealed class ProjectChargeDraftWritesHandlerTests
     private Services Build(string[] permissions)
     {
         var context = new FakeExecutionContext(Tenant, permissions);
-        var planReader = new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP"));
+        var planReader = new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP"), new FakeProjectAddedMilestoneRepository());
         var reader = new ProjectChargeDraftReader(
             _entries,
             new ProjectMemberRatesLoader(planReader, _roles, _settings, new FakeTenantDefaultCurrency("COP")),
@@ -372,7 +372,7 @@ public sealed class ProjectChargeDraftWritesHandlerTests
         advance.RemovePayment(advanceInUse: false, Now);
         _charges.AfterList = () => advance.SetPayment(Today, null, Today, Now);
         var services = Build([ProjectsPermissions.BillingManage]);
-        var planReader = new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP"));
+        var planReader = new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP"), new FakeProjectAddedMilestoneRepository());
 
         var billing = await new ProjectBillingComposer(services.Composer, _companies).ComposeAsync(
             Tenant, ready.Project, await planReader.ReadAsync(Tenant, ready.Project, CancellationToken.None),
@@ -459,7 +459,7 @@ public sealed class ProjectChargeDraftWritesHandlerTests
     private Task<ProjectBillingDto> DeleteAsync(Project project, Guid chargeId, long version = 1, params string[] permissions)
     {
         var services = Build(permissions.Length == 0 ? [ProjectsPermissions.BillingManage] : permissions);
-        var planReader = new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP"));
+        var planReader = new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP"), new FakeProjectAddedMilestoneRepository());
         var handler = new DeleteProjectChargeDraftHandler(
             services.Context, new FakeTenantModules(), new FakeTenantClock(Now), _projects, _settings, planReader, services.Writer,
             new ProjectBillingComposer(services.Composer, _companies));

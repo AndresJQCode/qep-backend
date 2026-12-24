@@ -39,7 +39,7 @@ public sealed class UpdateProjectBillingSettingsHandlerTests
         new FakeTenantClock(Now),
         _projects,
         _settings,
-        new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP")),
+        new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP"), new FakeProjectAddedMilestoneRepository()),
         _companies,
         new ProjectBillingComposer(TestChargeComposer.Create(_charges, new FakeProjectsMemberDirectory(), plans: _plans, settings: _settings, companies: _companies), _companies),
         _unitOfWork,

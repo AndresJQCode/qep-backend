@@ -30,7 +30,6 @@ public sealed record ProjectPendingAdvance(decimal? Percent, decimal Amount, str
 /// </summary>
 public sealed class ProjectAdvanceReader(
     ProjectBillingPlanReader planReader,
-    IProjectsBillingPlanSource plans,
     IProjectChargeRepository charges,
     IProjectAdvanceWaiverRepository waivers)
 {
@@ -67,18 +66,18 @@ public sealed class ProjectAdvanceReader(
         Guid tenantId, IReadOnlyList<ProjectListRow> rows, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(rows);
-        var quotationIds = rows.Where(row => row.QuotationId is not null).Select(row => row.QuotationId!.Value).Distinct().ToList();
-        if (quotationIds.Count == 0)
+        // Sólo los cotizados: un proyecto en blanco no tiene plan acordado y pedirlo leería la moneda de la empresa sin necesidad.
+        var quoted = rows
+            .Where(row => row.QuotationId is not null)
+            .Select(row => new ProjectBillingRef(row.Id, row.Name, row.QuotationId))
+            .ToList();
+        if (quoted.Count == 0)
         {
             return new HashSet<Guid>();
         }
 
-        var found = await plans.FindManyAsync(tenantId, quotationIds, cancellationToken);
-        var withPlan = rows
-            .Where(row => row.QuotationId is { } quotationId && found.ContainsKey(quotationId))
-            .Select(row => (row.Id, found[row.QuotationId!.Value]))
-            .ToList();
-        return await WaitingAsync(tenantId, withPlan, cancellationToken);
+        var found = await planReader.ReadManyAsync(tenantId, quoted, cancellationToken);
+        return await WaitingAsync(tenantId, found.Select(pair => (pair.Key, pair.Value)).ToList(), cancellationToken);
     }
 
     /// <summary>La única lectura del anticipo pendiente, para uno o para toda la lista (tarjeta 694): aplica la guarda (la cotización lo exige y

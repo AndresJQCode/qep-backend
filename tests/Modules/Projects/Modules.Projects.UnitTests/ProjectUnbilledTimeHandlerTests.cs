@@ -77,7 +77,7 @@ public sealed class ProjectUnbilledTimeHandlerTests
         new FakeTenantClock(Now),
         _projects,
         new ProjectMemberRatesLoader(
-            new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP"), _log),
+            new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP"), new FakeProjectAddedMilestoneRepository(), _log),
             _roles,
             _settings,
             new FakeTenantDefaultCurrency("COP")),

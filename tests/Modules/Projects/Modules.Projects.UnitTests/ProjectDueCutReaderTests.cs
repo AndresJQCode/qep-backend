@@ -22,7 +22,7 @@ public sealed class ProjectDueCutReaderTests
 
     private Task<IReadOnlyList<ProjectDueCut>> ReadAsync(DateTimeOffset now, params ProjectBillingCutProject[] page) =>
         new ProjectDueCutReader(
-                new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency()), _settings, new FakeTenantClock(now))
+                new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency(), new FakeProjectAddedMilestoneRepository()), _settings, new FakeTenantClock(now))
             .ListDueAsync(Tenant, now, page, Ct);
 
     private static ProjectBillingCutProject Blank(Guid id, DateTimeOffset createdAt) => new(id, "Mantenimiento", null, createdAt, null);

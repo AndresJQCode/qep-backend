@@ -411,6 +411,11 @@ public interface IProjectsBillingPlanSource
     /// diccionario; <see cref="FindAsync"/> sí lanza ante un plan ilegible.</summary>
     Task<IReadOnlyDictionary<Guid, ProjectsBillingPlan>> FindManyAsync(
         Guid tenantId, IReadOnlyCollection<Guid> quotationIds, CancellationToken cancellationToken);
+
+    /// <summary>Lo que valdría el hito de una fase opcional que el cliente no aceptó al aprobar (tarjeta 670), tal como lo calcula la cotización.
+    /// <c>null</c> si la cotización no existe en el tenant, no está aprobada, la fase no existe, no es opcional o ya se aceptó.</summary>
+    Task<ProjectsBillingAmounts?> FindOptionalPhaseAsync(
+        Guid tenantId, Guid quotationId, Guid phaseId, CancellationToken cancellationToken);
 }
 
 /// <summary>Un hito de un proyecto con su cobro pagado (tarjeta 638). Los ids de hito salen de la foto de la cotización y nada garantiza que

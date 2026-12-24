@@ -25,7 +25,7 @@ public sealed class ProjectBillingHandlerTests
         modules ?? new FakeTenantModules(),
         _projects,
         _settings,
-        new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP")),
+        new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP"), new FakeProjectAddedMilestoneRepository()),
         new ProjectBillingComposer(TestChargeComposer.Create(_charges, _members, plans: _plans), new FakeProjectsCompanyLookup()),
         new FakeTenantClock(now ?? new DateTimeOffset(2026, 12, 22, 15, 0, 0, TimeSpan.Zero)));
 

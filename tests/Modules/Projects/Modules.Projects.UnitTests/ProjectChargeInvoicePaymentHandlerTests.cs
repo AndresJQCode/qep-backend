@@ -51,7 +51,7 @@ public sealed class ProjectChargeInvoicePaymentHandlerTests
     {
         var context = Context();
         return new(
-            context, new FakeTenantModules(), _projects, new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP")), Writer(context));
+            context, new FakeTenantModules(), _projects, new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP"), new FakeProjectAddedMilestoneRepository()), Writer(context));
     }
 
     private SetProjectChargeInvoiceHandler InvoiceHandler(FakeExecutionContext? context = null)

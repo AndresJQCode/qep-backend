@@ -52,7 +52,7 @@ public sealed class ClientPurchaseOrderHandlerTests
     private ClientPurchaseOrderWriter Writer(IExecutionContext context) =>
         new(new FakeClock(Now), context, _unitOfWork, _orders, _charges, _numbers, _audit);
 
-    private ProjectBillingPlanReader Reader() => new(_plans, new FakeTenantDefaultCurrency("COP"));
+    private ProjectBillingPlanReader Reader() => new(_plans, new FakeTenantDefaultCurrency("COP"), new FakeProjectAddedMilestoneRepository());
 
     private CreateClientPurchaseOrderHandler CreateHandler(FakeExecutionContext? context = null)
     {

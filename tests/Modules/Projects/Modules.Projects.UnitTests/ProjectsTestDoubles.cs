@@ -715,7 +715,7 @@ internal static class TestBoardComposer
             entries ?? new FakeTimeEntryRepository(),
             timers ?? new FakeStoryTimerRepository(),
             new ProjectsCaller(new FakeMembershipDirectory(memberId), context),
-            new ProjectBillingPlanReader(NoAdvancePlans, new FakeTenantDefaultCurrency()),
+            new ProjectBillingPlanReader(NoAdvancePlans, new FakeTenantDefaultCurrency(), new FakeProjectAddedMilestoneRepository()),
             TestAdvanceReader.Create(NoAdvancePlans));
 
     // Una cotización aprobada siempre tiene su plan: el tablero lo lee. Por defecto, uno Fixed sin hitos ni exigencia, que no bloquea nada.
@@ -749,6 +749,13 @@ internal sealed class FakeProjectsBillingPlanSource : IProjectsBillingPlanSource
     /// <summary>Las consultas que hizo el caso de uso: «sin consultas de más» se afirma con esto.</summary>
     public List<IReadOnlyCollection<Guid>> ManyCalls { get; } = [];
 
+    /// <summary>Lo que valdría el hito de cada fase opcional, por id de fase (tarjeta 670); sin la fase, <c>null</c>.</summary>
+    public Dictionary<Guid, ProjectsBillingAmounts> OptionalPhases { get; } = [];
+
+    public Task<ProjectsBillingAmounts?> FindOptionalPhaseAsync(
+        Guid tenantId, Guid quotationId, Guid phaseId, CancellationToken cancellationToken) =>
+        Task.FromResult(OptionalPhases.GetValueOrDefault(phaseId));
+
     public Task<IReadOnlyDictionary<Guid, ProjectsBillingPlan>> FindManyAsync(
         Guid tenantId, IReadOnlyCollection<Guid> quotationIds, CancellationToken cancellationToken)
     {
@@ -757,6 +764,27 @@ internal sealed class FakeProjectsBillingPlanSource : IProjectsBillingPlanSource
             .Distinct()
             .Where(id => !Missing.Contains(id) && (Plans.ContainsKey(id) || DefaultPlan is not null))
             .ToDictionary(id => id, id => Plans.GetValueOrDefault(id) ?? DefaultPlan!);
+        return Task.FromResult(found);
+    }
+}
+
+/// <summary>Los hitos agregados guardados en memoria (tarjeta 670), en el orden de la consulta de verdad (<c>CreatedAt</c>, <c>Id</c>).</summary>
+internal sealed class FakeProjectAddedMilestoneRepository : IProjectAddedMilestoneRepository
+{
+    public List<ProjectAddedMilestone> Stored { get; } = [];
+
+    public List<IReadOnlyCollection<Guid>> Calls { get; } = [];
+
+    public void Add(ProjectAddedMilestone milestone) => Stored.Add(milestone);
+
+    public Task<IReadOnlyList<ProjectAddedMilestone>> ListByProjectsAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken)
+    {
+        Calls.Add(projectIds);
+        IReadOnlyList<ProjectAddedMilestone> found = Stored
+            .Where(milestone => milestone.TenantId == tenantId && projectIds.Contains(milestone.ProjectId))
+            .OrderBy(milestone => milestone.CreatedAt).ThenBy(milestone => milestone.Id)
+            .ToList();
         return Task.FromResult(found);
     }
 }
@@ -1048,8 +1076,7 @@ internal static class TestAdvanceReader
     {
         plans ??= new FakeProjectsBillingPlanSource();
         return new(
-            new ProjectBillingPlanReader(plans, new FakeTenantDefaultCurrency()),
-            plans,
+            new ProjectBillingPlanReader(plans, new FakeTenantDefaultCurrency(), new FakeProjectAddedMilestoneRepository()),
             charges ?? new FakeProjectChargeRepository(),
             waivers ?? new FakeProjectAdvanceWaiverRepository());
     }
@@ -1108,7 +1135,7 @@ internal static class TestChargeComposer
         new(
             entries ?? new FakeTimeEntryRepository(),
             new ProjectMemberRatesLoader(
-                new ProjectBillingPlanReader(plans ?? new FakeProjectsBillingPlanSource(), new FakeTenantDefaultCurrency()),
+                new ProjectBillingPlanReader(plans ?? new FakeProjectsBillingPlanSource(), new FakeTenantDefaultCurrency(), new FakeProjectAddedMilestoneRepository()),
                 new FakeProjectRoleRepository(),
                 settings ?? new FakeProjectBillingSettingsRepository(),
                 new FakeTenantDefaultCurrency()),

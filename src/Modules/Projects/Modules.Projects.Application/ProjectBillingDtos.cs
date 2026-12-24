@@ -123,8 +123,9 @@ public abstract record ProjectBillingAmountsDto
 }
 
 /// <summary>
-/// Un hito del plan de pagos. <c>Percent</c> es <c>null</c> si el hito se acordó por monto (incluido el de una fase opcional aceptada): no se
-/// deriva un porcentaje que nadie acordó. <c>Trigger</c> viaja por nombre (<c>Approval</c>, <c>PhaseDelivery</c>, <c>Closing</c>, <c>Date</c>).
+/// Un hito del plan de pagos. <c>Percent</c> es <c>null</c> si el hito se acordó por monto (incluido el de una fase opcional aceptada o el de
+/// una agregada después como monto fijo): no se deriva un porcentaje que nadie acordó. Cuando una fase agregada después pidió recalcular
+/// (tarjeta 670), los aprobados y esos agregados muestran su parte de la suma de sus bases; los montos no cambian. <c>Trigger</c> viaja por nombre (<c>Approval</c>, <c>PhaseDelivery</c>, <c>Closing</c>, <c>Date</c>).
 /// Los montos y <c>ChargeId</c> están en <see cref="ProjectBillingAmountsDto"/>.
 /// </summary>
 public sealed record ProjectBillingMilestoneDto : ProjectBillingAmountsDto
