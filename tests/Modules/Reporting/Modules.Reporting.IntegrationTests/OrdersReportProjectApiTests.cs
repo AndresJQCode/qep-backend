@@ -473,7 +473,8 @@ public sealed class OrdersReportProjectApiTests
         Assert.Equal(1, (await SummaryAsync(world)).OrderCount);
     }
 
-    // Tarjeta 677, CA-4: la marca de la factura electrónica entra al informe como cualquier factura, una sola vez aunque se repita.
+    // Tarjeta 677, CA-4: la marca de la factura electrónica entra al informe como cualquier factura, una sola vez aunque se repita o se pague, y
+    // al soltar la factura anulada el cobro sale.
     [Fact]
     public async Task AnElectronicInvoiceIsOneSale()
     {
@@ -481,20 +482,40 @@ public sealed class OrdersReportProjectApiTests
         using var factory = new QepApiFactory(database.GetConnectionString(), NewYearsEveInBogota);
         using var world = await ArrangeWorldAsync(factory, database);
         var charge = await world.SeedChargeAsync(1, AmountsOfA);
+        var issuedOn = new DateOnly(2026, 12, 15);
 
-        foreach (var expected in new[] { true, false })
+        // Por el agregado, como lo hace el puerto de Facturación electrónica: el informe no tiene un proveedor de facturación simulado.
+        async Task<bool> ChangeAsync(Func<ProjectCharge, bool> change)
         {
             await using var scope = factory.Services.CreateAsyncScope();
             var charges = scope.ServiceProvider.GetRequiredService<IProjectChargeRepository>();
             var stored = await charges.FindAsync(world.TenantId, charge.ProjectId, charge.ChargeId, TestContext.Current.CancellationToken);
-            Assert.Equal(expected, stored!.MarkInvoicedElectronically("FV-1-123", new DateOnly(2026, 12, 15), DateTimeOffset.UtcNow));
+            var changed = change(stored!);
             await scope.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>()
                 .SaveChangesAsync(TestContext.Current.CancellationToken);
+            return changed;
         }
 
-        var row = Assert.Single((await ListAsync(world)).Items);
-        Assert.Equal((charge.ChargeId, "Project", "Invoiced", 4_570_000m), (row.OrderId, row.Source, row.Status, row.Total));
-        Assert.Equal(1, (await SummaryAsync(world)).OrderCount);
+        async Task AssertOneSaleAsync(string status)
+        {
+            var row = Assert.Single((await ListAsync(world)).Items);
+            Assert.Equal((charge.ChargeId, "Project", status, 4_570_000m), (row.OrderId, row.Source, row.Status, row.Total));
+            // El 15 de diciembre a las 00:00 en Bogotá (UTC−5): el día de la factura.
+            Assert.Equal(new DateTimeOffset(2026, 12, 15, 5, 0, 0, TimeSpan.Zero), row.ConvertedAt);
+            Assert.Equal(1, (await SummaryAsync(world)).OrderCount);
+        }
+
+        Assert.True(await ChangeAsync(value => value.MarkInvoicedElectronically("FV-1-123", issuedOn, DateTimeOffset.UtcNow)));
+        Assert.False(await ChangeAsync(value => value.MarkInvoicedElectronically("FV-1-123", issuedOn, DateTimeOffset.UtcNow)));
+        await AssertOneSaleAsync("Invoiced");
+
+        await ChangeAsync(value => value.SetPayment(new DateOnly(2026, 12, 31), null, new DateOnly(2026, 12, 31), DateTimeOffset.UtcNow));
+        await AssertOneSaleAsync("Paid");
+
+        await ChangeAsync(value => value.RemovePayment(advanceInUse: false, DateTimeOffset.UtcNow));
+        Assert.True(await ChangeAsync(value => value.ReleaseElectronicInvoice("FV-1-123", DateTimeOffset.UtcNow)));
+        Assert.Empty((await ListAsync(world)).Items);
+        Assert.Equal(0, (await SummaryAsync(world)).OrderCount);
     }
 
     /// <summary>D-9: margen comparte el enum de origen y sigue rechazando <c>Project</c>, en el listado y en el resumen.</summary>
