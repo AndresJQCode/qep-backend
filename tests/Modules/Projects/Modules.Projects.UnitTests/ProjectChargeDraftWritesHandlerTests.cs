@@ -354,7 +354,7 @@ public sealed class ProjectChargeDraftWritesHandlerTests
     private async Task ChangeTheCutDayAsync(Project project, int day)
     {
         var settings = await _settings.FindAsync(Tenant, project.Id, CancellationToken.None);
-        settings!.ChangeBilling(new ProjectBillingChange(day, null, null, false), 15, Today, Now);
+        settings!.ChangeBilling(new ProjectBillingChange(day, null, null, false, false), 15, Today, Now);
     }
 
     [Fact]

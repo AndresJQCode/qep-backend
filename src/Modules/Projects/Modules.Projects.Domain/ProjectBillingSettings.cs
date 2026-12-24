@@ -12,9 +12,11 @@ public sealed record ProjectBillingAccount(string BankName, string AccountNumber
     public const int AccountNumberMaxLength = 32;
 }
 
-/// <summary>Los valores que guarda <c>PUT …/billing/settings</c>: el día de corte (<c>null</c> es el último del mes), la empresa, la cuenta y si el
-/// proyecto pide prefactura (tarjeta 658; sin valor por defecto, para que quien guarde diga qué pasa con la opción).</summary>
-public sealed record ProjectBillingChange(int? CutDay, Guid? CompanyId, ProjectBillingAccount? Account, bool PreInvoiceEnabled);
+/// <summary>Los valores que guarda <c>PUT …/billing/settings</c>: el día de corte (<c>null</c> es el último del mes), la empresa, la cuenta, si el
+/// proyecto pide prefactura (tarjeta 658) y si exige la orden de compra del cliente para facturar (tarjeta 664). Las dos opciones van sin valor por
+/// defecto, para que quien guarde diga qué pasa con ellas.</summary>
+public sealed record ProjectBillingChange(
+    int? CutDay, Guid? CompanyId, ProjectBillingAccount? Account, bool PreInvoiceEnabled, bool PurchaseOrderRequired);
 
 /// <summary>
 /// Una persona del equipo de un proyecto con su rol (<c>ProjectTeam</c>). Sólo <see cref="ProjectBillingSettings"/> la crea. Ni la persona ni el rol
@@ -114,6 +116,9 @@ public sealed class ProjectBillingSettings
     /// <summary>Si el proyecto pide prefactura aceptada antes de facturar (tarjeta 658). Nace apagada.</summary>
     public bool PreInvoiceEnabled { get; private set; }
 
+    /// <summary>El proyecto sólo deja facturar un cobro con una orden de compra del cliente vigente (tarjeta 664). Apagada por defecto.</summary>
+    public bool PurchaseOrderRequired { get; private set; }
+
     /// <summary>Ajustes nuevos, en versión 0 y sin equipo. Quien los guarda decide si hay algo que escribir (<see cref="ReplaceTeam"/>).</summary>
     public static ProjectBillingSettings Create(Guid tenantId, Guid projectId, DateTimeOffset now) =>
         new() { TenantId = tenantId, ProjectId = projectId, Version = 0, CreatedAt = now, UpdatedAt = now };
@@ -199,6 +204,12 @@ public sealed class ProjectBillingSettings
         if (change.PreInvoiceEnabled != PreInvoiceEnabled)
         {
             PreInvoiceEnabled = change.PreInvoiceEnabled;
+            changed = true;
+        }
+
+        if (change.PurchaseOrderRequired != PurchaseOrderRequired)
+        {
+            PurchaseOrderRequired = change.PurchaseOrderRequired;
             changed = true;
         }
 

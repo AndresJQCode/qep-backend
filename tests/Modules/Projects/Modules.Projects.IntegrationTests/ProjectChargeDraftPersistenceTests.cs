@@ -128,7 +128,7 @@ public sealed class ProjectChargeDraftPersistenceTests
         {
             var settings = ProjectBillingSettings.Create(Tenant, project.Id, Now);
             settings.ChangeBilling(
-                new ProjectBillingChange(18, company, new ProjectBillingAccount("Bancolombia", "123456", "COP"), false), 15, Today, Now);
+                new ProjectBillingChange(18, company, new ProjectBillingAccount("Bancolombia", "123456", "COP"), false, false), 15, Today, Now);
             scope.ServiceProvider.GetRequiredService<IProjectBillingSettingsRepository>().Add(settings);
             await scope.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(Ct);
         }

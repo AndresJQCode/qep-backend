@@ -102,7 +102,7 @@ public sealed class UpdateProjectBillingSettingsHandler(
         var preInvoiceBefore = settings.PreInvoiceEnabled;
         var preInvoice = request.PreInvoiceEnabled ?? preInvoiceBefore;
         var changed = settings.ChangeBilling(
-            new ProjectBillingChange(request.CutDay, companyId, account, preInvoice), plan.CutDay, today, now);
+            new ProjectBillingChange(request.CutDay, companyId, account, preInvoice, settings.PurchaseOrderRequired), plan.CutDay, today, now);
         if (changed)
         {
             if (isNew)

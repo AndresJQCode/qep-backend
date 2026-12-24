@@ -150,7 +150,7 @@ public sealed class ProjectUnbilledTimeHandlerTests
         // corte: sólo lo anterior al 30 de noviembre está vencido.
         var project = StoredProject("Mantenimiento");
         Team(project, (Walter, Developer), (Lina, Developer));
-        _settings.Stored.Single().ChangeBilling(new ProjectBillingChange(10, null, null, false), null, Today, Now);
+        _settings.Stored.Single().ChangeBilling(new ProjectBillingChange(10, null, null, false, false), null, Today, Now);
         Logged(project, Walter, 60, new DateOnly(2026, 12, 5));
         Logged(project, Lina, 45, new DateOnly(2026, 11, 30));
 
