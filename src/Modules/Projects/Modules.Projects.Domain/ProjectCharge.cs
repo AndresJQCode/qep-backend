@@ -472,6 +472,27 @@ public sealed class ProjectCharge
     /// facturar lo cierran sin tocar su fila.</summary>
     public bool IsPreInvoiceLinkOpen(Guid linkId) => CanRespondPreInvoice && LatestPreInvoice!.SendId == linkId;
 
+    /// <summary>La única regla de qué hace la página pública con el enlace del envío <paramref name="linkId"/> (tarjeta 662): qué es 404, qué
+    /// es 409 y qué se lee.</summary>
+    public ProjectPreInvoiceLinkState PreInvoiceLinkStateOf(Guid linkId)
+    {
+        if (SentWith(linkId) is not { } preInvoice)
+        {
+            return ProjectPreInvoiceLinkState.Replaced;
+        }
+
+        if (IsPreInvoiceLinkOpen(linkId))
+        {
+            return ProjectPreInvoiceLinkState.Open;
+        }
+
+        var answeredByTheCustomer = preInvoice == LatestPreInvoice
+            && preInvoice.Status is ProjectPreInvoiceStatus.Accepted or ProjectPreInvoiceStatus.ChangesRequested
+            && preInvoice.RespondedBy == ProjectPreInvoiceResponder.Client
+            && Status != ProjectChargeStatus.Voided;
+        return answeredByTheCustomer ? ProjectPreInvoiceLinkState.Answered : ProjectPreInvoiceLinkState.Closed;
+    }
+
     /// <summary>Marca el envío antes de que salga el correo: <c>Sent</c>, la fecha, el id del envío y el reclamo. Vale igual para reenviar.
     /// Devuelve lo que había, para <see cref="UndoPreInvoiceSend"/>.</summary>
     public ProjectPreInvoiceSend SendPreInvoice(Guid sendId, DateTimeOffset now)

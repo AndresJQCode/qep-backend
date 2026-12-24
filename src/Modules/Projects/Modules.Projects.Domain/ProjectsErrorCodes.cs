@@ -115,7 +115,8 @@ public static class ProjectsErrorCodes
     /// <summary>422: un borrador sin líneas incluidas no se confirma (tarjeta 651).</summary>
     public const string ChargeEmpty = "projects.charge.empty";
 
-    /// <summary>422: responder o anular sin una prefactura que lo admita (tarjeta 658).</summary>
+    /// <summary>422 en la consola: responder o anular sin una prefactura que lo admita (tarjeta 658). 409 en la página pública, con un mensaje
+    /// que no dice por qué (tarjeta 662).</summary>
     public const string PreInvoiceClosed = "projects.pre_invoice.closed";
 
     /// <summary>422: generar una prefactura en un proyecto sin la opción activa (tarjeta 658).</summary>
@@ -136,7 +137,8 @@ public static class ProjectsErrorCodes
     /// <summary>422: facturar sin prefactura aceptada en un proyecto que la pide (tarjeta 658).</summary>
     public const string ChargePreInvoiceNotAccepted = "projects.charge.pre_invoice_not_accepted";
 
-    /// <summary>404: el cobro existe pero nunca tuvo prefactura; no hay PDF que bajar (tarjeta 660).</summary>
+    /// <summary>404: el cobro existe pero nunca tuvo prefactura; no hay PDF que bajar (tarjeta 660). En la página pública, cualquier enlace que
+    /// no lleve a una: reemplazado, de otra empresa o inventado, con el mismo mensaje sin ids (tarjeta 662).</summary>
     public const string PreInvoiceNotFound = "projects.pre_invoice.not_found";
 
     /// <summary>502: `qcode-pdf` no devolvió el PDF de la prefactura (tarjeta 660).</summary>

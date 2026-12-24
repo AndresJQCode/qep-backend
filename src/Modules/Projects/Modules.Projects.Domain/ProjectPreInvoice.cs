@@ -18,8 +18,7 @@ public enum ProjectPreInvoiceAnswer
     ChangesRequested,
 }
 
-/// <summary>Quién respondió: el cliente o alguien del equipo. <see cref="Client"/> lo escribirá el enlace público; nada lo escribe
-/// todavía.</summary>
+/// <summary>Quién respondió: el cliente, por el enlace público (tarjeta 662), o alguien del equipo.</summary>
 public enum ProjectPreInvoiceResponder
 {
     Client,
