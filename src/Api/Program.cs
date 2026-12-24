@@ -490,6 +490,8 @@ app.MapSiigoEndpoints();
 app.MapInvoicingEndpoints();
 // Spec 2026-12-15: la factura del pedido y la tanda de facturación, sin nombrar al proveedor.
 app.MapElectronicInvoiceEndpoints();
+// Spec 2026-12-23 (tarjeta 676): la factura de un cobro de proyecto (disponibilidad y vista previa).
+app.MapProjectChargeInvoiceEndpoints();
 // Spec 2026-12-16: las llamadas fallidas de cualquier Proveedor de facturación.
 app.MapInvoicingCallFailureEndpoints();
 // Spec 2026-11-21: Coordinadora (configuración de la conexión y guía de un pedido).
