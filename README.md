@@ -7895,13 +7895,14 @@ el cobro y se confirma; desde ahí sigue el camino de un hito: factura y pago. B
 
 | Método y ruta    | Cuerpo                          | Respuesta                  | Errores propios                     |
 | ---------------- | ------------------------------- | -------------------------- | ----------------------------------- |
-| `PUT …/lines`    | `{ "excludedEntryIds": [...] }` | `200` con el detalle       | `404 projects.time_entry.not_found` |
+| `PUT …/lines`    | `{ "excludedEntryIds": [...], "note": "…" }` | `200` con el detalle       | `404 projects.time_entry.not_found` |
 | `POST …/confirm` | sin cuerpo                      | `200` con el detalle       | `422 projects.charge.empty`         |
 | `DELETE …`       | sin cuerpo                      | `200` con el plan de cobro | ninguno                             |
 
 Orden común: 403, `422 validation.failed`, `404 projects.project.not_found`, `404 projects.charge.not_found`, `412 concurrency.conflict`,
 `422 projects.charge.not_draft` y las reglas propias. `excludedEntryIds` es la lista **completa** (vacía vuelve a marcar todo); ausente, con un id
-vacío o con más de 5.000 es 422 en ese campo, un id que no es del borrador es 404 y no cambia nada, y la misma lista no sube la versión. `confirm`
+vacío o con más de 5.000 es 422 en ese campo, un id que no es del borrador es 404 y no cambia nada, y la misma lista no sube la versión. `note`
+(tarjeta 668) es la nota para el cliente, hasta 500 caracteres recortados: ausente o `null` conserva la guardada y vacía la borra (422 en `note`). `confirm`
 también responde `422 projects.charge.company_required` y `422 projects.billing.company_invalid` (la empresa se borró en ese instante).
 
 **Qué se congela al confirmar:** los cuatro montos, la empresa (id, nombre y «cobra IVA»), las fases y una línea por hora incluida
@@ -8256,7 +8257,7 @@ Las tres piden `projects.billing.manage` y el `If-Match` de la `version` del cob
 
 **Enviar (tarjeta 659,** spec `docs/superpowers/specs/2026-12-23-project-pre-invoice-email-659-design.md`**).**
 `POST /projects/{id}/charges/{chargeId}/pre-invoice/send` con `{ "note" }` (opcional, hasta 500 caracteres recortados, va en el correo y no se
-guarda) e `If-Match` de la `version` del cobro, permiso `projects.billing.manage`; responde `200` con el cobro, ya en `Sent` y con `sentAt`. Va al
+guarda; sin ella va la del cobro, tarjeta 668) e `If-Match` de la `version` del cobro, permiso `projects.billing.manage`; responde `200` con el cobro, ya en `Sent` y con `sentAt`. Va al
 correo del cliente del proyecto, con el número, el concepto, el total, la cuenta y la nota. También reenvía: `allowedActions` suma `SendPreInvoice`
 (entre `GeneratePreInvoice` y `RespondPreInvoice`) mientras la prefactura está `Generated` o `Sent` y tiene cuenta. Orden: `428`, `403`,
 `422 validation.failed` (`note`), `404` del proyecto, `404 projects.charge.not_found`, `412`, `422 projects.pre_invoice.closed`,
@@ -8303,7 +8304,7 @@ ruta. Base `/api/v1/public/projects/{tenantSlug}/pre-invoice`.
 El cuerpo es `{ tenantName, logoUrl, state: Open|Accepted|ChangesRequested, preInvoice, billingAccount: { bankName, accountNumber, currency },
 response: { respondedAt, comment } | null, regional: { timeZone, dateFormat, numberFormat } }`, y `preInvoice` es `{ number, issuedOn,
 issuer: { name, identification }, customer: { name, identification }, projectName, concept, periodFrom, periodTo, currency, showsHours,
-lines: [{ date, description, role, minutes, taxPercentage, value }], totals: { gross, advance: { total, taxable, exempt }, subtotal, taxableBase,
+note, lines: [{ date, description, role, minutes, taxPercentage, value }], totals: { gross, advance: { total, taxable, exempt }, subtotal, taxableBase,
 exemptBase, taxes: [{ taxPercentage, taxAmount }], total } }`. Las filas y los totales son los del PDF; un `null` en `totals` es «esa fila no se
 dibuja». No salen la tarifa, la persona, los ids, la versión, lo estimado ni cobrado por fase ni el saldo del anticipo.
 
@@ -8344,6 +8345,19 @@ de hace más de 12 horas), `.already_covered`, `.already_voided`; `422 projects.
 El archivo es de Storage, de dueño de sistema (`ClientPurchaseOrder`): la consola de Storage no lo ve, y el barrido diario suelta el que ninguna
 orden nombre pasadas 24 horas (una anulada sigue nombrándolo). **Migración:** `AddClientPurchaseOrders`, sólo aditiva (tabla
 `projects.client_purchase_orders`, `project_charges.purchase_order_id` y `project_billing_settings.purchase_order_required`).
+
+#### Cobro fuera del alcance (tarjeta 668)
+
+Spec `docs/superpowers/specs/2026-12-23-project-out-of-scope-charge-668-design.md`. `POST /projects/{id}/charges/out-of-scope`, sin cuerpo ni
+`If-Match`, con `projects.billing.manage`: en un proyecto de precio fijo responde `201` con el detalle de un borrador `OutOfScope` («Fuera del alcance
+cotizado») con todas las horas facturables y sin cobrar de las historias fuera del alcance, hasta hoy, sin período (`periodFrom` y `periodTo` en
+`null`) y sin comparar con lo estimado. Errores: `403`, `404 projects.project.not_found`, `422 projects.charge.mode_invalid` (no es de precio fijo,
+también en blanco), `422 projects.charge.company_required`, `409 projects.charge.draft_open` (con `chargeId`), `422 projects.charge.nothing_to_bill` y
+`412`. Desmarcar, confirmar, borrar, anular, enviar y responder son las rutas de siempre. **Siempre pide que el cliente acepte la prefactura**, aunque
+el proyecto no la use: confirmar la genera, y facturarlo sin `Accepted` es `422 projects.charge.pre_invoice_not_accepted`. No toca el plan de pagos:
+`milestones`, `support`, `agreed` y `pending` no cambian; `charged` y `paid` sí lo suman. `GET …/billing` ofrece `CreateOutOfScopeCharge` cuando se
+puede armar, y cada cobro trae `note`; la página pública, `preInvoice.note`. **Migración:** `AddProjectChargeClientNote`
+(`projects.project_charges.client_note`, nula).
 
 ### Soporte
 

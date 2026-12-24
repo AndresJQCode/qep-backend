@@ -191,6 +191,10 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   id: uno puede quedar apuntando a una anulada. Toda escritura de órdenes toma primero `IProjectChargeNumberGenerator.LockAsync` (sin gastar número) y
   sólo entonces lee órdenes y cobros; hito y cobro van juntos (cubrir uno cubre el otro, moverlo lo mueve) y eso vive sólo en
   `ClientPurchaseOrderWriter`. Una orden anulada no se borra y sigue nombrando su archivo. No es la orden de compra de `Modules.Purchases`.
+- **Lo fuera del alcance siempre pide aceptación, y eso lo decide el cobro** (spec `2026-12-23-project-out-of-scope-charge-668-design.md`,
+  tarjeta 668). `ProjectCharge.RequiresPreInvoice(opción)` es el único sitio: lo usan `CanInvoice`, generar y el generador; nunca pases un `true`
+  fijo ni prendas la opción del proyecto. «Por horas» es `IsByHours` (`Executed` u `OutOfScope`), nunca `Kind == Executed`. El borrador no lleva
+  período ni se compara con lo estimado, y reclama por `ListClaimableAsync` con `outOfScopeOnly`, que sigue siendo el cuarto sitio de la regla del estado.
 - **El PDF de la prefactura se arma al descargarlo y no calcula montos** (spec `2026-12-23-project-pre-invoice-pdf-660-design.md`, tarjeta 660).
   Número, estado, fecha y cuenta salen de `ProjectPreInvoice` (sin cuenta no se muestra la de los ajustes); montos, líneas, IVA y empresa del mismo
   `ProjectChargeDetailComposer` que dibuja la pantalla. **No sumes las líneas:** van sin el anticipo descontado y el cobro ya viene descontado. Un
