@@ -9,6 +9,7 @@ using Microsoft.Extensions.Hosting;
 using Modules.Buyers.Application;
 using Modules.Buyers.Domain;
 using Npgsql;
+using Qep.Testing;
 using Testcontainers.PostgreSql;
 
 namespace Modules.Buyers.IntegrationTests;
@@ -35,7 +36,7 @@ internal static class BuyersApiHarness
             .WithUsername("qep")
             .WithPassword("qep-integration")
             .Build();
-        await database.StartAsync(TestContext.Current.CancellationToken);
+        await database.StartWithCleanPoolAsync(TestContext.Current.CancellationToken);
         var captcha = new FakeBuyerCaptcha();
         var factory = new QepApiFactory(
             database.GetConnectionString(),

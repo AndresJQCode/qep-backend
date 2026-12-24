@@ -37,6 +37,25 @@ public sealed class RecycledPortTests
         Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
     }
 
+    // Las bases vacías (migraciones, semillas) arrancan su contenedor a mano: el mismo pool viejo las alcanza.
+    [Fact]
+    public async Task AnEmptyDatabaseThatReusesAPortAnswersItsFirstPooledQuery()
+    {
+        int port;
+        await using (var first = EmptyDatabase())
+        {
+            await first.StartWithCleanPoolAsync(Ct);
+            port = first.GetMappedPublicPort(PostgreSqlPort);
+            await ExecuteAsync(first, "SELECT 1");
+        }
+
+        await using var database = EmptyDatabase(builder => builder.WithPortBinding(port, PostgreSqlPort));
+        await database.StartWithCleanPoolAsync(Ct);
+
+        await ExecuteAsync(database, "SELECT 1");
+        Assert.Equal(port, database.GetMappedPublicPort(PostgreSqlPort));
+    }
+
     // Guarda contra un reintento en el arranque: el corte de un puerto repetido se arregla soltando el pool, así que una
     // migración rota tiene que salir tal cual y con un solo host armado.
     [Fact]
@@ -55,12 +74,14 @@ public sealed class RecycledPortTests
     }
 
     // Base vacía, como la de las pruebas de migración: sin pasar por la imagen ya migrada.
-    private static PostgreSqlContainer EmptyDatabase() =>
-        new PostgreSqlBuilder(MigratedPostgres.BaseImage)
+    private static PostgreSqlContainer EmptyDatabase(Func<PostgreSqlBuilder, PostgreSqlBuilder>? configure = null)
+    {
+        var builder = new PostgreSqlBuilder(MigratedPostgres.BaseImage)
             .WithDatabase(MigratedPostgres.Database)
             .WithUsername(MigratedPostgres.Username)
-            .WithPassword(MigratedPostgres.Password)
-            .Build();
+            .WithPassword(MigratedPostgres.Password);
+        return (configure?.Invoke(builder) ?? builder).Build();
+    }
 
     private static async Task ExecuteAsync(PostgreSqlContainer database, string sql)
     {
