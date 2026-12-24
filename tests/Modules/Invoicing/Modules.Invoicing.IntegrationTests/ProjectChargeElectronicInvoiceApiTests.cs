@@ -232,7 +232,7 @@ public sealed class ProjectChargeElectronicInvoiceApiTests
     public async Task AConfirmedAnnulmentLeavesItBillable()
     {
         await using var charged = await ArrangeAsync();
-        await charged.IssueAsync();
+        var first = await charged.IssueAsync();
 
         var annulled = await charged.OkAsync(HttpMethod.Post, charged.Invoice("/annulment"));
 
@@ -242,6 +242,15 @@ public sealed class ProjectChargeElectronicInvoiceApiTests
         var charge = await charged.ChargeAsync();
         Assert.Contains("Void", ActionsOf(charge));
         Assert.Contains("Invoice", ActionsOf(charge));
+
+        var again = await charged.IssueAsync();
+
+        Assert.NotEqual(Text(first, "id"), Text(again, "id"));
+        Assert.Equal(2, await charged.InvoiceRowsAsync());
+        var calls = charged.InvoiceCalls();
+        Assert.Equal(2, calls.Length);
+        Assert.NotEqual(calls[0].Header("Idempotency-Key"), calls[1].Header("Idempotency-Key"));
+        Assert.Equal("Invoiced|Electronic|FV-1-123", await charged.SourceAsync());
     }
 
     [Fact]
