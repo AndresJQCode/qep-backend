@@ -47,19 +47,26 @@ internal static class MigratedPostgres
 
     /// <summary>
     /// Arranca un Postgres para una prueba. <paramref name="migrate"/> arranca y apaga la factoría del harness sobre la cadena que
-    /// recibe: sólo se usa la vez que hay que construir la imagen.
+    /// recibe: sólo se usa la vez que hay que construir la imagen. <paramref name="configure"/> ajusta el contenedor antes de
+    /// arrancarlo (las pruebas del puerto repetido lo fijan).
     /// </summary>
-    internal static async Task<PostgreSqlContainer> StartAsync(Func<string, Task> migrate, CancellationToken cancellationToken)
+    internal static async Task<PostgreSqlContainer> StartAsync(
+        Func<string, Task> migrate,
+        CancellationToken cancellationToken,
+        Func<PostgreSqlBuilder, PostgreSqlBuilder>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(migrate);
         var image = Enabled ? await ImageAsync(migrate, cancellationToken) : BaseImage;
         return await StartVerifiedAsync(
-            create: () => new PostgreSqlBuilder(image)
-                .WithDatabase(Database)
-                .WithUsername(Username)
-                .WithPassword(Password)
-                .Build(),
-            start: (container, token) => container.StartAsync(token),
+            create: () =>
+            {
+                var builder = new PostgreSqlBuilder(image)
+                    .WithDatabase(Database)
+                    .WithUsername(Username)
+                    .WithPassword(Password);
+                return (configure?.Invoke(builder) ?? builder).Build();
+            },
+            start: (container, token) => container.StartWithCleanPoolAsync(token),
             verify: AnswersPostgresAsync,
             describe: DescribeAsync,
             dispose: container => container.DisposeAsync(),
