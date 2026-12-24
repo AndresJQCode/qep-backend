@@ -425,6 +425,9 @@ public interface IInvoicingProjectCharges
 
     Task<long> GetVersionAsync(InvoicingProjectChargeKey key, CancellationToken cancellationToken);
 
+    /// <summary>Si el cobro sigue confirmado. Sólo lee el cobro, no su foto.</summary>
+    Task<bool> IsConfirmedAsync(InvoicingProjectChargeKey key, CancellationToken cancellationToken);
+
     /// <summary>Si el cobro lleva esa factura electrónica.</summary>
     Task<bool> IsMarkedInvoicedAsync(InvoicingProjectChargeKey key, string number, CancellationToken cancellationToken);
 

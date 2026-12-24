@@ -11,6 +11,9 @@ public interface IProjectChargeElectronicInvoicing
 
     Task<long> GetVersionAsync(ProjectChargeKey key, CancellationToken cancellationToken);
 
+    /// <summary>Si el cobro sigue confirmado. Sólo lee el cobro: reenviar una factura ya armada no necesita su foto.</summary>
+    Task<bool> IsConfirmedAsync(ProjectChargeKey key, CancellationToken cancellationToken);
+
     /// <summary>Si el cobro lleva esa factura electrónica.</summary>
     Task<bool> IsMarkedAsync(ProjectChargeKey key, string number, CancellationToken cancellationToken);
 

@@ -11,6 +11,9 @@ internal sealed class NoElectronicInvoicing : IProjectChargeElectronicInvoicing
     public Task<long> GetVersionAsync(ProjectChargeKey key, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 
+    public Task<bool> IsConfirmedAsync(ProjectChargeKey key, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
     public Task<bool> IsMarkedAsync(ProjectChargeKey key, string number, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 

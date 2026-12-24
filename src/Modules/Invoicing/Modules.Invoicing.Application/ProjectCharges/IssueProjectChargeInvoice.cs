@@ -106,7 +106,7 @@ public sealed class IssueProjectChargeInvoiceHandler(
 
         // Un cobro que ya no está confirmado no se vuelve a mandar al proveedor: la factura queda por confirmar, para que una persona mire
         // allá y la resuelva. No hay un código de Facturación electrónica que diga eso: la respuesta es la factura como está.
-        if (!(await charges.GetAsync(key, cancellationToken)).IsConfirmed)
+        if (!await charges.IsConfirmedAsync(key, cancellationToken))
         {
             await unitOfWork.SaveChangesAsync(cancellationToken);
             return false;
