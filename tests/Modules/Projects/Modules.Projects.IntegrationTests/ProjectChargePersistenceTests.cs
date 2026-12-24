@@ -101,6 +101,42 @@ public sealed class ProjectChargePersistenceTests
         await scope.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
+    [Fact]
+    public async Task AnUntrackedReadBringsOnlyThatChargeAndDoesNotStayInTheContext()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
+        var first = Charge(project.Id, 1, AdvanceMilestone);
+        first.GeneratePreInvoice(1, new ProjectBillingPayee(null, null), true, DateTimeOffset.UtcNow);
+        await SaveChargeAsync(factory, first);
+        await SaveChargeAsync(factory, Charge(project.Id, 2, DeliveryMilestone));
+        var ct = TestContext.Current.CancellationToken;
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var repository = scope.ServiceProvider.GetRequiredService<IProjectChargeRepository>();
+        var read = await repository.FindUntrackedAsync(Tenant, project.Id, first.Id, ct);
+
+        Assert.NotNull(read);
+        Assert.Equal((first.Id, 1L), (read.Id, read.Number));
+        Assert.Single(read.PreInvoices);
+        Assert.Null(await repository.FindUntrackedAsync(Guid.Parse(OtherTenantId), project.Id, first.Id, ct));
+        Assert.Null(await repository.FindUntrackedAsync(Tenant, Guid.CreateVersion7(), first.Id, ct));
+        Assert.Null(await repository.FindUntrackedAsync(Tenant, project.Id, Guid.CreateVersion7(), ct));
+
+        var readVersion = read.Version;
+        await ChangeChargeAsync(
+            factory, project.Id, first.Id,
+            stored => stored.MarkInvoicedElectronically("FV-1024", new DateOnly(2026, 12, 22), DateTimeOffset.UtcNow));
+        var tracked = await repository.FindAsync(Tenant, project.Id, first.Id, ct);
+
+        Assert.NotNull(tracked);
+        Assert.Equal("FV-1024", tracked.InvoiceNumber);
+        Assert.NotEqual(readVersion, tracked.Version);
+        Assert.Equal(readVersion, read.Version);
+    }
+
     /// <summary>Spec 2026-12-22 (tarjeta 635), paso 2: la factura y el pago van y vuelven de Postgres con los mismos valores, y al quitarlos
     /// las columnas quedan en nulo salvo el motivo, que se conserva.</summary>
     [Fact]
