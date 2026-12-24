@@ -1744,9 +1744,13 @@ public sealed class Quotation
         Currency = currency;
 
         // D-F15: el envío no tiene de dónde re-preciarse en la moneda nueva. Se limpian el valor y el modo
-        // para que el asesor lo vuelva a escribir; la transportadora y la contraentrega no dependen de la
-        // moneda y se conservan.
-        FreightChargeMode = null;
+        // para que el asesor lo vuelva a escribir. «Lo paga al recibir» es la excepción (tarjeta 735): quién
+        // paga no depende de la moneda, sólo el valor. La transportadora y la contraentrega se conservan.
+        if (FreightChargeMode != Domain.FreightChargeMode.OnDelivery)
+        {
+            FreightChargeMode = null;
+        }
+
         FreightAmount = 0m;
         FreightTaxPercentage = 0;
     }
