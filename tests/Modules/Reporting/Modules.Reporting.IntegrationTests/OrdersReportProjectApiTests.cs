@@ -1,4 +1,6 @@
 using System.Net.Http.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Projects.Application;
 using Modules.Projects.Domain;
 using Qep.Testing;
 using static Modules.Reporting.IntegrationTests.OrdersReportPosApiTests;
@@ -468,6 +470,30 @@ public sealed class OrdersReportProjectApiTests
         var again = Assert.Single((await ListAsync(world)).Items);
         Assert.Equal(c.ChargeId, again.OrderId);
         Assert.Equal(new DateTimeOffset(2026, 12, 12, 5, 0, 0, TimeSpan.Zero), again.ConvertedAt);
+        Assert.Equal(1, (await SummaryAsync(world)).OrderCount);
+    }
+
+    // Tarjeta 677, CA-4: la marca de la factura electrónica entra al informe como cualquier factura, una sola vez aunque se repita.
+    [Fact]
+    public async Task AnElectronicInvoiceIsOneSale()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString(), NewYearsEveInBogota);
+        using var world = await ArrangeWorldAsync(factory, database);
+        var charge = await world.SeedChargeAsync(1, AmountsOfA);
+
+        foreach (var expected in new[] { true, false })
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            var charges = scope.ServiceProvider.GetRequiredService<IProjectChargeRepository>();
+            var stored = await charges.FindAsync(world.TenantId, charge.ProjectId, charge.ChargeId, TestContext.Current.CancellationToken);
+            Assert.Equal(expected, stored!.MarkInvoicedElectronically("FV-1-123", new DateOnly(2026, 12, 15), DateTimeOffset.UtcNow));
+            await scope.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>()
+                .SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        var row = Assert.Single((await ListAsync(world)).Items);
+        Assert.Equal((charge.ChargeId, "Project", "Invoiced", 4_570_000m), (row.OrderId, row.Source, row.Status, row.Total));
         Assert.Equal(1, (await SummaryAsync(world)).OrderCount);
     }
 
