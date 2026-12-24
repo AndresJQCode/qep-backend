@@ -73,7 +73,7 @@ public sealed class IssueProjectChargeInvoiceHandler(
         var live = rows.Where(value => value.IsLive).OrderByDescending(value => value.CreatedAt).FirstOrDefault();
 
         var (row, send) = live is not null
-            ? (live, await ResumeAsync(command.TenantId, live, now, cancellationToken))
+            ? (live, await ResumeAsync(command, live, now, cancellationToken))
             : (await BuildNewAsync(command, memberId, now, cancellationToken), true);
 
         if (expired > 0 || send)
@@ -85,7 +85,7 @@ public sealed class IssueProjectChargeInvoiceHandler(
         return (row, send);
     }
 
-    private async Task<bool> ResumeAsync(Guid tenantId, Invoice row, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task<bool> ResumeAsync(IssueProjectChargeInvoiceCommand command, Invoice row, DateTimeOffset now, CancellationToken cancellationToken)
     {
         if (row.Status != InvoiceStatus.Pending)
         {
@@ -93,7 +93,7 @@ public sealed class IssueProjectChargeInvoiceHandler(
         }
 
         await InvoiceSupport.ProviderOf(providers, row.ProviderKey)
-            .EnsureConnectionUsableAsync(tenantId, row.ConnectionId, cancellationToken);
+            .EnsureConnectionUsableAsync(command.TenantId, row.ConnectionId, cancellationToken);
         if (row.IsBeingSent(now))
         {
             return false;
@@ -102,6 +102,14 @@ public sealed class IssueProjectChargeInvoiceHandler(
         if (row.RecoverInterruptedSend(now))
         {
             InvoiceSupport.Audit(auditPublisher, executionContext, row, InvoicingAuditActions.InvoiceUnanswered, now);
+        }
+
+        // Un cobro que ya no está confirmado no se vuelve a mandar al proveedor: la factura queda por confirmar, para que una persona mire
+        // allá y la resuelva. No hay un código de Facturación electrónica que diga eso: la respuesta es la factura como está.
+        if (!(await charges.GetAsync(command.TenantId, command.ProjectId, command.ChargeId, cancellationToken)).IsConfirmed)
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+            return false;
         }
 
         row.BeginSend(now);

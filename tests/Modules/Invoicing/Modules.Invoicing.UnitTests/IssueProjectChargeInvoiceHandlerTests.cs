@@ -165,8 +165,26 @@ public sealed class IssueProjectChargeInvoiceHandlerTests
         Assert.Equal(2, _harness.Provider.Sent.Count);
         Assert.Equal(_harness.Provider.Sent[0].Payload, _harness.Provider.Sent[1].Payload);
         Assert.Equal(_harness.Provider.Sent[0].IdempotencyKey, _harness.Provider.Sent[1].IdempotencyKey);
-        Assert.Equal(1, _harness.Charges.Reads);
         Assert.Equal(2, _harness.Preparations.Count);
+    }
+
+    // La fila quedó sin mandarse y el cobro se anuló por un camino que no la vio: reenviarla crearía en el proveedor una factura de un cobro
+    // anulado. Queda para que una persona la resuelva.
+    [Fact]
+    public async Task APendingInvoiceOfAChargeNoLongerConfirmedIsNotSentAgain()
+    {
+        var row = _harness.Seed(value => value.BeginSend(Harness.Now.AddHours(-1)));
+        _harness.Charges.Charge = _harness.Charge() with { IsConfirmed = false };
+
+        var invoice = await _harness.IssueAsync();
+
+        Assert.Equal(row.Id, invoice.Id);
+        Assert.Equal("Pending", invoice.Status);
+        Assert.Empty(_harness.Provider.Sent);
+        Assert.False(row.IsBeingSent(Harness.Now));
+        Assert.True(row.IsAwaitingConfirmation(Harness.Now));
+        Assert.Equal(1, _harness.UnitOfWork.Saves);
+        Assert.Empty(_harness.Charges.Marks);
     }
 
     [Fact]
