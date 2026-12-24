@@ -138,10 +138,18 @@ public sealed class RespondProjectPreInvoiceValidator : AbstractValidator<Respon
             .NotEmpty()
             .When(request => request.Answer == nameof(ProjectPreInvoiceAnswer.ChangesRequested), ApplyConditionTo.CurrentValidator)
             .WithMessage("Escribe qué hay que cambiar.")
-            .Must(comment => comment is null || comment.Trim().Length <= ProjectPreInvoice.CommentMaxLength)
+            .MustFitThePreInvoiceComment();
+    }
+}
+
+/// <summary>La regla del comentario de una respuesta (tope medido recortado y sin carácter nulo), compartida entre la respuesta a mano y la
+/// de la página pública (tarjeta 662).</summary>
+internal static class ProjectPreInvoiceCommentRules
+{
+    public static IRuleBuilderOptions<T, string?> MustFitThePreInvoiceComment<T>(this IRuleBuilder<T, string?> rule) =>
+        rule.Must(comment => comment is null || comment.Trim().Length <= ProjectPreInvoice.CommentMaxLength)
             .WithMessage($"El comentario admite hasta {ProjectPreInvoice.CommentMaxLength} caracteres.")
             .WithoutNullCharacter("El comentario tiene un carácter no permitido.");
-    }
 }
 
 /// <summary>

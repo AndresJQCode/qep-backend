@@ -53,4 +53,10 @@ public static class RateLimiterPolicies
     /// <summary>Página pública de las cotizaciones de proyecto, vista previa del total: 60 por minuto por IP del visitante (tarjeta 529).
     /// Va aparte de consultar: la página la llama en cada casilla que el cliente marca o desmarca.</summary>
     public const string ProjectPublicPreview = "project-public-preview";
+
+    /// <summary>Página pública de la prefactura, consultar: 30 por minuto por IP del visitante (tarjeta 662).</summary>
+    public const string ProjectPreInvoicePublicLookup = "project-pre-invoice-public-lookup";
+
+    /// <summary>Página pública de la prefactura, aceptar y pedir cambios, con un solo cupo: 10 por minuto por IP del visitante (tarjeta 662).</summary>
+    public const string ProjectPreInvoicePublicRespond = "project-pre-invoice-public-respond";
 }

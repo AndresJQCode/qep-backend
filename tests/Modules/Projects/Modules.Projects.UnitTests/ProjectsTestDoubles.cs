@@ -656,10 +656,24 @@ internal sealed class FakeProjectPreInvoiceLinkRepository : IProjectPreInvoiceLi
     public List<ProjectPreInvoiceLink> Added { get; } = [];
 
     public void Add(ProjectPreInvoiceLink link) => Added.Add(link);
+
+    public Task<ProjectPreInvoiceLink?> FindByTokenHashAsync(Guid tenantId, byte[] tokenHash, CancellationToken cancellationToken) =>
+        Task.FromResult(Added.FirstOrDefault(link => link.TenantId == tenantId && link.TokenHash.SequenceEqual(tokenHash)));
+}
+
+internal sealed class FakeTenantSlugDirectory(Guid tenantId) : ITenantSlugDirectory
+{
+    public Task<TenantId?> FindIdBySlugAsync(string normalizedSlug, CancellationToken cancellationToken) =>
+        Task.FromResult(normalizedSlug == "acme" ? new TenantId(tenantId) : (TenantId?)null);
+}
+
+internal sealed class FakeProjectsPublicLogo : IProjectsPublicLogo
+{
+    public Task<string?> UrlAsync(Guid tenantId, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
 }
 
 /// <summary>Lo que Tenancy dice de la empresa, fijo: es el borde hacia otro módulo.</summary>
-internal sealed class FakeProjectsTenantDirectory : ITenantDirectory
+internal sealed class FakeProjectsTenantDirectory(TenantStatus? status = null) : ITenantDirectory
 {
     public Task<string?> GetSlugAsync(TenantId tenantId, CancellationToken cancellationToken) => Task.FromResult<string?>("acme");
 
@@ -672,10 +686,13 @@ internal sealed class FakeProjectsTenantDirectory : ITenantDirectory
     public Task<Guid?> GetLogoFileIdAsync(TenantId tenantId, CancellationToken cancellationToken) => Task.FromResult<Guid?>(null);
 
     public Task<TenantStatus?> GetStatusAsync(TenantId tenantId, CancellationToken cancellationToken) =>
-        Task.FromResult<TenantStatus?>(null);
+        Task.FromResult(status);
 
+    // Una empresa que se atiende tiene fila, y con ella su formato regional.
     public Task<TenantRegionalSettings?> GetRegionalSettingsAsync(TenantId tenantId, CancellationToken cancellationToken) =>
-        Task.FromResult<TenantRegionalSettings?>(null);
+        Task.FromResult(status is null
+            ? null
+            : new TenantRegionalSettings("America/Bogota", TenantDateFormats.DayMonthYear, "COP", TenantNumberFormats.CommaDecimal));
 }
 
 /// <summary>El compositor del tablero con dobles vacíos de tiempo (sin registros ni cronómetro) y sin membresía: lo que las pruebas que sólo
@@ -773,6 +790,10 @@ internal sealed class FakeProjectChargeRepository : IProjectChargeRepository
     public Task<ProjectCharge?> FindAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken) =>
         Task.FromResult(Stored.FirstOrDefault(
             charge => charge.TenantId == tenantId && charge.ProjectId == projectId && charge.Id == chargeId));
+
+    public Task<ProjectCharge?> FindByPreInvoiceAsync(Guid tenantId, Guid preInvoiceId, CancellationToken cancellationToken) =>
+        Task.FromResult(Stored.FirstOrDefault(
+            charge => charge.TenantId == tenantId && charge.PreInvoices.Any(preInvoice => preInvoice.Id == preInvoiceId)));
 
     public Task<IReadOnlyList<ProjectCharge>> ListMissingPreInvoiceAccountAsync(
         Guid tenantId, Guid projectId, CancellationToken cancellationToken)

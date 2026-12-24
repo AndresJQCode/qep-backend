@@ -162,6 +162,17 @@ internal static class ProjectsRegistration
             Modules.Projects.Application.GetProjectPreInvoicePdfHandler>();
         services.AddScoped<Modules.Projects.Application.ProjectPreInvoiceDocumentBuilder>();
         services.AddScoped<Modules.Projects.Application.ProjectPreInvoiceDocumentReader>();
+        // La página pública de la prefactura (tarjeta 662): sin sesión, la llave es el token.
+        services.AddScoped<Modules.Projects.Application.PublicProjectPreInvoices>();
+        services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.LookupPublicProjectPreInvoiceQuery, Modules.Projects.Application.PublicProjectPreInvoiceDto>,
+            Modules.Projects.Application.LookupPublicProjectPreInvoiceHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.AcceptPublicProjectPreInvoiceCommand, Modules.Projects.Application.PublicProjectPreInvoiceDto>,
+            Modules.Projects.Application.AcceptPublicProjectPreInvoiceHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.RequestPublicProjectPreInvoiceChangesCommand, Modules.Projects.Application.PublicProjectPreInvoiceDto>,
+            Modules.Projects.Application.RequestPublicProjectPreInvoiceChangesHandler>();
         services.AddScoped<Modules.Projects.Application.ProjectPreInvoiceSender>();
         services.AddScoped<
             IQueryHandler<Modules.Projects.Application.ListProjectMembersQuery, IReadOnlyList<Modules.Projects.Application.ProjectMemberDto>>,
@@ -280,6 +291,7 @@ internal static class ProjectsRegistration
         // Spec 2026-12-23 (tarjeta 659): el correo de la prefactura y la dirección de su página, sobre Notifications.
         services.AddScoped<Modules.Projects.Application.IProjectPreInvoiceEmail, ProjectPreInvoiceEmailSender>();
         services.AddScoped<Modules.Projects.Application.IProjectPreInvoiceUrls, ProjectPreInvoiceUrls>();
+        services.AddScoped<Modules.Projects.Application.IProjectsPublicLogo, ProjectsPublicLogo>();
         return services;
     }
 

@@ -1162,6 +1162,7 @@ Modules.Projects.Application.ReplaceProjectTeamValidator | . | members
 Modules.Projects.Application.ReplaceProjectTeamValidator | . | members[]
 Modules.Projects.Application.ReplaceProjectTeamValidator | members[] ChildRules | memberId
 Modules.Projects.Application.ReplaceProjectTeamValidator | members[] ChildRules | roleId
+Modules.Projects.Application.RequestPublicProjectPreInvoiceChangesValidator | . | comment
 Modules.Projects.Application.RespondProjectPreInvoiceValidator | . | answer
 Modules.Projects.Application.RespondProjectPreInvoiceValidator | . | comment
 Modules.Projects.Application.ScopeTemplateWriteValidator | . | content

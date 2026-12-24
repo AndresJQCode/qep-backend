@@ -14,6 +14,13 @@ internal sealed class ProjectChargeRepository(ProjectsDbContext dbContext) : IPr
             .FirstOrDefaultAsync(
                 charge => charge.TenantId == tenantId && charge.ProjectId == projectId && charge.Id == chargeId, cancellationToken);
 
+    public Task<ProjectCharge?> FindByPreInvoiceAsync(Guid tenantId, Guid preInvoiceId, CancellationToken cancellationToken) =>
+        dbContext.Charges
+            .Include(charge => charge.PreInvoices)
+            .FirstOrDefaultAsync(
+                charge => charge.TenantId == tenantId && charge.PreInvoices.Any(preInvoice => preInvoice.Id == preInvoiceId),
+                cancellationToken);
+
     public async Task<IReadOnlyList<ProjectCharge>> ListMissingPreInvoiceAccountAsync(
         Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
         await dbContext.Charges

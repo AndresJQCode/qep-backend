@@ -36,6 +36,8 @@
     <ProjectReference Include="..\..\..\src\Modules\Support\Modules.Support.Api\Modules.Support.Api.csproj" />
     <!-- ProjectPublicPathsTests ata el prefijo de Bootstrapper al grupo público de cotizaciones de proyecto de Quotations.Api. -->
     <ProjectReference Include="..\..\..\src\Modules\Quotations\Modules.Quotations.Api\Modules.Quotations.Api.csproj" />
+    <!-- Y el grupo público de la prefactura de Projects.Api (tarjeta 662), bajo el mismo prefijo. -->
+    <ProjectReference Include="..\..\..\src\Modules\Projects\Modules.Projects.Api\Modules.Projects.Api.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\..\Shared\RecordingEmailChannel.cs" Link="Shared\RecordingEmailChannel.cs" />

@@ -425,6 +425,9 @@ public interface IProjectChargeRepository
     /// <summary>Con seguimiento. <c>null</c> si no existe en ese proyecto del tenant (la búsqueda va por tenant, proyecto e id).</summary>
     Task<ProjectCharge?> FindAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken);
 
+    /// <summary>Con seguimiento y con sus prefacturas: el cobro de una prefactura, al que se llega desde su enlace público (tarjeta 662).</summary>
+    Task<ProjectCharge?> FindByPreInvoiceAsync(Guid tenantId, Guid preInvoiceId, CancellationToken cancellationToken);
+
     /// <summary>Con seguimiento y con sus prefacturas (tarjeta 658): los cobros <c>Confirmed</c> del proyecto con una prefactura <c>Generated</c>
     /// sin cuenta, que es la que se completa al elegirla en los ajustes.</summary>
     Task<IReadOnlyList<ProjectCharge>> ListMissingPreInvoiceAccountAsync(
@@ -521,6 +524,17 @@ public interface IProjectPreInvoiceLinkRepository
 {
     /// <summary>El enlace de un envío (tarjeta 659); se guarda con el envío, en el mismo <c>SaveChanges</c>.</summary>
     void Add(ProjectPreInvoiceLink link);
+
+    /// <summary>Sin seguimiento (tarjeta 662): la fila del enlace no cambia nunca. Se busca por el hash, filtrada por el tenant: el de otra
+    /// empresa no aparece.</summary>
+    Task<ProjectPreInvoiceLink?> FindByTokenHashAsync(Guid tenantId, byte[] tokenHash, CancellationToken cancellationToken);
+}
+
+/// <summary>La URL pública del logo de la empresa para la página de la prefactura (tarjeta 662), o <c>null</c> sin logo publicado. El adaptador
+/// vive en Bootstrapper (Projects no referencia Storage).</summary>
+public interface IProjectsPublicLogo
+{
+    Task<string?> UrlAsync(Guid tenantId, CancellationToken cancellationToken);
 }
 
 /// <summary>El consecutivo del cobro, por empresa. Copia de <c>IPurchaseOrderNumberGenerator</c>.</summary>

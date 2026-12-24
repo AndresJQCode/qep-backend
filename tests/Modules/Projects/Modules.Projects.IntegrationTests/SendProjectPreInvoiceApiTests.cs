@@ -23,7 +23,7 @@ namespace Modules.Projects.IntegrationTests;
 /// proyecto de precio fijo de la siembra. El cliente es <c>compras@verde.co</c>.</summary>
 public sealed partial class SendProjectPreInvoiceApiTests
 {
-    private const string CustomerEmail = "compras@verde.co";
+    internal const string CustomerEmail = "compras@verde.co";
     private const string Note = "Quedamos atentos a tu confirmación";
     private const string Sent = "projects.pre_invoice.sent";
     private const string Resent = "projects.pre_invoice.resent";
@@ -34,24 +34,24 @@ public sealed partial class SendProjectPreInvoiceApiTests
 
     private static string SettingsUrl(Guid projectId) => $"{ProjectsUrl()}/{projectId}/billing/settings";
 
-    private static string ChargeUrl(Guid projectId, Guid chargeId) => $"{ProjectsUrl()}/{projectId}/charges/{chargeId}";
+    internal static string ChargeUrl(Guid projectId, Guid chargeId) => $"{ProjectsUrl()}/{projectId}/charges/{chargeId}";
 
     private static string SendUrl(Guid projectId, Guid chargeId) => $"{ChargeUrl(projectId, chargeId)}/pre-invoice/send";
 
-    private static string IfMatch(long version) => $"\"{version}\"";
+    internal static string IfMatch(long version) => $"\"{version}\"";
 
-    private static Guid IdOf(JsonElement charge) => charge.GetProperty("id").GetGuid();
+    internal static Guid IdOf(JsonElement charge) => charge.GetProperty("id").GetGuid();
 
-    private static long VersionOf(JsonElement charge) => charge.GetProperty("version").GetInt64();
+    internal static long VersionOf(JsonElement charge) => charge.GetProperty("version").GetInt64();
 
-    private static JsonElement PreInvoiceOf(JsonElement charge) => charge.GetProperty("preInvoice");
+    internal static JsonElement PreInvoiceOf(JsonElement charge) => charge.GetProperty("preInvoice");
 
-    private static string? StatusOf(JsonElement charge) => PreInvoiceOf(charge).GetProperty("status").GetString();
+    internal static string? StatusOf(JsonElement charge) => PreInvoiceOf(charge).GetProperty("status").GetString();
 
-    private static IEnumerable<string?> Actions(JsonElement charge) =>
+    internal static IEnumerable<string?> Actions(JsonElement charge) =>
         charge.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString());
 
-    private static async Task<(PostgreSqlContainer Database, QepApiFactory Factory, RecordingEmailChannel Email)> OpenWithChannelAsync(
+    internal static async Task<(PostgreSqlContainer Database, QepApiFactory Factory, RecordingEmailChannel Email)> OpenWithChannelAsync(
         bool publicPage = true)
     {
         var email = new RecordingEmailChannel();
@@ -65,7 +65,7 @@ public sealed partial class SendProjectPreInvoiceApiTests
         return (database, factory, email);
     }
 
-    private sealed record Marked(Setup Setup, Guid ProjectId, HttpClient Biller, JsonElement Charge) : IDisposable
+    internal sealed record Marked(Setup Setup, Guid ProjectId, HttpClient Biller, JsonElement Charge) : IDisposable
     {
         public Guid ChargeId => IdOf(Charge);
 
@@ -77,7 +77,7 @@ public sealed partial class SendProjectPreInvoiceApiTests
     }
 
     /// <summary>El anticipo marcado con la opción activa; <paramref name="withAccount"/> en falso deja la prefactura sin cuenta.</summary>
-    private static async Task<Marked> MarkAdvanceAsync(QepApiFactory factory, bool withAccount = true)
+    internal static async Task<Marked> MarkAdvanceAsync(QepApiFactory factory, bool withAccount = true)
     {
         var setup = await SetUpApprovedWithBillingAsync(factory, ProjectBillingMode.Fixed);
         if (!withAccount)
@@ -93,32 +93,32 @@ public sealed partial class SendProjectPreInvoiceApiTests
         return new Marked(setup, projectId, biller, await ChargeAsync(biller, projectId, AdvanceMilestone));
     }
 
-    private static Task<HttpResponseMessage> PostSendAsync(
+    internal static Task<HttpResponseMessage> PostSendAsync(
         HttpClient client, Guid projectId, Guid chargeId, long version, string? note = null) =>
         SendAsync(client, HttpMethod.Post, SendUrl(projectId, chargeId), new { note }, ifMatch: IfMatch(version));
 
-    private static Task<HttpResponseMessage> PostSendAsync(Marked marked, JsonElement charge, string? note = null) =>
+    internal static Task<HttpResponseMessage> PostSendAsync(Marked marked, JsonElement charge, string? note = null) =>
         PostSendAsync(marked.Biller, marked.ProjectId, marked.ChargeId, VersionOf(charge), note);
 
-    private static async Task<JsonElement> JsonOfAsync(HttpResponseMessage response, HttpStatusCode expected = HttpStatusCode.OK) =>
+    internal static async Task<JsonElement> JsonOfAsync(HttpResponseMessage response, HttpStatusCode expected = HttpStatusCode.OK) =>
         await OpenedBoard.JsonOfAsync(response, expected);
 
-    private static async Task<JsonElement> SentAsync(Marked marked, JsonElement charge)
+    internal static async Task<JsonElement> SentAsync(Marked marked, JsonElement charge)
     {
         using var response = await PostSendAsync(marked, charge);
         return await JsonOfAsync(response);
     }
 
-    private static async Task<JsonElement> ReadChargeAsync(Marked marked) =>
+    internal static async Task<JsonElement> ReadChargeAsync(Marked marked) =>
         (await GetBillingAsync(marked.Biller, marked.ProjectId)).GetProperty("charges").EnumerateArray()
             .Single(charge => IdOf(charge) == marked.ChargeId);
 
-    private static Task<HttpResponseMessage> VoidPreInvoiceAsync(Marked marked, JsonElement charge) =>
+    internal static Task<HttpResponseMessage> VoidPreInvoiceAsync(Marked marked, JsonElement charge) =>
         SendAsync(
             marked.Biller, HttpMethod.Post, $"{ChargeUrl(marked.ProjectId, marked.ChargeId)}/pre-invoice/void", Reason,
             ifMatch: IfMatch(VersionOf(charge)));
 
-    private static string TokenOf(EmailMessage message)
+    internal static string TokenOf(EmailMessage message)
     {
         var match = TokenInLink().Match(message.TextBody);
         Assert.True(match.Success, "The email carries the pre-invoice link.");
@@ -413,7 +413,7 @@ public sealed partial class SendProjectPreInvoiceApiTests
         Assert.Empty(email.Attempts);
     }
 
-    private static async Task<IReadOnlyList<string>> TextsAsync(QepApiFactory factory, string sql)
+    internal static async Task<IReadOnlyList<string>> TextsAsync(QepApiFactory factory, string sql)
     {
         var connectionString = factory.Services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>()
             .GetSection("ConnectionStrings")["QepDatabase"]!;

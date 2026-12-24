@@ -205,7 +205,7 @@ public sealed class ProjectChargeWriter(
     private static readonly string[] PaymentFields = ["status", "paidOn", "paymentNote"];
 
     // La prefactura (tarjeta 658): ni la cuenta, ni el comentario, ni el motivo viajan a la auditoría.
-    private static readonly string[] PreInvoiceRespondedFields = ["status", "respondedAt", "respondedBy", "comment"];
+    internal static readonly string[] PreInvoiceRespondedFields = ["status", "respondedAt", "respondedBy", "comment"];
 
     private static readonly string[] PreInvoiceVoidedFields = ["status", "voidReason", "voidedAt"];
 
