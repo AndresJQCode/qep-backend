@@ -3,6 +3,7 @@ paths:
   - "src/Modules/Invoicing/**"
   - "tests/Modules/Invoicing/**"
   - "src/Bootstrapper/Invoicing*.cs"
+  - "src/Bootstrapper/ProjectChargeInvoiceSource.cs"
   - "src/Bootstrapper/IntegrationsConnectionInvoiceUsage.cs"
   - "src/Bootstrapper/SiigoInvoicingGateway.cs"
   - "src/Bootstrapper/SiigoInvoicingProvider.cs"

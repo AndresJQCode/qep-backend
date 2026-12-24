@@ -6883,7 +6883,8 @@ operador).
 
 `missing` es la misma lista en las dos y trae **todo** junto: la prefactura sin aceptar y la orden de compra exigida
 (`projects.charge.pre_invoice_not_accepted`, `.purchase_order_required`), el anticipo que cubrió todo (`projects.charge.nothing_to_bill`), los
-datos del cliente, la empresa y su asignación (`invoicing.invoice.no_company`, `.no_connection`), la moneda
+datos del cliente, el tope del consumidor final (`order.billing.final_consumer_over_limit`), la empresa y su asignación
+(`invoicing.invoice.no_company`, `.no_connection`; también en un cobro en 0, que no se arma), la moneda
 (`invoicing.invoice.currency_unsupported`), lo de la cuenta del proveedor (`variant_unlinked`, `tax_unlinked`, `seller_unlinked`…), la conexión
 inutilizable (`invoicing.connection_unavailable`) y el descuadre (`invoicing.invoice.totals_mismatch`). Un cobro que no está `Confirmed` da un solo
 código (`projects.charge.not_confirmed`, `.invoiced` o `.paid`). Nunca es un 422: lo que falta es una respuesta. Los errores son 403, `404
@@ -6892,7 +6893,7 @@ projects.project.not_found` y `404 projects.charge.not_found`. Sin conexión asi
 `draft` es `{ kind: "ProjectCharge", currency, lines: [{ description, quantity, base, taxPercentage, taxAmount }], subtotal, taxAmount, total,
 withholdings: [{ name, type, percentage, amount }], withholdingAmount, netTotal, observations, payments: [{ proofId, providerPaymentTypeId, value,
 dueDate }] }`. `subtotal`, `taxAmount` y `total` son los del cobro (con el anticipo ya descontado), y las líneas cuadran **al centavo** con ellos:
-una línea por tipo de servicio, y si el IVA no sale exacto, la mayor gravada se parte. Las retenciones salen aquí y no en la prefactura.
+una línea por tipo de servicio, y si el IVA no sale exacto, las gravadas se parten de la mayor en adelante. Las retenciones salen aquí y no en la prefactura.
 
 **Rutas neutras de la factura del pedido (rebanada 3,** spec `docs/superpowers/specs/2026-12-15-electronic-invoices-routes-design.md`**).**
 Las mismas acciones de `…/siigo-invoice` y `…/siigo/invoice-batches` sin nombrar al Proveedor de facturación, con el permiso

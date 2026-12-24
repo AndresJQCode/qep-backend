@@ -101,6 +101,7 @@ candados, ni consultas de facturas del cobro: hoy nadie las crea y serían códi
 | El cobro (`InvoiceBlockers`) | `projects.charge.pre_invoice_not_accepted`, `projects.charge.purchase_order_required` | — |
 | El cobro, total 0 | `projects.charge.nothing_to_bill` (el anticipo lo cubrió todo: no hay qué facturar) | — |
 | El cliente | `customer_identification_missing`, `customer_country_missing`, `customer_city_missing`, `order.order.billed_person_type_required` | — |
+| El consumidor final pasa el tope de su país (lo calcula Quotations) | `order.billing.final_consumer_over_limit`, el de un pedido | — |
 | La empresa y su asignación | `invoicing.invoice.no_company`, `invoicing.invoice.no_connection` | — |
 | El Proveedor de facturación rechaza | `invoicing.invoice.currency_unsupported`, `invoicing.invoice.no_connection` | — |
 | El armado | Los de `SiigoMissing`: `variant_unlinked`, `tax_unlinked`, `seller_unlinked`, `payment_unlinked`, `withholding_unlinked`, `settings_incomplete`… | Los de hoy |
@@ -109,6 +110,7 @@ candados, ni consultas de facturas del cobro: hoy nadie las crea y serían códi
 
 - **Ningún código es nuevo.** Cada elemento lleva el que ya existe para ese problema, y la pantalla ya traduce los de los pedidos.
 - **Un cobro que no está `Confirmed`** da un solo elemento y ahí termina: `projects.charge.not_confirmed` (borrador o anulado), `.invoiced` o `.paid`. No le falta un dato: no es el momento.
+- **Un cobro `Confirmed` en 0** no se arma ni se llama al proveedor, pero su lista sí trae los datos del cliente y `no_company` o `no_connection`.
 - **El producto del tipo de servicio** es `variant_unlinked`, con la variante en `reference` y, en `label`, la descripción de la línea, que nombra el tipo.
 - **Sin conexión asignada, o sin configurar, no se puede decir si falta el producto:** el vínculo es de cada cuenta de Siigo. La lista trae la prefactura, la orden,
   los datos del cliente y la conexión; lo propio de la cuenta sale cuando la haya. Con una conexión pausada o con la clave rechazada sale **todo** junto.
@@ -149,14 +151,19 @@ Una línea por tipo de servicio, con cantidad 1. El orden es fijo, porque decide
   se reparte con `CentDistribution` entre los tipos gravados, según su `Value`, y `AdvanceSplit.Exempt` entre los exentos. Por la definición de
   `AdvanceSplit`, los gravados suman exactamente `TaxableBase` y los exentos `ExemptBase`.
 - **Hito o soporte:** `Value` es lo cotizado del tipo. `TaxableBase` se reparte entre los tipos gravados y `ExemptBase` entre los exentos, en la misma proporción.
-  - Soporte: el tipo del soporte. Hito de entrega de una fase (`PhaseDelivery` con `PhaseId`), también el agregado de la 670: los tipos de esa fase.
-  - Cualquier otro hito: los tipos de todo el alcance no opcional, sin el soporte.
+  - Soporte: el tipo del soporte. Hito de entrega de una fase (`PhaseDelivery` con `PhaseId`) **acordado por monto**, también el agregado de la 670: los
+    tipos de esa fase. Es la regla de `ProjectMilestoneAllocation`: sólo ese hito toma de la mezcla de su fase. «Por monto» es `AgreedByAmount`, el dato
+    original: el recálculo de la 670 le pone porcentaje y no lo cambia.
+  - Cualquier otro hito, también el de entrega acordado por porcentaje: los tipos de todo el alcance no opcional, sin el soporte.
+  - Si el hito por monto pasa el valor de su fase, el resto salió de la mezcla general: cuando el IVA del cobro no sale de las tasas de la fase, entran
+    los tipos del alcance con las tasas gravadas que a la fase le faltan.
   - Si la fase no tiene ningún tipo gravado (o exento) y el hito sí trae esa base, ese lado usa los de todo el alcance: el hito tomó de la mezcla general.
   - **Con dos tasas gravadas** el cobro no dice cuánto va a cada una, pero su IVA sí: `base₁ = (100 × TaxAmount − tasa₂ × TaxableBase) / (tasa₁ − tasa₂)`, al centavo y
     entre 0 y `TaxableBase`; el resto va a la otra, y dentro de cada tasa se reparte por valor. Con tres o más se reparte por valor y decide el paso C.
 - Una línea en 0 no sale. Un lado con base y sin ningún tipo es un dato roto (la aprobación exige el tipo): lanza, como `NoPlan`.
 
-**Paso B. El IVA de cada línea** es `round(Base × tasa / 100, 2)`, alejándose de cero: lo que calcula Siigo. Si la suma no da `TaxAmount`, la línea gravada mayor se parte
+**Paso B. El IVA de cada línea** es `round(Base × tasa / 100, 2)`, alejándose de cero: lo que calcula Siigo. Si la suma no da `TaxAmount`, las líneas gravadas se
+parten, de la de mayor base en adelante (en un empate, el orden fijo), cada una llevándose lo más que pueda de la diferencia, hasta cubrirla. Cada una se parte
 en 2 a 5 líneas del mismo producto que suman la misma base y cuyos redondeos dan el IVA exacto. Se prueba con las menos partes; todas valen lo mismo y la última
 lleva el resto; la primera parte empieza en `base / partes` y baja de a un centavo, hasta 100.
 
@@ -291,7 +298,7 @@ despliegue un pod viejo responde 404 en las dos rutas; el frontend sale después
 Decisión tomada: las dos rutas son del módulo Invoicing; alternativa: que las exponga Proyectos y llame a Invoicing; se deshace con: mover los dos `MapGet`, sin cambiar la URL.
 Decisión tomada: la dependencia del módulo `invoicing` sobre `orders` no cambia, porque `projects` también exige `orders`; alternativa: quitarla; se deshace con: editar `Dependencies` en `TenantModuleKeys`.
 Decisión tomada: un hito se reparte entre los tipos de servicio de su fase, o de todo el alcance, en proporción a lo cotizado; alternativa: una sola línea con el tipo por defecto; se deshace con: cambiar los servicios que `ProjectChargeInvoicing` le pasa a `OfAmounts`.
-Decisión tomada: una diferencia de centavos en el IVA se resuelve partiendo la línea gravada mayor; alternativa: aceptar hasta un peso, como los pedidos; se deshace con: quitar el paso B y usar la tolerancia al comparar.
+Decisión tomada: una diferencia de centavos en el IVA se resuelve partiendo las líneas gravadas, de la mayor en adelante; alternativa: aceptar hasta un peso, como los pedidos; se deshace con: quitar el paso B y usar la tolerancia al comparar.
 Decisión tomada: una línea por tipo de servicio, no por hora; alternativa: una por hora, que redondea distinto y descuadra; se deshace con: agrupar por registro en `OfHours`.
 Decisión tomada: el vendedor es el responsable del proyecto; alternativa: el asesor de la cotización, que un proyecto en blanco no tiene; se deshace con: cambiar el id en `ProjectChargeInvoicing`.
 Decisión tomada: la forma de pago sale de la cuenta de la prefactura vigente y, sin ella, de la de hoy; alternativa: siempre la de hoy; se deshace con: usar sólo `PayeeOf`.
