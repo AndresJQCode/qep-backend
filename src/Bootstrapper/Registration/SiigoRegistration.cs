@@ -73,6 +73,10 @@ internal static class SiigoRegistration
         // Spec 2026-11-18 §5.5: el pedido para el armador de la factura, con la ciudad en códigos DANE.
         services.AddScoped<ISiigoGeographyLookup, SiigoGeographyLookup>();
         services.AddScoped<ISiigoOrderSource, SiigoOrderSource>();
+        // La parte facturada es la misma para un pedido y para un cobro de proyecto (tarjeta 676).
+        services.AddScoped<SiigoBilledPartyReader>();
+        services.AddScoped<ProjectChargeInvoiceSource>();
+        services.AddScoped<ISiigoProjectChargeSource, SiigoProjectChargeSource>();
         // Spec 2026-11-26: anotar en la bandeja del operador la ciudad del exterior sin vincular. Escribe; sólo la vista previa y la
         // emisión lo reciben (la disponibilidad no).
         services.AddScoped<ISiigoForeignCityInbox, SiigoForeignCityInbox>();

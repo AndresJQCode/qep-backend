@@ -66,6 +66,7 @@ public sealed class ProjectChargeInvoicing(
             lines,
             blockers,
             canBePrepared,
+            confirmed,
             AccountOf(project, charge, plan, settings),
             project.ResponsibleMemberId,
             names.GetValueOrDefault(project.ResponsibleMemberId),

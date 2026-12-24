@@ -5,7 +5,7 @@ namespace Modules.Projects.Application;
 /// <summary>
 /// Lo que un facturador necesita saber de un cobro (spec 2026-12-23, tarjeta 676). Los montos (<paramref name="Amounts"/>) son los del cobro;
 /// las líneas los reparten. <paramref name="Blockers"/> son los códigos de todo lo que impide facturarlo; <paramref name="CanBePrepared"/> es
-/// que está confirmado y tiene algo que facturar, y sólo entonces trae líneas. <paramref name="CompanyId"/> es la empresa que factura.
+/// que está confirmado (<paramref name="IsConfirmed"/>) y tiene algo que facturar, y sólo entonces trae líneas. <paramref name="CompanyId"/> es la empresa que factura.
 /// <paramref name="Account"/> es la cuenta a la que se le paga y <paramref name="Today"/> el día de la empresa.
 /// </summary>
 public sealed record ProjectChargeInvoicingFacts(
@@ -21,6 +21,7 @@ public sealed record ProjectChargeInvoicingFacts(
     IReadOnlyList<ProjectInvoiceLine> Lines,
     IReadOnlyList<string> Blockers,
     bool CanBePrepared,
+    bool IsConfirmed,
     ProjectBillingAccount? Account,
     Guid ResponsibleMemberId,
     string? ResponsibleName,

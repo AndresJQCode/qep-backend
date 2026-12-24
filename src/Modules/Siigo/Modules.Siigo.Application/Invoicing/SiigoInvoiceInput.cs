@@ -85,7 +85,8 @@ public sealed record SiigoBilledPartyInput(
 /// <summary>El pedido tal como Siigo lo necesita para armar la factura. <paramref name="CompanyId"/> elige la conexión;
 /// <paramref name="OrderVersion"/> es la versión del pedido al armar (la fila guarda si cambió después, spec §5.4);
 /// <paramref name="AdvisorMembershipId"/> es la membresía del asesor: su vínculo da el vendedor (spec 2026-11-20, vendedores vinculados);
-/// <paramref name="AdvisorLabel"/>, su nombre o correo para el faltante (null si ya no resuelve).</summary>
+/// <paramref name="AdvisorLabel"/>, su nombre o correo para el faltante (null si ya no resuelve). <paramref name="Observations"/> reemplaza las
+/// observaciones que el armador arma de un pedido; la factura de un cobro de proyecto las trae hechas (tarjeta 676).</summary>
 public sealed record SiigoInvoiceInput(
     Guid OrderId,
     string OrderNumber,
@@ -110,4 +111,5 @@ public sealed record SiigoInvoiceInput(
     Guid AdvisorMembershipId,
     string? AdvisorLabel,
     string? ShippingAddress = null,
-    string? ShippingCity = null);
+    string? ShippingCity = null,
+    string? Observations = null);
