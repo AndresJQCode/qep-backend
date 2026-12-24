@@ -4,9 +4,11 @@ using Modules.Projects.Domain;
 namespace Modules.Projects.Application;
 
 /// <summary>Lo que un borrador dice hoy, la empresa que lo factura, los fondos del anticipo con que se calculó (<c>null</c> si no hay
-/// anticipo) y la empresa que la cotización congeló (tarjeta 658: de ahí sale la cuenta de la prefactura al confirmar).</summary>
+/// anticipo), el plan (su empresa congelada da la cuenta de la prefactura al confirmar, tarjeta 658) y los ajustes con que se leyó: el detalle
+/// no los vuelve a leer (tarjeta 725).</summary>
 public sealed record ProjectChargeDraftView(
-    ProjectChargeDraft Draft, ProjectBillingCompanyDto? Company, ProjectAdvanceFunds? Advance, ProjectsBillingIssuer? Issuer);
+    ProjectChargeDraft Draft, ProjectBillingCompanyDto? Company, ProjectAdvanceFunds? Advance, ProjectsBillingPlan Plan,
+    ProjectBillingSettings? Settings);
 
 /// <summary>La empresa que factura un proyecto, con lo que decide su IVA: la congelada en la cotización o, en uno en blanco, la de los ajustes.</summary>
 internal sealed record ProjectBillingIssuerFacts(ProjectBillingCompanyDto? Company, string? Country, bool ChargesVat)
@@ -119,7 +121,7 @@ public sealed class ProjectChargeDraftReader(
             charge.PeriodFrom ?? DateOnly.MinValue,
             PhasesOf(project, loaded, billed, stories),
             advance?.Available ?? 0m);
-        return new ProjectChargeDraftView(draft, issuer.Company, advance, loaded.Plan.Issuer);
+        return new ProjectChargeDraftView(draft, issuer.Company, advance, loaded.Plan, loaded.Settings);
     }
 
     /// <summary>Los fondos del anticipo según el plan y los cobros del proyecto, sin contar <paramref name="exceptChargeId"/> en lo aplicado. Lo

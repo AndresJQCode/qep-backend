@@ -204,7 +204,7 @@ internal static class PreInvoicePdfSamples
         IReadOnlyList<ProjectChargeLineDto>? lines = null,
         IReadOnlyList<ProjectChargeTaxDto>? taxes = null,
         ProjectAdvanceDto? advance = null) =>
-        new(charge, currency, new ProjectBillingCompanyDto(Guid.CreateVersion7(), "QCode S.A.S.", true), lines ?? [], [], [], taxes ?? [], advance);
+        new(charge, currency, new ProjectBillingCompanyDto(Guid.CreateVersion7(), "QCode S.A.S.", true), lines ?? [], [], [], taxes ?? [], advance, CutDay: null, NextCutOn: null);
 
     public static ProjectChargeLineDto Line(string title, int minutes, int taxPercentage, decimal value) =>
         new(

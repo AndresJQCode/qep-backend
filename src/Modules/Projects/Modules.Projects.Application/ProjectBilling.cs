@@ -52,6 +52,19 @@ public sealed class GetProjectBillingHandler(
     }
 }
 
+/// <summary>El único sitio de «qué corte se le muestra a la pantalla» (tarjeta 725): lo usan el plan de cobro y el detalle de un cobro, para
+/// que las dos pantallas no den cortes distintos. Es el vigente (<see cref="BillingCutSchedule"/>) a <c>today</c> de la empresa; <c>NextCutOn</c>
+/// sólo existe en un proyecto por lo ejecutado.</summary>
+internal sealed record ProjectBillingCutFacts(int? CutDay, DateOnly? NextCutOn)
+{
+    public static ProjectBillingCutFacts Of(ProjectsBillingPlan plan, ProjectBillingSettings? settings, DateOnly today)
+    {
+        var cut = BillingCutSchedule.Of(plan.CutDay, settings);
+        return new ProjectBillingCutFacts(
+            cut.CutDay, plan.BillingMode == ProjectBillingMode.Executed ? cut.NextOn(today) : null);
+    }
+}
+
 /// <summary>
 /// Arma el plan de cobro, un solo sitio para el <c>GET</c> y el <c>PUT …/billing/settings</c>. <c>ChargeId</c> de un hito o del soporte es su
 /// cobro más reciente, también si está anulado (D-1): <c>null</c> sólo para lo que nadie ha tocado, y eso es lo único que cuenta como «por
@@ -77,7 +90,7 @@ public sealed class ProjectBillingComposer(ProjectChargeComposer chargeComposer,
         var advance = ProjectAdvanceDto.Of(
             ProjectChargeDraftReader.AdvanceFundsOf(plan, charges.Charges, exceptChargeId: null), here: null);
         return Compose(
-            plan, charges, BillingCutSchedule.Of(plan.CutDay, settings), today, settings?.Version ?? 0, company, account, quoted, advance,
+            plan, charges, ProjectBillingCutFacts.Of(plan, settings, today), settings?.Version ?? 0, company, account, quoted, advance,
             settings?.PreInvoiceEnabled ?? false);
     }
 
@@ -85,8 +98,7 @@ public sealed class ProjectBillingComposer(ProjectChargeComposer chargeComposer,
     private static ProjectBillingDto Compose(
         ProjectsBillingPlan plan,
         ProjectChargeSet charges,
-        BillingCutSchedule cut,
-        DateOnly today,
+        ProjectBillingCutFacts cut,
         long version,
         ProjectBillingCompanyDto? company,
         ProjectBillingAccountDto? account,
@@ -148,7 +160,7 @@ public sealed class ProjectBillingComposer(ProjectChargeComposer chargeComposer,
             mode.ToString(),
             plan.Currency,
             cut.CutDay,
-            mode == ProjectBillingMode.Executed ? cut.NextOn(today) : null,
+            cut.NextCutOn,
             company,
             account,
             milestoneDtos,

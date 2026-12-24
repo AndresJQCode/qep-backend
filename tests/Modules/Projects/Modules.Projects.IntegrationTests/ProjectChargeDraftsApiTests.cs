@@ -128,6 +128,43 @@ public sealed class ProjectChargeDraftsApiTests
         Assert.Equal(HttpStatusCode.Forbidden, readFromOtherTenant.StatusCode);
     }
 
+    // Tarjeta 725: las cuatro respuestas que traen el detalle del cobro llevan el mismo corte que el plan de cobro.
+    [Fact]
+    public async Task EveryAnswerWithTheDetailCarriesTheCutOfThePlan()
+    {
+        var (database, factory) = await OpenWithClockAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var ready = await ReadyBlankAsync(factory);
+        await PriceTheBlankHourAsync(factory, ready);
+        using var client = CreateBillingClient(factory);
+        using var saved = await SendAsync(
+            client, HttpMethod.Put, $"{ProjectsUrl()}/{ready.Project}/billing/settings",
+            new { cutDay = 10, billingCompanyId = ready.Company, billingAccount = (object?)null }, ifMatch: "\"1\"");
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+
+        using var created = await CreateDraftAsync(client, ready.Project);
+        var draft = await JsonOfAsync(created, HttpStatusCode.Created);
+        var charge = draft.GetProperty("charge").GetProperty("id").GetGuid();
+        var url = $"{ProjectsUrl()}/{ready.Project}/charges/{charge}";
+        using var lines = await SendAsync(
+            client, HttpMethod.Put, $"{url}/lines", new { excludedEntryIds = Array.Empty<Guid>() }, ifMatch: "\"1\"");
+        var set = await JsonOfAsync(lines);
+        using var read = await SendAsync(client, HttpMethod.Get, url);
+        var detail = await JsonOfAsync(read);
+        using var confirm = await SendAsync(
+            client, HttpMethod.Post, $"{url}/confirm", ifMatch: $"\"{detail.GetProperty("charge").GetProperty("version").GetInt64()}\"");
+        var confirmed = await JsonOfAsync(confirm);
+        using var listed = await SendAsync(client, HttpMethod.Get, $"{ProjectsUrl()}/{ready.Project}/billing");
+        var billing = await JsonOfAsync(listed);
+
+        Assert.Equal((10, "2027-01-10"), (billing.GetProperty("cutDay").GetInt32(), billing.GetProperty("nextCutOn").GetString()));
+        foreach (var answer in new[] { draft, set, detail, confirmed })
+        {
+            Assert.Equal((10, "2027-01-10"), (answer.GetProperty("cutDay").GetInt32(), answer.GetProperty("nextCutOn").GetString()));
+        }
+    }
+
     internal static async Task<Guid> SeedTaxedServiceTypeAsync(QepApiFactory factory, string name, string code, bool taxed)
     {
         using var catalog = CreateCatalogManager(factory);

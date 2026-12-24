@@ -125,7 +125,7 @@ public sealed class ProjectChargeDraftWriter(
         // La prefactura (tarjeta 658) pide su número dentro de una transacción: si el guardado falla, el número vuelve.
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         await preInvoices.GenerateIfRequiredAsync(
-            tenantId, project.QuotationId is not null, view.Issuer, charge, now, cancellationToken);
+            tenantId, project.QuotationId is not null, view.Plan.Issuer, charge, now, cancellationToken);
 
         await SaveAsync(tenantId, charge, ProjectsAuditActions.ChargeConfirmed, ConfirmedFields, now, cancellationToken);
         await transaction.CommitAsync(cancellationToken);

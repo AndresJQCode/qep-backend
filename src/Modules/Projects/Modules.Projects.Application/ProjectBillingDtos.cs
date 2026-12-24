@@ -220,7 +220,10 @@ public sealed record ProjectChargeDto(
 /// hito o de soporte no tiene líneas). <c>Currency</c> es la del cobro. En un cobro por horas confirmado (y facturado, pagado o anulado) las líneas,
 /// las fases, los impuestos y la empresa son los congelados al confirmar y <c>Unpriceable</c> viaja vacía (tarjeta 651). Los montos del cobro y
 /// <c>Taxes</c> son después del anticipo (<c>Advance</c>, tarjeta 655); <c>Lines</c> y las fases muestran el trabajo sin descontar, así que la suma de
-/// <c>ThisCharge</c> es <c>Charge.Base + Advance.AppliedHere</c>.
+/// <c>ThisCharge</c> es <c>Charge.Base + Advance.AppliedHere</c>. <c>CutDay</c> y <c>NextCutOn</c> (tarjeta 725) son el corte vigente HOY del
+/// proyecto, con el mismo significado que en <c>GET …/billing</c>, para que la pantalla no pida las dos cosas al dibujar el encabezado:
+/// <c>CutDay</c> <c>null</c> es el último día del mes si <c>NextCutOn</c> trae fecha, y <c>NextCutOn</c> <c>null</c> es un proyecto que no es
+/// por lo ejecutado. También en un cobro confirmado: el período que cubrió ya va en <c>Charge</c>.
 /// </summary>
 public sealed record ProjectChargeDetailDto(
     ProjectChargeDto Charge,
@@ -230,7 +233,9 @@ public sealed record ProjectChargeDetailDto(
     IReadOnlyList<ProjectChargeUnpriceableDto> Unpriceable,
     IReadOnlyList<ProjectChargePhaseDto> Phases,
     IReadOnlyList<ProjectChargeTaxDto> Taxes,
-    ProjectAdvanceDto? Advance);
+    ProjectAdvanceDto? Advance,
+    int? CutDay,
+    DateOnly? NextCutOn);
 
 /// <summary>Una hora del cobro, ya valorada. <c>RateSource</c> viaja por nombre (<c>Quoted</c>, <c>Settings</c>); <c>Included</c> es <c>false</c>
 /// en la que la persona desmarcó del borrador (tarjeta 651): se muestra pero no suma; en un cobro confirmado siempre es <c>true</c>. <c>Late</c> es

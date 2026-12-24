@@ -44,7 +44,7 @@ public sealed class ProjectChargeDraftHandlerTests
                 new FakeClock(Now), context, _unitOfWork, _charges, new FakeProjectChargeNumberGenerator(), _entries, _audit,
                 new FakeProjectChargeEventPublisher(), new FakeProjectBillingCutMarks(), new ProjectsCaller(new FakeMembershipDirectory(MemberId), context),
                 composer, preInvoices),
-            new ProjectChargeDetailComposer(_charges, composer, reader, planReader, _settings, companies, members),
+            new ProjectChargeDetailComposer(_charges, composer, reader, planReader, _settings, companies, members, new FakeTenantClock(Now)),
             new CreateProjectChargeDraftValidator());
     }
 

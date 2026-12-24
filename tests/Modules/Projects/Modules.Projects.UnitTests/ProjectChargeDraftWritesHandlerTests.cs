@@ -51,7 +51,9 @@ public sealed class ProjectChargeDraftWritesHandlerTests
             new FakeClock(Now), context, _unitOfWork, _charges, _entries, _audit, reader,
             TestChargeComposer.PreInvoices(_settings, audit: _audit, context: context));
         return new Services(
-            writer, new ProjectChargeDetailComposer(_charges, composer, reader, planReader, _settings, _companies, _members), context, composer);
+            writer, new ProjectChargeDetailComposer(_charges, composer, reader, planReader, _settings, _companies, _members,
+                new FakeTenantClock(Now)),
+            context, composer);
     }
 
     private Task<ProjectChargeDetailDto> SetLinesAsync(
@@ -347,6 +349,66 @@ public sealed class ProjectChargeDraftWritesHandlerTests
 
         Assert.Equal(0m, billing.Advance!.Received);
         Assert.Equal(142_500m, billing.Charges.Single(charge => charge.Id == ready.Draft.Id).Base);
+    }
+
+    private async Task ChangeTheCutDayAsync(Project project, int day)
+    {
+        var settings = await _settings.FindAsync(Tenant, project.Id, CancellationToken.None);
+        settings!.ChangeBilling(new ProjectBillingChange(day, null, null, false), 15, Today, Now);
+    }
+
+    [Fact]
+    public async Task TheDetailCarriesTheCutInForce()
+    {
+        var ready = Open();
+
+        var agreed = await GetAsync(ready.Project, ready.Draft.Id);
+        await ChangeTheCutDayAsync(ready.Project, 10);
+        var changed = await GetAsync(ready.Project, ready.Draft.Id);
+
+        Assert.Equal((15, new DateOnly(2027, 1, 15)), (agreed.CutDay, agreed.NextCutOn));
+        Assert.Equal((10, new DateOnly(2027, 1, 10)), (changed.CutDay, changed.NextCutOn));
+    }
+
+    [Fact]
+    public async Task AConfirmedChargeShowsTheCutOfToday()
+    {
+        var ready = Open();
+        Claimed(ready, 90);
+        var confirmed = await ConfirmAsync(ready.Project, ready.Draft.Id);
+
+        await ChangeTheCutDayAsync(ready.Project, 10);
+        var reread = await GetAsync(ready.Project, ready.Draft.Id);
+
+        Assert.Equal((10, new DateOnly(2027, 1, 10)), (reread.CutDay, reread.NextCutOn));
+        Assert.Equal((new DateOnly(2026, 12, 16), Today), (reread.Charge.PeriodFrom!.Value, reread.Charge.PeriodTo!.Value));
+        Assert.Equal(confirmed.Charge.PeriodFrom, reread.Charge.PeriodFrom);
+    }
+
+    [Fact]
+    public async Task ACutOnTheLastDayOfTheMonthTravelsAsNull()
+    {
+        var ready = Open();
+        _plans.Plans[QuotationId] = _plans.Plans[QuotationId] with { CutDay = null };
+
+        var detail = await GetAsync(ready.Project, ready.Draft.Id);
+
+        Assert.Equal((null, new DateOnly(2026, 12, 31)), (detail.CutDay, detail.NextCutOn!.Value));
+    }
+
+    [Fact]
+    public async Task AFixedProjectHasNoCut()
+    {
+        var ready = Open();
+        _plans.Plans[QuotationId] = _plans.Plans[QuotationId] with { BillingMode = ProjectBillingMode.Fixed, CutDay = null };
+        var milestone = ProjectCharge.Mark(
+            Tenant, ready.Project.Id, 9, ProjectChargeKind.Milestone, "Anticipo", "COP", new ProjectChargeAmounts(1m, 1m, 0m, 0m),
+            Guid.CreateVersion7(), null, Now);
+        _charges.Stored.Add(milestone);
+
+        var detail = await GetAsync(ready.Project, milestone.Id);
+
+        Assert.Equal(((int?)null, (DateOnly?)null), (detail.CutDay, detail.NextCutOn));
     }
 
     [Fact]

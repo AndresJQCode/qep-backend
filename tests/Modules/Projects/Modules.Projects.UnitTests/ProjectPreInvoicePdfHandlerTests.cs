@@ -36,7 +36,7 @@ public sealed class ProjectPreInvoicePdfHandlerTests
         var composer = TestChargeComposer.Create(_charges, members, plans: _plans, companies: _companies, settings: _settings);
         var detail = new ProjectChargeDetailComposer(
             _charges, composer, TestChargeComposer.DraftReader(plans: _plans, companies: _companies, settings: _settings, charges: _charges),
-            planReader, _settings, _companies, members);
+            planReader, _settings, _companies, members, new FakeTenantClock(Now));
         var builder = new ProjectPreInvoiceDocumentBuilder(
             detail, _customers, _companies, new FakeProjectsTenantLogo(), new FakeProjectsTenantDirectory(), new FakeTenantClock(Now),
             new ProjectPreInvoicePdfRenderer(_pdf));
