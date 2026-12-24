@@ -311,7 +311,11 @@ quiere cobrar el envío, lo vuelve a escribir; nada lo exige (decisión 11). **E
 `OnDelivery` que ya estaba guardado no cuenta como elegido de nuevo si el tenant lo apagó después. Un guardado que
 cambia la moneda y reenvía el `shipping` de la pantalla no restaura lo limpiado: del cuerpo se aplican la
 transportadora, la contraentrega y el modo sólo si es `OnDelivery`; el valor va en 0 (R15). El frontend avisa al
-cambiar la cuenta.
+cambiar la cuenta. **Salvo que el valor se declare en la moneda nueva (tarjeta 741):** si el cuerpo trae
+`shipping.freightCurrency` con la moneda en la que queda el documento (sin espacios y sin distinguir mayúsculas), el
+`shipping` se aplica entero. Como el cambio quita `Charged` y `Free`, mandarlos de nuevo cuenta como elegirlos: si el
+tenant los apagó, responde `…freight_charge_mode_disabled` (`OnDelivery` se conserva y no cuenta). Sin el campo, o con
+otra moneda, vale lo de arriba.
 
 ### 5.4 Edición
 
@@ -558,7 +562,7 @@ completa.
 | D-F12 | El IVA del envío se muestra en su propia fila y se mantiene fuera de `TaxAmount`, que sigue siendo de productos | Unificar y cambiar reportes |
 | D-F13 | Un envío `Charged` exige valor > 0; $ 0 es `Free` | Permitir `Charged` en 0 |
 | D-F14 | `CashOnDelivery` fuerza `PaymentPending` sin comprobantes al crear o convertir, y no se prende en un pedido con comprobantes o ya pagado | Dejarlo a criterio del usuario |
-| D-F15 | Si la moneda del documento cambia, el valor y el modo del envío se limpian y se vuelven a escribir; `OnDelivery` se conserva con valor 0 (tarjeta 735) | Convertir con una tasa de cambio |
+| D-F15 | Si la moneda del documento cambia, el valor y el modo del envío se limpian y se vuelven a escribir; `OnDelivery` se conserva con valor 0 (tarjeta 735); el envío que el cuerpo declara en la moneda nueva (`freightCurrency`) se guarda (tarjeta 741) | Convertir con una tasa de cambio |
 | D-F16 | Nombres y nombres externos de transportadoras comparten un solo índice único por tenant, inactivas incluidas | Dos índices |
 
 ## 14. Entregables
@@ -603,3 +607,5 @@ completa.
 - 2026-10-18: §4.4.1 opción por defecto de quién paga (pedido del owner); D-F19.
 - 2026-12-24: D-F15 y R15 cambian por pedido del owner (tarjeta 735,
   `2026-12-24-quotation-on-delivery-currency-735-design.md`): al cambiar de moneda, `OnDelivery` se conserva con valor 0.
+- 2026-12-24: D-F15 y R15 cambian otra vez (tarjeta 741, `2026-12-24-quotation-freight-currency-change-741-design.md`):
+  el envío que el cuerpo declara escrito en la moneda nueva (`shipping.freightCurrency`) se guarda al cambiar de moneda.

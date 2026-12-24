@@ -174,8 +174,12 @@ internal static class QuotationEditsApplication
         // pantalla, con el valor en la moneda vieja. Aplicarlo deshacería la limpieza de ApplyBillingAccount
         // (15.000 COP pasarían a ser 15.000 USD). Del cuerpo se descartan el valor y el modo que no sobreviva al
         // cambio (FreightChargeModeAfterCurrencyChange); la transportadora y la contraentrega sí se aplican.
+        // Salvo que el cuerpo diga en `freightCurrency` que el valor se escribió para la moneda nueva (tarjeta 741):
+        // entonces el envío del cuerpo se aplica entero. El cambio de moneda ya quitó `Charged` y `Free`, así que mandarlos de
+        // nuevo es elegirlos: si el tenant los apagó, es freight_charge_mode_disabled. `OnDelivery` se conserva y no cuenta.
         // En un proyecto el envío del cuerpo se ignora, así que ni se lee: un modo desconocido no lo hace fallar.
         var shippingRequest = changesCurrency && !isProject && edits.Shipping is { } requested
+            && !requested.IsFreightWrittenIn(quotation.Currency)
             ? requested with
             {
                 FreightChargeMode = Quotation.FreightChargeModeAfterCurrencyChange(

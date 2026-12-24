@@ -456,6 +456,25 @@ public sealed class ProjectQuotationsApiTests(SharedQuotationsHost sharedHost) :
         }
     }
 
+    // El tope del valor del envío tampoco se valida en un proyecto, que no lo guarda.
+    [Fact]
+    public async Task AFreightAmountThatDoesNotFitInTheColumnIsIgnoredOnAProject()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Client;
+        var oversized = new ShippingRequest(null, "Charged", 1_000_000_000_000m);
+
+        var created = await ReadAsync(
+            await PostAsync(setup, Create(setup, Global(setup.ServiceId, 100_000m)) with { Shipping = oversized }),
+            HttpStatusCode.Created);
+        var saved = await ReadAsync(
+            await PutAsync(setup, created, Save(Global(setup.ServiceId, 200_000m)) with { Shipping = oversized }),
+            HttpStatusCode.OK);
+
+        Assert.Equal(0m, saved.Shipping.FreightAmount);
+        Assert.Equal(200_000m, saved.Total);
+    }
+
     // §6.5: «se ignoran» incluye no validarlo. Un envío mal escrito es 422 sólo en una cotización estándar.
     [Fact]
     public async Task AnInvalidShippingBlockIsIgnoredOnAProject()
