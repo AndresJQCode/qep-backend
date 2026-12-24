@@ -140,8 +140,34 @@ internal sealed class QuotationsUnitOfWork(QuotationsDbContext dbContext) : IQuo
             ],
             cancellationToken);
 
+    // La red de la tarjeta 753: el recálculo ya lo comprueba, pero hay caminos que escriben sin pasar por él
+    // (integraciones, conversión, el enlace público). La regla es del dominio; aquí sólo se garantiza que nadie la salte,
+    // antes de que Postgres responda 22003.
+    private void EnsureDocumentAmountsFit()
+    {
+        foreach (var entry in dbContext.ChangeTracker.Entries())
+        {
+            if (entry.State is not (EntityState.Added or EntityState.Modified))
+            {
+                continue;
+            }
+
+            switch (entry.Entity)
+            {
+                case Quotation quotation:
+                    quotation.EnsureAmountsFit();
+                    break;
+                case Order order:
+                    order.EnsureAmountsFit();
+                    break;
+            }
+        }
+    }
+
     public async Task<int> SaveChangesAsync(CancellationToken cancellationToken)
     {
+        EnsureDocumentAmountsFit();
+
         try
         {
             return await SaveHoldingReferencesAsync(cancellationToken);

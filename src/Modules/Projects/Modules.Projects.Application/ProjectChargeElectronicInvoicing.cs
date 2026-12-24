@@ -25,6 +25,9 @@ public sealed class ProjectChargeElectronicInvoicing(
     public async Task<long> GetVersionAsync(ProjectChargeKey key, CancellationToken cancellationToken) =>
         (await ReadAsync(key, cancellationToken)).Version;
 
+    public async Task<bool> IsConfirmedAsync(ProjectChargeKey key, CancellationToken cancellationToken) =>
+        (await ReadAsync(key, cancellationToken)).Status == ProjectChargeStatus.Confirmed;
+
     public async Task<bool> IsMarkedAsync(ProjectChargeKey key, string number, CancellationToken cancellationToken) =>
         (await ReadAsync(key, cancellationToken)).CarriesElectronicInvoice(number);
 

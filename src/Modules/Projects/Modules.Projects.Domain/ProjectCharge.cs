@@ -844,6 +844,19 @@ public sealed class ProjectCharge
     }
 
     /// <summary>
+    /// Antes de marcar el pago (tarjeta 753): uno facturado cuya factura electrónica ya está anulada es 422 <c>not_invoiced</c>, porque esa
+    /// factura se va a soltar. Corregir la fecha o la nota de uno ya pagado no lo mira.
+    /// </summary>
+    public void EnsureInvoiceInForce(IReadOnlySet<string> annulledInvoices)
+    {
+        ArgumentNullException.ThrowIfNull(annulledInvoices);
+        if (CanMarkPaid && InvoiceSource == ProjectInvoiceSource.Electronic && annulledInvoices.Contains(InvoiceNumber!))
+        {
+            throw NotInvoiced();
+        }
+    }
+
+    /// <summary>
     /// Marca el pago: sólo un cobro facturado pasa a <see cref="ProjectChargeStatus.Paid"/>, también el del anticipo y también si la factura es
     /// electrónica (el pago no la toca). Sobre uno ya pagado corrige la fecha o la nota, y devuelve <c>false</c> sin tocar nada si son las mismas.
     /// El estado se mira antes que la fecha: uno sin facturar es 422 <c>not_invoiced</c>, y una fecha posterior a <paramref name="today"/> (la del

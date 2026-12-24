@@ -91,7 +91,8 @@ public interface IProjectsUnitOfWork
     Task<IProjectsTransaction> BeginTransactionAsync(CancellationToken cancellationToken);
 
     /// <summary>El candado del cobro que también toma Facturación electrónica al emitir (tarjeta 677), hasta el commit. Exige la transacción de
-    /// <see cref="BeginTransactionAsync"/>. Lo toman anular el cobro, anular su prefactura y escribirle la factura a mano, antes de leer el gate.</summary>
+    /// <see cref="BeginTransactionAsync"/>. Lo toman anular el cobro, anular su prefactura y escribirle la factura a mano, antes de leer el gate, y marcar el pago,
+    /// antes de preguntar si su factura electrónica está anulada (tarjeta 753).</summary>
     Task LockChargeInvoicingAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken);
 }
 
@@ -101,6 +102,10 @@ public interface IProjectChargeElectronicInvoices
 {
     /// <summary>De esos cobros, los que tienen una; con Facturación electrónica apagada, ninguno.</summary>
     Task<IReadOnlySet<Guid>> ListLiveAsync(Guid tenantId, IReadOnlyCollection<Guid> chargeIds, CancellationToken cancellationToken);
+
+    /// <summary>Los números de las facturas anuladas de ese cobro (tarjeta 753); ninguno si tiene una vigente, o con Facturación electrónica
+    /// apagada, porque nadie podría terminar de soltarlo.</summary>
+    Task<IReadOnlySet<string>> ListAnnulledNumbersAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken);
 }
 
 public interface IProjectsTransaction : IAsyncDisposable

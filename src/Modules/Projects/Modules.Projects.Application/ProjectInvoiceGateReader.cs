@@ -10,6 +10,10 @@ public sealed class ProjectInvoiceGateReader(
     IClientPurchaseOrderRepository orders,
     IProjectChargeElectronicInvoices electronicInvoices)
 {
+    /// <summary>Los números de las facturas electrónicas anuladas del cobro: lo que el pago mira antes de marcarse (tarjeta 753).</summary>
+    internal Task<IReadOnlySet<string>> ListAnnulledNumbersAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken) =>
+        electronicInvoices.ListAnnulledNumbersAsync(tenantId, chargeId, cancellationToken);
+
     internal async Task<ProjectInvoiceGate> ReadAsync(
         Guid tenantId, Guid projectId, IReadOnlyCollection<Guid> confirmedChargeIds, CancellationToken cancellationToken) =>
         (await ReadWithOrdersAsync(tenantId, projectId, confirmedChargeIds, cancellationToken)).Gate;

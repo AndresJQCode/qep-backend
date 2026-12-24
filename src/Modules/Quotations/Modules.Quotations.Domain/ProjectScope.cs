@@ -57,7 +57,7 @@ public static class ProjectScopeLimits
 
     /// <summary>El mayor precio que cabe en las columnas <c>numeric(14,2)</c> de la línea y los totales; vale para cada
     /// precio y para la suma de las fases.</summary>
-    public const decimal MaxPrice = 999_999_999_999.99m;
+    public const decimal MaxPrice = DocumentAmountLimits.MaxAmount;
 }
 
 /// <summary>

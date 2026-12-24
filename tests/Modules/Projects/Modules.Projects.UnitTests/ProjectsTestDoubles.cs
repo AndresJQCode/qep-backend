@@ -1295,6 +1295,12 @@ internal sealed class FakeProjectChargeElectronicInvoices : IProjectChargeElectr
 {
     public HashSet<Guid> Live { get; } = [];
 
+    /// <summary>Los números de las facturas anuladas de cada cobro.</summary>
+    public Dictionary<Guid, HashSet<string>> Annulled { get; } = [];
+
+    public Task<IReadOnlySet<string>> ListAnnulledNumbersAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlySet<string>>(Annulled.GetValueOrDefault(chargeId) ?? []);
+
     public Task<IReadOnlySet<Guid>> ListLiveAsync(
         Guid tenantId, IReadOnlyCollection<Guid> chargeIds, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlySet<Guid>>(Live.Intersect(chargeIds).ToHashSet());

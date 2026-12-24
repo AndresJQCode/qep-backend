@@ -31,6 +31,27 @@ internal static class QuotationPricingRecalculation
         DateTimeOffset occurredAt,
         CancellationToken cancellationToken)
     {
+        await RecalculateAsync(lookup, settingsStore, priceRounding, tenantId, quotation, occurredAt, cancellationToken);
+
+        // Con el resultado ya completo y para todas las salidas del recálculo (tarjeta 753): es lo que comparten el
+        // guardado y su vista previa.
+        quotation.EnsureAmountsFit();
+    }
+
+    /// <summary>
+    /// El recálculo sin mirar si el documento cabe. Sólo lo llaman <see cref="ApplyAsync"/> y
+    /// <see cref="QuotationEditsApplication"/>: después de él, las ediciones todavía cambian los porcentajes de retención y la
+    /// UVT, que mueven la retención y el neto, así que comprueban ellas al final (tarjeta 753).
+    /// </summary>
+    internal static async Task RecalculateAsync(
+        IQuotationProductPricingLookup lookup,
+        IQuotationSettingsStore settingsStore,
+        ITenantPriceRounding priceRounding,
+        Guid tenantId,
+        Quotation quotation,
+        DateTimeOffset occurredAt,
+        CancellationToken cancellationToken)
+    {
         // Primer paso, antes de cualquier salida temprana (spec 2026-10-27 §4): la regla es la de la moneda del
         // documento **después** de la mutación, así que cambiar de cuenta y de moneda toma la de la nueva. Si es la
         // que ya tiene, no hace nada; si cambió, rehace las líneas desde el precio guardado.

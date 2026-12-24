@@ -343,11 +343,12 @@ public sealed class QuotationItem
         PriceRounding rounding,
         DateTimeOffset occurredAt)
     {
-        if (quantity <= 0)
+        // El tope va antes de multiplicar: cantidad por precio desborda `decimal` mucho después de no caber en la columna.
+        if (quantity <= 0 || quantity > DocumentAmountLimits.MaxQuantity)
         {
             throw new QuotationsDomainException(
                 "quotation.item.quantity_invalid",
-                "The item quantity must be greater than zero.");
+                "The item quantity must be greater than zero and at most 99,999,999.99.");
         }
 
         if (unitPrice < 0)
@@ -373,7 +374,10 @@ public sealed class QuotationItem
 
         // En COP el precio con IVA se cobra en pesos enteros, el de lista y el ya descontado
         // (hotfix 2026-10-14): la regla y su motivo viven en VatIncludedLine, compartida con POS.
+        // El tope, antes de redondear (un precio enorme desborda al redondear) y después (redondear puede subirlo de tope).
+        DocumentAmountLimits.EnsureFit("quotation.quotation", unitPrice);
         unitPrice = VatIncludedLine.ChargedListPrice(unitPrice, rounding);
+        DocumentAmountLimits.EnsureFit("quotation.quotation", unitPrice);
 
         Quantity = quantity;
         UnitPrice = unitPrice;

@@ -66,6 +66,37 @@ public sealed class PublicProjectQuotationPreviewApiTests(SharedQuotationsHost s
         Assert.Equal(totals.GetRawText(), approved.GetProperty("quotation").GetProperty("totals").GetRawText());
     }
 
+    // Tarjeta 753: la opcional marcada deja un total que no cabe. La vista previa pública y aprobar por el enlace dan el mismo 422.
+    [Fact]
+    public async Task PublicOptionalPhasesThatDoNotFitAreRejectedInThePreviewAndTheApproval()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        var address = (await SetClientEmailAsync(setup))!;
+        var ready = await ProjectApprovalPreviewApiTests.ReadyWithAnOptionalThatDoesNotFitAsync(setup);
+        var sent = await SentAsync(setup, ready);
+        var token = TokenOf(setup.Factory.Email.SentTo(address)[^1]);
+        var slug = await SlugOfAsync(setup.Factory, setup.TenantId);
+        using var client = PublicClient(setup.Factory);
+
+        using var previewWith = await PublicPreviewAsync(client, slug, token, [setup.Prototype.Mobile]);
+        using var approveWith = await PublicApproveAsync(client, slug, token, [setup.Prototype.Mobile]);
+
+        await ProblemAsync(previewWith, HttpStatusCode.UnprocessableEntity, "quotation.quotation.total_too_large");
+        await ProblemAsync(approveWith, HttpStatusCode.UnprocessableEntity, "quotation.quotation.total_too_large");
+        var stored = await StoredAsync(setup.Factory, sent.Id);
+        Assert.Equal((QuotationStatus.Sent, sent.Version), (stored.Status, stored.Version));
+        Assert.Null(stored.ProjectApproval);
+
+        using var previewWithout = await PublicPreviewAsync(client, slug, token);
+        using var approveWithout = await PublicApproveAsync(client, slug, token);
+
+        Assert.Equal(HttpStatusCode.OK, previewWithout.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, approveWithout.StatusCode);
+        Assert.Equal(600_000_000_000m, (await StoredAsync(setup.Factory, sent.Id)).Total);
+    }
+
     // CA-1: sin fases opcionales es el total del documento, y totalWithOptional es el mismo que muestra la página.
     [Fact]
     public async Task WithoutOptionalPhasesThePublicPreviewIsTheDocumentTotal()

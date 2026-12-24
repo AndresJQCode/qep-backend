@@ -258,6 +258,10 @@ public interface IInvoiceRepository
     Task<IReadOnlyList<Guid>> ListLiveProjectChargeIdsAsync(
         Guid tenantId, IReadOnlyCollection<Guid> chargeIds, CancellationToken cancellationToken);
 
+    /// <summary>Los números de las facturas <c>Annulled</c> de ese cobro de proyecto (tarjeta 753). Sin seguimiento.</summary>
+    Task<IReadOnlyList<string>> ListAnnulledProjectChargeNumbersAsync(
+        Guid tenantId, Guid chargeId, CancellationToken cancellationToken);
+
     /// <summary>Todas las filas de ese Cobro de proyecto, en cualquier estado, de la más vieja a la más nueva. Con seguimiento.</summary>
     Task<IReadOnlyList<Invoice>> ListByProjectChargeAsync(
         Guid tenantId, Guid projectChargeId, CancellationToken cancellationToken);
@@ -424,6 +428,9 @@ public interface IInvoicingProjectCharges
     Task EnsureAccessAsync(InvoicingProjectChargeKey key, CancellationToken cancellationToken);
 
     Task<long> GetVersionAsync(InvoicingProjectChargeKey key, CancellationToken cancellationToken);
+
+    /// <summary>Si el cobro sigue confirmado. Sólo lee el cobro, no su foto.</summary>
+    Task<bool> IsConfirmedAsync(InvoicingProjectChargeKey key, CancellationToken cancellationToken);
 
     /// <summary>Si el cobro lleva esa factura electrónica.</summary>
     Task<bool> IsMarkedInvoicedAsync(InvoicingProjectChargeKey key, string number, CancellationToken cancellationToken);

@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-24 — **Cotizaciones, pedidos y tienda: un importe que no cabe en la columna es 422 y no 500, igual en la vista previa y al guardar; pagar un cobro espera a la anulación de su factura.**
+  Sin migración, códigos nuevos `quotation.quotation.total_too_large` y `order.order.total_too_large`; rama `fix/document-total-overflow-753`, tarjeta https://trello.com/c/45gukbXt.
 - 2026-12-24 — **Notificaciones: se retiraron los dos correos «cambió el correo del distribuidor»; desde la 598 nadie publica su evento.**
   Sin migración y sin tocar el outbox (el owner confirmó «Outbox en 0»); rama `chore/retire-wholesale-email-changed-709`, tarjeta https://trello.com/c/B7uptcCU.
 - 2026-12-24 — **Cotizaciones: el valor del envío escrito junto con un cambio de moneda se guarda si el cuerpo trae `shipping.freightCurrency`; un envío que no cabe en la columna es 422 y no 500.**

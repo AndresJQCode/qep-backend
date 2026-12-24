@@ -317,6 +317,9 @@ public sealed class ProjectChargeInvoiceReaderTests
         public Task<long> GetVersionAsync(InvoicingProjectChargeKey key, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
+        public Task<bool> IsConfirmedAsync(InvoicingProjectChargeKey key, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<bool> IsMarkedInvoicedAsync(InvoicingProjectChargeKey key, string number, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 

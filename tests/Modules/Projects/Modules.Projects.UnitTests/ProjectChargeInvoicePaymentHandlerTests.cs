@@ -152,6 +152,27 @@ public sealed class ProjectChargeInvoicePaymentHandlerTests
         Assert.Equal(saves, _unitOfWork.Saves);
     }
 
+    // Tarjeta 753: la anulación que iba en curso confirma mientras el pago espera el candado; las anuladas se preguntan ya con él.
+    [Fact]
+    public async Task ThePaymentAsksForTheAnnulledInvoiceAfterTheLock()
+    {
+        var project = ProjectWithPlan();
+        var marked = await MarkAsync(project);
+        var charge = _charges.Stored.Single();
+        charge.MarkInvoicedElectronically("FV-1-123", IssuedOn, Now);
+        var saves = _unitOfWork.Saves;
+        _unitOfWork.OnChargeLock = chargeId => _electronic.Annulled[chargeId] = ["FV-1-123"];
+
+        var error = await Assert.ThrowsAsync<ProjectsDomainException>(() => PaymentHandler().HandleAsync(
+            new SetProjectChargePaymentCommand(
+                Tenant, project.Id, marked.Id, charge.Version, new SetProjectChargePaymentRequest(PaidOn, null)),
+            CancellationToken.None));
+
+        Assert.Equal("projects.charge.not_invoiced", error.Code);
+        Assert.Equal([marked.Id], _unitOfWork.LockedCharges);
+        Assert.Equal(saves, _unitOfWork.Saves);
+    }
+
     [Fact]
     public async Task TheSameInvoiceAgainIsNotAudited()
     {

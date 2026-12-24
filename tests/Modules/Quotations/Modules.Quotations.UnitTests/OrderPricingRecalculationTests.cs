@@ -27,6 +27,52 @@ public sealed class OrderPricingRecalculationTests
         new(id, id, TenantId, "Producto", "SKU", true, new Dictionary<string, decimal> { ["COP"] = 10_000m },
             [new QuotationPriceScaleRef(1, 999, 5m, QuotationPriceScaleRestriction.Multiple, 1, [], false)], 19);
 
+    // Tarjeta 753: el detal y el mayorista salen antes de leer el catálogo, y aun así se comprueban.
+    [Theory]
+    [InlineData("retail")]
+    [InlineData("scales")]
+    [InlineData("wholesale")]
+    public async Task ATotalThatDoesNotFitStopsTheRecalculation(string kind)
+    {
+        var productId = Guid.CreateVersion7();
+        var order = kind == "wholesale"
+            ? WholesaleOrderFixtures.Wholesale(WholesaleOrderFixtures.Line(productId, 99_999_999m, 100_000m))
+            : ManualOrder(productId, 99_999_999m, 100_000m, isRetail: kind == "retail");
+
+        var error = await Assert.ThrowsAsync<QuotationsDomainException>(() => Recalculate(order, Product(productId)));
+
+        Assert.Equal("order.order.total_too_large", error.Code);
+    }
+
+    // Sin descuento son 1.100.000.000.000 y no cabe; con el 10 % de la escala, 990.000.000.000.
+    [Fact]
+    public async Task TheLimitIsMeasuredAfterTheDiscounts()
+    {
+        var productId = Guid.CreateVersion7();
+        var order = ManualOrder(productId, 10_000_000m, 110_000m, isRetail: false);
+        var product = Product(productId) with
+        {
+            Scales = [new QuotationPriceScaleRef(1, 100_000_000, 10m, QuotationPriceScaleRestriction.Multiple, 1, [], false)],
+        };
+
+        await Recalculate(order, product);
+
+        Assert.Equal(990_000_000_000m, order.Total);
+    }
+
+    private static Order ManualOrder(Guid productId, decimal quantity, decimal unitPrice, bool isRetail) =>
+        Order.CreateManual(
+            OrderId.New(), TenantId, "PED-2026-0005",
+            new OrderHeader(Guid.CreateVersion7(), AdvisorId, "COP", null, isRetail, null, false, []),
+            QuotationParties.Empty, BillingAccount, ShippingDetails.None,
+            [new OrderLineInput(productId, productId, quantity, unitPrice, 0m, 19)],
+            null, AdvisorId, [], Now, orderDate: DateOnly.FromDateTime(Now.UtcDateTime));
+
+    private static Task Recalculate(Order order, QuotationVariantPricingRef product) =>
+        OrderPricingRecalculation.ApplyAsync(
+            new StubPricingLookup(product), new FixedQuotationSettingsStore(), new FixedTenantPriceRounding(), order.TenantId,
+            order, Now.AddDays(1), TestContext.Current.CancellationToken);
+
     // Review Focus 3 a nivel de la pasada completa: editar otra línea no le resetea el descuento a la del producto borrado.
     [Fact]
     public async Task ALineWhoseProductIsGoneKeepsItsDiscount()

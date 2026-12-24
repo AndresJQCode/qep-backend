@@ -413,16 +413,23 @@ public sealed class OnlineStore
     }
 
     /// <summary>
+    /// El mayor precio de envío que cabe en su columna (numeric(14,2)). Store no ve Quotations: es la copia declarada de
+    /// <c>ShippingDetails.MaxFreightAmount</c>.
+    /// </summary>
+    public const decimal MaxShippingPrice = 999_999_999_999.99m;
+
+    /// <summary>
     /// Puro: el precio de cada moneda no es negativo, en COP va en pesos enteros y nunca tiene más de dos decimales. Marca el
     /// campo de cada moneda que falla, por su posición. Store no ve Quotations: es la copia de la regla de
-    /// <c>ShippingDetails.Validated</c> y del tope de <c>ShippingRequestValidator</c> (la columna es numeric(14,2)).
+    /// <c>ShippingDetails.Validated</c>, con el tope de <see cref="MaxShippingPrice"/>.
     /// </summary>
     public static void ValidateShippingPrices(IReadOnlyList<StoreCurrency> currencies)
     {
         ArgumentNullException.ThrowIfNull(currencies);
 
         const string message =
-            "El precio del envío no puede ser negativo, va en pesos enteros en COP y admite hasta dos decimales.";
+            "El precio del envío no puede ser negativo, va en pesos enteros en COP, admite hasta dos decimales y no puede pasar de "
+            + "999.999.999.999,99.";
         var invalid = currencies
             .Select((entry, index) => (entry, index))
             .Where(item => !IsValidShippingPrice(item.entry))
@@ -465,7 +472,7 @@ public sealed class OnlineStore
     }
 
     private static bool IsValidShippingPrice(StoreCurrency entry) =>
-        entry.ShippingPrice >= 0
+        entry.ShippingPrice is >= 0 and <= MaxShippingPrice
         && decimal.Round(entry.ShippingPrice, 2) == entry.ShippingPrice
         && (!string.Equals(entry.Currency?.Trim(), "COP", StringComparison.OrdinalIgnoreCase)
             || decimal.Truncate(entry.ShippingPrice) == entry.ShippingPrice);
