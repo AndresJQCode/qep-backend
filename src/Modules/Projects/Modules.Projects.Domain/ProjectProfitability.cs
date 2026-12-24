@@ -273,7 +273,7 @@ public static class ProjectProfitabilityCalculator
             .OrderBy(group => group.Key)
             .Select(group =>
             {
-                var valueAtRate = group.Any(hour => hour.RateValue is null) ? null : group.Sum(hour => hour.RateValue);
+                var valueAtRate = SumOrNull(group.Select(hour => hour.RateValue));
                 var cost = group.Sum(hour => hour.Cost);
                 var withoutCost = group.Sum(hour => hour.MinutesWithoutCost);
                 return new MemberProfitability(
