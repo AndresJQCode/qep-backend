@@ -52,6 +52,24 @@ public sealed class QuotationEditsCurrencyChangeTests
         Assert.Equal(0, quotation.FreightTaxPercentage);
     }
 
+    // Tarjeta 741: sin `freightCurrency`, o con otra, el valor pudo escribirse en la moneda vieja y no pasa a la nueva.
+    [Theory]
+    [InlineData(15_000, null)]
+    [InlineData(15_000, "")]
+    [InlineData(15_000, "COP")]
+    [InlineData(0, null)]
+    public async Task ChargedShippingNotWrittenInTheNewCurrencyIsCleared(double sentAmount, string? sentCurrency)
+    {
+        var quotation = CopQuotationWith(FreightChargeMode.Charged, amount: 15_000m);
+
+        await ChangeToUsdAsync(
+            quotation, new ShippingRequest(CarrierId, "Charged", (decimal)sentAmount, sentCurrency));
+
+        Assert.Equal("USD", quotation.Currency);
+        Assert.Null(quotation.FreightChargeMode);
+        Assert.Equal(0m, quotation.FreightAmount);
+    }
+
     [Fact]
     public async Task WithoutShippingInTheBodyTheStoredOnDeliveryStays()
     {
