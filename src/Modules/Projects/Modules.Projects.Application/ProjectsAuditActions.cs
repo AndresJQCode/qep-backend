@@ -5,6 +5,9 @@ internal static class ProjectsAuditActions
 {
     public const string RolesReplaced = "projects.roles.replaced";
 
+    // Tarjeta 672. Sólo nombres de campos, nunca la cifra.
+    public const string RoleCostSet = "projects.role_cost.set";
+
     public const string ServiceTypeCreated = "projects.service_type.created";
 
     public const string ServiceTypeUpdated = "projects.service_type.updated";
@@ -109,6 +112,8 @@ internal static class ProjectsAuditActions
 
         // La lista de roles es un solo recurso por tenant: el resourceId es el tenant.
         public const string RoleList = "role_list";
+
+        public const string Role = "role";
 
         public const string ServiceType = "service_type";
 

@@ -41,6 +41,22 @@ internal sealed class FakeClock(DateTimeOffset utcNow) : IClock
     public DateTimeOffset UtcNow { get; } = utcNow;
 }
 
+/// <summary>Los costos guardados en memoria (tarjeta 672).</summary>
+internal sealed class FakeProjectRoleCostRepository : IProjectRoleCostRepository
+{
+    public List<ProjectRoleCost> Stored { get; } = [];
+
+    public Task<IReadOnlyList<ProjectRoleCost>> ListAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ProjectRoleCost>>(Stored.Where(cost => cost.TenantId == tenantId).ToList());
+
+    public Task<ProjectRoleCost?> FindAsync(
+        Guid tenantId, Guid roleId, string currency, DateOnly effectiveFrom, CancellationToken cancellationToken) =>
+        Task.FromResult(Stored.SingleOrDefault(cost => cost.TenantId == tenantId && cost.RoleId == roleId
+            && cost.Currency == currency && cost.EffectiveFrom == effectiveFrom));
+
+    public void Add(ProjectRoleCost cost) => Stored.Add(cost);
+}
+
 internal sealed class FakeProjectRoleRepository : IProjectRoleRepository
 {
     public List<ProjectRole> Stored { get; } = [];

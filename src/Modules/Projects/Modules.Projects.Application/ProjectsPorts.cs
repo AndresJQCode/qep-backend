@@ -12,6 +12,20 @@ public interface IProjectRoleRepository
     void Add(ProjectRole role);
 }
 
+/// <summary>Los costos por hora de los roles (spec 2026-12-23, tarjeta 672). Aparte de <see cref="IProjectRoleRepository"/> para que nada que lea
+/// roles cargue un costo.</summary>
+public interface IProjectRoleCostRepository
+{
+    /// <summary>Sin seguimiento: todo el historial de la empresa.</summary>
+    Task<IReadOnlyList<ProjectRoleCost>> ListAsync(Guid tenantId, CancellationToken cancellationToken);
+
+    /// <summary>Con seguimiento, el de esa celda (rol, moneda y fecha) o <c>null</c>.</summary>
+    Task<ProjectRoleCost?> FindAsync(
+        Guid tenantId, Guid roleId, string currency, DateOnly effectiveFrom, CancellationToken cancellationToken);
+
+    void Add(ProjectRoleCost cost);
+}
+
 /// <summary>
 /// Cuántas cotizaciones con plan usan cada rol (spec 2026-12-15 §2, D-17): la columna «cotizaciones» de la tabla de roles. Declarado acá y
 /// no como referencia a <c>Modules.Quotations.*</c>: ningún módulo de negocio referencia a otro (<c>ProjectsLayerTests</c>), y el

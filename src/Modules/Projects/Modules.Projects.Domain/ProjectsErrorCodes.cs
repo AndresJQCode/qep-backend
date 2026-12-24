@@ -5,6 +5,9 @@ public static class ProjectsErrorCodes
 {
     public const string RoleNameTaken = "projects.role.name_taken";
 
+    /// <summary>El rol de la ruta no existe en la empresa (tarjeta 672).</summary>
+    public const string RoleNotFound = "projects.role.not_found";
+
     public const string ServiceTypeNameTaken = "projects.service_type.name_taken";
 
     public const string ServiceTypeVariantInvalid = "projects.service_type.variant_invalid";

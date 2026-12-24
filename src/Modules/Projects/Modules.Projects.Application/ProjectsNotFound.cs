@@ -9,6 +9,9 @@ namespace Modules.Projects.Application;
 /// </summary>
 internal static class ProjectsNotFound
 {
+    public static ResourceNotFoundException Role(Guid id) =>
+        new(ProjectsErrorCodes.RoleNotFound, $"The role '{id}' does not exist.");
+
     public static ResourceNotFoundException ServiceType(Guid id) =>
         new("projects.service_type.not_found", $"The service type '{id}' does not exist.");
 
