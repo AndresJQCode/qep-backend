@@ -289,6 +289,33 @@ public sealed class ProjectChargePersistenceTests
         Assert.Equal(3L, await NextNumberAsync(factory, Tenant));
     }
 
+    // Tarjeta 757: el 409 de las facturas abiertas nombra el proyecto de cada cobro; otra empresa no ve nada.
+    [Fact]
+    public async Task TheLabelsNameTheProjectOfEachChargeOfTheTenant()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var portal = await ProjectPersistenceTests.SaveNewProjectAsync(factory, "Portal de pacientes");
+        var store = await ProjectPersistenceTests.SaveNewProjectAsync(factory, "Tienda en línea");
+        var portalCharge = Charge(portal.Id, 1, AdvanceMilestone);
+        var storeCharge = Charge(store.Id, 2, AdvanceMilestone);
+        await SaveChargeAsync(factory, portalCharge);
+        await SaveChargeAsync(factory, storeCharge);
+        var ct = TestContext.Current.CancellationToken;
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var reader = scope.ServiceProvider.GetRequiredService<IProjectChargeLabels>();
+        Guid[] chargeIds = [portalCharge.Id, storeCharge.Id, Guid.CreateVersion7()];
+        var labels = await reader.ListAsync(Tenant, chargeIds, ct);
+
+        Assert.Equal(2, labels.Count);
+        Assert.Equal(new ProjectChargeLabel(portal.Id, "Portal de pacientes"), labels[portalCharge.Id]);
+        Assert.Equal(new ProjectChargeLabel(store.Id, "Tienda en línea"), labels[storeCharge.Id]);
+        Assert.Empty(await reader.ListAsync(Guid.Parse(OtherTenantId), chargeIds, ct));
+        Assert.Empty(await reader.ListAsync(Tenant, [], ct));
+    }
+
     [Fact]
     public async Task TheNumberNeedsATransaction()
     {
