@@ -7854,8 +7854,9 @@ costo de sus horas, por fase y por persona. Sólo lectura: sin tablas, migració
 
 Cuerpo: `currency`, `agreed`, `revenue`, `cost`, `margin`, `marginPercent`, `minutes`, `minutesWithoutCost`,
 `otherCurrencyRevenue[] { currency, value }`, `byPhase[] { epicId, name, minutes, estimatedMinutes, value, cost, margin, status,
-minutesWithoutCost }`, `outOfScope { minutes, value, cost, minutesWithoutCost }` y `byMember[] { memberId, name, roleName, minutes, valueAtRate,
-cost, margin, minutesWithoutCost }`. Todos los montos van antes de IVA.
+minutesWithoutCost, marginPercent, minutesOverEstimate }`, `outOfScope { minutes, value, cost, minutesWithoutCost, chargeStatus }`,
+`byMember[] { memberId, name, roleName, minutes, valueAtRate, cost, margin, minutesWithoutCost }`,
+`revenueCharges[] { chargeId, number, kind, concept, value }` y `byMemberTotals { valueAtRate, margin }`. Todos los montos van antes de IVA.
 
 - **`revenue`** es la base de los cobros `Confirmed`, `Invoiced` y `Paid` de cualquier clase; el anticipo cuenta completo y los cobros por horas
   con la base ya descontada. Uno en otra moneda no se suma: sale en `otherCurrencyRevenue`. **`agreed`** es el del plan de cobro (hitos más soporte),
@@ -7864,8 +7865,17 @@ cost, margin, minutesWithoutCost }`. Todos los montos van antes de IVA.
   registro. Sin costo (sin rol, rol sin costo en esa moneda y fecha) los minutos van a `minutesWithoutCost` y no suman cero.
 - **Fase** (una por épica y la suelta, sólo si tiene algo): `value` es el precio cotizado de sus ítems (por cotización) o sus horas facturables a
   tarifa (por lo ejecutado o en blanco; `null` si a alguna le falta tarifa). `status` es `NotStarted`, `InProgress` o `Done`. `margin` sólo si está
-  `Done`, tiene `value` y no tiene minutos sin costo. Lo fuera del alcance va aparte en `outOfScope`, sin margen ni estado.
+  `Done`, tiene `value` y no tiene minutos sin costo. Lo fuera del alcance va aparte en `outOfScope`, sin margen.
+- **`byPhase[].marginPercent`** es `margin / value × 100`, con el redondeo del de la raíz; `null` sin `margin` o con `value` 0.
+  **`minutesOverEstimate`** es cuánto pasan los `minutes` de la fila de su `estimatedMinutes` (0 si no lo pasan, `null` sin estimado), en cualquier
+  estado de la fase.
+- **`revenueCharges`** son los cobros que forman `revenue`, por `number` ascendente, también los de base 0; la suma de `value` es `revenue`. Sin
+  borradores, anulados ni cobros de otra moneda. `kind`: `Milestone`, `Support`, `Executed`, `OutOfScope`.
+- **`outOfScope.chargeStatus`** es el estado del cobro fuera del alcance no anulado de mayor número (`Draft`, `Confirmed`, `Invoiced`, `Paid`), o
+  `null` si no hay.
 - **Persona:** `valueAtRate` son **todas** sus horas por la tarifa de su rol; no es lo facturado.
+- **`byMemberTotals`** suma las filas de `byMember`; cada total es `null` si a alguna fila le falta ese dato y 0 sin filas. Su `margin` (tarifa menos
+  costo) no es el `margin` del proyecto.
 - **Lo que cuadra:** `minutes`, `cost` y `minutesWithoutCost` del total son la suma de `byPhase` más `outOfScope` y la de `byMember`. Los márgenes
   no cuadran entre sí, por diseño.
 

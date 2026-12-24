@@ -36,7 +36,8 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   tarjeta 673). El costo se redondea **por registro** y los totales suman lo redondeado: minutos, costo y minutos sin costo cuadran por fase más fuera
   del alcance y por persona; los márgenes no cuadran entre sí (total: lo cobrado; fase: su valor; persona: su tarifa) y no se «arreglan». El valor de
   una fase por cotización es la suma de sus ítems (`ListItemValuesAsync`, único consumidor `ProjectBillingPlanReader`; el adaptador no suma), no el
-  estimado ni la base de un hito. Lo cobrado y lo acordado salen de `ProjectChargeTotals`, el mismo del plan de cobro.
+  estimado ni la base de un hito. Lo cobrado y lo acordado salen de `ProjectChargeTotals`, el mismo del plan de cobro; `revenueCharges` sale de
+  `ProjectChargeTotals.BilledIn` y la suma de sus `value` es `revenue`.
 - **El costo de un rol no cuelga de `ProjectRole`** (spec `2026-12-23-project-role-cost-672-design.md`, tarjeta 672). Vive en `role_costs` con su
   propio repositorio y sus dos rutas con `projects.billing.manage` (no `CanSeeRates`, que es `projects.manage`); ninguna otra respuesta lo trae, ni
   con el permiso. Cuál rige en una fecha lo decide **sólo** `ProjectRoleCosts.InForce`: no en el SQL ni en un handler; sin costo no es 0 y no se toma

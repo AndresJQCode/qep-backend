@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-24 — **Proyectos: la rentabilidad dice qué cobros suman, el porcentaje y los minutos de más de cada fase, los totales por persona y el estado del cobro fuera del alcance.**
+  Sin migración, campos aditivos; rama `feat/project-profitability-details-745`, tarjeta https://trello.com/c/rGuC5kTJ.
 - 2026-12-24 — **Proyectos: con la factura electrónica de un cobro por confirmar ya no se anula su prefactura aceptada (422 `projects.charge.invoice_electronic`).**
   Sin migración; decisión del owner; rama `fix/void-pre-invoice-pending-invoice-740`, tarjeta https://trello.com/c/O6tW6n92.
 - 2026-12-24 — **Proyectos: emitir, marcar y soltar la factura electrónica leen sólo ese cobro; un cambio durante el envío ya no deja la marca con datos viejos.**
