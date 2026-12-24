@@ -3,8 +3,12 @@ using Modules.Quotations.Application;
 
 namespace Bootstrapper;
 
-/// <summary>Un cobro de proyecto con lo que dicen de él Proyectos y Cotizaciones.</summary>
-internal sealed record ProjectChargeInvoiceData(ProjectChargeInvoicingFacts Facts, ExternalProjectInvoicing External);
+/// <summary>Un cobro de proyecto con lo que dicen de él Proyectos y Cotizaciones. Lleva la cuenta bancaria y datos del cliente: el
+/// <c>ToString</c> no los escribe.</summary>
+internal sealed record ProjectChargeInvoiceData(ProjectChargeInvoicingFacts Facts, ExternalProjectInvoicing External)
+{
+    public override string ToString() => "ProjectChargeInvoiceData { }";
+}
 
 /// <summary>
 /// Junta Proyectos (el cobro, sus líneas y lo que lo frena) y Cotizaciones (a quién se le factura y sus retenciones) para los dos adaptadores
@@ -25,7 +29,8 @@ internal sealed class ProjectChargeInvoiceSource(IProjectChargeInvoicing project
                 facts.CompanyId,
                 facts.Currency,
                 facts.Today,
-                [.. facts.Lines.Select(line => new ExternalProjectInvoicingLine(line.Base, line.Service.IsService))]),
+                [.. facts.Lines.Select(line => new ExternalProjectInvoicingLine(line.Base, line.Service.IsService))],
+                facts.Amounts.Total),
             cancellationToken);
         return new ProjectChargeInvoiceData(facts, external);
     }

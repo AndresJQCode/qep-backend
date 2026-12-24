@@ -1,3 +1,5 @@
+using BuildingBlocks.Domain.Identification;
+
 namespace Modules.Siigo.Application.Invoicing;
 
 /// <summary>
@@ -21,10 +23,10 @@ public sealed record SiigoMissing(string Code, string? Reference, string? Label)
     public const string WithholdingTypeUnsupported = "withholding_type_unsupported";
     public const string PaymentUnlinked = "payment_unlinked";
     public const string FreightProductMissing = "freight_product_missing";
-    public const string CustomerIdentificationMissing = "customer_identification_missing";
+    public const string CustomerIdentificationMissing = BilledPartyMissingCodes.Identification;
     public const string CustomerIdentificationTypeUnsupported = "customer_identification_type_unsupported";
-    public const string CustomerCountryMissing = "customer_country_missing";
-    public const string CustomerCityMissing = "customer_city_missing";
+    public const string CustomerCountryMissing = BilledPartyMissingCodes.Country;
+    public const string CustomerCityMissing = BilledPartyMissingCodes.City;
     public const string CustomerCityUnlinked = "customer_city_unlinked";
     public const string CurrencyUnsupported = "currency_unsupported";
     public const string SellerUnlinked = "seller_unlinked";

@@ -34,7 +34,9 @@ public sealed class ExternalProjectInvoicingServiceTests
             CityId: cityId, CityName: cityName, IdentificationNumber: identification,
             IdentificationType: identification is null ? null : "NIT", PersonType: personType, Country: country);
 
-    private Quotation Quoted(params WithholdingRate[] rates)
+    private Quotation Quoted(params WithholdingRate[] rates) => QuotedIn("CO", rates);
+
+    private Quotation QuotedIn(string country, params WithholdingRate[] rates)
     {
         var lead = new MemberId(Guid.CreateVersion7());
         var estimator = new MemberId(Guid.CreateVersion7());
@@ -52,7 +54,7 @@ public sealed class ExternalProjectInvoicingServiceTests
                 BankName = "Bancolombia",
                 AccountNumber = "100",
                 Currency = "COP",
-                Country = "CO",
+                Country = country,
                 CityId = Medellin,
             },
             new DateOnly(2027, 1, 20), MunicipalContext.None, _fixtures.ServiceTypes, lead, now);
@@ -60,7 +62,8 @@ public sealed class ExternalProjectInvoicingServiceTests
     }
 
     private Task<ExternalProjectInvoicing> ReadAsync(
-        QuotationCustomerRef customer, Quotation? quotation, IReadOnlyList<ExternalProjectInvoicingLine>? lines = null)
+        QuotationCustomerRef customer, Quotation? quotation, IReadOnlyList<ExternalProjectInvoicingLine>? lines = null,
+        string currency = "COP", decimal total = 1_787_866.67m)
     {
         var service = new ExternalProjectInvoicingService(
             new StubQuotationRepository(quotation ?? Quoted()),
@@ -72,7 +75,7 @@ public sealed class ExternalProjectInvoicingServiceTests
             }),
             _withholdings);
         return service.GetAsync(
-            new ExternalProjectInvoicingRequest(Tenant, ClientId, quotation?.Id.Value, Company, "COP", Today, lines ?? Lines),
+            new ExternalProjectInvoicingRequest(Tenant, ClientId, quotation?.Id.Value, Company, currency, Today, lines ?? Lines, total),
             CancellationToken.None);
     }
 
@@ -92,6 +95,7 @@ public sealed class ExternalProjectInvoicingServiceTests
     public async Task BelowTheMinimumBaseNothingIsWithheld()
     {
         // 40 UVT de 49.799 son 1.991.960, más que la base de 1.760.000 del cobro.
+        _withholdings.WithTaxUnit("CO", 49_799m, 2026);
         var invoicing = await ReadAsync(Customer(cityId: Medellin), Quoted(SourceRetention(40m, 49_799m)));
 
         Assert.Empty(invoicing.Withholdings);
@@ -136,6 +140,21 @@ public sealed class ExternalProjectInvoicingServiceTests
         Assert.Equal(["customer_identification_missing", "customer_city_missing"], nothing.Missing);
         Assert.Empty(abroad.Missing);
         Assert.Equal(["customer_city_missing"], abroadWithoutCity.Missing);
+    }
+
+    // España: la factura simplificada llega a 400 EUR; el mismo código con que un pedido lo dice.
+    [Theory]
+    [InlineData("400.00", false)]
+    [InlineData("400.01", true)]
+    public async Task AFinalConsumerOverTheLimitIsToldWithTheCodeOfAnOrder(string total, bool over)
+    {
+        var quotation = QuotedIn("ES");
+        typeof(Quotation).GetProperty(nameof(Quotation.BillsToFinalConsumer))!.SetValue(quotation, true);
+
+        var invoicing = await ReadAsync(
+            Customer(), quotation, currency: "EUR", total: decimal.Parse(total, System.Globalization.CultureInfo.InvariantCulture));
+
+        Assert.Equal(over ? ["order.billing.final_consumer_over_limit"] : [], invoicing.Missing);
     }
 
     [Fact]

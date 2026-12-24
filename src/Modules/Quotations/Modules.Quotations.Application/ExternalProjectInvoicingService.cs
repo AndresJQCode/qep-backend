@@ -1,4 +1,5 @@
 using BuildingBlocks.Domain.Catalog;
+using BuildingBlocks.Domain.Identification;
 using Modules.Quotations.Domain;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
@@ -17,13 +18,6 @@ public sealed class ExternalProjectInvoicingService(
     IQuotationCompanyLookup companyLookup,
     IQuotationWithholdingLookup withholdingLookup) : IExternalProjectInvoicing
 {
-    // Los mismos códigos con que la facturación de un pedido dice lo que le falta al cliente.
-    private const string IdentificationMissing = "customer_identification_missing";
-
-    private const string CountryMissing = "customer_country_missing";
-
-    private const string CityMissing = "customer_city_missing";
-
     public async Task<ExternalProjectInvoicing> GetAsync(ExternalProjectInvoicingRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -43,6 +37,12 @@ public sealed class ExternalProjectInvoicingService(
             missing.Add(BilledPersonTypeRequired.Code);
         }
 
+        // El tope de la factura simplificada, con el código con que un pedido lo dice.
+        if (finalConsumer && FinalConsumers.For(quotation!.BillingAccount?.Country).IsOverLimit(request.Total, request.Currency))
+        {
+            missing.Add(Order.FinalConsumerOverLimitCode);
+        }
+
         return new ExternalProjectInvoicing(party, missing, await WithholdingsAsync(request, quotation, cancellationToken));
     }
 
@@ -56,7 +56,7 @@ public sealed class ExternalProjectInvoicingService(
 
         if (string.IsNullOrWhiteSpace(party.Identification))
         {
-            missing.Add(IdentificationMissing);
+            missing.Add(BilledPartyMissingCodes.Identification);
         }
 
         // Un país vacío es el de la ficha vieja: Colombia, donde la ciudad es el id; fuera de ella, el texto.
@@ -64,11 +64,11 @@ public sealed class ExternalProjectInvoicingService(
             || string.Equals(party.Country, QuotationPartyDetails.ColombiaCountryCode, StringComparison.OrdinalIgnoreCase);
         if (party.CountryPending)
         {
-            missing.Add(CountryMissing);
+            missing.Add(BilledPartyMissingCodes.Country);
         }
         else if (colombian ? party.CityId is null : string.IsNullOrWhiteSpace(party.CityName))
         {
-            missing.Add(CityMissing);
+            missing.Add(BilledPartyMissingCodes.City);
         }
 
         return missing;

@@ -5,7 +5,7 @@ public sealed record ExternalProjectInvoicingLine(decimal Base, bool IsService);
 
 /// <summary>Lo que se sabe de un cobro de proyecto al pedir su parte facturada y sus retenciones. <paramref name="QuotationId"/> es nulo en un
 /// proyecto en blanco; <paramref name="CompanyId"/> es la empresa que factura; <paramref name="Today"/>, el día de la empresa (su año da la
-/// UVT).</summary>
+/// UVT); <paramref name="Total"/>, lo que suma el cobro con IVA (decide el tope del consumidor final).</summary>
 public sealed record ExternalProjectInvoicingRequest(
     Guid TenantId,
     Guid CustomerId,
@@ -13,7 +13,8 @@ public sealed record ExternalProjectInvoicingRequest(
     Guid? CompanyId,
     string Currency,
     DateOnly Today,
-    IReadOnlyList<ExternalProjectInvoicingLine> Lines);
+    IReadOnlyList<ExternalProjectInvoicingLine> Lines,
+    decimal Total);
 
 /// <summary>A quién se le factura, los códigos de lo que le falta (los mismos de la facturación de un pedido) y las retenciones que aplican
 /// sobre las líneas. Lleva datos del cliente: el <c>ToString</c> no los escribe.</summary>
