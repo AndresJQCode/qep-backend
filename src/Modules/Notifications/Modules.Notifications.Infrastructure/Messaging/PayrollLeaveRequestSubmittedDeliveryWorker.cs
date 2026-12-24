@@ -11,7 +11,7 @@ namespace Modules.Notifications.Infrastructure.Messaging;
 
 // Consume `payroll.leave-request.submitted.v1` (spec Payroll 2026-12-14): a quien aprueba solicitudes (el productor ya eligió al
 // destinatario y escribe un mensaje por aprobador) le avisa que llegó una, con el nombre del empleado, las fechas y el enlace a la
-// solicitud. El nombre del evento va literal: Notifications no referencia Payroll (precedente WholesaleEmailChangedDeliveryWorker). El
+// solicitud. El nombre del evento va literal: Notifications no referencia Payroll (precedente WholesaleInvitationDeliveryWorker). El
 // reclamo, el lote y la cancelación son de OutboxDeliveryWorker.
 internal sealed class PayrollLeaveRequestSubmittedDeliveryWorker(
     IServiceScopeFactory scopeFactory,
