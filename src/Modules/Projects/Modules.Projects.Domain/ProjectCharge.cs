@@ -819,8 +819,9 @@ public sealed class ProjectCharge
         return true;
     }
 
-    // Un cobro por horas congela su empresa: la cuenta de otra no es de quien factura ese cobro.
-    private ProjectBillingAccount? AccountOf(ProjectBillingPayee payee) =>
+    /// <summary>La cuenta de <paramref name="payee"/> que vale para este cobro: un cobro por horas congela su empresa, y la cuenta de otra no es
+    /// de quien factura ese cobro.</summary>
+    public ProjectBillingAccount? AccountOf(ProjectBillingPayee payee) =>
         BillingCompanyId is { } frozen && payee.CompanyId != frozen ? null : payee.Account;
 
     private ProjectsDomainException GeneratePreInvoiceNotAllowed(bool preInvoiceRequired) => Status switch
