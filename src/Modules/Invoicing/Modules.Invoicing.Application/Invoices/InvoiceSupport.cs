@@ -75,6 +75,16 @@ internal static class InvoiceSupport
     }
 
     // Los 422 de «no hay con qué facturar», los mismos al generar y en la vista previa.
+    /// <summary>La preparación que sirve para emitir; lo demás es el 422 o 409 de cada caso, el mismo para un pedido y para un Cobro.</summary>
+    public static InvoicePreparation.Ready ReadyOf(InvoicePreparation preparation) => preparation switch
+    {
+        InvoicePreparation.Ready built => built,
+        InvoicePreparation.NotReady notReady => throw new InvoiceNotReadyException(notReady.Missing),
+        InvoicePreparation.TotalsMismatch mismatch => throw new InvoiceTotalsMismatchException(mismatch.QepTotal, mismatch.ComputedTotal),
+        InvoicePreparation.Refused refused => throw RefusedBy(refused.Reason),
+        _ => throw new InvalidOperationException("Unknown preparation."),
+    };
+
     public static InvoicingDomainException NoCompany() =>
         new(InvoicingErrorCodes.InvoiceNoCompany, "The billing account of the order has no company.");
 

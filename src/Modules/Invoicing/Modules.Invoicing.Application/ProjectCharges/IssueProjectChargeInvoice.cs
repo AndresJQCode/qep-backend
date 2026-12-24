@@ -20,7 +20,7 @@ public sealed record IssueProjectChargeInvoiceCommand(Guid TenantId, Guid Projec
 /// respuesta. La factura se guarda primero y el cobro se marca después: si la marca falla la petición no falla, la respuesta lo avisa con
 /// <c>orderMarkFailed</c> y repetir reintenta sólo la marca.
 /// </summary>
-public sealed partial class IssueProjectChargeInvoiceHandler(
+public sealed class IssueProjectChargeInvoiceHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
     InvoicingAccess access,
@@ -53,7 +53,8 @@ public sealed partial class IssueProjectChargeInvoiceHandler(
 
         if (row is { Status: InvoiceStatus.Created or InvoiceStatus.Stamped or InvoiceStatus.StampRejected, Number: not null })
         {
-            await TryMarkAsync(command, row);
+            await ProjectChargeInvoiceMark.TryAsync(
+                charges, logger, command.TenantId, command.ProjectId, command.ChargeId, row, CancellationToken.None);
         }
 
         return await view.ToDtoAsync(command.TenantId, command.ProjectId, row, clock.UtcNow, cancellationToken);
@@ -133,18 +134,10 @@ public sealed partial class IssueProjectChargeInvoiceHandler(
         var provider = InvoiceSupport.ProviderOf(providers, providerKey);
         var preparation = await provider.PrepareProjectChargeAsync(
             new ProjectChargePreparationRequest(tenantId, connectionId, charge, InvoicePreparationMode.Issue), cancellationToken);
-        var draft = preparation switch
+        var draft = InvoiceSupport.ReadyOf(preparation).Drafts.Single();
+        if (ProjectChargeInvoiceReader.MismatchOf(draft, charge) is { } mismatch)
         {
-            InvoicePreparation.Ready built => built.Drafts.Single(),
-            InvoicePreparation.NotReady notReady => throw new InvoiceNotReadyException(notReady.Missing),
-            InvoicePreparation.TotalsMismatch mismatch => throw new InvoiceTotalsMismatchException(mismatch.QepTotal, mismatch.ComputedTotal),
-            InvoicePreparation.Refused refused => throw InvoiceSupport.RefusedBy(refused.Reason),
-            _ => throw new InvalidOperationException("Unknown preparation."),
-        };
-        var computed = draft.Detail.Lines.Sum(line => line.Base + line.TaxAmount);
-        if (computed != charge.Total)
-        {
-            throw new InvoiceTotalsMismatchException(charge.Total, computed);
+            throw new InvoiceTotalsMismatchException(mismatch.QepTotal, mismatch.ComputedTotal);
         }
 
         var row = Invoice.PendingForProjectCharge(
@@ -221,23 +214,4 @@ public sealed partial class IssueProjectChargeInvoiceHandler(
             CancellationToken.None);
         await unitOfWork.SaveChangesAsync(CancellationToken.None);
     }
-
-    // La factura ya existe en el proveedor: que el cobro no se pueda marcar no la deshace. El log lleva sólo el tipo de la excepción.
-    private async Task TryMarkAsync(IssueProjectChargeInvoiceCommand command, Invoice row)
-    {
-        try
-        {
-            await charges.MarkInvoicedAsync(
-                command.TenantId, command.ProjectId, command.ChargeId, row.Number!, row.CreatedAt, CancellationToken.None);
-        }
-        catch (Exception exception)
-        {
-            LogMarkFailed(logger, exception.GetType().Name);
-        }
-    }
-
-    [LoggerMessage(
-        Level = LogLevel.Warning,
-        Message = "Marking the project charge failed ({ExceptionType}) after its invoice was created; the invoice stays saved.")]
-    private static partial void LogMarkFailed(ILogger logger, string exceptionType);
 }

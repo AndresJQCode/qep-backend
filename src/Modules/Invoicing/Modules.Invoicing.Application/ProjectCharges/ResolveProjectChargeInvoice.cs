@@ -30,7 +30,7 @@ public sealed class ResolveProjectChargeInvoiceValidator : AbstractValidator<Res
 /// <summary>Como <see cref="ResolveInvoiceHandler"/>: <c>exists</c> deja la fila <c>Created</c> y marca el cobro; <c>missing</c> la deja
 /// <c>Failed</c> y el cobro queda cobrable. Si la marca falla la resolución queda guardada y la respuesta avisa con
 /// <c>orderMarkFailed</c>.</summary>
-public sealed partial class ResolveProjectChargeInvoiceHandler(
+public sealed class ResolveProjectChargeInvoiceHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
     InvoicingAccess access,
@@ -84,28 +84,10 @@ public sealed partial class ResolveProjectChargeInvoiceHandler(
 
         if (row.Status == InvoiceStatus.Created)
         {
-            await TryMarkAsync(command, row, cancellationToken);
+            await ProjectChargeInvoiceMark.TryAsync(
+                charges, logger, command.TenantId, command.ProjectId, command.ChargeId, row, cancellationToken);
         }
 
         return await view.ToDtoAsync(command.TenantId, command.ProjectId, row, now, cancellationToken);
     }
-
-    // La resolución ya está guardada: que el cobro no se pueda marcar no hace fallar la petición; «Emitir» reintenta sólo la marca.
-    private async Task TryMarkAsync(ResolveProjectChargeInvoiceCommand command, Invoice row, CancellationToken cancellationToken)
-    {
-        try
-        {
-            await charges.MarkInvoicedAsync(
-                command.TenantId, command.ProjectId, command.ChargeId, row.Number!, row.CreatedAt, cancellationToken);
-        }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
-        {
-            LogMarkFailed(logger, exception.GetType().Name);
-        }
-    }
-
-    [LoggerMessage(
-        Level = LogLevel.Warning,
-        Message = "Marking the project charge failed ({ExceptionType}) after its invoice was resolved as existing; the resolution stays saved.")]
-    private static partial void LogMarkFailed(ILogger logger, string exceptionType);
 }

@@ -218,17 +218,9 @@ public sealed class IssueInvoiceHandler(
                 InvoiceSupport.ParseKind(choice.Kind), choice.ProofId, choice.ProviderPaymentTypeId!.Trim()))
             .ToList();
 
-        var preparation = await provider.PrepareAsync(
+        var ready = InvoiceSupport.ReadyOf(await provider.PrepareAsync(
             new InvoicePreparationRequest(command.TenantId, connectionId, command.OrderId, payments, InvoicePreparationMode.Issue),
-            cancellationToken);
-        var ready = preparation switch
-        {
-            InvoicePreparation.Ready built => built,
-            InvoicePreparation.NotReady notReady => throw new InvoiceNotReadyException(notReady.Missing),
-            InvoicePreparation.TotalsMismatch mismatch => throw new InvoiceTotalsMismatchException(mismatch.QepTotal, mismatch.ComputedTotal),
-            InvoicePreparation.Refused refused => throw InvoiceSupport.RefusedBy(refused.Reason),
-            _ => throw new InvalidOperationException("Unknown preparation."),
-        };
+            cancellationToken));
 
         var toSend = new List<Invoice>();
         foreach (var draft in ready.Drafts)

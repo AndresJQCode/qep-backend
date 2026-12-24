@@ -70,6 +70,14 @@ public sealed class ProjectChargeInvoiceReader(
             mismatch);
     }
 
+    /// <summary>El cuadre de la factura armada contra el total del Cobro, sin tolerancia; <c>null</c> si cuadra. El mismo al mostrarla y al
+    /// emitirla.</summary>
+    internal static InvoiceTotalsMismatchDto? MismatchOf(PreparedInvoice draft, InvoicingProjectCharge charge)
+    {
+        var computed = draft.Detail.Lines.Sum(line => line.Base + line.TaxAmount);
+        return computed == charge.Total ? null : new InvoiceTotalsMismatchDto(charge.Total, computed);
+    }
+
     private async Task<(PreparedInvoice? Draft, InvoiceTotalsMismatchDto? Mismatch)> PrepareAsync(
         Guid tenantId,
         InvoicingProjectCharge charge,
@@ -98,8 +106,7 @@ public sealed class ProjectChargeInvoiceReader(
             {
                 case InvoicePreparation.Ready ready:
                     draft = ready.Drafts.Single();
-                    var computed = draft.Detail.Lines.Sum(line => line.Base + line.TaxAmount);
-                    mismatch = computed == charge.Total ? null : new InvoiceTotalsMismatchDto(charge.Total, computed);
+                    mismatch = MismatchOf(draft, charge);
                     break;
                 case InvoicePreparation.NotReady notReady:
                     missing.AddRange(notReady.Missing);
