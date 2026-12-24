@@ -18,6 +18,10 @@ public enum SiigoPreparationMode
     /// <summary>Sólo consultar (la factura de un cobro de proyecto, tarjeta 676): no escribe en Siigo ni en QEP, tampoco la ciudad del
     /// exterior en la bandeja del operador, que sólo conoce pedidos.</summary>
     ReadOnly,
+
+    /// <summary>Se va a emitir la factura de un cobro de proyecto (tarjeta 677): busca y, si no existe, crea el cliente en Siigo como
+    /// <see cref="Issue"/>, pero no anota la ciudad del exterior en la bandeja del operador, que sólo conoce pedidos.</summary>
+    IssueProjectCharge,
 }
 
 /// <summary>Por qué Siigo no puede preparar el pedido con esa conexión.</summary>
@@ -155,12 +159,12 @@ public sealed class SiigoInvoicingOperations(
         return await PrepareAsync(tenantId, connectionId, input, payments, mode, cancellationToken);
     }
 
-    /// <summary>La factura de un cobro de proyecto, armada sólo para mostrarla (<see cref="SiigoPreparationMode.ReadOnly"/>): ni llama a
-    /// Siigo ni escribe. No mira las credenciales: eso lo pregunta quien la pide, para mostrar el armado aunque la conexión esté pausada. El
-    /// cobro llega ya leído (tarjeta 731).</summary>
+    /// <summary>La factura de un cobro de proyecto. Con <see cref="SiigoPreparationMode.ReadOnly"/> sólo se arma para mostrarla: ni llama a
+    /// Siigo ni escribe, y no mira las credenciales, para mostrar el armado aunque la conexión esté pausada. Con
+    /// <see cref="SiigoPreparationMode.IssueProjectCharge"/> además deja el cliente creado. El cobro llega ya leído (tarjeta 731).</summary>
     public Task<SiigoPreparation> PrepareProjectChargeAsync(
-        Guid tenantId, Guid connectionId, SiigoInvoiceInput input, CancellationToken cancellationToken) =>
-        PrepareAsync(tenantId, connectionId, input, [], SiigoPreparationMode.ReadOnly, cancellationToken);
+        Guid tenantId, Guid connectionId, SiigoInvoiceInput input, SiigoPreparationMode mode, CancellationToken cancellationToken) =>
+        PrepareAsync(tenantId, connectionId, input, [], mode, cancellationToken);
 
     /// <summary>La misma preparación con el pedido ya leído, para quien lo tiene en la mano (la vista previa).</summary>
     public async Task<SiigoPreparation> PrepareAsync(
@@ -184,7 +188,7 @@ public sealed class SiigoInvoicingOperations(
         // Spec 2026-11-26: la ciudad del exterior sin vincular va a la bandeja del operador antes de armar (el armador la reporta como
         // customer_city_unlinked y el pedido queda sin listo). La anotan emitir y la vista previa: es idempotente por pedido y una falla no
         // tumba nada.
-        if (mode != SiigoPreparationMode.ReadOnly)
+        if (mode is SiigoPreparationMode.Issue or SiigoPreparationMode.Preview)
         {
             await SiigoForeignCityAnnotation.AnnotateAsync(foreignCities, logger, tenantId, input, cancellationToken);
         }
@@ -192,7 +196,7 @@ public sealed class SiigoInvoicingOperations(
         switch (SiigoInvoiceBuilder.Build(input, settings, payments))
         {
             case SiigoBuildResult.Ready ready:
-                if (mode == SiigoPreparationMode.Issue)
+                if (mode is SiigoPreparationMode.Issue or SiigoPreparationMode.IssueProjectCharge)
                 {
                     var credentials = await SiigoInvoiceSupport.CredentialsAsync(connections, tenantId, connectionId, cancellationToken);
                     await EnsureCustomerAsync(credentials, input, ready.Drafts[0], cancellationToken);

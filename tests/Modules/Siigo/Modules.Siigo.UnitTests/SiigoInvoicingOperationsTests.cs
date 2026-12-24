@@ -82,7 +82,7 @@ public sealed class SiigoInvoicingOperationsTests
         var harness = new Harness { Input = unlinkedForeignCity ? abroad : Order() };
 
         var result = await harness.Operations.PrepareProjectChargeAsync(
-            TenantId, ConnectionId, harness.Input, CancellationToken.None);
+            TenantId, ConnectionId, harness.Input, SiigoPreparationMode.ReadOnly, CancellationToken.None);
 
         if (unlinkedForeignCity)
         {
@@ -95,6 +95,37 @@ public sealed class SiigoInvoicingOperationsTests
         }
 
         Assert.Equal((0, 0, 0), (harness.Api.CustomerSearches, harness.Api.CustomersCreated, harness.Inbox.Reports));
+    }
+
+    // Tarjeta 677: emitir la factura de un cobro crea el cliente como la de un pedido, pero la bandeja de ciudades del exterior sólo conoce
+    // pedidos.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IssuingAProjectChargeCreatesTheCustomerAndLeavesTheInboxAlone(bool unlinkedForeignCity)
+    {
+        var harness = new Harness { Input = unlinkedForeignCity ? OrderWithAnUnlinkedForeignCity() : Order() };
+
+        var result = await harness.Operations.PrepareProjectChargeAsync(
+            TenantId, ConnectionId, harness.Input, SiigoPreparationMode.IssueProjectCharge, CancellationToken.None);
+
+        Assert.IsType<SiigoPreparation.Ready>(result);
+        Assert.Equal((1, 1, 0), (harness.Api.CustomerSearches, harness.Api.CustomersCreated, harness.Inbox.Reports));
+    }
+
+    // Tarjeta 677, CA-6: el correo al cliente sale según el ajuste de Siigo, igual que en la factura de un pedido.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheMailOfAChargeFollowsTheSetting(bool sendMail)
+    {
+        var harness = new Harness { Settings = Settings(sendMail: sendMail) };
+
+        var ready = Assert.IsType<SiigoPreparation.Ready>(await harness.Operations.PrepareProjectChargeAsync(
+            TenantId, ConnectionId, harness.Input, SiigoPreparationMode.IssueProjectCharge, CancellationToken.None));
+
+        using var json = JsonDocument.Parse(Assert.Single(ready.Drafts).Request.Json);
+        Assert.Equal(sendMail, json.RootElement.GetProperty("mail").GetProperty("send").GetBoolean());
     }
 
     [Fact]

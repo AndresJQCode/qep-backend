@@ -114,8 +114,9 @@ internal sealed class SiigoInvoicingProvider(
     {
         ArgumentNullException.ThrowIfNull(request);
         var input = await projectChargeInput.OfAsync(request.Charge, cancellationToken);
+        var mode = request.Mode == InvoicePreparationMode.Issue ? SiigoPreparationMode.IssueProjectCharge : SiigoPreparationMode.ReadOnly;
         var preparation = await Translating(() => operations.PrepareProjectChargeAsync(
-            request.TenantId, request.ConnectionId, input, cancellationToken));
+            request.TenantId, request.ConnectionId, input, mode, cancellationToken));
         return ToInvoicing(preparation, _ => InvoiceKind.ProjectCharge);
     }
 
