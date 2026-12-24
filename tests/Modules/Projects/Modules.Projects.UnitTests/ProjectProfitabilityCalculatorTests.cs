@@ -86,10 +86,10 @@ public sealed class ProjectProfitabilityCalculatorTests
 
     private static ProjectCharge Charge(
         Project project, ProjectChargeStatus status, decimal amount, ProjectChargeKind kind = ProjectChargeKind.Milestone,
-        string currency = "COP", long number = 1, decimal advanceApplied = 0m)
+        string currency = "COP", long number = 1, decimal advanceApplied = 0m, string concept = "Cobro")
     {
         var charge = ProjectCharge.Mark(
-            Tenant, project.Id, number, kind, "Cobro", currency, new ProjectChargeAmounts(amount, amount, 0m, amount * 19m / 100m),
+            Tenant, project.Id, number, kind, concept, currency, new ProjectChargeAmounts(amount, amount, 0m, amount * 19m / 100m),
             kind == ProjectChargeKind.Milestone ? Guid.CreateVersion7() : null, null, Now);
         typeof(ProjectCharge).GetProperty(nameof(ProjectCharge.Status))!.SetValue(charge, status);
         typeof(ProjectCharge).GetProperty(nameof(ProjectCharge.AdvanceApplied))!.SetValue(charge, advanceApplied);
@@ -238,6 +238,35 @@ public sealed class ProjectProfitabilityCalculatorTests
         Assert.Equal((100m, (decimal?)1_000m, "COP"), (result.Revenue, result.Agreed, result.Currency));
         Assert.Equal([new CurrencyRevenue("USD", 40m)], result.OtherCurrencyRevenue);
     }
+
+    [Fact]
+    public void TheRevenueSaysWhichChargesItComesFrom()
+    {
+        var project = Quotation();
+        var advance = Charge(project, ProjectChargeStatus.Paid, 4_000_000m, number: 1, concept: "Anticipo");
+        var hours = Charge(
+            project, ProjectChargeStatus.Confirmed, 0m, ProjectChargeKind.Executed, number: 2, concept: "Horas trabajadas");
+        var extra = Charge(
+            project, ProjectChargeStatus.Invoiced, 100_000m, ProjectChargeKind.OutOfScope, number: 3,
+            concept: "Fuera del alcance cotizado");
+        var voided = Charge(project, ProjectChargeStatus.Voided, 70_000m, number: 4);
+        var dollars = Charge(project, ProjectChargeStatus.Paid, 40m, currency: "USD", number: 5);
+
+        var result = Compute(project, [], Quoted, [dollars, voided, extra, hours, advance]);
+
+        Assert.Equal(
+            [
+                new RevenueCharge(advance.Id, 1, ProjectChargeKind.Milestone, "Anticipo", 4_000_000m),
+                new RevenueCharge(hours.Id, 2, ProjectChargeKind.Executed, "Horas trabajadas", 0m),
+                new RevenueCharge(extra.Id, 3, ProjectChargeKind.OutOfScope, "Fuera del alcance cotizado", 100_000m),
+            ],
+            result.RevenueCharges);
+        Assert.Equal(4_100_000m, result.Revenue);
+        Assert.Equal([new CurrencyRevenue("USD", 40m)], result.OtherCurrencyRevenue);
+    }
+
+    [Fact]
+    public void WithoutChargesTheRevenueListIsEmpty() => Assert.Empty(Compute(Quotation(), [], Quoted).RevenueCharges);
 
     [Fact]
     public void APhaseHasNoMarginUntilEveryStoryIsDone()

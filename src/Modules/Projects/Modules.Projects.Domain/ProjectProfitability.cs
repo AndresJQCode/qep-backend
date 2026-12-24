@@ -13,6 +13,9 @@ public enum ProjectPhaseStatus
 
 public sealed record CurrencyRevenue(string Currency, decimal Value);
 
+/// <summary>Un cobro de los que suman en <c>Revenue</c>. <c>Value</c> es su base, antes de IVA.</summary>
+public sealed record RevenueCharge(Guid ChargeId, long Number, ProjectChargeKind Kind, string Concept, decimal Value);
+
 /// <summary>Una fila por épica, o la suelta (<c>EpicId</c> y <c>Name</c> nulos). <c>Margin</c> sólo con la fase hecha, con valor y sin minutos sin
 /// costo.</summary>
 public sealed record PhaseProfitability(
@@ -51,7 +54,8 @@ public sealed record ProjectProfitability(
     int MinutesWithoutCost,
     IReadOnlyList<PhaseProfitability> Phases,
     OutOfScopeProfitability OutOfScope,
-    IReadOnlyList<MemberProfitability> Members);
+    IReadOnlyList<MemberProfitability> Members,
+    IReadOnlyList<RevenueCharge> RevenueCharges);
 
 /// <summary>
 /// Todas las sumas y reglas de la rentabilidad de un proyecto (spec 2026-12-23, tarjeta 673). Función pura y único sitio que la calcula. Cada hora
@@ -116,8 +120,14 @@ public static class ProjectProfitabilityCalculator
             valued.Sum(hour => hour.MinutesWithoutCost),
             PhasesOf(project, valued, quotedValues),
             OutOfScopeOf(valued.Where(hour => hour.Story.OutOfScope).ToList()),
-            MembersOf(valued, rates));
+            MembersOf(valued, rates),
+            RevenueChargesOf(charges, currency));
     }
+
+    private static List<RevenueCharge> RevenueChargesOf(IReadOnlyCollection<ProjectCharge> charges, string currency) =>
+        ProjectChargeTotals.BilledIn(charges, currency)
+            .Select(charge => new RevenueCharge(charge.Id, charge.Number, charge.Kind, charge.Concept, charge.Base))
+            .ToList();
 
     // Una hora ya valorada: su costo, o sus minutos sin costo, y lo que vale a la tarifa de la persona (null sin tarifa).
     private sealed record ValuedHour(CostedHour Hour, ProjectStory Story, decimal Cost, int MinutesWithoutCost, decimal? RateValue);
