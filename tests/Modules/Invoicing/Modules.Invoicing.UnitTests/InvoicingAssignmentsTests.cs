@@ -22,6 +22,7 @@ public sealed class InvoicingAssignmentsTests
     private readonly FakeProvider _provider;
     private readonly FakeInvoiceRepository _invoices = new();
     private readonly FakeInvoicingOrders _orders = new();
+    private readonly FakeInvoicingProjectChargeLabels _projectCharges = new();
     private readonly InvoicingAssignments _assignments;
     private readonly AssignmentWriter _writer;
 
@@ -33,7 +34,7 @@ public sealed class InvoicingAssignmentsTests
             .WithConnection(_connectionA, "Siigo principal")
             .WithConnection(_connectionB, "Siigo norte");
         FakeProvider[] providers = [_provider];
-        _writer = new AssignmentWriter(providers, _repository, _unitOfWork, _audit, new FakeClock(Now), _invoices, _orders);
+        _writer = new AssignmentWriter(providers, _repository, _unitOfWork, _audit, new FakeClock(Now), _invoices, _orders, _projectCharges);
         _assignments = new InvoicingAssignments(providers, _repository, _writer);
     }
 
@@ -217,11 +218,14 @@ public sealed class InvoicingAssignmentsTests
     public async Task AnOpenProjectChargeInvoiceStopsTheMoveWithoutAnOrder()
     {
         var previous = RowWith(_companyX, _connectionA);
-        _invoices.Add(OpenOfAProjectCharge(Guid.CreateVersion7(), Now));
+        var charge = Guid.CreateVersion7();
+        _invoices.Add(OpenOfAProjectCharge(charge, Now));
 
         var error = await Assert.ThrowsAsync<InvoicingOpenInvoicesException>(() => MoveAsync(_connectionA, _companyY));
 
-        Assert.Equal([new InvoicingOpenInvoice(null, null, InvoicingOpenInvoiceStatus.Sending)], error.OpenInvoices);
+        // Un cobro que no se encuentra conserva su id y no revela proyecto.
+        Assert.Equal(
+            [new InvoicingOpenInvoice(null, null, InvoicingOpenInvoiceStatus.Sending, ProjectChargeId: charge)], error.OpenInvoices);
         Assert.Equal(_connectionA, previous.ConnectionId);
         Assert.Equal(0, _unitOfWork.Saves);
     }
@@ -231,20 +235,28 @@ public sealed class InvoicingAssignmentsTests
     {
         RowWith(_companyX, _connectionA);
         var order = Guid.CreateVersion7();
-        var unknownCharge = OpenOfAProjectCharge(Guid.CreateVersion7(), Now.AddHours(-25));
+        var sendingId = Guid.CreateVersion7();
+        var unknownId = Guid.CreateVersion7();
+        var sendingProject = Guid.CreateVersion7();
+        var unknownProject = Guid.CreateVersion7();
+        var unknownCharge = OpenOfAProjectCharge(unknownId, Now.AddHours(-25));
         Assert.True(unknownCharge.ExpireIfStale(Now));
         _invoices.Add(Open(order, Now));
-        _invoices.Add(OpenOfAProjectCharge(Guid.CreateVersion7(), Now));
+        _invoices.Add(OpenOfAProjectCharge(sendingId, Now));
         _invoices.Add(unknownCharge);
         _orders.Labels[order] = new("PED-1001", "Café La Montaña");
+        _projectCharges.Labels[sendingId] = new(sendingProject, "Portal de clientes");
+        _projectCharges.Labels[unknownId] = new(unknownProject, "Tienda en línea");
 
         var error = await Assert.ThrowsAsync<InvoicingOpenInvoicesException>(() => MoveAsync(_connectionA, _companyY));
 
         Assert.Equal(
             [
                 new InvoicingOpenInvoice(order, "PED-1001", InvoicingOpenInvoiceStatus.Sending),
-                new InvoicingOpenInvoice(null, null, InvoicingOpenInvoiceStatus.Sending),
-                new InvoicingOpenInvoice(null, null, InvoicingOpenInvoiceStatus.ToConfirm),
+                new InvoicingOpenInvoice(
+                    null, null, InvoicingOpenInvoiceStatus.Sending, sendingProject, sendingId, "Portal de clientes"),
+                new InvoicingOpenInvoice(
+                    null, null, InvoicingOpenInvoiceStatus.ToConfirm, unknownProject, unknownId, "Tienda en línea"),
             ],
             error.OpenInvoices.OrderBy(invoice => invoice.OrderId is null).ThenBy(invoice => invoice.Status));
     }
