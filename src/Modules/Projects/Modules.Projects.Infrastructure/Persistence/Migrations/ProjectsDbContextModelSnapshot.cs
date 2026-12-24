@@ -315,6 +315,65 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                     b.ToTable("projects", "projects");
                 });
 
+            modelBuilder.Entity("Modules.Projects.Domain.ProjectAddedMilestone", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Base")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("base");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<decimal>("ExemptBase")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("exempt_base");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("PaymentPlan")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("payment_plan");
+
+                    b.Property<Guid>("PhaseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("phase_id");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_id");
+
+                    b.Property<decimal>("TaxAmount")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("tax_amount");
+
+                    b.Property<decimal>("TaxableBase")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("taxable_base");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProjectId", "PhaseId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_project_added_milestones_project_phase");
+
+                    b.ToTable("project_added_milestones", "projects");
+                });
+
             modelBuilder.Entity("Modules.Projects.Domain.ProjectAdvanceWaiver", b =>
                 {
                     b.Property<Guid>("ProjectId")
@@ -1455,6 +1514,15 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                 });
 
             modelBuilder.Entity("Modules.Projects.Domain.ClientPurchaseOrder", b =>
+                {
+                    b.HasOne("Modules.Projects.Domain.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Projects.Domain.ProjectAddedMilestone", b =>
                 {
                     b.HasOne("Modules.Projects.Domain.Project", null)
                         .WithMany()

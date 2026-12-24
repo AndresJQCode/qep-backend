@@ -20,6 +20,7 @@ internal sealed class ProjectsTenantDataPurger(ProjectsDbContext dbContext) : IT
         new("projects", "roles"),
         new("projects", "service_types"),
         new("projects", "scope_templates"),
+        new("projects", "project_added_milestones"),
         new("projects", "project_advance_waivers"),
         new("projects", "project_billing_cuts"),
         new("projects", "project_team_members"),
@@ -52,6 +53,9 @@ internal sealed class ProjectsTenantDataPurger(ProjectsDbContext dbContext) : IT
             $"DELETE FROM projects.service_types WHERE tenant_id = {tenantId}", cancellationToken);
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM projects.scope_templates WHERE tenant_id = {tenantId}", cancellationToken);
+        // Los hitos agregados antes que los proyectos (su FK al proyecto).
+        rows += await dbContext.Database.ExecuteSqlAsync(
+            $"DELETE FROM projects.project_added_milestones WHERE tenant_id = {tenantId}", cancellationToken);
         // Las exigencias del anticipo quitadas antes que los proyectos (su FK al proyecto).
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM projects.project_advance_waivers WHERE tenant_id = {tenantId}", cancellationToken);

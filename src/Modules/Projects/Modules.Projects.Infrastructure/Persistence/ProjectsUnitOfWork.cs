@@ -200,6 +200,15 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
                 "The charge was deleted while it was being confirmed.",
                 exception);
         }
+        // Dos altas de la misma fase opcional a la vez (tarjeta 670): la versión del proyecto es la primera defensa, pero EF puede mandar el
+        // INSERT del hito antes del UPDATE que la revisa.
+        catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.AddedMilestonePhaseIndex))
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict",
+                "The optional phase was added while it was being saved.",
+                exception);
+        }
         // Dos quitas de la exigencia del anticipo a la vez sobre el mismo proyecto: la comprobación previa del handler no las separa, la llave
         // primaria sí. La segunda ya no encuentra nada pendiente.
         catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.AdvanceWaiverPrimaryKey))

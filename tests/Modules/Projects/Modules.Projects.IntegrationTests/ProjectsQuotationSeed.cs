@@ -298,7 +298,8 @@ internal static class ProjectsQuotationSeed
         IReadOnlyList<ProjectRoleRate>? rates = null,
         int? cutDay = null,
         string currency = "USD",
-        bool chargesVat = true)
+        bool chargesVat = true,
+        IReadOnlyList<ProjectServiceTypeSnapshot>? serviceTypes = null)
     {
         var company = await ProjectsApiHarness.SeedCompanyAsync(
             factory, Guid.Parse(TenantId), chargesVat, accountCurrencies: [currency]);
@@ -313,7 +314,7 @@ internal static class ProjectsQuotationSeed
             null,
             mode,
             rates ?? [],
-            [],
+            serviceTypes ?? [],
             new ProjectSupport(0, null, null),
             trapMilestones,
             ProjectClientViewSettings.Default,

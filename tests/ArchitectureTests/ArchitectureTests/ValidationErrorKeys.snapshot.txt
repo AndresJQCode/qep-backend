@@ -1130,6 +1130,7 @@ Modules.Pos.Application.SearchPosProductsValidator | . | page
 Modules.Pos.Application.SearchPosProductsValidator | . | pageSize
 Modules.Pos.Application.SearchPosProductsValidator | . | search
 Modules.Pos.Application.VoidPosSaleValidator | . | reason
+Modules.Projects.Application.AddProjectOptionalPhaseValidator | . | paymentPlan
 Modules.Projects.Application.CreateBlankProjectValidator | . | name
 Modules.Projects.Application.CreateBlankProjectValidator | . | responsibleMemberId
 Modules.Projects.Application.CreateClientPurchaseOrderValidator | . | amount

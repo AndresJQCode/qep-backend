@@ -203,6 +203,22 @@ public sealed class ProjectsMigrationTests
         Assert.Equal("project_advance_waivers", create.Name);
     }
 
+    /// <summary>La migración <c>AddProjectAddedMilestones</c> (spec 2026-12-23, tarjeta 670): su <c>Up</c> sólo crea la tabla de los hitos agregados
+    /// y su índice único por proyecto y fase. No altera nada, no corre SQL y no borra ni rellena filas: las fases agregadas antes quedan sin hito.</summary>
+    [Fact]
+    public void TheAddedMilestonesUpOnlyCreatesItsTable()
+    {
+        var operations = new AddProjectAddedMilestones().UpOperations;
+
+        Assert.Equal(2, operations.Count);
+        var create = Assert.IsType<CreateTableOperation>(operations[0]);
+        Assert.Equal(("projects", "project_added_milestones"), (create.Schema, create.Name));
+        var index = Assert.IsType<CreateIndexOperation>(operations[1]);
+        Assert.Equal(("IX_project_added_milestones_project_phase", "project_added_milestones"), (index.Name, index.Table));
+        Assert.True(index.IsUnique);
+        Assert.Equal(["project_id", "phase_id"], index.Columns);
+    }
+
     /// <summary>La migración <c>AddProjectBillingSettings</c> (spec 2026-12-22, tarjeta 645): su <c>Up</c> sólo crea las dos tablas nuevas (los
     /// ajustes de cobro y el equipo) con sus llaves e índices. No agrega columnas a lo que ya existía, no corre SQL y no borra nada.</summary>
     [Fact]

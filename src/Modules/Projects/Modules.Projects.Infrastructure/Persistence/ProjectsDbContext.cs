@@ -56,6 +56,8 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
     /// <summary>La llave primaria de la exigencia quitada: dos quitas a la vez del mismo proyecto chocan aquí y es 422 <c>advance_not_pending</c>.</summary>
     internal const string AdvanceWaiverPrimaryKey = "PK_project_advance_waivers";
 
+    internal const string AddedMilestonePhaseIndex = "IX_project_added_milestones_project_phase";
+
     // Dos confirmaciones a la vez del mismo borrador (tarjeta 651): las líneas chocan antes de que se revise la versión del cobro.
     internal const string ChargeLinePrimaryKey = "PK_project_charge_lines";
 
@@ -108,6 +110,8 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
 
     public DbSet<ProjectAdvanceWaiver> AdvanceWaivers => Set<ProjectAdvanceWaiver>();
 
+    public DbSet<ProjectAddedMilestone> AddedMilestones => Set<ProjectAddedMilestone>();
+
     public DbSet<ProjectBillingSettings> BillingSettings => Set<ProjectBillingSettings>();
 
     public DbSet<ProjectTeamMember> TeamMembers => Set<ProjectTeamMember>();
@@ -142,6 +146,7 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         ConfigurePreInvoiceLink(modelBuilder);
         ConfigurePreInvoiceNumberCounter(modelBuilder);
         ConfigureAdvanceWaiver(modelBuilder);
+        ConfigureAddedMilestone(modelBuilder);
         ConfigureBillingSettings(modelBuilder);
         ConfigureBillingCutMark(modelBuilder);
     }
@@ -634,6 +639,29 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         waiver.Property(value => value.Reason).HasColumnName("reason").HasMaxLength(ProjectAdvanceWaiver.ReasonMaxLength);
         waiver.Property(value => value.WaivedAt).HasColumnName("waived_at");
         waiver.HasOne<Project>().WithMany().HasForeignKey(value => value.ProjectId).OnDelete(DeleteBehavior.Cascade);
+    }
+
+    // El hito de una fase opcional agregada (tarjeta 670), fuera del agregado. El índice único deja un hito por fase: dos altas a la vez las
+    // separa la versión del proyecto y, si el INSERT llega antes que su UPDATE, este índice. CASCADE porque el purgador de un pod viejo no
+    // conoce la tabla y borra los proyectos.
+    private static void ConfigureAddedMilestone(ModelBuilder modelBuilder)
+    {
+        var milestone = modelBuilder.Entity<ProjectAddedMilestone>();
+        milestone.ToTable("project_added_milestones", Schema);
+        milestone.HasKey(value => value.Id);
+        milestone.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        milestone.Property(value => value.TenantId).HasColumnName("tenant_id");
+        milestone.Property(value => value.ProjectId).HasColumnName("project_id");
+        milestone.Property(value => value.PhaseId).HasColumnName("phase_id");
+        milestone.Property(value => value.Name).HasColumnName("name").HasMaxLength(ProjectAddedMilestone.NameMaxLength);
+        milestone.Property(value => value.PaymentPlan).HasColumnName("payment_plan").HasConversion<string>().HasMaxLength(32);
+        milestone.Property(value => value.Base).HasColumnName("base").HasColumnType("numeric(18,2)");
+        milestone.Property(value => value.TaxableBase).HasColumnName("taxable_base").HasColumnType("numeric(18,2)");
+        milestone.Property(value => value.ExemptBase).HasColumnName("exempt_base").HasColumnType("numeric(18,2)");
+        milestone.Property(value => value.TaxAmount).HasColumnName("tax_amount").HasColumnType("numeric(18,2)");
+        milestone.Property(value => value.CreatedAt).HasColumnName("created_at");
+        milestone.HasIndex(value => new { value.ProjectId, value.PhaseId }).IsUnique().HasDatabaseName(AddedMilestonePhaseIndex);
+        milestone.HasOne<Project>().WithMany().HasForeignKey(value => value.ProjectId).OnDelete(DeleteBehavior.Cascade);
     }
 
     // El corte atendido (tarjeta 653): una fila por proyecto. CASCADE porque el purgador de un pod viejo no conoce la tabla y borra los proyectos.
