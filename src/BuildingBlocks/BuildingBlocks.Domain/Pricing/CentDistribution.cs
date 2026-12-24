@@ -6,6 +6,10 @@ namespace BuildingBlocks.Domain.Pricing;
 /// </summary>
 public static class CentDistribution
 {
+    // Los pesos sólo importan en proporción. Los centavos de un importe que cabe en sus columnas no pasan de 10^14, así que con pesos que
+    // sumen a lo sumo lo mismo el producto de los dos cabe en un decimal (tarjeta 753).
+    private const decimal MaxWeightTotal = 100_000_000_000_000m;
+
     /// <summary>
     /// Reparte <paramref name="amount"/> entre las partes en proporción a su peso (spec 2026-12-15 de precio, D-5), en centavos: cada
     /// parte toma el piso de su cuota y los centavos que sobran van, de a uno, a las de mayor fracción (a igual fracción, a la última).
@@ -22,6 +26,13 @@ public static class CentDistribution
 
         var cents = Math.Round(amount * 100m, 0, MidpointRounding.AwayFromZero);
         var total = weights.Sum();
+        if (total > MaxWeightTotal)
+        {
+            var factor = total / MaxWeightTotal;
+            weights = [.. weights.Select(weight => weight / factor)];
+            total = weights.Sum();
+        }
+
         var shares = weights
             .Select(weight => total == 0m ? cents / weights.Count : cents * weight / total)
             .ToArray();
