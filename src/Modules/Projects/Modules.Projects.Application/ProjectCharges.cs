@@ -662,13 +662,22 @@ public sealed class ProjectChargeWriter(
     /// <summary>Lo que cambia un cobro según su factura electrónica vigente: abre la transacción, toma el candado del cobro y, ya con él, lee el
     /// gate (tarjeta 677), así la emisión que estaba en curso ya confirmó su factura y se ve. <paramref name="apply"/> lee el cobro después: si la
     /// orden de compra se anula en medio, llega con otra versión y es 412. La respuesta se arma ya confirmado.</summary>
-    private async Task<ProjectChargeDto> ChangeUnderInvoicingLockAsync(
-        ProjectChargeReference reference, Func<ProjectInvoiceGate, Task> apply, CancellationToken cancellationToken)
+    private Task<ProjectChargeDto> ChangeUnderInvoicingLockAsync(
+        ProjectChargeReference reference, Func<ProjectInvoiceGate, Task> apply, CancellationToken cancellationToken) =>
+        UnderInvoicingLockAsync(
+            reference,
+            async () => await apply(
+                await gates.ReadAsync(reference.TenantId, reference.Project.Id, [reference.ChargeId], cancellationToken)),
+            cancellationToken);
+
+    /// <summary>La transacción y el candado del cobro alrededor de <paramref name="apply"/>, para quien no necesita el gate.</summary>
+    private async Task<ProjectChargeDto> UnderInvoicingLockAsync(
+        ProjectChargeReference reference, Func<Task> apply, CancellationToken cancellationToken)
     {
         var (tenantId, project, chargeId, _) = reference;
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         await unitOfWork.LockChargeInvoicingAsync(tenantId, chargeId, cancellationToken);
-        await apply(await gates.ReadAsync(tenantId, project.Id, [chargeId], cancellationToken));
+        await apply();
         await transaction.CommitAsync(cancellationToken);
         return await composer.ComposeOneAsync(tenantId, project, chargeId, cancellationToken);
     }
@@ -687,14 +696,27 @@ public sealed class ProjectChargeWriter(
             InvoiceRemovedFields,
             cancellationToken);
 
-    /// <summary>Marca o corrige el pago. <paramref name="today"/> es el «hoy» de la zona de la empresa; la fecha futura la rechaza el agregado.</summary>
+    /// <summary>Marca o corrige el pago. <paramref name="today"/> es el «hoy» de la zona de la empresa; la fecha futura la rechaza el agregado.
+    /// Con el candado del cobro (tarjeta 753): la anulación que iba en curso ya confirmó y se ve, y un cobro cuya factura quedó anulada y
+    /// todavía no se suelta no se paga.</summary>
     internal Task<ProjectChargeDto> SetPaymentAsync(
         ProjectChargeReference reference, DateOnly paidOn, string? note, DateOnly today, CancellationToken cancellationToken) =>
-        ChangeChargeAsync(
+        UnderInvoicingLockAsync(
             reference,
-            (charge, now) => charge.SetPayment(paidOn, note, today, now),
-            ProjectsAuditActions.ChargePaymentSet,
-            PaymentFields,
+            async () =>
+            {
+                var annulled = await gates.ListAnnulledNumbersAsync(reference.TenantId, reference.ChargeId, cancellationToken);
+                await ApplyChargeAsync(
+                    reference,
+                    (charge, now) =>
+                    {
+                        charge.EnsureInvoiceInForce(annulled);
+                        return charge.SetPayment(paidOn, note, today, now);
+                    },
+                    ProjectsAuditActions.ChargePaymentSet,
+                    PaymentFields,
+                    cancellationToken);
+            },
             cancellationToken);
 
     /// <summary>Quita el pago; si el cobro ya estaba facturado y sin pago no cambia nada y no audita. Un anticipo que un cobro vigente ya descontó
