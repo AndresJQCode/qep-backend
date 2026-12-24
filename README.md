@@ -2595,7 +2595,7 @@ validation.failed` con `errors["EnabledModes[i]"]` (sin `enabledModes` también,
   estaba no audita.
 
 **El objeto `shipping`.** Los cuerpos de crear, guardar y previsualizar cotización y pedido aceptan
-`shipping: { carrierId, freightChargeMode, freightAmount }`, y las respuestas devuelven
+`shipping: { carrierId, freightChargeMode, freightAmount, freightCurrency? }`, y las respuestas devuelven
 `shipping` con forma fija, también en recogida:
 `{ isStorePickup, carrier: { id, name } | null, chargeMode, freightAmount, freightTaxPercentage, freightSubtotal, freightTaxAmount }`.
 
@@ -2612,6 +2612,12 @@ validation.failed` con `errors["EnabledModes[i]"]` (sin `enabledModes` también,
   salvo «Lo paga al recibir»: `OnDelivery` se conserva, venga en el cuerpo o ya guardado sin `shipping` en el cuerpo. El
   valor del cuerpo se ignora; la transportadora y la contraentrega se conservan. Un `freightChargeMode: null` explícito lo
   quita.
+- **`freightCurrency`** (opcional) es la moneda en la que la pantalla tiene escritos `freightChargeMode` y
+  `freightAmount`. Sólo se lee en una cotización cuyo guardado (o vista previa) cambia la moneda: si es la moneda en la
+  que queda el documento (sin espacios y sin distinguir mayúsculas), el `shipping` del cuerpo se aplica entero, como en
+  cualquier otro guardado, y la regla de arriba no corre. Sin el campo, o con otra moneda, el valor se descarta sin error.
+  No se guarda ni vuelve en la respuesta (el documento ya trae `currency`); en la creación y en los pedidos se acepta y
+  no se lee.
 - La tasa del IVA del envío y la de cada producto son la foto guardada en el documento (`freightTaxPercentage`,
   `taxPercentage`): cambiar una tasa, o reasignarle otra a un producto, **no cambia las cotizaciones ni los
   pedidos ya guardados, tampoco al editarlos** (como Shopify, spec 2026-12-08). Una línea nueva toma la vigente
