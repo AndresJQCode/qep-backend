@@ -161,6 +161,7 @@ internal static class ProjectsRegistration
             IQueryHandler<Modules.Projects.Application.GetProjectPreInvoicePdfQuery, Modules.Projects.Application.ProjectPreInvoicePdfFile>,
             Modules.Projects.Application.GetProjectPreInvoicePdfHandler>();
         services.AddScoped<Modules.Projects.Application.ProjectPreInvoiceDocumentBuilder>();
+        services.AddScoped<Modules.Projects.Application.ProjectPreInvoiceDocumentReader>();
         services.AddScoped<Modules.Projects.Application.ProjectPreInvoiceSender>();
         services.AddScoped<
             IQueryHandler<Modules.Projects.Application.ListProjectMembersQuery, IReadOnlyList<Modules.Projects.Application.ProjectMemberDto>>,

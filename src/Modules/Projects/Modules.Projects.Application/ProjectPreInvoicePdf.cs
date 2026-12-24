@@ -40,19 +40,18 @@ public sealed class GetProjectPreInvoicePdfHandler(
 }
 
 /// <summary>
-/// Junta lo que imprime la prefactura y genera el PDF. Los montos, las líneas y la empresa salen del mismo detalle del cobro que dibuja la
-/// pantalla; el documento de la empresa y del cliente, el logo y el formato regional se leen vivos.
+/// Lo que se junta para el documento de una prefactura, del PDF (tarjeta 660) y de la página pública (tarjeta 662). Los montos, las líneas y la
+/// empresa salen del mismo detalle del cobro que dibuja la pantalla; el documento de la empresa y del cliente y el formato regional se leen
+/// vivos. No trae el logo: cada salida lo pide como lo necesita.
 /// </summary>
-public sealed class ProjectPreInvoiceDocumentBuilder(
+public sealed class ProjectPreInvoiceDocumentReader(
     ProjectChargeDetailComposer detailComposer,
     IProjectsCustomerLookup customers,
     IProjectsCompanyLookup companies,
-    IProjectsTenantLogo logos,
     ITenantDirectory tenants,
-    ITenantClock tenantClock,
-    IProjectPreInvoicePdfRenderer renderer)
+    ITenantClock tenantClock)
 {
-    public async Task<ProjectPreInvoicePdfFile> BuildAsync(
+    public async Task<ProjectPreInvoicePdfSource> ReadAsync(
         Project project, Guid chargeId, ProjectPreInvoice preInvoice, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(project);
@@ -64,7 +63,7 @@ public sealed class ProjectPreInvoiceDocumentBuilder(
         var regional = await tenants.GetRegionalSettingsAsync(new TenantId(tenantId), cancellationToken);
         var calendar = await tenantClock.GetAsync(tenantId, cancellationToken);
 
-        var document = ProjectPreInvoicePdfMapper.Map(new ProjectPreInvoicePdfSource(
+        return new ProjectPreInvoicePdfSource(
             preInvoice.Number,
             preInvoice.Status,
             preInvoice.CreatedAt,
@@ -74,11 +73,9 @@ public sealed class ProjectPreInvoiceDocumentBuilder(
             // El nombre es la foto del proyecto, la misma que muestra la pantalla.
             new ProjectPreInvoicePdfParty(project.CustomerName, customer?.IdentificationType, customer?.IdentificationNumber),
             await IssuerAsync(tenantId, detail.BillingCompany, cancellationToken),
-            await logos.FindAsync(tenantId, cancellationToken),
+            Logo: null,
             regional,
-            calendar.TimeZone));
-
-        return await renderer.RenderAsync(document, cancellationToken);
+            calendar.TimeZone);
     }
 
     // Sin empresa que factura, el encabezado lleva el nombre de la empresa de QEP, como la orden de compra.
@@ -93,5 +90,22 @@ public sealed class ProjectPreInvoiceDocumentBuilder(
 
         var facts = await companies.FindAsync(tenantId, billing.Id, cancellationToken);
         return new ProjectPreInvoicePdfParty(billing.Name, facts?.DocumentType, facts?.DocumentNumber);
+    }
+}
+
+/// <summary>Genera el PDF de una prefactura: lo que junta <see cref="ProjectPreInvoiceDocumentReader"/> más el logo de la empresa.</summary>
+public sealed class ProjectPreInvoiceDocumentBuilder(
+    ProjectPreInvoiceDocumentReader reader,
+    IProjectsTenantLogo logos,
+    IProjectPreInvoicePdfRenderer renderer)
+{
+    public async Task<ProjectPreInvoicePdfFile> BuildAsync(
+        Project project, Guid chargeId, ProjectPreInvoice preInvoice, CancellationToken cancellationToken)
+    {
+        var source = await reader.ReadAsync(project, chargeId, preInvoice, cancellationToken);
+        var document = ProjectPreInvoicePdfMapper.Map(
+            source with { Logo = await logos.FindAsync(project.TenantId, cancellationToken) });
+
+        return await renderer.RenderAsync(document, cancellationToken);
     }
 }

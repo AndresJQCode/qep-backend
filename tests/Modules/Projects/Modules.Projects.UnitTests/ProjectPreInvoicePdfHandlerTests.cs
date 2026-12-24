@@ -38,8 +38,9 @@ public sealed class ProjectPreInvoicePdfHandlerTests
             _charges, composer, TestChargeComposer.DraftReader(plans: _plans, companies: _companies, settings: _settings, charges: _charges),
             planReader, _settings, _companies, members, new FakeTenantClock(Now));
         var builder = new ProjectPreInvoiceDocumentBuilder(
-            detail, _customers, _companies, new FakeProjectsTenantLogo(), new FakeProjectsTenantDirectory(), new FakeTenantClock(Now),
-            new ProjectPreInvoicePdfRenderer(_pdf));
+            new ProjectPreInvoiceDocumentReader(
+                detail, _customers, _companies, new FakeProjectsTenantDirectory(), new FakeTenantClock(Now)),
+            new FakeProjectsTenantLogo(), new ProjectPreInvoicePdfRenderer(_pdf));
         var handler = new GetProjectPreInvoicePdfHandler(context, new FakeTenantModules(), _projects, _charges, builder);
         return handler.HandleAsync(new GetProjectPreInvoicePdfQuery(Tenant, projectId, chargeId), CancellationToken.None);
     }
