@@ -8441,8 +8441,8 @@ cotizado») con todas las horas facturables y sin cobrar de las historias fuera 
 también en blanco), `422 projects.charge.company_required`, `409 projects.charge.draft_open` (con `chargeId`), `422 projects.charge.nothing_to_bill` y
 `412`. Desmarcar, confirmar, borrar, anular, enviar y responder son las rutas de siempre. **Siempre pide que el cliente acepte la prefactura**, aunque
 el proyecto no la use: confirmar la genera, y facturarlo sin `Accepted` es `422 projects.charge.pre_invoice_not_accepted`. No toca el plan de pagos:
-`milestones`, `support`, `agreed` y `pending` no cambian; `charged` y `paid` sí lo suman. `GET …/billing` ofrece `CreateOutOfScopeCharge` cuando se
-puede armar, y cada cobro trae `note`; la página pública, `preInvoice.note`. **Migración:** `AddProjectChargeClientNote`
+`milestones`, `support`, `agreed` y `pending` no cambian; `charged` y `paid` sí lo suman. `GET …/billing` ofrece `CreateOutOfScopeCharge` si hay
+historias fuera del alcance y no hay un borrador abierto (no promete que haya horas: sin ellas la ruta responde `nothing_to_bill`), y cada cobro trae `note`; la página pública, `preInvoice.note`. **Migración:** `AddProjectChargeClientNote`
 (`projects.project_charges.client_note`, nula).
 
 **Factura electrónica de un cobro** (tarjeta 676): `GET /projects/{id}/charges/{chargeId}/electronic-invoice/availability` y `…/preview` dicen
