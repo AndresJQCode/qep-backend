@@ -371,6 +371,13 @@ internal sealed class TimeEntryRepository(ProjectsDbContext dbContext) : ITimeEn
             .Where(entry => entry.TenantId == tenantId && entry.ChargeId == chargeId)
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<CostedHour>> ListCostedAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
+        await dbContext.TimeEntries
+            .AsNoTracking()
+            .Where(entry => entry.TenantId == tenantId && entry.ProjectId == projectId)
+            .Select(entry => new CostedHour(entry.StoryId, entry.MemberId, entry.Date, entry.Minutes, entry.Billable))
+            .ToListAsync(cancellationToken);
+
     public void Add(TimeEntry entry) => dbContext.TimeEntries.Add(entry);
 
     public void Remove(TimeEntry entry) => dbContext.TimeEntries.Remove(entry);

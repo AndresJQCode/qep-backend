@@ -32,6 +32,9 @@ internal static class ProjectsRegistration
             ICommandHandler<Modules.Projects.Application.SetProjectRoleCostCommand, Modules.Projects.Application.ProjectRoleCostDto>,
             Modules.Projects.Application.SetProjectRoleCostHandler>();
         services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.GetProjectProfitabilityQuery, Modules.Projects.Application.ProjectProfitabilityDto>,
+            Modules.Projects.Application.GetProjectProfitabilityHandler>();
+        services.AddScoped<
             IQueryHandler<Modules.Projects.Application.ListServiceTypesQuery, IReadOnlyList<Modules.Projects.Application.ServiceTypeDto>>,
             Modules.Projects.Application.ListServiceTypesHandler>();
         services.AddScoped<

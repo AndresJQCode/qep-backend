@@ -46,8 +46,13 @@ internal sealed class FakeProjectRoleCostRepository : IProjectRoleCostRepository
 {
     public List<ProjectRoleCost> Stored { get; } = [];
 
-    public Task<IReadOnlyList<ProjectRoleCost>> ListAsync(Guid tenantId, CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<ProjectRoleCost>>(Stored.Where(cost => cost.TenantId == tenantId).ToList());
+    public int ListCalls { get; private set; }
+
+    public Task<IReadOnlyList<ProjectRoleCost>> ListAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        ListCalls++;
+        return Task.FromResult<IReadOnlyList<ProjectRoleCost>>(Stored.Where(cost => cost.TenantId == tenantId).ToList());
+    }
 
     public Task<ProjectRoleCost?> FindAsync(
         Guid tenantId, Guid roleId, string currency, DateOnly effectiveFrom, CancellationToken cancellationToken) =>
@@ -386,6 +391,8 @@ internal sealed class FakeProjectsMemberDirectory : IProjectsMemberDirectory
 
     public Dictionary<Guid, string> Names { get; } = [];
 
+    public int NameCalls { get; private set; }
+
     public Task<IReadOnlyList<ProjectsMember>> ListEligibleAsync(Guid tenantId, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<ProjectsMember>>(Eligible);
 
@@ -395,6 +402,7 @@ internal sealed class FakeProjectsMemberDirectory : IProjectsMemberDirectory
     public Task<IReadOnlyDictionary<Guid, string>> FindNamesAsync(
         Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken)
     {
+        NameCalls++;
         IReadOnlyDictionary<Guid, string> found = memberIds.Where(Names.ContainsKey).Distinct().ToDictionary(id => id, id => Names[id]);
         return Task.FromResult(found);
     }
@@ -427,6 +435,17 @@ internal sealed class FakeTimeEntryRepository : ITimeEntryRepository
 
     /// <summary>Las historias fuera del alcance: con «sólo fuera del alcance» salen sólo sus horas (tarjeta 668).</summary>
     public HashSet<Guid> OutOfScopeStories { get; } = [];
+
+    public int CostedCalls { get; private set; }
+
+    public Task<IReadOnlyList<CostedHour>> ListCostedAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
+    {
+        CostedCalls++;
+        return Task.FromResult<IReadOnlyList<CostedHour>>(Stored
+            .Where(entry => entry.TenantId == tenantId && entry.ProjectId == projectId)
+            .Select(entry => new CostedHour(entry.StoryId, entry.MemberId, entry.Date, entry.Minutes, entry.Billable))
+            .ToList());
+    }
 
     public Task<TimeEntry?> FindAsync(Guid tenantId, Guid storyId, Guid entryId, CancellationToken cancellationToken) =>
         Task.FromResult(Stored.FirstOrDefault(entry => entry.TenantId == tenantId && entry.StoryId == storyId && entry.Id == entryId));
@@ -764,6 +783,18 @@ internal sealed class FakeProjectsBillingPlanSource : IProjectsBillingPlanSource
 
     /// <summary>Las consultas que hizo el caso de uso: «sin consultas de más» se afirma con esto.</summary>
     public List<IReadOnlyCollection<Guid>> ManyCalls { get; } = [];
+
+    /// <summary>Los valores de los ítems que la prueba deja (tarjeta 673) y cuántas veces se pidieron.</summary>
+    public IReadOnlyList<ProjectsQuotedItemValue>? ItemValues { get; set; } = [];
+
+    public int ItemValueCalls { get; private set; }
+
+    public Task<IReadOnlyList<ProjectsQuotedItemValue>?> ListItemValuesAsync(
+        Guid tenantId, Guid quotationId, CancellationToken cancellationToken)
+    {
+        ItemValueCalls++;
+        return Task.FromResult(ItemValues);
+    }
 
     /// <summary>Lo que valdría el hito de cada fase opcional, por id de fase (tarjeta 670); sin la fase, <c>null</c>.</summary>
     public Dictionary<Guid, ProjectsBillingAmounts> OptionalPhases { get; } = [];

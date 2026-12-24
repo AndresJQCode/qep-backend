@@ -39,6 +39,10 @@ public sealed class ProjectsAccessApiTests
         using var costs = await SendAsync(costOutsider, HttpMethod.Get, $"{RolesUrl()}/costs");
         using var cost = await SendAsync(costOutsider, HttpMethod.Put, $"{RolesUrl()}/{Guid.CreateVersion7()}/cost", OneCost());
 
+        using var profitability = await SendAsync(costOutsider, HttpMethod.Get, $"{ProjectsUrl()}/{Guid.CreateVersion7()}/profitability");
+
+        Assert.Equal(HttpStatusCode.Forbidden, profitability.StatusCode);
+        Assert.Equal("authorization.denied", await CodeOfAsync(profitability));
         Assert.Equal(HttpStatusCode.Forbidden, costs.StatusCode);
         Assert.Equal("authorization.denied", await CodeOfAsync(costs));
         Assert.Equal(HttpStatusCode.Forbidden, cost.StatusCode);
@@ -63,6 +67,10 @@ public sealed class ProjectsAccessApiTests
         using var costs = await SendAsync(biller, HttpMethod.Get, $"{RolesUrl()}/costs");
         using var cost = await SendAsync(biller, HttpMethod.Put, $"{RolesUrl()}/{Guid.CreateVersion7()}/cost", OneCost());
 
+        using var profitability = await SendAsync(biller, HttpMethod.Get, $"{ProjectsUrl()}/{Guid.CreateVersion7()}/profitability");
+
+        Assert.Equal(HttpStatusCode.Forbidden, profitability.StatusCode);
+        Assert.Equal("tenancy.module_not_enabled", await CodeOfAsync(profitability));
         Assert.Equal(HttpStatusCode.Forbidden, costs.StatusCode);
         Assert.Equal("tenancy.module_not_enabled", await CodeOfAsync(costs));
         Assert.Equal(HttpStatusCode.Forbidden, cost.StatusCode);

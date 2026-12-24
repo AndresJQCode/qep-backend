@@ -82,6 +82,26 @@ internal sealed partial class ProjectsBillingPlanSource(QuotationsDbContext quot
             : null;
     }
 
+    // Sólo el plan, sin sumar ni elegir: cada ítem con su fase (nula en los sueltos) y su valor guardado.
+    public async Task<IReadOnlyList<ProjectsQuotedItemValue>?> ListItemValuesAsync(
+        Guid tenantId, Guid quotationId, CancellationToken cancellationToken)
+    {
+        var id = new QuotationId(quotationId);
+        var plan = await quotations.Quotations.AsNoTracking()
+            .Where(quotation => quotation.TenantId == tenantId && quotation.Id == id && quotation.DeletedAt == null)
+            .Select(quotation => quotation.ProjectPlan)
+            .SingleOrDefaultAsync(cancellationToken);
+        if (plan is null)
+        {
+            return null;
+        }
+
+        return plan.Scope.Phases
+            .SelectMany(phase => phase.Items.Select(item => new ProjectsQuotedItemValue(phase.Id, item.Value)))
+            .Concat(plan.Scope.Items.Select(item => new ProjectsQuotedItemValue(null, item.Value)))
+            .ToList();
+    }
+
     // Un jsonb que no se puede leer (un nombre de enum desconocido) tumba la consulta entera al materializar: sólo entonces se relee una por
     // una, para omitir la rota. Una falla de base o de conexión y una cancelación no son un dato roto: suben.
     private async Task<IReadOnlyList<Row>> RowsOfAsync(Guid tenantId, QuotationId[] ids, CancellationToken cancellationToken)

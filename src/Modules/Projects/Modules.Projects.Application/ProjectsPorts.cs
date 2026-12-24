@@ -260,6 +260,10 @@ public interface ITimeEntryRepository
     /// <summary>Con seguimiento (tarjeta 651): los registros que reclama ese cobro, para sostenerlos o soltarlos.</summary>
     Task<IReadOnlyList<TimeEntry>> ListByChargeForUpdateAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken);
 
+    /// <summary>Una sola consulta sin seguimiento (tarjeta 673): todas las horas del proyecto, facturables o no, cobradas o no, una fila por
+    /// registro, con lo que la rentabilidad necesita.</summary>
+    Task<IReadOnlyList<CostedHour>> ListCostedAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+
     void Add(TimeEntry entry);
 
     void Remove(TimeEntry entry);
@@ -430,7 +434,16 @@ public interface IProjectsBillingPlanSource
     /// <c>null</c> si la cotización no existe en el tenant, no está aprobada, la fase no existe, no es opcional o ya se aceptó.</summary>
     Task<ProjectsBillingAmounts?> FindOptionalPhaseAsync(
         Guid tenantId, Guid quotationId, Guid phaseId, CancellationToken cancellationToken);
+
+    /// <summary>El valor cotizado de cada ítem del plan con su fase (tarjeta 673), tal como está guardado: el adaptador no suma ni elige.
+    /// <c>null</c> si la cotización no existe en el tenant o no tiene plan. Va aparte de <see cref="ProjectsBillingPlan"/>: el tablero, la lista y
+    /// los procesos leen ese plan y no necesitan los precios de fase.</summary>
+    Task<IReadOnlyList<ProjectsQuotedItemValue>?> ListItemValuesAsync(
+        Guid tenantId, Guid quotationId, CancellationToken cancellationToken);
 }
+
+/// <summary>El valor cotizado de un ítem del plan de una cotización; <c>PhaseId</c> nulo es un ítem suelto y <c>Value</c> nulo uno sin precio.</summary>
+public sealed record ProjectsQuotedItemValue(Guid? PhaseId, decimal? Value);
 
 /// <summary>Un hito de un proyecto con su cobro pagado (tarjeta 638). Los ids de hito salen de la foto de la cotización y nada garantiza que
 /// no se repitan entre cotizaciones, así que un pago se identifica por proyecto <b>e</b> hito.</summary>
