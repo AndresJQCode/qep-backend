@@ -25,9 +25,16 @@ internal sealed class ClientPurchaseOrderFiles(IStorageSystemUploads uploads) : 
             session = await uploads.OpenAsync(
                 tenantId, OwnerType, projectId, name, mimeType, sizeBytes, ClientPurchaseOrderFilePolicy.MaxSizeBytes, cancellationToken);
         }
-        // El validador ya filtró nombre, tipo y tamaño: llegar acá es una declaración que Storage ve distinto.
-        catch (StorageDomainException exception) when (exception.Code is
-            "storage.file.name_invalid" or "storage.file.name_too_long" or "storage.file.type_not_allowed")
+        // El validador sólo mira la extensión, el tipo y el tamaño: una ruta en el nombre o un nombre larguísimo llegan hasta acá.
+        catch (StorageDomainException exception) when (exception.Code is "storage.file.name_invalid")
+        {
+            throw Invalid("Name", "El nombre del archivo no puede llevar barras ni rutas.");
+        }
+        catch (StorageDomainException exception) when (exception.Code is "storage.file.name_too_long")
+        {
+            throw Invalid("Name", "El nombre del archivo puede tener hasta 260 caracteres.");
+        }
+        catch (StorageDomainException exception) when (exception.Code is "storage.file.type_not_allowed")
         {
             throw Invalid("Name", "Sube un PDF o una imagen (JPG, PNG o WEBP).");
         }

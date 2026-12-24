@@ -335,12 +335,14 @@ public sealed class ClientPurchaseOrdersApiTests
 
         using var without = await SendAsync(opened.Biller, HttpMethod.Put, url, new { purchaseOrderId = order });
         using var stale = await AssignAsync(opened, advance, order, version: 99);
-        using var unknown = await AssignAsync(opened, advance, Guid.CreateVersion7());
+        // Una orden que sí existe, pero en otro proyecto de la empresa: la misma respuesta que una que no existe.
+        var elsewhere = opened with { ProjectId = await InsertBlankProjectAsync(opened.Factory, Guid.CreateVersion7()) };
+        var foreign = Id(await CreateOrderAsync(elsewhere, "OC-9"));
+        using var ofAnotherProject = await AssignAsync(opened, advance, foreign);
 
         Assert.Equal(HttpStatusCode.PreconditionRequired, without.StatusCode);
         Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
-        // Una orden de otro proyecto de la empresa es la misma respuesta que una que no existe.
-        Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
-        Assert.Equal("projects.purchase_order.not_found", (await ProblemOfAsync(unknown)).Code);
+        Assert.Equal(HttpStatusCode.NotFound, ofAnotherProject.StatusCode);
+        Assert.Equal("projects.purchase_order.not_found", (await ProblemOfAsync(ofAnotherProject)).Code);
     }
 }

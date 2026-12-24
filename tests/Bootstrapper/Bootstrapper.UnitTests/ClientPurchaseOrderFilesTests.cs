@@ -32,6 +32,29 @@ public sealed class ClientPurchaseOrderFilesTests
         Assert.Equal(_uploads.Session.Headers, session.Headers);
     }
 
+    // El validador filtra casi todo; lo que pasa por él y Storage ve distinto sale en el campo, diciendo qué corregir.
+    public static TheoryData<string, string, long, string, string> RejectedDeclarations => new()
+    {
+        { "a/b.pdf", "application/pdf", 10, "Name", "El nombre del archivo no puede llevar barras ni rutas." },
+        { new string('a', 261) + ".pdf", "application/pdf", 10, "Name", "El nombre del archivo puede tener hasta 260 caracteres." },
+        { "oc.exe", "application/pdf", 10, "Name", "Sube un PDF o una imagen (JPG, PNG o WEBP)." },
+        { "oc.pdf", "image/png", 10, "MimeType", "El tipo del archivo no corresponde a su extensión." },
+        { "oc.pdf", "application/pdf", 10_485_761, "SizeBytes", "El archivo debe pesar entre 1 byte y 10 MB." },
+    };
+
+    [Theory]
+    [MemberData(nameof(RejectedDeclarations))]
+    public async Task WhenStorageRejectsTheDeclarationItIs422OnItsField(
+        string name, string mimeType, long sizeBytes, string field, string message)
+    {
+        var error = await Assert.ThrowsAsync<FluentValidation.ValidationException>(
+            () => NewFiles().OpenUploadAsync(TenantId, ProjectId, name, mimeType, sizeBytes, Ct));
+
+        var failure = Assert.Single(error.Errors);
+        Assert.Equal((field, message), (failure.PropertyName, failure.ErrorMessage));
+        Assert.Empty(_uploads.Opens);
+    }
+
     [Fact]
     public async Task AFileOfAnotherProjectOrTenantIsNotFound()
     {
