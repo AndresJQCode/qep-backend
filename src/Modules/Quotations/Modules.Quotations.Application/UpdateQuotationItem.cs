@@ -12,7 +12,7 @@ public sealed class UpdateQuotationItemValidator : AbstractValidator<UpdateQuota
 {
     public UpdateQuotationItemValidator()
     {
-        RuleFor(command => command.Quantity).GreaterThan(0m);
+        RuleFor(command => command.Quantity).IsLineQuantity();
     }
 }
 

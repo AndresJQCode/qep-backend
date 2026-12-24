@@ -31,7 +31,7 @@ public sealed class BatchUpdateQuotationItemsValidator
         RuleForEach(command => command.ToAdd).ChildRules(item =>
         {
             item.RuleFor(addition => addition.VariantId).NotEmpty();
-            item.RuleFor(addition => addition.Quantity).GreaterThan(0m);
+            item.RuleFor(addition => addition.Quantity).IsLineQuantity();
         });
         // Una tanda vacía no es un pedido — es el caso de "Guardar" sin haber cambiado nada,
         // y la pantalla ya lo evita deshabilitando el botón. Que llegue igual (una URL escrita a

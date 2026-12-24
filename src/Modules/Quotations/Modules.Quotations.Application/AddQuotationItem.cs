@@ -13,7 +13,7 @@ public sealed class AddQuotationItemValidator : AbstractValidator<AddQuotationIt
     public AddQuotationItemValidator()
     {
         RuleFor(command => command.VariantId).NotEmpty();
-        RuleFor(command => command.Quantity).GreaterThan(0m);
+        RuleFor(command => command.Quantity).IsLineQuantity();
     }
 }
 

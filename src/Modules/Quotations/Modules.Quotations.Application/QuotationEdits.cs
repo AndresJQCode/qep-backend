@@ -226,7 +226,7 @@ public abstract class QuotationEditsValidator<TEdits> : AbstractValidator<TEdits
         RuleForEach(edits => edits.Items).ChildRules(item =>
         {
             item.RuleFor(line => line.VariantId).NotEmpty();
-            item.RuleFor(line => line.Quantity).GreaterThan(0m);
+            item.RuleFor(line => line.Quantity).IsLineQuantity();
         });
         // El dominio ya prohíbe dos líneas de la misma variante (quotation.item.duplicate_product),
         // pero acá la lista es la clave del diff: repetida, una de las dos se perdería en silencio.

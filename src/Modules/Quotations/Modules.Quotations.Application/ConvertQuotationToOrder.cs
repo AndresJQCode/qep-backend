@@ -35,7 +35,7 @@ internal sealed class OrderPaymentProofRequestValidator : AbstractValidator<Orde
     public OrderPaymentProofRequestValidator()
     {
         RuleFor(proof => proof.FileId).NotEmpty();
-        RuleFor(proof => proof.Amount).GreaterThan(0m);
+        RuleFor(proof => proof.Amount).IsPaymentProofAmount();
     }
 }
 
