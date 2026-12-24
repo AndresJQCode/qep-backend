@@ -169,7 +169,7 @@ public sealed class ProjectPreInvoiceTests
     public void OnlyAConfirmedChargeGetsOne()
     {
         var voided = Marked();
-        voided.Void("Se marcó por error", Now);
+        voided.Void("Se marcó por error", InvoiceGates.Of(), Now);
         var invoiced = Marked();
         invoiced.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), InvoiceGates.Of(preInvoice: false), Now);
         var paid = Marked();
@@ -199,9 +199,9 @@ public sealed class ProjectPreInvoiceTests
         var changesRequested = Generated();
         changesRequested.RespondPreInvoice(ProjectPreInvoiceAnswer.ChangesRequested, "Otra fecha", ProjectPreInvoiceResponder.Member, Now);
 
-        generated.Void("Cobro duplicado", Later);
-        accepted.Void("Cobro duplicado", Later);
-        changesRequested.Void("Cobro duplicado", Later);
+        generated.Void("Cobro duplicado", InvoiceGates.Of(), Later);
+        accepted.Void("Cobro duplicado", InvoiceGates.Of(), Later);
+        changesRequested.Void("Cobro duplicado", InvoiceGates.Of(), Later);
 
         foreach (var charge in new[] { generated, accepted })
         {
@@ -321,7 +321,7 @@ public sealed class ProjectPreInvoiceTests
     public void TheStateErrorsComeFirst()
     {
         var voided = Marked();
-        voided.Void("Se marcó por error", Now);
+        voided.Void("Se marcó por error", InvoiceGates.Of(), Now);
         var paid = Marked();
         paid.SetInvoice("FV-1024", IssuedOn, InvoiceGates.Of(preInvoice: false), Now);
         paid.SetPayment(new DateOnly(2026, 12, 21), null, new DateOnly(2026, 12, 22), Now);

@@ -104,7 +104,7 @@ public sealed class ProjectDueMilestoneReaderTests
             : Confirmed(FirstProject, MarchCutId, 1);
         if (kind == "VoidedAfterMarking")
         {
-            charge.Void("Se marcó por error", Created.AddMinutes(5));
+            charge.Void("Se marcó por error", InvoiceGates.Of(), Created.AddMinutes(5));
         }
 
         _charges.Stored.Add(charge);

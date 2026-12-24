@@ -417,7 +417,7 @@ public sealed class ProjectChargeInvoicingTests
     {
         var project = Quoted();
         var charge = Milestone(project, AdvanceMilestone, 100m, 0m, 19m);
-        charge.Void("Error", Now);
+        charge.Void("Error", InvoiceGates.Of(), Now);
 
         var facts = await ReadAsync(project, charge);
 

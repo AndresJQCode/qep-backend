@@ -89,7 +89,7 @@ public sealed class ProjectPreInvoiceLinkStateTests
         var voided = Sent();
         voided.VoidPreInvoice("Se corrigió", Later);
         var chargeVoided = Sent();
-        chargeVoided.Void("Se anuló", Later);
+        chargeVoided.Void("Se anuló", InvoiceGates.Of(), Later);
         var invoiced = Sent();
         invoiced.SetInvoice("FV-1024", Today, InvoiceGates.Of(preInvoice: false), Later);
 
@@ -108,7 +108,7 @@ public sealed class ProjectPreInvoiceLinkStateTests
         Assert.Equal(ProjectPreInvoiceLinkState.Answered, charge.PreInvoiceLinkStateOf(SendA));
 
         charge.GeneratePreInvoice(8, Payee, preInvoiceRequired: true, Later);
-        voided.Void("Se anuló", Later);
+        voided.Void("Se anuló", InvoiceGates.Of(), Later);
 
         Assert.Equal(ProjectPreInvoiceLinkState.Closed, charge.PreInvoiceLinkStateOf(SendA));
         Assert.Equal(ProjectPreInvoiceLinkState.Closed, voided.PreInvoiceLinkStateOf(SendA));

@@ -58,7 +58,7 @@ public sealed class ProjectAdvancePersistenceTests
 
     private static ProjectCharge Invoiced(ProjectCharge charge)
     {
-        charge.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), new ProjectInvoiceGate(false, false, new HashSet<Guid>()), DateTimeOffset.UtcNow);
+        charge.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), new ProjectInvoiceGate(false, false, new HashSet<Guid>(), new HashSet<Guid>()), DateTimeOffset.UtcNow);
         return charge;
     }
 
@@ -94,7 +94,7 @@ public sealed class ProjectAdvancePersistenceTests
             other, Guid.CreateVersion7(), await SeedCustomerAsync(factory, other, "Verde Esencial S.A.S."));
         await ProjectPersistenceTests.SaveAsync(factory.Services, foreign);
         var voided = NewCharge(Tenant, projectA.Id, 4, Milestone4);
-        voided.Void("Se marcó por error", DateTimeOffset.UtcNow);
+        voided.Void("Se marcó por error", new ProjectInvoiceGate(false, false, new HashSet<Guid>(), new HashSet<Guid>()), DateTimeOffset.UtcNow);
         // Los mismos ids de hito en dos proyectos (como en la siembra): el pago de uno no cuenta para el otro.
         await SaveChargesAsync(
             factory,

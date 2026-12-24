@@ -24,7 +24,7 @@ public sealed class ProjectChargeTotalsTests
 
         if (status == ProjectChargeStatus.Voided)
         {
-            charge.Void("Se marcó por error", Now);
+            charge.Void("Se marcó por error", InvoiceGates.Of(), Now);
         }
 
         return charge;

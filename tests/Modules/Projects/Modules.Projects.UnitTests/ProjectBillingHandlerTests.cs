@@ -412,7 +412,7 @@ public sealed class ProjectBillingHandlerTests
         SeedFixedPlan();
         var project = ProjectFromQuotation();
         var charge = Marked(project, 1, AdvanceId, AdvanceAmounts);
-        charge.Void("Se marcó por error", new DateTimeOffset(2026, 12, 23, 9, 0, 0, TimeSpan.Zero));
+        charge.Void("Se marcó por error", InvoiceGates.Of(), new DateTimeOffset(2026, 12, 23, 9, 0, 0, TimeSpan.Zero));
 
         var billing = await BillingOfAsync(project);
 
@@ -433,7 +433,7 @@ public sealed class ProjectBillingHandlerTests
         SeedFixedPlan();
         var project = ProjectFromQuotation();
         var first = Marked(project, 1, AdvanceId, AdvanceAmounts);
-        first.Void("Se marcó por error", new DateTimeOffset(2026, 12, 23, 9, 0, 0, TimeSpan.Zero));
+        first.Void("Se marcó por error", InvoiceGates.Of(), new DateTimeOffset(2026, 12, 23, 9, 0, 0, TimeSpan.Zero));
         var second = Marked(project, 2, AdvanceId, AdvanceAmounts);
 
         var billing = await BillingOfAsync(project);
@@ -455,9 +455,9 @@ public sealed class ProjectBillingHandlerTests
         // Anticipo: cobrado. Entrega: anulada y sin reemplazo. Cierre: anulada y vuelta a marcar. App móvil: anulada al nacer. Soporte: cobrado.
         var advance = Marked(project, 1, AdvanceId, AdvanceAmounts);
         var delivery = Marked(project, 2, DiscoveryDeliveryId, new ProjectsBillingAmounts(5000000m, 5000000m, 0m, 950000m, null), "Entrega de Descubrimiento");
-        delivery.Void("Se marcó por error", voidedAt);
+        delivery.Void("Se marcó por error", InvoiceGates.Of(), voidedAt);
         var closingFirst = Marked(project, 3, ClosingId, new ProjectsBillingAmounts(1000000m, 0m, 1000000m, 0m, null), "Cierre");
-        closingFirst.Void("Se marcó por error", voidedAt);
+        closingFirst.Void("Se marcó por error", InvoiceGates.Of(), voidedAt);
         var closingSecond = Marked(project, 4, ClosingId, new ProjectsBillingAmounts(1000000m, 0m, 1000000m, 0m, null), "Cierre");
         var mobile = ProjectCharge.BornVoided(
             Tenant, project.Id, 5, "App móvil", "USD", new ProjectChargeAmounts(2000000m, 2000000m, 0m, 380000m), MobilePhase, MemberId,

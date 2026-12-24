@@ -163,7 +163,7 @@ public sealed class ProjectChargeConfirmationTests
 
         Assert.Equal((100_000m, 42_500m, 8_075m), (charge.AdvanceApplied, charge.Base, charge.TaxAmount));
         Assert.Equal(advance, charge.AdvanceChargeId);
-        charge.Void("Se marcó por error", Now.AddHours(2));
+        charge.Void("Se marcó por error", InvoiceGates.Of(), Now.AddHours(2));
         Assert.Equal((100_000m, advance), (charge.AdvanceApplied, charge.AdvanceChargeId!.Value));
 
         var untouched = Draft();

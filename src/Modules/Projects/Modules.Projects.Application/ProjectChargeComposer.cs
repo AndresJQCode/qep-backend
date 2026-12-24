@@ -177,7 +177,7 @@ public sealed class ProjectChargeComposer(
             actions.Add(nameof(ProjectChargeAction.Delete));
         }
 
-        if (charge.CanVoid)
+        if (charge.CanVoid(gate))
         {
             actions.Add(nameof(ProjectChargeAction.Void));
         }

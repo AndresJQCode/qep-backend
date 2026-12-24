@@ -157,7 +157,7 @@ public sealed class ProjectAdvanceHandlerTests
     {
         SeedPlan();
         var project = ProjectFromQuotation();
-        MarkAdvance(project).Void("Se marcó por error", Now);
+        MarkAdvance(project).Void("Se marcó por error", InvoiceGates.Of(), Now);
 
         var exception = await Assert.ThrowsAsync<ProjectsDomainException>(() => MoveToInProgressAsync(project, project.Stories[0]));
 

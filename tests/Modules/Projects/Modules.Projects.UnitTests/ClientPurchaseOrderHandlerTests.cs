@@ -118,7 +118,7 @@ public sealed class ClientPurchaseOrderHandlerTests
         Assert.Equal("projects.purchase_order.file_invalid", await CodeOfAsync(() => CreateAsync(Request(charges: [unknown], withoutFile: true))));
         Assert.Equal("projects.charge.not_found", await CodeOfAsync(() => CreateAsync(Request(charges: [unknown]))));
         var voided = Marked(AdvanceId);
-        voided.Void("Error", Now);
+        voided.Void("Error", InvoiceGates.Of(), Now);
         Assert.Equal("projects.charge.already_voided", await CodeOfAsync(() => CreateAsync(Request(charges: [voided.Id]))));
         await CreateAsync(Request(milestones: [DeliveryId]));
         Assert.Equal(

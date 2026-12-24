@@ -544,17 +544,18 @@ public sealed class ProjectChargeWriter(
     /// agregado. El token de concurrencia de <c>version</c> separa dos anulaciones a la vez. En el mismo guardado suelta las horas que el cobro
     /// reclama (tarjeta 651), subiendo su <c>Version</c>; no mira el tipo: uno de hito no tiene horas y no suelta nada. Las líneas congeladas se
     /// quedan.</summary>
-    internal Task<ProjectChargeDto> VoidChargeAsync(
+    internal async Task<ProjectChargeDto> VoidChargeAsync(
         ProjectChargeReference reference, string reason, CancellationToken cancellationToken)
     {
+        var gate = await gates.ReadAsync(reference.TenantId, reference.Project.Id, cancellationToken);
         // La vigente se mira antes de anular: con el cobro anulado ya no lo está.
         ProjectPreInvoice? live = null;
-        return ChangeChargeAsync(
+        return await ChangeChargeAsync(
             reference,
             (charge, now) =>
             {
                 live = charge.PreInvoices.FirstOrDefault(preInvoice => preInvoice.IsLive);
-                charge.Void(reason, now);
+                charge.Void(reason, gate, now);
                 return true;
             },
             ProjectsAuditActions.ChargeVoided,

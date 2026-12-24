@@ -18,7 +18,8 @@ public sealed class ProjectInvoiceGateReader(IProjectBillingSettingsRepository s
         var gate = new ProjectInvoiceGate(
             stored?.PreInvoiceEnabled ?? false,
             stored?.PurchaseOrderRequired ?? false,
-            all.Where(order => order.IsInForce).Select(order => order.Id).ToHashSet());
+            all.Where(order => order.IsInForce).Select(order => order.Id).ToHashSet(),
+            new HashSet<Guid>());
         return (gate, all);
     }
 }

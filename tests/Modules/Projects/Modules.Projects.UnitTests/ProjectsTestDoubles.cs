@@ -1270,5 +1270,5 @@ internal sealed class FakeProjectsTenantLogo : IProjectsTenantLogo
 internal static class InvoiceGates
 {
     public static ProjectInvoiceGate Of(bool preInvoice = false, bool purchaseOrder = false, params Guid[] inForce) =>
-        new(preInvoice, purchaseOrder, inForce.ToHashSet());
+        new(preInvoice, purchaseOrder, inForce.ToHashSet(), new HashSet<Guid>());
 }

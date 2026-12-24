@@ -71,7 +71,7 @@ public sealed class ProjectChargePersistenceTests
             var stored = await scope.ServiceProvider.GetRequiredService<IProjectChargeRepository>()
                 .FindAsync(Tenant, project.Id, first.Id, TestContext.Current.CancellationToken);
             Assert.NotNull(stored);
-            stored.Void("Se marcó por error", DateTimeOffset.UtcNow);
+            stored.Void("Se marcó por error", new ProjectInvoiceGate(false, false, new HashSet<Guid>(), new HashSet<Guid>()), DateTimeOffset.UtcNow);
             await scope.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
@@ -115,7 +115,7 @@ public sealed class ProjectChargePersistenceTests
         var invoicedAt = new DateTimeOffset(2026, 12, 22, 15, 0, 0, TimeSpan.Zero);
         await ChangeChargeAsync(factory, project.Id, charge.Id, stored =>
         {
-            stored.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), new ProjectInvoiceGate(false, false, new HashSet<Guid>()), invoicedAt);
+            stored.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), new ProjectInvoiceGate(false, false, new HashSet<Guid>(), new HashSet<Guid>()), invoicedAt);
             stored.SetPayment(new DateOnly(2026, 12, 21), "Transferencia", new DateOnly(2026, 12, 22), invoicedAt.AddMinutes(1));
         });
 
