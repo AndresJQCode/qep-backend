@@ -87,17 +87,17 @@ public sealed class ProjectChargesHandlerTests
             false,
             [
                 new ProjectsBillingMilestone(
-                    AdvanceId, "Anticipo", ProjectMilestoneTrigger.Approval, null, null, 40m, new ProjectsBillingAmounts(4000000m, 3000000m, 1000000m, 570000m)),
+                    AdvanceId, "Anticipo", ProjectMilestoneTrigger.Approval, null, null, 40m, new ProjectsBillingAmounts(4000000m, 3000000m, 1000000m, 570000m, null)),
                 new ProjectsBillingMilestone(
                     DeliveryId, "Entrega de Descubrimiento", ProjectMilestoneTrigger.PhaseDelivery, DiscoveryPhase, null, null,
-                    new ProjectsBillingAmounts(5000000m, 5000000m, 0m, 950000m)),
+                    new ProjectsBillingAmounts(5000000m, 5000000m, 0m, 950000m, null)),
                 new ProjectsBillingMilestone(
-                    ClosingId, "Cierre", ProjectMilestoneTrigger.Closing, null, null, 10m, new ProjectsBillingAmounts(1000000m, 0m, 1000000m, 0m)),
+                    ClosingId, "Cierre", ProjectMilestoneTrigger.Closing, null, null, 10m, new ProjectsBillingAmounts(1000000m, 0m, 1000000m, 0m, null)),
                 new ProjectsBillingMilestone(
                     MarchCutId, "Corte de marzo", ProjectMilestoneTrigger.Date, null, new DateOnly(2027, 3, 31), null,
-                    new ProjectsBillingAmounts(2000000m, 2000000m, 0m, 380000m)),
+                    new ProjectsBillingAmounts(2000000m, 2000000m, 0m, 380000m, null)),
             ],
-            withSupport ? new ProjectsBillingAmounts(500000m, 500000m, 0m, 95000m) : null,
+            withSupport ? new ProjectsBillingAmounts(500000m, 500000m, 0m, 95000m, null) : null,
             [], null, null);
 
     private Project ProjectFromQuotation()
@@ -121,6 +121,43 @@ public sealed class ProjectChargesHandlerTests
         { ProjectMilestoneTrigger.Closing, ClosingId, "Cierre", 1000000m, 0m, 1000000m, 0m, 1000000m },
         { ProjectMilestoneTrigger.Date, MarchCutId, "Corte de marzo", 2000000m, 2000000m, 0m, 380000m, 2380000m },
     };
+
+    // Tarjeta 731: el cobro de un hito copia el desglose del plan, marcado a mano o por fecha.
+    [Fact]
+    public async Task TheChargeOfAMilestoneTakesItsBreakdown()
+    {
+        SeedPlan();
+        var plan = _plans.Plans[QuotationId];
+        ProjectTaxedBase[] byHand = [new(19, 5000000m)];
+        ProjectTaxedBase[] byDate = [new(19, 1500000m), new(5, 500000m)];
+        _plans.Plans[QuotationId] = plan with
+        {
+            Milestones =
+            [
+                .. plan.Milestones.Select(milestone => milestone.Id == DeliveryId
+                    ? milestone with { Amounts = milestone.Amounts with { TaxedBases = byHand } }
+                    : milestone.Id == MarchCutId
+                        ? milestone with { Amounts = milestone.Amounts with { TaxedBases = byDate } }
+                        : milestone),
+            ],
+        };
+        var project = ProjectFromQuotation();
+        var seeded = _plans.Plans[QuotationId];
+
+        await MilestoneHandler().HandleAsync(
+            new ChargeProjectMilestoneCommand(Tenant, project.Id, DeliveryId), TestContext.Current.CancellationToken);
+        await Writer(Context()).ChargeDueMilestoneAsync(
+            Tenant,
+            new ProjectDueMilestone(
+                project.Id, "Portal",
+                ProjectChargeTarget.OfMilestone(seeded, seeded.Milestones.Single(milestone => milestone.Id == MarchCutId)),
+                new DateOnly(2027, 3, 31)),
+            Now,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(byHand, _charges.Stored.Single(charge => charge.MilestoneId == DeliveryId).TaxedBases);
+        Assert.Equal(byDate, _charges.Stored.Single(charge => charge.MilestoneId == MarchCutId).TaxedBases);
+    }
 
     [Theory]
     [MemberData(nameof(EveryTrigger))]

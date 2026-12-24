@@ -50,7 +50,7 @@ public sealed class ProjectChargeInvoicingTests
     };
 
     private static ProjectsBillingAmounts Amounts(decimal taxable, decimal exempt, decimal tax) =>
-        new(taxable + exempt, taxable, exempt, tax);
+        new(taxable + exempt, taxable, exempt, tax, null);
 
     // Construcción: Desarrollo (19 %). Salida: sólo Capacitación (exenta). Agregada después: Diseño (19 %). Y un suelto de Desarrollo.
     public ProjectChargeInvoicingTests()

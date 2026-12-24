@@ -287,7 +287,7 @@ public sealed class ProjectBillingHandlerTests
             false,
             [
                 new ProjectsBillingMilestone(
-                    AdvanceId, "Anticipo", ProjectMilestoneTrigger.Approval, null, null, 20m, new ProjectsBillingAmounts(2000000m, 2000000m, 0m, 380000m)),
+                    AdvanceId, "Anticipo", ProjectMilestoneTrigger.Approval, null, null, 20m, new ProjectsBillingAmounts(2000000m, 2000000m, 0m, 380000m, null)),
             ],
             null,
             [], null, null);
@@ -307,7 +307,7 @@ public sealed class ProjectBillingHandlerTests
     }
 
     // Spec 2026-12-22 (tarjeta 633), paso 7: el plan con cobros. Los mismos montos congelados de la siembra de la 631.
-    private static readonly ProjectsBillingAmounts AdvanceAmounts = new(4000000m, 3000000m, 1000000m, 570000m);
+    private static readonly ProjectsBillingAmounts AdvanceAmounts = new(4000000m, 3000000m, 1000000m, 570000m, null);
 
     private void SeedFixedPlan() =>
         _plans.Plans[QuotationId] = new ProjectsBillingPlan(
@@ -318,14 +318,14 @@ public sealed class ProjectBillingHandlerTests
                 new ProjectsBillingMilestone(AdvanceId, "Anticipo", ProjectMilestoneTrigger.Approval, null, null, 40m, AdvanceAmounts),
                 new ProjectsBillingMilestone(
                     DiscoveryDeliveryId, "Entrega de Descubrimiento", ProjectMilestoneTrigger.PhaseDelivery, DiscoveryPhase, null, null,
-                    new ProjectsBillingAmounts(5000000m, 5000000m, 0m, 950000m)),
+                    new ProjectsBillingAmounts(5000000m, 5000000m, 0m, 950000m, null)),
                 new ProjectsBillingMilestone(
-                    ClosingId, "Cierre", ProjectMilestoneTrigger.Date, null, new DateOnly(2027, 3, 31), 10m, new ProjectsBillingAmounts(1000000m, 0m, 1000000m, 0m)),
+                    ClosingId, "Cierre", ProjectMilestoneTrigger.Date, null, new DateOnly(2027, 3, 31), 10m, new ProjectsBillingAmounts(1000000m, 0m, 1000000m, 0m, null)),
                 new ProjectsBillingMilestone(
                     MobilePhase, "App móvil", ProjectMilestoneTrigger.PhaseDelivery, MobilePhase, null, null,
-                    new ProjectsBillingAmounts(2000000m, 2000000m, 0m, 380000m)),
+                    new ProjectsBillingAmounts(2000000m, 2000000m, 0m, 380000m, null)),
             ],
-            new ProjectsBillingAmounts(500000m, 500000m, 0m, 95000m),
+            new ProjectsBillingAmounts(500000m, 500000m, 0m, 95000m, null),
             [], null, null);
 
     private ProjectCharge Marked(Project project, long number, Guid? milestoneId, ProjectsBillingAmounts amounts, string concept = "Anticipo")
@@ -411,16 +411,16 @@ public sealed class ProjectBillingHandlerTests
 
         // Anticipo: cobrado. Entrega: anulada y sin reemplazo. Cierre: anulada y vuelta a marcar. App móvil: anulada al nacer. Soporte: cobrado.
         var advance = Marked(project, 1, AdvanceId, AdvanceAmounts);
-        var delivery = Marked(project, 2, DiscoveryDeliveryId, new ProjectsBillingAmounts(5000000m, 5000000m, 0m, 950000m), "Entrega de Descubrimiento");
+        var delivery = Marked(project, 2, DiscoveryDeliveryId, new ProjectsBillingAmounts(5000000m, 5000000m, 0m, 950000m, null), "Entrega de Descubrimiento");
         delivery.Void("Se marcó por error", voidedAt);
-        var closingFirst = Marked(project, 3, ClosingId, new ProjectsBillingAmounts(1000000m, 0m, 1000000m, 0m), "Cierre");
+        var closingFirst = Marked(project, 3, ClosingId, new ProjectsBillingAmounts(1000000m, 0m, 1000000m, 0m, null), "Cierre");
         closingFirst.Void("Se marcó por error", voidedAt);
-        var closingSecond = Marked(project, 4, ClosingId, new ProjectsBillingAmounts(1000000m, 0m, 1000000m, 0m), "Cierre");
+        var closingSecond = Marked(project, 4, ClosingId, new ProjectsBillingAmounts(1000000m, 0m, 1000000m, 0m, null), "Cierre");
         var mobile = ProjectCharge.BornVoided(
             Tenant, project.Id, 5, "App móvil", "USD", new ProjectChargeAmounts(2000000m, 2000000m, 0m, 380000m), MobilePhase, MemberId,
             "Aún no se acuerda", voidedAt);
         _charges.Add(mobile);
-        var support = Marked(project, 6, null, new ProjectsBillingAmounts(500000m, 500000m, 0m, 95000m), "Soporte");
+        var support = Marked(project, 6, null, new ProjectsBillingAmounts(500000m, 500000m, 0m, 95000m, null), "Soporte");
         var touched = await BillingOfAsync(project);
 
         Assert.Equal(["ChargeMilestone", "VoidMilestone", "ChargeSupport", "EditBillingSettings"], nothingTouched.AllowedActions);
@@ -438,7 +438,7 @@ public sealed class ProjectBillingHandlerTests
         var other = ProjectFromQuotation();
         var invoiced = Marked(other, 7, AdvanceId, AdvanceAmounts);
         invoiced.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), InvoiceGates.Of(preInvoice: false), voidedAt);
-        var paid = Marked(other, 8, DiscoveryDeliveryId, new ProjectsBillingAmounts(5000000m, 5000000m, 0m, 950000m), "Entrega de Descubrimiento");
+        var paid = Marked(other, 8, DiscoveryDeliveryId, new ProjectsBillingAmounts(5000000m, 5000000m, 0m, 950000m, null), "Entrega de Descubrimiento");
         paid.SetInvoice("FV-1025", new DateOnly(2026, 12, 20), InvoiceGates.Of(preInvoice: false), voidedAt);
         paid.SetPayment(new DateOnly(2026, 12, 21), null, new DateOnly(2026, 12, 22), voidedAt);
         var billing = await BillingOfAsync(other);
@@ -454,7 +454,7 @@ public sealed class ProjectBillingHandlerTests
         SeedFixedPlan();
         var project = ProjectFromQuotation();
         var advance = Marked(project, 1, AdvanceId, AdvanceAmounts);
-        var delivery = Marked(project, 2, DiscoveryDeliveryId, new ProjectsBillingAmounts(5000000m, 5000000m, 0m, 950000m), "Entrega de Descubrimiento");
+        var delivery = Marked(project, 2, DiscoveryDeliveryId, new ProjectsBillingAmounts(5000000m, 5000000m, 0m, 950000m, null), "Entrega de Descubrimiento");
         var today = new DateOnly(2026, 12, 22);
         var at = new DateTimeOffset(2026, 12, 22, 16, 0, 0, TimeSpan.Zero);
         advance.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), InvoiceGates.Of(preInvoice: false), at);
@@ -483,7 +483,7 @@ public sealed class ProjectBillingHandlerTests
     [Fact]
     public async Task TheBillingPlanShowsItsAdvance()
     {
-        var advanceAmounts = new ProjectsBillingAmounts(2000000m, 2000000m, 0m, 380000m);
+        var advanceAmounts = new ProjectsBillingAmounts(2000000m, 2000000m, 0m, 380000m, null);
         ProjectsBillingPlan PlanOf(ProjectBillingMode mode, bool withAdvance) => new(
             mode,
             "COP",

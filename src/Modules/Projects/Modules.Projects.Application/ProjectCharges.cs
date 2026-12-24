@@ -34,15 +34,23 @@ internal sealed record ProjectChargeReference(Guid TenantId, Project Project, Gu
 /// de la petición ni se recalcula. <c>Issuer</c> (tarjeta 658) es la empresa que la cotización congeló, de donde sale la cuenta de la prefactura
 /// sin otra consulta del plan.</summary>
 internal sealed record ProjectChargeTarget(
-    ProjectChargeKind Kind, string Concept, string Currency, ProjectChargeAmounts Amounts, Guid? MilestoneId, ProjectsBillingIssuer? Issuer)
+    ProjectChargeKind Kind,
+    string Concept,
+    string Currency,
+    ProjectChargeAmounts Amounts,
+    Guid? MilestoneId,
+    ProjectsBillingIssuer? Issuer,
+    IReadOnlyList<ProjectTaxedBase>? TaxedBases)
 {
     public const string SupportConcept = "Soporte";
 
     public static ProjectChargeTarget OfMilestone(ProjectsBillingPlan plan, ProjectsBillingMilestone milestone) =>
-        new(ProjectChargeKind.Milestone, milestone.Name, plan.Currency, AmountsOf(milestone.Amounts), milestone.Id, plan.Issuer);
+        new(
+            ProjectChargeKind.Milestone, milestone.Name, plan.Currency, AmountsOf(milestone.Amounts), milestone.Id, plan.Issuer,
+            milestone.Amounts.TaxedBases);
 
     public static ProjectChargeTarget OfSupport(ProjectsBillingPlan plan, ProjectsBillingAmounts support) =>
-        new(ProjectChargeKind.Support, SupportConcept, plan.Currency, AmountsOf(support), null, plan.Issuer);
+        new(ProjectChargeKind.Support, SupportConcept, plan.Currency, AmountsOf(support), null, plan.Issuer, support.TaxedBases);
 
     private static ProjectChargeAmounts AmountsOf(ProjectsBillingAmounts amounts) =>
         new(amounts.Base, amounts.TaxableBase, amounts.ExemptBase, amounts.TaxAmount);
@@ -231,7 +239,8 @@ public sealed class ProjectChargeWriter(
             target,
             whenLatestIsVoided: null,
             (number, memberId, now) => ProjectCharge.Mark(
-                tenantId, project.Id, number, target.Kind, target.Concept, target.Currency, target.Amounts, target.MilestoneId, memberId, now),
+                tenantId, project.Id, number, target.Kind, target.Concept, target.Currency, target.Amounts, target.MilestoneId, memberId, now,
+                target.TaxedBases),
             ProjectsAuditActions.ChargeCreated,
             ProjectsAuditActions.Resources.Charge,
             charge => charge.Id.ToString(),
@@ -499,7 +508,8 @@ public sealed class ProjectChargeWriter(
             (number, latest) => latest is not null
                 ? null
                 : ProjectCharge.Mark(
-                    tenantId, due.ProjectId, number, target.Kind, target.Concept, target.Currency, target.Amounts, milestoneId, null, now),
+                    tenantId, due.ProjectId, number, target.Kind, target.Concept, target.Currency, target.Amounts, milestoneId, null, now,
+                    target.TaxedBases),
             created =>
             {
                 auditPublisher.PublishSystem(

@@ -19,6 +19,23 @@ public sealed class ProjectChargeTests
         ProjectCharge.Mark(
             TenantId, ProjectId, 1, ProjectChargeKind.Milestone, "Anticipo", "USD", AdvanceAmounts, AdvanceMilestone, Lina, Now);
 
+    // Tarjeta 731: el cobro se lleva la base de cada tasa gravada que trae el plan; uno que nace anulado no la lleva.
+    [Fact]
+    public void MarkingFreezesTheBaseOfEveryRate()
+    {
+        var charge = ProjectCharge.Mark(
+            TenantId, ProjectId, 1, ProjectChargeKind.Milestone, "Anticipo", "USD", AdvanceAmounts, AdvanceMilestone, Lina, Now,
+            [new ProjectTaxedBase(19, 2000000m), new ProjectTaxedBase(5, 1000000m)]);
+
+        Assert.Equal([new ProjectTaxedBase(19, 2000000m), new ProjectTaxedBase(5, 1000000m)], charge.TaxedBases);
+    }
+
+    [Fact]
+    public void AChargeBornVoidedKeepsNoBreakdown() =>
+        Assert.Null(
+            ProjectCharge.BornVoided(TenantId, ProjectId, 1, "Anticipo", "USD", AdvanceAmounts, AdvanceMilestone, Lina, "Error", Now)
+                .TaxedBases);
+
     [Fact]
     public void AMarkedChargeIsConfirmedWithTheFrozenAmounts()
     {

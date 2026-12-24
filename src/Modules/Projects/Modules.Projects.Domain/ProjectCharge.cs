@@ -105,6 +105,11 @@ public sealed class ProjectCharge
     /// <summary><c>Base + TaxAmount</c>: no se guarda.</summary>
     public decimal Total => Base + TaxAmount;
 
+    /// <summary>La base de cada tasa gravada de un hito, copiada del plan al marcarlo (tarjeta 731): con ella la factura de un hito que junta tres o
+    /// más tasas cuadra. <c>null</c> en un cobro por horas, en el soporte, en un hito agregado, en uno que nace anulado y en los que se marcaron o
+    /// aprobaron antes: no se rellenan.</summary>
+    public IReadOnlyList<ProjectTaxedBase>? TaxedBases { get; private set; }
+
     /// <summary>Lo que este cobro por horas descontó del anticipo, antes de IVA, congelado al confirmar (tarjeta 655): <see cref="Base"/> ya viene
     /// descontada. 0 en los demás cobros y en un borrador, que lo calcula al leer. Un anulado lo conserva como historial y deja de contar.</summary>
     public decimal AdvanceApplied { get; private set; }
@@ -334,11 +339,13 @@ public sealed class ProjectCharge
         ProjectChargeAmounts amounts,
         Guid? milestoneId,
         Guid? createdByMemberId,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        IReadOnlyList<ProjectTaxedBase>? taxedBases = null)
     {
         ArgumentNullException.ThrowIfNull(amounts);
         var charge = Create(tenantId, projectId, number, kind, concept, currency, amounts, milestoneId, createdByMemberId, now);
         charge.Status = ProjectChargeStatus.Confirmed;
+        charge.TaxedBases = taxedBases;
         return charge;
     }
 

@@ -149,6 +149,32 @@ public sealed class ProjectChargePersistenceTests
         Assert.Equal(5, confirmed.Version);
     }
 
+    /// <summary>Tarjeta 731: el desglose por tasa va y vuelve, y una fila que se insertó sin nombrar la columna (la de antes o la de un
+    /// servidor viejo) lo lee nulo.</summary>
+    [Fact]
+    public async Task TheBreakdownSurvivesAndAnOldRowReadsNull()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
+        ProjectTaxedBase[] bases = [new(19, 2000000m), new(8, 700000.50m), new(5, 299999.50m)];
+        var charge = ProjectCharge.Mark(
+            Tenant, project.Id, 1, ProjectChargeKind.Milestone, "Anticipo", "USD",
+            new ProjectChargeAmounts(4000000m, 3000000m, 1000000m, 570000m), AdvanceMilestone, null, DateTimeOffset.UtcNow, bases);
+        await SaveChargeAsync(factory, charge);
+        var old = Guid.CreateVersion7();
+        await ProjectsQuotationSeed.ExecuteSqlAsync(
+            factory,
+            $"""
+            INSERT INTO projects.project_charges (id, tenant_id, project_id, number, kind, status, concept, currency, base, taxable_base, exempt_base, tax_amount, version, created_at, updated_at)
+            VALUES ('{old}', '{Tenant}', '{project.Id}', 2, 'Support', 'Confirmed', 'Soporte', 'USD', 100, 100, 0, 19, 1, now(), now())
+            """);
+
+        Assert.Equal(bases, (await ReadChargeAsync(factory, project.Id, charge.Id)).TaxedBases);
+        Assert.Null((await ReadChargeAsync(factory, project.Id, old)).TaxedBases);
+    }
+
     /// <summary>Pide un número en su propio scope y transacción; con <paramref name="commit"/> falso suelta la transacción sin confirmar.</summary>
     private static async Task<long> NextNumberAsync(QepApiFactory factory, Guid tenantId, bool commit = true)
     {

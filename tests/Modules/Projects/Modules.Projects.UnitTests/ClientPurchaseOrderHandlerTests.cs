@@ -33,10 +33,10 @@ public sealed class ClientPurchaseOrderHandlerTests
             ProjectBillingMode.Fixed, "COP", false,
             [
                 new ProjectsBillingMilestone(
-                    AdvanceId, "Anticipo", ProjectMilestoneTrigger.Approval, null, null, 40m, new ProjectsBillingAmounts(4000m, 4000m, 0m, 0m)),
+                    AdvanceId, "Anticipo", ProjectMilestoneTrigger.Approval, null, null, 40m, new ProjectsBillingAmounts(4000m, 4000m, 0m, 0m, null)),
                 new ProjectsBillingMilestone(
                     DeliveryId, "Entrega", ProjectMilestoneTrigger.PhaseDelivery, Guid.CreateVersion7(), null, null,
-                    new ProjectsBillingAmounts(5000m, 5000m, 0m, 0m)),
+                    new ProjectsBillingAmounts(5000m, 5000m, 0m, 0m, null)),
             ],
             null, [], null, null);
         _project = Project.CreateFromQuotation(

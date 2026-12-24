@@ -365,9 +365,11 @@ public interface IProjectsCustomerLookup
 
 /// <summary>
 /// Los montos congelados de un hito o del soporte, tal como la aprobación de la cotización los guardó (spec 2026-12-22, tarjeta 631): la
-/// base antes de IVA, partida en gravada y exenta, y el IVA. Proyectos no calcula nada de esto: lo lee.
+/// base antes de IVA, partida en gravada y exenta, y el IVA. Proyectos no calcula nada de esto: lo lee. <paramref name="TaxedBases"/> es la base de
+/// cada tasa gravada (tarjeta 731); <c>null</c> en el soporte, en un hito agregado y en una aprobación anterior.
 /// </summary>
-public sealed record ProjectsBillingAmounts(decimal Base, decimal TaxableBase, decimal ExemptBase, decimal TaxAmount);
+public sealed record ProjectsBillingAmounts(
+    decimal Base, decimal TaxableBase, decimal ExemptBase, decimal TaxAmount, IReadOnlyList<ProjectTaxedBase>? TaxedBases);
 
 /// <summary>Un hito del plan de pagos congelado. <c>Trigger</c> es el disparador, ya traducido al enum de Proyectos (<see cref="ProjectMilestoneTrigger"/>):
 /// el adaptador lo traduce por nombre y el JSON lleva el nombre de este enum. <c>Percent</c> es el porcentaje acordado si el hito se acordó en

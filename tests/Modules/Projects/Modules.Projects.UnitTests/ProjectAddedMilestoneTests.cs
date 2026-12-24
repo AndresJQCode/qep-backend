@@ -13,7 +13,7 @@ public sealed class ProjectAddedMilestoneTests
     private static readonly DateTimeOffset Now = new(2026, 12, 23, 10, 0, 0, TimeSpan.Zero);
 
     private static ProjectsBillingMilestone Approved(string name, decimal? percent, decimal amount, ProjectMilestoneTrigger trigger) =>
-        new(Guid.CreateVersion7(), name, trigger, null, null, percent, new ProjectsBillingAmounts(amount, amount, 0m, amount * 19m / 100m));
+        new(Guid.CreateVersion7(), name, trigger, null, null, percent, new ProjectsBillingAmounts(amount, amount, 0m, amount * 19m / 100m, null));
 
     private static ProjectsBillingPlan Plan(params ProjectsBillingMilestone[] milestones) =>
         new(ProjectBillingMode.Fixed, "COP", true, milestones, null, [], null, null);
@@ -50,7 +50,7 @@ public sealed class ProjectAddedMilestoneTests
         Assert.Equal([41.66m, 41.67m, 16.67m], Percents(merged));
         Assert.Equal(100m, Percents(merged).Sum());
         Assert.Equal(plan.Milestones.Select(milestone => milestone.Amounts), merged.Milestones.Take(2).Select(milestone => milestone.Amounts));
-        Assert.Equal(new ProjectsBillingAmounts(2m, 2m, 0m, 0.38m), merged.Milestones[2].Amounts);
+        Assert.Equal(new ProjectsBillingAmounts(2m, 2m, 0m, 0.38m, null), merged.Milestones[2].Amounts);
     }
 
     [Fact]

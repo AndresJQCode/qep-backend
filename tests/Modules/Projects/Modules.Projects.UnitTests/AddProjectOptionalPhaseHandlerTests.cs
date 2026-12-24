@@ -30,7 +30,7 @@ public sealed class AddProjectOptionalPhaseHandlerTests
     private readonly FakeProjectAddedMilestoneRepository _added = new();
 
     public AddProjectOptionalPhaseHandlerTests() =>
-        _plans.OptionalPhases[IntegrationsPhase] = new ProjectsBillingAmounts(1_234_567m, 1_234_567m, 0m, 234_567.73m);
+        _plans.OptionalPhases[IntegrationsPhase] = new ProjectsBillingAmounts(1_234_567m, 1_234_567m, 0m, 234_567.73m, null);
 
     private static QuotedItem Item(string text) =>
         new(Guid.CreateVersion7(), text, null, Guid.CreateVersion7(), [new QuotedEstimate(Developer, 8m)]);
