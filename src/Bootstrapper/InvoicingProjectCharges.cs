@@ -22,6 +22,7 @@ internal sealed class InvoicingProjectCharges(ProjectChargeInvoiceSource source)
             facts.Amounts.TaxAmount,
             facts.Amounts.Total,
             facts.CanBePrepared,
+            facts.IsConfirmed,
             [.. codes.Select(code => new InvoiceMissing(code, null, null))]);
     }
 }

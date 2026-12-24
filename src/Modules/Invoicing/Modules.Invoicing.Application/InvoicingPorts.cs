@@ -317,7 +317,8 @@ public interface IInvoicingOrders
 
 /// <summary>Lo que Facturación electrónica necesita saber de un cobro de proyecto para elegir proveedor y decir lo que falta: la moneda, la
 /// empresa que factura (<c>null</c> si no tiene), sus montos y lo que lo frena del lado de Proyectos y del cliente.
-/// <paramref name="CanBePrepared"/> es que está confirmado y tiene algo que facturar.</summary>
+/// <paramref name="CanBePrepared"/> es que está confirmado (<paramref name="IsConfirmed"/>) y tiene algo que facturar: uno cubierto del todo por el
+/// anticipo está confirmado y no se arma, pero la empresa y su conexión se le siguen exigiendo.</summary>
 public sealed record InvoicingProjectChargeRef(
     Guid ChargeId,
     string Currency,
@@ -326,6 +327,7 @@ public sealed record InvoicingProjectChargeRef(
     decimal TaxAmount,
     decimal Total,
     bool CanBePrepared,
+    bool IsConfirmed,
     IReadOnlyList<InvoiceMissing> Missing);
 
 /// <summary>Proyectos y Cotizaciones. El cobro visto desde Facturación electrónica; el adaptador vive en Bootstrapper. Invoicing no

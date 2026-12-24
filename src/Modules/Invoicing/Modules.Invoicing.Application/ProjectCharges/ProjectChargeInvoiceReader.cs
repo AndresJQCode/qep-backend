@@ -37,8 +37,9 @@ public sealed class ProjectChargeInvoiceReader(
         PreparedInvoice? draft = null;
         InvoiceTotalsMismatchDto? mismatch = null;
 
-        // Un cobro que no está confirmado, o sin nada que facturar, no le falta un dato de la empresa: ahí termina la lista.
-        if (charge.CanBePrepared)
+        // A un cobro que no está confirmado no le falta un dato de la empresa: ahí termina la lista. Uno confirmado sin nada que facturar sí
+        // dice lo de la empresa y su conexión, pero no se le arma nada: al proveedor no se le llama.
+        if (charge.IsConfirmed)
         {
             if (charge.CompanyId is null)
             {
@@ -48,7 +49,7 @@ public sealed class ProjectChargeInvoiceReader(
             {
                 missing.Add(Of(InvoiceSupport.NoConnection()));
             }
-            else
+            else if (charge.CanBePrepared)
             {
                 (draft, mismatch) = await PrepareAsync(
                     tenantId, projectId, charge, assignment.ProviderKey, assignment.ConnectionId, missing, cancellationToken);

@@ -33,8 +33,11 @@ public sealed class ProjectChargeInvoiceReaderTests
 
     // La mesa 16: base 1.760.000, IVA 27.866,67 y total 1.787.866,67; se le paga 1.594.266,67 porque retiene 193.600.
     private static InvoicingProjectChargeRef Charge(
-        IReadOnlyList<InvoiceMissing>? missing = null, bool canBePrepared = true, Guid? companyId = null, bool withCompany = true) =>
-        new(ChargeId, "COP", withCompany ? companyId ?? CompanyId : null, 1_760_000m, 27_866.67m, 1_787_866.67m, canBePrepared, missing ?? []);
+        IReadOnlyList<InvoiceMissing>? missing = null, bool canBePrepared = true, Guid? companyId = null, bool withCompany = true,
+        bool? isConfirmed = null) =>
+        new(
+            ChargeId, "COP", withCompany ? companyId ?? CompanyId : null, 1_760_000m, 27_866.67m, 1_787_866.67m, canBePrepared,
+            isConfirmed ?? canBePrepared, missing ?? []);
 
     private static InvoicePreparation.Ready Ready(decimal exemptBase = 1_613_333.33m) =>
         new InvoicePreparation.Ready(
@@ -124,6 +127,23 @@ public sealed class ProjectChargeInvoiceReaderTests
         Assert.Equal([new ProjectChargeInvoiceWithholdingDto("ReteFuente", "Retefuente", 11m, 193_600m)], draft.Withholdings);
         Assert.Equal(
             new InvoiceDraftPaymentDto(null, "5101", 1_594_266.67m, new DateOnly(2026, 12, 23)), Assert.Single(draft.Payments));
+    }
+
+    // El anticipo lo cubrió todo: no se arma ni se llama al proveedor, pero la empresa y su conexión faltan igual.
+    [Fact]
+    public async Task AChargeWithNothingToBillStillTellsWhatItsCompanyLacks()
+    {
+        var nothing = new InvoiceMissing("projects.charge.nothing_to_bill", null, null);
+        _provider.ProjectPreparation = _ => throw new InvalidOperationException("The provider must not be asked.");
+
+        _charges.Charge = Charge([nothing], canBePrepared: false, isConfirmed: true);
+        _assigned = false;
+        var withoutConnection = await AvailabilityAsync();
+        _charges.Charge = Charge([nothing], canBePrepared: false, isConfirmed: true, withCompany: false);
+        var withoutCompany = await AvailabilityAsync();
+
+        Assert.Equal([Dto(nothing), Dto("invoicing.invoice.no_connection")], withoutConnection.Missing);
+        Assert.Equal([Dto(nothing), Dto("invoicing.invoice.no_company")], withoutCompany.Missing);
     }
 
     [Fact]
