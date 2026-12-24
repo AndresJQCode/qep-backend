@@ -327,8 +327,13 @@ internal sealed class FakeProjectRepository : IProjectRepository
         return Task.FromResult(rows);
     }
 
-    public Task<Project?> FindAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
-        Task.FromResult(Stored.FirstOrDefault(project => project.TenantId == tenantId && project.Id == id));
+    public int FindCalls { get; private set; }
+
+    public Task<Project?> FindAsync(Guid tenantId, Guid id, CancellationToken cancellationToken)
+    {
+        FindCalls++;
+        return Task.FromResult(Stored.FirstOrDefault(project => project.TenantId == tenantId && project.Id == id));
+    }
 
     public Task<IReadOnlyList<ProjectBillingRef>> ListBillingRefsAsync(Guid tenantId, CancellationToken cancellationToken)
     {
@@ -892,8 +897,11 @@ internal sealed class FakeProjectChargeRepository : IProjectChargeRepository
         return Task.FromResult(rows);
     }
 
+    public int ListByProjectCalls { get; private set; }
+
     public Task<IReadOnlyList<ProjectCharge>> ListByProjectAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
     {
+        ListByProjectCalls++;
         IReadOnlyList<ProjectCharge> rows = Stored
             .Where(charge => charge.TenantId == tenantId && charge.ProjectId == projectId)
             .OrderByDescending(charge => charge.Number)
@@ -1096,8 +1104,13 @@ internal sealed class FakeProjectBillingSettingsRepository : IProjectBillingSett
 
     public List<ProjectBillingSettings> Added { get; } = [];
 
-    public Task<ProjectBillingSettings?> FindAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
-        Task.FromResult(Stored.FirstOrDefault(settings => settings.TenantId == tenantId && settings.ProjectId == projectId));
+    public int FindCalls { get; private set; }
+
+    public Task<ProjectBillingSettings?> FindAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
+    {
+        FindCalls++;
+        return Task.FromResult(Stored.FirstOrDefault(settings => settings.TenantId == tenantId && settings.ProjectId == projectId));
+    }
 
     public int ListCalls { get; private set; }
 

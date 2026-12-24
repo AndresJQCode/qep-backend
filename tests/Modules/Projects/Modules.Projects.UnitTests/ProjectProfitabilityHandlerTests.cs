@@ -25,6 +25,7 @@ public sealed class ProjectProfitabilityHandlerTests
     private readonly FakeProjectChargeRepository _charges = new();
     private readonly FakeProjectBillingSettingsRepository _settings = new();
     private readonly FakeProjectsMemberDirectory _members = new();
+    private readonly FakeProjectAddedMilestoneRepository _addedMilestones = new();
 
     public ProjectProfitabilityHandlerTests() =>
         _roles.Stored.AddRange(ProjectRoleCatalog.Replace(
@@ -33,7 +34,7 @@ public sealed class ProjectProfitabilityHandlerTests
     private GetProjectProfitabilityHandler Handler(params string[] permissions)
     {
         var context = new FakeExecutionContext(Tenant, permissions.Length == 0 ? [ProjectsPermissions.BillingManage] : permissions);
-        var planReader = new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP"), new FakeProjectAddedMilestoneRepository());
+        var planReader = new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP"), _addedMilestones);
         return new GetProjectProfitabilityHandler(
             context, new FakeTenantModules(), _projects, _entries,
             new ProjectMemberRatesLoader(planReader, _roles, _settings, new FakeTenantDefaultCurrency("COP")),
@@ -84,7 +85,10 @@ public sealed class ProjectProfitabilityHandlerTests
         var error = await Assert.ThrowsAsync<RequestForbiddenException>(() => GetAsync(Guid.CreateVersion7(), permission));
 
         Assert.Equal("authorization.denied", error.Code);
-        Assert.Equal((0, 0, 0, 0), (_entries.CostedCalls, _plans.FindCalls, _roles.ListCalls, _costs.ListCalls));
+        Assert.Equal(
+            (0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+            (_entries.CostedCalls, _projects.FindCalls, _plans.FindCalls, _plans.ItemValueCalls, _addedMilestones.Calls.Count,
+                _roles.ListCalls, _settings.FindCalls, _costs.ListCalls, _charges.ListByProjectCalls, _members.NameCalls));
     }
 
     [Fact]
@@ -106,8 +110,9 @@ public sealed class ProjectProfitabilityHandlerTests
 
         Assert.Equal(size, dto.ByMember.Count);
         Assert.Equal(
-            (1, 1, 1, 1, 1, 1),
-            (_entries.CostedCalls, _plans.FindCalls, _plans.ItemValueCalls, _roles.ListCalls, _costs.ListCalls, _members.NameCalls));
+            (1, 1, 1, 1, 1, 1, 1, 1, 1),
+            (_entries.CostedCalls, _projects.FindCalls, _plans.FindCalls, _plans.ItemValueCalls, _roles.ListCalls, _settings.FindCalls,
+                _costs.ListCalls, _charges.ListByProjectCalls, _members.NameCalls));
     }
 
     [Fact]
