@@ -254,6 +254,42 @@ public sealed class QuotationShippingApiTests(SharedQuotationsHost sharedHost) :
         }
     }
 
+    // Tarjeta 741: el valor que el cuerpo declara escrito en la moneda nueva se guarda y suma al total.
+    [Fact]
+    public async Task ChangingCurrencySavesTheFreightWrittenInTheNewCurrency()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, Permissions);
+        using var _ = client;
+        var carrierId = await PrepareFreightAsync(client, tenantId);
+        var (quotation, productId) = await CreateQuotationPricedInCopAndUsdAsync(client, factory, tenantId);
+        using var charged = await PutAsync(
+            client, tenantId, quotation,
+            RequestFor(quotation, productId, new ShippingRequest(carrierId, "Charged", 15000m)));
+        var withFreight = await ReadQuotationAsync(charged);
+        var inUsdRequest = RequestFor(
+            withFreight, productId, new ShippingRequest(carrierId, "Charged", 12.50m, "USD")) with
+        {
+            BillingAccount = await CreateUsdBillingAccountAsync(client, tenantId),
+        };
+
+        using var previewed = await client.PostAsJsonAsync(
+            $"{QuotationUrl(tenantId, quotation.Id)}/preview", inUsdRequest, TestContext.Current.CancellationToken);
+        AssertChargedInUsd(await ReadQuotationAsync(previewed));
+
+        using var switched = await PutAsync(client, tenantId, withFreight, inUsdRequest);
+        AssertChargedInUsd(await ReadQuotationAsync(switched));
+        AssertChargedInUsd(await GetQuotationAsync(client, tenantId, quotation.Id));
+
+        static void AssertChargedInUsd(QuotationResponse inUsd)
+        {
+            Assert.Equal("USD", inUsd.Currency);
+            Assert.Equal("Charged", inUsd.Shipping.ChargeMode);
+            Assert.Equal(12.50m, inUsd.Shipping.FreightAmount);
+            Assert.Equal(37.50m, inUsd.Total);
+        }
+    }
+
     [Fact]
     public async Task PreviewComputesTheFreight()
     {
