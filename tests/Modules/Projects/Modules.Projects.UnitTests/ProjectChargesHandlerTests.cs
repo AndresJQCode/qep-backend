@@ -490,7 +490,7 @@ public sealed class ProjectChargesHandlerTests
 
         Assert.Equal("Confirmed", charge.Status);
         Assert.Equal(ProjectStatus.Paused, project.Status);
-    }
+    }
     [Fact]
     public async Task VoidingAsksForTheLiveInvoiceAfterTheLock()
     {
