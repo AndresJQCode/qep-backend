@@ -62,6 +62,15 @@ proveedor concreto (cuerpo de la factura, retenciones, redondeo, cliente, ciudad
 - **Todo código `siigo.*` que lance Siigo se traduce en `SiigoInvoicingProvider.Translate`** (mismo tipo de excepción, así que mismo
   status): uno nuevo sin su caso sale tal cual por las rutas neutras.
 
+## Factura de un cobro de proyecto (tarjeta 676)
+
+- **La disponibilidad y la vista previa de un cobro pasan por `ProjectChargeInvoiceReader`,** el único camino: junta **toda** la lista (no se detiene en
+  el primer problema ni lanza 422) y compara la factura armada con el total del cobro **sin tolerancia** (`totals_mismatch`). Un cobro que no está
+  `Confirmed` da un solo código. Consultar no escribe ni en el proveedor ni en QEP: `PrepareProjectChargeAsync` arma en modo `ReadOnly`.
+- **`invoicing` y `projects` exigen `orders`** (`TenantModuleKeys`), así que una empresa con Proyectos puede prender `invoicing`; la dependencia no se
+  toca. Las rutas de la factura de un cobro son de Invoicing aunque cuelguen de `/projects`, con la política
+  `InvoicingPolicies.ProjectChargeInvoice`, que exige los dos permisos.
+
 ## Llamadas fallidas
 
 - **Cada Proveedor de facturación escribe sus fallas por `IInvoicingCallFailureLog`** (`invoicing.call_failures`, spec 2026-12-16); sólo se

@@ -195,7 +195,7 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   tarjeta 658). Se congela la cuenta (una numerada se pudo entregar por fuera: para otra cuenta se anula y se genera) y los montos no se copian; la
   opción se lee viva y la cuenta sólo vale si es de la empresa que factura ese cobro. La única comprobación de aceptación es
   `ProjectCharge.CanInvoice`: la factura electrónica (676/677) tiene que decidir con `CanInvoice(ProjectInvoiceGate)`, leído por
-  `ProjectInvoiceGateReader`, nunca armado a mano. `ProjectPreInvoiceGenerator` genera **dentro de la transacción del cobro**, también en el proceso por fecha; el orden de candados es
+  `ProjectInvoiceGateReader`, nunca armado a mano (`CanInvoice(preInvoiceRequired)` ya no existe). `ProjectPreInvoiceGenerator` genera **dentro de la transacción del cobro**, también en el proceso por fecha; el orden de candados es
   contador de cobros, contador de prefacturas y filas. En los caminos automáticos, con la opción apagada no se pide número; al generar a mano se pide
   siempre y, si el agregado rechaza, la transacción lo devuelve. Todo cambio va por el agregado y sube la `Version`
   del cobro (nunca SQL ni `ExecuteUpdate`), y quien cambie un cobro lo carga con sus prefacturas, o anularlo deja una vigente. La que nació sin
@@ -226,3 +226,7 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   deshace releyendo y repitiendo ante un 412, porque un anular o responder pudo llegar entretanto y su cambio gana. El enlace abre sólo si
   `CanRespondPreInvoice` y su id es el `SendId` de la prefactura vigente: cerrar no borra filas. El token sólo vive en memoria; nunca en un log, la
   auditoría ni la respuesta. Que la página exista lo sabe sólo `ProjectPreInvoiceUrls` (`Projects:PreInvoices:PublicLinks`), no el handler.
+- **Lo que impide facturar un cobro sale de `ProjectCharge.InvoiceBlockers(gate)`** (spec `2026-12-23-project-charge-invoice-preview-676-design.md`,
+  tarjeta 676): la lista completa y en orden, y `CanInvoice` es «está vacía». Una exigencia nueva entra ahí, no en el handler de Facturación. **Las líneas
+  de la factura salen de `ProjectInvoiceLines`**, desde los montos del cobro (nunca sumando sus líneas, que van sin el anticipo descontado): una por tipo
+  de servicio, IVA como lo calcula el proveedor desde la base, y si no da el del cobro la línea gravada mayor se parte; lo que aun así no cuadra no se tapa.

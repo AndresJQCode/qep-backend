@@ -139,6 +139,10 @@ cuerpo de la factura, sus errores y su API. Las rutas viejas de Siigo responden 
   desde el primer evento (`increase()` toma la primera muestra como base) entra en la lista fija de `SiigoMetrics`. El log del cliente HTTP
   sigue apagado: contar no agrega líneas de log (`SiigoNoLeakTests`).
 
+- **`SiigoPreparationMode.ReadOnly` es el de la factura de un cobro de proyecto (tarjeta 676):** no busca ni crea el cliente, no llama a Siigo y,
+  a diferencia de `Preview`, **tampoco anota la ciudad del exterior** (la bandeja sólo conoce pedidos). Límite: a un cliente del exterior sin ciudad
+  vinculada le sale `customer_city_unlinked` y el operador no se entera solo; la 677 decide.
+
 - **Ciudades del exterior: resolver es lectura, anotar es escritura, y sólo la vista previa y la emisión escriben** (spec 2026-11-26).
   `SiigoOrderSource` resuelve con `ISiigoGeographyLookup.FindForeignCodesAsync` (sólo lee) y deja el país de Siigo (`Us`), el
   departamento y la ciudad, o un `SiigoUnlinkedCity` con el faltante `customer_city_unlinked` (sin `reference` ni `label`: el texto es

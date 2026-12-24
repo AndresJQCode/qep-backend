@@ -6870,6 +6870,30 @@ de un cobro. Una factura de cobro abierta frena el cambio de Proveedor de factur
 un cobro, se despliega cuando no quede ningún pod anterior a ésta (no sabe leer un `order_id` nulo), y después de esa primera factura no se
 vuelve a una imagen anterior. El `Down` aborta si hay facturas de cobros.
 
+**Factura de un cobro de proyecto: disponibilidad y vista previa** (tarjeta 676, spec
+`docs/superpowers/specs/2026-12-23-project-charge-invoice-preview-676-design.md`). Todavía no se emite (677). Las dos rutas piden **los dos**
+permisos, `invoicing.invoice.issue` y `projects.billing.manage` (con uno solo, 403), revalidan empresa y módulos en el handler, funcionan con el
+proyecto pausado y **no crean nada**: ni en el Proveedor de facturación, ni en QEP (tampoco anotan una ciudad del exterior en la bandeja del
+operador).
+
+| Método | Ruta (bajo `/api/v1/tenants/{tenantId}/projects/{id}/charges/{chargeId}`) | Qué devuelve |
+| ------ | ------ | ------------ |
+| `GET`  | `/electronic-invoice/availability` | `{ available, missing: [{ code, reference, label }], companyName, provider }` |
+| `GET`  | `/electronic-invoice/preview` | `{ draft, missing, totalsMismatch: { qepTotal, computedTotal } \| null }` |
+
+`missing` es la misma lista en las dos y trae **todo** junto: la prefactura sin aceptar y la orden de compra exigida
+(`projects.charge.pre_invoice_not_accepted`, `.purchase_order_required`), el anticipo que cubrió todo (`projects.charge.nothing_to_bill`), los
+datos del cliente, la empresa y su asignación (`invoicing.invoice.no_company`, `.no_connection`), la moneda
+(`invoicing.invoice.currency_unsupported`), lo de la cuenta del proveedor (`variant_unlinked`, `tax_unlinked`, `seller_unlinked`…), la conexión
+inutilizable (`invoicing.connection_unavailable`) y el descuadre (`invoicing.invoice.totals_mismatch`). Un cobro que no está `Confirmed` da un solo
+código (`projects.charge.not_confirmed`, `.invoiced` o `.paid`). Nunca es un 422: lo que falta es una respuesta. Los errores son 403, `404
+projects.project.not_found` y `404 projects.charge.not_found`. Sin conexión asignada no se puede saber qué producto falta.
+
+`draft` es `{ kind: "ProjectCharge", currency, lines: [{ description, quantity, base, taxPercentage, taxAmount }], subtotal, taxAmount, total,
+withholdings: [{ name, type, percentage, amount }], withholdingAmount, netTotal, observations, payments: [{ proofId, providerPaymentTypeId, value,
+dueDate }] }`. `subtotal`, `taxAmount` y `total` son los del cobro (con el anticipo ya descontado), y las líneas cuadran **al centavo** con ellos:
+una línea por tipo de servicio, y si el IVA no sale exacto, la mayor gravada se parte. Las retenciones salen aquí y no en la prefactura.
+
 **Rutas neutras de la factura del pedido (rebanada 3,** spec `docs/superpowers/specs/2026-12-15-electronic-invoices-routes-design.md`**).**
 Las mismas acciones de `…/siigo-invoice` y `…/siigo/invoice-batches` sin nombrar al Proveedor de facturación, con el permiso
 `invoicing.invoice.issue` (la política pide sólo ese; las rutas viejas siguen hasta la rebanada 7 y aceptan cualquiera de los dos). El
@@ -8420,6 +8444,10 @@ el proyecto no la use: confirmar la genera, y facturarlo sin `Accepted` es `422 
 `milestones`, `support`, `agreed` y `pending` no cambian; `charged` y `paid` sí lo suman. `GET …/billing` ofrece `CreateOutOfScopeCharge` cuando se
 puede armar, y cada cobro trae `note`; la página pública, `preInvoice.note`. **Migración:** `AddProjectChargeClientNote`
 (`projects.project_charges.client_note`, nula).
+
+**Factura electrónica de un cobro** (tarjeta 676): `GET /projects/{id}/charges/{chargeId}/electronic-invoice/availability` y `…/preview` dicen
+todo lo que le falta para facturarse y cómo quedaría. Son de Facturación electrónica: ver
+[Facturación electrónica](#facturación-electrónica-módulo-común-y-proveedor-por-empresa).
 
 ### Soporte
 
