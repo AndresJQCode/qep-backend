@@ -123,7 +123,7 @@ public sealed class ProjectChargesApiTests
         using var two = responses[1];
 
         // La que pierde recibe el 409 del contrato, no el 412 de un choque de números: el candado va antes de leer el cobro.
-        Assert.Equal([HttpStatusCode.Created, HttpStatusCode.Conflict], responses.Select(response => response.StatusCode).Order());
+        await AssertRaceStatusesAsync(factory, [HttpStatusCode.Created, HttpStatusCode.Conflict], responses);
         var conflict = responses.Single(response => response.StatusCode == HttpStatusCode.Conflict);
         Assert.Equal("projects.charge.milestone_already_charged", (await ProblemOfAsync(conflict)).Code);
         var billing = await GetBillingAsync(biller, projectId);
@@ -504,7 +504,7 @@ public sealed class ProjectChargesApiTests
         using var two = responses[1];
 
         // La que pierde es siempre 412: la versión se compara antes de la regla del agregado, así que no puede salir already_voided.
-        Assert.Equal([HttpStatusCode.OK, HttpStatusCode.PreconditionFailed], responses.Select(response => response.StatusCode).Order());
+        await AssertRaceStatusesAsync(factory, [HttpStatusCode.OK, HttpStatusCode.PreconditionFailed], responses);
         var winnerIndex = responses[0].StatusCode == HttpStatusCode.OK ? 0 : 1;
         var winner = responses[winnerIndex];
         var loser = responses[1 - winnerIndex];

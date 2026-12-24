@@ -266,7 +266,7 @@ public sealed class ProjectOptionalPhasesApiTests
         using var one = responses[0];
         using var two = responses[1];
 
-        Assert.Equal([HttpStatusCode.Created, HttpStatusCode.PreconditionFailed], responses.Select(response => response.StatusCode).Order());
+        await AssertRaceStatusesAsync(factory, [HttpStatusCode.Created, HttpStatusCode.PreconditionFailed], responses);
         var board = await opened.GetBoardAsync(lina);
         Assert.Single(board.GetProperty("epics").EnumerateArray(), epic => epic.GetProperty("name").GetString() == "Integraciones");
         Assert.Single(board.GetProperty("stories").EnumerateArray(), story => story.GetProperty("key").GetString() == "HU-5");
