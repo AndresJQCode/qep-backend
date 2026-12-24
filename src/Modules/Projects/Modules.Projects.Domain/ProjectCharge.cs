@@ -211,13 +211,42 @@ public sealed class ProjectCharge
     /// <summary>Anular: sólo un cobro <see cref="ProjectChargeStatus.Confirmed"/>.</summary>
     public bool CanVoid => Status == ProjectChargeStatus.Confirmed;
 
-    /// <summary>La única regla de facturar: sólo un cobro <see cref="ProjectChargeStatus.Confirmed"/> y, según <paramref name="gate"/> (lo que el
-    /// proyecto exige, que el agregado no conoce), con su prefactura aceptada (tarjeta 658) y con una orden de compra vigente (tarjeta 664).</summary>
-    public bool CanInvoice(ProjectInvoiceGate gate)
+    /// <summary>La única regla de facturar, con todo lo que la impide (tarjeta 676): los códigos, en el orden en que la pantalla los muestra.
+    /// Un cobro que no está <see cref="ProjectChargeStatus.Confirmed"/> da uno solo, porque no le falta un dato: no es el momento. Uno
+    /// confirmado, según <paramref name="gate"/> (lo que el proyecto exige, que el agregado no conoce), la prefactura sin aceptar (tarjeta 658)
+    /// y la orden de compra vigente que falta (tarjeta 664), juntas. Vacía si se puede facturar.</summary>
+    public IReadOnlyList<string> InvoiceBlockers(ProjectInvoiceGate gate)
     {
         ArgumentNullException.ThrowIfNull(gate);
-        return Status == ProjectChargeStatus.Confirmed && HasAcceptedPreInvoiceIfRequired(gate) && HasPurchaseOrderIfRequired(gate);
+        if (Status != ProjectChargeStatus.Confirmed)
+        {
+            return
+            [
+                Status switch
+                {
+                    ProjectChargeStatus.Invoiced => ProjectsErrorCodes.ChargeInvoiced,
+                    ProjectChargeStatus.Paid => ProjectsErrorCodes.ChargePaid,
+                    _ => ProjectsErrorCodes.ChargeNotConfirmed,
+                },
+            ];
+        }
+
+        var blockers = new List<string>();
+        if (!HasAcceptedPreInvoiceIfRequired(gate))
+        {
+            blockers.Add(ProjectsErrorCodes.ChargePreInvoiceNotAccepted);
+        }
+
+        if (!HasPurchaseOrderIfRequired(gate))
+        {
+            blockers.Add(ProjectsErrorCodes.ChargePurchaseOrderRequired);
+        }
+
+        return blockers;
     }
+
+    /// <summary>Se puede facturar: <see cref="InvoiceBlockers"/> está vacía.</summary>
+    public bool CanInvoice(ProjectInvoiceGate gate) => InvoiceBlockers(gate).Count == 0;
 
     private bool HasAcceptedPreInvoiceIfRequired(ProjectInvoiceGate gate) =>
         !RequiresPreInvoice(gate.PreInvoiceRequired) || LivePreInvoice is { Status: ProjectPreInvoiceStatus.Accepted };
@@ -665,7 +694,7 @@ public sealed class ProjectCharge
         {
             if (Status == ProjectChargeStatus.Confirmed)
             {
-                throw !HasAcceptedPreInvoiceIfRequired(gate)
+                throw InvoiceBlockers(gate)[0] == ProjectsErrorCodes.ChargePreInvoiceNotAccepted
                     ? new ProjectsDomainException(
                         ProjectsErrorCodes.ChargePreInvoiceNotAccepted, "The pre-invoice of this charge has not been accepted.")
                     : new ProjectsDomainException(
