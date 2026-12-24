@@ -85,7 +85,8 @@ public sealed class ProjectChargeComposer(
         var names = await members.FindNamesAsync(
             tenantId, all.Where(charge => charge.CreatedByMemberId is not null).Select(charge => charge.CreatedByMemberId!.Value).Distinct().ToList(),
             cancellationToken);
-        var (gate, orders) = await gates.ReadWithOrdersAsync(tenantId, project.Id, cancellationToken);
+        var confirmed = all.Where(charge => charge.Status == ProjectChargeStatus.Confirmed).Select(charge => charge.Id).ToList();
+        var (gate, orders) = await gates.ReadWithOrdersAsync(tenantId, project.Id, confirmed, cancellationToken);
         var ordersById = orders.ToDictionary(order => order.Id);
         var lookup = new ProjectChargeSet(all, []);
         return new ProjectChargeSet(

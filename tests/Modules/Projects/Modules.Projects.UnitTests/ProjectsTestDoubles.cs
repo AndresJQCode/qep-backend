@@ -112,6 +112,19 @@ internal sealed class FakeProjectsUnitOfWork : IProjectsUnitOfWork
     /// un 409), nunca el handler.</summary>
     public Action? OnSave { get; set; }
 
+    /// <summary>Los cobros cuyo candado de facturación se tomó, y lo que pasa en la base justo después de tomarlo (tarjeta 677): la emisión que
+    /// esperaba confirma ahí su fila.</summary>
+    public List<Guid> LockedCharges { get; } = [];
+
+    public Action<Guid>? OnChargeLock { get; set; }
+
+    public Task LockChargeInvoicingAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken)
+    {
+        LockedCharges.Add(chargeId);
+        OnChargeLock?.Invoke(chargeId);
+        return Task.CompletedTask;
+    }
+
     public Task SaveChangesAsync(CancellationToken cancellationToken)
     {
         Saves++;
@@ -1169,12 +1182,18 @@ internal static class TestChargeComposer
         IProjectsBillingPlanSource? plans = null,
         IProjectsCompanyLookup? companies = null,
         IProjectBillingSettingsRepository? settings = null,
-        IClientPurchaseOrderRepository? orders = null) =>
-        new(charges, members, DraftReader(entries, plans, companies, settings, charges), Gates(settings, orders));
+        IClientPurchaseOrderRepository? orders = null,
+        IProjectChargeElectronicInvoices? electronic = null) =>
+        new(charges, members, DraftReader(entries, plans, companies, settings, charges), Gates(settings, orders, electronic));
 
     public static ProjectInvoiceGateReader Gates(
-        IProjectBillingSettingsRepository? settings = null, IClientPurchaseOrderRepository? orders = null) =>
-        new(settings ?? new FakeProjectBillingSettingsRepository(), orders ?? new FakeClientPurchaseOrderRepository());
+        IProjectBillingSettingsRepository? settings = null,
+        IClientPurchaseOrderRepository? orders = null,
+        IProjectChargeElectronicInvoices? electronic = null) =>
+        new(
+            settings ?? new FakeProjectBillingSettingsRepository(),
+            orders ?? new FakeClientPurchaseOrderRepository(),
+            electronic ?? new FakeProjectChargeElectronicInvoices());
 
     public static ClientPurchaseOrderWriter PurchaseOrders(
         IProjectChargeRepository charges, IExecutionContext context, IProjectsAuditPublisher? audit = null) =>
@@ -1264,6 +1283,16 @@ internal sealed class FakeProjectsTenantLogo : IProjectsTenantLogo
 {
     public Task<ProjectsPdfLogo?> FindAsync(Guid tenantId, CancellationToken cancellationToken) =>
         Task.FromResult<ProjectsPdfLogo?>(null);
+}
+
+/// <summary>Las facturas electrónicas vigentes vistas desde Proyectos: es el borde hacia Facturación electrónica.</summary>
+internal sealed class FakeProjectChargeElectronicInvoices : IProjectChargeElectronicInvoices
+{
+    public HashSet<Guid> Live { get; } = [];
+
+    public Task<IReadOnlySet<Guid>> ListLiveAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> chargeIds, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlySet<Guid>>(Live.Intersect(chargeIds).ToHashSet());
 }
 
 /// <summary>Lo que un proyecto exige para facturar, armado para las pruebas del dominio (tarjeta 664).</summary>

@@ -249,6 +249,11 @@ public interface IInvoiceRepository
     /// vieja a la más nueva. Es lo que frena cambiar de proveedor a la empresa que factura con esa conexión.</summary>
     Task<IReadOnlyList<Invoice>> ListOpenByConnectionAsync(Guid tenantId, Guid connectionId, CancellationToken cancellationToken);
 
+    /// <summary>De esos cobros de proyecto, los que tienen una factura viva: en cualquier estado salvo <c>Rejected</c>, <c>Failed</c> y
+    /// <c>Annulled</c> (tarjeta 677). Sin seguimiento; sin cobros, ninguno.</summary>
+    Task<IReadOnlyList<Guid>> ListLiveProjectChargeIdsAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> chargeIds, CancellationToken cancellationToken);
+
     void Add(Invoice invoice);
 }
 

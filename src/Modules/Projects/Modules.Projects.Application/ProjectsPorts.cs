@@ -89,6 +89,18 @@ public interface IProjectsUnitOfWork
 
     /// <summary>Copia de <c>ISuppliersUnitOfWork.BeginTransactionAsync</c>: soltarla sin <c>CommitAsync</c> deshace todo.</summary>
     Task<IProjectsTransaction> BeginTransactionAsync(CancellationToken cancellationToken);
+
+    /// <summary>El candado del cobro que también toma Facturación electrónica al emitir (tarjeta 677), hasta el commit. Exige la transacción de
+    /// <see cref="BeginTransactionAsync"/>. Lo toman anular el cobro y escribirle la factura a mano, antes de leer el gate.</summary>
+    Task LockChargeInvoicingAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken);
+}
+
+/// <summary>Los cobros con una factura electrónica vigente (tarjeta 677): la que existe o puede existir en el proveedor. El adaptador vive en
+/// Bootstrapper (Projects no referencia Invoicing).</summary>
+public interface IProjectChargeElectronicInvoices
+{
+    /// <summary>De esos cobros, los que tienen una; con Facturación electrónica apagada, ninguno.</summary>
+    Task<IReadOnlySet<Guid>> ListLiveAsync(Guid tenantId, IReadOnlyCollection<Guid> chargeIds, CancellationToken cancellationToken);
 }
 
 public interface IProjectsTransaction : IAsyncDisposable

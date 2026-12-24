@@ -33,11 +33,11 @@ public sealed class ProjectChargeInvoicing(
         var charge = await charges.FindAsync(tenantId, project.Id, chargeId, cancellationToken) ?? throw ProjectsNotFound.Charge(chargeId);
         var plan = await planReader.ReadAsync(tenantId, project, cancellationToken);
         var settings = await settingsRepository.FindAsync(tenantId, project.Id, cancellationToken);
-        var (gate, orders) = await gates.ReadWithOrdersAsync(tenantId, project.Id, cancellationToken);
+        var confirmed = charge.Status == ProjectChargeStatus.Confirmed;
+        var (gate, orders) = await gates.ReadWithOrdersAsync(tenantId, project.Id, confirmed ? [charge.Id] : [], cancellationToken);
 
         var amounts = new ProjectChargeAmounts(charge.Base, charge.TaxableBase, charge.ExemptBase, charge.TaxAmount);
         var blockers = new List<string>(charge.InvoiceBlockers(gate));
-        var confirmed = charge.Status == ProjectChargeStatus.Confirmed;
         // El anticipo lo cubrió todo: no hay qué facturar. Escribir su factura a mano sigue permitido, así que no es un bloqueo del agregado.
         if (confirmed && charge.Total == 0m)
         {

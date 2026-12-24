@@ -449,6 +449,10 @@ public sealed class InvoicingBatchItemInvokerTests
             Guid tenantId, Guid connectionId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
+        public Task<IReadOnlyList<Guid>> ListLiveProjectChargeIdsAsync(
+            Guid tenantId, IReadOnlyCollection<Guid> chargeIds, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public void Add(Invoice invoice) => throw new NotSupportedException();
     }
 

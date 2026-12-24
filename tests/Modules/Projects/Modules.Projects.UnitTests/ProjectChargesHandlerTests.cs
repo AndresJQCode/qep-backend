@@ -30,6 +30,7 @@ public sealed class ProjectChargesHandlerTests
     private readonly FakeProjectsAuditPublisher _audit = new();
     private readonly FakeTimeEntryRepository _entries = new();
     private readonly FakeProjectsMemberDirectory _members = new();
+    private readonly FakeProjectChargeElectronicInvoices _electronic = new();
 
     public ProjectChargesHandlerTests() => _members.Names[MemberId] = "Lina Líder";
 
@@ -49,9 +50,9 @@ public sealed class ProjectChargesHandlerTests
         new FakeProjectChargeEventPublisher(),
         new FakeProjectBillingCutMarks(),
         new ProjectsCaller(new FakeMembershipDirectory(MemberId), context),
-        TestChargeComposer.Create(_charges, _members, plans: _plans),
+        TestChargeComposer.Create(_charges, _members, plans: _plans, electronic: _electronic),
         TestChargeComposer.PreInvoices(audit: _audit, context: context),
-        TestChargeComposer.Gates(),
+        TestChargeComposer.Gates(electronic: _electronic),
         TestChargeComposer.PurchaseOrders(_charges, context));
 
     private ProjectBillingPlanReader Reader() => new(_plans, new FakeTenantDefaultCurrency("COP"), new FakeProjectAddedMilestoneRepository());
@@ -489,5 +490,39 @@ public sealed class ProjectChargesHandlerTests
 
         Assert.Equal("Confirmed", charge.Status);
         Assert.Equal(ProjectStatus.Paused, project.Status);
+    }
+    [Fact]
+    public async Task VoidingAsksForTheLiveInvoiceAfterTheLock()
+    {
+        SeedPlan();
+        var project = ProjectFromQuotation();
+        var marked = await MilestoneHandler().HandleAsync(
+            new ChargeProjectMilestoneCommand(Tenant, project.Id, AdvanceId), CancellationToken.None);
+        var saves = _unitOfWork.Saves;
+        var commits = _unitOfWork.Commits;
+        _unitOfWork.OnChargeLock = chargeId => _electronic.Live.Add(chargeId);
+
+        var error = await Assert.ThrowsAsync<ProjectsDomainException>(() => VoidChargeHandler()
+            .HandleAsync(new VoidProjectChargeCommand(Tenant, project.Id, marked.Id, marked.Version, Reason), CancellationToken.None));
+
+        Assert.Equal("projects.charge.invoice_electronic", error.Code);
+        Assert.Equal([marked.Id], _unitOfWork.LockedCharges);
+        Assert.Equal(saves, _unitOfWork.Saves);
+        Assert.Equal(commits, _unitOfWork.Commits);
+    }
+
+    [Fact]
+    public async Task TheActionsOfAChargeWithALiveInvoiceDoNotOfferVoidNorInvoice()
+    {
+        SeedPlan();
+        var project = ProjectFromQuotation();
+        var marked = await MilestoneHandler().HandleAsync(
+            new ChargeProjectMilestoneCommand(Tenant, project.Id, AdvanceId), CancellationToken.None);
+        _electronic.Live.Add(marked.Id);
+
+        var charge = await TestChargeComposer.Create(_charges, _members, plans: _plans, electronic: _electronic)
+            .ComposeOneAsync(Tenant, project, marked.Id, CancellationToken.None);
+
+        Assert.Empty(charge.AllowedActions);
     }
 }

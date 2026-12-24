@@ -187,6 +187,7 @@ internal static class ProjectsRegistration
         services.AddScoped<Modules.Projects.Application.ProjectChargeWriter>();
         services.AddScoped<Modules.Projects.Application.ProjectPreInvoiceGenerator>();
         services.AddScoped<Modules.Projects.Application.ProjectInvoiceGateReader>();
+        services.AddScoped<Modules.Projects.Application.IProjectChargeElectronicInvoices, ProjectChargeElectronicInvoices>();
         // Tarjeta 676: el cobro visto por un facturador (lo lee el adaptador de Facturación electrónica).
         services.AddScoped<Modules.Projects.Application.IProjectChargeInvoicing, Modules.Projects.Application.ProjectChargeInvoicing>();
         services.AddScoped<Modules.Projects.Application.ClientPurchaseOrderWriter>();

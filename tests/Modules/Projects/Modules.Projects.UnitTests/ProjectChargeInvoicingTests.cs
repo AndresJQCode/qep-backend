@@ -73,7 +73,7 @@ public sealed class ProjectChargeInvoicingTests
     {
         var planReader = new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency(), _added);
         return new ProjectChargeInvoicing(
-            context, new FakeTenantModules(), _projects, _charges, new ProjectInvoiceGateReader(_settings, _orders), planReader, _settings,
+            context, new FakeTenantModules(), _projects, _charges, TestChargeComposer.Gates(_settings, _orders), planReader, _settings,
             _serviceTypes, _catalog, _members, new FakeTenantClock(Now));
     }
 
