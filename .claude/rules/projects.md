@@ -32,6 +32,10 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   `Modules.Projects.Domain.ProjectMilestoneTrigger`, y no se compara como texto (tarjeta 681). **Una
   sola excepción** (tarjeta 638, contrato aprobado por el owner): `ProjectBoardDto.AdvanceHold` lleva `percent`, `amount` y `currency` (la moneda congelada, tarjeta 702) del anticipo pendiente,
   y sólo con `projects.billing.manage` (sin él, `null`); la prueba no se relaja, afirma además que el aviso viene sin cifras.
+- **El costo de un rol no cuelga de `ProjectRole`** (spec `2026-12-23-project-role-cost-672-design.md`, tarjeta 672). Vive en `role_costs` con su
+  propio repositorio y sus dos rutas con `projects.billing.manage` (no `CanSeeRates`, que es `projects.manage`); ninguna otra respuesta lo trae, ni
+  con el permiso. Cuál rige en una fecha lo decide **sólo** `ProjectRoleCosts.InForce`: no en el SQL ni en un handler; sin costo no es 0 y no se toma
+  el de otra moneda. La cifra no va a la auditoría, los logs ni el mensaje o `actualValue` de una excepción.
 - **El hito de una fase opcional agregada se une sólo en `ProjectBillingPlanReader`** (spec `2026-12-23-project-optional-phase-milestone-670-design.md`,
   tarjeta 670). Vive en `project_added_milestones`, fuera del agregado, con su monto **congelado al agregar**: no se recalcula ni se guarda en
   `Project`, `QuotedScope`, el tablero o la auditoría. Nadie más que ese lector consume `IProjectsBillingPlanSource` (lo fija

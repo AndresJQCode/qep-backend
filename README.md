@@ -7157,6 +7157,29 @@ variante ya no está disponible sale con `variantAvailable: false`. Errores 422:
 `projects.service_type.name_taken`, `projects.service_type.variant_invalid` y `validation.failed` con el mapa `errors`; las claves salen
 en minúscula inicial (`roles[1].name`).
 
+#### Costo por hora de cada rol (tarjeta 672)
+
+Spec `docs/superpowers/specs/2026-12-23-project-role-cost-672-design.md`. Lo que le **cuesta** a la empresa una hora de un rol, distinto de la
+tarifa (su valor de venta). Ruta y permiso propios: las rutas de roles, equipo, horas, cobros y el tablero **no lo traen nunca**, tampoco con el
+permiso.
+
+| Método y ruta | Política | Qué hace |
+| --- | --- | --- |
+| `GET /roles/costs` | `projects.billing.manage` | Todos los roles en el orden guardado, archivados y sin costo incluidos: `{ roleId, hourlyCost, effectiveFrom, costs: [{ currency, hourlyCost, effectiveFrom }], history: [...] }` |
+| `PUT /roles/{roleId}/cost` | `projects.billing.manage` | `{ hourlyCost, effectiveFrom, currency? }` → `200` con la fila de ese rol. La misma fecha reemplaza; otra agrega |
+
+`hourlyCost`/`effectiveFrom` de la fila son el vigente **hoy** (zona de la empresa) en la moneda de la empresa, `null` si no tiene (`0` es un
+costo). `costs` es el vigente hoy por moneda, en el orden del catálogo; `history` es todo lo guardado, también lo futuro, de lo más nuevo a lo más
+viejo. Sin `currency` el `PUT` escribe el de la moneda de la empresa; nunca se convierte entre monedas. No hay ruta para borrar una fila: se
+corrige guardando de nuevo esa fecha. **Errores y su orden:** `403 authorization.denied` / `tenancy.module_not_enabled`, `422 validation.failed`
+en `hourlyCost` (falta, negativo, muy alto o más de dos decimales), `effectiveFrom` o `currency`, `404 projects.role.not_found` (también un rol de
+otra empresa) y `412 concurrency.conflict` (otra alta de la misma celda ganó). El mismo costo en la misma fecha responde `200` sin guardar ni
+auditar. Audita `projects.role_cost.set` (recurso `role`) con **sólo los nombres** de los campos (`currency`, `effectiveFrom`, `hourlyCost` al
+agregar; `hourlyCost` al reemplazar), nunca la cifra.
+
+**Migración:** `AddProjectRoleCosts`, sólo crea `projects.role_costs` (llave rol, moneda y fecha; FK al rol). Va en `ProjectsTenantDataPurger`, antes
+de `roles`. Aditiva: un pod viejo responde 404 en las dos rutas y el backend sale antes que el frontend.
+
 **Migración:** `Projects` `InitialProjects` (esquema `projects`, tablas `roles`, `service_types` y `scope_templates`), aditiva.
 **Eliminar una empresa:** las tres tablas van en `ProjectsTenantDataPurger`. **Avisos para quien opera:** el backend se despliega antes
 que el frontend; `ProjectsSiigoCodes` lee `siigo.variant_links` por nombre (ver `.claude/rules/sql-entre-modulos.md`).
