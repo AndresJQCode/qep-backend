@@ -556,4 +556,22 @@ public sealed class ProjectChargesHandlerTests
 
         Assert.Empty(charge.AllowedActions);
     }
+
+    [Fact]
+    public async Task TheActionsOfAnAcceptedPreInvoiceWithALiveInvoiceDoNotOfferVoidingIt()
+    {
+        SeedPlan();
+        var project = ProjectFromQuotation();
+        var marked = await MilestoneHandler().HandleAsync(
+            new ChargeProjectMilestoneCommand(Tenant, project.Id, AdvanceId), CancellationToken.None);
+        var stored = Assert.Single(_charges.Stored);
+        stored.GeneratePreInvoice(1, new ProjectBillingPayee(Guid.CreateVersion7(), null), preInvoiceRequired: true, Now);
+        stored.RespondPreInvoice(ProjectPreInvoiceAnswer.Accepted, null, ProjectPreInvoiceResponder.Member, Now);
+        _electronic.Live.Add(marked.Id);
+
+        var charge = await TestChargeComposer.Create(_charges, _members, plans: _plans, electronic: _electronic)
+            .ComposeOneAsync(Tenant, project, marked.Id, CancellationToken.None);
+
+        Assert.DoesNotContain("VoidPreInvoice", charge.AllowedActions);
+    }
 }

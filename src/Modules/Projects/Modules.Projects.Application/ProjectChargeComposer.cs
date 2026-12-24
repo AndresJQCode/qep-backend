@@ -199,7 +199,7 @@ public sealed class ProjectChargeComposer(
             actions.Add(nameof(ProjectChargeAction.RespondPreInvoice));
         }
 
-        if (charge.CanVoidPreInvoice(new ProjectInvoiceGate(false, false, new HashSet<Guid>(), new HashSet<Guid>())))
+        if (charge.CanVoidPreInvoice(gate))
         {
             actions.Add(nameof(ProjectChargeAction.VoidPreInvoice));
         }
