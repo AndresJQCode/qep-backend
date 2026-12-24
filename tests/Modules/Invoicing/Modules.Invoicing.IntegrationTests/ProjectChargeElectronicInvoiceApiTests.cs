@@ -116,9 +116,12 @@ public sealed class ProjectChargeElectronicInvoiceApiTests
     {
         await using var charged = await ArrangeAsync();
         var preview = await charged.OkAsync(HttpMethod.Get, charged.Invoice("/preview"));
+        // Ver no escribe en Siigo ni busca al cliente; emitir sí lo busca o lo crea antes de mandar la factura.
+        Assert.DoesNotContain(charged.Siigo.Calls, call => call.Path.StartsWith(CustomersPath, StringComparison.Ordinal));
 
         var invoice = await charged.IssueAsync();
 
+        Assert.Contains(charged.Siigo.Calls, call => call.Path.StartsWith(CustomersPath, StringComparison.Ordinal));
         Assert.Equal(("ProjectCharge", "Created", "FV-1-123"), (Text(invoice, "kind"), Text(invoice, "status"), Text(invoice, "number")));
         Assert.False(invoice.GetProperty("orderMarkFailed").GetBoolean());
         using var sent = JsonDocument.Parse(Assert.Single(charged.InvoiceCalls()).Body!);
