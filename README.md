@@ -6919,8 +6919,16 @@ Errores, además de los 403 y 404 de la vista previa: `422` con el primer códig
 (`projects.charge.purchase_order_required`, `.pre_invoice_not_accepted`, `.nothing_to_bill`, `.not_confirmed`…) y `details.missing` con la
 lista entera; `422 invoicing.invoice.no_company`, `.no_connection`, `.currency_unsupported`, `.not_ready` (con `details.missing`) y
 `.totals_mismatch`; `409 invoicing.connection_unavailable`; en `/stamp`, `503 invoicing.provider_unavailable`; en `/resolve`,
-`422 invoicing.invoice.resolve_too_early` o `validation.failed`; en `/annulment`, `422 projects.charge.paid` (primero se quita el pago) y
-`422 invoicing.invoice.not_annulled`; en `/pdf`, `404 invoicing.invoice.not_found`.
+`422 invoicing.invoice.resolve_too_early` o `validation.failed`; en `/annulment`, `422 projects.charge.paid` (primero se quita el pago),
+`422 invoicing.invoice.not_annulled`, `422 invoicing.invoice.annulment_unverifiable` (la factura no tiene id del proveedor) y
+`422 invoicing.invoice.annulment_unclear` (contestó algo que no se reconoce); en `/pdf`, `404 invoicing.invoice.not_found`.
+
+- **Una factura resuelta con `exists` no se puede anular desde QEP:** no tiene id del proveedor, así que no hay cómo comprobar allá
+  que está anulada y `/annulment` responde `annulment_unverifiable`. El cobro queda `Invoiced`.
+- **Anular el cobro, o escribirle la factura a mano, puede tardar:** hacen fila detrás del candado del cobro, que emitir, sellar y
+  comprobar la anulación sostienen mientras llaman a Siigo.
+- **Al desplegar:** mientras convivan pods de la versión anterior, uno de ellos anula el cobro o le escribe la factura a mano sin tomar
+  el candado y sin ver una emisión en curso. No emitas facturas de cobros hasta que el despliegue termine.
 
 **Rutas neutras de la factura del pedido (rebanada 3,** spec `docs/superpowers/specs/2026-12-15-electronic-invoices-routes-design.md`**).**
 Las mismas acciones de `…/siigo-invoice` y `…/siigo/invoice-batches` sin nombrar al Proveedor de facturación, con el permiso

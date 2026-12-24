@@ -140,8 +140,8 @@ proveedor concreto (cuerpo de la factura, retenciones, redondeo, cliente, ciudad
   `IntegrationsConnectionInvoiceUsage` en Bootstrapper, spec 2026-12-15 cambiar de proveedor). Antes de decidir toma, **exclusivo**,
   el candado de la asignación de la empresa que factura con la conexión, así que ve la factura de una emisión en curso; si la conexión
   cambió de empresa mientras esperaba es 412 `concurrency.conflict`, sin perseguir el otro candado. La lista de vigentes (todo menos
-  `Rejected`, `Failed` y `Annulled`) está ahora en **cinco** lugares: `Invoice.IsLive`, `InvoicingOpenInvoiceCheck`, los dos índices
-  (del pedido y del cobro), este adaptador y `InvoiceRepository.ListLiveProjectChargeIdsAsync`: **seis**. No depende del módulo prendido. La eliminación de la empresa no pasa por esta guarda: el purgador de Integrations
+  `Rejected`, `Failed` y `Annulled`) está ahora en **seis** lugares: `Invoice.IsLive`, `InvoicingOpenInvoiceCheck`, los dos índices
+  (del pedido y del cobro), este adaptador y `InvoiceRepository.ListLiveProjectChargeIdsAsync`. No depende del módulo prendido. La eliminación de la empresa no pasa por esta guarda: el purgador de Integrations
   borra las conexiones directo (`TheIntegrationsPurgeDeletesConnectionsThatHaveInvoices`).
   **Una conexión sin empresa** toma, **exclusivo**, `IntegrationConnectionReferenceLock` (el compartido lo toma `InvoicingUnitOfWork` al
   asignarla) y relee la empresa: si una asignación confirmó mientras esperaba, 412. **Orden sin ciclo:** quien asigna toma asignación →
