@@ -1682,6 +1682,14 @@ public sealed class Quotation
         }
     }
 
+    /// <summary>
+    /// El modo de cobro del envío que sobrevive a un cambio de moneda (D-F15, tarjeta 735): sólo «Lo paga al recibir»,
+    /// porque quién paga no depende de la moneda; el valor sí, y por eso nunca se conserva. Lo usan el agregado, con el
+    /// modo guardado, y la aplicación, con el que reenvía el cuerpo.
+    /// </summary>
+    public static FreightChargeMode? FreightChargeModeAfterCurrencyChange(FreightChargeMode? mode) =>
+        mode == Domain.FreightChargeMode.OnDelivery ? mode : null;
+
     // Cambiar de cuenta puede cambiar la moneda, y con ella el precio de cada línea: los importes
     // guardados son el precio del producto en la moneda vieja, no una cifra convertible. Por eso
     // el repricing es obligatorio cuando hay líneas —lo trae la aplicación, resuelto contra el
@@ -1744,13 +1752,8 @@ public sealed class Quotation
         Currency = currency;
 
         // D-F15: el envío no tiene de dónde re-preciarse en la moneda nueva. Se limpian el valor y el modo
-        // para que el asesor lo vuelva a escribir. «Lo paga al recibir» es la excepción (tarjeta 735): quién
-        // paga no depende de la moneda, sólo el valor. La transportadora y la contraentrega se conservan.
-        if (FreightChargeMode != Domain.FreightChargeMode.OnDelivery)
-        {
-            FreightChargeMode = null;
-        }
-
+        // para que el asesor lo vuelva a escribir. La transportadora y la contraentrega se conservan.
+        FreightChargeMode = FreightChargeModeAfterCurrencyChange(FreightChargeMode);
         FreightAmount = 0m;
         FreightTaxPercentage = 0;
     }

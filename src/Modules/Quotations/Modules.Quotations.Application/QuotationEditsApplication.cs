@@ -172,14 +172,14 @@ internal static class QuotationEditsApplication
         //
         // D-F15 (R15): si el guardado cambia la moneda, el formulario igual reenvía el `shipping` que tenía en
         // pantalla, con el valor en la moneda vieja. Aplicarlo deshacería la limpieza de ApplyBillingAccount
-        // (15.000 COP pasarían a ser 15.000 USD). Se descartan el valor y el modo del cuerpo, salvo «Lo paga al
-        // recibir», que no depende de la moneda (tarjeta 735); la transportadora y la contraentrega sí se aplican.
-        var shippingRequest = changesCurrency && edits.Shipping is { } requested
+        // (15.000 COP pasarían a ser 15.000 USD). Del cuerpo se descartan el valor y el modo que no sobreviva al
+        // cambio (FreightChargeModeAfterCurrencyChange); la transportadora y la contraentrega sí se aplican.
+        // En un proyecto el envío del cuerpo se ignora, así que ni se lee: un modo desconocido no lo hace fallar.
+        var shippingRequest = changesCurrency && !isProject && edits.Shipping is { } requested
             ? requested with
             {
-                FreightChargeMode = requested.FreightChargeMode == nameof(FreightChargeMode.OnDelivery)
-                    ? requested.FreightChargeMode
-                    : null,
+                FreightChargeMode = Quotation.FreightChargeModeAfterCurrencyChange(
+                    QuotationMapping.ToFreightChargeMode(requested.FreightChargeMode, "quotation.quotation"))?.ToString(),
                 FreightAmount = 0m,
             }
             : edits.Shipping;
