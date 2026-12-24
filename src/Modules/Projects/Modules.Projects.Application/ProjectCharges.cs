@@ -218,9 +218,9 @@ public sealed class ProjectChargeWriter(
     private static readonly string[] VoidedFields = ["status", "voidReason", "voidedAt"];
 
     // Tarjeta 635: tampoco viajan el número, las fechas, la nota ni el motivo; el motivo de quitar la factura queda en el cobro.
-    private static readonly string[] InvoiceSetFields = ["status", "invoiceNumber", "invoiceIssuedOn", "invoiceSource"];
+    internal static readonly string[] InvoiceSetFields = ["status", "invoiceNumber", "invoiceIssuedOn", "invoiceSource"];
 
-    private static readonly string[] InvoiceRemovedFields =
+    internal static readonly string[] InvoiceRemovedFields =
         ["status", "invoiceNumber", "invoiceIssuedOn", "invoiceSource", "invoiceRemovedReason", "invoiceRemovedAt"];
 
     // Los campos que cambian al marcar el pago y al quitarlo son los mismos.

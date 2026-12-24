@@ -799,8 +799,9 @@ public sealed class ProjectCharge
         return true;
     }
 
-    private bool CarriesElectronicInvoice(string number) =>
-        InvoiceSource == ProjectInvoiceSource.Electronic && InvoiceNumber == number;
+    /// <summary>Si el cobro lleva esa factura electrónica.</summary>
+    public bool CarriesElectronicInvoice(string number) =>
+        InvoiceSource == ProjectInvoiceSource.Electronic && InvoiceNumber == number?.Trim();
 
     private ProjectsDomainException FirstBlockerError(ProjectInvoiceGate gate) => InvoiceBlockers(gate)[0] switch
     {

@@ -132,10 +132,10 @@ internal sealed class FakeProjectsUnitOfWork : IProjectsUnitOfWork
         return Task.CompletedTask;
     }
 
-    /// <summary>Los dobles no rastrean nada: soltar lo pendiente no tiene qué soltar.</summary>
-    public void DiscardPendingChanges()
-    {
-    }
+    /// <summary>Los dobles no rastrean nada: la prueba que simula una versión que choca dice aquí qué se pierde al soltar.</summary>
+    public Action? OnDiscard { get; set; }
+
+    public void DiscardPendingChanges() => OnDiscard?.Invoke();
 
     public Task<IProjectsTransaction> BeginTransactionAsync(CancellationToken cancellationToken)
     {
@@ -943,7 +943,7 @@ internal sealed class FakeProjectChargeRepository : IProjectChargeRepository
     /// <summary>Lo que otra petición alcanza a escribir justo después de la siguiente lectura de la lista.</summary>
     public Action? AfterList { get; set; }
 
-    private static ProjectCharge Snapshot(ProjectCharge charge) =>
+    internal static ProjectCharge Snapshot(ProjectCharge charge) =>
         (ProjectCharge)typeof(object)
             .GetMethod("MemberwiseClone", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
             .Invoke(charge, null)!;
