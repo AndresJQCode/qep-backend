@@ -116,8 +116,12 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   factura electrónica de QEP: corregirla o quitarla es 422 `projects.charge.invoice_electronic`, y un cobro pagado da `projects.charge.paid` primero,
   también con factura electrónica (el pago se mira antes). Nunca deduzcas el origen de la forma del número ni preguntándole a Facturación (Projects
   no la referencia). La rebanada de la factura electrónica escribe `Electronic` por el agregado, no por SQL: las pruebas de hoy lo ponen por SQL
-  (`AnElectronicInvoiceIsNotTouchedByHand`) porque nada más lo escribe todavía. «Hoy» para rechazar una fecha de pago futura es el de la empresa
+  (`AnElectronicInvoiceIsNotTouchedByHand`). La marca la escribe `MarkInvoicedElectronically` al emitir (tarjeta 677). «Hoy» para rechazar una fecha de pago futura es el de la empresa
   (`ITenantClock`, pasado al agregado como `today`), nunca `DateTime.UtcNow`: a las 22:00 en Bogotá ya es mañana en UTC.
+- **Una factura electrónica viva frena anular el cobro y escribirle la factura a mano** (tarjeta 677): `ProjectInvoiceGate.LiveElectronicInvoices`,
+  que lee `IProjectChargeElectronicInvoices` (con el módulo apagado, vacío). `void` y `PUT …/invoice` toman **antes** el candado del cobro
+  (`LockChargeInvoicingAsync`) y deciden dentro de la transacción; sin él, anular y emitir a la vez dejan las dos cosas. Marcar el cobro con la
+  factura ya emitida no mira el gate: la factura existe afuera.
 - **`DELETE …/invoice` lleva cuerpo (el motivo) y el parámetro lleva `[FromBody]` explícito.** Las minimal APIs no infieren el cuerpo de un
   `DELETE`: sin el atributo el host falla al armar la ruta. El motivo no viaja a la auditoría (sólo nombres de campos) y por eso se guarda en
   `invoice_removed_reason`; quitar la factura de un cobro pagado exige quitar antes el pago, y no se quita el pago «por debajo».
@@ -230,3 +234,9 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   tarjeta 676): la lista completa y en orden, y `CanInvoice` es «está vacía». Una exigencia nueva entra ahí, no en el handler de Facturación. **Las líneas
   de la factura salen de `ProjectInvoiceLines`**, desde los montos del cobro (nunca sumando sus líneas, que van sin el anticipo descontado): una por tipo
   de servicio, IVA como lo calcula el proveedor desde la base, y si no da el del cobro la línea gravada mayor se parte; lo que aun así no cuadra no se tapa.
+- **La base de cada tasa gravada de un hito se congela al aprobar y no se rellena** (tarjeta 731, `ProjectCharge.TaxedBases`, columna `taxed_bases`):
+  con ella las líneas de la factura salen de `ProjectInvoiceLines.OfTaxedBases` y cuadran con cualquier número de tasas. Un cobro sin desglose
+  (`null`: aprobación anterior, soporte, fuera de alcance, horas o hito agregado) sigue por `OfAmounts`, y con tres tasas o más queda
+  `totals_mismatch` a la vista. No se reconstruye desde las líneas actuales.
+- **Los totales de cobros por moneda salen de `ProjectChargeTotals.ByCurrency`** (tarjeta 731), que usan el plan de cobro y la rentabilidad: un monto
+  de otra moneda no se suma ni se convierte.

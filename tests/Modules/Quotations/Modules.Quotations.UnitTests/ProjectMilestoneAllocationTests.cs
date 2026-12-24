@@ -12,8 +12,8 @@ public sealed class ProjectMilestoneAllocationTests
     private readonly IReadOnlySet<Guid> _noOptional = new HashSet<Guid>();
 
     private ProjectMilestoneAmounts Allocate(
-        ProjectPricing pricing, IReadOnlySet<Guid>? accepted = null, bool itemizesVat = true) =>
-        ProjectMilestoneAllocation.Allocate(_fixtures.Plan(), pricing, accepted ?? _noOptional, itemizesVat);
+        ProjectPricing pricing, IReadOnlySet<Guid>? accepted = null, bool itemizesVat = true, ProjectPlan? plan = null) =>
+        ProjectMilestoneAllocation.Allocate(plan ?? _fixtures.Plan(), pricing, accepted ?? _noOptional, itemizesVat);
 
     // Dos ítems al 19 % y uno exento en una fase opcional: por tasa 38,01; por ítem daría 38,02 (tarjeta 670).
     private (ProjectPlan Plan, Guid Phase) OptionalPhasePlan()
@@ -39,7 +39,7 @@ public sealed class ProjectMilestoneAllocationTests
 
         var amount = ProjectMilestoneAllocation.OptionalPhase(plan, _fixtures.Pricing(), phase, itemizesVat: true);
 
-        Assert.Equal(new ProjectMilestoneAmount(phase, 250.06m, 200.06m, 50m, 38.01m), amount);
+        Assert.Equal(new ProjectMilestoneAmount(phase, 250.06m, 200.06m, 50m, 38.01m, [new ProjectRateBase(19, 200.06m)]), amount);
     }
 
     [Fact]
@@ -49,7 +49,69 @@ public sealed class ProjectMilestoneAllocationTests
 
         var amount = ProjectMilestoneAllocation.OptionalPhase(plan, _fixtures.Pricing(), phase, itemizesVat: false);
 
-        Assert.Equal(new ProjectMilestoneAmount(phase, 250.06m, 0m, 250.06m, 0m), amount);
+        Assert.Equal(new ProjectMilestoneAmount(phase, 250.06m, 0m, 250.06m, 0m, []), amount);
+    }
+
+    // Tarjeta 731: fase A con 1.000.000 al 19 %; sueltos 600.000 al 5 % y 200.000 al 8 %. El hito de A por 1.400.000 toma la fase y
+    // 400.000 del resto (100.000 al 8 % y 300.000 al 5 %); IVA 190.000 + 8.000 + 15.000 = 213.000.
+    [Fact]
+    public void AMilestoneOverItsPhaseKeepsTheBaseOfEveryRate()
+    {
+        var phase = Guid.CreateVersion7();
+        var five = new ProjectServiceTypeSnapshot(
+            Guid.CreateVersion7(), "Cinco", Guid.CreateVersion7(), Guid.CreateVersion7(), 5, ProductKind.Service, SalesUnit.Service);
+        var eight = new ProjectServiceTypeSnapshot(
+            Guid.CreateVersion7(), "Ocho", Guid.CreateVersion7(), Guid.CreateVersion7(), 8, ProductKind.Service, SalesUnit.Service);
+        ProjectPlanItem Item(Guid type, decimal value) => new(Guid.CreateVersion7(), "Ítem", null, [], type, value);
+        var plan = _fixtures.Plan(
+            ProjectPlanScope.Create(
+                [new ProjectPlanPhase(phase, "Fase A", false, [Item(_fixtures.ImplantationType, 1_000_000m)], 1_000_000m)],
+                [Item(five.Id, 600_000m), Item(eight.Id, 200_000m)],
+                string.Empty,
+                string.Empty));
+        var pricing = _fixtures.Pricing(
+        [
+            ProjectPricingFixtures.Amount("Entrega A", 1_400_000m, ProjectMilestoneTrigger.PhaseDelivery, phase),
+            ProjectPricingFixtures.Amount("Resto", 400_000m, ProjectMilestoneTrigger.Closing)
+        ]) with
+        {
+            ServiceTypes = [_fixtures.Implantation, five, eight]
+        };
+
+        var amounts = ProjectMilestoneAllocation.Allocate(plan, pricing, _noOptional, itemizesVat: true);
+
+        var first = amounts.Milestones[0];
+        Assert.Equal(
+            [new ProjectRateBase(19, 1_000_000m), new ProjectRateBase(8, 100_000m), new ProjectRateBase(5, 300_000m)], first.TaxedBases);
+        Assert.Equal((1_400_000m, 213_000m), (first.TaxableBase, first.TaxAmount));
+        var second = amounts.Milestones[1];
+        Assert.Equal([new ProjectRateBase(8, 100_000m), new ProjectRateBase(5, 300_000m)], second.TaxedBases);
+        Assert.Equal(23_000m, second.TaxAmount);
+    }
+
+    [Fact]
+    public void ExemptBasesAreNotInTheBreakdown()
+    {
+        var phase = Guid.CreateVersion7();
+        ProjectPlanItem Item(Guid type, decimal value) => new(Guid.CreateVersion7(), "Ítem", null, [], type, value);
+        var plan = _fixtures.Plan(
+            ProjectPlanScope.Create(
+                [
+                    new ProjectPlanPhase(
+                        phase, "Fase", false,
+                        [Item(_fixtures.ImplantationType, 6_000_000m), Item(_fixtures.DevelopmentType, 2_000_000m)], 8_000_000m)
+                ],
+                [],
+                string.Empty,
+                string.Empty));
+        var pricing = _fixtures.Pricing(
+            [ProjectPricingFixtures.Amount("Todo", 8_000_000m)],
+            new ProjectSupport(30, 2_000_000m, _fixtures.ImplantationType));
+
+        var amounts = Allocate(pricing, plan: plan);
+
+        Assert.Equal([new ProjectRateBase(19, 6_000_000m)], Assert.Single(amounts.Milestones).TaxedBases);
+        Assert.Null(amounts.Support!.TaxedBases);
     }
 
     [Fact]

@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Modules.Projects.Application;
 using Modules.Quotations.Domain;
 using Modules.Quotations.Infrastructure.Persistence;
+using ProjectTaxedBase = Modules.Projects.Domain.ProjectTaxedBase;
 using ProjectsBillingMode = Modules.Projects.Domain.ProjectBillingMode;
 using ProjectsMilestoneTrigger = Modules.Projects.Domain.ProjectMilestoneTrigger;
 using QuotationsBillingMode = Modules.Quotations.Domain.ProjectBillingMode;
@@ -78,7 +79,7 @@ internal sealed partial class ProjectsBillingPlanSource(QuotationsDbContext quot
             .SingleOrDefaultAsync(
                 candidate => candidate.TenantId == tenantId && candidate.Id == id && candidate.DeletedAt == null, cancellationToken);
         return quotation?.PendingOptionalPhaseAmount(phaseId) is { } amount
-            ? AmountsOf(amount.Base, amount.TaxableBase, amount.ExemptBase, amount.TaxAmount)
+            ? AmountsOf(amount.Base, amount.TaxableBase, amount.ExemptBase, amount.TaxAmount, amount.TaxedBases)
             : null;
     }
 
@@ -169,7 +170,11 @@ internal sealed partial class ProjectsBillingPlanSource(QuotationsDbContext quot
             row.Currency,
             pricing.AdvanceRequired,
             approval.Milestones.Select(MilestoneOf).ToList(),
-            approval.Support is null ? null : AmountsOf(approval.Support.Base, approval.Support.TaxableBase, approval.Support.ExemptBase, approval.Support.TaxAmount),
+            approval.Support is null
+                ? null
+                : AmountsOf(
+                    approval.Support.Base, approval.Support.TaxableBase, approval.Support.ExemptBase, approval.Support.TaxAmount,
+                    approval.Support.TaxedBases),
             // Una tarifa congelada por rol para todo el alcance (tarjeta 645): ya viene en pricing, que esta consulta ya carga.
             pricing.Rates.Select(rate => new ProjectsQuotedRate(rate.RoleId, rate.HourlyRate)).ToList(),
             pricing.CutDay,
@@ -208,10 +213,12 @@ internal sealed partial class ProjectsBillingPlanSource(QuotationsDbContext quot
         milestone.PhaseId,
         milestone.Date,
         milestone.Unit == ProjectMilestoneUnit.Percent ? milestone.Amount : null,
-        AmountsOf(milestone.Base, milestone.TaxableBase, milestone.ExemptBase, milestone.TaxAmount));
+        AmountsOf(milestone.Base, milestone.TaxableBase, milestone.ExemptBase, milestone.TaxAmount, milestone.TaxedBases));
 
-    private static ProjectsBillingAmounts AmountsOf(decimal amount, decimal taxableBase, decimal exemptBase, decimal taxAmount) =>
-        new(amount, taxableBase, exemptBase, taxAmount);
+    private static ProjectsBillingAmounts AmountsOf(
+        decimal amount, decimal taxableBase, decimal exemptBase, decimal taxAmount, IReadOnlyList<ProjectRateBase>? taxedBases) =>
+        new(amount, taxableBase, exemptBase, taxAmount,
+            taxedBases is null ? null : [.. taxedBases.Select(value => new ProjectTaxedBase(value.TaxPercentage, value.Base))]);
 
     private sealed record Row(
         QuotationId Id, string Currency, ProjectPricing? Pricing, ProjectApproval? Approval, QuotationBillingAccount? Account);

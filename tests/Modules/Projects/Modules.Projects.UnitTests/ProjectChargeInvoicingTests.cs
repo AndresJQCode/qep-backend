@@ -50,7 +50,7 @@ public sealed class ProjectChargeInvoicingTests
     };
 
     private static ProjectsBillingAmounts Amounts(decimal taxable, decimal exempt, decimal tax) =>
-        new(taxable + exempt, taxable, exempt, tax);
+        new(taxable + exempt, taxable, exempt, tax, null);
 
     // Construcción: Desarrollo (19 %). Salida: sólo Capacitación (exenta). Agregada después: Diseño (19 %). Y un suelto de Desarrollo.
     public ProjectChargeInvoicingTests()
@@ -73,7 +73,7 @@ public sealed class ProjectChargeInvoicingTests
     {
         var planReader = new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency(), _added);
         return new ProjectChargeInvoicing(
-            context, new FakeTenantModules(), _projects, _charges, new ProjectInvoiceGateReader(_settings, _orders), planReader, _settings,
+            context, new FakeTenantModules(), _projects, _charges, TestChargeComposer.Gates(_settings, _orders), planReader, _settings,
             _serviceTypes, _catalog, _members, new FakeTenantClock(Now));
     }
 
@@ -101,11 +101,12 @@ public sealed class ProjectChargeInvoicingTests
     }
 
     private ProjectCharge Milestone(
-        Project project, Guid milestoneId, decimal taxable, decimal exempt, decimal tax, string concept = "Anticipo")
+        Project project, Guid milestoneId, decimal taxable, decimal exempt, decimal tax, string concept = "Anticipo",
+        IReadOnlyList<ProjectTaxedBase>? taxedBases = null)
     {
         var charge = ProjectCharge.Mark(
             Tenant, project.Id, 12, ProjectChargeKind.Milestone, concept, "COP",
-            new ProjectChargeAmounts(taxable + exempt, taxable, exempt, tax), milestoneId, null, Now);
+            new ProjectChargeAmounts(taxable + exempt, taxable, exempt, tax), milestoneId, null, Now, taxedBases);
         _charges.Stored.Add(charge);
         return charge;
     }
@@ -272,6 +273,41 @@ public sealed class ProjectChargeInvoicingTests
         Assert.Equal([(Development, 10_000_000m, 1_900_000m), (Training, 5_000_000m, 250_000m)], LinesOf(facts));
     }
 
+    // Tarjeta 731: la fase al 19 % y, sueltos, el 5 % y el 8 %. El hito por monto pasa su fase y junta las tres tasas.
+    private (Project Project, ProjectCharge Charge) OverAPhaseWithThreeRates(IReadOnlyList<ProjectTaxedBase>? taxedBases)
+    {
+        var project = Quoted();
+        _plans.ServiceValues =
+        [
+            Value(Build, Development, 19, 1_000_000m), Value(null, Design, 5, 600_000m), Value(null, Training, 8, 200_000m),
+        ];
+        return (project, Milestone(
+            project, BuildMilestone, 1_400_000m, 0m, 213_000m, "Entrega de construcción", taxedBases));
+    }
+
+    [Fact]
+    public async Task APhaseMilestoneOverItsPhaseWithThreeRatesAddsUp()
+    {
+        var (project, charge) = OverAPhaseWithThreeRates([new(19, 1_000_000m), new(8, 100_000m), new(5, 300_000m)]);
+
+        var facts = await ReadAsync(project, charge);
+
+        Assert.Equal(
+            [(Development, 1_000_000m, 190_000m), (Training, 100_000m, 8_000m), (Design, 300_000m, 15_000m)], LinesOf(facts));
+        Assert.Equal(1_613_000m, facts.Lines.Sum(line => line.Base + line.TaxAmount));
+    }
+
+    // El límite, escrito: un cobro sin desglose (una aprobación anterior) con tres tasas no cuadra, y se ve.
+    [Fact]
+    public async Task WithoutTheBreakdownThreeRatesAreStillAVisibleMismatch()
+    {
+        var (project, charge) = OverAPhaseWithThreeRates(null);
+
+        var facts = await ReadAsync(project, charge);
+
+        Assert.NotEqual(1_613_000m, facts.Lines.Sum(line => line.Base + line.TaxAmount));
+    }
+
     // El recálculo de la 670 le pone porcentaje al hito agregado: sigue siendo de su fase.
     [Fact]
     public async Task ARecalculatedAddedMilestoneStillUsesItsOwnPhase()
@@ -381,7 +417,7 @@ public sealed class ProjectChargeInvoicingTests
     {
         var project = Quoted();
         var charge = Milestone(project, AdvanceMilestone, 100m, 0m, 19m);
-        charge.Void("Error", Now);
+        charge.Void("Error", InvoiceGates.Of(), Now);
 
         var facts = await ReadAsync(project, charge);
 

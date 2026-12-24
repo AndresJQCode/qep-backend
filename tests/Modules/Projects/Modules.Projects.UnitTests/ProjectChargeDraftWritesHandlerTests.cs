@@ -262,7 +262,7 @@ public sealed class ProjectChargeDraftWritesHandlerTests
             [
                 new ProjectsBillingMilestone(
                     AdvanceMilestone, "Anticipo", ProjectMilestoneTrigger.Approval, null, null, null,
-                    new ProjectsBillingAmounts(2_000_000m, 2_000_000m, 0m, 380_000m)),
+                    new ProjectsBillingAmounts(2_000_000m, 2_000_000m, 0m, 380_000m, null)),
             ],
         };
         var advance = ProjectCharge.Mark(

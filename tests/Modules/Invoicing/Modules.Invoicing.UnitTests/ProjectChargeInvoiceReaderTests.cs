@@ -32,12 +32,22 @@ public sealed class ProjectChargeInvoiceReaderTests
     private bool _registered = true;
 
     // La mesa 16: base 1.760.000, IVA 27.866,67 y total 1.787.866,67; se le paga 1.594.266,67 porque retiene 193.600.
-    private static InvoicingProjectChargeRef Charge(
+    private static InvoicingProjectCharge Charge(
         IReadOnlyList<InvoiceMissing>? missing = null, bool canBePrepared = true, Guid? companyId = null, bool withCompany = true,
         bool? isConfirmed = null) =>
         new(
-            ChargeId, "COP", withCompany ? companyId ?? CompanyId : null, 1_760_000m, 27_866.67m, 1_787_866.67m, canBePrepared,
-            isConfirmed ?? canBePrepared, missing ?? []);
+            ProjectId, ChargeId, 3, "COP", new DateOnly(2026, 12, 23), withCompany ? companyId ?? CompanyId : null, 1_760_000m,
+            27_866.67m, 1_787_866.67m, canBePrepared, isConfirmed ?? canBePrepared, [], missing ?? [],
+            [
+                new InvoicingChargeLine(Guid.CreateVersion7(), "Horas (Desarrollo)", 146_666.67m, 19, 27_866.67m),
+                new InvoicingChargeLine(Guid.CreateVersion7(), "Horas (Capacitación)", 1_613_333.33m, 0, 0m),
+            ],
+            [],
+            "Bancolombia", "000-123456",
+            new InvoicingBilledParty(
+                false, InvoicingPersonType.Juridica, InvoicingIdentificationType.Nit, "900.123.456-7", "Verde Esencial S.A.S.",
+                "Calle 10", null, null, "CO", "compras@verde.co", "3109352187", null, false),
+            Guid.CreateVersion7(), "Walter Trabajador", "Cobro 12. Horas. Proyecto Portal.");
 
     private static InvoicePreparation.Ready Ready(decimal exemptBase = 1_613_333.33m) =>
         new InvoicePreparation.Ready(
@@ -250,6 +260,32 @@ public sealed class ProjectChargeInvoiceReaderTests
         Assert.Equal(availability.Missing, preview.Missing);
     }
 
+    // Tarjeta 731: alguien anula el cobro después de leído. El armado sale de la foto, así que no hay un descuadre falso.
+    [Fact]
+    public async Task AChargeVoidedAfterItWasReadIsStillOneSnapshot()
+    {
+        _charges.Charge = Charge();
+        _charges.Later = Charge([new InvoiceMissing("projects.charge.voided", null, null)], canBePrepared: false) with { Lines = [] };
+        _provider.ProjectPreparation = request => new InvoicePreparation.Ready(
+            [
+                new PreparedInvoice(
+                    InvoiceKind.ProjectCharge, "{}", 0m, [],
+                    new PreparedInvoiceDetail(
+                        [.. request.Charge.Lines.Select(line => new PreparedInvoiceLine(
+                            line.Description, 1m, line.Base, line.TaxPercentage, line.TaxAmount))],
+                        [],
+                        string.Empty)),
+            ],
+            OrderVersion: 3);
+
+        var preview = await PreviewAsync();
+
+        Assert.Equal(1_787_866.67m, preview.Draft!.Total);
+        Assert.Null(preview.TotalsMismatch);
+        Assert.Empty(preview.Missing);
+        Assert.Equal(1, _charges.Reads);
+    }
+
     [Fact]
     public async Task AnInvoicedChargeIsNotPrepared()
     {
@@ -265,9 +301,37 @@ public sealed class ProjectChargeInvoiceReaderTests
 
     private sealed class ChargeSource : IInvoicingProjectCharges
     {
-        public InvoicingProjectChargeRef Charge { get; set; } = null!;
+        public InvoicingProjectCharge Charge { get; set; } = null!;
 
-        public Task<InvoicingProjectChargeRef> GetAsync(
-            Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken) => Task.FromResult(Charge);
+        /// <summary>Lo que se lee desde la segunda lectura, como si alguien hubiera cambiado el cobro en medio.</summary>
+        public InvoicingProjectCharge? Later { get; set; }
+
+        public int Reads { get; private set; }
+
+        public Task<InvoicingProjectCharge> GetAsync(
+            Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken) =>
+            Task.FromResult(++Reads > 1 && Later is { } later ? later : Charge);
+
+        public Task EnsureAccessAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<long> GetVersionAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<bool> IsMarkedInvoicedAsync(
+            Guid tenantId, Guid projectId, Guid chargeId, string number, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task EnsureCanReleaseInvoiceAsync(
+            Guid tenantId, Guid projectId, Guid chargeId, string number, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task MarkInvoicedAsync(
+            Guid tenantId, Guid projectId, Guid chargeId, string number, DateTimeOffset issuedAt, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task ReleaseInvoiceAsync(
+            Guid tenantId, Guid projectId, Guid chargeId, string number, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 }

@@ -325,20 +325,21 @@ internal static class ProjectsQuotationSeed
         [
             new(AdvanceMilestone, "Anticipo", ProjectMilestoneTrigger.Approval, null, null,
                 ProjectMilestoneUnit.Percent, fixedMode ? 40m : 20m,
-                fixedMode ? 4000000m : 2000000m, fixedMode ? 3000000m : 2000000m, fixedMode ? 1000000m : 0m, fixedMode ? 570000m : 380000m),
+                fixedMode ? 4000000m : 2000000m, fixedMode ? 3000000m : 2000000m, fixedMode ? 1000000m : 0m, fixedMode ? 570000m : 380000m,
+                [new ProjectRateBase(19, fixedMode ? 3000000m : 2000000m)]),
         ];
         if (fixedMode)
         {
             milestones.Add(new(
                 DiscoveryDeliveryMilestone, "Entrega de Descubrimiento", ProjectMilestoneTrigger.PhaseDelivery, DiscoveryPhase, null,
-                ProjectMilestoneUnit.Amount, 5000000m, 5000000m, 5000000m, 0m, 950000m));
+                ProjectMilestoneUnit.Amount, 5000000m, 5000000m, 5000000m, 0m, 950000m, [new ProjectRateBase(19, 5000000m)]));
             milestones.Add(new(
                 ClosingMilestone, "Cierre", closingTrigger, null,
                 closingTrigger == ProjectMilestoneTrigger.Date ? new DateOnly(2027, 3, 31) : null,
-                ProjectMilestoneUnit.Percent, 10m, 1000000m, 0m, 1000000m, 0m));
+                ProjectMilestoneUnit.Percent, 10m, 1000000m, 0m, 1000000m, 0m, []));
             milestones.Add(new(
                 MobilePhase, "App móvil", ProjectMilestoneTrigger.PhaseDelivery, MobilePhase, null,
-                ProjectMilestoneUnit.Amount, 2000000m, 2000000m, 2000000m, 0m, 380000m));
+                ProjectMilestoneUnit.Amount, 2000000m, 2000000m, 2000000m, 0m, 380000m, [new ProjectRateBase(19, 2000000m)]));
         }
 
         var approval = new ProjectApproval(
@@ -348,7 +349,7 @@ internal static class ProjectsQuotationSeed
             new DateTimeOffset(2027, 1, 15, 10, 0, 0, TimeSpan.Zero),
             fixedMode ? [MobilePhase] : [],
             milestones,
-            fixedMode ? new ProjectMilestoneAmount(null, 500000m, 500000m, 0m, 95000m) : null);
+            fixedMode ? new ProjectMilestoneAmount(null, 500000m, 500000m, 0m, 95000m, null) : null);
         var pricingJson = JsonSerializer.Serialize(pricing, QuotationsJson);
         var approvalJson = JsonSerializer.Serialize(approval, QuotationsJson);
         var updated = await ExecuteAsync(factory, context => context.Database.ExecuteSqlAsync(

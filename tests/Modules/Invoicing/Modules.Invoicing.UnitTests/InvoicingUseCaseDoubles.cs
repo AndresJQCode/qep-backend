@@ -16,13 +16,13 @@ internal sealed class NoModuleRegistry : ITenantModules
 }
 
 /// <summary>El contexto de quien opera las facturas.</summary>
-internal sealed class IssuerContext(Guid tenantId) : IExecutionContext
+internal sealed class IssuerContext(Guid tenantId, bool canIssue = true) : IExecutionContext
 {
     public Guid SubjectId { get; } = Guid.CreateVersion7();
 
     public TenantId TenantId { get; } = new(tenantId);
 
-    public bool HasPermission(string permission) => permission == InvoicingPermissions.InvoiceIssue;
+    public bool HasPermission(string permission) => canIssue && permission == InvoicingPermissions.InvoiceIssue;
 }
 
 internal static class InvoicingDoubles
@@ -54,6 +54,12 @@ internal sealed class ScriptedProvider(string key = InvoiceFixtures.Provider) : 
     public Func<ProjectChargePreparationRequest, InvoicePreparation>? ProjectPreparation { get; set; }
 
     public List<InvoiceProviderRef> Calls { get; } = [];
+
+    public Func<InvoiceSendRequest, InvoiceSendResult>? Send { get; set; }
+
+    public List<InvoiceSendRequest> Sent { get; } = [];
+
+    public Func<InvoiceProviderRef, InvoiceLookupResult>? Lookup { get; set; }
 
     public Task<InvoicePreparation> PrepareProjectChargeAsync(
         ProjectChargePreparationRequest request, CancellationToken cancellationToken) => Task.FromResult(ProjectPreparation!(request));
@@ -92,11 +98,27 @@ internal sealed class ScriptedProvider(string key = InvoiceFixtures.Provider) : 
     public Task<InvoicePreparation> PrepareAsync(InvoicePreparationRequest request, CancellationToken cancellationToken) =>
         Task.FromResult(Preparation!(request));
 
-    public Task<InvoiceSendResult> SendAsync(InvoiceSendRequest request, CancellationToken cancellationToken) =>
-        throw new NotSupportedException();
+    public Task<InvoiceSendResult> SendAsync(InvoiceSendRequest request, CancellationToken cancellationToken)
+    {
+        if (Send is null)
+        {
+            throw new NotSupportedException();
+        }
 
-    public Task<InvoiceLookupResult> LookupAsync(InvoiceProviderRef invoice, CancellationToken cancellationToken) =>
-        throw new NotSupportedException();
+        Sent.Add(request);
+        return Task.FromResult(Send(request));
+    }
+
+    public Task<InvoiceLookupResult> LookupAsync(InvoiceProviderRef invoice, CancellationToken cancellationToken)
+    {
+        if (Lookup is null)
+        {
+            throw new NotSupportedException();
+        }
+
+        Calls.Add(invoice);
+        return Task.FromResult(Lookup(invoice));
+    }
 }
 
 /// <summary>Las tandas: ninguna tiene el pedido, salvo que la prueba diga otra cosa.</summary>

@@ -85,7 +85,8 @@ public sealed class ProjectChargeComposer(
         var names = await members.FindNamesAsync(
             tenantId, all.Where(charge => charge.CreatedByMemberId is not null).Select(charge => charge.CreatedByMemberId!.Value).Distinct().ToList(),
             cancellationToken);
-        var (gate, orders) = await gates.ReadWithOrdersAsync(tenantId, project.Id, cancellationToken);
+        var confirmed = all.Where(charge => charge.Status == ProjectChargeStatus.Confirmed).Select(charge => charge.Id).ToList();
+        var (gate, orders) = await gates.ReadWithOrdersAsync(tenantId, project.Id, confirmed, cancellationToken);
         var ordersById = orders.ToDictionary(order => order.Id);
         var lookup = new ProjectChargeSet(all, []);
         return new ProjectChargeSet(
@@ -121,6 +122,7 @@ public sealed class ProjectChargeComposer(
             charge.Kind.ToString(),
             charge.Status.ToString(),
             charge.Concept,
+            charge.Currency,
             amounts.Base,
             amounts.TaxableBase,
             amounts.ExemptBase,
@@ -177,7 +179,7 @@ public sealed class ProjectChargeComposer(
             actions.Add(nameof(ProjectChargeAction.Delete));
         }
 
-        if (charge.CanVoid)
+        if (charge.CanVoid(gate))
         {
             actions.Add(nameof(ProjectChargeAction.Void));
         }

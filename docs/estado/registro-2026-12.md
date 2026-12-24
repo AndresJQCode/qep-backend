@@ -3,6 +3,12 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-24 — **Proyectos: se emite desde QEP la factura electrónica de un cobro; dos clics dejan una sola y, si Siigo no contesta, queda por confirmar.**
+  Sin migración; rama `feature/project-charge-invoice-lot-731`, tarjeta https://trello.com/c/s2ITrPtA. Deuda: https://trello.com/c/4OsgrGe3.
+- 2026-12-24 — **Proyectos: la factura de un cobro con tres tasas de IVA cuadra, y los totales del plan ya no mezclan monedas.**
+  Migración aditiva `AddProjectChargeTaxedBases`; rama `feature/project-charge-invoice-lot-731`, tarjeta https://trello.com/c/zFIvmA5f.
+- 2026-12-24 — **Pruebas: los datos de la imagen migrada de Postgres van en un volumen; sobre overlayfs daban un «Interrupted system call» esporádico en Kiri.**
+  Sólo pruebas; rama `fix/kiri-postgres-eintr-729`, tarjeta https://trello.com/c/peuClLXM.
 - 2026-12-24 — **Pruebas: `WithOnlyReadNoRatePerCurrencyTravelsEither` ya no falla cuando un GUID trae `35`; Proyectos pasó tres corridas completas seguidas en Kiri.**
   Sólo pruebas; commit `e34de433b`, tarjeta https://trello.com/c/kytZYrNL.
 - 2026-12-23 — **Proyectos: antes de facturar un cobro se ve todo lo que le falta y cómo quedaría la factura, sin escribir nada en Siigo ni en QEP.**

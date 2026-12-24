@@ -4,6 +4,7 @@ paths:
   - "tests/Modules/Invoicing/**"
   - "src/Bootstrapper/Invoicing*.cs"
   - "src/Bootstrapper/ProjectChargeInvoiceSource.cs"
+  - "src/Bootstrapper/ProjectChargeElectronicInvoices.cs"
   - "src/Bootstrapper/IntegrationsConnectionInvoiceUsage.cs"
   - "src/Bootstrapper/SiigoInvoicingGateway.cs"
   - "src/Bootstrapper/SiigoInvoicingProvider.cs"
@@ -68,9 +69,20 @@ proveedor concreto (cuerpo de la factura, retenciones, redondeo, cliente, ciudad
 - **La disponibilidad y la vista previa de un cobro pasan por `ProjectChargeInvoiceReader`,** el único camino: junta **toda** la lista (no se detiene en
   el primer problema ni lanza 422) y compara la factura armada con el total del cobro **sin tolerancia** (`totals_mismatch`). Un cobro que no está
   `Confirmed` da un solo código. Consultar no escribe ni en el proveedor ni en QEP: `PrepareProjectChargeAsync` arma en modo `ReadOnly`.
+- **El cobro se lee una sola vez y esa instantánea (`InvoicingProjectCharge`) viaja hasta el proveedor** (tarjeta 731): el adaptador del proveedor no
+  vuelve a leer el cobro, así que una anulación en medio no deja la factura mezclada. Quien emite después de leer (la 677) usa la sobrecarga
+  `ReadAsync(tenantId, charge, ct)` con la instantánea que ya tiene. Un dato nuevo del cobro que el proveedor necesite entra en la instantánea.
 - **`invoicing` y `projects` exigen `orders`** (`TenantModuleKeys`), así que una empresa con Proyectos puede prender `invoicing`; la dependencia no se
   toca. Las rutas de la factura de un cobro son de Invoicing aunque cuelguen de `/projects`, con la política
   `InvoicingPolicies.ProjectChargeInvoice`, que exige los dos permisos.
+- **Todo lo que escribe sobre la factura de un cobro toma el candado del cobro** (tarjeta 677, `ProjectChargeInvoiceLock`, clave
+  `invoicing.project-charge:{tenant}:{charge}`): emitir, sellar, resolver y anular aquí (`LockProjectChargeAsync`), y en Proyectos anular el cobro
+  y escribirle la factura a mano. Orden sin ciclo: **cobro → asignación compartida**. La marca del cobro (otro `DbContext`) va después del commit y
+  sin candado: nunca se sostienen los dos a la vez.
+- **`InvoiceSender` es el único camino del envío** (petición ajustada por redondeo y registro del resultado), el de pedidos y el de cobros;
+  `InvoiceTaxSubmission` e `InvoiceAnnulmentCheck` son los del sellado y la anulación. Una factura nueva no copia ese recorrido.
+- **El cobro se marca y se suelta por el puerto `IInvoicingProjectCharges`** (el agregado de Proyectos, no SQL). Si falla, la factura queda
+  guardada, la respuesta lo dice (`orderMarkFailed` u `orderUnmarkFailed`) y repetir la acción reintenta sólo eso.
 
 ## Llamadas fallidas
 
@@ -128,8 +140,8 @@ proveedor concreto (cuerpo de la factura, retenciones, redondeo, cliente, ciudad
   `IntegrationsConnectionInvoiceUsage` en Bootstrapper, spec 2026-12-15 cambiar de proveedor). Antes de decidir toma, **exclusivo**,
   el candado de la asignación de la empresa que factura con la conexión, así que ve la factura de una emisión en curso; si la conexión
   cambió de empresa mientras esperaba es 412 `concurrency.conflict`, sin perseguir el otro candado. La lista de vigentes (todo menos
-  `Rejected`, `Failed` y `Annulled`) está ahora en **cinco** lugares: `Invoice.IsLive`, `InvoicingOpenInvoiceCheck`, los dos índices
-  (del pedido y del cobro) y este adaptador. No depende del módulo prendido. La eliminación de la empresa no pasa por esta guarda: el purgador de Integrations
+  `Rejected`, `Failed` y `Annulled`) está ahora en **seis** lugares: `Invoice.IsLive`, `InvoicingOpenInvoiceCheck`, los dos índices
+  (del pedido y del cobro), este adaptador y `InvoiceRepository.ListLiveProjectChargeIdsAsync`. No depende del módulo prendido. La eliminación de la empresa no pasa por esta guarda: el purgador de Integrations
   borra las conexiones directo (`TheIntegrationsPurgeDeletesConnectionsThatHaveInvoices`).
   **Una conexión sin empresa** toma, **exclusivo**, `IntegrationConnectionReferenceLock` (el compartido lo toma `InvoicingUnitOfWork` al
   asignarla) y relee la empresa: si una asignación confirmó mientras esperaba, 412. **Orden sin ciclo:** quien asigna toma asignación →

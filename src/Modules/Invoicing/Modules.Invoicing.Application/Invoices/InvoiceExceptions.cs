@@ -32,6 +32,19 @@ public sealed class InvoiceNotReadyException(IReadOnlyList<InvoiceMissing> missi
     };
 }
 
+/// <summary>422: un Cobro de proyecto que no se puede facturar todavía. El código es el primero de <paramref name="missing"/>, que viene de
+/// Proyectos como dato (Facturación electrónica no escribe sus códigos), y <c>details.missing</c> trae la lista entera.</summary>
+public sealed class ProjectChargeNotInvoiceableException(IReadOnlyList<InvoiceMissing> missing)
+    : DomainException(missing[0].Code, "The project charge cannot be invoiced yet."), IHasProblemExtensions
+{
+    public IReadOnlyList<InvoiceMissing> Missing { get; } = missing;
+
+    public IReadOnlyDictionary<string, object?> ProblemExtensions { get; } = new Dictionary<string, object?>(StringComparer.Ordinal)
+    {
+        ["details"] = new { missing = missing.Select(value => new InvoiceMissingDto(value.Code, value.Reference, value.Label)).ToArray() },
+    };
+}
+
 /// <summary>422 <c>invoicing.invoice.totals_mismatch</c> antes de crear: los ítems no cuadran con el pedido; <c>details</c> trae los dos
 /// valores.</summary>
 public sealed class InvoiceTotalsMismatchException(decimal qepTotal, decimal computedTotal)

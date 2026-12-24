@@ -76,7 +76,7 @@ internal static class SiigoRegistration
         // La parte facturada es la misma para un pedido y para un cobro de proyecto (tarjeta 676).
         services.AddScoped<SiigoBilledPartyReader>();
         services.AddScoped<ProjectChargeInvoiceSource>();
-        services.AddScoped<ISiigoProjectChargeSource, SiigoProjectChargeSource>();
+        services.AddScoped<SiigoProjectChargeInput>();
         // Spec 2026-11-26: anotar en la bandeja del operador la ciudad del exterior sin vincular. Escribe; sólo la vista previa y la
         // emisión lo reciben (la disponibilidad no).
         services.AddScoped<ISiigoForeignCityInbox, SiigoForeignCityInbox>();

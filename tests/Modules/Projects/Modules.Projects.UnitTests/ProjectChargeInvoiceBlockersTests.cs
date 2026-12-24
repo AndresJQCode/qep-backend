@@ -59,6 +59,32 @@ public sealed class ProjectChargeInvoiceBlockersTests
         Assert.Empty(charge.InvoiceBlockers(InvoiceGates.Of(purchaseOrder: true, inForce: Order)));
     }
 
+    [Fact]
+    public void ALiveElectronicInvoiceIsToldFirst()
+    {
+        var charge = Confirmed();
+        var gate = InvoiceGates.Of(preInvoice: true) with { LiveElectronicInvoices = new HashSet<Guid> { charge.Id } };
+
+        Assert.Equal(
+            ["projects.charge.invoice_electronic", "projects.charge.pre_invoice_not_accepted"], charge.InvoiceBlockers(gate));
+    }
+
+    [Fact]
+    public void ALiveElectronicInvoiceStopsVoidingAndTheManualInvoice()
+    {
+        var charge = Confirmed();
+        var gate = InvoiceGates.Of() with { LiveElectronicInvoices = new HashSet<Guid> { charge.Id } };
+
+        var voiding = Assert.Throws<ProjectsDomainException>(() => charge.Void("Error", gate, Now));
+        var writing = Assert.Throws<ProjectsDomainException>(() => charge.SetInvoice("FV-1", Today, gate, Now));
+
+        Assert.False(charge.CanVoid(gate));
+        Assert.Equal("projects.charge.invoice_electronic", voiding.Code);
+        Assert.Equal("projects.charge.invoice_electronic", writing.Code);
+        Assert.Equal(ProjectChargeStatus.Confirmed, charge.Status);
+        Assert.Equal(1, charge.Version);
+    }
+
     [Theory]
     [InlineData(ProjectChargeStatus.Draft, "projects.charge.not_confirmed")]
     [InlineData(ProjectChargeStatus.Voided, "projects.charge.not_confirmed")]
@@ -85,7 +111,7 @@ public sealed class ProjectChargeInvoiceBlockersTests
         var charge = Confirmed();
         if (status == ProjectChargeStatus.Voided)
         {
-            charge.Void("Error", Now);
+            charge.Void("Error", InvoiceGates.Of(), Now);
             return charge;
         }
 

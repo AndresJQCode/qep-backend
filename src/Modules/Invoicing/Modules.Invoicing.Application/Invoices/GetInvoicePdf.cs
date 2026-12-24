@@ -29,14 +29,6 @@ public sealed class GetInvoicePdfHandler(
 
         var row = await InvoiceSupport.FindWithPdfAsync(invoices, query.TenantId, query.OrderId, query.InvoiceId, cancellationToken);
         var content = await InvoiceSupport.LoadPdfAsync(providers, row, cancellationToken);
-        return new InvoicePdfDto(content.ToArray(), FileNameOf(row, query.FallbackName));
-    }
-
-    // El número es del proveedor (FV-1-123): se limpia lo que un nombre de archivo no admite, por si trae otra cosa.
-    private static string FileNameOf(Invoice row, string fallbackName)
-    {
-        var invalid = Path.GetInvalidFileNameChars();
-        var name = new string([.. (row.Number ?? string.Empty).Where(character => !invalid.Contains(character))]).Trim();
-        return $"{(name.Length > 0 ? name : fallbackName)}.pdf";
+        return new InvoicePdfDto(content.ToArray(), InvoiceSupport.PdfFileNameOf(row, query.FallbackName));
     }
 }

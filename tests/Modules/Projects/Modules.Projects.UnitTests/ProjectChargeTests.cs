@@ -19,6 +19,23 @@ public sealed class ProjectChargeTests
         ProjectCharge.Mark(
             TenantId, ProjectId, 1, ProjectChargeKind.Milestone, "Anticipo", "USD", AdvanceAmounts, AdvanceMilestone, Lina, Now);
 
+    // Tarjeta 731: el cobro se lleva la base de cada tasa gravada que trae el plan; uno que nace anulado no la lleva.
+    [Fact]
+    public void MarkingFreezesTheBaseOfEveryRate()
+    {
+        var charge = ProjectCharge.Mark(
+            TenantId, ProjectId, 1, ProjectChargeKind.Milestone, "Anticipo", "USD", AdvanceAmounts, AdvanceMilestone, Lina, Now,
+            [new ProjectTaxedBase(19, 2000000m), new ProjectTaxedBase(5, 1000000m)]);
+
+        Assert.Equal([new ProjectTaxedBase(19, 2000000m), new ProjectTaxedBase(5, 1000000m)], charge.TaxedBases);
+    }
+
+    [Fact]
+    public void AChargeBornVoidedKeepsNoBreakdown() =>
+        Assert.Null(
+            ProjectCharge.BornVoided(TenantId, ProjectId, 1, "Anticipo", "USD", AdvanceAmounts, AdvanceMilestone, Lina, "Error", Now)
+                .TaxedBases);
+
     [Fact]
     public void AMarkedChargeIsConfirmedWithTheFrozenAmounts()
     {
@@ -59,7 +76,7 @@ public sealed class ProjectChargeTests
         paid.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), InvoiceGates.Of(preInvoice: false), Later);
         paid.SetPayment(new DateOnly(2026, 12, 21), null, new DateOnly(2026, 12, 22), Later);
         var voided = Marked();
-        voided.Void("Cobro duplicado", Later);
+        voided.Void("Cobro duplicado", InvoiceGates.Of(), Later);
 
         Assert.Equal([true, true, false, false, false, false, false, false], Allowed(confirmed));
         Assert.Equal([false, false, true, true, true, false, false, false], Allowed(invoiced));
@@ -69,7 +86,7 @@ public sealed class ProjectChargeTests
 
     private static bool[] Allowed(ProjectCharge charge) =>
     [
-        charge.CanVoid,
+        charge.CanVoid(InvoiceGates.Of()),
         charge.CanInvoice(InvoiceGates.Of(preInvoice: false)),
         charge.CanEditInvoice,
         charge.CanRemoveInvoice,
@@ -101,7 +118,7 @@ public sealed class ProjectChargeTests
     {
         var charge = Marked();
 
-        charge.Void("  Cobro duplicado  ", Later);
+        charge.Void("  Cobro duplicado  ", InvoiceGates.Of(), Later);
 
         Assert.Equal(ProjectChargeStatus.Voided, charge.Status);
         Assert.Equal("Cobro duplicado", charge.VoidReason);
@@ -115,9 +132,9 @@ public sealed class ProjectChargeTests
     public void VoidingTwiceIsAlreadyVoided()
     {
         var charge = Marked();
-        charge.Void("Cobro duplicado", Later);
+        charge.Void("Cobro duplicado", InvoiceGates.Of(), Later);
 
-        var error = Assert.Throws<ProjectsDomainException>(() => charge.Void("Otro motivo", Later.AddHours(1)));
+        var error = Assert.Throws<ProjectsDomainException>(() => charge.Void("Otro motivo", InvoiceGates.Of(), Later.AddHours(1)));
 
         Assert.Equal("projects.charge.already_voided", error.Code);
         Assert.Equal("Cobro duplicado", charge.VoidReason);
@@ -153,7 +170,7 @@ public sealed class ProjectChargeTests
     {
         var charge = Draft();
 
-        var error = Assert.Throws<ProjectsDomainException>(() => charge.Void("No va", Later));
+        var error = Assert.Throws<ProjectsDomainException>(() => charge.Void("No va", InvoiceGates.Of(), Later));
 
         Assert.Equal("projects.charge.not_confirmed", error.Code);
         Assert.Equal(ProjectChargeStatus.Draft, charge.Status);

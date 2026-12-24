@@ -669,7 +669,8 @@ public sealed class IssueInvoiceHandlerTests
                 Audit,
                 Clock,
                 new IssueInvoiceValidator(),
-                new InvoiceDtoReader([Provider], new InvoicingStoredCodes([])));
+                new InvoiceDtoReader([Provider], new InvoicingStoredCodes([])),
+                NullLogger<IssueInvoiceHandler>.Instance);
         }
 
         public SendingProvider Provider { get; }
@@ -811,6 +812,9 @@ public sealed class IssueInvoiceHandlerTests
 
         public Task<IInvoicingTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
             Task.FromResult<IInvoicingTransaction>(new Transaction());
+
+        public Task LockProjectChargeAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
 
         public Task LockOrderAsync(Guid orderId, CancellationToken cancellationToken) => Task.CompletedTask;
 

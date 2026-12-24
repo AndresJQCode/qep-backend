@@ -3,6 +3,7 @@ using System.Text.Json;
 using BuildingBlocks.Domain.Catalog;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Projects.Application;
+using ProjectTaxedBase = Modules.Projects.Domain.ProjectTaxedBase;
 using Modules.Quotations.Domain;
 using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
 using static Modules.Projects.IntegrationTests.ProjectsQuotationSeed;
@@ -142,6 +143,7 @@ public sealed class ProjectBillingApiTests
         Assert.Equal(0m, totals.GetProperty("charged").GetDecimal());
         Assert.Equal(0m, totals.GetProperty("paid").GetDecimal());
         Assert.Equal(12500000m, totals.GetProperty("pending").GetDecimal());
+        Assert.Equal(0, totals.GetProperty("otherCurrencies").GetArrayLength());
         // Con todo pendiente, la raíz ofrece marcar o anular un hito y marcar el soporte (tarjeta 633).
         Assert.Equal(
             ["ChargeMilestone", "VoidMilestone", "ChargeSupport", "EditBillingSettings"],
@@ -151,6 +153,25 @@ public sealed class ProjectBillingApiTests
         var text = await BodyAsync(response);
         Assert.DoesNotContain("Hito trampa", text, StringComparison.Ordinal);
         Assert.DoesNotContain(TrapMilestoneAmount.ToString(System.Globalization.CultureInfo.InvariantCulture), text, StringComparison.Ordinal);
+    }
+
+    // Tarjeta 731: lo que se congeló al aprobar llega al cobro. No viaja en ningún DTO: se lee de donde lo leerá la factura.
+    [Fact]
+    public async Task TheApprovedBreakdownReachesTheCharge()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, ProjectBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        using var biller = ProjectChargesApiTests.CreateBiller(factory, setup);
+
+        var charged = await ProjectChargesApiTests.ChargeAsync(biller, projectId, DiscoveryDeliveryMilestone);
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var stored = await scope.ServiceProvider.GetRequiredService<IProjectChargeRepository>().FindAsync(
+            Guid.Parse(TenantId), projectId, charged.GetProperty("id").GetGuid(), TestContext.Current.CancellationToken);
+        Assert.Equal([new ProjectTaxedBase(19, 5000000m)], stored!.TaxedBases);
     }
 
     private static IEnumerable<decimal> Decimals(IEnumerable<JsonElement> items, string property) =>

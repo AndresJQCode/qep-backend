@@ -203,7 +203,7 @@ public sealed class ProjectPreInvoiceSendingTests
 
         var chargeVoided = Generated();
         chargeVoided.SendPreInvoice(SendA, Now);
-        chargeVoided.Void("Cambió el alcance", Later);
+        chargeVoided.Void("Cambió el alcance", InvoiceGates.Of(), Later);
         Assert.Equal(ProjectPreInvoiceStatus.Voided, PreInvoice(chargeVoided).Status);
         Assert.False(chargeVoided.IsPreInvoiceLinkOpen(SendA));
     }

@@ -6,7 +6,7 @@ paths:
   - "src/Bootstrapper/SiigoInvoicingGateway.cs"
   - "src/Bootstrapper/SiigoOrderSource.cs"
   - "src/Bootstrapper/SiigoBilledPartyReader.cs"
-  - "src/Bootstrapper/SiigoProjectChargeSource.cs"
+  - "src/Bootstrapper/SiigoProjectChargeInput.cs"
   - "src/Bootstrapper/SiigoGeographyLookup.cs"
   - "src/Bootstrapper/SiigoForeignCityInbox.cs"
 ---
@@ -143,7 +143,8 @@ cuerpo de la factura, sus errores y su API. Las rutas viejas de Siigo responden 
 
 - **`SiigoPreparationMode.ReadOnly` es el de la factura de un cobro de proyecto (tarjeta 676):** no busca ni crea el cliente, no llama a Siigo y,
   a diferencia de `Preview`, **tampoco anota la ciudad del exterior** (la bandeja sólo conoce pedidos). Límite: a un cliente del exterior sin ciudad
-  vinculada le sale `customer_city_unlinked` y el operador no se entera solo; la 677 decide.
+  vinculada le sale `customer_city_unlinked` y el operador no se entera solo.
+  **`IssueProjectCharge` es el de emitirla (tarjeta 677):** busca o crea el cliente como `Issue`, y tampoco anota la ciudad.
 
 - **Ciudades del exterior: resolver es lectura, anotar es escritura, y sólo la vista previa y la emisión escriben** (spec 2026-11-26).
   `SiigoBilledPartyReader` (lo usan los pedidos y los cobros de proyecto) resuelve con `ISiigoGeographyLookup.FindForeignCodesAsync` (sólo lee) y deja el país de Siigo (`Us`), el

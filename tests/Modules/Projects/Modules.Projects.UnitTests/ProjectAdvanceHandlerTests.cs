@@ -58,10 +58,10 @@ public sealed class ProjectAdvanceHandlerTests
             advanceRequired,
             [
                 new ProjectsBillingMilestone(
-                    AdvanceId, "Anticipo", ProjectMilestoneTrigger.Approval, null, null, 40m, new ProjectsBillingAmounts(4000000m, 3000000m, 1000000m, 570000m)),
+                    AdvanceId, "Anticipo", ProjectMilestoneTrigger.Approval, null, null, 40m, new ProjectsBillingAmounts(4000000m, 3000000m, 1000000m, 570000m, null)),
                 new ProjectsBillingMilestone(
                     DeliveryId, "Entrega de Descubrimiento", ProjectMilestoneTrigger.PhaseDelivery, null, null, null,
-                    new ProjectsBillingAmounts(5000000m, 5000000m, 0m, 950000m)),
+                    new ProjectsBillingAmounts(5000000m, 5000000m, 0m, 950000m, null)),
             ],
             null,
             [], null, null);
@@ -157,7 +157,7 @@ public sealed class ProjectAdvanceHandlerTests
     {
         SeedPlan();
         var project = ProjectFromQuotation();
-        MarkAdvance(project).Void("Se marcó por error", Now);
+        MarkAdvance(project).Void("Se marcó por error", InvoiceGates.Of(), Now);
 
         var exception = await Assert.ThrowsAsync<ProjectsDomainException>(() => MoveToInProgressAsync(project, project.Stories[0]));
 
@@ -346,7 +346,7 @@ public sealed class ProjectAdvanceHandlerTests
     }
 
     private static ProjectsBillingMilestone Approval(Guid id, decimal? percent, decimal amount) =>
-        new(id, "Anticipo", ProjectMilestoneTrigger.Approval, null, null, percent, new ProjectsBillingAmounts(amount, amount, 0m, 0m));
+        new(id, "Anticipo", ProjectMilestoneTrigger.Approval, null, null, percent, new ProjectsBillingAmounts(amount, amount, 0m, 0m, null));
 
     private void SeedMilestones(params ProjectsBillingMilestone[] milestones) =>
         _plans.Plans[QuotationId] = new ProjectsBillingPlan(ProjectBillingMode.Fixed, "USD", true, milestones, null, [], null, null);

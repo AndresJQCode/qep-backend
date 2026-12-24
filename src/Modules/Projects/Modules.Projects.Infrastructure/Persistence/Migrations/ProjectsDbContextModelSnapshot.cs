@@ -623,6 +623,10 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("taxable_base");
 
+                    b.Property<string>("TaxedBases")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("taxed_bases");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");

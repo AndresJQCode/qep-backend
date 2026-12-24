@@ -57,25 +57,16 @@ internal sealed class MessagingTemplateImageStore(
             _ => null,
         };
 
-    public async Task<TemplateImageFile> CompleteAsync(Guid tenantId, Guid fileId, CancellationToken cancellationToken)
-    {
-        var result = await uploads.CompleteAsync(tenantId, fileId, OwnerType, tenantId, cancellationToken);
-        switch (result.Outcome)
-        {
-            case SystemUploadOutcome.Available:
-                // Lo guardado, no lo declarado: el tipo y el tamaño que valen son los que Storage verificó. La creación del archivo viaja
-                // para que Messaging no tome uno que el barrido diario ya podría soltar (TemplateHeaderImagePolicy.MaxUploadAge).
-                return await uploads.FindAvailableAsync(tenantId, fileId, OwnerType, tenantId, cancellationToken) is { } info
-                    ? new TemplateImageFile(TemplateImageState.Available, info.MimeType, info.SizeBytes, info.CreatedAt)
-                    : new TemplateImageFile(TemplateImageState.NotFound, null, 0, default);
-            case SystemUploadOutcome.ObjectMissing:
-                return new TemplateImageFile(TemplateImageState.NotUploaded, null, 0, default);
-            case SystemUploadOutcome.Rejected:
-                return new TemplateImageFile(TemplateImageState.Rejected, null, 0, default);
-            default:
-                return new TemplateImageFile(TemplateImageState.NotFound, null, 0, default);
-        }
-    }
+    public async Task<TemplateImageFile> CompleteAsync(Guid tenantId, Guid fileId, CancellationToken cancellationToken) =>
+        // Lo guardado, no lo declarado: el tipo y el tamaño que valen son los que Storage verificó. La creación del archivo viaja
+        // para que Messaging no tome uno que el barrido diario ya podría soltar (TemplateHeaderImagePolicy.MaxUploadAge).
+        await uploads.CompleteWithFileAsync(
+            tenantId, fileId, OwnerType, tenantId,
+            info => new TemplateImageFile(TemplateImageState.Available, info.MimeType, info.SizeBytes, info.CreatedAt),
+            new TemplateImageFile(TemplateImageState.NotUploaded, null, 0, default),
+            new TemplateImageFile(TemplateImageState.Rejected, null, 0, default),
+            new TemplateImageFile(TemplateImageState.NotFound, null, 0, default),
+            cancellationToken);
 
     public async Task<byte[]> ReadAsync(Guid tenantId, Guid fileId, CancellationToken cancellationToken)
     {

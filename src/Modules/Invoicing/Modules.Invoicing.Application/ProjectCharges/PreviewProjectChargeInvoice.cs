@@ -30,7 +30,7 @@ public sealed class PreviewProjectChargeInvoiceHandler(
     }
 
     // Los montos de la factura son los del cobro; las líneas, las retenciones y los pagos, los que armó el proveedor.
-    private static ProjectChargeInvoiceDraftDto DraftOf(InvoicingProjectChargeRef charge, PreparedInvoice draft)
+    private static ProjectChargeInvoiceDraftDto DraftOf(InvoicingProjectCharge charge, PreparedInvoice draft)
     {
         var withheld = draft.Detail.Withholdings.Sum(value => value.Amount);
         return new ProjectChargeInvoiceDraftDto(

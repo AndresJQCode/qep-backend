@@ -209,7 +209,7 @@ internal static class PreInvoicePdfSamples
         string kind, string concept, decimal @base, decimal taxable, decimal exempt, decimal tax, decimal total,
         DateOnly? from = null, DateOnly? to = null) =>
         new(
-            Guid.CreateVersion7(), 3, kind, "Confirmed", concept, @base, taxable, exempt, tax, total, null, from, to,
+            Guid.CreateVersion7(), 3, kind, "Confirmed", concept, "COP", @base, taxable, exempt, tax, total, null, from, to,
             null, null, null, null, null, null, null, new DateTimeOffset(2026, 12, 20, 15, 0, 0, TimeSpan.Zero), null, [], 1);
 
     public static ProjectChargeDetailDto Detail(

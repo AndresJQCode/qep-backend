@@ -89,6 +89,18 @@ public interface IProjectsUnitOfWork
 
     /// <summary>Copia de <c>ISuppliersUnitOfWork.BeginTransactionAsync</c>: soltarla sin <c>CommitAsync</c> deshace todo.</summary>
     Task<IProjectsTransaction> BeginTransactionAsync(CancellationToken cancellationToken);
+
+    /// <summary>El candado del cobro que también toma Facturación electrónica al emitir (tarjeta 677), hasta el commit. Exige la transacción de
+    /// <see cref="BeginTransactionAsync"/>. Lo toman anular el cobro y escribirle la factura a mano, antes de leer el gate.</summary>
+    Task LockChargeInvoicingAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken);
+}
+
+/// <summary>Los cobros con una factura electrónica vigente (tarjeta 677): la que existe o puede existir en el proveedor. El adaptador vive en
+/// Bootstrapper (Projects no referencia Invoicing).</summary>
+public interface IProjectChargeElectronicInvoices
+{
+    /// <summary>De esos cobros, los que tienen una; con Facturación electrónica apagada, ninguno.</summary>
+    Task<IReadOnlySet<Guid>> ListLiveAsync(Guid tenantId, IReadOnlyCollection<Guid> chargeIds, CancellationToken cancellationToken);
 }
 
 public interface IProjectsTransaction : IAsyncDisposable
@@ -365,9 +377,11 @@ public interface IProjectsCustomerLookup
 
 /// <summary>
 /// Los montos congelados de un hito o del soporte, tal como la aprobación de la cotización los guardó (spec 2026-12-22, tarjeta 631): la
-/// base antes de IVA, partida en gravada y exenta, y el IVA. Proyectos no calcula nada de esto: lo lee.
+/// base antes de IVA, partida en gravada y exenta, y el IVA. Proyectos no calcula nada de esto: lo lee. <paramref name="TaxedBases"/> es la base de
+/// cada tasa gravada (tarjeta 731); <c>null</c> en el soporte, en un hito agregado y en una aprobación anterior.
 /// </summary>
-public sealed record ProjectsBillingAmounts(decimal Base, decimal TaxableBase, decimal ExemptBase, decimal TaxAmount);
+public sealed record ProjectsBillingAmounts(
+    decimal Base, decimal TaxableBase, decimal ExemptBase, decimal TaxAmount, IReadOnlyList<ProjectTaxedBase>? TaxedBases);
 
 /// <summary>Un hito del plan de pagos congelado. <c>Trigger</c> es el disparador, ya traducido al enum de Proyectos (<see cref="ProjectMilestoneTrigger"/>):
 /// el adaptador lo traduce por nombre y el JSON lleva el nombre de este enum. <c>Percent</c> es el porcentaje acordado si el hito se acordó en

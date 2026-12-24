@@ -63,6 +63,17 @@ internal static class InvoicingRegistration
         services.AddScoped<IQueryHandler<ListInvoicingCallFailuresQuery, InvoicingCallFailurePageDto>, ListInvoicingCallFailuresHandler>();
         services.AddScoped<IQueryHandler<GetInvoicingCallFailureQuery, InvoicingCallFailureDetailDto>, GetInvoicingCallFailureHandler>();
 
+        // La factura de un cobro de proyecto.
+        services.AddScoped<ProjectChargeInvoiceView>();
+        services.AddScoped<ICommandHandler<IssueProjectChargeInvoiceCommand, InvoiceDto>, IssueProjectChargeInvoiceHandler>();
+        services.AddScoped<IValidator<ResolveProjectChargeInvoiceCommand>, ResolveProjectChargeInvoiceValidator>();
+        services.AddScoped<ICommandHandler<StampProjectChargeInvoiceCommand, InvoiceDto>, StampProjectChargeInvoiceHandler>();
+        services.AddScoped<ICommandHandler<ResolveProjectChargeInvoiceCommand, InvoiceDto>, ResolveProjectChargeInvoiceHandler>();
+        services.AddScoped<
+            ICommandHandler<ConfirmProjectChargeInvoiceAnnulmentCommand, InvoiceDto>, ConfirmProjectChargeInvoiceAnnulmentHandler>();
+        services.AddScoped<IQueryHandler<GetProjectChargeInvoicePdfQuery, InvoicePdfDto>, GetProjectChargeInvoicePdfHandler>();
+        services.AddScoped<IQueryHandler<GetProjectChargeInvoiceQuery, ProjectChargeInvoiceStateDto>, GetProjectChargeInvoiceHandler>();
+
         services.AddScoped<InvoicingAccess>();
         return services;
     }

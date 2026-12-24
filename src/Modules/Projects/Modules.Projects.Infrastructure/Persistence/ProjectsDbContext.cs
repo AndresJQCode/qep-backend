@@ -546,7 +546,6 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         charge.Property(value => value.UpdatedAt).HasColumnName("updated_at");
         charge.Ignore(value => value.Total);
         charge.Ignore(value => value.IsOpenDraft);
-        charge.Ignore(value => value.CanVoid);
         charge.Ignore(value => value.CanEditInvoice);
         charge.Ignore(value => value.CanRemoveInvoice);
         charge.Ignore(value => value.CanMarkPaid);
@@ -596,6 +595,18 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
                     (left, right) => JsonSerializer.Serialize(left, json) == JsonSerializer.Serialize(right, json),
                     value => JsonSerializer.Serialize(value, json).GetHashCode(StringComparison.Ordinal),
                     value => value == null ? null : JsonSerializer.Deserialize<List<ChargeDraftPhase>>(JsonSerializer.Serialize(value, json), json)));
+        // Tarjeta 731: la base de cada tasa gravada del hito, nula en las filas de antes y en las que inserta un pod viejo sin nombrar la columna.
+        charge.Property(value => value.TaxedBases)
+            .HasColumnName("taxed_bases")
+            .HasColumnType("jsonb")
+            .HasConversion(
+                new ValueConverter<IReadOnlyList<ProjectTaxedBase>?, string?>(
+                    value => value == null ? null : JsonSerializer.Serialize(value, json),
+                    text => text == null ? null : JsonSerializer.Deserialize<List<ProjectTaxedBase>>(text, json)),
+                new ValueComparer<IReadOnlyList<ProjectTaxedBase>?>(
+                    (left, right) => JsonSerializer.Serialize(left, json) == JsonSerializer.Serialize(right, json),
+                    value => JsonSerializer.Serialize(value, json).GetHashCode(StringComparison.Ordinal),
+                    value => value == null ? null : JsonSerializer.Deserialize<List<ProjectTaxedBase>>(JsonSerializer.Serialize(value, json), json)));
         charge.HasOne<Project>().WithMany().HasForeignKey(value => value.ProjectId).OnDelete(DeleteBehavior.NoAction);
         // Las prefacturas son del agregado del cobro (tarjeta 658), como el equipo de los ajustes. CASCADE porque la fila no significa nada sin
         // su cobro y porque el purgador de un pod viejo no conoce la tabla y borra los cobros.

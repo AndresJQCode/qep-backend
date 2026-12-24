@@ -82,7 +82,7 @@ public sealed class ProjectAdvanceTests
         paid.SetInvoice("FV-1026", new DateOnly(2026, 12, 21), InvoiceGates.Of(preInvoice: false), Later);
         paid.SetPayment(new DateOnly(2026, 12, 21), null, new DateOnly(2026, 12, 22), Later);
         var voided = Discounting(700_000m, advance.Id);
-        voided.Void("Se marcó por error", Later);
+        voided.Void("Se marcó por error", InvoiceGates.Of(), Later);
 
         var all = Funds(null, advance, confirmed, invoiced, paid, voided)!;
         var without = Funds(confirmed.Id, advance, confirmed, invoiced, paid, voided)!;
@@ -107,7 +107,7 @@ public sealed class ProjectAdvanceTests
         var charge = Discounting(1_000_000m, advance.Id);
 
         Assert.True(ProjectAdvance.IsInUse(advance.Id, [advance, charge]));
-        charge.Void("Se marcó por error", Later);
+        charge.Void("Se marcó por error", InvoiceGates.Of(), Later);
         Assert.False(ProjectAdvance.IsInUse(advance.Id, [advance, charge]));
     }
 

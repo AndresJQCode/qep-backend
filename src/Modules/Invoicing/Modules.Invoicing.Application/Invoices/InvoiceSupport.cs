@@ -75,6 +75,16 @@ internal static class InvoiceSupport
     }
 
     // Los 422 de «no hay con qué facturar», los mismos al generar y en la vista previa.
+    /// <summary>La preparación que sirve para emitir; lo demás es el 422 o 409 de cada caso, el mismo para un pedido y para un Cobro.</summary>
+    public static InvoicePreparation.Ready ReadyOf(InvoicePreparation preparation) => preparation switch
+    {
+        InvoicePreparation.Ready built => built,
+        InvoicePreparation.NotReady notReady => throw new InvoiceNotReadyException(notReady.Missing),
+        InvoicePreparation.TotalsMismatch mismatch => throw new InvoiceTotalsMismatchException(mismatch.QepTotal, mismatch.ComputedTotal),
+        InvoicePreparation.Refused refused => throw RefusedBy(refused.Reason),
+        _ => throw new InvalidOperationException("Unknown preparation."),
+    };
+
     public static InvoicingDomainException NoCompany() =>
         new(InvoicingErrorCodes.InvoiceNoCompany, "The billing account of the order has no company.");
 
@@ -111,6 +121,15 @@ internal static class InvoiceSupport
     public static async Task<ReadOnlyMemory<byte>> LoadPdfAsync(
         IEnumerable<IInvoicingProvider> providers, Invoice row, CancellationToken cancellationToken) =>
         (await ProviderOf(providers, row.ProviderKey).GetPdfAsync(RefOf(row), cancellationToken)).Content;
+
+    /// <summary>El nombre con que se baja el PDF. El número es del proveedor (FV-1-123): se limpia lo que un nombre de archivo no admite, por si
+    /// trae otra cosa.</summary>
+    public static string PdfFileNameOf(Invoice row, string fallbackName)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var name = new string([.. (row.Number ?? string.Empty).Where(character => !invalid.Contains(character))]).Trim();
+        return $"{(name.Length > 0 ? name : fallbackName)}.pdf";
+    }
 
     public static InvoiceKind ParseKind(string? kind) =>
         string.IsNullOrWhiteSpace(kind) ? InvoiceKind.Order : Enum.Parse<InvoiceKind>(kind, ignoreCase: true);

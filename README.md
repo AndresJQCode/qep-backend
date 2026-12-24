@@ -6862,8 +6862,8 @@ anterior más el `Down` de `MoveInvoicesFromSiigo`, que devuelve las tablas a `s
 
 **Origen de una factura** (spec `docs/superpowers/specs/2026-12-22-invoicing-project-charge-source-675-design.md`). Una factura nace de
 un pedido (`order_id`) o de un Cobro de proyecto (`project_charge_id`, `kind` `ProjectCharge`), nunca de los dos ni de ninguno
-(`CK_invoices_source`), y un cobro tiene a lo sumo una factura vigente (`IX_invoices_tenant_project_charge`). Todavía ninguna ruta crea la
-de un cobro. Una factura de cobro abierta frena el cambio de Proveedor de facturación (en `openInvoices`, `orderId` y `orderNumber` van en
+(`CK_invoices_source`), y un cobro tiene a lo sumo una factura vigente (`IX_invoices_tenant_project_charge`). La de un cobro la crea
+[`…/electronic-invoice/issue`](#factura-electrónica-de-un-cobro-tarjeta-677). Una factura de cobro abierta frena el cambio de Proveedor de facturación (en `openInvoices`, `orderId` y `orderNumber` van en
 `null`) y su conexión no se borra.
 
 **Migración aditiva** (`AddProjectChargeToInvoices`): sin corte y sin tocar ninguna fila. La rebanada 21, que escribe la primera factura de
@@ -6871,7 +6871,7 @@ un cobro, se despliega cuando no quede ningún pod anterior a ésta (no sabe lee
 vuelve a una imagen anterior. El `Down` aborta si hay facturas de cobros.
 
 **Factura de un cobro de proyecto: disponibilidad y vista previa** (tarjeta 676, spec
-`docs/superpowers/specs/2026-12-23-project-charge-invoice-preview-676-design.md`). Todavía no se emite (677). Las dos rutas piden **los dos**
+`docs/superpowers/specs/2026-12-23-project-charge-invoice-preview-676-design.md`). Las dos rutas piden **los dos**
 permisos, `invoicing.invoice.issue` y `projects.billing.manage` (con uno solo, 403), revalidan empresa y módulos en el handler, funcionan con el
 proyecto pausado y **no crean nada**: ni en el Proveedor de facturación, ni en QEP (tampoco anotan una ciudad del exterior en la bandeja del
 operador).
@@ -6894,6 +6894,41 @@ projects.project.not_found` y `404 projects.charge.not_found`. Sin conexión asi
 withholdings: [{ name, type, percentage, amount }], withholdingAmount, netTotal, observations, payments: [{ proofId, providerPaymentTypeId, value,
 dueDate }] }`. `subtotal`, `taxAmount` y `total` son los del cobro (con el anticipo ya descontado), y las líneas cuadran **al centavo** con ellos:
 una línea por tipo de servicio, y si el IVA no sale exacto, las gravadas se parten de la mayor en adelante. Las retenciones salen aquí y no en la prefactura.
+
+#### Factura electrónica de un cobro (tarjeta 677)
+
+Spec `docs/superpowers/specs/2026-12-23-project-charge-electronic-invoice-677-design.md`. Mismos dos permisos que la vista previa,
+`invoicing.invoice.issue` y `projects.billing.manage`, sin permiso nuevo ni migración. Con uno solo, o para otra empresa, 403.
+
+| Método | Ruta (bajo `…/charges/{chargeId}/electronic-invoice`) | Qué hace |
+| ------ | ------ | -------- |
+| `GET`  | (sin más) | `200 { "invoice": InvoiceDto \| null }`: la vigente o la última |
+| `POST` | `/issue` | Sin cuerpo. Emite; con una factura viva la retoma (mismos bytes y clave si nadie la está mandando), no crea otra |
+| `POST` | `/stamp` | Sin cuerpo. Reintenta el envío a la DIAN |
+| `POST` | `/resolve` | `{ "outcome": "exists" \| "missing", "number" }`; `number` hasta 40 caracteres |
+| `POST` | `/annulment` | Sin cuerpo. Comprueba en el proveedor que esté anulada y suelta el cobro; no anula nada allá |
+| `GET`  | `/pdf` | `application/pdf`, pedido al proveedor |
+
+Todas menos `/pdf` responden `InvoiceDto` con `kind` `ProjectCharge`; los campos `order…` (`orderMarkFailed`, `orderUnmarkFailed`,
+`orderChanged`) hablan aquí del **cobro**. `/issue` responde `200` también si el proveedor rechazó o no contestó (`status`,
+`awaitingConfirmation`); no hay reintento solo. Al existir la factura el cobro queda `Invoiced` con origen electrónico y `issuedOn` del día
+en la zona de la empresa en que se creó; si esa marca falla, `orderMarkFailed: true` y repetir `/issue` la reintenta sola. La factura sale
+por el total de la vista previa, y el correo al cliente sigue el ajuste del proveedor.
+
+Errores, además de los 403 y 404 de la vista previa: `422` con el primer código de Proyectos que impide facturar
+(`projects.charge.purchase_order_required`, `.pre_invoice_not_accepted`, `.nothing_to_bill`, `.not_confirmed`…) y `details.missing` con la
+lista entera; `422 invoicing.invoice.no_company`, `.no_connection`, `.currency_unsupported`, `.not_ready` (con `details.missing`) y
+`.totals_mismatch`; `409 invoicing.connection_unavailable`; en `/stamp`, `503 invoicing.provider_unavailable`; en `/resolve`,
+`422 invoicing.invoice.resolve_too_early` o `validation.failed`; en `/annulment`, `422 projects.charge.paid` (primero se quita el pago),
+`422 invoicing.invoice.not_annulled`, `422 invoicing.invoice.annulment_unverifiable` (la factura no tiene id del proveedor) y
+`422 invoicing.invoice.annulment_unclear` (contestó algo que no se reconoce); en `/pdf`, `404 invoicing.invoice.not_found`.
+
+- **Una factura resuelta con `exists` no se puede anular desde QEP:** no tiene id del proveedor, así que no hay cómo comprobar allá
+  que está anulada y `/annulment` responde `annulment_unverifiable`. El cobro queda `Invoiced`.
+- **Anular el cobro, o escribirle la factura a mano, puede tardar:** hacen fila detrás del candado del cobro, que emitir, sellar y
+  comprobar la anulación sostienen mientras llaman a Siigo.
+- **Al desplegar:** mientras convivan pods de la versión anterior, uno de ellos anula el cobro o le escribe la factura a mano sin tomar
+  el candado y sin ver una emisión en curso. No emitas facturas de cobros hasta que el despliegue termine.
 
 **Rutas neutras de la factura del pedido (rebanada 3,** spec `docs/superpowers/specs/2026-12-15-electronic-invoices-routes-design.md`**).**
 Las mismas acciones de `…/siigo-invoice` y `…/siigo/invoice-batches` sin nombrar al Proveedor de facturación, con el permiso
@@ -7855,8 +7890,9 @@ Errores: `403 authorization.denied` (sin el permiso o con otro tenant en la ruta
 lo ejecutado»), `currency`, `cutDay` (1 a 28, el de la cotización; `null` significa último día del mes y es lo que tiene un proyecto en blanco; tarjeta 648), `nextCutOn` (`null` en `Fixed`; en `Executed` es el
 próximo corte desde hoy, en la zona de la empresa: hoy mismo si hoy es el día de corte; un día que el mes no tiene, como el 30 de febrero, cae en el último), `milestones[]` (`id`, `name`, `trigger`, `phaseId`, `date`, `percent`, `base`,
 `taxableBase`, `exemptBase`, `taxAmount`, `total`, `chargeId`), `support` (`null` sin soporte con precio), `charges[]` (todos los cobros, también
-los anulados, del más nuevo al más viejo; ver [Marcar y anular cobros](#marcar-y-anular-cobros-tarjeta-633)), `totals` (`agreed`, `charged`,
-`paid`, `pending`; `agreed` es `null` en `Executed`), `allowedActions[]` (lo que se puede hacer con lo que nadie ha tocado) y `version` (la de los
+los anulados, del más nuevo al más viejo; cada uno trae su `currency`, que puede no ser la del plan; ver [Marcar y anular cobros](#marcar-y-anular-cobros-tarjeta-633)), `totals` (`agreed`, `charged`,
+`paid`, `pending`, `otherCurrencies[] { currency, charged, paid }`; `agreed` es `null` en `Executed`; `charged` y `paid` son sólo de la moneda del plan, ver
+[Totales](#marcar-y-anular-cobros-tarjeta-633)), `allowedActions[]` (lo que se puede hacer con lo que nadie ha tocado) y `version` (la de los
 ajustes de cobro: 0 mientras el proyecto no tiene fila, y desde la tarjeta 645 sube cada vez que se guarda su equipo; ver
 [Equipo con rol y tarifa](#equipo-con-rol-y-tarifa-tarjeta-645)). Desde la tarjeta 655 trae además `advance` (ver
 [Descuento del anticipo](#descuento-del-anticipo-tarjeta-655)). `percent` es `null` en un hito acordado por monto, también el de una fase opcional aceptada.
@@ -8078,7 +8114,10 @@ la zona de la empresa**: se compara con `ITenantClock`, nunca con la fecha de la
 `projects.charge.not_confirmed` (facturar uno en borrador o anulado), `projects.charge.not_invoiced` (pagar, o quitar la factura, de uno sin factura,
 también el del anticipo), `projects.charge.paid` (tocar la factura de un cobro pagado: primero se quita el pago),
 `projects.charge.invoice_electronic` (corregir o quitar a mano una factura de la factura electrónica de QEP) y
-`projects.charge.advance_applied` (quitar el pago de un anticipo que un cobro vigente ya [descontó](#descuento-del-anticipo-tarjeta-655)). El estado
+`projects.charge.advance_applied` (quitar el pago de un anticipo que un cobro vigente ya [descontó](#descuento-del-anticipo-tarjeta-655)). Con una
+[factura electrónica](#factura-electrónica-de-un-cobro-tarjeta-677) viva (también una sin confirmar) el cobro no ofrece `Void` ni `Invoice`, y
+anularlo o escribirle la factura a mano es `422 projects.charge.invoice_electronic`; con el módulo `invoicing` apagado no bloquea. Un cobro pagado
+no suelta su factura electrónica. El estado
 se mira antes que la fecha y que el anticipo. Con la [prefactura](#prefactura-tarjeta-658) activa, facturar sin una aceptada es
 `422 projects.charge.pre_invoice_not_accepted`, que se mira al final; corregir una factura ya escrita no la pide. Desde la tarjeta 664, con
 `purchaseOrderRequired` también se exige una orden de compra del cliente vigente: `422 projects.charge.purchase_order_required`, después del de la
@@ -8096,11 +8135,13 @@ la versión del proyecto.
 **El cobro con factura y pago.** `invoice` es `{ number, issuedOn }` y `payment` es `{ paidOn, note }`, con los nombres del cuerpo que los escribe;
 `null` es «no aplica todavía». De dónde salió la factura (`invoice_source`: `Manual` o `Electronic`) no viaja: la pantalla decide con
 `allowedActions`, que separa corregir de marcar. `Confirmed`: `Void`, `Invoice`. `Invoiced` a mano: `EditInvoice`, `RemoveInvoice`, `MarkPaid`
-(electrónica: sólo `MarkPaid`). Con la prefactura activa, `Confirmed` no ofrece `Invoice` hasta que se acepte. `Paid`: `EditPayment`, `RemovePayment`. `Voided` y `Draft` no cambian. Esta rebanada sólo escribe `Manual`;
-`Electronic` se declara para que la rebanada de la factura electrónica no tenga que migrar el enum.
+(electrónica: sólo `MarkPaid`). Con la prefactura activa, `Confirmed` no ofrece `Invoice` hasta que se acepte. `Paid`: `EditPayment`, `RemovePayment`. `Voided` y `Draft` no cambian. `Manual` se escribe aquí y `Electronic` al emitir la
+[factura electrónica](#factura-electrónica-de-un-cobro-tarjeta-677).
 
 **Totales.** La regla es la de la 633: `totals.paid` suma la base de los `Paid` y `totals.charged`, la de `Confirmed`, `Invoiced` y `Paid`; facturar no
-mueve ningún total y pagar mueve sólo `paid`. No hay un total «facturado sin pagar», que el contrato no trae.
+mueve ningún total y pagar mueve sólo `paid`. No hay un total «facturado sin pagar», que el contrato no trae. Desde la tarjeta 731 `charged` y
+`paid` son sólo de la moneda del plan (`currency`); lo de cualquier otra (una empresa que cambió de moneda) va aparte en `totals.otherCurrencies`,
+`{ currency, charged, paid }` por código de moneda, sin convertir. La lista viaja siempre y lo normal es que esté vacía.
 
 **Auditoría** (`IProjectsAuditPublisher`, recurso `charge`, en el mismo `SaveChanges`): `projects.charge.invoice_set`,
 `projects.charge.invoice_removed`, `projects.charge.payment_set` y `projects.charge.payment_removed`. Sólo nombres de campos: nunca el número, las

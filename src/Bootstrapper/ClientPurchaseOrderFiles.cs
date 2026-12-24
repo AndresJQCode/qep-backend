@@ -51,24 +51,15 @@ internal sealed class ClientPurchaseOrderFiles(IStorageSystemUploads uploads) : 
     }
 
     public async Task<ClientPurchaseOrderFile> CompleteAsync(
-        Guid tenantId, Guid projectId, Guid fileId, CancellationToken cancellationToken)
-    {
-        var result = await uploads.CompleteAsync(tenantId, fileId, OwnerType, projectId, cancellationToken);
-        switch (result.Outcome)
-        {
-            case SystemUploadOutcome.Available:
-                // Lo guardado, no lo declarado: el nombre que vale es el que Storage verificó.
-                return await uploads.FindAvailableAsync(tenantId, fileId, OwnerType, projectId, cancellationToken) is { } info
-                    ? new ClientPurchaseOrderFile(ClientPurchaseOrderFileState.Available, info.Name, info.CreatedAt)
-                    : new ClientPurchaseOrderFile(ClientPurchaseOrderFileState.NotFound, null, null);
-            case SystemUploadOutcome.ObjectMissing:
-                return new ClientPurchaseOrderFile(ClientPurchaseOrderFileState.NotUploaded, null, null);
-            case SystemUploadOutcome.Rejected:
-                return new ClientPurchaseOrderFile(ClientPurchaseOrderFileState.Rejected, null, null);
-            default:
-                return new ClientPurchaseOrderFile(ClientPurchaseOrderFileState.NotFound, null, null);
-        }
-    }
+        Guid tenantId, Guid projectId, Guid fileId, CancellationToken cancellationToken) =>
+        // Lo guardado, no lo declarado: el nombre que vale es el que Storage verificó.
+        await uploads.CompleteWithFileAsync(
+            tenantId, fileId, OwnerType, projectId,
+            info => new ClientPurchaseOrderFile(ClientPurchaseOrderFileState.Available, info.Name, info.CreatedAt),
+            new ClientPurchaseOrderFile(ClientPurchaseOrderFileState.NotUploaded, null, null),
+            new ClientPurchaseOrderFile(ClientPurchaseOrderFileState.Rejected, null, null),
+            new ClientPurchaseOrderFile(ClientPurchaseOrderFileState.NotFound, null, null),
+            cancellationToken);
 
     // Se comprueba primero que es un archivo disponible de ese proyecto: la URL firmada de Storage sólo exige un dueño de sistema.
     public async Task<Uri?> CreateDownloadUrlAsync(
