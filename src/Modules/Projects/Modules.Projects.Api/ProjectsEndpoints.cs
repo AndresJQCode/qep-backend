@@ -92,7 +92,6 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
-        // Spec 2026-12-22 (tarjeta 631): el plan de cobro. Es dinero, así que lleva su propio permiso y no projects.read ni projects.manage.
         // La rentabilidad (tarjeta 673): dinero y costos, así que pide el permiso de cobros.
         group.MapGet("/{id:guid}/profitability", GetProfitabilityAsync)
             .RequireAuthorization(ProjectsPermissions.BillingManage)
@@ -100,6 +99,7 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        // Spec 2026-12-22 (tarjeta 631): el plan de cobro. Es dinero, así que lleva su propio permiso y no projects.read ni projects.manage.
         group.MapGet("/{id:guid}/billing", GetBillingAsync)
             .RequireAuthorization(ProjectsPermissions.BillingManage)
             .Produces<ProjectBillingDto>()
