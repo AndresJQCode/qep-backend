@@ -20,10 +20,6 @@ public sealed class ProjectPreInvoiceGenerator(
     // Los nombres de los campos, nunca sus valores: la cuenta no viaja a la auditoría.
     private static readonly string[] GeneratedFields = ["number", "status", "billingAccount"];
 
-    /// <summary>La opción viva: apagada en un proyecto sin ajustes.</summary>
-    internal async Task<bool> IsRequiredAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
-        (await settings.FindAsync(tenantId, projectId, cancellationToken))?.PreInvoiceEnabled ?? false;
-
     /// <summary>La prefactura, con su auditoría, de un cobro que una persona acaba de dejar listo. Con la opción apagada no pide número ni hace
     /// nada.</summary>
     internal async Task GenerateIfRequiredAsync(
@@ -82,7 +78,8 @@ public sealed class ProjectPreInvoiceGenerator(
     {
         ArgumentNullException.ThrowIfNull(charge);
         var stored = await settings.FindAsync(tenantId, charge.ProjectId, cancellationToken);
-        return stored is { PreInvoiceEnabled: true }
+        // El cobro decide si la pide: la opción de los ajustes, o ser de lo fuera del alcance (tarjeta 668).
+        return charge.RequiresPreInvoice(stored?.PreInvoiceEnabled ?? false)
             ? await GenerateAsync(tenantId, quoted, issuer, stored, charge, now, cancellationToken)
             : null;
     }
@@ -138,10 +135,18 @@ public sealed class RespondProjectPreInvoiceValidator : AbstractValidator<Respon
             .NotEmpty()
             .When(request => request.Answer == nameof(ProjectPreInvoiceAnswer.ChangesRequested), ApplyConditionTo.CurrentValidator)
             .WithMessage("Escribe qué hay que cambiar.")
-            .Must(comment => comment is null || comment.Trim().Length <= ProjectPreInvoice.CommentMaxLength)
+            .MustFitThePreInvoiceComment();
+    }
+}
+
+/// <summary>La regla del comentario de una respuesta (tope medido recortado y sin carácter nulo), compartida entre la respuesta a mano y la
+/// de la página pública (tarjeta 662).</summary>
+internal static class ProjectPreInvoiceCommentRules
+{
+    public static IRuleBuilderOptions<T, string?> MustFitThePreInvoiceComment<T>(this IRuleBuilder<T, string?> rule) =>
+        rule.Must(comment => comment is null || comment.Trim().Length <= ProjectPreInvoice.CommentMaxLength)
             .WithMessage($"El comentario admite hasta {ProjectPreInvoice.CommentMaxLength} caracteres.")
             .WithoutNullCharacter("El comentario tiene un carácter no permitido.");
-    }
 }
 
 /// <summary>

@@ -5,6 +5,8 @@ paths:
   - "src/Bootstrapper/SiigoInvoicingProvider.cs"
   - "src/Bootstrapper/SiigoInvoicingGateway.cs"
   - "src/Bootstrapper/SiigoOrderSource.cs"
+  - "src/Bootstrapper/SiigoBilledPartyReader.cs"
+  - "src/Bootstrapper/SiigoProjectChargeSource.cs"
   - "src/Bootstrapper/SiigoGeographyLookup.cs"
   - "src/Bootstrapper/SiigoForeignCityInbox.cs"
 ---
@@ -107,7 +109,7 @@ cuerpo de la factura, sus errores y su API. Las rutas viejas de Siigo responden 
   hay y **sin retenciones** (no tiene base). No suma al `computedOrderTotal`: el total sin IVA del regalo es 0 y los pagos no cambian. Un regalo
   de una variante o un IVA sin vincular sale como faltante igual que una línea pagada. **No está probado contra una factura real de Siigo:**
   verifícalo con `send_to_dian` apagado antes de confiar en `tax_base` y `taxpayer`.
-- **El teléfono del cliente nuevo se parte en `SiigoOrderSource`** (Bootstrapper; spec 2026-11-25) con `IPhoneNumberSplitter` de
+- **El teléfono del cliente nuevo se parte en `SiigoBilledPartyReader`** (Bootstrapper; spec 2026-11-25) con `IPhoneNumberSplitter` de
   Customers, porque Siigo no lo referencia: región `CO` por defecto (país de la parte vacío o `CO`) y, si no, el país de la parte. Lo que no
   se puede partir viaja crudo y `SiigoCustomerMapper` deja sólo dígitos: si el número queda vacío o pasa de 10, **omite `phones`** y el
   cliente se crea igual; sin indicativo utilizable el objeto no lleva la propiedad `indicative`. **No está probado contra Siigo real.**
@@ -139,8 +141,12 @@ cuerpo de la factura, sus errores y su API. Las rutas viejas de Siigo responden 
   desde el primer evento (`increase()` toma la primera muestra como base) entra en la lista fija de `SiigoMetrics`. El log del cliente HTTP
   sigue apagado: contar no agrega líneas de log (`SiigoNoLeakTests`).
 
+- **`SiigoPreparationMode.ReadOnly` es el de la factura de un cobro de proyecto (tarjeta 676):** no busca ni crea el cliente, no llama a Siigo y,
+  a diferencia de `Preview`, **tampoco anota la ciudad del exterior** (la bandeja sólo conoce pedidos). Límite: a un cliente del exterior sin ciudad
+  vinculada le sale `customer_city_unlinked` y el operador no se entera solo; la 677 decide.
+
 - **Ciudades del exterior: resolver es lectura, anotar es escritura, y sólo la vista previa y la emisión escriben** (spec 2026-11-26).
-  `SiigoOrderSource` resuelve con `ISiigoGeographyLookup.FindForeignCodesAsync` (sólo lee) y deja el país de Siigo (`Us`), el
+  `SiigoBilledPartyReader` (lo usan los pedidos y los cobros de proyecto) resuelve con `ISiigoGeographyLookup.FindForeignCodesAsync` (sólo lee) y deja el país de Siigo (`Us`), el
   departamento y la ciudad, o un `SiigoUnlinkedCity` con el faltante `customer_city_unlinked` (sin `reference` ni `label`: el texto es
   del cliente y no se imprime). Anotar en la bandeja del operador es `ISiigoForeignCityInbox`, en otra clase, y lo llaman **sólo**
   `SiigoInvoicingOperations` al preparar, para emitir o para la vista previa (a través de `SiigoForeignCityAnnotation`). Por eso

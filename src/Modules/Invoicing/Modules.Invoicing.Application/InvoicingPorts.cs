@@ -84,6 +84,10 @@ public interface IInvoicingProvider
     /// nunca la crea. Lanza <see cref="InvoicingConnectionUnavailableException"/> si la conexión no se puede usar.</summary>
     Task<InvoicePreparation> PrepareAsync(InvoicePreparationRequest request, CancellationToken cancellationToken);
 
+    /// <summary>Arma la factura de un cobro de proyecto sin escribir nada: ni en el proveedor ni en QEP. No mira las credenciales, para que la
+    /// factura se vea aunque la conexión esté pausada. 403 y 404 del cobro los lanza Proyectos.</summary>
+    Task<InvoicePreparation> PrepareProjectChargeAsync(ProjectChargePreparationRequest request, CancellationToken cancellationToken);
+
     /// <summary>Manda la factura con su clave de idempotencia. «No sé si salió» es un resultado
     /// (<see cref="InvoiceSendResult.NoAnswer"/>), no una excepción: el llamador lo guarda. Sin reintentos propios.</summary>
     Task<InvoiceSendResult> SendAsync(InvoiceSendRequest request, CancellationToken cancellationToken);
@@ -309,6 +313,29 @@ public interface IInvoicingOrders
     /// del tenant no aparece. No se guardan en Invoicing: un pedido puede cambiar de cliente y la tanda mostraría el viejo.</summary>
     Task<IReadOnlyDictionary<Guid, InvoicingOrderLabel>> ListLabelsAsync(
         Guid tenantId, IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken);
+}
+
+/// <summary>Lo que Facturación electrónica necesita saber de un cobro de proyecto para elegir proveedor y decir lo que falta: la moneda, la
+/// empresa que factura (<c>null</c> si no tiene), sus montos y lo que lo frena del lado de Proyectos y del cliente.
+/// <paramref name="CanBePrepared"/> es que está confirmado (<paramref name="IsConfirmed"/>) y tiene algo que facturar: uno cubierto del todo por el
+/// anticipo está confirmado y no se arma, pero la empresa y su conexión se le siguen exigiendo.</summary>
+public sealed record InvoicingProjectChargeRef(
+    Guid ChargeId,
+    string Currency,
+    Guid? CompanyId,
+    decimal Base,
+    decimal TaxAmount,
+    decimal Total,
+    bool CanBePrepared,
+    bool IsConfirmed,
+    IReadOnlyList<InvoiceMissing> Missing);
+
+/// <summary>Proyectos y Cotizaciones. El cobro visto desde Facturación electrónica; el adaptador vive en Bootstrapper. Invoicing no
+/// referencia esos módulos.</summary>
+public interface IInvoicingProjectCharges
+{
+    /// <summary>403 sin el permiso de cobros y 404 sin el proyecto o el cobro los lanza Proyectos.</summary>
+    Task<InvoicingProjectChargeRef> GetAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken);
 }
 
 /// <summary>Auditoría atómica del módulo (ADR 0019): la entrada se acumula en el contexto de Invoicing y commitea o se deshace con el

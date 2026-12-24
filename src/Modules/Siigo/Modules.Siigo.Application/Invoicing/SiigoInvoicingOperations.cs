@@ -14,6 +14,10 @@ public enum SiigoPreparationMode
     /// <summary>Se quiere mostrar la factura: no escribe nada en Siigo (ni busca el cliente) y sólo anota en la bandeja del operador la
     /// ciudad del exterior que no se pudo vincular.</summary>
     Preview,
+
+    /// <summary>Sólo consultar (la factura de un cobro de proyecto, tarjeta 676): no escribe en Siigo ni en QEP, tampoco la ciudad del
+    /// exterior en la bandeja del operador, que sólo conoce pedidos.</summary>
+    ReadOnly,
 }
 
 /// <summary>Por qué Siigo no puede preparar el pedido con esa conexión.</summary>
@@ -122,6 +126,7 @@ public abstract record SiigoLookupResult
 /// </summary>
 public sealed class SiigoInvoicingOperations(
     ISiigoOrderSource orders,
+    ISiigoProjectChargeSource projectCharges,
     ISiigoSettingsRepository settingsRepository,
     ISiigoConnectionDirectory connections,
     ISiigoApi api,
@@ -151,6 +156,15 @@ public sealed class SiigoInvoicingOperations(
         return await PrepareAsync(tenantId, connectionId, input, payments, mode, cancellationToken);
     }
 
+    /// <summary>La factura de un cobro de proyecto, armada sólo para mostrarla (<see cref="SiigoPreparationMode.ReadOnly"/>): ni llama a
+    /// Siigo ni escribe. No mira las credenciales: eso lo pregunta quien la pide, para mostrar el armado aunque la conexión esté pausada.</summary>
+    public async Task<SiigoPreparation> PrepareProjectChargeAsync(
+        Guid tenantId, Guid connectionId, Guid projectId, Guid chargeId, CancellationToken cancellationToken)
+    {
+        var input = await projectCharges.GetAsync(tenantId, projectId, chargeId, cancellationToken);
+        return await PrepareAsync(tenantId, connectionId, input, [], SiigoPreparationMode.ReadOnly, cancellationToken);
+    }
+
     /// <summary>La misma preparación con el pedido ya leído, para quien lo tiene en la mano (la vista previa).</summary>
     public async Task<SiigoPreparation> PrepareAsync(
         Guid tenantId,
@@ -171,8 +185,12 @@ public sealed class SiigoInvoicingOperations(
         }
 
         // Spec 2026-11-26: la ciudad del exterior sin vincular va a la bandeja del operador antes de armar (el armador la reporta como
-        // customer_city_unlinked y el pedido queda sin listo). La anotan los dos modos: es idempotente por pedido y una falla no tumba nada.
-        await SiigoForeignCityAnnotation.AnnotateAsync(foreignCities, logger, tenantId, input, cancellationToken);
+        // customer_city_unlinked y el pedido queda sin listo). La anotan emitir y la vista previa: es idempotente por pedido y una falla no
+        // tumba nada.
+        if (mode != SiigoPreparationMode.ReadOnly)
+        {
+            await SiigoForeignCityAnnotation.AnnotateAsync(foreignCities, logger, tenantId, input, cancellationToken);
+        }
 
         switch (SiigoInvoiceBuilder.Build(input, settings, payments))
         {

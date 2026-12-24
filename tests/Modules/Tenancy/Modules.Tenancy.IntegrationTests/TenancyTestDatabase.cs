@@ -153,7 +153,7 @@ internal static class TenancyTestDatabase
             .Build();
         try
         {
-            await server.StartAsync(CancellationToken.None);
+            await server.StartWithCleanPoolAsync(CancellationToken.None);
         }
         catch (Exception exception)
         {

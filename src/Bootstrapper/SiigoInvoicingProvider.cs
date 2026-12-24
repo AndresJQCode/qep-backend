@@ -104,16 +104,31 @@ internal sealed class SiigoInvoicingProvider(
 
         var preparation = await Translating(
             () => operations.PrepareAsync(request.TenantId, request.ConnectionId, request.OrderId, payments, mode, cancellationToken));
-        return preparation switch
+        return ToInvoicing(preparation, ToInvoicing);
+    }
+
+    // La de un cobro se arma sin escribir y sin mirar las credenciales; el armador de Siigo la llama «del pedido», y aquí es del cobro.
+    public async Task<InvoicePreparation> PrepareProjectChargeAsync(
+        ProjectChargePreparationRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var preparation = await Translating(() => operations.PrepareProjectChargeAsync(
+            request.TenantId, request.ConnectionId, request.ProjectId, request.ProjectChargeId, cancellationToken));
+        return ToInvoicing(preparation, _ => InvoiceKind.ProjectCharge);
+    }
+
+    private static InvoicePreparation ToInvoicing(SiigoPreparation preparation, Func<SiigoInvoiceKind, InvoiceKind> kindOf) =>
+        preparation switch
         {
             SiigoPreparation.Ready ready => new InvoicePreparation.Ready(
                 [
                     .. ready.Drafts.Select(draft => new PreparedInvoice(
-                        ToInvoicing(draft.Kind),
+                        kindOf(draft.Kind),
                         draft.Request.Json,
                         draft.Total,
                         [.. (draft.Payments ?? []).Select(payment => new PreparedPayment(
-                            payment.ProofId, payment.SiigoPaymentTypeId, payment.Value, payment.DueDate))])),
+                            payment.ProofId, payment.SiigoPaymentTypeId, payment.Value, payment.DueDate))],
+                        DetailOf(draft.Detail))),
                 ],
                 ready.OrderVersion),
             SiigoPreparation.NotReady notReady => new InvoicePreparation.NotReady(
@@ -122,7 +137,13 @@ internal sealed class SiigoInvoicingProvider(
             SiigoPreparation.Refused refused => new InvoicePreparation.Refused(ToInvoicing(refused.Reason)),
             _ => throw new InvalidOperationException("Unknown preparation."),
         };
-    }
+
+    private static PreparedInvoiceDetail DetailOf(SiigoDraftDetail detail) => new(
+        [.. detail.Lines.Select(line => new PreparedInvoiceLine(
+            line.Description, line.Quantity, line.Base, line.TaxPercentage, line.TaxAmount))],
+        [.. detail.Withholdings.Select(withholding => new PreparedWithholding(
+            withholding.Name, withholding.Type, withholding.Percentage, withholding.Amount))],
+        detail.Observations);
 
     public async Task<InvoiceSendResult> SendAsync(InvoiceSendRequest request, CancellationToken cancellationToken)
     {

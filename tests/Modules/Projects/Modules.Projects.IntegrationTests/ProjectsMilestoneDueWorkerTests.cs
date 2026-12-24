@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Projects.Application;
+using Modules.Projects.Domain;
 using Modules.Projects.Infrastructure;
 using Npgsql;
 using Qep.Testing;
@@ -102,6 +103,32 @@ public sealed class ProjectsMilestoneDueWorkerTests
 
         await holding.CommitAsync(TestContext.Current.CancellationToken);
         return (await Task.WhenAll(runs), replicas);
+    }
+
+    [Fact]
+    public async Task TheMilestoneOfTheDayTakesItsOrder()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedWithBillingAsync(factory, QuotationBillingMode.Fixed);
+        var projectId = await CreateProjectAsync(factory, setup);
+        using var biller = CreateBillingClient(factory);
+        // La orden se escribe por el repositorio: subir su archivo lo cubre ClientPurchaseOrdersApiTests.
+        var order = ClientPurchaseOrder.Create(
+            Guid.Parse(TenantId), projectId,
+            new ClientPurchaseOrderData("OC-2026-311", new DateOnly(2027, 3, 1), null, "USD", null, Guid.CreateVersion7(), "oc.pdf", [ClosingMilestone]),
+            DateTimeOffset.UtcNow);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredService<IClientPurchaseOrderRepository>().Add(order);
+            await scope.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        Assert.Equal(1, await RunAsync(factory, Midnight));
+
+        var charge = Assert.Single((await GetBillingAsync(biller, projectId)).GetProperty("charges").EnumerateArray().ToList());
+        Assert.Equal("OC-2026-311", charge.GetProperty("purchaseOrder").GetProperty("number").GetString());
     }
 
     [Fact]
@@ -394,9 +421,9 @@ public sealed class ProjectsMilestoneDueWorkerTests
     [InlineData("99")]
     public async Task AProjectWithAnUnreadablePlanDoesNotStopTheOthers(string trigger)
     {
-        var logger = new CapturingLogger<ProjectDueMilestoneReader>();
+        var logger = new CapturingLogger<ProjectBillingPlanReader>();
         var (database, factory) = await OpenAsync(
-            configureServices: services => services.AddSingleton<ILogger<ProjectDueMilestoneReader>>(logger));
+            configureServices: services => services.AddSingleton<ILogger<ProjectBillingPlanReader>>(logger));
         await using var _ = database;
         using var __ = factory;
         using var setup = await SetUpApprovedWithBillingAsync(factory, QuotationBillingMode.Fixed);

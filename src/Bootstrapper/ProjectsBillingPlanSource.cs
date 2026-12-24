@@ -17,7 +17,8 @@ namespace Bootstrapper;
 /// es el único lugar donde ese cruce es legítimo. Es una proyección tipada de <c>QuotationsDbContext</c> (LINQ sobre el modelo, no SQL por
 /// nombre de columna: si se renombra una propiedad del modelo, no compila) y sin rastreo.
 ///
-/// <b>No calcula montos.</b> Los hitos y el soporte salen de <c>ProjectApproval</c>, que <c>Quotation.ApproveProject</c> congeló al aprobar;
+/// <b>No calcula montos.</b> El de una fase opcional agregada después (tarjeta 670) lo calcula la cotización
+/// (<c>Quotation.PendingOptionalPhaseAmount</c>). Los hitos y el soporte salen de <c>ProjectApproval</c>, que <c>Quotation.ApproveProject</c> congeló al aprobar;
 /// nunca de <c>ProjectPricing.Milestones</c> ni de <c>ProjectMilestoneAllocation.Allocate</c>, que no garantizan lo congelado. De
 /// <c>ProjectPricing</c> sólo sale la forma de cobro, si se exige el anticipo (tarjeta 638) y las tarifas por rol que el líder congeló (tarjeta 645),
 /// que la aprobación no guarda. No carga las
@@ -66,6 +67,54 @@ internal sealed partial class ProjectsBillingPlanSource(QuotationsDbContext quot
         }
 
         return plans;
+    }
+
+    // La cotización entera sin rastreo: el monto lo calcula su método, con el plan, el precio y la regla de IVA congelados. No se escribe.
+    public async Task<ProjectsBillingAmounts?> FindOptionalPhaseAsync(
+        Guid tenantId, Guid quotationId, Guid phaseId, CancellationToken cancellationToken)
+    {
+        var id = new QuotationId(quotationId);
+        var quotation = await quotations.Quotations.AsNoTracking()
+            .SingleOrDefaultAsync(
+                candidate => candidate.TenantId == tenantId && candidate.Id == id && candidate.DeletedAt == null, cancellationToken);
+        return quotation?.PendingOptionalPhaseAmount(phaseId) is { } amount
+            ? AmountsOf(amount.Base, amount.TaxableBase, amount.ExemptBase, amount.TaxAmount)
+            : null;
+    }
+
+    // Sólo el plan, sin sumar ni elegir: cada ítem con su fase (nula en los sueltos) y su valor guardado.
+    public async Task<IReadOnlyList<ProjectsQuotedItemValue>?> ListItemValuesAsync(
+        Guid tenantId, Guid quotationId, CancellationToken cancellationToken)
+    {
+        var id = new QuotationId(quotationId);
+        var plan = await quotations.Quotations.AsNoTracking()
+            .Where(quotation => quotation.TenantId == tenantId && quotation.Id == id && quotation.DeletedAt == null)
+            .Select(quotation => quotation.ProjectPlan)
+            .SingleOrDefaultAsync(cancellationToken);
+        if (plan is null)
+        {
+            return null;
+        }
+
+        return plan.Scope.Phases
+            .SelectMany(phase => phase.Items.Select(item => new ProjectsQuotedItemValue(phase.Id, item.Value)))
+            .Concat(plan.Scope.Items.Select(item => new ProjectsQuotedItemValue(null, item.Value)))
+            .ToList();
+    }
+
+    // La cotización entera sin rastreo: su método proyecta el plan con el precio y la regla de IVA congelados. No se escribe.
+    public async Task<IReadOnlyList<ProjectsQuotedServiceValue>?> ListServiceValuesAsync(
+        Guid tenantId, Guid quotationId, CancellationToken cancellationToken)
+    {
+        var id = new QuotationId(quotationId);
+        var quotation = await quotations.Quotations.AsNoTracking()
+            .SingleOrDefaultAsync(
+                candidate => candidate.TenantId == tenantId && candidate.Id == id && candidate.DeletedAt == null, cancellationToken);
+        return quotation?.ProjectServiceValues()?
+            .Select(value => new ProjectsQuotedServiceValue(
+                value.PhaseId, value.InOptionalPhase, value.IsSupport, value.ServiceTypeId, value.Name, value.VariantId, value.IsService,
+                value.TaxPercentage, value.Value))
+            .ToList();
     }
 
     // Un jsonb que no se puede leer (un nombre de enum desconocido) tumba la consulta entera al materializar: sólo entonces se relee una por

@@ -43,7 +43,7 @@ public sealed class ProjectAdvanceTests
     private static ProjectCharge PaidAdvance()
     {
         var charge = AdvanceCharge();
-        charge.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), preInvoiceRequired: false, Now);
+        charge.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), InvoiceGates.Of(preInvoice: false), Now);
         charge.SetPayment(new DateOnly(2026, 12, 21), null, new DateOnly(2026, 12, 22), Later);
         return charge;
     }
@@ -61,7 +61,7 @@ public sealed class ProjectAdvanceTests
 
         var confirmed = Funds(null, charge)!;
         Assert.Equal((null, 0m, null), (confirmed.ChargeId, confirmed.Received, confirmed.ReceivedOn));
-        charge.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), preInvoiceRequired: false, Now);
+        charge.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), InvoiceGates.Of(preInvoice: false), Now);
         var invoiced = Funds(null, charge)!;
         Assert.Equal((null, 0m, null), (invoiced.ChargeId, invoiced.Received, invoiced.ReceivedOn));
         charge.SetPayment(new DateOnly(2026, 12, 21), null, new DateOnly(2026, 12, 22), Later);
@@ -77,9 +77,9 @@ public sealed class ProjectAdvanceTests
         var advance = PaidAdvance();
         var confirmed = Discounting(1_000_000m, advance.Id);
         var invoiced = Discounting(500_000m, advance.Id);
-        invoiced.SetInvoice("FV-1025", new DateOnly(2026, 12, 21), preInvoiceRequired: false, Later);
+        invoiced.SetInvoice("FV-1025", new DateOnly(2026, 12, 21), InvoiceGates.Of(preInvoice: false), Later);
         var paid = Discounting(250_000m, advance.Id);
-        paid.SetInvoice("FV-1026", new DateOnly(2026, 12, 21), preInvoiceRequired: false, Later);
+        paid.SetInvoice("FV-1026", new DateOnly(2026, 12, 21), InvoiceGates.Of(preInvoice: false), Later);
         paid.SetPayment(new DateOnly(2026, 12, 21), null, new DateOnly(2026, 12, 22), Later);
         var voided = Discounting(700_000m, advance.Id);
         voided.Void("Se marcó por error", Later);

@@ -119,7 +119,7 @@ public sealed class ProjectBillingSettingsTests
     {
         var settings = Create();
 
-        var changed = settings.ChangeBilling(new ProjectBillingChange(18, null, null, false), 15, new DateOnly(2026, 12, 20), Later);
+        var changed = settings.ChangeBilling(new ProjectBillingChange(18, null, null, false, false), 15, new DateOnly(2026, 12, 20), Later);
 
         Assert.True(changed);
         Assert.Equal(1, settings.Version);
@@ -135,9 +135,9 @@ public sealed class ProjectBillingSettingsTests
     public void ASecondCutDayChangeKeepsThePreviousCutOfTheOriginalDay()
     {
         var settings = Create();
-        settings.ChangeBilling(new ProjectBillingChange(15, null, null, false), null, new DateOnly(2027, 3, 11), Later);
+        settings.ChangeBilling(new ProjectBillingChange(15, null, null, false, false), null, new DateOnly(2027, 3, 11), Later);
 
-        settings.ChangeBilling(new ProjectBillingChange(28, null, null, false), null, new DateOnly(2027, 3, 12), Later);
+        settings.ChangeBilling(new ProjectBillingChange(28, null, null, false, false), null, new DateOnly(2027, 3, 12), Later);
 
         Assert.Equal(
             (new DateOnly(2027, 2, 28), new DateOnly(2027, 1, 31)), (settings.CutBeforeChange, settings.PreviousCutBeforeChange));
@@ -148,7 +148,7 @@ public sealed class ProjectBillingSettingsTests
     {
         var settings = Create();
 
-        var changed = settings.ChangeBilling(new ProjectBillingChange(15, CompanyId, Account, false), 15, new DateOnly(2026, 12, 20), Later);
+        var changed = settings.ChangeBilling(new ProjectBillingChange(15, CompanyId, Account, false, false), 15, new DateOnly(2026, 12, 20), Later);
 
         Assert.True(changed);
         Assert.Null(settings.CutDay);
@@ -163,7 +163,7 @@ public sealed class ProjectBillingSettingsTests
     public void TheSameValuesDoNotRaiseTheVersion()
     {
         var settings = Create();
-        var values = new ProjectBillingChange(18, CompanyId, Account, false);
+        var values = new ProjectBillingChange(18, CompanyId, Account, false, false);
         settings.ChangeBilling(values, 15, new DateOnly(2026, 12, 20), Now);
 
         var changed = settings.ChangeBilling(values, 15, new DateOnly(2026, 12, 25), Later);
@@ -180,7 +180,7 @@ public sealed class ProjectBillingSettingsTests
         var settings = Create();
         settings.ReplaceTeam([new ProjectTeamAssignment(MemberA, RoleX)], Now);
 
-        settings.ChangeBilling(new ProjectBillingChange(18, CompanyId, null, false), 15, new DateOnly(2026, 12, 20), Later);
+        settings.ChangeBilling(new ProjectBillingChange(18, CompanyId, null, false, false), 15, new DateOnly(2026, 12, 20), Later);
 
         Assert.Equal(2, settings.Version);
         Assert.Null(settings.BillingAccount);
@@ -192,7 +192,7 @@ public sealed class ProjectBillingSettingsTests
     {
         var settings = Create();
         Assert.False(settings.PreInvoiceEnabled);
-        var turnOn = new ProjectBillingChange(null, null, null, true);
+        var turnOn = new ProjectBillingChange(null, null, null, true, false);
 
         var changed = settings.ChangeBilling(turnOn, null, new DateOnly(2026, 12, 20), Later);
         var again = settings.ChangeBilling(turnOn, null, new DateOnly(2026, 12, 20), Later);
@@ -200,6 +200,22 @@ public sealed class ProjectBillingSettingsTests
         Assert.True(changed);
         Assert.False(again);
         Assert.True(settings.PreInvoiceEnabled);
+        Assert.Equal(1, settings.Version);
+    }
+
+    [Fact]
+    public void RequiringThePurchaseOrderRaisesTheVersionOnce()
+    {
+        var settings = Create();
+        Assert.False(settings.PurchaseOrderRequired);
+        var require = new ProjectBillingChange(null, null, null, false, true);
+
+        var changed = settings.ChangeBilling(require, null, new DateOnly(2026, 12, 20), Later);
+        var again = settings.ChangeBilling(require, null, new DateOnly(2026, 12, 20), Later);
+
+        Assert.True(changed);
+        Assert.False(again);
+        Assert.True(settings.PurchaseOrderRequired);
         Assert.Equal(1, settings.Version);
     }
 }

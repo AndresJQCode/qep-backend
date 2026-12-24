@@ -4,9 +4,11 @@ using Modules.Projects.Domain;
 namespace Modules.Projects.Application;
 
 /// <summary>Lo que un borrador dice hoy, la empresa que lo factura, los fondos del anticipo con que se calculó (<c>null</c> si no hay
-/// anticipo) y la empresa que la cotización congeló (tarjeta 658: de ahí sale la cuenta de la prefactura al confirmar).</summary>
+/// anticipo), el plan (su empresa congelada da la cuenta de la prefactura al confirmar, tarjeta 658) y los ajustes con que se leyó: el detalle
+/// no los vuelve a leer (tarjeta 725).</summary>
 public sealed record ProjectChargeDraftView(
-    ProjectChargeDraft Draft, ProjectBillingCompanyDto? Company, ProjectAdvanceFunds? Advance, ProjectsBillingIssuer? Issuer);
+    ProjectChargeDraft Draft, ProjectBillingCompanyDto? Company, ProjectAdvanceFunds? Advance, ProjectsBillingPlan Plan,
+    ProjectBillingSettings? Settings);
 
 /// <summary>La empresa que factura un proyecto, con lo que decide su IVA: la congelada en la cotización o, en uno en blanco, la de los ajustes.</summary>
 internal sealed record ProjectBillingIssuerFacts(ProjectBillingCompanyDto? Company, string? Country, bool ChargesVat)
@@ -117,9 +119,9 @@ public sealed class ProjectChargeDraftReader(
             await ServiceTypesOfAsync(tenantId, hours, cancellationToken),
             issuer.ChargesVat && TaxCountries.ItemizesTaxIn(charge.Currency, issuer.Country),
             charge.PeriodFrom ?? DateOnly.MinValue,
-            PhasesOf(project, loaded, billed, stories),
+            PhasesOf(project, loaded, billed, stories, compareWithEstimate: charge.Kind != ProjectChargeKind.OutOfScope),
             advance?.Available ?? 0m);
-        return new ProjectChargeDraftView(draft, issuer.Company, advance, loaded.Plan.Issuer);
+        return new ProjectChargeDraftView(draft, issuer.Company, advance, loaded.Plan, loaded.Settings);
     }
 
     /// <summary>Los fondos del anticipo según el plan y los cobros del proyecto, sin contar <paramref name="exceptChargeId"/> en lo aplicado. Lo
@@ -151,12 +153,14 @@ public sealed class ProjectChargeDraftReader(
     }
 
     // Una fase por épica, en el orden del tablero, y los ítems sueltos del alcance en la fila sin épica. Lo cobrado es lo congelado en las líneas,
-    // llevado a la épica que la historia tiene hoy, igual que las horas del borrador.
+    // llevado a la épica que la historia tiene hoy, igual que las horas del borrador. Lo fuera del alcance no se compara con el estimado (tarjeta
+    // 668): el estimado no incluía ese trabajo.
     private static List<ChargePhaseInput> PhasesOf(
         Project project,
         LoadedProjectRates loaded,
         IReadOnlyList<BilledStory> billed,
-        Dictionary<Guid, ProjectStory> stories)
+        Dictionary<Guid, ProjectStory> stories,
+        bool compareWithEstimate)
     {
         var billedByEpic = new Dictionary<Guid, decimal>();
         foreach (var row in billed)
@@ -174,13 +178,15 @@ public sealed class ProjectChargeDraftReader(
             .Select(epic => new ChargePhaseInput(
                 epic.Id,
                 epic.Name,
-                epic.SourcePhaseId is { } source && scope?.FindPhase(source) is { } phase ? EstimateOf(phase.Items, loaded.Card) : null,
+                compareWithEstimate && epic.SourcePhaseId is { } source && scope?.FindPhase(source) is { } phase
+                    ? EstimateOf(phase.Items, loaded.Card)
+                    : null,
                 billedByEpic.GetValueOrDefault(epic.Id)))
             .ToList();
         phases.Add(new ChargePhaseInput(
             null,
             null,
-            scope is { Items.Count: > 0 } ? EstimateOf(scope.Items, loaded.Card) : null,
+            compareWithEstimate && scope is { Items.Count: > 0 } ? EstimateOf(scope.Items, loaded.Card) : null,
             billedByEpic.GetValueOrDefault(Guid.Empty)));
         return phases;
     }

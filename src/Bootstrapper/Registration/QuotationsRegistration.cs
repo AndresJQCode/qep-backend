@@ -186,6 +186,8 @@ internal static class QuotationsRegistration
         // Spec 2026-11-18 §5.5: el pedido visto por un facturador externo (Siigo) y la pregunta «¿hay una factura externa abierta?» que
         // la marca manual hace antes de marcar. Quotations declara los dos puertos; el segundo lo implementa Bootstrapper sobre invoicing.invoices.
         services.AddScoped<IExternalOrderInvoicing, ExternalOrderInvoicingService>();
+        // Tarjeta 676: la parte facturada y las retenciones de un cobro de proyecto.
+        services.AddScoped<IExternalProjectInvoicing, ExternalProjectInvoicingService>();
         services.AddScoped<IExternalInvoiceStatus, InvoicingOpenInvoiceCheck>();
         // Spec 2026-11-21 §5.7: el pedido visto por una transportadora externa (Coordinadora). Sólo lectura: el pedido no cambia por tener guía.
         services.AddScoped<IExternalOrderShipping, ExternalOrderShippingService>();

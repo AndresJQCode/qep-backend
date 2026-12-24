@@ -6870,6 +6870,31 @@ de un cobro. Una factura de cobro abierta frena el cambio de Proveedor de factur
 un cobro, se despliega cuando no quede ningún pod anterior a ésta (no sabe leer un `order_id` nulo), y después de esa primera factura no se
 vuelve a una imagen anterior. El `Down` aborta si hay facturas de cobros.
 
+**Factura de un cobro de proyecto: disponibilidad y vista previa** (tarjeta 676, spec
+`docs/superpowers/specs/2026-12-23-project-charge-invoice-preview-676-design.md`). Todavía no se emite (677). Las dos rutas piden **los dos**
+permisos, `invoicing.invoice.issue` y `projects.billing.manage` (con uno solo, 403), revalidan empresa y módulos en el handler, funcionan con el
+proyecto pausado y **no crean nada**: ni en el Proveedor de facturación, ni en QEP (tampoco anotan una ciudad del exterior en la bandeja del
+operador).
+
+| Método | Ruta (bajo `/api/v1/tenants/{tenantId}/projects/{id}/charges/{chargeId}`) | Qué devuelve |
+| ------ | ------ | ------------ |
+| `GET`  | `/electronic-invoice/availability` | `{ available, missing: [{ code, reference, label }], companyName, provider }` |
+| `GET`  | `/electronic-invoice/preview` | `{ draft, missing, totalsMismatch: { qepTotal, computedTotal } \| null }` |
+
+`missing` es la misma lista en las dos y trae **todo** junto: la prefactura sin aceptar y la orden de compra exigida
+(`projects.charge.pre_invoice_not_accepted`, `.purchase_order_required`), el anticipo que cubrió todo (`projects.charge.nothing_to_bill`), los
+datos del cliente, el tope del consumidor final (`order.billing.final_consumer_over_limit`), la empresa y su asignación
+(`invoicing.invoice.no_company`, `.no_connection`; también en un cobro en 0, que no se arma), la moneda
+(`invoicing.invoice.currency_unsupported`), lo de la cuenta del proveedor (`variant_unlinked`, `tax_unlinked`, `seller_unlinked`…), la conexión
+inutilizable (`invoicing.connection_unavailable`) y el descuadre (`invoicing.invoice.totals_mismatch`). Un cobro que no está `Confirmed` da un solo
+código (`projects.charge.not_confirmed`, `.invoiced` o `.paid`). Nunca es un 422: lo que falta es una respuesta. Los errores son 403, `404
+projects.project.not_found` y `404 projects.charge.not_found`. Sin conexión asignada no se puede saber qué producto falta.
+
+`draft` es `{ kind: "ProjectCharge", currency, lines: [{ description, quantity, base, taxPercentage, taxAmount }], subtotal, taxAmount, total,
+withholdings: [{ name, type, percentage, amount }], withholdingAmount, netTotal, observations, payments: [{ proofId, providerPaymentTypeId, value,
+dueDate }] }`. `subtotal`, `taxAmount` y `total` son los del cobro (con el anticipo ya descontado), y las líneas cuadran **al centavo** con ellos:
+una línea por tipo de servicio, y si el IVA no sale exacto, las gravadas se parten de la mayor en adelante. Las retenciones salen aquí y no en la prefactura.
+
 **Rutas neutras de la factura del pedido (rebanada 3,** spec `docs/superpowers/specs/2026-12-15-electronic-invoices-routes-design.md`**).**
 Las mismas acciones de `…/siigo-invoice` y `…/siigo/invoice-batches` sin nombrar al Proveedor de facturación, con el permiso
 `invoicing.invoice.issue` (la política pide sólo ese; las rutas viejas siguen hasta la rebanada 7 y aceptan cualquiera de los dos). El
@@ -7161,6 +7186,29 @@ en minúscula inicial (`roles[1].name`).
 **Eliminar una empresa:** las tres tablas van en `ProjectsTenantDataPurger`. **Avisos para quien opera:** el backend se despliega antes
 que el frontend; `ProjectsSiigoCodes` lee `siigo.variant_links` por nombre (ver `.claude/rules/sql-entre-modulos.md`).
 
+#### Costo por hora de cada rol (tarjeta 672)
+
+Spec `docs/superpowers/specs/2026-12-23-project-role-cost-672-design.md`. Lo que le **cuesta** a la empresa una hora de un rol, distinto de la
+tarifa (su valor de venta). Ruta y permiso propios: las rutas de roles, equipo, horas, cobros y el tablero **no lo traen nunca**, tampoco con el
+permiso.
+
+| Método y ruta | Política | Qué hace |
+| --- | --- | --- |
+| `GET /roles/costs` | `projects.billing.manage` | Todos los roles en el orden guardado, archivados y sin costo incluidos: `{ roleId, hourlyCost, effectiveFrom, costs: [{ currency, hourlyCost, effectiveFrom }], history: [...] }` |
+| `PUT /roles/{roleId}/cost` | `projects.billing.manage` | `{ hourlyCost, effectiveFrom, currency? }` → `200` con la fila de ese rol. La misma fecha reemplaza; otra agrega |
+
+`hourlyCost`/`effectiveFrom` de la fila son el vigente **hoy** (zona de la empresa) en la moneda de la empresa, `null` si no tiene (`0` es un
+costo). `costs` es el vigente hoy por moneda, en el orden del catálogo; `history` es todo lo guardado, también lo futuro, de lo más nuevo a lo más
+viejo. Sin `currency` el `PUT` escribe el de la moneda de la empresa; nunca se convierte entre monedas. No hay ruta para borrar una fila: se
+corrige guardando de nuevo esa fecha. **Errores y su orden:** `403 authorization.denied` / `tenancy.module_not_enabled`, `422 validation.failed`
+en `hourlyCost` (falta, negativo, muy alto o más de dos decimales), `effectiveFrom` o `currency`, `404 projects.role.not_found` (también un rol de
+otra empresa) y `412 concurrency.conflict` (otra alta de la misma celda ganó). El mismo costo en la misma fecha responde `200` sin guardar ni
+auditar. Audita `projects.role_cost.set` (recurso `role`) con **sólo los nombres** de los campos (`currency`, `effectiveFrom`, `hourlyCost` al
+agregar; `hourlyCost` al reemplazar), nunca la cifra.
+
+**Migración:** `AddProjectRoleCosts`, sólo crea `projects.role_costs` (llave rol, moneda y fecha; FK al rol). Va en `ProjectsTenantDataPurger`, antes
+de `roles`. Aditiva: un pod viejo responde 404 en las dos rutas y el backend sale antes que el frontend.
+
 ### Cotización de proyecto (alcance y horas)
 
 Rebanada 2 de 6 de «Proyectos» (spec `docs/superpowers/specs/2026-12-15-proyectos-cotizacion-alcance-design.md`, tarjeta 489 del
@@ -7408,6 +7456,8 @@ no queda en el log de acceso de la SPA. La pantalla lo lee de `location.hash`, l
 | `POST /api/v1/public/projects/{tenantSlug}/quotation/lookup` `{ token }` | 30/min | 200 con `{ tenantName, logoUrl, state: Open\|Approved, quotation, approval: { approvedOn, acceptedOptionalPhaseIds } \| null, regional: { timeZone, dateFormat, numberFormat } }` (`regional` es el formato guardado de la empresa, siempre viaja, y viaja también en `approve`) |
 | `POST /api/v1/public/projects/{tenantSlug}/quotation/preview` `{ token, acceptedOptionalPhaseIds: [] }` | 60/min | 200 con `{ totals: { base, tax, total, totalWithOptional } }`: el total que quedaría al aprobar con esa selección, el mismo que `approve` congela; no escribe nada. Con la cotización aprobada por este enlace es `409` |
 | `POST /api/v1/public/projects/{tenantSlug}/quotation/approve` `{ token, acceptedOptionalPhaseIds: [] }` | 10/min | 200 con el mismo cuerpo y `state: Approved`; aprobar otra vez devuelve la aprobada |
+| `POST /api/v1/public/projects/{tenantSlug}/pre-invoice/lookup` `{ token }` | 30/min | La prefactura de un cobro: ver [Responder por el enlace](#responder-por-el-enlace-tarjeta-662) |
+| `POST /api/v1/public/projects/{tenantSlug}/pre-invoice/accept` `{ token }` · `/request-changes` `{ token, comment }` | 10/min entre las dos | El cliente acepta o pide cambios (mismo enlace) |
 
 `quotation` es la vista del cliente (sin tarifas, sugerido, comentarios ni lo que pidió el cliente). Errores: `404 quotation.approval.not_found`
 (token mal formado o inexistente, de otra empresa, o de una empresa inactiva o sin `projects`: todos iguales), `409 quotation.approval.closed`
@@ -7590,16 +7640,18 @@ tipada de `CustomersDbContext` sobre `Id`, `Name` e `IsActive`, que no decide na
 
 Rebanada 5 de 8 de la entrega 2 de «Proyectos» (spec `docs/superpowers/specs/2026-12-19-projects-optional-phase-design.md`, tarjeta 565 del
 tablero). Cuando el cliente acepta más tarde una fase opcional que no aceptó al aprobar, el proyecto la agrega como épica con sus historias,
-dentro del alcance cotizado. Todo vive en `Modules.Projects`; no hay puerto, adaptador ni referencia nueva entre módulos.
+dentro del alcance cotizado, y en cobro fijo su valor suma un hito al plan de pagos (tarjeta 670, spec
+`docs/superpowers/specs/2026-12-23-project-optional-phase-milestone-670-design.md`).
 
 | Método y ruta | Política | Qué hace |
 | --- | --- | --- |
-| `POST /api/v1/tenants/{tenantId}/projects/{id}/optional-phases/{phaseId}` | `projects.manage` | Sin cuerpo; exige `If-Match` con la `version`. `201` con el tablero entero (`ProjectBoardDto`) y `Location` `/api/v1/tenants/{tenantId}/projects/{id}`: crea la épica de la fase al final (`sourcePhaseId` = la fase) y una historia por ítem en `ToDo`, con las claves `HU-n` siguientes (nunca una ya entregada) y `outOfScope: false`. Sube la `version` una sola vez. Audita `projects.project.optional_phase_added` (campos `quotedScope`, `epics`, `stories`) por `IProjectsAuditPublisher`, en el mismo `SaveChanges` |
+| `POST /api/v1/tenants/{tenantId}/projects/{id}/optional-phases/{phaseId}` | `projects.manage` | Cuerpo **opcional** `{ "paymentPlan": "RecalculatePercentages" \| "FixedAmount" }` (sin cuerpo, `{}`, `null` o `paymentPlan: null` es `FixedAmount`); exige `If-Match` con la `version`. `201` con el tablero entero (`ProjectBoardDto`) y `Location` `/api/v1/tenants/{tenantId}/projects/{id}`: crea la épica de la fase al final (`sourcePhaseId` = la fase) y una historia por ítem en `ToDo`, con las claves `HU-n` siguientes (nunca una ya entregada) y `outOfScope: false`. Sube la `version` una sola vez. Audita `projects.project.optional_phase_added` (campos `quotedScope`, `epics`, `stories` y, si nació hito, `milestones` y `paymentPlan`; sólo nombres) por `IProjectsAuditPublisher`, en el mismo `SaveChanges` |
 
-**Errores y su orden:** `403 authorization.denied` (sin `projects.manage` o ruta de otra empresa), `404 projects.project.not_found`, `412
+**Errores y su orden:** `428 precondition.if_match_required`, `403 authorization.denied` (sin `projects.manage` o ruta de otra empresa), `422
+validation.failed` con `errors.paymentPlan` (un texto que no es uno de los dos nombres, vacío o un número; también en un proyecto por lo ejecutado),
+`404 projects.project.not_found`, `412
 concurrency.conflict`, `409 projects.project.phase_already_added` (la fase ya está en el proyecto, también una opcional aceptada al aprobar) y `422
-projects.project.phase_not_optional` (la fase no existe en el alcance, es obligatoria, es un id de ítem o el proyecto está en blanco); `428
-precondition.if_match_required` si falta `If-Match`. Una versión vieja responde 412 aunque la fase ya esté o no sea opcional. El 409 vive en
+projects.project.phase_not_optional` (la fase no existe en el alcance, es obligatoria, es un id de ítem o el proyecto está en blanco). Una versión vieja responde 412 aunque la fase ya esté o no sea opcional. El 409 vive en
 Application (`ResourceConflictException` no se ve desde Domain); dos `POST` a la vez los separa la versión: uno `201` y el otro `412`.
 
 **Tablero.** `GET /{id}` (y toda escritura que devuelve el tablero) trae `availableOptionalPhases[] { phaseId, name, itemsCount }`: las fases
@@ -7610,9 +7662,18 @@ ninguna, también a quien sólo lee. `allowedActions` suma `AddOptionalPhase` co
 opcionales no aceptadas, y una cotización aprobada no se edita, así que son lo mismo sin cruzar a Quotations. La foto es inmutable salvo una
 transición: la fase agregada pasa de `accepted: false` a `accepted: true` (`QuotedScope.WithOptionalPhaseAccepted` devuelve una instancia nueva;
 nombres, ítems, horas, supuestos y exclusiones no cambian), y `GET /{id}/quoted-scope` la muestra aceptada. `accepted` pasa a significar «la fase está
-en el proyecto». La cotización, su estado y su `AcceptedOptionalPhaseIds` no cambian; el cobro de la fase es de la entrega 3.
+en el proyecto». La cotización, su estado y su `AcceptedOptionalPhaseIds` no cambian.
 
-**Migración:** ninguna (la forma del `jsonb` no cambia); `dotnet ef migrations has-pending-model-changes` sobre `ProjectsDbContext` no encuentra cambios.
+**Hito del plan de pagos (tarjeta 670).** En cobro fijo, agregar la fase crea en el mismo `SaveChanges` un hito propio en
+`projects.project_added_milestones`: se dispara con la entrega de la fase (`PhaseDelivery`, con su `phaseId`, sin fecha, nunca es anticipo) y se
+marca a mano como cualquier otro. Su monto se **congela** ahí: la base es la suma de los valores de sus ítems, cada uno con la tasa de su tipo de
+servicio congelado, y el IVA se redondea al centavo una vez por tasa (lo calcula `Quotation.PendingOptionalPhaseAmount`; el puerto es
+`IProjectsBillingPlanSource.FindOptionalPhaseAsync`). Ningún monto aprobado cambia. Con `RecalculatePercentages`, los hitos aprobados (también los
+acordados por monto) y los agregados así muestran su parte de la suma de sus bases, a dos decimales y sumando 100; un agregado `FixedAmount` siempre
+va con `percent: null` y fuera de esa suma. Un proyecto por lo ejecutado no crea hito. Quien agrega no ve el monto: el dinero sigue detrás de
+`projects.billing.manage`. Las fases agregadas antes de esta tarjeta quedan sin hito: no se rellenan.
+
+**Migración:** `AddProjectAddedMilestones`, sólo crea la tabla y su índice único por proyecto y fase.
 
 ### Proyectos (pausar y reanudar)
 
@@ -7747,6 +7808,32 @@ cronómetro corriendo igual avisa a su dueño (decisión de producto pendiente d
 **Migración `AddTimerRunningLongNotice`:** aditiva, su `Up` sólo agrega la columna anulable `running_long_notified_at` (`timestamptz`) a
 `projects.project_story_timers`; no toca filas. Un pod viejo no la lee ni la escribe.
 
+### Proyectos (rentabilidad)
+
+Tarjeta 673 (spec `docs/superpowers/specs/2026-12-23-project-profitability-673-design.md`). Compara lo facturado y cobrable de un proyecto con el
+costo de sus horas, por fase y por persona. Sólo lectura: sin tablas, migración ni auditoría.
+
+| Método y ruta | Política | Qué hace |
+| --- | --- | --- |
+| `GET /projects/{id}/profitability` | `projects.billing.manage` | `200`; `403` (`authorization.denied` o `tenancy.module_not_enabled`), `404 projects.project.not_found`. También pausado |
+
+Cuerpo: `currency`, `agreed`, `revenue`, `cost`, `margin`, `marginPercent`, `minutes`, `minutesWithoutCost`,
+`otherCurrencyRevenue[] { currency, value }`, `byPhase[] { epicId, name, minutes, estimatedMinutes, value, cost, margin, status,
+minutesWithoutCost }`, `outOfScope { minutes, value, cost, minutesWithoutCost }` y `byMember[] { memberId, name, roleName, minutes, valueAtRate,
+cost, margin, minutesWithoutCost }`. Todos los montos van antes de IVA.
+
+- **`revenue`** es la base de los cobros `Confirmed`, `Invoiced` y `Paid` de cualquier clase; el anticipo cuenta completo y los cobros por horas
+  con la base ya descontada. Uno en otra moneda no se suma: sale en `otherCurrencyRevenue`. **`agreed`** es el del plan de cobro (hitos más soporte),
+  `null` en por lo ejecutado o en blanco. `marginPercent` es `null` sin ingreso.
+- **Costo** de cada hora (facturable o no, cobrada o no): el del rol que la persona tiene **hoy**, vigente en la fecha de la hora, redondeado por
+  registro. Sin costo (sin rol, rol sin costo en esa moneda y fecha) los minutos van a `minutesWithoutCost` y no suman cero.
+- **Fase** (una por épica y la suelta, sólo si tiene algo): `value` es el precio cotizado de sus ítems (por cotización) o sus horas facturables a
+  tarifa (por lo ejecutado o en blanco; `null` si a alguna le falta tarifa). `status` es `NotStarted`, `InProgress` o `Done`. `margin` sólo si está
+  `Done`, tiene `value` y no tiene minutos sin costo. Lo fuera del alcance va aparte en `outOfScope`, sin margen ni estado.
+- **Persona:** `valueAtRate` son **todas** sus horas por la tarifa de su rol; no es lo facturado.
+- **Lo que cuadra:** `minutes`, `cost` y `minutesWithoutCost` del total son la suma de `byPhase` más `outOfScope` y la de `byMember`. Los márgenes
+  no cuadran entre sí, por diseño.
+
 ### Proyectos (plan de cobro)
 
 Rebanada 1 de 21 del cobro de proyectos (spec `docs/superpowers/specs/2026-12-22-project-billing-plan-631-design.md`, tarjeta 631 del tablero).
@@ -7779,8 +7866,10 @@ trae `preInvoice` (ver [Prefactura](#prefactura-tarjeta-658)).
 **De dónde sale.** Un proyecto en blanco es `Executed`, en la moneda de la empresa y sin hitos. Uno nacido de una cotización lee los hitos y el
 soporte **congelados al aprobarla** (`ProjectApproval`), por el puerto `IProjectsBillingPlanSource` (adaptador `ProjectsBillingPlanSource` en
 Bootstrapper, proyección tipada de `QuotationsDbContext`); nunca recalcula ni lee `ProjectPricing.Milestones`. La forma de cobro es lo único que
-sale de `ProjectPricing`. Una cotización sin plan congelado es un error (500), no un proyecto en blanco. Una fase opcional agregada después al
-proyecto no sale en el plan. Leer el plan y marcar un cobro usan la misma lectura (`ProjectBillingPlanReader`).
+sale de `ProjectPricing`. Una cotización sin plan congelado es un error (500), no un proyecto en blanco. Una fase opcional agregada después suma su
+propio hito a `milestones[]`, después de los aprobados (ver [agregar después una fase opcional](#proyectos-agregar-después-una-fase-opcional)); puede
+cambiar los `percent` que se muestran. Leer el plan, marcar un cobro, las órdenes de compra, los hitos por fecha y el anticipo usan la misma lectura
+(`ProjectBillingPlanReader`), el único sitio que une los hitos agregados.
 
 #### Marcar y anular cobros (tarjeta 633)
 
@@ -7846,7 +7935,7 @@ ejecutado** pasan a un cobro `Executed` en `Draft` que alguien revisa antes de c
 | `GET /projects/{id}/charges/{chargeId}`   | `projects.billing.manage` | El detalle de un cobro (`200`, `404 projects.charge.not_found`)                         |
 
 **`PUT …/billing/settings`.** Cuerpo `{ cutDay: 1..28 | null, billingCompanyId | null, billingAccount: { bankName, accountNumber, currency } | null, preInvoiceEnabled: bool | null }`;
-reemplaza los tres primeros (`cutDay: null` es «último día del mes»); `preInvoiceEnabled` ausente o `null` conserva lo guardado (tarjeta 658). El `If-Match` es la `version` de `GET …/billing` (`"0"` vale). Sin cambios no sube la versión ni
+reemplaza los tres primeros (`cutDay: null` es «último día del mes»); `preInvoiceEnabled` ausente o `null` conserva lo guardado (tarjeta 658), y `purchaseOrderRequired` igual (tarjeta 664, apagado por defecto). El `If-Match` es la `version` de `GET …/billing` (`"0"` vale). Sin cambios no sube la versión ni
 audita (`projects.billing_settings.updated`, sólo nombres de campos). Orden: 403, `422 validation.failed` (`cutDay`, campos de la cuenta), 404,
 `422 projects.charge.mode_invalid` (proyecto `Fixed` con `cutDay` distinto de `null`: no tiene corte; el resto lo acepta), 412 (428 sin `If-Match`) y las
 reglas de empresa. En un proyecto con cotización la empresa y la cuenta son las de la cotización: otras dan `422 projects.billing.from_quotation`; nulas
@@ -7874,6 +7963,11 @@ esa moneda; con cotización manda el «cobra IVA» que ésta congeló. Un cobro 
 suma `billingCompany`, `billingAccount` y las acciones `EditBillingSettings`, `ChooseBillingCompany` y `CreateChargeDraft`. `POST …/void` sobre un
 borrador es `422 projects.charge.not_confirmed`.
 
+**El corte en el detalle** (tarjeta 725). El detalle de un cobro (`GET …/charges/{chargeId}`, `POST …/charges/drafts`, `PUT …/lines` y
+`POST …/confirm`) lleva en la raíz `cutDay` (1 a 28, o `null`) y `nextCutOn` (`yyyy-MM-dd`, o `null`): el corte vigente **hoy** del proyecto, con el
+mismo significado que en `GET …/billing`. `cutDay` `null` es «último día del mes» si `nextCutOn` trae fecha; `nextCutOn` `null` es un proyecto que no
+es por lo ejecutado. También en un cobro confirmado, facturado, pagado o anulado: el período que cubrió va en `charge`.
+
 **Migración `AddProjectChargeDrafts`:** aditiva (columnas nulas en `project_billing_settings` y `project_charges`, `CHECK` del día de corte e
 índice único parcial `IX_project_charges_open_draft`). `billing_company_id` no tiene llave foránea: lo cubren `CompanyReferenceLock` y
 `CompanyUsageChecker`. Durante el despliegue un pod viejo muestra el corte de la cotización y un borrador en 0.
@@ -7888,13 +7982,14 @@ el cobro y se confirma; desde ahí sigue el camino de un hito: factura y pago. B
 
 | Método y ruta    | Cuerpo                          | Respuesta                  | Errores propios                     |
 | ---------------- | ------------------------------- | -------------------------- | ----------------------------------- |
-| `PUT …/lines`    | `{ "excludedEntryIds": [...] }` | `200` con el detalle       | `404 projects.time_entry.not_found` |
+| `PUT …/lines`    | `{ "excludedEntryIds": [...], "note": "…" }` | `200` con el detalle       | `404 projects.time_entry.not_found` |
 | `POST …/confirm` | sin cuerpo                      | `200` con el detalle       | `422 projects.charge.empty`         |
 | `DELETE …`       | sin cuerpo                      | `200` con el plan de cobro | ninguno                             |
 
 Orden común: 403, `422 validation.failed`, `404 projects.project.not_found`, `404 projects.charge.not_found`, `412 concurrency.conflict`,
 `422 projects.charge.not_draft` y las reglas propias. `excludedEntryIds` es la lista **completa** (vacía vuelve a marcar todo); ausente, con un id
-vacío o con más de 5.000 es 422 en ese campo, un id que no es del borrador es 404 y no cambia nada, y la misma lista no sube la versión. `confirm`
+vacío o con más de 5.000 es 422 en ese campo, un id que no es del borrador es 404 y no cambia nada, y la misma lista no sube la versión. `note`
+(tarjeta 668) es la nota para el cliente, hasta 500 caracteres recortados: ausente o `null` conserva la guardada y vacía la borra (422 en `note`). `confirm`
 también responde `422 projects.charge.company_required` y `422 projects.billing.company_invalid` (la empresa se borró en ese instante).
 
 **Qué se congela al confirmar:** los cuatro montos, la empresa (id, nombre y «cobra IVA»), las fases y una línea por hora incluida
@@ -7985,7 +8080,9 @@ también el del anticipo), `projects.charge.paid` (tocar la factura de un cobro 
 `projects.charge.invoice_electronic` (corregir o quitar a mano una factura de la factura electrónica de QEP) y
 `projects.charge.advance_applied` (quitar el pago de un anticipo que un cobro vigente ya [descontó](#descuento-del-anticipo-tarjeta-655)). El estado
 se mira antes que la fecha y que el anticipo. Con la [prefactura](#prefactura-tarjeta-658) activa, facturar sin una aceptada es
-`422 projects.charge.pre_invoice_not_accepted`, que se mira al final; corregir una factura ya escrita no la pide.
+`422 projects.charge.pre_invoice_not_accepted`, que se mira al final; corregir una factura ya escrita no la pide. Desde la tarjeta 664, con
+`purchaseOrderRequired` también se exige una orden de compra del cliente vigente: `422 projects.charge.purchase_order_required`, después del de la
+prefactura; corregir una factura tampoco la pide.
 
 **Qué hace cada ruta con un cobro ya tocado.** `PUT …/invoice` sobre una factura escrita a mano la **reemplaza** (corregir un número mal digitado
 no pide motivo); `PUT …/payment` sobre uno pagado corrige la fecha o la nota. Con los mismos valores responden `200` sin subir la versión ni
@@ -8247,7 +8344,7 @@ Las tres piden `projects.billing.manage` y el `If-Match` de la `version` del cob
 
 **Enviar (tarjeta 659,** spec `docs/superpowers/specs/2026-12-23-project-pre-invoice-email-659-design.md`**).**
 `POST /projects/{id}/charges/{chargeId}/pre-invoice/send` con `{ "note" }` (opcional, hasta 500 caracteres recortados, va en el correo y no se
-guarda) e `If-Match` de la `version` del cobro, permiso `projects.billing.manage`; responde `200` con el cobro, ya en `Sent` y con `sentAt`. Va al
+guarda; sin ella va la del cobro, tarjeta 668) e `If-Match` de la `version` del cobro, permiso `projects.billing.manage`; responde `200` con el cobro, ya en `Sent` y con `sentAt`. Va al
 correo del cliente del proyecto, con el número, el concepto, el total, la cuenta y la nota. También reenvía: `allowedActions` suma `SendPreInvoice`
 (entre `GeneratePreInvoice` y `RespondPreInvoice`) mientras la prefactura está `Generated` o `Sent` y tiene cuenta. Orden: `428`, `403`,
 `422 validation.failed` (`note`), `404` del proyecto, `404 projects.charge.not_found`, `412`, `422 projects.pre_invoice.closed`,
@@ -8278,6 +8375,80 @@ la cuenta los de la prefactura; sin cuenta sale sin el bloque de transferencia y
 
 Orden de los errores: `403`, `404 projects.project.not_found`, `404 projects.charge.not_found`, `404 projects.pre_invoice.not_found` (el cobro nunca
 tuvo prefactura) y `502 projects.pre_invoice.pdf_render_failed` (sin el cuerpo del servicio).
+
+##### Responder por el enlace (tarjeta 662)
+
+Spec `docs/superpowers/specs/2026-12-23-project-pre-invoice-public-response-662-design.md`. El cliente acepta la prefactura o pide cambios desde el
+enlace del correo, sin sesión (con `X-Qep-Client: web`), con `Cache-Control: no-store`, cuerpo de hasta 16 KB y el token en el cuerpo, nunca en la
+ruta. Base `/api/v1/public/projects/{tenantSlug}/pre-invoice`.
+
+| Ruta | Cuerpo | Límite por IP | Responde |
+| --- | --- | --- | --- |
+| `POST …/lookup` | `{ token }` | 30/min (política `project-pre-invoice-public-lookup`) | `200` |
+| `POST …/accept` | `{ token }` | 10/min junto con `request-changes` (política `project-pre-invoice-public-respond`) | `200`, el cuerpo de `lookup` |
+| `POST …/request-changes` | `{ token, comment }` | el mismo cupo de `accept` | `200`, el cuerpo de `lookup` |
+
+El cuerpo es `{ tenantName, logoUrl, state: Open|Accepted|ChangesRequested, preInvoice, billingAccount: { bankName, accountNumber, currency },
+response: { respondedAt, comment } | null, regional: { timeZone, dateFormat, numberFormat } }`, y `preInvoice` es `{ number, issuedOn,
+issuer: { name, identification }, customer: { name, identification }, projectName, concept, periodFrom, periodTo, currency, showsHours,
+note, lines: [{ date, description, role, minutes, taxPercentage, value }], totals: { gross, advance: { total, taxable, exempt }, subtotal, taxableBase,
+exemptBase, taxes: [{ taxPercentage, taxAmount }], total } }`. Las filas y los totales son los del PDF; un `null` en `totals` es «esa fila no se
+dibuja». No salen la tarifa, la persona, los ids, la versión, lo estimado ni cobrado por fase ni el saldo del anticipo.
+
+Orden de los errores: `429`, `403` sin `X-Qep-Client`, `400` o `413` del cuerpo, `404 projects.pre_invoice.not_found` (enlace inventado, mal formado,
+reemplazado por un reenvío, de otra empresa, o de una empresa inactiva o sin `projects`: todos iguales), `409 projects.pre_invoice.closed` (anulada,
+respondida por el equipo, cobro anulado, cobro facturado sin respuesta del cliente, ya hay una más nueva, o ya se respondió), `422 validation.failed` en `comment` (obligatorio, hasta 500
+caracteres) y `412 concurrency.conflict` (tres guardados chocaron seguidos con el enlace todavía abierto). Quien ya respondió por el enlace sigue
+leyendo la página (`200`, sólo lectura), también con el cobro facturado o pagado. Un correo que todavía está saliendo no impide responder. La
+respuesta queda con `respondedBy: Client` en el cobro y se audita `projects.pre_invoice.responded` con actor de sistema; no avisa a nadie.
+Las rutas no miran `Projects:PreInvoices:PublicLinks`: apagarla no rompe los enlaces ya enviados. No hay migración.
+
+#### Órdenes de compra del cliente (tarjeta 664)
+
+Spec `docs/superpowers/specs/2026-12-23-client-purchase-orders-664-design.md`. La **orden de compra del cliente** (`ClientPurchaseOrder`) autoriza uno o
+varios cobros; no es la orden de compra de Compras. Con `projects.billing.manage`, bajo `/api/v1/tenants/{tenantId}/projects/{id}`:
+
+| Ruta | Cuerpo | Responde |
+| --- | --- | --- |
+| `GET …/purchase-orders` | — | 200, la lista de la más nueva a la más vieja, con las anuladas |
+| `POST …/purchase-orders/files` | `{ name, mimeType, sizeBytes }` | 201 `{ fileId, uploadUrl, headers }`; PDF, JPG, PNG o WebP de hasta 10 MB |
+| `POST …/purchase-orders` | `{ number, issuedOn, amount, milestoneIds, chargeIds, note, fileId }` | 201 con la orden |
+| `POST …/purchase-orders/{poId}/void` | `{ reason }` | 200 con la orden |
+| `GET …/purchase-orders/{poId}/download` | — | 200 `{ url }`, firmada por 5 minutos (también en una anulada) |
+| `PUT …/charges/{chargeId}/purchase-order` | `{ purchaseOrderId }` (`null` la quita), con `If-Match` del cobro | 200 con el cobro |
+
+La orden es `{ id, number, issuedOn, amount, currency, milestoneIds, chargeIds, invoiced, balance, note, fileName, voidReason, voidedAt, createdAt }`.
+`amount`, `invoiced` y `balance` son antes de IVA; `amount: null` es sin valor y entonces `balance` es `null`; puede ser negativo y no frena.
+Cada cobro trae `purchaseOrder: { id, number, voided } | null` y ofrece `SetPurchaseOrder` cuando hay algo que hacer. `GET …/billing` trae
+`purchaseOrderRequired`. Cubrir un hito cubre su cobro vivo y cubrir el cobro cubre el hito; el cobro que nace de un hito cubierto (a mano o por fecha)
+toma la orden. Anular una orden suelta los cobros sin facturar; los facturados conservan el vínculo con `voided: true`.
+
+Errores: `403`; `422 validation.failed` (`name`, `mimeType`, `sizeBytes`, `number`, `issuedOn`, `amount`, `note`, `milestoneIds`, `chargeIds`,
+`reason`, también un número repetido entre las vigentes del proyecto); `404 projects.project.not_found`, `projects.milestone.not_found`,
+`projects.charge.not_found`, `projects.purchase_order.not_found`; `422 projects.purchase_order.file_invalid` (falta, ajeno, sin subir, rechazado o
+de hace más de 12 horas), `.already_covered`, `.already_voided`; `422 projects.charge.already_voided`, `.invoiced`, `.paid`; `428` y `412` en el
+`PUT`.
+
+El archivo es de Storage, de dueño de sistema (`ClientPurchaseOrder`): la consola de Storage no lo ve, y el barrido diario suelta el que ninguna
+orden nombre pasadas 24 horas (una anulada sigue nombrándolo). **Migración:** `AddClientPurchaseOrders`, sólo aditiva (tabla
+`projects.client_purchase_orders`, `project_charges.purchase_order_id` y `project_billing_settings.purchase_order_required`).
+
+#### Cobro fuera del alcance (tarjeta 668)
+
+Spec `docs/superpowers/specs/2026-12-23-project-out-of-scope-charge-668-design.md`. `POST /projects/{id}/charges/out-of-scope`, sin cuerpo ni
+`If-Match`, con `projects.billing.manage`: en un proyecto de precio fijo responde `201` con el detalle de un borrador `OutOfScope` («Fuera del alcance
+cotizado») con todas las horas facturables y sin cobrar de las historias fuera del alcance, hasta hoy, sin período (`periodFrom` y `periodTo` en
+`null`) y sin comparar con lo estimado. Errores: `403`, `404 projects.project.not_found`, `422 projects.charge.mode_invalid` (no es de precio fijo,
+también en blanco), `422 projects.charge.company_required`, `409 projects.charge.draft_open` (con `chargeId`), `422 projects.charge.nothing_to_bill` y
+`412`. Desmarcar, confirmar, borrar, anular, enviar y responder son las rutas de siempre. **Siempre pide que el cliente acepte la prefactura**, aunque
+el proyecto no la use: confirmar la genera, y facturarlo sin `Accepted` es `422 projects.charge.pre_invoice_not_accepted`. No toca el plan de pagos:
+`milestones`, `support`, `agreed` y `pending` no cambian; `charged` y `paid` sí lo suman. `GET …/billing` ofrece `CreateOutOfScopeCharge` si hay
+historias fuera del alcance y no hay un borrador abierto (no promete que haya horas: sin ellas la ruta responde `nothing_to_bill`), y cada cobro trae `note`; la página pública, `preInvoice.note`. **Migración:** `AddProjectChargeClientNote`
+(`projects.project_charges.client_note`, nula).
+
+**Factura electrónica de un cobro** (tarjeta 676): `GET /projects/{id}/charges/{chargeId}/electronic-invoice/availability` y `…/preview` dicen
+todo lo que le falta para facturarse y cómo quedaría. Son de Facturación electrónica: ver
+[Facturación electrónica](#facturación-electrónica-módulo-común-y-proveedor-por-empresa).
 
 ### Soporte
 

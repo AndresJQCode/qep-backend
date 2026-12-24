@@ -80,7 +80,7 @@ public sealed class ProjectPreInvoiceSendingTests
                 charge.VoidPreInvoice("Cambió la cuenta", Now);
                 break;
             case "invoiced":
-                charge.SetInvoice("FV-1", new DateOnly(2026, 12, 20), preInvoiceRequired: false, Now);
+                charge.SetInvoice("FV-1", new DateOnly(2026, 12, 20), InvoiceGates.Of(preInvoice: false), Now);
                 break;
         }
 

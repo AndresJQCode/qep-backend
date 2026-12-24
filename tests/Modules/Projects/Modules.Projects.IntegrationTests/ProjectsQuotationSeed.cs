@@ -94,7 +94,8 @@ internal static class ProjectsQuotationSeed
     public static readonly Guid DevelopmentServiceType = Guid.Parse("01900000-0000-7000-8000-000000000e01");
     public static readonly Guid MobileServiceType = Guid.Parse("01900000-0000-7000-8000-000000000e02");
 
-    /// <summary>Precios trampa: no deben aparecer en ninguna respuesta de Proyectos.</summary>
+    /// <summary>Precios trampa: no deben aparecer en ninguna respuesta de Proyectos, salvo el del ítem, que la rentabilidad (tarjeta 673) muestra
+    /// sumado por fase y sólo con <c>projects.billing.manage</c>.</summary>
     public const decimal TrapItemValue = 1234567m;
 
     public const decimal TrapPhasePrice = 7654321m;
@@ -298,7 +299,8 @@ internal static class ProjectsQuotationSeed
         IReadOnlyList<ProjectRoleRate>? rates = null,
         int? cutDay = null,
         string currency = "USD",
-        bool chargesVat = true)
+        bool chargesVat = true,
+        IReadOnlyList<ProjectServiceTypeSnapshot>? serviceTypes = null)
     {
         var company = await ProjectsApiHarness.SeedCompanyAsync(
             factory, Guid.Parse(TenantId), chargesVat, accountCurrencies: [currency]);
@@ -313,7 +315,7 @@ internal static class ProjectsQuotationSeed
             null,
             mode,
             rates ?? [],
-            [],
+            serviceTypes ?? [],
             new ProjectSupport(0, null, null),
             trapMilestones,
             ProjectClientViewSettings.Default,

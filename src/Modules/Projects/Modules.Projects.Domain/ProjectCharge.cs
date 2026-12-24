@@ -1,7 +1,7 @@
 namespace Modules.Projects.Domain;
 
-/// <summary>De qué es un cobro. Viaja por nombre. Esta rebanada sólo escribe <see cref="Milestone"/> y <see cref="Support"/>; los otros dos
-/// los escriben las rebanadas de lo ejecutado y de lo fuera de alcance.</summary>
+/// <summary>De qué es un cobro. Viaja por nombre. <see cref="Milestone"/> y <see cref="Support"/> se marcan; <see cref="Executed"/> y
+/// <see cref="OutOfScope"/> (tarjeta 668) nacen de un borrador que reclama horas (<see cref="ProjectCharge.IsByHours"/>).</summary>
 public enum ProjectChargeKind
 {
     Milestone,
@@ -55,6 +55,9 @@ public sealed class ProjectCharge
     public const int ConceptMaxLength = 200;
 
     public const int ReasonMaxLength = 500;
+
+    /// <summary>El tope de la nota para el cliente (tarjeta 668).</summary>
+    public const int ClientNoteMaxLength = 500;
 
     /// <summary>El tope del número de factura, el de <c>Order.InvoiceNumberMaxLength</c>.</summary>
     public const int InvoiceNumberMaxLength = 40;
@@ -130,7 +133,15 @@ public sealed class ProjectCharge
     /// <summary>Referencia blanda al hito congelado en la cotización; <c>null</c> en el soporte.</summary>
     public Guid? MilestoneId { get; private set; }
 
+    /// <summary>La orden de compra del cliente que cubre el cobro (tarjeta 664): una como máximo, por construcción. Referencia blanda, como
+    /// <see cref="AdvanceChargeId"/>: una orden no se borra. Puede quedar apuntando a una anulada en un cobro facturado.</summary>
+    public Guid? PurchaseOrderId { get; private set; }
+
     public string? VoidReason { get; private set; }
+
+    /// <summary>La nota para el cliente (tarjeta 668): se escribe en el borrador y queda congelada al confirmar. Sale en la página y en el
+    /// correo de la prefactura, no en el PDF. <c>null</c> sin nota.</summary>
+    public string? ClientNote { get; private set; }
 
     public DateTimeOffset? VoidedAt { get; private set; }
 
@@ -174,6 +185,17 @@ public sealed class ProjectCharge
     // Lo que el cobro permite (tarjeta 687). Una sola regla por acción: la leen los métodos de abajo para decidir si pasan y el composer para
     // ofrecer la acción a la pantalla. El estado sólo se vuelve a mirar para elegir qué error dar. No se guardan: <c>ProjectsDbContext</c> las ignora.
 
+    /// <summary>Un cobro por horas: nace de un borrador que reclama horas, por lo ejecutado o por lo fuera del alcance.</summary>
+    public bool IsByHours => IsByHoursKind(Kind);
+
+    /// <summary>La regla de <see cref="IsByHours"/> para quien sólo tiene el tipo.</summary>
+    public static bool IsByHoursKind(ProjectChargeKind kind) =>
+        kind is ProjectChargeKind.Executed or ProjectChargeKind.OutOfScope;
+
+    /// <summary>Si el cobro pide que el cliente acepte su prefactura para facturarlo: la opción de los ajustes (<paramref name="enabled"/>), y
+    /// siempre en uno de lo fuera del alcance (tarjeta 668). El único sitio de esa regla.</summary>
+    public bool RequiresPreInvoice(bool enabled) => enabled || Kind == ProjectChargeKind.OutOfScope;
+
     /// <summary>Un borrador abierto: a lo sumo uno por proyecto (<c>IX_project_charges_open_draft</c>).</summary>
     public bool IsOpenDraft => Status == ProjectChargeStatus.Draft;
 
@@ -189,11 +211,83 @@ public sealed class ProjectCharge
     /// <summary>Anular: sólo un cobro <see cref="ProjectChargeStatus.Confirmed"/>.</summary>
     public bool CanVoid => Status == ProjectChargeStatus.Confirmed;
 
-    /// <summary>Escribir la factura: sólo un cobro <see cref="ProjectChargeStatus.Confirmed"/> y, si <paramref name="preInvoiceRequired"/> (la opción
-    /// de los ajustes, que el agregado no conoce), con su prefactura aceptada (tarjeta 658).</summary>
-    public bool CanInvoice(bool preInvoiceRequired) =>
-        Status == ProjectChargeStatus.Confirmed
-        && (!preInvoiceRequired || LivePreInvoice is { Status: ProjectPreInvoiceStatus.Accepted });
+    /// <summary>La única regla de facturar, con todo lo que la impide (tarjeta 676): los códigos, en el orden en que la pantalla los muestra.
+    /// Un cobro que no está <see cref="ProjectChargeStatus.Confirmed"/> da uno solo, porque no le falta un dato: no es el momento. Uno
+    /// confirmado, según <paramref name="gate"/> (lo que el proyecto exige, que el agregado no conoce), la prefactura sin aceptar (tarjeta 658)
+    /// y la orden de compra vigente que falta (tarjeta 664), juntas. Vacía si se puede facturar.</summary>
+    public IReadOnlyList<string> InvoiceBlockers(ProjectInvoiceGate gate)
+    {
+        ArgumentNullException.ThrowIfNull(gate);
+        if (Status != ProjectChargeStatus.Confirmed)
+        {
+            return
+            [
+                Status switch
+                {
+                    ProjectChargeStatus.Invoiced => ProjectsErrorCodes.ChargeInvoiced,
+                    ProjectChargeStatus.Paid => ProjectsErrorCodes.ChargePaid,
+                    _ => ProjectsErrorCodes.ChargeNotConfirmed,
+                },
+            ];
+        }
+
+        var blockers = new List<string>();
+        if (!HasAcceptedPreInvoiceIfRequired(gate))
+        {
+            blockers.Add(ProjectsErrorCodes.ChargePreInvoiceNotAccepted);
+        }
+
+        if (!HasPurchaseOrderIfRequired(gate))
+        {
+            blockers.Add(ProjectsErrorCodes.ChargePurchaseOrderRequired);
+        }
+
+        return blockers;
+    }
+
+    /// <summary>Se puede facturar: <see cref="InvoiceBlockers"/> está vacía.</summary>
+    public bool CanInvoice(ProjectInvoiceGate gate) => InvoiceBlockers(gate).Count == 0;
+
+    private bool HasAcceptedPreInvoiceIfRequired(ProjectInvoiceGate gate) =>
+        !RequiresPreInvoice(gate.PreInvoiceRequired) || LivePreInvoice is { Status: ProjectPreInvoiceStatus.Accepted };
+
+    private bool HasPurchaseOrderIfRequired(ProjectInvoiceGate gate) =>
+        !gate.PurchaseOrderRequired || (PurchaseOrderId is { } order && gate.PurchaseOrdersInForce.Contains(order));
+
+    /// <summary>Poner, cambiar o quitar la orden (tarjeta 664): un borrador o un confirmado, siempre; uno facturado o pagado, sólo si no tiene una
+    /// vigente (<paramref name="currentInForce"/>: la orden llegó después, o se anuló y la reemplaza otra); uno anulado, nunca.</summary>
+    public bool CanSetPurchaseOrder(bool currentInForce) => Status switch
+    {
+        ProjectChargeStatus.Draft or ProjectChargeStatus.Confirmed => true,
+        ProjectChargeStatus.Invoiced or ProjectChargeStatus.Paid => !currentInForce,
+        _ => false,
+    };
+
+    /// <summary>Deja la orden del cobro en <paramref name="purchaseOrderId"/> (<c>null</c> la quita). La misma devuelve <c>false</c> sin tocar
+    /// nada. Uno anulado es 422 <c>already_voided</c>; uno facturado o pagado con una vigente, <c>invoiced</c> o <c>paid</c>.</summary>
+    public bool SetPurchaseOrder(Guid? purchaseOrderId, bool currentInForce, DateTimeOffset now)
+    {
+        if (Status == ProjectChargeStatus.Voided)
+        {
+            throw new ProjectsDomainException(ProjectsErrorCodes.ChargeAlreadyVoided, "The charge is already voided.");
+        }
+
+        if (PurchaseOrderId == purchaseOrderId)
+        {
+            return false;
+        }
+
+        if (!CanSetPurchaseOrder(currentInForce))
+        {
+            throw Status == ProjectChargeStatus.Paid
+                ? PaidError("A paid charge keeps its purchase order.")
+                : new ProjectsDomainException(ProjectsErrorCodes.ChargeInvoiced, "An invoiced charge keeps its purchase order.");
+        }
+
+        PurchaseOrderId = purchaseOrderId;
+        Touch(now);
+        return true;
+    }
 
     /// <summary>Corregir la factura: una facturada a mano. Una pagada no se toca hasta quitar el pago, ni una electrónica.</summary>
     public bool CanEditInvoice => Status == ProjectChargeStatus.Invoiced && InvoiceSource != ProjectInvoiceSource.Electronic;
@@ -210,10 +304,10 @@ public sealed class ProjectCharge
     /// <summary>Quitar el pago: hay un pago que quitar. Uno facturado y sin pago también se acepta, sin cambios, pero la acción no se ofrece.</summary>
     public bool CanRemovePayment => CanEditPayment;
 
-    /// <summary>Generar una prefactura: un cobro confirmado, con la opción activa y sin una vigente. <paramref name="preInvoiceRequired"/> es la
+    /// <summary>Generar una prefactura: un cobro confirmado que la pide (<see cref="RequiresPreInvoice"/>) y sin una vigente. <paramref name="preInvoiceRequired"/> es la
     /// opción de los ajustes, que el agregado no conoce.</summary>
     public bool CanGeneratePreInvoice(bool preInvoiceRequired) =>
-        Status == ProjectChargeStatus.Confirmed && preInvoiceRequired && LivePreInvoice is null;
+        Status == ProjectChargeStatus.Confirmed && RequiresPreInvoice(preInvoiceRequired) && LivePreInvoice is null;
 
     /// <summary>Responder: un cobro confirmado con una prefactura abierta.</summary>
     public bool CanRespondPreInvoice => Status == ProjectChargeStatus.Confirmed && LivePreInvoice is { IsOpen: true };
@@ -284,13 +378,66 @@ public sealed class ProjectCharge
         Guid? createdByMemberId,
         DateTimeOffset now)
     {
-        var charge = Create(
-            tenantId, projectId, number, ProjectChargeKind.Executed, concept, currency, new ProjectChargeAmounts(0m, 0m, 0m, 0m),
-            null, createdByMemberId, now);
-        charge.Status = ProjectChargeStatus.Draft;
+        var charge = NewDraft(tenantId, projectId, number, ProjectChargeKind.Executed, concept, currency, createdByMemberId, now);
         charge.PeriodFrom = periodFrom;
         charge.PeriodTo = periodTo;
         return charge;
+    }
+
+    private static ProjectCharge NewDraft(
+        Guid tenantId,
+        Guid projectId,
+        long number,
+        ProjectChargeKind kind,
+        string concept,
+        string currency,
+        Guid? createdByMemberId,
+        DateTimeOffset now)
+    {
+        var charge = Create(
+            tenantId, projectId, number, kind, concept, currency, new ProjectChargeAmounts(0m, 0m, 0m, 0m), null, createdByMemberId, now);
+        charge.Status = ProjectChargeStatus.Draft;
+        return charge;
+    }
+
+    /// <summary>El borrador de lo hecho fuera del alcance (tarjeta 668): sin período, porque trae todas las horas pendientes, y sin montos.</summary>
+    public static ProjectCharge StartOutOfScopeDraft(
+        Guid tenantId,
+        Guid projectId,
+        long number,
+        string concept,
+        string currency,
+        Guid? createdByMemberId,
+        DateTimeOffset now) =>
+        NewDraft(tenantId, projectId, number, ProjectChargeKind.OutOfScope, concept, currency, createdByMemberId, now);
+
+    /// <summary>La nota para el cliente, recortada; vacía o en blanco la borra. Sólo un borrador (422 <c>not_draft</c>). La misma nota devuelve
+    /// <c>false</c> sin tocar nada.</summary>
+    public bool SetClientNote(string? note, DateTimeOffset now)
+    {
+        if (!CanEditLines)
+        {
+            throw NotDraft();
+        }
+
+        var trimmed = note?.Trim();
+        if (string.IsNullOrEmpty(trimmed))
+        {
+            trimmed = null;
+        }
+        else
+        {
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(trimmed.Length, ClientNoteMaxLength, nameof(note));
+        }
+
+        if (ClientNote == trimmed)
+        {
+            return false;
+        }
+
+        ClientNote = trimmed;
+        Touch(now);
+        return true;
     }
 
     /// <summary>Un cobro que no es borrador es 422 <c>not_draft</c>.</summary>
@@ -472,6 +619,27 @@ public sealed class ProjectCharge
     /// facturar lo cierran sin tocar su fila.</summary>
     public bool IsPreInvoiceLinkOpen(Guid linkId) => CanRespondPreInvoice && LatestPreInvoice!.SendId == linkId;
 
+    /// <summary>La única regla de qué hace la página pública con el enlace del envío <paramref name="linkId"/> (tarjeta 662): qué es 404, qué
+    /// es 409 y qué se lee.</summary>
+    public ProjectPreInvoiceLinkState PreInvoiceLinkStateOf(Guid linkId)
+    {
+        if (SentWith(linkId) is not { } preInvoice)
+        {
+            return ProjectPreInvoiceLinkState.Replaced;
+        }
+
+        if (IsPreInvoiceLinkOpen(linkId))
+        {
+            return ProjectPreInvoiceLinkState.Open;
+        }
+
+        var answeredByTheCustomer = preInvoice == LatestPreInvoice
+            && preInvoice.Status is ProjectPreInvoiceStatus.Accepted or ProjectPreInvoiceStatus.ChangesRequested
+            && preInvoice.RespondedBy == ProjectPreInvoiceResponder.Client
+            && Status != ProjectChargeStatus.Voided;
+        return answeredByTheCustomer ? ProjectPreInvoiceLinkState.Answered : ProjectPreInvoiceLinkState.Closed;
+    }
+
     /// <summary>Marca el envío antes de que salga el correo: <c>Sent</c>, la fecha, el id del envío y el reclamo. Vale igual para reenviar.
     /// Devuelve lo que había, para <see cref="UndoPreInvoiceSend"/>.</summary>
     public ProjectPreInvoiceSend SendPreInvoice(Guid sendId, DateTimeOffset now)
@@ -515,18 +683,22 @@ public sealed class ProjectCharge
     /// Escribe la factura hecha por fuera: pasa de <see cref="ProjectChargeStatus.Confirmed"/> a <see cref="ProjectChargeStatus.Invoiced"/>, con
     /// origen <see cref="ProjectInvoiceSource.Manual"/>. Sobre una factura escrita a mano la reemplaza (corregir un número mal digitado) y
     /// devuelve <c>false</c> sin tocar nada si los valores son los mismos. Uno en borrador o anulado es 422 <c>not_confirmed</c>, uno pagado,
-    /// <c>paid</c>, y una factura electrónica, <c>invoice_electronic</c>. Por último, con <paramref name="preInvoiceRequired"/> y sin prefactura
-    /// aceptada es <c>pre_invoice_not_accepted</c>; corregir una factura no mira la prefactura. Falla antes de tocar nada.
+    /// <c>paid</c>, y una factura electrónica, <c>invoice_electronic</c>. Por último, según <paramref name="gate"/>: sin prefactura aceptada es
+    /// <c>pre_invoice_not_accepted</c> y después, sin orden vigente, <c>purchase_order_required</c> (tarjeta 664). Corregir una factura no mira ni
+    /// la prefactura ni la orden. Falla antes de tocar nada.
     /// </summary>
-    public bool SetInvoice(string number, DateOnly issuedOn, bool preInvoiceRequired, DateTimeOffset now)
+    public bool SetInvoice(string number, DateOnly issuedOn, ProjectInvoiceGate gate, DateTimeOffset now)
     {
         var normalized = NormalizeInvoiceNumber(number);
-        if (!CanInvoice(preInvoiceRequired) && !CanEditInvoice)
+        if (!CanInvoice(gate) && !CanEditInvoice)
         {
             if (Status == ProjectChargeStatus.Confirmed)
             {
-                throw new ProjectsDomainException(
-                    ProjectsErrorCodes.ChargePreInvoiceNotAccepted, "The pre-invoice of this charge has not been accepted.");
+                throw InvoiceBlockers(gate)[0] == ProjectsErrorCodes.ChargePreInvoiceNotAccepted
+                    ? new ProjectsDomainException(
+                        ProjectsErrorCodes.ChargePreInvoiceNotAccepted, "The pre-invoice of this charge has not been accepted.")
+                    : new ProjectsDomainException(
+                        ProjectsErrorCodes.ChargePurchaseOrderRequired, "The project requires a purchase order in force to invoice this charge.");
             }
 
             throw InvoiceChangeNotAllowed(
@@ -647,8 +819,9 @@ public sealed class ProjectCharge
         return true;
     }
 
-    // Un cobro por horas congela su empresa: la cuenta de otra no es de quien factura ese cobro.
-    private ProjectBillingAccount? AccountOf(ProjectBillingPayee payee) =>
+    /// <summary>La cuenta de <paramref name="payee"/> que vale para este cobro: un cobro por horas congela su empresa, y la cuenta de otra no es
+    /// de quien factura ese cobro.</summary>
+    public ProjectBillingAccount? AccountOf(ProjectBillingPayee payee) =>
         BillingCompanyId is { } frozen && payee.CompanyId != frozen ? null : payee.Account;
 
     private ProjectsDomainException GeneratePreInvoiceNotAllowed(bool preInvoiceRequired) => Status switch
@@ -658,7 +831,7 @@ public sealed class ProjectCharge
         ProjectChargeStatus.Invoiced =>
             new ProjectsDomainException(ProjectsErrorCodes.ChargeInvoiced, "An invoiced charge gets no pre-invoice."),
         ProjectChargeStatus.Paid => PaidError("A paid charge gets no pre-invoice."),
-        _ when !preInvoiceRequired =>
+        _ when !RequiresPreInvoice(preInvoiceRequired) =>
             new ProjectsDomainException(ProjectsErrorCodes.PreInvoiceNotEnabled, "This project does not use pre-invoices."),
         _ => new ProjectsDomainException(
             ProjectsErrorCodes.PreInvoiceAlreadyGenerated, "The charge already has a pre-invoice in force."),

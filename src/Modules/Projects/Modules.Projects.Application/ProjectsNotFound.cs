@@ -9,6 +9,9 @@ namespace Modules.Projects.Application;
 /// </summary>
 internal static class ProjectsNotFound
 {
+    public static ResourceNotFoundException Role(Guid id) =>
+        new(ProjectsErrorCodes.RoleNotFound, $"The role '{id}' does not exist.");
+
     public static ResourceNotFoundException ServiceType(Guid id) =>
         new("projects.service_type.not_found", $"The service type '{id}' does not exist.");
 
@@ -33,6 +36,9 @@ internal static class ProjectsNotFound
 
     public static ResourceNotFoundException Charge(Guid id) =>
         new("projects.charge.not_found", $"The charge '{id}' does not exist in the project.");
+
+    public static ResourceNotFoundException PurchaseOrder(Guid id) =>
+        new(ProjectsErrorCodes.PurchaseOrderNotFound, $"The purchase order '{id}' does not exist in the project.");
 
     public static ResourceNotFoundException PreInvoice(Guid chargeId) =>
         new(ProjectsErrorCodes.PreInvoiceNotFound, $"The charge '{chargeId}' has no pre-invoice.");

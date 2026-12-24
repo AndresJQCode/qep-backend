@@ -174,7 +174,7 @@ public sealed class ProductSuppliersMigrationTests(ProductSuppliersMigrationTest
             .WithUsername(MigratedPostgres.Username)
             .WithPassword(MigratedPostgres.Password)
             .Build();
-        await container.StartAsync(Ct);
+        await container.StartWithCleanPoolAsync(Ct);
         return container;
     }
 

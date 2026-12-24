@@ -43,7 +43,7 @@ internal static class GeographyApiHarness
             .WithUsername("qep")
             .WithPassword("qep-integration")
             .Build();
-        await database.StartAsync(TestContext.Current.CancellationToken);
+        await database.StartWithCleanPoolAsync(TestContext.Current.CancellationToken);
         return database;
     }
 

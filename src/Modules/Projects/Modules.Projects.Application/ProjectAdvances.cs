@@ -18,8 +18,9 @@ public sealed class WaiveProjectAdvanceValidator : AbstractValidator<WaiveProjec
 }
 
 /// <summary>Lo que el anticipo pendiente de un proyecto suma, para el tablero y para quitar la exigencia: el porcentaje y el monto
-/// <b>antes de IVA</b> de los hitos del anticipo, también los ya pagados. <c>Percent</c> es <c>null</c> si algún hito se acordó por monto: no
-/// se deriva un porcentaje que nadie acordó (como <c>GET …/billing</c>). <c>Currency</c> es la del plan congelado en la cotización (tarjeta 702).</summary>
+/// <b>antes de IVA</b> de los hitos del anticipo, también los ya pagados. <c>Percent</c> es el del plan unido (como <c>GET …/billing</c>):
+/// <c>null</c> si algún hito se acordó por monto, salvo que una fase agregada después haya pedido recalcular (tarjeta 670), y entonces es el
+/// recalculado. <c>Currency</c> es la del plan congelado en la cotización (tarjeta 702).</summary>
 public sealed record ProjectPendingAdvance(decimal? Percent, decimal Amount, string Currency);
 
 /// <summary>
@@ -30,7 +31,6 @@ public sealed record ProjectPendingAdvance(decimal? Percent, decimal Amount, str
 /// </summary>
 public sealed class ProjectAdvanceReader(
     ProjectBillingPlanReader planReader,
-    IProjectsBillingPlanSource plans,
     IProjectChargeRepository charges,
     IProjectAdvanceWaiverRepository waivers)
 {
@@ -67,18 +67,18 @@ public sealed class ProjectAdvanceReader(
         Guid tenantId, IReadOnlyList<ProjectListRow> rows, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(rows);
-        var quotationIds = rows.Where(row => row.QuotationId is not null).Select(row => row.QuotationId!.Value).Distinct().ToList();
-        if (quotationIds.Count == 0)
+        // Sólo los cotizados: un proyecto en blanco no tiene plan acordado y pedirlo leería la moneda de la empresa sin necesidad.
+        var quoted = rows
+            .Where(row => row.QuotationId is not null)
+            .Select(row => new ProjectBillingRef(row.Id, row.Name, row.QuotationId))
+            .ToList();
+        if (quoted.Count == 0)
         {
             return new HashSet<Guid>();
         }
 
-        var found = await plans.FindManyAsync(tenantId, quotationIds, cancellationToken);
-        var withPlan = rows
-            .Where(row => row.QuotationId is { } quotationId && found.ContainsKey(quotationId))
-            .Select(row => (row.Id, found[row.QuotationId!.Value]))
-            .ToList();
-        return await WaitingAsync(tenantId, withPlan, cancellationToken);
+        var found = await planReader.ReadManyAsync(tenantId, quoted, cancellationToken);
+        return await WaitingAsync(tenantId, found.Select(pair => (pair.Key, pair.Value)).ToList(), cancellationToken);
     }
 
     /// <summary>La única lectura del anticipo pendiente, para uno o para toda la lista (tarjeta 694): aplica la guarda (la cotización lo exige y

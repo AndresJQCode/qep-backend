@@ -5,6 +5,9 @@ public static class ProjectsErrorCodes
 {
     public const string RoleNameTaken = "projects.role.name_taken";
 
+    /// <summary>El rol de la ruta no existe en la empresa (tarjeta 672).</summary>
+    public const string RoleNotFound = "projects.role.not_found";
+
     public const string ServiceTypeNameTaken = "projects.service_type.name_taken";
 
     public const string ServiceTypeVariantInvalid = "projects.service_type.variant_invalid";
@@ -115,7 +118,8 @@ public static class ProjectsErrorCodes
     /// <summary>422: un borrador sin líneas incluidas no se confirma (tarjeta 651).</summary>
     public const string ChargeEmpty = "projects.charge.empty";
 
-    /// <summary>422: responder o anular sin una prefactura que lo admita (tarjeta 658).</summary>
+    /// <summary>422 en la consola: responder o anular sin una prefactura que lo admita (tarjeta 658). 409 en la página pública, con un mensaje
+    /// que no dice por qué (tarjeta 662).</summary>
     public const string PreInvoiceClosed = "projects.pre_invoice.closed";
 
     /// <summary>422: generar una prefactura en un proyecto sin la opción activa (tarjeta 658).</summary>
@@ -136,11 +140,25 @@ public static class ProjectsErrorCodes
     /// <summary>422: facturar sin prefactura aceptada en un proyecto que la pide (tarjeta 658).</summary>
     public const string ChargePreInvoiceNotAccepted = "projects.charge.pre_invoice_not_accepted";
 
-    /// <summary>404: el cobro existe pero nunca tuvo prefactura; no hay PDF que bajar (tarjeta 660).</summary>
+    /// <summary>404: el cobro existe pero nunca tuvo prefactura; no hay PDF que bajar (tarjeta 660). En la página pública, cualquier enlace que
+    /// no lleve a una: reemplazado, de otra empresa o inventado, con el mismo mensaje sin ids (tarjeta 662).</summary>
     public const string PreInvoiceNotFound = "projects.pre_invoice.not_found";
 
     /// <summary>502: `qcode-pdf` no devolvió el PDF de la prefactura (tarjeta 660).</summary>
     public const string PreInvoicePdfRenderFailed = "projects.pre_invoice.pdf_render_failed";
+
+    /// <summary>422: el proyecto exige orden de compra y el cobro no tiene una vigente (tarjeta 664).</summary>
+    public const string ChargePurchaseOrderRequired = "projects.charge.purchase_order_required";
+
+    /// <summary>422: el archivo de la orden falta o no sirve. Un id ajeno da el mismo código: no dice de quién es.</summary>
+    public const string PurchaseOrderFileInvalid = "projects.purchase_order.file_invalid";
+
+    /// <summary>422: el cobro o el hito ya lo cubre otra orden vigente.</summary>
+    public const string PurchaseOrderAlreadyCovered = "projects.purchase_order.already_covered";
+
+    public const string PurchaseOrderAlreadyVoided = "projects.purchase_order.already_voided";
+
+    public const string PurchaseOrderNotFound = "projects.purchase_order.not_found";
 
     public const string ValidationFailed = "validation.failed";
 }

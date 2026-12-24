@@ -118,7 +118,7 @@ internal static class PipelineApiHarness
             .Build();
         try
         {
-            await server.StartAsync(CancellationToken.None);
+            await server.StartWithCleanPoolAsync(CancellationToken.None);
         }
         catch (Exception exception)
         {

@@ -10,6 +10,20 @@ public sealed class SetProjectChargeLinesValidatorTests
         new SetProjectChargeLinesValidator().Validate(new SetProjectChargeLinesRequest(ids))
             .Errors.Select(error => error.PropertyName).Distinct().ToArray();
 
+    private static string[] InvalidNoteFields(string? note) =>
+        new SetProjectChargeLinesValidator().Validate(new SetProjectChargeLinesRequest([], note))
+            .Errors.Select(error => error.PropertyName).Distinct().ToArray();
+
+    [Fact]
+    public void TheNoteIsOptionalAndHasAtMostFiveHundredCharacters()
+    {
+        Assert.Empty(InvalidNoteFields(null));
+        Assert.Empty(InvalidNoteFields(string.Empty));
+        Assert.Empty(InvalidNoteFields(new string('a', 500)));
+        Assert.Equal(["Note"], InvalidNoteFields(new string('a', 501)));
+        Assert.Equal(["Note"], InvalidNoteFields("Filtro\0"));
+    }
+
     private static List<Guid> Ids(int count) => [.. Enumerable.Range(0, count).Select(_ => Guid.CreateVersion7())];
 
     [Fact]

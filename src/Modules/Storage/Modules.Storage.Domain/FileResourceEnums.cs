@@ -99,7 +99,12 @@ public enum FileOwnerType
     // cotización (no el tenantId): un archivo de otra cotización no se completa, no se adjunta ni se descarga. Sube sólo por las rutas de
     // comentarios (IProjectCommentAttachmentStorage, con projects.read), nunca por POST /files: por eso es dueño de sistema. Se persiste por
     // nombre en character varying(20) (16 caracteres), así que no hay migración.
-    ProjectQuotation = 22
+    ProjectQuotation = 22,
+
+    // Tarjeta 664: el PDF o la imagen de una orden de compra del cliente. OwnerId es el projectId: un archivo de otro proyecto no se completa,
+    // no se adjunta ni se descarga. Sube sólo por la ruta de la orden (IClientPurchaseOrderFiles, con projects.billing.manage), nunca por
+    // POST /files: por eso es dueño de sistema. Se persiste por nombre en character varying(20) (19 caracteres), así que no hay migración.
+    ClientPurchaseOrder = 23
 }
 
 /// <summary>
@@ -115,7 +120,7 @@ public static class SystemOwnedFiles
         System.Collections.Frozen.FrozenSet.ToFrozenSet(new[]
         {
             FileOwnerType.SupportTicket, FileOwnerType.MessageTemplate, FileOwnerType.ChatbotMedia, FileOwnerType.HrDocument,
-            FileOwnerType.LeaveAttachment, FileOwnerType.ProjectQuotation,
+            FileOwnerType.LeaveAttachment, FileOwnerType.ProjectQuotation, FileOwnerType.ClientPurchaseOrder,
         });
 
     public static bool Includes(FileOwnerType ownerType) => OwnerTypes.Contains(ownerType);

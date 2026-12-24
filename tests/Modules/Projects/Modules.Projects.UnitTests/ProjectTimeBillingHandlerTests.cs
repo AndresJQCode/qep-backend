@@ -79,7 +79,7 @@ public sealed class ProjectTimeBillingHandlerTests
             _entries,
             _members,
             new ProjectMemberRatesLoader(
-                new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP")), _roles, _settings, new FakeTenantDefaultCurrency("COP")),
+                new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP"), new FakeProjectAddedMilestoneRepository()), _roles, _settings, new FakeTenantDefaultCurrency("COP")),
             new ListProjectTimeEntriesValidator());
     }
 

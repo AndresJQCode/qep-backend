@@ -1,3 +1,4 @@
+using Modules.Projects.Api;
 using Modules.Quotations.Api;
 
 namespace Bootstrapper.UnitTests;
@@ -13,5 +14,11 @@ public sealed class ProjectPublicPathsTests
     public void ThePrefixMatchesThePublicGroup()
     {
         Assert.Equal(ProjectPublicPaths.Prefix + "{tenantSlug}", PublicProjectQuotationEndpoints.GroupPattern);
+    }
+
+    [Fact]
+    public void ThePreInvoiceGroupIsUnderThePublicPrefix()
+    {
+        Assert.StartsWith(ProjectPublicPaths.Prefix, PublicProjectPreInvoiceEndpoints.GroupPattern, StringComparison.Ordinal);
     }
 }

@@ -92,6 +92,13 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        // La rentabilidad (tarjeta 673): dinero y costos, así que pide el permiso de cobros.
+        group.MapGet("/{id:guid}/profitability", GetProfitabilityAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Produces<ProjectProfitabilityDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         // Spec 2026-12-22 (tarjeta 631): el plan de cobro. Es dinero, así que lleva su propio permiso y no projects.read ni projects.manage.
         group.MapGet("/{id:guid}/billing", GetBillingAsync)
             .RequireAuthorization(ProjectsPermissions.BillingManage)
@@ -147,6 +154,16 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        // Tarjeta 668: el borrador de lo hecho fuera del alcance. Sin cuerpo y sin If-Match, como el de horas de abajo.
+        group.MapPost("/{id:guid}/charges/out-of-scope", CreateOutOfScopeChargeAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Produces<ProjectChargeDetailDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         // Spec 2026-12-23 (tarjeta 650): el borrador de cobro por horas. Sin If-Match: la carrera la cierran el candado del consecutivo y el índice
         // del borrador abierto (409 con el chargeId).
@@ -341,6 +358,56 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
+        // Tarjeta 664: las órdenes de compra del cliente. Dinero: el mismo permiso que el plan de cobro.
+        group.MapGet("/{id:guid}/purchase-orders", ListClientPurchaseOrdersAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Produces<IReadOnlyList<ClientPurchaseOrderDto>>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPost("/{id:guid}/purchase-orders/files", OpenClientPurchaseOrderUploadAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Accepts<OpenClientPurchaseOrderUploadRequest>("application/json")
+            .Produces<ClientPurchaseOrderUploadSessionDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPost("/{id:guid}/purchase-orders", CreateClientPurchaseOrderAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Accepts<CreateClientPurchaseOrderRequest>("application/json")
+            .Produces<ClientPurchaseOrderDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPost("/{id:guid}/purchase-orders/{poId:guid}/void", VoidClientPurchaseOrderAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Accepts<VoidClientPurchaseOrderRequest>("application/json")
+            .Produces<ClientPurchaseOrderDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapGet("/{id:guid}/purchase-orders/{poId:guid}/download", DownloadClientPurchaseOrderAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Produces<ClientPurchaseOrderDownloadDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPut("/{id:guid}/charges/{chargeId:guid}/purchase-order", SetChargePurchaseOrderAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Accepts<SetProjectChargePurchaseOrderRequest>("application/json")
+            .Produces<ProjectChargeDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
         group.MapPost("/{id:guid}/stories", CreateStoryAsync)
             .RequireAuthorization(ProjectsPermissions.Manage)
             .Accepts<CreateProjectStoryRequest>("application/json")
@@ -372,6 +439,7 @@ public static class ProjectsEndpoints
 
         group.MapPost("/{id:guid}/optional-phases/{phaseId:guid}", AddOptionalPhaseAsync)
             .RequireAuthorization(ProjectsPermissions.Manage)
+            .Accepts<AddProjectOptionalPhaseRequest>(isOptional: true, "application/json")
             .Produces<ProjectBoardDto>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
@@ -491,6 +559,21 @@ public static class ProjectsEndpoints
             .Accepts<ReplaceProjectRolesRequest>("application/json")
             .Produces<IReadOnlyList<ProjectRoleDto>>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        // El costo por hora de los roles (tarjeta 672): ruta y permiso propios. Las rutas de roles no lo muestran nunca.
+        group.MapGet("/roles/costs", ListRoleCostsAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Produces<IReadOnlyList<ProjectRoleCostDto>>()
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
+        group.MapPut("/roles/{roleId:guid}/cost", SetRoleCostAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Accepts<SetProjectRoleCostRequest>("application/json")
+            .Produces<ProjectRoleCostDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
@@ -648,6 +731,10 @@ public static class ProjectsEndpoints
     private static async Task<IResult> GetBillingAsync(
         Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(new GetProjectBillingQuery(tenantId, id), cancellationToken));
+
+    private static async Task<IResult> GetProfitabilityAsync(
+        Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetProjectProfitabilityQuery(tenantId, id), cancellationToken));
 
     /// <summary>Reemplaza el día de corte, la empresa y la cuenta y devuelve el plan de cobro con 200. El <c>If-Match</c> es la versión de los
     /// ajustes (el 0 vale: sin fila), la misma del equipo.</summary>
@@ -952,6 +1039,65 @@ public static class ProjectsEndpoints
                 IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, ChargeIfMatchRequired)),
             cancellationToken));
 
+    private static async Task<IResult> CreateOutOfScopeChargeAsync(
+        Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var detail = await dispatcher.SendAsync(new CreateOutOfScopeChargeCommand(tenantId, id), cancellationToken);
+        return Results.Created($"/api/v1/tenants/{tenantId}/projects/{id}/charges/{detail.Charge.Id}", detail);
+    }
+
+    private static async Task<IResult> ListClientPurchaseOrdersAsync(
+        Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new ListClientPurchaseOrdersQuery(tenantId, id), cancellationToken));
+
+    private static async Task<IResult> OpenClientPurchaseOrderUploadAsync(
+        Guid tenantId,
+        Guid id,
+        OpenClientPurchaseOrderUploadRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken)
+    {
+        var session = await dispatcher.SendAsync(new OpenClientPurchaseOrderUploadCommand(tenantId, id, request), cancellationToken);
+        return Results.Created($"/api/v1/tenants/{tenantId}/projects/{id}/purchase-orders", session);
+    }
+
+    private static async Task<IResult> CreateClientPurchaseOrderAsync(
+        Guid tenantId, Guid id, CreateClientPurchaseOrderRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var order = await dispatcher.SendAsync(new CreateClientPurchaseOrderCommand(tenantId, id, request), cancellationToken);
+        return Results.Created($"/api/v1/tenants/{tenantId}/projects/{id}/purchase-orders/{order.Id}", order);
+    }
+
+    private static async Task<IResult> VoidClientPurchaseOrderAsync(
+        Guid tenantId,
+        Guid id,
+        Guid poId,
+        VoidClientPurchaseOrderRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(new VoidClientPurchaseOrderCommand(tenantId, id, poId, request), cancellationToken));
+
+    private static async Task<IResult> DownloadClientPurchaseOrderAsync(
+        Guid tenantId, Guid id, Guid poId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetClientPurchaseOrderDownloadQuery(tenantId, id, poId), cancellationToken));
+
+    private static async Task<IResult> SetChargePurchaseOrderAsync(
+        Guid tenantId,
+        Guid id,
+        Guid chargeId,
+        SetProjectChargePurchaseOrderRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new SetProjectChargePurchaseOrderCommand(
+                tenantId,
+                id,
+                chargeId,
+                IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, ChargeIfMatchRequired),
+                request),
+            cancellationToken));
+
     private static async Task<IResult> GetStoryAsync(
         Guid tenantId, Guid id, Guid storyId, IRequestDispatcher dispatcher, HttpContext httpContext, CancellationToken cancellationToken) =>
         Ok(httpContext, await dispatcher.QueryAsync(new GetProjectStoryQuery(tenantId, id, storyId), cancellationToken));
@@ -1025,14 +1171,21 @@ public static class ProjectsEndpoints
         return Results.Created($"/api/v1/tenants/{tenantId}/projects/{id}", board);
     }
 
-    /// <summary>Agrega una fase opcional que el cliente no aceptó (sin cuerpo: el id va en la ruta) y devuelve el tablero entero con su
+    /// <summary>Agrega una fase opcional que el cliente no aceptó (el id va en la ruta; el cuerpo, opcional, sólo dice cómo se suma su hito al
+    /// plan de pagos, tarjeta 670: el frontend que no lo manda sigue funcionando) y devuelve el tablero entero con su
     /// <c>Location</c>, por la misma razón que crear una épica: la pantalla repinta épicas, historias, <c>availableOptionalPhases</c> y la
     /// versión nueva sin un segundo viaje.</summary>
     private static async Task<IResult> AddOptionalPhaseAsync(
-        Guid tenantId, Guid id, Guid phaseId, IRequestDispatcher dispatcher, HttpContext httpContext, CancellationToken cancellationToken)
+        Guid tenantId,
+        Guid id,
+        Guid phaseId,
+        AddProjectOptionalPhaseRequest? request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
     {
         var board = await dispatcher.SendAsync(
-            new AddProjectOptionalPhaseCommand(tenantId, id, phaseId, RequireVersion(httpContext)), cancellationToken);
+            new AddProjectOptionalPhaseCommand(tenantId, id, phaseId, RequireVersion(httpContext), request), cancellationToken);
         return Results.Created($"/api/v1/tenants/{tenantId}/projects/{id}", board);
     }
 
@@ -1154,4 +1307,12 @@ public static class ProjectsEndpoints
     private static async Task<IResult> ReplaceRolesAsync(
         Guid tenantId, ReplaceProjectRolesRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(new ReplaceProjectRolesCommand(tenantId, request), cancellationToken));
+
+    private static async Task<IResult> ListRoleCostsAsync(
+        Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new ListProjectRoleCostsQuery(tenantId), cancellationToken));
+
+    private static async Task<IResult> SetRoleCostAsync(
+        Guid tenantId, Guid roleId, SetProjectRoleCostRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(new SetProjectRoleCostCommand(tenantId, roleId, request), cancellationToken));
 }

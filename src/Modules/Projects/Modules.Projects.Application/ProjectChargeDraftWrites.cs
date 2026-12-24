@@ -6,8 +6,10 @@ using Modules.Tenancy.Application;
 namespace Modules.Projects.Application;
 
 /// <summary>El cuerpo de <c>PUT …/charges/{chargeId}/lines</c> (spec 2026-12-23, tarjeta 651): la lista <b>completa</b> de horas desmarcadas. Vacía
-/// vuelve a marcar todo. Es anulable para que su ausencia sea 422 <c>validation.failed</c> y no un 400 del binding.</summary>
-public sealed record SetProjectChargeLinesRequest(IReadOnlyList<Guid>? ExcludedEntryIds);
+/// vuelve a marcar todo. Es anulable para que su ausencia sea 422 <c>validation.failed</c> y no un 400 del binding. <c>Note</c> (tarjeta 668) es
+/// la nota para el cliente y es distinta: ausente o <c>null</c> conserva la guardada, y vacía o en blanco la borra, para que el frontend viejo, que
+/// no la manda, no la pierda al desmarcar una hora.</summary>
+public sealed record SetProjectChargeLinesRequest(IReadOnlyList<Guid>? ExcludedEntryIds, string? Note = null);
 
 public sealed record SetProjectChargeLinesCommand(
     Guid TenantId, Guid ProjectId, Guid ChargeId, long ExpectedVersion, SetProjectChargeLinesRequest Request) : ICommand<ProjectChargeDetailDto>;
@@ -32,6 +34,11 @@ public sealed class SetProjectChargeLinesValidator : AbstractValidator<SetProjec
         RuleFor(request => request.ExcludedEntryIds)
             .Must(ids => ids is null || ids.Count > MaxEntries || ids.All(id => id != Guid.Empty))
             .WithMessage("Hay una hora sin identificador.");
+        RuleFor(request => request.Note)
+            .Must(note => note!.Trim().Length <= ProjectCharge.ClientNoteMaxLength)
+            .When(request => request.Note is not null)
+            .WithMessage($"La nota admite hasta {ProjectCharge.ClientNoteMaxLength} caracteres.")
+            .WithoutNullCharacter("La nota tiene un carácter no permitido.");
     }
 }
 
@@ -50,17 +57,20 @@ public sealed class ProjectChargeDraftWriter(
     ProjectChargeDraftReader draftReader,
     ProjectPreInvoiceGenerator preInvoices)
 {
-    private static readonly string[] LinesFields = ["excludedEntryIds"];
+    private const string ExcludedEntriesField = "excludedEntryIds";
+
+    private const string NoteField = "note";
 
     private static readonly string[] ConfirmedFields =
         ["status", "amounts", "billingCompany", "phases", "excludedEntryIds", "advanceApplied", "advanceChargeId"];
 
     private static readonly string[] DeletedFields = ["number", "status"];
 
-    /// <summary>Reemplaza las horas desmarcadas. Un id que no es del borrador es 404 <c>time_entry.not_found</c> y no cambia nada; la misma lista
-    /// no sube la versión ni audita.</summary>
+    /// <summary>Reemplaza las horas desmarcadas y, si <paramref name="note"/> no es <c>null</c>, la nota para el cliente, en un solo guardado. Un id
+    /// que no es del borrador es 404 <c>time_entry.not_found</c> y no cambia nada. Sólo se auditan los campos que cambiaron; si nada cambió, no
+    /// sube la versión ni audita.</summary>
     internal async Task SetLinesAsync(
-        ProjectChargeReference reference, IReadOnlyList<Guid> excluded, CancellationToken cancellationToken)
+        ProjectChargeReference reference, IReadOnlyList<Guid> excluded, string? note, CancellationToken cancellationToken)
     {
         var charge = await ProjectChargeWriter.FindExpectedAsync(charges, reference, cancellationToken);
         charge.EnsureDraft();
@@ -76,9 +86,20 @@ public sealed class ProjectChargeDraftWriter(
         }
 
         var now = clock.UtcNow;
+        List<string> changed = [];
         if (charge.ExcludeEntries(excluded, now))
         {
-            await SaveAsync(reference.TenantId, charge, ProjectsAuditActions.ChargeLinesSet, LinesFields, now, cancellationToken);
+            changed.Add(ExcludedEntriesField);
+        }
+
+        if (note is not null && charge.SetClientNote(note, now))
+        {
+            changed.Add(NoteField);
+        }
+
+        if (changed.Count > 0)
+        {
+            await SaveAsync(reference.TenantId, charge, ProjectsAuditActions.ChargeLinesSet, [.. changed], now, cancellationToken);
         }
     }
 
@@ -125,7 +146,7 @@ public sealed class ProjectChargeDraftWriter(
         // La prefactura (tarjeta 658) pide su número dentro de una transacción: si el guardado falla, el número vuelve.
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         await preInvoices.GenerateIfRequiredAsync(
-            tenantId, project.QuotationId is not null, view.Issuer, charge, now, cancellationToken);
+            tenantId, project.QuotationId is not null, view.Plan.Issuer, charge, now, cancellationToken);
 
         await SaveAsync(tenantId, charge, ProjectsAuditActions.ChargeConfirmed, ConfirmedFields, now, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -189,6 +210,7 @@ public sealed class SetProjectChargeLinesHandler(
         await writer.SetLinesAsync(
             new ProjectChargeReference(command.TenantId, project, command.ChargeId, command.ExpectedVersion),
             command.Request.ExcludedEntryIds!,
+            command.Request.Note,
             cancellationToken);
         return await detailComposer.ComposeAsync(command.TenantId, project, command.ChargeId, cancellationToken);
     }

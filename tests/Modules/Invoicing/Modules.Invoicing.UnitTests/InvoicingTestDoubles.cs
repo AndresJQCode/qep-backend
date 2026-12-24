@@ -310,6 +310,9 @@ internal sealed class FakeProvider(string key, string name, EventLog log) : IInv
     public Task<InvoicePreparationRefusal?> RefusalForAsync(
         Guid tenantId, Guid connectionId, string currency, CancellationToken cancellationToken) => throw new NotSupportedException();
 
+    public Task<InvoicePreparation> PrepareProjectChargeAsync(
+        ProjectChargePreparationRequest request, CancellationToken cancellationToken) => throw new NotSupportedException();
+
     public Task<InvoicePreparation> PrepareAsync(InvoicePreparationRequest request, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 

@@ -96,7 +96,8 @@ internal sealed class FakeUnreferencedFiles : IUnreferencedFileCandidates
 /// <summary>El módulo que usa los archivos, de mentira: responde por tenant con los ids que se le marcaron y anota cada pregunta. Sirve de
 /// <see cref="ITemplateImageReferences"/> (Messaging), de <see cref="IChatbotMediaReferences"/> (Automations y la bandeja) y de
 /// <see cref="ILeaveAttachmentReferences"/> (Nómina).</summary>
-internal sealed class FakeFileReferences : ITemplateImageReferences, IChatbotMediaReferences, ILeaveAttachmentReferences
+internal sealed class FakeFileReferences
+    : ITemplateImageReferences, IChatbotMediaReferences, ILeaveAttachmentReferences, IClientPurchaseOrderFileReferences
 {
     private readonly Dictionary<Guid, HashSet<Guid>> _byTenant = [];
     private readonly List<(Guid TenantId, Guid FileId)> _late = [];

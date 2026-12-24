@@ -207,6 +207,16 @@ public interface ISiigoOrderSource
 }
 
 /// <summary>
+/// Proyectos y Cotizaciones. El cobro de un proyecto como el armador lo necesita (spec 2026-12-23, tarjeta 676): el adaptador
+/// (<c>SiigoProjectChargeSource</c>, Bootstrapper) lo entrega con la forma de un pedido, con sus observaciones ya hechas.
+/// </summary>
+public interface ISiigoProjectChargeSource
+{
+    /// <summary>403 sin el permiso de cobros y 404 sin el proyecto o el cobro los lanza Proyectos.</summary>
+    Task<Invoicing.SiigoInvoiceInput> GetAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken);
+}
+
+/// <summary>
 /// Facturación electrónica vista desde las rutas viejas de Siigo (spec 2026-12-15): las facturas y las tandas son de Invoicing, y las
 /// rutas <c>/orders/{orderId}/siigo-invoice…</c> y <c>/siigo/invoice-batches…</c> responden lo mismo que siempre. El adaptador
 /// (<c>SiigoInvoicingGateway</c>, Bootstrapper) despacha los casos de uso de Invoicing, traduce sus respuestas a los DTO de Siigo y sus

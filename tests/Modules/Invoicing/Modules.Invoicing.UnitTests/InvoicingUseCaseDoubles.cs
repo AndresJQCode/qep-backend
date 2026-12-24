@@ -51,7 +51,12 @@ internal sealed class ScriptedProvider(string key = InvoiceFixtures.Provider) : 
 
     public Func<InvoicePreparationRequest, InvoicePreparation>? Preparation { get; set; }
 
+    public Func<ProjectChargePreparationRequest, InvoicePreparation>? ProjectPreparation { get; set; }
+
     public List<InvoiceProviderRef> Calls { get; } = [];
+
+    public Task<InvoicePreparation> PrepareProjectChargeAsync(
+        ProjectChargePreparationRequest request, CancellationToken cancellationToken) => Task.FromResult(ProjectPreparation!(request));
 
     public Task<InvoiceStampResult> SendToTaxAuthorityAsync(InvoiceProviderRef invoice, CancellationToken cancellationToken)
     {

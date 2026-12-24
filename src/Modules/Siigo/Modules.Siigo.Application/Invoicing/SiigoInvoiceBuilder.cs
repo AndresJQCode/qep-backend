@@ -8,12 +8,27 @@ namespace Modules.Siigo.Application.Invoicing;
 /// (<c>null</c> en el saldo, que va a la forma de pago de la cuenta de cobro); <paramref name="DueDate"/> es el día de la factura.</summary>
 public sealed record SiigoDraftPayment(Guid? ProofId, string SiigoPaymentTypeId, decimal Value, DateOnly DueDate);
 
+/// <summary>Un ítem tal como viaja: <paramref name="Base"/> es su subtotal sin IVA y <paramref name="TaxAmount"/> el IVA que Siigo va a calcular.</summary>
+public sealed record SiigoDraftLine(string Description, decimal Quantity, decimal Base, int TaxPercentage, decimal TaxAmount);
+
+/// <summary>Una retención de la factura con el monto que Siigo va a calcular.</summary>
+public sealed record SiigoDraftWithholding(string Name, string Type, decimal Percentage, decimal Amount);
+
+/// <summary>Lo que el cuerpo serializado lleva, para mostrarlo sin releer el JSON: los mismos ítems, retenciones y observaciones (tarjeta 676).
+/// Las observaciones llevan datos del cliente: el <c>ToString</c> no las escribe.</summary>
+public sealed record SiigoDraftDetail(
+    IReadOnlyList<SiigoDraftLine> Lines, IReadOnlyList<SiigoDraftWithholding> Withholdings, string Observations)
+{
+    public override string ToString() => "SiigoDraftDetail { }";
+}
+
 /// <summary>Una factura armada: su tipo, el cuerpo ya serializado y el cliente que habría que crear si Siigo no lo tiene.
 /// <paramref name="Total"/> es lo que suman sus pagos (el neto, con las retenciones ya descontadas).</summary>
 public sealed record SiigoInvoiceDraft(
     SiigoInvoiceKind Kind,
     SiigoInvoiceRequest Request,
     SiigoCustomerRequest? NewCustomer,
+    SiigoDraftDetail Detail,
     decimal Total = 0m,
     IReadOnlyList<SiigoDraftPayment>? Payments = null);
 
@@ -128,19 +143,19 @@ public static class SiigoInvoiceBuilder
     /// </summary>
     private static decimal RetentionRoundingDelta(SiigoInvoiceInput input, IReadOnlyList<ResolvedItem> lines)
     {
-        var delta = 0m;
-        foreach (var withholding in input.Withholdings.Where(value =>
-                     SiigoWithholdingPlacement.For(value.Type) == SiigoWithholdingTarget.ItemTax && value.Percentage > 0m))
+        return input.Withholdings.Sum(withholding => PredictedAmount(withholding, lines) - withholding.Amount);
+    }
+
+    // El monto que Siigo va a calcular de esa retención: la de ítem, sumada ítem por ítem si sólo se aparta por redondeo; las demás, la de QEP.
+    private static decimal PredictedAmount(SiigoWithholdingInput withholding, IReadOnlyList<ResolvedItem> lines)
+    {
+        if (SiigoWithholdingPlacement.For(withholding.Type) != SiigoWithholdingTarget.ItemTax || withholding.Percentage <= 0m)
         {
-            var perItem = lines.Sum(line => Math.Round(line.Subtotal * withholding.Percentage / 100m, 2, MidpointRounding.AwayFromZero));
-            var difference = perItem - withholding.Amount;
-            if (Math.Abs(difference) <= Tolerance)
-            {
-                delta += difference;
-            }
+            return withholding.Amount;
         }
 
-        return delta;
+        var perItem = lines.Sum(line => Math.Round(line.Subtotal * withholding.Percentage / 100m, 2, MidpointRounding.AwayFromZero));
+        return Math.Abs(perItem - withholding.Amount) <= Tolerance ? perItem : withholding.Amount;
     }
 
     private static SiigoInvoiceDraft Draft(
@@ -156,10 +171,20 @@ public static class SiigoInvoiceBuilder
         SiigoCustomerRequest? customer)
     {
         var payments = Payments(input, settings, kind, plan, overrides);
+        var observations = kind == SiigoInvoiceKind.Freight ? $"Flete del pedido {input.OrderNumber}" : Observations(input);
+        List<ResolvedItem> items = freight is null ? [.. lines] : [.. lines, freight];
+        var detail = new SiigoDraftDetail(
+            [.. items.Select(item => new SiigoDraftLine(item.Description, item.Quantity, item.Subtotal, item.TaxPercentage, item.Tax))],
+            kind == SiigoInvoiceKind.Order
+                ? [.. input.Withholdings.Select(withholding => new SiigoDraftWithholding(
+                    withholding.Name, withholding.Type, withholding.Percentage, PredictedAmount(withholding, lines)))]
+                : [],
+            observations);
         return new SiigoInvoiceDraft(
             kind,
-            Serialize(Body(input, settings, sellerId, identification, kind, lines, freight, payments, overrides)),
+            Serialize(Body(input, settings, sellerId, identification, kind, lines, freight, payments, observations)),
             customer,
+            detail,
             payments.Sum(payment => payment.Value),
             payments);
     }
@@ -394,6 +419,7 @@ public static class SiigoInvoiceBuilder
         string? TaxId,
         decimal Subtotal,
         decimal Tax,
+        int TaxPercentage,
         bool IsGift = false,
         decimal? TaxBase = null);
 
@@ -418,6 +444,7 @@ public static class SiigoInvoiceBuilder
                 TaxId(settings, line.TaxPercentage),
                 0m,
                 0m,
+                line.TaxPercentage,
                 IsGift: true,
                 TaxBase: taxBase);
         }
@@ -442,7 +469,8 @@ public static class SiigoInvoiceBuilder
             discount,
             TaxId(settings, line.TaxPercentage),
             subtotal,
-            tax);
+            tax,
+            line.TaxPercentage);
     }
 
     private static ResolvedItem ResolveFreight(SiigoInvoiceInput input, SiigoSettings settings)
@@ -458,7 +486,8 @@ public static class SiigoInvoiceBuilder
             0m,
             TaxId(settings, input.FreightTaxPercentage),
             subtotal,
-            tax);
+            tax,
+            input.FreightTaxPercentage);
     }
 
     // ---- Cuerpo -----------------------------------------------------------------------------------------------------------------
@@ -472,7 +501,7 @@ public static class SiigoInvoiceBuilder
         IReadOnlyList<ResolvedItem> lines,
         ResolvedItem? freight,
         IReadOnlyList<SiigoDraftPayment> payments,
-        IReadOnlyList<SiigoPaymentOverride> overrides)
+        string observations)
     {
         var applied = kind == SiigoInvoiceKind.Order ? input.Withholdings : [];
         var itemWithholdings = applied
@@ -493,9 +522,6 @@ public static class SiigoInvoiceBuilder
             items.Add(Item(freight, settings, []));
         }
 
-        var observations = kind == SiigoInvoiceKind.Freight
-            ? $"Flete del pedido {input.OrderNumber}"
-            : Observations(input);
         var body = new Dictionary<string, object?>
         {
             ["document"] = new Dictionary<string, object?> { ["id"] = IdValue(settings.DocumentTypeId!) },
@@ -574,7 +600,9 @@ public static class SiigoInvoiceBuilder
     // tienda, parte de envío vacía) queda la forma de antes.
     private static string Observations(SiigoInvoiceInput input)
     {
-        var text = !string.IsNullOrWhiteSpace(input.ShippingAddress)
+        var text = input.Observations is { } given
+            ? given
+            : !string.IsNullOrWhiteSpace(input.ShippingAddress)
             ? $"Pedido {input.OrderNumber}, Importante!! Dirección de despacho: {input.ShippingAddress.Trim()}"
                 + (string.IsNullOrWhiteSpace(input.ShippingCity) ? string.Empty : $", {input.ShippingCity.Trim()}")
             : string.IsNullOrWhiteSpace(input.BuyerNotes)

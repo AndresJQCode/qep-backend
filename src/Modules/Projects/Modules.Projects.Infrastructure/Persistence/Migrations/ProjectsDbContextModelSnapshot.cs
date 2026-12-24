@@ -128,6 +128,104 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                     b.ToTable("project_story_criteria", "projects");
                 });
 
+            modelBuilder.Entity("Modules.Projects.Domain.ClientPurchaseOrder", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal?>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("currency");
+
+                    b.Property<Guid>("FileId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("file_id");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(260)
+                        .HasColumnType("character varying(260)")
+                        .HasColumnName("file_name");
+
+                    b.Property<DateOnly>("IssuedOn")
+                        .HasColumnType("date")
+                        .HasColumnName("issued_on");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("note");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("number");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.Property<string>("VoidReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("void_reason");
+
+                    b.Property<DateTimeOffset?>("VoidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("voided_at");
+
+                    b.PrimitiveCollection<List<Guid>>("_milestoneIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("milestone_ids");
+
+                    b.PrimitiveCollection<List<Guid>>("_voidedChargeIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("voided_charge_ids");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FileId")
+                        .HasDatabaseName("IX_client_purchase_orders_file");
+
+                    b.HasIndex("ProjectId", "Number")
+                        .IsUnique()
+                        .HasDatabaseName("IX_client_purchase_orders_live_number")
+                        .HasFilter("voided_at IS NULL");
+
+                    b.HasIndex("TenantId", "ProjectId")
+                        .HasDatabaseName("IX_client_purchase_orders_tenant_project");
+
+                    b.ToTable("client_purchase_orders", "projects");
+                });
+
             modelBuilder.Entity("Modules.Projects.Domain.Project", b =>
                 {
                     b.Property<Guid>("Id")
@@ -217,6 +315,65 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                     b.ToTable("projects", "projects");
                 });
 
+            modelBuilder.Entity("Modules.Projects.Domain.ProjectAddedMilestone", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Base")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("base");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<decimal>("ExemptBase")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("exempt_base");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("PaymentPlan")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("payment_plan");
+
+                    b.Property<Guid>("PhaseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("phase_id");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_id");
+
+                    b.Property<decimal>("TaxAmount")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("tax_amount");
+
+                    b.Property<decimal>("TaxableBase")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("taxable_base");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProjectId", "PhaseId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_project_added_milestones_project_phase");
+
+                    b.ToTable("project_added_milestones", "projects");
+                });
+
             modelBuilder.Entity("Modules.Projects.Domain.ProjectAdvanceWaiver", b =>
                 {
                     b.Property<Guid>("ProjectId")
@@ -293,6 +450,11 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .HasColumnType("date")
                         .HasColumnName("previous_cut_before_change");
 
+                    b.Property<bool>("PurchaseOrderRequired")
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("purchase_order_required");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
@@ -348,6 +510,11 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .HasMaxLength(160)
                         .HasColumnType("character varying(160)")
                         .HasColumnName("billing_company_name");
+
+                    b.Property<string>("ClientNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("client_note");
 
                     b.Property<string>("Concept")
                         .IsRequired()
@@ -435,6 +602,10 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("ProjectId")
                         .HasColumnType("uuid")
                         .HasColumnName("project_id");
+
+                    b.Property<Guid?>("PurchaseOrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("purchase_order_id");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -826,6 +997,52 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_roles_currency", "currency IS NULL OR currency ~ '^[A-Z]{3}$'");
 
                             t.HasCheckConstraint("CK_roles_hourly_rate", "hourly_rate >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("Modules.Projects.Domain.ProjectRoleCost", b =>
+                {
+                    b.Property<Guid>("RoleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("role_id");
+
+                    b.Property<string>("Currency")
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("currency");
+
+                    b.Property<DateOnly>("EffectiveFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("effective_from");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<decimal>("HourlyCost")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("hourly_cost");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("RoleId", "Currency", "EffectiveFrom")
+                        .HasName("PK_role_costs");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("IX_role_costs_tenant_id");
+
+                    b.ToTable("role_costs", "projects", t =>
+                        {
+                            t.HasCheckConstraint("CK_role_costs_currency", "currency ~ '^[A-Z]{3}$'");
+
+                            t.HasCheckConstraint("CK_role_costs_hourly_cost", "hourly_cost >= 0");
                         });
                 });
 
@@ -1342,6 +1559,24 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Modules.Projects.Domain.ClientPurchaseOrder", b =>
+                {
+                    b.HasOne("Modules.Projects.Domain.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Projects.Domain.ProjectAddedMilestone", b =>
+                {
+                    b.HasOne("Modules.Projects.Domain.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Modules.Projects.Domain.ProjectAdvanceWaiver", b =>
                 {
                     b.HasOne("Modules.Projects.Domain.Project", null)
@@ -1401,6 +1636,15 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                     b.HasOne("Modules.Projects.Domain.ProjectPreInvoice", null)
                         .WithMany()
                         .HasForeignKey("PreInvoiceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Projects.Domain.ProjectRoleCost", b =>
+                {
+                    b.HasOne("Modules.Projects.Domain.ProjectRole", null)
+                        .WithMany()
+                        .HasForeignKey("RoleId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

@@ -32,6 +32,20 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   `Modules.Projects.Domain.ProjectMilestoneTrigger`, y no se compara como texto (tarjeta 681). **Una
   sola excepción** (tarjeta 638, contrato aprobado por el owner): `ProjectBoardDto.AdvanceHold` lleva `percent`, `amount` y `currency` (la moneda congelada, tarjeta 702) del anticipo pendiente,
   y sólo con `projects.billing.manage` (sin él, `null`); la prueba no se relaja, afirma además que el aviso viene sin cifras.
+- **La rentabilidad se calcula sólo en `ProjectProfitabilityCalculator` y no se guarda** (spec `2026-12-23-project-profitability-673-design.md`,
+  tarjeta 673). El costo se redondea **por registro** y los totales suman lo redondeado: minutos, costo y minutos sin costo cuadran por fase más fuera
+  del alcance y por persona; los márgenes no cuadran entre sí (total: lo cobrado; fase: su valor; persona: su tarifa) y no se «arreglan». El valor de
+  una fase por cotización es la suma de sus ítems (`ListItemValuesAsync`, único consumidor `ProjectBillingPlanReader`; el adaptador no suma), no el
+  estimado ni la base de un hito. Lo cobrado y lo acordado salen de `ProjectChargeTotals`, el mismo del plan de cobro.
+- **El costo de un rol no cuelga de `ProjectRole`** (spec `2026-12-23-project-role-cost-672-design.md`, tarjeta 672). Vive en `role_costs` con su
+  propio repositorio y sus dos rutas con `projects.billing.manage` (no `CanSeeRates`, que es `projects.manage`); ninguna otra respuesta lo trae, ni
+  con el permiso. Cuál rige en una fecha lo decide **sólo** `ProjectRoleCosts.InForce`: no en el SQL ni en un handler; sin costo no es 0 y no se toma
+  el de otra moneda. La cifra no va a la auditoría, los logs ni el mensaje o `actualValue` de una excepción.
+- **El hito de una fase opcional agregada se une sólo en `ProjectBillingPlanReader`** (spec `2026-12-23-project-optional-phase-milestone-670-design.md`,
+  tarjeta 670). Vive en `project_added_milestones`, fuera del agregado, con su monto **congelado al agregar**: no se recalcula ni se guarda en
+  `Project`, `QuotedScope`, el tablero o la auditoría. Nadie más que ese lector consume `IProjectsBillingPlanSource` (lo fija
+  `OnlyThePlanReaderDependsOnTheBillingPlanSource`): quien lea el plan por el puerto no ve los hitos agregados y marcarlos daría 404. Los
+  porcentajes se calculan al leer (`ProjectAddedMilestonePlan.Merge`), no se guardan. Su id es propio, no el de la fase.
 - **Segunda excepción a «el dinero sale sólo por `IProjectsBillingPlanSource`»: el informe de ventas lee `projects.project_charges` por SQL**
   (tarjeta 666, contrato aprobado; tarjeta 696). `OrdersReportSource` (Bootstrapper) toma los cobros `Invoiced` y `Paid` con sus montos
   congelados (`base`, `tax_amount`, `currency`) y los suma al informe como ventas con origen `Project`. Lo pide `reporting.orders.read`, **no**
@@ -50,7 +64,8 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   los guardes «para la lista» ni los sumes en otro sitio. Crear el borrador reclama las horas bajo el candado del consecutivo
   (`ProjectChargeWriter.CreateDraftAsync`), subiendo su `Version`; nunca por `UPDATE` directo. Un borrador abierto por proyecto
   (`IX_project_charges_open_draft`, de cualquier `kind`).
-- **El corte vigente sale sólo de `BillingCutSchedule`** (tarjeta 650): plan de cobro, horas sin cobrar y borrador. Nadie vuelve a llamar a
+- **El corte vigente sale sólo de `BillingCutSchedule`** (tarjeta 650): plan de cobro, horas sin cobrar, borrador y detalle de un cobro (tarjeta 725; el
+  corte que muestran el plan y el detalle sale de `ProjectBillingCutFacts`, con `nextCutOn` sólo en `Executed`, y no es parte de lo congelado). Nadie vuelve a llamar a
   `BillingCut` directo; un día cambiado guarda el último corte que de verdad pasó y el anterior a ése con el día que regía antes del cambio
   (`PreviousCutBeforeChange`): ese corte puede seguir pendiente, y con el día nuevo su período empezaría mal. Se calcula antes de mutar los ajustes.
 - **Confirmar congela y desde ahí nada se recalcula** (spec `2026-12-23-project-charge-confirm-651-design.md`, tarjeta 651): montos, empresa, fases y una
@@ -77,8 +92,8 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   ilegible y registra un `LogError` con el id del proyecto y el de su cotización; `ReadAsync` (un solo proyecto, `GET …/billing`) sigue lanzando. El
   aislamiento vive en `ProjectsBillingPlanSource.FindManyAsync`: un jsonb ilegible (un nombre de enum desconocido) tumba la consulta al materializar,
   así que ahí se relee cotización por cotización y se omite sólo la rota; un número desconocido materializa y se aísla al traducir (`PlanOf`). Las
-  fallas de base y la cancelación suben siempre. `ProjectDueMilestoneReader` (hitos por fecha) registra el suyo; la lista de proyectos lo muestra sin
-  anticipo pendiente.
+  fallas de base y la cancelación suben siempre. Los hitos por fecha y el anticipo pendiente de la lista leen por el mismo `ReadManyAsync`, que es
+  quien registra; la lista muestra ese proyecto sin anticipo pendiente.
 - **El anticipo no se guarda: se calcula al leer** (spec `2026-12-22-projects-advance-hold-638-design.md`, tarjeta 638). El proyecto espera el
   anticipo si la cotización lo exige (`ProjectsBillingPlan.AdvanceRequired`, del plan, **nunca copiada al proyecto**), nadie quitó la exigencia
   (`project_advance_waivers`) y algún hito `Approval` congelado no tiene un cobro `Paid` (`ProjectAdvance.IsPending`). No guardes un «esperando
@@ -179,19 +194,39 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
 - **La prefactura decide en el cobro, y su número va después del candado de cobros** (spec `2026-12-23-project-pre-invoice-658-design.md`,
   tarjeta 658). Se congela la cuenta (una numerada se pudo entregar por fuera: para otra cuenta se anula y se genera) y los montos no se copian; la
   opción se lee viva y la cuenta sólo vale si es de la empresa que factura ese cobro. La única comprobación de aceptación es
-  `ProjectCharge.CanInvoice`: la factura electrónica (676/677) tiene que decidir con `CanInvoice(preInvoiceRequired)`, leyendo la opción real, nunca
-  un `false` fijo. `ProjectPreInvoiceGenerator` genera **dentro de la transacción del cobro**, también en el proceso por fecha; el orden de candados es
+  `ProjectCharge.CanInvoice`: la factura electrónica (676/677) tiene que decidir con `CanInvoice(ProjectInvoiceGate)`, leído por
+  `ProjectInvoiceGateReader`, nunca armado a mano (`CanInvoice(preInvoiceRequired)` ya no existe). `ProjectPreInvoiceGenerator` genera **dentro de la transacción del cobro**, también en el proceso por fecha; el orden de candados es
   contador de cobros, contador de prefacturas y filas. En los caminos automáticos, con la opción apagada no se pide número; al generar a mano se pide
   siempre y, si el agregado rechaza, la transacción lo devuelve. Todo cambio va por el agregado y sube la `Version`
   del cobro (nunca SQL ni `ExecuteUpdate`), y quien cambie un cobro lo carga con sus prefacturas, o anularlo deja una vigente. La que nació sin
   cuenta (incluida la que se generó mientras alguien la elegía) la completa volver a guardar los ajustes.
+- **La orden de compra del cliente se lee viva y se escribe bajo el candado de cobros** (spec `2026-12-23-client-purchase-orders-664-design.md`,
+  tarjeta 664). La vigencia se compara con las órdenes leídas en el momento (`ProjectInvoiceGate.PurchaseOrdersInForce`), no porque el cobro tenga un
+  id: uno puede quedar apuntando a una anulada. Toda escritura de órdenes toma primero `IProjectChargeNumberGenerator.LockAsync` (sin gastar número) y
+  sólo entonces lee órdenes y cobros; hito y cobro van juntos (cubrir uno cubre el otro, moverlo lo mueve) y eso vive sólo en
+  `ClientPurchaseOrderWriter`. Una orden anulada no se borra y sigue nombrando su archivo. No es la orden de compra de `Modules.Purchases`.
+- **Lo fuera del alcance siempre pide aceptación, y eso lo decide el cobro** (spec `2026-12-23-project-out-of-scope-charge-668-design.md`,
+  tarjeta 668). `ProjectCharge.RequiresPreInvoice(opción)` es el único sitio: lo usan `CanInvoice`, generar y el generador; nunca pases un `true`
+  fijo ni prendas la opción del proyecto. «Por horas» es `IsByHours` (`Executed` u `OutOfScope`), nunca `Kind == Executed`. El borrador no lleva
+  período ni se compara con lo estimado, y reclama por `ListClaimableAsync` con `outOfScopeOnly`, que sigue siendo el cuarto sitio de la regla del estado.
 - **El PDF de la prefactura se arma al descargarlo y no calcula montos** (spec `2026-12-23-project-pre-invoice-pdf-660-design.md`, tarjeta 660).
   Número, estado, fecha y cuenta salen de `ProjectPreInvoice` (sin cuenta no se muestra la de los ajustes); montos, líneas, IVA y empresa del mismo
   `ProjectChargeDetailComposer` que dibuja la pantalla. **No sumes las líneas:** van sin el anticipo descontado y el cobro ya viene descontado. Un
   cobro en pesos puede traer centavos y entonces todo el documento va con dos decimales. No viajan al servicio la tarifa, la persona, el
   comentario del cliente ni el motivo de anulación.
+- **La página pública de la prefactura decide 404 y 409 por el `SendId` y arma el cuerpo campo por campo** (spec `2026-12-23-project-pre-invoice-public-response-662-design.md`,
+  tarjeta 662). La fila del enlace se encuentra por su hash y **lo único** que separa los errores es `ProjectCharge.PreInvoiceLinkStateOf`: si su envío ya no es el último de
+  ninguna prefactura del cobro es 404 (`Replaced`); si no, abierto, leído o 409. No marques filas al reenviar, anular o responder, ni decidas en el handler. El 404 es
+  uno solo (`PublicProjectPreInvoices.NotFound`), sin ids. El cuerpo público (`PublicProjectPreInvoiceMapper`) se copia campo por campo: nunca
+  devuelvas `ProjectChargeDetailDto`, así un campo nuevo del detalle no sale solo. Qué filas y qué totales lleva el documento lo decide
+  `ProjectPreInvoiceFigures`, el mismo sitio del PDF: no lo repitas ni sumes líneas. El token no va a logs, auditoría, errores ni rutas, y ninguna
+  clase de ese camino recibe un `ILogger`.
 - **Enviar la prefactura guarda antes de mandar, y deshace encima de lo que otro cambió** (spec `2026-12-23-project-pre-invoice-email-659-design.md`,
   tarjeta 659). Primero se guarda `Sent` y el hash del enlace, después sale el correo con `CancellationToken.None`; si el proveedor lo rechaza se
   deshace releyendo y repitiendo ante un 412, porque un anular o responder pudo llegar entretanto y su cambio gana. El enlace abre sólo si
   `CanRespondPreInvoice` y su id es el `SendId` de la prefactura vigente: cerrar no borra filas. El token sólo vive en memoria; nunca en un log, la
   auditoría ni la respuesta. Que la página exista lo sabe sólo `ProjectPreInvoiceUrls` (`Projects:PreInvoices:PublicLinks`), no el handler.
+- **Lo que impide facturar un cobro sale de `ProjectCharge.InvoiceBlockers(gate)`** (spec `2026-12-23-project-charge-invoice-preview-676-design.md`,
+  tarjeta 676): la lista completa y en orden, y `CanInvoice` es «está vacía». Una exigencia nueva entra ahí, no en el handler de Facturación. **Las líneas
+  de la factura salen de `ProjectInvoiceLines`**, desde los montos del cobro (nunca sumando sus líneas, que van sin el anticipo descontado): una por tipo
+  de servicio, IVA como lo calcula el proveedor desde la base, y si no da el del cobro la línea gravada mayor se parte; lo que aun así no cuadra no se tapa.

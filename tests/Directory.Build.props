@@ -6,6 +6,8 @@
        referencias entre proyectos de pruebas. -->
   <ItemGroup Condition="$(MSBuildProjectName.EndsWith('.IntegrationTests'))">
     <Compile Include="$(MSBuildThisFileDirectory)Shared/MigratedPostgres.cs" Link="Shared/MigratedPostgres.cs" />
+    <!-- Arrancar un Postgres de prueba soltando el pool de su cadena: un puerto repetido no hereda conexiones muertas. -->
+    <Compile Include="$(MSBuildThisFileDirectory)Shared/PostgresContainerStartup.cs" Link="Shared/PostgresContainerStartup.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Shared/TenantDataPurgerRows.cs" Link="Shared/TenantDataPurgerRows.cs" />
     <!-- La empresa que el candado de referencias exige antes de guardar una cuenta de cobro (Store, Shopify). -->
     <Compile Include="$(MSBuildThisFileDirectory)Shared/CompanySeed.cs" Link="Shared/CompanySeed.cs" />

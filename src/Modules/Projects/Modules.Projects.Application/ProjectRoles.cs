@@ -91,10 +91,18 @@ internal static class ProjectRoleRateRules
     /// <summary>Las reglas de una tarifa por hora escrita, sea la de `hourlyRate` o la de una fila de `rates`: obligatoria, de 0 al tope y con dos decimales.
     /// El llamador pone <c>Cascade(CascadeMode.Stop)</c> para que salga un solo mensaje por campo.</summary>
     public static IRuleBuilderOptions<T, decimal?> HourlyRateAmount<T>(this IRuleBuilder<T, decimal?> rule) =>
-        rule.NotNull().WithMessage("Escribe la tarifa por hora.")
-            .GreaterThanOrEqualTo(0m).WithMessage("La tarifa no puede ser negativa.")
-            .LessThanOrEqualTo(ProjectRole.MaxHourlyRate).WithMessage("La tarifa es demasiado alta.")
-            .Must(rate => decimal.Round(rate!.Value, 2) == rate).WithMessage("La tarifa admite hasta dos decimales.");
+        rule.HourlyAmount(
+            "Escribe la tarifa por hora.", "La tarifa no puede ser negativa.", "La tarifa es demasiado alta.",
+            "La tarifa admite hasta dos decimales.", ProjectRole.MaxHourlyRate);
+
+    /// <summary>La regla de un monto por hora escrito (tarifa o costo, tarjeta 672): obligatorio, de 0 al tope y con dos decimales, con los textos de
+    /// quien la usa.</summary>
+    public static IRuleBuilderOptions<T, decimal?> HourlyAmount<T>(
+        this IRuleBuilder<T, decimal?> rule, string required, string negative, string tooHigh, string decimals, decimal max) =>
+        rule.NotNull().WithMessage(required)
+            .GreaterThanOrEqualTo(0m).WithMessage(negative)
+            .LessThanOrEqualTo(max).WithMessage(tooHigh)
+            .Must(amount => decimal.Round(amount!.Value, 2) == amount).WithMessage(decimals);
 }
 
 /// <summary>La lista de roles del tenant, en el orden guardado y con los archivados. Sin <c>projects.manage</c> la tarifa sale <c>null</c>.</summary>

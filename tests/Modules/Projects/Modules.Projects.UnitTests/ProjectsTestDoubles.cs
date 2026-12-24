@@ -41,6 +41,27 @@ internal sealed class FakeClock(DateTimeOffset utcNow) : IClock
     public DateTimeOffset UtcNow { get; } = utcNow;
 }
 
+/// <summary>Los costos guardados en memoria (tarjeta 672).</summary>
+internal sealed class FakeProjectRoleCostRepository : IProjectRoleCostRepository
+{
+    public List<ProjectRoleCost> Stored { get; } = [];
+
+    public int ListCalls { get; private set; }
+
+    public Task<IReadOnlyList<ProjectRoleCost>> ListAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        ListCalls++;
+        return Task.FromResult<IReadOnlyList<ProjectRoleCost>>(Stored.Where(cost => cost.TenantId == tenantId).ToList());
+    }
+
+    public Task<ProjectRoleCost?> FindAsync(
+        Guid tenantId, Guid roleId, string currency, DateOnly effectiveFrom, CancellationToken cancellationToken) =>
+        Task.FromResult(Stored.SingleOrDefault(cost => cost.TenantId == tenantId && cost.RoleId == roleId
+            && cost.Currency == currency && cost.EffectiveFrom == effectiveFrom));
+
+    public void Add(ProjectRoleCost cost) => Stored.Add(cost);
+}
+
 internal sealed class FakeProjectRoleRepository : IProjectRoleRepository
 {
     public List<ProjectRole> Stored { get; } = [];
@@ -306,8 +327,13 @@ internal sealed class FakeProjectRepository : IProjectRepository
         return Task.FromResult(rows);
     }
 
-    public Task<Project?> FindAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
-        Task.FromResult(Stored.FirstOrDefault(project => project.TenantId == tenantId && project.Id == id));
+    public int FindCalls { get; private set; }
+
+    public Task<Project?> FindAsync(Guid tenantId, Guid id, CancellationToken cancellationToken)
+    {
+        FindCalls++;
+        return Task.FromResult(Stored.FirstOrDefault(project => project.TenantId == tenantId && project.Id == id));
+    }
 
     public Task<IReadOnlyList<ProjectBillingRef>> ListBillingRefsAsync(Guid tenantId, CancellationToken cancellationToken)
     {
@@ -370,6 +396,8 @@ internal sealed class FakeProjectsMemberDirectory : IProjectsMemberDirectory
 
     public Dictionary<Guid, string> Names { get; } = [];
 
+    public int NameCalls { get; private set; }
+
     public Task<IReadOnlyList<ProjectsMember>> ListEligibleAsync(Guid tenantId, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<ProjectsMember>>(Eligible);
 
@@ -379,6 +407,7 @@ internal sealed class FakeProjectsMemberDirectory : IProjectsMemberDirectory
     public Task<IReadOnlyDictionary<Guid, string>> FindNamesAsync(
         Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken)
     {
+        NameCalls++;
         IReadOnlyDictionary<Guid, string> found = memberIds.Where(Names.ContainsKey).Distinct().ToDictionary(id => id, id => Names[id]);
         return Task.FromResult(found);
     }
@@ -408,6 +437,20 @@ internal sealed class FakeTimeEntryRepository : ITimeEntryRepository
     public List<TimeEntry> Added { get; } = [];
 
     public List<TimeEntry> Removed { get; } = [];
+
+    /// <summary>Las historias fuera del alcance: con «sólo fuera del alcance» salen sólo sus horas (tarjeta 668).</summary>
+    public HashSet<Guid> OutOfScopeStories { get; } = [];
+
+    public int CostedCalls { get; private set; }
+
+    public Task<IReadOnlyList<CostedHour>> ListCostedAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
+    {
+        CostedCalls++;
+        return Task.FromResult<IReadOnlyList<CostedHour>>(Stored
+            .Where(entry => entry.TenantId == tenantId && entry.ProjectId == projectId)
+            .Select(entry => new CostedHour(entry.StoryId, entry.MemberId, entry.Date, entry.Minutes, entry.Billable))
+            .ToList());
+    }
 
     public Task<TimeEntry?> FindAsync(Guid tenantId, Guid storyId, Guid entryId, CancellationToken cancellationToken) =>
         Task.FromResult(Stored.FirstOrDefault(entry => entry.TenantId == tenantId && entry.StoryId == storyId && entry.Id == entryId));
@@ -546,10 +589,11 @@ internal sealed class FakeTimeEntryRepository : ITimeEntryRepository
     }
 
     public Task<IReadOnlyList<TimeEntry>> ListClaimableAsync(
-        Guid tenantId, Guid projectId, DateOnly through, CancellationToken cancellationToken)
+        Guid tenantId, Guid projectId, DateOnly through, bool outOfScopeOnly, CancellationToken cancellationToken)
     {
         IReadOnlyList<TimeEntry> found = Stored
             .Where(entry => entry.TenantId == tenantId && entry.ProjectId == projectId && entry.Date <= through
+                && (!outOfScopeOnly || OutOfScopeStories.Contains(entry.StoryId))
                 && TimeEntryBilling.StateOf(entry.Billable, StatusOf(entry)) == TimeEntryState.Unbilled)
             .ToList();
         return Task.FromResult(found);
@@ -656,10 +700,24 @@ internal sealed class FakeProjectPreInvoiceLinkRepository : IProjectPreInvoiceLi
     public List<ProjectPreInvoiceLink> Added { get; } = [];
 
     public void Add(ProjectPreInvoiceLink link) => Added.Add(link);
+
+    public Task<ProjectPreInvoiceLink?> FindByTokenHashAsync(Guid tenantId, byte[] tokenHash, CancellationToken cancellationToken) =>
+        Task.FromResult(Added.FirstOrDefault(link => link.TenantId == tenantId && link.TokenHash.SequenceEqual(tokenHash)));
+}
+
+internal sealed class FakeTenantSlugDirectory(Guid tenantId) : ITenantSlugDirectory
+{
+    public Task<TenantId?> FindIdBySlugAsync(string normalizedSlug, CancellationToken cancellationToken) =>
+        Task.FromResult(normalizedSlug == "acme" ? new TenantId(tenantId) : (TenantId?)null);
+}
+
+internal sealed class FakeProjectsPublicLogo : IProjectsPublicLogo
+{
+    public Task<string?> UrlAsync(Guid tenantId, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
 }
 
 /// <summary>Lo que Tenancy dice de la empresa, fijo: es el borde hacia otro módulo.</summary>
-internal sealed class FakeProjectsTenantDirectory : ITenantDirectory
+internal sealed class FakeProjectsTenantDirectory(TenantStatus? status = null) : ITenantDirectory
 {
     public Task<string?> GetSlugAsync(TenantId tenantId, CancellationToken cancellationToken) => Task.FromResult<string?>("acme");
 
@@ -672,10 +730,13 @@ internal sealed class FakeProjectsTenantDirectory : ITenantDirectory
     public Task<Guid?> GetLogoFileIdAsync(TenantId tenantId, CancellationToken cancellationToken) => Task.FromResult<Guid?>(null);
 
     public Task<TenantStatus?> GetStatusAsync(TenantId tenantId, CancellationToken cancellationToken) =>
-        Task.FromResult<TenantStatus?>(null);
+        Task.FromResult(status);
 
+    // Una empresa que se atiende tiene fila, y con ella su formato regional.
     public Task<TenantRegionalSettings?> GetRegionalSettingsAsync(TenantId tenantId, CancellationToken cancellationToken) =>
-        Task.FromResult<TenantRegionalSettings?>(null);
+        Task.FromResult(status is null
+            ? null
+            : new TenantRegionalSettings("America/Bogota", TenantDateFormats.DayMonthYear, "COP", TenantNumberFormats.CommaDecimal));
 }
 
 /// <summary>El compositor del tablero con dobles vacíos de tiempo (sin registros ni cronómetro) y sin membresía: lo que las pruebas que sólo
@@ -694,7 +755,7 @@ internal static class TestBoardComposer
             entries ?? new FakeTimeEntryRepository(),
             timers ?? new FakeStoryTimerRepository(),
             new ProjectsCaller(new FakeMembershipDirectory(memberId), context),
-            new ProjectBillingPlanReader(NoAdvancePlans, new FakeTenantDefaultCurrency()),
+            new ProjectBillingPlanReader(NoAdvancePlans, new FakeTenantDefaultCurrency(), new FakeProjectAddedMilestoneRepository()),
             TestAdvanceReader.Create(NoAdvancePlans));
 
     // Una cotización aprobada siempre tiene su plan: el tablero lo lee. Por defecto, uno Fixed sin hitos ni exigencia, que no bloquea nada.
@@ -728,6 +789,31 @@ internal sealed class FakeProjectsBillingPlanSource : IProjectsBillingPlanSource
     /// <summary>Las consultas que hizo el caso de uso: «sin consultas de más» se afirma con esto.</summary>
     public List<IReadOnlyCollection<Guid>> ManyCalls { get; } = [];
 
+    /// <summary>Los valores de los ítems que la prueba deja (tarjeta 673) y cuántas veces se pidieron.</summary>
+    public IReadOnlyList<ProjectsQuotedItemValue>? ItemValues { get; set; } = [];
+
+    public int ItemValueCalls { get; private set; }
+
+    public Task<IReadOnlyList<ProjectsQuotedItemValue>?> ListItemValuesAsync(
+        Guid tenantId, Guid quotationId, CancellationToken cancellationToken)
+    {
+        ItemValueCalls++;
+        return Task.FromResult(ItemValues);
+    }
+
+    /// <summary>Lo cotizado por tipo que la prueba deja (tarjeta 676).</summary>
+    public IReadOnlyList<ProjectsQuotedServiceValue>? ServiceValues { get; set; } = [];
+
+    public Task<IReadOnlyList<ProjectsQuotedServiceValue>?> ListServiceValuesAsync(
+        Guid tenantId, Guid quotationId, CancellationToken cancellationToken) => Task.FromResult(ServiceValues);
+
+    /// <summary>Lo que valdría el hito de cada fase opcional, por id de fase (tarjeta 670); sin la fase, <c>null</c>.</summary>
+    public Dictionary<Guid, ProjectsBillingAmounts> OptionalPhases { get; } = [];
+
+    public Task<ProjectsBillingAmounts?> FindOptionalPhaseAsync(
+        Guid tenantId, Guid quotationId, Guid phaseId, CancellationToken cancellationToken) =>
+        Task.FromResult(OptionalPhases.GetValueOrDefault(phaseId));
+
     public Task<IReadOnlyDictionary<Guid, ProjectsBillingPlan>> FindManyAsync(
         Guid tenantId, IReadOnlyCollection<Guid> quotationIds, CancellationToken cancellationToken)
     {
@@ -736,6 +822,27 @@ internal sealed class FakeProjectsBillingPlanSource : IProjectsBillingPlanSource
             .Distinct()
             .Where(id => !Missing.Contains(id) && (Plans.ContainsKey(id) || DefaultPlan is not null))
             .ToDictionary(id => id, id => Plans.GetValueOrDefault(id) ?? DefaultPlan!);
+        return Task.FromResult(found);
+    }
+}
+
+/// <summary>Los hitos agregados guardados en memoria (tarjeta 670), en el orden de la consulta de verdad (<c>CreatedAt</c>, <c>Id</c>).</summary>
+internal sealed class FakeProjectAddedMilestoneRepository : IProjectAddedMilestoneRepository
+{
+    public List<ProjectAddedMilestone> Stored { get; } = [];
+
+    public List<IReadOnlyCollection<Guid>> Calls { get; } = [];
+
+    public void Add(ProjectAddedMilestone milestone) => Stored.Add(milestone);
+
+    public Task<IReadOnlyList<ProjectAddedMilestone>> ListByProjectsAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken)
+    {
+        Calls.Add(projectIds);
+        IReadOnlyList<ProjectAddedMilestone> found = Stored
+            .Where(milestone => milestone.TenantId == tenantId && projectIds.Contains(milestone.ProjectId))
+            .OrderBy(milestone => milestone.CreatedAt).ThenBy(milestone => milestone.Id)
+            .ToList();
         return Task.FromResult(found);
     }
 }
@@ -774,6 +881,10 @@ internal sealed class FakeProjectChargeRepository : IProjectChargeRepository
         Task.FromResult(Stored.FirstOrDefault(
             charge => charge.TenantId == tenantId && charge.ProjectId == projectId && charge.Id == chargeId));
 
+    public Task<ProjectCharge?> FindByPreInvoiceAsync(Guid tenantId, Guid preInvoiceId, CancellationToken cancellationToken) =>
+        Task.FromResult(Stored.FirstOrDefault(
+            charge => charge.TenantId == tenantId && charge.PreInvoices.Any(preInvoice => preInvoice.Id == preInvoiceId)));
+
     public Task<IReadOnlyList<ProjectCharge>> ListMissingPreInvoiceAccountAsync(
         Guid tenantId, Guid projectId, CancellationToken cancellationToken)
     {
@@ -786,8 +897,11 @@ internal sealed class FakeProjectChargeRepository : IProjectChargeRepository
         return Task.FromResult(rows);
     }
 
+    public int ListByProjectCalls { get; private set; }
+
     public Task<IReadOnlyList<ProjectCharge>> ListByProjectAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
     {
+        ListByProjectCalls++;
         IReadOnlyList<ProjectCharge> rows = Stored
             .Where(charge => charge.TenantId == tenantId && charge.ProjectId == projectId)
             .OrderByDescending(charge => charge.Number)
@@ -800,6 +914,16 @@ internal sealed class FakeProjectChargeRepository : IProjectChargeRepository
             after();
         }
 
+        return Task.FromResult(rows);
+    }
+
+    public Task<IReadOnlyList<ProjectCharge>> ListByProjectForUpdateAsync(
+        Guid tenantId, Guid projectId, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<ProjectCharge> rows = Stored
+            .Where(charge => charge.TenantId == tenantId && charge.ProjectId == projectId)
+            .OrderByDescending(charge => charge.Number)
+            .ToList();
         return Task.FromResult(rows);
     }
 
@@ -896,6 +1020,44 @@ internal sealed class FakeProjectChargeNumberGenerator : IProjectChargeNumberGen
         _last[tenantId] = _last.GetValueOrDefault(tenantId) + 1;
         return Task.FromResult(_last[tenantId]);
     }
+
+    // El candado sin gastar número es SQL (ClientPurchaseOrderPersistenceTests).
+    public Task LockAsync(Guid tenantId, CancellationToken cancellationToken) => Task.CompletedTask;
+}
+
+/// <summary>Las órdenes de compra del cliente, en memoria (tarjeta 664).</summary>
+internal sealed class FakeClientPurchaseOrderRepository : IClientPurchaseOrderRepository
+{
+    public List<ClientPurchaseOrder> Stored { get; } = [];
+
+    public Task<IReadOnlyList<ClientPurchaseOrder>> ListByProjectAsync(
+        Guid tenantId, Guid projectId, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<ClientPurchaseOrder> rows = Of(tenantId, projectId);
+        return Task.FromResult(rows);
+    }
+
+    public Task<IReadOnlyList<ClientPurchaseOrder>> ListByProjectForUpdateAsync(
+        Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
+        ListByProjectAsync(tenantId, projectId, cancellationToken);
+
+    public Task<ClientPurchaseOrder?> FindAsync(Guid tenantId, Guid projectId, Guid orderId, CancellationToken cancellationToken) =>
+        Task.FromResult(Of(tenantId, projectId).FirstOrDefault(order => order.Id == orderId));
+
+    public Task<IReadOnlySet<Guid>> FindNamedFilesAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> fileIds, CancellationToken cancellationToken)
+    {
+        IReadOnlySet<Guid> named = Stored
+            .Where(order => order.TenantId == tenantId && fileIds.Contains(order.FileId))
+            .Select(order => order.FileId)
+            .ToHashSet();
+        return Task.FromResult(named);
+    }
+
+    public void Add(ClientPurchaseOrder order) => Stored.Add(order);
+
+    private List<ClientPurchaseOrder> Of(Guid tenantId, Guid projectId) =>
+        [.. Stored.Where(order => order.TenantId == tenantId && order.ProjectId == projectId).OrderByDescending(order => order.CreatedAt)];
 }
 
 /// <summary>El consecutivo de las prefacturas, en memoria, con la misma regla que <see cref="FakeProjectChargeNumberGenerator"/>.</summary>
@@ -942,8 +1104,13 @@ internal sealed class FakeProjectBillingSettingsRepository : IProjectBillingSett
 
     public List<ProjectBillingSettings> Added { get; } = [];
 
-    public Task<ProjectBillingSettings?> FindAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
-        Task.FromResult(Stored.FirstOrDefault(settings => settings.TenantId == tenantId && settings.ProjectId == projectId));
+    public int FindCalls { get; private set; }
+
+    public Task<ProjectBillingSettings?> FindAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
+    {
+        FindCalls++;
+        return Task.FromResult(Stored.FirstOrDefault(settings => settings.TenantId == tenantId && settings.ProjectId == projectId));
+    }
 
     public int ListCalls { get; private set; }
 
@@ -971,12 +1138,12 @@ internal static class TestAdvanceReader
     public static ProjectAdvanceReader Create(
         IProjectsBillingPlanSource? plans = null,
         IProjectChargeRepository? charges = null,
-        IProjectAdvanceWaiverRepository? waivers = null)
+        IProjectAdvanceWaiverRepository? waivers = null,
+        IProjectAddedMilestoneRepository? added = null)
     {
         plans ??= new FakeProjectsBillingPlanSource();
         return new(
-            new ProjectBillingPlanReader(plans, new FakeTenantDefaultCurrency()),
-            plans,
+            new ProjectBillingPlanReader(plans, new FakeTenantDefaultCurrency(), added ?? new FakeProjectAddedMilestoneRepository()),
             charges ?? new FakeProjectChargeRepository(),
             waivers ?? new FakeProjectAdvanceWaiverRepository());
     }
@@ -1001,8 +1168,19 @@ internal static class TestChargeComposer
         ITimeEntryRepository? entries = null,
         IProjectsBillingPlanSource? plans = null,
         IProjectsCompanyLookup? companies = null,
-        IProjectBillingSettingsRepository? settings = null) =>
-        new(charges, members, DraftReader(entries, plans, companies, settings, charges), PreInvoices(settings));
+        IProjectBillingSettingsRepository? settings = null,
+        IClientPurchaseOrderRepository? orders = null) =>
+        new(charges, members, DraftReader(entries, plans, companies, settings, charges), Gates(settings, orders));
+
+    public static ProjectInvoiceGateReader Gates(
+        IProjectBillingSettingsRepository? settings = null, IClientPurchaseOrderRepository? orders = null) =>
+        new(settings ?? new FakeProjectBillingSettingsRepository(), orders ?? new FakeClientPurchaseOrderRepository());
+
+    public static ClientPurchaseOrderWriter PurchaseOrders(
+        IProjectChargeRepository charges, IExecutionContext context, IProjectsAuditPublisher? audit = null) =>
+        new(
+            new FakeClock(DateTimeOffset.UtcNow), context, new FakeProjectsUnitOfWork(), new FakeClientPurchaseOrderRepository(), charges,
+            new FakeProjectChargeNumberGenerator(), audit ?? new FakeProjectsAuditPublisher());
 
     public static ProjectPreInvoiceGenerator PreInvoices(
         IProjectBillingSettingsRepository? settings = null,
@@ -1024,7 +1202,7 @@ internal static class TestChargeComposer
         new(
             entries ?? new FakeTimeEntryRepository(),
             new ProjectMemberRatesLoader(
-                new ProjectBillingPlanReader(plans ?? new FakeProjectsBillingPlanSource(), new FakeTenantDefaultCurrency()),
+                new ProjectBillingPlanReader(plans ?? new FakeProjectsBillingPlanSource(), new FakeTenantDefaultCurrency(), new FakeProjectAddedMilestoneRepository()),
                 new FakeProjectRoleRepository(),
                 settings ?? new FakeProjectBillingSettingsRepository(),
                 new FakeTenantDefaultCurrency()),
@@ -1086,4 +1264,11 @@ internal sealed class FakeProjectsTenantLogo : IProjectsTenantLogo
 {
     public Task<ProjectsPdfLogo?> FindAsync(Guid tenantId, CancellationToken cancellationToken) =>
         Task.FromResult<ProjectsPdfLogo?>(null);
+}
+
+/// <summary>Lo que un proyecto exige para facturar, armado para las pruebas del dominio (tarjeta 664).</summary>
+internal static class InvoiceGates
+{
+    public static ProjectInvoiceGate Of(bool preInvoice = false, bool purchaseOrder = false, params Guid[] inForce) =>
+        new(preInvoice, purchaseOrder, inForce.ToHashSet());
 }

@@ -37,7 +37,7 @@ public sealed class ProjectChargeDraftWritesHandlerTests
     private Services Build(string[] permissions)
     {
         var context = new FakeExecutionContext(Tenant, permissions);
-        var planReader = new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP"));
+        var planReader = new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP"), new FakeProjectAddedMilestoneRepository());
         var reader = new ProjectChargeDraftReader(
             _entries,
             new ProjectMemberRatesLoader(planReader, _roles, _settings, new FakeTenantDefaultCurrency("COP")),
@@ -46,12 +46,45 @@ public sealed class ProjectChargeDraftWritesHandlerTests
             _catalog,
             _projects,
             _charges);
-        var composer = new ProjectChargeComposer(_charges, _members, reader, TestChargeComposer.PreInvoices(_settings));
+        var composer = new ProjectChargeComposer(_charges, _members, reader, TestChargeComposer.Gates(_settings));
         var writer = new ProjectChargeDraftWriter(
             new FakeClock(Now), context, _unitOfWork, _charges, _entries, _audit, reader,
             TestChargeComposer.PreInvoices(_settings, audit: _audit, context: context));
         return new Services(
-            writer, new ProjectChargeDetailComposer(_charges, composer, reader, planReader, _settings, _companies, _members), context, composer);
+            writer, new ProjectChargeDetailComposer(_charges, composer, reader, planReader, _settings, _companies, _members,
+                new FakeTenantClock(Now)),
+            context, composer);
+    }
+
+    private Task<ProjectChargeDetailDto> SetNoteAsync(
+        Project project, Guid chargeId, IReadOnlyList<Guid> excluded, string? note, long version)
+    {
+        var services = Build([ProjectsPermissions.BillingManage]);
+        var handler = new SetProjectChargeLinesHandler(
+            services.Context, new FakeTenantModules(), _projects, services.Writer, services.Detail, new SetProjectChargeLinesValidator());
+        return handler.HandleAsync(
+            new SetProjectChargeLinesCommand(Tenant, project.Id, chargeId, version, new SetProjectChargeLinesRequest(excluded, note)),
+            CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AnAbsentNoteKeepsTheSavedOne()
+    {
+        var ready = Open();
+        var entry = Claimed(ready, 60);
+        var saved = await SetNoteAsync(ready.Project, ready.Draft.Id, [], "Filtro por sede", 1);
+
+        var unmarked = await SetNoteAsync(ready.Project, ready.Draft.Id, [entry.Id], null, saved.Charge.Version);
+        var audited = _audit.ChangedFields.Count;
+        var same = await SetNoteAsync(ready.Project, ready.Draft.Id, [entry.Id], "Filtro por sede", unmarked.Charge.Version);
+        var removed = await SetNoteAsync(ready.Project, ready.Draft.Id, [entry.Id], string.Empty, same.Charge.Version);
+
+        Assert.Equal("Filtro por sede", saved.Charge.Note);
+        Assert.Equal("Filtro por sede", unmarked.Charge.Note);
+        Assert.Equal(unmarked.Charge.Version, same.Charge.Version);
+        Assert.Null(removed.Charge.Note);
+        Assert.Equal(2, audited);
+        Assert.Equal([["note"], ["excludedEntryIds"], ["note"]], _audit.ChangedFields);
     }
 
     private Task<ProjectChargeDetailDto> SetLinesAsync(
@@ -235,7 +268,7 @@ public sealed class ProjectChargeDraftWritesHandlerTests
         var advance = ProjectCharge.Mark(
             Tenant, ready.Project.Id, 2, ProjectChargeKind.Milestone, "Anticipo", "COP",
             new ProjectChargeAmounts(2_000_000m, 2_000_000m, 0m, 380_000m), AdvanceMilestone, null, Now);
-        advance.SetInvoice("FV-1024", Today, preInvoiceRequired: false, Now);
+        advance.SetInvoice("FV-1024", Today, InvoiceGates.Of(preInvoice: false), Now);
         advance.SetPayment(Today, null, Today, Now);
         _charges.Stored.Add(advance);
         return advance;
@@ -339,7 +372,7 @@ public sealed class ProjectChargeDraftWritesHandlerTests
         advance.RemovePayment(advanceInUse: false, Now);
         _charges.AfterList = () => advance.SetPayment(Today, null, Today, Now);
         var services = Build([ProjectsPermissions.BillingManage]);
-        var planReader = new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP"));
+        var planReader = new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP"), new FakeProjectAddedMilestoneRepository());
 
         var billing = await new ProjectBillingComposer(services.Composer, _companies).ComposeAsync(
             Tenant, ready.Project, await planReader.ReadAsync(Tenant, ready.Project, CancellationToken.None),
@@ -347,6 +380,66 @@ public sealed class ProjectChargeDraftWritesHandlerTests
 
         Assert.Equal(0m, billing.Advance!.Received);
         Assert.Equal(142_500m, billing.Charges.Single(charge => charge.Id == ready.Draft.Id).Base);
+    }
+
+    private async Task ChangeTheCutDayAsync(Project project, int day)
+    {
+        var settings = await _settings.FindAsync(Tenant, project.Id, CancellationToken.None);
+        settings!.ChangeBilling(new ProjectBillingChange(day, null, null, false, false), 15, Today, Now);
+    }
+
+    [Fact]
+    public async Task TheDetailCarriesTheCutInForce()
+    {
+        var ready = Open();
+
+        var agreed = await GetAsync(ready.Project, ready.Draft.Id);
+        await ChangeTheCutDayAsync(ready.Project, 10);
+        var changed = await GetAsync(ready.Project, ready.Draft.Id);
+
+        Assert.Equal((15, new DateOnly(2027, 1, 15)), (agreed.CutDay, agreed.NextCutOn));
+        Assert.Equal((10, new DateOnly(2027, 1, 10)), (changed.CutDay, changed.NextCutOn));
+    }
+
+    [Fact]
+    public async Task AConfirmedChargeShowsTheCutOfToday()
+    {
+        var ready = Open();
+        Claimed(ready, 90);
+        var confirmed = await ConfirmAsync(ready.Project, ready.Draft.Id);
+
+        await ChangeTheCutDayAsync(ready.Project, 10);
+        var reread = await GetAsync(ready.Project, ready.Draft.Id);
+
+        Assert.Equal((10, new DateOnly(2027, 1, 10)), (reread.CutDay, reread.NextCutOn));
+        Assert.Equal((new DateOnly(2026, 12, 16), Today), (reread.Charge.PeriodFrom!.Value, reread.Charge.PeriodTo!.Value));
+        Assert.Equal(confirmed.Charge.PeriodFrom, reread.Charge.PeriodFrom);
+    }
+
+    [Fact]
+    public async Task ACutOnTheLastDayOfTheMonthTravelsAsNull()
+    {
+        var ready = Open();
+        _plans.Plans[QuotationId] = _plans.Plans[QuotationId] with { CutDay = null };
+
+        var detail = await GetAsync(ready.Project, ready.Draft.Id);
+
+        Assert.Equal((null, new DateOnly(2026, 12, 31)), (detail.CutDay, detail.NextCutOn!.Value));
+    }
+
+    [Fact]
+    public async Task AFixedProjectHasNoCut()
+    {
+        var ready = Open();
+        _plans.Plans[QuotationId] = _plans.Plans[QuotationId] with { BillingMode = ProjectBillingMode.Fixed, CutDay = null };
+        var milestone = ProjectCharge.Mark(
+            Tenant, ready.Project.Id, 9, ProjectChargeKind.Milestone, "Anticipo", "COP", new ProjectChargeAmounts(1m, 1m, 0m, 0m),
+            Guid.CreateVersion7(), null, Now);
+        _charges.Stored.Add(milestone);
+
+        var detail = await GetAsync(ready.Project, milestone.Id);
+
+        Assert.Equal(((int?)null, (DateOnly?)null), (detail.CutDay, detail.NextCutOn));
     }
 
     [Fact]
@@ -366,7 +459,7 @@ public sealed class ProjectChargeDraftWritesHandlerTests
     private Task<ProjectBillingDto> DeleteAsync(Project project, Guid chargeId, long version = 1, params string[] permissions)
     {
         var services = Build(permissions.Length == 0 ? [ProjectsPermissions.BillingManage] : permissions);
-        var planReader = new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP"));
+        var planReader = new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP"), new FakeProjectAddedMilestoneRepository());
         var handler = new DeleteProjectChargeDraftHandler(
             services.Context, new FakeTenantModules(), new FakeTenantClock(Now), _projects, _settings, planReader, services.Writer,
             new ProjectBillingComposer(services.Composer, _companies));

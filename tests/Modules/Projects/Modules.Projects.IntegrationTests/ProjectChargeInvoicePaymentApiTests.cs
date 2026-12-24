@@ -427,7 +427,7 @@ public sealed class ProjectChargeInvoicePaymentApiTests
         using var one = responses[0];
         using var two = responses[1];
 
-        Assert.Equal([HttpStatusCode.OK, HttpStatusCode.PreconditionFailed], responses.Select(response => response.StatusCode).Order());
+        await AssertRaceStatusesAsync(factory, [HttpStatusCode.OK, HttpStatusCode.PreconditionFailed], responses);
         var lost = responses.Single(response => response.StatusCode == HttpStatusCode.PreconditionFailed);
         Assert.Equal("concurrency.conflict", (await ProblemOfAsync(lost)).Code);
         var billing = await GetBillingAsync(opened.Biller, opened.ProjectId);

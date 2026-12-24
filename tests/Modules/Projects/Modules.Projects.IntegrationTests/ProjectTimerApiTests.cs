@@ -171,15 +171,14 @@ public sealed class ProjectTimerApiTests
             SendAsync(walter, HttpMethod.Post, StartTimerUrl(opened, "HU-1")),
             SendAsync(walter, HttpMethod.Post, StartTimerUrl(opened, "HU-2")));
 
+        // Si no se cruzan, el segundo arranque reemplaza al primero y las dos son 200; si se cruzan, la que pierde es 412.
+        var second = results.All(result => result.StatusCode == HttpStatusCode.OK) ? HttpStatusCode.OK : HttpStatusCode.PreconditionFailed;
+        await AssertRaceStatusesAsync(factory, [HttpStatusCode.OK, second], results);
         foreach (var result in results)
         {
-            Assert.True(
-                result.StatusCode is HttpStatusCode.OK or HttpStatusCode.PreconditionFailed,
-                $"{(int)result.StatusCode}: {await BodyAsync(result)}");
             result.Dispose();
         }
 
-        Assert.Contains(results, result => result.StatusCode == HttpStatusCode.OK);
         using var current = await SendAsync(walter, HttpMethod.Get, TimerUrl);
         await JsonOfAsync(current);
     }

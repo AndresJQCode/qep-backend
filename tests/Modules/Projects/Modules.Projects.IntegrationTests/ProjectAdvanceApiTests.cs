@@ -160,9 +160,7 @@ public sealed class ProjectAdvanceApiTests
             SendAsync(biller, HttpMethod.Post, WaiveUrl(opened.ProjectId), WaiveBody));
         try
         {
-            Assert.Equal(
-                [HttpStatusCode.NoContent, HttpStatusCode.UnprocessableEntity],
-                responses.Select(response => response.StatusCode).Order());
+            await AssertRaceStatusesAsync(factory, [HttpStatusCode.NoContent, HttpStatusCode.UnprocessableEntity], responses);
             var loser = responses.Single(response => response.StatusCode == HttpStatusCode.UnprocessableEntity);
             Assert.Equal("projects.project.advance_not_pending", (await ProblemOfAsync(loser)).Code);
             Assert.Equal(1, await CountAuditEntriesAsync(factory, "projects.project.advance_waived", opened.ProjectId.ToString()));

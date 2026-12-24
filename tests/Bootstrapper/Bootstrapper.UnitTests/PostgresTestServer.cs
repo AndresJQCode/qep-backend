@@ -1,5 +1,6 @@
 using Npgsql;
 using Qep.Tests.Shared;
+using Qep.Testing;
 using Testcontainers.PostgreSql;
 
 namespace Bootstrapper.UnitTests;
@@ -31,7 +32,7 @@ public sealed class PostgresTestServer : IAsyncLifetime
             {
                 using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 limit.CancelAfter(AttemptTimeout);
-                await database.StartAsync(limit.Token);
+                await database.StartWithCleanPoolAsync(limit.Token);
             },
             // Listo es responder por el puerto publicado, que es por donde conectan las pruebas.
             ready: (database, ct) => ExecuteAsync(database.GetConnectionString(), "SELECT 1", ct),

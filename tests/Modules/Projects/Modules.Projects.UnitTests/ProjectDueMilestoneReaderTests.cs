@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Modules.Projects.Application;
 using Modules.Projects.Domain;
 
@@ -45,7 +46,10 @@ public sealed class ProjectDueMilestoneReaderTests
     private static ProjectDueMilestoneProject ProjectOf(Guid id, Guid quotationId) => new(id, quotationId, "Portal de pacientes");
 
     private ProjectDueMilestoneReader Reader(DateTimeOffset now, string timeZone = "America/Bogota") =>
-        new(_plans, _charges, new FakeTenantClock(now, timeZone));
+        new(PlanReader(), _charges, new FakeTenantClock(now, timeZone));
+
+    private ProjectBillingPlanReader PlanReader(ILogger<ProjectBillingPlanReader>? logger = null) =>
+        new(_plans, new FakeTenantDefaultCurrency(), new FakeProjectAddedMilestoneRepository(), logger);
 
     private static ProjectCharge Confirmed(Guid projectId, Guid milestoneId, long number) =>
         ProjectCharge.Mark(
@@ -149,10 +153,10 @@ public sealed class ProjectDueMilestoneReaderTests
     public async Task AProjectWithoutAPlanIsLoggedAndTheOthersAreListed()
     {
         _plans.Plans[SecondQuotation] = Plan();
-        var logger = new CapturingLogger<ProjectDueMilestoneReader>();
+        var logger = new CapturingLogger<ProjectBillingPlanReader>();
         var now = new DateTimeOffset(2027, 3, 31, 15, 0, 0, TimeSpan.Zero);
 
-        var due = await new ProjectDueMilestoneReader(_plans, _charges, new FakeTenantClock(now, "America/Bogota"), logger).ListDueAsync(
+        var due = await new ProjectDueMilestoneReader(PlanReader(logger), _charges, new FakeTenantClock(now, "America/Bogota")).ListDueAsync(
             Tenant,
             now,
             [ProjectOf(FirstProject, FirstQuotation), ProjectOf(SecondProject, SecondQuotation)],

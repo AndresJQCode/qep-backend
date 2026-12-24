@@ -20,6 +20,7 @@ public sealed class ProjectAdvanceHandlerTests
     private static readonly DateTimeOffset Now = new(2026, 12, 22, 15, 0, 0, TimeSpan.Zero);
 
     private readonly FakeProjectRepository _projects = new();
+    private readonly FakeProjectAddedMilestoneRepository _addedMilestones = new();
     private readonly FakeProjectsBillingPlanSource _plans = new();
     private readonly FakeProjectChargeRepository _charges = new();
     private readonly FakeProjectAdvanceWaiverRepository _waivers = new();
@@ -32,7 +33,7 @@ public sealed class ProjectAdvanceHandlerTests
     private static FakeExecutionContext Context(Guid? tenant = null, params string[] permissions) =>
         new(tenant ?? Tenant, permissions);
 
-    private ProjectAdvanceReader Advances() => TestAdvanceReader.Create(_plans, _charges, _waivers);
+    private ProjectAdvanceReader Advances() => TestAdvanceReader.Create(_plans, _charges, _waivers, _addedMilestones);
 
     private MoveProjectStoryHandler MoveHandler()
     {
@@ -108,7 +109,7 @@ public sealed class ProjectAdvanceHandlerTests
     private ProjectCharge PayAdvance(Project project, long number = 1)
     {
         var charge = MarkAdvance(project, number);
-        charge.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), preInvoiceRequired: false, Now);
+        charge.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), InvoiceGates.Of(preInvoice: false), Now);
         charge.SetPayment(new DateOnly(2026, 12, 21), null, new DateOnly(2026, 12, 22), Now);
         return charge;
     }
@@ -338,7 +339,7 @@ public sealed class ProjectAdvanceHandlerTests
             new FakeTimeEntryRepository(),
             new FakeStoryTimerRepository(),
             new ProjectsCaller(new FakeMembershipDirectory(), context),
-            new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency()),
+            new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency(), _addedMilestones),
             Advances());
         return new GetProjectHandler(context, new FakeTenantModules(), _projects, composer)
             .HandleAsync(new GetProjectQuery(Tenant, project.Id), CancellationToken.None);
@@ -425,6 +426,23 @@ public sealed class ProjectAdvanceHandlerTests
         var partialHold = Assert.IsType<ProjectAdvanceHoldDto>(partial.AdvanceHold);
         Assert.Equal(40m, partialHold.Percent);
         Assert.Equal(4000000m, partialHold.Amount);
+    }
+
+    // Spec 670, «Decisión tomada»: el aviso sigue al plan, así que muestra el porcentaje recalculado con el mismo monto.
+    [Fact]
+    public async Task ARecalculatedAdvanceShowsItsNewPercentAndTheSameAmount()
+    {
+        SeedMilestones(Approval(AdvanceId, 50m, 3000000m), Approval(Guid.CreateVersion7(), 50m, 1000000m));
+        var project = ProjectFromQuotation();
+        _addedMilestones.Add(ProjectAddedMilestone.Create(
+            Tenant, project.Id, Guid.CreateVersion7(), "Integraciones", OptionalPhasePaymentPlan.RecalculatePercentages,
+            new ProjectChargeAmounts(1000000m, 1000000m, 0m, 190000m), Now));
+
+        var board = await BoardAsync(project, ProjectsPermissions.Read, ProjectsPermissions.BillingManage);
+
+        var hold = Assert.IsType<ProjectAdvanceHoldDto>(board.AdvanceHold);
+        Assert.Equal(80m, hold.Percent);
+        Assert.Equal(4000000m, hold.Amount);
     }
 
     [Fact]

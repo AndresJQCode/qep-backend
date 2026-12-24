@@ -203,6 +203,22 @@ public sealed class ProjectsMigrationTests
         Assert.Equal("project_advance_waivers", create.Name);
     }
 
+    /// <summary>La migración <c>AddProjectAddedMilestones</c> (spec 2026-12-23, tarjeta 670): su <c>Up</c> sólo crea la tabla de los hitos agregados
+    /// y su índice único por proyecto y fase. No altera nada, no corre SQL y no borra ni rellena filas: las fases agregadas antes quedan sin hito.</summary>
+    [Fact]
+    public void TheAddedMilestonesUpOnlyCreatesItsTable()
+    {
+        var operations = new AddProjectAddedMilestones().UpOperations;
+
+        Assert.Equal(2, operations.Count);
+        var create = Assert.IsType<CreateTableOperation>(operations[0]);
+        Assert.Equal(("projects", "project_added_milestones"), (create.Schema, create.Name));
+        var index = Assert.IsType<CreateIndexOperation>(operations[1]);
+        Assert.Equal(("IX_project_added_milestones_project_phase", "project_added_milestones"), (index.Name, index.Table));
+        Assert.True(index.IsUnique);
+        Assert.Equal(["project_id", "phase_id"], index.Columns);
+    }
+
     /// <summary>La migración <c>AddProjectBillingSettings</c> (spec 2026-12-22, tarjeta 645): su <c>Up</c> sólo crea las dos tablas nuevas (los
     /// ajustes de cobro y el equipo) con sus llaves e índices. No agrega columnas a lo que ya existía, no corre SQL y no borra nada.</summary>
     [Fact]
@@ -287,6 +303,38 @@ public sealed class ProjectsMigrationTests
         Assert.All(operations, operation => Assert.True(
             operation is AddColumnOperation or CreateTableOperation or CreateIndexOperation,
             $"Unexpected operation in the Up: {operation.GetType().Name}"));
+    }
+
+    /// <summary>La migración <c>AddClientPurchaseOrders</c> (tarjeta 664): su <c>Up</c> sólo crea la tabla con sus índices y agrega dos
+    /// columnas, una nula y otra apagada. No borra, no altera y no corre SQL.</summary>
+    [Fact]
+    public void TheClientPurchaseOrdersUpOnlyAdds()
+    {
+        var operations = new AddClientPurchaseOrders().UpOperations;
+
+        Assert.Equal("client_purchase_orders", Assert.Single(operations.OfType<CreateTableOperation>()).Name);
+        var columns = operations.OfType<AddColumnOperation>().OrderBy(column => column.Name, StringComparer.Ordinal).ToList();
+        Assert.Equal(["purchase_order_id", "purchase_order_required"], columns.Select(column => column.Name));
+        Assert.Equal(("projects", "project_charges"), (columns[0].Schema, columns[0].Table));
+        Assert.True(columns[0].IsNullable);
+        Assert.Equal(("projects", "project_billing_settings"), (columns[1].Schema, columns[1].Table));
+        Assert.False(columns[1].IsNullable);
+        Assert.Equal(false, columns[1].DefaultValue);
+        Assert.All(operations, operation => Assert.True(
+            operation is AddColumnOperation or CreateTableOperation or CreateIndexOperation,
+            $"Unexpected operation in the Up: {operation.GetType().Name}"));
+    }
+
+    /// <summary>La migración <c>AddProjectChargeClientNote</c> (tarjeta 668): su <c>Up</c> sólo agrega una columna nula a
+    /// <c>project_charges</c>.</summary>
+    [Fact]
+    public void TheClientNoteUpOnlyAddsANullableColumn()
+    {
+        var column = Assert.IsType<AddColumnOperation>(Assert.Single(new AddProjectChargeClientNote().UpOperations));
+        Assert.Equal(("projects", "project_charges", "client_note"), (column.Schema, column.Table, column.Name));
+        Assert.True(column.IsNullable);
+        Assert.Null(column.DefaultValue);
+        Assert.Equal(500, column.MaxLength);
     }
 
     /// <summary>Las columnas que asigna el <c>SET</c> del <c>UPDATE</c>, sin el prefijo del alias.</summary>

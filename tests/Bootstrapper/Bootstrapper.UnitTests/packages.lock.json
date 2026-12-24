@@ -1206,6 +1206,14 @@
           "Npgsql.EntityFrameworkCore.PostgreSQL": "[10.0.3, )"
         }
       },
+      "modules.projects.api": {
+        "type": "Project",
+        "dependencies": {
+          "BuildingBlocks.Application": "[1.0.0, )",
+          "Modules.Projects.Application": "[1.0.0, )",
+          "Modules.Projects.Domain": "[1.0.0, )"
+        }
+      },
       "modules.projects.application": {
         "type": "Project",
         "dependencies": {

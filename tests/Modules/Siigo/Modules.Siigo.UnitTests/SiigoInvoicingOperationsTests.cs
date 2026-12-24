@@ -70,6 +70,33 @@ public sealed class SiigoInvoicingOperationsTests
         Assert.Equal((0, 0), (harness.Api.CustomerSearches, harness.Api.CustomersCreated));
     }
 
+    // Spec 2026-12-23 (tarjeta 676, CA-6): consultar la factura de un cobro no llama a Siigo ni anota la ciudad del exterior.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PreparingAProjectChargeCallsNobodyAndWritesNothing(bool unlinkedForeignCity)
+    {
+        // Sin códigos de ciudad: así el armado la reporta como sin vincular.
+        var abroad = OrderWithAnUnlinkedForeignCity();
+        abroad = abroad with { BilledParty = abroad.BilledParty with { CityCode = null, StateCode = null } };
+        var harness = new Harness { Input = unlinkedForeignCity ? abroad : Order() };
+
+        var result = await harness.Operations.PrepareProjectChargeAsync(
+            TenantId, ConnectionId, Guid.CreateVersion7(), harness.Input.OrderId, CancellationToken.None);
+
+        if (unlinkedForeignCity)
+        {
+            var missing = Assert.IsType<SiigoPreparation.NotReady>(result).Missing;
+            Assert.Contains(missing, value => value.Code == "customer_city_unlinked");
+        }
+        else
+        {
+            Assert.Single(Assert.IsType<SiigoPreparation.Ready>(result).Drafts);
+        }
+
+        Assert.Equal((0, 0, 0), (harness.Api.CustomerSearches, harness.Api.CustomersCreated, harness.Inbox.Reports));
+    }
+
     [Fact]
     public async Task PrepareReturnsThePaymentsOfEachDraft()
     {
@@ -436,7 +463,9 @@ public sealed class SiigoInvoicingOperationsTests
         public ISiigoConnectionDirectory Connections { get; set; } = new ActiveConnections();
 
         public SiigoInvoicingOperations Operations =>
-            new(new FakeOrders(Input), new FakeSettings(Settings), Connections, Api, Inbox, NullLogger<SiigoInvoicingOperations>.Instance);
+            new(
+                new FakeOrders(Input), new FakeProjectCharges(Input), new FakeSettings(Settings), Connections, Api, Inbox,
+                NullLogger<SiigoInvoicingOperations>.Instance);
 
         public Task<SiigoPreparation> Prepare(SiigoPreparationMode mode) =>
             Operations.PrepareAsync(TenantId, ConnectionId, Input.OrderId, [], mode, CancellationToken.None);
@@ -463,6 +492,12 @@ public sealed class SiigoInvoicingOperationsTests
         public Task<IReadOnlyDictionary<Guid, SiigoOrderLabel>> ListLabelsAsync(
             Guid tenantId, IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
+    }
+
+    private sealed class FakeProjectCharges(SiigoInvoiceInput input) : ISiigoProjectChargeSource
+    {
+        public Task<SiigoInvoiceInput> GetAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken) =>
+            Task.FromResult(input);
     }
 
     private sealed class FakeSettings(SiigoSettings? settings) : ISiigoSettingsRepository

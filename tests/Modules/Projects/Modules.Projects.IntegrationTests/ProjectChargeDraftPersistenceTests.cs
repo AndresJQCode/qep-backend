@@ -128,7 +128,7 @@ public sealed class ProjectChargeDraftPersistenceTests
         {
             var settings = ProjectBillingSettings.Create(Tenant, project.Id, Now);
             settings.ChangeBilling(
-                new ProjectBillingChange(18, company, new ProjectBillingAccount("Bancolombia", "123456", "COP"), false), 15, Today, Now);
+                new ProjectBillingChange(18, company, new ProjectBillingAccount("Bancolombia", "123456", "COP"), false, false), 15, Today, Now);
             scope.ServiceProvider.GetRequiredService<IProjectBillingSettingsRepository>().Add(settings);
             await scope.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(Ct);
         }
@@ -261,12 +261,67 @@ public sealed class ProjectChargeDraftPersistenceTests
 
         await using var read = factory.Services.CreateAsyncScope();
         var repository = read.ServiceProvider.GetRequiredService<ITimeEntryRepository>();
-        var found = await repository.ListClaimableAsync(Tenant, project.Id, through, Ct);
-        var foreign = await repository.ListClaimableAsync(Guid.Parse(OtherTenantId), project.Id, through, Ct);
+        var found = await repository.ListClaimableAsync(Tenant, project.Id, through, outOfScopeOnly: false, Ct);
+        var foreign = await repository.ListClaimableAsync(Guid.Parse(OtherTenantId), project.Id, through, outOfScopeOnly: false, Ct);
 
         Assert.Equal(2, expected.Count);
         Assert.Equal(expected.Order(), found.Select(entry => entry.Id).Order());
         Assert.Empty(foreign);
+    }
+
+    // Tarjeta 668: con «sólo fuera del alcance» la misma consulta deja sólo las horas de las historias nuevas, con la misma regla del estado.
+    [Fact]
+    public async Task OnlyOutOfScopeHoursCanBeClaimedWhenAsked()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var project = await ProjectPersistenceTests.SaveNewProjectAsync(factory);
+        var through = Today;
+        var outside = Guid.CreateVersion7();
+        await ProjectsQuotationSeed.ExecuteSqlAsync(
+            factory,
+            $"""
+            INSERT INTO projects.project_stories (id, tenant_id, project_id, number, title, "column", out_of_scope, activity_count, created_at, updated_at)
+            VALUES ('{outside}', '{TenantId}', '{project.Id}', 99, 'Nueva', 'ToDo', true, 0, now(), now())
+            """);
+
+        async Task<Guid> LogAsync(Guid storyId, string date, bool billable = true, Guid? chargeId = null)
+        {
+            var id = Guid.CreateVersion7();
+            await ProjectsQuotationSeed.ExecuteSqlAsync(
+                factory,
+                $"""
+                INSERT INTO projects.project_time_entries (id, tenant_id, project_id, story_id, member_id, date, minutes, billable, source, version, created_at, updated_at)
+                VALUES ('{id}', '{TenantId}', '{project.Id}', '{storyId}', '{Walter}', '{date}', 60, {billable}, 'Manual', 1, now(), now())
+                """);
+            if (chargeId is { } charge)
+            {
+                await ClaimAsync(factory, id, charge);
+            }
+
+            return id;
+        }
+
+        var draft = Draft(project.Id, 1);
+        await SaveChargeAsync(factory, draft);
+        var invoiced = await SeedChargeAsync(factory, project.Id, 2, ProjectChargeStatus.Invoiced);
+        var voided = await SeedChargeAsync(factory, project.Id, 3, ProjectChargeStatus.Voided);
+        var inside = await LogAsync(project.Stories[0].Id, "2026-12-18");
+        var free = await LogAsync(outside, "2026-12-18");
+        await LogAsync(outside, "2026-12-18", billable: false);
+        await LogAsync(outside, "2026-12-18", chargeId: draft.Id);
+        await LogAsync(outside, "2026-12-18", chargeId: invoiced);
+        var ofVoided = await LogAsync(outside, "2026-12-18", chargeId: voided);
+        await LogAsync(outside, "2026-12-21");
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var repository = scope.ServiceProvider.GetRequiredService<ITimeEntryRepository>();
+        var onlyOutside = await repository.ListClaimableAsync(Tenant, project.Id, through, outOfScopeOnly: true, Ct);
+        var all = await repository.ListClaimableAsync(Tenant, project.Id, through, outOfScopeOnly: false, Ct);
+
+        Assert.Equal(new[] { free, ofVoided }.Order(), onlyOutside.Select(entry => entry.Id).Order());
+        Assert.Equal(new[] { inside, free, ofVoided }.Order(), all.Select(entry => entry.Id).Order());
     }
 
     [Fact]

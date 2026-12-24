@@ -320,6 +320,29 @@ builder.Services.AddRateLimiter(options =>
                 Window = TimeSpan.FromMinutes(1),
                 QueueLimit = 0,
             }));
+    // La página pública de la prefactura (tarjeta 662): sus cupos, aparte de los de la cotización.
+    options.AddPolicy(
+        RateLimiterPolicies.ProjectPreInvoicePublicLookup,
+        httpContext => Shared(httpContext).FixedWindow(
+            RateLimiterPolicies.ProjectPreInvoicePublicLookup,
+            httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 30,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+            }));
+    options.AddPolicy(
+        RateLimiterPolicies.ProjectPreInvoicePublicRespond,
+        httpContext => Shared(httpContext).FixedWindow(
+            RateLimiterPolicies.ProjectPreInvoicePublicRespond,
+            httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 10,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+            }));
     // La vista previa del total se llama en cada casilla que el cliente marca: su cubeta va aparte de la de consultar.
     options.AddPolicy(
         RateLimiterPolicies.ProjectPublicPreview,
@@ -467,6 +490,8 @@ app.MapSiigoEndpoints();
 app.MapInvoicingEndpoints();
 // Spec 2026-12-15: la factura del pedido y la tanda de facturación, sin nombrar al proveedor.
 app.MapElectronicInvoiceEndpoints();
+// Spec 2026-12-23 (tarjeta 676): la factura de un cobro de proyecto (disponibilidad y vista previa).
+app.MapProjectChargeInvoiceEndpoints();
 // Spec 2026-12-16: las llamadas fallidas de cualquier Proveedor de facturación.
 app.MapInvoicingCallFailureEndpoints();
 // Spec 2026-11-21: Coordinadora (configuración de la conexión y guía de un pedido).
@@ -521,6 +546,9 @@ app.MapPublicSupportEndpoints(
 // limitadores por IP.
 app.MapPublicProjectQuotationEndpoints(
     RateLimiterPolicies.ProjectPublicLookup, RateLimiterPolicies.ProjectPublicApprove, RateLimiterPolicies.ProjectPublicPreview);
+// Tarjeta 662: la página pública de la prefactura de un cobro de proyecto, sin sesión y con el token en el cuerpo.
+app.MapPublicProjectPreInvoiceEndpoints(
+    RateLimiterPolicies.ProjectPreInvoicePublicLookup, RateLimiterPolicies.ProjectPreInvoicePublicRespond);
 // Spec WMS 2026-10-31: bodegas, ubicaciones, dueños, unidades y perfiles de variante.
 app.MapWmsEndpoints();
 

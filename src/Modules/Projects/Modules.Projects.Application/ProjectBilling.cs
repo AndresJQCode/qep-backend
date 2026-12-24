@@ -20,6 +20,10 @@ public enum ProjectBillingAction
     /// <summary>Elegir en los ajustes la cuenta de la empresa que factura, porque la cotización no la trae (tarjeta 658). La pantalla no lo puede
     /// deducir: una vez elegida, <c>billingAccount</c> deja de ser <c>null</c>.</summary>
     ChooseBillingAccount,
+
+    /// <summary>Cobrar lo hecho fuera del alcance (tarjeta 668): un proyecto de precio fijo con historias fuera del alcance y sin borrador
+    /// abierto. La pantalla no puede deducir si hay historias así desde el plan de cobro.</summary>
+    CreateOutOfScopeCharge,
 }
 
 /// <summary>
@@ -52,6 +56,19 @@ public sealed class GetProjectBillingHandler(
     }
 }
 
+/// <summary>El único sitio de «qué corte se le muestra a la pantalla» (tarjeta 725): lo usan el plan de cobro y el detalle de un cobro, para
+/// que las dos pantallas no den cortes distintos. Es el vigente (<see cref="BillingCutSchedule"/>) a <c>today</c> de la empresa; <c>NextCutOn</c>
+/// sólo existe en un proyecto por lo ejecutado.</summary>
+internal sealed record ProjectBillingCutFacts(int? CutDay, DateOnly? NextCutOn)
+{
+    public static ProjectBillingCutFacts Of(ProjectsBillingPlan plan, ProjectBillingSettings? settings, DateOnly today)
+    {
+        var cut = BillingCutSchedule.Of(plan.CutDay, settings);
+        return new ProjectBillingCutFacts(
+            cut.CutDay, plan.BillingMode == ProjectBillingMode.Executed ? cut.NextOn(today) : null);
+    }
+}
+
 /// <summary>
 /// Arma el plan de cobro, un solo sitio para el <c>GET</c> y el <c>PUT …/billing/settings</c>. <c>ChargeId</c> de un hito o del soporte es su
 /// cobro más reciente, también si está anulado (D-1): <c>null</c> sólo para lo que nadie ha tocado, y eso es lo único que cuenta como «por
@@ -77,22 +94,23 @@ public sealed class ProjectBillingComposer(ProjectChargeComposer chargeComposer,
         var advance = ProjectAdvanceDto.Of(
             ProjectChargeDraftReader.AdvanceFundsOf(plan, charges.Charges, exceptChargeId: null), here: null);
         return Compose(
-            plan, charges, BillingCutSchedule.Of(plan.CutDay, settings), today, settings?.Version ?? 0, company, account, quoted, advance,
-            settings?.PreInvoiceEnabled ?? false);
+            plan, charges, ProjectBillingCutFacts.Of(plan, settings, today), settings?.Version ?? 0, company, account, quoted, advance,
+            settings?.PreInvoiceEnabled ?? false, settings?.PurchaseOrderRequired ?? false, project.OutOfScopeCount > 0);
     }
 
     // Nada acá calcula un monto de la cotización: sólo suma lo congelado para los totales; el total de cada hito y del soporte (base + IVA) lo arma ProjectBillingAmountsDto.
     private static ProjectBillingDto Compose(
         ProjectsBillingPlan plan,
         ProjectChargeSet charges,
-        BillingCutSchedule cut,
-        DateOnly today,
+        ProjectBillingCutFacts cut,
         long version,
         ProjectBillingCompanyDto? company,
         ProjectBillingAccountDto? account,
         bool quoted,
         ProjectAdvanceDto? advance,
-        bool preInvoiceEnabled)
+        bool preInvoiceEnabled,
+        bool purchaseOrderRequired,
+        bool hasOutOfScopeStories)
     {
         var mode = plan.BillingMode;
         var support = plan.Support;
@@ -104,12 +122,10 @@ public sealed class ProjectBillingComposer(ProjectChargeComposer chargeComposer,
             : new ProjectBillingSupportDto(support, charges.LatestOfSupport()?.Id);
 
         // Antes de IVA. «Por cobrar» es lo que nadie ha tocado: un hito o el soporte anulados no vuelven a esa suma al anularse (D-3).
-        var agreed = milestoneDtos.Sum(milestone => milestone.Base) + (supportDto?.Base ?? 0m);
+        var agreed = ProjectChargeTotals.Agreed(milestoneDtos.Select(milestone => milestone.Base), supportDto?.Base);
         var pending = milestoneDtos.Where(milestone => milestone.ChargeId is null).Sum(milestone => milestone.Base)
             + (supportDto is { ChargeId: null } ? supportDto.Base : 0m);
-        var charged = charges.Charges
-            .Where(charge => charge.Status is ProjectChargeStatus.Confirmed or ProjectChargeStatus.Invoiced or ProjectChargeStatus.Paid)
-            .Sum(charge => charge.Base);
+        var charged = ProjectChargeTotals.Billed(charges.Charges);
         var paid = charges.Charges.Where(charge => charge.Status == ProjectChargeStatus.Paid).Sum(charge => charge.Base);
 
         var actions = new List<string>();
@@ -131,6 +147,11 @@ public sealed class ProjectBillingComposer(ProjectChargeComposer chargeComposer,
             actions.Add(nameof(ProjectBillingAction.ChooseBillingAccount));
         }
 
+        if (mode == ProjectBillingMode.Fixed && hasOutOfScopeStories && !charges.Charges.Any(charge => charge.IsOpenDraft))
+        {
+            actions.Add(nameof(ProjectBillingAction.CreateOutOfScopeCharge));
+        }
+
         if (mode == ProjectBillingMode.Executed)
         {
             if (!quoted)
@@ -148,7 +169,7 @@ public sealed class ProjectBillingComposer(ProjectChargeComposer chargeComposer,
             mode.ToString(),
             plan.Currency,
             cut.CutDay,
-            mode == ProjectBillingMode.Executed ? cut.NextOn(today) : null,
+            cut.NextCutOn,
             company,
             account,
             milestoneDtos,
@@ -158,6 +179,7 @@ public sealed class ProjectBillingComposer(ProjectChargeComposer chargeComposer,
             actions,
             version,
             advance,
-            preInvoiceEnabled);
+            preInvoiceEnabled,
+            purchaseOrderRequired);
     }
 }

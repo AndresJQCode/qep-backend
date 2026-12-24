@@ -73,7 +73,8 @@ public sealed class CreateProjectChargeDraftHandler(
         }
 
         var periodFrom = BillingCutSchedule.Of(plan.CutDay, settings).LastBefore(through).AddDays(1);
-        var chargeId = await writer.CreateDraftAsync(command.TenantId, project, plan.Currency, periodFrom, through, cancellationToken);
+        var chargeId = await writer.CreateDraftAsync(
+            command.TenantId, project, new ProjectDraftSpec(ProjectChargeKind.Executed, plan.Currency, through, periodFrom), cancellationToken);
         return await detailComposer.ComposeAsync(command.TenantId, project, chargeId, cancellationToken);
     }
 }
@@ -111,7 +112,8 @@ public sealed class ProjectChargeDetailComposer(
     ProjectBillingPlanReader planReader,
     IProjectBillingSettingsRepository settingsRepository,
     IProjectsCompanyLookup companies,
-    IProjectsMemberDirectory members)
+    IProjectsMemberDirectory members,
+    ITenantClock clock)
 {
     public async Task<ProjectChargeDetailDto> ComposeAsync(
         Guid tenantId, Project project, Guid chargeId, CancellationToken cancellationToken)
@@ -138,12 +140,15 @@ public sealed class ProjectChargeDetailComposer(
 
         // En un borrador, los fondos con que se calculó; en los demás, los de hoy sin este cobro, que descontó lo congelado.
         var funds = view?.Advance;
-        ProjectsBillingPlan? plan = null;
+        // El borrador ya leyó el plan y los ajustes; los demás se leen aquí. Los dos deciden el corte que se muestra (tarjeta 725).
+        var plan = view?.Plan ?? await planReader.ReadAsync(tenantId, project, cancellationToken);
+        var settings = view is null ? await settingsRepository.FindAsync(tenantId, project.Id, cancellationToken) : view.Settings;
         if (view is null)
         {
-            plan = await planReader.ReadAsync(tenantId, project, cancellationToken);
             funds = ProjectChargeDraftReader.AdvanceFundsOf(plan, set.Charges, charge.Id);
         }
+
+        var cut = ProjectBillingCutFacts.Of(plan, settings, (await clock.GetAsync(tenantId, cancellationToken)).Today);
 
         // «draft» es el calculado o el congelado; sin él (hito o soporte) el cobro no descontó nada.
         var advance = ProjectAdvanceDto.Of(
@@ -151,9 +156,8 @@ public sealed class ProjectChargeDetailComposer(
 
         if (draft is null)
         {
-            var settings = await settingsRepository.FindAsync(tenantId, project.Id, cancellationToken);
-            company = (await ProjectBillingIssuerFacts.FindAsync(companies, tenantId, project, plan!, settings, cancellationToken)).Company;
-            return new ProjectChargeDetailDto(dto, charge.Currency, company, [], [], [], [], advance);
+            company = (await ProjectBillingIssuerFacts.FindAsync(companies, tenantId, project, plan, settings, cancellationToken)).Company;
+            return new ProjectChargeDetailDto(dto, charge.Currency, company, [], [], [], [], advance, cut.CutDay, cut.NextCutOn);
         }
 
         var names = await members.FindNamesAsync(
@@ -202,7 +206,9 @@ public sealed class ProjectChargeDetailComposer(
             [.. draft.Phases.Select(phase => new ProjectChargePhaseDto(
                 phase.EpicId, phase.Name, phase.Estimated, phase.Billed, phase.ThisCharge, phase.Percent, phase.OverEstimate))],
             [.. draft.Taxes.Select(tax => new ProjectChargeTaxDto(tax.TaxPercentage, tax.Base, tax.TaxAmount))],
-            advance);
+            advance,
+            cut.CutDay,
+            cut.NextCutOn);
     }
 
     private async Task<ProjectChargeDraft> FrozenAsync(

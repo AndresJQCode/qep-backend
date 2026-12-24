@@ -378,6 +378,59 @@ public sealed class SiigoInvoiceBuilderTests
         Assert.DoesNotContain(missing, value => value.Code == "customer_country_missing");
     }
 
+    // Spec 2026-12-23 (tarjeta 676): la factura de un cobro de proyecto, con las cifras de la mesa 16.
+    private static SiigoInvoiceInput ProjectCharge() => Order() with
+    {
+        Lines =
+        [
+            new SiigoInvoiceLineInput(Line1Variant, "Horas (Desarrollo)", 1m, 146_666.67m, 0m, 19, 27_866.67m),
+            new SiigoInvoiceLineInput(Line2Variant, "Horas (Capacitación)", 1m, 1_613_333.33m, 0m, 0, 0m),
+        ],
+        ProductsTotal = 1_787_866.67m,
+        Total = 1_787_866.67m,
+        RetentionAmount = 193_600m,
+        NetTotal = 1_594_266.67m,
+        Withholdings = [new SiigoWithholdingInput(ReteFuenteRate, "ReteFuente", TaxCountries.RetefuenteType, 193_600m, 11m)],
+        Observations = "Cobro 12. Orden de compra OC-2026-311. Horas. Proyecto Portal.",
+    };
+
+    [Fact]
+    public void TheDetailIsWhatTheBodyCarries()
+    {
+        var draft = Ready(Build(ProjectCharge()));
+
+        var detail = draft.Detail;
+        Assert.Equal(
+            [
+                new SiigoDraftLine("Horas (Desarrollo)", 1m, 146_666.67m, 19, 27_866.67m),
+                new SiigoDraftLine("Horas (Capacitación)", 1m, 1_613_333.33m, 0, 0m),
+            ],
+            detail.Lines);
+        // ReteFuente por ítem, como la calcula Siigo: 16.133,33 + 177.466,67.
+        Assert.Equal([new SiigoDraftWithholding("ReteFuente", TaxCountries.RetefuenteType, 11m, 193_600m)], detail.Withholdings);
+        Assert.Equal("Cobro 12. Orden de compra OC-2026-311. Horas. Proyecto Portal.", detail.Observations);
+        using var json = Json(draft);
+        var items = json.RootElement.GetProperty("items").EnumerateArray().ToList();
+        Assert.Equal(
+            detail.Lines.Select(line => (line.Description, line.Quantity, line.Base)),
+            items.Select(item => (
+                item.GetProperty("description").GetString()!, item.GetProperty("quantity").GetDecimal(), item.GetProperty("price").GetDecimal())));
+        Assert.Equal(8001, items[0].GetProperty("taxes")[1].GetProperty("id").GetInt32());
+        Assert.Equal(detail.Observations, json.RootElement.GetProperty("observations").GetString());
+        Assert.Equal(1_594_266.67m, json.RootElement.GetProperty("payments").EnumerateArray().Sum(payment => payment.GetProperty("value").GetDecimal()));
+        Assert.Equal(1_594_266.67m, draft.Total);
+    }
+
+    [Fact]
+    public void GivenObservationsReplaceTheOnesOfTheOrder()
+    {
+        var input = Order() with { ShippingAddress = "Calle 9", BuyerNotes = "Nota", Observations = "Cobro 3. Anticipo. Proyecto Portal." };
+
+        using var json = Json(Ready(Build(input)));
+
+        Assert.Equal("Cobro 3. Anticipo. Proyecto Portal.", json.RootElement.GetProperty("observations").GetString());
+    }
+
     [Fact]
     public void TheUnlinkedCityNeverPrints() =>
         Assert.DoesNotContain("Miamy", new SiigoUnlinkedCity("US", "Miamy", true).ToString(), StringComparison.Ordinal);

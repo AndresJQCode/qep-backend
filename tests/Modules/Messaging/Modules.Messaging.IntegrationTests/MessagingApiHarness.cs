@@ -253,7 +253,7 @@ internal static class MessagingApiHarness
             .Build();
         try
         {
-            await container.StartAsync(CancellationToken.None);
+            await container.StartWithCleanPoolAsync(CancellationToken.None);
         }
         catch (Exception exception)
         {

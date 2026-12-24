@@ -6,31 +6,41 @@ using Modules.Tenancy.Application;
 namespace Modules.Projects.Application;
 
 /// <summary>La empresa o el cliente tal como el documento los nombra; sin número de documento sale sólo el nombre.</summary>
-public sealed record ProjectPreInvoicePdfParty(string Name, string? DocumentType, string? DocumentNumber);
+public sealed record ProjectPreInvoiceDocumentParty(string Name, string? DocumentType, string? DocumentNumber)
+{
+    /// <summary>Cómo se nombra su documento (<c>NIT 900…</c>), vacío sin número.</summary>
+    public string Identification =>
+        string.IsNullOrWhiteSpace(DocumentNumber)
+            ? string.Empty
+            : $"{(string.IsNullOrEmpty(DocumentType) ? string.Empty : DocumentTypeLabels.For(DocumentType))} {DocumentNumber}".Trim();
+}
 
 /// <summary>
-/// Lo que se junta para imprimir una prefactura. Los montos, las líneas y el IVA son los del detalle del cobro, el mismo que dibuja la
-/// pantalla; el número, el estado, la fecha y la cuenta son los de la prefactura.
+/// Lo que se junta para el documento de una prefactura, del PDF y de la página pública. Los montos, las líneas y el IVA son los del detalle
+/// del cobro, el mismo que dibuja la pantalla; el número, el estado, la fecha y la cuenta son los de la prefactura.
 /// </summary>
-public sealed record ProjectPreInvoicePdfSource(
+public sealed record ProjectPreInvoiceDocumentSource(
     long Number,
     ProjectPreInvoiceStatus Status,
     DateTimeOffset CreatedAt,
     ProjectBillingAccount? Account,
     ProjectChargeDetailDto Detail,
     string ProjectName,
-    ProjectPreInvoicePdfParty Customer,
-    ProjectPreInvoicePdfParty Company,
-    ProjectsPdfLogo? Logo,
+    ProjectPreInvoiceDocumentParty Customer,
+    ProjectPreInvoiceDocumentParty Company,
     TenantRegionalSettings? Regional,
-    TimeZoneInfo TimeZone);
+    TimeZoneInfo TimeZone)
+{
+    /// <summary>El día de emisión en la zona de la empresa.</summary>
+    public DateOnly IssuedOn => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(CreatedAt, TimeZone).DateTime);
+}
 
 /// <summary>
 /// De los datos de la prefactura al documento del PDF, con cada texto ya formateado. No recalcula montos: los lee del detalle del cobro.
 /// </summary>
 public static class ProjectPreInvoicePdfMapper
 {
-    public static ProjectPreInvoicePdfDocument Map(ProjectPreInvoicePdfSource source)
+    public static ProjectPreInvoicePdfDocument Map(ProjectPreInvoiceDocumentSource source, ProjectsPdfLogo? logo = null)
     {
         ArgumentNullException.ThrowIfNull(source);
 
@@ -40,35 +50,22 @@ public static class ProjectPreInvoicePdfMapper
         var currency = Currencies.Get(detail.Currency);
         var datePattern = RegionalDateFormat.Pattern(source.Regional?.DateFormat);
 
-        // El documento de un cobro por horas lleva una fila por hora; el de un hito o del soporte, una sola con su concepto.
-        var byHours = charge.Kind == nameof(ProjectChargeKind.Executed);
-        var hours = byHours ? detail.Lines.Where(line => line.Included).ToList() : [];
-
-        // Los montos del cobro ya vienen con el anticipo descontado: las filas de arriba del subtotal sólo explican la diferencia con
-        // las líneas, que van sin descontar. Nada se resta aquí.
-        var advance = detail.Advance is { AppliedHere: > 0m } applied ? applied : null;
-        decimal? gross = advance is null ? null : hours.Sum(line => line.Value);
-        var advanceSplit = advance is { AppliedHereTaxable: > 0m, AppliedHereExempt: > 0m };
-        var baseSplit = charge.TaxableBase > 0m && charge.ExemptBase > 0m;
-        var rates = byHours ? detail.Taxes.Where(tax => tax.TaxPercentage > 0).ToList() : [];
-        List<(string Label, decimal Amount)> taxes = rates.Count > 0
-            ? [.. rates.Select(tax => ($"IVA {tax.TaxPercentage} %", tax.TaxAmount))]
-            : [("IVA", charge.TaxAmount)];
+        var figures = ProjectPreInvoiceFigures.Of(detail);
 
         // Un cobro en pesos puede traer centavos (el reparto de un anticipo): si algún monto impreso los trae, todo el documento va con
         // dos decimales, para que las filas sumen lo que dice el cobro.
         decimal[] printed =
         [
-            .. hours.Select(line => line.Value),
-            gross ?? 0m,
-            advance?.AppliedHere ?? 0m,
-            advanceSplit ? advance!.AppliedHereTaxable!.Value : 0m,
-            advanceSplit ? advance!.AppliedHereExempt!.Value : 0m,
-            charge.Base,
-            baseSplit ? charge.TaxableBase : 0m,
-            baseSplit ? charge.ExemptBase : 0m,
-            .. taxes.Select(tax => tax.Amount),
-            charge.Total,
+            .. figures.Lines.Select(line => line.Value),
+            figures.Gross ?? 0m,
+            figures.Advance?.Total ?? 0m,
+            figures.Advance?.Taxable ?? 0m,
+            figures.Advance?.Exempt ?? 0m,
+            figures.Subtotal,
+            figures.TaxableBase ?? 0m,
+            figures.ExemptBase ?? 0m,
+            .. figures.Taxes.Select(tax => tax.TaxAmount),
+            figures.Total,
         ];
         var decimals = currency.DecimalsFor(printed);
 
@@ -76,55 +73,51 @@ public static class ProjectPreInvoicePdfMapper
             $"{(value < 0m ? "-" : string.Empty)}{currency.Symbol} {Math.Abs(value).ToString($"N{decimals}", numbers)}";
         string Day(DateOnly date) => date.ToString(datePattern, CultureInfo.InvariantCulture);
 
-        var issuedOn = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(source.CreatedAt, source.TimeZone).DateTime);
         var (label, notice, watermark) = StateOf(source.Status);
 
-        List<ProjectPreInvoicePdfLine> lines = byHours
-            ? [.. hours.Select(line => new ProjectPreInvoicePdfLine(
-                Day(line.Date),
-                $"{line.StoryKey} {line.StoryTitle}",
-                line.RoleName,
-                $"{line.Minutes / 60}:{line.Minutes % 60:00}",
-                $"{line.TaxPercentage} %",
-                Money(line.Value)))]
-            : [new ProjectPreInvoicePdfLine(null, charge.Concept, null, null, null, Money(charge.Base))];
+        List<ProjectPreInvoicePdfLine> lines =
+        [
+            .. figures.Lines.Select(line => new ProjectPreInvoicePdfLine(
+                line.Date is { } date ? Day(date) : null,
+                line.Description,
+                line.Role,
+                line.Minutes is { } minutes ? $"{minutes / 60}:{minutes % 60:00}" : null,
+                line.TaxPercentage is { } rate ? $"{rate} %" : null,
+                Money(line.Value))),
+        ];
 
         return new ProjectPreInvoicePdfDocument(
             source.Number.ToString(CultureInfo.InvariantCulture),
-            Day(issuedOn),
+            Day(source.IssuedOn),
             label,
             notice,
             watermark,
-            source.Logo,
+            logo,
             source.Company.Name,
-            IdentificationOf(source.Company),
+            source.Company.Identification,
             source.Customer.Name,
-            IdentificationOf(source.Customer),
+            source.Customer.Identification,
             source.ProjectName,
             charge.Concept,
             charge.PeriodFrom is { } from && charge.PeriodTo is { } to ? $"{Day(from)} a {Day(to)}" : null,
             detail.Currency,
             lines,
-            byHours,
+            figures.ShowsHours,
             new ProjectPreInvoicePdfTotals(
-                gross is { } worked ? Money(worked) : null,
-                advance is null ? null : Money(-advance.AppliedHere!.Value),
-                advanceSplit ? Money(-advance!.AppliedHereTaxable!.Value) : null,
-                advanceSplit ? Money(-advance!.AppliedHereExempt!.Value) : null,
-                Money(charge.Base),
-                baseSplit ? Money(charge.TaxableBase) : null,
-                baseSplit ? Money(charge.ExemptBase) : null,
-                [.. taxes.Select(tax => new ProjectPreInvoicePdfTax(tax.Label, Money(tax.Amount)))],
-                Money(charge.Total)),
+                figures.Gross is { } worked ? Money(worked) : null,
+                figures.Advance is { } advance ? Money(-advance.Total) : null,
+                figures.Advance?.Taxable is { } taxable ? Money(-taxable) : null,
+                figures.Advance?.Exempt is { } exempt ? Money(-exempt) : null,
+                Money(figures.Subtotal),
+                figures.TaxableBase is { } taxableBase ? Money(taxableBase) : null,
+                figures.ExemptBase is { } exemptBase ? Money(exemptBase) : null,
+                [.. figures.Taxes.Select(tax => new ProjectPreInvoicePdfTax(
+                    tax.TaxPercentage is { } percentage ? $"IVA {percentage} %" : "IVA", Money(tax.TaxAmount)))],
+                Money(figures.Total)),
             source.Account is { } account
                 ? new ProjectPreInvoicePdfAccount(account.BankName, account.AccountNumber, account.Currency)
                 : null);
     }
-
-    private static string IdentificationOf(ProjectPreInvoicePdfParty party) =>
-        string.IsNullOrWhiteSpace(party.DocumentNumber)
-            ? string.Empty
-            : $"{(string.IsNullOrEmpty(party.DocumentType) ? string.Empty : DocumentTypeLabels.For(party.DocumentType))} {party.DocumentNumber}".Trim();
 
     private static (string Label, string? Notice, string? Watermark) StateOf(ProjectPreInvoiceStatus status) => status switch
     {

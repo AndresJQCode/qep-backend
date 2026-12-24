@@ -39,7 +39,7 @@ public sealed class UpdateProjectBillingSettingsHandlerTests
         new FakeTenantClock(Now),
         _projects,
         _settings,
-        new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP")),
+        new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP"), new FakeProjectAddedMilestoneRepository()),
         _companies,
         new ProjectBillingComposer(TestChargeComposer.Create(_charges, new FakeProjectsMemberDirectory(), plans: _plans, settings: _settings, companies: _companies), _companies),
         _unitOfWork,
@@ -71,8 +71,9 @@ public sealed class UpdateProjectBillingSettingsHandlerTests
     }
 
     private static UpdateProjectBillingSettingsRequest Request(
-        int? cutDay = null, Guid? company = null, ProjectBillingAccountRequest? account = null, bool? preInvoice = null) =>
-        new(cutDay, company, account, preInvoice);
+        int? cutDay = null, Guid? company = null, ProjectBillingAccountRequest? account = null, bool? preInvoice = null,
+        bool? purchaseOrder = null) =>
+        new(cutDay, company, account, preInvoice, purchaseOrder);
 
     private static ProjectsBillingIssuer Issuer => new(Company, "Bancolombia", "100", "COP", "CO", true);
 
@@ -236,6 +237,24 @@ public sealed class UpdateProjectBillingSettingsHandlerTests
         Assert.Equal(2, disabled.Version);
         Assert.Equal(["billingCompany", "preInvoiceEnabled"], _audit.ChangedFields[0]);
         Assert.Equal(["preInvoiceEnabled"], _audit.ChangedFields[1]);
+    }
+
+    [Fact]
+    public async Task AnAbsentPurchaseOrderFieldKeepsItsValue()
+    {
+        var project = Blank();
+        var enabled = await UpdateAsync(project, Request(company: Company, purchaseOrder: true));
+
+        var kept = await UpdateAsync(project, Request(company: Company), 1);
+        var disabled = await UpdateAsync(project, Request(company: Company, purchaseOrder: false), 1);
+
+        Assert.True(enabled.PurchaseOrderRequired);
+        Assert.True(kept.PurchaseOrderRequired);
+        Assert.Equal(1, kept.Version);
+        Assert.False(disabled.PurchaseOrderRequired);
+        Assert.Equal(2, disabled.Version);
+        Assert.Equal(["billingCompany", "purchaseOrderRequired"], _audit.ChangedFields[0]);
+        Assert.Equal(["purchaseOrderRequired"], _audit.ChangedFields[1]);
     }
 
     [Fact]

@@ -25,7 +25,7 @@ public sealed class ProjectBillingHandlerTests
         modules ?? new FakeTenantModules(),
         _projects,
         _settings,
-        new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP")),
+        new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP"), new FakeProjectAddedMilestoneRepository()),
         new ProjectBillingComposer(TestChargeComposer.Create(_charges, _members, plans: _plans), new FakeProjectsCompanyLookup()),
         new FakeTenantClock(now ?? new DateTimeOffset(2026, 12, 22, 15, 0, 0, TimeSpan.Zero)));
 
@@ -34,6 +34,38 @@ public sealed class ProjectBillingHandlerTests
         var project = Project.CreateBlank(Tenant, "Mantenimiento", MemberId, ClientId, "Verde Esencial S.A.S.", DateTimeOffset.UtcNow);
         _projects.Add(project);
         return project;
+    }
+
+    [Fact]
+    public async Task TheOutOfScopeChargeIsOfferedOnlyWhenItCanBeMade()
+    {
+        async Task<IReadOnlyList<string>> ActionsAsync(Project project) =>
+            (await Handler(Tenant, permissions: ProjectsPermissions.BillingManage)
+                .HandleAsync(new GetProjectBillingQuery(Tenant, project.Id), CancellationToken.None)).AllowedActions;
+
+        Project Quoted(ProjectBillingMode mode, bool outOfScope)
+        {
+            var quotation = Guid.CreateVersion7();
+            var project = Project.CreateFromQuotation(
+                Tenant, "Portal", MemberId, new ProjectQuotationOrigin(quotation, "COT-0001", ClientId, "Verde Esencial S.A.S."),
+                new QuotedScope([], [], string.Empty, string.Empty), null, DateTimeOffset.UtcNow);
+            if (outOfScope)
+            {
+                project.AddStory("Filtro por sede", null, Guid.CreateVersion7(), MemberId, DateTimeOffset.UtcNow);
+            }
+
+            _projects.Add(project);
+            _plans.Plans[quotation] = new ProjectsBillingPlan(mode, "COP", false, [], null, [], null, null);
+            return project;
+        }
+
+        var made = Quoted(ProjectBillingMode.Fixed, outOfScope: true);
+        Assert.Contains("CreateOutOfScopeCharge", await ActionsAsync(made));
+        Assert.DoesNotContain("CreateOutOfScopeCharge", await ActionsAsync(Quoted(ProjectBillingMode.Fixed, outOfScope: false)));
+        Assert.DoesNotContain("CreateOutOfScopeCharge", await ActionsAsync(Quoted(ProjectBillingMode.Executed, outOfScope: true)));
+        _charges.Stored.Add(ProjectCharge.StartOutOfScopeDraft(
+            Tenant, made.Id, 1, "Fuera del alcance cotizado", "COP", null, DateTimeOffset.UtcNow));
+        Assert.DoesNotContain("CreateOutOfScopeCharge", await ActionsAsync(made));
     }
 
     [Fact]
@@ -405,9 +437,9 @@ public sealed class ProjectBillingHandlerTests
         // Facturado a mano: corregir o quitar la factura, o marcar el pago. Pagado: corregir o quitar el pago, y la factura no se toca.
         var other = ProjectFromQuotation();
         var invoiced = Marked(other, 7, AdvanceId, AdvanceAmounts);
-        invoiced.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), preInvoiceRequired: false, voidedAt);
+        invoiced.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), InvoiceGates.Of(preInvoice: false), voidedAt);
         var paid = Marked(other, 8, DiscoveryDeliveryId, new ProjectsBillingAmounts(5000000m, 5000000m, 0m, 950000m), "Entrega de Descubrimiento");
-        paid.SetInvoice("FV-1025", new DateOnly(2026, 12, 20), preInvoiceRequired: false, voidedAt);
+        paid.SetInvoice("FV-1025", new DateOnly(2026, 12, 20), InvoiceGates.Of(preInvoice: false), voidedAt);
         paid.SetPayment(new DateOnly(2026, 12, 21), null, new DateOnly(2026, 12, 22), voidedAt);
         var billing = await BillingOfAsync(other);
         string[] ActionsOfOther(ProjectCharge charge) => billing.Charges.Single(listed => listed.Id == charge.Id).AllowedActions.ToArray();
@@ -425,9 +457,9 @@ public sealed class ProjectBillingHandlerTests
         var delivery = Marked(project, 2, DiscoveryDeliveryId, new ProjectsBillingAmounts(5000000m, 5000000m, 0m, 950000m), "Entrega de Descubrimiento");
         var today = new DateOnly(2026, 12, 22);
         var at = new DateTimeOffset(2026, 12, 22, 16, 0, 0, TimeSpan.Zero);
-        advance.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), preInvoiceRequired: false, at);
+        advance.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), InvoiceGates.Of(preInvoice: false), at);
         advance.SetPayment(new DateOnly(2026, 12, 21), null, today, at);
-        delivery.SetInvoice("FV-1025", new DateOnly(2026, 12, 20), preInvoiceRequired: false, at);
+        delivery.SetInvoice("FV-1025", new DateOnly(2026, 12, 20), InvoiceGates.Of(preInvoice: false), at);
 
         var paid = await BillingOfAsync(project);
 
@@ -467,7 +499,7 @@ public sealed class ProjectBillingHandlerTests
         _plans.Plans[QuotationId] = PlanOf(ProjectBillingMode.Executed, withAdvance: true);
         var project = ProjectFromQuotation();
         var advance = Marked(project, 1, AdvanceId, advanceAmounts);
-        advance.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), preInvoiceRequired: false, at);
+        advance.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), InvoiceGates.Of(preInvoice: false), at);
 
         var unpaid = (await BillingOfAsync(project)).Advance;
         advance.SetPayment(new DateOnly(2026, 12, 21), null, new DateOnly(2026, 12, 22), at);

@@ -32,11 +32,14 @@ public static class ProjectsInfrastructureExtensions
         services.AddScoped<ITimeEntryRepository, TimeEntryRepository>();
         services.AddScoped<IStoryTimerRepository, StoryTimerRepository>();
         services.AddScoped<IProjectChargeRepository, ProjectChargeRepository>();
+        services.AddScoped<IClientPurchaseOrderRepository, ClientPurchaseOrderRepository>();
         services.AddScoped<IProjectChargeNumberGenerator, ProjectChargeNumberGenerator>();
         services.AddScoped<IProjectPreInvoiceNumberGenerator, ProjectPreInvoiceNumberGenerator>();
         services.AddScoped<IProjectPreInvoicePdfRenderer, ProjectPreInvoicePdfRenderer>();
         services.AddScoped<IProjectPreInvoiceLinkRepository, ProjectPreInvoiceLinkRepository>();
         services.AddScoped<IProjectAdvanceWaiverRepository, ProjectAdvanceWaiverRepository>();
+        services.AddScoped<IProjectAddedMilestoneRepository, ProjectAddedMilestoneRepository>();
+        services.AddScoped<IProjectRoleCostRepository, ProjectRoleCostRepository>();
         services.AddScoped<IProjectBillingSettingsRepository, ProjectBillingSettingsRepository>();
         services.AddScoped<IProjectsUnitOfWork, ProjectsUnitOfWork>();
         services.AddScoped<IProjectsAuditPublisher, ProjectsAuditPublisher>();

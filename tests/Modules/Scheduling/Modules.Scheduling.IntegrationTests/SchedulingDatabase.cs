@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Scheduling.Infrastructure.Persistence;
 using Npgsql;
+using Qep.Testing;
 using Testcontainers.PostgreSql;
 
 namespace Modules.Scheduling.IntegrationTests;
@@ -60,7 +61,7 @@ internal sealed class SchedulingDatabase : IAsyncDisposable
             .WithPassword("qep-integration")
             .WithCommand("-c", "max_connections=400", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off")
             .Build();
-        await server.StartAsync(CancellationToken.None);
+        await server.StartWithCleanPoolAsync(CancellationToken.None);
         return server;
     }
 

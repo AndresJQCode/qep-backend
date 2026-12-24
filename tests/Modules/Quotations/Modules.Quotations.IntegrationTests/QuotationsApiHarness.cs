@@ -692,7 +692,7 @@ internal static class QuotationsApiHarness
             .Build();
         try
         {
-            await server.StartAsync(CancellationToken.None);
+            await server.StartWithCleanPoolAsync(CancellationToken.None);
         }
         catch (Exception exception)
         {

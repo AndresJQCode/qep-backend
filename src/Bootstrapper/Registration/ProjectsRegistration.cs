@@ -26,6 +26,15 @@ internal static class ProjectsRegistration
             ICommandHandler<Modules.Projects.Application.ReplaceProjectRolesCommand, IReadOnlyList<Modules.Projects.Application.ProjectRoleDto>>,
             Modules.Projects.Application.ReplaceProjectRolesHandler>();
         services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.ListProjectRoleCostsQuery, IReadOnlyList<Modules.Projects.Application.ProjectRoleCostDto>>,
+            Modules.Projects.Application.ListProjectRoleCostsHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.SetProjectRoleCostCommand, Modules.Projects.Application.ProjectRoleCostDto>,
+            Modules.Projects.Application.SetProjectRoleCostHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.GetProjectProfitabilityQuery, Modules.Projects.Application.ProjectProfitabilityDto>,
+            Modules.Projects.Application.GetProjectProfitabilityHandler>();
+        services.AddScoped<
             IQueryHandler<Modules.Projects.Application.ListServiceTypesQuery, IReadOnlyList<Modules.Projects.Application.ServiceTypeDto>>,
             Modules.Projects.Application.ListServiceTypesHandler>();
         services.AddScoped<
@@ -148,6 +157,27 @@ internal static class ProjectsRegistration
         services.AddScoped<
             ICommandHandler<Modules.Projects.Application.WaiveProjectAdvanceCommand, bool>,
             Modules.Projects.Application.WaiveProjectAdvanceHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.ListClientPurchaseOrdersQuery, IReadOnlyList<Modules.Projects.Application.ClientPurchaseOrderDto>>,
+            Modules.Projects.Application.ListClientPurchaseOrdersHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.GetClientPurchaseOrderDownloadQuery, Modules.Projects.Application.ClientPurchaseOrderDownloadDto>,
+            Modules.Projects.Application.GetClientPurchaseOrderDownloadHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.OpenClientPurchaseOrderUploadCommand, Modules.Projects.Application.ClientPurchaseOrderUploadSessionDto>,
+            Modules.Projects.Application.OpenClientPurchaseOrderUploadHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.CreateClientPurchaseOrderCommand, Modules.Projects.Application.ClientPurchaseOrderDto>,
+            Modules.Projects.Application.CreateClientPurchaseOrderHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.VoidClientPurchaseOrderCommand, Modules.Projects.Application.ClientPurchaseOrderDto>,
+            Modules.Projects.Application.VoidClientPurchaseOrderHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.SetProjectChargePurchaseOrderCommand, Modules.Projects.Application.ProjectChargeDto>,
+            Modules.Projects.Application.SetProjectChargePurchaseOrderHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.CreateOutOfScopeChargeCommand, Modules.Projects.Application.ProjectChargeDetailDto>,
+            Modules.Projects.Application.CreateOutOfScopeChargeHandler>();
         services.AddScoped<Modules.Projects.Application.ProjectBillingPlanReader>();
         services.AddScoped<Modules.Projects.Application.ProjectAdvanceReader>();
         // Spec 2026-12-22 (tarjeta 640): qué hitos por fecha ya vencieron y nadie ha tocado, para el proceso que los deja cobrables.
@@ -156,11 +186,28 @@ internal static class ProjectsRegistration
         services.AddScoped<Modules.Projects.Application.ProjectChargeComposer>();
         services.AddScoped<Modules.Projects.Application.ProjectChargeWriter>();
         services.AddScoped<Modules.Projects.Application.ProjectPreInvoiceGenerator>();
+        services.AddScoped<Modules.Projects.Application.ProjectInvoiceGateReader>();
+        // Tarjeta 676: el cobro visto por un facturador (lo lee el adaptador de Facturación electrónica).
+        services.AddScoped<Modules.Projects.Application.IProjectChargeInvoicing, Modules.Projects.Application.ProjectChargeInvoicing>();
+        services.AddScoped<Modules.Projects.Application.ClientPurchaseOrderWriter>();
+        services.AddScoped<Modules.Projects.Application.IClientPurchaseOrderFiles, ClientPurchaseOrderFiles>();
         // Spec 2026-12-23 (tarjeta 660): el PDF de la prefactura.
         services.AddScoped<
             IQueryHandler<Modules.Projects.Application.GetProjectPreInvoicePdfQuery, Modules.Projects.Application.ProjectPreInvoicePdfFile>,
             Modules.Projects.Application.GetProjectPreInvoicePdfHandler>();
         services.AddScoped<Modules.Projects.Application.ProjectPreInvoiceDocumentBuilder>();
+        services.AddScoped<Modules.Projects.Application.ProjectPreInvoiceDocumentReader>();
+        // La página pública de la prefactura (tarjeta 662): sin sesión, la llave es el token.
+        services.AddScoped<Modules.Projects.Application.PublicProjectPreInvoices>();
+        services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.LookupPublicProjectPreInvoiceQuery, Modules.Projects.Application.PublicProjectPreInvoiceDto>,
+            Modules.Projects.Application.LookupPublicProjectPreInvoiceHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.AcceptPublicProjectPreInvoiceCommand, Modules.Projects.Application.PublicProjectPreInvoiceDto>,
+            Modules.Projects.Application.AcceptPublicProjectPreInvoiceHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.RequestPublicProjectPreInvoiceChangesCommand, Modules.Projects.Application.PublicProjectPreInvoiceDto>,
+            Modules.Projects.Application.RequestPublicProjectPreInvoiceChangesHandler>();
         services.AddScoped<Modules.Projects.Application.ProjectPreInvoiceSender>();
         services.AddScoped<
             IQueryHandler<Modules.Projects.Application.ListProjectMembersQuery, IReadOnlyList<Modules.Projects.Application.ProjectMemberDto>>,
@@ -279,6 +326,7 @@ internal static class ProjectsRegistration
         // Spec 2026-12-23 (tarjeta 659): el correo de la prefactura y la dirección de su página, sobre Notifications.
         services.AddScoped<Modules.Projects.Application.IProjectPreInvoiceEmail, ProjectPreInvoiceEmailSender>();
         services.AddScoped<Modules.Projects.Application.IProjectPreInvoiceUrls, ProjectPreInvoiceUrls>();
+        services.AddScoped<Modules.Projects.Application.IProjectsPublicLogo, ProjectsPublicLogo>();
         return services;
     }
 

@@ -151,6 +151,11 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
                 "That milestone or the support already has a live charge.",
                 exception);
         }
+        // Tarjeta 664: dos órdenes vigentes del proyecto con el mismo número. El escritor lo mira bajo el candado; el índice es la red.
+        catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.ClientPurchaseOrderNumberIndex))
+        {
+            throw ProjectWriteRules.ClientPurchaseOrderNumberTaken();
+        }
         // Dos borradores a la vez del mismo proyecto (tarjeta 650): la comprobación bajo el candado del consecutivo es la primera defensa.
         catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.OpenDraftChargeIndex))
         {
@@ -193,6 +198,23 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
             throw new RequestConcurrencyException(
                 "concurrency.conflict",
                 "The charge was deleted while it was being confirmed.",
+                exception);
+        }
+        // Dos altas de la misma fase opcional a la vez (tarjeta 670): la versión del proyecto es la primera defensa, pero EF puede mandar el
+        // INSERT del hito antes del UPDATE que la revisa.
+        catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.AddedMilestonePhaseIndex))
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict",
+                "The optional phase was added while it was being saved.",
+                exception);
+        }
+        // Dos altas a la vez de la misma celda del costo de un rol (tarjeta 672): rol, moneda y fecha.
+        catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.RoleCostPrimaryKey))
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict",
+                "The cost of the role was saved while it was being saved.",
                 exception);
         }
         // Dos quitas de la exigencia del anticipo a la vez sobre el mismo proyecto: la comprobación previa del handler no las separa, la llave

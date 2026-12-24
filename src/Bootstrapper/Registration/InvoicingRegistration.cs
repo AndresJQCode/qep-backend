@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Authorization.Application;
 using Modules.Invoicing.Application;
+using Modules.Projects.Application;
 using Modules.Siigo.Application;
 using ModuleKeys = Modules.Tenancy.Domain.TenantModuleKeys;
 using static Bootstrapper.Registration.AuthorizationRegistration;
@@ -36,6 +37,14 @@ internal static class InvoicingRegistration
 
         services.AddScoped<IQueryHandler<PreviewInvoiceQuery, InvoicePreviewDto>, PreviewInvoiceHandler>();
 
+        // Tarjeta 676: la factura de un cobro de proyecto, sólo para consultarla.
+        services.AddScoped<ProjectChargeInvoiceReader>();
+        services.AddScoped<
+            IQueryHandler<GetProjectChargeInvoiceAvailabilityQuery, ProjectChargeInvoiceAvailabilityDto>,
+            GetProjectChargeInvoiceAvailabilityHandler>();
+        services.AddScoped<
+            IQueryHandler<PreviewProjectChargeInvoiceQuery, ProjectChargeInvoicePreviewDto>, PreviewProjectChargeInvoiceHandler>();
+
         // Las facturas: emitir (lo corre el worker), leer, sellar, resolver, confirmar la anulación, PDF y WhatsApp.
         services.AddScoped<ICommandHandler<IssueInvoiceCommand, IReadOnlyList<InvoiceDto>>, IssueInvoiceHandler>();
         services.AddScoped<IQueryHandler<GetInvoicesQuery, IReadOnlyList<InvoiceDto>>, GetInvoicesHandler>();
@@ -65,6 +74,7 @@ internal static class InvoicingRegistration
         services.AddScoped<IInvoicingCompanyDirectory, InvoicingCompanyDirectory>();
         services.AddScoped<IInvoicingProvider, SiigoInvoicingProvider>();
         services.AddScoped<IInvoicingOrders, InvoicingOrders>();
+        services.AddScoped<IInvoicingProjectCharges, InvoicingProjectCharges>();
         services.AddScoped<IInvoiceWhatsApp, InvoicingInvoiceWhatsApp>();
         services.AddScoped<IInvoiceBatchItemInvoker, InvoicingBatchItemInvoker>();
 
@@ -139,5 +149,14 @@ internal static class InvoicingRegistration
                 policy => AddPermissionRequirement(policy, InvoicingPermissions.InvoiceIssue))
             .AddPolicy(
                 InvoicingPermissions.CallsRead,
-                policy => AddPermissionRequirement(policy, InvoicingPermissions.CallsRead));
+                policy => AddPermissionRequirement(policy, InvoicingPermissions.CallsRead))
+            // La factura de un cobro de proyecto pide los dos (tarjeta 676): no es un permiso y no se asigna a roles. Dos requisitos, no uno
+            // con los dos valores, que se satisface con cualquiera.
+            .AddPolicy(
+                InvoicingPolicies.ProjectChargeInvoice,
+                policy =>
+                {
+                    AddPermissionRequirement(policy, InvoicingPermissions.InvoiceIssue);
+                    AddPermissionRequirement(policy, ProjectsPermissions.BillingManage);
+                });
 }

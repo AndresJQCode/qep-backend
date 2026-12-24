@@ -1,5 +1,16 @@
 namespace Modules.Projects.Domain;
 
+/// <summary>En qué está el enlace de un envío (tarjeta 662). <see cref="Replaced"/>: su envío ya no es el último de ninguna prefactura del cobro,
+/// y se responde como si no existiera. <see cref="Open"/>: se puede responder. <see cref="Answered"/>: el cliente ya respondió por él y la
+/// prefactura sigue siendo la última, así que se lee. <see cref="Closed"/>: el equipo la cerró o ya hay algo más nuevo.</summary>
+public enum ProjectPreInvoiceLinkState
+{
+    Replaced,
+    Open,
+    Answered,
+    Closed,
+}
+
 /// <summary>
 /// Enlace de la prefactura (<c>ProjectPreInvoiceLink</c>, spec 2026-12-23, tarjeta 659): la dirección secreta del correo con que el cliente la
 /// responde. Sólo guarda el SHA-256 del token de un envío, con el mismo id del envío. Sin estado propio: que esté abierto o cerrado lo dice el

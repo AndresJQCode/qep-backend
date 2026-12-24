@@ -37,7 +37,7 @@ public sealed class ProjectTeamHandlerTests
     }
 
     private ProjectTeamComposer Composer(FakeExecutionContext context) => new(
-        context, new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP")), _roles, _entries, _members,
+        context, new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP"), new FakeProjectAddedMilestoneRepository()), _roles, _entries, _members,
         new FakeTenantDefaultCurrency("COP"));
 
     private GetProjectTeamHandler Handler(Guid tenant, FakeTenantModules? modules = null, params string[] permissions)

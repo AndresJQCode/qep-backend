@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Logging;
 using Modules.Projects.Domain;
 using Modules.Tenancy.Application;
 
@@ -30,17 +29,16 @@ public interface IProjectDueMilestoneFeed
 internal sealed record ProjectDueMilestone(Guid ProjectId, string ProjectName, ProjectChargeTarget Target, DateOnly DueOn);
 
 /// <summary>
-/// De una página de proyectos, los hitos por fecha vencidos que nadie ha tocado (spec 2026-12-22, tarjeta 640). Una consulta de planes
-/// (<see cref="IProjectsBillingPlanSource.FindManyAsync"/>) y una de hitos tocados para toda la página, nunca una por proyecto. «Hoy» es el de la
+/// De una página de proyectos, los hitos por fecha vencidos que nadie ha tocado (spec 2026-12-22, tarjeta 640). Una lectura de planes en lote
+/// (<see cref="ProjectBillingPlanReader.ReadManyAsync"/>) y una de hitos tocados para toda la página, nunca una por proyecto. «Hoy» es el de la
 /// zona de la empresa (<see cref="ITenantClock"/>) evaluado en el instante que pasa quien llama, así la fecha y el resto de lo que se escribe
 /// salen del mismo instante. Un hito con <b>cualquier</b> cobro, también anulado, no sale: lo que una persona marcó o anuló no se deshace solo.
 /// Es sólo lectura: no decide ni escribe nada.
 /// </summary>
-public sealed partial class ProjectDueMilestoneReader(
-    IProjectsBillingPlanSource plans,
+public sealed class ProjectDueMilestoneReader(
+    ProjectBillingPlanReader planReader,
     IProjectChargeRepository charges,
-    ITenantClock tenantClock,
-    ILogger<ProjectDueMilestoneReader>? logger = null)
+    ITenantClock tenantClock)
 {
     internal async Task<IReadOnlyList<ProjectDueMilestone>> ListDueAsync(
         Guid tenantId,
@@ -57,18 +55,13 @@ public sealed partial class ProjectDueMilestoneReader(
         var calendar = await tenantClock.GetAsync(tenantId, cancellationToken);
         var today = new TenantCalendar(now, calendar.TimeZone).Today;
 
-        // Un proyecto cuya cotización no tiene plan, o tiene uno ilegible, queda fuera del diccionario: se salta y se registra con su id.
-        var found = await plans.FindManyAsync(tenantId, page.Select(project => project.QuotationId).Distinct().ToList(), cancellationToken);
-        if (logger is not null)
-        {
-            foreach (var project in page.Where(project => !found.ContainsKey(project.QuotationId)))
-            {
-                LogNoPlan(logger, project.Id, project.QuotationId);
-            }
-        }
-
+        // Un proyecto cuya cotización no tiene plan, o tiene uno ilegible, queda fuera del diccionario: el lector lo registra con su id.
+        var found = await planReader.ReadManyAsync(
+            tenantId,
+            page.Select(project => new ProjectBillingRef(project.Id, project.Name, project.QuotationId)).ToList(),
+            cancellationToken);
         var candidates = page
-            .Where(project => found.TryGetValue(project.QuotationId, out var plan)
+            .Where(project => found.TryGetValue(project.Id, out var plan)
                 && plan.Milestones.Any(milestone => ProjectDateMilestone.IsDue(milestone.Trigger, milestone.Date, today)))
             .ToList();
         if (candidates.Count == 0)
@@ -83,7 +76,7 @@ public sealed partial class ProjectDueMilestoneReader(
         return candidates
             .SelectMany(project =>
             {
-                var plan = found[project.QuotationId];
+                var plan = found[project.Id];
                 return plan.Milestones
                     .Where(milestone => ProjectDateMilestone.IsDue(milestone.Trigger, milestone.Date, today)
                         && !touched.Contains((project.Id, milestone.Id)))
@@ -94,7 +87,4 @@ public sealed partial class ProjectDueMilestoneReader(
             .ThenBy(due => due.ProjectId)
             .ToList();
     }
-
-    [LoggerMessage(Level = LogLevel.Error, Message = "The quotation {QuotationId} of project {ProjectId} has no readable frozen billing plan; its milestones are not charged.")]
-    private static partial void LogNoPlan(ILogger logger, Guid projectId, Guid quotationId);
 }

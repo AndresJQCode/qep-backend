@@ -184,11 +184,14 @@ public sealed class IssueInvoiceProviderPinningTests
         public Task<InvoicePreparationRefusal?> RefusalForAsync(
             Guid tenantId, Guid connectionId, string currency, CancellationToken cancellationToken) => throw new NotSupportedException();
 
+        public Task<InvoicePreparation> PrepareProjectChargeAsync(
+            ProjectChargePreparationRequest request, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public Task<InvoicePreparation> PrepareAsync(InvoicePreparationRequest request, CancellationToken cancellationToken)
         {
             Prepared.Add(request);
             return Task.FromResult<InvoicePreparation>(
-                new InvoicePreparation.Ready([new PreparedInvoice(InvoiceKind.Order, """{"a":1}""", 100m, [])], PreparedVersion));
+                new InvoicePreparation.Ready([new PreparedInvoice(InvoiceKind.Order, """{"a":1}""", 100m, [], new PreparedInvoiceDetail([], [], string.Empty))], PreparedVersion));
         }
 
         public Task<InvoiceSendResult> SendAsync(InvoiceSendRequest request, CancellationToken cancellationToken)

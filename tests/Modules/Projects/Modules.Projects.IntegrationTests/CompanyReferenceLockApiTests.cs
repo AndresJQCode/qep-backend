@@ -53,7 +53,7 @@ public sealed class CompanyReferenceLockApiTests
 
         await using var scope = factory.Services.CreateAsyncScope();
         var settings = ProjectBillingSettings.Create(Tenant, project.Id, Now);
-        settings.ChangeBilling(new ProjectBillingChange(null, company, null, false), null, new DateOnly(2026, 12, 20), Now);
+        settings.ChangeBilling(new ProjectBillingChange(null, company, null, false, false), null, new DateOnly(2026, 12, 20), Now);
         scope.ServiceProvider.GetRequiredService<IProjectBillingSettingsRepository>().Add(settings);
         var saving = scope.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(Ct);
 

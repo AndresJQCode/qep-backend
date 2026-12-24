@@ -80,6 +80,31 @@ public sealed class OrdersReportProjectApiTests
         return page;
     }
 
+    // Tarjeta 668: un cobro de lo fuera del alcance es una venta del proyecto como cualquier otro; el SQL no filtra por tipo.
+    [Fact]
+    public async Task AnOutOfScopeChargeIsASaleOfTheProject()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString(), NewYearsEveInBogota);
+        using var world = await ArrangeWorldAsync(factory, database);
+        var charge = await world.SeedChargeAsync(1, AmountsOfA);
+        // Se factura antes de cambiarle el tipo: facturar uno fuera del alcance pide su prefactura aceptada, que no es lo que se prueba aquí.
+        await world.InvoiceAsync(charge, version: 1);
+        await using (var connection = new Npgsql.NpgsqlConnection(database.GetConnectionString()))
+        {
+            await connection.OpenAsync(TestContext.Current.CancellationToken);
+            await using var command = new Npgsql.NpgsqlCommand(
+                "UPDATE projects.project_charges SET kind = 'OutOfScope', milestone_id = NULL WHERE id = @id", connection);
+            command.Parameters.AddWithValue("id", charge.ChargeId);
+            await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }
+
+        var row = Assert.Single((await ListAsync(world)).Items);
+
+        Assert.Equal(("Project", charge.ProjectId), (row.Source, row.ProjectId));
+        Assert.Equal((4_000_000m, 570_000m, 4_570_000m), (row.Subtotal, row.TaxAmount, row.Total));
+    }
+
     [Fact]
     public async Task AnInvoicedChargeIsARowOnTheDateOfItsInvoice()
     {

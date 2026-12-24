@@ -23,6 +23,7 @@ public enum ProjectChargeAction
     SendPreInvoice,
     RespondPreInvoice,
     VoidPreInvoice,
+    SetPurchaseOrder,
 }
 
 /// <summary>Los cobros de un proyecto, del más nuevo al más viejo, en su forma de dominio y como la pantalla los dibuja. Quien lee el plan usa
@@ -45,14 +46,14 @@ public sealed class ProjectChargeSet(IReadOnlyList<ProjectCharge> charges, IRead
 /// <summary>
 /// El cobro tal como la pestaña Cobros lo dibuja, compartido por marcar, anular y leer el plan (calco de <see cref="TimeEntryListComposer"/>):
 /// una consulta de los cobros del proyecto y <b>una</b> llamada a <c>FindNamesAsync</c> con quienes marcaron, sin una consulta por fila. Un
-/// borrador no guarda montos (tarjeta 650): los calcula <see cref="ProjectChargeDraftReader"/>, y hay a lo sumo uno. La opción de prefactura
-/// (tarjeta 658) se lee una vez por lista.
+/// borrador no guarda montos (tarjeta 650): los calcula <see cref="ProjectChargeDraftReader"/>, y hay a lo sumo uno. Lo que el
+/// proyecto exige para facturar (<see cref="ProjectInvoiceGate"/>, tarjetas 658 y 664) se lee una vez por lista.
 /// </summary>
 public sealed class ProjectChargeComposer(
     IProjectChargeRepository charges,
     IProjectsMemberDirectory members,
     ProjectChargeDraftReader draftReader,
-    ProjectPreInvoiceGenerator preInvoices)
+    ProjectInvoiceGateReader gates)
 {
     /// <summary>Todos los cobros del proyecto, también los anulados, del más nuevo al más viejo.</summary>
     public async Task<ProjectChargeSet> LoadAsync(Guid tenantId, Project project, CancellationToken cancellationToken)
@@ -84,11 +85,14 @@ public sealed class ProjectChargeComposer(
         var names = await members.FindNamesAsync(
             tenantId, all.Where(charge => charge.CreatedByMemberId is not null).Select(charge => charge.CreatedByMemberId!.Value).Distinct().ToList(),
             cancellationToken);
-        var required = await preInvoices.IsRequiredAsync(tenantId, project.Id, cancellationToken);
+        var (gate, orders) = await gates.ReadWithOrdersAsync(tenantId, project.Id, cancellationToken);
+        var ordersById = orders.ToDictionary(order => order.Id);
         var lookup = new ProjectChargeSet(all, []);
         return new ProjectChargeSet(
             all,
-            [.. all.Select(charge => ToDto(charge, drafts.GetValueOrDefault(charge.Id) ?? AmountsOf(charge), names, ActionsOf(charge, lookup, required)))]);
+            [.. all.Select(charge => ToDto(
+                charge, drafts.GetValueOrDefault(charge.Id) ?? AmountsOf(charge), names, ActionsOf(charge, lookup, gate),
+                PurchaseOrderOf(charge, ordersById)))]);
     }
 
     /// <summary>El cobro <paramref name="chargeId"/> ya guardado, con su nombre y sus acciones permitidas.</summary>
@@ -99,8 +103,18 @@ public sealed class ProjectChargeComposer(
     private static ProjectChargeAmounts AmountsOf(ProjectCharge charge) =>
         new(charge.Base, charge.TaxableBase, charge.ExemptBase, charge.TaxAmount);
 
+    private static ProjectChargePurchaseOrderDto? PurchaseOrderOf(
+        ProjectCharge charge, Dictionary<Guid, ClientPurchaseOrder> orders) =>
+        charge.PurchaseOrderId is { } id && orders.TryGetValue(id, out var order)
+            ? new ProjectChargePurchaseOrderDto(order.Id, order.Number, !order.IsInForce)
+            : null;
+
     private static ProjectChargeDto ToDto(
-        ProjectCharge charge, ProjectChargeAmounts amounts, IReadOnlyDictionary<Guid, string> names, IReadOnlyList<string> actions) =>
+        ProjectCharge charge,
+        ProjectChargeAmounts amounts,
+        IReadOnlyDictionary<Guid, string> names,
+        IReadOnlyList<string> actions,
+        ProjectChargePurchaseOrderDto? purchaseOrder) =>
         new(
             charge.Id,
             charge.Number,
@@ -118,6 +132,8 @@ public sealed class ProjectChargeComposer(
             charge.InvoiceNumber is { } number && charge.InvoiceIssuedOn is { } issuedOn ? new ProjectChargeInvoiceDto(number, issuedOn) : null,
             charge.PaidOn is { } paidOn ? new ProjectChargePaymentDto(paidOn, charge.PaymentNote) : null,
             PreInvoiceOf(charge),
+            purchaseOrder,
+            charge.ClientNote,
             charge.VoidReason,
             charge.VoidedAt,
             charge.CreatedAt,
@@ -143,7 +159,7 @@ public sealed class ProjectChargeComposer(
     /// la ruta de su hito o del soporte) sólo si además es el más reciente de lo suyo: eso necesita los demás cobros, que el agregado no conoce.
     /// Uno que ya se reemplazó no ofrece nada, ni los cobros que ninguna ruta vuelve a marcar. Quitar el pago de un anticipo que otro cobro
     /// vigente descontó tampoco se ofrece (tarjeta 655), por lo mismo: hacen falta los demás cobros.</summary>
-    private static List<string> ActionsOf(ProjectCharge charge, ProjectChargeSet all, bool preInvoiceRequired)
+    private static List<string> ActionsOf(ProjectCharge charge, ProjectChargeSet all, ProjectInvoiceGate gate)
     {
         List<string> actions = [];
         if (charge.CanEditLines)
@@ -166,7 +182,7 @@ public sealed class ProjectChargeComposer(
             actions.Add(nameof(ProjectChargeAction.Void));
         }
 
-        if (charge.CanGeneratePreInvoice(preInvoiceRequired))
+        if (charge.CanGeneratePreInvoice(gate.PreInvoiceRequired))
         {
             actions.Add(nameof(ProjectChargeAction.GeneratePreInvoice));
         }
@@ -186,7 +202,7 @@ public sealed class ProjectChargeComposer(
             actions.Add(nameof(ProjectChargeAction.VoidPreInvoice));
         }
 
-        if (charge.CanInvoice(preInvoiceRequired))
+        if (charge.CanInvoice(gate))
         {
             actions.Add(nameof(ProjectChargeAction.Invoice));
         }
@@ -220,6 +236,14 @@ public sealed class ProjectChargeComposer(
         if (charge.CanChargeAgain && IsLatestOfItsOwn(charge, all))
         {
             actions.Add(nameof(ProjectChargeAction.Charge));
+        }
+
+        // La orden de compra del cliente, de última: sólo si hay algo que hacer (una vigente en el proyecto o una que ya lleva).
+        var currentInForce = charge.PurchaseOrderId is { } order && gate.PurchaseOrdersInForce.Contains(order);
+        if (charge.CanSetPurchaseOrder(currentInForce)
+            && (gate.PurchaseOrdersInForce.Count > 0 || charge.PurchaseOrderId is not null))
+        {
+            actions.Add(nameof(ProjectChargeAction.SetPurchaseOrder));
         }
 
         return actions;

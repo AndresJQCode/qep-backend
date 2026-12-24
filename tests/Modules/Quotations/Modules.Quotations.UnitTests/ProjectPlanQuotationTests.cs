@@ -854,6 +854,30 @@ public sealed class ProjectPlanQuotationTests
     }
 
     [Fact]
+    public void AnApprovedQuotationPricesOnlyAPendingOptionalPhase()
+    {
+        var pending = ReadyQuotation();
+        Assert.Null(pending.PendingOptionalPhaseAmount(_prices.Mobile));
+        pending.ApproveProject(ApprovedOn, ProjectApprovalChannel.Phone, NoPhases, Lead, Now.AddHours(1));
+        var approval = pending.ProjectApproval;
+        var lines = pending.Items.Count;
+        var version = pending.Version;
+
+        var amount = pending.PendingOptionalPhaseAmount(_prices.Mobile);
+
+        Assert.Equal(new ProjectMilestoneAmount(_prices.Mobile, 9_500_000m, 0m, 9_500_000m, 0m), amount);
+        Assert.Null(pending.PendingOptionalPhaseAmount(_prices.Build));
+        Assert.Null(pending.PendingOptionalPhaseAmount(Guid.CreateVersion7()));
+        Assert.Same(approval, pending.ProjectApproval);
+        Assert.Equal((lines, version), (pending.Items.Count, pending.Version));
+
+        var accepted = ReadyQuotation();
+        accepted.ApproveProject(
+            ApprovedOn, ProjectApprovalChannel.Phone, new HashSet<Guid> { _prices.Mobile }, Lead, Now.AddHours(1));
+        Assert.Null(accepted.PendingOptionalPhaseAmount(_prices.Mobile));
+    }
+
+    [Fact]
     public void TheApprovalRoundTripsThroughJsonUnchanged()
     {
         var approval = new ProjectApproval(

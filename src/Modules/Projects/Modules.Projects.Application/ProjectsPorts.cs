@@ -12,6 +12,20 @@ public interface IProjectRoleRepository
     void Add(ProjectRole role);
 }
 
+/// <summary>Los costos por hora de los roles (spec 2026-12-23, tarjeta 672). Aparte de <see cref="IProjectRoleRepository"/> para que nada que lea
+/// roles cargue un costo.</summary>
+public interface IProjectRoleCostRepository
+{
+    /// <summary>Sin seguimiento: todo el historial de la empresa.</summary>
+    Task<IReadOnlyList<ProjectRoleCost>> ListAsync(Guid tenantId, CancellationToken cancellationToken);
+
+    /// <summary>Con seguimiento, el de esa celda (rol, moneda y fecha) o <c>null</c>.</summary>
+    Task<ProjectRoleCost?> FindAsync(
+        Guid tenantId, Guid roleId, string currency, DateOnly effectiveFrom, CancellationToken cancellationToken);
+
+    void Add(ProjectRoleCost cost);
+}
+
 /// <summary>
 /// Cuántas cotizaciones con plan usan cada rol (spec 2026-12-15 §2, D-17): la columna «cotizaciones» de la tabla de roles. Declarado acá y
 /// no como referencia a <c>Modules.Quotations.*</c>: ningún módulo de negocio referencia a otro (<c>ProjectsLayerTests</c>), y el
@@ -235,14 +249,20 @@ public interface ITimeEntryRepository
         Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken);
 
     /// <summary>Con seguimiento (tarjeta 650): las horas facturables del proyecto hasta <paramref name="through"/> (inclusiva) que ningún cobro vivo
-    /// reclama. Es el cuarto sitio de la regla del estado (<see cref="TimeEntryBilling"/>).</summary>
-    Task<IReadOnlyList<TimeEntry>> ListClaimableAsync(Guid tenantId, Guid projectId, DateOnly through, CancellationToken cancellationToken);
+    /// reclama. Es el cuarto sitio de la regla del estado (<see cref="TimeEntryBilling"/>). Con <paramref name="outOfScopeOnly"/> (tarjeta 668),
+    /// sólo las de historias fuera del alcance.</summary>
+    Task<IReadOnlyList<TimeEntry>> ListClaimableAsync(
+        Guid tenantId, Guid projectId, DateOnly through, bool outOfScopeOnly, CancellationToken cancellationToken);
 
     /// <summary>Sin seguimiento (tarjeta 650): los registros que reclama ese cobro.</summary>
     Task<IReadOnlyList<TimeEntry>> ListByChargeAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken);
 
     /// <summary>Con seguimiento (tarjeta 651): los registros que reclama ese cobro, para sostenerlos o soltarlos.</summary>
     Task<IReadOnlyList<TimeEntry>> ListByChargeForUpdateAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken);
+
+    /// <summary>Una sola consulta sin seguimiento (tarjeta 673): todas las horas del proyecto, facturables o no, cobradas o no, una fila por
+    /// registro, con lo que la rentabilidad necesita.</summary>
+    Task<IReadOnlyList<CostedHour>> ListCostedAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
 
     void Add(TimeEntry entry);
 
@@ -351,7 +371,8 @@ public sealed record ProjectsBillingAmounts(decimal Base, decimal TaxableBase, d
 
 /// <summary>Un hito del plan de pagos congelado. <c>Trigger</c> es el disparador, ya traducido al enum de Proyectos (<see cref="ProjectMilestoneTrigger"/>):
 /// el adaptador lo traduce por nombre y el JSON lleva el nombre de este enum. <c>Percent</c> es el porcentaje acordado si el hito se acordó en
-/// porcentaje y <c>null</c> si se acordó por monto: no se deriva uno que nadie acordó.</summary>
+/// porcentaje y <c>null</c> si se acordó por monto: el adaptador no deriva uno que nadie acordó. En el plan que entrega
+/// <see cref="ProjectBillingPlanReader"/>, una fase agregada después que pidió recalcular (tarjeta 670) lo reemplaza, también el nulo.</summary>
 public sealed record ProjectsBillingMilestone(
     Guid Id,
     string Name,
@@ -359,7 +380,12 @@ public sealed record ProjectsBillingMilestone(
     Guid? PhaseId,
     DateOnly? Date,
     decimal? Percent,
-    ProjectsBillingAmounts Amounts);
+    ProjectsBillingAmounts Amounts)
+{
+    /// <summary>Se acordó por monto. Se fija al construirlo desde <c>Percent</c>: el recálculo de la 670 cambia el porcentaje que se muestra,
+    /// no cómo se acordó ni de qué mezcla salió (tarjeta 676).</summary>
+    public bool AgreedByAmount { get; } = Percent is null;
+}
 
 /// <summary>La tarifa por hora de un rol que el líder congeló al cotizar (<c>ProjectPricing.Rates</c>, tarjeta 645). Es la tarifa, no el nombre: el
 /// nombre del rol es siempre el actual de la configuración.</summary>
@@ -409,7 +435,39 @@ public interface IProjectsBillingPlanSource
     /// diccionario; <see cref="FindAsync"/> sí lanza ante un plan ilegible.</summary>
     Task<IReadOnlyDictionary<Guid, ProjectsBillingPlan>> FindManyAsync(
         Guid tenantId, IReadOnlyCollection<Guid> quotationIds, CancellationToken cancellationToken);
+
+    /// <summary>Lo que valdría el hito de una fase opcional que el cliente no aceptó al aprobar (tarjeta 670), tal como lo calcula la cotización.
+    /// <c>null</c> si la cotización no existe en el tenant, no está aprobada, la fase no existe, no es opcional o ya se aceptó.</summary>
+    Task<ProjectsBillingAmounts?> FindOptionalPhaseAsync(
+        Guid tenantId, Guid quotationId, Guid phaseId, CancellationToken cancellationToken);
+
+    /// <summary>El valor cotizado de cada ítem del plan con su fase (tarjeta 673), tal como está guardado: el adaptador no suma ni elige.
+    /// <c>null</c> si la cotización no existe en el tenant o no tiene plan. Va aparte de <see cref="ProjectsBillingPlan"/>: el tablero, la lista y
+    /// los procesos leen ese plan y no necesitan los precios de fase.</summary>
+    Task<IReadOnlyList<ProjectsQuotedItemValue>?> ListItemValuesAsync(
+        Guid tenantId, Guid quotationId, CancellationToken cancellationToken);
+
+    /// <summary>El valor cotizado por fase y tipo de servicio, con la tasa de IVA del documento (tarjeta 676), para repartir la factura de un
+    /// hito o del soporte. El adaptador no suma ni elige. <c>null</c> si la cotización no existe en el tenant o no tiene plan y precio.</summary>
+    Task<IReadOnlyList<ProjectsQuotedServiceValue>?> ListServiceValuesAsync(
+        Guid tenantId, Guid quotationId, CancellationToken cancellationToken);
 }
+
+/// <summary>El valor cotizado de un ítem del plan de una cotización; <c>PhaseId</c> nulo es un ítem suelto y <c>Value</c> nulo uno sin precio.</summary>
+public sealed record ProjectsQuotedItemValue(Guid? PhaseId, decimal? Value);
+
+/// <summary>Un valor cotizado con la fase de la que sale (<c>null</c> en un ítem suelto y en el soporte), su tipo de servicio, el producto
+/// que lo factura y la tasa de IVA del documento.</summary>
+public sealed record ProjectsQuotedServiceValue(
+    Guid? PhaseId,
+    bool InOptionalPhase,
+    bool IsSupport,
+    Guid ServiceTypeId,
+    string Name,
+    Guid VariantId,
+    bool IsService,
+    int TaxPercentage,
+    decimal Value);
 
 /// <summary>Un hito de un proyecto con su cobro pagado (tarjeta 638). Los ids de hito salen de la foto de la cotización y nada garantiza que
 /// no se repitan entre cotizaciones, así que un pago se identifica por proyecto <b>e</b> hito.</summary>
@@ -425,6 +483,9 @@ public interface IProjectChargeRepository
     /// <summary>Con seguimiento. <c>null</c> si no existe en ese proyecto del tenant (la búsqueda va por tenant, proyecto e id).</summary>
     Task<ProjectCharge?> FindAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken);
 
+    /// <summary>Con seguimiento y con sus prefacturas: el cobro de una prefactura, al que se llega desde su enlace público (tarjeta 662).</summary>
+    Task<ProjectCharge?> FindByPreInvoiceAsync(Guid tenantId, Guid preInvoiceId, CancellationToken cancellationToken);
+
     /// <summary>Con seguimiento y con sus prefacturas (tarjeta 658): los cobros <c>Confirmed</c> del proyecto con una prefactura <c>Generated</c>
     /// sin cuenta, que es la que se completa al elegirla en los ajustes.</summary>
     Task<IReadOnlyList<ProjectCharge>> ListMissingPreInvoiceAccountAsync(
@@ -432,6 +493,9 @@ public interface IProjectChargeRepository
 
     /// <summary>Sin seguimiento, todos los cobros del proyecto, también los anulados, del más nuevo al más viejo (<c>Number</c> descendente).</summary>
     Task<IReadOnlyList<ProjectCharge>> ListByProjectAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+
+    /// <summary>Los mismos, con seguimiento y con sus prefacturas (tarjeta 664): para cambiar su orden de compra.</summary>
+    Task<IReadOnlyList<ProjectCharge>> ListByProjectForUpdateAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
 
     /// <summary>Sin seguimiento. El cobro más reciente (el de <c>Number</c> mayor) de ese hito, también si está anulado; <c>null</c> si nadie lo
     /// ha tocado. Se lee <b>bajo el candado del consecutivo</b>: leerlo antes deja pasar dos clics a la vez.</summary>
@@ -521,6 +585,17 @@ public interface IProjectPreInvoiceLinkRepository
 {
     /// <summary>El enlace de un envío (tarjeta 659); se guarda con el envío, en el mismo <c>SaveChanges</c>.</summary>
     void Add(ProjectPreInvoiceLink link);
+
+    /// <summary>Sin seguimiento (tarjeta 662): la fila del enlace no cambia nunca. Se busca por el hash, filtrada por el tenant: el de otra
+    /// empresa no aparece.</summary>
+    Task<ProjectPreInvoiceLink?> FindByTokenHashAsync(Guid tenantId, byte[] tokenHash, CancellationToken cancellationToken);
+}
+
+/// <summary>La URL pública del logo de la empresa para la página de la prefactura (tarjeta 662), o <c>null</c> sin logo publicado. El adaptador
+/// vive en Bootstrapper (Projects no referencia Storage).</summary>
+public interface IProjectsPublicLogo
+{
+    Task<string?> UrlAsync(Guid tenantId, CancellationToken cancellationToken);
 }
 
 /// <summary>El consecutivo del cobro, por empresa. Copia de <c>IPurchaseOrderNumberGenerator</c>.</summary>
@@ -530,6 +605,29 @@ public interface IProjectChargeNumberGenerator
     /// <c>UPDATE … RETURNING</c> deja bloqueada la fila del contador hasta el commit, y soltar la transacción sin confirmar devuelve el
     /// número.</summary>
     Task<long> NextAsync(Guid tenantId, CancellationToken cancellationToken);
+
+    /// <summary>Toma el candado de la fila del contador sin gastar un número (tarjeta 664): las órdenes de compra del cliente y marcar un cobro
+    /// van en fila. Crea la fila si falta y la bloquea hasta el commit. Exige la transacción, igual que <see cref="NextAsync"/>.</summary>
+    Task LockAsync(Guid tenantId, CancellationToken cancellationToken);
+}
+
+/// <summary>Las órdenes de compra del cliente (tarjeta 664). Todo método recibe <c>tenantId</c>. Escribirlas exige el candado del consecutivo
+/// (<see cref="IProjectChargeNumberGenerator.LockAsync"/>) y leerlas después de tomarlo.</summary>
+public interface IClientPurchaseOrderRepository
+{
+    /// <summary>Sin seguimiento, de la más nueva a la más vieja, también las anuladas.</summary>
+    Task<IReadOnlyList<ClientPurchaseOrder>> ListByProjectAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+
+    /// <summary>Lo mismo con seguimiento.</summary>
+    Task<IReadOnlyList<ClientPurchaseOrder>> ListByProjectForUpdateAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+
+    /// <summary>Sin seguimiento. <c>null</c> si no existe en ese proyecto del tenant.</summary>
+    Task<ClientPurchaseOrder?> FindAsync(Guid tenantId, Guid projectId, Guid orderId, CancellationToken cancellationToken);
+
+    /// <summary>De <paramref name="fileIds"/>, los que alguna orden de la empresa nombra, también una anulada.</summary>
+    Task<IReadOnlySet<Guid>> FindNamedFilesAsync(Guid tenantId, IReadOnlyCollection<Guid> fileIds, CancellationToken cancellationToken);
+
+    void Add(ClientPurchaseOrder order);
 }
 
 /// <summary>El logo de la empresa que va en el PDF de la prefactura (tarjeta 660). Los bytes no se serializan en <c>data</c>: viajan como

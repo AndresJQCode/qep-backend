@@ -17,8 +17,8 @@ public static class PublicPagePaths
     private static readonly string[] TenantPagePrefixes = [SupportPublicPaths.Prefix, ProjectPublicPaths.Prefix];
 
     /// <summary>
-    /// Las páginas públicas por slug del espacio de trabajo, anónimas y sin clave de tienda: el formulario de Soporte y la cotización
-    /// de proyecto.
+    /// Las páginas públicas por slug del espacio de trabajo, anónimas y sin clave de tienda: el formulario de Soporte, la cotización
+    /// de proyecto y la prefactura de un cobro.
     /// </summary>
     public static bool IsTenantPublicPage(PathString path) =>
         path.Value is { } value

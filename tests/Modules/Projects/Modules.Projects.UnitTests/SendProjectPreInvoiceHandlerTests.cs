@@ -77,6 +77,29 @@ public sealed class SendProjectPreInvoiceHandlerTests
     private static ProjectBillingAccount Account => new("Bancolombia", "100", "COP");
 
     [Fact]
+    public async Task WithoutItsOwnNoteTheEmailCarriesTheOneOfTheCharge()
+    {
+        var project = Blank();
+        Customer("cliente@verde.co");
+        var charge = ProjectCharge.StartOutOfScopeDraft(Tenant, project.Id, 1, "Fuera del alcance cotizado", "COP", null, Now);
+        charge.SetClientNote("Filtro por sede", Now);
+        var line = new ChargeDraftLine(
+            new ClaimedHour(Guid.CreateVersion7(), Guid.CreateVersion7(), 1, "Filtro", null, MemberId, new DateOnly(2026, 12, 10), 60, null),
+            Guid.CreateVersion7(), "Desarrollo", 100m, ProjectRateSource.Quoted,
+            new ChargeServiceType(Guid.CreateVersion7(), "Consultoría", 19), 19, 100m, Late: false, Included: true);
+        charge.Confirm(
+            new ProjectChargeDraft([line], [], [], [], new ProjectChargeAmounts(100m, 100m, 0m, 19m), 0m),
+            new ProjectChargeIssuer(Company, "QCode S.A.S.", true), advanceChargeId: null, Now);
+        charge.GeneratePreInvoice(1, new ProjectBillingPayee(Company, Account), false, Now);
+        _charges.Stored.Add(charge);
+
+        var sent = await SendAsync(project.Id, charge.Id, charge.Version);
+        await SendAsync(project.Id, charge.Id, sent.Version, "Con una propia");
+
+        Assert.Equal(["Filtro por sede", "Con una propia"], _email.Sent.Select(email => email.Note));
+    }
+
+    [Fact]
     public async Task TheErrorsComeInTheOrderOfTheContract()
     {
         var project = Blank();

@@ -15,6 +15,43 @@ public sealed class ProjectMilestoneAllocationTests
         ProjectPricing pricing, IReadOnlySet<Guid>? accepted = null, bool itemizesVat = true) =>
         ProjectMilestoneAllocation.Allocate(_fixtures.Plan(), pricing, accepted ?? _noOptional, itemizesVat);
 
+    // Dos ítems al 19 % y uno exento en una fase opcional: por tasa 38,01; por ítem daría 38,02 (tarjeta 670).
+    private (ProjectPlan Plan, Guid Phase) OptionalPhasePlan()
+    {
+        var phase = Guid.CreateVersion7();
+        ProjectPlanItem Item(Guid? type, decimal value) => new(Guid.CreateVersion7(), "Ítem", null, [], type, value);
+        var scope = ProjectPlanScope.Create(
+            [
+                new ProjectPlanPhase(
+                    phase, "Fase opcional", true,
+                    [Item(_fixtures.ImplantationType, 100.03m), Item(_fixtures.ImplantationType, 100.03m), Item(null, 50m)], 250.06m)
+            ],
+            [],
+            string.Empty,
+            string.Empty);
+        return (_fixtures.Plan(scope), phase);
+    }
+
+    [Fact]
+    public void AnOptionalPhaseAloneRoundsItsVatOncePerRate()
+    {
+        var (plan, phase) = OptionalPhasePlan();
+
+        var amount = ProjectMilestoneAllocation.OptionalPhase(plan, _fixtures.Pricing(), phase, itemizesVat: true);
+
+        Assert.Equal(new ProjectMilestoneAmount(phase, 250.06m, 200.06m, 50m, 38.01m), amount);
+    }
+
+    [Fact]
+    public void AnOptionalPhaseWithoutItemizedVatIsExempt()
+    {
+        var (plan, phase) = OptionalPhasePlan();
+
+        var amount = ProjectMilestoneAllocation.OptionalPhase(plan, _fixtures.Pricing(), phase, itemizesVat: false);
+
+        Assert.Equal(new ProjectMilestoneAmount(phase, 250.06m, 0m, 250.06m, 0m), amount);
+    }
+
     [Fact]
     public void FortyThirtyThirty()
     {

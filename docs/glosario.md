@@ -46,6 +46,10 @@ Método de pago en que se paga al recibir; sólo con envío a domicilio. Es un m
 **Corte** (`BillingCut`):
 Día del mes en que las horas sin cobrar pasan a un **Cobro** en borrador.
 
+**Costo por hora** (`HourlyCost`):
+Lo que le cuesta a la empresa una hora de un **Rol** desde una fecha.
+_Evitar:_ tarifa.
+
 **Cotización de proyecto** (`Quotation` con `ProjectPlan`):
 Propuesta por fases e ítems estimada en horas.
 _Evitar:_ ticket de cotización.
@@ -123,6 +127,10 @@ Cómo recibe el comprador un pedido de la tienda: **Envío a domicilio** o **Rec
 **Método de pago**:
 Cómo paga el comprador un pedido de la tienda: **Contra entrega**, **Transferencia** o **Pago en tienda**.
 
+**Orden de compra del cliente** (`ClientPurchaseOrder`):
+Documento con que el cliente autoriza uno o varios **Cobros**.
+_Evitar:_ orden de compra, a secas (es de Compras).
+
 **Pago en tienda** (`PayInStore`):
 Método de pago en que se paga al recoger; sólo con recoger en tienda.
 
@@ -180,6 +188,9 @@ Método de envío en que el comprador recoge en un **Punto de recogida**, sin fl
 **Registro de tiempo** (`TimeEntry`):
 Minutos trabajados por una persona en una historia en una fecha.
 
+**Rentabilidad** (`Profitability`):
+Diferencia entre lo facturado y cobrable de un **Proyecto** y el costo de sus horas.
+
 **Responsable del proyecto** (`ResponsibleMemberId`):
 Miembro que responde por el proyecto.
 
@@ -206,7 +217,7 @@ Grupo de pedidos que se mandan a facturar juntos.
 Tarea interna cuyo responsable es el estimador de la cotización.
 
 **Tarifa** (`HourlyRate`):
-Valor de venta de una hora de un **Rol**, una por moneda (la de la empresa, o la de un proyecto cotizado en otra); no se convierte entre monedas. Se distingue del costo por hora, que es lo que le cuesta a la empresa.
+Valor de venta de una hora de un **Rol**, una por moneda (la de la empresa, o la de un proyecto cotizado en otra); no se convierte entre monedas. Se distingue del **Costo por hora**, que es lo que le cuesta a la empresa.
 
 **Tipo de servicio** (`ServiceType`):
 Nombre con que se cobra un ítem, apoyado en una variante de servicio del catálogo.

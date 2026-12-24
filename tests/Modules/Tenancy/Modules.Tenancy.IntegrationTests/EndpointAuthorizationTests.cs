@@ -98,6 +98,9 @@ public sealed class EndpointAuthorizationTests(SharedTenancyHost host) : IClassF
         ["POST /api/v1/public/projects/{tenantSlug}/quotation/lookup"] = "Public project quotation: reads it by its link; the handler validates the link",
         ["POST /api/v1/public/projects/{tenantSlug}/quotation/approve"] = "Public project quotation: the customer approves it by its link; the handler validates the link",
         ["POST /api/v1/public/projects/{tenantSlug}/quotation/preview"] = "Public project quotation: previews the total of what the customer would approve; the handler validates the link",
+        ["POST /api/v1/public/projects/{tenantSlug}/pre-invoice/lookup"] = "Public pre-invoice: reads it by its link; the handler validates the link",
+        ["POST /api/v1/public/projects/{tenantSlug}/pre-invoice/accept"] = "Public pre-invoice: the customer accepts it by its link; the handler validates the link",
+        ["POST /api/v1/public/projects/{tenantSlug}/pre-invoice/request-changes"] = "Public pre-invoice: the customer asks for changes by its link; the handler validates the link",
     };
 
     [Fact]

@@ -456,7 +456,7 @@ public sealed class ProjectPauseApiTests
         using var one = responses[0];
         using var two = responses[1];
 
-        Assert.Equal([HttpStatusCode.OK, HttpStatusCode.PreconditionFailed], responses.Select(response => response.StatusCode).Order());
+        await AssertRaceStatusesAsync(factory, [HttpStatusCode.OK, HttpStatusCode.PreconditionFailed], responses);
         var board = await opened.GetBoardAsync(lina);
         Assert.Equal("Paused", board.GetProperty("status").GetString());
         Assert.Equal(2, board.GetProperty("version").GetInt64());

@@ -50,8 +50,15 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
     /// <summary>El índice único del consecutivo de la empresa: la red de la carrera entre dos números iguales.</summary>
     internal const string ChargeNumberIndex = "IX_project_charges_tenant_number";
 
+    // Tarjeta 664: el número del cliente no se repite entre las órdenes vigentes del proyecto.
+    internal const string ClientPurchaseOrderNumberIndex = "IX_client_purchase_orders_live_number";
+
     /// <summary>La llave primaria de la exigencia quitada: dos quitas a la vez del mismo proyecto chocan aquí y es 422 <c>advance_not_pending</c>.</summary>
     internal const string AdvanceWaiverPrimaryKey = "PK_project_advance_waivers";
+
+    internal const string AddedMilestonePhaseIndex = "IX_project_added_milestones_project_phase";
+
+    internal const string RoleCostPrimaryKey = "PK_role_costs";
 
     // Dos confirmaciones a la vez del mismo borrador (tarjeta 651): las líneas chocan antes de que se revise la versión del cobro.
     internal const string ChargeLinePrimaryKey = "PK_project_charge_lines";
@@ -93,6 +100,8 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
 
     public DbSet<ProjectCharge> Charges => Set<ProjectCharge>();
 
+    public DbSet<ClientPurchaseOrder> ClientPurchaseOrders => Set<ClientPurchaseOrder>();
+
     public DbSet<ProjectChargeLine> ChargeLines => Set<ProjectChargeLine>();
 
     internal DbSet<ProjectChargeNumberCounter> ChargeNumberCounters => Set<ProjectChargeNumberCounter>();
@@ -102,6 +111,10 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
     internal DbSet<ProjectPreInvoiceNumberCounter> PreInvoiceNumberCounters => Set<ProjectPreInvoiceNumberCounter>();
 
     public DbSet<ProjectAdvanceWaiver> AdvanceWaivers => Set<ProjectAdvanceWaiver>();
+
+    public DbSet<ProjectAddedMilestone> AddedMilestones => Set<ProjectAddedMilestone>();
+
+    public DbSet<ProjectRoleCost> RoleCosts => Set<ProjectRoleCost>();
 
     public DbSet<ProjectBillingSettings> BillingSettings => Set<ProjectBillingSettings>();
 
@@ -120,6 +133,7 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         AuditDbContext.ConfigureEntry(modelBuilder, ownsTable: false);
         ConfigureOutboxProjection(modelBuilder);
         ConfigureRole(modelBuilder);
+        ConfigureRoleCost(modelBuilder);
         ConfigureServiceType(modelBuilder);
         ConfigureScopeTemplate(modelBuilder);
         ConfigureProject(modelBuilder);
@@ -130,12 +144,14 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         ConfigureTimeEntry(modelBuilder);
         ConfigureStoryTimer(modelBuilder);
         ConfigureCharge(modelBuilder);
+        ConfigureClientPurchaseOrder(modelBuilder);
         ConfigureChargeLine(modelBuilder);
         ConfigureChargeNumberCounter(modelBuilder);
         ConfigurePreInvoice(modelBuilder);
         ConfigurePreInvoiceLink(modelBuilder);
         ConfigurePreInvoiceNumberCounter(modelBuilder);
         ConfigureAdvanceWaiver(modelBuilder);
+        ConfigureAddedMilestone(modelBuilder);
         ConfigureBillingSettings(modelBuilder);
         ConfigureBillingCutMark(modelBuilder);
     }
@@ -195,6 +211,28 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         role.Property(value => value.CreatedAt).HasColumnName("created_at");
         role.Property(value => value.UpdatedAt).HasColumnName("updated_at");
         role.HasIndex(value => new { value.TenantId, value.Position }).HasDatabaseName("IX_roles_tenant_position");
+    }
+
+    // El costo por hora de un rol (tarjeta 672), fuera de ProjectRole: nada que lea roles lo carga. La llave es rol, moneda y fecha, y dos altas
+    // a la vez de la misma celda las separa. CASCADE por el purgador de un pod viejo, que no conoce la tabla y borra los roles.
+    private static void ConfigureRoleCost(ModelBuilder modelBuilder)
+    {
+        var cost = modelBuilder.Entity<ProjectRoleCost>();
+        cost.ToTable("role_costs", Schema, table =>
+        {
+            table.HasCheckConstraint("CK_role_costs_currency", "currency ~ '^[A-Z]{3}$'");
+            table.HasCheckConstraint("CK_role_costs_hourly_cost", "hourly_cost >= 0");
+        });
+        cost.HasKey(value => new { value.RoleId, value.Currency, value.EffectiveFrom }).HasName(RoleCostPrimaryKey);
+        cost.Property(value => value.RoleId).HasColumnName("role_id");
+        cost.Property(value => value.Currency).HasColumnName("currency").HasMaxLength(3);
+        cost.Property(value => value.EffectiveFrom).HasColumnName("effective_from").HasColumnType("date");
+        cost.Property(value => value.TenantId).HasColumnName("tenant_id");
+        cost.Property(value => value.HourlyCost).HasColumnName("hourly_cost").HasPrecision(14, 2);
+        cost.Property(value => value.CreatedAt).HasColumnName("created_at");
+        cost.Property(value => value.UpdatedAt).HasColumnName("updated_at");
+        cost.HasIndex(value => value.TenantId).HasDatabaseName("IX_role_costs_tenant_id");
+        cost.HasOne<ProjectRole>().WithMany().HasForeignKey(value => value.RoleId).OnDelete(DeleteBehavior.Cascade);
     }
 
     // Sin FK a catalog (otro esquema): la variante es una referencia blanda y el tipo guarda su foto para pintarse si desaparece. El
@@ -486,6 +524,11 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         charge.Property(value => value.PeriodFrom).HasColumnName("period_from").HasColumnType("date");
         charge.Property(value => value.PeriodTo).HasColumnName("period_to").HasColumnType("date");
         charge.Property(value => value.MilestoneId).HasColumnName("milestone_id");
+        // Tarjeta 668: la nota para el cliente. Nula en las filas que ya existen y en lo que escribe un pod viejo.
+        charge.Property(value => value.ClientNote).HasColumnName("client_note").HasMaxLength(ProjectCharge.ClientNoteMaxLength);
+        charge.Ignore(value => value.IsByHours);
+        // Tarjeta 664: la orden de compra del cliente, referencia blanda sin FK como advance_charge_id (una orden no se borra).
+        charge.Property(value => value.PurchaseOrderId).HasColumnName("purchase_order_id");
         charge.Property(value => value.VoidReason).HasColumnName("void_reason").HasMaxLength(ProjectCharge.ReasonMaxLength);
         charge.Property(value => value.VoidedAt).HasColumnName("voided_at");
         // Tarjeta 635: la factura a mano y el pago. Todo admite nulo (sin factura, sin pago). invoice_source por nombre y sin CHECK, como los
@@ -625,6 +668,29 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         waiver.HasOne<Project>().WithMany().HasForeignKey(value => value.ProjectId).OnDelete(DeleteBehavior.Cascade);
     }
 
+    // El hito de una fase opcional agregada (tarjeta 670), fuera del agregado. El índice único deja un hito por fase: dos altas a la vez las
+    // separa la versión del proyecto y, si el INSERT llega antes que su UPDATE, este índice. CASCADE porque el purgador de un pod viejo no
+    // conoce la tabla y borra los proyectos.
+    private static void ConfigureAddedMilestone(ModelBuilder modelBuilder)
+    {
+        var milestone = modelBuilder.Entity<ProjectAddedMilestone>();
+        milestone.ToTable("project_added_milestones", Schema);
+        milestone.HasKey(value => value.Id);
+        milestone.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        milestone.Property(value => value.TenantId).HasColumnName("tenant_id");
+        milestone.Property(value => value.ProjectId).HasColumnName("project_id");
+        milestone.Property(value => value.PhaseId).HasColumnName("phase_id");
+        milestone.Property(value => value.Name).HasColumnName("name").HasMaxLength(ProjectAddedMilestone.NameMaxLength);
+        milestone.Property(value => value.PaymentPlan).HasColumnName("payment_plan").HasConversion<string>().HasMaxLength(32);
+        milestone.Property(value => value.Base).HasColumnName("base").HasColumnType("numeric(18,2)");
+        milestone.Property(value => value.TaxableBase).HasColumnName("taxable_base").HasColumnType("numeric(18,2)");
+        milestone.Property(value => value.ExemptBase).HasColumnName("exempt_base").HasColumnType("numeric(18,2)");
+        milestone.Property(value => value.TaxAmount).HasColumnName("tax_amount").HasColumnType("numeric(18,2)");
+        milestone.Property(value => value.CreatedAt).HasColumnName("created_at");
+        milestone.HasIndex(value => new { value.ProjectId, value.PhaseId }).IsUnique().HasDatabaseName(AddedMilestonePhaseIndex);
+        milestone.HasOne<Project>().WithMany().HasForeignKey(value => value.ProjectId).OnDelete(DeleteBehavior.Cascade);
+    }
+
     // El corte atendido (tarjeta 653): una fila por proyecto. CASCADE porque el purgador de un pod viejo no conoce la tabla y borra los proyectos.
     private static void ConfigureBillingCutMark(ModelBuilder modelBuilder)
     {
@@ -671,6 +737,11 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
             .HasColumnName("pre_invoice_enabled")
             .HasDefaultValue(false)
             .ValueGeneratedNever();
+        // Tarjeta 664: igual que la anterior, apagada para las filas que ya existen y para el pod viejo.
+        settings.Property(value => value.PurchaseOrderRequired)
+            .HasColumnName("purchase_order_required")
+            .HasDefaultValue(false)
+            .ValueGeneratedNever();
         settings.HasOne<Project>().WithMany().HasForeignKey(value => value.ProjectId).OnDelete(DeleteBehavior.Cascade);
         settings.HasMany(value => value.Team)
             .WithOne()
@@ -685,6 +756,50 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         member.Property(value => value.MemberId).HasColumnName("member_id").ValueGeneratedNever();
         member.Property(value => value.TenantId).HasColumnName("tenant_id");
         member.Property(value => value.RoleId).HasColumnName("role_id");
+    }
+
+    // La orden de compra del cliente (tarjeta 664). CASCADE porque el purgador de un pod viejo no conoce la tabla y borra los proyectos. Los
+    // hitos y los cobros que tenía al anularla son uuid[] y no tablas: sólo se leen con su orden.
+    private static void ConfigureClientPurchaseOrder(ModelBuilder modelBuilder)
+    {
+        var order = modelBuilder.Entity<ClientPurchaseOrder>();
+        order.ToTable("client_purchase_orders", Schema);
+        order.HasKey(value => value.Id);
+        order.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        order.Property(value => value.TenantId).HasColumnName("tenant_id");
+        order.Property(value => value.ProjectId).HasColumnName("project_id");
+        order.Property(value => value.Number).HasColumnName("number").HasMaxLength(ClientPurchaseOrder.NumberMaxLength);
+        order.Property(value => value.IssuedOn).HasColumnName("issued_on").HasColumnType("date");
+        order.Property(value => value.Amount).HasColumnName("amount").HasPrecision(18, 2);
+        order.Property(value => value.Currency).HasColumnName("currency").HasMaxLength(3);
+        order.Property(value => value.Note).HasColumnName("note").HasMaxLength(ClientPurchaseOrder.NoteMaxLength);
+        order.Property(value => value.FileId).HasColumnName("file_id");
+        order.Property(value => value.FileName).HasColumnName("file_name").HasMaxLength(ClientPurchaseOrder.FileNameMaxLength);
+        order.Ignore(value => value.MilestoneIds);
+        order.Property<List<Guid>>("_milestoneIds")
+            .HasField("_milestoneIds")
+            .UsePropertyAccessMode(PropertyAccessMode.Field)
+            .HasColumnName("milestone_ids")
+            .HasColumnType("uuid[]");
+        order.Property(value => value.VoidReason).HasColumnName("void_reason").HasMaxLength(ClientPurchaseOrder.VoidReasonMaxLength);
+        order.Property(value => value.VoidedAt).HasColumnName("voided_at");
+        order.Ignore(value => value.VoidedChargeIds);
+        order.Property<List<Guid>>("_voidedChargeIds")
+            .HasField("_voidedChargeIds")
+            .UsePropertyAccessMode(PropertyAccessMode.Field)
+            .HasColumnName("voided_charge_ids")
+            .HasColumnType("uuid[]");
+        order.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
+        order.Property(value => value.CreatedAt).HasColumnName("created_at");
+        order.Property(value => value.UpdatedAt).HasColumnName("updated_at");
+        order.Ignore(value => value.IsInForce);
+        order.HasOne<Project>().WithMany().HasForeignKey(value => value.ProjectId).OnDelete(DeleteBehavior.Cascade);
+        order.HasIndex(value => new { value.TenantId, value.ProjectId }).HasDatabaseName("IX_client_purchase_orders_tenant_project");
+        order.HasIndex(value => new { value.ProjectId, value.Number })
+            .IsUnique()
+            .HasFilter("voided_at IS NULL")
+            .HasDatabaseName(ClientPurchaseOrderNumberIndex);
+        order.HasIndex(value => value.FileId).HasDatabaseName("IX_client_purchase_orders_file");
     }
 
     private static void ConfigureChargeNumberCounter(ModelBuilder modelBuilder)

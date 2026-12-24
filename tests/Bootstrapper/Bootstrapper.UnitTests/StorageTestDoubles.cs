@@ -199,13 +199,16 @@ internal sealed class FakeStorageSystemUploads : IStorageSystemUploads
         Guid tenantId, Guid fileId, FileOwnerType ownerType, Guid ownerId, CancellationToken cancellationToken) =>
         Task.FromResult(Find(tenantId, fileId, ownerType, ownerId) is { Outcome: SystemUploadOutcome.Available } file ? file.Info : null);
 
+    /// <summary>La URL que devuelve la descarga; <c>null</c> usa una con el id del archivo.</summary>
+    public Uri? DownloadUrl { get; set; }
+
     /// <summary>Los ids para los que se pidió una URL de descarga.</summary>
     public List<Guid> Downloads { get; } = [];
 
     public Task<Uri> CreateDownloadUrlAsync(Guid tenantId, Guid fileId, CancellationToken cancellationToken)
     {
         Downloads.Add(fileId);
-        return Task.FromResult(new Uri($"https://r2.example.co/download/{fileId}?signature=abc"));
+        return Task.FromResult(DownloadUrl ?? new Uri($"https://r2.example.co/download/{fileId}?signature=abc"));
     }
 
     public Task<SystemStoredFile> StoreAsync(

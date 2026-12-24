@@ -58,6 +58,7 @@ public static class TenancyInfrastructureExtensions
         services.AddScoped<IInvitationService, InvitationService>();
         services.AddScoped<ITenantSlugAvailability, TenantSlugAvailability>();
         services.AddScoped<ITenantSlugDirectory, TenantSlugDirectory>();
+        services.AddScoped<PublicTenantResolver>();
         services.AddScoped<ITenantRegistration, TenantRegistrationService>();
         // Spec 2026-12-02: crear un workspace desde una sesión activa.
         services.AddScoped<ITenantWorkspaceCreation, TenantWorkspaceCreation>();

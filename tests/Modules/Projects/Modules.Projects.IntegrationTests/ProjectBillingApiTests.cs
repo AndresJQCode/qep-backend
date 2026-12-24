@@ -1,5 +1,7 @@
 using System.Net;
 using System.Text.Json;
+using BuildingBlocks.Domain.Catalog;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Projects.Application;
 using Modules.Quotations.Domain;
 using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
@@ -358,6 +360,52 @@ public sealed class ProjectBillingApiTests
         Assert.Equal(HttpStatusCode.OK, own.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, other.StatusCode);
         Assert.Equal("projects.project.not_found", (await ProblemOfAsync(other)).Code);
+    }
+
+    /// <summary>Lo cotizado por fase y tipo (tarjeta 676), leído por el lector del plan contra Postgres: una entrada por ítem, sin sumar, con la tasa
+    /// del documento.</summary>
+    [Fact]
+    public async Task TheServiceValuesComeFromTheApprovedQuotation()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var setup = await SetUpApprovedAsync(factory);
+        var developmentVariant = Guid.CreateVersion7();
+        var mobileVariant = Guid.CreateVersion7();
+        // En pesos: en otra moneda la cotización no discrimina IVA.
+        await ApproveWithBillingAsync(
+            factory, setup.Quotation.Id, ProjectBillingMode.Fixed, currency: "COP",
+            serviceTypes:
+            [
+                new ProjectServiceTypeSnapshot(
+                    DevelopmentServiceType, "Desarrollo", developmentVariant, developmentVariant, 19, ProductKind.Service, SalesUnit.Hour),
+                new ProjectServiceTypeSnapshot(
+                    MobileServiceType, "Móvil", mobileVariant, mobileVariant, 0, ProductKind.Service, SalesUnit.Service),
+            ]);
+        var projectId = await CreateProjectAsync(factory, setup);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var project = await scope.ServiceProvider.GetRequiredService<IProjectRepository>()
+            .FindAsync(Guid.Parse(TenantId), projectId, TestContext.Current.CancellationToken);
+
+        var values = await scope.ServiceProvider.GetRequiredService<ProjectBillingPlanReader>()
+            .ListServiceValuesAsync(Guid.Parse(TenantId), project!, TestContext.Current.CancellationToken);
+
+        var development = (DevelopmentServiceType, "Desarrollo", developmentVariant, true, 19, 1234567m);
+        var mobile = (MobileServiceType, "Móvil", mobileVariant, true, 0, 1234567m);
+        Assert.Equal(
+            [
+                ((Guid?)DiscoveryPhase, false, false, development),
+                (DiscoveryPhase, false, false, development),
+                (MobilePhase, true, false, mobile),
+                (IntegrationsPhase, true, false, mobile),
+                (null, false, false, development),
+            ],
+            values.Select(value => (
+                value.PhaseId, value.InOptionalPhase, value.IsSupport,
+                (value.ServiceTypeId, value.Name, value.VariantId, value.IsService, value.TaxPercentage, value.Value))));
+        Assert.Null(await scope.ServiceProvider.GetRequiredService<IProjectsBillingPlanSource>()
+            .ListServiceValuesAsync(Guid.Parse(OtherTenantId), setup.Quotation.Id, TestContext.Current.CancellationToken));
     }
 
     private static void AssertLastDayOfAMonth(JsonElement nextCutOn)

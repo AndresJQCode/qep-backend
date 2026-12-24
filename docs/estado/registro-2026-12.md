@@ -3,6 +3,24 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-23 — **Proyectos: antes de facturar un cobro se ve todo lo que le falta y cómo quedaría la factura, sin escribir nada en Siigo ni en QEP.**
+  Sin migración; rama `feature/project-billing-lot-662`, tarjeta https://trello.com/c/BLJE9Uzg. Deuda: https://trello.com/c/zFIvmA5f.
+- 2026-12-23 — **Proyectos: rentabilidad de un proyecto, con lo cobrable contra el costo de sus horas, por fase y por persona.**
+  Sin migración; rama `feature/project-billing-lot-662`, tarjeta https://trello.com/c/6MPo48LP.
+- 2026-12-23 — **Proyectos: costo por hora de cada rol, por moneda y con historial por fecha; sólo lo ve `projects.billing.manage`.**
+  Migración aditiva `AddProjectRoleCosts`; rama `feature/project-billing-lot-662`, tarjeta https://trello.com/c/Rh9DENAP.
+- 2026-12-23 — **Proyectos: agregar una fase opcional suma su hito al plan de pagos; las agregadas antes de este cambio quedan sin hito.**
+  Migración aditiva `AddProjectAddedMilestones`; rama `feature/project-billing-lot-662`, tarjeta https://trello.com/c/nVkbGluM.
+- 2026-12-23 — **Proyectos: lo hecho fuera del alcance se cobra aparte por sus horas, siempre con la aceptación del cliente.**
+  Migración aditiva `AddProjectChargeClientNote`; rama `feature/project-billing-lot-662`, tarjeta https://trello.com/c/W9xR6rSw.
+- 2026-12-23 — **Proyectos: órdenes de compra del cliente, con su archivo, los cobros que cubren y la opción de exigirlas para facturar.**
+  Migración aditiva `AddClientPurchaseOrders`; rama `feature/project-billing-lot-662`, tarjeta https://trello.com/c/Hz8xDONs.
+- 2026-12-23 — **Proyectos: el cliente acepta la prefactura o pide cambios desde el enlace, sin cuenta; el enlace sigue apagado (`Projects:PreInvoices:PublicLinks`).**
+  Sin migración; rama `feature/project-billing-lot-662`, tarjeta https://trello.com/c/RPmMSQ0H.
+- 2026-12-23 — **Proyectos: el detalle de un cobro trae el corte vigente del proyecto (`cutDay`, `nextCutOn`).**
+  Sin migración; rama `feature/project-billing-lot-662`, tarjeta https://trello.com/c/Cqxq9cFb.
+- 2026-12-23 — **Pruebas: todo Postgres de pruebas arranca con el pool de su cadena vacío; un puerto repetido por Kiri ya no tumba el arranque.**
+  Sólo pruebas; rama `fix/projects-integration-connection-727`, tarjeta https://trello.com/c/kytZYrNL. Otra intermitencia de Kiri: https://trello.com/c/peuClLXM.
 - 2026-12-23 — **Proyectos: la prefactura se descarga en PDF, con los montos del cobro y el aviso de que no tiene valor fiscal.**
   Sin migración; rama `feature/project-pre-invoice-pdf-660`, tarjeta https://trello.com/c/EOVhto95.
 - 2026-12-23 — **Proyectos: la prefactura se envía por correo al cliente; el enlace a la página pública queda apagado (`Projects:PreInvoices:PublicLinks`) hasta que exista.**
