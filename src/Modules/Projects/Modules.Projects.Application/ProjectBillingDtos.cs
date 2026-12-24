@@ -175,7 +175,8 @@ public sealed record ProjectBillingSupportDto : ProjectBillingAmountsDto
 /// Un cobro (<c>ProjectCharge</c>), tal como la pestaña Cobros lo dibuja (spec 2026-12-22, tarjeta 633). <c>Kind</c> (<c>Milestone</c>,
 /// <c>Support</c>, <c>Executed</c>, <c>OutOfScope</c>) y <c>Status</c> (<c>Draft</c>, <c>Confirmed</c>, <c>Invoiced</c>, <c>Paid</c>,
 /// <c>Voided</c>) viajan por nombre: el diccionario lo tiene el frontend. <c>Total</c> es <c>Base + TaxAmount</c>, calculado acá para que la
-/// pantalla no sume; la moneda no viaja porque ya está en la raíz de <see cref="ProjectBillingDto"/>. Los montos son los congelados al
+/// pantalla no sume. <c>Currency</c> es la moneda del propio cobro, que puede no ser la de la raíz de <see cref="ProjectBillingDto"/>: en
+/// <c>charges[]</c> puede haber cobros de otra moneda (ver <c>totals.otherCurrencies</c>). Los montos son los congelados al
 /// aprobar la cotización. <c>MilestoneId</c> es <c>null</c> en el soporte. Cada <c>null</c> significa «no aplica todavía»: <c>Invoice</c> es
 /// <c>null</c> hasta que el cobro se factura y <c>Payment</c> hasta que se paga (tarjeta 635), y <c>PeriodFrom</c> y <c>PeriodTo</c> son
 /// <c>null</c> sólo en un hito, en el soporte y en un cobro fuera del alcance (<c>OutOfScope</c> no tiene corte: cobra todo lo pendiente); un
@@ -201,6 +202,7 @@ public sealed record ProjectChargeDto(
     string Kind,
     string Status,
     string Concept,
+    string Currency,
     decimal Base,
     decimal TaxableBase,
     decimal ExemptBase,

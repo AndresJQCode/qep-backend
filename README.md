@@ -7882,7 +7882,7 @@ Errores: `403 authorization.denied` (sin el permiso o con otro tenant en la ruta
 lo ejecutado»), `currency`, `cutDay` (1 a 28, el de la cotización; `null` significa último día del mes y es lo que tiene un proyecto en blanco; tarjeta 648), `nextCutOn` (`null` en `Fixed`; en `Executed` es el
 próximo corte desde hoy, en la zona de la empresa: hoy mismo si hoy es el día de corte; un día que el mes no tiene, como el 30 de febrero, cae en el último), `milestones[]` (`id`, `name`, `trigger`, `phaseId`, `date`, `percent`, `base`,
 `taxableBase`, `exemptBase`, `taxAmount`, `total`, `chargeId`), `support` (`null` sin soporte con precio), `charges[]` (todos los cobros, también
-los anulados, del más nuevo al más viejo; ver [Marcar y anular cobros](#marcar-y-anular-cobros-tarjeta-633)), `totals` (`agreed`, `charged`,
+los anulados, del más nuevo al más viejo; cada uno trae su `currency`, que puede no ser la del plan; ver [Marcar y anular cobros](#marcar-y-anular-cobros-tarjeta-633)), `totals` (`agreed`, `charged`,
 `paid`, `pending`, `otherCurrencies[] { currency, charged, paid }`; `agreed` es `null` en `Executed`; `charged` y `paid` son sólo de la moneda del plan, ver
 [Totales](#marcar-y-anular-cobros-tarjeta-633)), `allowedActions[]` (lo que se puede hacer con lo que nadie ha tocado) y `version` (la de los
 ajustes de cobro: 0 mientras el proyecto no tiene fila, y desde la tarjeta 645 sube cada vez que se guarda su equipo; ver

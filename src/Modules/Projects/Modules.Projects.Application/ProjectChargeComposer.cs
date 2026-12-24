@@ -122,6 +122,7 @@ public sealed class ProjectChargeComposer(
             charge.Kind.ToString(),
             charge.Status.ToString(),
             charge.Concept,
+            charge.Currency,
             amounts.Base,
             amounts.TaxableBase,
             amounts.ExemptBase,

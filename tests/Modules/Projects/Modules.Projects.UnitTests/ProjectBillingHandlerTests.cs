@@ -91,7 +91,10 @@ public sealed class ProjectBillingHandlerTests
     }
 
     // Tarjeta 731: la empresa facturaba en USD y ahora en COP. Los totales son los de la moneda del plan y lo demás va aparte, sin convertir.
-    private async Task<ProjectBillingTotalsDto> TotalsOfABlankProjectAsync(params (string Currency, decimal Base, bool Paid)[] charges)
+    private async Task<ProjectBillingTotalsDto> TotalsOfABlankProjectAsync(params (string Currency, decimal Base, bool Paid)[] charges) =>
+        (await BillingOfABlankProjectAsync(charges)).Totals;
+
+    private async Task<ProjectBillingDto> BillingOfABlankProjectAsync(params (string Currency, decimal Base, bool Paid)[] charges)
     {
         var project = BlankProject();
         var at = new DateTimeOffset(2026, 12, 22, 15, 0, 0, TimeSpan.Zero);
@@ -112,7 +115,17 @@ public sealed class ProjectBillingHandlerTests
         var billing = await Handler(Tenant, permissions: ProjectsPermissions.BillingManage)
             .HandleAsync(new GetProjectBillingQuery(Tenant, project.Id), CancellationToken.None);
         Assert.Equal("COP", billing.Currency);
-        return billing.Totals;
+        return billing;
+    }
+
+    // Un plan en COP puede traer cobros de otra moneda: cada uno dice la suya.
+    [Fact]
+    public async Task EveryChargeSaysItsOwnCurrency()
+    {
+        var billing = await BillingOfABlankProjectAsync(("COP", 1_000_000m, false), ("USD", 300m, false));
+
+        Assert.Equal("COP", billing.Currency);
+        Assert.Equal([(1L, "COP"), (2L, "USD")], billing.Charges.OrderBy(charge => charge.Number).Select(charge => (charge.Number, charge.Currency)));
     }
 
     [Fact]
