@@ -133,6 +133,7 @@ public sealed class ProjectChargeComposer(
             charge.PaidOn is { } paidOn ? new ProjectChargePaymentDto(paidOn, charge.PaymentNote) : null,
             PreInvoiceOf(charge),
             purchaseOrder,
+            charge.ClientNote,
             charge.VoidReason,
             charge.VoidedAt,
             charge.CreatedAt,

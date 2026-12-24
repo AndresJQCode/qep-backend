@@ -78,7 +78,8 @@ public sealed class ProjectPreInvoiceGenerator(
     {
         ArgumentNullException.ThrowIfNull(charge);
         var stored = await settings.FindAsync(tenantId, charge.ProjectId, cancellationToken);
-        return stored is { PreInvoiceEnabled: true }
+        // El cobro decide si la pide: la opción de los ajustes, o ser de lo fuera del alcance (tarjeta 668).
+        return charge.RequiresPreInvoice(stored?.PreInvoiceEnabled ?? false)
             ? await GenerateAsync(tenantId, quoted, issuer, stored, charge, now, cancellationToken)
             : null;
     }

@@ -73,7 +73,8 @@ public sealed class CreateProjectChargeDraftHandler(
         }
 
         var periodFrom = BillingCutSchedule.Of(plan.CutDay, settings).LastBefore(through).AddDays(1);
-        var chargeId = await writer.CreateDraftAsync(command.TenantId, project, plan.Currency, periodFrom, through, cancellationToken);
+        var chargeId = await writer.CreateDraftAsync(
+            command.TenantId, project, new ProjectDraftSpec(ProjectChargeKind.Executed, plan.Currency, through, periodFrom), cancellationToken);
         return await detailComposer.ComposeAsync(command.TenantId, project, chargeId, cancellationToken);
     }
 }

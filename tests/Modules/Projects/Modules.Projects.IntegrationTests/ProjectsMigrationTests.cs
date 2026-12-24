@@ -309,6 +309,18 @@ public sealed class ProjectsMigrationTests
             $"Unexpected operation in the Up: {operation.GetType().Name}"));
     }
 
+    /// <summary>La migración <c>AddProjectChargeClientNote</c> (tarjeta 668): su <c>Up</c> sólo agrega una columna nula a
+    /// <c>project_charges</c>.</summary>
+    [Fact]
+    public void TheClientNoteUpOnlyAddsANullableColumn()
+    {
+        var column = Assert.IsType<AddColumnOperation>(Assert.Single(new AddProjectChargeClientNote().UpOperations));
+        Assert.Equal(("projects", "project_charges", "client_note"), (column.Schema, column.Table, column.Name));
+        Assert.True(column.IsNullable);
+        Assert.Null(column.DefaultValue);
+        Assert.Equal(500, column.MaxLength);
+    }
+
     /// <summary>Las columnas que asigna el <c>SET</c> del <c>UPDATE</c>, sin el prefijo del alias.</summary>
     private static string[] SetColumns(string sql)
     {

@@ -119,7 +119,7 @@ public sealed class ProjectChargeDraftReader(
             await ServiceTypesOfAsync(tenantId, hours, cancellationToken),
             issuer.ChargesVat && TaxCountries.ItemizesTaxIn(charge.Currency, issuer.Country),
             charge.PeriodFrom ?? DateOnly.MinValue,
-            PhasesOf(project, loaded, billed, stories),
+            PhasesOf(project, loaded, billed, stories, compareWithEstimate: charge.Kind != ProjectChargeKind.OutOfScope),
             advance?.Available ?? 0m);
         return new ProjectChargeDraftView(draft, issuer.Company, advance, loaded.Plan, loaded.Settings);
     }
@@ -153,12 +153,14 @@ public sealed class ProjectChargeDraftReader(
     }
 
     // Una fase por épica, en el orden del tablero, y los ítems sueltos del alcance en la fila sin épica. Lo cobrado es lo congelado en las líneas,
-    // llevado a la épica que la historia tiene hoy, igual que las horas del borrador.
+    // llevado a la épica que la historia tiene hoy, igual que las horas del borrador. Lo fuera del alcance no se compara con el estimado (tarjeta
+    // 668): el estimado no incluía ese trabajo.
     private static List<ChargePhaseInput> PhasesOf(
         Project project,
         LoadedProjectRates loaded,
         IReadOnlyList<BilledStory> billed,
-        Dictionary<Guid, ProjectStory> stories)
+        Dictionary<Guid, ProjectStory> stories,
+        bool compareWithEstimate)
     {
         var billedByEpic = new Dictionary<Guid, decimal>();
         foreach (var row in billed)
@@ -176,13 +178,15 @@ public sealed class ProjectChargeDraftReader(
             .Select(epic => new ChargePhaseInput(
                 epic.Id,
                 epic.Name,
-                epic.SourcePhaseId is { } source && scope?.FindPhase(source) is { } phase ? EstimateOf(phase.Items, loaded.Card) : null,
+                compareWithEstimate && epic.SourcePhaseId is { } source && scope?.FindPhase(source) is { } phase
+                    ? EstimateOf(phase.Items, loaded.Card)
+                    : null,
                 billedByEpic.GetValueOrDefault(epic.Id)))
             .ToList();
         phases.Add(new ChargePhaseInput(
             null,
             null,
-            scope is { Items.Count: > 0 } ? EstimateOf(scope.Items, loaded.Card) : null,
+            compareWithEstimate && scope is { Items.Count: > 0 } ? EstimateOf(scope.Items, loaded.Card) : null,
             billedByEpic.GetValueOrDefault(Guid.Empty)));
         return phases;
     }

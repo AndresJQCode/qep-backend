@@ -56,6 +56,37 @@ public sealed class ProjectChargeDraftWritesHandlerTests
             context, composer);
     }
 
+    private Task<ProjectChargeDetailDto> SetNoteAsync(
+        Project project, Guid chargeId, IReadOnlyList<Guid> excluded, string? note, long version)
+    {
+        var services = Build([ProjectsPermissions.BillingManage]);
+        var handler = new SetProjectChargeLinesHandler(
+            services.Context, new FakeTenantModules(), _projects, services.Writer, services.Detail, new SetProjectChargeLinesValidator());
+        return handler.HandleAsync(
+            new SetProjectChargeLinesCommand(Tenant, project.Id, chargeId, version, new SetProjectChargeLinesRequest(excluded, note)),
+            CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AnAbsentNoteKeepsTheSavedOne()
+    {
+        var ready = Open();
+        var entry = Claimed(ready, 60);
+        var saved = await SetNoteAsync(ready.Project, ready.Draft.Id, [], "Filtro por sede", 1);
+
+        var unmarked = await SetNoteAsync(ready.Project, ready.Draft.Id, [entry.Id], null, saved.Charge.Version);
+        var audited = _audit.ChangedFields.Count;
+        var same = await SetNoteAsync(ready.Project, ready.Draft.Id, [entry.Id], "Filtro por sede", unmarked.Charge.Version);
+        var removed = await SetNoteAsync(ready.Project, ready.Draft.Id, [entry.Id], string.Empty, same.Charge.Version);
+
+        Assert.Equal("Filtro por sede", saved.Charge.Note);
+        Assert.Equal("Filtro por sede", unmarked.Charge.Note);
+        Assert.Equal(unmarked.Charge.Version, same.Charge.Version);
+        Assert.Null(removed.Charge.Note);
+        Assert.Equal(2, audited);
+        Assert.Equal([["note"], ["excludedEntryIds"], ["note"]], _audit.ChangedFields);
+    }
+
     private Task<ProjectChargeDetailDto> SetLinesAsync(
         Project project, Guid chargeId, IReadOnlyList<Guid>? excluded, long version = 1, params string[] permissions)
     {

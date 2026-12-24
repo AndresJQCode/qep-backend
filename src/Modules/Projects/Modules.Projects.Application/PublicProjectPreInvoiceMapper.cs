@@ -49,7 +49,8 @@ public static class PublicProjectPreInvoiceMapper
                     figures.TaxableBase,
                     figures.ExemptBase,
                     [.. figures.Taxes.Select(tax => new PublicPreInvoiceTaxDto(tax.TaxPercentage, tax.TaxAmount))],
-                    figures.Total)),
+                    figures.Total),
+                charge.Note),
             new PublicPreInvoiceAccountDto(account.BankName, account.AccountNumber, account.Currency),
             response,
             new PublicPreInvoiceRegionalDto(regional.TimeZone, regional.DateFormat, regional.NumberFormat));

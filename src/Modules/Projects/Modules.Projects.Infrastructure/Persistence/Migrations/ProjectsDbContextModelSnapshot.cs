@@ -452,6 +452,11 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(160)")
                         .HasColumnName("billing_company_name");
 
+                    b.Property<string>("ClientNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("client_note");
+
                     b.Property<string>("Concept")
                         .IsRequired()
                         .HasMaxLength(200)

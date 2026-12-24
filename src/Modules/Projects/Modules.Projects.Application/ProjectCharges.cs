@@ -48,6 +48,14 @@ internal sealed record ProjectChargeTarget(
         new(amounts.Base, amounts.TaxableBase, amounts.ExemptBase, amounts.TaxAmount);
 }
 
+/// <summary>Lo que cambia entre los dos borradores por horas (tarjetas 650 y 668): el tipo, la moneda, hasta qué día entran las horas y el inicio
+/// del período (<c>null</c> sin período, en lo fuera del alcance).</summary>
+internal sealed record ProjectDraftSpec(ProjectChargeKind Kind, string Currency, DateOnly Through, DateOnly? PeriodFrom)
+{
+    /// <summary>Sólo las horas de las historias fuera del alcance.</summary>
+    public bool OutOfScopeOnly => Kind == ProjectChargeKind.OutOfScope;
+}
+
 /// <summary>
 /// Marca un hito del plan como cobrable (spec 2026-12-22, tarjeta 633). Orden: permiso de cobros (403), proyecto 404, hito en el plan (404
 /// <c>projects.milestone.not_found</c>; también en un proyecto en blanco, que no tiene plan) y, en <see cref="ProjectChargeWriter"/>, el
@@ -191,7 +199,11 @@ public sealed class ProjectChargeWriter(
 
     private static readonly string[] DraftFields = ["number", "kind", "status", "concept", "periodFrom", "periodTo"];
 
+    private static readonly string[] OutOfScopeDraftFields = ["number", "kind", "status", "concept"];
+
     private const string DraftConcept = "Horas trabajadas";
+
+    private const string OutOfScopeConcept = "Fuera del alcance cotizado";
 
     private static readonly string[] VoidedMilestoneFields = ["number", "kind", "status", "concept", "amounts", "milestoneId", "voidReason"];
 
@@ -239,14 +251,14 @@ public sealed class ProjectChargeWriter(
     /// <c>IX_project_charges_open_draft</c> es la red.
     /// </summary>
     internal async Task<Guid> CreateDraftAsync(
-        Guid tenantId, Project project, string currency, DateOnly periodFrom, DateOnly periodTo, CancellationToken cancellationToken)
+        Guid tenantId, Project project, ProjectDraftSpec spec, CancellationToken cancellationToken)
     {
         var memberId = await caller.FindAsync(tenantId, cancellationToken);
         var now = clock.UtcNow;
 
         var charge = await CreateUnderNumberLockAsync(
             tenantId,
-            token => ReadDraftSourceAsync(tenantId, project.Id, periodTo, token),
+            token => ReadDraftSourceAsync(tenantId, project.Id, spec.Through, spec.OutOfScopeOnly, token),
             (number, seen) =>
             {
                 if (seen.Open is { } open)
@@ -260,7 +272,7 @@ public sealed class ProjectChargeWriter(
                         ProjectsErrorCodes.ChargeNothingToBill, "There are no unbilled billable hours up to that date.");
                 }
 
-                return StartDraft(tenantId, project, number, currency, periodFrom, periodTo, memberId, seen, now);
+                return StartDraft(tenantId, project, number, spec, memberId, seen, now);
             },
             created => auditPublisher.Publish(
                 tenantId,
@@ -269,7 +281,7 @@ public sealed class ProjectChargeWriter(
                 ProjectsAuditActions.Resources.Charge,
                 created.Id.ToString(),
                 "success",
-                DraftFields,
+                spec.PeriodFrom is null ? OutOfScopeDraftFields : DraftFields,
                 now),
             cancellationToken);
 
@@ -293,11 +305,13 @@ public sealed class ProjectChargeWriter(
         var charge = await CreateUnderNumberLockAsync(
             tenantId,
             async token => await cutMarks.TryHandleAsync(tenantId, project.Id, due.CutOn, now, token)
-                ? await ReadDraftSourceAsync(tenantId, project.Id, due.CutOn, token)
+                ? await ReadDraftSourceAsync(tenantId, project.Id, due.CutOn, outOfScopeOnly: false, token)
                 : null,
             (number, seen) => seen is null || seen.Open is not null || seen.Hours.Count == 0
                 ? null
-                : StartDraft(tenantId, project, number, due.Currency, due.PeriodFrom, due.CutOn, null, seen, now),
+                : StartDraft(
+                    tenantId, project, number,
+                    new ProjectDraftSpec(ProjectChargeKind.Executed, due.Currency, due.CutOn, due.PeriodFrom), null, seen, now),
             created =>
             {
                 auditPublisher.PublishSystem(
@@ -318,10 +332,10 @@ public sealed class ProjectChargeWriter(
     /// <summary>Lo que un alta de borrador mira ya con el candado del consecutivo: el borrador abierto, las horas reclamables hasta
     /// <paramref name="through"/> y el estado del cobro que cada una ya tenga.</summary>
     private async Task<DraftSource> ReadDraftSourceAsync(
-        Guid tenantId, Guid projectId, DateOnly through, CancellationToken cancellationToken)
+        Guid tenantId, Guid projectId, DateOnly through, bool outOfScopeOnly, CancellationToken cancellationToken)
     {
         var open = await charges.FindOpenDraftAsync(tenantId, projectId, cancellationToken);
-        var hours = await timeEntries.ListClaimableAsync(tenantId, projectId, through, cancellationToken);
+        var hours = await timeEntries.ListClaimableAsync(tenantId, projectId, through, outOfScopeOnly, cancellationToken);
         var claims = await timeEntries.FindChargeStatusesAsync(
             tenantId, hours.Where(hour => hour.ChargeId is not null).Select(hour => hour.ChargeId!.Value).Distinct().ToList(), cancellationToken);
         return new DraftSource(open, hours, claims);
@@ -332,14 +346,15 @@ public sealed class ProjectChargeWriter(
         Guid tenantId,
         Project project,
         long number,
-        string currency,
-        DateOnly periodFrom,
-        DateOnly periodTo,
+        ProjectDraftSpec spec,
         Guid? memberId,
         DraftSource source,
         DateTimeOffset now)
     {
-        var draft = ProjectCharge.StartDraft(tenantId, project.Id, number, DraftConcept, currency, periodFrom, periodTo, memberId, now);
+        // Las dos fábricas comparten cuerpo: lo que reclama las horas es un solo camino.
+        var draft = spec.PeriodFrom is { } periodFrom
+            ? ProjectCharge.StartDraft(tenantId, project.Id, number, DraftConcept, spec.Currency, periodFrom, spec.Through, memberId, now)
+            : ProjectCharge.StartOutOfScopeDraft(tenantId, project.Id, number, OutOfScopeConcept, spec.Currency, memberId, now);
         foreach (var hour in source.Hours)
         {
             ProjectChargeStatus? current =

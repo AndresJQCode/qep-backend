@@ -37,6 +37,38 @@ public sealed class ProjectBillingHandlerTests
     }
 
     [Fact]
+    public async Task TheOutOfScopeChargeIsOfferedOnlyWhenItCanBeMade()
+    {
+        async Task<IReadOnlyList<string>> ActionsAsync(Project project) =>
+            (await Handler(Tenant, permissions: ProjectsPermissions.BillingManage)
+                .HandleAsync(new GetProjectBillingQuery(Tenant, project.Id), CancellationToken.None)).AllowedActions;
+
+        Project Quoted(ProjectBillingMode mode, bool outOfScope)
+        {
+            var quotation = Guid.CreateVersion7();
+            var project = Project.CreateFromQuotation(
+                Tenant, "Portal", MemberId, new ProjectQuotationOrigin(quotation, "COT-0001", ClientId, "Verde Esencial S.A.S."),
+                new QuotedScope([], [], string.Empty, string.Empty), null, DateTimeOffset.UtcNow);
+            if (outOfScope)
+            {
+                project.AddStory("Filtro por sede", null, Guid.CreateVersion7(), MemberId, DateTimeOffset.UtcNow);
+            }
+
+            _projects.Add(project);
+            _plans.Plans[quotation] = new ProjectsBillingPlan(mode, "COP", false, [], null, [], null, null);
+            return project;
+        }
+
+        var made = Quoted(ProjectBillingMode.Fixed, outOfScope: true);
+        Assert.Contains("CreateOutOfScopeCharge", await ActionsAsync(made));
+        Assert.DoesNotContain("CreateOutOfScopeCharge", await ActionsAsync(Quoted(ProjectBillingMode.Fixed, outOfScope: false)));
+        Assert.DoesNotContain("CreateOutOfScopeCharge", await ActionsAsync(Quoted(ProjectBillingMode.Executed, outOfScope: true)));
+        _charges.Stored.Add(ProjectCharge.StartOutOfScopeDraft(
+            Tenant, made.Id, 1, "Fuera del alcance cotizado", "COP", null, DateTimeOffset.UtcNow));
+        Assert.DoesNotContain("CreateOutOfScopeCharge", await ActionsAsync(made));
+    }
+
+    [Fact]
     public async Task ABlankProjectIsExecutedWithoutMilestonesInTheTenantCurrency()
     {
         var project = BlankProject();

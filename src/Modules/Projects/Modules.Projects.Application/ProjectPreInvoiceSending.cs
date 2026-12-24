@@ -152,7 +152,8 @@ public sealed partial class ProjectPreInvoiceSender(
                 charge.Currency,
                 regional?.NumberFormat,
                 preInvoice.BillingAccount!,
-                note,
+                // Tarjeta 668: sin nota propia, la del cobro.
+                note ?? charge.ClientNote,
                 url),
             CancellationToken.None);
 

@@ -166,6 +166,9 @@ internal static class ProjectsRegistration
         services.AddScoped<
             ICommandHandler<Modules.Projects.Application.SetProjectChargePurchaseOrderCommand, Modules.Projects.Application.ProjectChargeDto>,
             Modules.Projects.Application.SetProjectChargePurchaseOrderHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.CreateOutOfScopeChargeCommand, Modules.Projects.Application.ProjectChargeDetailDto>,
+            Modules.Projects.Application.CreateOutOfScopeChargeHandler>();
         services.AddScoped<Modules.Projects.Application.ProjectBillingPlanReader>();
         services.AddScoped<Modules.Projects.Application.ProjectAdvanceReader>();
         // Spec 2026-12-22 (tarjeta 640): qué hitos por fecha ya vencieron y nadie ha tocado, para el proceso que los deja cobrables.

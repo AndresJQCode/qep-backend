@@ -409,6 +409,9 @@ internal sealed class FakeTimeEntryRepository : ITimeEntryRepository
 
     public List<TimeEntry> Removed { get; } = [];
 
+    /// <summary>Las historias fuera del alcance: con «sólo fuera del alcance» salen sólo sus horas (tarjeta 668).</summary>
+    public HashSet<Guid> OutOfScopeStories { get; } = [];
+
     public Task<TimeEntry?> FindAsync(Guid tenantId, Guid storyId, Guid entryId, CancellationToken cancellationToken) =>
         Task.FromResult(Stored.FirstOrDefault(entry => entry.TenantId == tenantId && entry.StoryId == storyId && entry.Id == entryId));
 
@@ -546,10 +549,11 @@ internal sealed class FakeTimeEntryRepository : ITimeEntryRepository
     }
 
     public Task<IReadOnlyList<TimeEntry>> ListClaimableAsync(
-        Guid tenantId, Guid projectId, DateOnly through, CancellationToken cancellationToken)
+        Guid tenantId, Guid projectId, DateOnly through, bool outOfScopeOnly, CancellationToken cancellationToken)
     {
         IReadOnlyList<TimeEntry> found = Stored
             .Where(entry => entry.TenantId == tenantId && entry.ProjectId == projectId && entry.Date <= through
+                && (!outOfScopeOnly || OutOfScopeStories.Contains(entry.StoryId))
                 && TimeEntryBilling.StateOf(entry.Billable, StatusOf(entry)) == TimeEntryState.Unbilled)
             .ToList();
         return Task.FromResult(found);

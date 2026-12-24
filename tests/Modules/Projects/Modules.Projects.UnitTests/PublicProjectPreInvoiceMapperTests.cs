@@ -37,6 +37,22 @@ public sealed class PublicProjectPreInvoiceMapperTests
     }
 
     [Fact]
+    public void TheNoteOfTheChargeIsShown()
+    {
+        var withNote = Charge("OutOfScope", "Fuera del alcance cotizado", 142_500m, 142_500m, 0m, 27_075m, 169_575m) with
+        {
+            Note = "Filtro por sede",
+        };
+
+        var shown = Map(Hours([Line("Filtro", 90, 19, 142_500m)], withNote, [new ProjectChargeTaxDto(19, 142_500m, 27_075m)]));
+        var without = Map(Milestone());
+
+        Assert.Equal("Filtro por sede", shown.PreInvoice.Note);
+        Assert.True(shown.PreInvoice.ShowsHours);
+        Assert.Null(without.PreInvoice.Note);
+    }
+
+    [Fact]
     public void HoursTravelWithoutRateNorPerson()
     {
         var dto = Map(Hours(
@@ -95,7 +111,7 @@ public sealed class PublicProjectPreInvoiceMapperTests
             "preInvoice.customer.name", "preInvoice.issuedOn", "preInvoice.issuer", "preInvoice.issuer.identification",
             "preInvoice.issuer.name", "preInvoice.lines", "preInvoice.lines.date", "preInvoice.lines.description",
             "preInvoice.lines.minutes", "preInvoice.lines.role", "preInvoice.lines.taxPercentage", "preInvoice.lines.value",
-            "preInvoice.number", "preInvoice.periodFrom", "preInvoice.periodTo", "preInvoice.projectName", "preInvoice.showsHours",
+            "preInvoice.note", "preInvoice.number", "preInvoice.periodFrom", "preInvoice.periodTo", "preInvoice.projectName", "preInvoice.showsHours",
             "preInvoice.totals", "preInvoice.totals.advance", "preInvoice.totals.advance.exempt",
             "preInvoice.totals.advance.taxable", "preInvoice.totals.advance.total", "preInvoice.totals.exemptBase",
             "preInvoice.totals.gross", "preInvoice.totals.subtotal", "preInvoice.totals.taxableBase", "preInvoice.totals.taxes",

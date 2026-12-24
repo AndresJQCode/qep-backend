@@ -209,6 +209,7 @@ public sealed record ProjectChargeDto(
     ProjectChargePaymentDto? Payment,
     ProjectPreInvoiceDto? PreInvoice,
     ProjectChargePurchaseOrderDto? PurchaseOrder,
+    string? Note,
     string? VoidReason,
     DateTimeOffset? VoidedAt,
     DateTimeOffset CreatedAt,

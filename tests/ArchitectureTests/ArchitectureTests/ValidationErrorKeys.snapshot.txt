@@ -1205,6 +1205,7 @@ Modules.Projects.Application.SetProjectChargeInvoiceValidator | . | issuedOn
 Modules.Projects.Application.SetProjectChargeInvoiceValidator | . | number
 Modules.Projects.Application.SetProjectChargeLinesValidator | . | excludedEntryIds
 Modules.Projects.Application.SetProjectChargeLinesValidator | . | excludedEntryIds
+Modules.Projects.Application.SetProjectChargeLinesValidator | . | note
 Modules.Projects.Application.SetProjectChargePaymentValidator | . | note
 Modules.Projects.Application.SetProjectChargePaymentValidator | . | paidOn
 Modules.Projects.Application.SetTimeEntriesBillableValidator | . | billable

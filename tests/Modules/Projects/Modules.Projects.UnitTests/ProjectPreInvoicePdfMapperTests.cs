@@ -149,6 +149,21 @@ public sealed class ProjectPreInvoicePdfMapperTests
         Assert.Equal("$ 0", totals.Total);
     }
 
+    // Tarjeta 668: un cobro de lo fuera del alcance es por horas, como uno por lo ejecutado, y no tiene período.
+    [Fact]
+    public void AnOutOfScopeChargeListsItsHours()
+    {
+        var document = ProjectPreInvoicePdfMapper.Map(Hours(
+            [Line("Filtro", 60, 19, 95_000m), Line("Sede", 30, 19, 47_500m)],
+            Charge("OutOfScope", "Fuera del alcance cotizado", 142_500m, 142_500m, 0m, 27_075m, 169_575m),
+            [new ProjectChargeTaxDto(19, 142_500m, 27_075m)]));
+
+        Assert.True(document.ShowsHours);
+        Assert.Equal(2, document.Lines.Count);
+        Assert.Null(document.Period);
+        Assert.Contains("19", Assert.Single(document.Totals.Taxes).Label, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void TheRegionalFormatOfTheTenantIsUsed()
     {
@@ -196,7 +211,7 @@ internal static class PreInvoicePdfSamples
         DateOnly? from = null, DateOnly? to = null) =>
         new(
             Guid.CreateVersion7(), 3, kind, "Confirmed", concept, @base, taxable, exempt, tax, total, null, from, to,
-            null, null, null, null, null, null, new DateTimeOffset(2026, 12, 20, 15, 0, 0, TimeSpan.Zero), null, [], 1);
+            null, null, null, null, null, null, null, new DateTimeOffset(2026, 12, 20, 15, 0, 0, TimeSpan.Zero), null, [], 1);
 
     public static ProjectChargeDetailDto Detail(
         string currency,

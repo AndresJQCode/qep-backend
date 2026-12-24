@@ -150,6 +150,16 @@ public static class ProjectsEndpoints
 
         // Spec 2026-12-23 (tarjeta 650): el borrador de cobro por horas. Sin If-Match: la carrera la cierran el candado del consecutivo y el índice
         // del borrador abierto (409 con el chargeId).
+        // Tarjeta 668: el borrador de lo hecho fuera del alcance. Sin cuerpo y sin If-Match, como el anterior.
+        group.MapPost("/{id:guid}/charges/out-of-scope", CreateOutOfScopeChargeAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Produces<ProjectChargeDetailDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         group.MapPost("/{id:guid}/charges/drafts", CreateChargeDraftAsync)
             .RequireAuthorization(ProjectsPermissions.BillingManage)
             .Accepts<CreateProjectChargeDraftRequest>("application/json")
@@ -1001,6 +1011,13 @@ public static class ProjectsEndpoints
                 chargeId,
                 IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, ChargeIfMatchRequired)),
             cancellationToken));
+
+    private static async Task<IResult> CreateOutOfScopeChargeAsync(
+        Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var detail = await dispatcher.SendAsync(new CreateOutOfScopeChargeCommand(tenantId, id), cancellationToken);
+        return Results.Created($"/api/v1/tenants/{tenantId}/projects/{id}/charges/{detail.Charge.Id}", detail);
+    }
 
     private static async Task<IResult> ListClientPurchaseOrdersAsync(
         Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>

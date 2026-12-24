@@ -345,7 +345,7 @@ internal sealed class TimeEntryRepository(ProjectsDbContext dbContext) : ITimeEn
     // Tarjeta 650: facturable, hasta la fecha y sin cobro vivo (sin cobro o anulado): el complemento de InDraft y Billed de
     // TimeEntryBilling.StateOf. Cuarto sitio de la regla. Con seguimiento: el borrador sube la Version de cada uno.
     public async Task<IReadOnlyList<TimeEntry>> ListClaimableAsync(
-        Guid tenantId, Guid projectId, DateOnly through, CancellationToken cancellationToken)
+        Guid tenantId, Guid projectId, DateOnly through, bool outOfScopeOnly, CancellationToken cancellationToken)
     {
         var billed = TimeEntryBilling.BilledStatuses;
         return await dbContext.TimeEntries
@@ -354,7 +354,9 @@ internal sealed class TimeEntryRepository(ProjectsDbContext dbContext) : ITimeEn
                 && entry.Billable
                 && entry.Date <= through
                 && !dbContext.Charges.Any(charge => charge.Id == entry.ChargeId
-                    && (charge.Status == ProjectChargeStatus.Draft || billed.Contains(charge.Status))))
+                    && (charge.Status == ProjectChargeStatus.Draft || billed.Contains(charge.Status)))
+                // Tarjeta 668: el filtro va en la misma consulta, para no leer las historias antes del candado.
+                && (!outOfScopeOnly || dbContext.ProjectStories.Any(story => story.Id == entry.StoryId && story.OutOfScope)))
             .ToListAsync(cancellationToken);
     }
 

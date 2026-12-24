@@ -36,7 +36,7 @@ public sealed record ProjectPreInvoiceFigures(
         var charge = detail.Charge;
 
         // El documento de un cobro por horas lleva una fila por hora; el de un hito o del soporte, una sola con su concepto.
-        var byHours = charge.Kind == nameof(ProjectChargeKind.Executed);
+        var byHours = ProjectCharge.IsByHoursKind(Enum.Parse<ProjectChargeKind>(charge.Kind));
         var hours = byHours ? detail.Lines.Where(line => line.Included).ToList() : [];
 
         // Nada se resta aquí: el anticipo sólo explica la diferencia entre las líneas y el subtotal.

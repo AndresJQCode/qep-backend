@@ -26,7 +26,7 @@ public sealed record PublicProjectPreInvoiceDto(
 
 /// <summary>El documento: el mismo de la pantalla y del PDF. <c>IssuedOn</c> es el día en que se generó, en la zona de la empresa;
 /// <c>PeriodFrom</c> y <c>PeriodTo</c> sólo en un cobro por horas. <c>Lines</c> va sin el anticipo descontado y <c>Totals.Subtotal</c> ya viene
-/// descontado: la página no suma.</summary>
+/// descontado: la página no suma. <c>Note</c> (tarjeta 668) es la nota para el cliente del cobro, o <c>null</c>.</summary>
 public sealed record PublicPreInvoiceDocumentDto(
     long Number,
     DateOnly IssuedOn,
@@ -39,7 +39,8 @@ public sealed record PublicPreInvoiceDocumentDto(
     string Currency,
     bool ShowsHours,
     IReadOnlyList<PublicPreInvoiceLineDto> Lines,
-    PublicPreInvoiceTotalsDto Totals);
+    PublicPreInvoiceTotalsDto Totals,
+    string? Note);
 
 /// <summary><c>Identification</c> va rotulada (<c>NIT 900…</c>), o <c>null</c> sin número de documento.</summary>
 public sealed record PublicPreInvoicePartyDto(string Name, string? Identification);

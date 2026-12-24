@@ -235,8 +235,10 @@ public interface ITimeEntryRepository
         Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken);
 
     /// <summary>Con seguimiento (tarjeta 650): las horas facturables del proyecto hasta <paramref name="through"/> (inclusiva) que ningún cobro vivo
-    /// reclama. Es el cuarto sitio de la regla del estado (<see cref="TimeEntryBilling"/>).</summary>
-    Task<IReadOnlyList<TimeEntry>> ListClaimableAsync(Guid tenantId, Guid projectId, DateOnly through, CancellationToken cancellationToken);
+    /// reclama. Es el cuarto sitio de la regla del estado (<see cref="TimeEntryBilling"/>). Con <paramref name="outOfScopeOnly"/> (tarjeta 668),
+    /// sólo las de historias fuera del alcance.</summary>
+    Task<IReadOnlyList<TimeEntry>> ListClaimableAsync(
+        Guid tenantId, Guid projectId, DateOnly through, bool outOfScopeOnly, CancellationToken cancellationToken);
 
     /// <summary>Sin seguimiento (tarjeta 650): los registros que reclama ese cobro.</summary>
     Task<IReadOnlyList<TimeEntry>> ListByChargeAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken);

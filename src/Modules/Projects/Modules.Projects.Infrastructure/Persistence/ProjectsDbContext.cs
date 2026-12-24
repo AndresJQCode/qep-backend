@@ -492,6 +492,9 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         charge.Property(value => value.PeriodFrom).HasColumnName("period_from").HasColumnType("date");
         charge.Property(value => value.PeriodTo).HasColumnName("period_to").HasColumnType("date");
         charge.Property(value => value.MilestoneId).HasColumnName("milestone_id");
+        // Tarjeta 668: la nota para el cliente. Nula en las filas que ya existen y en lo que escribe un pod viejo.
+        charge.Property(value => value.ClientNote).HasColumnName("client_note").HasMaxLength(ProjectCharge.ClientNoteMaxLength);
+        charge.Ignore(value => value.IsByHours);
         // Tarjeta 664: la orden de compra del cliente, referencia blanda sin FK como advance_charge_id (una orden no se borra).
         charge.Property(value => value.PurchaseOrderId).HasColumnName("purchase_order_id");
         charge.Property(value => value.VoidReason).HasColumnName("void_reason").HasMaxLength(ProjectCharge.ReasonMaxLength);

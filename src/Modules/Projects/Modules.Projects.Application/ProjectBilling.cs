@@ -20,6 +20,10 @@ public enum ProjectBillingAction
     /// <summary>Elegir en los ajustes la cuenta de la empresa que factura, porque la cotización no la trae (tarjeta 658). La pantalla no lo puede
     /// deducir: una vez elegida, <c>billingAccount</c> deja de ser <c>null</c>.</summary>
     ChooseBillingAccount,
+
+    /// <summary>Cobrar lo hecho fuera del alcance (tarjeta 668): un proyecto de precio fijo con historias fuera del alcance y sin borrador
+    /// abierto. La pantalla no puede deducir si hay historias así desde el plan de cobro.</summary>
+    CreateOutOfScopeCharge,
 }
 
 /// <summary>
@@ -91,7 +95,7 @@ public sealed class ProjectBillingComposer(ProjectChargeComposer chargeComposer,
             ProjectChargeDraftReader.AdvanceFundsOf(plan, charges.Charges, exceptChargeId: null), here: null);
         return Compose(
             plan, charges, ProjectBillingCutFacts.Of(plan, settings, today), settings?.Version ?? 0, company, account, quoted, advance,
-            settings?.PreInvoiceEnabled ?? false, settings?.PurchaseOrderRequired ?? false);
+            settings?.PreInvoiceEnabled ?? false, settings?.PurchaseOrderRequired ?? false, project.OutOfScopeCount > 0);
     }
 
     // Nada acá calcula un monto de la cotización: sólo suma lo congelado para los totales; el total de cada hito y del soporte (base + IVA) lo arma ProjectBillingAmountsDto.
@@ -105,7 +109,8 @@ public sealed class ProjectBillingComposer(ProjectChargeComposer chargeComposer,
         bool quoted,
         ProjectAdvanceDto? advance,
         bool preInvoiceEnabled,
-        bool purchaseOrderRequired)
+        bool purchaseOrderRequired,
+        bool hasOutOfScopeStories)
     {
         var mode = plan.BillingMode;
         var support = plan.Support;
@@ -142,6 +147,11 @@ public sealed class ProjectBillingComposer(ProjectChargeComposer chargeComposer,
         if (quoted && plan.Issuer is not null && !ProjectBillingIssuerFacts.BringsAccount(plan.Issuer))
         {
             actions.Add(nameof(ProjectBillingAction.ChooseBillingAccount));
+        }
+
+        if (mode == ProjectBillingMode.Fixed && hasOutOfScopeStories && !charges.Charges.Any(charge => charge.IsOpenDraft))
+        {
+            actions.Add(nameof(ProjectBillingAction.CreateOutOfScopeCharge));
         }
 
         if (mode == ProjectBillingMode.Executed)
