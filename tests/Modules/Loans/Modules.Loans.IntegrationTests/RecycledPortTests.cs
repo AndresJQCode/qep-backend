@@ -1,3 +1,4 @@
+using Npgsql;
 using Qep.Testing;
 using Testcontainers.PostgreSql;
 using static Modules.Loans.IntegrationTests.LoansApiHarness;
@@ -34,6 +35,39 @@ public sealed class RecycledPortTests
 
         Assert.Equal(port, database.GetMappedPublicPort(PostgreSqlPort));
         Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
+    }
+
+    // Guarda contra un reintento en el arranque: el corte de un puerto repetido se arregla soltando el pool, así que una
+    // migración rota tiene que salir tal cual y con un solo host armado.
+    [Fact]
+    public async Task ABrokenMigrationFailsAtOnceAndBuildsASingleHost()
+    {
+        await using var database = EmptyDatabase();
+        await database.StartWithCleanPoolAsync(Ct);
+        await ExecuteAsync(database, "CREATE SCHEMA tenancy; CREATE TABLE tenancy.tenants (id integer)");
+        var hosts = 0;
+        await using var factory = new QepApiFactory(database.GetConnectionString(), configureServices: _ => hosts++);
+
+        var exception = Assert.Throws<PostgresException>(() => _ = factory.Services);
+
+        Assert.Equal(PostgresErrorCodes.DuplicateTable, exception.SqlState);
+        Assert.Equal(1, hosts);
+    }
+
+    // Base vacía, como la de las pruebas de migración: sin pasar por la imagen ya migrada.
+    private static PostgreSqlContainer EmptyDatabase() =>
+        new PostgreSqlBuilder(MigratedPostgres.BaseImage)
+            .WithDatabase(MigratedPostgres.Database)
+            .WithUsername(MigratedPostgres.Username)
+            .WithPassword(MigratedPostgres.Password)
+            .Build();
+
+    private static async Task ExecuteAsync(PostgreSqlContainer database, string sql)
+    {
+        await using var connection = new NpgsqlConnection(database.GetConnectionString());
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(sql, connection);
+        await command.ExecuteNonQueryAsync(Ct);
     }
 
     private const int PostgreSqlPort = 5432;
