@@ -82,7 +82,7 @@ public static class ProjectProfitabilityCalculator
         items.GroupBy(item => item.PhaseId ?? Guid.Empty)
             .ToDictionary(
                 group => group.Key,
-                group => group.All(item => item.Value is not null) ? group.Sum(item => item.Value) : null);
+                group => SumOrNull(group.Select(item => item.Value)));
 
     /// <param name="quotedValues">El valor cotizado por fase (<see cref="ValuesByPhase"/>); <c>null</c> cuando el proyecto se cobra por lo
     /// ejecutado, y entonces cada fase vale sus horas facturables a tarifa.</param>
@@ -147,11 +147,15 @@ public static class ProjectProfitabilityCalculator
             ? Math.Round(earned / total * 100m, 2, MidpointRounding.AwayFromZero)
             : null;
 
-    // Un total a medias engaña, y Sum se saltaría los nulos sin avisar.
     private static MemberTotals TotalsOf(IReadOnlyCollection<MemberProfitability> members) =>
-        new(
-            members.Any(member => member.ValueAtRate is null) ? null : members.Sum(member => member.ValueAtRate!.Value),
-            members.Any(member => member.Margin is null) ? null : members.Sum(member => member.Margin!.Value));
+        new(SumOrNull(members.Select(member => member.ValueAtRate)), SumOrNull(members.Select(member => member.Margin)));
+
+    // La suma, o null si falta algún valor: un total a medias engaña, y Sum se saltaría los nulos sin avisar.
+    private static decimal? SumOrNull(IEnumerable<decimal?> values)
+    {
+        var list = values.ToList();
+        return list.Any(value => value is null) ? null : list.Sum();
+    }
 
     // Una hora ya valorada: su costo, o sus minutos sin costo, y lo que vale a la tarifa de la persona (null sin tarifa).
     private sealed record ValuedHour(CostedHour Hour, ProjectStory Story, decimal Cost, int MinutesWithoutCost, decimal? RateValue);
@@ -169,12 +173,9 @@ public static class ProjectProfitabilityCalculator
             rates.ValueOf(hour.MemberId, hour.Minutes));
     }
 
-    // Las horas facturables a tarifa; null si a alguna le falta: un total a medias engaña.
-    private static decimal? BillableValue(IReadOnlyCollection<ValuedHour> hours)
-    {
-        var billable = hours.Where(hour => hour.Hour.Billable).ToList();
-        return billable.Any(hour => hour.RateValue is null) ? null : billable.Sum(hour => hour.RateValue!.Value);
-    }
+    // Las horas facturables a tarifa; null si a alguna le falta.
+    private static decimal? BillableValue(IReadOnlyCollection<ValuedHour> hours) =>
+        SumOrNull(hours.Where(hour => hour.Hour.Billable).Select(hour => hour.RateValue));
 
     // Una fila por épica, en el orden del tablero, y la suelta sólo si hay historias dentro del alcance sin épica o ítems cotizados sueltos.
     private static List<PhaseProfitability> PhasesOf(
