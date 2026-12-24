@@ -151,8 +151,11 @@ public sealed class ProjectRoleCostsHandlerTests
     [Fact]
     public async Task ARoleOfAnotherTenantIsNotFound()
     {
-        var error = await Assert.ThrowsAsync<ResourceNotFoundException>(
-            () => SaveAsync(Guid.CreateVersion7(), 1m, new DateOnly(2026, 1, 1)));
+        var foreign = Guid.CreateVersion7();
+        _roles.Stored.AddRange(ProjectRoleCatalog.Replace(
+            Guid.CreateVersion7(), [], [new ProjectRoleInput(foreign, "Ajeno", RoleRates.Of(("COP", 100_000m)), false)], "COP", Now));
+
+        var error = await Assert.ThrowsAsync<ResourceNotFoundException>(() => SaveAsync(foreign, 1m, new DateOnly(2026, 1, 1)));
 
         Assert.Equal("projects.role.not_found", error.Code);
         Assert.Empty(_costs.Stored);
