@@ -168,6 +168,19 @@ public sealed class IssueProjectChargeInvoiceHandlerTests
         Assert.Equal(2, _harness.Preparations.Count);
     }
 
+    // Reenviar manda el cuerpo ya guardado (tarjeta 753): un dato de la foto que no se puede leer no lo puede impedir.
+    [Fact]
+    public async Task ResendingDoesNotNeedTheSnapshotOfTheCharge()
+    {
+        _harness.Seed(value => value.BeginSend(Harness.Now.AddHours(-1)));
+        _harness.Charges.GetFails = new InvalidOperationException("The snapshot cannot be read.");
+
+        var invoice = await _harness.IssueAsync();
+
+        Assert.Equal("Created", invoice.Status);
+        Assert.Equal("""{"a":1}""", Assert.Single(_harness.Provider.Sent).Payload);
+    }
+
     // La fila quedó sin mandarse y el cobro se anuló por un camino que no la vio: reenviarla crearía en el proveedor una factura de un cobro
     // anulado. Queda para que una persona la resuelva.
     [Fact]

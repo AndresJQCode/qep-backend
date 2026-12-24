@@ -187,11 +187,17 @@ internal sealed class FakeProjectCharges : IInvoicingProjectCharges
     public Task EnsureAccessAsync(InvoicingProjectChargeKey key, CancellationToken cancellationToken) =>
         Denied is { } denied ? Task.FromException(denied) : Task.CompletedTask;
 
+    /// <summary>Lo que falla al leer la foto del cobro (el proyecto, sus líneas o el cliente), o <c>null</c>.</summary>
+    public Exception? GetFails { get; set; }
+
     public Task<InvoicingProjectCharge> GetAsync(InvoicingProjectChargeKey key, CancellationToken cancellationToken)
     {
         Reads++;
-        return Task.FromResult(Charge);
+        return GetFails is { } failure ? Task.FromException<InvoicingProjectCharge>(failure) : Task.FromResult(Charge);
     }
+
+    public Task<bool> IsConfirmedAsync(InvoicingProjectChargeKey key, CancellationToken cancellationToken) =>
+        Task.FromResult(Charge.IsConfirmed);
 
     public Exception? VersionFails { get; set; }
 

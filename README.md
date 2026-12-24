@@ -1222,6 +1222,8 @@ máscara de permisos del módulo apagado ya los descarta antes, y las rutas púb
   si no, `422 store.settings.advisor_not_found` (reenviar el mismo valor no lo revalida, para no bloquear los demás ajustes si esa
   persona dejó el tenant). No se exige un permiso concreto al asesor: el pedido lo crea el sistema. No bloquea la
   publicación.
+- **Ajustes, precio del envío:** `currencies[i].shippingPrice` no pasa de 999999999999.99; por encima, `422
+  store.settings.shipping_price_invalid` en `currencies[i].shippingPrice`.
 - **Ajustes, mostrar precios:** `PUT /settings` acepta `showPrices` (opcional; ausente o `null` conserva el valor guardado, a propósito,
   para no apagar precios con un frontend viejo); `GET /settings` y `GET /api/v1/public/stores/{host}` lo devuelven siempre. Es sólo
   visual: el pedido se precia con `pricingMode` y los demás endpoints públicos siguen devolviendo montos. Un cambio puede tardar hasta la
@@ -2628,6 +2630,10 @@ validation.failed` con `errors["EnabledModes[i]"]` (sin `enabledModes` también,
   de su producto, así que un documento puede quedar con dos porcentajes. Cambiar la cantidad de una línea
   existente recalcula su precio y descuento pero conserva su tasa. Sólo reprecia todo, tasa incluida, pasar a
   una empresa de otra moneda; y un envío con modo o valor nuevo toma la tasa vigente del envío.
+- **Un documento que no cabe en sus columnas** (tarjeta 753). Ningún importe de una cotización o un pedido (subtotal, descuento, IVA,
+  total, retención ni neto) pasa de 999999999999.99: guardar y previsualizar responden `422 quotation.quotation.total_too_large` u
+  `422 order.order.total_too_large`, sin mapa `errors`; lo mismo un precio unitario mayor. Una cantidad mayor que 99999999.99, un
+  comprobante de pago mayor que 999999999999.99 o el precio de una línea mayorista sobre ese tope son `422 validation.failed` con su campo.
 - Los totales suman el envío en campos propios y el mínimo de compra **no** lo cuenta. El PDF imprime la
   transportadora, el envío y su IVA; los resúmenes de Reporting lo explican dentro del total.
 - **Contraentrega.** Es un medio de pago del documento, no un dato del envío (spec 2026-12-05, fases 1 y 2): el cuerpo de
@@ -6943,8 +6949,10 @@ lista entera; `422 invoicing.invoice.no_company`, `.no_connection`, `.currency_u
 
 - **Una factura resuelta con `exists` no se puede anular desde QEP:** no tiene id del proveedor, así que no hay cómo comprobar allá
   que está anulada y `/annulment` responde `annulment_unverifiable`. El cobro queda `Invoiced`.
-- **Anular el cobro, o escribirle la factura a mano, puede tardar:** hacen fila detrás del candado del cobro, que emitir, sellar y
-  comprobar la anulación sostienen mientras llaman a Siigo.
+- **Anular el cobro, escribirle la factura a mano o marcar su pago puede tardar:** hacen fila detrás del candado del cobro, que emitir,
+  sellar y comprobar la anulación sostienen mientras llaman a Siigo.
+- **Pagar un cobro cuya factura electrónica ya está anulada** (y todavía no se ha soltado) responde `422 projects.charge.not_invoiced`
+  (`PUT …/charges/{chargeId}/payment`). Con Facturación electrónica apagada no se mira.
 - **Al desplegar:** mientras convivan pods de la versión anterior, uno de ellos anula el cobro o le escribe la factura a mano sin tomar
   el candado y sin ver una emisión en curso. No emitas facturas de cobros hasta que el despliegue termine.
 
@@ -8128,7 +8136,7 @@ de pedidos no cambian.
 | -------------------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------- |
 | `PUT /projects/{id}/charges/{chargeId}/invoice`    | `projects.billing.manage` | Escribe o corrige la factura, `{ "number", "issuedOn" }` con `If-Match` (`200` con el cobro)  |
 | `DELETE /projects/{id}/charges/{chargeId}/invoice` | `projects.billing.manage` | Quita la factura, `{ "reason" }` en el cuerpo y `If-Match` (`200`)                            |
-| `PUT /projects/{id}/charges/{chargeId}/payment`    | `projects.billing.manage` | Marca o corrige el pago, `{ "paidOn", "note" }` con `If-Match` (`200`)                        |
+| `PUT /projects/{id}/charges/{chargeId}/payment`    | `projects.billing.manage` | Marca o corrige el pago, `{ "paidOn", "note" }` con `If-Match` (`200`); toma el candado del cobro |
 | `DELETE /projects/{id}/charges/{chargeId}/payment` | `projects.billing.manage` | Quita el pago, sin cuerpo y con `If-Match` (`200`)                                            |
 
 El `If-Match` lleva la `version` **del cobro** (la de su cuerpo, no la del tablero). Las cuatro responden `200` con el cobro entero, también las de
@@ -8140,7 +8148,7 @@ Errores: `403 authorization.denied` (nunca 404 para otro tenant) y `403 tenancy.
 más de 40 caracteres, recortado), `errors.issuedOn` (falta), `errors.reason` (obligatorio, hasta 500), `errors.paidOn` (falta, o **posterior a hoy en
 la zona de la empresa**: se compara con `ITenantClock`, nunca con la fecha de la máquina) o `errors.note` (hasta 500); y `422`
 `projects.charge.not_confirmed` (facturar uno en borrador o anulado), `projects.charge.not_invoiced` (pagar, o quitar la factura, de uno sin factura,
-también el del anticipo), `projects.charge.paid` (tocar la factura de un cobro pagado: primero se quita el pago),
+también el del anticipo; pagar uno cuya factura electrónica ya está anulada también lo es), `projects.charge.paid` (tocar la factura de un cobro pagado: primero se quita el pago),
 `projects.charge.invoice_electronic` (corregir o quitar a mano una factura de la factura electrónica de QEP) y
 `projects.charge.advance_applied` (quitar el pago de un anticipo que un cobro vigente ya [descontó](#descuento-del-anticipo-tarjeta-655)). Con una
 [factura electrónica](#factura-electrónica-de-un-cobro-tarjeta-677) viva (también una sin confirmar) el cobro no ofrece `Void` ni `Invoice`, ni

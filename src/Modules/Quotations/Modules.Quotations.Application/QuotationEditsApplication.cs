@@ -219,7 +219,7 @@ internal static class QuotationEditsApplication
         // Una sola pasada al final: el descuento por escala depende de la cotización entera, así
         // que resolverlo en medio del diff lo calcularía contra un estado a medio aplicar. Y el
         // mínimo de compra se mide sobre el total resultante.
-        await QuotationPricingRecalculation.ApplyAsync(
+        await QuotationPricingRecalculation.RecalculateAsync(
             pricingLookup, settingsStore, priceRounding, tenantId, quotation, now, cancellationToken);
 
         var percentageChanges = ApplyPercentages(quotation, edits, reResolution.Triggered, updatedBy, now);
@@ -227,6 +227,10 @@ internal static class QuotationEditsApplication
         // Spec retenciones por UVT §5.4: al final, sobre las filas que dejaron los selectores y la re-resolución, con la
         // fecha del documento. Recalcula por su cuenta y no deja historial: el guardado y la vista previa ven lo mismo.
         await TaxUnitRefresh.RefreshAsync(quotation, withholdings.Lookup, withholdings.DocumentDate, cancellationToken);
+
+        // Con las retenciones ya puestas (tarjeta 753): un porcentaje editado en este mismo cuerpo puede hacer que no quepa, o
+        // que quepa lo que con el porcentaje guardado no cabía.
+        quotation.EnsureAmountsFit();
 
         return new QuotationEditsOutcome(before, after, itemEdits)
         {

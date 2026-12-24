@@ -590,9 +590,12 @@ public abstract class OrderEditsValidator<TEdits> : AbstractValidator<TEdits>
         RuleForEach(edits => edits.Items).ChildRules(item =>
         {
             item.RuleFor(line => line.VariantId).NotEmpty();
-            item.RuleFor(line => line.Quantity).GreaterThan(0m);
+            item.RuleFor(line => line.Quantity).IsLineQuantity();
             // D-4: IVA incluido y nunca negativo; que el pedido sea mayorista lo decide el dominio con su código.
-            item.RuleFor(line => line.UnitPrice).GreaterThanOrEqualTo(0m).When(line => line.UnitPrice is not null);
+            item.RuleFor(line => line.UnitPrice)
+                .GreaterThanOrEqualTo(0m)
+                .LessThanOrEqualTo(DocumentAmountLimits.MaxAmount)
+                .When(line => line.UnitPrice is not null);
         });
         RuleFor(edits => edits.Items)
             .Must(items => !HasDuplicates(items.Select(line => line.VariantId)))
@@ -604,7 +607,7 @@ public abstract class OrderEditsValidator<TEdits> : AbstractValidator<TEdits>
         RuleForEach(edits => edits.Gifts).ChildRules(gift =>
         {
             gift.RuleFor(line => line.VariantId).NotEmpty();
-            gift.RuleFor(line => line.Quantity).GreaterThan(0m);
+            gift.RuleFor(line => line.Quantity).IsLineQuantity();
         }).When(edits => edits.Gifts is not null);
         RuleFor(edits => edits.Gifts)
             .Must(gifts => !HasDuplicates(gifts!.Select(line => line.VariantId)))
@@ -613,7 +616,7 @@ public abstract class OrderEditsValidator<TEdits> : AbstractValidator<TEdits>
 
         RuleForEach(edits => edits.Proofs.Add).ChildRules(addition =>
         {
-            addition.RuleFor(value => value.Amount).GreaterThan(0m);
+            addition.RuleFor(value => value.Amount).IsPaymentProofAmount();
             if (requireFileIds)
             {
                 addition.RuleFor(value => value.FileId).NotNull().NotEqual(Guid.Empty);

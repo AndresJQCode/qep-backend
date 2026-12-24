@@ -120,7 +120,7 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   (`AnElectronicInvoiceIsNotTouchedByHand`). La marca la escribe `MarkInvoicedElectronically` al emitir (tarjeta 677). «Hoy» para rechazar una fecha de pago futura es el de la empresa
   (`ITenantClock`, pasado al agregado como `today`), nunca `DateTime.UtcNow`: a las 22:00 en Bogotá ya es mañana en UTC.
 - **Una factura electrónica viva frena anular el cobro, escribirle la factura a mano y anular su prefactura aceptada** (tarjetas 677 y 740): `ProjectInvoiceGate.LiveElectronicInvoices`,
-  que lee `IProjectChargeElectronicInvoices` (con el módulo apagado, vacío). `void`, `PUT …/invoice` y `…/pre-invoice/void` toman **antes** el candado del cobro
+  que lee `IProjectChargeElectronicInvoices` (con el módulo apagado, vacío). `void`, `PUT …/invoice`, `…/pre-invoice/void` y `PUT …/payment` toman **antes** el candado del cobro
   (`LockChargeInvoicingAsync`) y deciden dentro de la transacción; sin él, anular y emitir a la vez dejan las dos cosas. Marcar el cobro con la
   factura ya emitida no mira el gate: la factura existe afuera. La prefactura vigente sin aceptar sí se anula: no respalda la factura (`CanVoidPreInvoice`).
 - **`DELETE …/invoice` lleva cuerpo (el motivo) y el parámetro lleva `[FromBody]` explícito.** Las minimal APIs no infieren el cuerpo de un

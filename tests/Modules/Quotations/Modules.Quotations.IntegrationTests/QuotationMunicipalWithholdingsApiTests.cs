@@ -632,6 +632,66 @@ public sealed class QuotationMunicipalWithholdingsApiTests(SharedQuotationsHost 
 
     // ---- Fixture ----
 
+    // Tarjeta 753: los topes se miran con los porcentajes del mismo cuerpo ya puestos. Subtotal 950.000.000.000 exento, Retefuente
+    // del cliente 11 % y ReteICA editada al 100 %: la retención (1.054.500.000.000) no cabe, en la vista previa y al guardar.
+    [Fact]
+    public async Task AnEditedPercentageWhoseRetentionDoesNotFitIs422InThePreviewAndTheSave()
+    {
+        var fx = await SetUpAsync();
+        var (created, productId) = await ExemptQuotationWithRetefuenteAsync(fx);
+        var body = Body(created) with
+        {
+            Items = [new QuotationEditItemRequest(productId, 9_500_000m)],
+            WithholdingPercentages = [new("ReteICA", 100m)],
+        };
+
+        var previewed = await PostPreviewAsync(fx, created, body);
+        var saved = await PutAsync(fx, created, body);
+
+        Assert.Equal("quotation.quotation.total_too_large", await CodeAsync(previewed));
+        Assert.Equal("quotation.quotation.total_too_large", await CodeAsync(saved));
+        var stored = await GetAsync(fx, created.Id);
+        Assert.Equal((created.Version, 100_000m), (stored.Version, stored.Total));
+    }
+
+    // Y al revés: con la ReteICA guardada al 100 %, el mismo cuerpo sube el total y vuelve al porcentaje del catálogo. El
+    // resultado cabe (retención 104.500.000.000 + 9.177.000.000) y se guarda.
+    [Fact]
+    public async Task ALoweredPercentageWithAHigherTotalIsSaved()
+    {
+        var fx = await SetUpAsync();
+        var (created, productId) = await ExemptQuotationWithRetefuenteAsync(fx);
+        var high = await ReadAsync(await PutAsync(
+            fx, created, Body(created) with { WithholdingPercentages = [new("ReteICA", 100m)] }));
+        var body = Body(high) with
+        {
+            Items = [new QuotationEditItemRequest(productId, 9_500_000m)],
+            WithholdingPercentages = [new("ReteICA", null)],
+        };
+
+        var previewed = await ReadAsync(await PostPreviewAsync(fx, high, body));
+        var saved = await ReadAsync(await PutAsync(fx, high, body));
+
+        var expected = (950_000_000_000m, 113_677_000_000m, 836_323_000_000m);
+        Assert.Equal(expected, (previewed.Total, previewed.RetentionAmount, previewed.NetTotal));
+        Assert.Equal(expected, (saved.Total, saved.RetentionAmount, saved.NetTotal));
+    }
+
+    // Una unidad de 100.000 exenta, con la Retefuente del cliente al 11 % y la ReteICA de la empresa (es agente en Bogotá).
+    private static async Task<(QuotationResponse Quotation, Guid ProductId)> ExemptQuotationWithRetefuenteAsync(Fixture fx)
+    {
+        var productId = await CreateProductWithScalesAsync(fx.Client, fx.TenantId, baseCop: 100_000m, scales: NoDiscountScales());
+        var retefuente = await InsertWithholdingRateAsync(fx.Factory, fx.TenantId, "Retefuente 11 %", "Retefuente", 11m);
+        var clientId = await CreateActiveCustomerAsync(fx.Client, fx.TenantId, withholdingTaxRateIds: [retefuente]);
+        await SetWithholdingAgentAsync(fx.Factory, fx.TenantId, clientId, fx.Bogota.CityId);
+        var created = await ReadAsync(
+            await PostCreateAsync(
+                fx, CreateBody(fx, clientId) with { Items = [new QuotationEditItemRequest(productId, 1m)] }),
+            HttpStatusCode.Created);
+        Assert.Equal((100_000m, 11_966m), (created.Total, created.RetentionAmount));
+        return (created, productId);
+    }
+
     private sealed record Fixture(
         QepApiFactory Factory,
         HttpClient Client,

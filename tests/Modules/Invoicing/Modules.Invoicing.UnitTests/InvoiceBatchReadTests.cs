@@ -311,6 +311,10 @@ public sealed class InvoiceBatchReadTests
             Guid tenantId, IReadOnlyCollection<Guid> chargeIds, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
+        Task<IReadOnlyList<string>> IInvoiceRepository.ListAnnulledProjectChargeNumbersAsync(
+            Guid tenantId, Guid chargeId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         Task<IReadOnlyList<Invoice>> IInvoiceRepository.ListByProjectChargeAsync(
             Guid tenantId, Guid projectChargeId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();

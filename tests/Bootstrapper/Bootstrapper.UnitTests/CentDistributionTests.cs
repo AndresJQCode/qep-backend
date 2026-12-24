@@ -35,6 +35,13 @@ public sealed class CentDistributionTests
         Assert.Equal(0m, parts[2]);
     }
 
+    // Tarifas y horas en su máximo (tarjeta 753): centavos por peso pasaba de lo que cabe en un decimal.
+    [Fact]
+    public void EnormousWeightsDoNotOverflow() =>
+        Assert.Equal(
+            [675_000_000_000m, 225_000_000_000m],
+            CentDistribution.Distribute(900_000_000_000m, [30_000_000_000_000_000m, 10_000_000_000_000_000m]));
+
     [Fact]
     public void AnEmptyListDistributesNothing()
     {

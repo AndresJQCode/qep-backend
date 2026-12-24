@@ -58,7 +58,7 @@ internal sealed class OrderPaymentProofUpdateRequestValidator
     public OrderPaymentProofUpdateRequestValidator()
     {
         RuleFor(request => request.ProofId).NotEmpty();
-        RuleFor(request => request.Amount).GreaterThan(0);
+        RuleFor(request => request.Amount).IsPaymentProofAmount();
         RuleFor(request => request.NewFileId)
             .NotEqual(Guid.Empty)
             .When(request => request.NewFileId is not null);

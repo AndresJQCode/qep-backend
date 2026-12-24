@@ -245,6 +245,13 @@ internal sealed class FakeInvoiceRepository : IInvoiceRepository
             [.. Rows.Where(row => row.TenantId == tenantId && row.ConnectionId == connectionId && row.IsOpen)
                 .OrderBy(row => row.CreatedAt).ThenBy(row => row.Id)]);
 
+    public Task<IReadOnlyList<string>> ListAnnulledProjectChargeNumbersAsync(
+        Guid tenantId, Guid chargeId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<string>>(
+            [.. Rows.Where(row => row.TenantId == tenantId && row.ProjectChargeId == chargeId
+                    && row.Status == InvoiceStatus.Annulled && row.Number != null)
+                .Select(row => row.Number!)]);
+
     public Task<IReadOnlyList<Guid>> ListLiveProjectChargeIdsAsync(
         Guid tenantId, IReadOnlyCollection<Guid> chargeIds, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<Guid>>(

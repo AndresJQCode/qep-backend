@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -31,6 +32,8 @@ public sealed class ProjectChargeElectronicInvoiceApiTests
         public string Invoice(string tail = "") => $"{Project}/charges/{Seed.ChargeId}/electronic-invoice{tail}";
 
         public string Manual => $"{Project}/charges/{Seed.ChargeId}/invoice";
+
+        public string Payment => $"{Project}/charges/{Seed.ChargeId}/payment";
 
         public string PreInvoice(string tail = "") => $"{Project}/charges/{Seed.ChargeId}/pre-invoice{tail}";
 
@@ -429,6 +432,77 @@ public sealed class ProjectChargeElectronicInvoiceApiTests
 
         Assert.True(status == HttpStatusCode.OK, $"{(int)status}: {body}");
         Assert.Equal("Voided||", await charged.SourceAsync());
+    }
+
+    private static object PaidYesterday() =>
+        new { paidOn = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) };
+
+    // Tarjeta 753: la anulación se detiene con el candado del cobro tomado (consultando la factura en Siigo) y el pago tiene que hacer
+    // fila; cuando corre ya ve la factura anulada y el cobro no queda pagado.
+    [Fact]
+    public async Task PayingDuringAnAnnulmentWaitsAndIsRejected()
+    {
+        using var consulting = new ManualResetEventSlim(false);
+        using var answer = new ManualResetEventSlim(false);
+        await using var charged = await ArrangeAsync();
+        await charged.IssueAsync();
+        charged.Siigo.OnRequest($"{InvoicesPath}/{InvoicingWorld.SiigoInvoiceId}", _ =>
+        {
+            consulting.Set();
+            answer.Wait(LockWindow);
+            return FakeSiigoApi.Respond(
+                HttpStatusCode.OK,
+                $$$"""{"id":"{{{InvoicingWorld.SiigoInvoiceId}}}","annulled":true,"stamp":{"status":"Draft"}}""");
+        });
+        var version = await charged.VersionAsync();
+
+        var annulment = Task.Run(() => charged.SendAsync(HttpMethod.Post, charged.Invoice("/annulment")), Ct);
+        Assert.True(await Task.Run(() => consulting.Wait(LockWindow, Ct), Ct), "The annulment never reached Siigo.");
+        var payment = charged.SendAsync(HttpMethod.Put, charged.Payment, PaidYesterday(), version);
+        var key = ProjectChargeInvoiceLock.KeyFor(charged.World.TenantId, charged.Seed.ChargeId);
+        var waited = Stopwatch.StartNew();
+        while (await charged.World.UngrantedAdvisoryLocksAsync(key) == 0)
+        {
+            Assert.False(payment.IsCompleted, "The payment did not wait for the annulment.");
+            Assert.True(waited.Elapsed < LockWindow, "The payment never queued behind the annulment.");
+            await Task.Delay(50, Ct);
+        }
+
+        answer.Set();
+        var (status, problem) = await payment.WaitAsync(LockWindow, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, (await annulment).Status);
+        // Según quién llegue primero tras el candado, el cobro aún lleva la anulada (422) o ya se soltó y cambió de versión (412).
+        Assert.True(
+            (status == HttpStatusCode.UnprocessableEntity && CodeOf(problem) == "projects.charge.not_invoiced")
+            || status == HttpStatusCode.PreconditionFailed,
+            $"{(int)status}: {problem}");
+        Assert.Equal("Confirmed||", await charged.SourceAsync());
+    }
+
+    // Con Facturación electrónica apagada nadie podría terminar de soltarlo: la anulada no frena el pago.
+    [Fact]
+    public async Task WithTheModuleOffAnAnnulledInvoiceDoesNotStopThePayment()
+    {
+        await using var charged = await ArrangeAsync();
+        await charged.IssueAsync();
+        await InvoicingApiHarness.ExecuteAsync(
+            charged.World.ConnectionString,
+            "UPDATE invoicing.invoices SET status = 'Annulled' WHERE tenant_id = @tenant",
+            ("tenant", charged.World.TenantId));
+        await InvoicingApiHarness.ExecuteAsync(
+            charged.World.ConnectionString,
+            """
+            UPDATE tenancy.tenant_modules SET status = 'inactive', status_changed_at = now()
+            WHERE tenant_id = @tenant AND module_key IN ('invoicing', 'siigo')
+            """,
+            ("tenant", charged.World.TenantId));
+
+        var (status, body) = await charged.SendAsync(
+            HttpMethod.Put, charged.Payment, PaidYesterday(), await charged.VersionAsync());
+
+        Assert.True(status == HttpStatusCode.OK, $"{(int)status}: {body}");
+        Assert.Equal("Paid|Electronic|FV-1-123", await charged.SourceAsync());
     }
 
     [Fact]

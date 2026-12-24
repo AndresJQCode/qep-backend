@@ -54,12 +54,13 @@ public sealed class ProjectChargeElectronicInvoicingTests
 
     private ProjectCharge Stored => _charges.Stored.Single();
 
-    public static TheoryData<string> EveryOperation => ["access", "version", "marked", "releasable", "mark", "release"];
+    public static TheoryData<string> EveryOperation => ["access", "version", "marked", "releasable", "mark", "release", "confirmed"];
 
     private static Task RunAsync(ProjectChargeElectronicInvoicing service, string operation, ProjectChargeKey key) => operation switch
     {
         "access" => service.EnsureAccessAsync(key, CancellationToken.None),
         "version" => service.GetVersionAsync(key, CancellationToken.None),
+        "confirmed" => service.IsConfirmedAsync(key, CancellationToken.None),
         "marked" => service.IsMarkedAsync(key, Number, CancellationToken.None),
         "releasable" => service.EnsureCanReleaseInvoiceAsync(key, Number, CancellationToken.None),
         "mark" => service.MarkInvoicedAsync(key, Number, Now, CancellationToken.None),
@@ -101,6 +102,21 @@ public sealed class ProjectChargeElectronicInvoicingTests
         Assert.True(await Service().IsMarkedAsync(Key, Number, CancellationToken.None));
         Assert.False(await Service().IsMarkedAsync(Key, "FV-1-999", CancellationToken.None));
         Assert.Equal(2, await Service().GetVersionAsync(Key, CancellationToken.None));
+    }
+
+    // Reenviar una factura sólo pregunta esto (tarjeta 753): confirmado sí; facturado o anulado, no.
+    [Fact]
+    public async Task OnlyAConfirmedChargeIsConfirmed()
+    {
+        Assert.True(await Service().IsConfirmedAsync(Key, CancellationToken.None));
+
+        await MarkAsync();
+        Assert.False(await Service().IsConfirmedAsync(Key, CancellationToken.None));
+
+        await Service().ReleaseInvoiceAsync(Key, Number, CancellationToken.None);
+        Stored.Void(
+            "Se marcó por error", new ProjectInvoiceGate(false, false, new HashSet<Guid>(), new HashSet<Guid>()), Now);
+        Assert.False(await Service().IsConfirmedAsync(Key, CancellationToken.None));
     }
 
     [Fact]

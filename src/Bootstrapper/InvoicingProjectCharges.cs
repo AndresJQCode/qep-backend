@@ -18,6 +18,9 @@ internal sealed class InvoicingProjectCharges(ProjectChargeInvoiceSource source,
     public Task<long> GetVersionAsync(InvoicingProjectChargeKey key, CancellationToken cancellationToken) =>
         charges.GetVersionAsync(KeyOf(key), cancellationToken);
 
+    public Task<bool> IsConfirmedAsync(InvoicingProjectChargeKey key, CancellationToken cancellationToken) =>
+        charges.IsConfirmedAsync(KeyOf(key), cancellationToken);
+
     public Task<bool> IsMarkedInvoicedAsync(InvoicingProjectChargeKey key, string number, CancellationToken cancellationToken) =>
         charges.IsMarkedAsync(KeyOf(key), number, cancellationToken);
 

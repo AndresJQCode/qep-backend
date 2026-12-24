@@ -86,12 +86,7 @@ public sealed class OrderPaymentProof
                 "The payment proof file is required.");
         }
 
-        if (amount <= 0)
-        {
-            throw new QuotationsDomainException(
-                "order.payment_proof.amount_invalid",
-                "The payment proof amount must be greater than zero.");
-        }
+        EnsureValidAmount(amount);
 
         return new OrderPaymentProof(
             id, orderId, fileId, publicStorageKey, amount, uploadedBy, uploadedAt, paidOn);
@@ -103,14 +98,19 @@ public sealed class OrderPaymentProof
     /// se tocan: es una corrección puntual del importe, no otro comprobante.</summary>
     internal void UpdateAmount(decimal amount)
     {
-        if (amount <= 0)
+        EnsureValidAmount(amount);
+
+        Amount = amount;
+    }
+
+    private static void EnsureValidAmount(decimal amount)
+    {
+        if (amount <= 0 || amount > DocumentAmountLimits.MaxAmount)
         {
             throw new QuotationsDomainException(
                 "order.payment_proof.amount_invalid",
-                "The payment proof amount must be greater than zero.");
+                "The payment proof amount must be greater than zero and at most 999,999,999,999.99.");
         }
-
-        Amount = amount;
     }
 
     /// <summary>Corrige la fecha del soporte de un comprobante ya cargado (a pedido, 2026-10-08):

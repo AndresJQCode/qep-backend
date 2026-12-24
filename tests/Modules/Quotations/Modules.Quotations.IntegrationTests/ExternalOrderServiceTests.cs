@@ -1028,6 +1028,33 @@ public sealed class ExternalOrderServiceTests(SharedQuotationsHost sharedHost) :
         Assert.Null(await FindEditStateAsync(factory, Guid.CreateVersion7(), order.OrderId));
     }
 
+    // Tarjeta 753: la integración no pasa por el recálculo, así que lo frena la unidad de trabajo, con el código del pedido
+    // y no con el 22003 de Postgres.
+    [Fact]
+    public async Task AnExternalOrderThatDoesNotFitIsRejectedByTheOrder()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var setup = await ArrangeAsync(factory);
+        using var _ = setup.Client;
+        ExternalOrderLine[] tooLarge = [new(setup.ProductId, setup.ProductId, 99_999_999m, 100_000m, 0m, 19)];
+
+        var onCreate = await Assert.ThrowsAsync<QuotationsDomainException>(
+            () => CreateAsync(factory, Draft(setup, "#9753") with { Lines = tooLarge }));
+
+        Assert.Equal("order.order.total_too_large", onCreate.Code);
+        Assert.Equal(0, await CountShopifyOrdersAsync(setup));
+        var created = await CreateAsync(factory, Draft(setup, "#9754"));
+        var before = await FindEditStateAsync(factory, setup.TenantId, created.OrderId);
+
+        var onEdit = await Assert.ThrowsAsync<QuotationsDomainException>(() => ApplyEditAsync(
+            factory, EditDraft(setup, created.OrderId, before!.Version) with { Lines = tooLarge }));
+
+        Assert.Equal("order.order.total_too_large", onEdit.Code);
+        var after = await FindEditStateAsync(factory, setup.TenantId, created.OrderId);
+        Assert.Equal(before!.Version, after!.Version);
+        Assert.Equal(before.Lines, after.Lines);
+    }
+
     private static ExternalOrderEditDraft EditDraft(ExternalSetup setup, Guid orderId, long expectedVersion) =>
         new(setup.TenantId, orderId, expectedVersion, OrderSource.Shopify, null, null, null, false, null, RawAddressPrefix,
             DateTimeOffset.UtcNow);

@@ -82,6 +82,48 @@ public sealed class QuotationPricingRecalculationTests
     private static decimal DiscountOf(Quotation quotation, QuotationItemId itemId) =>
         quotation.Items.Single(item => item.Id == itemId).DiscountPercentage;
 
+    // Tarjeta 753: la cotización detal sale antes de leer el catálogo, y aun así se comprueba.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ATotalThatDoesNotFitStopsTheRecalculation(bool isRetail)
+    {
+        var productId = Guid.CreateVersion7();
+        var quotation = NewQuotation();
+        quotation.SetIsRetail(isRetail, AdvisorId, Now);
+        AddItem(quotation, productId, 99_999_999m, 100_000m);
+
+        var error = await Assert.ThrowsAsync<QuotationsDomainException>(() => Recalculate(
+            quotation, Product(productId, 100_000m, null, FlatTier())));
+
+        Assert.Equal("quotation.quotation.total_too_large", error.Code);
+    }
+
+    // Sin descuento son 1.100.000.000.000 y no cabe; con el 10 % de la escala, 990.000.000.000.
+    [Fact]
+    public async Task TheLimitIsMeasuredAfterTheDiscounts()
+    {
+        var productId = Guid.CreateVersion7();
+        var quotation = NewQuotation();
+        AddItem(quotation, productId, 10_000_000m, 110_000m);
+        QuotationPriceScaleRef[] tenPercent =
+            [new(1, 100_000_000, 10m, QuotationPriceScaleRestriction.Multiple, 1, [], false)];
+
+        await Recalculate(quotation, Product(productId, 110_000m, null, tenPercent));
+
+        Assert.Equal(990_000_000_000m, quotation.Total);
+    }
+
+    private static Task Recalculate(Quotation quotation, QuotationVariantPricingRef product) =>
+        QuotationPricingRecalculation.ApplyAsync(
+            new StubPricingLookup(product),
+            new FixedQuotationSettingsStore(),
+            new FixedTenantPriceRounding(),
+            TenantId,
+            quotation,
+            Now,
+            TestContext.Current.CancellationToken);
+
     // El caso que motivó todo: dos productos con 3 unidades cada uno, ninguno llega al tramo 6-48
     // solo, y juntos sí. Y con 6 unidades la compuerta pasa por la rama de cantidad, así que el
     // descuento sobrevive.

@@ -20,6 +20,22 @@ internal static class OrderPricingRecalculation
         DateTimeOffset occurredAt,
         CancellationToken cancellationToken)
     {
+        await RecalculateAsync(lookup, settingsStore, priceRounding, tenantId, order, occurredAt, cancellationToken);
+
+        // Con el resultado ya completo y para todas las salidas del recálculo (tarjeta 753): es lo que comparten el
+        // guardado y su vista previa.
+        order.EnsureAmountsFit();
+    }
+
+    private static async Task RecalculateAsync(
+        IQuotationProductPricingLookup lookup,
+        IQuotationSettingsStore settingsStore,
+        ITenantPriceRounding priceRounding,
+        Guid tenantId,
+        Order order,
+        DateTimeOffset occurredAt,
+        CancellationToken cancellationToken)
+    {
         // Antes que la regla de redondeo (spec 2026-11-26 §5, P4): un pedido de proyecto no cambia de precio, tampoco si el
         // tenant cambió la regla después de convertirlo.
         if (order.Kind == QuotationKind.Project)

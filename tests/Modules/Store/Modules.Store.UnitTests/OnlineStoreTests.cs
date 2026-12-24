@@ -536,6 +536,10 @@ public sealed class OnlineStoreTests
     [InlineData("COP", 0, true)]
     [InlineData("COP", 12000, true)]
     [InlineData("EUR", 5.5, true)]
+    // La columna es numeric(14,2) (tarjeta 753): el mayor valor que cabe y el primero que no.
+    [InlineData("COP", 999999999999, true)]
+    [InlineData("COP", 1000000000000, false)]
+    [InlineData("EUR", 999999999999.99, true)]
     public void AShippingPriceIsValidatedLikeTheOrderFreight(string currency, decimal price, bool valid)
     {
         var error = Record.Exception(() => OnlineStore.ValidateShippingPrices([Priced(currency, price)]));
