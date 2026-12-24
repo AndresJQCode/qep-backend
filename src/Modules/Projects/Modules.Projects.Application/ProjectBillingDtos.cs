@@ -24,7 +24,8 @@ namespace Modules.Projects.Application;
 /// choque con mover historias. <c>Advance</c> es el anticipo por descontar (tarjeta 655), <c>null</c> si no hay. <c>PreInvoiceEnabled</c> (tarjeta
 /// 658) es la opción guardada: <c>PUT …/billing/settings</c> responde este cuerpo y sin él la pantalla no puede mostrar lo guardado.
 /// <c>AllowedActions</c> suma <c>EditBillingSettings</c> también en precio fijo (la opción se activa ahí) y <c>ChooseBillingAccount</c> con
-/// cotización que trae empresa y no cuenta.
+/// cotización que trae empresa y no cuenta. <c>PurchaseOrderRequired</c> (tarjeta 664) es la otra opción guardada, por lo mismo que
+/// <c>PreInvoiceEnabled</c>: <c>PUT …/billing/settings</c> responde este cuerpo y sin él la pantalla no puede mostrar lo guardado.
 /// </summary>
 public sealed record ProjectBillingDto(
     string BillingMode,
@@ -176,9 +177,9 @@ public sealed record ProjectBillingSupportDto : ProjectBillingAmountsDto
 /// <c>Voided</c>) viajan por nombre: el diccionario lo tiene el frontend. <c>Total</c> es <c>Base + TaxAmount</c>, calculado acá para que la
 /// pantalla no sume; la moneda no viaja porque ya está en la raíz de <see cref="ProjectBillingDto"/>. Los montos son los congelados al
 /// aprobar la cotización. <c>MilestoneId</c> es <c>null</c> en el soporte. Cada <c>null</c> significa «no aplica todavía»: <c>Invoice</c> es
-/// <c>null</c> hasta que el cobro se factura y <c>Payment</c> hasta que se paga (tarjeta 635), y <c>PeriodFrom</c> y <c>PeriodTo</c> salen
-/// siempre <c>null</c>, porque sus columnas llegan con la rebanada de los cobros por horas y se declaran ya para que la pantalla no cambie de
-/// forma después. <c>Invoice</c> no dice de dónde salió la factura (a mano o electrónica): la pantalla decide con <c>AllowedActions</c>, que ya
+/// <c>null</c> hasta que el cobro se factura y <c>Payment</c> hasta que se paga (tarjeta 635), y <c>PeriodFrom</c> y <c>PeriodTo</c> son
+/// <c>null</c> sólo en un hito, en el soporte y en un cobro fuera del alcance (<c>OutOfScope</c> no tiene corte: cobra todo lo pendiente); un
+/// cobro por lo ejecutado los trae. <c>Invoice</c> no dice de dónde salió la factura (a mano o electrónica): la pantalla decide con <c>AllowedActions</c>, que ya
 /// separa corregir (<c>EditInvoice</c>, <c>EditPayment</c>) de marcar (<c>Invoice</c>, <c>MarkPaid</c>), y así no conoce el enum del servidor.
 /// <c>VoidReason</c> y <c>VoidedAt</c> sólo existen en un cobro anulado, que sigue en la lista como historial. <c>CreatedByName</c> es quien
 /// marcó, o <c>null</c> si no tenía membresía activa; quién anuló, facturó o registró el pago queda en la auditoría. <c>AllowedActions</c>
@@ -191,6 +192,8 @@ public sealed record ProjectBillingSupportDto : ProjectBillingAmountsDto
 /// <para><c>PreInvoice</c> (tarjeta 658) es la prefactura más reciente, también si ya es final, y <c>null</c> si nunca tuvo. Con la opción activa,
 /// un cobro <c>Confirmed</c> ofrece <c>GeneratePreInvoice</c>, o <c>RespondPreInvoice</c> y <c>VoidPreInvoice</c> con una vigente, entre
 /// <c>Void</c> e <c>Invoice</c>; <c>Invoice</c> sólo sale con la aceptada.</para>
+/// <para><c>Note</c> (tarjeta 668) es la nota para el cliente que se escribe en el borrador y queda congelada al confirmar; <c>null</c> si no
+/// hay. Viaja para que el formulario muestre lo guardado: sin ella, guardar las líneas la borraría a ciegas o no habría cómo editarla.</para>
 /// </summary>
 public sealed record ProjectChargeDto(
     Guid Id,
@@ -313,7 +316,9 @@ public sealed record ProjectChargePaymentDto(DateOnly PaidOn, string? Note);
 /// <summary>
 /// Los totales, antes de IVA. <c>Agreed</c> es la suma de la base de los hitos y del soporte, y es <c>null</c> en <c>Executed</c> (no hay nada
 /// acordado de antemano). Las bases ya vienen con el anticipo descontado (tarjeta 655), así que no se cuenta dos veces. <c>Charged</c> suma la base de los cobros <c>Confirmed</c>, <c>Invoiced</c> y <c>Paid</c>, y <c>Paid</c> la de los
-/// <c>Paid</c>: un cobro anulado no cuenta en ninguno. <c>Pending</c> es la suma de la base de los hitos y del soporte que nadie ha tocado
+/// <c>Paid</c>: un cobro anulado no cuenta en ninguno. El cobro fuera del alcance (<c>OutOfScope</c>, tarjeta 668) entra en <c>Charged</c> y en
+/// <c>Paid</c> como cualquier otro, pero no en <c>Agreed</c>, que sigue siendo sólo lo del plan: por eso <c>Charged</c> puede superar a
+/// <c>Agreed</c> y la pantalla no debe tratarlo como un tope. <c>Pending</c> es la suma de la base de los hitos y del soporte que nadie ha tocado
 /// (<c>ChargeId</c> en <c>null</c>): lo anulado no vuelve a esa suma, y al marcarlo de nuevo pasa a <c>Charged</c>. Las horas por cobrar no
 /// entran todavía.
 /// </summary>

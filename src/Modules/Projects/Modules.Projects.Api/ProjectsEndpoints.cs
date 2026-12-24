@@ -155,9 +155,7 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
-        // Spec 2026-12-23 (tarjeta 650): el borrador de cobro por horas. Sin If-Match: la carrera la cierran el candado del consecutivo y el índice
-        // del borrador abierto (409 con el chargeId).
-        // Tarjeta 668: el borrador de lo hecho fuera del alcance. Sin cuerpo y sin If-Match, como el anterior.
+        // Tarjeta 668: el borrador de lo hecho fuera del alcance. Sin cuerpo y sin If-Match, como el de horas de abajo.
         group.MapPost("/{id:guid}/charges/out-of-scope", CreateOutOfScopeChargeAsync)
             .RequireAuthorization(ProjectsPermissions.BillingManage)
             .Produces<ProjectChargeDetailDto>(StatusCodes.Status201Created)
@@ -167,6 +165,8 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // Spec 2026-12-23 (tarjeta 650): el borrador de cobro por horas. Sin If-Match: la carrera la cierran el candado del consecutivo y el índice
+        // del borrador abierto (409 con el chargeId).
         group.MapPost("/{id:guid}/charges/drafts", CreateChargeDraftAsync)
             .RequireAuthorization(ProjectsPermissions.BillingManage)
             .Accepts<CreateProjectChargeDraftRequest>("application/json")
