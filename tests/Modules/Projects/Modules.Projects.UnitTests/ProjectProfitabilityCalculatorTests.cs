@@ -350,6 +350,32 @@ public sealed class ProjectProfitabilityCalculatorTests
         Assert.Null(loose.MinutesOverEstimate);
     }
 
+    [Theory]
+    [InlineData(new ProjectChargeStatus[0], null)]
+    [InlineData(new[] { ProjectChargeStatus.Voided, ProjectChargeStatus.Voided }, null)]
+    [InlineData(new[] { ProjectChargeStatus.Draft }, ProjectChargeStatus.Draft)]
+    [InlineData(new[] { ProjectChargeStatus.Confirmed }, ProjectChargeStatus.Confirmed)]
+    [InlineData(new[] { ProjectChargeStatus.Invoiced }, ProjectChargeStatus.Invoiced)]
+    [InlineData(new[] { ProjectChargeStatus.Paid }, ProjectChargeStatus.Paid)]
+    [InlineData(new[] { ProjectChargeStatus.Paid, ProjectChargeStatus.Draft }, ProjectChargeStatus.Draft)]
+    [InlineData(new[] { ProjectChargeStatus.Confirmed, ProjectChargeStatus.Voided }, ProjectChargeStatus.Confirmed)]
+    public void TheOutOfScopeRowCarriesTheStateOfItsCharge(ProjectChargeStatus[] statuses, ProjectChargeStatus? expected)
+    {
+        var project = Quotation();
+        // En el orden de la tabla: cada cobro fuera del alcance tiene un número mayor que el anterior.
+        List<ProjectCharge> charges = statuses
+            .Select((status, index) => Charge(project, status, 100m, ProjectChargeKind.OutOfScope, number: index + 1))
+            .ToList();
+        charges.Add(Charge(project, ProjectChargeStatus.Paid, 100m, number: 99));
+
+        var inOrder = Compute(project, [], Quoted, charges);
+        charges.Reverse();
+        var reversed = Compute(project, [], Quoted, charges);
+
+        Assert.Equal(expected, inOrder.OutOfScope.ChargeStatus);
+        Assert.Equal(expected, reversed.OutOfScope.ChargeStatus);
+    }
+
     [Fact]
     public void APhaseHasNoMarginUntilEveryStoryIsDone()
     {

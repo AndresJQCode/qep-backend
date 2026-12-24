@@ -32,8 +32,10 @@ public sealed record PhaseProfitability(
     decimal? MarginPercent,
     int? MinutesOverEstimate);
 
-/// <summary>Las historias fuera del alcance, de cualquier épica. Sin margen ni estimado: no hay contra qué.</summary>
-public sealed record OutOfScopeProfitability(int Minutes, decimal? Value, decimal Cost, int MinutesWithoutCost);
+/// <summary>Las historias fuera del alcance, de cualquier épica. Sin margen ni estimado: no hay contra qué. <c>ChargeStatus</c> es el de su cobro
+/// no anulado más reciente, o <c>null</c> si no tiene.</summary>
+public sealed record OutOfScopeProfitability(
+    int Minutes, decimal? Value, decimal Cost, int MinutesWithoutCost, ProjectChargeStatus? ChargeStatus);
 
 /// <summary>Las horas de una persona. <c>ValueAtRate</c> son todas sus horas por la tarifa de su rol: no es lo facturado.</summary>
 public sealed record MemberProfitability(
@@ -128,7 +130,7 @@ public static class ProjectProfitabilityCalculator
             valued.Sum(hour => hour.Hour.Minutes),
             valued.Sum(hour => hour.MinutesWithoutCost),
             PhasesOf(project, valued, quotedValues),
-            OutOfScopeOf(valued.Where(hour => hour.Story.OutOfScope).ToList()),
+            OutOfScopeOf(valued.Where(hour => hour.Story.OutOfScope).ToList(), charges),
             members,
             RevenueChargesOf(charges, currency),
             TotalsOf(members));
@@ -254,12 +256,15 @@ public static class ProjectProfitabilityCalculator
         (int)Math.Round(
             items.SelectMany(item => item.Estimates).Sum(estimate => estimate.Hours) * 60m, 0, MidpointRounding.AwayFromZero);
 
-    private static OutOfScopeProfitability OutOfScopeOf(IReadOnlyList<ValuedHour> hours) =>
+    private static OutOfScopeProfitability OutOfScopeOf(IReadOnlyList<ValuedHour> hours, IReadOnlyCollection<ProjectCharge> charges) =>
         new(
             hours.Sum(hour => hour.Hour.Minutes),
             BillableValue(hours),
             hours.Sum(hour => hour.Cost),
-            hours.Sum(hour => hour.MinutesWithoutCost));
+            hours.Sum(hour => hour.MinutesWithoutCost),
+            // Un anulado soltó sus horas; el número, no el orden de la consulta, dice cuál es el más reciente.
+            charges.Where(charge => charge.Kind == ProjectChargeKind.OutOfScope && charge.Status != ProjectChargeStatus.Voided)
+                .MaxBy(charge => charge.Number)?.Status);
 
     private static List<MemberProfitability> MembersOf(IReadOnlyList<ValuedHour> valued, ProjectMemberRates rates) =>
         valued
