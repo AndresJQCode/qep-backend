@@ -191,6 +191,13 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   `ProjectChargeDetailComposer` que dibuja la pantalla. **No sumes las líneas:** van sin el anticipo descontado y el cobro ya viene descontado. Un
   cobro en pesos puede traer centavos y entonces todo el documento va con dos decimales. No viajan al servicio la tarifa, la persona, el
   comentario del cliente ni el motivo de anulación.
+- **La página pública de la prefactura decide 404 y 409 por el `SendId` y arma el cuerpo campo por campo** (spec `2026-12-23-project-pre-invoice-public-response-662-design.md`,
+  tarjeta 662). La fila del enlace se encuentra por su hash y **lo único** que separa los errores es `ProjectCharge.PreInvoiceLinkStateOf`: si su envío ya no es el último de
+  ninguna prefactura del cobro es 404 (`Replaced`); si no, abierto, leído o 409. No marques filas al reenviar, anular o responder, ni decidas en el handler. El 404 es
+  uno solo (`PublicProjectPreInvoices.NotFound`), sin ids. El cuerpo público (`PublicProjectPreInvoiceMapper`) se copia campo por campo: nunca
+  devuelvas `ProjectChargeDetailDto`, así un campo nuevo del detalle no sale solo. Qué filas y qué totales lleva el documento lo decide
+  `ProjectPreInvoiceFigures`, el mismo sitio del PDF: no lo repitas ni sumes líneas. El token no va a logs, auditoría, errores ni rutas, y ninguna
+  clase de ese camino recibe un `ILogger`.
 - **Enviar la prefactura guarda antes de mandar, y deshace encima de lo que otro cambió** (spec `2026-12-23-project-pre-invoice-email-659-design.md`,
   tarjeta 659). Primero se guarda `Sent` y el hash del enlace, después sale el correo con `CancellationToken.None`; si el proveedor lo rechaza se
   deshace releyendo y repitiendo ante un 412, porque un anular o responder pudo llegar entretanto y su cambio gana. El enlace abre sólo si

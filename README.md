@@ -7408,6 +7408,8 @@ no queda en el log de acceso de la SPA. La pantalla lo lee de `location.hash`, l
 | `POST /api/v1/public/projects/{tenantSlug}/quotation/lookup` `{ token }` | 30/min | 200 con `{ tenantName, logoUrl, state: Open\|Approved, quotation, approval: { approvedOn, acceptedOptionalPhaseIds } \| null, regional: { timeZone, dateFormat, numberFormat } }` (`regional` es el formato guardado de la empresa, siempre viaja, y viaja también en `approve`) |
 | `POST /api/v1/public/projects/{tenantSlug}/quotation/preview` `{ token, acceptedOptionalPhaseIds: [] }` | 60/min | 200 con `{ totals: { base, tax, total, totalWithOptional } }`: el total que quedaría al aprobar con esa selección, el mismo que `approve` congela; no escribe nada. Con la cotización aprobada por este enlace es `409` |
 | `POST /api/v1/public/projects/{tenantSlug}/quotation/approve` `{ token, acceptedOptionalPhaseIds: [] }` | 10/min | 200 con el mismo cuerpo y `state: Approved`; aprobar otra vez devuelve la aprobada |
+| `POST /api/v1/public/projects/{tenantSlug}/pre-invoice/lookup` `{ token }` | 30/min | La prefactura de un cobro: ver [Responder por el enlace](#responder-por-el-enlace-tarjeta-662) |
+| `POST /api/v1/public/projects/{tenantSlug}/pre-invoice/accept` `{ token }` · `/request-changes` `{ token, comment }` | 10/min entre las dos | El cliente acepta o pide cambios (mismo enlace) |
 
 `quotation` es la vista del cliente (sin tarifas, sugerido, comentarios ni lo que pidió el cliente). Errores: `404 quotation.approval.not_found`
 (token mal formado o inexistente, de otra empresa, o de una empresa inactiva o sin `projects`: todos iguales), `409 quotation.approval.closed`
@@ -8283,6 +8285,33 @@ la cuenta los de la prefactura; sin cuenta sale sin el bloque de transferencia y
 
 Orden de los errores: `403`, `404 projects.project.not_found`, `404 projects.charge.not_found`, `404 projects.pre_invoice.not_found` (el cobro nunca
 tuvo prefactura) y `502 projects.pre_invoice.pdf_render_failed` (sin el cuerpo del servicio).
+
+##### Responder por el enlace (tarjeta 662)
+
+Spec `docs/superpowers/specs/2026-12-23-project-pre-invoice-public-response-662-design.md`. El cliente acepta la prefactura o pide cambios desde el
+enlace del correo, sin sesión (con `X-Qep-Client: web`), con `Cache-Control: no-store`, cuerpo de hasta 16 KB y el token en el cuerpo, nunca en la
+ruta. Base `/api/v1/public/projects/{tenantSlug}/pre-invoice`.
+
+| Ruta | Cuerpo | Límite por IP | Responde |
+| --- | --- | --- | --- |
+| `POST …/lookup` | `{ token }` | 30/min (política `project-pre-invoice-public-lookup`) | `200` |
+| `POST …/accept` | `{ token }` | 10/min junto con `request-changes` (política `project-pre-invoice-public-respond`) | `200`, el cuerpo de `lookup` |
+| `POST …/request-changes` | `{ token, comment }` | el mismo cupo de `accept` | `200`, el cuerpo de `lookup` |
+
+El cuerpo es `{ tenantName, logoUrl, state: Open|Accepted|ChangesRequested, preInvoice, billingAccount: { bankName, accountNumber, currency },
+response: { respondedAt, comment } | null, regional: { timeZone, dateFormat, numberFormat } }`, y `preInvoice` es `{ number, issuedOn,
+issuer: { name, identification }, customer: { name, identification }, projectName, concept, periodFrom, periodTo, currency, showsHours,
+lines: [{ date, description, role, minutes, taxPercentage, value }], totals: { gross, advance: { total, taxable, exempt }, subtotal, taxableBase,
+exemptBase, taxes: [{ taxPercentage, taxAmount }], total } }`. Las filas y los totales son los del PDF; un `null` en `totals` es «esa fila no se
+dibuja». No salen la tarifa, la persona, los ids, la versión, lo estimado ni cobrado por fase ni el saldo del anticipo.
+
+Orden de los errores: `429`, `403` sin `X-Qep-Client`, `400` o `413` del cuerpo, `404 projects.pre_invoice.not_found` (enlace inventado, mal formado,
+reemplazado por un reenvío, de otra empresa, o de una empresa inactiva o sin `projects`: todos iguales), `409 projects.pre_invoice.closed` (anulada,
+respondida por el equipo, cobro anulado, ya hay una más nueva, o ya se respondió), `422 validation.failed` en `comment` (obligatorio, hasta 500
+caracteres) y `412 concurrency.conflict` (tres guardados chocaron seguidos con el enlace todavía abierto). Quien ya respondió por el enlace sigue
+leyendo la página (`200`, sólo lectura), también con el cobro facturado o pagado. Un correo que todavía está saliendo no impide responder. La
+respuesta queda con `respondedBy: Client` en el cobro y se audita `projects.pre_invoice.responded` con actor de sistema; no avisa a nadie.
+Las rutas no miran `Projects:PreInvoices:PublicLinks`: apagarla no rompe los enlaces ya enviados. No hay migración.
 
 ### Soporte
 
