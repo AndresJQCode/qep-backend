@@ -1007,6 +1007,24 @@ public sealed class Quotation
         Touch(recordedBy, occurredAt);
     }
 
+    /// <summary>
+    /// Lo que valdría el hito de una fase opcional que el cliente no aceptó al aprobar (spec 2026-12-23, tarjeta 670), con el plan, el precio y
+    /// la regla de IVA congelados. <c>null</c> si no hay aprobación, la fase no existe, no es opcional o ya se aceptó al aprobar. No escribe nada.
+    /// </summary>
+    public ProjectMilestoneAmount? PendingOptionalPhaseAmount(Guid phaseId)
+    {
+        if (ProjectApproval is not { } approval
+            || ProjectPlan is not { } plan
+            || ProjectPricing is not { } pricing
+            || approval.AcceptedOptionalPhaseIds.Contains(phaseId)
+            || !plan.Scope.Phases.Any(phase => phase.Id == phaseId && phase.Optional))
+        {
+            return null;
+        }
+
+        return ProjectMilestoneAllocation.OptionalPhase(plan, pricing, phaseId, ItemizesVat);
+    }
+
     /// <summary>Lo que el cliente ve de la vista: el precio de cada fase y las horas. Sólo en borrador y en
     /// <see cref="ProjectQuotationStage.Pricing"/> o <see cref="ProjectQuotationStage.Ready"/>. Sube la versión.</summary>
     public void SetProjectClientView(ProjectClientViewSettings settings, MemberId updatedBy, DateTimeOffset occurredAt)

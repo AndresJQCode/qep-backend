@@ -33,7 +33,7 @@ public static class ProjectMilestoneAllocation
         ArgumentNullException.ThrowIfNull(pricing);
         ArgumentNullException.ThrowIfNull(acceptedOptionalPhaseIds);
         var none = new HashSet<Guid>();
-        int RateOf(ProjectValuedEntry entry) => itemizesVat && entry.Type is { } type ? type.TaxPercentage : 0;
+        int RateOf(ProjectValuedEntry entry) => ProjectMilestoneAllocation.RateOf(entry, itemizesVat);
 
         // La mezcla de tasas de lo que se reparte en hitos: los ítems de las fases no opcionales y los sueltos, sin soporte ni
         // opcionales. Cada fase guarda la suya para los hitos atados a ella.
@@ -129,6 +129,23 @@ public static class ProjectMilestoneAllocation
         }
 
         return new ProjectMilestoneAmounts([.. results.Select(result => result!), .. optional], support);
+    }
+
+    /// <summary>
+    /// Lo que cobra una fase opcional sola, sin el resto del documento (spec 2026-12-23, tarjeta 670): la suma de los valores de sus ítems,
+    /// cada uno con la tasa de su tipo de servicio, y el IVA redondeado al centavo una vez por tasa. <see cref="ProjectMilestoneAmount.Id"/> es
+    /// el de la fase. <see cref="ArgumentException"/> si la fase no existe o no es opcional.
+    /// </summary>
+    public static ProjectMilestoneAmount OptionalPhase(ProjectPlan plan, ProjectPricing pricing, Guid phaseId, bool itemizesVat)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(pricing);
+        if (!plan.Scope.Phases.Any(phase => phase.Id == phaseId && phase.Optional))
+        {
+            throw new ArgumentException("Only an optional phase of the plan can be priced on its own.", nameof(phaseId));
+        }
+
+        return PhaseAmountOf(plan, pricing, phaseId, entry => RateOf(entry, itemizesVat)).Amount;
     }
 
     /// <summary>
@@ -271,20 +288,31 @@ public static class ProjectMilestoneAllocation
         var weights = new List<decimal>();
         foreach (var phase in plan.Scope.Phases.Where(phase => phase.Optional && accepted.Contains(phase.Id)))
         {
-            var bag = new Bag();
-            foreach (var entry in ProjectPlanLines.OptionalEntries(plan, pricing).Where(entry => entry.PhaseId == phase.Id))
-            {
-                bag.Add(rateOf(entry), entry.Value);
-            }
-
-            var parts = bag.Snapshot();
-            var taxable = parts.Where(pair => pair.Key > 0).Sum(pair => pair.Value);
-            result.Add(new ProjectMilestoneAmount(phase.Id, bag.Sum, taxable, parts.GetValueOrDefault(0), TaxOf(parts)));
-            weights.Add(WeightOf(parts));
+            var (amount, weight) = PhaseAmountOf(plan, pricing, phase.Id, rateOf);
+            result.Add(amount);
+            weights.Add(weight);
         }
 
         return (result, weights);
     }
+
+    // La mezcla de los ítems de una fase opcional: su hito, con el IVA redondeado una vez por tasa, y su peso para el reparto.
+    private static (ProjectMilestoneAmount Amount, decimal Weight) PhaseAmountOf(
+        ProjectPlan plan, ProjectPricing pricing, Guid phaseId, Func<ProjectValuedEntry, int> rateOf)
+    {
+        var bag = new Bag();
+        foreach (var entry in ProjectPlanLines.OptionalEntries(plan, pricing).Where(entry => entry.PhaseId == phaseId))
+        {
+            bag.Add(rateOf(entry), entry.Value);
+        }
+
+        var parts = bag.Snapshot();
+        var taxable = parts.Where(pair => pair.Key > 0).Sum(pair => pair.Value);
+        return (new ProjectMilestoneAmount(phaseId, bag.Sum, taxable, parts.GetValueOrDefault(0), TaxOf(parts)), WeightOf(parts));
+    }
+
+    private static int RateOf(ProjectValuedEntry entry, bool itemizesVat) =>
+        itemizesVat && entry.Type is { } type ? type.TaxPercentage : 0;
 
     /// <summary>Una mezcla de bases por tasa. Se parte de a poco, en proporción, con la tasa exenta de última para que lo exento
     /// sea lo que sobra y lo gravado salga redondeado.</summary>
