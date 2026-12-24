@@ -125,13 +125,15 @@ public sealed class PublicProjectApprovals(
     /// <summary>
     /// Lo que congela aprobar por el enlace: las fases son opcionales de esta cotización y el agregado congela el plan de pagos
     /// (<see cref="ProjectApprovalChannel.Link"/>, sin persona). Aprobar y su vista previa lo recorren por aquí, así el total que ve el
-    /// cliente es el que queda. Devuelve el instante de la aprobación.
+    /// cliente es el que queda; las opcionales marcadas pueden dejar un total que no cabe en la columna, y los dos dan el mismo 422
+    /// (tarjeta 753). Devuelve el instante de la aprobación.
     /// </summary>
     internal static DateTimeOffset ApplyLinkApproval(
         Quotation quotation, IReadOnlyList<Guid> acceptedOptionalPhaseIds, TenantCalendar calendar)
     {
         var accepted = ProjectAcceptedPhases.EnsureOptionalOf(quotation, acceptedOptionalPhaseIds);
         quotation.ApproveProject(calendar.Today, ProjectApprovalChannel.Link, accepted, recordedBy: null, calendar.UtcNow);
+        quotation.EnsureAmountsFit();
         return calendar.UtcNow;
     }
 

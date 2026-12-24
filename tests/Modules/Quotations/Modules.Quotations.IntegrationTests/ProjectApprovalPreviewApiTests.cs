@@ -115,6 +115,36 @@ public sealed class ProjectApprovalPreviewApiTests(SharedQuotationsHost sharedHo
         var setup = await SetUpAsync();
         using var _ = setup.Manager;
         using var __ = setup.Estimator;
+        var prototype = setup.Prototype;
+        var ready = await ReadyWithAnOptionalThatDoesNotFitAsync(setup);
+        var url = $"{QuotationsOf(setup.TenantId)}/{ready.Id}";
+
+        Task<HttpResponseMessage> ApproveAsync(params Guid[] phases) => SendAsync(
+            setup.Manager,
+            HttpMethod.Post,
+            $"{url}/approve",
+            new { approvedOn = InDays(0), channel = "Meeting", acceptedOptionalPhaseIds = phases },
+            ifMatch: ready.Version.ToString(CultureInfo.InvariantCulture));
+
+        using var previewWith = await PreviewAsync(setup, ready.Id, Accepting(prototype.Mobile));
+        using var approveWith = await ApproveAsync(prototype.Mobile);
+
+        await ProblemAsync(previewWith, HttpStatusCode.UnprocessableEntity, "quotation.quotation.total_too_large");
+        await ProblemAsync(approveWith, HttpStatusCode.UnprocessableEntity, "quotation.quotation.total_too_large");
+        await AssertUnchangedAsync(setup, ready);
+
+        using var previewWithout = await PreviewAsync(setup, ready.Id, Accepting());
+        using var approveWithout = await ApproveAsync();
+
+        Assert.Equal(HttpStatusCode.OK, previewWithout.StatusCode);
+        await ReadAsync(approveWithout, HttpStatusCode.OK);
+        Assert.Equal(600_000_000_000m, (await StoredAsync(setup.Factory, ready.Id)).Total);
+    }
+
+    /// <summary>Una «lista» cuyas fases obligatorias suman 600.000.000.000 y caben, con la opcional «App móvil» de 500.000.000.000 que
+    /// ya no cabe junto a ellas. La comparten las pruebas de aprobar a mano y por el enlace público (tarjeta 753).</summary>
+    internal static async Task<ProjectQuotationDto> ReadyWithAnOptionalThatDoesNotFitAsync(Setup setup)
+    {
         var quotation = await InPricingAsync(setup);
         var prototype = setup.Prototype;
         var company = await CreateCompanyWithBankAccountAsync(setup.Manager, setup.TenantId);
@@ -149,28 +179,7 @@ public sealed class ProjectApprovalPreviewApiTests(SharedQuotationsHost sharedHo
         var url = $"{QuotationsOf(setup.TenantId)}/{quotation.Id}";
         using var readied = await SendAsync(
             setup.Manager, HttpMethod.Post, $"{url}/ready", ifMatch: saved.Version.ToString(CultureInfo.InvariantCulture));
-        var ready = await ReadAsync(readied, HttpStatusCode.OK);
-
-        Task<HttpResponseMessage> ApproveAsync(params Guid[] phases) => SendAsync(
-            setup.Manager,
-            HttpMethod.Post,
-            $"{url}/approve",
-            new { approvedOn = InDays(0), channel = "Meeting", acceptedOptionalPhaseIds = phases },
-            ifMatch: ready.Version.ToString(CultureInfo.InvariantCulture));
-
-        using var previewWith = await PreviewAsync(setup, ready.Id, Accepting(prototype.Mobile));
-        using var approveWith = await ApproveAsync(prototype.Mobile);
-
-        await ProblemAsync(previewWith, HttpStatusCode.UnprocessableEntity, "quotation.quotation.total_too_large");
-        await ProblemAsync(approveWith, HttpStatusCode.UnprocessableEntity, "quotation.quotation.total_too_large");
-        await AssertUnchangedAsync(setup, ready);
-
-        using var previewWithout = await PreviewAsync(setup, ready.Id, Accepting());
-        using var approveWithout = await ApproveAsync();
-
-        Assert.Equal(HttpStatusCode.OK, previewWithout.StatusCode);
-        await ReadAsync(approveWithout, HttpStatusCode.OK);
-        Assert.Equal(600_000_000_000m, (await StoredAsync(setup.Factory, ready.Id)).Total);
+        return await ReadAsync(readied, HttpStatusCode.OK);
     }
 
     private static async Task AssertUnchangedAsync(Setup setup, ProjectQuotationDto quotation, QuotationStatus status = QuotationStatus.Draft)

@@ -76,7 +76,8 @@ El patrón ya existe en Pos: `PosSale.EnsureAmountsFit`, `PosLimits.MaxAmount` y
 
 - Al final de `QuotationPricingRecalculation.ApplyAsync` y `OrderPricingRecalculation.ApplyAsync`, también en sus salidas tempranas: el cuerpo actual pasa a un
   método privado y el público lo llama y después revisa. Queda antes de `EnsureFinalConsumerWithinLimit`.
-- Al final de `ProjectPricingApplication.ApplyAsync` y `ProjectApprovalApplication.ApplyAsync`, que no pasan por ahí.
+- Al final de `ProjectPricingApplication.ApplyAsync` y `ProjectApprovalApplication.ApplyAsync`, que no pasan por ahí, y en
+  `PublicProjectApprovals.ApplyLinkApproval`, el paso que comparten aprobar por el enlace público y su vista previa.
 
 **Infrastructure, la red.** `QuotationsUnitOfWork.SaveChangesAsync` llama `EnsureAmountsFit()` en cada `Quotation` y `Order` `Added` o `Modified` del
 `ChangeTracker`, antes de guardar. Esa clase ya dice por qué es el lugar: «Pasan por aquí todos los caminos de escritura». La regla sigue siendo del
@@ -102,7 +103,7 @@ una línea mayorista (`OrderEditsValidator`) gana el tope `MaxAmount`.
 | Cotización de proyecto con bloque `project` | Sus validadores de hoy y el recálculo | Campo del precio, como hoy; el total, con código |
 | Precio del líder y su vista previa | `ProjectPricingApplication` | 422 `quotation.quotation.total_too_large`: 900.000.000.000 más IVA del 19 % son 1.071.000.000.000 |
 | Aprobar un proyecto con fases opcionales, y su vista previa | `ProjectApprovalApplication` | 422 con el mismo código |
-| Aprobar por el enlace público | Unidad de trabajo | El mismo 422; nada queda aprobado |
+| Aprobar por el enlace público, y su vista previa | `PublicProjectApprovals.ApplyLinkApproval` | El mismo 422; nada queda aprobado |
 | Convertir a pedido | Copia de lo que ya cabía; validador del comprobante y unidad de trabajo | 422; `copies.RollbackAsync` borra las copias de los comprobantes y el número no se gasta |
 | Vista previa de la conversión | Sin cambios: copia importes que ya cabían | Nada nuevo |
 | Pedido y carrito de la tienda (`StoreOrderGateway`) | Recálculo | `StoreOrdersAdapter` ya traduce todo rechazo del motor a «línea no disponible» (422) y deja el código real en el log |
@@ -272,7 +273,7 @@ Modificar, cotizaciones y pedidos:
 - `Q.Domain/ProjectScope.cs`: `MaxPrice` apunta a `MaxAmount`.
 - `Q.Domain/OrderPaymentProof.cs`: el tope del monto.
 - `Q.Application/QuotationPricingRecalculation.cs` y `OrderPricingRecalculation.cs`: la comprobación al final.
-- `Q.Application/ProjectPricingApplication.cs` y `ProjectApprovalApplication.cs`: la comprobación al final.
+- `Q.Application/ProjectPricingApplication.cs`, `ProjectApprovalApplication.cs` y `PublicProjectApproval.cs`: la comprobación al final.
 - `Q.Application/AddQuotationItem.cs`, `UpdateQuotationItem.cs`, `BatchUpdateQuotationItems.cs`, `QuotationEdits.cs`, `AddOrderItems.cs`: `IsLineQuantity`.
 - `Q.Application/CreateOrder.cs` y `OrderEdits.cs`: `IsLineQuantity` en líneas y regalos, `IsPaymentProofAmount` y, en `OrderEdits.cs`, el tope de `UnitPrice`.
 - `Q.Application/AddOrderPaymentProofs.cs` y `ConvertQuotationToOrder.cs`: `IsPaymentProofAmount`.
@@ -280,7 +281,8 @@ Modificar, cotizaciones y pedidos:
 - `src/BuildingBlocks/BuildingBlocks.Domain/Pricing/CentDistribution.cs`: escala los pesos enormes.
 - `tests/Bootstrapper/Bootstrapper.UnitTests/CentDistributionTests.cs`: su caso.
 - `TQ.UnitTests/QuotationPricingRecalculationTests.cs` y `OrderPricingRecalculationTests.cs`: la comprobación, también en las salidas tempranas.
-- `TQ.IntegrationTests/ProjectPricingApiTests.cs` y `ProjectApprovalPreviewApiTests.cs`: precio del líder y aprobación.
+- `TQ.IntegrationTests/ProjectPricingApiTests.cs`, `ProjectApprovalPreviewApiTests.cs` y `PublicProjectQuotationPreviewApiTests.cs`: precio
+  del líder y aprobación, a mano y por el enlace.
 - `TQ.IntegrationTests/ExternalOrderServiceTests.cs`: alta y edición externas.
 
 Modificar, tienda:
