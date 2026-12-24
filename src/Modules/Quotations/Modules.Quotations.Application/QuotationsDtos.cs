@@ -556,10 +556,19 @@ public sealed record PreviewNewQuotationRequest(
 /// <param name="FreightChargeMode">El nombre del enum: <c>Charged</c>, <c>OnDelivery</c> o <c>Free</c>; null es
 /// "sin envío registrado".</param>
 /// <param name="FreightAmount">El valor con IVA incluido. Con <c>Free</c> se ignora y queda en 0.</param>
+/// <param name="FreightCurrency">La moneda en que la pantalla tiene escritos el modo y el valor. No se guarda ni vuelve en
+/// la respuesta (el documento ya trae <c>currency</c>), y sólo se lee cuando el guardado de una cotización cambia la
+/// moneda: con la moneda nueva, el envío del cuerpo se guarda; sin ella o con otra, el valor se descarta. Existe porque
+/// con sólo el número no se sabe en qué moneda se escribió (tarjeta 741).</param>
 public sealed record ShippingRequest(
     Guid? CarrierId,
     string? FreightChargeMode,
-    decimal FreightAmount);
+    decimal FreightAmount,
+    string? FreightCurrency = null)
+{
+    internal bool IsFreightWrittenIn(string currency) =>
+        string.Equals(FreightCurrency?.Trim(), currency, StringComparison.OrdinalIgnoreCase);
+}
 
 /// <summary>
 /// La entrega por envío de un documento, con forma fija también en recogida (spec 2026-10-17 §7).

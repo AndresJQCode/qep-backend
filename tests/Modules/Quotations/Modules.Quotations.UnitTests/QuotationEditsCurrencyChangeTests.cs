@@ -28,6 +28,30 @@ public sealed class QuotationEditsCurrencyChangeTests
         Assert.Equal(0m, quotation.FreightAmount);
     }
 
+    // Tarjeta 741: `freightCurrency` dice que el valor se escribió para la moneda nueva, así que se guarda tal cual,
+    // aunque el número coincida con el que había en pesos.
+    [Theory]
+    [InlineData(FreightChargeMode.Charged, 15_000, "Charged", 12.50, "USD", FreightChargeMode.Charged)]
+    [InlineData(FreightChargeMode.Charged, 15_000, "Charged", 15_000, " usd ", FreightChargeMode.Charged)]
+    [InlineData(FreightChargeMode.OnDelivery, 15_000, "Charged", 15_000, "USD", FreightChargeMode.Charged)]
+    [InlineData(FreightChargeMode.Free, 0, "Free", 0, "USD", FreightChargeMode.Free)]
+    [InlineData(FreightChargeMode.OnDelivery, 15_000, "OnDelivery", 12.50, "USD", FreightChargeMode.OnDelivery)]
+    [InlineData(FreightChargeMode.OnDelivery, 15_000, "OnDelivery", 0, "USD", FreightChargeMode.OnDelivery)]
+    public async Task ShippingWrittenInTheNewCurrencyIsSaved(
+        FreightChargeMode storedMode, double storedAmount, string sentMode, double sentAmount, string sentCurrency,
+        FreightChargeMode expectedMode)
+    {
+        var quotation = CopQuotationWith(storedMode, (decimal)storedAmount);
+
+        await ChangeToUsdAsync(
+            quotation, new ShippingRequest(CarrierId, sentMode, (decimal)sentAmount, sentCurrency));
+
+        Assert.Equal("USD", quotation.Currency);
+        Assert.Equal(expectedMode, quotation.FreightChargeMode);
+        Assert.Equal((decimal)sentAmount, quotation.FreightAmount);
+        Assert.Equal(0, quotation.FreightTaxPercentage);
+    }
+
     [Fact]
     public async Task WithoutShippingInTheBodyTheStoredOnDeliveryStays()
     {
