@@ -139,9 +139,10 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   externos nunca toman la del tenant.
 - **Que un documento quepa en sus columnas lo comprueba `EnsureAmountsFit()` de `Quotation` y `Order`, con el resultado ya completo** (tarjeta
   753): al final de los dos `ApplyAsync` del recálculo, de `ProjectPricingApplication`, de `ProjectApprovalApplication` y de `PublicProjectApprovals.ApplyLinkApproval`, y como red en
-  `QuotationsUnitOfWork.SaveChangesAsync`. No va en `RecalculateTotals`: corre en cada paso de una edición, y rechazaría un total intermedio
+  `QuotationsUnitOfWork.SaveChangesAsync`. `QuotationEditsApplication` usa `RecalculateAsync` (sin la comprobación) y llama
+  `EnsureAmountsFit()` al final, con los porcentajes de retención y la UVT ya puestos. No va en `RecalculateTotals`: corre en cada paso de una edición, y rechazaría un total intermedio
   de un guardado cuyo resultado sí cabe. Lo que entra (cantidad, precio unitario, envío, comprobante) se revisa al entrar, antes de
-  multiplicar (`DocumentAmountLimits`). Un camino nuevo que cambie importes no la llama a mano si pasa por el recálculo; si no, la llama.
+  multiplicar (`DocumentAmountLimits`). Un camino nuevo que cambie importes no la llama a mano si `ApplyAsync` es lo último que los mueve; si no, la llama.
 - **`quotation.typ` nunca hace `eval` de datos del tenant** (spec 2026-11-16, contenido del PDF). Las secciones configurables llegan
   como árbol de bloques (`RichTextHtmlReader`) y la plantilla inserta cada texto como cadena; armar markup de Typst con texto del
   tenant, o pasarle el HTML, abre inyección en el PDF. Lo amarran `TheTemplateNeverEvaluatesData` y

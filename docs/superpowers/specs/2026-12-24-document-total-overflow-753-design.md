@@ -76,6 +76,10 @@ El patrón ya existe en Pos: `PosSale.EnsureAmountsFit`, `PosLimits.MaxAmount` y
 
 - Al final de `QuotationPricingRecalculation.ApplyAsync` y `OrderPricingRecalculation.ApplyAsync`, también en sus salidas tempranas: el cuerpo actual pasa a un
   método privado y el público lo llama y después revisa. Queda antes de `EnsureFinalConsumerWithinLimit`.
+- Las ediciones de cotización (`QuotationEditsApplication`: crear, guardar y sus vistas previas) son la excepción: después del recálculo
+  todavía cambian los porcentajes de retención y la UVT, así que llaman `QuotationPricingRecalculation.RecalculateAsync` (`internal`, sin
+  la comprobación) y `EnsureAmountsFit` al final, después de `TaxUnitRefresh`. En los pedidos el recálculo ya corre después de las
+  retenciones.
 - Al final de `ProjectPricingApplication.ApplyAsync` y `ProjectApprovalApplication.ApplyAsync`, que no pasan por ahí, y en
   `PublicProjectApprovals.ApplyLinkApproval`, el paso que comparten aprobar por el enlace público y su vista previa.
 
@@ -273,6 +277,7 @@ Modificar, cotizaciones y pedidos:
 - `Q.Domain/ProjectScope.cs`: `MaxPrice` apunta a `MaxAmount`.
 - `Q.Domain/OrderPaymentProof.cs`: el tope del monto.
 - `Q.Application/QuotationPricingRecalculation.cs` y `OrderPricingRecalculation.cs`: la comprobación al final.
+- `Q.Application/QuotationEditsApplication.cs`: la comprobación después de las retenciones.
 - `Q.Application/ProjectPricingApplication.cs`, `ProjectApprovalApplication.cs` y `PublicProjectApproval.cs`: la comprobación al final.
 - `Q.Application/AddQuotationItem.cs`, `UpdateQuotationItem.cs`, `BatchUpdateQuotationItems.cs`, `QuotationEdits.cs`, `AddOrderItems.cs`: `IsLineQuantity`.
 - `Q.Application/CreateOrder.cs` y `OrderEdits.cs`: `IsLineQuantity` en líneas y regalos, `IsPaymentProofAmount` y, en `OrderEdits.cs`, el tope de `UnitPrice`.
@@ -283,6 +288,8 @@ Modificar, cotizaciones y pedidos:
 - `TQ.UnitTests/QuotationPricingRecalculationTests.cs` y `OrderPricingRecalculationTests.cs`: la comprobación, también en las salidas tempranas.
 - `TQ.IntegrationTests/ProjectPricingApiTests.cs`, `ProjectApprovalPreviewApiTests.cs` y `PublicProjectQuotationPreviewApiTests.cs`: precio
   del líder y aprobación, a mano y por el enlace.
+- `TQ.IntegrationTests/QuotationMunicipalWithholdingsApiTests.cs`: el porcentaje de retención editado en el mismo cuerpo.
+- `tests/Bootstrapper/Bootstrapper.UnitTests/NoElectronicInvoicing.cs`: su doble implementa `IsConfirmedAsync`.
 - `TQ.IntegrationTests/ExternalOrderServiceTests.cs`: alta y edición externas.
 
 Modificar, tienda:

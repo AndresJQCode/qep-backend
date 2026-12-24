@@ -38,7 +38,12 @@ internal static class QuotationPricingRecalculation
         quotation.EnsureAmountsFit();
     }
 
-    private static async Task RecalculateAsync(
+    /// <summary>
+    /// El recálculo sin mirar si el documento cabe. Sólo lo llaman <see cref="ApplyAsync"/> y
+    /// <see cref="QuotationEditsApplication"/>: después de él, las ediciones todavía cambian los porcentajes de retención y la
+    /// UVT, que mueven la retención y el neto, así que comprueban ellas al final (tarjeta 753).
+    /// </summary>
+    internal static async Task RecalculateAsync(
         IQuotationProductPricingLookup lookup,
         IQuotationSettingsStore settingsStore,
         ITenantPriceRounding priceRounding,
