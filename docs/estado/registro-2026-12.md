@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-24 — **Facturación electrónica: al cambiar de proveedor con facturas abiertas, el 409 dice de qué proyecto y cobro es cada una, para que la pantalla lleve a resolverla.**
+  Sin migración, campos aditivos `projectId`, `projectChargeId` y `projectName`; rama `feature/open-invoice-project-charge-757`, tarjeta https://trello.com/c/aykIFAgC.
 - 2026-12-24 — **Cotizaciones, pedidos y tienda: un importe que no cabe en la columna es 422 y no 500, igual en la vista previa y al guardar; pagar un cobro espera a la anulación de su factura.**
   Sin migración, códigos nuevos `quotation.quotation.total_too_large` y `order.order.total_too_large`; rama `fix/document-total-overflow-753`, tarjeta https://trello.com/c/45gukbXt.
 - 2026-12-24 — **Notificaciones: se retiraron los dos correos «cambió el correo del distribuidor»; desde la 598 nadie publica su evento.**

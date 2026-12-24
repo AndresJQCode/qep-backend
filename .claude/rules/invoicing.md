@@ -105,6 +105,8 @@ proveedor concreto (cuerpo de la factura, retenciones, redondeo, cliente, ciudad
   qué hace una factura sin pedido (nada de `!` ni `.Value` sin comprobar). Las reglas que miran `Kind == InvoiceKind.Order` (marca del
   pedido, anulación, recuperación de una tanda) la dejan por fuera a propósito, y las rutas de un pedido no aceptan ese `kind`
   (`InvoiceSupport.IsKind`). Una abierta **sí frena** el cambio de Proveedor de facturación, y una vigente impide borrar su conexión.
+  Su entrada en el 409 se nombra por `IInvoicingProjectChargeLabels`, que **no autoriza**: con `IInvoicingProjectCharges` (403, 404 y
+  `ProjectId` en la clave) el 409 se volvería otro error para quien no ve Proyectos.
 
 ## Registro legal y candados
 

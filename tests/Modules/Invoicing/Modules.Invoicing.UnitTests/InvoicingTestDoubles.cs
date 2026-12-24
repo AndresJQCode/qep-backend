@@ -297,6 +297,17 @@ internal sealed class FakeInvoicingOrders : IInvoicingOrders
             orderIds.Where(Labels.ContainsKey).ToDictionary(id => id, id => Labels[id]));
 }
 
+/// <summary>Los proyectos vistos desde Facturación electrónica: a qué proyecto pertenece cada cobro.</summary>
+internal sealed class FakeInvoicingProjectChargeLabels : IInvoicingProjectChargeLabels
+{
+    public Dictionary<Guid, InvoicingProjectChargeLabel> Labels { get; } = [];
+
+    public Task<IReadOnlyDictionary<Guid, InvoicingProjectChargeLabel>> ListAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> chargeIds, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, InvoicingProjectChargeLabel>>(
+            chargeIds.Where(Labels.ContainsKey).ToDictionary(id => id, id => Labels[id]));
+}
+
 /// <summary>Un proveedor de facturación de mentira: sus conexiones y los pasos que le faltan.</summary>
 internal sealed class FakeProvider(string key, string name, EventLog log) : IInvoicingProvider
 {

@@ -86,6 +86,7 @@ internal static class InvoicingRegistration
         services.AddScoped<IInvoicingProvider, SiigoInvoicingProvider>();
         services.AddScoped<IInvoicingOrders, InvoicingOrders>();
         services.AddScoped<IInvoicingProjectCharges, InvoicingProjectCharges>();
+        services.AddScoped<IInvoicingProjectChargeLabels, InvoicingProjectChargeLabels>();
         services.AddScoped<IInvoiceWhatsApp, InvoicingInvoiceWhatsApp>();
         services.AddScoped<IInvoiceBatchItemInvoker, InvoicingBatchItemInvoker>();
 

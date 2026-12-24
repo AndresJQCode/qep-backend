@@ -34,7 +34,8 @@ public sealed class AssignmentWriter(
     IInvoicingAuditPublisher auditPublisher,
     IClock clock,
     IInvoiceRepository invoices,
-    IInvoicingOrders orders)
+    IInvoicingOrders orders,
+    IInvoicingProjectChargeLabels projectCharges)
 {
     private static readonly string[] ChangedFields = ["provider", "connection"];
 
@@ -183,14 +184,25 @@ public sealed class AssignmentWriter(
         var bySource = open.GroupBy(invoice => (invoice.OrderId, invoice.ProjectChargeId)).ToList();
         Guid[] orderIds = [.. bySource.Select(group => group.Key.OrderId).OfType<Guid>()];
         var labels = await orders.ListLabelsAsync(tenantId, orderIds, cancellationToken);
+        Guid[] chargeIds = [.. bySource.Select(group => group.Key.ProjectChargeId).OfType<Guid>()];
+        var projects = await projectCharges.ListAsync(tenantId, chargeIds, cancellationToken);
         throw new InvoicingOpenInvoicesException(
         [
-            .. bySource.Select(group => new InvoicingOpenInvoice(
-                group.Key.OrderId,
-                group.Key.OrderId is { } orderId && labels.TryGetValue(orderId, out var label) ? label.OrderNumber : null,
-                group.Any(invoice => invoice.Status == InvoiceStatus.Unknown)
-                    ? InvoicingOpenInvoiceStatus.ToConfirm
-                    : InvoicingOpenInvoiceStatus.Sending)),
+            .. bySource.Select(group =>
+            {
+                var (orderId, chargeId) = group.Key;
+                var order = orderId is { } id ? labels.GetValueOrDefault(id) : null;
+                var project = chargeId is { } charge ? projects.GetValueOrDefault(charge) : null;
+                return new InvoicingOpenInvoice(
+                    orderId,
+                    order?.OrderNumber,
+                    group.Any(invoice => invoice.Status == InvoiceStatus.Unknown)
+                        ? InvoicingOpenInvoiceStatus.ToConfirm
+                        : InvoicingOpenInvoiceStatus.Sending,
+                    project?.ProjectId,
+                    chargeId,
+                    project?.ProjectName);
+            }),
         ]);
     }
 
