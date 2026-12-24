@@ -11,15 +11,13 @@ internal static partial class ProjectChargeInvoiceMark
     public static async Task TryAsync(
         IInvoicingProjectCharges charges,
         ILogger logger,
-        Guid tenantId,
-        Guid projectId,
-        Guid chargeId,
+        InvoicingProjectChargeKey key,
         Invoice row,
         CancellationToken cancellationToken)
     {
         try
         {
-            await charges.MarkInvoicedAsync(tenantId, projectId, chargeId, row.Number!, row.CreatedAt, cancellationToken);
+            await charges.MarkInvoicedAsync(key, row.Number!, row.CreatedAt, cancellationToken);
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {

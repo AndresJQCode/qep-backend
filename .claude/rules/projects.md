@@ -240,3 +240,6 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   `totals_mismatch` a la vista. No se reconstruye desde las líneas actuales.
 - **Los totales de cobros por moneda salen de `ProjectChargeTotals.ByCurrency`** (tarjeta 731), que usan el plan de cobro y la rentabilidad: un monto
   de otra moneda no se suma ni se convierte.
+- **Quien usa un solo cobro sin cambiarlo lo lee con `IProjectChargeRepository.FindUntrackedAsync`** (tarjeta 739); `ListByProjectAsync` es para quien
+  necesita los demás cobros del proyecto. No aplica a los casos de uso que además escriben o recargan (borrador, detalle del cobro, envío de la
+  prefactura).

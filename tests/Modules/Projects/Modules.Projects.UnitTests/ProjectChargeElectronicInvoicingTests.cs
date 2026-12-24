@@ -47,21 +47,23 @@ public sealed class ProjectChargeElectronicInvoicingTests
         new FakeClock(Now),
         new FakeTenantClock(Now));
 
+    private ProjectChargeKey Key => new(Tenant, _project.Id, _charge.Id);
+
     private Task MarkAsync(DateTimeOffset? issuedAt = null) =>
-        Service().MarkInvoicedAsync(Tenant, _project.Id, _charge.Id, Number, issuedAt ?? Now, CancellationToken.None);
+        Service().MarkInvoicedAsync(Key, Number, issuedAt ?? Now, CancellationToken.None);
 
     private ProjectCharge Stored => _charges.Stored.Single();
 
     public static TheoryData<string> EveryOperation => ["access", "version", "marked", "releasable", "mark", "release"];
 
-    private static Task RunAsync(ProjectChargeElectronicInvoicing service, string operation, Guid projectId, Guid chargeId) => operation switch
+    private static Task RunAsync(ProjectChargeElectronicInvoicing service, string operation, ProjectChargeKey key) => operation switch
     {
-        "access" => service.EnsureAccessAsync(Tenant, projectId, chargeId, CancellationToken.None),
-        "version" => service.GetVersionAsync(Tenant, projectId, chargeId, CancellationToken.None),
-        "marked" => service.IsMarkedAsync(Tenant, projectId, chargeId, Number, CancellationToken.None),
-        "releasable" => service.EnsureCanReleaseInvoiceAsync(Tenant, projectId, chargeId, Number, CancellationToken.None),
-        "mark" => service.MarkInvoicedAsync(Tenant, projectId, chargeId, Number, Now, CancellationToken.None),
-        _ => service.ReleaseInvoiceAsync(Tenant, projectId, chargeId, Number, CancellationToken.None),
+        "access" => service.EnsureAccessAsync(key, CancellationToken.None),
+        "version" => service.GetVersionAsync(key, CancellationToken.None),
+        "marked" => service.IsMarkedAsync(key, Number, CancellationToken.None),
+        "releasable" => service.EnsureCanReleaseInvoiceAsync(key, Number, CancellationToken.None),
+        "mark" => service.MarkInvoicedAsync(key, Number, Now, CancellationToken.None),
+        _ => service.ReleaseInvoiceAsync(key, Number, CancellationToken.None),
     };
 
     [Theory]
@@ -71,8 +73,8 @@ public sealed class ProjectChargeElectronicInvoicingTests
         var noPermission = Service(new FakeExecutionContext(Tenant));
         var otherTenant = Service(new FakeExecutionContext(OtherTenant, ProjectsPermissions.BillingManage));
 
-        await Assert.ThrowsAsync<RequestForbiddenException>(() => RunAsync(noPermission, operation, _project.Id, _charge.Id));
-        await Assert.ThrowsAsync<RequestForbiddenException>(() => RunAsync(otherTenant, operation, _project.Id, _charge.Id));
+        await Assert.ThrowsAsync<RequestForbiddenException>(() => RunAsync(noPermission, operation, Key));
+        await Assert.ThrowsAsync<RequestForbiddenException>(() => RunAsync(otherTenant, operation, Key));
         Assert.Equal(0, _unitOfWork.Saves);
     }
 
@@ -81,9 +83,9 @@ public sealed class ProjectChargeElectronicInvoicingTests
     public async Task AMissingProjectOrChargeIsNotFound(string operation)
     {
         var project = await Assert.ThrowsAsync<ResourceNotFoundException>(
-            () => RunAsync(Service(), operation, Guid.CreateVersion7(), _charge.Id));
+            () => RunAsync(Service(), operation, Key with { ProjectId = Guid.CreateVersion7() }));
         var charge = await Assert.ThrowsAsync<ResourceNotFoundException>(
-            () => RunAsync(Service(), operation, _project.Id, Guid.CreateVersion7()));
+            () => RunAsync(Service(), operation, Key with { ChargeId = Guid.CreateVersion7() }));
 
         Assert.Equal("projects.project.not_found", project.Code);
         Assert.Equal("projects.charge.not_found", charge.Code);
@@ -96,9 +98,9 @@ public sealed class ProjectChargeElectronicInvoicingTests
 
         Assert.Equal(new DateOnly(2026, 12, 23), Stored.InvoiceIssuedOn);
         Assert.Equal(ProjectInvoiceSource.Electronic, Stored.InvoiceSource);
-        Assert.True(await Service().IsMarkedAsync(Tenant, _project.Id, _charge.Id, Number, CancellationToken.None));
-        Assert.False(await Service().IsMarkedAsync(Tenant, _project.Id, _charge.Id, "FV-1-999", CancellationToken.None));
-        Assert.Equal(2, await Service().GetVersionAsync(Tenant, _project.Id, _charge.Id, CancellationToken.None));
+        Assert.True(await Service().IsMarkedAsync(Key, Number, CancellationToken.None));
+        Assert.False(await Service().IsMarkedAsync(Key, "FV-1-999", CancellationToken.None));
+        Assert.Equal(2, await Service().GetVersionAsync(Key, CancellationToken.None));
     }
 
     [Fact]
@@ -148,8 +150,8 @@ public sealed class ProjectChargeElectronicInvoicingTests
     {
         await MarkAsync();
 
-        await Service().ReleaseInvoiceAsync(Tenant, _project.Id, _charge.Id, Number, CancellationToken.None);
-        await Service().ReleaseInvoiceAsync(Tenant, _project.Id, _charge.Id, Number, CancellationToken.None);
+        await Service().ReleaseInvoiceAsync(Key, Number, CancellationToken.None);
+        await Service().ReleaseInvoiceAsync(Key, Number, CancellationToken.None);
 
         Assert.Equal(ProjectChargeStatus.Confirmed, Stored.Status);
         Assert.Equal(
@@ -164,7 +166,7 @@ public sealed class ProjectChargeElectronicInvoicingTests
         Stored.SetPayment(new DateOnly(2026, 12, 23), null, new DateOnly(2026, 12, 23), Now);
 
         var error = await Assert.ThrowsAsync<ProjectsDomainException>(
-            () => Service().EnsureCanReleaseInvoiceAsync(Tenant, _project.Id, _charge.Id, Number, CancellationToken.None));
+            () => Service().EnsureCanReleaseInvoiceAsync(Key, Number, CancellationToken.None));
 
         Assert.Equal("projects.charge.paid", error.Code);
     }

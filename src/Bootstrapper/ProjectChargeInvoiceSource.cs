@@ -17,13 +17,12 @@ internal sealed record ProjectChargeInvoiceData(ProjectChargeInvoicingFacts Fact
 /// </summary>
 internal sealed class ProjectChargeInvoiceSource(IProjectChargeInvoicing projects, IExternalProjectInvoicing quotations)
 {
-    public async Task<ProjectChargeInvoiceData> GetAsync(
-        Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken)
+    public async Task<ProjectChargeInvoiceData> GetAsync(ProjectChargeKey key, CancellationToken cancellationToken)
     {
-        var facts = await projects.GetAsync(tenantId, projectId, chargeId, cancellationToken);
+        var facts = await projects.GetAsync(key, cancellationToken);
         var external = await quotations.GetAsync(
             new ExternalProjectInvoicingRequest(
-                tenantId,
+                key.TenantId,
                 facts.CustomerId,
                 facts.QuotationId,
                 facts.CompanyId,

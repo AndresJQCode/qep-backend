@@ -21,7 +21,8 @@ public sealed class GetProjectChargeInvoiceAvailabilityHandler(
         ArgumentNullException.ThrowIfNull(query);
         await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, access, query.TenantId, cancellationToken);
 
-        var reading = await reader.ReadAsync(query.TenantId, query.ProjectId, query.ChargeId, cancellationToken);
+        var key = new InvoicingProjectChargeKey(query.TenantId, query.ProjectId, query.ChargeId);
+        var reading = await reader.ReadAsync(key, cancellationToken);
         return new ProjectChargeInvoiceAvailabilityDto(
             reading.Missing.Count == 0,
             [.. reading.Missing.Select(value => new InvoiceMissingDto(value.Code, value.Reference, value.Label))],

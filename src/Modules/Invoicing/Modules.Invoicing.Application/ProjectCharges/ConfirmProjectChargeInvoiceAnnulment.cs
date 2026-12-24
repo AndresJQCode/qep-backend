@@ -32,7 +32,8 @@ public sealed partial class ConfirmProjectChargeInvoiceAnnulmentHandler(
     {
         ArgumentNullException.ThrowIfNull(command);
         await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, access, command.TenantId, cancellationToken);
-        await charges.EnsureAccessAsync(command.TenantId, command.ProjectId, command.ChargeId, cancellationToken);
+        var key = new InvoicingProjectChargeKey(command.TenantId, command.ProjectId, command.ChargeId);
+        await charges.EnsureAccessAsync(key, cancellationToken);
         _ = await memberships.FindActiveMembershipIdAsync(executionContext.SubjectId, command.TenantId, cancellationToken)
             ?? throw InvoicingAuthorization.Denied();
         var now = clock.UtcNow;
@@ -57,8 +58,7 @@ public sealed partial class ConfirmProjectChargeInvoiceAnnulmentHandler(
             {
                 if (row.Number is { } number)
                 {
-                    await charges.EnsureCanReleaseInvoiceAsync(
-                        command.TenantId, command.ProjectId, command.ChargeId, number, cancellationToken);
+                    await charges.EnsureCanReleaseInvoiceAsync(key, number, cancellationToken);
                 }
 
                 await InvoiceAnnulmentCheck.AnnulAsync(providers, auditPublisher, executionContext, [row], now, cancellationToken);
@@ -74,19 +74,18 @@ public sealed partial class ConfirmProjectChargeInvoiceAnnulmentHandler(
         // Fuera de la transacción: nunca se toman a la vez el candado de este módulo y la escritura del cobro (otro DbContext).
         if (row is { Status: InvoiceStatus.Annulled, Number: not null })
         {
-            await TryReleaseAsync(command, row, cancellationToken);
+            await TryReleaseAsync(key, row, cancellationToken);
         }
 
-        return await view.ToDtoAsync(command.TenantId, command.ProjectId, row, now, cancellationToken);
+        return await view.ToDtoAsync(key, row, now, cancellationToken);
     }
 
     // La anulación ya está guardada: que el cobro no se pueda soltar no hace fallar la petición. Repetir la acción reintenta sólo eso.
-    private async Task TryReleaseAsync(
-        ConfirmProjectChargeInvoiceAnnulmentCommand command, Invoice row, CancellationToken cancellationToken)
+    private async Task TryReleaseAsync(InvoicingProjectChargeKey key, Invoice row, CancellationToken cancellationToken)
     {
         try
         {
-            await charges.ReleaseInvoiceAsync(command.TenantId, command.ProjectId, command.ChargeId, row.Number!, cancellationToken);
+            await charges.ReleaseInvoiceAsync(key, row.Number!, cancellationToken);
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {

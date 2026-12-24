@@ -25,7 +25,8 @@ public sealed class GetProjectChargeInvoiceHandler(
     {
         ArgumentNullException.ThrowIfNull(query);
         await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, access, query.TenantId, cancellationToken);
-        await charges.EnsureAccessAsync(query.TenantId, query.ProjectId, query.ChargeId, cancellationToken);
+        var key = new InvoicingProjectChargeKey(query.TenantId, query.ProjectId, query.ChargeId);
+        await charges.EnsureAccessAsync(key, cancellationToken);
 
         var rows = await invoices.ListByProjectChargeAsync(query.TenantId, query.ChargeId, cancellationToken);
         var now = clock.UtcNow;
@@ -36,7 +37,7 @@ public sealed class GetProjectChargeInvoiceHandler(
 
         return new ProjectChargeInvoiceStateDto(
             InvoiceSupport.Current(rows) is [var current, ..]
-                ? await view.ToDtoAsync(query.TenantId, query.ProjectId, current, now, cancellationToken)
+                ? await view.ToDtoAsync(key, current, now, cancellationToken)
                 : null);
     }
 }

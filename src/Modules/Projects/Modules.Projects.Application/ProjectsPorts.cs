@@ -497,6 +497,10 @@ public interface IProjectChargeRepository
     /// <summary>Con seguimiento. <c>null</c> si no existe en ese proyecto del tenant (la búsqueda va por tenant, proyecto e id).</summary>
     Task<ProjectCharge?> FindAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken);
 
+    /// <summary>Sin seguimiento y con sus prefacturas: para leer un cobro que no se va a cambiar. <c>null</c> si no existe en ese proyecto del
+    /// tenant.</summary>
+    Task<ProjectCharge?> FindUntrackedAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken);
+
     /// <summary>Con seguimiento y con sus prefacturas: el cobro de una prefactura, al que se llega desde su enlace público (tarjeta 662).</summary>
     Task<ProjectCharge?> FindByPreInvoiceAsync(Guid tenantId, Guid preInvoiceId, CancellationToken cancellationToken);
 

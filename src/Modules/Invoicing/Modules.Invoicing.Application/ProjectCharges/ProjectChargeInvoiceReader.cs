@@ -24,9 +24,11 @@ public sealed class ProjectChargeInvoiceReader(
     ICompanyInvoicingProviderRepository assignments,
     IEnumerable<IInvoicingProvider> providers)
 {
-    public async Task<ProjectChargeInvoiceReading> ReadAsync(
-        Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken) =>
-        await ReadAsync(tenantId, await charges.GetAsync(tenantId, projectId, chargeId, cancellationToken), cancellationToken);
+    public async Task<ProjectChargeInvoiceReading> ReadAsync(InvoicingProjectChargeKey key, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        return await ReadAsync(key.TenantId, await charges.GetAsync(key, cancellationToken), cancellationToken);
+    }
 
     /// <summary>Lo mismo sobre una foto ya leída: no vuelve a leer el cobro (tarjeta 731).</summary>
     public async Task<ProjectChargeInvoiceReading> ReadAsync(

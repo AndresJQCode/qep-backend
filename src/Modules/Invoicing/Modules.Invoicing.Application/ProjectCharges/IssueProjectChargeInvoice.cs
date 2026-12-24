@@ -40,41 +40,41 @@ public sealed class IssueProjectChargeInvoiceHandler(
     {
         ArgumentNullException.ThrowIfNull(command);
         await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, access, command.TenantId, cancellationToken);
-        await charges.EnsureAccessAsync(command.TenantId, command.ProjectId, command.ChargeId, cancellationToken);
+        var key = new InvoicingProjectChargeKey(command.TenantId, command.ProjectId, command.ChargeId);
+        await charges.EnsureAccessAsync(key, cancellationToken);
         var memberId = await memberships.FindActiveMembershipIdAsync(executionContext.SubjectId, command.TenantId, cancellationToken)
             ?? throw InvoicingAuthorization.Denied();
 
-        var (row, send) = await PrepareAsync(command, memberId, cancellationToken);
+        var (row, send) = await PrepareAsync(key, memberId, cancellationToken);
         if (send)
         {
-            await SendAsync(command, row);
+            await SendAsync(key, row);
             cancellationToken = CancellationToken.None;
         }
 
         if (row is { Status: InvoiceStatus.Created or InvoiceStatus.Stamped or InvoiceStatus.StampRejected, Number: not null })
         {
-            await ProjectChargeInvoiceMark.TryAsync(
-                charges, logger, command.TenantId, command.ProjectId, command.ChargeId, row, CancellationToken.None);
+            await ProjectChargeInvoiceMark.TryAsync(charges, logger, key, row, CancellationToken.None);
         }
 
-        return await view.ToDtoAsync(command.TenantId, command.ProjectId, row, clock.UtcNow, cancellationToken);
+        return await view.ToDtoAsync(key, row, clock.UtcNow, cancellationToken);
     }
 
     // El tramo con el candado: decide, arma y guarda la fila Pending con su reclamo. Devuelve además si hay que mandarla.
     private async Task<(Invoice Row, bool Send)> PrepareAsync(
-        IssueProjectChargeInvoiceCommand command, Guid memberId, CancellationToken cancellationToken)
+        InvoicingProjectChargeKey key, Guid memberId, CancellationToken cancellationToken)
     {
         var now = clock.UtcNow;
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
-        await unitOfWork.LockProjectChargeAsync(command.TenantId, command.ChargeId, cancellationToken);
+        await unitOfWork.LockProjectChargeAsync(key.TenantId, key.ChargeId, cancellationToken);
 
-        var rows = await invoices.ListByProjectChargeAsync(command.TenantId, command.ChargeId, cancellationToken);
+        var rows = await invoices.ListByProjectChargeAsync(key.TenantId, key.ChargeId, cancellationToken);
         var expired = rows.Count(value => value.ExpireIfStale(now));
         var live = rows.Where(value => value.IsLive).OrderByDescending(value => value.CreatedAt).FirstOrDefault();
 
         var (row, send) = live is not null
-            ? (live, await ResumeAsync(command, live, now, cancellationToken))
-            : (await BuildNewAsync(command, memberId, now, cancellationToken), true);
+            ? (live, await ResumeAsync(key, live, now, cancellationToken))
+            : (await BuildNewAsync(key, memberId, now, cancellationToken), true);
 
         if (expired > 0 || send)
         {
@@ -85,7 +85,7 @@ public sealed class IssueProjectChargeInvoiceHandler(
         return (row, send);
     }
 
-    private async Task<bool> ResumeAsync(IssueProjectChargeInvoiceCommand command, Invoice row, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task<bool> ResumeAsync(InvoicingProjectChargeKey key, Invoice row, DateTimeOffset now, CancellationToken cancellationToken)
     {
         if (row.Status != InvoiceStatus.Pending)
         {
@@ -93,7 +93,7 @@ public sealed class IssueProjectChargeInvoiceHandler(
         }
 
         await InvoiceSupport.ProviderOf(providers, row.ProviderKey)
-            .EnsureConnectionUsableAsync(command.TenantId, row.ConnectionId, cancellationToken);
+            .EnsureConnectionUsableAsync(key.TenantId, row.ConnectionId, cancellationToken);
         if (row.IsBeingSent(now))
         {
             return false;
@@ -106,7 +106,7 @@ public sealed class IssueProjectChargeInvoiceHandler(
 
         // Un cobro que ya no está confirmado no se vuelve a mandar al proveedor: la factura queda por confirmar, para que una persona mire
         // allá y la resuelva. No hay un código de Facturación electrónica que diga eso: la respuesta es la factura como está.
-        if (!(await charges.GetAsync(command.TenantId, command.ProjectId, command.ChargeId, cancellationToken)).IsConfirmed)
+        if (!(await charges.GetAsync(key, cancellationToken)).IsConfirmed)
         {
             await unitOfWork.SaveChangesAsync(cancellationToken);
             return false;
@@ -117,10 +117,10 @@ public sealed class IssueProjectChargeInvoiceHandler(
     }
 
     private async Task<Invoice> BuildNewAsync(
-        IssueProjectChargeInvoiceCommand command, Guid memberId, DateTimeOffset now, CancellationToken cancellationToken)
+        InvoicingProjectChargeKey key, Guid memberId, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        var tenantId = command.TenantId;
-        var charge = await charges.GetAsync(tenantId, command.ProjectId, command.ChargeId, cancellationToken);
+        var tenantId = key.TenantId;
+        var charge = await charges.GetAsync(key, cancellationToken);
         if (charge.Blockers.Count > 0)
         {
             throw new ProjectChargeNotInvoiceableException(charge.Missing);
@@ -153,7 +153,7 @@ public sealed class IssueProjectChargeInvoiceHandler(
             tenantId,
             provider.Key,
             connectionId,
-            command.ChargeId,
+            key.ChargeId,
             draft.Payload,
             charge.Version,
             memberId,
@@ -198,7 +198,7 @@ public sealed class IssueProjectChargeInvoiceHandler(
     }
 
     // El tramo sin candado: el envío y su resultado, sin el token del llamador.
-    private async Task SendAsync(IssueProjectChargeInvoiceCommand command, Invoice row)
+    private async Task SendAsync(InvoicingProjectChargeKey key, Invoice row)
     {
         var sender = new InvoiceSender(providers, unitOfWork, auditPublisher, executionContext, clock, logger);
         InvoiceSendResult result;
@@ -217,7 +217,7 @@ public sealed class IssueProjectChargeInvoiceHandler(
         await sender.RecordAsync(
             row,
             result,
-            async token => await charges.GetVersionAsync(command.TenantId, command.ProjectId, command.ChargeId, token) != row.OrderVersion,
+            async token => await charges.GetVersionAsync(key, token) != row.OrderVersion,
             clock.UtcNow,
             CancellationToken.None);
         await unitOfWork.SaveChangesAsync(CancellationToken.None);

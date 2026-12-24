@@ -894,6 +894,11 @@ internal sealed class FakeProjectChargeRepository : IProjectChargeRepository
         Task.FromResult(Stored.FirstOrDefault(
             charge => charge.TenantId == tenantId && charge.ProjectId == projectId && charge.Id == chargeId));
 
+    // Como la consulta de verdad (AsNoTracking): lo que se escriba después no cambia lo ya leído.
+    public async Task<ProjectCharge?> FindUntrackedAsync(
+        Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken) =>
+        await FindAsync(tenantId, projectId, chargeId, cancellationToken) is { } found ? Snapshot(found) : null;
+
     public Task<ProjectCharge?> FindByPreInvoiceAsync(Guid tenantId, Guid preInvoiceId, CancellationToken cancellationToken) =>
         Task.FromResult(Stored.FirstOrDefault(
             charge => charge.TenantId == tenantId && charge.PreInvoices.Any(preInvoice => preInvoice.Id == preInvoiceId)));

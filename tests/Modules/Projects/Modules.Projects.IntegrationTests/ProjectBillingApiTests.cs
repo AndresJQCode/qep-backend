@@ -362,6 +362,30 @@ public sealed class ProjectBillingApiTests
         AssertLastDayOfAMonth(body.GetProperty("nextCutOn"));
     }
 
+    // Tarjeta 739: cada cobro lleva su moneda, también cuando no es la del plan.
+    [Fact]
+    public async Task EveryChargeOfThePlanSaysItsOwnCurrency()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var members = await SeedMembersAsync(factory);
+        var projectId = await InsertBlankProjectAsync(factory, members.Worker.MembershipId);
+        await SeedChargeAsync(factory, projectId, 1, Modules.Projects.Domain.ProjectChargeStatus.Confirmed, "USD");
+        await SeedChargeAsync(factory, projectId, 2, Modules.Projects.Domain.ProjectChargeStatus.Confirmed, "COP");
+        using var client = CreateBillingClient(factory);
+
+        using var response = await SendAsync(client, HttpMethod.Get, BillingUrl(projectId));
+
+        var body = await JsonOfAsync(response, HttpStatusCode.OK);
+        Assert.Equal("COP", body.GetProperty("currency").GetString());
+        Assert.Equal(
+            [(1L, "USD"), (2L, "COP")],
+            body.GetProperty("charges").EnumerateArray()
+                .Select(charge => (charge.GetProperty("number").GetInt64(), charge.GetProperty("currency").GetString()!))
+                .OrderBy(charge => charge.Item1));
+    }
+
     [Fact]
     public async Task AProjectOfAnotherTenantIs404InTheOwnRoute()
     {
