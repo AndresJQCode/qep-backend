@@ -8115,8 +8115,8 @@ la zona de la empresa**: se compara con `ITenantClock`, nunca con la fecha de la
 también el del anticipo), `projects.charge.paid` (tocar la factura de un cobro pagado: primero se quita el pago),
 `projects.charge.invoice_electronic` (corregir o quitar a mano una factura de la factura electrónica de QEP) y
 `projects.charge.advance_applied` (quitar el pago de un anticipo que un cobro vigente ya [descontó](#descuento-del-anticipo-tarjeta-655)). Con una
-[factura electrónica](#factura-electrónica-de-un-cobro-tarjeta-677) viva (también una sin confirmar) el cobro no ofrece `Void` ni `Invoice`, y
-anularlo o escribirle la factura a mano es `422 projects.charge.invoice_electronic`; con el módulo `invoicing` apagado no bloquea. Un cobro pagado
+[factura electrónica](#factura-electrónica-de-un-cobro-tarjeta-677) viva (también una sin confirmar) el cobro no ofrece `Void` ni `Invoice`, ni
+`VoidPreInvoice` si su prefactura está aceptada, y anularlo, anular esa prefactura o escribirle la factura a mano es `422 projects.charge.invoice_electronic`; con el módulo `invoicing` apagado no bloquea. Un cobro pagado
 no suelta su factura electrónica. El estado
 se mira antes que la fecha y que el anticipo. Con la [prefactura](#prefactura-tarjeta-658) activa, facturar sin una aceptada es
 `422 projects.charge.pre_invoice_not_accepted`, que se mira al final; corregir una factura ya escrita no la pide. Desde la tarjeta 664, con
@@ -8379,7 +8379,8 @@ Las tres piden `projects.billing.manage` y el `If-Match` de la `version` del cob
 `422 validation.failed` (`answer`; `comment`, obligatorio al pedir cambios y de hasta 500 caracteres, recortado; `reason`), `404` del proyecto, `404`
 `projects.charge.not_found`, `412` y la regla: al generar, `422`, primero por el estado del cobro (`projects.charge.not_confirmed`,
 `projects.charge.invoiced`, `projects.charge.paid`), después `projects.pre_invoice.not_enabled` (opción apagada) y al final
-`projects.pre_invoice.already_generated`; al responder o anular, `422 projects.pre_invoice.closed`.
+`projects.pre_invoice.already_generated`; al responder o anular, `422 projects.pre_invoice.closed`. Anular una aceptada con una
+[factura electrónica](#factura-electrónica-de-un-cobro-tarjeta-677) viva es `422 projects.charge.invoice_electronic` (tarjeta 740).
 
 `allowedActions` del cobro suma `GeneratePreInvoice`, `RespondPreInvoice` y `VoidPreInvoice`, entre `Void` e `Invoice`.
 

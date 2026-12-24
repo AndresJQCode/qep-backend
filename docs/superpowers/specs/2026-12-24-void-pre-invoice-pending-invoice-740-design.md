@@ -22,7 +22,7 @@ Evidencia: ninguna
   Es `Confirmed`, con una prefactura vigente, y no a la vez «aceptada» y `HasLiveElectronicInvoice(gate)`. `VoidPreInvoice(reason, gate, now)` decide
   con él: si lo que lo impide es la factura electrónica lanza `ElectronicInvoiceError()` (422 `projects.charge.invoice_electronic`, ya existe); en los
   demás casos, `projects.pre_invoice.closed`, como hoy. Falla antes de tocar nada.
-- **Application** (`ProjectChargeWriter.VoidPreInvoiceAsync`): abre transacción, llama a `LockAndReadGateAsync` y dentro de ella lee el cobro, cambia,
+- **Application** (`ProjectChargeWriter.VoidPreInvoiceAsync`): usa `ChangeUnderInvoicingLockAsync` (transacción, candado y gate; lo comparten los tres métodos que lo necesitan) y dentro de ella lee el cobro, cambia,
   audita y guarda; confirma y después compone la respuesta. Es el mismo orden de `VoidChargeAsync`. Sin el candado común, emitir y anular la
   prefactura a la vez dejarían las dos cosas. Responder la prefactura no toma el candado: no cambia.
 - **Composer**: `ActionsOf` usa `charge.CanVoidPreInvoice(gate)`, con la compuerta que ya recibe.
