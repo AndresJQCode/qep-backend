@@ -554,7 +554,6 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         charge.Ignore(value => value.CanChargeAgain);
         charge.Ignore(value => value.CanRespondPreInvoice);
         charge.Ignore(value => value.CanSendPreInvoice);
-        charge.Ignore(value => value.CanVoidPreInvoice);
         charge.Ignore(value => value.LatestPreInvoice);
         charge.Ignore(value => value.CanEditLines);
         charge.Ignore(value => value.CanConfirm);

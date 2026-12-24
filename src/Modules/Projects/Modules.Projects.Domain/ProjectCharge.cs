@@ -330,8 +330,16 @@ public sealed class ProjectCharge
     /// <summary>Responder: un cobro confirmado con una prefactura abierta.</summary>
     public bool CanRespondPreInvoice => Status == ProjectChargeStatus.Confirmed && LivePreInvoice is { IsOpen: true };
 
-    /// <summary>Anular la prefactura: un cobro confirmado con una vigente, también aceptada.</summary>
-    public bool CanVoidPreInvoice => Status == ProjectChargeStatus.Confirmed && LivePreInvoice is not null;
+    /// <summary>Anular la prefactura: un cobro confirmado con una vigente, también aceptada. La aceptada no se anula con una factura electrónica
+    /// vigente en <paramref name="gate"/>, porque es la que respalda esa factura (tarjeta 740).</summary>
+    public bool CanVoidPreInvoice(ProjectInvoiceGate gate)
+    {
+        ArgumentNullException.ThrowIfNull(gate);
+        return HasPreInvoiceToVoid
+            && !(LivePreInvoice is { Status: ProjectPreInvoiceStatus.Accepted } && HasLiveElectronicInvoice(gate));
+    }
+
+    private bool HasPreInvoiceToVoid => Status == ProjectChargeStatus.Confirmed && LivePreInvoice is not null;
 
     /// <summary>Enviar o reenviar la prefactura: una que se puede responder y tiene cuenta a la que transferir (tarjeta 659).</summary>
     public bool CanSendPreInvoice => CanRespondPreInvoice && LatestPreInvoice?.BillingAccount is not null;
@@ -588,13 +596,14 @@ public sealed class ProjectCharge
     }
 
     /// <summary>Anula a mano la prefactura vigente, con su motivo (recortado). Sin una vigente, o con el cobro ya cerrado, es 422
-    /// <c>pre_invoice.closed</c>.</summary>
-    public void VoidPreInvoice(string reason, DateTimeOffset now)
+    /// <c>pre_invoice.closed</c>, y la aceptada de un cobro con factura electrónica vigente en <paramref name="gate"/>, 422
+    /// <c>invoice_electronic</c>. Falla antes de tocar nada.</summary>
+    public void VoidPreInvoice(string reason, ProjectInvoiceGate gate, DateTimeOffset now)
     {
         var normalized = NormalizeReason(reason);
-        if (!CanVoidPreInvoice)
+        if (!CanVoidPreInvoice(gate))
         {
-            throw PreInvoiceClosed();
+            throw HasPreInvoiceToVoid ? ElectronicInvoiceError() : PreInvoiceClosed();
         }
 
         LivePreInvoice!.Void(normalized, now);

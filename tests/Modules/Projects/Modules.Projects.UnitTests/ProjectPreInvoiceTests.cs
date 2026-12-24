@@ -119,7 +119,7 @@ public sealed class ProjectPreInvoiceTests
         Assert.Equal(
             "projects.pre_invoice.closed",
             CodeOf(() => charge.RespondPreInvoice(ProjectPreInvoiceAnswer.Accepted, null, ProjectPreInvoiceResponder.Member, Later)));
-        Assert.Equal("projects.pre_invoice.closed", CodeOf(() => charge.VoidPreInvoice("Cobro duplicado", Later)));
+        Assert.Equal("projects.pre_invoice.closed", CodeOf(() => charge.VoidPreInvoice("Cobro duplicado", InvoiceGates.Of(), Later)));
 
         charge.GeneratePreInvoice(8, Payee, preInvoiceRequired: true, Later);
 
@@ -222,7 +222,7 @@ public sealed class ProjectPreInvoiceTests
     {
         var voidable = Accepted();
 
-        voidable.VoidPreInvoice("  Cambió la cuenta  ", Later);
+        voidable.VoidPreInvoice("  Cambió la cuenta  ", InvoiceGates.Of(), Later);
 
         Assert.Equal(
             (ProjectPreInvoiceStatus.Voided, "Cambió la cuenta"),
@@ -232,9 +232,9 @@ public sealed class ProjectPreInvoiceTests
         var invoiced = Accepted();
         invoiced.SetInvoice("FV-1024", new DateOnly(2026, 12, 20), InvoiceGates.Of(preInvoice: true), Later);
 
-        Assert.False(invoiced.CanVoidPreInvoice);
-        Assert.Equal("projects.pre_invoice.closed", CodeOf(() => invoiced.VoidPreInvoice("Tarde", Later)));
-        Assert.Equal("projects.pre_invoice.closed", CodeOf(() => Marked().VoidPreInvoice("No hay", Later)));
+        Assert.False(invoiced.CanVoidPreInvoice(InvoiceGates.Of()));
+        Assert.Equal("projects.pre_invoice.closed", CodeOf(() => invoiced.VoidPreInvoice("Tarde", InvoiceGates.Of(), Later)));
+        Assert.Equal("projects.pre_invoice.closed", CodeOf(() => Marked().VoidPreInvoice("No hay", InvoiceGates.Of(), Later)));
     }
 
     [Fact]
@@ -271,7 +271,7 @@ public sealed class ProjectPreInvoiceTests
         var changesRequested = Generated();
         changesRequested.RespondPreInvoice(ProjectPreInvoiceAnswer.ChangesRequested, "Otra fecha", ProjectPreInvoiceResponder.Member, Now);
         var voided = Generated();
-        voided.VoidPreInvoice("Cambió la cuenta", Now);
+        voided.VoidPreInvoice("Cambió la cuenta", InvoiceGates.Of(), Now);
 
         foreach (var charge in new[] { Marked(), generated, changesRequested, voided })
         {

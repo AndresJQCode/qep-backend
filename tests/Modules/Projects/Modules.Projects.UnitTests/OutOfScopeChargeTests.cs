@@ -58,7 +58,7 @@ public sealed class OutOfScopeChargeTests
         changesRequested.RespondPreInvoice(ProjectPreInvoiceAnswer.ChangesRequested, "Otra", ProjectPreInvoiceResponder.Member, Now);
         var voided = Confirmed();
         voided.GeneratePreInvoice(3, Payee, preInvoiceRequired: false, Now);
-        voided.VoidPreInvoice("Error", Now);
+        voided.VoidPreInvoice("Error", InvoiceGates.Of(), Now);
 
         foreach (var charge in new[] { without, generated, changesRequested, voided })
         {

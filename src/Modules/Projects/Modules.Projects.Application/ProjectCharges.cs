@@ -612,7 +612,7 @@ public sealed class ProjectChargeWriter(
         ProjectChargeReference reference, string reason, CancellationToken cancellationToken) =>
         ChangePreInvoiceAsync(
             reference,
-            (charge, now) => charge.VoidPreInvoice(reason, now),
+            (charge, now) => charge.VoidPreInvoice(reason, new ProjectInvoiceGate(false, false, new HashSet<Guid>(), new HashSet<Guid>()), now),
             ProjectsAuditActions.PreInvoiceVoided,
             PreInvoiceVoidedFields,
             cancellationToken);
