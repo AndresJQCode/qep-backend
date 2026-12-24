@@ -17,34 +17,12 @@ public sealed record ProjectPublicTenant(Guid TenantId, string Slug, string Name
 /// <c>ProjectModuleGuard</c>, que con fila nula deja pasar por el stub). No lee el contexto de ejecución ni la sesión: el grupo es
 /// anónimo y el tenant sale del slug.
 /// </summary>
-public sealed class ProjectPublicResolver(
-    ITenantSlugDirectory slugs,
-    ITenantDirectory tenants,
-    ITenantModules tenantModules)
+public sealed class ProjectPublicResolver(PublicTenantResolver tenants)
 {
     public async Task<ProjectPublicTenant> ServedTenantAsync(string? slug, CancellationToken cancellationToken)
     {
-        // Un slug fuera de los límites de Tenancy no puede existir y no vale una consulta.
-        var normalized = slug?.Trim().ToLowerInvariant();
-        if (string.IsNullOrEmpty(normalized) || normalized.Length is < TenantSlugs.MinLength or > TenantSlugs.MaxLength)
-        {
-            throw ApprovalNotFound();
-        }
-
-        var tenantId = await slugs.FindIdBySlugAsync(normalized, cancellationToken) ?? throw ApprovalNotFound();
-        if (await tenants.GetStatusAsync(tenantId, cancellationToken) != TenantStatus.Active)
-        {
-            throw ApprovalNotFound();
-        }
-
-        var modules = await tenantModules.FindAsync(tenantId.Value, cancellationToken);
-        if (modules is null || !modules.IsEnabled(TenantModuleKeys.Projects))
-        {
-            throw ApprovalNotFound();
-        }
-
-        var name = await tenants.GetDisplayNameAsync(tenantId, cancellationToken) ?? throw ApprovalNotFound();
-        return new ProjectPublicTenant(tenantId.Value, normalized, name);
+        var served = await tenants.FindServedAsync(slug, TenantModuleKeys.Projects, cancellationToken) ?? throw ApprovalNotFound();
+        return new ProjectPublicTenant(served.TenantId, served.Slug, served.Name);
     }
 
     /// <summary>El único 404 de la página pública, para toda causa (token mal formado, inexistente, de otra empresa, de una empresa
