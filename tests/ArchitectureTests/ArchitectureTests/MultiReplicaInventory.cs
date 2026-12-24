@@ -382,7 +382,7 @@ public static class MultiReplicaInventory
             "Modules.Storage.Infrastructure.HrDocuments.HrDocumentReleaseProcessor",
             "Modules/Storage/Modules.Storage.Infrastructure/StorageInfrastructureExtensions.cs:96-97 — reenvía al singleton concreto"),
         new("Modules.Notifications.Application.IEmailChannel", "Modules.Notifications.Infrastructure.Channels.InfobipEmailChannel",
-            "Modules/Notifications/Modules.Notifications.Infrastructure/NotificationsInfrastructureExtensions.cs:134-137 — sólo con Notifications:EmailProvider = infobip"),
+            "Modules/Notifications/Modules.Notifications.Infrastructure/NotificationsInfrastructureExtensions.cs:132-135 — sólo con Notifications:EmailProvider = infobip"),
         new("BuildingBlocks.Application.Realtime.IRealtimePublisher", "Bootstrapper.Realtime.PgRealtimePublisher",
             "Bootstrapper/Realtime/AppRealtimeExtensions.cs:23 — reenvía al singleton PgRealtimePublisher, sin estado (abre una conexión del pool por aviso)"),
         new("BuildingBlocks.Application.Realtime.IRealtimeMemberPublisher", "Bootstrapper.Realtime.PgRealtimePublisher",

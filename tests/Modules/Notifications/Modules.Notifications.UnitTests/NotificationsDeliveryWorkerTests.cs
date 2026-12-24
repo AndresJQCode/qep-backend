@@ -105,10 +105,9 @@ public sealed class NotificationsDeliveryWorkerTests
         Assert.Single(hosted, descriptor => descriptor.ImplementationType == typeof(TaskNoticeEscalationWorker));
         Assert.Single(hosted, descriptor => descriptor.ImplementationType == typeof(HrBirthdayDeliveryWorker));
         Assert.Equal(4, hosted.Count);
-        // 14 con la invitación de mayorista (spec 2026-11-17); 15 con el código de correo y 17 con los dos avisos de correo
-        // cambiado del distribuidor (spec 2026-11-19); 18 con el export de saldos de WMS; 20 con los dos
-        // correos de una solicitud (spec Payroll 2026-12-14).
-        Assert.Equal(20, services.Count(descriptor => descriptor.ServiceType == typeof(OutboxDeliveryWorker)
+        // 18 consumidores de correo, entre ellos la invitación de mayorista (spec 2026-11-17), el código de correo (spec
+        // 2026-11-19), el export de saldos de WMS y los dos correos de una solicitud (spec Payroll 2026-12-14).
+        Assert.Equal(18, services.Count(descriptor => descriptor.ServiceType == typeof(OutboxDeliveryWorker)
             && descriptor.Lifetime == ServiceLifetime.Singleton));
     }
 
