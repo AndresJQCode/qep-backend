@@ -41,6 +41,10 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
     `TheSharedServerFitsTheWorstCaseOfTheAssembly` comprueba que cupo × pool del host + hosts propios cabe en el
     `max_connections` de su Postgres. Shopify dio 38 `53300` antes de esa cuenta (2026-11-30).
   - Medir una fase: `$env:QEP_TEST_PHASE_TIMING = "1"` y `-- xUnit.DiagnosticMessages=true`.
+- **Un Postgres por prueba arranca con `StartWithCleanPoolAsync`** (`tests/Shared/PostgresContainerStartup.cs`, tarjeta
+  727), no con `StartAsync`: Npgsql guarda un pool por cadena y el puerto publicado es lo único que la distingue, así que un
+  puerto repetido entrega una conexión del contenedor borrado. Síntoma: `NpgsqlException` con `SocketException` 10053 en
+  `GetAppliedMigrationsAsync` al arrancar el host, que repetida pasa. No se arregla con un reintento ni apagando el pool.
 - **El Valkey de prueba arranca por `tests/Shared/ValkeyStartup.cs`**: 75 s de arranque por intento más 20 s para que el
   puerto publicado responda un `PING` **desde el host** (`WaitHostReadyAsync`: cualquier respuesta RESP, `+PONG` o un
   `-NOAUTH`; un connect TCP sin respuesta no cuenta: hipótesis, conducta conocida de Docker Desktop que no se midió en este
