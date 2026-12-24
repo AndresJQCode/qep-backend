@@ -75,8 +75,7 @@ public sealed class ProjectChargeElectronicInvoicing(
         Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken)
     {
         await EnsureProjectAsync(tenantId, projectId, cancellationToken);
-        var all = await charges.ListByProjectAsync(tenantId, projectId, cancellationToken);
-        return all.FirstOrDefault(charge => charge.Id == chargeId) ?? throw ProjectsNotFound.Charge(chargeId);
+        return await charges.FindUntrackedAsync(tenantId, projectId, chargeId, cancellationToken) ?? throw ProjectsNotFound.Charge(chargeId);
     }
 
     private async Task ChangeAsync(

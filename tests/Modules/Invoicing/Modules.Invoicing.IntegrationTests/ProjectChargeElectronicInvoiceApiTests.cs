@@ -3,8 +3,10 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using BuildingBlocks.Infrastructure;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Invoicing.Application;
 using Modules.Projects.Application;
+using Modules.Projects.Domain;
 using Modules.Siigo.IntegrationTests;
 
 namespace Modules.Invoicing.IntegrationTests;
@@ -282,6 +284,41 @@ public sealed class ProjectChargeElectronicInvoiceApiTests
         Assert.Equal(2, calls.Length);
         Assert.NotEqual(calls[0].Header("Idempotency-Key"), calls[1].Header("Idempotency-Key"));
         Assert.Equal("Invoiced|Electronic|FV-1-123", await charged.SourceAsync());
+    }
+
+    // Un segundo cobro que EF no puede leer: emitir, marcar y soltar sólo leen el pedido (tarjeta 739). GET …/billing sí los lee todos.
+    [Fact]
+    public async Task AnotherUnreadableChargeOfTheProjectDoesNotStopTheInvoice()
+    {
+        await using var charged = await ArrangeAsync();
+        await SeedUnreadableChargeAsync(charged);
+
+        var invoice = await charged.IssueAsync();
+
+        Assert.Equal(("Created", "FV-1-123"), (Text(invoice, "status"), Text(invoice, "number")));
+        Assert.False(invoice.GetProperty("orderMarkFailed").GetBoolean());
+        Assert.Equal("Invoiced|Electronic|FV-1-123", await charged.SourceAsync());
+
+        var annulled = await charged.OkAsync(HttpMethod.Post, charged.Invoice("/annulment"));
+
+        Assert.Equal("Annulled", Text(annulled, "status"));
+        Assert.False(annulled.GetProperty("orderUnmarkFailed").GetBoolean());
+        Assert.Equal("Confirmed||", await charged.SourceAsync());
+    }
+
+    private static async Task SeedUnreadableChargeAsync(Charged charged)
+    {
+        await using var scope = charged.World.Factory.Services.CreateAsyncScope();
+        var charge = ProjectCharge.Mark(
+            charged.World.TenantId, charged.Seed.ProjectId, 2, ProjectChargeKind.Milestone, "Anticipo", "COP",
+            new ProjectChargeAmounts(100m, 100m, 0m, 19m), Guid.CreateVersion7(), null, DateTimeOffset.UtcNow);
+        scope.ServiceProvider.GetRequiredService<IProjectChargeRepository>().Add(charge);
+        await scope.ServiceProvider.GetRequiredService<IProjectsUnitOfWork>().SaveChangesAsync(Ct);
+        // La columna no tiene CHECK y EF Core lanza al leer un nombre que no está en el enum.
+        await InvoicingApiHarness.ExecuteAsync(
+            charged.World.ConnectionString,
+            "UPDATE projects.project_charges SET status = 'Unknown' WHERE id = @id",
+            ("id", charge.Id));
     }
 
     [Fact]
