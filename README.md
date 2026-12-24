@@ -2608,6 +2608,10 @@ validation.failed` con `errors["EnabledModes[i]"]` (sin `enabledModes` también,
   el valor del envío va en pesos enteros; en las demás monedas admite dos decimales.
 - **`shipping` ausente en un guardado deja el envío como estaba**, salvo que la entrega pase a recogida
   en tienda: ahí se limpia. Una recogida que sí trae envío responde `shipping_not_allowed_on_pickup`.
+- **Un guardado (o vista previa) de cotización que cambia la moneda** deja `freightAmount` en 0 y `chargeMode` en `null`,
+  salvo «Lo paga al recibir»: `OnDelivery` se conserva, venga en el cuerpo o ya guardado sin `shipping` en el cuerpo. El
+  valor del cuerpo se ignora; la transportadora y la contraentrega se conservan. Un `freightChargeMode: null` explícito lo
+  quita.
 - La tasa del IVA del envío y la de cada producto son la foto guardada en el documento (`freightTaxPercentage`,
   `taxPercentage`): cambiar una tasa, o reasignarle otra a un producto, **no cambia las cotizaciones ni los
   pedidos ya guardados, tampoco al editarlos** (como Shopify, spec 2026-12-08). Una línea nueva toma la vigente

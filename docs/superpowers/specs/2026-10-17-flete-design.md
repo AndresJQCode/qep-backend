@@ -306,9 +306,12 @@ lugares que hoy leen `Total` para el mínimo: `App/QuotationMinimumPurchase.cs:3
 **Cambio de moneda** (D-F15). Cambiar la cuenta de cobro puede cambiar la moneda y re-precia las líneas desde
 el catálogo (`Dom/Quotation.cs:567-600`); el envío no tiene de dónde re-preciarse. Si la moneda cambia, el
 agregado **limpia el valor y el modo** del envío (conserva la transportadora y la contraentrega): si el asesor
-quiere cobrar el envío, lo vuelve a escribir; nada lo exige (decisión 11). Un guardado que cambia la moneda y
-reenvía el `shipping` de la pantalla no lo restaura: del cuerpo se aplican sólo la transportadora y la
-contraentrega (R15). El frontend avisa al cambiar la cuenta.
+quiere cobrar el envío, lo vuelve a escribir; nada lo exige (decisión 11). **Excepción (tarjeta 735):** el modo
+`OnDelivery` («Lo paga al recibir») se conserva, con el valor en 0, porque quién paga no depende de la moneda; un
+`OnDelivery` que ya estaba guardado no cuenta como elegido de nuevo si el tenant lo apagó después. Un guardado que
+cambia la moneda y reenvía el `shipping` de la pantalla no restaura lo limpiado: del cuerpo se aplican la
+transportadora, la contraentrega y el modo sólo si es `OnDelivery`; el valor va en 0 (R15). El frontend avisa al
+cambiar la cuenta.
 
 ### 5.4 Edición
 
@@ -555,7 +558,7 @@ completa.
 | D-F12 | El IVA del envío se muestra en su propia fila y se mantiene fuera de `TaxAmount`, que sigue siendo de productos | Unificar y cambiar reportes |
 | D-F13 | Un envío `Charged` exige valor > 0; $ 0 es `Free` | Permitir `Charged` en 0 |
 | D-F14 | `CashOnDelivery` fuerza `PaymentPending` sin comprobantes al crear o convertir, y no se prende en un pedido con comprobantes o ya pagado | Dejarlo a criterio del usuario |
-| D-F15 | Si la moneda del documento cambia, el valor y el modo del envío se limpian y se vuelven a escribir | Convertir con una tasa de cambio |
+| D-F15 | Si la moneda del documento cambia, el valor y el modo del envío se limpian y se vuelven a escribir; `OnDelivery` se conserva con valor 0 (tarjeta 735) | Convertir con una tasa de cambio |
 | D-F16 | Nombres y nombres externos de transportadoras comparten un solo índice único por tenant, inactivas incluidas | Dos índices |
 
 ## 14. Entregables
@@ -598,3 +601,5 @@ completa.
   preselección). Las notas de una conversión dejan de concatenarse: el pedido lleva la nota que manda la pantalla,
   que arranca con la de la cotización (fuera de este spec, `fix/notas-un-campo`).
 - 2026-10-18: §4.4.1 opción por defecto de quién paga (pedido del owner); D-F19.
+- 2026-12-24: D-F15 y R15 cambian por pedido del owner (tarjeta 735,
+  `2026-12-24-quotation-on-delivery-currency-735-design.md`): al cambiar de moneda, `OnDelivery` se conserva con valor 0.
