@@ -7181,6 +7181,10 @@ variante ya no está disponible sale con `variantAvailable: false`. Errores 422:
 `projects.service_type.name_taken`, `projects.service_type.variant_invalid` y `validation.failed` con el mapa `errors`; las claves salen
 en minúscula inicial (`roles[1].name`).
 
+**Migración:** `Projects` `InitialProjects` (esquema `projects`, tablas `roles`, `service_types` y `scope_templates`), aditiva.
+**Eliminar una empresa:** las tres tablas van en `ProjectsTenantDataPurger`. **Avisos para quien opera:** el backend se despliega antes
+que el frontend; `ProjectsSiigoCodes` lee `siigo.variant_links` por nombre (ver `.claude/rules/sql-entre-modulos.md`).
+
 #### Costo por hora de cada rol (tarjeta 672)
 
 Spec `docs/superpowers/specs/2026-12-23-project-role-cost-672-design.md`. Lo que le **cuesta** a la empresa una hora de un rol, distinto de la
@@ -7203,10 +7207,6 @@ agregar; `hourlyCost` al reemplazar), nunca la cifra.
 
 **Migración:** `AddProjectRoleCosts`, sólo crea `projects.role_costs` (llave rol, moneda y fecha; FK al rol). Va en `ProjectsTenantDataPurger`, antes
 de `roles`. Aditiva: un pod viejo responde 404 en las dos rutas y el backend sale antes que el frontend.
-
-**Migración:** `Projects` `InitialProjects` (esquema `projects`, tablas `roles`, `service_types` y `scope_templates`), aditiva.
-**Eliminar una empresa:** las tres tablas van en `ProjectsTenantDataPurger`. **Avisos para quien opera:** el backend se despliega antes
-que el frontend; `ProjectsSiigoCodes` lee `siigo.variant_links` por nombre (ver `.claude/rules/sql-entre-modulos.md`).
 
 ### Cotización de proyecto (alcance y horas)
 
