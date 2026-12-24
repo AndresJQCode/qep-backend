@@ -143,6 +143,7 @@ public sealed class ProjectBillingApiTests
         Assert.Equal(0m, totals.GetProperty("charged").GetDecimal());
         Assert.Equal(0m, totals.GetProperty("paid").GetDecimal());
         Assert.Equal(12500000m, totals.GetProperty("pending").GetDecimal());
+        Assert.Equal(0, totals.GetProperty("otherCurrencies").GetArrayLength());
         // Con todo pendiente, la raíz ofrece marcar o anular un hito y marcar el soporte (tarjeta 633).
         Assert.Equal(
             ["ChargeMilestone", "VoidMilestone", "ChargeSupport", "EditBillingSettings"],

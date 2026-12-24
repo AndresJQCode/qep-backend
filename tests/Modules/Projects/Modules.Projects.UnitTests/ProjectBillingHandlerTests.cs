@@ -90,6 +90,49 @@ public sealed class ProjectBillingHandlerTests
         Assert.Equal(0, billing.Version);
     }
 
+    // Tarjeta 731: la empresa facturaba en USD y ahora en COP. Los totales son los de la moneda del plan y lo demás va aparte, sin convertir.
+    private async Task<ProjectBillingTotalsDto> TotalsOfABlankProjectAsync(params (string Currency, decimal Base, bool Paid)[] charges)
+    {
+        var project = BlankProject();
+        var at = new DateTimeOffset(2026, 12, 22, 15, 0, 0, TimeSpan.Zero);
+        foreach (var (entry, index) in charges.Select((entry, index) => (entry, index)))
+        {
+            var charge = ProjectCharge.Mark(
+                Tenant, project.Id, index + 1, ProjectChargeKind.Executed, "Horas", entry.Currency,
+                new ProjectChargeAmounts(entry.Base, 0m, entry.Base, 0m), null, MemberId, at.AddMinutes(index));
+            if (entry.Paid)
+            {
+                charge.SetInvoice("FV-1", new DateOnly(2026, 12, 20), InvoiceGates.Of(preInvoice: false), at);
+                charge.SetPayment(new DateOnly(2026, 12, 21), null, new DateOnly(2026, 12, 22), at);
+            }
+
+            _charges.Add(charge);
+        }
+
+        var billing = await Handler(Tenant, permissions: ProjectsPermissions.BillingManage)
+            .HandleAsync(new GetProjectBillingQuery(Tenant, project.Id), CancellationToken.None);
+        Assert.Equal("COP", billing.Currency);
+        return billing.Totals;
+    }
+
+    [Fact]
+    public async Task TheTotalsOfThePlanDoNotMixCurrencies()
+    {
+        var totals = await TotalsOfABlankProjectAsync(
+            ("COP", 1_000_000m, true), ("COP", 500_000m, false), ("USD", 300m, true), ("USD", 200m, false));
+
+        Assert.Equal((1_500_000m, 1_000_000m), (totals.Charged, totals.Paid));
+        Assert.Equal([new ProjectBillingCurrencyTotalsDto("USD", 500m, 300m)], totals.OtherCurrencies);
+    }
+
+    [Fact]
+    public async Task WithOneCurrencyTheListIsEmpty()
+    {
+        var totals = await TotalsOfABlankProjectAsync(("COP", 1_000_000m, true));
+
+        Assert.Empty(totals.OtherCurrencies);
+    }
+
     [Fact]
     public async Task TheNextCutUsesTheTenantDay()
     {

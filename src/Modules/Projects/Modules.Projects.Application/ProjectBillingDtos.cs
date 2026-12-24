@@ -320,6 +320,11 @@ public sealed record ProjectChargePaymentDto(DateOnly PaidOn, string? Note);
 /// <c>Paid</c> como cualquier otro, pero no en <c>Agreed</c>, que sigue siendo sólo lo del plan: por eso <c>Charged</c> puede superar a
 /// <c>Agreed</c> y la pantalla no debe tratarlo como un tope. <c>Pending</c> es la suma de la base de los hitos y del soporte que nadie ha tocado
 /// (<c>ChargeId</c> en <c>null</c>): lo anulado no vuelve a esa suma, y al marcarlo de nuevo pasa a <c>Charged</c>. Las horas por cobrar no
-/// entran todavía.
+/// entran todavía. <c>Charged</c> y <c>Paid</c> son sólo de la moneda del plan; <c>OtherCurrencies</c> (tarjeta 731) trae lo de las demás, sin
+/// convertir y casi siempre vacía: sin ella la pantalla dibujaría una lista de cobros que no suma el total (una empresa que cambió de moneda).
 /// </summary>
-public sealed record ProjectBillingTotalsDto(decimal? Agreed, decimal Charged, decimal Paid, decimal Pending);
+public sealed record ProjectBillingTotalsDto(
+    decimal? Agreed, decimal Charged, decimal Paid, decimal Pending, IReadOnlyList<ProjectBillingCurrencyTotalsDto> OtherCurrencies);
+
+/// <summary>Lo cobrado y lo pagado, antes de IVA, en una moneda distinta de la del plan.</summary>
+public sealed record ProjectBillingCurrencyTotalsDto(string Currency, decimal Charged, decimal Paid);

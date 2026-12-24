@@ -95,13 +95,11 @@ public static class ProjectProfitabilityCalculator
             .Select(hour => Value(hour, stories[hour.StoryId], rates, costs, currency))
             .ToList();
 
-        var revenue = ProjectChargeTotals.Billed(charges.Where(charge => charge.Currency == currency));
-        var otherCurrency = charges
-            .Where(charge => charge.Currency != currency)
-            .GroupBy(charge => charge.Currency)
-            .Select(group => new CurrencyRevenue(group.Key, ProjectChargeTotals.Billed(group)))
-            .Where(row => row.Value != 0m)
-            .OrderBy(row => row.Currency, StringComparer.Ordinal)
+        var (own, others) = ProjectChargeTotals.ByCurrency(charges, currency);
+        var revenue = own.Charged;
+        var otherCurrency = others
+            .Where(totals => totals.Charged != 0m)
+            .Select(totals => new CurrencyRevenue(totals.Currency, totals.Charged))
             .ToList();
         var cost = valued.Sum(hour => hour.Cost);
         var margin = revenue - cost;
