@@ -478,6 +478,46 @@ public sealed class ProjectProfitabilityCalculatorTests
         Assert.Equal(("Desarrollo", (decimal?)150_000m, 97_500m, (decimal?)52_500m), (member.RoleName, member.ValueAtRate, member.Cost, member.Margin));
     }
 
+    // Una hora de cada persona, todas en la misma historia.
+    private static CostedHour[] AnHourOfEach(Project project, params Guid[] members) =>
+        members.Select(member => Hour(project.Stories[0].Id, member, 60)).ToArray();
+
+    [Fact]
+    public void TheMemberTotalsAddUpTheirRows()
+    {
+        var project = Quotation();
+
+        var result = Compute(
+            project, AnHourOfEach(project, Ana, Beto), Quoted, [Charge(project, ProjectChargeStatus.Paid, 1_000_000m)]);
+
+        Assert.Equal(new MemberTotals(190_000m, 85_000m), result.MemberTotals);
+        Assert.Equal(895_000m, result.Margin);
+    }
+
+    [Fact]
+    public void AMemberWithoutARateLeavesTheTotalsEmpty()
+    {
+        var project = Quotation();
+
+        var result = Compute(project, AnHourOfEach(project, Ana, Carla), Quoted);
+
+        Assert.Equal(new MemberTotals(null, null), result.MemberTotals);
+    }
+
+    [Fact]
+    public void AMemberWithoutACostOnlyLeavesTheMarginEmpty()
+    {
+        var project = Quotation();
+
+        var result = Compute(project, AnHourOfEach(project, Ana, Dora), Quoted);
+
+        Assert.Equal(new MemberTotals(180_000m, null), result.MemberTotals);
+    }
+
+    [Fact]
+    public void WithoutHoursTheMemberTotalsAreZero() =>
+        Assert.Equal(new MemberTotals(0m, 0m), Compute(Quotation(), [], Quoted).MemberTotals);
+
     [Fact]
     public void EveryTotalAddsUpByPhaseAndByMember()
     {

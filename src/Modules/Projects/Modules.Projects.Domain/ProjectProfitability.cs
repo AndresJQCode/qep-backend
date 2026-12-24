@@ -45,6 +45,10 @@ public sealed record MemberProfitability(
     decimal? Margin,
     int MinutesWithoutCost);
 
+/// <summary>Los totales de «Por persona»: la suma de sus filas, o <c>null</c> si a alguna le falta ese dato. El margen compara la tarifa con el
+/// costo; no es el del proyecto.</summary>
+public sealed record MemberTotals(decimal? ValueAtRate, decimal? Margin);
+
 public sealed record ProjectProfitability(
     string Currency,
     decimal? Agreed,
@@ -58,7 +62,8 @@ public sealed record ProjectProfitability(
     IReadOnlyList<PhaseProfitability> Phases,
     OutOfScopeProfitability OutOfScope,
     IReadOnlyList<MemberProfitability> Members,
-    IReadOnlyList<RevenueCharge> RevenueCharges);
+    IReadOnlyList<RevenueCharge> RevenueCharges,
+    MemberTotals MemberTotals);
 
 /// <summary>
 /// Todas las sumas y reglas de la rentabilidad de un proyecto (spec 2026-12-23, tarjeta 673). Función pura y único sitio que la calcula. Cada hora
@@ -110,6 +115,7 @@ public static class ProjectProfitabilityCalculator
             .ToList();
         var cost = valued.Sum(hour => hour.Cost);
         var margin = revenue - cost;
+        var members = MembersOf(valued, rates);
 
         return new ProjectProfitability(
             currency,
@@ -123,8 +129,9 @@ public static class ProjectProfitabilityCalculator
             valued.Sum(hour => hour.MinutesWithoutCost),
             PhasesOf(project, valued, quotedValues),
             OutOfScopeOf(valued.Where(hour => hour.Story.OutOfScope).ToList()),
-            MembersOf(valued, rates),
-            RevenueChargesOf(charges, currency));
+            members,
+            RevenueChargesOf(charges, currency),
+            TotalsOf(members));
     }
 
     private static List<RevenueCharge> RevenueChargesOf(IReadOnlyCollection<ProjectCharge> charges, string currency) =>
@@ -137,6 +144,12 @@ public static class ProjectProfitabilityCalculator
         margin is { } earned && basis is { } total && total != 0m
             ? Math.Round(earned / total * 100m, 2, MidpointRounding.AwayFromZero)
             : null;
+
+    // Un total a medias engaña, y Sum se saltaría los nulos sin avisar.
+    private static MemberTotals TotalsOf(IReadOnlyCollection<MemberProfitability> members) =>
+        new(
+            members.Any(member => member.ValueAtRate is null) ? null : members.Sum(member => member.ValueAtRate!.Value),
+            members.Any(member => member.Margin is null) ? null : members.Sum(member => member.Margin!.Value));
 
     // Una hora ya valorada: su costo, o sus minutos sin costo, y lo que vale a la tarifa de la persona (null sin tarifa).
     private sealed record ValuedHour(CostedHour Hour, ProjectStory Story, decimal Cost, int MinutesWithoutCost, decimal? RateValue);
