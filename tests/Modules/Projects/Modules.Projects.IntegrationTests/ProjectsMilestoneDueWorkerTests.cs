@@ -421,9 +421,9 @@ public sealed class ProjectsMilestoneDueWorkerTests
     [InlineData("99")]
     public async Task AProjectWithAnUnreadablePlanDoesNotStopTheOthers(string trigger)
     {
-        var logger = new CapturingLogger<ProjectDueMilestoneReader>();
+        var logger = new CapturingLogger<ProjectBillingPlanReader>();
         var (database, factory) = await OpenAsync(
-            configureServices: services => services.AddSingleton<ILogger<ProjectDueMilestoneReader>>(logger));
+            configureServices: services => services.AddSingleton<ILogger<ProjectBillingPlanReader>>(logger));
         await using var _ = database;
         using var __ = factory;
         using var setup = await SetUpApprovedWithBillingAsync(factory, QuotationBillingMode.Fixed);
