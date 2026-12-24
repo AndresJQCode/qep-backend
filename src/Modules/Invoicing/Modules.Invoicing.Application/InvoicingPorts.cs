@@ -191,6 +191,10 @@ public interface IInvoicingUnitOfWork
     /// deshace todo. El proveedor se enrola en ella para escribir lo suyo en el mismo commit.</summary>
     Task<IInvoicingTransaction> BeginTransactionAsync(CancellationToken cancellationToken);
 
+    /// <summary>El candado del Cobro de proyecto (<c>ProjectChargeInvoiceLock</c>, tarjeta 677), que también toma Proyectos al anularlo o
+    /// escribirle la factura a mano. Exige la transacción de <see cref="BeginTransactionAsync"/>. Va antes que el de la asignación.</summary>
+    Task LockProjectChargeAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken);
+
     /// <summary>
     /// <c>pg_advisory_xact_lock(20261119, hashtext('{orderId}'))</c>. Exige una transacción abierta con
     /// <see cref="BeginTransactionAsync"/>: el candado se suelta con ella. Serializa dos «Generar factura» del mismo pedido: el segundo lee
@@ -253,6 +257,10 @@ public interface IInvoiceRepository
     /// <c>Annulled</c> (tarjeta 677). Sin seguimiento; sin cobros, ninguno.</summary>
     Task<IReadOnlyList<Guid>> ListLiveProjectChargeIdsAsync(
         Guid tenantId, IReadOnlyCollection<Guid> chargeIds, CancellationToken cancellationToken);
+
+    /// <summary>Todas las filas de ese Cobro de proyecto, en cualquier estado, de la más vieja a la más nueva. Con seguimiento.</summary>
+    Task<IReadOnlyList<Invoice>> ListByProjectChargeAsync(
+        Guid tenantId, Guid projectChargeId, CancellationToken cancellationToken);
 
     void Add(Invoice invoice);
 }
@@ -406,8 +414,28 @@ public sealed record InvoicingChargeWithholding(Guid TaxRateId, string Name, str
 /// referencia esos módulos.</summary>
 public interface IInvoicingProjectCharges
 {
-    /// <summary>403 sin el permiso de cobros y 404 sin el proyecto o el cobro los lanza Proyectos. Es la única lectura del cobro.</summary>
+    /// <summary>403 sin el permiso de cobros y 404 sin el proyecto o el cobro los lanza Proyectos, igual que en todo lo de abajo. Es la única
+    /// lectura de la foto del cobro.</summary>
     Task<InvoicingProjectCharge> GetAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken);
+
+    Task EnsureAccessAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken);
+
+    Task<long> GetVersionAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken);
+
+    /// <summary>Si el cobro lleva esa factura electrónica.</summary>
+    Task<bool> IsMarkedInvoicedAsync(
+        Guid tenantId, Guid projectId, Guid chargeId, string number, CancellationToken cancellationToken);
+
+    /// <summary>Antes de confirmar en el proveedor una anulación: lanza si Proyectos no va a dejar soltar esa factura.</summary>
+    Task EnsureCanReleaseInvoiceAsync(
+        Guid tenantId, Guid projectId, Guid chargeId, string number, CancellationToken cancellationToken);
+
+    /// <summary>La factura ya existe en el proveedor: el cobro queda facturado. Repetirlo no cambia nada.</summary>
+    Task MarkInvoicedAsync(
+        Guid tenantId, Guid projectId, Guid chargeId, string number, DateTimeOffset issuedAt, CancellationToken cancellationToken);
+
+    /// <summary>La factura quedó anulada: el cobro vuelve a cobrable. Si no la lleva, no cambia nada.</summary>
+    Task ReleaseInvoiceAsync(Guid tenantId, Guid projectId, Guid chargeId, string number, CancellationToken cancellationToken);
 }
 
 /// <summary>Auditoría atómica del módulo (ADR 0019): la entrada se acumula en el contexto de Invoicing y commitea o se deshace con el

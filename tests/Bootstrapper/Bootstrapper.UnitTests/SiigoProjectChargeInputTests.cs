@@ -53,7 +53,7 @@ public sealed class SiigoProjectChargeInputTests
 
     private static (InvoicingProjectCharges Charges, SiigoProjectChargeInput Input) Adapters(
         FakeProjects projects, FakeQuotations quotations) =>
-        (new InvoicingProjectCharges(new ProjectChargeInvoiceSource(projects, quotations)),
+        (new InvoicingProjectCharges(new ProjectChargeInvoiceSource(projects, quotations), new NoElectronicInvoicing()),
             new SiigoProjectChargeInput(new SiigoBilledPartyReader(new FakeGeography(), new FakeSplitter())));
 
     private static ProjectChargeInvoicingFacts Mesa16() =>

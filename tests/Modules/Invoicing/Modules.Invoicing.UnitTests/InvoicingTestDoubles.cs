@@ -150,6 +150,15 @@ internal sealed class FakeUnitOfWork(EventLog log) : IInvoicingUnitOfWork
         return Task.FromResult<IInvoicingTransaction>(new Transaction(log));
     }
 
+    public List<Guid> LockedCharges { get; } = [];
+
+    public Task LockProjectChargeAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken)
+    {
+        LockedCharges.Add(chargeId);
+        log.Events.Add("lock");
+        return Task.CompletedTask;
+    }
+
     /// <summary>Lo que pasó mientras el módulo esperaba el candado de la asignación: una emisión que confirmó su factura, por ejemplo.</summary>
     public Action? WhileWaitingForTheAssignmentLock { get; set; }
 
@@ -238,6 +247,12 @@ internal sealed class FakeInvoiceRepository : IInvoiceRepository
             [.. Rows.Where(row => row.TenantId == tenantId && row.IsLive && row.ProjectChargeId.HasValue
                     && chargeIds.Contains(row.ProjectChargeId.Value))
                 .Select(row => row.ProjectChargeId!.Value).Distinct()]);
+
+    public Task<IReadOnlyList<Invoice>> ListByProjectChargeAsync(
+        Guid tenantId, Guid projectChargeId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<Invoice>>(
+            [.. Rows.Where(row => row.TenantId == tenantId && row.ProjectChargeId == projectChargeId)
+                .OrderBy(row => row.CreatedAt).ThenBy(row => row.Id)]);
 
     public void Add(Invoice invoice) => Rows.Add(invoice);
 }

@@ -14,6 +14,14 @@ internal sealed class InvoiceRepository(InvoicingDbContext dbContext) : IInvoice
             .ThenBy(invoice => invoice.Id)
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<Invoice>> ListByProjectChargeAsync(
+        Guid tenantId, Guid projectChargeId, CancellationToken cancellationToken) =>
+        await dbContext.Invoices
+            .Where(invoice => invoice.TenantId == tenantId && invoice.ProjectChargeId == projectChargeId)
+            .OrderBy(invoice => invoice.CreatedAt)
+            .ThenBy(invoice => invoice.Id)
+            .ToListAsync(cancellationToken);
+
     public async Task<IReadOnlyList<Guid>> ListLiveProjectChargeIdsAsync(
         Guid tenantId, IReadOnlyCollection<Guid> chargeIds, CancellationToken cancellationToken) =>
         await dbContext.Invoices

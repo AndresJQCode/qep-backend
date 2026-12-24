@@ -311,5 +311,27 @@ public sealed class ProjectChargeInvoiceReaderTests
         public Task<InvoicingProjectCharge> GetAsync(
             Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken) =>
             Task.FromResult(++Reads > 1 && Later is { } later ? later : Charge);
+
+        public Task EnsureAccessAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<long> GetVersionAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<bool> IsMarkedInvoicedAsync(
+            Guid tenantId, Guid projectId, Guid chargeId, string number, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task EnsureCanReleaseInvoiceAsync(
+            Guid tenantId, Guid projectId, Guid chargeId, string number, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task MarkInvoicedAsync(
+            Guid tenantId, Guid projectId, Guid chargeId, string number, DateTimeOffset issuedAt, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task ReleaseInvoiceAsync(
+            Guid tenantId, Guid projectId, Guid chargeId, string number, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 }

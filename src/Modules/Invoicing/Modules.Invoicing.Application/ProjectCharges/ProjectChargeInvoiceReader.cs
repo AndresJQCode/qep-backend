@@ -93,7 +93,7 @@ public sealed class ProjectChargeInvoiceReader(
         else
         {
             var preparation = await provider.PrepareProjectChargeAsync(
-                new ProjectChargePreparationRequest(tenantId, connectionId, charge), cancellationToken);
+                new ProjectChargePreparationRequest(tenantId, connectionId, charge, InvoicePreparationMode.Preview), cancellationToken);
             switch (preparation)
             {
                 case InvoicePreparation.Ready ready:

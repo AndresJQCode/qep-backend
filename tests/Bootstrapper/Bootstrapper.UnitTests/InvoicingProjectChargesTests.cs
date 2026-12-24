@@ -26,7 +26,8 @@ public sealed class InvoicingProjectChargesTests
             "Anticipo", "Cobro 1.");
 
     private static Task<InvoicingProjectCharge> ReadAsync(ProjectChargeInvoicingFacts facts, ExternalProjectInvoicing external) =>
-        new InvoicingProjectCharges(new ProjectChargeInvoiceSource(new FakeProjects(facts), new FakeQuotations(external)))
+        new InvoicingProjectCharges(
+                new ProjectChargeInvoiceSource(new FakeProjects(facts), new FakeQuotations(external)), new NoElectronicInvoicing())
             .GetAsync(Guid.CreateVersion7(), facts.ProjectId, facts.ChargeId, TestContext.Current.CancellationToken);
 
     private static async Task<string[]> CodesAsync(ProjectChargeInvoicingFacts facts) =>

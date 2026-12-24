@@ -63,6 +63,10 @@ internal static class InvoicingRegistration
         services.AddScoped<IQueryHandler<ListInvoicingCallFailuresQuery, InvoicingCallFailurePageDto>, ListInvoicingCallFailuresHandler>();
         services.AddScoped<IQueryHandler<GetInvoicingCallFailureQuery, InvoicingCallFailureDetailDto>, GetInvoicingCallFailureHandler>();
 
+        // La factura de un cobro de proyecto.
+        services.AddScoped<ProjectChargeInvoiceView>();
+        services.AddScoped<ICommandHandler<IssueProjectChargeInvoiceCommand, InvoiceDto>, IssueProjectChargeInvoiceHandler>();
+
         services.AddScoped<InvoicingAccess>();
         return services;
     }

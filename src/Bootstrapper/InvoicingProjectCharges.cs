@@ -1,4 +1,5 @@
 using Modules.Invoicing.Application;
+using Modules.Projects.Application;
 
 namespace Bootstrapper;
 
@@ -8,8 +9,31 @@ namespace Bootstrapper;
 /// Proyectos y, sólo en uno confirmado, lo que le falta al cliente, Cotizaciones; uno que no está confirmado no le falta un dato: no es el
 /// momento.
 /// </summary>
-internal sealed class InvoicingProjectCharges(ProjectChargeInvoiceSource source) : IInvoicingProjectCharges
+internal sealed class InvoicingProjectCharges(ProjectChargeInvoiceSource source, IProjectChargeElectronicInvoicing charges)
+    : IInvoicingProjectCharges
 {
+    public Task EnsureAccessAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken) =>
+        charges.EnsureAccessAsync(tenantId, projectId, chargeId, cancellationToken);
+
+    public Task<long> GetVersionAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken) =>
+        charges.GetVersionAsync(tenantId, projectId, chargeId, cancellationToken);
+
+    public Task<bool> IsMarkedInvoicedAsync(
+        Guid tenantId, Guid projectId, Guid chargeId, string number, CancellationToken cancellationToken) =>
+        charges.IsMarkedAsync(tenantId, projectId, chargeId, number, cancellationToken);
+
+    public Task EnsureCanReleaseInvoiceAsync(
+        Guid tenantId, Guid projectId, Guid chargeId, string number, CancellationToken cancellationToken) =>
+        charges.EnsureCanReleaseInvoiceAsync(tenantId, projectId, chargeId, number, cancellationToken);
+
+    public Task MarkInvoicedAsync(
+        Guid tenantId, Guid projectId, Guid chargeId, string number, DateTimeOffset issuedAt, CancellationToken cancellationToken) =>
+        charges.MarkInvoicedAsync(tenantId, projectId, chargeId, number, issuedAt, cancellationToken);
+
+    public Task ReleaseInvoiceAsync(
+        Guid tenantId, Guid projectId, Guid chargeId, string number, CancellationToken cancellationToken) =>
+        charges.ReleaseInvoiceAsync(tenantId, projectId, chargeId, number, cancellationToken);
+
     public async Task<InvoicingProjectCharge> GetAsync(
         Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken)
     {
