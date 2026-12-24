@@ -1138,11 +1138,12 @@ internal static class TestAdvanceReader
     public static ProjectAdvanceReader Create(
         IProjectsBillingPlanSource? plans = null,
         IProjectChargeRepository? charges = null,
-        IProjectAdvanceWaiverRepository? waivers = null)
+        IProjectAdvanceWaiverRepository? waivers = null,
+        IProjectAddedMilestoneRepository? added = null)
     {
         plans ??= new FakeProjectsBillingPlanSource();
         return new(
-            new ProjectBillingPlanReader(plans, new FakeTenantDefaultCurrency(), new FakeProjectAddedMilestoneRepository()),
+            new ProjectBillingPlanReader(plans, new FakeTenantDefaultCurrency(), added ?? new FakeProjectAddedMilestoneRepository()),
             charges ?? new FakeProjectChargeRepository(),
             waivers ?? new FakeProjectAdvanceWaiverRepository());
     }

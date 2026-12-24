@@ -18,8 +18,9 @@ public sealed class WaiveProjectAdvanceValidator : AbstractValidator<WaiveProjec
 }
 
 /// <summary>Lo que el anticipo pendiente de un proyecto suma, para el tablero y para quitar la exigencia: el porcentaje y el monto
-/// <b>antes de IVA</b> de los hitos del anticipo, también los ya pagados. <c>Percent</c> es <c>null</c> si algún hito se acordó por monto: no
-/// se deriva un porcentaje que nadie acordó (como <c>GET …/billing</c>). <c>Currency</c> es la del plan congelado en la cotización (tarjeta 702).</summary>
+/// <b>antes de IVA</b> de los hitos del anticipo, también los ya pagados. <c>Percent</c> es el del plan unido (como <c>GET …/billing</c>):
+/// <c>null</c> si algún hito se acordó por monto, salvo que una fase agregada después haya pedido recalcular (tarjeta 670), y entonces es el
+/// recalculado. <c>Currency</c> es la del plan congelado en la cotización (tarjeta 702).</summary>
 public sealed record ProjectPendingAdvance(decimal? Percent, decimal Amount, string Currency);
 
 /// <summary>

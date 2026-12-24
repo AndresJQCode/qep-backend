@@ -146,7 +146,8 @@ public sealed record ProjectBoardDto(
 /// pantalla dibuja el aviso sin cifras. <c>Currency</c> (tarjeta 702) es la moneda de <c>Amount</c>, la congelada en la cotización: el tablero no
 /// trae la moneda en ningún otro sitio y la pantalla no puede suponerla; es <c>null</c> en los mismos casos que <c>Amount</c> (sin
 /// <c>projects.billing.manage</c>) y con el permiso viaja siempre, también si <c>Percent</c> es <c>null</c>. <c>Percent</c> también es <c>null</c> con <c>Amount</c> lleno cuando el anticipo se acordó por monto: no se
-/// deriva un porcentaje que nadie acordó. <c>Waivable</c> es si quien lo pide puede quitar la exigencia (con ese mismo permiso): el estado «está
+/// deriva un porcentaje que nadie acordó. La excepción es una fase agregada después que pidió recalcular (tarjeta 670): el aviso sigue al plan y
+/// muestra el porcentaje recalculado, también el de un anticipo por monto, con el mismo <c>Amount</c>. <c>Waivable</c> es si quien lo pide puede quitar la exigencia (con ese mismo permiso): el estado «está
 /// pendiente» ya lo dice la presencia del objeto, así que el permiso es lo único que falta saber.
 /// </summary>
 public sealed record ProjectAdvanceHoldDto(decimal? Percent, decimal? Amount, string? Currency, bool Waivable);

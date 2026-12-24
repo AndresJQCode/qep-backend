@@ -371,7 +371,8 @@ public sealed record ProjectsBillingAmounts(decimal Base, decimal TaxableBase, d
 
 /// <summary>Un hito del plan de pagos congelado. <c>Trigger</c> es el disparador, ya traducido al enum de Proyectos (<see cref="ProjectMilestoneTrigger"/>):
 /// el adaptador lo traduce por nombre y el JSON lleva el nombre de este enum. <c>Percent</c> es el porcentaje acordado si el hito se acordó en
-/// porcentaje y <c>null</c> si se acordó por monto: no se deriva uno que nadie acordó.</summary>
+/// porcentaje y <c>null</c> si se acordó por monto: el adaptador no deriva uno que nadie acordó. En el plan que entrega
+/// <see cref="ProjectBillingPlanReader"/>, una fase agregada después que pidió recalcular (tarjeta 670) lo reemplaza, también el nulo.</summary>
 public sealed record ProjectsBillingMilestone(
     Guid Id,
     string Name,
