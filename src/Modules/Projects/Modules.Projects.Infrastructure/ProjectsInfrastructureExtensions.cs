@@ -39,6 +39,7 @@ public static class ProjectsInfrastructureExtensions
         services.AddScoped<IProjectPreInvoiceLinkRepository, ProjectPreInvoiceLinkRepository>();
         services.AddScoped<IProjectAdvanceWaiverRepository, ProjectAdvanceWaiverRepository>();
         services.AddScoped<IProjectAddedMilestoneRepository, ProjectAddedMilestoneRepository>();
+        services.AddScoped<IProjectRoleCostRepository, ProjectRoleCostRepository>();
         services.AddScoped<IProjectBillingSettingsRepository, ProjectBillingSettingsRepository>();
         services.AddScoped<IProjectsUnitOfWork, ProjectsUnitOfWork>();
         services.AddScoped<IProjectsAuditPublisher, ProjectsAuditPublisher>();

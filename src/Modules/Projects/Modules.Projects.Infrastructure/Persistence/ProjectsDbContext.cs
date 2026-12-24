@@ -58,6 +58,8 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
 
     internal const string AddedMilestonePhaseIndex = "IX_project_added_milestones_project_phase";
 
+    internal const string RoleCostPrimaryKey = "PK_role_costs";
+
     // Dos confirmaciones a la vez del mismo borrador (tarjeta 651): las líneas chocan antes de que se revise la versión del cobro.
     internal const string ChargeLinePrimaryKey = "PK_project_charge_lines";
 
@@ -112,6 +114,8 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
 
     public DbSet<ProjectAddedMilestone> AddedMilestones => Set<ProjectAddedMilestone>();
 
+    public DbSet<ProjectRoleCost> RoleCosts => Set<ProjectRoleCost>();
+
     public DbSet<ProjectBillingSettings> BillingSettings => Set<ProjectBillingSettings>();
 
     public DbSet<ProjectTeamMember> TeamMembers => Set<ProjectTeamMember>();
@@ -129,6 +133,7 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         AuditDbContext.ConfigureEntry(modelBuilder, ownsTable: false);
         ConfigureOutboxProjection(modelBuilder);
         ConfigureRole(modelBuilder);
+        ConfigureRoleCost(modelBuilder);
         ConfigureServiceType(modelBuilder);
         ConfigureScopeTemplate(modelBuilder);
         ConfigureProject(modelBuilder);
@@ -206,6 +211,28 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         role.Property(value => value.CreatedAt).HasColumnName("created_at");
         role.Property(value => value.UpdatedAt).HasColumnName("updated_at");
         role.HasIndex(value => new { value.TenantId, value.Position }).HasDatabaseName("IX_roles_tenant_position");
+    }
+
+    // El costo por hora de un rol (tarjeta 672), fuera de ProjectRole: nada que lea roles lo carga. La llave es rol, moneda y fecha, y dos altas
+    // a la vez de la misma celda las separa. CASCADE por el purgador de un pod viejo, que no conoce la tabla y borra los roles.
+    private static void ConfigureRoleCost(ModelBuilder modelBuilder)
+    {
+        var cost = modelBuilder.Entity<ProjectRoleCost>();
+        cost.ToTable("role_costs", Schema, table =>
+        {
+            table.HasCheckConstraint("CK_role_costs_currency", "currency ~ '^[A-Z]{3}$'");
+            table.HasCheckConstraint("CK_role_costs_hourly_cost", "hourly_cost >= 0");
+        });
+        cost.HasKey(value => new { value.RoleId, value.Currency, value.EffectiveFrom }).HasName(RoleCostPrimaryKey);
+        cost.Property(value => value.RoleId).HasColumnName("role_id");
+        cost.Property(value => value.Currency).HasColumnName("currency").HasMaxLength(3);
+        cost.Property(value => value.EffectiveFrom).HasColumnName("effective_from").HasColumnType("date");
+        cost.Property(value => value.TenantId).HasColumnName("tenant_id");
+        cost.Property(value => value.HourlyCost).HasColumnName("hourly_cost").HasPrecision(14, 2);
+        cost.Property(value => value.CreatedAt).HasColumnName("created_at");
+        cost.Property(value => value.UpdatedAt).HasColumnName("updated_at");
+        cost.HasIndex(value => value.TenantId).HasDatabaseName("IX_role_costs_tenant_id");
+        cost.HasOne<ProjectRole>().WithMany().HasForeignKey(value => value.RoleId).OnDelete(DeleteBehavior.Cascade);
     }
 
     // Sin FK a catalog (otro esquema): la variante es una referencia blanda y el tipo guarda su foto para pintarse si desaparece. El

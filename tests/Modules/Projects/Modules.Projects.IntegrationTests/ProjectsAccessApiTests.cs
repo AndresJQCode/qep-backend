@@ -19,6 +19,8 @@ public sealed class ProjectsAccessApiTests
 
     private static object OneRole() => new { roles = new[] { new { id = Guid.CreateVersion7(), name = "Intruso", hourlyRate = 1m, archived = false } } };
 
+    private static object OneCost() => new { hourlyCost = 1m, effectiveFrom = "2026-01-01" };
+
     [Fact]
     public async Task AnotherTenantInTheRouteIs403Never404()
     {
@@ -32,7 +34,15 @@ public sealed class ProjectsAccessApiTests
 
         using var read = await SendAsync(outsider, HttpMethod.Get, RolesUrl(), evidenceFile: "projects_roles_other_tenant_forbidden.json");
         using var write = await SendAsync(outsider, HttpMethod.Put, RolesUrl(), OneRole());
+        // Las dos rutas del costo (tarjeta 672), con el permiso de cobros del otro tenant.
+        using var costOutsider = CreateClient(factory, OtherSubjectId, OtherTenantId, ProjectsPermissions.BillingManage);
+        using var costs = await SendAsync(costOutsider, HttpMethod.Get, $"{RolesUrl()}/costs");
+        using var cost = await SendAsync(costOutsider, HttpMethod.Put, $"{RolesUrl()}/{Guid.CreateVersion7()}/cost", OneCost());
 
+        Assert.Equal(HttpStatusCode.Forbidden, costs.StatusCode);
+        Assert.Equal("authorization.denied", await CodeOfAsync(costs));
+        Assert.Equal(HttpStatusCode.Forbidden, cost.StatusCode);
+        Assert.Equal("authorization.denied", await CodeOfAsync(cost));
         Assert.Equal(HttpStatusCode.Forbidden, read.StatusCode);
         Assert.Equal("authorization.denied", await CodeOfAsync(read));
         Assert.Equal(HttpStatusCode.Forbidden, write.StatusCode);
@@ -49,7 +59,14 @@ public sealed class ProjectsAccessApiTests
 
         using var read = await SendAsync(manager, HttpMethod.Get, RolesUrl(), evidenceFile: "projects_module_not_enabled.json");
         using var write = await SendAsync(manager, HttpMethod.Put, RolesUrl(), OneRole());
+        using var biller = CreateBillingClient(factory);
+        using var costs = await SendAsync(biller, HttpMethod.Get, $"{RolesUrl()}/costs");
+        using var cost = await SendAsync(biller, HttpMethod.Put, $"{RolesUrl()}/{Guid.CreateVersion7()}/cost", OneCost());
 
+        Assert.Equal(HttpStatusCode.Forbidden, costs.StatusCode);
+        Assert.Equal("tenancy.module_not_enabled", await CodeOfAsync(costs));
+        Assert.Equal(HttpStatusCode.Forbidden, cost.StatusCode);
+        Assert.Equal("tenancy.module_not_enabled", await CodeOfAsync(cost));
         Assert.Equal(HttpStatusCode.Forbidden, read.StatusCode);
         Assert.Equal("tenancy.module_not_enabled", await CodeOfAsync(read));
         Assert.Equal(HttpStatusCode.Forbidden, write.StatusCode);

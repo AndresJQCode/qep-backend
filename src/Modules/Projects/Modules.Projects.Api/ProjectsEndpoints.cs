@@ -555,6 +555,21 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // El costo por hora de los roles (tarjeta 672): ruta y permiso propios. Las rutas de roles no lo muestran nunca.
+        group.MapGet("/roles/costs", ListRoleCostsAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Produces<IReadOnlyList<ProjectRoleCostDto>>()
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
+        group.MapPut("/roles/{roleId:guid}/cost", SetRoleCostAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Accepts<SetProjectRoleCostRequest>("application/json")
+            .Produces<ProjectRoleCostDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         group.MapGet("/service-types", ListServiceTypesAsync)
             .RequireAuthorization(ProjectsPermissions.Read)
             .Produces<IReadOnlyList<ServiceTypeDto>>()
@@ -1281,4 +1296,12 @@ public static class ProjectsEndpoints
     private static async Task<IResult> ReplaceRolesAsync(
         Guid tenantId, ReplaceProjectRolesRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(new ReplaceProjectRolesCommand(tenantId, request), cancellationToken));
+
+    private static async Task<IResult> ListRoleCostsAsync(
+        Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new ListProjectRoleCostsQuery(tenantId), cancellationToken));
+
+    private static async Task<IResult> SetRoleCostAsync(
+        Guid tenantId, Guid roleId, SetProjectRoleCostRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(new SetProjectRoleCostCommand(tenantId, roleId, request), cancellationToken));
 }

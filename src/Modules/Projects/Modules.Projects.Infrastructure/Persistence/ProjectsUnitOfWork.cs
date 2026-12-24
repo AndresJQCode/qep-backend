@@ -209,6 +209,14 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
                 "The optional phase was added while it was being saved.",
                 exception);
         }
+        // Dos altas a la vez de la misma celda del costo de un rol (tarjeta 672): rol, moneda y fecha.
+        catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.RoleCostPrimaryKey))
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict",
+                "The cost of the role was saved while it was being saved.",
+                exception);
+        }
         // Dos quitas de la exigencia del anticipo a la vez sobre el mismo proyecto: la comprobación previa del handler no las separa, la llave
         // primaria sí. La segunda ya no encuentra nada pendiente.
         catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.AdvanceWaiverPrimaryKey))

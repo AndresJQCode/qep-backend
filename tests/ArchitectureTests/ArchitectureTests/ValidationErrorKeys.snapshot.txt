@@ -1209,6 +1209,9 @@ Modules.Projects.Application.SetProjectChargeLinesValidator | . | excludedEntryI
 Modules.Projects.Application.SetProjectChargeLinesValidator | . | note
 Modules.Projects.Application.SetProjectChargePaymentValidator | . | note
 Modules.Projects.Application.SetProjectChargePaymentValidator | . | paidOn
+Modules.Projects.Application.SetProjectRoleCostValidator | . | currency
+Modules.Projects.Application.SetProjectRoleCostValidator | . | effectiveFrom
+Modules.Projects.Application.SetProjectRoleCostValidator | . | hourlyCost
 Modules.Projects.Application.SetTimeEntriesBillableValidator | . | billable
 Modules.Projects.Application.SetTimeEntriesBillableValidator | . | entryIds
 Modules.Projects.Application.SetTimeEntriesBillableValidator | . | entryIds

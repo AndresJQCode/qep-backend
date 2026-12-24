@@ -1000,6 +1000,52 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Modules.Projects.Domain.ProjectRoleCost", b =>
+                {
+                    b.Property<Guid>("RoleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("role_id");
+
+                    b.Property<string>("Currency")
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("currency");
+
+                    b.Property<DateOnly>("EffectiveFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("effective_from");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<decimal>("HourlyCost")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("hourly_cost");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("RoleId", "Currency", "EffectiveFrom")
+                        .HasName("PK_role_costs");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("IX_role_costs_tenant_id");
+
+                    b.ToTable("role_costs", "projects", t =>
+                        {
+                            t.HasCheckConstraint("CK_role_costs_currency", "currency ~ '^[A-Z]{3}$'");
+
+                            t.HasCheckConstraint("CK_role_costs_hourly_cost", "hourly_cost >= 0");
+                        });
+                });
+
             modelBuilder.Entity("Modules.Projects.Domain.ProjectStory", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1590,6 +1636,15 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                     b.HasOne("Modules.Projects.Domain.ProjectPreInvoice", null)
                         .WithMany()
                         .HasForeignKey("PreInvoiceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Projects.Domain.ProjectRoleCost", b =>
+                {
+                    b.HasOne("Modules.Projects.Domain.ProjectRole", null)
+                        .WithMany()
+                        .HasForeignKey("RoleId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

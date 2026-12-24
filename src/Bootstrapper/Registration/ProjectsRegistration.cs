@@ -26,6 +26,12 @@ internal static class ProjectsRegistration
             ICommandHandler<Modules.Projects.Application.ReplaceProjectRolesCommand, IReadOnlyList<Modules.Projects.Application.ProjectRoleDto>>,
             Modules.Projects.Application.ReplaceProjectRolesHandler>();
         services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.ListProjectRoleCostsQuery, IReadOnlyList<Modules.Projects.Application.ProjectRoleCostDto>>,
+            Modules.Projects.Application.ListProjectRoleCostsHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.SetProjectRoleCostCommand, Modules.Projects.Application.ProjectRoleCostDto>,
+            Modules.Projects.Application.SetProjectRoleCostHandler>();
+        services.AddScoped<
             IQueryHandler<Modules.Projects.Application.ListServiceTypesQuery, IReadOnlyList<Modules.Projects.Application.ServiceTypeDto>>,
             Modules.Projects.Application.ListServiceTypesHandler>();
         services.AddScoped<

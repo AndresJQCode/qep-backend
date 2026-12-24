@@ -17,6 +17,7 @@ internal sealed class ProjectsTenantDataPurger(ProjectsDbContext dbContext) : IT
 
     public IReadOnlyCollection<TenantDataTable> Tables { get; } =
     [
+        new("projects", "role_costs"),
         new("projects", "roles"),
         new("projects", "service_types"),
         new("projects", "scope_templates"),
@@ -47,7 +48,10 @@ internal sealed class ProjectsTenantDataPurger(ProjectsDbContext dbContext) : IT
 
     public async Task<int> PurgeAsync(Guid tenantId, CancellationToken cancellationToken)
     {
+        // Los costos antes que los roles (su FK al rol).
         var rows = await dbContext.Database.ExecuteSqlAsync(
+            $"DELETE FROM projects.role_costs WHERE tenant_id = {tenantId}", cancellationToken);
+        rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM projects.roles WHERE tenant_id = {tenantId}", cancellationToken);
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM projects.service_types WHERE tenant_id = {tenantId}", cancellationToken);
