@@ -25,7 +25,7 @@ public sealed class PreviewInvoiceHandlerTests
                 [
                     new PreparedInvoice(
                         InvoiceKind.Order, """{"a":1}""", 35_700m,
-                        [new PreparedPayment(proofId, "5101", 35_700m, new DateOnly(2026, 12, 15))]),
+                        [new PreparedPayment(proofId, "5101", 35_700m, new DateOnly(2026, 12, 15))], new PreparedInvoiceDetail([], [], string.Empty)),
                 ],
                 OrderVersion: 3);
         });

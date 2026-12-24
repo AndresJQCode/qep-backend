@@ -93,9 +93,28 @@ public sealed record InvoiceMissing(string Code, string? Reference, string? Labe
 /// soporte. No lleva datos del cliente.</summary>
 public sealed record PreparedPayment(Guid? ProofId, string ProviderPaymentTypeId, decimal Value, DateOnly DueDate);
 
+/// <summary>Una línea de la factura armada: <paramref name="Base"/> es antes de IVA y <paramref name="TaxAmount"/> el IVA que el proveedor va
+/// a calcular de ella.</summary>
+public sealed record PreparedInvoiceLine(string Description, decimal Quantity, decimal Base, int TaxPercentage, decimal TaxAmount);
+
+/// <summary>Una retención de la factura armada con el monto que el proveedor va a calcular.</summary>
+public sealed record PreparedWithholding(string Name, string Type, decimal Percentage, decimal Amount);
+
+/// <summary>Lo que el cuerpo de la factura armada lleva, para mostrarlo: sale del mismo armado, nunca de otra cuenta. Las observaciones y las
+/// líneas pueden llevar datos del cliente: el <c>ToString</c> no los escribe.</summary>
+public sealed record PreparedInvoiceDetail(
+    IReadOnlyList<PreparedInvoiceLine> Lines, IReadOnlyList<PreparedWithholding> Withholdings, string Observations)
+{
+    public override string ToString() => "PreparedInvoiceDetail { }";
+}
+
+/// <summary>Prepara la factura de un cobro de proyecto con la conexión indicada, sólo para mostrarla (spec 2026-12-23, tarjeta 676).</summary>
+public sealed record ProjectChargePreparationRequest(Guid TenantId, Guid ConnectionId, Guid ProjectId, Guid ProjectChargeId);
+
 /// <summary>Una factura armada: su tipo, el cuerpo exacto que el proveedor mandará y lo que suman sus pagos (el neto). El cuerpo es opaco
 /// para Invoicing y lleva datos del cliente: se guarda en <c>request_json</c> y nunca sale de la capa de aplicación.</summary>
-public sealed record PreparedInvoice(InvoiceKind Kind, string Payload, decimal Total, IReadOnlyList<PreparedPayment> Payments)
+public sealed record PreparedInvoice(
+    InvoiceKind Kind, string Payload, decimal Total, IReadOnlyList<PreparedPayment> Payments, PreparedInvoiceDetail Detail)
 {
     public override string ToString() => $"PreparedInvoice {{ Kind = {Kind}, Total = {Total} }}";
 }

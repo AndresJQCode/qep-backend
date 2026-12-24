@@ -73,7 +73,11 @@ internal sealed class FakeInvoicingProvider : IInvoicingProvider
     public Task<InvoicePreparation> PrepareAsync(InvoicePreparationRequest request, CancellationToken cancellationToken) =>
         Task.FromResult<InvoicePreparation>(new InvoicePreparation.Ready(
             [new PreparedInvoice(InvoiceKind.Order, $$"""{"order":"{{request.OrderId}}"}""", 35_700m,
-                [new PreparedPayment(null, "fake-cash", 35_700m, new DateOnly(2026, 12, 15))])], OrderVersion: 1));
+                [new PreparedPayment(null, "fake-cash", 35_700m, new DateOnly(2026, 12, 15))],
+                new PreparedInvoiceDetail([], [], string.Empty))], OrderVersion: 1));
+
+    public Task<InvoicePreparation> PrepareProjectChargeAsync(
+        ProjectChargePreparationRequest request, CancellationToken cancellationToken) => throw new NotSupportedException();
 
     public Task<InvoiceSendResult> SendAsync(InvoiceSendRequest request, CancellationToken cancellationToken)
     {
@@ -136,6 +140,10 @@ internal sealed class ScopedFakeInvoicingProvider(FakeInvoicingProvider inner, I
 
     public Task<InvoicePreparation> PrepareAsync(InvoicePreparationRequest request, CancellationToken cancellationToken) =>
         inner.PrepareAsync(request, cancellationToken);
+
+    public Task<InvoicePreparation> PrepareProjectChargeAsync(
+        ProjectChargePreparationRequest request, CancellationToken cancellationToken) =>
+        inner.PrepareProjectChargeAsync(request, cancellationToken);
 
     public async Task<InvoiceSendResult> SendAsync(InvoiceSendRequest request, CancellationToken cancellationToken)
     {
