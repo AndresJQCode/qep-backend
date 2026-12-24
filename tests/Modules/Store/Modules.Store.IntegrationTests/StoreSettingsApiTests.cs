@@ -225,6 +225,7 @@ public sealed class StoreSettingsApiTests
     [Theory]
     [InlineData(-1)]
     [InlineData(12000.5)]
+    [InlineData(1000000000000)]
     public async Task AnInvalidShippingPriceIs422InThatCurrency(decimal price)
     {
         await using var fixture = await StoreSettingsFixture.OpenAsync();
