@@ -67,7 +67,7 @@ public sealed class ProjectChargeInvoicesApiTests
     public async Task ChangingTheProviderWithAnOpenProjectChargeInvoiceIs409()
     {
         await using var setup = await Setup.CreateAsync();
-        await setup.SeedChargeInvoiceAsync("Pending");
+        var charge = await setup.SeedChargeInvoiceAsync("Pending");
 
         var (request, response) = await setup.World.PutProviderAsync(setup.World.CafeCompany, null, "\"1\"");
         using (request)
@@ -80,6 +80,9 @@ public sealed class ProjectChargeInvoicesApiTests
             Assert.Equal(JsonValueKind.Null, open.GetProperty("orderId").ValueKind);
             Assert.Equal(JsonValueKind.Null, open.GetProperty("orderNumber").ValueKind);
             Assert.Equal("Sending", open.GetProperty("status").GetString());
+            // Un cobro inventado: conserva su id y no tiene proyecto que nombrar.
+            Assert.Equal(charge, open.GetProperty("projectChargeId").GetGuid());
+            Assert.Equal(JsonValueKind.Null, open.GetProperty("projectId").ValueKind);
         }
 
         Assert.Equal(
@@ -87,6 +90,116 @@ public sealed class ProjectChargeInvoicesApiTests
             await InvoicingApiHarness.ScalarAsync<Guid>(
                 setup.World.ConnectionString, "SELECT connection_id FROM invoicing.company_providers WHERE version = 1"));
     }
+
+    // Tarjeta 757: la pantalla necesita el proyecto para enlazar la factura del cobro; quien cambia el proveedor no necesita permisos de
+    // Proyectos ni el módulo. Los nombres de campo van como literales: son el contrato.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheOpenInvoiceOfAProjectChargeNamesItsProject(bool projectsEnabled)
+    {
+        await using var world = await InvoicingWorld.CreateAsync();
+        await world.AssignAsync(world.CafeCompany, world.MainConnection, expectedVersion: 0);
+        var seed = await world.SeedProjectChargeAsync();
+        await world.SeedProjectChargeInvoiceAsync(world.MainConnection, "Pending", projectChargeId: seed.ChargeId);
+        var orderId = await world.SeedInvoiceAsync(world.MainConnection, "Pending");
+        if (!projectsEnabled)
+        {
+            await InvoicingApiHarness.ExecuteAsync(
+                world.ConnectionString,
+                """
+                UPDATE tenancy.tenant_modules SET status = 'inactive', status_changed_at = now()
+                WHERE tenant_id = @tenant AND module_key = 'projects'
+                """,
+                ("tenant", world.TenantId));
+        }
+
+        var (request, response) = await world.PutProviderAsync(world.CafeCompany, null, "\"1\"");
+        using (request)
+        using (response)
+        {
+            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+            var body = await InvoicingWorld.ReadAsync(response);
+            Assert.Equal("invoicing.assignment.open_invoices", body.GetProperty("code").GetString());
+            var open = body.GetProperty("openInvoices").EnumerateArray().ToList();
+            Assert.Equal(2, open.Count);
+            Assert.All(open, entry => Assert.Equal(EntryFields, entry.EnumerateObject().Select(field => field.Name).Order()));
+
+            var charge = Assert.Single(open, entry => entry.GetProperty("orderId").ValueKind == JsonValueKind.Null);
+            Assert.Equal(seed.ProjectId, charge.GetProperty("projectId").GetGuid());
+            Assert.Equal(seed.ChargeId, charge.GetProperty("projectChargeId").GetGuid());
+            Assert.Equal("Portal de clientes", charge.GetProperty("projectName").GetString());
+            Assert.Equal(JsonValueKind.Null, charge.GetProperty("orderNumber").ValueKind);
+
+            var ordered = Assert.Single(open, entry => entry.GetProperty("orderId").ValueKind != JsonValueKind.Null);
+            Assert.Equal(orderId, ordered.GetProperty("orderId").GetGuid());
+            Assert.Equal("Sending", ordered.GetProperty("status").GetString());
+            Assert.Equal(JsonValueKind.Null, ordered.GetProperty("projectId").ValueKind);
+            Assert.Equal(JsonValueKind.Null, ordered.GetProperty("projectChargeId").ValueKind);
+            Assert.Equal(JsonValueKind.Null, ordered.GetProperty("projectName").ValueKind);
+        }
+    }
+
+    [Fact]
+    public async Task AProjectChargeOfAnotherTenantIsNotNamed()
+    {
+        await using var world = await InvoicingWorld.CreateAsync();
+        await world.AssignAsync(world.CafeCompany, world.MainConnection, expectedVersion: 0);
+        var seed = await world.SeedProjectChargeAsync();
+        await world.SeedProjectChargeInvoiceAsync(world.MainConnection, "Pending", projectChargeId: seed.ChargeId);
+        await InvoicingApiHarness.ExecuteAsync(
+            world.ConnectionString,
+            """
+            UPDATE projects.projects SET tenant_id = @other WHERE id = @project;
+            UPDATE projects.project_charges SET tenant_id = @other WHERE id = @charge
+            """,
+            ("other", Guid.CreateVersion7()),
+            ("project", seed.ProjectId),
+            ("charge", seed.ChargeId));
+
+        var (request, response) = await world.PutProviderAsync(world.CafeCompany, null, "\"1\"");
+        using (request)
+        using (response)
+        {
+            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+            var text = await response.Content.ReadAsStringAsync(Ct);
+            Assert.DoesNotContain("Portal de clientes", text, StringComparison.Ordinal);
+            var open = Assert.Single(JsonSerializer.Deserialize<JsonElement>(text).GetProperty("openInvoices").EnumerateArray());
+            Assert.Equal(seed.ChargeId, open.GetProperty("projectChargeId").GetGuid());
+            Assert.Equal(JsonValueKind.Null, open.GetProperty("projectId").ValueKind);
+            Assert.Equal(JsonValueKind.Null, open.GetProperty("projectName").ValueKind);
+        }
+    }
+
+    [Fact]
+    public async Task TheOldRouteNamesTheProjectToo()
+    {
+        await using var world = await InvoicingWorld.CreateAsync();
+        await world.AssignAsync(world.CafeCompany, world.MainConnection, expectedVersion: 0);
+        var seed = await world.SeedProjectChargeAsync();
+        await world.SeedProjectChargeInvoiceAsync(world.MainConnection, "Pending", projectChargeId: seed.ChargeId);
+        var route = $"/api/v1/tenants/{world.TenantId}/siigo/connections/{world.MainConnection}/company";
+        var settings = await world.Client.GetFromJsonAsync<JsonElement>(
+            $"/api/v1/tenants/{world.TenantId}/siigo/connections/{world.MainConnection}/settings", Ct);
+        using var request = new HttpRequestMessage(HttpMethod.Put, route)
+        {
+            Content = JsonContent.Create(new { companyId = world.NorthCompany }),
+        };
+        request.Headers.TryAddWithoutValidation("If-Match", $"\"{settings.GetProperty("version").GetInt64()}\"");
+
+        using var response = await world.Client.SendAsync(request, Ct);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var body = await InvoicingWorld.ReadAsync(response);
+        Assert.Equal("invoicing.assignment.open_invoices", body.GetProperty("code").GetString());
+        var open = Assert.Single(body.GetProperty("openInvoices").EnumerateArray());
+        Assert.Equal(seed.ProjectId, open.GetProperty("projectId").GetGuid());
+        Assert.Equal(seed.ChargeId, open.GetProperty("projectChargeId").GetGuid());
+        Assert.Equal("Portal de clientes", open.GetProperty("projectName").GetString());
+    }
+
+    private static readonly string[] EntryFields =
+        ["orderId", "orderNumber", "projectChargeId", "projectId", "projectName", "status"];
 
     [Fact]
     public async Task AConnectionWithAProjectChargeInvoiceIsNotDeleted()

@@ -629,9 +629,10 @@ internal sealed class InvoicingWorld : IAsyncDisposable
     }
 
     /// <summary>Como <see cref="SeedInvoiceAsync"/>, pero de un Cobro de proyecto inventado: sin pedido. Devuelve el id del cobro.</summary>
-    public async Task<Guid> SeedProjectChargeInvoiceAsync(Guid connectionId, string status, string providerKey = "siigo")
+    public async Task<Guid> SeedProjectChargeInvoiceAsync(
+        Guid connectionId, string status, string providerKey = "siigo", Guid? projectChargeId = null)
     {
-        var chargeId = Guid.CreateVersion7();
+        var chargeId = projectChargeId ?? Guid.CreateVersion7();
         await InvoicingApiHarness.InsertInvoiceAsync(
             ConnectionString, TenantId, connectionId, providerKey, status, orderId: null, chargeId);
         return chargeId;
