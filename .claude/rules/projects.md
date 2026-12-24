@@ -50,7 +50,8 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   los guardes «para la lista» ni los sumes en otro sitio. Crear el borrador reclama las horas bajo el candado del consecutivo
   (`ProjectChargeWriter.CreateDraftAsync`), subiendo su `Version`; nunca por `UPDATE` directo. Un borrador abierto por proyecto
   (`IX_project_charges_open_draft`, de cualquier `kind`).
-- **El corte vigente sale sólo de `BillingCutSchedule`** (tarjeta 650): plan de cobro, horas sin cobrar y borrador. Nadie vuelve a llamar a
+- **El corte vigente sale sólo de `BillingCutSchedule`** (tarjeta 650): plan de cobro, horas sin cobrar, borrador y detalle de un cobro (tarjeta 725; el
+  corte que muestran el plan y el detalle sale de `ProjectBillingCutFacts`, con `nextCutOn` sólo en `Executed`, y no es parte de lo congelado). Nadie vuelve a llamar a
   `BillingCut` directo; un día cambiado guarda el último corte que de verdad pasó y el anterior a ése con el día que regía antes del cambio
   (`PreviousCutBeforeChange`): ese corte puede seguir pendiente, y con el día nuevo su período empezaría mal. Se calcula antes de mutar los ajustes.
 - **Confirmar congela y desde ahí nada se recalcula** (spec `2026-12-23-project-charge-confirm-651-design.md`, tarjeta 651): montos, empresa, fases y una

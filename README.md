@@ -7874,6 +7874,11 @@ esa moneda; con cotización manda el «cobra IVA» que ésta congeló. Un cobro 
 suma `billingCompany`, `billingAccount` y las acciones `EditBillingSettings`, `ChooseBillingCompany` y `CreateChargeDraft`. `POST …/void` sobre un
 borrador es `422 projects.charge.not_confirmed`.
 
+**El corte en el detalle** (tarjeta 725). El detalle de un cobro (`GET …/charges/{chargeId}`, `POST …/charges/drafts`, `PUT …/lines` y
+`POST …/confirm`) lleva en la raíz `cutDay` (1 a 28, o `null`) y `nextCutOn` (`yyyy-MM-dd`, o `null`): el corte vigente **hoy** del proyecto, con el
+mismo significado que en `GET …/billing`. `cutDay` `null` es «último día del mes» si `nextCutOn` trae fecha; `nextCutOn` `null` es un proyecto que no
+es por lo ejecutado. También en un cobro confirmado, facturado, pagado o anulado: el período que cubrió va en `charge`.
+
 **Migración `AddProjectChargeDrafts`:** aditiva (columnas nulas en `project_billing_settings` y `project_charges`, `CHECK` del día de corte e
 índice único parcial `IX_project_charges_open_draft`). `billing_company_id` no tiene llave foránea: lo cubren `CompanyReferenceLock` y
 `CompanyUsageChecker`. Durante el despliegue un pod viejo muestra el corte de la cotización y un borrador en 0.
