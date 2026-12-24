@@ -76,6 +76,32 @@ public sealed class ProjectChargeElectronicInvoiceTests
         Assert.Equal("projects.charge.invoiced", CodeOf(() => manual.MarkInvoicedElectronically("FV-9", IssuedOn, Later)));
     }
 
+    // Tarjeta 753: la factura ya se anuló en el proveedor y el cobro todavía no se suelta; no se le puede marcar el pago.
+    [Fact]
+    public void AChargeWhoseElectronicInvoiceWasAnnulledIsNotPayable()
+    {
+        var charge = Marked();
+
+        var code = CodeOf(() => charge.EnsureInvoiceInForce(new HashSet<string> { "FV-1-123" }));
+
+        Assert.Equal("projects.charge.not_invoiced", code);
+        Assert.Equal((ProjectChargeStatus.Invoiced, "FV-1-123", 2L), (charge.Status, charge.InvoiceNumber, charge.Version));
+    }
+
+    [Fact]
+    public void OnlyItsOwnElectronicInvoiceStopsThePayment()
+    {
+        var other = Marked();
+        var manual = Confirmed();
+        manual.SetInvoice("FV-1-123", IssuedOn, InvoiceGates.Of(), Now);
+        var paid = Marked();
+        paid.SetPayment(IssuedOn, null, IssuedOn, Now);
+
+        other.EnsureInvoiceInForce(new HashSet<string> { "FV-1-999" });
+        manual.EnsureInvoiceInForce(new HashSet<string> { "FV-1-123" });
+        paid.EnsureInvoiceInForce(new HashSet<string> { "FV-1-123" });
+    }
+
     [Fact]
     public void ReleasingLeavesItBillableWithItsReason()
     {
