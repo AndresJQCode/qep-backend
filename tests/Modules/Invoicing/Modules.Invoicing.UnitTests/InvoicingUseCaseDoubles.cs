@@ -55,6 +55,10 @@ internal sealed class ScriptedProvider(string key = InvoiceFixtures.Provider) : 
 
     public List<InvoiceProviderRef> Calls { get; } = [];
 
+    public Func<InvoiceSendRequest, InvoiceSendResult>? Send { get; set; }
+
+    public List<InvoiceSendRequest> Sent { get; } = [];
+
     public Task<InvoicePreparation> PrepareProjectChargeAsync(
         ProjectChargePreparationRequest request, CancellationToken cancellationToken) => Task.FromResult(ProjectPreparation!(request));
 
@@ -92,8 +96,16 @@ internal sealed class ScriptedProvider(string key = InvoiceFixtures.Provider) : 
     public Task<InvoicePreparation> PrepareAsync(InvoicePreparationRequest request, CancellationToken cancellationToken) =>
         Task.FromResult(Preparation!(request));
 
-    public Task<InvoiceSendResult> SendAsync(InvoiceSendRequest request, CancellationToken cancellationToken) =>
-        throw new NotSupportedException();
+    public Task<InvoiceSendResult> SendAsync(InvoiceSendRequest request, CancellationToken cancellationToken)
+    {
+        if (Send is null)
+        {
+            throw new NotSupportedException();
+        }
+
+        Sent.Add(request);
+        return Task.FromResult(Send(request));
+    }
 
     public Task<InvoiceLookupResult> LookupAsync(InvoiceProviderRef invoice, CancellationToken cancellationToken) =>
         throw new NotSupportedException();

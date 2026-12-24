@@ -288,7 +288,7 @@ public sealed class IssueInvoiceHandler(
             InvoiceSendResult result;
             try
             {
-                result = await CreateAsync(prepared, row, cancellationToken);
+                result = await Sender().PostAsync(row, prepared.ToSend, cancellationToken);
             }
             catch (InvoicingConnectionUnavailableException)
             {
@@ -313,34 +313,6 @@ public sealed class IssueInvoiceHandler(
         }
     }
 
-    // Si el proveedor rechaza los pagos por redondeo y propone la petición ajustada, se guarda antes de salir (si el proceso muere en
-    // medio, la reanudación manda esos bytes con esa clave) y sale una sola vez: lo que conteste es el resultado.
-    private async Task<InvoiceSendResult> CreateAsync(Prepared prepared, Invoice row, CancellationToken cancellationToken)
-    {
-        var provider = InvoiceSupport.ProviderOf(providers, row.ProviderKey);
-        var result = await PostAsync();
-        if (result is not InvoiceSendResult.Rejected { Kind: InvoiceRejection.PaymentsTotal, AdjustedPayload: { } adjusted }
-            || row.UnansweredAt is not null)
-        {
-            return result;
-        }
-
-        var now = clock.UtcNow;
-        row.ResendAdjusted(adjusted, now);
-        foreach (var waiting in prepared.ToSend.Where(value => value != row && value.Status == InvoiceStatus.Pending))
-        {
-            waiting.RenewClaim(now);
-        }
-
-        InvoiceSupport.Audit(auditPublisher, executionContext, row, InvoicingAuditActions.InvoicePaymentsAdjusted, now);
-        // Registra una respuesta ya recibida: no se cancela con el token del llamador.
-        await unitOfWork.SaveChangesAsync(CancellationToken.None);
-        return await PostAsync();
-
-        Task<InvoiceSendResult> PostAsync() => provider.SendAsync(
-            new InvoiceSendRequest(row.TenantId, row.ConnectionId, row.RequestJson, row.IdempotencyKey), cancellationToken);
-    }
-
     private static bool IsInvoiced(IEnumerable<Invoice> rows) =>
         rows.Any(row => row is { Kind: InvoiceKind.Order, Status: InvoiceStatus.Created or InvoiceStatus.Stamped or InvoiceStatus.StampRejected });
 
@@ -351,19 +323,17 @@ public sealed class IssueInvoiceHandler(
     {
         var cancellationToken = CancellationToken.None;
         var now = clock.UtcNow;
-        switch (result)
+        var outcome = await Sender().RecordAsync(
+            row,
+            result,
+            async token => row.Kind == InvoiceKind.Order
+                && await orders.GetVersionAsync(prepared.TenantId, prepared.OrderId, token) is { } version
+                && version != row.OrderVersion,
+            now,
+            cancellationToken);
+        switch (outcome)
         {
-            case InvoiceSendResult.Created created:
-                row.MarkCreated(created.ProviderInvoiceId, created.Number, created.Total, created.TaxAuthorityId, now);
-                if (row.Kind == InvoiceKind.Order
-                    && await orders.GetVersionAsync(prepared.TenantId, prepared.OrderId, cancellationToken) is { } version
-                    && version != row.OrderVersion)
-                {
-                    // El pedido cambió mientras el proveedor creaba la factura: la pantalla lo avisa para que alguien revise.
-                    row.MarkOrderChanged();
-                }
-
-                InvoiceSupport.Audit(auditPublisher, executionContext, row, InvoicingAuditActions.InvoiceCreated, now);
+            case InvoiceSendOutcome.Created:
                 await unitOfWork.SaveChangesAsync(cancellationToken);
                 if (row.Kind == InvoiceKind.Order)
                 {
@@ -372,64 +342,28 @@ public sealed class IssueInvoiceHandler(
 
                 return true;
 
-            case InvoiceSendResult.Rejected rejected:
-                var serviceOutage = rejected.Kind == InvoiceRejection.ProviderOutage;
-                var alreadyUnanswered = row.UnansweredAt is not null;
-                var isRejected = row.RecordRejection(
-                    InvoiceSupport.RejectionCodeOf(rejected.Kind),
-                    rejected.ErrorDetail,
-                    rejected.ExpectedPaymentsTotal,
-                    serviceOutage,
-                    now);
-                if (isRejected)
+            case InvoiceSendOutcome.Rejected:
+                if (row.Kind == InvoiceKind.Order)
                 {
-                    InvoiceSupport.Audit(auditPublisher, executionContext, row, InvoicingAuditActions.InvoiceRejected, now);
-                    if (row.Kind == InvoiceKind.Order)
+                    // La de flete no salió nunca: se descarta, y el pedido queda libre para armarse otra vez.
+                    foreach (var sibling in prepared.Rows.Where(value => value is { Kind: InvoiceKind.Freight, Status: InvoiceStatus.Pending }))
                     {
-                        // La de flete no salió nunca: se descarta, y el pedido queda libre para armarse otra vez.
-                        foreach (var sibling in prepared.Rows.Where(value => value is { Kind: InvoiceKind.Freight, Status: InvoiceStatus.Pending }))
-                        {
-                            sibling.MarkFailed(
-                                InvoicingErrorCodes.InvoiceOrderRejected, "The order invoice was rejected, so the freight invoice was not sent.", now);
-                        }
+                        sibling.MarkFailed(
+                            InvoicingErrorCodes.InvoiceOrderRejected, "The order invoice was rejected, so the freight invoice was not sent.", now);
                     }
                 }
-                else
-                {
-                    // Queda por confirmar. Se audita la primera vez, y cada rechazo de datos retenido por un envío anterior sin respuesta;
-                    // otra caída de servicio sobre una que ya lo estaba no agrega nada.
-                    if (!alreadyUnanswered || !serviceOutage)
-                    {
-                        InvoiceSupport.Audit(auditPublisher, executionContext, row, InvoicingAuditActions.InvoiceUnanswered, now);
-                    }
 
-                    ReleaseWaiting(prepared, row, now);
-                }
-
-                await unitOfWork.SaveChangesAsync(cancellationToken);
-                return false;
-
-            case InvoiceSendResult.NoAnswer noAnswer:
-                // El motivo queda en la fila para que el pedido le diga al tenant qué pasó. En los dos casos sigue Pending, se suelta el
-                // reclamo y el reenvío manda lo mismo con la misma clave.
-                var errorCode = InvoiceSupport.TransientCodeOf(noAnswer.Reason);
-                if (!noAnswer.MayHaveLeft)
-                {
-                    row.MarkTransient(errorCode, now);
-                }
-                else if (row.MarkUnanswered(errorCode, null, now))
-                {
-                    InvoiceSupport.Audit(auditPublisher, executionContext, row, InvoicingAuditActions.InvoiceUnanswered, now);
-                }
-
-                ReleaseWaiting(prepared, row, now);
                 await unitOfWork.SaveChangesAsync(cancellationToken);
                 return false;
 
             default:
-                throw new InvalidOperationException("Unknown invoice result.");
+                ReleaseWaiting(prepared, row, now);
+                await unitOfWork.SaveChangesAsync(cancellationToken);
+                return false;
         }
     }
+
+    private InvoiceSender Sender() => new(providers, unitOfWork, auditPublisher, executionContext, clock);
 
     // La del pedido no salió bien y corta el envío: la de flete de esta petición nunca salió. Suelta su reclamo en el mismo guardado; si
     // lo conservara, el siguiente reenvío la tomaría por un envío cortado y la dejaría por confirmar.

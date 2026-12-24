@@ -112,6 +112,15 @@ internal static class InvoiceSupport
         IEnumerable<IInvoicingProvider> providers, Invoice row, CancellationToken cancellationToken) =>
         (await ProviderOf(providers, row.ProviderKey).GetPdfAsync(RefOf(row), cancellationToken)).Content;
 
+    /// <summary>El nombre con que se baja el PDF. El número es del proveedor (FV-1-123): se limpia lo que un nombre de archivo no admite, por si
+    /// trae otra cosa.</summary>
+    public static string PdfFileNameOf(Invoice row, string fallbackName)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var name = new string([.. (row.Number ?? string.Empty).Where(character => !invalid.Contains(character))]).Trim();
+        return $"{(name.Length > 0 ? name : fallbackName)}.pdf";
+    }
+
     public static InvoiceKind ParseKind(string? kind) =>
         string.IsNullOrWhiteSpace(kind) ? InvoiceKind.Order : Enum.Parse<InvoiceKind>(kind, ignoreCase: true);
 
