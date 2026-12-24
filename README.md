@@ -7783,6 +7783,32 @@ cronómetro corriendo igual avisa a su dueño (decisión de producto pendiente d
 **Migración `AddTimerRunningLongNotice`:** aditiva, su `Up` sólo agrega la columna anulable `running_long_notified_at` (`timestamptz`) a
 `projects.project_story_timers`; no toca filas. Un pod viejo no la lee ni la escribe.
 
+### Proyectos (rentabilidad)
+
+Tarjeta 673 (spec `docs/superpowers/specs/2026-12-23-project-profitability-673-design.md`). Compara lo facturado y cobrable de un proyecto con el
+costo de sus horas, por fase y por persona. Sólo lectura: sin tablas, migración ni auditoría.
+
+| Método y ruta | Política | Qué hace |
+| --- | --- | --- |
+| `GET /projects/{id}/profitability` | `projects.billing.manage` | `200`; `403` (`authorization.denied` o `tenancy.module_not_enabled`), `404 projects.project.not_found`. También pausado |
+
+Cuerpo: `currency`, `agreed`, `revenue`, `cost`, `margin`, `marginPercent`, `minutes`, `minutesWithoutCost`,
+`otherCurrencyRevenue[] { currency, value }`, `byPhase[] { epicId, name, minutes, estimatedMinutes, value, cost, margin, status,
+minutesWithoutCost }`, `outOfScope { minutes, value, cost, minutesWithoutCost }` y `byMember[] { memberId, name, roleName, minutes, valueAtRate,
+cost, margin, minutesWithoutCost }`. Todos los montos van antes de IVA.
+
+- **`revenue`** es la base de los cobros `Confirmed`, `Invoiced` y `Paid` de cualquier clase; el anticipo cuenta completo y los cobros por horas
+  con la base ya descontada. Uno en otra moneda no se suma: sale en `otherCurrencyRevenue`. **`agreed`** es el del plan de cobro (hitos más soporte),
+  `null` en por lo ejecutado o en blanco. `marginPercent` es `null` sin ingreso.
+- **Costo** de cada hora (facturable o no, cobrada o no): el del rol que la persona tiene **hoy**, vigente en la fecha de la hora, redondeado por
+  registro. Sin costo (sin rol, rol sin costo en esa moneda y fecha) los minutos van a `minutesWithoutCost` y no suman cero.
+- **Fase** (una por épica y la suelta, sólo si tiene algo): `value` es el precio cotizado de sus ítems (por cotización) o sus horas facturables a
+  tarifa (por lo ejecutado o en blanco; `null` si a alguna le falta tarifa). `status` es `NotStarted`, `InProgress` o `Done`. `margin` sólo si está
+  `Done`, tiene `value` y no tiene minutos sin costo. Lo fuera del alcance va aparte en `outOfScope`, sin margen ni estado.
+- **Persona:** `valueAtRate` son **todas** sus horas por la tarifa de su rol; no es lo facturado.
+- **Lo que cuadra:** `minutes`, `cost` y `minutesWithoutCost` del total son la suma de `byPhase` más `outOfScope` y la de `byMember`. Los márgenes
+  no cuadran entre sí, por diseño.
+
 ### Proyectos (plan de cobro)
 
 Rebanada 1 de 21 del cobro de proyectos (spec `docs/superpowers/specs/2026-12-22-project-billing-plan-631-design.md`, tarjeta 631 del tablero).

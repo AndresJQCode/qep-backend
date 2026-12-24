@@ -32,6 +32,11 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   `Modules.Projects.Domain.ProjectMilestoneTrigger`, y no se compara como texto (tarjeta 681). **Una
   sola excepción** (tarjeta 638, contrato aprobado por el owner): `ProjectBoardDto.AdvanceHold` lleva `percent`, `amount` y `currency` (la moneda congelada, tarjeta 702) del anticipo pendiente,
   y sólo con `projects.billing.manage` (sin él, `null`); la prueba no se relaja, afirma además que el aviso viene sin cifras.
+- **La rentabilidad se calcula sólo en `ProjectProfitabilityCalculator` y no se guarda** (spec `2026-12-23-project-profitability-673-design.md`,
+  tarjeta 673). El costo se redondea **por registro** y los totales suman lo redondeado: minutos, costo y minutos sin costo cuadran por fase más fuera
+  del alcance y por persona; los márgenes no cuadran entre sí (total: lo cobrado; fase: su valor; persona: su tarifa) y no se «arreglan». El valor de
+  una fase por cotización es la suma de sus ítems (`ListItemValuesAsync`, único consumidor `ProjectBillingPlanReader`; el adaptador no suma), no el
+  estimado ni la base de un hito. Lo cobrado y lo acordado salen de `ProjectChargeTotals`, el mismo del plan de cobro.
 - **El costo de un rol no cuelga de `ProjectRole`** (spec `2026-12-23-project-role-cost-672-design.md`, tarjeta 672). Vive en `role_costs` con su
   propio repositorio y sus dos rutas con `projects.billing.manage` (no `CanSeeRates`, que es `projects.manage`); ninguna otra respuesta lo trae, ni
   con el permiso. Cuál rige en una fecha lo decide **sólo** `ProjectRoleCosts.InForce`: no en el SQL ni en un handler; sin costo no es 0 y no se toma
