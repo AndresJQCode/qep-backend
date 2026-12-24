@@ -380,7 +380,12 @@ public sealed record ProjectsBillingMilestone(
     Guid? PhaseId,
     DateOnly? Date,
     decimal? Percent,
-    ProjectsBillingAmounts Amounts);
+    ProjectsBillingAmounts Amounts)
+{
+    /// <summary>Se acordó por monto. Se fija al construirlo desde <c>Percent</c>: el recálculo de la 670 cambia el porcentaje que se muestra,
+    /// no cómo se acordó ni de qué mezcla salió (tarjeta 676).</summary>
+    public bool AgreedByAmount { get; } = Percent is null;
+}
 
 /// <summary>La tarifa por hora de un rol que el líder congeló al cotizar (<c>ProjectPricing.Rates</c>, tarjeta 645). Es la tarifa, no el nombre: el
 /// nombre del rol es siempre el actual de la configuración.</summary>

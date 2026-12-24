@@ -212,6 +212,73 @@ public sealed class ProjectChargeInvoicingTests
         Assert.Equal([(Development, 300_000m, 57_000m), (Training, 100_000m, 0m)], LinesOf(facts));
     }
 
+    // Fase A al 19 % y fase B al 5 %, 10.000.000 cada una.
+    private Project TwoPhasesOfTwoRates(decimal? percent)
+    {
+        var project = Quoted();
+        _plans.ServiceValues = [Value(Build, Development, 19, 10_000_000m), Value(Launch, Training, 5, 10_000_000m)];
+        _plans.Plans[project.QuotationId!.Value] = _plans.DefaultPlan! with
+        {
+            Milestones =
+            [
+                new(BuildMilestone, "Entrega de construcción", ProjectMilestoneTrigger.PhaseDelivery, Build, null, percent,
+                    Amounts(1m, 0m, 0m)),
+            ],
+        };
+        return project;
+    }
+
+    // Acordado por porcentaje, el hito no salió de su fase sino de la mezcla general.
+    [Fact]
+    public async Task APhaseMilestoneAgreedByPercentUsesTheWholeScope()
+    {
+        var project = TwoPhasesOfTwoRates(50m);
+        var charge = Milestone(project, BuildMilestone, 10_000_000m, 0m, 1_200_000m, "Entrega de construcción");
+
+        var facts = await ReadAsync(project, charge);
+
+        Assert.Equal([(Development, 5_000_000m, 950_000m), (Training, 5_000_000m, 250_000m)], LinesOf(facts));
+    }
+
+    // Por monto y mayor que su fase: el resto salió de la mezcla de lo demás, y el IVA del cobro lo dice.
+    [Fact]
+    public async Task APhaseMilestoneByAmountOverItsPhaseTakesTheRestFromTheScope()
+    {
+        var project = TwoPhasesOfTwoRates(null);
+        var charge = Milestone(project, BuildMilestone, 15_000_000m, 0m, 2_150_000m, "Entrega de construcción");
+
+        var facts = await ReadAsync(project, charge);
+
+        Assert.Equal([(Development, 10_000_000m, 1_900_000m), (Training, 5_000_000m, 250_000m)], LinesOf(facts));
+    }
+
+    // El recálculo de la 670 le pone porcentaje al hito agregado: sigue siendo de su fase.
+    [Fact]
+    public async Task ARecalculatedAddedMilestoneStillUsesItsOwnPhase()
+    {
+        var project = Quoted();
+        var added = ProjectAddedMilestone.Create(
+            Tenant, project.Id, Added, "App móvil", OptionalPhasePaymentPlan.RecalculatePercentages,
+            new ProjectChargeAmounts(500_000m, 500_000m, 0m, 95_000m), Now);
+        _added.Add(added);
+        var charge = Milestone(project, added.Id, 500_000m, 0m, 95_000m, "App móvil");
+
+        var facts = await ReadAsync(project, charge);
+
+        Assert.Equal([(Design, 500_000m, 95_000m)], LinesOf(facts));
+    }
+
+    // Lleva la cuenta bancaria: no se imprime.
+    [Fact]
+    public async Task TheFactsOfAChargeAreNotPrinted()
+    {
+        var project = Quoted();
+
+        var facts = await ReadAsync(project, Milestone(project, AdvanceMilestone, 100m, 0m, 19m));
+
+        Assert.Equal("ProjectChargeInvoicingFacts { }", facts.ToString());
+    }
+
     [Fact]
     public async Task ASupportChargeUsesTheTypeOfTheSupport()
     {

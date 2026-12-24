@@ -102,28 +102,38 @@ public sealed class ProjectChargeInvoicing(
         }
 
         var quoted = await planReader.ListServiceValuesAsync(tenantId, project, cancellationToken);
-        return ProjectInvoiceLines.OfAmounts(
-            [.. QuotedFor(charge, plan, quoted, amounts).Select(value => new ProjectInvoiceService(
-                value.ServiceTypeId, value.Name, value.VariantId, value.IsService, value.TaxPercentage, value.Value))],
-            amounts);
+        var (values, others) = QuotedFor(charge, plan, quoted, amounts);
+        var lines = LinesOf(values, amounts);
+        // Lo que pasó del valor de su fase salió de la mezcla de lo demás: si el IVA del cobro no sale de las tasas de la fase, entran las otras.
+        return others.Count == 0 || lines.Sum(line => line.TaxAmount) == amounts.TaxAmount
+            ? lines
+            : LinesOf([.. values, .. others], amounts);
     }
 
-    // Soporte: su tipo. La entrega de una fase (también la agregada después): los de la fase. Cualquier otro hito: todo el alcance no
-    // opcional, sin el soporte.
-    private static IEnumerable<ProjectsQuotedServiceValue> QuotedFor(
+    private static IReadOnlyList<ProjectInvoiceLine> LinesOf(
+        IEnumerable<ProjectsQuotedServiceValue> values, ProjectChargeAmounts amounts) =>
+        ProjectInvoiceLines.OfAmounts(
+            [.. values.Select(value => new ProjectInvoiceService(
+                value.ServiceTypeId, value.Name, value.VariantId, value.IsService, value.TaxPercentage, value.Value))],
+            amounts);
+
+    // Soporte: su tipo. La entrega de una fase acordada por monto (también la agregada después): los de la fase, y aparte (Others) los del
+    // alcance con las tasas gravadas que a la fase le faltan. Cualquier otro hito, también el de entrega por porcentaje: todo el alcance no
+    // opcional, sin el soporte. Es la regla con que Cotizaciones reparte (ProjectMilestoneAllocation).
+    private static (List<ProjectsQuotedServiceValue> Values, List<ProjectsQuotedServiceValue> Others) QuotedFor(
         ProjectCharge charge, ProjectsBillingPlan plan, IReadOnlyList<ProjectsQuotedServiceValue> quoted, ProjectChargeAmounts amounts)
     {
         if (charge.Kind == ProjectChargeKind.Support)
         {
-            return quoted.Where(value => value.IsSupport);
+            return (quoted.Where(value => value.IsSupport).ToList(), []);
         }
 
         var scope = quoted.Where(value => !value.InOptionalPhase && !value.IsSupport).ToList();
         var milestone = plan.Milestones.SingleOrDefault(candidate => candidate.Id == charge.MilestoneId)
             ?? throw new InvalidOperationException($"The milestone of the charge '{charge.Id}' is not in the billing plan.");
-        if (milestone is not { Trigger: ProjectMilestoneTrigger.PhaseDelivery, PhaseId: { } phaseId })
+        if (milestone is not { Trigger: ProjectMilestoneTrigger.PhaseDelivery, PhaseId: { } phaseId, AgreedByAmount: true })
         {
-            return scope;
+            return (scope, []);
         }
 
         var phase = quoted.Where(value => value.PhaseId == phaseId && !value.IsSupport).ToList();
@@ -138,14 +148,16 @@ public sealed class ProjectChargeInvoicing(
             phase.AddRange(scope.Where(value => value.TaxPercentage == 0));
         }
 
-        return phase;
+        var rates = phase.Select(value => value.TaxPercentage).ToHashSet();
+        return (phase, [.. scope.Where(value => value.TaxPercentage > 0 && !rates.Contains(value.TaxPercentage))]);
     }
 
     private async Task<IReadOnlyList<ProjectInvoiceLine>> HourLinesAsync(
         Guid tenantId, ProjectCharge charge, ProjectChargeAmounts amounts, CancellationToken cancellationToken)
     {
         var frozen = (await charges.ListLinesAsync(tenantId, charge.Id, cancellationToken)).Select(line => line.ToDraftLine()).ToList();
-        // Lo descontado a cada base sale de lo congelado (tarjeta 724): no se vuelve a repartir.
+        // Cuánto se descontó a la base gravada y a la exenta sale de lo congelado (tarjeta 724); dentro de cada lado, las líneas lo reparten por
+        // tipo de servicio.
         var advance = new ProjectChargeDraft(frozen, [], [], [], amounts, charge.AdvanceApplied).AdvanceSplit;
 
         // El producto es el que el tipo tiene hoy, también archivado; la tasa, la que se congeló.
