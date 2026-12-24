@@ -256,6 +256,90 @@ public sealed class QuotationShippingApiTests(SharedQuotationsHost sharedHost) :
     }
 
     [Fact]
+    public async Task ChangingCurrencyWithoutShippingKeepsOnDelivery()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, Permissions);
+        using var _ = client;
+        var carrierId = await PrepareFreightAsync(client, tenantId);
+        var (quotation, productId) = await CreateQuotationPricedInCopAndUsdAsync(client, factory, tenantId);
+        using var saved = await PutAsync(
+            client, tenantId, quotation, RequestFor(quotation, productId, new ShippingRequest(carrierId, "OnDelivery", 15000m)));
+        var onDelivery = await ReadQuotationAsync(saved);
+
+        using var switched = await PutAsync(
+            client, tenantId, onDelivery,
+            RequestFor(onDelivery, productId, shipping: null) with
+            {
+                BillingAccount = await CreateUsdBillingAccountAsync(client, tenantId),
+            });
+        var inUsd = await ReadQuotationAsync(switched);
+
+        Assert.Equal("USD", inUsd.Currency);
+        Assert.Equal("OnDelivery", inUsd.Shipping.ChargeMode);
+        Assert.Equal(0m, inUsd.Shipping.FreightAmount);
+        Assert.Equal(carrierId, inUsd.Shipping.Carrier?.Id);
+    }
+
+    // Spec §4.4 con la tarjeta 735: el «Lo paga al recibir» que la cotización ya tenía no cuenta como elegido de nuevo
+    // al cambiar de moneda; el que se elige en ese mismo guardado sí.
+    [Fact]
+    public async Task ADisabledOnDeliveryIsKeptOnACurrencyChangeOnlyIfItWasStored()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, Permissions);
+        using var _ = client;
+        var carrierId = await PrepareFreightAsync(client, tenantId);
+        var (stored, storedProductId) = await CreateQuotationPricedInCopAndUsdAsync(client, factory, tenantId);
+        var (other, otherProductId) = await CreateQuotationPricedInCopAndUsdAsync(client, factory, tenantId);
+        var onDelivery = new ShippingRequest(carrierId, "OnDelivery", 15000m);
+        using var savedOnDelivery = await PutAsync(client, tenantId, stored, RequestFor(stored, storedProductId, onDelivery));
+        var withOnDelivery = await ReadQuotationAsync(savedOnDelivery);
+        using var savedCharged = await PutAsync(
+            client, tenantId, other,
+            RequestFor(other, otherProductId, new ShippingRequest(carrierId, "Charged", 15000m)));
+        var withCharged = await ReadQuotationAsync(savedCharged);
+        var usd = await CreateUsdBillingAccountAsync(client, tenantId);
+
+        await SetFreightChargeModesAsync(client, tenantId, "Charged", "Free");
+
+        using var kept = await PutAsync(
+            client, tenantId, withOnDelivery,
+            RequestFor(withOnDelivery, storedProductId, onDelivery) with { BillingAccount = usd });
+        Assert.Equal("OnDelivery", (await ReadQuotationAsync(kept)).Shipping.ChargeMode);
+
+        using var chosen = await PutAsync(
+            client, tenantId, withCharged,
+            RequestFor(withCharged, otherProductId, onDelivery) with { BillingAccount = usd });
+        await AssertCodeAsync(chosen, "quotation.quotation.freight_charge_mode_disabled");
+    }
+
+    [Fact]
+    public async Task ChangingCurrencyClearsFreeShipping()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, Permissions);
+        using var _ = client;
+        var carrierId = await PrepareFreightAsync(client, tenantId);
+        var (quotation, productId) = await CreateQuotationPricedInCopAndUsdAsync(client, factory, tenantId);
+        var shipping = new ShippingRequest(carrierId, "Free", 0m);
+        using var saved = await PutAsync(client, tenantId, quotation, RequestFor(quotation, productId, shipping));
+        var free = await ReadQuotationAsync(saved);
+
+        using var switched = await PutAsync(
+            client, tenantId, free,
+            RequestFor(free, productId, shipping) with
+            {
+                BillingAccount = await CreateUsdBillingAccountAsync(client, tenantId),
+            });
+        var inUsd = await ReadQuotationAsync(switched);
+
+        Assert.Equal("USD", inUsd.Currency);
+        Assert.Null(inUsd.Shipping.ChargeMode);
+        Assert.Equal(0m, inUsd.Shipping.FreightAmount);
+    }
+
+    [Fact]
     public async Task PreviewComputesTheFreight()
     {
         var factory = await sharedHost.StartTestAsync();
