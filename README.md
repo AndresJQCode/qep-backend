@@ -6838,8 +6838,12 @@ nunca 404):
 | `GET`  | `/companies/{companyId}/options` | Proveedores con sus conexiones libres, más la propia de la empresa |
 | `PUT`  | `/companies/{companyId}/provider` | `{ connectionId: guid \| null }` con `If-Match` (sin él, 428; versión vieja, 412); nulo es «Sin proveedor». Responde la fila y su `ETag` |
 
-Errores del `PUT`: 409 `invoicing.assignment.open_invoices` con `openInvoices: [{ orderId, orderNumber, status }]` (`Sending` o
-`ToConfirm`; se comprueba **antes** de escribir, así que no cambia nada), 409 `invoicing.assignment.connection_taken`, 422
+Errores del `PUT`: 409 `invoicing.assignment.open_invoices` con
+`openInvoices: [{ orderId, orderNumber, status, projectId, projectChargeId, projectName }]` (`status` es `Sending` o `ToConfirm`; se
+comprueba **antes** de escribir, así que no cambia nada). La entrada de un pedido lleva los tres campos de proyecto en `null`; la de un
+cobro lleva `orderId` y `orderNumber` en `null`, `projectChargeId` con valor, y `projectId` y `projectName` en `null` sólo si el cobro no
+se encuentra en la empresa. No pide permisos de Proyectos ni el módulo `projects`. La ruta vieja `PUT /siigo/connections/{id}/company`
+responde lo mismo. Además: 409 `invoicing.assignment.connection_taken`, 422
 `invoicing.assignment.connection_invalid` (campo `connectionId`) y 422 `invoicing.assignment.company_invalid` (empresa inactiva o borrada).
 
 **Permisos:** `invoicing.settings.manage`, `invoicing.invoice.issue` e `invoicing.calls.read`; de fábrica, `admin` y `billing`, y la migración
@@ -6878,7 +6882,7 @@ anterior más el `Down` de `MoveInvoicesFromSiigo`, que devuelve las tablas a `s
 un pedido (`order_id`) o de un Cobro de proyecto (`project_charge_id`, `kind` `ProjectCharge`), nunca de los dos ni de ninguno
 (`CK_invoices_source`), y un cobro tiene a lo sumo una factura vigente (`IX_invoices_tenant_project_charge`). La de un cobro la crea
 [`…/electronic-invoice/issue`](#factura-electrónica-de-un-cobro-tarjeta-677). Una factura de cobro abierta frena el cambio de Proveedor de facturación (en `openInvoices`, `orderId` y `orderNumber` van en
-`null`) y su conexión no se borra.
+`null` y la entrada dice de qué cobro y proyecto es) y su conexión no se borra.
 
 **Migración aditiva** (`AddProjectChargeToInvoices`): sin corte y sin tocar ninguna fila. La rebanada 21, que escribe la primera factura de
 un cobro, se despliega cuando no quede ningún pod anterior a ésta (no sabe leer un `order_id` nulo), y después de esa primera factura no se
