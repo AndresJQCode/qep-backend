@@ -200,6 +200,26 @@ public sealed class ProjectChargeInvoicingTests
         Assert.Equal([(Design, 500_000m, 95_000m)], LinesOf(facts));
     }
 
+    // Un hito del líder puede traer el id de una fase opcional aceptada, que también nombra el suyo: vale el primero, como al marcar.
+    [Fact]
+    public async Task TwoMilestonesWithTheSameIdUseTheFirstOne()
+    {
+        var project = Quoted();
+        _plans.Plans[project.QuotationId!.Value] = _plans.DefaultPlan! with
+        {
+            Milestones =
+            [
+                new(BuildMilestone, "Entrega de construcción", ProjectMilestoneTrigger.PhaseDelivery, Build, null, null, Amounts(1m, 0m, 0m)),
+                new(BuildMilestone, "App móvil", ProjectMilestoneTrigger.PhaseDelivery, Added, null, null, Amounts(1m, 0m, 0m)),
+            ],
+        };
+        var charge = Milestone(project, BuildMilestone, 1_000_000m, 0m, 190_000m, "Entrega de construcción");
+
+        var facts = await ReadAsync(project, charge);
+
+        Assert.Equal([(Development, 1_000_000m, 190_000m)], LinesOf(facts));
+    }
+
     [Fact]
     public async Task AMilestoneWithABaseItsPhaseLacksUsesTheWholeScope()
     {

@@ -129,7 +129,8 @@ public sealed class ProjectChargeInvoicing(
         }
 
         var scope = quoted.Where(value => !value.InOptionalPhase && !value.IsSupport).ToList();
-        var milestone = plan.Milestones.SingleOrDefault(candidate => candidate.Id == charge.MilestoneId)
+        // El primero, como al marcar: un hito del líder puede traer el id de una fase opcional aceptada, que también nombra el suyo.
+        var milestone = plan.Milestones.FirstOrDefault(candidate => candidate.Id == charge.MilestoneId)
             ?? throw new InvalidOperationException($"The milestone of the charge '{charge.Id}' is not in the billing plan.");
         if (milestone is not { Trigger: ProjectMilestoneTrigger.PhaseDelivery, PhaseId: { } phaseId, AgreedByAmount: true })
         {
