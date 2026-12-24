@@ -432,6 +432,7 @@ public static class ProjectsEndpoints
 
         group.MapPost("/{id:guid}/optional-phases/{phaseId:guid}", AddOptionalPhaseAsync)
             .RequireAuthorization(ProjectsPermissions.Manage)
+            .Accepts<AddProjectOptionalPhaseRequest>(isOptional: true, "application/json")
             .Produces<ProjectBoardDto>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
@@ -1144,14 +1145,21 @@ public static class ProjectsEndpoints
         return Results.Created($"/api/v1/tenants/{tenantId}/projects/{id}", board);
     }
 
-    /// <summary>Agrega una fase opcional que el cliente no aceptó (sin cuerpo: el id va en la ruta) y devuelve el tablero entero con su
+    /// <summary>Agrega una fase opcional que el cliente no aceptó (el id va en la ruta; el cuerpo, opcional, sólo dice cómo se suma su hito al
+    /// plan de pagos, tarjeta 670: el frontend que no lo manda sigue funcionando) y devuelve el tablero entero con su
     /// <c>Location</c>, por la misma razón que crear una épica: la pantalla repinta épicas, historias, <c>availableOptionalPhases</c> y la
     /// versión nueva sin un segundo viaje.</summary>
     private static async Task<IResult> AddOptionalPhaseAsync(
-        Guid tenantId, Guid id, Guid phaseId, IRequestDispatcher dispatcher, HttpContext httpContext, CancellationToken cancellationToken)
+        Guid tenantId,
+        Guid id,
+        Guid phaseId,
+        AddProjectOptionalPhaseRequest? request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
     {
         var board = await dispatcher.SendAsync(
-            new AddProjectOptionalPhaseCommand(tenantId, id, phaseId, RequireVersion(httpContext)), cancellationToken);
+            new AddProjectOptionalPhaseCommand(tenantId, id, phaseId, RequireVersion(httpContext), request), cancellationToken);
         return Results.Created($"/api/v1/tenants/{tenantId}/projects/{id}", board);
     }
 

@@ -1,4 +1,5 @@
 using BuildingBlocks.Application;
+using FluentValidation;
 using Modules.Projects.Application;
 using Modules.Projects.Domain;
 
@@ -21,6 +22,15 @@ public sealed class AddProjectOptionalPhaseHandlerTests
     private readonly FakeProjectsUnitOfWork _unitOfWork = new();
     private readonly FakeProjectsAuditPublisher _audit = new();
     private readonly FakeProjectsMemberDirectory _members = new();
+
+    private readonly FakeProjectsBillingPlanSource _plans = new()
+    {
+        DefaultPlan = new ProjectsBillingPlan(ProjectBillingMode.Fixed, "COP", false, [], null, [], null, null),
+    };
+    private readonly FakeProjectAddedMilestoneRepository _added = new();
+
+    public AddProjectOptionalPhaseHandlerTests() =>
+        _plans.OptionalPhases[IntegrationsPhase] = new ProjectsBillingAmounts(1_234_567m, 1_234_567m, 0m, 234_567.73m);
 
     private static QuotedItem Item(string text) =>
         new(Guid.CreateVersion7(), text, null, Guid.CreateVersion7(), [new QuotedEstimate(Developer, 8m)]);
@@ -60,12 +70,16 @@ public sealed class AddProjectOptionalPhaseHandlerTests
             _unitOfWork,
             _audit,
             new ProjectsCaller(new FakeMembershipDirectory(memberId), context),
-            TestBoardComposer.Create(context, _members));
+            TestBoardComposer.Create(context, _members),
+            new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency("COP"), _added),
+            _added,
+            new AddProjectOptionalPhaseValidator());
     }
 
     private void AssertNothingHappened()
     {
         Assert.Empty(_audit.Entries);
+        Assert.Empty(_added.Stored);
         Assert.Equal(0, _unitOfWork.Saves);
     }
 
@@ -75,14 +89,14 @@ public sealed class AddProjectOptionalPhaseHandlerTests
         var project = StoredProject();
 
         var board = await Handler(Lina).HandleAsync(
-            new AddProjectOptionalPhaseCommand(Tenant, project.Id, IntegrationsPhase, 1), CancellationToken.None);
+            new AddProjectOptionalPhaseCommand(Tenant, project.Id, IntegrationsPhase, 1, null), CancellationToken.None);
 
         Assert.Equal(["Descubrimiento", "App móvil", "Integraciones"], board.Epics.Select(epic => epic.Name));
         Assert.Contains(board.Stories, story => story.Key == "HU-5" && story.Title == "Conector con el ERP");
         Assert.Equal(2, board.Version);
         var entry = Assert.Single(_audit.Entries);
         Assert.Equal((Tenant, "projects.project.optional_phase_added", "project", project.Id.ToString(), "success"), entry);
-        Assert.Equal(["quotedScope", "epics", "stories"], Assert.Single(_audit.ChangedFields));
+        Assert.Equal(["quotedScope", "epics", "stories", "milestones", "paymentPlan"], Assert.Single(_audit.ChangedFields));
         Assert.Equal(1, _unitOfWork.Saves);
     }
 
@@ -92,7 +106,7 @@ public sealed class AddProjectOptionalPhaseHandlerTests
         var project = StoredProject();
 
         var error = await Assert.ThrowsAsync<RequestForbiddenException>(() => Handler(Lina, ProjectsPermissions.Read, ProjectsPermissions.Work)
-            .HandleAsync(new AddProjectOptionalPhaseCommand(Tenant, project.Id, IntegrationsPhase, 1), CancellationToken.None));
+            .HandleAsync(new AddProjectOptionalPhaseCommand(Tenant, project.Id, IntegrationsPhase, 1, null), CancellationToken.None));
 
         Assert.Equal("authorization.denied", error.Code);
         AssertNothingHappened();
@@ -103,7 +117,7 @@ public sealed class AddProjectOptionalPhaseHandlerTests
     public async Task AnUnknownProjectIs404()
     {
         var error = await Assert.ThrowsAsync<ResourceNotFoundException>(() => Handler(Lina)
-            .HandleAsync(new AddProjectOptionalPhaseCommand(Tenant, Guid.CreateVersion7(), IntegrationsPhase, 1), CancellationToken.None));
+            .HandleAsync(new AddProjectOptionalPhaseCommand(Tenant, Guid.CreateVersion7(), IntegrationsPhase, 1, null), CancellationToken.None));
 
         Assert.Equal("projects.project.not_found", error.Code);
         AssertNothingHappened();
@@ -115,7 +129,7 @@ public sealed class AddProjectOptionalPhaseHandlerTests
         var project = StoredProject();
 
         var error = await Assert.ThrowsAsync<RequestConcurrencyException>(() => Handler(Lina)
-            .HandleAsync(new AddProjectOptionalPhaseCommand(Tenant, project.Id, MobilePhase, 2), CancellationToken.None));
+            .HandleAsync(new AddProjectOptionalPhaseCommand(Tenant, project.Id, MobilePhase, 2, null), CancellationToken.None));
 
         Assert.Equal("concurrency.conflict", error.Code);
         AssertNothingHappened();
@@ -127,9 +141,9 @@ public sealed class AddProjectOptionalPhaseHandlerTests
         var project = StoredProject();
 
         var conflict = await Assert.ThrowsAsync<ResourceConflictException>(() => Handler(Lina)
-            .HandleAsync(new AddProjectOptionalPhaseCommand(Tenant, project.Id, MobilePhase, 1), CancellationToken.None));
+            .HandleAsync(new AddProjectOptionalPhaseCommand(Tenant, project.Id, MobilePhase, 1, null), CancellationToken.None));
         var notOptional = await Assert.ThrowsAsync<ProjectsDomainException>(() => Handler(Lina)
-            .HandleAsync(new AddProjectOptionalPhaseCommand(Tenant, project.Id, DiscoveryPhase, 1), CancellationToken.None));
+            .HandleAsync(new AddProjectOptionalPhaseCommand(Tenant, project.Id, DiscoveryPhase, 1, null), CancellationToken.None));
 
         Assert.Equal("projects.project.phase_already_added", conflict.Code);
         Assert.Equal("projects.project.phase_not_optional", notOptional.Code);
@@ -143,7 +157,7 @@ public sealed class AddProjectOptionalPhaseHandlerTests
         var project = StoredProject();
 
         await Handler(memberId: null).HandleAsync(
-            new AddProjectOptionalPhaseCommand(Tenant, project.Id, IntegrationsPhase, 1), CancellationToken.None);
+            new AddProjectOptionalPhaseCommand(Tenant, project.Id, IntegrationsPhase, 1, null), CancellationToken.None);
 
         var activity = Assert.Single(project.PullActivity());
         Assert.Null(activity.ActorMemberId);
@@ -157,9 +171,93 @@ public sealed class AddProjectOptionalPhaseHandlerTests
         project.Pause(Lina, Now);
 
         var error = await Assert.ThrowsAsync<ProjectsDomainException>(() => Handler(Lina)
-            .HandleAsync(new AddProjectOptionalPhaseCommand(Tenant, project.Id, MobilePhase, project.Version), CancellationToken.None));
+            .HandleAsync(new AddProjectOptionalPhaseCommand(Tenant, project.Id, MobilePhase, project.Version, null), CancellationToken.None));
 
         Assert.Equal("projects.project.paused", error.Code);
+        AssertNothingHappened();
+    }
+
+    [Fact]
+    public async Task AddingWithoutABodyFreezesAFixedAmountMilestone()
+    {
+        var project = StoredProject();
+
+        await Handler(Lina).HandleAsync(
+            new AddProjectOptionalPhaseCommand(Tenant, project.Id, IntegrationsPhase, 1, null), CancellationToken.None);
+
+        var milestone = Assert.Single(_added.Stored);
+        Assert.Equal(
+            (Tenant, project.Id, IntegrationsPhase, "Integraciones", OptionalPhasePaymentPlan.FixedAmount),
+            (milestone.TenantId, milestone.ProjectId, milestone.PhaseId, milestone.Name, milestone.PaymentPlan));
+        Assert.Equal(
+            (1_234_567m, 1_234_567m, 0m, 234_567.73m),
+            (milestone.Base, milestone.TaxableBase, milestone.ExemptBase, milestone.TaxAmount));
+        Assert.Equal(["quotedScope", "epics", "stories", "milestones", "paymentPlan"], Assert.Single(_audit.ChangedFields));
+        Assert.Equal(1, _unitOfWork.Saves);
+    }
+
+    [Theory]
+    [InlineData("RecalculatePercentages")]
+    [InlineData("recalculatepercentages")]
+    public async Task TheChosenPaymentPlanIsKept(string paymentPlan)
+    {
+        var project = StoredProject();
+
+        await Handler(Lina).HandleAsync(
+            new AddProjectOptionalPhaseCommand(Tenant, project.Id, IntegrationsPhase, 1, new AddProjectOptionalPhaseRequest(paymentPlan)),
+            CancellationToken.None);
+
+        Assert.Equal(OptionalPhasePaymentPlan.RecalculatePercentages, Assert.Single(_added.Stored).PaymentPlan);
+    }
+
+    [Theory]
+    [InlineData("Half")]
+    [InlineData("")]
+    [InlineData("1")]
+    public async Task AnUnknownPaymentPlanIs422OnItsField(string paymentPlan)
+    {
+        var project = StoredProject();
+        var command = new AddProjectOptionalPhaseCommand(
+            Tenant, project.Id, IntegrationsPhase, 1, new AddProjectOptionalPhaseRequest(paymentPlan));
+
+        var error = await Assert.ThrowsAsync<ValidationException>(() => Handler(Lina).HandleAsync(command, CancellationToken.None));
+        var forbidden = await Assert.ThrowsAsync<RequestForbiddenException>(() => Handler(Lina, ProjectsPermissions.Read)
+            .HandleAsync(command with { ProjectId = Guid.CreateVersion7() }, CancellationToken.None));
+
+        Assert.Equal("PaymentPlan", Assert.Single(error.Errors).PropertyName);
+        Assert.Equal("authorization.denied", forbidden.Code);
+        AssertNothingHappened();
+        Assert.Equal(1, project.Version);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("RecalculatePercentages")]
+    public async Task AnExecutedProjectAddsThePhaseWithoutAMilestone(string? paymentPlan)
+    {
+        var project = StoredProject();
+        _plans.Plans[project.QuotationId!.Value] =
+            new ProjectsBillingPlan(ProjectBillingMode.Executed, "COP", false, [], null, [], null, null);
+
+        var board = await Handler(Lina).HandleAsync(
+            new AddProjectOptionalPhaseCommand(Tenant, project.Id, IntegrationsPhase, 1, new AddProjectOptionalPhaseRequest(paymentPlan)),
+            CancellationToken.None);
+
+        Assert.Equal(["Descubrimiento", "App móvil", "Integraciones"], board.Epics.Select(epic => epic.Name));
+        Assert.Empty(_added.Stored);
+        Assert.Equal(["quotedScope", "epics", "stories"], Assert.Single(_audit.ChangedFields));
+        Assert.Equal(1, _unitOfWork.Saves);
+    }
+
+    [Fact]
+    public async Task AMissingPriceSavesNothing()
+    {
+        var project = StoredProject();
+        _plans.OptionalPhases.Clear();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Handler(Lina).HandleAsync(
+            new AddProjectOptionalPhaseCommand(Tenant, project.Id, IntegrationsPhase, 1, null), CancellationToken.None));
+
         AssertNothingHappened();
     }
 }
