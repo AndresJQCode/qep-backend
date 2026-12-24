@@ -144,5 +144,18 @@ public static class ProjectsErrorCodes
     /// <summary>502: `qcode-pdf` no devolvió el PDF de la prefactura (tarjeta 660).</summary>
     public const string PreInvoicePdfRenderFailed = "projects.pre_invoice.pdf_render_failed";
 
+    /// <summary>422: el proyecto exige orden de compra y el cobro no tiene una vigente (tarjeta 664).</summary>
+    public const string ChargePurchaseOrderRequired = "projects.charge.purchase_order_required";
+
+    /// <summary>422: el archivo de la orden falta o no sirve. Un id ajeno da el mismo código: no dice de quién es.</summary>
+    public const string PurchaseOrderFileInvalid = "projects.purchase_order.file_invalid";
+
+    /// <summary>422: el cobro o el hito ya lo cubre otra orden vigente.</summary>
+    public const string PurchaseOrderAlreadyCovered = "projects.purchase_order.already_covered";
+
+    public const string PurchaseOrderAlreadyVoided = "projects.purchase_order.already_voided";
+
+    public const string PurchaseOrderNotFound = "projects.purchase_order.not_found";
+
     public const string ValidationFailed = "validation.failed";
 }
