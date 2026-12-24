@@ -46,6 +46,11 @@ DELETE FROM catalog.products WHERE tenant_id = '01900000-0000-7000-8000-00000000
 DELETE FROM catalog.option_definitions WHERE tenant_id = '01900000-0000-7000-8000-000000000004';
 DELETE FROM catalog.option_library_provisions WHERE tenant_id = '01900000-0000-7000-8000-000000000004';
 DELETE FROM catalog.tax_rates WHERE tenant_id = '01900000-0000-7000-8000-000000000004';
+-- «Lista base» y su marca: el arranque se las crea a la carga después de sembrarla (spec 2026-12-22, tarjeta 596). Las asignaciones a
+-- canales y los precios fijos de la lista, si los hubiera, caen o se borran con ella (channel_price_lists es RESTRICT).
+DELETE FROM catalog.channel_price_lists WHERE tenant_id = '01900000-0000-7000-8000-000000000004';
+DELETE FROM catalog.price_lists WHERE tenant_id = '01900000-0000-7000-8000-000000000004';
+DELETE FROM catalog.base_price_list_seeds WHERE tenant_id = '01900000-0000-7000-8000-000000000004';
 
 DELETE FROM tenancy.memberships WHERE tenant_id = '01900000-0000-7000-8000-000000000004';
 DELETE FROM tenancy.tenants WHERE id = '01900000-0000-7000-8000-000000000004';

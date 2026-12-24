@@ -38,6 +38,9 @@ public static class SiigoErrorCodes
     /// <summary>503: Siigo no contestó o respondió un error transitorio.</summary>
     public const string Unavailable = "siigo.unavailable";
 
+    /// <summary>502: Siigo contestó algo que no se sabe leer.</summary>
+    public const string UnexpectedResponse = "siigo.unexpected_response";
+
     /// <summary>422: el pedido no está listo para facturar; <c>details.missing</c> trae todo lo que falta (spec §5.4, paso 2).</summary>
     public const string InvoiceNotReady = "siigo.invoice.not_ready";
 
@@ -60,7 +63,7 @@ public static class SiigoErrorCodes
     /// <summary>422: la empresa del pedido no tiene una conexión de Siigo configurada.</summary>
     public const string InvoiceNoConnection = "siigo.invoice.no_connection";
 
-    /// <summary>409: el índice único parcial de <c>siigo.invoices</c> (una factura vigente por pedido y tipo).</summary>
+    /// <summary>409: el índice único parcial de <c>invoicing.invoices</c> (una factura vigente por pedido y tipo).</summary>
     public const string InvoiceAlreadyExists = "siigo.invoice.already_exists";
 
     /// <summary>422: la factura no está en el estado que la acción exige (resolver sólo desde <c>Unknown</c> o una <c>Pending</c> que no se
@@ -83,6 +86,9 @@ public static class SiigoErrorCodes
     /// <summary>422: la respuesta de Siigo no se reconoce o es contradictoria, así que no se libera nada;
     /// <c>details = { kind, number }</c>.</summary>
     public const string InvoiceAnnulmentUnclear = "siigo.invoice.annulment_unclear";
+
+    /// <summary>La autoridad de impuestos rechazó el sellado.</summary>
+    public const string InvoiceStampRejected = "siigo.invoice.stamp_rejected";
 
     // El motivo por el que una factura quedó Annulled: no son respuestas HTTP, viajan en la fila (`error_code`) y en el ítem de la tanda.
 

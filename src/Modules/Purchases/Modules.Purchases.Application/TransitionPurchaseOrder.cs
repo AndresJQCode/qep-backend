@@ -17,7 +17,9 @@ public sealed record TransitionPurchaseOrderCommand(
 
 /// <summary>
 /// Un handler para enviar, recibir y cancelar. Enviar una orden externa con el ajuste <c>AutoConfirmOnSend</c> encendido la deja confirmada en el mismo guardado. Enviar vuelve a mirar el proveedor: si lo desactivaron (o ya no está) después del
-/// alta, 422 <c>supplier_inactive</c> y la orden sigue en borrador. Recibir y cancelar no tienen reglas extra.
+/// alta, 422 <c>supplier_inactive</c> y la orden sigue en borrador. Cancelar no tiene reglas extra. Recibir responde 422
+/// <c>receive_by_wms</c> con el WMS recibiendo y, tarjeta 613, 422 <c>lines_unlinked</c> si una orden vinculada tiene líneas por
+/// vincular (después del 409 de estado: sólo una orden <c>Confirmed</c> llega a mirar sus líneas).
 /// <para>Mayorista fase 3: una orden vinculada (el modo fijado al guardar, D-10) se envía creando el pedido en el mayorista
 /// (<see cref="IWholesaleOrderIntake"/>, idempotente, D-8) y adopta sus líneas; cancelarla en <c>Sent</c> anula primero el
 /// pedido (D-12): si el mayorista ya lo aprobó, el 409 sale de ahí y la orden no cambia. Cancelar un borrador vinculado anula
@@ -36,7 +38,9 @@ public sealed class TransitionPurchaseOrderHandler(
     IWholesaleOrderIntake wholesaleOrders,
     PurchaseOrderEmailDelivery emailDelivery,
     IReceivingModeReader receivingMode,
-    IPurchasesSettingsRepository settings)
+    IPurchasesSettingsRepository settings,
+    IPurchasesCatalogLookup catalog,
+    SupplierCostRecorder costRecorder)
     : ICommandHandler<TransitionPurchaseOrderCommand, PurchaseOrderDetailDto>
 {
     private static readonly string[] StatusField = ["status"];
@@ -68,6 +72,17 @@ public sealed class TransitionPurchaseOrderHandler(
                 PurchasesErrorCodes.ReceiveByWms, "Este tenant recibe con el WMS: la orden se recibe contando en la bodega.");
         }
 
+        // Tarjeta 613: una orden vinculada con líneas por vincular no se recibe a mano. Va después del 422 del WMS: con el WMS
+        // recibiendo la orden no se recibe aquí de ninguna forma, y vincular no la habilitaría. Nada se guarda ni se publica.
+        if (command.Action == PurchaseOrderAction.Receive && order.IsLinked)
+        {
+            var ownVariants = await PurchaseOrderComposer.OwnVariantsAsync(catalog, order, cancellationToken);
+            if (order.UnlinkedLines(ownVariants.Keys.ToHashSet()).Count > 0)
+            {
+                throw PurchasesConflicts.LinesUnlinked();
+            }
+        }
+
         PurchasesSupplierRef? supplier = null;
         if (command.Action == PurchaseOrderAction.Send)
         {
@@ -83,6 +98,14 @@ public sealed class TransitionPurchaseOrderHandler(
         // Con el mayorista ya cumplido (pedido creado o anulado), el guardado que sigue no se cancela con el token del request: un
         // guardado cortado dejaría a la orden sin saber lo que pasó afuera (spec 2026-12-11 CA9).
         var wholesalerDone = false;
+
+        // Spec 2026-12-03: con el ajuste encendido la orden externa sale confirmada tal cual se pidió, en este mismo guardado.
+        // Tarjeta 615, CA-3: confirmarla también deja el costo en los vínculos del proveedor, así que va en una transacción (con el
+        // candado de cada variante). Sólo se abre en ese camino: enviar sin el ajuste no cambia nada más que el estado.
+        var confirmsOnSend = command.Action == PurchaseOrderAction.Send
+            && !order.IsLinked
+            && await settings.FindAsync(command.TenantId, cancellationToken) is { AutoConfirmOnSend: true };
+        await using var transaction = confirmsOnSend ? await unitOfWork.BeginTransactionAsync(cancellationToken) : null;
 
         switch (command.Action)
         {
@@ -104,11 +127,13 @@ public sealed class TransitionPurchaseOrderHandler(
                     submitted.OrderId, submitted.OrderNumber, submitted.Lines, memberId, clock.UtcNow, submitted.ShowPrices);
                 break;
             case PurchaseOrderAction.Send:
-                // Spec 2026-12-03: con el ajuste encendido la orden externa sale confirmada tal cual se pidió, en este mismo guardado.
-                var row = await settings.FindAsync(command.TenantId, cancellationToken);
-                if (row is { AutoConfirmOnSend: true })
+                if (confirmsOnSend)
                 {
-                    order.SendAutoConfirmed(memberId, clock.UtcNow);
+                    // Una línea sin cantidad o sin costo deja la orden enviada y sin confirmar: entonces no hay costo que registrar.
+                    if (order.SendAutoConfirmed(memberId, clock.UtcNow))
+                    {
+                        await costRecorder.RecordAsync(order, now, cancellationToken);
+                    }
                 }
                 else
                 {
@@ -152,6 +177,10 @@ public sealed class TransitionPurchaseOrderHandler(
             StatusField,
             now);
         await unitOfWork.SaveChangesAsync(wholesalerDone ? CancellationToken.None : cancellationToken);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
 
         var detail = await composer.DetailAsync(order, cancellationToken);
         if (!sendsEmail)

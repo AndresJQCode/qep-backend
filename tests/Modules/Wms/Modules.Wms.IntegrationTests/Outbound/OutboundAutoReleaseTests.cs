@@ -220,6 +220,32 @@ public sealed class OutboundAutoReleaseTests
         Assert.Null(await f.OutboundOfAsync(order.Id));
     }
 
+    // Tarjeta 719: el evento created se escribe en la transacción que crea el pedido, así que un pedido que el lector no encuentra es uno
+    // eliminado. No se libera, y el deleted que llega detrás suelta la reserva.
+    [Fact]
+    public async Task ADeletedOrderIsNotAutoReleased()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        await f.SetRuleAsync("Shopify", "Auto", "Rules", f.WarehouseId);
+        var line = f.Line(5);
+        // Nunca entra a Orders: el lector responde null, como con un pedido eliminado.
+        var order = new WmsSourceOrder(
+            Guid.CreateVersion7(), "PED-7190", "Shopify", WmsOrderStatus.Open, WmsOrderFulfillment.NotPrepared, 1,
+            "Cliente SA", "Transportadora", new DateOnly(2026, 11, 28),
+            [new WmsOrderLine(line.LineId, line.VariantId, line.Quantity, line.Physical)]);
+
+        await f.ApplyCreatedAsync(order);
+
+        Assert.Equal("Reserved", await f.StateOfAsync(order.Id));
+        Assert.Null(await f.OutboundOfAsync(order.Id));
+
+        await f.ApplyEventAsync("quotations.order.deleted.v1", order.Id, 2, new Dictionary<string, object?> { ["quotationId"] = null });
+
+        Assert.Equal("Released", await f.StateOfAsync(order.Id));
+        Assert.DoesNotContain("Open", await f.ReservationsAsync(order.Id, located: false));
+        Assert.DoesNotContain("Open", await f.ReservationsAsync(order.Id, located: true));
+    }
+
     /// <summary>El lector de candidatos de la estrategia, con el stock «moviéndose»: cada lectura ve una unidad menos que la anterior, así que
     /// ninguna de las tres vueltas de la asignación confirma su plan y termina en <c>wms.outbound.allocation_contended</c>.</summary>
     private sealed class ShrinkingCandidates

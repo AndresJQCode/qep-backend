@@ -119,7 +119,7 @@ public sealed class DocumentWithholding
     /// </summary>
     internal void RefreshTaxUnit(TaxUnitPhoto? taxUnit)
     {
-        if (MinimumBase is null || MinimumBaseUnit is null)
+        if (!Rate.DependsOnTaxUnit)
         {
             return;
         }

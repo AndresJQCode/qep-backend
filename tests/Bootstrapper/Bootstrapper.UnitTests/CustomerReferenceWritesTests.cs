@@ -1,7 +1,6 @@
 using System.Data;
 using BuildingBlocks.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Testcontainers.PostgreSql;
 
 namespace Bootstrapper.UnitTests;
 
@@ -10,7 +9,7 @@ namespace Bootstrapper.UnitTests;
 /// Loans, ServiceContracts y Messaging (final review R8). <c>HoldAsync</c> contra PostgreSQL real, porque lo que importa es la
 /// transacción; <c>Collect</c> sólo mira el ChangeTracker y no abre conexión.
 /// </summary>
-public sealed class CustomerReferenceWritesTests
+public sealed class CustomerReferenceWritesTests(PostgresTestServer server) : IClassFixture<PostgresTestServer>
 {
     private static readonly Guid TenantId = Guid.CreateVersion7();
 
@@ -19,11 +18,13 @@ public sealed class CustomerReferenceWritesTests
     [Fact]
     public async Task HoldingWithoutATransactionIsRefused()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         await using var context = TrackingContext.For(database.GetConnectionString());
 
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => CustomerReferenceWrites.HoldAsync(context.Database, TenantId, Guid.CreateVersion7(), Ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => CustomerReferenceWrites.HoldSurvivorAsync(context.Database, TenantId, Guid.CreateVersion7(), Ct));
     }
 
     // En REPEATABLE READ la foto se toma antes de esperar el candado: Exists vería al cliente que el borrado ya se llevó.
@@ -32,7 +33,7 @@ public sealed class CustomerReferenceWritesTests
     [InlineData(IsolationLevel.Serializable)]
     public async Task HoldingInsideASnapshotTransactionIsRefused(IsolationLevel isolation)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         await using var context = TrackingContext.For(database.GetConnectionString());
         await using var transaction = await context.Database.BeginTransactionAsync(isolation, Ct);
 
@@ -44,19 +45,117 @@ public sealed class CustomerReferenceWritesTests
     [Fact]
     public async Task HoldingInReadCommittedReportsWhetherTheCustomerExists()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await server.CreateDatabaseAsync();
         var customer = Guid.CreateVersion7();
         await using var context = TrackingContext.For(database.GetConnectionString());
-        var seed = $"""
-            CREATE SCHEMA customers;
-            CREATE TABLE customers.customers (id uuid PRIMARY KEY, tenant_id uuid NOT NULL);
-            INSERT INTO customers.customers (id, tenant_id) VALUES ('{customer}', '{TenantId}');
-            """;
-        await context.Database.ExecuteSqlRawAsync(seed, Ct);
+        await SeedCustomersAsync(context, (customer, true, null));
         await using var transaction = await context.Database.BeginTransactionAsync(Ct);
 
         Assert.True(await CustomerReferenceWrites.HoldAsync(context.Database, TenantId, customer, Ct));
         Assert.False(await CustomerReferenceWrites.HoldAsync(context.Database, TenantId, Guid.CreateVersion7(), Ct));
+    }
+
+    // Quien escribe un registro nuevo exige el cliente activo; Mensajería, que recibe de un desactivado a mano, sigue al que queda
+    // sólo si lo fusionaron (spec 2026-12-22).
+    [Fact]
+    public async Task HoldingAnInactiveCustomerIsRefusedUnlessMergesAreFollowed()
+    {
+        await using var database = await server.CreateDatabaseAsync();
+        var customer = Guid.CreateVersion7();
+        await using var context = TrackingContext.For(database.GetConnectionString());
+        await SeedCustomersAsync(context, (customer, false, null));
+        await using var transaction = await context.Database.BeginTransactionAsync(Ct);
+
+        Assert.False(await CustomerReferenceWrites.HoldAsync(context.Database, TenantId, customer, Ct));
+        Assert.Equal(customer, await CustomerReferenceWrites.HoldSurvivorAsync(context.Database, TenantId, customer, Ct));
+        var missing = Guid.CreateVersion7();
+        Assert.False(await CustomerReferenceWrites.HoldAsync(context.Database, TenantId, missing, Ct));
+        Assert.Null(await CustomerReferenceWrites.HoldSurvivorAsync(context.Database, TenantId, missing, Ct));
+    }
+
+    // Un fusionado queda inactivo con merged_into_id: quien lo sigue sostiene al que queda y suelta el candado del fusionado.
+    [Fact]
+    public async Task HoldingAMergedCustomerHoldsOnlyItsSurvivor()
+    {
+        await using var database = await server.CreateDatabaseAsync();
+        var survivor = Guid.CreateVersion7();
+        var merged = Guid.CreateVersion7();
+        await using var context = TrackingContext.For(database.GetConnectionString());
+        await SeedCustomersAsync(context, (survivor, true, null), (merged, false, survivor));
+        await using var transaction = await context.Database.BeginTransactionAsync(Ct);
+
+        Assert.Equal(survivor, await CustomerReferenceWrites.HoldSurvivorAsync(context.Database, TenantId, merged, Ct));
+
+        Assert.True(await IsHeldAsync(context, survivor));
+        Assert.False(await IsHeldAsync(context, merged));
+    }
+
+    // Mientras se esperaba el candado del que queda, también a él lo fusionaron: se siguen los saltos que haya y sólo queda sostenido el último.
+    [Fact]
+    public async Task HoldingACustomerOfAChainOfMergesHoldsOnlyTheLastSurvivor()
+    {
+        await using var database = await server.CreateDatabaseAsync();
+        var last = Guid.CreateVersion7();
+        var middle = Guid.CreateVersion7();
+        var first = Guid.CreateVersion7();
+        await using var context = TrackingContext.For(database.GetConnectionString());
+        await SeedCustomersAsync(context, (last, true, null), (middle, false, last), (first, false, middle));
+        await using var transaction = await context.Database.BeginTransactionAsync(Ct);
+
+        Assert.Equal(last, await CustomerReferenceWrites.HoldSurvivorAsync(context.Database, TenantId, first, Ct));
+
+        Assert.True(await IsHeldAsync(context, last));
+        Assert.False(await IsHeldAsync(context, middle));
+        Assert.False(await IsHeldAsync(context, first));
+    }
+
+    // Con datos dañados a mano (la aplicación no forma un ciclo): la vuelta no termina y el worker se quedaría pegado con su transacción.
+    // El límite de tiempo hace que la prueba termine aun si el corte no existe.
+    [Fact]
+    public async Task ACycleOfMergesIsRefusedInsteadOfLoopingForever()
+    {
+        await using var database = await server.CreateDatabaseAsync();
+        var a = Guid.CreateVersion7();
+        var b = Guid.CreateVersion7();
+        await using var context = TrackingContext.For(database.GetConnectionString());
+        await SeedCustomersAsync(context, (a, false, b), (b, false, a));
+        await using var transaction = await context.Database.BeginTransactionAsync(Ct);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(20));
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => CustomerReferenceWrites.HoldSurvivorAsync(context.Database, TenantId, a, timeout.Token));
+
+        Assert.Contains("cycle", failure.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // Crea la tabla de clientes de la que lee el candado (sólo las columnas que mira) y siembra las filas de la prueba.
+    private static async Task SeedCustomersAsync(TrackingContext context, params (Guid Id, bool Active, Guid? MergedInto)[] customers)
+    {
+        await context.Database.ExecuteSqlRawAsync(
+            """
+            CREATE SCHEMA customers;
+            CREATE TABLE customers.customers (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, is_active boolean NOT NULL DEFAULT true, merged_into_id uuid);
+            """,
+            Ct);
+        foreach (var (id, active, mergedInto) in customers)
+        {
+            await context.Database.ExecuteSqlAsync(
+                $"INSERT INTO customers.customers (id, tenant_id, is_active, merged_into_id) VALUES ({id}, {TenantId}, {active}, {mergedInto})",
+                Ct);
+        }
+    }
+
+    private static async Task<bool> IsHeldAsync(TrackingContext context, Guid customer)
+    {
+        var key = CustomerReferenceLock.KeyFor(TenantId, customer);
+        return await context.Database.SqlQuery<bool>(
+            $"""
+            SELECT EXISTS (
+                SELECT 1 FROM pg_locks
+                WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND granted
+                  AND ((classid::bigint << 32) | objid::bigint) = hashtextextended({key}, 0)) AS "Value"
+            """).SingleAsync(Ct);
     }
 
     // La prioridad reemplaza el olfateo de prefijos de código: si el mismo cliente sale en dos fuentes, gana la de prioridad más alta.
@@ -146,16 +245,5 @@ public sealed class CustomerReferenceWritesTests
             modelBuilder.Entity<High>();
             modelBuilder.Entity<Unrelated>();
         }
-    }
-
-    private static async Task<PostgreSqlContainer> StartDatabaseAsync()
-    {
-        var database = new PostgreSqlBuilder("postgres:18-alpine")
-            .WithDatabase("qep")
-            .WithUsername("qep")
-            .WithPassword("qep-integration")
-            .Build();
-        await database.StartAsync(Ct);
-        return database;
     }
 }

@@ -54,6 +54,40 @@ public sealed class QuotationMinimumPurchaseTests
             QuotationSettings.Default.MinimumTotals);
     }
 
+    // Tarjeta 608: 0 unidades apaga la rama de unidades. Sin montos no hay cómo llegar al mínimo.
+    [Fact]
+    public void ZeroUnitsWithoutTotalsIsNeverMet()
+    {
+        var settings = QuotationSettings.Create(0, new Dictionary<string, decimal>());
+
+        var minimum = QuotationMinimumPurchase.DescribeFor(1_000m, 9_000_000m, "COP", settings);
+
+        Assert.False(minimum.Met);
+        Assert.Equal((0m, 0m), (minimum.MinimumUnits, minimum.MissingUnits));
+        Assert.Null(minimum.MissingTotal);
+    }
+
+    [Fact]
+    public void ZeroUnitsLeavesOnlyTheTotalOfTheCurrency()
+    {
+        var settings = QuotationSettings.Create(0, new Dictionary<string, decimal> { ["COP"] = 500_000m });
+
+        var below = QuotationMinimumPurchase.DescribeFor(1_000m, 499_999m, "COP", settings);
+        var reached = QuotationMinimumPurchase.DescribeFor(1m, 500_000m, "COP", settings);
+
+        Assert.False(below.Met);
+        Assert.Equal((0m, (decimal?)1m), (below.MissingUnits, below.MissingTotal));
+        Assert.True(reached.Met);
+    }
+
+    [Fact]
+    public void OneUnitStillMeetsTheMinimumByUnits()
+    {
+        var settings = QuotationSettings.Create(1, new Dictionary<string, decimal>());
+
+        Assert.True(QuotationMinimumPurchase.DescribeFor(1m, 10m, "COP", settings).Met);
+    }
+
     private static readonly Guid TenantId = Guid.CreateVersion7();
     private static readonly Guid ClientId = Guid.CreateVersion7();
 

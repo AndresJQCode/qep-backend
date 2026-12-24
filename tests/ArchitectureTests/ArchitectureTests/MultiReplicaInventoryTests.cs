@@ -111,6 +111,21 @@ public sealed class MultiReplicaInventoryTests
             + string.Join(", ", inside));
     }
 
+    /// <summary>
+    /// Spec 2026-12-22 (tarjeta 596): «Lista base» de los tenants con <c>wholesale</c> se repara bajo el candado de arranque y
+    /// después de la semilla, que crea tenants. Antes de ella, un tenant recién sembrado esperaría al siguiente arranque.
+    /// </summary>
+    [Fact]
+    public void TheBasePriceListSeedRunsUnderTheLockAfterTheQepSeed()
+    {
+        var (inside, _) = StartupWorkAgainstTheLock(File.ReadAllText(RepositoryFile("src/Api/Program.cs")));
+
+        Assert.Contains("SeedBasePriceListsAsync", inside);
+        Assert.True(inside.IndexOf("SeedBasePriceListsAsync") > inside.IndexOf("RunQepSeedAsync"),
+            "SeedBasePriceListsAsync tiene que correr después de RunQepSeedAsync dentro de RunUnderStartupLockAsync: "
+            + string.Join(", ", inside));
+    }
+
     /// <summary>La detección de arriba, con un <c>Program.cs</c> de juguete: una migración fuera de la lambda se ve.</summary>
     [Fact]
     public void AMigrationOutsideTheStartupLockIsDetected()
@@ -337,7 +352,7 @@ public sealed class MultiReplicaInventoryTests
     }
 
     /// <summary>
-    /// Las llamadas a <c>Initialize…DatabaseAsync</c>, <c>RunQepSeedAsync</c> y <c>SeedTenantRolesAsync</c> de
+    /// Las llamadas a <c>Initialize…DatabaseAsync</c>, <c>RunQepSeedAsync</c>, <c>SeedTenantRolesAsync</c> y <c>SeedBasePriceListsAsync</c> de
     /// <paramref name="program"/>, separadas en las que caen dentro del cuerpo de la lambda de
     /// <c>RunUnderStartupLockAsync(</c> y las que no.
     /// </summary>
@@ -346,7 +361,7 @@ public sealed class MultiReplicaInventoryTests
         var (start, end) = StartupLockLambdaBody(program);
         var inside = new List<string>();
         var outside = new List<string>();
-        foreach (Match call in Regex.Matches(program, @"\b(Initialize\w*DatabaseAsync|RunQepSeedAsync|SeedTenantRolesAsync)\s*\("))
+        foreach (Match call in Regex.Matches(program, @"\b(Initialize\w*DatabaseAsync|RunQepSeedAsync|SeedTenantRolesAsync|SeedBasePriceListsAsync)\s*\("))
         {
             (call.Index > start && call.Index < end ? inside : outside).Add(call.Groups[1].Value);
         }

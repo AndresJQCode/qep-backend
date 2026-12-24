@@ -140,6 +140,17 @@ internal static class InAppNotificationMapper
             ["requestId", "startDate", "endDate", "compensatedDays"],
         InAppNotificationKind.PayrollLeaveRequestRejected =>
             ["requestId", "startDate", "endDate", "rejectionReason", "compensatedDays"],
+        // Sólo el nombre del proyecto y quién pasó el alcance a precio: nunca costos ni líneas del alcance.
+        InAppNotificationKind.ProjectQuotationScopeSubmitted =>
+            ["name", "quotationId", "quotationNumber", "submittedByMemberId"],
+        // Sin título de la historia ni nombre del proyecto: la campana no guarda nombres (contrato).
+        InAppNotificationKind.ProjectTimerRunningLong => ["projectId", "storyId", "storyKey", "startedAt"],
+        // Los nombres se guardan (el proyecto no se renombra y el hito sale de lo congelado al aprobar) y no hay montos: el permiso
+        // se revisa al crear el aviso y no al leerlo, así que una cifra seguiría visible para quien pierda el permiso.
+        InAppNotificationKind.ProjectMilestoneDue =>
+            ["projectId", "projectName", "milestoneId", "milestoneName", "chargeId", "dueOn"],
+        // Tampoco hay montos: el borrador se recalcula en cada lectura y el permiso se revisa al crear el aviso.
+        InAppNotificationKind.ProjectCutReady => ["projectId", "projectName", "chargeId", "cutOn"],
         _ => [],
     };
 

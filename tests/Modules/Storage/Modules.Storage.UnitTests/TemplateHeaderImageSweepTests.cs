@@ -206,5 +206,6 @@ public sealed class TemplateHeaderImageSweepTests
                 new FileObjectPurge(new UntouchableObjectStorage(), new FilePublication(_publicStorage, new FixedClock(Now))),
                 _audit,
                 NullLogger<UnreferencedFileReleaser>.Instance),
+            new FakeDeletionState(),
             NullLogger<TemplateHeaderImageSweep>.Instance);
 }

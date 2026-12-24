@@ -1,7 +1,7 @@
 namespace BuildingBlocks.Application.Pdf;
 
 /// <summary>
-/// El único cliente de `qcode-pdf` (`POST {BaseUrl}/pdf`, Typst), compartido por Cotizaciones, Soporte, Compras y Bodegas. El servicio
+/// El único cliente de `qcode-pdf` (`POST {BaseUrl}/pdf`, Typst), compartido por Cotizaciones, Soporte, Compras, Bodegas y Proyectos. El servicio
 /// es genérico: la plantilla viaja entera en cada request y los datos aparte. Cada módulo conserva su puerto y su adaptador, que sólo
 /// arma la plantilla, los datos y el código de falla; el transporte y la política de error viven acá, una sola vez.
 /// </summary>

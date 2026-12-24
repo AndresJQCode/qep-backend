@@ -400,52 +400,58 @@
   ("Producto", "Valor unitario", "Cantidad", "Subtotal")
 }
 
-#table(
-  columns: columnas,
-  align: if es-pedido {
-    (center, left, left, right, right, right)
-  } else {
-    (left, ..titulos.slice(1).map(_ => right))
-  },
-  inset: (x: 8pt, y: 7.5pt),
-  // Fila 0 oscura para el encabezado; el resto alterna blanco y panel, como en la referencia
-  // — la cebra ayuda a leer una fila completa en una tabla ancha, sin depender del color.
-  fill: (x, y) => if y == 0 { tinta } else if calc.even(y) { panel },
-  stroke: (x, y) => (bottom: if y == 0 { none } else { 0.4pt + filete }),
-  table.header(..titulos.map(titulo => rotulo(titulo, color: white))),
-  ..data.items
-    .enumerate()
-    .map(((posicion, item)) => {
-      let celdas = if es-pedido {
-        ([#str(posicion + 1)], [#if item.productCode == none { "" } else { item.productCode }], [#item.productName])
-      } else {
-        ([#item.productName],)
-      }
-      // Con una cuenta en dólares la tabla no decía la moneda: cada celda de dinero lleva el símbolo, igual que los
-      // totales y el ticket del POS (owner, 2026-12-05). La cantidad y la unidad siguen sin símbolo.
-      if es-pedido {
+// Sin la tabla de líneas cuando la cotización tiene plan y su vista oculta el precio de las fases (tarjeta 554): con una línea por
+// variante, la tabla deja deducir el precio de cada fase. `data.showItems` lo decide C# (`Quotation.PdfHidesItems`), no la
+// plantilla, y con `false` `data.items` ya viaja vacío.
+#if data.showItems [
+  #table(
+    columns: columnas,
+    align: if es-pedido {
+      (center, left, left, right, right, right)
+    } else {
+      (left, ..titulos.slice(1).map(_ => right))
+    },
+    inset: (x: 8pt, y: 7.5pt),
+    // Fila 0 oscura para el encabezado; el resto alterna blanco y panel, como en la referencia
+    // — la cebra ayuda a leer una fila completa en una tabla ancha, sin depender del color.
+    fill: (x, y) => if y == 0 { tinta } else if calc.even(y) { panel },
+    stroke: (x, y) => (bottom: if y == 0 { none } else { 0.4pt + filete }),
+    table.header(..titulos.map(titulo => rotulo(titulo, color: white))),
+    ..data.items
+      .enumerate()
+      .map(((posicion, item)) => {
+        let celdas = if es-pedido {
+          ([#str(posicion + 1)], [#if item.productCode == none { "" } else { item.productCode }], [#item.productName])
+        } else {
+          ([#item.productName],)
+        }
+        // Con una cuenta en dólares la tabla no decía la moneda: cada celda de dinero lleva el símbolo, igual que los
+        // totales y el ticket del POS (owner, 2026-12-05). La cantidad y la unidad siguen sin símbolo.
+        if es-pedido {
+          celdas.push([#if item.unit == none { cantidad(item.quantity) } else { cantidad(item.quantity) + " " + item.unit }])
+          celdas.push([#(moneda + importe(item.discountedUnitPrice))])
+          celdas.push([#(moneda + importe(item.lineTotal))])
+          return celdas
+        }
+        if hay-descuento {
+          celdas.push([#(moneda + importe(item.unitPrice))])
+          celdas.push([#(moneda + importe(item.discountedUnitPrice))])
+        } else {
+          celdas.push([#(moneda + importe(item.unitPrice))])
+        }
+        // La unidad («2 horas», spec 2026-11-18 §6) llega en español y con el plural resuelto, como texto: se concatena a
+        // la cadena de la cantidad y se inserta como cadena, nunca como markup. Sin unidad (todas las líneas en «unidad»)
+        // la celda es la de antes.
         celdas.push([#if item.unit == none { cantidad(item.quantity) } else { cantidad(item.quantity) + " " + item.unit }])
-        celdas.push([#(moneda + importe(item.discountedUnitPrice))])
         celdas.push([#(moneda + importe(item.lineTotal))])
-        return celdas
-      }
-      if hay-descuento {
-        celdas.push([#(moneda + importe(item.unitPrice))])
-        celdas.push([#(moneda + importe(item.discountedUnitPrice))])
-      } else {
-        celdas.push([#(moneda + importe(item.unitPrice))])
-      }
-      // La unidad («2 horas», spec 2026-11-18 §6) llega en español y con el plural resuelto, como texto: se concatena a
-      // la cadena de la cantidad y se inserta como cadena, nunca como markup. Sin unidad (todas las líneas en «unidad»)
-      // la celda es la de antes.
-      celdas.push([#if item.unit == none { cantidad(item.quantity) } else { cantidad(item.quantity) + " " + item.unit }])
-      celdas.push([#(moneda + importe(item.lineTotal))])
-      celdas
-    })
-    .flatten()
-)
+        celdas
+      })
+      .flatten()
+  )
 
-#v(14pt)
+
+  #v(14pt)
+]
 
 // ---------------------------------------------------------------------------- alcance
 
@@ -473,6 +479,92 @@
     if fase.items.len() > 0 { entradas(fase.items) }
   }
   #if alcance.items.len() > 0 { entradas(alcance.items) }
+  #v(14pt)
+]
+
+// ---------------------------------------------------------------------------- plan del proyecto
+
+// Sólo en una cotización de proyecto con alcance en horas (spec 2026-12-15 de precio): `data.projectPlan` llega en `none` en las
+// demás. Es lo que ve el cliente, así que no trae tarifas ni sugerido. Las fases van con «(Opcional)» cuando lo son, el precio y las
+// horas sólo si la vista los deja ver, y cada ítem con su detalle. Después, el plan de pagos, el soporte y las notas. Todo lo escribe
+// el tenant: se inserta como cadena (`[#paso.text]`), nunca como markup ni con `eval`.
+#let plan = data.projectPlan
+#let pasos(lista, horas) = list(..lista.map(paso => {
+  [#paso.text]
+  if paso.detail != none [ #linebreak() #text(size: 8pt, fill: apagado)[#paso.detail]]
+  if horas and paso.hours != none [ #text(size: 8pt, fill: apagado)[#("(" + cantidad(paso.hours) + " h)")]]
+}))
+#let lineas(texto) = texto.split("\n").map(linea => [#linea]).join(linebreak())
+
+#if plan != none and (plan.phases.len() > 0 or plan.items.len() > 0) [
+  #text(size: 10pt, weight: "bold")[Alcance]
+  #v(6pt, weak: true)
+  #for etapa in plan.phases {
+    // Sin separarse de su primer ítem, como en el alcance de noviembre.
+    block(sticky: true, width: 100%)[
+      #grid(
+        columns: (1fr, auto),
+        column-gutter: 6mm,
+        align: (left, right),
+        [#strong[#etapa.name]#if etapa.optional [ #text(fill: apagado)[(Opcional)]]],
+        [#if etapa.price != none [#strong[#moneda#importe(etapa.price)]]#if plan.showHours and etapa.hours != none [ #text(fill: apagado)[#(cantidad(etapa.hours) + " h")]]],
+      )
+    ]
+    if etapa.items.len() > 0 { pasos(etapa.items, plan.showHours) }
+  }
+  #if plan.items.len() > 0 { pasos(plan.items, plan.showHours) }
+  #v(14pt)
+]
+
+#if plan != none and plan.milestones.len() > 0 [
+  #text(size: 10pt, weight: "bold")[Plan de pagos]
+  #v(6pt, weak: true)
+  #table(
+    columns: (1fr, auto, auto, auto, auto),
+    align: (left, left, right, right, right),
+    inset: (x: 8pt, y: 7.5pt),
+    fill: (x, y) => if y == 0 { tinta } else if calc.even(y) { panel },
+    stroke: (x, y) => (bottom: if y == 0 { none } else { 0.4pt + filete }),
+    table.header(
+      ..("Hito", "Cuándo", "Valor antes de IVA", "IVA", "Total").map(titulo => rotulo(titulo, color: white)),
+    ),
+    ..plan.milestones
+      .map(hito => (
+        [#hito.name],
+        [#hito.when],
+        [#(moneda + importe(hito.base))],
+        [#(moneda + importe(hito.taxAmount))],
+        [#(moneda + importe(hito.total))],
+      ))
+      .flatten(),
+  )
+  #v(14pt)
+]
+
+#if plan != none and plan.support.days > 0 [
+  #text(size: 10pt, weight: "bold")[Soporte]
+  #v(6pt, weak: true)
+  #{
+    let dias = str(plan.support.days) + if plan.support.days == 1 { " día" } else { " días" }
+    let valor = if plan.support.price != none {
+      ": " + moneda + importe(plan.support.price) + " antes de IVA (IVA " + moneda + importe(plan.support.taxAmount) + ")"
+    } else { "" }
+    [#(dias + " de soporte posterior al lanzamiento" + valor + ".")]
+  }
+  #v(14pt)
+]
+
+#if plan != none and plan.assumptions != "" [
+  #text(size: 10pt, weight: "bold")[Supuestos]
+  #v(6pt, weak: true)
+  #lineas(plan.assumptions)
+  #v(14pt)
+]
+
+#if plan != none and plan.exclusions != "" [
+  #text(size: 10pt, weight: "bold")[Exclusiones]
+  #v(6pt, weak: true)
+  #lineas(plan.exclusions)
   #v(14pt)
 ]
 

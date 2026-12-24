@@ -102,7 +102,7 @@ internal static class HrApiSeeds
         HrApiFixture fixture, string country = "CO", IEnumerable<TenantModuleKey>? modules = null)
     {
         fixture.Clock.UtcNow = HrApiFixture.DefaultNow;
-        var idText = $"01900000-0000-7000-8000-0000000000{Interlocked.Increment(ref _tenantCounter):x2}";
+        var idText = $"01900000-0000-7000-8000-{Interlocked.Increment(ref _tenantCounter):x12}";
         await SeedTenantAsync(fixture.Factory, idText, modules, country);
         var hr = CreateClient(fixture.Factory, SubjectId, idText, AllPermissions);
         var admin = CreateClient(fixture.Factory, SubjectId, idText, "companies.company.read", "companies.company.manage");

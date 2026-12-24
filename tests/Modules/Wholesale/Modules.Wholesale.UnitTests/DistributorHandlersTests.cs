@@ -783,7 +783,6 @@ public sealed class DistributorHandlersTests
 
         Assert.Empty(_world.Events.Invitations);
         Assert.Empty(_world.Events.Notices);
-        Assert.Empty(_world.Events.EmailChanges);
         Assert.Equal((InvitationNoticeStatus?)InvitationNoticeStatus.Pending, distributor.Invitation.NoticeStatus);
     }
 
@@ -1112,15 +1111,176 @@ public sealed class DistributorHandlersTests
                 IdentificationType = " nit ",
                 IdentificationNumber = " 222222222 ",
                 BusinessName = "Otro nombre",
-                Email = "nuevo@distri.co",
+                Email = " ANA@distri.co ",
                 Address = "Calle 2",
             },
             Ct);
 
         Assert.Equal(
-            ("Otro nombre", "nuevo@distri.co", "Calle 2", "222222222", 2L),
+            ("Otro nombre", "ana@distri.co", "Calle 2", "222222222", 2L),
             (distributor.BusinessName, distributor.Email, distributor.Address, distributor.IdentificationNumber, distributor.Version));
         Assert.Empty(_world.Tenancy.StatusQueries);
+    }
+
+    // D-7: con la aceptación a medias el correo queda cerrado, salvo hacia la cuenta que ya es dueña del tenant reservado.
+    [Fact]
+    public async Task UpdateOfTheEmailWithoutTheMarkNorTheReservedTenantPasses()
+    {
+        var distributor = _world.SeedInvited("222222222", cityId: _world.MedellinId);
+
+        await _world.UpdateHandler().HandleAsync(
+            UpdateCommand(distributor, null, null) with { Email = "nuevo@distri.co" }, Ct);
+
+        Assert.Equal(("nuevo@distri.co", 2L), (distributor.Email, distributor.Version));
+        Assert.Equal([distributor.Invitation.ReservedTenantId], _world.Tenancy.StatusQueries);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UpdateOfTheEmailToTheOwnerOfTheReservedTenantPasses(bool marked)
+    {
+        var distributor = _world.SeedInvited("222222222", cityId: _world.MedellinId);
+        SeedReservedTenant(distributor, ownerEmail: "duena@distri.co");
+        if (marked)
+        {
+            distributor.StartAcceptance(DistributorWorld.Now);
+        }
+
+        await _world.UpdateHandler().HandleAsync(
+            UpdateCommand(distributor, null, null) with { Email = " Duena@Distri.co " }, Ct);
+
+        Assert.Equal("duena@distri.co", distributor.Email);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UpdateOfTheEmailToAnotherAccountOrToNoAccountAfterTheReservedTenantExistsIs409AndWritesNothing(bool withAccount)
+    {
+        var distributor = _world.SeedInvited("222222222", cityId: _world.MedellinId);
+        SeedReservedTenant(distributor, ownerEmail: "duena@distri.co");
+        if (withAccount)
+        {
+            _world.Members.Users["otra@distri.co"] = Guid.CreateVersion7();
+        }
+
+        var error = await Assert.ThrowsAsync<ResourceConflictException>(() => _world.UpdateHandler().HandleAsync(
+            UpdateCommand(distributor, null, null) with { Email = "otra@distri.co", BusinessName = "Otro nombre" }, Ct));
+
+        Assert.Equal("wholesale.distributor.acceptance_in_progress", error.Code);
+        Assert.DoesNotContain("@", error.Message);
+        AssertEmailUntouched(distributor);
+    }
+
+    // Una cuenta que sólo es administradora del tenant reservado no es la dueña: AcceptAsync tampoco la deja pasar.
+    [Fact]
+    public async Task UpdateOfTheEmailToAnAdministratorWhoDoesNotOwnTheReservedTenantIs409()
+    {
+        var distributor = _world.SeedInvited("222222222", cityId: _world.MedellinId);
+        SeedReservedTenant(distributor, ownerEmail: "duena@distri.co");
+        var admin = Guid.CreateVersion7();
+        _world.Members.Users["admin@distri.co"] = admin;
+        _world.Tenancy.Admins[distributor.Invitation.ReservedTenantId] = [admin];
+
+        var error = await Assert.ThrowsAsync<ResourceConflictException>(() => _world.UpdateHandler().HandleAsync(
+            UpdateCommand(distributor, null, null) with { Email = "admin@distri.co" }, Ct));
+
+        Assert.Equal("wholesale.distributor.acceptance_in_progress", error.Code);
+        AssertEmailUntouched(distributor);
+    }
+
+    // Tenant reservado creado y además la marca: otro correo sigue cerrado y no escribe nada.
+    [Fact]
+    public async Task UpdateOfTheEmailToAnotherAccountWithTheReservedTenantAndTheMarkIs409AndWritesNothing()
+    {
+        var distributor = _world.SeedInvited("222222222", cityId: _world.MedellinId);
+        SeedReservedTenant(distributor, ownerEmail: "duena@distri.co");
+        distributor.StartAcceptance(DistributorWorld.Now);
+        _world.Members.Users["otra@distri.co"] = Guid.CreateVersion7();
+
+        var error = await Assert.ThrowsAsync<ResourceConflictException>(() => _world.UpdateHandler().HandleAsync(
+            UpdateCommand(distributor, null, null) with { Email = "otra@distri.co" }, Ct));
+
+        Assert.Equal("wholesale.distributor.acceptance_in_progress", error.Code);
+        Assert.Equal(("ana@distri.co", 2L), (distributor.Email, distributor.Version));
+        Assert.Empty(_world.Audit.Entries);
+        Assert.Equal(0, _world.UnitOfWork.Saves);
+    }
+
+    // Un correo parecido (sigma final) que sí pasa (sin aceptación a medias) queda nombrado en la auditoría, nunca su valor.
+    [Fact]
+    public async Task ALookalikeEmailThatPassesIsNamedInTheAudit()
+    {
+        var distributor = _world.SeedInvited("222222222", cityId: _world.MedellinId, email: "nikosσ@x.com");
+
+        await _world.UpdateHandler().HandleAsync(
+            UpdateCommand(distributor, null, null) with { Email = "nikosς@x.com" }, Ct);
+
+        Assert.Equal("nikosς@x.com", distributor.Email);
+        Assert.Contains("email", _world.Audit.Entries.Single().ChangedFields);
+    }
+
+    // Vinculando un tenant existente no hay tenant reservado: ningún correo distinto sirve, ni el de una cuenta que existe.
+    [Fact]
+    public async Task UpdateOfTheEmailAfterTheAcceptanceStartedWithoutAReservedTenantIs409AndWritesNothing()
+    {
+        var distributor = _world.SeedInvited("222222222", cityId: _world.MedellinId);
+        distributor.StartAcceptance(DistributorWorld.Now);
+        _world.Members.Users["otra@distri.co"] = Guid.CreateVersion7();
+
+        var error = await Assert.ThrowsAsync<ResourceConflictException>(() => _world.UpdateHandler().HandleAsync(
+            UpdateCommand(distributor, null, null) with { Email = "otra@distri.co" }, Ct));
+
+        Assert.Equal("wholesale.distributor.acceptance_in_progress", error.Code);
+        Assert.Equal(("ana@distri.co", 2L), (distributor.Email, distributor.Version));
+        Assert.Empty(_world.Audit.Entries);
+        Assert.Equal(0, _world.UnitOfWork.Saves);
+    }
+
+    // El documento sigue cerrado siempre, aunque en el mismo PUT el correo sea el permitido.
+    [Fact]
+    public async Task UpdateOfTheDocumentStaysClosedEvenWithTheAllowedEmailInTheSameRequest()
+    {
+        var distributor = _world.SeedInvited("222222222", cityId: _world.MedellinId);
+        SeedReservedTenant(distributor, ownerEmail: "duena@distri.co");
+
+        var error = await Assert.ThrowsAsync<ResourceConflictException>(() => _world.UpdateHandler().HandleAsync(
+            UpdateCommand(distributor, null, null) with { Email = "duena@distri.co", IdentificationNumber = "800111222" }, Ct));
+
+        Assert.Equal("wholesale.distributor.acceptance_in_progress", error.Code);
+        AssertEmailUntouched(distributor);
+        Assert.Equal("222222222", distributor.IdentificationNumber);
+    }
+
+    // Mayúsculas y espacios no son un cambio: no se consulta Tenancy ni se cierra nada.
+    [Fact]
+    public async Task ResendingTheSameEmailWithCaseAndSpacesIsNotAChange()
+    {
+        var distributor = _world.SeedInvited("222222222", cityId: _world.MedellinId);
+        SeedReservedTenant(distributor);
+        distributor.StartAcceptance(DistributorWorld.Now);
+
+        await _world.UpdateHandler().HandleAsync(
+            UpdateCommand(distributor, null, null) with { Email = "  ANA@Distri.CO " }, Ct);
+
+        Assert.Equal("ana@distri.co", distributor.Email);
+        Assert.Empty(_world.Tenancy.StatusQueries);
+        Assert.DoesNotContain("email", _world.Audit.Entries.Single().ChangedFields);
+    }
+
+    // Un correo parecido (sigma final) es otra cuenta en Identity: cuenta como cambio y cierra con la aceptación a medias.
+    [Fact]
+    public async Task ALookalikeEmailCountsAsAChangeAndIsClosedAfterTheAcceptanceStarted()
+    {
+        var distributor = _world.SeedInvited("222222222", cityId: _world.MedellinId, email: "nikosσ@x.com");
+        SeedReservedTenant(distributor);
+
+        var error = await Assert.ThrowsAsync<ResourceConflictException>(() => _world.UpdateHandler().HandleAsync(
+            UpdateCommand(distributor, null, null) with { Email = "nikosς@x.com" }, Ct));
+
+        Assert.Equal("wholesale.distributor.acceptance_in_progress", error.Code);
+        Assert.Equal("nikosσ@x.com", distributor.Email);
     }
 
     [Fact]
@@ -1165,10 +1325,24 @@ public sealed class DistributorHandlersTests
         Assert.Equal(DistributorWorld.Now, distributor.AcceptanceStartedAt);
     }
 
-    private void SeedReservedTenant(Distributor distributor) =>
+    private void SeedReservedTenant(Distributor distributor, string? ownerEmail = null)
+    {
+        var owner = Guid.CreateVersion7();
+        if (ownerEmail is not null)
+        {
+            _world.Members.Users[ownerEmail] = owner;
+        }
+
         _world.Tenancy.AddTenant(
-            distributor.Invitation.ReservedTenantId, "Distribuidor a medias", Guid.CreateVersion7(),
-            Modules.Tenancy.Domain.TenantStatus.Active);
+            distributor.Invitation.ReservedTenantId, "Distribuidor a medias", owner, Modules.Tenancy.Domain.TenantStatus.Active);
+    }
+
+    private void AssertEmailUntouched(Distributor distributor)
+    {
+        Assert.Equal(("ana@distri.co", "Distribuciones 222222222", 1L), (distributor.Email, distributor.BusinessName, distributor.Version));
+        Assert.Empty(_world.Audit.Entries);
+        Assert.Equal(0, _world.UnitOfWork.Saves);
+    }
 
     private RotateInvitationLinkCommand RotateCommand(Distributor distributor) =>
         new(_world.Tenant, distributor.Id.Value, distributor.Version, "trace-rotate");

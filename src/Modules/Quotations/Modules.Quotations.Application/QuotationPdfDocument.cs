@@ -104,7 +104,15 @@ public sealed record QuotationPdfDocument(
     /// El documento es del tenant, no de quien lo descarga.</summary>
     string Language = SupportedLanguages.Default,
     /// <summary>El alcance de un proyecto (spec 2026-11-26 §6.5); null en un documento estándar.</summary>
-    QuotationPdfScope? Scope = null);
+    QuotationPdfScope? Scope = null,
+    /// <summary>El plan de una cotización de proyecto con alcance en horas (spec 2026-12-15 de precio): fases, plan de pagos, soporte,
+    /// supuestos y exclusiones, tal como los ve el cliente; null en las demás. Sale de <see cref="ProjectClientViewDto"/>, nunca del
+    /// detalle del líder: ni tarifas, ni sugerido, ni comentarios, ni lo que pidió el cliente.</summary>
+    QuotationPdfProjectPlan? ProjectPlan = null,
+    /// <summary>Si la plantilla dibuja la tabla de líneas. Es false sólo en una cotización con plan cuya vista oculta el precio de las
+    /// fases (tarjeta 554): con una variante por fase, la tabla deja deducir ese precio. Con false, <see cref="Items"/> va vacío,
+    /// como <see cref="Shipping"/> con <see cref="IsStorePickup"/>: los precios de línea no viajan a <c>qcode-pdf</c>.</summary>
+    bool ShowItems = true);
 
 /// <summary>
 /// Viaja como texto (<c>"Quotation"</c> / <c>"Order"</c>) en <c>data.kind</c>: la plantilla compara
@@ -130,6 +138,34 @@ public sealed record QuotationPdfScope(
 public sealed record QuotationPdfScopePhase(string Name, decimal? Price, IReadOnlyList<QuotationPdfScopeItem> Items);
 
 public sealed record QuotationPdfScopeItem(string Text);
+
+/// <summary>
+/// El plan de una cotización de proyecto como se imprime (spec 2026-12-15 de precio): el alcance con «Opcional», precio y horas según
+/// lo que el líder deja ver, el plan de pagos con el rótulo de cada hito ya escrito en español, el soporte y las notas. En texto plano:
+/// la plantilla los inserta como cadena y nunca como markup.
+/// </summary>
+/// <param name="ShowHours">Si el cliente ve las horas: sin ellas, <c>Hours</c> viaja nulo en fases y pasos.</param>
+/// <param name="Items">Los ítems sueltos, que van después de las fases.</param>
+public sealed record QuotationPdfProjectPlan(
+    bool ShowHours,
+    IReadOnlyList<QuotationPdfPlanPhase> Phases,
+    IReadOnlyList<QuotationPdfPlanItem> Items,
+    IReadOnlyList<QuotationPdfPlanMilestone> Milestones,
+    QuotationPdfPlanSupport Support,
+    string Assumptions,
+    string Exclusions);
+
+/// <summary><c>Price</c> antes de IVA y nulo cuando la vista lo oculta (salvo una fase opcional, que siempre lo trae).</summary>
+public sealed record QuotationPdfPlanPhase(
+    string Name, bool Optional, decimal? Price, decimal? Hours, IReadOnlyList<QuotationPdfPlanItem> Items);
+
+public sealed record QuotationPdfPlanItem(string Text, string? Detail, decimal? Hours);
+
+/// <summary>Un cobro del plan de pagos. <c>When</c> es el rótulo ya escrito («Al aprobar», «Al entregar Construcción», «Al cierre» o
+/// «El 15 de enero de 2027»).</summary>
+public sealed record QuotationPdfPlanMilestone(string Name, string When, decimal Base, decimal TaxAmount, decimal Total);
+
+public sealed record QuotationPdfPlanSupport(int Days, decimal? Price, decimal TaxAmount);
 
 /// <summary>Una retención que aplicó, tal como el documento la imprime: el nombre de la tasa, lo que resta y su porcentaje
 /// efectivo ya escrito (spec ReteICA por empresa §7.9, R13).</summary>

@@ -20,7 +20,8 @@ public sealed record UpdateProductCommand(
     IReadOnlyList<Guid>? DeletedVariantIds = null,
     bool? VisibleInStore = null,
     ProductKind? Kind = null,
-    SalesUnit? SalesUnit = null) : ICommand<ProductDto>, IProductWriteCommand;
+    SalesUnit? SalesUnit = null,
+    bool? TracksInventory = null) : ICommand<ProductDto>, IProductWriteCommand;
 
 // Mismas reglas que el POST, por inclusión y no por copia. Ver ProductWriteRules. El precio puede
 // faltar en una variante: ProductVariantChanges lo hereda (la suya, o la de la variante de la que
@@ -181,7 +182,8 @@ public sealed class UpdateProductHandler(
             gallery,
             now,
             deletedIds,
-            command.VisibleInStore);
+            command.VisibleInStore,
+            command.TracksInventory);
 
         auditPublisher.Publish(
             command.TenantId,
@@ -236,9 +238,7 @@ public sealed class UpdateProductHandler(
     private static ProductVariantRequest KeptInactive(
         Product product, ProductVariant variant, IReadOnlyList<Guid> gallery)
     {
-        var fileId = variant.GalleryImageId is { } imageId
-            ? product.Gallery.FirstOrDefault(image => image.Id == imageId)?.FileId
-            : null;
+        var fileId = ProductVariantChanges.GalleryFileOf(product, variant.Id.Value);
 
         return new ProductVariantRequest(
             variant.Id.Value,

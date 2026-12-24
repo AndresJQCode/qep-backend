@@ -34,12 +34,16 @@ internal sealed partial class ApiKeyAuthenticationHandler(
     {
         // Una cabecera repetida no es una clave: se trata como malformada en vez de elegir una de las dos.
         var header = Request.Headers[ApiKeyDefaults.HeaderName];
-        string? presented = header.Count switch
+
+        // Sin cabecera no hay credencial que rechazar: es el caso de todo request anónimo, porque la política de respaldo también corre
+        // este esquema. NoResult no deja log (Fail dejaba dos líneas en Information por request) y el challenge sigue siendo el mismo
+        // 401 external.auth.invalid_key en las rutas externas.
+        if (header.Count == 0)
         {
-            0 => null,
-            1 => header[0],
-            _ => string.Empty,
-        };
+            return AuthenticateResult.NoResult();
+        }
+
+        string? presented = header.Count == 1 ? header[0] : string.Empty;
 
         var verification = await verifier.VerifyAsync(presented, Context.RequestAborted);
         var note = ExternalCallNote.Find(Context);

@@ -21,7 +21,8 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   responsable, `Assign(null)`, un `ChangeStatus` hacia un estado que cuenta, incluido el que hace `ReopenIfWaiting`) y se borra al asignarse o al salir;
   entre dos estados que cuentan no cambia. Por eso un ticket que esperó días al cliente y vuelve a `Open` empieza de cero y no avisa en el acto. Un
   `UPDATE` o un alta por SQL crudo que no pase por el dominio deja `unassigned_since` en null: el worker (`SupportUnassignedAlertWorker`) lo sana con
-  un `UPDATE` que no toca `version`. El reloj arranca en `max(unassigned_since, unassigned_alert_enabled_at)`, así que prender el aviso no dispara
+  un `UPDATE` que no toca `version`. Con el módulo Soporte apagado en el tenant el worker no sana, no reclama ni avisa (tarjeta 599): el aviso
+  pendiente sale en la pasada siguiente a prenderlo; un conjunto de módulos null no bloquea. El reloj arranca en `max(unassigned_since, unassigned_alert_enabled_at)`, así que prender el aviso no dispara
   por tickets viejos; las horas las cuenta `IBusinessHoursProvider` (contrato de BuildingBlocks que implementa Mensajería, no un puerto `ISupport*`:
   desvío deliberado, D-14). El reclamo es `INSERT … ON CONFLICT DO NOTHING` sobre `support.unassigned_alerts (ticket_id, unassigned_since)` en la misma
   transacción que el evento: un aviso por ticket y por tramo, y una fila con `recipient_count = 0` es «no había a quién avisar» y no se reintenta.
@@ -62,6 +63,12 @@ support.reply.formal_signer_required`. `ticket_reply_documents.signer_member_id`
   `locked_until` justo antes de mandar y sólo si sigue siendo el valor que puso su lote (`RenewClaimAsync`, comparado a microsegundos);
   si otro worker la volvió a reclamar, la deja. Una excepción inesperada pasa la encuesta a su reintento (`send_failed`, 1/5/15 minutos y
   `Failed`); sin eso volvería a lanzar cada vez que vence el reclamo. No subas el lote (`SurveyBatchSize`, 5) para «ir más rápido».
+- **Con Soporte apagado la encuesta queda `Skipped` con `survey_disabled` y las respuestas no hacen nada** (tarjeta 623).
+  `SupportSurveySender` la cierra en vez de dejarla `Pending`, que le mandaría al cliente la encuesta de una atención vieja al prender
+  el módulo (`ATenantWithSupportOffSkipsWithSurveyDisabled`); con la eliminación pedida sí queda `Pending`. `SupportSurveyAnswers` no
+  califica, no guarda el comentario ni manda el mensaje que lo pide, y vuelve a preguntar `SupportWorkGuard.CanRunAsync` en cada
+  operación porque entre la lectura y el envío pasan los demás del lote (`ATapOfATenantThatCannotRunRatesNothingAndSendsNoPrompt`,
+  `ATapDecidedAfterTheReadIsStillGuarded`).
 - **No hay encuesta por Instagram** (owner 2026-11-16, Q-2): un ticket de Instagram recibe el enlace por correo si tiene correo, si no
   sólo la página de consulta. Un camino nuevo que mande la encuesta por el hilo de Instagram contradice la decisión.
 - **Los botones de la encuesta son fijos (`Buena`, `Regular`, `Mala`) y viven en dos copias** (`SupportSurveyRatings` y
@@ -72,7 +79,9 @@ support.reply.formal_signer_required`. `ticket_reply_documents.signer_member_id`
   conversación, y un tick repetido recibe de Mensajería el mismo mensaje. Sin reintento ni recordatorio: un fallo queda en
   `prompt_failure_code`. No lo «arregles» reintentando.
 - **El token del enlace de calificación viaja en el cuerpo, nunca en una ruta**, y sólo se guarda su SHA-256 (`UX_ticket_surveys_token`).
-  Lo amarra `TheSurveyTokenNeverReachesLogsAuditOrEvents` (host en `Trace`).
+  Lo amarra `TheSurveyTokenNeverReachesLogsAuditOrEvents` (host en `Trace`). El formato y el hash son los de `PublicLinkTokens`
+  (`BuildingBlocks.Application`), sin copia en Soporte, y no cambian: los enlaces ya enviados se buscan por ese hash
+  (`ALinkIssuedBeforeTheSharedCodeStillOpensAndAnswers`, con el par literal de `tests/Shared/IssuedPublicLinkToken.cs`).
 - **El cierre automático cuenta sólo las respuestas del cliente cuyo vínculo es `Linked` o `Pinned` ahora** (owner 2026-11-16, Q-4).
   Soltar una devuelve la fecha; el toque y el comentario de **cualquier** encuesta del tenant nunca cuentan, no sólo los de la del ticket:
   el seguimiento del hilo vincula cada entrante a todos los tickets abiertos de la conversación. `clock.autoCloseOn` se recalcula en cada lectura y

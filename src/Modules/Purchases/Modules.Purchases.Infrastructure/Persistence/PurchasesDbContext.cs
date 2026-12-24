@@ -22,6 +22,24 @@ public sealed class PurchasesDbContext(DbContextOptions<PurchasesDbContext> opti
     /// <summary>Clave primaria de <c>purchases.settings</c>: dos altas a la vez del ajuste del mismo tenant chocan acá.</summary>
     public const string SettingsPrimaryKey = "PK_settings";
 
+    /// <summary>Único del producto del proveedor por tenant: dos altas a la vez del mismo vínculo chocan acá (409).</summary>
+    public const string SupplierProductLinkIndex = "IX_supplier_products_tenant_supplier_variant";
+
+    /// <summary>Único del código propio que eligió un vínculo pendiente: dos pendientes no eligen el mismo código.</summary>
+    public const string SupplierProductNewCodeIndex = "IX_supplier_products_tenant_new_code";
+
+    /// <summary>
+    /// Tarjeta 615: a lo sumo un proveedor preferido por variante propia. Dos marcados a la vez chocan acá y es un 412, no un 500;
+    /// <c>SupplierProductPreference</c> y el candado de la variante evitan llegar hasta el índice.
+    /// </summary>
+    public const string SupplierProductPreferredIndex = "IX_supplier_products_tenant_preferred";
+
+    /// <summary>
+    /// Tarjeta 615: un proveedor externo (sin variante del proveedor) tiene un solo vínculo por variante propia. Choca como el vínculo
+    /// del mayorista: 409 <c>already_linked</c>.
+    /// </summary>
+    public const string SupplierProductExternalIndex = "IX_supplier_products_tenant_supplier_own_variant";
+
     private const string OrderIdColumn = "OrderId";
 
     public DbSet<PurchaseOrder> PurchaseOrders => Set<PurchaseOrder>();
@@ -29,6 +47,8 @@ public sealed class PurchasesDbContext(DbContextOptions<PurchasesDbContext> opti
     internal DbSet<PurchaseOrderNumberCounter> OrderNumberCounters => Set<PurchaseOrderNumberCounter>();
 
     internal DbSet<PurchasesSettings> Settings => Set<PurchasesSettings>();
+
+    internal DbSet<SupplierProduct> SupplierProducts => Set<SupplierProduct>();
 
     // Proyección de escritura de audit.entries (ExcludeFromMigrations): el módulo Audit es dueño de la tabla.
     internal DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
@@ -58,6 +78,7 @@ public sealed class PurchasesDbContext(DbContextOptions<PurchasesDbContext> opti
         ConfigureLine(modelBuilder);
         ConfigureCounter(modelBuilder);
         ConfigureSettings(modelBuilder);
+        ConfigureSupplierProducts(modelBuilder);
         ConfigureInbox(modelBuilder);
         ConfigureOutboxProjection(modelBuilder);
     }
@@ -120,6 +141,12 @@ public sealed class PurchasesDbContext(DbContextOptions<PurchasesDbContext> opti
             .HasColumnName("version")
             .HasColumnType("bigint")
             .IsConcurrencyToken();
+        // Spec 2026-12-17 rama 1 (R1/R6): la foto del pedido del mayorista — envío, excedente de IVA y retenciones. La
+        // migración agrega las columnas con default 0: una orden aprobada antes del cambio queda en cero (expand/contract).
+        order.Property(value => value.FreightSubtotal).HasColumnName("freight_subtotal").HasPrecision(14, 2);
+        order.Property(value => value.FreightTaxAmount).HasColumnName("freight_tax_amount").HasPrecision(14, 2);
+        order.Property(value => value.VatSurplus).HasColumnName("vat_surplus");
+        order.Property(value => value.RetentionAmount).HasColumnName("retention_amount").HasPrecision(14, 2);
 
         order.HasIndex(value => new { value.TenantId, value.Number })
             .IsUnique()
@@ -160,6 +187,25 @@ public sealed class PurchasesDbContext(DbContextOptions<PurchasesDbContext> opti
             history.Property(entry => entry.MemberId).HasColumnName("member_id");
         });
         order.Navigation(value => value.History).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        // Spec 2026-12-17 rama 1 (R1): el desglose de retenciones que llegó con la aprobación. Owned, viaja siempre con la
+        // orden, como el historial; el nombre va a 120 y la tasa a 6,3 como quotation_withholdings, porque es la misma
+        // tasa que el pedido del mayorista congeló.
+        order.OwnsMany(value => value.Withholdings, withholding =>
+        {
+            withholding.ToTable("purchase_order_withholdings", Schema);
+            withholding.WithOwner().HasForeignKey(OrderIdColumn);
+            withholding.Property<PurchaseOrderId>(OrderIdColumn)
+                .HasColumnName("order_id")
+                .HasConversion(id => id.Value, value => new PurchaseOrderId(value));
+            withholding.Property(entry => entry.Sequence).HasColumnName("sequence").ValueGeneratedNever();
+            withholding.HasKey(OrderIdColumn, nameof(PurchaseOrderWithholding.Sequence));
+            withholding.Property(entry => entry.Name).HasColumnName("name").HasMaxLength(120);
+            withholding.Property(entry => entry.TaxRatePercent).HasColumnName("tax_rate_percent").HasPrecision(6, 3);
+            withholding.Property(entry => entry.Base).HasColumnName("base").HasPrecision(14, 2);
+            withholding.Property(entry => entry.Amount).HasColumnName("amount").HasPrecision(14, 2);
+        });
+        order.Navigation(value => value.Withholdings).UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 
     private static void ConfigureLine(ModelBuilder modelBuilder)
@@ -186,6 +232,8 @@ public sealed class PurchasesDbContext(DbContextOptions<PurchasesDbContext> opti
         line.Property(value => value.ListBasePrice).HasColumnName("list_base_price").HasPrecision(14, 2);
         line.Property(value => value.ListDiscountPercent).HasColumnName("list_discount_percent").HasPrecision(5, 2);
         line.Property(value => value.ListUnitPrice).HasColumnName("list_unit_price").HasPrecision(14, 2);
+        // Spec 2026-12-17: el precio con IVA que aprobó el mayorista. Nulo en las filas anteriores (no se migran).
+        line.Property(value => value.ConfirmedListUnitPrice).HasColumnName("confirmed_list_unit_price").HasPrecision(14, 2);
         // Las filas que ya existen quedan en false: la migración agrega la columna con ese default.
         line.Property(value => value.CreatedInCatalog).HasColumnName("created_in_catalog");
         line.HasIndex(OrderIdColumn, LineOrdinal).HasDatabaseName("IX_purchase_order_lines_order_ordinal");
@@ -233,6 +281,86 @@ public sealed class PurchasesDbContext(DbContextOptions<PurchasesDbContext> opti
             .HasDefaultValueSql("false");
         settings.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint");
         settings.Property(value => value.UpdatedAt).HasColumnName("updated_at");
+    }
+
+    // Tarjeta 611: a qué producto propio corresponde cada producto de un proveedor. Proveedor y variante propia son referencias
+    // blandas (otros esquemas, sin FK). Vinculado (variant_id) o pendiente (nombre y código propios), nunca una mezcla.
+    // Tarjeta 615: un proveedor externo no tiene variante del proveedor (supplier_variant_id nulo, siempre con variante propia), el
+    // vínculo guarda su costo, y a lo sumo uno por variante es el preferido.
+    private static void ConfigureSupplierProducts(ModelBuilder modelBuilder)
+    {
+        var link = modelBuilder.Entity<SupplierProduct>();
+        link.ToTable(
+            "supplier_products",
+            Schema,
+            table =>
+            {
+                table.HasCheckConstraint(
+                    "CK_supplier_products_target",
+                    "(variant_id IS NOT NULL AND new_product_name IS NULL AND new_product_code IS NULL) "
+                    + "OR (variant_id IS NULL AND new_product_name IS NOT NULL AND new_product_code IS NOT NULL)");
+                // El costo y su moneda vienen juntos o ninguno, y el costo es positivo.
+                table.HasCheckConstraint(
+                    "CK_supplier_products_cost",
+                    "(unit_cost IS NULL) = (currency IS NULL) AND (unit_cost IS NULL OR unit_cost > 0)");
+                // Sólo un vínculo con variante propia puede ser el preferido.
+                table.HasCheckConstraint("CK_supplier_products_preferred", "NOT is_preferred OR variant_id IS NOT NULL");
+                // Sin variante del proveedor (un externo) hace falta la variante propia.
+                table.HasCheckConstraint(
+                    "CK_supplier_products_external", "supplier_variant_id IS NOT NULL OR variant_id IS NOT NULL");
+            });
+        link.HasKey(value => value.Id);
+        link.Property(value => value.Id)
+            .HasColumnName("id")
+            .HasConversion(id => id.Value, value => new SupplierProductId(value))
+            .ValueGeneratedNever();
+        link.Property(value => value.TenantId).HasColumnName("tenant_id");
+        link.Property(value => value.SupplierId).HasColumnName("supplier_id");
+        link.Property(value => value.SupplierVariantId).HasColumnName("supplier_variant_id");
+        link.Property(value => value.SupplierCode).HasColumnName("supplier_code").HasMaxLength(SupplierProduct.SupplierCodeMaxLength);
+        link.Property(value => value.VariantId).HasColumnName("variant_id");
+        link.Property(value => value.NewProductName).HasColumnName("new_product_name").HasMaxLength(SupplierProduct.NewProductNameMaxLength);
+        link.Property(value => value.NewProductCode).HasColumnName("new_product_code").HasMaxLength(SupplierProduct.NewProductCodeMaxLength);
+        // Tarjeta 615: costo guardado (sin IVA, la precisión de purchase_order_lines.unit_cost), preferencia y versión. La migración
+        // las agrega con default (expand/contract): una fila anterior queda sin costo, sin preferencia y en versión 1.
+        // Tarjeta 680: el costo y su moneda son un valor opcional (nulo = las dos columnas nulas); las mismas columnas de siempre.
+        link.ComplexProperty(
+            value => value.Cost,
+            cost =>
+            {
+                cost.Property(value => value.UnitCost).HasColumnName("unit_cost").HasPrecision(14, 2);
+                cost.Property(value => value.Currency).HasColumnName("currency").HasColumnType("char(3)");
+            });
+        link.Property(value => value.IsPreferred).HasColumnName("is_preferred").HasDefaultValueSql("false");
+        link.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").HasDefaultValueSql("1");
+        link.Property(value => value.CreatedAt).HasColumnName("created_at");
+        link.Property(value => value.UpdatedAt).HasColumnName("updated_at");
+        link.Ignore(value => value.IsPending);
+
+        // CA-3: un producto del proveedor tiene un solo vínculo por tenant. Lleva el proveedor porque un mayorista eliminado e
+        // invitado de nuevo es otro proveedor y su vínculo no debe chocar con el del anterior.
+        link.HasIndex(value => new { value.TenantId, value.SupplierId, value.SupplierVariantId })
+            .IsUnique()
+            .HasDatabaseName(SupplierProductLinkIndex);
+        link.HasIndex(value => new { value.TenantId, value.NewProductCode })
+            .IsUnique()
+            .HasFilter("variant_id IS NULL")
+            .HasDatabaseName(SupplierProductNewCodeIndex);
+        // A quién se le compra cada producto propio, y la limpieza al borrar el producto.
+        // Con nombre en el modelo: el índice del preferido de abajo cubre las mismas propiedades y, sin nombre, EF los fundiría en uno.
+        link.HasIndex(value => new { value.TenantId, value.VariantId }, "IX_supplier_products_tenant_variant")
+            .HasDatabaseName("IX_supplier_products_tenant_variant");
+        // Tarjeta 615, CA-2: a lo sumo un preferido por variante propia, en todo el tenant.
+        link.HasIndex(value => new { value.TenantId, value.VariantId }, SupplierProductPreferredIndex)
+            .IsUnique()
+            .HasFilter("is_preferred")
+            .HasDatabaseName(SupplierProductPreferredIndex);
+        // Tarjeta 615: el índice único del vínculo de arriba no frena a los externos (dos nulos no chocan en PostgreSQL), así que
+        // un externo tiene el suyo: un vínculo por proveedor y variante propia.
+        link.HasIndex(value => new { value.TenantId, value.SupplierId, value.VariantId })
+            .IsUnique()
+            .HasFilter("supplier_variant_id IS NULL")
+            .HasDatabaseName(SupplierProductExternalIndex);
     }
 
     private static void ConfigureCounter(ModelBuilder modelBuilder)

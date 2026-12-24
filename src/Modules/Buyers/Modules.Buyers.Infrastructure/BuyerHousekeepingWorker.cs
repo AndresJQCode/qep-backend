@@ -76,33 +76,23 @@ internal sealed partial class BuyerHousekeepingWorker(
     private static partial void LogPurged(
         ILogger logger, int accounts, int sessions, int tokens, int outbox, int inbox, int signups, int failed);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        using var timer = new PeriodicTimer(Interval);
-        do
-        {
-            try
+    // Tarjeta 594: el ciclo es el común (PeriodicLoop).
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        PeriodicLoop.RunAsync(
+            PeriodicSchedule.Immediately(nameof(BuyerHousekeepingWorker), Interval),
+            async cancellationToken =>
             {
                 await using var scope = scopeFactory.CreateAsyncScope();
                 var now = scope.ServiceProvider.GetRequiredService<IClock>().UtcNow;
-                var result = await RunOnceAsync(now, stoppingToken);
+                var result = await RunOnceAsync(now, cancellationToken);
                 LogPurged(
                     logger, result.Accounts, result.Sessions, result.Tokens,
                     result.OutboxMessages, result.InboxMessages, result.ProcessedSignups, result.FailedSteps);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception exception)
-            {
-                LogTickFailed(logger, exception);
-            }
-        }
-        while (await WaitAsync(timer, stoppingToken));
-    }
+            },
+            exception => LogTickFailed(logger, exception),
+            stoppingToken);
 
-    // `internal`: el punto de entrada de las pruebas, sin el PeriodicTimer (precedente OutboxDeliveryWorker.DrainAsync).
+    // `internal`: el punto de entrada de las pruebas, sin el ciclo (precedente OutboxDeliveryWorker.DrainAsync).
     internal async Task<BuyerHousekeepingResult> RunOnceAsync(DateTimeOffset now, CancellationToken cancellationToken)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
@@ -181,17 +171,5 @@ internal sealed partial class BuyerHousekeepingWorker(
 
         return new BuyerHousekeepingResult(
             accounts, sessions, tokens, emailOutbox + signupOutbox, inbox, signups, failed);
-    }
-
-    private static async Task<bool> WaitAsync(PeriodicTimer timer, CancellationToken stoppingToken)
-    {
-        try
-        {
-            return await timer.WaitForNextTickAsync(stoppingToken);
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-            return false;
-        }
     }
 }

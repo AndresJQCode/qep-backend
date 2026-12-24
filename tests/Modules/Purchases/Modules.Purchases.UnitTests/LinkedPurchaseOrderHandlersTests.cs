@@ -24,6 +24,8 @@ public sealed class LinkedPurchaseOrderHandlersTests
     private readonly FakePurchasesUnitOfWork _unitOfWork = new();
     private readonly FakePurchasesAudit _audit = new();
     private readonly FakeMemberDirectory _members = new();
+    private readonly FakeReceivingModeReader _receivingMode = new();
+    private readonly RecordingPurchaseOrderEvents _events = new();
 
     public LinkedPurchaseOrderHandlersTests()
     {
@@ -34,11 +36,12 @@ public sealed class LinkedPurchaseOrderHandlersTests
 
     private PurchaseOrderLineBuilder Builder() => new(_suppliers, _catalog, _wholesale);
 
-    private PurchaseOrderComposer Composer() => new(_context, _suppliers, _members, new FakeReceivingModeReader(), _catalog, _wholesale);
+    private PurchaseOrderComposer Composer() => new(_context, _suppliers, _members, _receivingMode, _catalog, _wholesale);
 
     private CreatePurchaseOrderHandler CreateHandler() => new(
-        _context, new FakeMembership(), new FakePurchasesClock(PurchaseOrderTestData.Now), Builder(), _orders,
-        new FakePurchaseOrderNumbers(), _unitOfWork, _audit, Composer(), new CreatePurchaseOrderValidator());
+        _context, new FakeMembership(), new FakePurchasesClock(PurchaseOrderTestData.Now), Builder(),
+        new PurchaseOrderCreator(_context, new FakePurchaseOrderNumbers(), _orders, _audit), _unitOfWork, Composer(),
+        new CreatePurchaseOrderValidator());
 
     private UpdatePurchaseOrderHandler UpdateHandler() => new(
         _context, new FakeMembership(), new FakePurchasesClock(PurchaseOrderTestData.Now), Builder(), _orders, _unitOfWork,
@@ -48,19 +51,90 @@ public sealed class LinkedPurchaseOrderHandlersTests
 
     private TransitionPurchaseOrderHandler TransitionHandler() => new(
         _context, new FakeMembership(), new FakePurchasesClock(PurchaseOrderTestData.Now), _suppliers, _orders, _unitOfWork,
-        _audit, new RecordingPurchaseOrderEvents(), Composer(), _intake,
+        _audit, _events, Composer(), _intake,
         new PurchaseOrderEmailDelivery(new FakePurchaseOrderEmail(), new FakePurchaseOrderDocumentBuilder(), _unitOfWork, _audit),
-        new FakeReceivingModeReader(), new FakePurchasesSettingsRepository());
+        _receivingMode, new FakePurchasesSettingsRepository(), _catalog, CostRecorder());
+
+    // Una orden vinculada nunca registra costo: lo confirma el mayorista y su costo sale de su lista.
+    private SupplierCostRecorder CostRecorder() => new(_links, _suppliers, _catalog, new SupplierProductPreference(_links));
+
+    private readonly FakeSupplierProductRepository _links = new();
 
     private DeletePurchaseOrderHandler DeleteHandler() => new(
         _context, new FakeMembership(), new FakePurchasesClock(PurchaseOrderTestData.Now), _orders, _unitOfWork, _audit, _intake);
 
     private ConfirmPurchaseOrderHandler ConfirmHandler() => new(
         _context, new FakeMembership(), new FakePurchasesClock(PurchaseOrderTestData.Now), _orders, _unitOfWork, _audit,
-        Composer(), new ConfirmPurchaseOrderValidator());
+        CostRecorder(), Composer(), new ConfirmPurchaseOrderValidator());
 
     private static CreatePurchaseOrderCommand Create(params PurchaseOrderLineInput[] lines) =>
         new(TenantId, PurchaseOrderTestData.SupplierId, "COP", "Entregar en bodega", lines);
+
+    // Tarjeta 613: recibir sólo con todas las líneas vinculadas.
+    private PurchaseOrder SeedConfirmedLinked(int lines, int rejected = 0)
+    {
+        var order = PurchaseOrderTestData.SentLinkedOrder(
+            [.. Enumerable.Range(1, lines).Select(index => PurchaseOrderTestData.LinkedLine(code: $"SKU-{index}"))]);
+        order.ApplyWholesalerApproval(
+            [.. order.Lines.Take(lines - rejected).Select(line => PurchaseOrderTestData.FinalOf(line))], PurchaseOrderTestData.Now);
+        return _orders.Seed(order);
+    }
+
+    private Task<PurchaseOrderDetailDto> ReceiveAsync(PurchaseOrder order) =>
+        TransitionHandler().HandleAsync(
+            new TransitionPurchaseOrderCommand(TenantId, order.Id.Value, order.Version, PurchaseOrderAction.Receive), Ct);
+
+    [Fact]
+    public async Task ReceivingWithUnlinkedLinesIs422AndNothingIsPublished()
+    {
+        var order = SeedConfirmedLinked(lines: 1);
+        var version = order.Version;
+
+        var error = await Assert.ThrowsAsync<PurchasesDomainException>(() => ReceiveAsync(order));
+
+        Assert.Equal(PurchasesErrorCodes.LinesUnlinked, error.Code);
+        Assert.Equal((PurchaseOrderStatus.Confirmed, version), (order.Status, order.Version));
+        Assert.Equal(0, _unitOfWork.Saves);
+        Assert.Empty(_events.Received);
+        Assert.Empty(_audit.Entries);
+    }
+
+    [Fact]
+    public async Task ReceivingALineWhoseProductWasDeletedIs422()
+    {
+        var order = SeedConfirmedLinked(lines: 1);
+        order.LinkLineToCatalog(order.Lines[0].Id, Guid.CreateVersion7(), created: false);
+
+        var error = await Assert.ThrowsAsync<PurchasesDomainException>(() => ReceiveAsync(order));
+
+        Assert.Equal(PurchasesErrorCodes.LinesUnlinked, error.Code);
+        Assert.Equal(PurchaseOrderStatus.Confirmed, order.Status);
+    }
+
+    [Fact]
+    public async Task ReceivingWithOnlyARejectedLineUnlinkedWorks()
+    {
+        var order = SeedConfirmedLinked(lines: 2, rejected: 1);
+        var own = _catalog.Add("NUEVO-1", "Producto propio", 19m);
+        order.LinkLineToCatalog(order.Lines[0].Id, own.VariantId, created: false);
+
+        var detail = await ReceiveAsync(order);
+
+        Assert.Equal("Received", detail.Status);
+        var published = Assert.Single(_events.Received);
+        Assert.Equal([(Guid?)own.VariantId], published.lines.Select(line => line.variantId));
+    }
+
+    [Fact]
+    public async Task ReceivingByWarehouseWinsOverUnlinkedLines()
+    {
+        _receivingMode.Enabled = true;
+        var order = SeedConfirmedLinked(lines: 1);
+
+        var error = await Assert.ThrowsAsync<PurchasesDomainException>(() => ReceiveAsync(order));
+
+        Assert.Equal(PurchasesErrorCodes.ReceiveByWms, error.Code);
+    }
 
     [Fact]
     public async Task CreateWithALinkedSupplierPricesFromTheWholesaleList()
@@ -117,6 +191,60 @@ public sealed class LinkedPurchaseOrderHandlersTests
         Assert.Equal((item.VariantId, 20000m), (line.VariantId, line.Subtotal));
         Assert.Equal(new PurchaseOrderListPriceDto(12500m, 4.8m, 11900m), line.ListPrice);
         Assert.Equal(new PurchaseOrderTotalsDto(20000m, 3800m, 23800m), preview.Totals);
+    }
+
+    // Spec 2026-12-17 R3.1: el armado de líneas (alta, edición y vista previa) calcula con la cuenta del pedido del mayorista, y
+    // la vista previa pinta el mismo total que guarda el alta (D-19).
+    [Fact]
+    public async Task PreviewAndCreateOfALinkedOrderTotalLikeTheWholesalerOrder()
+    {
+        var item = _wholesale.Add("ACE-1", 10000m, 0m, 10000m, 19m);
+        var expected = new PurchaseOrderTotalsDto(58823.53m, 11176.47m, 70000.00m);
+
+        var preview = await PreviewHandler().HandleAsync(
+            new PreviewPurchaseOrderCommand(TenantId, PurchaseOrderTestData.SupplierId, "COP", null,
+                [new PurchaseOrderLineInput(item.VariantId, 7m, null)]),
+            Ct);
+        var created = await CreateHandler().HandleAsync(Create(new PurchaseOrderLineInput(item.VariantId, 7m, null)), Ct);
+
+        Assert.Equal(expected, preview.Totals);
+        Assert.Equal(58823.53m, Assert.Single(preview.Lines).Subtotal);
+        Assert.Equal(expected, created.Totals);
+        Assert.Equal(58823.53m, Assert.Single(created.Lines).Subtotal);
+    }
+
+    // R4: el detalle (y con él el PDF) trae el unitario con IVA y el total de la línea vinculada; la externa no los trae.
+    [Fact]
+    public async Task TheDetailOfALinkedLineCarriesItsVatIncludedPriceAndTotal()
+    {
+        var item = _wholesale.Add("ACE-1", 10000m, 0m, 10000m, 19m);
+
+        var created = await CreateHandler().HandleAsync(Create(new PurchaseOrderLineInput(item.VariantId, 7m, null)), Ct);
+
+        var line = Assert.Single(created.Lines);
+        Assert.Equal((10000m, 70000m), (line.UnitPriceWithTax, line.Total));
+    }
+
+    // R3.2: al enviar, la orden adopta las líneas del pedido (con su precio con IVA) y calcula con la misma cuenta.
+    [Fact]
+    public async Task SendAdoptsTheOrderLinesAndTotalsLikeTheWholesalerOrder()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.LinkedOrder());
+        _intake.Existing = new WholesaleIntakeResult(
+            Guid.CreateVersion7(),
+            "PED-0100",
+            "USD",
+            [
+                new LinkedLineSnapshot(Guid.CreateVersion7(), Guid.CreateVersion7(), "A", "A", 7m, 8403.36m, 19m, 10000m, 0m, 10000m),
+                new LinkedLineSnapshot(Guid.CreateVersion7(), Guid.CreateVersion7(), "B", "B", 3m, 8403.35m, 19m, 9999.99m, 0m, 9999.99m),
+            ],
+            AlreadyExisted: true);
+
+        var detail = await TransitionHandler().HandleAsync(
+            new TransitionPurchaseOrderCommand(TenantId, order.Id.Value, order.Version, PurchaseOrderAction.Send), Ct);
+
+        Assert.Equal(new PurchaseOrderTotalsDto(84033.59m, 15966.38m, 99999.97m), detail.Totals);
+        Assert.Equal(99999.97m, detail.RequestedTotal);
     }
 
     [Fact]

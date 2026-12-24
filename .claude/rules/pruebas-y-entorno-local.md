@@ -41,9 +41,35 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
     `TheSharedServerFitsTheWorstCaseOfTheAssembly` comprueba que cupo × pool del host + hosts propios cabe en el
     `max_connections` de su Postgres. Shopify dio 38 `53300` antes de esa cuenta (2026-11-30).
   - Medir una fase: `$env:QEP_TEST_PHASE_TIMING = "1"` y `-- xUnit.DiagnosticMessages=true`.
-- **El Valkey de prueba arranca por `tests/Shared/ValkeyStartup.cs`**: 75 s por intento, un reintento con contenedor
-  nuevo y, si falla, el log del contenedor en el mensaje de la excepción. Una sola copia de `ValkeyTestServer` en
-  `tests/Shared`; `Bootstrapper.UnitTests` tiene la suya con ACL sobre el mismo arranque.
+- **Todo contenedor de Postgres de pruebas arranca con `StartWithCleanPoolAsync`** (`tests/Shared/PostgresContainerStartup.cs`,
+  tarjeta 727), no con `StartAsync`: por prueba, por clase, compartido o la semilla de la imagen; lo exige
+  `IntegrationTestPostgresStartupTests` (ArchitectureTests). Npgsql guarda un pool por cadena y el puerto publicado es lo único que la distingue, así que un
+  puerto repetido entrega una conexión del contenedor borrado. Síntoma: `NpgsqlException` con `SocketException` 10053 en
+  `GetAppliedMigrationsAsync` al arrancar el host, que repetida pasa. No se arregla con un reintento ni apagando el pool.
+- **El Valkey de prueba arranca por `tests/Shared/ValkeyStartup.cs`**: 75 s de arranque por intento más 20 s para que el
+  puerto publicado responda un `PING` **desde el host** (`WaitHostReadyAsync`: cualquier respuesta RESP, `+PONG` o un
+  `-NOAUTH`; un connect TCP sin respuesta no cuenta: hipótesis, conducta conocida de Docker Desktop que no se midió en este
+  repo, es que acepta el connect en el host antes de llegar al contenedor), un reintento con contenedor nuevo y, si falla,
+  el log del contenedor y el último error de la sonda en el mensaje de la excepción. **El reporte de un intento fallido que
+  luego se recupera no está en ningún mensaje:** sale por `Console.Error` apenas ocurre, así que se lee en la salida de la
+  corrida (stderr del host de pruebas, o la salida de la clase en el `.trx`); si ahí aparece «El Valkey de prueba falló en un
+  intento de arranque», un contenedor se tuvo que reemplazar aunque la prueba pasara. Una sola copia de `ValkeyTestServer` en `tests/Shared`; `Bootstrapper.UnitTests` tiene la suya con ACL sobre el
+  mismo arranque.
+  - **Si `WaitConnectedAsync` falla con «Valkey de prueba no conectó en 30 s», el mensaje trae el diagnóstico**; léelo así:
+    `contenedor:` distinto de `Running` (con su código de salida, 137 = matado) es H1, el contenedor murió después de arrancar;
+    `ping interno` con PONG/NOAUTH pero `desde el host: no respondió` es H2, el reenvío de puertos de Docker Desktop no llega;
+    contenedor, ping interno y host bien, con `cliente:` desconectado o el thread pool lleno de pendientes, es H3, el
+    cliente quedó trabado en el proceso de pruebas. El tope de 30 s no se sube (ver el episodio de abajo).
+  - **Episodio del 2026-12-19 (Mac, Docker Desktop, tarjeta 581): causa NO confirmada.** En `test-feature.ps1` cayeron las 10
+    pruebas de `ValkeyBuyerLoginThrottleTests` que usan el contenedor del fixture de clase con `Valkey de prueba no conectó
+    en 30 s.`; por conteo (10 rojas en todo el gate, no por lectura del `.trx`) se deduce que las 2 con contenedor propio y
+    las demás clases `Valkey*` pasaron, y en la segunda corrida pasó todo. Descartado
+    con el código: el arranque del contenedor (el `valkey-cli ping` interno pasó), la ACL y las opciones del cliente (las 2
+    pruebas con contenedor propio usan lo mismo) y un arranque lento (la clase corre en serie: el contenedor estuvo
+    inalcanzable ~5 minutos mientras otros nuevos respondían). Nadie leyó el contenedor mientras fallaba, así que H1, H2 y H3
+    siguen siendo hipótesis; la sonda desde el host ataca H2 en el arranque y el diagnóstico dice cuál fue la próxima vez.
+    Cuando pase de nuevo y deje el diagnóstico, escribe aquí la causa confirmada y, si hace falta otro arreglo (H1 o H3), abre
+    su tarjeta. Una corrida verde no demuestra que la intermitencia desapareció.
 
 - **El stub de desarrollo concede sólo los permisos de tenancy por defecto.** Una prueba que
   necesita un permiso de otro módulo tiene que pedirlo por `X-Permissions`, o su 403 va a
@@ -111,7 +137,8 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **Un named pipe en `DOCKER_HOST` se escribe distinto para Testcontainers y para el CLI de docker** (2026-12-04, con Kiri).
   Testcontainers sólo acepta `npipe://./pipe/kiri`; el CLI, sólo `npipe:////./pipe/kiri`. Con `DOCKER_CONTEXT=kiri`, o con la
   forma de cuatro barras, Testcontainers **cae a Docker Desktop sin avisar** y la prueba pasa en el motor equivocado: confirma
-  dónde corrió con `docker --context kiri images`. Una prueba que llame al CLI `docker` le pasa la forma de cuatro barras con
+  dónde corrió con `docker --context kiri images`. Un `-e DOCKER_HOST=...` que llegue después del «--» de `dotnet test` también
+  se ignora (queda como argumento del ejecutor de pruebas), así que va antes. Una prueba que llame al CLI `docker` le pasa la forma de cuatro barras con
   `MigratedPostgres.CliDockerHost`, como `DockerAsync`; si no, sale `failed to connect to the docker API at npipe://./pipe/kiri`.
   En el Mac no hay pipe: Kiri expone `~/.kiri/run/docker.sock` y `unix://` sirve igual a los dos clientes. Sin `DOCKER_HOST`, el
   Mac también cae a Docker Desktop (el contexto activo y `/var/run/docker.sock` apuntan allá).

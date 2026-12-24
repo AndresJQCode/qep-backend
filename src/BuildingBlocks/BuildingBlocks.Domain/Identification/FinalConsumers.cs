@@ -12,19 +12,21 @@ public sealed record FinalConsumerIdentity(
     decimal? Limit,
     string? LimitCurrency)
 {
-    /// <summary>
-    /// Lanza <see cref="FinalConsumerOverLimitException"/> con el <paramref name="code"/> del
-    /// agregado que pregunta cuando hay tope, el documento está en la moneda del tope y el total
-    /// lo pasa. En otra moneda no se compara: el dominio no tiene tasa de cambio.
-    /// </summary>
+    /// <summary>Hay tope, el documento está en la moneda del tope y el total lo pasa. En otra moneda no se compara: el dominio no tiene
+    /// tasa de cambio.</summary>
+    public bool IsOverLimit(decimal total, string currency) =>
+        Limit is { } limit
+        && LimitCurrency is { } limitCurrency
+        && string.Equals(currency, limitCurrency, StringComparison.OrdinalIgnoreCase)
+        && total > limit;
+
+    /// <summary>Lanza <see cref="FinalConsumerOverLimitException"/> con el <paramref name="code"/> del agregado que pregunta cuando
+    /// <see cref="IsOverLimit"/>.</summary>
     public void EnsureWithinLimit(decimal total, string currency, string code)
     {
-        if (Limit is { } limit
-            && LimitCurrency is { } limitCurrency
-            && string.Equals(currency, limitCurrency, StringComparison.OrdinalIgnoreCase)
-            && total > limit)
+        if (IsOverLimit(total, currency))
         {
-            throw new FinalConsumerOverLimitException(code, limit, limitCurrency);
+            throw new FinalConsumerOverLimitException(code, Limit!.Value, LimitCurrency!);
         }
     }
 }

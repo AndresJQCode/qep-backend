@@ -3,6 +3,308 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-23 — **Proyectos: antes de facturar un cobro se ve todo lo que le falta y cómo quedaría la factura, sin escribir nada en Siigo ni en QEP.**
+  Sin migración; rama `feature/project-billing-lot-662`, tarjeta https://trello.com/c/BLJE9Uzg. Deuda: https://trello.com/c/zFIvmA5f.
+- 2026-12-23 — **Proyectos: rentabilidad de un proyecto, con lo cobrable contra el costo de sus horas, por fase y por persona.**
+  Sin migración; rama `feature/project-billing-lot-662`, tarjeta https://trello.com/c/6MPo48LP.
+- 2026-12-23 — **Proyectos: costo por hora de cada rol, por moneda y con historial por fecha; sólo lo ve `projects.billing.manage`.**
+  Migración aditiva `AddProjectRoleCosts`; rama `feature/project-billing-lot-662`, tarjeta https://trello.com/c/Rh9DENAP.
+- 2026-12-23 — **Proyectos: agregar una fase opcional suma su hito al plan de pagos; las agregadas antes de este cambio quedan sin hito.**
+  Migración aditiva `AddProjectAddedMilestones`; rama `feature/project-billing-lot-662`, tarjeta https://trello.com/c/nVkbGluM.
+- 2026-12-23 — **Proyectos: lo hecho fuera del alcance se cobra aparte por sus horas, siempre con la aceptación del cliente.**
+  Migración aditiva `AddProjectChargeClientNote`; rama `feature/project-billing-lot-662`, tarjeta https://trello.com/c/W9xR6rSw.
+- 2026-12-23 — **Proyectos: órdenes de compra del cliente, con su archivo, los cobros que cubren y la opción de exigirlas para facturar.**
+  Migración aditiva `AddClientPurchaseOrders`; rama `feature/project-billing-lot-662`, tarjeta https://trello.com/c/Hz8xDONs.
+- 2026-12-23 — **Proyectos: el cliente acepta la prefactura o pide cambios desde el enlace, sin cuenta; el enlace sigue apagado (`Projects:PreInvoices:PublicLinks`).**
+  Sin migración; rama `feature/project-billing-lot-662`, tarjeta https://trello.com/c/RPmMSQ0H.
+- 2026-12-23 — **Proyectos: el detalle de un cobro trae el corte vigente del proyecto (`cutDay`, `nextCutOn`).**
+  Sin migración; rama `feature/project-billing-lot-662`, tarjeta https://trello.com/c/Cqxq9cFb.
+- 2026-12-23 — **Pruebas: todo Postgres de pruebas arranca con el pool de su cadena vacío; un puerto repetido por Kiri ya no tumba el arranque.**
+  Sólo pruebas; rama `fix/projects-integration-connection-727`, tarjeta https://trello.com/c/kytZYrNL. Otra intermitencia de Kiri: https://trello.com/c/peuClLXM.
+- 2026-12-23 — **Proyectos: la prefactura se descarga en PDF, con los montos del cobro y el aviso de que no tiene valor fiscal.**
+  Sin migración; rama `feature/project-pre-invoice-pdf-660`, tarjeta https://trello.com/c/EOVhto95.
+- 2026-12-23 — **Proyectos: la prefactura se envía por correo al cliente; el enlace a la página pública queda apagado (`Projects:PreInvoices:PublicLinks`) hasta que exista.**
+  Migración aditiva `AddProjectPreInvoiceSending`; rama `feature/project-pre-invoice-email-659`, tarjeta https://trello.com/c/9wRwHkJ6.
+- 2026-12-23 — **Proyectos: prefactura opcional por proyecto; con la opción activa se genera sola al dejar listo un cobro y sin aceptación no se factura.**
+  Migración aditiva `AddProjectPreInvoices`; rama `feature/project-pre-invoice-658`, tarjeta https://trello.com/c/SzJ3fjaV.
+- 2026-12-23 — **Proyectos: el anticipo descontado de un cobro viene separado en gravado y exento (`appliedHereTaxable`, `appliedHereExempt`).**
+  Sin migración; rama `feature/project-advance-split-724`, tarjeta https://trello.com/c/CxSvZiLi.
+- 2026-12-23 — **Eliminar una empresa borra también sus eventos del outbox, y un proyecto con el plan ilegible ya no frena el corte ni los cobros de los demás.**
+  Migración aditiva `AddTenantDeletionOutboxPurge`; rama `fix/billing-cut-debt-720`, tarjeta https://trello.com/c/iPZNRNxc.
+- 2026-12-23 — **Proyectos: el anticipo pagado se descuenta de los cobros por horas hasta agotarlo, y anular un cobro devuelve el saldo.**
+  Migración aditiva `AddProjectChargeAdvance`, 422 nuevo `projects.charge.advance_applied`; rama `feature/project-advance-discount-655`, tarjeta https://trello.com/c/T4jxZctS.
+- 2026-12-23 — **Proyectos: al terminar el día de corte nace solo el borrador del cobro por horas y la campana avisa a quien administra los cobros (`ProjectCutReady`).**
+  Migraciones aditivas `AddProjectBillingCuts` y `AddPreviousCutBeforeChange`; rama `feature/project-monthly-cut-653`, tarjeta https://trello.com/c/1WpNezDr.
+- 2026-12-23 — **Pedidos eliminados: un `created` o `converted` tardío ya no crea salida ni vuelve a enlazar el negocio, y el historial de tandas conserva número y cliente.**
+  Sin contrato ni migración; rama `fix/order-delete-edges-719`, tarjeta https://trello.com/c/IEisX4TZ.
+- 2026-12-23 — **Arranque: perder la conexión mientras se espera el candado da siempre `NpgsqlException`. Pruebas de Bootstrapper: un Postgres por clase, con reintento y log, para que no fallen bajo carga.**
+  Sin contrato ni migración; rama `fix/bootstrapper-flaky-tests-695-712`, tarjetas https://trello.com/c/B3jSmbkN y https://trello.com/c/kXvg2Vbk.
+- 2026-12-23 — **Pedidos: se puede eliminar uno que no tiene consecuencias, y Pipeline y el WMS lo sueltan. Descuento por volumen: 0 unidades mínimas apaga ese criterio.**
+  Migraciones `AddOrderDeletedAt` (aditiva) y `AllowZeroMinimumUnits` (relaja un CHECK); rama `feature/order-delete-606`, tarjetas https://trello.com/c/g65tza02 y https://trello.com/c/MxkJI0TW.
+- 2026-12-23 — **Proyectos: el borrador de cobro por horas se desmarca, se confirma y se borra; lo confirmado queda congelado y se factura y paga como un hito.**
+  Migración aditiva; rama `feature/project-charge-confirm-651`, tarjeta https://trello.com/c/YqL2nmbG.
+- 2026-12-23 — **Deuda de la 623: un solo lector por lotes (`TenantBatchReader`, BuildingBlocks) y el retiro de un comprobante sin fila ya borra su copia pública.**
+  Sin contrato ni migración; rama `refactor/worker-guard-debt-716`, tarjeta https://trello.com/c/d4DeyV0q.
+- 2026-12-23 — **Informe de ventas: la fila de un cobro trae `projectId`, así la pantalla puede abrir los cobros del proyecto.**
+  Sin permiso ni migración; rama `feature/orders-report-project-id-714`, tarjeta https://trello.com/c/A53uxRcY.
+- 2026-12-23 — **Workers: una empresa en eliminación ya no recibe refrescos, publicaciones ni purgas, y con Soporte apagado no se cierran tickets ni salen o entran encuestas ni se sigue el hilo; el inventario de guardas quedó sin brechas.**
+  Sin contrato ni migración; rama `feature/worker-guards-623`, tarjeta https://trello.com/c/CGTXq0f5.
+- 2026-12-23 — **Proyectos: se arma el borrador de cobro por horas (configuración de cobro, crear y leer el borrador) sin que una hora quede en dos cobros; sin la tarjeta 651 no se puede confirmar ni borrar.**
+  Migración aditiva `AddProjectChargeDrafts`; rama `feature/project-charge-drafts-650`, tarjeta https://trello.com/c/36HtGWpC.
+- 2026-12-23 — **Proyectos: cada rol tiene una tarifa por moneda (`rates` en `GET`/`PUT …/projects/roles`); el equipo, las horas y el precio de la cotización usan la de su moneda y nunca convierten, así que una cotización en dólares deja de sugerir la cifra en pesos.**
+  Migración aditiva `AddRoleRateCurrency`; rama `feature/role-rate-per-currency`, tarjeta https://trello.com/c/fHg5fNVv.
+- 2026-12-22 — **Proyectos: se ven las horas de cada proyecto con su estado de cobro, se apartan las no facturables y hay una vista de horas sin cobrar de todos los proyectos por lo ejecutado; un registro cobrado ya no se edita ni se borra. De paso: auditoría de facturas de cobro con `projectChargeId` (683), textos del informe de ventas (696) y una prueba duplicada menos (706).**
+  Migración aditiva `AddTimeEntryBilling` (dos columnas, índice, CHECK y FK); rama `feature/project-time-billing-647`, tarjetas https://trello.com/c/nfHTIrKF y https://trello.com/c/0JTc2gwG.
+- 2026-12-22 — **Mayorista: una invitación sólo la acepta la cuenta del correo invitado (403 `wholesale.invitation.email_mismatch`; antes cualquiera con el link), y con una aceptación a medias el mayorista no puede cambiar el correo (409 `wholesale.distributor.acceptance_in_progress`), salvo al de la cuenta dueña del tenant reservado.**
+  Sin ruta, permiso ni migración nuevos; rama `fix/wholesale-invitation-email-598`, tarjeta https://trello.com/c/e3QEWqgx.
+- 2026-12-22 — **Proyectos: el spec y el plan base de la cotización de proyecto (entrega 1) entran a `develop` como históricos; varios specs los citaban y sólo estaban en su rama.**
+  Sólo documentos; rama `feature/proyectos-cotizacion`, tarjeta https://trello.com/c/UvP1xZpE.
+- 2026-12-22 — **Proyectos: `advanceHold` del tablero trae la moneda (`currency`, `null` sin `projects.billing.manage`), para que la franja del anticipo no la suponga (702); y se paga deuda: una sola lectura del anticipo (694), un solo sitio para el candado de los cobros (697) y para el bucle de miembros con permiso (699), y `WriteRaces` compartido con el 412 en todas las escrituras de Proyectos (692).**
+  Sin ruta, permiso ni migración nuevos; rama `chore/projects-debt-692-702`, tarjetas https://trello.com/c/2U2dzpGf, https://trello.com/c/1X7nlktN, https://trello.com/c/FVFyKke7, https://trello.com/c/KZvHAcOb y https://trello.com/c/RrleC4cz.
+- 2026-12-22 — **Proyectos: cada proyecto tiene su equipo con rol y tarifa (`GET`/`PUT …/projects/{id}/team`): la cotizada si el rol se cotizó, la de la configuración si no; sin `projects.billing.manage` no viaja ninguna tarifa. Es la base para valorar las horas.**
+  Migración aditiva `AddProjectBillingSettings` (dos tablas nuevas); rama `feature/project-team-645`, tarjeta https://trello.com/c/BfKUUEmv.
+- 2026-12-22 — **Proyectos en blanco: cada historia nueva guarda su tipo de servicio (el enviado o el de por defecto; sin ninguno, 422 `projects.story.service_type_required`) y el `PUT` de la historia completa el de las viejas, para poder cobrar sus horas con su IVA.**
+  Sin ruta, permiso ni migración nuevos; rama `feature/blank-story-service-type-643`, tarjeta https://trello.com/c/ZL60PV3B.
+- 2026-12-22 — **Campana: cuando un hito por fecha queda listo para cobrar, cada miembro activo con `projects.billing.manage` recibe un aviso `ProjectMilestoneDue` (proyecto, hito, cobro y fecha, sin montos); un evento repetido no lo duplica.**
+  Sin ruta, permiso ni migración nuevos; rama `feature/milestone-due-notice-641`, tarjeta https://trello.com/c/0v6YPCLC.
+- 2026-12-22 — **La suite completa pasa el motor de contenedores a todos los proyectos (688): `-e DOCKER_HOST` quedaba después de `--`, `dotnet test` lo ignoraba y con Kiri caían 23 proyectos; la prueba del timbre del bot ya no depende de cuándo se suscribe el worker.**
+  Sin cambios en `src/`; rama `fix/suite-engine-and-doorbell-688`, tarjeta https://trello.com/c/qy8acJ9I.
+- 2026-12-22 — **Proyectos: un proceso programado cobra solo los hitos por fecha cuyo día llegó en la zona de la empresa, con auditoría de sistema y el evento `projects.milestone.due.v1` para el aviso (641); nunca vuelve a marcar un hito con cualquier cobro, tampoco anulado.**
+  Sin ruta, permiso ni migración nuevos; rama `feature/milestone-auto-640`, tarjeta https://trello.com/c/W0I7ZaLB.
+- 2026-12-22 — **Compras y Proveedores: eliminar un proveedor toma el candado de las variantes antes que el del proveedor, y vincular y resolver una revisión toman variante → fila (un solo orden, sin `40P01` entre ellos); `SupplierCost` sólo se construye por `From`.**
+  Sin ruta, permiso ni migración nuevos; rama `chore/supplier-debt-690`, tarjeta https://trello.com/c/Cj1vE7Bb.
+- 2026-12-22 — **Cobros de proyecto: el número de factura, la nota del pago y el motivo rechazan el carácter NUL con 422 `validation.failed` (antes 500), `ProjectCharge` expone qué permite (`CanVoid`, `CanInvoice`…) y el composer sólo lo nombra, y el writer agrupa los datos comunes en `ProjectChargeReference`.**
+  Sin ruta, clave ni migración nuevas; rama `chore/project-charge-debt-687`, tarjeta https://trello.com/c/YiAPTDdx.
+- 2026-12-22 — **Informe de ventas: los cobros de proyecto facturados o pagados entran a `GET /reports/orders` y `/summary` como tercera fuente (`source=Project`), en la fecha de su factura y al responsable del proyecto; `bySource` pasa de 6 a 7 entradas y margen sigue respondiendo 422 a `Project`.**
+  Sin ruta, permiso ni migración nuevos; rama `feature/project-sales-report-666`, merge `48cd6e9ef`, tarjeta https://trello.com/c/KqAoXU8M.
+- 2026-12-22 — **Compras, revisión de productos: `split` rechaza más de 200 `moves` con 422 `validation.failed` sin recorrer la lista, la consulta de orígenes sin vincular evalúa la línea comprada una sola vez (CTE) y un solo `OwnProductCreation` traduce `OwnCodeTaken`.**
+  Sin ruta, permiso ni migración nuevos; rama `chore/review-debt-686`, tarjeta https://trello.com/c/6jpVY1QZ.
+- 2026-12-22 — **Cobros de proyecto: pruebas de dos anulaciones simultáneas (200 y 412) y de otro tenant con datos reales (403 en las cuatro rutas, 404 en la propia), y `ProjectChargeTarget` pasa a `internal`.** Sólo pruebas y visibilidad, sin contrato ni migración; rama `chore/charges-test-debt-685`, tarjeta https://trello.com/c/oMzculFP.
+- 2026-12-22 — **Proyectos bloquea «En progreso» mientras no se pague el anticipo (638): 422 `projects.project.advance_unpaid` al mover, `advanceHold` en el tablero, `waitingAdvance` en la lista y `POST …/advance-requirement/waive` para quitar la exigencia con motivo.**
+  El estado se calcula al leer; migración aditiva `AddProjectAdvanceWaivers`; rama `feature/project-advance-block-638`, tarjeta https://trello.com/c/3CKOJYZ7.
+- 2026-12-22 — **Projects traduce el interbloqueo (`40P01`) y el fallo de serialización (`40001`) al guardar: 412 `concurrency.conflict`, o 409 `quotation_has_project` con el `projectId` si ya hay ganador, en vez de 500.** Causa del 500 intermitente original sin confirmar; sin migración; rama `fix/two-creations-409-682`, tarjeta https://trello.com/c/47bOcMKv.
+- 2026-12-22 — **Soporte deja de repetir el código del token de las encuestas (684): `SupportSurveySender` y `SupportPublicSurveys` llaman a `PublicLinkTokens`, y el par literal token/hash de las pruebas vive en `tests/Shared/IssuedPublicLinkToken.cs`.**
+  Sin cambio de contrato, migración ni ruta; los enlaces ya enviados siguen abriendo (prueba con token y hash literales); rama `chore/survey-tokens-684`, tarjeta https://trello.com/c/8L5h54OG.
+- 2026-12-22 — **Proyectos cierra la deuda del plan de cobro (631): hito y soporte comparten `ProjectBillingAmountsDto` y el disparador cruza el puerto como el enum `ProjectMilestoneTrigger`, traducido por nombre en `ProjectsBillingPlanSource.TriggerOf`.**
+  Sin cambio de JSON, migración ni ruta; dos pruebas HTTP nuevas; rama `chore/project-billing-plan-debt-681`, tarjeta https://trello.com/c/7CA6aWNo.
+- 2026-12-22 — **Compras cierra la deuda de la 615: el costo externo mira el vínculo vigente del proveedor, el alta de mayorista responde `cost_from_wholesaler` antes de la forma del cuerpo, el `DELETE` de un vínculo toma el candado de la variante y `SupplierCost` agrupa costo y moneda.**
+  Sin migración ni ruta nueva; rama `chore/supplier-debt-680`, tarjeta https://trello.com/c/LoMsluYd.
+- 2026-12-22 — **Una factura electrónica ya puede tener como origen un cobro de proyecto en vez de un pedido (la base exige exactamente uno); se despliega antes que la rebanada que emite, porque un servidor viejo no la sabe leer.**
+  Migración aditiva, sin rutas; rama `feature/invoicing-project-charge-source-675`, tarjeta https://trello.com/c/W6oTry22, deuda `mHYhGySV`.
+- 2026-12-22 — **Compras lista los productos emparejados sólo por código y deja confirmarlos o separarlos (`GET /product-reviews`, `POST …/confirm`, `POST …/split`) sin mover stock, corrigiendo las órdenes confirmadas sin recepción iniciada.**
+  Sin migración; rama `feature/purchases-review-matched-products-619`, tarjeta https://trello.com/c/0b5jLtLJ.
+- 2026-12-22 — **Proyectos registra la factura hecha por fuera y el pago de un cobro: `PUT` y `DELETE …/charges/{id}/invoice` y `…/payment` con `If-Match`; el pago sólo con el cobro facturado, y `totals` y la auditoría los reflejan.**
+  Migración `AddProjectChargeInvoiceAndPayment` (sólo agrega 7 columnas); merge `392a9824d`, rama `feature/projects-invoice-payment-635`, tarjeta https://trello.com/c/sLAKhgi9.
+- 2026-12-22 — **Proyectos marca un hito o el soporte como cobro y anula hitos pendientes o cobros con motivo: `POST …/milestones/{id}/charge`, `…/support/charge`, `…/milestones/{id}/void` y `…/charges/{id}/void`, con tablas propias de cobros y un consecutivo por empresa; dos clics dejan un solo cobro.**
+  Migración `AddProjectCharges` (sólo agrega); rama `feature/projects-charge-milestone-633`, tarjeta https://trello.com/c/5pW028SW.
+- 2026-12-22 — **El código del token del enlace público pasa de Cotizaciones a `BuildingBlocks.Application.PublicLinkTokens`, con el mismo formato y hash: los enlaces ya enviados siguen abriendo y la prefactura podrá usarlo sin referenciar Cotizaciones.**
+  Sin migración ni contrato nuevo; merge `f5965acc4`, rama `refactor/shared-public-link-code-657`, tarjeta https://trello.com/c/K7XDc8VE.
+- 2026-12-22 — **Compras compara proveedores de un producto y lo lleva al borrador de otro: `GET /purchases/variants/{variantId}/offers`, `otherSupplierCount` en el catálogo del proveedor y `POST /purchases/orders/draft-lines` con candado por persona y proveedor.**
+  Sin migración ni permiso nuevo; rama `feature/purchases-compare-suppliers-617`, tarjeta https://trello.com/c/Agz1aGtA.
+- 2026-12-22 — **El precio de una cotización de proyecto guarda el día de corte del cobro por horas (`cutDay`) y si el trabajo espera el anticipo (`advanceRequired`) en `PUT …/pricing`, su vista previa y el detalle.**
+  Sin migración (jsonb `project_plan_pricing`); rama `feature/project-quotation-cut-advance-637`, tarjeta https://trello.com/c/cYJqbQol.
+- 2026-12-22 — **Proyectos muestra el plan de cobro: `GET /projects/{id}/billing` con el permiso nuevo `projects.billing.manage` (de fábrica sólo `admin`), con los hitos y el soporte congelados al aprobar la cotización; sin tabla ni migración.**
+  Rama `feature/projects-billing-plan-631`, tarjeta https://trello.com/c/zWdaZkuD (rebanada 1 de 21).
+- 2026-12-22 — **Compras guarda por producto a quién se le compra: `GET /purchases/products/{productId}/suppliers` y `PUT`/`DELETE`/`preferred` sobre `/supplier-products/{id}`, proveedores externos con costo, un solo preferido por variante, costo confirmado al confirmar una orden externa y total recibido del ledger del WMS.**
+  Migración `AddProductSuppliers` (el `Up` no borra); rama `feature/purchases-product-suppliers-615`, tarjeta https://trello.com/c/GcHx3wUp.
+- 2026-12-22 — **Cierra la deuda de la 613: `link` con versión vieja responde siempre 412 (salvo que otro gane el vínculo), la foto del mayorista no se copia si el comprador ya no la ve, y se unifican las reglas del destino y las lecturas de códigos.**
+  Sin contrato HTTP nuevo ni migración; rama `chore/purchases-link-debt-628`, tarjeta https://trello.com/c/mcBxfcBQ.
+- 2026-12-22 — **Compras sólo recibe una orden con todas sus líneas vinculadas: la confirmación del mayorista deja de emparejar por código, el detalle dice cuáles faltan y `POST /orders/{orderId}/lines/{lineId}/link` vincula una línea y resuelve sus hermanas; recibir con líneas por vincular responde 422 `lines_unlinked`.**
+  Sin migración; rama `feature/purchases-receive-linked-613`, tarjeta https://trello.com/c/uOE6cKxa (deuda en https://trello.com/c/mcBxfcBQ).
+- 2026-12-22 — **Limpieza sin cambio de comportamiento del vínculo de productos del proveedor: `AddOrRelink` en el handler, `PurchasesCatalogDraft` como un solo valor y ayudantes de pruebas compartidos; los vínculos automáticos al confirmar siguen sin auditarse, ahora escrito en la regla.**
+  Rama `refactor/supplier-product-link-cleanup-627`, tarjeta https://trello.com/c/rkQ7mUlk (deuda de https://trello.com/c/hjOWWB4h).
+- 2026-12-22 — **Compras guarda a qué producto propio corresponde cada producto del proveedor (`purchases.supplier_products`); la confirmación del mayorista usa ese vínculo antes que el código, para que dos productos con el mismo código no compartan stock.**
+  Migración sólo aditiva con siembra de vínculos seguros; rutas `link-candidates` y `POST /supplier-products`; rama `feature/purchases-supplier-product-link-611`, tarjeta https://trello.com/c/hjOWWB4h.
+- 2026-12-22 — **El consumidor de Pipeline de `quotations.quotation.deleted.v1` queda documentado como red de seguridad: hoy ningún camino real lo recorre (`CanBeDeleted` excluye lo que genera foto).**
+  Sólo comentario y regla `quotations-pos-catalog.md`, sin cambio de código; rama `chore/quotation-deleted-consumer-626`, tarjeta https://trello.com/c/DY3aEnOj.
+- 2026-12-22 — **Se puede eliminar una cotización en borrador (borrado lógico `deleted_at`); Pipeline recibe `quotations.quotation.deleted.v1` y quita su vínculo y su foto.**
+  Migración sólo aditiva; referencia nueva Quotations → Audit; rama `feature/quotation-delete-604`, tarjeta https://trello.com/c/vq9JopIA.
+- 2026-12-22 — **`ValkeyStartupHostReadyTests.APortWithNobodyListeningIsNotReady` vuelve a pasar en Windows: el último error de la sonda ahí es `TimeoutException`, no `SocketException`.**
+  Sólo prueba, sin código de producción; rama `chore/valkey-startup-test-625`, tarjeta https://trello.com/c/bVhqDwkT.
+- 2026-12-22 — **Los 45 workers periódicos corren en un ciclo común (`PeriodicLoop`) y 5 recorren los tenants con `TenantSweep`, que siempre pregunta eliminación pedida y módulo apagado; una prueba de arquitectura rompe si alguien escribe su propio ciclo.**
+  Sin migración ni contrato; desviaciones de comportamiento en el spec §2.4; rama `chore/periodic-workers-common-594`, tarjeta https://trello.com/c/KHQFD2qE, deuda `CGTXq0f5`.
+- 2026-12-22 — **Las dos ingestas de Mensajería comparten un solo ayudante para sostener al cliente de un hilo (`HoldForThreadAsync`), `HoldSurvivorAsync` corta un ciclo de fusiones y hay carreras en vivo de coexistencia, UTILITY y reintento de campaña.**
+  Sin migración ni contrato; rama `chore/messaging-merge-race-leftovers-624`, tarjeta https://trello.com/c/128vEvla.
+- 2026-12-22 — **El envío de push, el escalamiento de avisos de tareas y las felicitaciones de cumpleaños ya no tocan una empresa con la eliminación pedida ni la dejan retrasar a las demás en el reclamo (`LeasedClaimLoop`, lease nuevo por vuelta); la prueba de delegaciones huérfanas afirma `ReleaseRun` y las citas de `MultiReplicaInventory` apuntan a las líneas reales.**
+  Sin contrato ni migración; rama `chore/push-delivery-deletion-guard-621`, tarjeta https://trello.com/c/bXP8IkUK (deuda de `R02BLmdN`).
+- 2026-12-22 — **Mensajería ya no deja una conversación ni un mensaje en un cliente que se fusiona a mitad de escritura: bajo el candado (`CustomerReferenceLock.NotMerged`, `HoldSurvivorAsync`) sigue `merged_into_id` y escribe con el cliente que queda; además, pruebas de carrera de Soporte, Tienda y Loans, y comentarios del candado corregidos.**
+  Sin migración ni contrato; rama `fix/messaging-merge-race-602` (merge `98b63c852`), tarjeta https://trello.com/c/UMV7gTgs.
+- 2026-12-22 — **El reparador de «Lista base» omite al tenant cuya eliminación se pidió después de leer la lista, y el puerto `IRoleSeedTenantSource` pasa a `IStartupSeedTenantSource`; el fallo transitorio de activación queda como riesgo aceptado en la regla de Mayorista.**
+  Sin migración ni contrato; rama `chore/base-price-list-repair-leftovers-622`, tarjeta https://trello.com/c/9WfIJSdo.
+- 2026-12-22 — **Los tenants de semilla con `wholesale` y los prendidos por un pod viejo reciben «Lista base» en el arranque, sin revivir la que el tenant borró (marca por tenant).**
+  Migración sólo aditiva (`AddBasePriceListSeeds`), sin contrato; rama `fix/wholesale-base-price-list-seed-596`, tarjeta https://trello.com/c/Mc7gSXTi, deuda `9WfIJSdo`.
+- 2026-12-22 — **Editar sólo la nota de un registro del cronómetro de más de 1440 min ya responde 200 (los minutos sin cambio pasan; cambiarlos a más de 1440 sigue en 422, ahora desde el dominio y después de `not_owner`, 404, `paused` y `future_date`); `date`, `minutes` y `note` se agrupan en `TimeEntryValues`.**
+  Sin migración ni ruta nueva; rama `chore/timer-entry-edit-589`, tarjeta https://trello.com/c/2mA6CmsL. La regla va a la tarjeta `[frontend]` https://trello.com/c/ZMimDWrk.
+- 2026-12-22 — **Escalamiento de avisos de tareas, felicitaciones de cumpleaños y barrido de sesiones de IA (con delegaciones huérfanas) ya no envían ni cambian nada de una empresa con la eliminación pedida.**
+  Sin contrato ni migración; rama `fix/workers-tenant-deletion-600`, tarjeta https://trello.com/c/R02BLmdN, deuda `bXP8IkUK`.
+- 2026-12-22 — **El aviso de tickets sin asignar ya no sana marcas, reclama ni publica en un tenant con Soporte apagado; al prenderlo, el aviso pendiente sale en la pasada siguiente.**
+  Sin migración ni contrato; rama `fix/support-unassigned-alert-module-599`, tarjeta https://trello.com/c/gFbLFBR3. Siguen sin guarda de módulo, sin verificar, `SupportAutoCloseWorker`, `SupportSurveyWorker` y `SupportThreadFollowWorker`.
+- 2026-12-21 — **El corte de `Invoicing` se detiene en la primera migración, sin cambiar nada, si quedó una factura o una tanda a medias; el runbook ya no usa SQL a mano.**
+  Sin contrato nuevo; falta el ensayo con datos reales y la suite completa; rama `feature/invoicing-early-guard`.
+- 2026-12-21 — **Runbook del despliegue con corte de `develop` a `main` (módulo `Invoicing`): `docs/runbooks/2026-12-21-corte-invoicing.md`.**
+  Falta ensayar el rollback con una copia de los datos y la suite completa; rama `docs/runbook-corte-invoicing`.
+- 2026-12-21 — **El candado del cliente exige cliente activo (salvo Mensajería), así que nada nuevo queda apuntando a un fusionado; desde cotización el 422 va en `quotationId` y el perfil de cobro nuevo de un inactivo se rechaza.**
+  Sin migración; rama `fix/projects-customer-reference-587`, tarjeta https://trello.com/c/wcFh0j9H, deuda `UMV7gTgs`.
+- 2026-12-21 — **Coordinadora: `/cancel` anula la guía con `Guias.anularGuia` y el texto de Coordinadora ya no llega a logs ni a `request_failures`.** Rastreo y V-4 siguen abiertos.
+  Sin migración; rama `feature/coordinadora-cancel-guide-595`, tarjeta https://trello.com/c/uXtk2WI3.
+- 2026-12-21 — **Prender mayorista crea la «Lista base» (0 %) en tenants sin ninguna lista, y la migración la agrega a los que ya lo tenían: el alta de un distribuidor ya no falla por `no-price-lists`.**
+  Migración sólo aditiva; rama `feature/default-company-and-base-price-list`, tarjeta https://trello.com/c/0LPFl7hX.
+- 2026-12-21 — **Deuda 593: las pruebas de integración de diez módulos usan `TenantDeletionTestSupport`; queda una sola copia de los ayudantes de eliminación de empresas (una excepción comentada en Support).**
+  Sólo `tests/`, sin migración ni contrato; rama `chore/tenant-deletion-support-593`, tarjeta https://trello.com/c/HBYWuq7d.
+- 2026-12-21 — **Deuda 592: el README documenta `pausedActions` y la decisión por estado de las acciones de proyecto quedó en un solo lugar (`ProjectBoardActions`).** Sin cambio de contrato; rama `chore/projects-paused-actions-debt-592`, tarjeta `EV1ciKF9`.
+- 2026-12-20 — `origin/develop` (591 y 579) unido a `develop` local, sin push: **`pausedActions` incluye `LogTime`; se adaptaron las pruebas de la 591 al tiempo real.** Sin migraciones; gate en verde.
+- 2026-12-20 — **`estado.md` resume las cuatro entregas de Proyectos (la 3, cobros, y la 4, entrega y cierre, sin necesidad ni spec); pedido del owner.**
+- 2026-12-20 — Decisión del owner: **la validación de Coordinadora se cierra porque ya genera guías en local (V-1 a V-3); cotizar (V-4) y rastrear y anular (V-5) siguen sin verificar.**
+  Tarjeta https://trello.com/c/PKyLfM2O; pendientes en https://trello.com/c/uXtk2WI3.
+- 2026-12-20 — Mergeado a `develop`, sin push: **el aviso del cronómetro de 8 horas respeta el módulo Proyectos: un tenant con Proyectos apagado no recibe el aviso y sus cronómetros quedan sin marca (salen al prenderlo); decisión del owner D-1.** Sigue pendiente la base común de workers.
+  Rama `chore/timer-debt-590-modules`, tarjeta https://trello.com/c/iO8f9mKp; sin migración.
+- 2026-12-20 — Mergeado a `develop`, sin push: **deuda del aviso del cronómetro: `RunningLongTimer` lleva su tenant y el store deriva el corte de `StoryTimer.RunningLongCutoff`, las dos pruebas repetidas del worker quedan en una, comentarios en español y `TenantDeletionTestSupport` compartido en `tests/Shared` (sólo Projects lo usa).** Quedan para el owner: que el job respete `ITenantModules` y una base común de workers.
+  Rama `chore/timer-debt-590`, tarjeta https://trello.com/c/iO8f9mKp (parcial: sin migración).
+- 2026-12-20 — Mergeado a `develop`, sin push: **el README documenta el aviso del cronómetro de 8 horas (job, marca única con réplicas, evento, campana y migración), que se había mergeado sin sección.**
+  Rama `docs/readme-timer-running-long`, sin tarjeta (hallado al revisar pendientes del módulo); sólo `README.md`, sin gate.
+- 2026-12-20 — Mergeado a `develop`, sin push: **un cronómetro con 8 horas o más avisa una sola vez en la campana a su dueño (`ProjectTimerRunningLong`) sin detenerse; job de Projects por outbox y migración aditiva `AddTimerRunningLongNotice`.**
+  Rama `feature/timer-running-long-alert`, tarjeta https://trello.com/c/XGqkBI2u.
+- 2026-12-20 — Mergeado a `develop`, sin push: **la lectura del `If-Match` (428) vive una sola vez en `BuildingBlocks.Application.IfMatchPrecondition`: 29 copias de 24 módulos migradas con su mensaje y su regla del cero idénticos, `IfMatchConsolidationTests` falla si aparece una copia nueva (sólo Wms y R2 listados); sin cambio de contrato HTTP ni migración.**
+  Rama `chore/if-match-buildingblocks-585`, merge `e0ede481d`, tarjeta https://trello.com/c/HyiJomkS.
+- 2026-12-20 — Mergeado a `develop`, sin push: **cada persona registra tiempo por historia con un cronómetro (uno por persona) o a mano; `loggedMinutes` y `myRunningTimer` en el tablero, y `has_time` ya frena el borrado; migración aditiva `AddTimeTracking`.**
+  Rama `feature/projects-time-tracking`, merge `955e4ebef`, tarjeta https://trello.com/c/44jhFnso.
+- 2026-12-20 — Mergeado a `develop`, sin push: **el Valkey de prueba sólo se da por listo cuando responde un `PING` desde el host (se reintenta con contenedor nuevo si no) y, si una prueba no conecta, la falla trae el diagnóstico (contenedor, ping interno y del host, cliente, log); causa de la intermitencia del 2026-12-19 sin confirmar; sólo `tests/` y la regla `pruebas-y-entorno-local`.**
+  Rama `fix/valkey-buyer-login-throttle-581`, tarjeta https://trello.com/c/7O10YfGy.
+- 2026-12-20 — Mergeado a `develop`, sin push: **`ListByIdsReturnsOnlyTheRequestedEmployeesOfTheTenant` ya no es intermitente: ordena los dos lados porque el orden de `Guid` de dos ids v7 del mismo milisegundo es aleatorio y `ListByIdsAsync` no promete orden; sólo `tests/`, sin producción.**
+  Rama `fix/hr-listbyids-order-580`, tarjeta https://trello.com/c/D9H6nRne.
+- 2026-12-20 — Mergeado a `develop`, sin push: **el detalle de cotización y de pedido lee el cliente y la empresa una sola vez por petición (`QuotationRequestMemo`, 24→22 y 28→26 sentencias); `OrderDetailBudget` sube a 30 por decisión del owner (`AsSplitQuery`); Store y Shopify siembran la empresa por `tests/Shared/CompanySeed.cs`; sin migración.**
+  Rama `chore/pre-main-test-closure-578`, tarjeta https://trello.com/c/kLvog6Y2.
+- 2026-12-20 — Mergeado a `develop`, sin push: **el tablero y el detalle de historia traen `pausedActions` (`[]` en `Active`; en `Paused`, lo que quien llama podría hacer al reanudar), para que la pantalla muestre los controles apagados sin copiar la regla de permisos; sin migración.**
+  Rama `feature/projects-paused-actions-591`, tarjeta https://trello.com/c/1yJbojp1.
+- 2026-12-20 — Mergeado a `develop`, sin push: **cuatro pruebas de integración intermitentes (Messaging dos hosts, Quotations curva de reintento, Wms puerto de Postgres) aisladas de su causa; sólo `tests/`.**
+  Rama `fix/flaky-integration-tests-579`, tarjeta https://trello.com/c/c0miBxVY.
+- 2026-12-20 — Mergeado a `develop`, sin push: **`POST /projects/{id}/pause` y `/resume` pausan y reanudan un proyecto; pausado, toda escritura del tablero responde 422 `projects.project.paused`; migración aditiva `AddProjectPause`.**
+  Rama `feature/projects-pause-resume`, tarjeta https://trello.com/c/hjA5ZhVN.
+- 2026-12-19 — Mergeado a `develop`, sin push: **`POST /projects/{id}/optional-phases/{phaseId}` agrega una fase opcional no aceptada como épica con sus historias y la suma al alcance cotizado; `GET /projects/{id}` trae `availableOptionalPhases`; sin migración.**
+  Rama `feature/projects-optional-phase`, tarjeta https://trello.com/c/fZPrau1p.
+- 2026-12-19 — Mergeado a `develop`, sin push: **`POST /projects` crea un proyecto en blanco (sin cotización, cliente obligatorio); Projects toma el candado del cliente, el borrado de clientes lo bloquea con el motivo `projects` y la fusión mueve sus proyectos; sin migración.**
+  Rama `feature/projects-blank-project`, tarjeta https://trello.com/c/oSyxTCzl (deuda https://trello.com/c/wcFh0j9H).
+- 2026-12-19 — Mergeado a `develop`, sin push: **limpieza de Proyectos sin cambio de contrato: un solo lugar para el From/To de la actividad, cargador de historia compartido, enum de campos editados en el dominio y `ProjectsUserReferenceProbe` sobre sus cinco columnas de membresía; sin migración.**
+  Rama `feature/projects-story-debt-cleanup`, tarjeta https://trello.com/c/TUA16f3d (`If-Match` común: https://trello.com/c/HyiJomkS).
+- 2026-12-19 — Mergeado a `develop`, sin push: **la prueba de Payroll de la quincena aprobada se reescribe al comportamiento actual: Hr rechaza con 422 `hr.contract.used_by_payroll` terminar un contrato dentro de una quincena congelada y los 9 días liquidados no cambian; sólo `tests/`.**
+  Rama `fix/payroll-approved-quincena-test`, deuda https://trello.com/c/kLvog6Y2.
+- 2026-12-19 — Mergeado a `develop`, sin push: **se agregan historias fuera del alcance cotizado, se borran historias sin tiempo y se crean y renombran épicas con `If-Match`; las claves `HU-n` no se reutilizan (contador `last_story_number`, migración `AddStoryNumberCounter` que sólo agrega).**
+  Rama `feature/projects-story-out-of-scope-delete-epics`, tarjeta https://trello.com/c/bYGQeGot.
+- 2026-12-19 — Mergeado a `develop`, sin push: **54 pruebas de integración desactualizadas corregidas (ids de tenant de Hr, claves camelCase del 422, cajero de Pos, candado de compañías en Store/Quotations/Shopify, lista de endpoints anónimos y reloj de Tenancy); sólo `tests/`, sin código de producción ni migración. Quedan sin decidir la prueba de Payroll y el tope de consultas de Quotations.**
+  Rama `fix/stale-integration-tests`, deudas https://trello.com/c/kLvog6Y2, https://trello.com/c/c0miBxVY y https://trello.com/c/D9H6nRne.
+- 2026-12-19 — Mergeado a `develop`, sin push: **las historias de un proyecto se leen, se editan y se mueven entre columnas con `If-Match`, criterios y actividad con actor; la cotización de proyecto exige líder y estimador elegibles; migración `AddStoryDetail` que sólo agrega.**
+  Rama `feature/projects-story-detail-edit-move`, merge `c657f5546`, tarjeta https://trello.com/c/H7I9oJnW.
+- 2026-12-19 — Mergeado a `develop`, sin push: **el tablero de Proyectos trae `storiesDone` y `storiesTotal`, el 409 `projects.project.quotation_has_project` lleva el `projectId` del proyecto existente en `extensions` y el detalle de la cotización de proyecto trae `projectId` (puerto `IQuotationProjectLookup` con adaptador en Bootstrapper); campos aditivos, sin migración.**
+  Rama `feature/projects-board-three-fields`, tarjeta https://trello.com/c/60C2LV1A.
+- 2026-12-19 — Mergeado a `develop`, sin push: **endurecimiento de subidas de archivos: las rutas de importación sin tope HTTP (Clientes, empleados y exámenes médicos de Hr, parámetros legales, facturación de ServiceContracts y saldos iniciales de WMS) llevan `RequestSizeLimitAttribute` a límite del handler + 1 MB, WMS rechaza todo lo que no sea `.xlsx` antes de leerlo, y el `Content-Disposition` prefirmado escapa el nombre del archivo (RFC 6266); contrato HTTP y códigos de error iguales, sin migración.**
+  Rama `feature/file-upload-hardening`, sin tarjeta de Trello (pedido directo del owner).
+- 2026-12-19 — Mergeado a `develop`, sin push: **limpieza de Proyectos tras crear desde la cotización: una sola constante «Sin nombre», `CanSeeRates` reutiliza `CanManage`, `LoggedMinutes` y `AllowedActions` se quedan por contrato (motivo en el DTO) y el 422 de `q` largo queda cubierto por HTTP; contrato igual, sin migración.**
+  Rama `feature/projects-quotation-cleanup`, tarjeta https://trello.com/c/UcL308ft.
+- 2026-12-19 — Mergeado a `develop`, sin push: **un proyecto nace de una cotización aprobada: `Project` con épicas, historias `HU-n` y alcance cotizado sin precios, seis rutas (vista previa, crear, lista, tablero, alcance, miembros), permiso `projects.work`, migración `AddProjects` que sólo crea.**
+  Rama `feature/projects-from-quotation`, tarjeta https://trello.com/c/L5NbbD9d.
+- 2026-12-19 — Mergeado a `develop`, sin push: **la regla «el PDF oculta las líneas» vive entera en `Quotation.PdfHidesItems` (calculada, sin persistir) y el proveedor del PDF sólo la lee; comportamiento, contrato y huella iguales, sin migración.**
+  Rama `feature/quotation-pdf-hides-items-rule`, tarjeta https://trello.com/c/0Bat4hZn.
+- 2026-12-18 — Mergeado a `develop`, sin push: **el PDF de una cotización de proyecto con precio por fase y `ShowPhasePrices=false` ya no imprime ni envía las líneas por variante; los PDF guardados de esas cotizaciones se regeneran por la huella (sin migración).**
+  Rama `feature/project-pdf-hide-lines-without-phase-prices`, tarjeta https://trello.com/c/gKG1tuqj.
+- 2026-12-18 — Mergeado a `develop`, sin push: **el mensaje del nivel de servicio de Coordinadora que no está en la lista cerrada vive en `CoordinadoraSettings.ServiceLevelNotAllowedMessage` y lo usan el dominio y el validador; contrato igual, sin migración.**
+  Merge `6b63b8ca7`, rama `feature/coordinadora-service-level-type`, tarjeta https://trello.com/c/274d2nq4.
+- 2026-12-18 — Mergeado a `develop`, sin push (`3bb298d42`): **la importación de productos comparte un solo comparador de precios, los topes del .xlsx y un tipo de archivo subido; el worker de auditoría aparta el mensaje que no se proyecta; sin migración.**
+  Rama `feature/catalog-import-debt`, tarjeta https://trello.com/c/qOh37B7G.
+- 2026-12-18 — Mergeado a `develop`, sin push: **el catálogo importa productos desde Excel (plantilla, vista previa y confirmación todo o nada, upsert por código de variante); sin migración.**
+  Rama `feature/catalog-products-excel-import`, tarjeta https://trello.com/c/qVvsSHT6.
+- 2026-12-18 — Mergeado a `develop`, sin push: **la orden de compra externa registra envío y retenciones escritos a mano (`freight`, `withholdings[]` en alta, edición y vista previa; el sistema sólo suma); snapshot de claves de validación de `ArchitectureTests` con 24 claves nuevas.**
+  Merge `776c7f230`, rama `feature/orden-compra-externa-envio-retenciones`, tarjeta https://trello.com/c/5xPVhvaT.
+- 2026-12-18 — Mergeado a `develop`, sin push: **la orden de compra vinculada recibe del pedido del mayorista el envío, el excedente de IVA y las retenciones (desglose por tasa) y muestra total facturado y neto a pagar; decisión del owner 2026-12-17; migración aditiva.**
+  Merge `2ac4fcef6`, rama `feature/orden-compra-envio-retenciones-mayorista`, tarjeta https://trello.com/c/5xPVhvaT.
+- 2026-12-17 — Mergeado a `develop`, sin push: **las pruebas de la orden de compra generan el PDF: `PurchaseOrderTemplateTests` compila `purchase-order.typ` con `typst` (vinculada, externa, sin precios, confirmada y texto con sintaxis Typst); sin cambios en `src/`.**
+  Merge `cda7e4e26`, rama `test/purchase-order-pdf-render`, sin tarjeta de Trello.
+- 2026-12-17 — Mergeado a `develop`, sin push: **la orden de compra vinculada calcula como el pedido del mayorista (total = cantidad × precio con IVA, IVA extraído del total): 7 × $10.000 al 19 % da 70.000,00 y no 69.999,99; columna aditiva `confirmed_list_unit_price`; PDF y correo con «Vr. unitario / Vr. total».**
+  Merge `30dcfa720`, rama `feature/calculos-orden-compra-igual-mayorista`, sin tarjeta de Trello.
+- 2026-12-17 — Mergeado a `develop`, sin push: **el IVA que se siembra al crear una empresa ya no lleva el porcentaje en el nombre («IVA general», «IVA reducido», «IVA superreducido», «Exento»; CO y ES); sin migración, las tasas ya sembradas conservan su nombre.**
+  Rama `feature/seed-tasas-iva-sin-porcentaje`, tarjeta https://trello.com/c/YmZrolnM.
+- 2026-12-17 — Mergeado a `develop`, sin push: **deuda de la regla ubl 0 de Coordinadora: una prueba muestra que, sin el validador, el dominio responde 422 `coordinadora.settings.product_code_must_be_zero` por el mapeo central, y la evidencia manda `productCode "0"` exacto; sólo pruebas, sin cambios en `src/`.**
+  Rama `feature/coordinadora-deuda-ubl-producto`, tarjeta https://trello.com/c/if3TFEAR.
+- 2026-12-17 — Mergeado a `develop`, sin push: **la guía de Coordinadora envía `atributo1_nombre` y `atributo1_valor` con `-` (con ambos vacíos `generarGuia` falla); sin migración.**
+  Rama `feature/coordinadora-atributo1-guion`.
+- 2026-12-17 — Mergeado a `develop`, sin push: **el nivel de servicio de Coordinadora es una lista cerrada, `1`, `22` y `26` (422 `validation.failed`, `errors.serviceLevel`; antes aceptaba de 0 a 99); sin migración.**
+  Rama `feature/coordinadora-nivel-servicio`, tarjeta https://trello.com/c/VGOzibcR.
+- 2026-12-17 — Mergeado a `develop`, sin push: **la configuración de Coordinadora rechaza `packagingType 0` con `productCode` distinto de `0` (422 `validation.failed`, `errors.productCode`; Coordinadora lo rechazaba con «el codigo de producto para la ubl cero debe de ser cero»); sin migración.**
+  Rama `feature/coordinadora-ubl-producto`, tarjeta https://trello.com/c/PziCHQzN, deuda https://trello.com/c/if3TFEAR.
+- 2026-12-17 — Mergeado a `develop`, sin push: **deuda de Coordinadora JSON-RPC: todo 5xx del servidor de guías deja la guía `Unknown` (nunca libera ni reenvía), `error.code` y el PDF (`%PDF`) se validan, el enmascarado de credenciales y el número de guía se endurecen, un solo clasificador, `Today` fuera, `LabelFormat` es `LabelId` en C# (JSON y columna iguales); sin migración.**
+  Rama `feature/coordinadora-deuda-json-rpc`, tarjeta https://trello.com/c/5VDAQu5n.
+- 2026-12-17 — Mergeado a `develop`, sin push: **el cliente de guías de Coordinadora pasa de SOAP a JSON-RPC 2.0 (el servidor nunca hablaba SOAP: `fault_0`); el mensaje de rechazo llega a `errorDetail` y el log no lleva datos del destinatario; sin migración.**
+  Rama `feature/coordinadora-json-rpc`, tarjeta https://trello.com/c/OW8ROKHy, deuda https://trello.com/c/5VDAQu5n.
+- 2026-12-17 — Mergeado a `develop`, sin push: **`regional` de `lookup` y `approve` públicos pasa a no nulo: la rama `regional is null` no se alcanzaba (la fila del tenant se exige antes) y se quitó en vez de probarla con un doble; el JSON no cambia; sin migración.**
+  Rama `feature/projects-regional-non-null`, tarjeta https://trello.com/c/njvN6QpF (decisión del owner «A»).
+- 2026-12-17 — Mergeado a `develop`, sin push: **`POST …/public/projects/{slug}/quotation/preview` da el total con las fases opcionales marcadas sin escribir; `lookup` y `approve` públicos traen `regional` y el detalle `customerEmail`; sin migración.**
+  Rama `feature/projects-quotation-public-total`, tarjeta https://trello.com/c/nrUIgDcH.
+- 2026-12-17 — Mergeado a `develop`, sin push: **aprobar y previsualizar la aprobación de una cotización de proyecto recorren un solo `ProjectApprovalApplication`; las respuestas no cambian; sin migración.** Rama `feature/projects-approval-shared-step`, tarjeta 528.
+- 2026-12-17 — Mergeado a `develop`, sin push: **la fachada de llamadas fallidas de Siigo recibe un solo `SiigoCallFailureFilter` en vez de seis textos sueltos; `/siigo/call-failures` responde igual; sin migración.**
+  Rama `feature/siigo-call-failure-filters`, tarjeta https://trello.com/c/dwgcP3Zp.
+- 2026-12-16 — Mergeado a `develop`, sin push: **cambiar de cuenta una conexión de Siigo con facturas se decide por las facturas emitidas, y borrar una conexión sin empresa se serializa contra su asignación; sin migración.**
+  Rama `feature/invoicing-connection-guard`, tarjeta https://trello.com/c/LPNaabZj.
+- 2026-12-16 — Mergeado a `develop`, sin push: **`POST …/quotations/{id}/approve/preview` muestra el total que se congelaría al aprobar y el detalle dice quién registró la aprobación (`approval.recordedByName`); sin migración.**
+  Rama `feature/projects-quotation-approve-preview`, tarjeta https://trello.com/c/lRXFakrL.
+- 2026-12-16 — Mergeado a `develop`, sin push: **las llamadas fallidas de cualquier proveedor de facturación salen en `/invoicing/call-failures`; las de Siigo se conservan al migrar; se despliega con corte.**
+  Rama `feature/invoicing-call-failures`, tarjeta https://trello.com/c/F05jHfjR.
+- 2026-12-16 — Mergeado a `develop`, sin push: **cambiar de proveedor de facturación conserva las facturas del anterior: se consultan con la conexión pausada y una conexión con facturas no se borra ni cambia de cuenta (409 `integrations.connection.has_invoices`).**
+  Rama `feature/electronic-invoices-provider-switch`, tarjeta https://trello.com/c/ytjdkgXF.
+- 2026-12-15 — Mergeado a `develop`, sin push: **historial de tandas neutro (`GET /invoicing/batches`) con `providers` por tanda; una tanda puede mezclar proveedores de facturación; la ruta vieja de Siigo no cambia; sin migración.**
+  Rama `feature/electronic-invoices-multi-provider-batches`, tarjeta https://trello.com/c/9tPFWRtD.
+- 2026-12-15 — Mergeado a `develop`, sin push: **una sola búsqueda del proveedor de facturación por clave en `Modules.Invoicing.Application` (refactor sin cambio de comportamiento soportado ni de contrato).**
+  Rama `feature/invoicing-provider-lookup`, tarjeta https://trello.com/c/6LlXWGHD.
+- 2026-12-15 — Mergeado a `develop`, sin push: **rutas neutras de la factura del pedido (`…/electronic-invoices`, `/invoicing/batches`) con el proveedor en la respuesta y códigos `invoicing.*`; las rutas de Siigo no cambian; sin migración.**
+  Rama `feature/electronic-invoices-routes`, tarjeta Trello `ifitCGuX`.
+- 2026-12-15 — Mergeado a `develop`, sin push: **un servicio creado por un pod viejo durante el despliegue ya no responde `tracksInventory: true`; la regla se aplica al leer, sin migración ni cambio de datos.**
+  Rama `feature/service-tracks-inventory-rollout`, tarjeta Trello `Ngkbpz8m`.
+- 2026-12-15 — Mergeado a `develop`, sin push: **cada producto dice si maneja inventario (`tracksInventory`); el WMS omite las líneas de los que no, así no quedan saldos negativos para siempre; migración aditiva.**
+  Rama `feature/product-tracks-inventory`, tarjeta Trello `sh96N4rl`.
+- 2026-12-15 — Mergeado a `develop`, sin push: **disponibilidad, vista previa y emisión de la factura responden el mismo código; el rollback de la migración de facturas no pierde el proveedor; sin cambio en el `Up`.**
+  Rama `feature/invoicing-port-debt`, tarjeta Trello `j8UHq8op`.
+- 2026-12-15 — Mergeado a `develop`, sin push: **facturas, tandas y worker pasan de Siigo a `Invoicing` detrás de `IInvoicingProvider`; migración sin borrar datos, despliegue con corte.**
+  Rama `feature/invoicing-port-and-batches`, tarjeta Trello `AvQZhxwp`.
+- 2026-12-15 — Mergeado a `develop`, sin push: **el enlace de aprobación de proyecto lleva el token en el fragmento (`#token=`), así no queda en logs del servidor de la SPA; páginas públicas y límites del slug con una sola fuente; sin migración.**
+  Rama `feature/project-approval-link-debt`, tarjeta Trello `JbrkTSqR`.
+- 2026-12-15 — Mergeado a `develop`, sin push: **el informe de cotizaciones (y el copiloto) deja fuera las cotizaciones de proyecto a quien no tenga `projects.manage`: ya no ve sus precios.**
+  Rama `feature/report-hides-project-prices`, tarjeta Trello `TicIpCjq`.
+- 2026-12-15 — Mergeado a `develop`, sin push: **la cotización de proyecto se envía por correo con un enlace secreto y el cliente la aprueba sin sesión; migración aditiva `AddProjectApprovalLinks`.**
+  Rama `feature/projects-quotation-send`, tarjeta Trello `5IKp5tWO`.
+
+- 2026-12-15 — Mergeado a `develop`, sin push: **la emisión y la reasignación de proveedor se serializan con un candado por empresa (no queda factura abierta en la conexión soltada), el `PUT` viejo vuelve a dar 412 y `siigo` o `invoicing` activan la guarda; sin migración.**
+  Rama `feature/invoicing-assignment-debt`, tarjeta Trello `jdmQk0yy`.
+
+- 2026-12-15 — Mergeado a `develop`, sin push: **un `approved.v1` repetido ya no gana un negocio reabierto a mano, un solo helper `Jsonb<T>` mapea las columnas jsonb de proyecto y `ApproveProject` pasa por `Touch`; sin migración.**
+  Rama `feature/projects-approve-debt`, tarjeta Trello `kjnA49EB`. Pendiente de prueba manual del owner: PDF real de una aprobada con fase aceptada contra qcode-pdf.
+- 2026-12-15 — Mergeado a `develop`, sin push: **la cotización de proyecto se aprueba a mano: congela montos e IVA por hito, no crea pedido y gana el negocio del embudo; migraciones aditivas `AddProjectQuotationApproval` y `AllowApprovedDealQuotations`.**
+  Rama `feature/projects-quotation-approve`, tarjeta Trello `u3desxde`.
+- 2026-12-15 — Mergeado a `develop`, sin push: **módulo `Invoicing` con proveedor de facturación por empresa, rutas `/invoicing/companies`, permisos `invoicing.*` aceptados en Siigo y tres migraciones aditivas; despliegue con corte.**
+  Rama `feature/invoicing-provider-per-company`, tarjeta Trello `6NJXVrOw`.
+- 2026-12-15 — Mergeado a `develop`, sin push: **«lista» revalida el plan de pagos (`MilestonesInvalid` en `missing[]`), el IVA de los hitos se reparte por mayor residuo sin negativos y hitos/IVA del documento se calculan en un solo lugar.**
+  Rama `feature/projects-quotation-debt`, tarjeta Trello `UcgviCx7`.
+- 2026-12-15 — Mergeado a `develop`, sin push: **la cotización de proyecto tiene precio, plan de pagos con IVA por hito, vista del cliente y PDF; migración aditiva `AddProjectPlanPricing`.**
+  Rama `feature/projects-quotation-pricing`, tarjeta Trello `WqTDchNn`.
+- 2026-12-15 — Mergeado a `develop`, sin push: **reenviar el POST de la tarea de estimación con el `clientRequestId` original tras el desenlace la vuelve a enlazar (D-2); decisión fijada con una prueba de integración y la regla del módulo, sin cambio de código.**
+  Rama `fix/estimation-task-idempotent-replay`, tarjeta Trello `l6qRZdlQ`.
+- 2026-12-15 — Mergeado a `develop`, sin push: **con `support` apagado el líder puede cambiar el estimador de una cotización de proyecto con tarea de estimación (se desenlaza) y el detalle trae `estimationTaskId: null`; sin migraciones.**
+  Rama `fix/project-quotation-estimator-support-off`, tarjeta Trello `kDc36hl4`.
+- 2026-12-15 — Mergeado a `develop`, sin push: **la cotización de proyecto genera tareas de Soporte (`origin` en el ticket) y una tarea de estimación que fija al estimador; los eventos de Soporte mueven la etapa; dos migraciones aditivas.**
+  Rama `feature/projects-quotation-tasks`, tarjeta Trello `QZDBkVfU`.
+- 2026-12-15 — Mergeado a `develop`, sin push: **una solicitud que el binder o Kestrel no pueden leer responde su 4xx con `request.failed` y un texto fijo, no un 500; corrige la prueba de copia de módulos que fallaba en `develop`.**
+  Rama `fix/binder-bad-request-500`, sin tarjeta.
+- 2026-12-15 — Mergeado a `develop`, sin push: **los 7 mensajes de nómina e importación que decían «compañía» dicen «empresa»; el glosario define Empresa (`Company`) y Espacio de trabajo (`Tenant`); sin cambio de contrato.**
+  Rama `fix/company-wording`, tarjeta Trello `bdrPR1iM`.
+- 2026-12-15 — Mergeado a `develop`, sin push: **la tienda puede dejar el documento del checkout opcional (`checkoutFields.documentRequired`, por defecto obligatorio); «Mi cuenta» lo admite vacío; marcar pagado y facturar lo exige también en los pedidos de la tienda; migración aditiva.**
+  Rama `feature/store-optional-document`, tarjeta Trello `3kLoaDWq`.
+- 2026-12-15 — Mergeado a `develop`, sin push: **la cotización de proyecto con plan (alcance, horas, comentarios con adjuntos y etapas): el líder la crea, el estimador arma el alcance sin ver precios; `QuotationStatus.Approved`; las rutas de noviembre rechazan una cotización con plan; migración aditiva.**
+  Rama `feature/projects-quotation`, tarjeta Trello `a9wkiyKw`.
+- 2026-12-15 — Mergeado a `develop`, sin push: **nace `Modules.Projects` con la configuración de proyectos (roles con tarifa, tipos de servicio y plantillas de alcance) y los permisos `projects.read` y `projects.manage`; migración aditiva.**
+  Rama `feature/projects-config`, tarjeta Trello `INMa7nCC`.
+- 2026-12-14 — Mergeado a `develop`, sin push: **la tienda puede dejar el correo del checkout opcional (`checkoutFields.emailRequired`, por defecto obligatorio); los pedidos de la tienda admiten correo nulo; migración aditiva.**
+  Rama `feature/store-optional-email`, tarjeta Trello `APadSg6N`.
+- 2026-12-14 — Mergeado a `develop`, sin push: **la campana tiene «eliminar leídas» (`POST …/notifications/delete-read`); las ocultas quedan para que un aviso republicado no reaparezca; migración aditiva.**
+  Rama `feature/notifications-delete-read`, tarjeta Trello `0IyDwS9Q`.
+- 2026-12-14 — Mergeado a `develop`, sin push: **las sondas `/health/live` y `/health/ready` cortan el pipeline (`ShortCircuit`) y un request sin `X-Api-Key` ya no escribe «API key rejected: Missing» en Information; la consola del pod deja de llenarse con cada sonda.**
+  Merge `c7cd81348`, rama `fix/health-probes-sin-auth`, tarjeta Trello `CitSMLz7`.
 - 2026-12-14 — Mergeado a `develop`, sin push: **una incapacidad común puede apartarse del complemento de la compañía en sus días 1 y 2, con motivo que nunca va a auditoría; migración aditiva.**
   Rama `feature/payroll-sick-leave-top-up-exception`, tarjeta Trello `RiYwbSSD`.
 - 2026-12-14 — Mergeado a `develop`, sin push: **quien aprueba recibe correo y campana al llegar una solicitud, y el empleado al aprobarla, rechazarla o anularla; ningún aviso dice el tipo de incapacidad.**

@@ -10,7 +10,7 @@ namespace Modules.Support.Application;
 /// encuesta reclamada:
 /// <list type="bullet">
 /// <item>El ticket se reabrió antes del envío: «sin encuesta» con <c>ticket_reopened</c> (esa resolución ya no se juzga).</item>
-/// <item>El tenant la tiene apagada: «sin encuesta» con <c>survey_disabled</c> (y esa encuesta no se responde).</item>
+/// <item>El tenant la tiene apagada, o tiene Soporte apagado: «sin encuesta» con <c>survey_disabled</c> (y esa encuesta no se responde).</item>
 /// <item>Anónimo, o se responde por la página de consulta: queda publicada ahí (<c>Sent</c> por <c>Portal</c>, sin mensaje).</item>
 /// <item>Conversación de WhatsApp: la plantilla de la encuesta con <c>ClientId</c> = la encuesta. Sin Mensajería, sin la plantilla aprobada
 /// en la conexión de la conversación, sin autor o con el contacto bloqueado: «sin encuesta» con el motivo.</item>
@@ -138,7 +138,10 @@ public sealed class SupportSurveySender(
             return;
         }
 
-        if (tenantSettings is not { SurveyEnabled: true })
+        // Tarjeta 623: con Soporte apagado, «sin encuesta» y no Pending: el cliente no recibe meses después la encuesta de una atención
+        // vieja, y la fila no se reclama cada vez que vence el reclamo.
+        if (tenantSettings is not { SurveyEnabled: true }
+            || !await SupportConversationRules.IsEnabledAsync(tenantModules, ticket.TenantId, TenantModuleKeys.Support, cancellationToken))
         {
             survey.Skip(SupportChannelReasons.SurveyDisabled, null, clock.UtcNow);
             return;
@@ -228,7 +231,7 @@ public sealed class SupportSurveySender(
         var tenantId = new TenantId(ticket.TenantId);
         var slug = await tenantDirectory.GetSlugAsync(tenantId, cancellationToken)
             ?? throw new InvalidOperationException($"Tenant '{ticket.TenantId}' has no slug for the rating link.");
-        var token = SupportSurveyTokens.NewToken();
+        var token = PublicLinkTokens.NewToken();
         var result = await email.SendAsync(
             new SupportSurveyEmail(
                 address,
@@ -242,7 +245,7 @@ public sealed class SupportSurveySender(
         {
             case SupportChannelSendResult.Sent:
                 // H19: sólo el hash. Un reintento emite otro token: el del correo que falló nunca sirvió.
-                survey.MarkSent(SupportSurveyChannel.Email, null, SupportSurveyTokens.HashOf(token), now);
+                survey.MarkSent(SupportSurveyChannel.Email, null, PublicLinkTokens.HashOf(token), now);
                 break;
             case SupportChannelSendResult.Failed failed:
                 survey.Retry(failed.Code, now);

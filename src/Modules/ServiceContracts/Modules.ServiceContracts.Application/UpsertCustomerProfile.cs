@@ -69,6 +69,15 @@ public sealed class UpsertCustomerProfileHandler(
         var changedFields = new List<string>(2);
         if (profile is null)
         {
+            // Crear el perfil es una referencia nueva al cliente, y bajo su candado se exige que esté activo (spec 2026-12-21, 587): sin esta
+            // guarda el 422 diría que el cliente no existe. Editar el perfil que ya tiene un cliente inactivo sigue permitido.
+            if (!customer.IsActive)
+            {
+                throw new ServiceContractsDomainException(
+                    ServiceContractsErrorCodes.CustomerInactive,
+                    "An inactive customer cannot get a new billing profile.");
+            }
+
             profile = CustomerBillingProfile.Create(command.TenantId, command.CustomerId, channel, command.AssigneeMemberId, now);
             profiles.Add(profile);
             changedFields.AddRange([ChannelField, AssigneeField]);

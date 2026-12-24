@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using BuildingBlocks.Infrastructure.Messaging;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Quotations.Application;
 using Modules.Tenancy.Domain;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
@@ -461,6 +462,85 @@ public sealed class BasicInventoryEndToEndTests
         }
     }
 
+    // Tarjeta 606 (DP-2): una reserva abierta sola no bloquea la eliminación del pedido.
+    [Fact]
+    public async Task AReservedOrderDoesNotBlockItsDeletion()
+    {
+        var world = await OpenWorldAsync();
+        try
+        {
+            var variant = await VariantAsync(world, "DEL1");
+            var order = Guid.CreateVersion7();
+            await OrderEventAsync(world, "created", order, 1, [Line(variant, 3)]);
+            await DrainAsync(world);
+            Assert.Equal("Reserved", await StateAsync(world, "Order", order));
+
+            await using var scope = world.Factory.Services.CreateAsyncScope();
+            var blockers = scope.ServiceProvider.GetRequiredService<IOrderDeletionBlockers>();
+
+            Assert.False(await blockers.AnyAsync(Tenant, order, Ct));
+        }
+        finally
+        {
+            await DisposeAsync(world);
+        }
+    }
+
+    // Tarjeta 606: el pedido eliminado suelta lo que tenía apartado, como una anulación.
+    [Fact]
+    public async Task ADeletedOrderReleasesItsReservation()
+    {
+        var world = await OpenWorldAsync();
+        try
+        {
+            var variant = await VariantAsync(world, "DEL2");
+            var order = Guid.CreateVersion7();
+            await OrderEventAsync(world, "created", order, 1, [Line(variant, 3)]);
+            await OrderEventAsync(world, "deleted", order, 2);
+
+            await DrainAsync(world);
+
+            Assert.Equal("Released", await StateAsync(world, "Order", order));
+            Assert.Equal("Released:3", await ReservationsAsync(world, order));
+        }
+        finally
+        {
+            await DisposeAsync(world);
+        }
+    }
+
+    // Tarjeta 606: eliminado antes de que el WMS alcance a reservar; el created atrasado trae una versión menor y no aparta nada.
+    [Fact]
+    public async Task ADeletionDeliveredBeforeItsCreatedLeavesNothingReserved()
+    {
+        var world = await OpenWorldAsync();
+        try
+        {
+            var variant = await VariantAsync(world, "DEL3");
+            var order = Guid.CreateVersion7();
+            await InsertRawAsync(world, "quotations.order.deleted.v1", order, "orderId", 2, world.NextAt(), []);
+            await DrainAsync(world);
+            Assert.Equal("None", await StateAsync(world, "Order", order));
+
+            await InsertRawAsync(
+                world,
+                "quotations.order.created.v1",
+                order,
+                "orderId",
+                1,
+                world.NextAt(),
+                new Dictionary<string, object?> { ["awaitingWholesaleApproval"] = false, ["lines"] = Lines([Line(variant, 3)]) });
+            await DrainAsync(world);
+
+            Assert.Equal("None", await StateAsync(world, "Order", order));
+            Assert.Equal(string.Empty, await ReservationsAsync(world, order));
+        }
+        finally
+        {
+            await DisposeAsync(world);
+        }
+    }
+
     [Fact]
     public async Task APosSaleTakesOutAndVoidReturns()
     {
@@ -546,6 +626,93 @@ public sealed class BasicInventoryEndToEndTests
             Assert.Equal(string.Empty, await ReservationsAsync(world, order));
             Assert.Equal(0L, await ScalarAsync<long>(world.Database, "SELECT count(*) FROM wms.stock_movements"));
             Assert.Equal("TakenOutByPrepare", await StateAsync(world, "Order", order));
+        }
+        finally
+        {
+            await DisposeAsync(world);
+        }
+    }
+
+    [Fact]
+    public async Task AnUntrackedProductMovesNothingInPurchasesOrdersOrPos()
+    {
+        var world = await OpenWorldAsync();
+        try
+        {
+            var variant = await CreateVariantAsync(world.Factory, "NOINV1", null, [12], name: "Producto NOINV1", tracksInventory: false);
+            var purchase = Guid.CreateVersion7();
+            await PurchaseReceivedAsync(world, purchase, [Line(variant, 5)]);
+            var order = Guid.CreateVersion7();
+            var lines = new[] { Line(variant, 2) };
+            await OrderEventAsync(world, "created", order, 1, lines);
+            await OrderEventAsync(world, "prepared", order, 2, lines, origin: "Manual");
+            var sale = Guid.CreateVersion7();
+            await PosCreatedAsync(world, sale, [Line(variant, 1)]);
+
+            await DrainAsync(world);
+
+            Assert.Equal(0m, await OnHandAsync(world, variant));
+            Assert.Equal(0L, await ScalarAsync<long>(world.Database, "SELECT count(*) FROM wms.stock_movements"));
+            Assert.Equal(string.Empty, await ReservationsAsync(world, order));
+            Assert.Equal("Received", await StateAsync(world, "PurchaseOrder", purchase));
+            Assert.Equal("TakenOutByPrepare", await StateAsync(world, "Order", order));
+            Assert.Equal("Shipped", await StateAsync(world, "PosSale", sale));
+        }
+        finally
+        {
+            await DisposeAsync(world);
+        }
+    }
+
+    [Fact]
+    public async Task TurningTrackingOffKeepsTheBalanceAndAVoidStillReturns()
+    {
+        var world = await OpenWorldAsync();
+        try
+        {
+            var variant = await VariantAsync(world, "NOINV2");
+            await PurchaseReceivedAsync(world, Guid.CreateVersion7(), [Line(variant, 10)]);
+            var sale = Guid.CreateVersion7();
+            await PosCreatedAsync(world, sale, [Line(variant, 4)]);
+            await DrainAsync(world);
+            Assert.Equal(6m, await OnHandAsync(world, variant));
+
+            await SetTracksInventoryAsync(world.Factory, variant, false);
+            Assert.Equal(6m, await OnHandAsync(world, variant));
+
+            await PurchaseReceivedAsync(world, Guid.CreateVersion7(), [Line(variant, 5)]);
+            await DrainAsync(world);
+            Assert.Equal(6m, await OnHandAsync(world, variant));
+
+            await PosVoidedAsync(world, sale);
+            await DrainAsync(world);
+            Assert.Equal(10m, await OnHandAsync(world, variant));
+        }
+        finally
+        {
+            await DisposeAsync(world);
+        }
+    }
+
+    [Fact]
+    public async Task AReservationMadeBeforeTurningTrackingOffIsStillTakenOut()
+    {
+        var world = await OpenWorldAsync();
+        try
+        {
+            var variant = await VariantAsync(world, "NOINV3");
+            var order = Guid.CreateVersion7();
+            var lines = new[] { Line(variant, 2) };
+            await OrderEventAsync(world, "created", order, 1, lines);
+            await DrainAsync(world);
+            Assert.Equal("Open:2", await ReservationsAsync(world, order));
+
+            await SetTracksInventoryAsync(world.Factory, variant, false);
+            await OrderEventAsync(world, "prepared", order, 2, lines, origin: "Manual");
+            await DrainAsync(world);
+
+            Assert.Equal(-2m, await OnHandAsync(world, variant));
+            Assert.Equal("Consumed:2", await ReservationsAsync(world, order));
         }
         finally
         {

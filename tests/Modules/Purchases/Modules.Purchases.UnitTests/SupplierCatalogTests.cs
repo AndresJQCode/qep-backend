@@ -12,12 +12,14 @@ public sealed class SupplierCatalogTests
 
     private readonly FakeSupplierLookup _suppliers = new();
     private readonly FakeWholesaleCatalog _wholesale = new();
+    private readonly FakeSupplierProductRepository _links = new();
+    private readonly FakeCatalogLookup _ownCatalog = new();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private ListSupplierCatalogHandler Handler(params string[] permissions) =>
         new(new FakeExecutionContext(TenantId, permissions.Length == 0 ? [PurchasesPermissions.OrderManage] : permissions),
-            _suppliers, _wholesale);
+            _suppliers, _wholesale, _links, new OwnProductResolver(_ownCatalog));
 
     [Fact]
     public async Task CatalogOfANonLinkedSupplierIs422()
@@ -121,6 +123,66 @@ public sealed class SupplierCatalogTests
         }
     }
 
+    // Tarjeta 611: cada ítem dice a qué producto propio corresponde (nulo = sin vincular).
+    [Fact]
+    public async Task ALinkedItemCarriesTheOwnProduct()
+    {
+        _suppliers.Add(PurchaseOrderTestData.SupplierId, "Mayorista Central", linkedTenantId: Wholesaler);
+        var item = _wholesale.Add("001", 14000m, 15m, 11900m, 19m);
+        var own = _ownCatalog.Add("SEG-008", "Guante nitrilo M (par)", 19m);
+        _links.Seed(SupplierProduct.LinkedTo(
+            TenantId, PurchaseOrderTestData.SupplierId, item.VariantId, "001", own.VariantId, PurchaseOrderTestData.Now));
+
+        var page = await Handler().HandleAsync(
+            new ListSupplierCatalogQuery(TenantId, PurchaseOrderTestData.SupplierId, null, 1, 50), Ct);
+
+        Assert.Equal(
+            new OwnProductDto(own.VariantId, "SEG-008", "Guante nitrilo M (par)", false),
+            Assert.Single(page.Items).OwnProduct);
+    }
+
+    [Fact]
+    public async Task APendingItemHasNoVariantAndIsPending()
+    {
+        _suppliers.Add(PurchaseOrderTestData.SupplierId, "Mayorista Central", linkedTenantId: Wholesaler);
+        var item = _wholesale.Add("001", 14000m, 15m, 11900m, 19m);
+        _links.Seed(SupplierProduct.ForNewProduct(
+            TenantId, PurchaseOrderTestData.SupplierId, item.VariantId, "001", "Guante nuevo", "001-2", PurchaseOrderTestData.Now));
+
+        var page = await Handler().HandleAsync(
+            new ListSupplierCatalogQuery(TenantId, PurchaseOrderTestData.SupplierId, null, 1, 50), Ct);
+
+        Assert.Equal(new OwnProductDto(null, "001-2", "Guante nuevo", true), Assert.Single(page.Items).OwnProduct);
+    }
+
+    [Fact]
+    public async Task AnUnlinkedItemHasNullOwnProduct()
+    {
+        _suppliers.Add(PurchaseOrderTestData.SupplierId, "Mayorista Central", linkedTenantId: Wholesaler);
+        _wholesale.Add("001", 14000m, 15m, 11900m, 19m);
+
+        var page = await Handler().HandleAsync(
+            new ListSupplierCatalogQuery(TenantId, PurchaseOrderTestData.SupplierId, null, 1, 50), Ct);
+
+        Assert.Null(Assert.Single(page.Items).OwnProduct);
+    }
+
+    // Un PUT de producto o la sincronización de Shopify pueden borrar una variante sin pasar por la limpieza: el vínculo queda
+    // huérfano y se lee como «sin vincular», no como un producto que ya no existe.
+    [Fact]
+    public async Task ALinkToAVariantThatNoLongerExistsReadsAsUnlinked()
+    {
+        _suppliers.Add(PurchaseOrderTestData.SupplierId, "Mayorista Central", linkedTenantId: Wholesaler);
+        var item = _wholesale.Add("001", 14000m, 15m, 11900m, 19m);
+        _links.Seed(SupplierProduct.LinkedTo(
+            TenantId, PurchaseOrderTestData.SupplierId, item.VariantId, "001", Guid.CreateVersion7(), PurchaseOrderTestData.Now));
+
+        var page = await Handler().HandleAsync(
+            new ListSupplierCatalogQuery(TenantId, PurchaseOrderTestData.SupplierId, null, 1, 50), Ct);
+
+        Assert.Null(Assert.Single(page.Items).OwnProduct);
+    }
+
     [Fact]
     public async Task ThePageSizeIsCappedAt200()
     {
@@ -174,6 +236,89 @@ public sealed class SupplierCatalogTests
         Assert.Equal(
             new SupplierCatalogItemDto(item.VariantId, "ACE-1", "Producto ACE-1", 14000m, 15m, 11900m, 19m, 10000m),
             Assert.Single(page.Items));
+    }
+
+    // Tarjeta 617, CA-7: cuántos otros proveedores le venden el producto propio al que apunta cada ítem, en una sola lectura de la página.
+    private (Guid OwnVariantId, WholesaleCatalogItem Item) LinkedItem(string code)
+    {
+        var own = _ownCatalog.Add("OWN-" + code, "Propio " + code, 0m);
+        var item = _wholesale.Add(code, 14000m, 15m, 11900m, 19m);
+        _links.Seed(SupplierProduct.LinkedTo(
+            TenantId, PurchaseOrderTestData.SupplierId, item.VariantId, code, own.VariantId, PurchaseOrderTestData.Now));
+        return (own.VariantId, item);
+    }
+
+    private void OtherSupplierSells(Guid ownVariantId, int links = 1)
+    {
+        var supplierId = Guid.CreateVersion7();
+        _suppliers.Add(supplierId, "Otro " + supplierId.ToString("N")[..6]);
+        for (var index = 0; index < links; index++)
+        {
+            _links.Seed(SupplierProduct.ForExternal(
+                TenantId, supplierId, ownVariantId, "X-" + index, SupplierCost.From(5000m, "COP"), PurchaseOrderTestData.Now));
+        }
+    }
+
+    [Fact]
+    public async Task ALinkedItemCountsItsOtherSuppliers()
+    {
+        _suppliers.Add(PurchaseOrderTestData.SupplierId, "Mayorista Central", linkedTenantId: Wholesaler);
+        var (ownVariantId, item) = LinkedItem("ACE-1");
+        OtherSupplierSells(ownVariantId);
+        // Un proveedor con dos vínculos a la misma variante cuenta una sola vez.
+        OtherSupplierSells(ownVariantId, links: 2);
+
+        var page = await Handler().HandleAsync(
+            new ListSupplierCatalogQuery(TenantId, PurchaseOrderTestData.SupplierId, null, 1, 50), Ct);
+
+        var row = Assert.Single(page.Items);
+        Assert.Equal(item.VariantId, row.VariantId);
+        Assert.Equal(2, row.OtherSupplierCount);
+    }
+
+    [Fact]
+    public async Task AnUnlinkedPendingOrOrphanItemCountsZero()
+    {
+        _suppliers.Add(PurchaseOrderTestData.SupplierId, "Mayorista Central", linkedTenantId: Wholesaler);
+        var unlinked = _wholesale.Add("SIN-1", 14000m, 15m, 11900m, 19m);
+        var pending = _wholesale.Add("PEN-1", 14000m, 15m, 11900m, 19m);
+        var orphan = _wholesale.Add("ORF-1", 14000m, 15m, 11900m, 19m);
+        _links.Seed(SupplierProduct.ForNewProduct(
+            TenantId, PurchaseOrderTestData.SupplierId, pending.VariantId, "PEN-1", "Nuevo", "NEW-1", PurchaseOrderTestData.Now));
+        // Huérfano: el vínculo apunta a una variante propia que ya no existe en el catálogo.
+        _links.Seed(SupplierProduct.LinkedTo(
+            TenantId, PurchaseOrderTestData.SupplierId, orphan.VariantId, "ORF-1", Guid.CreateVersion7(), PurchaseOrderTestData.Now));
+
+        var page = await Handler().HandleAsync(
+            new ListSupplierCatalogQuery(TenantId, PurchaseOrderTestData.SupplierId, null, 1, 50), Ct);
+
+        Assert.Equal(3, page.Items.Count);
+        Assert.All(page.Items, row => Assert.Equal(0, row.OtherSupplierCount));
+        Assert.Contains(page.Items, row => row.VariantId == unlinked.VariantId);
+        Assert.Empty(_links.ListByVariantsRequests);
+    }
+
+    [Fact]
+    public async Task TheCountIsReadOnceForTheWholePage()
+    {
+        _suppliers.Add(PurchaseOrderTestData.SupplierId, "Mayorista Central", linkedTenantId: Wholesaler);
+        var first = LinkedItem("AAA-1");
+        var second = LinkedItem("BBB-1");
+        var third = LinkedItem("CCC-1");
+        OtherSupplierSells(first.OwnVariantId);
+        OtherSupplierSells(third.OwnVariantId, links: 1);
+        OtherSupplierSells(third.OwnVariantId, links: 1);
+
+        var page = await Handler().HandleAsync(
+            new ListSupplierCatalogQuery(TenantId, PurchaseOrderTestData.SupplierId, null, 1, 50), Ct);
+
+        Assert.Equal(
+            new[] { (first.Item.VariantId, 1), (second.Item.VariantId, 0), (third.Item.VariantId, 2) }.OrderBy(pair => pair.Item1),
+            page.Items.Select(row => (row.VariantId, row.OtherSupplierCount)).OrderBy(pair => pair.Item1));
+        var request = Assert.Single(_links.ListByVariantsRequests);
+        Assert.Equal(
+            new[] { first.OwnVariantId, second.OwnVariantId, third.OwnVariantId }.Order(),
+            request.Order());
     }
 
     private ListSupplierCatalogCategoriesHandler CategoriesHandler(params string[] permissions) =>

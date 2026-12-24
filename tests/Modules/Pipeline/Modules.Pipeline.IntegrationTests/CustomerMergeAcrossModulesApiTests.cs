@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Customers.Application;
 using Modules.Pipeline.Application;
 using Modules.Pipeline.Domain;
+using Modules.Pipeline.Infrastructure.Persistence;
 using Npgsql;
 using static Modules.Pipeline.IntegrationTests.PipelineApiHarness;
 
@@ -97,12 +98,14 @@ public sealed class CustomerMergeAcrossModulesApiTests
         Guid triage;
         using (var scope = factory.Services.CreateScope())
         {
+            await using var transaction = await scope.ServiceProvider.GetRequiredService<PipelineDbContext>().Database.BeginTransactionAsync(Ct);
             Assert.True(await scope.ServiceProvider.GetRequiredService<QuotationEventApplier>().ApplyOrderCreatedAsync(
                 new OrderFact(tenantId, order, "PED-0042", customerId, advisor, 750m, "COP", "Manual", null), now, Ct));
             var decision = TriageDecision.Dismissed(tenantId, conversation, customerId, Guid.CreateVersion7(), now, DealActor.ForSystem, now);
             scope.ServiceProvider.GetRequiredService<ITriageDecisionRepository>().Add(decision);
             triage = decision.Id;
             await scope.ServiceProvider.GetRequiredService<IPipelineUnitOfWork>().SaveChangesAsync(Ct);
+            await transaction.CommitAsync(Ct);
         }
 
         var footprint = new Footprint(tenantId, quotation, order, Guid.CreateVersion7(), await DealOfAsync(connectionString, tenantId, quotation),
@@ -260,6 +263,26 @@ public sealed class CustomerMergeAcrossModulesApiTests
     private static Task<long> AppointmentVersionAsync(string connectionString, Guid appointmentId) =>
         ScalarAsync<long>(connectionString, "SELECT version FROM scheduling.appointments WHERE id = @id", ("id", appointmentId));
 
+    // Spec 2026-12-19 (proyecto en blanco): el proyecto guarda la foto del nombre del cliente (customer_name), que la fusión no toca.
+    private static Task<int> InsertProjectAsync(string connectionString, Guid projectId, Guid tenantId, Guid customerId) =>
+        ExecuteAsync(connectionString,
+            """
+            INSERT INTO projects.projects (id, tenant_id, name, status, customer_id, customer_name, quotation_id, quotation_number,
+                responsible_member_id, quoted_scope, version, created_at, updated_at)
+            VALUES (@id, @tenant, 'Mantenimiento del portal', 'Active', @customer, 'Foto del proyecto', NULL, NULL,
+                gen_random_uuid(), NULL, 1, now(), now())
+            """,
+            ("id", projectId), ("tenant", tenantId), ("customer", customerId));
+
+    private static Task<Guid> ProjectCustomerAsync(string connectionString, Guid projectId) =>
+        ScalarAsync<Guid>(connectionString, "SELECT customer_id FROM projects.projects WHERE id = @id", ("id", projectId));
+
+    private static Task<long> ProjectVersionAsync(string connectionString, Guid projectId) =>
+        ScalarAsync<long>(connectionString, "SELECT version FROM projects.projects WHERE id = @id", ("id", projectId));
+
+    private static Task<string> ProjectCustomerNameAsync(string connectionString, Guid projectId) =>
+        ScalarAsync<string>(connectionString, "SELECT customer_name FROM projects.projects WHERE id = @id", ("id", projectId));
+
     private static string[] All(Guid customerId) => [.. Tables.Select(table => $"{table}={customerId}")];
 
     // §4: el negocio que abrió el sent del fusionado, su foto y la conversación pasan al que queda, y el tablero lo dibuja a su
@@ -354,6 +377,14 @@ public sealed class CustomerMergeAcrossModulesApiTests
         await InsertAppointmentAsync(connectionString, appointmentOfBystander, tenantId, arranged.Bystander, "Confirmed");
         await InsertAppointmentAsync(connectionString, foreignAppointment, other.TenantId, arranged.Merged, "Confirmed");
 
+        // Proyectos: el del fusionado se mueve sin subir version ni tocar la foto del nombre; el del otro cliente y el del otro tenant se quedan.
+        var projectOfMerged = Guid.CreateVersion7();
+        var projectOfBystander = Guid.CreateVersion7();
+        var foreignProject = Guid.CreateVersion7();
+        await InsertProjectAsync(connectionString, projectOfMerged, tenantId, arranged.Merged);
+        await InsertProjectAsync(connectionString, projectOfBystander, tenantId, arranged.Bystander);
+        await InsertProjectAsync(connectionString, foreignProject, other.TenantId, arranged.Merged);
+
         using var scope = factory.Services.CreateScope();
         var references = scope.ServiceProvider.GetRequiredService<ICustomerMergeReferences>();
 
@@ -381,6 +412,11 @@ public sealed class CustomerMergeAcrossModulesApiTests
         Assert.Equal(1, await AppointmentVersionAsync(connectionString, appointmentOfMerged));
         Assert.Equal(arranged.Bystander, await AppointmentCustomerAsync(connectionString, appointmentOfBystander));
         Assert.Equal(arranged.Merged, await AppointmentCustomerAsync(connectionString, foreignAppointment));
+        Assert.Equal(arranged.Survivor, await ProjectCustomerAsync(connectionString, projectOfMerged));
+        Assert.Equal(1, await ProjectVersionAsync(connectionString, projectOfMerged));
+        Assert.Equal("Foto del proyecto", await ProjectCustomerNameAsync(connectionString, projectOfMerged));
+        Assert.Equal(arranged.Bystander, await ProjectCustomerAsync(connectionString, projectOfBystander));
+        Assert.Equal(arranged.Merged, await ProjectCustomerAsync(connectionString, foreignProject));
         Assert.Equal(new CustomerMergeReferenceCounts(0, 0, 0, 0, 0), await references.CountAsync(tenantId, [arranged.Merged], Ct));
         Assert.Equal(new CustomerMergeReferenceCounts(1, 1, 1, 1, 1), await references.CountAsync(tenantId, [arranged.Survivor], Ct));
     }

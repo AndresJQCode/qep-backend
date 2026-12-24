@@ -44,6 +44,8 @@ public static class PermissionVocabulary
         ["dispatch"] = "Despachar",
         ["perform"] = "Registrar",
         ["resolve"] = "Resolver",
+        // Spec 2026-12-19 (proyectos): trabajar el tablero no es «Registrar» ni «Gestionar»; no es columna de la matriz.
+        ["work"] = "Trabajar",
     };
 
     /// <summary>
@@ -71,11 +73,13 @@ public static class PermissionVocabulary
         ["Ai"] = "Agentes IA",
         ["Contratos de servicio"] = "Contratos de servicio",
         ["Préstamos"] = "Préstamos",
+        ["Proyectos"] = "Proyectos",
         ["Soporte"] = "Soporte",
         ["Compras"] = "Compras",
         ["Mayorista"] = "Mayorista",
         ["Siigo"] = "Siigo",
         ["Coordinadora"] = "Coordinadora",
+        ["Facturación electrónica"] = "Facturación electrónica",
         ["Recursos humanos"] = "Recursos humanos",
         ["Nómina"] = "Nómina",
         ["Agenda"] = "Agenda",

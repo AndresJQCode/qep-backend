@@ -2665,4 +2665,219 @@ public sealed class OrderTests
         Assert.Equal(1m, Assert.Single(order.Items).Quantity);
         Assert.False(order.RequiresShipping);
     }
+
+    // Spec 2026-12-14 (correo opcional en el checkout, D1): sólo el pedido de la tienda se edita sin correo.
+    // Spec 2026-12-14 (documento opcional, D1): el alta de la tienda no lo pide; editar la facturación sí.
+    private static Order NewStoreOrderWithoutDocument() =>
+        Order.CreateFromStore(
+            OrderId.New(), TenantId, "PED-2026-0001", Header(isRetail: true),
+            new QuotationParties(StoreBillingWithoutDocument(), ShippingParty(email: null), BillingVatSurplus: false), Account,
+            [Line()], null, Advisor, Now, DateOnly.FromDateTime(Now.UtcDateTime), "store-checkout:abc");
+
+    private static QuotationPartyDetails StoreBillingWithoutDocument() =>
+        StoreBilling() with { IdentificationNumber = null, IdentificationType = null };
+
+    [Fact]
+    public void EditingTheBillingOfAStoreOrderWithoutDocumentStillAsksForIt()
+    {
+        var order = NewStoreOrderWithoutDocument();
+
+        var error = Assert.Throws<QuotationsDomainException>(() => SetBillingOf(order, StoreBillingWithoutDocument()));
+
+        Assert.Equal("order.billing.identification_required", error.Code);
+    }
+
+    [Fact]
+    public void CompletingTheDocumentOfAStoreOrderIsSaved()
+    {
+        var order = NewStoreOrderWithoutDocument();
+
+        var changed = SetBillingOf(order, StoreBilling() with { IdentificationNumber = "1020304050" });
+
+        Assert.True(changed);
+        Assert.Equal("1020304050", order.Billing!.IdentificationNumber);
+    }
+
+    // Guarda de CA-4: pasa desde antes del cambio.
+    [Fact]
+    public void AManualOrderWithANamedBillingWithoutDocumentIsStillRejected()
+    {
+        var error = Assert.Throws<QuotationsDomainException>(() =>
+            Order.CreateManual(
+                OrderId.New(), TenantId, "PED-2026-0001", Header(),
+                new QuotationParties(StoreBillingWithoutDocument() with { Email = "ana@correo.co" }, null, BillingVatSurplus: false),
+                Account, ShippingDetails.None, [Line()], null, ConvertedBy, [], Now, DateOnly.FromDateTime(Now.UtcDateTime)));
+
+        Assert.Equal("order.billing.identification_required", error.Code);
+    }
+
+    private static QuotationPartyDetails StoreBilling(string? email = null) =>
+        ShippingParty(email: email) with
+        {
+            IdentificationNumber = "123456",
+            IdentificationType = PartyIdentificationType.Cc,
+            PersonType = PartyPersonType.Natural,
+            Country = "CO",
+        };
+
+    private static Order NewStoreOrderWithoutEmail() =>
+        Order.CreateFromStore(
+            OrderId.New(), TenantId, "PED-2026-0001", Header(isRetail: true),
+            new QuotationParties(StoreBilling(), ShippingParty(email: null), BillingVatSurplus: false), Account, [Line()], null,
+            Advisor, Now, DateOnly.FromDateTime(Now.UtcDateTime), "store-checkout:abc");
+
+    private static Order NewManualOrderWithParties() =>
+        Order.CreateManual(
+            OrderId.New(), TenantId, "PED-2026-0001", Header(),
+            new QuotationParties(StoreBilling("ana@correo.co"), ShippingParty(), BillingVatSurplus: false), Account,
+            ShippingDetails.None, [Line()], null, ConvertedBy, [], Now, DateOnly.FromDateTime(Now.UtcDateTime));
+
+    private static bool SetBillingOf(Order order, QuotationPartyDetails billing) =>
+        order.SetBilling(billing, billsToFinalConsumer: false, billingUsesBusinessName: false, false, ConvertedBy, Now);
+
+    [Fact]
+    public void EditingTheBillingOfAStoreOrderWithoutEmailIsSaved()
+    {
+        var order = NewStoreOrderWithoutEmail();
+
+        var changed = SetBillingOf(order, StoreBilling() with { IdentificationNumber = "1020304050" });
+
+        Assert.True(changed);
+        Assert.Equal("1020304050", order.Billing!.IdentificationNumber);
+        Assert.Null(order.Billing.Email);
+    }
+
+    [Fact]
+    public void EditingTheDeliveryOfAStoreOrderWithoutEmailIsSaved()
+    {
+        var order = NewStoreOrderWithoutEmail();
+
+        var changed = order.SetDelivery(
+            false, ShippingParty(email: null) with { Address = "Cra 9 # 9-9" }, ConvertedBy, Now);
+
+        Assert.True(changed);
+        Assert.Null(order.Shipping!.Email);
+    }
+
+    [Fact]
+    public void AStoreOrderStillRequiresTheBillingNameAndPhoneWhenEdited()
+    {
+        var order = NewStoreOrderWithoutEmail();
+
+        var error = Assert.Throws<QuotationsDomainException>(() => SetBillingOf(order, StoreBilling() with { Phone = null }));
+
+        Assert.Equal("order.billing.party_incomplete", error.Code);
+    }
+
+    [Fact]
+    public void AManualOrderWithoutABillingEmailIsStillRejected()
+    {
+        var error = Assert.Throws<QuotationsDomainException>(() =>
+            Order.CreateManual(
+                OrderId.New(), TenantId, "PED-2026-0001", Header(),
+                new QuotationParties(StoreBilling(), null, BillingVatSurplus: false), Account,
+                ShippingDetails.None, [Line()], null, ConvertedBy, [], Now, DateOnly.FromDateTime(Now.UtcDateTime)));
+
+        Assert.Equal("order.billing.party_incomplete", error.Code);
+    }
+
+    [Fact]
+    public void EditingTheBillingOfAManualOrderStillAsksForTheEmail()
+    {
+        var order = NewManualOrderWithParties();
+
+        var error = Assert.Throws<QuotationsDomainException>(() => SetBillingOf(order, StoreBilling()));
+
+        Assert.Equal("order.billing.party_incomplete", error.Code);
+    }
+
+    [Fact]
+    public void EditingTheDeliveryOfAManualOrderStillAsksForTheEmail()
+    {
+        var order = NewManualOrderWithParties();
+
+        var error = Assert.Throws<QuotationsDomainException>(() =>
+            order.SetDelivery(false, ShippingParty(email: null), ConvertedBy, Now));
+
+        Assert.Equal(ExternalOrderErrors.ShippingPartyIncomplete, error.Code);
+    }
+
+    [Fact]
+    public void AStoreOrderWithoutEmailIsMarkedPaidAndInvoiced()
+    {
+        var order = NewStoreOrderWithoutEmail();
+
+        order.MarkPaid(ConvertedBy, requirePaymentProof: false, order.WithoutCosts(), Now);
+        order.Invoice(ConvertedBy, requireFullPayment: true, Now);
+
+        Assert.Equal(OrderPaymentStatus.FullPaymentReceived, order.PaymentStatus);
+        Assert.Equal(Now, order.InvoicedAt);
+    }
+
+    // ---- Eliminar un pedido sin consecuencias (tarjeta 606, spec 2026-12-22 §2.3) ----
+
+    private static Order UntouchedQuotationOrder() =>
+        Order.FromQuotation(
+            OrderId.New(), TenantId, "PED-2026-0001", ConvertedQuotation(), null, ConvertedBy, [], Now,
+            orderDate: DateOnly.FromDateTime(Now.UtcDateTime));
+
+    [Fact]
+    public void AnUntouchedOrderCanBeDeleted()
+    {
+        var later = Now.AddHours(2);
+        foreach (var order in new[] { NewOrder(proofs: []), UntouchedQuotationOrder() })
+        {
+            var version = order.Version;
+            Assert.True(order.CanBeDeleted);
+
+            order.Delete(later);
+
+            Assert.Equal(later, order.DeletedAt);
+            Assert.Equal(later, order.UpdatedAt);
+            Assert.Equal(version + 1, order.Version);
+            Assert.Equal(OrderStatus.Open, order.Status);
+        }
+    }
+
+    [Fact]
+    public void AnOrderWithConsequencesCannotBeDeleted()
+    {
+        var paid = NewOrder(proofs: []);
+        paid.MarkPaid(ConvertedBy, requirePaymentProof: false, paid.WithoutCosts(), Now);
+        var withProof = NewOrder(proofs: [new OrderPaymentProofInput(Guid.CreateVersion7(), 1_000m)]);
+        var prepared = NewOrder(proofs: []);
+        prepared.Prepare(ConvertedBy, Now);
+        var invoiced = NewOrder(proofs: []);
+        invoiced.Invoice(ConvertedBy, requireFullPayment: false, Now);
+        var archived = NewOrder(proofs: []);
+        archived.Archive(ConvertedBy, Now);
+        var cancelled = NewOrder(proofs: []);
+        cancelled.Cancel(ConvertedBy, "El cliente desistió", Now);
+        var deleted = NewOrder(proofs: []);
+        deleted.Delete(Now);
+
+        foreach (var order in new[] { paid, withProof, prepared, invoiced, archived, cancelled, deleted })
+        {
+            var before = (order.DeletedAt, order.UpdatedAt, order.Version, order.Status);
+
+            Assert.False(order.CanBeDeleted);
+            Assert.Throws<InvalidOperationException>(() => order.Delete(Now.AddDays(1)));
+            Assert.Equal(before, (order.DeletedAt, order.UpdatedAt, order.Version, order.Status));
+        }
+    }
+
+    // DP-1: la tienda, el distribuidor y Shopify ya ven el pedido desde su lado; ésos se anulan.
+    [Fact]
+    public void OnlyQuotationAndManualOrdersCanBeDeleted()
+    {
+        var store = Order.CreateFromStore(
+            OrderId.New(), TenantId, "PED-2026-0003", Header(isRetail: true), StoreParties(), Account, [Line()], null,
+            Advisor, Now, DateOnly.FromDateTime(Now.UtcDateTime), "store-checkout:abc");
+        var wholesale = WholesaleOrderFixtures.Wholesale(WholesaleOrderFixtures.Line(Guid.CreateVersion7(), 4m, 10_000m));
+
+        Assert.False(NewShopifyOrder().CanBeDeleted);
+        Assert.False(store.CanBeDeleted);
+        Assert.False(wholesale.CanBeDeleted);
+        Assert.Throws<InvalidOperationException>(() => store.Delete(Now));
+    }
 }

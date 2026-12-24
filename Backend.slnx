@@ -175,6 +175,16 @@
     <Project Path="tests/Modules/Loans/Modules.Loans.UnitTests/Modules.Loans.UnitTests.csproj" />
     <Project Path="tests/Modules/Loans/Modules.Loans.IntegrationTests/Modules.Loans.IntegrationTests.csproj" />
   </Folder>
+  <Folder Name="/src/Modules/Projects/">
+    <Project Path="src/Modules/Projects/Modules.Projects.Api/Modules.Projects.Api.csproj" />
+    <Project Path="src/Modules/Projects/Modules.Projects.Application/Modules.Projects.Application.csproj" />
+    <Project Path="src/Modules/Projects/Modules.Projects.Domain/Modules.Projects.Domain.csproj" />
+    <Project Path="src/Modules/Projects/Modules.Projects.Infrastructure/Modules.Projects.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/Modules/Projects/">
+    <Project Path="tests/Modules/Projects/Modules.Projects.UnitTests/Modules.Projects.UnitTests.csproj" />
+    <Project Path="tests/Modules/Projects/Modules.Projects.IntegrationTests/Modules.Projects.IntegrationTests.csproj" />
+  </Folder>
   <Folder Name="/src/Modules/Hr/">
     <Project Path="src/Modules/Hr/Modules.Hr.Api/Modules.Hr.Api.csproj" />
     <Project Path="src/Modules/Hr/Modules.Hr.Application/Modules.Hr.Application.csproj" />
@@ -244,6 +254,16 @@
   <Folder Name="/tests/Modules/Coordinadora/">
     <Project Path="tests/Modules/Coordinadora/Modules.Coordinadora.UnitTests/Modules.Coordinadora.UnitTests.csproj" />
     <Project Path="tests/Modules/Coordinadora/Modules.Coordinadora.IntegrationTests/Modules.Coordinadora.IntegrationTests.csproj" />
+  </Folder>
+  <Folder Name="/tests/Modules/Invoicing/">
+    <Project Path="tests/Modules/Invoicing/Modules.Invoicing.IntegrationTests/Modules.Invoicing.IntegrationTests.csproj" />
+    <Project Path="tests/Modules/Invoicing/Modules.Invoicing.UnitTests/Modules.Invoicing.UnitTests.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Invoicing/">
+    <Project Path="src/Modules/Invoicing/Modules.Invoicing.Api/Modules.Invoicing.Api.csproj" />
+    <Project Path="src/Modules/Invoicing/Modules.Invoicing.Application/Modules.Invoicing.Application.csproj" />
+    <Project Path="src/Modules/Invoicing/Modules.Invoicing.Domain/Modules.Invoicing.Domain.csproj" />
+    <Project Path="src/Modules/Invoicing/Modules.Invoicing.Infrastructure/Modules.Invoicing.Infrastructure.csproj" />
   </Folder>
   <Folder Name="/src/Modules/Support/">
     <Project Path="src/Modules/Support/Modules.Support.Api/Modules.Support.Api.csproj" />

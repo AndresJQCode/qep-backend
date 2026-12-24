@@ -146,6 +146,17 @@ public interface IProductRepository
         IReadOnlyCollection<VariantId> variantIds,
         CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Los productos que tienen alguna variante con uno de esos códigos (igualdad exacta, como el índice único), cada uno con **todas** sus
+    /// variantes y escalas y **con seguimiento**: la importación de productos desde Excel los analiza en la vista previa (sin guardar) y
+    /// los muta y guarda en la confirmación. Una sola consulta para todo el archivo, sin una por fila. Un código desconocido o de otro
+    /// tenant simplemente no aparece.
+    /// </summary>
+    Task<IReadOnlyList<Product>> FindByVariantCodesForUpdateAsync(
+        Guid tenantId,
+        IReadOnlyCollection<string> codes,
+        CancellationToken cancellationToken);
+
     Task<Product?> FindAsync(
         Guid tenantId,
         ProductId productId,
@@ -323,6 +334,7 @@ public sealed record ProductSummary(
     ProductCategoryId? CategoryId,
     ProductKind Kind,
     SalesUnit SalesUnit,
+    bool TracksInventory,
     Guid? ImageFileId,
     int VariantCount,
     string? Code,

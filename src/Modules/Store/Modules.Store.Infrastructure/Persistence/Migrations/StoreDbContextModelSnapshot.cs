@@ -309,6 +309,29 @@ namespace Modules.Store.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Modules.Store.Domain.OnlineStore", b =>
                 {
+                    b.OwnsOne("Modules.Store.Domain.StoreCheckoutFields", "CheckoutFields", b1 =>
+                        {
+                            b1.Property<Guid>("OnlineStoreTenantId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<bool>("DocumentRequired")
+                                .HasColumnType("boolean")
+                                .HasDefaultValue(true)
+                                .HasColumnName("checkout_document_required");
+
+                            b1.Property<bool>("EmailRequired")
+                                .HasColumnType("boolean")
+                                .HasDefaultValue(true)
+                                .HasColumnName("checkout_email_required");
+
+                            b1.HasKey("OnlineStoreTenantId");
+
+                            b1.ToTable("stores", "store");
+
+                            b1.WithOwner()
+                                .HasForeignKey("OnlineStoreTenantId");
+                        });
+
                     b.OwnsOne("Modules.Store.Domain.StoreContact", "Contact", b1 =>
                         {
                             b1.Property<Guid>("OnlineStoreTenantId")
@@ -545,6 +568,9 @@ namespace Modules.Store.Infrastructure.Persistence.Migrations
                             b1.WithOwner()
                                 .HasForeignKey("tenant_id");
                         });
+
+                    b.Navigation("CheckoutFields")
+                        .IsRequired();
 
                     b.Navigation("Contact")
                         .IsRequired();

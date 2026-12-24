@@ -90,6 +90,8 @@ public static class QuotationChangeSummary
             "WhatsApp rechazó el mensaje.",
         QuotationSendStage.Persistence =>
             "el mensaje salió pero no pudimos registrar el envío. Revisa con el cliente antes de reintentar.",
+        QuotationSendStage.Email =>
+            "el proveedor de correo rechazó el mensaje. La cotización quedó como estaba y puedes reintentar.",
         _ => "falló por un motivo no previsto."
     };
 
@@ -138,6 +140,82 @@ public static class QuotationChangeSummary
         Trim($"Aplicó {type} {city} por facturación propia");
 
     public static string Voided() => "Anulada.";
+
+    /// <summary>
+    /// La cabecera de una cotización de proyecto con plan (spec 2026-12-15 §2): qué campos tocó la edición, sin sus valores (el
+    /// pedido del cliente es largo y el líder y el estimador son ids). <c>null</c> si no cambió ninguno: guardar sin cambios no
+    /// deja fila.
+    /// </summary>
+    public static string? ProjectHeaderChanged(
+        bool name, bool clientRequest, bool lead, bool estimator, bool promisedOn)
+    {
+        var parts = new List<string>();
+        if (name)
+        {
+            parts.Add("el nombre del proyecto");
+        }
+
+        if (clientRequest)
+        {
+            parts.Add("lo que pidió el cliente");
+        }
+
+        if (lead)
+        {
+            parts.Add("el líder");
+        }
+
+        if (estimator)
+        {
+            parts.Add("el estimador");
+        }
+
+        if (promisedOn)
+        {
+            parts.Add("la fecha prometida");
+        }
+
+        return parts.Count == 0 ? null : Trim($"Cambió {string.Join(", ", parts)}.");
+    }
+
+    /// <summary>«Pasar a precio» (spec 2026-12-15 §2): el estimador entregó el alcance al líder.</summary>
+    public static string ProjectScopeSubmitted() => "El alcance pasó a precio.";
+
+    /// <summary>«Lista para enviar» (spec 2026-12-15 de precio): el líder dejó el precio y el plan de pagos completos.</summary>
+    public static string ProjectMarkedReady() => "La cotización quedó lista para enviar.";
+
+    /// <summary>El líder devolvió la cotización al estimador, con la nota que le dejó (si la dejó).</summary>
+    public static string ProjectReturnedToEstimation(string? note) =>
+        string.IsNullOrWhiteSpace(note)
+            ? "Se devolvió a estimación."
+            : Trim($"Se devolvió a estimación: {note.Trim()}");
+
+    /// <summary>El líder registró que el cliente aprobó la cotización de proyecto, y por qué medio. Sin montos: el historial los omite.</summary>
+    public static string ProjectApproved(ProjectApprovalChannel channel)
+    {
+        var means = channel switch
+        {
+            ProjectApprovalChannel.Phone => "teléfono",
+            ProjectApprovalChannel.Meeting => "reunión",
+            ProjectApprovalChannel.WhatsApp => "WhatsApp",
+            ProjectApprovalChannel.Email => "correo",
+            ProjectApprovalChannel.Link => "enlace",
+            _ => "otro medio",
+        };
+        return $"Aprobada por el cliente ({means}).";
+    }
+
+    /// <summary>Se envió la cotización de proyecto al correo del cliente con su enlace de aprobación (spec 2026-12-15 de envío). Sin la
+    /// dirección ni el enlace: el historial no guarda el token ni datos personales.</summary>
+    public static string ProjectSent() => "Enviada al correo del cliente con su enlace de aprobación.";
+
+    /// <summary>Un reenvío: el enlace anterior queda cerrado y el cliente recibe uno nuevo. Mismo criterio que <see cref="ProjectSent"/>.</summary>
+    public static string ProjectResent() => "Reenviada al correo del cliente con un enlace de aprobación nuevo.";
+
+    /// <summary>El correo se rechazó y además el deshacer no se pudo guardar (otro cambió la cotización entretanto, o falló la base):
+    /// no se puede decir que quedó como estaba.</summary>
+    public static string ProjectSendNotRestored() =>
+        "No se pudo enviar la cotización: el proveedor de correo rechazó el mensaje y no pudimos restaurarla. Revisa su estado antes de reintentar.";
 
     public static string Expired() => "Vencida automáticamente al pasar su vigencia.";
 

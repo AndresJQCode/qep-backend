@@ -6,13 +6,17 @@ using Modules.Store.Domain;
 
 namespace Modules.Store.Application;
 
+/// <param name="IdentificationType">Junto con <c>IdentificationNumber</c>, obligatorio u opcional según los ajustes de la tienda (spec
+/// 2026-12-14): van los dos o ninguno.</param>
+/// <param name="IdentificationNumber">El número del documento; misma regla que <c>IdentificationType</c>.</param>
 /// <param name="CityName">Sólo fuera de Colombia; con <c>CO</c> van los ids de DIVIPOLA.</param>
+/// <param name="Email">Obligatorio u opcional según los ajustes de la tienda (spec 2026-12-14); mal escrito es un error siempre.</param>
 public sealed record PublicBillingInput(
     string Name,
-    string IdentificationType,
-    string IdentificationNumber,
+    string? IdentificationType,
+    string? IdentificationNumber,
     string Phone,
-    string Email,
+    string? Email,
     string Address,
     string Country,
     Guid? DepartmentId,
@@ -129,6 +133,14 @@ public sealed class PublicOrderRequestBodyValidator : AbstractValidator<PublicOr
 
         // La contraseña se juzga con el resto del cuerpo, antes de aceptar el pedido: es un error del formulario que se corrige.
         RuleFor(body => body.CreateAccount!).SetValidator(new CreateAccountValidator()).When(body => body.CreateAccount is not null);
+        // La cuenta siempre tiene correo, así que pedirla sin él se rechaza aunque la tienda lo tenga opcional. Con el correo
+        // obligatorio ya lo dice la regla del bloque: aquí no se repite el mensaje en la misma clave.
+        RuleFor(body => body.Billing!.Email)
+            .NotEmpty()
+            .WithMessage("Para crear la cuenta necesitas un correo.")
+            .When((body, context) => body.Billing is not null && body.CreateAccount is not null
+                && context.RootContextData.ContainsKey(PublicOrderRequestValidation.EmailOptionalKey))
+            .OverridePropertyName("Billing.Email");
         // D6: con sesión no hay cuenta que crear.
         RuleFor(body => body.CreateAccount)
             .Null()
@@ -151,16 +163,23 @@ public sealed class PublicOrderRequestBodyValidator : AbstractValidator<PublicOr
         public BillingValidator()
         {
             RuleFor(b => b.Name).NotEmpty().MaximumLength(StoreRequestBilling.NameMaxLength);
+            // Sin contexto el documento es obligatorio; con la tienda en opcional, sólo cuando viene una de las dos mitades.
             RuleFor(b => b.IdentificationType)
                 .NotEmpty()
-                .Must(type => type is null || DocumentTypesByCountry.IsKnown(type))
-                .WithMessage("El tipo de documento no es válido.");
+                .When((b, context) => PublicOrderRequestValidation.DocumentDemanded(b.IdentificationType, b.IdentificationNumber, context));
+            RuleFor(b => b.IdentificationType)
+                .Must(DocumentTypesByCountry.IsKnown)
+                .WithMessage("El tipo de documento no es válido.")
+                .When(b => !string.IsNullOrWhiteSpace(b.IdentificationType));
             // Cadena aparte para no callar la regla del código conocido; sólo corre con país de forma válida.
             RuleFor(b => b.IdentificationType)
                 .Must((b, type) => DocumentTypesByCountry.IsAllowed(type, b.Country!))
                 .WithMessage("El tipo de documento no es válido para el país.")
                 .When(b => DocumentTypesByCountry.IsKnown(b.IdentificationType) && !string.IsNullOrWhiteSpace(b.Country) && CountryShape(b.Country));
-            RuleFor(b => b.IdentificationNumber).NotEmpty().MaximumLength(StoreRequestBilling.IdentificationNumberMaxLength);
+            RuleFor(b => b.IdentificationNumber)
+                .NotEmpty()
+                .When((b, context) => PublicOrderRequestValidation.DocumentDemanded(b.IdentificationType, b.IdentificationNumber, context));
+            RuleFor(b => b.IdentificationNumber).MaximumLength(StoreRequestBilling.IdentificationNumberMaxLength);
             // NIT, CC y CE solo llevan dígitos. Corre con un tipo conocido y un número no vacío (que falte lo dice la regla de
             // arriba); marca IdentificationNumber para que el 422 lleve el mapa errors con la clave del input.
             RuleFor(b => b.IdentificationNumber)
@@ -168,7 +187,15 @@ public sealed class PublicOrderRequestBodyValidator : AbstractValidator<PublicOr
                 .WithMessage(DocumentNumberFormat.NumericTypesMessage)
                 .When(b => DocumentTypesByCountry.IsKnown(b.IdentificationType) && !string.IsNullOrWhiteSpace(b.IdentificationNumber));
             RuleFor(b => b.Phone).NotEmpty().MaximumLength(PhoneMaxLength);
-            RuleFor(b => b.Email).NotEmpty().MaximumLength(StoreRequestBilling.EmailMaxLength).EmailAddress();
+            // Sin contexto el correo es obligatorio: así valida la paridad con el perfil de «Mi cuenta» y toda tienda sin el ajuste.
+            RuleFor(b => b.Email)
+                .NotEmpty()
+                .When((_, context) => !context.RootContextData.ContainsKey(PublicOrderRequestValidation.EmailOptionalKey));
+            // Cadena aparte: la forma se juzga siempre que venga algo, sea obligatorio u opcional.
+            RuleFor(b => b.Email)
+                .MaximumLength(StoreRequestBilling.EmailMaxLength)
+                .EmailAddress()
+                .When(b => !string.IsNullOrWhiteSpace(b.Email));
             RuleFor(b => b.Address).NotEmpty().MaximumLength(AddressMaxLength);
             RuleFor(b => b.Country).NotEmpty().Must(CountryShape).WithMessage("El país debe ser un código de 2 letras.");
             RuleFor(b => b.CityName).MaximumLength(StorePlace.NameMaxLength);
@@ -214,6 +241,44 @@ public sealed class PublicOrderRequestBodyValidator : AbstractValidator<PublicOr
     }
 }
 
+/// <summary>Valida el cuerpo del checkout con los campos que la tienda tiene opcionales, que el validador no conoce.</summary>
+public static class PublicOrderRequestValidation
+{
+    /// <summary>La clave de <c>RootContextData</c> que vuelve opcional el correo.</summary>
+    public const string EmailOptionalKey = "CheckoutEmailOptional";
+
+    /// <summary>La clave de <c>RootContextData</c> que vuelve opcional el documento (el tipo y el número juntos).</summary>
+    public const string DocumentOptionalKey = "CheckoutDocumentOptional";
+
+    // Sin contexto, o con una de las dos mitades presente, el par se exige: así el error sale en la mitad que falta.
+    internal static bool DocumentDemanded(string? type, string? number, IValidationContext context) =>
+        !context.RootContextData.ContainsKey(DocumentOptionalKey)
+        || !string.IsNullOrWhiteSpace(type)
+        || !string.IsNullOrWhiteSpace(number);
+
+    public static async Task ValidateAsync(
+        IValidator<PublicOrderRequestBody> validator,
+        PublicOrderRequestBody body,
+        StoreCheckoutFields fields,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(validator);
+        ArgumentNullException.ThrowIfNull(fields);
+        var context = ValidationContext<PublicOrderRequestBody>.CreateWithOptions(body, options => options.ThrowOnFailures());
+        if (!fields.EmailRequired)
+        {
+            context.RootContextData[EmailOptionalKey] = true;
+        }
+
+        if (!fields.DocumentRequired)
+        {
+            context.RootContextData[DocumentOptionalKey] = true;
+        }
+
+        await validator.ValidateAsync(context, cancellationToken);
+    }
+}
+
 /// <summary>
 /// El checkout de la tienda crea el pedido real (spec 2026-11-09 §4.3). Todo lo que puede rechazar va antes de la primera escritura: lo
 /// barato y local primero, Cloudflare sólo con el formulario válido. No hay una transacción que cubra Store, Customers y Quotations: un
@@ -253,7 +318,7 @@ public sealed partial class SubmitOrderRequestHandler(
         var body = command.Body;
 
         var (store, tenant) = await resolver.ResolveAsync(command.Host, cancellationToken);
-        await validator.ValidateAndThrowAsync(body, cancellationToken);
+        await PublicOrderRequestValidation.ValidateAsync(validator, body, store.CheckoutFields, cancellationToken);
         var currency = StorefrontResolver.RequireCurrency(store, body.Currency);
         if (!body.AcceptsDataPolicy)
         {
@@ -367,7 +432,22 @@ public sealed partial class SubmitOrderRequestHandler(
             pickupPoint is null
                 ? null
                 : new StoreOrderPickupPoint(pickupPoint.Name, pickupPoint.Address, pickupPoint.CityName, pickupPoint.Schedule));
-        var order = await orders.CreateAsync(draft, cancellationToken);
+        StoreOrderCreated order;
+        try
+        {
+            order = await orders.CreateAsync(draft, cancellationToken);
+        }
+        catch (StoreDomainException exception) when (exception.CustomerUnavailable)
+        {
+            // Una fusión ganó entre resolver al cliente y guardar el pedido. Se resuelve otra vez y se intenta una sola vez más: un
+            // segundo rechazo sale como cualquier otro.
+            LogCustomerUnavailableRetry(logger, customer.Id, store.TenantId);
+            var current = await ResolveCustomerAsync(store.TenantId, billing, cancellationToken);
+            await EnsureAddressesAsync(store.TenantId, current, billing, shipping, cancellationToken);
+            order = await orders.CreateAsync(
+                draft with { ClientId = current.Id, BillingVatSurplus = current.VatSurplus }, cancellationToken);
+        }
+
         if (order.AlreadyExisted)
         {
             // Otro envío con el mismo id ganó la carrera de la clave: ése ya escribió su consentimiento, su auditoría y su alta.
@@ -423,11 +503,20 @@ public sealed partial class SubmitOrderRequestHandler(
         return await members.FindOwnerMembershipIdAsync(store.TenantId, cancellationToken);
     }
 
-    // §4.5: por documento; el teléfono no decide. Existente se usa (y se completa si está incompleto, sin pisar nada); inexistente se
+    // §4.5: por documento; el teléfono no decide. Sin documento (la tienda lo tiene opcional) va directo a un incompleto. Con él,
+    // existente se usa (y se completa si está incompleto, sin pisar nada); inexistente se
     // crea completo. Si Customers no lo da completo, o el documento es de un cliente inactivo o fusionado (D8), se crea un incompleto
     // sin documento y el pedido sigue: el asesor lo fusiona después.
     private async Task<StoreCustomerRef> ResolveCustomerAsync(Guid tenantId, StoreRequestBilling billing, CancellationToken cancellationToken)
     {
+        // Sin documento (spec 2026-12-14) no hay a quién buscar, ni se busca por correo o teléfono: un incompleto que el asesor fusiona.
+        if (!billing.HasDocument)
+        {
+            LogCustomerCreatedWithoutDocument(logger, tenantId);
+            return await customers.CreateIncompleteAsync(
+                tenantId, billing.Name, billing.Phone, billing.Email, billing.Place.Country, cancellationToken);
+        }
+
         var data = StoreCheckoutParties.BillingData(billing, classificationId: null);
         var found = await customers.FindByDocumentAsync(tenantId, billing.IdentificationType, billing.IdentificationNumber, cancellationToken);
         if (found is not null)
@@ -540,12 +629,12 @@ public sealed partial class SubmitOrderRequestHandler(
     // Pedidos del comprador §4.2(1): con sesión, la cuenta va en el pedido. Se mira siempre, no sólo con updateProfile, y antes de
     // crearlo. Una sesión que no sirve no marca el recibo (eso sigue siendo cosa de updateProfile). Sin una sesión que resuelva, va la
     // cuenta verificada del correo de facturación (spec 2026-11-15 §3.1); la sesión gana siempre, aunque el correo sea de otra cuenta.
-    // Una falla de Buyers sólo se registra: la cuenta nunca hace fallar el pedido.
+    // Sin correo (spec 2026-12-14) no hay cuenta que buscar. Una falla de Buyers sólo se registra: la cuenta nunca hace fallar el pedido.
     private async Task<Guid?> ResolveBuyerAccountAsync(
-        string storeHost, string? sessionToken, string billingEmail, CancellationToken cancellationToken)
+        string storeHost, string? sessionToken, string? billingEmail, CancellationToken cancellationToken)
     {
         return await ResolveSessionAccountAsync(storeHost, sessionToken, cancellationToken)
-            ?? await FindVerifiedAccountAsync(billingEmail, cancellationToken);
+            ?? (string.IsNullOrWhiteSpace(billingEmail) ? null : await FindVerifiedAccountAsync(billingEmail, cancellationToken));
     }
 
     private async Task<Guid?> ResolveSessionAccountAsync(string storeHost, string? sessionToken, CancellationToken cancellationToken)
@@ -611,10 +700,18 @@ public sealed partial class SubmitOrderRequestHandler(
         Message = "Store checkout created an incomplete customer in tenant {TenantId}: the complete profile gave outcome {Outcome}.")]
     private static partial void LogCustomerCreatedIncomplete(ILogger logger, Guid tenantId, StoreCustomerCreationOutcome outcome);
 
+    [LoggerMessage(Level = LogLevel.Information,
+        Message = "Store checkout created an incomplete customer in tenant {TenantId}: the order has no document.")]
+    private static partial void LogCustomerCreatedWithoutDocument(ILogger logger, Guid tenantId);
+
     // Antes del pedido no hay id de pedido: se registra el cliente, que es lo que el asesor revisa.
     [LoggerMessage(Level = LogLevel.Information,
         Message = "Store checkout skipped the address book of incomplete customer {CustomerId} in tenant {TenantId}; the order carries the addresses.")]
     private static partial void LogAddressesSkipped(ILogger logger, Guid customerId, Guid tenantId);
+
+    [LoggerMessage(Level = LogLevel.Information,
+        Message = "Store checkout customer {CustomerId} of tenant {TenantId} became unavailable before the order was saved; resolving again.")]
+    private static partial void LogCustomerUnavailableRetry(ILogger logger, Guid customerId, Guid tenantId);
 
     [LoggerMessage(Level = LogLevel.Information,
         Message = "Store order {OrderId} asked to update the buyer profile with a session that is not valid on its store; it was ignored.")]

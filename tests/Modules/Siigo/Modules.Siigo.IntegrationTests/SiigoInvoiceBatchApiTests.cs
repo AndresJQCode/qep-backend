@@ -3,9 +3,10 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Modules.Invoicing.Application;
 using Modules.Siigo.Application;
 using Modules.Siigo.Application.Invoicing;
-using Modules.Siigo.Infrastructure.Batches;
+using Modules.Invoicing.Infrastructure.Batches;
 using Npgsql;
 using static Modules.Siigo.IntegrationTests.SiigoApiHarness;
 using static Modules.Siigo.IntegrationTests.SiigoInvoicingHarness;
@@ -26,7 +27,7 @@ public sealed class SiigoInvoiceBatchApiTests
     private static async Task<JsonElement> GetBatchAsync(InvoicingWorld world, Guid batchId) =>
         await ReadAsync(await world.Client.GetAsync($"{BatchesRoute(world)}/{batchId}", Ct));
 
-    private static SiigoInvoiceBatchWorker Worker(InvoicingWorld world) =>
+    private static InvoiceBatchWorker Worker(InvoicingWorld world) =>
         BatchWorkerOf(world.Factory);
 
     private static Task<TimeSpan?> DrainAsync(InvoicingWorld world) => Worker(world).DrainAsync(Ct);
@@ -62,10 +63,10 @@ public sealed class SiigoInvoiceBatchApiTests
     private static Task AbandonTheItemAsync(InvoicingWorld world) =>
         ExecuteAsync(
             world.ConnectionString,
-            "UPDATE siigo.invoice_batch_items SET status = 'Sending', attempts = 1, lease_until = now() - interval '1 minute'");
+            "UPDATE invoicing.invoice_batch_items SET status = 'Sending', attempts = 1, lease_until = now() - interval '1 minute'");
 
     private static Task<Guid> StoredInvoiceIdAsync(InvoicingWorld world) =>
-        ScalarAsync<Guid>(world.ConnectionString, "SELECT id FROM siigo.invoices");
+        ScalarAsync<Guid>(world.ConnectionString, "SELECT id FROM invoicing.invoices");
 
     private sealed record StoredItem(
         string Status,
@@ -85,8 +86,8 @@ public sealed class SiigoInvoiceBatchApiTests
             """
             SELECT i.status, i.error_code, i.invoice_id, i.invoice_number, i.order_mark_failed, i.lease_until IS NULL,
                    b.finished_at IS NOT NULL
-            FROM siigo.invoice_batch_items i
-            JOIN siigo.invoice_batches b ON b.id = i.batch_id
+            FROM invoicing.invoice_batch_items i
+            JOIN invoicing.invoice_batches b ON b.id = i.batch_id
             """,
             connection);
         await using var reader = await command.ExecuteReaderAsync(Ct);
@@ -130,7 +131,7 @@ public sealed class SiigoInvoiceBatchApiTests
     }
 
     private static Task<long> BatchCountAsync(InvoicingWorld world) =>
-        ScalarAsync<long>(world.ConnectionString, "SELECT count(*) FROM siigo.invoice_batches");
+        ScalarAsync<long>(world.ConnectionString, "SELECT count(*) FROM invoicing.invoice_batches");
 
     // Spec 2026-11-24 §1: las formas de pago elegidas viajan en el ítem y llegan al caso de uso de siempre; un comprobante que no es del
     // pedido lo salta sin llamar a Siigo (sin `payments` el mismo pedido se factura: ABatchIsAccepted…).
@@ -227,9 +228,9 @@ public sealed class SiigoInvoiceBatchApiTests
         await using var transaction = await connection.BeginTransactionAsync(Ct);
         await using (var insert = new NpgsqlCommand(
             """
-            INSERT INTO siigo.invoice_batches (id, tenant_id, requested_by, created_at)
+            INSERT INTO invoicing.invoice_batches (id, tenant_id, requested_by, created_at)
             VALUES (@batch, @tenant, gen_random_uuid(), now());
-            INSERT INTO siigo.invoice_batch_items
+            INSERT INTO invoicing.invoice_batch_items
                 (id, batch_id, tenant_id, order_id, position, status, missing_codes, attempts, available_at, updated_at)
             VALUES (gen_random_uuid(), @batch, @tenant, @order, 0, 'Pending', '', 0, now() + interval '1 hour', now());
             """,
@@ -285,7 +286,7 @@ public sealed class SiigoInvoiceBatchApiTests
                 world.ConnectionString,
                 """
                 SELECT string_agg(changed_fields ->> 'withPayments', ',' ORDER BY occurred_at)
-                FROM audit.entries WHERE action = 'siigo.invoice_batch.requested'
+                FROM audit.entries WHERE action = 'invoicing.invoice_batch.requested'
                 """));
     }
 
@@ -466,7 +467,7 @@ public sealed class SiigoInvoiceBatchApiTests
 
         var item = await StoredItemAsync(world);
         Assert.Equal(
-            ("ToConfirm", "siigo.invoice.unavailable", await StoredInvoiceIdAsync(world)),
+            ("ToConfirm", "invoicing.invoice.unavailable", await StoredInvoiceIdAsync(world)),
             (item.Status, item.ErrorCode, item.InvoiceId));
         Assert.True(item.BatchFinished);
         Assert.Single(InvoiceCalls(world.Siigo));
@@ -485,7 +486,7 @@ public sealed class SiigoInvoiceBatchApiTests
         await DrainAsync(world);
 
         var item = await StoredItemAsync(world);
-        Assert.Equal(("Failed", "siigo.invoice.interrupted", (Guid?)null), (item.Status, item.ErrorCode, item.InvoiceId));
+        Assert.Equal(("Failed", "invoicing.invoice.interrupted", (Guid?)null), (item.Status, item.ErrorCode, item.InvoiceId));
         Assert.True(item.BatchFinished);
         Assert.Empty(InvoiceCalls(world.Siigo));
     }
@@ -498,7 +499,7 @@ public sealed class SiigoInvoiceBatchApiTests
         var database = lease.Database;
         using var world = await ArrangeAsync(database);
         world.Siigo.OnRequest("/v1/invoices", _ => FakeSiigoApi.Respond(HttpStatusCode.ServiceUnavailable, "{}"));
-        Assert.IsType<SiigoBatchItemOutcome.ToConfirm>(await IssueWithoutBatchAsync(world));
+        Assert.IsType<InvoiceBatchItemOutcome.ToConfirm>(await IssueWithoutBatchAsync(world));
         var batchId = await CreateBatchAsync(world, world.OrderId);
         await AbandonTheItemAsync(world);
 
@@ -506,7 +507,7 @@ public sealed class SiigoInvoiceBatchApiTests
 
         var item = await StoredItemAsync(world);
         Assert.Equal(
-            ("ToConfirm", "siigo.invoice.unavailable", await StoredInvoiceIdAsync(world)),
+            ("ToConfirm", "invoicing.invoice.unavailable", await StoredInvoiceIdAsync(world)),
             (item.Status, item.ErrorCode, item.InvoiceId));
         Assert.Equal(item.InvoiceId, Item(await GetBatchAsync(world, batchId), 0).GetProperty("invoiceId").GetGuid());
         Assert.Single(InvoiceCalls(world.Siigo));
@@ -518,7 +519,7 @@ public sealed class SiigoInvoiceBatchApiTests
         await using var lease = await RentAsync();
         var database = lease.Database;
         using var world = await ArrangeAsync(database);
-        Assert.IsType<SiigoBatchItemOutcome.Invoiced>(await IssueWithoutBatchAsync(world));
+        Assert.IsType<InvoiceBatchItemOutcome.Invoiced>(await IssueWithoutBatchAsync(world));
         var batchId = await CreateBatchAsync(world, world.OrderId);
         await AbandonTheItemAsync(world);
 
@@ -544,7 +545,7 @@ public sealed class SiigoInvoiceBatchApiTests
         await using var lease = await RentAsync();
         var database = lease.Database;
         using var world = await ArrangeAsync(database);
-        Assert.IsType<SiigoBatchItemOutcome.Invoiced>(await IssueWithoutBatchAsync(world));
+        Assert.IsType<InvoiceBatchItemOutcome.Invoiced>(await IssueWithoutBatchAsync(world));
         var batchId = await CreateBatchAsync(world, world.OrderId);
         await ExecuteAsync(
             world.ConnectionString,
@@ -573,7 +574,7 @@ public sealed class SiigoInvoiceBatchApiTests
         // Host propio, fuera del pool: la prueba renombra una columna de quotations.orders (DDL), y la limpieza del pool no lo deshace.
         await using var database = await StartDatabaseAsync();
         using var world = await ArrangeAsync(database);
-        Assert.IsType<SiigoBatchItemOutcome.Invoiced>(await IssueWithoutBatchAsync(world));
+        Assert.IsType<InvoiceBatchItemOutcome.Invoiced>(await IssueWithoutBatchAsync(world));
         await CreateBatchAsync(world, world.OrderId);
         await AbandonTheItemAsync(world);
         // La lectura del pedido falla en la base: sin confirmación, el ítem avisa y se cierra igual.
@@ -616,7 +617,7 @@ public sealed class SiigoInvoiceBatchApiTests
 
         var item = await StoredItemAsync(world);
         Assert.Equal(
-            ("Failed", "siigo.invoice.freight_pending", (Guid?)null), (item.Status, item.ErrorCode, item.InvoiceId));
+            ("Failed", "invoicing.invoice.freight_pending", (Guid?)null), (item.Status, item.ErrorCode, item.InvoiceId));
         Assert.True(item.LeaseReleased);
         Assert.True(item.BatchFinished);
         Assert.Equal(2, InvoiceCalls(world.Siigo).Count);
@@ -707,13 +708,13 @@ public sealed class SiigoInvoiceBatchApiTests
 
         var item = await StoredItemAsync(world);
         Assert.Equal(
-            ("ToConfirm", "siigo.invoice.interrupted", await StoredInvoiceIdAsync(world)),
+            ("ToConfirm", "invoicing.invoice.interrupted", await StoredInvoiceIdAsync(world)),
             (item.Status, item.ErrorCode, item.InvoiceId));
         Assert.True(item.LeaseReleased);
         Assert.True(item.BatchFinished);
         // Mientras dure el reclamo del envío cortado, la fila se considera en camino; vencido, queda por confirmar.
         Assert.Equal("Sending", Item(await GetBatchAsync(world, batchId), 0).GetProperty("status").GetString());
-        await ExecuteAsync(world.ConnectionString, "UPDATE siigo.invoices SET sending_since = now() - interval '9 minutes'");
+        await ExecuteAsync(world.ConnectionString, "UPDATE invoicing.invoices SET sending_since = now() - interval '9 minutes'");
         var expired = Item(await GetBatchAsync(world, batchId), 0);
         Assert.Equal(
             ("ToConfirm", "siigo.invoice.interrupted"),
@@ -745,7 +746,7 @@ public sealed class SiigoInvoiceBatchApiTests
         });
         await CreateBatchAsync(world, world.OrderId);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Worker(world).DrainAsync(shutdown.Token));
-        await ExecuteAsync(world.ConnectionString, "UPDATE siigo.invoices SET sending_since = now() - interval '9 minutes'");
+        await ExecuteAsync(world.ConnectionString, "UPDATE invoicing.invoices SET sending_since = now() - interval '9 minutes'");
 
         // Una persona lo reintenta desde la pantalla: otra tanda del pedido.
         await IssueRowsThroughBatchAsync(world);
@@ -755,16 +756,16 @@ public sealed class SiigoInvoiceBatchApiTests
             await ScalarAsync<long>(
                 world.ConnectionString,
                 """
-                SELECT count(*) FROM siigo.invoices
+                SELECT count(*) FROM invoicing.invoices
                 WHERE kind = 'Freight' AND status = 'Pending' AND unanswered_at IS NULL AND sending_since IS NULL
                 """));
 
-        await ExecuteAsync(world.ConnectionString, "UPDATE siigo.invoices SET last_unanswered_at = now() - interval '11 minutes'");
+        await ExecuteAsync(world.ConnectionString, "UPDATE invoicing.invoices SET last_unanswered_at = now() - interval '11 minutes'");
         await ReadAsync(await world.Client.PostAsJsonAsync(world.BaseRoute + "/resolve", new { kind = "Order", outcome = "missing" }, Ct));
 
         Assert.Equal(
             0,
-            await ScalarAsync<long>(world.ConnectionString, "SELECT count(*) FROM siigo.invoices WHERE status NOT IN ('Rejected', 'Failed')"));
+            await ScalarAsync<long>(world.ConnectionString, "SELECT count(*) FROM invoicing.invoices WHERE status NOT IN ('Rejected', 'Failed')"));
         Assert.Equal(2, InvoiceCalls(world.Siigo).Count);
     }
 
@@ -863,7 +864,7 @@ public sealed class SiigoInvoiceBatchApiTests
         using var world = await ArrangeAsync(database);
         var batchId = await CreateBatchAsync(world, world.OrderId);
         await DrainAsync(world);
-        await ExecuteAsync(world.ConnectionString, "UPDATE siigo.invoice_batches SET finished_at = NULL");
+        await ExecuteAsync(world.ConnectionString, "UPDATE invoicing.invoice_batches SET finished_at = NULL");
 
         var detail = await GetBatchAsync(world, batchId);
         var summary = (await ReadAsync(await world.Client.GetAsync(BatchesRoute(world), Ct))).GetProperty("items")[0];
@@ -948,7 +949,7 @@ public sealed class SiigoInvoiceBatchApiTests
         Assert.True(pending.GetProperty("canResolve").GetBoolean());
         Assert.Equal(JsonValueKind.String, pending.GetProperty("missingAvailableAt").ValueKind);
 
-        await ExecuteAsync(world.ConnectionString, "UPDATE siigo.invoices SET last_unanswered_at = now() - interval '11 minutes'");
+        await ExecuteAsync(world.ConnectionString, "UPDATE invoicing.invoices SET last_unanswered_at = now() - interval '11 minutes'");
         await ReadAsync(await world.Client.PostAsJsonAsync(world.BaseRoute + "/resolve", new { outcome = "missing" }, Ct));
 
         foreach (var batchId in new[] { first, second })
@@ -989,7 +990,7 @@ public sealed class SiigoInvoiceBatchApiTests
         var second = created.GetProperty("id").GetGuid();
         await ExecuteAsync(
             world.ConnectionString,
-            "UPDATE siigo.invoice_batch_items SET status = @status WHERE status = 'Pending'",
+            "UPDATE invoicing.invoice_batch_items SET status = @status WHERE status = 'Pending'",
             ("status", itemStatus));
 
         var older = Item(await GetBatchAsync(world, first), 0);
@@ -1016,13 +1017,13 @@ public sealed class SiigoInvoiceBatchApiTests
         world.Siigo.OnRequest("/v1/invoices", _ => FakeSiigoApi.Respond(HttpStatusCode.ServiceUnavailable, "{}"));
         await CreateBatchAsync(world, world.OrderId);
         await DrainAsync(world);
-        await ExecuteAsync(world.ConnectionString, "UPDATE siigo.invoices SET last_unanswered_at = now() - interval '11 minutes'");
+        await ExecuteAsync(world.ConnectionString, "UPDATE invoicing.invoices SET last_unanswered_at = now() - interval '11 minutes'");
         await CreateBatchAsync(world, world.OrderId);
 
         var response = await world.Client.PostAsJsonAsync(world.BaseRoute + "/resolve", new { outcome = "missing" }, Ct);
 
         await AssertOrderInProgressAsync(response, world.OrderId);
-        Assert.Equal("Pending", await ScalarAsync<string>(world.ConnectionString, "SELECT status FROM siigo.invoices"));
+        Assert.Equal("Pending", await ScalarAsync<string>(world.ConnectionString, "SELECT status FROM invoicing.invoices"));
         await DrainAsync(world);
         var calls = InvoiceCalls(world.Siigo);
         Assert.Equal(2, calls.Count);
@@ -1041,7 +1042,7 @@ public sealed class SiigoInvoiceBatchApiTests
         var batchId = await CreateBatchAsync(world, world.OrderId, waiting);
         await ExecuteAsync(
             world.ConnectionString,
-            "UPDATE siigo.invoice_batch_items SET available_at = now() + interval '1 hour' WHERE order_id = @order",
+            "UPDATE invoicing.invoice_batch_items SET available_at = now() + interval '1 hour' WHERE order_id = @order",
             ("order", waiting));
         await DrainAsync(world);
 
@@ -1089,7 +1090,7 @@ public sealed class SiigoInvoiceBatchApiTests
         var database = lease.Database;
         using var world = await ArrangeAsync(database);
         var created = await ReadAsync(await PostBatchAsync(world, world.OrderId));
-        await ExecuteAsync(world.ConnectionString, "UPDATE siigo.invoice_batches SET requested_by = gen_random_uuid()");
+        await ExecuteAsync(world.ConnectionString, "UPDATE invoicing.invoice_batches SET requested_by = gen_random_uuid()");
 
         await DrainAsync(world);
 
@@ -1100,9 +1101,9 @@ public sealed class SiigoInvoiceBatchApiTests
 
     // La factura pudo haber quedado creada: que el reenvío no se pueda hacer no la da por fallida.
     [Theory]
-    [InlineData("connection", "siigo.connection_unavailable")]
-    [InlineData("permission", "siigo.invoice_batch.forbidden")]
-    public async Task AResendThatCannotBeMadeLeavesTheAwaitingInvoiceToConfirm(string lost, string code)
+    [InlineData("connection", "invoicing.connection_unavailable", "siigo.connection_unavailable")]
+    [InlineData("permission", "invoicing.batch.forbidden", "siigo.invoice_batch.forbidden")]
+    public async Task AResendThatCannotBeMadeLeavesTheAwaitingInvoiceToConfirm(string lost, string storedCode, string code)
     {
         await using var lease = await RentAsync();
         var database = lease.Database;
@@ -1115,15 +1116,15 @@ public sealed class SiigoInvoiceBatchApiTests
             world.ConnectionString,
             lost == "connection"
                 ? "UPDATE integrations.connections SET status = 'Paused'"
-                : "UPDATE siigo.invoice_batches SET requested_by = gen_random_uuid()");
+                : "UPDATE invoicing.invoice_batches SET requested_by = gen_random_uuid()");
 
         await DrainAsync(world);
 
         Assert.Equal(
-            $"ToConfirm|{code}|{await StoredInvoiceIdAsync(world)}",
+            $"ToConfirm|{storedCode}|{await StoredInvoiceIdAsync(world)}",
             await ScalarAsync<string>(
                 world.ConnectionString,
-                "SELECT concat(status, '|', error_code, '|', invoice_id) FROM siigo.invoice_batch_items WHERE batch_id = @batch",
+                "SELECT concat(status, '|', error_code, '|', invoice_id) FROM invoicing.invoice_batch_items WHERE batch_id = @batch",
                 ("batch", second)));
         // La fila no se tocó: se ve por qué no salió el reenvío, y no el motivo del envío anterior.
         Assert.Equal(code, Item(await GetBatchAsync(world, second), 0).GetProperty("errorCode").GetString());
@@ -1151,7 +1152,7 @@ public sealed class SiigoInvoiceBatchApiTests
         Assert.All(responses, response => Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode));
         using var json = JsonDocument.Parse(await responses[0].Content.ReadAsStringAsync(Ct));
         Assert.True(json.RootElement.GetProperty("errors").TryGetProperty("orderIds", out _));
-        Assert.Equal(0, await ScalarAsync<long>(world.ConnectionString, "SELECT count(*) FROM siigo.invoice_batches"));
+        Assert.Equal(0, await ScalarAsync<long>(world.ConnectionString, "SELECT count(*) FROM invoicing.invoice_batches"));
     }
 
     [Fact]
@@ -1173,7 +1174,7 @@ public sealed class SiigoInvoiceBatchApiTests
 
         Assert.All(withoutPermission, response => Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode));
         Assert.Equal(HttpStatusCode.Forbidden, moduleOff.StatusCode);
-        Assert.Equal(1, await ScalarAsync<long>(world.ConnectionString, "SELECT count(*) FROM siigo.invoice_batches"));
+        Assert.Equal(1, await ScalarAsync<long>(world.ConnectionString, "SELECT count(*) FROM invoicing.invoice_batches"));
     }
 
     [Fact]

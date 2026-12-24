@@ -89,6 +89,18 @@ public sealed class TenantDeletionTests
         Assert.Equal(3, deletion.PurgedRows!["storage"]);
     }
 
+    // Tarjeta 720: las filas de la empresa en el outbox se purgan 15 minutos después de cerrar, no antes.
+    [Fact]
+    public void CompletingSchedulesTheOutboxPurge()
+    {
+        var deletion = NewDeletion();
+        Assert.Null(deletion.OutboxPurgeDueAt);
+
+        deletion.Complete(Later, new Dictionary<string, int>());
+
+        Assert.Equal(Later.AddMinutes(15), deletion.OutboxPurgeDueAt);
+    }
+
     // Spec 2026-12-10 §2.4: la baja ante los proveedores se anota una sola vez, mientras la eliminación corre.
     [Fact]
     public void ANewDeletionHasNotOffboardedYet() => Assert.Null(NewDeletion().ProviderOffboarding);

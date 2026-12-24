@@ -155,6 +155,21 @@ public sealed class SupportTicket
     /// written to the trace.</summary>
     public Guid? ClientRequestId { get; private set; }
 
+    /// <summary>Spec 2026-12-15: de qué cosa de otro módulo nació la tarea (el enlace de vuelta). Sólo una tarea la tiene y nada la cambia
+    /// después: <see cref="CreateInternal"/> es la única fábrica que la recibe.</summary>
+    public SupportTaskOrigin? Origin { get; private set; }
+
+    /// <summary>Spec 2026-12-15, D-17: la última <c>version</c> de un evento de su origen que ya se anotó para esta tarea (movió su estado o no);
+    /// null mientras ninguno la ha tocado. Los eventos de la cotización llegan por el outbox con reintentos y pueden cruzarse: un mensaje de
+    /// versión menor o igual a ésta es viejo y no se aplica (<see cref="TryRecordOriginEventVersion"/>). No es una edición: no sube
+    /// <see cref="Version"/>, no deja traza ni se audita.</summary>
+    public long? OriginEventVersion { get; private set; }
+
+    /// <summary>D-3: la tarea se radicó para seguir los eventos de su origen (la de estimación de una cotización): arranca en versión 0, y
+    /// ninguna otra tarea tiene <see cref="OriginEventVersion"/> antes de que un evento la toque. Es lo que deja reconocer, en un
+    /// reintento, que la clave se pidió como tarea de estimación.</summary>
+    public bool FollowsOriginEvents => OriginEventVersion is not null;
+
     public int LastEventOrdinal { get; private set; }
 
     /// <summary>Los eventos de esta instancia: al crear, el <see cref="SupportTicketEventKind.Created"/>; cargado de la base, sólo
@@ -310,7 +325,10 @@ public sealed class SupportTicket
         DateOnly? dueOn,
         Guid actorMemberId,
         DateTimeOffset now,
-        SupportClockContext clock)
+        SupportClockContext clock,
+        SupportTaskOrigin? origin = null,
+        Guid? clientRequestId = null,
+        bool followsOriginEvents = false)
     {
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(clock);
@@ -319,12 +337,25 @@ public sealed class SupportTicket
             throw new ArgumentException("A task needs the internal ticket type.", nameof(type));
         }
 
+        if (clientRequestId == Guid.Empty)
+        {
+            throw new ArgumentException("The client request id cannot be the empty UUID.", nameof(clientRequestId));
+        }
+
+        if (followsOriginEvents && origin is null)
+        {
+            throw new ArgumentException("A task can only follow the events of its origin if it has one.", nameof(followsOriginEvents));
+        }
+
         EnsureDueOnNotPast(dueOn, clock.LocalDate(now));
         var ticket = Start(
             id, tenantId, number, type, subject, description, priority, SupportTicketIntake.Internal, medium: null,
             SupportReplyChannel.None, conversation: null, customerId: null, requester: null, assigneeMemberId, actorMemberId, now, clock,
             internalTask: true);
         ticket.DueOn = dueOn;
+        ticket.Origin = origin;
+        ticket.ClientRequestId = clientRequestId;
+        ticket.OriginEventVersion = followsOriginEvents ? 0 : null;
         return ticket;
     }
 
@@ -824,6 +855,19 @@ public sealed class SupportTicket
         term is { } days
             ? SupportBusinessDays.Add(clock.Calendar, ReceivedOn, days + ExtensionBusinessDays + PausedBusinessDays)
             : null;
+
+    /// <summary>D-17: anota la versión de un evento de su origen. <c>false</c> si ya se aplicó uno de versión mayor o igual: el mensaje es
+    /// viejo o repetido y quien llama no lo aplica. Anotarla no es una edición del ticket.</summary>
+    public bool TryRecordOriginEventVersion(long version)
+    {
+        if (OriginEventVersion is { } applied && version <= applied)
+        {
+            return false;
+        }
+
+        OriginEventVersion = version;
+        return true;
+    }
 
     private void AddEvent(SupportTicketEventKind kind, Guid? actorMemberId, DateTimeOffset now, object details)
     {

@@ -35,7 +35,7 @@ public sealed partial class QuotationTemplateTests
     // y el tramo que recorren `bloques()` y `runs()`, y el alcance de un proyecto con su fase y su entrada. Un binding
     // nuevo que no figure aca no se verifica -- es un hueco de cobertura, no un falso rojo, y por eso vive a la vista.
     private static readonly string[] Bindings =
-        ["data", "item", "valor", "aviso", "terminos", "proceso", "bloque", "run", "alcance", "fase", "entrada"];
+        ["data", "item", "valor", "aviso", "terminos", "proceso", "bloque", "run", "alcance", "fase", "entrada", "plan", "etapa", "paso", "hito"];
 
     /// <summary>
     /// El contrato entre el DTO y la plantilla, que hoy solo existe como un comentario en
@@ -47,7 +47,8 @@ public sealed partial class QuotationTemplateTests
     [Fact]
     public async Task EveryFieldTheTemplateReadsExistsInThePayload()
     {
-        var (source, data, _) = await CapturedRequestAsync(Complete() with { Scope = SampleScope(showPhasePrices: true) });
+        var (source, data, _) = await CapturedRequestAsync(
+            Complete() with { Scope = SampleScope(showPhasePrices: true), ProjectPlan = SamplePlan(showHours: true) });
 
         // Los comentarios del `.typ` nombran campos a proposito ("la plantilla lee
         // data.quotationNumber"), y un ejemplo en un comentario no es un campo que haga falta.
@@ -699,6 +700,118 @@ public sealed partial class QuotationTemplateTests
         Assert.DoesNotContain("Alcance", empty, StringComparison.Ordinal);
     }
 
+    // Spec 2026-12-15 de precio: el plan de una cotización de proyecto. Sin plan no hay secciones nuevas; con él, el alcance trae fases
+    // con «Opcional», precio y horas según la vista, el plan de pagos, el soporte, los supuestos y las exclusiones.
+    private static QuotationPdfProjectPlan SamplePlan(bool showHours) => new(
+        showHours,
+        [
+            new QuotationPdfPlanPhase(
+                "Descubrimiento", false, 12_000_000m, showHours ? 60m : null,
+                [new QuotationPdfPlanItem("Talleres con el equipo", "Dos jornadas con el área comercial", showHours ? 20m : null)]),
+            new QuotationPdfPlanPhase(
+                "App móvil", true, 9_500_000m, showHours ? 50m : null,
+                [new QuotationPdfPlanItem("Pantallas", null, showHours ? 50m : null)]),
+        ],
+        [new QuotationPdfPlanItem("Reunión de cierre", null, null)],
+        [
+            new QuotationPdfPlanMilestone("Anticipo", "Al aprobar", 27_200_000m, 532_000m, 27_732_000m),
+            new QuotationPdfPlanMilestone("Entrega final", "Al cierre", 40_800_000m, 798_000m, 41_598_000m),
+        ],
+        new QuotationPdfPlanSupport(30, 2_000_000m, 380_000m),
+        "El cliente entrega los textos.",
+        "Sin hosting.");
+
+    [Fact]
+    public async Task TheTemplateCompilesWithAProjectPlan() =>
+        await AssertCompilesAsync(Complete() with { ProjectPlan = SamplePlan(showHours: true) });
+
+    [Fact]
+    public async Task TheTemplateCompilesWithAnEmptyProjectPlan() =>
+        await AssertCompilesAsync(
+            Complete() with
+            {
+                ProjectPlan = new QuotationPdfProjectPlan(
+                    false, [], [], [], new QuotationPdfPlanSupport(0, null, 0m), string.Empty, string.Empty),
+            });
+
+    [Fact]
+    public async Task TheTemplatePrintsTheProjectPlanAndItsPaymentPlan()
+    {
+        var shown = await RenderedTextAsync(Complete() with { ProjectPlan = SamplePlan(showHours: true) });
+        var hidden = await RenderedTextAsync(Complete() with { ProjectPlan = SamplePlan(showHours: false) });
+        var without = await RenderedTextAsync(Complete());
+
+        foreach (var expected in new[]
+        {
+            "Alcance", "Descubrimiento", "(Opcional)", "Talleres con el equipo", "Dos jornadas con el área comercial", "Reunión de cierre",
+            "Plan de pagos", "Al aprobar", "Al cierre", "27.200.000", "532.000", "Soporte", "30 días", "2.000.000",
+            "Supuestos", "El cliente entrega los textos.", "Exclusiones", "Sin hosting.", "12.000.000", "9.500.000",
+        })
+        {
+            Assert.Contains(expected, shown, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("60 h", shown, StringComparison.Ordinal);
+        Assert.DoesNotContain("60 h", hidden, StringComparison.Ordinal);
+        // «Supuestos» y «Exclusiones» ya son títulos de las secciones configurables del documento de prueba: se busca el texto del plan.
+        foreach (var absent in new[] { "Plan de pagos", "(Opcional)", "El cliente entrega los textos.", "Sin hosting." })
+        {
+            Assert.DoesNotContain(absent, without, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task TheTemplateCompilesWithoutLines()
+    {
+        await AssertCompilesAsync(Complete() with { ProjectPlan = SamplePlan(showHours: false), Items = [], ShowItems = false });
+    }
+
+    // Tarjeta 554: con una variante por fase, la tabla de líneas deja deducir el precio de cada fase que la vista oculta.
+    [Fact]
+    public async Task TheTemplateLeavesOutTheLinesWhenTheyAreHidden()
+    {
+        var hidden = await RenderedTextAsync(
+            Complete() with { ProjectPlan = SamplePlan(showHours: false), Items = [], ShowItems = false });
+        var shown = await RenderedTextAsync(Complete() with { ProjectPlan = SamplePlan(showHours: false), ShowItems = true });
+
+        foreach (var absent in new[] { "BRONCEADOR RITUAL DEL SOL", "VALOR PÚBLICO" })
+        {
+            Assert.DoesNotContain(absent, hidden, StringComparison.Ordinal);
+        }
+
+        foreach (var expected in new[] { "Plan de pagos", "TOTAL INVERSIÓN", "1.536.120" })
+        {
+            Assert.Contains(expected, hidden, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("BRONCEADOR RITUAL DEL SOL", shown, StringComparison.Ordinal);
+        Assert.Contains("VALOR PÚBLICO", shown, StringComparison.Ordinal);
+    }
+
+    // Los nombres y los textos del plan los escribe el tenant: se insertan como cadena, nunca como markup (ni `eval`).
+    [Fact]
+    public async Task TheTemplateNeverEvaluatesTheTextOfAProjectPlan()
+    {
+        const string code = "#panic(\"pwned\") $x$ ] #pagebreak() [";
+        var plan = new QuotationPdfProjectPlan(
+            true,
+            [
+                new QuotationPdfPlanPhase(
+                    code, true, 1m, 1m, [new QuotationPdfPlanItem(code, code, 1m)]),
+            ],
+            [new QuotationPdfPlanItem(code, null, null)],
+            [new QuotationPdfPlanMilestone(code, code, 1m, 0m, 1m)],
+            new QuotationPdfPlanSupport(1, 1m, 0m),
+            code,
+            code);
+        var document = Complete() with { ProjectPlan = plan };
+
+        await AssertCompilesAsync(document);
+        var text = await RenderedTextAsync(document);
+
+        Assert.Contains(code, text, StringComparison.Ordinal);
+    }
+
     private static QuotationPdfScope SampleScope(bool showPhasePrices) => new(
         showPhasePrices,
         [
@@ -910,6 +1023,10 @@ public sealed partial class QuotationTemplateTests
         "alcance" => data.GetProperty("scope"),
         "fase" => data.GetProperty("scope").GetProperty("phases")[0],
         "entrada" => data.GetProperty("scope").GetProperty("items")[0],
+        "plan" => data.GetProperty("projectPlan"),
+        "etapa" => data.GetProperty("projectPlan").GetProperty("phases")[0],
+        "paso" => data.GetProperty("projectPlan").GetProperty("phases")[0].GetProperty("items")[0],
+        "hito" => data.GetProperty("projectPlan").GetProperty("milestones")[0],
         _ => data,
     };
 

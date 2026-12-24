@@ -43,4 +43,20 @@ public static class RateLimiterPolicies
     /// <summary>Formulario público de Soporte, abrir y completar la subida de un adjunto: 20 cada 10 minutos por IP del visitante
     /// (plan F33). Cinco adjuntos por radicado, cada uno con dos llamadas, más los reintentos.</summary>
     public const string SupportPublicUpload = "support-public-upload";
+
+    /// <summary>Página pública de las cotizaciones de proyecto, consultar: 30 por minuto por IP del visitante (spec 2026-12-15 de envío).</summary>
+    public const string ProjectPublicLookup = "project-public-lookup";
+
+    /// <summary>Página pública de las cotizaciones de proyecto, aprobar: 10 por minuto por IP del visitante (spec 2026-12-15 de envío).</summary>
+    public const string ProjectPublicApprove = "project-public-approve";
+
+    /// <summary>Página pública de las cotizaciones de proyecto, vista previa del total: 60 por minuto por IP del visitante (tarjeta 529).
+    /// Va aparte de consultar: la página la llama en cada casilla que el cliente marca o desmarca.</summary>
+    public const string ProjectPublicPreview = "project-public-preview";
+
+    /// <summary>Página pública de la prefactura, consultar: 30 por minuto por IP del visitante (tarjeta 662).</summary>
+    public const string ProjectPreInvoicePublicLookup = "project-pre-invoice-public-lookup";
+
+    /// <summary>Página pública de la prefactura, aceptar y pedir cambios, con un solo cupo: 10 por minuto por IP del visitante (tarjeta 662).</summary>
+    public const string ProjectPreInvoicePublicRespond = "project-pre-invoice-public-respond";
 }

@@ -22,6 +22,9 @@ public static class IntegrationsErrorCodes
     /// <summary>Plan 2026-11-12 (correcciones de la revisión), 409: un chatbot o un agente atiende la conexión que se quiere borrar.</summary>
     public const string InUseByBot = "integrations.connection.in_use_by_bot";
 
+    /// <summary>Spec 2026-12-15 (cambiar de proveedor), 409: la conexión tiene facturas electrónicas emitidas o por confirmar.</summary>
+    public const string HasInvoices = "integrations.connection.has_invoices";
+
     /// <summary>Plan 2026-10-21, 403: el proveedor exige habilitación y el operador no la dio (o la quitó) para el
     /// tenant. Se responde después de <c>tenancy.module_not_enabled</c>: con el módulo apagado gana ése.</summary>
     public const string ProviderNotEnabled = "integrations.provider.not_enabled";

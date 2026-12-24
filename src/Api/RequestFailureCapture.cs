@@ -51,8 +51,9 @@ internal static class RequestFailureCapture
         // nunca lleva headers, así que la clave presentada no se guarda en ningún caso.
         && !(StorefrontPaths.IsStorefront(httpContext.Request.Path)
             && statusCode is StatusCodes.Status401Unauthorized or StatusCodes.Status429TooManyRequests)
-        // El formulario público de Soporte (plan fase 3) también: es anónimo, y su 429 es el mismo ruido gratis.
-        && !(SupportPublicPaths.IsSupportPublic(httpContext.Request.Path)
+        // Las páginas públicas por slug (formulario de Soporte, cotización de proyecto) también: son anónimas, y su 429 es el
+        // mismo ruido gratis.
+        && !(PublicPagePaths.IsTenantPublicPage(httpContext.Request.Path)
             && statusCode is StatusCodes.Status429TooManyRequests);
 
     /// <summary>

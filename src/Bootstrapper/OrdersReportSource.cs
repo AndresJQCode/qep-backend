@@ -8,6 +8,7 @@ using Modules.Tenancy.Application;
 using Npgsql;
 using NpgsqlTypes;
 using PosSaleStatus = Modules.Pos.Domain.PosSaleStatus;
+using ProjectChargeStatus = Modules.Projects.Domain.ProjectChargeStatus;
 
 namespace Bootstrapper;
 
@@ -38,6 +39,11 @@ namespace Bootstrapper;
 /// amarran <c>OrdersReportPosApiTests</c> y el resto de las pruebas <c>OrdersReport*</c>, que
 /// corren contra el esquema migrado. Paginar o rankear la unión en memoria está prohibido por la
 /// misma razón por la que existe el resumen.
+///
+/// **Desde el spec 2026-12-22 (tarjeta 666) lee además <c>projects.project_charges</c>**, unida a <c>projects.projects</c> para el responsable
+/// y el cliente: un cobro facturado o pagado es una venta con origen <c>Project</c>, por lista positiva de estados, y es la tercera rama del
+/// mismo <c>UNION ALL</c>. Sus columnas están anotadas en <c>.claude/rules/sql-entre-modulos.md</c>; lo amarra
+/// <c>OrdersReportProjectApiTests</c>.
 /// </summary>
 internal sealed class OrdersReportSource(
     QuotationsDbContext quotations,
@@ -47,10 +53,10 @@ internal sealed class OrdersReportSource(
 {
     /// <summary>
     /// Lo anulado no se lista (spec 2026-12-08): un pedido cancelado o una venta POS anulada no
-    /// están en las filas ni en el total, así la tabla cuenta lo mismo que las cards del resumen. El
+    /// están en las filas ni en el total (un Cobro sólo entra si está facturado o pagado), así la tabla cuenta lo mismo que las cards del resumen. El
     /// conteo y las filas llevan el mismo filtro, para que las páginas cierren contra el total.
     ///
-    /// Orden explícito y total sobre las dos fuentes: sin él, dos páginas consecutivas pueden
+    /// Orden explícito y total sobre las tres fuentes (pedidos, ventas POS y Cobros): sin él, dos páginas consecutivas pueden
     /// repetir u omitir filas, porque PostgreSQL no garantiza ningún orden sin <c>ORDER BY</c>. Lo
     /// más nuevo primero, que es como se lee un reporte de pedidos; después el número, y el id como
     /// último desempate, porque <c>POS-…</c> y el número de pedido no son únicos entre ellos.
@@ -72,7 +78,7 @@ internal sealed class OrdersReportSource(
                    r.status AS "Status", r.payment_status AS "PaymentStatus", r.currency AS "Currency",
                    r.subtotal AS "Subtotal", r.tax_amount AS "TaxAmount", r.freight_subtotal AS "FreightSubtotal",
                    r.freight_tax_amount AS "FreightTaxAmount", r.total AS "Total",
-                   r.snapshot_client_name AS "SnapshotClientName"
+                   r.snapshot_client_name AS "SnapshotClientName", r.project_id AS "ProjectId"
             FROM r
             WHERE NOT r.is_void
             ORDER BY r.occurred_on DESC, r.occurred_at DESC, r.number, r.id
@@ -123,8 +129,8 @@ internal sealed class OrdersReportSource(
     /// Todo se agrega **en la base**: ningun camino de aca trae filas para sumarlas en memoria,
     /// que es justo lo que el resumen existe para evitar.
     ///
-    /// Cada agregado es una consulta sobre la base de <see cref="ReportRowsSql"/> —pedidos y ventas
-    /// POS, la CTE <c>r</c>— con <c>WHERE NOT r.is_void</c>. Son varias consultas y no una porque son agregaciones de
+    /// Cada agregado es una consulta sobre la base de <see cref="ReportRowsSql"/> —pedidos, ventas
+    /// POS y Cobros, la CTE <c>r</c>— con <c>WHERE NOT r.is_void</c>. Son varias consultas y no una porque son agregaciones de
     /// distinta granularidad —los totales por moneda, la serie por mes, el origen, lo que no tiene
     /// cliente y dos rankings—, y cada rama de la base ataca su propio índice.
     /// </summary>
@@ -378,19 +384,32 @@ internal sealed class OrdersReportSource(
             $"""SELECT count(DISTINCT r.{ColumnOf(rankedBy)})::int AS "Value" FROM r WHERE NOT r.is_void""",
             cancellationToken);
 
+    // La única fuente de la equivalencia Cobro -> estado de pago: la leen el CASE de ProjectChargesBranch (por los parámetros
+    // charge_*_payment_status) y el filtro por estado de pago. Un cobro no tiene pago parcial ni por verificar.
+    private static readonly (ProjectChargeStatus Charge, OrderPaymentStatus Payment)[] ChargePaymentStatuses =
+    [
+        (ProjectChargeStatus.Paid, OrderPaymentStatus.FullPaymentReceived),
+        (ProjectChargeStatus.Invoiced, OrderPaymentStatus.PaymentPending),
+    ];
+
+    private static OrderPaymentStatus PaymentOf(ProjectChargeStatus charge) =>
+        ChargePaymentStatuses.First(pair => pair.Charge == charge).Payment;
+
     /// <summary>
-    /// La base del reporte: un <c>UNION ALL</c> de <c>quotations.orders</c> y <c>pos.sales</c> ya
-    /// filtrado por el criterio, con las mismas columnas en las dos ramas (ver
-    /// <see cref="ReportRow"/>). El listado la ordena y la pagina, y cada agregado del resumen la
+    /// La base del reporte: un <c>UNION ALL</c> de <c>quotations.orders</c>, <c>pos.sales</c> y
+    /// <c>projects.project_charges</c> (Cobros facturados o pagados) ya filtrado por el criterio, con
+    /// las mismas columnas en las tres ramas (ver <see cref="ReportRow"/>). El listado la ordena y la pagina, y cada agregado del resumen la
     /// agrupa: todo en la base.
     ///
     /// <para>
     /// **Cada rama lleva todos los filtros en su propio <c>WHERE</c>**, para que sirvan
     /// <c>IX_sales_tenant_created</c> y los índices de pedidos. Una rama que el criterio no puede
-    /// traer se omite entera: <c>source</c> distinto de <c>Pos</c> omite las ventas, <c>Pos</c>
-    /// omite los pedidos, y un estado de pago distinto de <c>FullPaymentReceived</c> omite las ventas
-    /// (una venta POS siempre está pagada). Sin ninguna rama queda un <c>SELECT</c> vacío con las
-    /// mismas columnas.
+    /// traer se omite entera: <c>source</c> distinto de <c>Pos</c> omite las ventas, <c>source</c>
+    /// distinto de <c>Project</c> omite los Cobros, y <c>Pos</c> o <c>Project</c> omiten los pedidos
+    /// (no son pedidos). Un estado de pago distinto de <c>FullPaymentReceived</c> omite las ventas
+    /// (una venta POS siempre está pagada); en los Cobros sólo <c>FullPaymentReceived</c> (Cobro
+    /// pagado) y <c>PaymentPending</c> (Cobro facturado) traen filas, y cualquier otro estado los
+    /// omite. Sin ninguna rama queda un <c>SELECT</c> vacío con las mismas columnas.
     /// </para>
     /// <para>
     /// El SQL se compone **sólo con fragmentos constantes**: ningún valor se interpola en el texto.
@@ -408,13 +427,21 @@ internal sealed class OrdersReportSource(
             new("order_cancelled", NpgsqlDbType.Text) { Value = OrderStatus.Cancelled.ToString() },
             new("sale_voided", NpgsqlDbType.Text) { Value = PosSaleStatus.Voided.ToString() },
             new("sale_source", NpgsqlDbType.Text) { Value = OrderSourceFilter.Pos.ToString() },
-            new("sale_payment_status", NpgsqlDbType.Text) { Value = OrderPaymentStatus.FullPaymentReceived.ToString() },
+            // Una venta POS siempre está pagada: sale con FullPaymentReceived.
+            new("full_payment_status", NpgsqlDbType.Text) { Value = OrderPaymentStatus.FullPaymentReceived.ToString() },
             // La zona IANA del tenant: el día local de una venta POS (occurred_on) y la serie mensual. Va siempre porque la
             // rama de ventas la usa en el SELECT, no sólo en un filtro.
             new("time_zone", NpgsqlDbType.Text) { Value = criteria.Period.TimeZone.Id },
+            // La rama de cobros (tarjeta 666): es venta un cobro facturado o pagado, por lista positiva con los nombres del enum de su dueño.
+            new("project_source", NpgsqlDbType.Text) { Value = OrderSourceFilter.Project.ToString() },
+            new("charge_invoiced", NpgsqlDbType.Text) { Value = ProjectChargeStatus.Invoiced.ToString() },
+            new("charge_paid", NpgsqlDbType.Text) { Value = ProjectChargeStatus.Paid.ToString() },
+            new("charge_paid_payment_status", NpgsqlDbType.Text) { Value = PaymentOf(ProjectChargeStatus.Paid).ToString() },
+            new("charge_pending_payment_status", NpgsqlDbType.Text) { Value = PaymentOf(ProjectChargeStatus.Invoiced).ToString() },
         };
         var orderFilters = new StringBuilder();
         var saleFilters = new StringBuilder();
+        var chargeFilters = new StringBuilder();
 
         // Spec 2026-11-16 §5: el pedido corta por su fecha (un día del tenant, inclusiva en las dos puntas) y la venta POS por
         // su instante, cortado en el día del tenant (spec 2026-09-17, punto 4). Para la venta es lo mismo que comparar su
@@ -423,12 +450,14 @@ internal sealed class OrdersReportSource(
         {
             parameters.Add(new NpgsqlParameter("period_from", NpgsqlDbType.Date) { Value = from });
             orderFilters.Append(" AND o.order_date >= @period_from");
+            chargeFilters.Append(" AND c.invoice_issued_on >= @period_from");
         }
 
         if (criteria.Period.To is { } to)
         {
             parameters.Add(new NpgsqlParameter("period_to", NpgsqlDbType.Date) { Value = to });
             orderFilters.Append(" AND o.order_date <= @period_to");
+            chargeFilters.Append(" AND c.invoice_issued_on <= @period_to");
         }
 
         if (criteria.Period.Start is { } start)
@@ -450,6 +479,7 @@ internal sealed class OrdersReportSource(
             parameters.Add(new NpgsqlParameter("advisor_id", NpgsqlDbType.Uuid) { Value = advisorId });
             orderFilters.Append(" AND o.advisor_id = @advisor_id");
             saleFilters.Append(" AND s.cashier_id = @advisor_id");
+            chargeFilters.Append(" AND p.responsible_member_id = @advisor_id");
         }
 
         // Una venta a consumidor final no tiene customer_id: nunca coincide con un cliente.
@@ -458,10 +488,13 @@ internal sealed class OrdersReportSource(
             parameters.Add(new NpgsqlParameter("client_id", NpgsqlDbType.Uuid) { Value = clientId });
             orderFilters.Append(" AND o.client_id = @client_id");
             saleFilters.Append(" AND s.customer_id = @client_id");
+            chargeFilters.Append(" AND p.customer_id = @client_id");
         }
 
-        var includeOrders = criteria.Source is not OrderSourceFilter.Pos;
+        // Pos y Project no son pedidos: sin esta exclusión, source=Project devolvería todos los pedidos.
+        var includeOrders = criteria.Source is not (OrderSourceFilter.Pos or OrderSourceFilter.Project);
         var includeSales = criteria.Source is null or OrderSourceFilter.Pos;
+        var includeCharges = criteria.Source is null or OrderSourceFilter.Project;
 
         if (criteria.Source is { } source && MapSource(source) is { } orderSource)
         {
@@ -475,9 +508,20 @@ internal sealed class OrdersReportSource(
             parameters.Add(new NpgsqlParameter("payment_status", NpgsqlDbType.Text) { Value = mapped.ToString() });
             orderFilters.Append(" AND o.payment_status = @payment_status");
             includeSales &= mapped == OrderPaymentStatus.FullPaymentReceived;
+            // Un cobro no tiene pago parcial ni por verificar: sólo los estados de pago de ChargePaymentStatuses lo traen.
+            var chargeStatus = ChargePaymentStatuses.FirstOrDefault(pair => pair.Payment == mapped);
+            if (chargeStatus == default)
+            {
+                includeCharges = false;
+            }
+            else
+            {
+                parameters.Add(new NpgsqlParameter("charge_filter_status", NpgsqlDbType.Text) { Value = chargeStatus.Charge.ToString() });
+                chargeFilters.Append(" AND c.status = @charge_filter_status");
+            }
         }
 
-        var branches = new List<string>(2);
+        var branches = new List<string>(3);
         if (includeOrders)
         {
             branches.Add(OrdersBranch + orderFilters);
@@ -488,11 +532,16 @@ internal sealed class OrdersReportSource(
             branches.Add(SalesBranch + saleFilters);
         }
 
+        if (includeCharges)
+        {
+            branches.Add(ProjectChargesBranch + chargeFilters);
+        }
+
         var sql = branches.Count == 0 ? EmptyBranch : string.Join("\nUNION ALL\n", branches);
         return (sql, [.. parameters]);
     }
 
-    // Las columnas de las dos ramas, en el mismo orden y con el mismo tipo: UNION ALL las empareja
+    // Las columnas de las tres ramas, en el mismo orden y con el mismo tipo: UNION ALL las empareja
     // por posición. Los textos van a ::text para que la unión no dependa del largo de cada varchar.
     private const string OrdersBranch = """
         SELECT o.id AS id, o.order_number::text AS number, o.source::text AS source,
@@ -501,21 +550,41 @@ internal sealed class OrdersReportSource(
                o.client_id AS client_id, o.status::text AS status, o.payment_status::text AS payment_status,
                o.currency::text AS currency, o.subtotal AS subtotal, o.tax_amount AS tax_amount,
                o.freight_subtotal AS freight_subtotal, o.freight_tax_amount AS freight_tax_amount,
-               o.total AS total, (o.status = @order_cancelled) AS is_void, NULL::text AS snapshot_client_name
+               o.total AS total, (o.status = @order_cancelled) AS is_void, NULL::text AS snapshot_client_name,
+               NULL::uuid AS project_id
         FROM quotations.orders AS o
-        WHERE o.tenant_id = @tenant_id
+        WHERE o.tenant_id = @tenant_id AND o.deleted_at IS NULL
         """;
 
     private const string SalesBranch = """
         SELECT s.id AS id, s.sale_number::text AS number, @sale_source::text AS source,
                NULL::uuid AS quotation_id, s.created_at AS occurred_at,
                (s.created_at AT TIME ZONE @time_zone)::date AS occurred_on, s.cashier_id AS advisor_id,
-               s.customer_id AS client_id, s.status::text AS status, @sale_payment_status::text AS payment_status,
+               s.customer_id AS client_id, s.status::text AS status, @full_payment_status::text AS payment_status,
                s.currency::text AS currency, s.subtotal AS subtotal, s.tax_amount AS tax_amount,
                0::numeric(14, 2) AS freight_subtotal, 0::numeric(14, 2) AS freight_tax_amount,
-               s.total AS total, (s.status = @sale_voided) AS is_void, s.customer_name::text AS snapshot_client_name
+               s.total AS total, (s.status = @sale_voided) AS is_void, s.customer_name::text AS snapshot_client_name,
+               NULL::uuid AS project_id
         FROM pos.sales AS s
         WHERE s.tenant_id = @tenant_id
+        """;
+
+    // Un cobro facturado o pagado, con la fecha de su factura (invoice_issued_on, ya un día de la empresa) como día de la venta. Sale una
+    // fila por cobro: pagar no mueve la fecha ni agrega otra. El vendedor es el responsable del proyecto. Sin cotización (D-5): las de plan
+    // las esconde el informe de cotizaciones a quien no tiene projects.manage. Montos y moneda son los congelados del cobro.
+    private const string ProjectChargesBranch = """
+        SELECT c.id AS id, c.number::text AS number, @project_source::text AS source,
+               NULL::uuid AS quotation_id, (c.invoice_issued_on::timestamp AT TIME ZONE @time_zone) AS occurred_at,
+               c.invoice_issued_on AS occurred_on, p.responsible_member_id AS advisor_id,
+               p.customer_id AS client_id, c.status::text AS status,
+               (CASE WHEN c.status = @charge_paid THEN @charge_paid_payment_status ELSE @charge_pending_payment_status END)::text AS payment_status,
+               c.currency::text AS currency, c.base AS subtotal, c.tax_amount AS tax_amount,
+               0::numeric(14, 2) AS freight_subtotal, 0::numeric(14, 2) AS freight_tax_amount,
+               (c.base + c.tax_amount) AS total, false AS is_void, NULL::text AS snapshot_client_name,
+               c.project_id AS project_id
+        FROM projects.project_charges AS c
+        JOIN projects.projects AS p ON p.id = c.project_id AND p.tenant_id = c.tenant_id
+        WHERE c.tenant_id = @tenant_id AND c.status IN (@charge_invoiced, @charge_paid)
         """;
 
     private const string EmptyBranch = """
@@ -525,7 +594,8 @@ internal sealed class OrdersReportSource(
                NULL::text AS status, NULL::text AS payment_status, NULL::text AS currency,
                NULL::numeric(14, 2) AS subtotal, NULL::numeric(14, 2) AS tax_amount,
                NULL::numeric(14, 2) AS freight_subtotal, NULL::numeric(14, 2) AS freight_tax_amount,
-               NULL::numeric(14, 2) AS total, NULL::boolean AS is_void, NULL::text AS snapshot_client_name
+               NULL::numeric(14, 2) AS total, NULL::boolean AS is_void, NULL::text AS snapshot_client_name,
+               NULL::uuid AS project_id
         WHERE false
         """;
 
@@ -590,7 +660,8 @@ internal sealed class OrdersReportSource(
                     row.TaxAmount,
                     row.FreightSubtotal,
                     row.FreightTaxAmount,
-                    row.Total);
+                    row.Total,
+                    row.ProjectId);
             })
             .ToArray();
     }
@@ -607,7 +678,7 @@ internal sealed class OrdersReportSource(
         _ => throw new ArgumentOutOfRangeException(nameof(value), value, "Unknown payment status.")
     };
 
-    // Mismo criterio que MapPaymentStatus. Pos no tiene equivalente en OrderSource: es una venta.
+    // Mismo criterio que MapPaymentStatus. Pos y Project no tienen equivalente en OrderSource: son una venta POS y un cobro.
     internal static OrderSource? MapSource(OrderSourceFilter value) => value switch
     {
         OrderSourceFilter.Quotation => OrderSource.Quotation,
@@ -616,6 +687,7 @@ internal sealed class OrdersReportSource(
         OrderSourceFilter.Pos => null,
         OrderSourceFilter.Store => OrderSource.Store,
         OrderSourceFilter.Wholesale => OrderSource.Wholesale,
+        OrderSourceFilter.Project => null,
         _ => throw new ArgumentOutOfRangeException(nameof(value), value, "Unknown order source.")
     };
 
@@ -635,7 +707,7 @@ internal sealed class OrdersReportSource(
             .ToArray();
 
     /// <summary>
-    /// Una fila de la base, pedido o venta POS, con los alias de <see cref="ReportRowsSql"/> en
+    /// Una fila de la base, pedido, venta POS o Cobro de proyecto, con los alias de <see cref="ReportRowsSql"/> en
     /// PascalCase. Clase con <c>init</c> y no un record: EF no ve a través del constructor de un
     /// record en <c>SqlQuery</c> (precedente <c>PipelineConversationDirectory</c>).
     /// </summary>
@@ -674,6 +746,9 @@ internal sealed class OrdersReportSource(
 
         /// <summary>El nombre que guardó la venta POS; nulo en los pedidos.</summary>
         public string? SnapshotClientName { get; init; }
+
+        /// <summary>El proyecto de un Cobro; nulo en pedidos y ventas POS.</summary>
+        public Guid? ProjectId { get; init; }
     }
 
     private sealed class MoneyRow

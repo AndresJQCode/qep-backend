@@ -8,6 +8,7 @@ using Microsoft.Extensions.Options;
 using Modules.Integrations.Application;
 using Modules.Integrations.Domain;
 using Modules.Integrations.Infrastructure.Persistence;
+using Modules.Tenancy.Application;
 
 namespace Modules.Integrations.Infrastructure.Meta;
 
@@ -43,6 +44,7 @@ internal sealed record InstagramRefreshRunResult(int Refreshed, int Rejected, in
 /// a Meta. Si Meta invalida el token viejo al refrescar, el perdedor guardaría uno muerto o recibiría un 4xx y marcaría la
 /// conexión sin motivo, y ese camino no pasa por el <c>Version</c>. Ocupado, se difiere y vuelve en la próxima corrida. El
 /// guardado del token o del rechazo confirma la transacción con el candado tomado; cualquier otra salida la deshace.</item>
+/// <item>Con la eliminación de la empresa pedida no se llama a Meta ni se guarda nada: la conexión cuenta como diferida (tarjeta 623).</item>
 /// </list>
 /// <see cref="FirstRunCompletion"/> se completa siempre tras la primera corrida: las pruebas la esperan.
 /// </summary>
@@ -80,31 +82,24 @@ internal sealed partial class InstagramTokenRefreshWorker(
     [LoggerMessage(Level = LogLevel.Error, Message = "Instagram token refresh failed; it runs again on the next interval.")]
     private static partial void LogFailed(ILogger logger, Exception exception);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        try
-        {
-            await Task.Yield();
-            try
+    // Card 594: the loop is the shared one (PeriodicLoop). FirstRunCompletion completes in a finally of the tick, so it also does when the
+    // first run fails.
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        PeriodicLoop.RunAsync(
+            PeriodicSchedule.Immediately(nameof(InstagramTokenRefreshWorker), Interval),
+            async cancellationToken =>
             {
-                await RunSafelyAsync(stoppingToken);
-            }
-            finally
-            {
-                _firstRun.TrySetResult();
-            }
-
-            using var timer = new PeriodicTimer(Interval);
-            while (await timer.WaitForNextTickAsync(stoppingToken))
-            {
-                await RunSafelyAsync(stoppingToken);
-            }
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-            // El host se apaga: no es una falla.
-        }
-    }
+                try
+                {
+                    await RunOnceAsync(cancellationToken);
+                }
+                finally
+                {
+                    _firstRun.TrySetResult();
+                }
+            },
+            exception => LogFailed(logger, exception),
+            stoppingToken);
 
     internal async Task<InstagramRefreshRunResult> RunOnceAsync(CancellationToken cancellationToken)
     {
@@ -183,6 +178,14 @@ internal sealed partial class InstagramTokenRefreshWorker(
             return Outcome.Deferred;
         }
 
+        // Tarjeta 623: con la eliminación pedida no se llama a Meta ni se guarda. La baja corre al comienzo de la eliminación y el token
+        // (60 días, margen de 15) sigue vigente; refrescarlo a la vez podría dejarle a la baja un token ya cambiado.
+        if (await scope.ServiceProvider.GetRequiredService<ITenantDeletionState>()
+            .IsDeletionRequestedAsync(connection.TenantId, cancellationToken))
+        {
+            return Outcome.Deferred;
+        }
+
         var secret = connection.Secrets.FirstOrDefault(stored => string.Equals(stored.FieldKey, InstagramFieldKeys.AccessToken, StringComparison.Ordinal));
         if (secret is null || now - secret.UpdatedAt < MinimumTokenAge)
         {
@@ -239,18 +242,6 @@ internal sealed partial class InstagramTokenRefreshWorker(
         {
             // Un PUT guardó esta conexión en el medio: vuelve en la próxima corrida.
             return Outcome.Deferred;
-        }
-    }
-
-    private async Task RunSafelyAsync(CancellationToken cancellationToken)
-    {
-        try
-        {
-            await RunOnceAsync(cancellationToken);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-        {
-            LogFailed(logger, exception);
         }
     }
 }

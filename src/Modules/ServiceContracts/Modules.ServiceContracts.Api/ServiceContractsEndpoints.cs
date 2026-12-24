@@ -1,6 +1,7 @@
 using BuildingBlocks.Application;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Modules.ServiceContracts.Application;
 
@@ -8,6 +9,9 @@ namespace Modules.ServiceContracts.Api;
 
 public static class ServiceContractsEndpoints
 {
+    // Refleja el límite del handler (ServiceContractsImportAnalyzer: 10 MB) + 1 MB de margen del formulario; el binder bufferiza el cuerpo antes del chequeo del handler.
+    private const long ImportBodyMaxBytes = ServiceContractsImportAnalyzer.MaxSizeInBytes + (1024 * 1024);
+
     public static IEndpointRouteBuilder MapServiceContractsEndpoints(this IEndpointRouteBuilder endpoints)
     {
         // Tenant en la ruta, como suppliers y customers: la política frena a quien no tiene el
@@ -179,6 +183,7 @@ public static class ServiceContractsEndpoints
             .Produces<ImportPreviewDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .WithMetadata(new RequestSizeLimitAttribute(ImportBodyMaxBytes))
             .DisableAntiforgery();
 
         group.MapPost("/import", ImportAsync)
@@ -186,6 +191,7 @@ public static class ServiceContractsEndpoints
             .Produces<ImportResultDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .WithMetadata(new RequestSizeLimitAttribute(ImportBodyMaxBytes))
             .DisableAntiforgery();
 
         return endpoints;
@@ -527,29 +533,10 @@ public static class ServiceContractsEndpoints
         return Results.Ok(charge);
     }
 
-    // Copia de MessagingEndpoints.RequireVersion (ServiceContracts no referencia Messaging): sin If-Match 428; la versión vieja es 412 en el handler.
+    // Sin If-Match válido, 428 con el mensaje de este módulo; la versión vieja es 412 en el handler.
     private static long RequireVersion(HttpContext httpContext) =>
-        TryParseVersion(httpContext.Request.Headers.IfMatch, out var version)
-            ? version
-            : throw new PreconditionRequiredException(
-                "precondition.if_match_required",
-                "A valid If-Match header containing the loaded service version is required.");
-
-    private static bool TryParseVersion(string? etag, out long version)
-    {
-        version = 0;
-        if (string.IsNullOrWhiteSpace(etag))
-        {
-            return false;
-        }
-
-        var normalized = etag.Trim();
-        if (normalized.StartsWith("W/", StringComparison.OrdinalIgnoreCase))
-        {
-            normalized = normalized[2..].Trim();
-        }
-
-        normalized = normalized.Trim('"');
-        return long.TryParse(normalized, out version) && version > 0;
-    }
+        IfMatchPrecondition.RequireVersion(
+            httpContext.Request.Headers.IfMatch,
+            IfMatchZero.Rejected,
+            "A valid If-Match header containing the loaded service version is required.");
 }

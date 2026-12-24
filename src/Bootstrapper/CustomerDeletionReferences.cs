@@ -25,7 +25,8 @@ namespace Bootstrapper;
 /// **Lo que lee por nombre.** <c>quotations.quotations.client_id</c>, <c>quotations.orders.client_id</c>,
 /// <c>loans.loans.customer_id</c>, <c>billing.services.customer_id</c>, <c>billing.charges.customer_id</c>,
 /// <c>billing.customer_profiles.customer_id</c>, <c>support.tickets.customer_id</c>,
-/// <c>scheduling.appointments.customer_id</c> (sólo para bloquear: una cita en cualquier estado impide el borrado); en <c>support</c>, por las conversaciones que se
+/// <c>scheduling.appointments.customer_id</c> (sólo para bloquear: una cita en cualquier estado impide el borrado),
+/// <c>projects.projects.customer_id</c> (sólo para bloquear: un proyecto en cualquier estado impide el borrado); en <c>support</c>, por las conversaciones que se
 /// borran (plan E18 de la fase 2): <c>tickets</c> (<c>conversation_id</c>, <c>conversation_channel</c>, <c>follow_thread</c>,
 /// <c>follow_off_at</c>, <c>updated_at</c>, <c>version</c>), <c>ticket_messages.conversation_id</c>,
 /// <c>unclassified_messages.conversation_id</c>, <c>ticket_replies</c> (<c>ticket_id</c>, <c>message_id</c>) y <c>ticket_surveys</c>
@@ -94,12 +95,13 @@ internal sealed class CustomerDeletionReferences(CustomersDbContext customers) :
         var database = customers.Database;
         var found = new Dictionary<string, HashSet<Guid>>(StringComparer.Ordinal)
         {
-            // §4.2: cualquier fila, en cualquier estado (borrador, anulado, cancelado), bloquea.
+            // §4.2: cualquier fila, en cualquier estado (borrador, anulado, cancelado), bloquea. Salvo una cotización o un pedido
+            // eliminados (tarjetas 604 y 606, borrado lógico): nadie los ve, así que no retienen al cliente.
             [CustomerDeletionBlockReasons.Quotations] = [.. await database.SqlQuery<Guid>($"""
-                SELECT DISTINCT client_id AS "Value" FROM quotations.quotations WHERE tenant_id = {tenantId} AND client_id = ANY({ids})
+                SELECT DISTINCT client_id AS "Value" FROM quotations.quotations WHERE tenant_id = {tenantId} AND deleted_at IS NULL AND client_id = ANY({ids})
                 """).ToListAsync(cancellationToken)],
             [CustomerDeletionBlockReasons.Orders] = [.. await database.SqlQuery<Guid>($"""
-                SELECT DISTINCT client_id AS "Value" FROM quotations.orders WHERE tenant_id = {tenantId} AND client_id = ANY({ids})
+                SELECT DISTINCT client_id AS "Value" FROM quotations.orders WHERE tenant_id = {tenantId} AND deleted_at IS NULL AND client_id = ANY({ids})
                 """).ToListAsync(cancellationToken)],
             [CustomerDeletionBlockReasons.Loans] = [.. await database.SqlQuery<Guid>($"""
                 SELECT DISTINCT customer_id AS "Value" FROM loans.loans WHERE tenant_id = {tenantId} AND customer_id = ANY({ids})
@@ -120,6 +122,11 @@ internal sealed class CustomerDeletionReferences(CustomersDbContext customers) :
             [CustomerDeletionBlockReasons.SchedulingAppointments] = [.. await database.SqlQuery<Guid>($"""
                 SELECT DISTINCT customer_id AS "Value" FROM scheduling.appointments
                 WHERE tenant_id = {tenantId} AND customer_id = ANY({ids})
+                """).ToListAsync(cancellationToken)],
+            // Spec 2026-12-19 (proyecto en blanco): cualquier proyecto, en cualquier estado, bloquea; un proyecto en blanco no tiene
+            // cotización que proteja al cliente, y el de una cotización trae también «quotations». Para limpiar duplicados está la fusión.
+            [CustomerDeletionBlockReasons.Projects] = [.. await database.SqlQuery<Guid>($"""
+                SELECT DISTINCT customer_id AS "Value" FROM projects.projects WHERE tenant_id = {tenantId} AND customer_id = ANY({ids})
                 """).ToListAsync(cancellationToken)],
         };
 

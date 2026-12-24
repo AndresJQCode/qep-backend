@@ -43,6 +43,10 @@ public sealed class PurchaseOrderComposer(
         var receivesWithWms = order.Status == PurchaseOrderStatus.Confirmed
             && await receivingMode.IsReceivingEnabledAsync(order.TenantId, cancellationToken);
         var images = await LineImagesAsync(order, cancellationToken);
+        // Tarjeta 613: una sola lectura de las variantes propias de las líneas; de ahí salen el producto de cada línea y cuáles faltan.
+        var ownProducts = await OwnVariantsAsync(catalog, order, cancellationToken);
+        var unlinkedLineCount = order.UnlinkedLines(ownProducts.Keys.ToHashSet()).Count;
+        var receiveBlocked = unlinkedLineCount > 0;
 
         return new PurchaseOrderDetailDto(
             order.Id.Value,
@@ -55,8 +59,8 @@ public sealed class PurchaseOrderComposer(
             order.Notes,
             new PurchaseOrderMemberDto(order.CreatedByMemberId, NameOf(names, order.CreatedByMemberId)),
             order.CreatedAt,
-            order.Lines.Select(line => ToLine(line, images)).ToList(),
-            totals is null ? null : ToTotals(totals),
+            order.Lines.Select(line => ToLine(line, images, ownProducts)).ToList(),
+            totals is null ? null : ToDetailTotals(totals),
             order.RequestedTotals()?.Total,
             order.History
                 .OrderBy(entry => entry.Sequence)
@@ -65,7 +69,7 @@ public sealed class PurchaseOrderComposer(
                     entry.OccurredAt,
                     order.IsLinked && entry.MemberId == Guid.Empty ? WholesalerName : NameOf(names, entry.MemberId)))
                 .ToList(),
-            AllowedActions(order, receivesWithWms),
+            AllowedActions(order, receivesWithWms || receiveBlocked),
             ModeOf(order),
             order.LinkedOrderNumber is { } linkedOrderNumber ? new PurchaseOrderLinkedDto(linkedOrderNumber) : null,
             new PurchaseOrderChangesDto(
@@ -78,7 +82,17 @@ public sealed class PurchaseOrderComposer(
                 order.LastEmailTo,
                 order.LastEmailAt,
                 supplierMap.TryGetValue(order.SupplierId, out var emailSupplier) ? emailSupplier.Email : null),
-            order.HasPrices);
+            order.HasPrices,
+            // Spec 2026-12-18 R6: lo escrito a mano en una externa, para repintar el formulario. Nada si no se escribió nada.
+            order.IsLinked || (order.FreightSubtotal == 0m && order.FreightTaxAmount == 0m)
+                ? null
+                : new PurchaseOrderFreightDto(order.FreightSubtotal, order.FreightTaxAmount),
+            order.IsLinked || order.Withholdings.Count == 0
+                ? null
+                : [.. order.Withholdings.Select(withholding => new PurchaseOrderWithholdingDto(
+                    withholding.Name, withholding.TaxRatePercent, withholding.Base, withholding.Amount))],
+            unlinkedLineCount,
+            receiveBlocked ? nameof(PurchaseOrderReceiveBlockedReason.UnlinkedLines) : null);
     }
 
     public async Task<IReadOnlyList<PurchaseOrderSummaryDto>> SummariesAsync(
@@ -115,10 +129,32 @@ public sealed class PurchaseOrderComposer(
     internal static PurchaseOrderTotalsDto ToTotals(PurchaseOrderTotals totals) =>
         new(totals.Subtotal, totals.Tax, totals.Total);
 
+    // Spec 2026-12-17 rama 1 (R6/R7): la foto del mayorista sólo viaja si la aprobación trajo algo. Una orden externa o aprobada
+    // antes del cambio no la tiene, y el detalle sale como hasta ahora (los campos opcionales, ausentes).
+    // DECISIÓN: «no trae nada» = sin envío, sin retenciones, sin desglose y sin excedente; así no hay un segundo marcador.
+    internal static PurchaseOrderTotalsDto ToDetailTotals(PurchaseOrderTotals totals) =>
+        totals.FreightSubtotal == 0m && totals.FreightTax == 0m && totals.RetentionAmount == 0m
+            && !totals.VatSurplus && totals.Withholdings.Count == 0
+            ? ToTotals(totals)
+            : new PurchaseOrderTotalsDto(
+                totals.Subtotal,
+                totals.Tax,
+                totals.Total,
+                totals.FreightSubtotal,
+                totals.FreightTax,
+                totals.VatSurplus,
+                totals.RetentionAmount,
+                totals.NetTotal,
+                [.. totals.Withholdings.Select(withholding => new PurchaseOrderWithholdingDto(
+                    withholding.Name, withholding.TaxRatePercent, withholding.Base, withholding.Amount))]);
+
     /// <summary>Reenviar el correo no es una transición del dominio: se suma al final cuando la orden ya salió y no está cancelada.</summary>
     public const string ResendEmailAction = "resend_email";
 
-    private List<string> AllowedActions(PurchaseOrder order, bool receivesWithWms)
+    // «Recibir» no se ofrece cuando el WMS recibe (el handler respondería 422 receive_by_wms) ni con líneas por vincular (422
+    // lines_unlinked). Se filtra acá y no en PurchaseOrder.AllowedActions: si saliera de ahí, recibir respondería 409 invalid_transition
+    // y no el 422 del contrato.
+    private List<string> AllowedActions(PurchaseOrder order, bool receiveClosed)
     {
         if (!executionContext.HasPermission(PurchasesPermissions.OrderManage))
         {
@@ -126,7 +162,7 @@ public sealed class PurchaseOrderComposer(
         }
 
         var actions = order.AllowedActions()
-            .Where(action => !(receivesWithWms && action == PurchaseOrderAction.Receive))
+            .Where(action => !(receiveClosed && action == PurchaseOrderAction.Receive))
             .Select(action => action.ToString().ToLowerInvariant())
             .ToList();
         if (order.CanEmailSupplier)
@@ -180,8 +216,28 @@ public sealed class PurchaseOrderComposer(
         return images;
     }
 
+    /// <summary>
+    /// Las variantes propias vivas de las líneas, por id, en una sola llamada al catálogo (ninguna si ninguna línea tiene variante).
+    /// Una variante que ya no existe no viene: esa línea está por vincular. Es la única lectura que alimenta
+    /// <see cref="PurchaseOrder.UnlinkedLines"/>: el detalle, recibir y vincular la comparten.
+    /// </summary>
+    internal static async Task<IReadOnlyDictionary<Guid, PurchasesVariantRef>> OwnVariantsAsync(
+        IPurchasesCatalogLookup catalog, PurchaseOrder order, CancellationToken cancellationToken)
+    {
+        var ownIds = order.Lines
+            .Where(line => line.VariantId is not null)
+            .Select(line => line.VariantId!.Value)
+            .Distinct()
+            .ToArray();
+        return ownIds.Length == 0
+            ? new Dictionary<Guid, PurchasesVariantRef>()
+            : await catalog.FindVariantsAsync(order.TenantId, ownIds, cancellationToken);
+    }
+
     private static PurchaseOrderLineDto ToLine(
-        PurchaseOrderLine line, IReadOnlyDictionary<Guid, PurchasesLineImage> images) => new(
+        PurchaseOrderLine line,
+        IReadOnlyDictionary<Guid, PurchasesLineImage> images,
+        IReadOnlyDictionary<Guid, PurchasesVariantRef> ownProducts) => new(
         line.Id,
         line.VariantId,
         line.Code,
@@ -199,7 +255,12 @@ public sealed class PurchaseOrderComposer(
             : null,
         line.CreatedInCatalog,
         images.GetValueOrDefault(line.Id)?.ImageUrl,
-        images.GetValueOrDefault(line.Id)?.ThumbnailUrl);
+        images.GetValueOrDefault(line.Id)?.ThumbnailUrl,
+        line.Amounts is not null ? line.GrossUnitPrice : null,
+        line.GrossUnitPrice is not null ? line.Amounts?.Total : null,
+        line.VariantId is { } variantId && ownProducts.TryGetValue(variantId, out var own)
+            ? new PurchaseOrderLineOwnProductDto(own.VariantId, own.Code, own.Name)
+            : null);
 
     private static string ModeOf(PurchaseOrder order) =>
         order.IsLinked ? PurchaseOrderModes.Linked : PurchaseOrderModes.External;

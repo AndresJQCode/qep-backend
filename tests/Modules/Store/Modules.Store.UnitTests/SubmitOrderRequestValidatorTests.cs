@@ -1,5 +1,6 @@
 using FluentValidation;
 using Modules.Store.Application;
+using Modules.Store.Domain;
 
 namespace Modules.Store.UnitTests;
 
@@ -116,6 +117,106 @@ public sealed class SubmitOrderRequestValidatorTests
     [Fact]
     public void ABillingBlockWithoutEmailIsInvalid() =>
         Assert.Contains("Billing.Email", Errors(Body(Billing() with { Email = null! })));
+
+    private static async Task<List<FluentValidation.Results.ValidationFailure>> FailuresAsync(
+        PublicOrderRequestBody body, StoreCheckoutFields fields)
+    {
+        try
+        {
+            await PublicOrderRequestValidation.ValidateAsync(
+                new PublicOrderRequestBodyValidator(), body, fields,
+                TestContext.Current.CancellationToken);
+            return [];
+        }
+        catch (ValidationException exception)
+        {
+            return exception.Errors.ToList();
+        }
+    }
+
+    private static async Task<List<string>> ErrorsWithAsync(PublicOrderRequestBody body, StoreCheckoutFields fields) =>
+        (await FailuresAsync(body, fields)).Select(failure => failure.PropertyName).ToList();
+
+    private static readonly PublicBuyerSignupInput Signup = new("una-contrasena-larga", true);
+
+    [Fact]
+    public async Task WithTheEmailRequiredABillingBlockWithoutEmailIsInvalid() =>
+        Assert.Contains("Billing.Email", await ErrorsWithAsync(Body(Billing() with { Email = null }), new StoreCheckoutFields(true)));
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task WithTheEmailOptionalABillingBlockWithoutEmailIsValid(string? email) =>
+        Assert.Empty(await ErrorsWithAsync(Body(Billing() with { Email = email }), new StoreCheckoutFields(false)));
+
+    [Fact]
+    public async Task WithTheEmailOptionalAMalformedEmailIsStillInvalid() =>
+        Assert.Equal(
+            ["Billing.Email"], await ErrorsWithAsync(Body(Billing() with { Email = "no-es-un-correo" }), new StoreCheckoutFields(false)));
+
+    [Fact]
+    public async Task WithTheEmailOptionalAnEmailOver254IsInvalid() =>
+        Assert.Equal(
+            ["Billing.Email"],
+            await ErrorsWithAsync(Body(Billing() with { Email = new string('a', 250) + "@test.co" }), new StoreCheckoutFields(false)));
+
+    [Fact]
+    public async Task WithTheEmailOptionalCreateAccountWithoutEmailIsInvalidOnTheEmail() =>
+        Assert.Equal(
+            ["Billing.Email"],
+            await ErrorsWithAsync(Body(Billing() with { Email = null }) with { CreateAccount = Signup }, new StoreCheckoutFields(false)));
+
+    [Fact]
+    public async Task WithTheEmailRequiredCreateAccountWithoutEmailReportsTheEmailOnce() =>
+        Assert.Equal(
+            ["Billing.Email"],
+            await ErrorsWithAsync(Body(Billing() with { Email = null }) with { CreateAccount = Signup }, new StoreCheckoutFields(true)));
+
+    // ---- El documento opcional (spec 2026-12-14) ----------------------------------------------------------------------------
+
+    private static PublicOrderRequestBody BodyWithDocument(string? type, string? number) =>
+        Body(Billing() with { IdentificationType = type!, IdentificationNumber = number! });
+
+    private static readonly StoreCheckoutFields DocumentOptional = new(EmailRequired: true, DocumentRequired: false);
+
+    [Fact]
+    public async Task WithTheDocumentRequiredABillingBlockWithoutDocumentIsInvalidOnBoth()
+    {
+        var errors = await ErrorsWithAsync(BodyWithDocument(null, null), new StoreCheckoutFields(true, true));
+
+        Assert.Contains("Billing.IdentificationType", errors);
+        Assert.Contains("Billing.IdentificationNumber", errors);
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("", "")]
+    [InlineData("  ", " ")]
+    public async Task WithTheDocumentOptionalABillingBlockWithoutDocumentIsValid(string? type, string? number) =>
+        Assert.Empty(await ErrorsWithAsync(BodyWithDocument(type, number), DocumentOptional));
+
+    [Fact]
+    public async Task WithTheDocumentOptionalATypeWithoutNumberIsInvalidOnTheNumber() =>
+        Assert.Equal(["Billing.IdentificationNumber"], await ErrorsWithAsync(BodyWithDocument("CC", null), DocumentOptional));
+
+    [Fact]
+    public async Task WithTheDocumentOptionalANumberWithoutTypeIsInvalidOnTheType() =>
+        Assert.Equal(["Billing.IdentificationType"], await ErrorsWithAsync(BodyWithDocument(null, "123456"), DocumentOptional));
+
+    [Fact]
+    public async Task WithTheDocumentOptionalAnUnknownTypeIsStillInvalid() =>
+        Assert.Equal(["Billing.IdentificationType"], await ErrorsWithAsync(BodyWithDocument("RUT", "123456"), DocumentOptional));
+
+    [Fact]
+    public async Task WithTheDocumentOptionalLettersInACcAreStillInvalid() =>
+        Assert.Equal(["Billing.IdentificationNumber"], await ErrorsWithAsync(BodyWithDocument("CC", "12A45"), DocumentOptional));
+
+    [Fact]
+    public async Task WithEmailAndDocumentOptionalABlockWithNeitherIsValid() =>
+        Assert.Empty(await ErrorsWithAsync(
+            Body(Billing() with { Email = null, IdentificationType = null!, IdentificationNumber = null! }),
+            new StoreCheckoutFields(false, false)));
 
     [Fact]
     public void ABillingEmailWithoutShapeIsInvalid() =>

@@ -1,4 +1,5 @@
 using Modules.Customers.Application;
+using Modules.Invoicing.Application;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
 using Modules.Siigo.Application;
@@ -51,7 +52,7 @@ public sealed class SiigoOrderSourceTests
     [Fact]
     public async Task TheAdapterTranslatesTheOrderTheEnumsTheCityAndTheBankKey()
     {
-        var source = new SiigoOrderSource(new FakeInvoicing(Order()), new FakeGeography(), new FakeSplitter(null));
+        var source = new SiigoOrderSource(new FakeInvoicing(Order()), new SiigoBilledPartyReader(new FakeGeography(), new FakeSplitter(null)));
 
         var input = await source.GetAsync(TenantId, OrderId, TestContext.Current.CancellationToken);
 
@@ -70,7 +71,7 @@ public sealed class SiigoOrderSourceTests
     {
         var gift = new ExternalInvoicingLine(Guid.CreateVersion7(), "Obsequio", 1m, 0m, 100m, 19, 0m, IsGift: true, ListUnitPrice: 1_000m);
         var order = Order() with { Lines = [.. Order().Lines, gift] };
-        var source = new SiigoOrderSource(new FakeInvoicing(order), new FakeGeography(), new FakeSplitter(null));
+        var source = new SiigoOrderSource(new FakeInvoicing(order), new SiigoBilledPartyReader(new FakeGeography(), new FakeSplitter(null)));
 
         var input = await source.GetAsync(TenantId, OrderId, TestContext.Current.CancellationToken);
 
@@ -82,7 +83,7 @@ public sealed class SiigoOrderSourceTests
     [Fact]
     public async Task TheAdvisorTravels()
     {
-        var source = new SiigoOrderSource(new FakeInvoicing(Order()), new FakeGeography(), new FakeSplitter(null));
+        var source = new SiigoOrderSource(new FakeInvoicing(Order()), new SiigoBilledPartyReader(new FakeGeography(), new FakeSplitter(null)));
 
         var input = await source.GetAsync(TenantId, OrderId, TestContext.Current.CancellationToken);
 
@@ -93,7 +94,7 @@ public sealed class SiigoOrderSourceTests
     public async Task ACityOutsideColombiaGetsNoDaneCode()
     {
         var order = Order() with { BilledParty = Order().BilledParty with { Country = "ES", CityName = null } };
-        var source = new SiigoOrderSource(new FakeInvoicing(order), new FakeGeography(), new FakeSplitter(null));
+        var source = new SiigoOrderSource(new FakeInvoicing(order), new SiigoBilledPartyReader(new FakeGeography(), new FakeSplitter(null)));
 
         var input = await source.GetAsync(TenantId, OrderId, TestContext.Current.CancellationToken);
 
@@ -110,7 +111,7 @@ public sealed class SiigoOrderSourceTests
         var geography = new FakeGeography();
         geography.Foreign[("US", "Miami")] = new SiigoForeignCityLookup(true, new SiigoForeignCityCodes("Us", "09", "1"));
         var source = new SiigoOrderSource(
-            new FakeInvoicing(Order() with { BilledParty = Foreign("US", " Miami ") }), geography, new FakeSplitter(null));
+            new FakeInvoicing(Order() with { BilledParty = Foreign("US", " Miami ") }), new SiigoBilledPartyReader(geography, new FakeSplitter(null)));
 
         var input = await source.GetAsync(TenantId, OrderId, TestContext.Current.CancellationToken);
 
@@ -124,7 +125,7 @@ public sealed class SiigoOrderSourceTests
     {
         var geography = new FakeGeography();
         var source = new SiigoOrderSource(
-            new FakeInvoicing(Order() with { BilledParty = Foreign(" us ", " Miami ") }), geography, new FakeSplitter(null));
+            new FakeInvoicing(Order() with { BilledParty = Foreign(" us ", " Miami ") }), new SiigoBilledPartyReader(geography, new FakeSplitter(null)));
 
         await source.GetAsync(TenantId, OrderId, TestContext.Current.CancellationToken);
 
@@ -137,7 +138,7 @@ public sealed class SiigoOrderSourceTests
         var geography = new FakeGeography();
         geography.Foreign[("US", "Miamy")] = new SiigoForeignCityLookup(true, null);
         var source = new SiigoOrderSource(
-            new FakeInvoicing(Order() with { BilledParty = Foreign("US", " Miamy ") }), geography, new FakeSplitter(null));
+            new FakeInvoicing(Order() with { BilledParty = Foreign("US", " Miamy ") }), new SiigoBilledPartyReader(geography, new FakeSplitter(null)));
 
         var input = await source.GetAsync(TenantId, OrderId, TestContext.Current.CancellationToken);
 
@@ -152,7 +153,7 @@ public sealed class SiigoOrderSourceTests
         var geography = new FakeGeography();
         geography.Foreign[("GD", "St. George's")] = new SiigoForeignCityLookup(false, null);
         var source = new SiigoOrderSource(
-            new FakeInvoicing(Order() with { BilledParty = Foreign("GD", "St. George's") }), geography, new FakeSplitter(null));
+            new FakeInvoicing(Order() with { BilledParty = Foreign("GD", "St. George's") }), new SiigoBilledPartyReader(geography, new FakeSplitter(null)));
 
         var input = await source.GetAsync(TenantId, OrderId, TestContext.Current.CancellationToken);
 
@@ -164,7 +165,7 @@ public sealed class SiigoOrderSourceTests
     {
         var geography = new FakeGeography();
         var source = new SiigoOrderSource(
-            new FakeInvoicing(Order() with { BilledParty = Foreign("US", null) }), geography, new FakeSplitter(null));
+            new FakeInvoicing(Order() with { BilledParty = Foreign("US", null) }), new SiigoBilledPartyReader(geography, new FakeSplitter(null)));
 
         var input = await source.GetAsync(TenantId, OrderId, TestContext.Current.CancellationToken);
 
@@ -178,7 +179,7 @@ public sealed class SiigoOrderSourceTests
     public async Task AColombianPartyNeverAsksForForeignCodesNorCarriesASiigoCountry()
     {
         var geography = new FakeGeography();
-        var source = new SiigoOrderSource(new FakeInvoicing(Order()), geography, new FakeSplitter(null));
+        var source = new SiigoOrderSource(new FakeInvoicing(Order()), new SiigoBilledPartyReader(geography, new FakeSplitter(null)));
 
         var input = await source.GetAsync(TenantId, OrderId, TestContext.Current.CancellationToken);
 
@@ -199,7 +200,7 @@ public sealed class SiigoOrderSourceTests
     {
         var geography = new FakeGeography();
         var source = new SiigoOrderSource(
-            new FakeInvoicing(Order() with { BilledParty = Pending() }), geography, new FakeSplitter(null));
+            new FakeInvoicing(Order() with { BilledParty = Pending() }), new SiigoBilledPartyReader(geography, new FakeSplitter(null)));
 
         var input = await source.GetAsync(TenantId, OrderId, TestContext.Current.CancellationToken);
 
@@ -213,7 +214,7 @@ public sealed class SiigoOrderSourceTests
     [Fact]
     public async Task APartyWithACountryIsNotPending()
     {
-        var source = new SiigoOrderSource(new FakeInvoicing(Order()), new FakeGeography(), new FakeSplitter(null));
+        var source = new SiigoOrderSource(new FakeInvoicing(Order()), new SiigoBilledPartyReader(new FakeGeography(), new FakeSplitter(null)));
 
         var input = await source.GetAsync(TenantId, OrderId, TestContext.Current.CancellationToken);
 
@@ -284,42 +285,44 @@ public sealed class SiigoOrderSourceTests
     private static async Task<SiigoInvoiceInput> GetWithPartyAsync(ExternalInvoicingParty party, FakeSplitter splitter)
     {
         var order = Order() with { BilledParty = party };
-        var source = new SiigoOrderSource(new FakeInvoicing(order), new FakeGeography(), splitter);
+        var source = new SiigoOrderSource(new FakeInvoicing(order), new SiigoBilledPartyReader(new FakeGeography(), splitter));
         return (await source.GetAsync(TenantId, OrderId, TestContext.Current.CancellationToken))!;
     }
 
+    // La marca, su lectura, su retiro y las etiquetas ahora las pide Facturación electrónica (InvoicingOrders), con la clave del
+    // proveedor de la factura.
     [Fact]
-    public async Task TheMarkTravelsWithTheSiigoProvider()
+    public async Task TheMarkTravelsWithTheProviderOfTheInvoice()
     {
         var invoicing = new FakeInvoicing(Order());
-        var source = new SiigoOrderSource(invoicing, new FakeGeography(), new FakeSplitter(null));
+        var orders = new InvoicingOrders(invoicing);
         var memberId = Guid.CreateVersion7();
 
-        await source.MarkInvoicedAsync(TenantId, OrderId, "FV-1-123", "a1b2c3", memberId, TestContext.Current.CancellationToken);
+        await orders.MarkInvoicedAsync(TenantId, OrderId, "siigo", "FV-1-123", "a1b2c3", memberId, TestContext.Current.CancellationToken);
 
         Assert.Equal(("siigo", "FV-1-123", "a1b2c3", memberId), invoicing.Marked);
     }
 
     [Fact]
-    public async Task TheMarkIsAskedWithTheSiigoProvider()
+    public async Task TheMarkIsAskedWithTheProviderOfTheInvoice()
     {
         var invoicing = new FakeInvoicing(Order()) { Marks = true };
-        var source = new SiigoOrderSource(invoicing, new FakeGeography(), new FakeSplitter(null));
+        var orders = new InvoicingOrders(invoicing);
 
-        var marked = await source.IsMarkedInvoicedAsync(TenantId, OrderId, "FV-1-123", TestContext.Current.CancellationToken);
+        var marked = await orders.IsMarkedInvoicedAsync(TenantId, OrderId, "siigo", "FV-1-123", TestContext.Current.CancellationToken);
 
         Assert.True(marked);
         Assert.Equal(("siigo", "FV-1-123"), invoicing.MarkAsked);
     }
 
     [Fact]
-    public async Task UnmarkPassesTheSiigoProvider()
+    public async Task UnmarkPassesTheProviderOfTheInvoice()
     {
         var invoicing = new FakeInvoicing(Order()) { Releases = true };
-        var source = new SiigoOrderSource(invoicing, new FakeGeography(), new FakeSplitter(null));
+        var orders = new InvoicingOrders(invoicing);
 
-        var released = await source.UnmarkInvoicedAsync(
-            TenantId, OrderId, "FV-1-1", Guid.CreateVersion7(), TestContext.Current.CancellationToken);
+        var released = await orders.UnmarkInvoicedAsync(
+            TenantId, OrderId, "siigo", "FV-1-1", Guid.CreateVersion7(), TestContext.Current.CancellationToken);
 
         Assert.True(released);
         Assert.Equal(("siigo", "FV-1-1"), invoicing.RevertAsked);
@@ -332,13 +335,12 @@ public sealed class SiigoOrderSourceTests
         var invoicing = new FakeInvoicing(Order());
         invoicing.Labels[OrderId] = new ExternalInvoicingOrderLabel("PED-1", "Verde SAS");
         invoicing.Labels[other] = new ExternalInvoicingOrderLabel("PED-2", null);
-        var source = new SiigoOrderSource(invoicing, new FakeGeography(), new FakeSplitter(null));
 
-        var labels = await source.ListLabelsAsync(TenantId, [OrderId, other], TestContext.Current.CancellationToken);
+        var labels = await new InvoicingOrders(invoicing).ListLabelsAsync(TenantId, [OrderId, other], TestContext.Current.CancellationToken);
 
         Assert.Equal(2, labels.Count);
-        Assert.Equal(new SiigoOrderLabel("PED-1", "Verde SAS"), labels[OrderId]);
-        Assert.Equal(new SiigoOrderLabel("PED-2", null), labels[other]);
+        Assert.Equal(new InvoicingOrderLabel("PED-1", "Verde SAS"), labels[OrderId]);
+        Assert.Equal(new InvoicingOrderLabel("PED-2", null), labels[other]);
         Assert.Equal((TenantId, 2), invoicing.LabelsAsked);
     }
 

@@ -1,6 +1,7 @@
 using BuildingBlocks.Application;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Modules.Hr.Application;
 using Modules.Hr.Application.BirthdayNotices;
@@ -11,6 +12,9 @@ namespace Modules.Hr.Api;
 
 public static class HrEndpoints
 {
+    // Refleja el límite del handler (HrImportColumns: 5 MB) + 1 MB de margen del formulario; el binder bufferiza el cuerpo antes del chequeo del handler.
+    private const long ImportBodyMaxBytes = HrImportColumns.MaxSizeInBytes + (1024 * 1024);
+
     public static IEndpointRouteBuilder MapHrEndpoints(this IEndpointRouteBuilder endpoints)
     {
         // Tenant en la ruta, como loans y billing: la política frena a quien no tiene el permiso y el handler
@@ -258,6 +262,7 @@ public static class HrEndpoints
             .Produces<EmployeeImportPreviewDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .WithMetadata(new RequestSizeLimitAttribute(ImportBodyMaxBytes))
             .DisableAntiforgery();
 
         group.MapPost("/employees/import", ImportAsync)
@@ -265,6 +270,7 @@ public static class HrEndpoints
             .Produces<EmployeeImportResultDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .WithMetadata(new RequestSizeLimitAttribute(ImportBodyMaxBytes))
             .DisableAntiforgery();
 
         group.MapGet("/employees/{employeeId:guid}", GetEmployeeAsync)
@@ -498,8 +504,8 @@ public static class HrEndpoints
         Results.Ok(await dispatcher.SendAsync(
             new SetHrDocumentCommand(tenantId, employeeId, contractId, target, recordId, request.FileId), cancellationToken));
 
-    // Los números llegan como texto y el handler los valida, ya autorizado: un `page=abc` que dejara al binding automático lanzaría una
-    // BadHttpRequestException, y ApiExceptionHandler la reduce a 500. Lo que no se puede leer se pasa como 0 para que el validador
+    // Los números llegan como texto y el handler los valida, ya autorizado: un `page=abc` que dejara al binding automático respondería un
+    // 400 sin el mapa `errors`. Lo que no se puede leer se pasa como 0 para que el validador
     // responda 422 sobre el campo.
     private static async Task<IResult> ListEmployeesAsync(
         Guid tenantId,
@@ -627,7 +633,7 @@ public static class HrEndpoints
         Results.Ok(await dispatcher.QueryAsync(new ListAvailableMembersQuery(tenantId), cancellationToken));
 
     // La fecha llega como texto y el handler la lee, ya autorizado: un valor mal formado que dejara al binding automático
-    // lanzaría una BadHttpRequestException, y ApiExceptionHandler la reduce a 500.
+    // respondería un 400 sin el mapa `errors`.
     private static async Task<IResult> GetSalaryRulesAsync(
         Guid tenantId,
         IRequestDispatcher dispatcher,

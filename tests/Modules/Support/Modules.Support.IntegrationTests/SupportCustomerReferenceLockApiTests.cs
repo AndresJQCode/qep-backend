@@ -1,7 +1,14 @@
 using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
 using BuildingBlocks.Infrastructure;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Support.IntegrationTests.SupportApiHarness;
+using static Modules.Support.IntegrationTests.SupportMessagingSeed;
+using static Modules.Support.IntegrationTests.SupportPublicHarness;
 using static Modules.Support.IntegrationTests.SupportTicketScenario;
 
 namespace Modules.Support.IntegrationTests;
@@ -44,6 +51,29 @@ public sealed class SupportCustomerReferenceLockApiTests
         }
 
         await transaction.CommitAsync(Ct);
+    }
+
+    // La fusión es la real (POST …/merge), no un UPDATE: toma el candado exclusivo del fusionado y mueve las referencias. Se pone en cola
+    // detrás del exclusivo tomado a mano (1) y, detrás de ella, la escritura que se prueba (2).
+    private static Task<Task<HttpResponseMessage>> QueueMergeAsync(
+        QepApiFactory factory, string connectionString, Guid tenantId, Guid survivor, Guid merged, out HttpClient customers)
+    {
+        customers = CreateClient(factory, SubjectId, tenantId.ToString(), "customers.customer.read", "customers.customer.merge");
+        return QueueMergeCoreAsync(customers, connectionString, tenantId, survivor, merged);
+    }
+
+    private static async Task<Task<HttpResponseMessage>> QueueMergeCoreAsync(
+        HttpClient customers, string connectionString, Guid tenantId, Guid survivor, Guid merged)
+    {
+        var merge = await CustomerMergeRequest.SendAsync(customers, tenantId, survivor, merged);
+        await AdvisoryLockQueue.WaitAsync(connectionString, CustomerReferenceLock.KeyFor(tenantId, merged), 1, merge);
+        return merge;
+    }
+
+    private static async Task AssertMergedAsync(Task<HttpResponseMessage> merge)
+    {
+        using var response = await merge;
+        Assert.True(response.StatusCode == HttpStatusCode.OK, $"{(int)response.StatusCode}: {await BodyAsync(response)}");
     }
 
     private static async Task<long> CountAsync(string connectionString, string sql, Guid id)
@@ -139,5 +169,110 @@ public sealed class SupportCustomerReferenceLockApiTests
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         Assert.Equal(1, await CountAsync(
             database.GetConnectionString(), "SELECT count(*) FROM support.tickets WHERE customer_id = @id", customerId));
+    }
+
+    // Aquí al cliente no lo eligió nadie: lo resolvió el sistema por el documento. Si la fusión gana, el caso se radica sin cliente, como
+    // con uno inactivo, en vez de fallar sobre un campo que el formulario no tiene y con el Turnstile ya gastado.
+    [Fact]
+    public async Task APublicFilingWhoseCustomerIsMergedMidwayIsFiledWithoutCustomer()
+    {
+        await using var host = new SupportPublicHost();
+        await host.InitializeAsync();
+        var factory = await host.StartTestAsync();
+        var tenant = NewTenantId();
+        var tenantId = Guid.Parse(tenant);
+        var slug = await SeedPublishedTenantAsync(factory, tenant);
+        var survivorId = await SeedCustomerAsync(factory, tenantId, "Novasteel SAS");
+        var mergedId = await SeedIdentifiedCustomerAsync(factory, tenantId, "Ana Gómez", "Cc", "1020304050");
+        var body = NamedBody(await FirstTypeIdAsync(factory, tenant), await AnyCityIdAsync(factory), "ana@example.com");
+        var connectionString = factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
+        using var visitor = VisitorClient(factory);
+        var (connection, transaction) = await HoldExclusiveAsync(connectionString, tenantId, mergedId);
+        await using var _c = connection;
+        await using var _t = transaction;
+
+        var merge = await QueueMergeAsync(factory, connectionString, tenantId, survivorId, mergedId, out var customers);
+        using var _m = customers;
+        var post = PostJsonAsync(visitor, PublicUrl(slug, "/tickets"), body);
+        await AdvisoryLockQueue.WaitAsync(connectionString, CustomerReferenceLock.KeyFor(tenantId, mergedId), 2, post);
+        await transaction.CommitAsync(Ct);
+
+        await AssertMergedAsync(merge);
+        var response = await post;
+        Assert.True(response.StatusCode == HttpStatusCode.Created, await BodyAsync(response));
+        Assert.Equal("SOP-000001", (await JsonAsync(response)).GetProperty("number").GetString());
+        Assert.Equal(1L, await ScalarAsync(
+            factory,
+            """
+            SELECT count(*) FROM support.tickets WHERE tenant_id = @tenant AND customer_id IS NULL
+                AND requester_first_names = 'Ana' AND requester_email = 'ana@example.com'
+            """,
+            ("tenant", tenantId)));
+    }
+
+    // El asesor no elige al cliente de la conversación: si la fusión gana, el ticket nace sin cliente y con la foto de la conversación.
+    [Fact]
+    public async Task ATicketFromAConversationWhoseCustomerIsMergedMidwayIsCreatedWithoutCustomer()
+    {
+        var database = await StartDatabaseAsync();
+        await using var _d = database;
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        var connectionString = database.GetConnectionString();
+        var scenario = await StartAsync(factory);
+        var survivorId = await SeedCustomerAsync(factory, scenario.TenantId, "Novasteel SAS");
+        var mergedId = await SeedCustomerAsync(factory, scenario.TenantId, "Ana Cliente", "+573009990000", "cliente@example.com");
+        var conversation = await SeedConversationAsync(factory, scenario.TenantId, customerId: mergedId);
+        var body = new { ticketTypeId = await scenario.TypeIdAsync("Queja"), subject = "Pedido", description = "No llegó." };
+        var (connection, transaction) = await HoldExclusiveAsync(connectionString, scenario.TenantId, mergedId);
+        await using var _c = connection;
+        await using var _t = transaction;
+
+        var merge = await QueueMergeAsync(factory, connectionString, scenario.TenantId, survivorId, mergedId, out var customers);
+        using var _m = customers;
+        var post = scenario.Client.PostAsJsonAsync($"{scenario.Url}/conversations/{conversation}/tickets", body, Ct);
+        await AdvisoryLockQueue.WaitAsync(connectionString, CustomerReferenceLock.KeyFor(scenario.TenantId, mergedId), 2, post);
+        await transaction.CommitAsync(Ct);
+
+        await AssertMergedAsync(merge);
+        var response = await post;
+        Assert.True(response.StatusCode == HttpStatusCode.Created, await BodyAsync(response));
+        var ticket = await JsonAsync(response);
+        Assert.Equal(JsonValueKind.Null, ticket.GetProperty("customer").ValueKind);
+        var requester = ticket.GetProperty("requester");
+        Assert.Equal("Ana Gómez", requester.GetProperty("firstNames").GetString());
+        Assert.Equal("+573001234567", requester.GetProperty("mobilePhone").GetString());
+        Assert.Equal(JsonValueKind.Null, requester.GetProperty("email").ValueKind);
+    }
+
+    // La otra mitad de «igual que con un cliente inactivo»: sin cliente y sin un nombre en la conversación no hay a quién atender.
+    [Fact]
+    public async Task AMergeMidwayOnAConversationWithoutNameAnswersRequesterRequired()
+    {
+        var database = await StartDatabaseAsync();
+        await using var _d = database;
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        var connectionString = database.GetConnectionString();
+        var scenario = await StartAsync(factory);
+        var survivorId = await SeedCustomerAsync(factory, scenario.TenantId, "Novasteel SAS");
+        var mergedId = await SeedCustomerAsync(factory, scenario.TenantId, "Ana Cliente");
+        var conversation = await SeedConversationAsync(
+            factory, scenario.TenantId, channel: "Instagram", customerId: mergedId, waId: null, userId: "17841400000000002",
+            profileName: null);
+        var body = new { ticketTypeId = await scenario.TypeIdAsync("Queja"), subject = "Pedido", description = "No llegó." };
+        var (connection, transaction) = await HoldExclusiveAsync(connectionString, scenario.TenantId, mergedId);
+        await using var _c = connection;
+        await using var _t = transaction;
+
+        var merge = await QueueMergeAsync(factory, connectionString, scenario.TenantId, survivorId, mergedId, out var customers);
+        using var _m = customers;
+        var post = scenario.Client.PostAsJsonAsync($"{scenario.Url}/conversations/{conversation}/tickets", body, Ct);
+        await AdvisoryLockQueue.WaitAsync(connectionString, CustomerReferenceLock.KeyFor(scenario.TenantId, mergedId), 2, post);
+        await transaction.CommitAsync(Ct);
+
+        await AssertMergedAsync(merge);
+        var response = await post;
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("support.ticket.requester_required", await CodeOfAsync(response));
+        Assert.Equal(0L, await CountAsync(connectionString, "SELECT count(*) FROM support.tickets WHERE tenant_id = @id", scenario.TenantId));
     }
 }

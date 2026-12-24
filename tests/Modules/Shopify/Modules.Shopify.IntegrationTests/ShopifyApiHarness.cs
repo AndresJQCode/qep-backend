@@ -142,7 +142,7 @@ internal static class ShopifyApiHarness
             .Build();
         try
         {
-            await server.StartAsync(CancellationToken.None);
+            await server.StartWithCleanPoolAsync(CancellationToken.None);
         }
         catch (Exception exception)
         {

@@ -14,7 +14,7 @@ internal sealed class ApplierBed
     public ApplierBed()
     {
         Provisioner = new FakeProvisioner(SalesPipeline.CreateDefault(TenantId, Now));
-        Applier = new QuotationEventApplier(Modules, Provisioner, Deals, Quotations, Orders, Audit, Customers);
+        Applier = new QuotationEventApplier(Modules, Provisioner, Deals, Quotations, Orders, Audit, Customers, Gate);
     }
 
     public Guid TenantId { get; } = Guid.CreateVersion7();
@@ -37,6 +37,8 @@ internal sealed class ApplierBed
 
     public FakePipelineCustomers Customers { get; } = new();
 
+    public FakeOrderDeletionGate Gate { get; } = new();
+
     public QuotationEventApplier Applier { get; }
 
     public QuotationFact Fact(Guid clientId, Guid quotationId, decimal total = 1_000m, string currency = "COP", Guid? orderId = null) =>
@@ -54,6 +56,20 @@ internal sealed class ApplierBed
     }
 
     public PipelineStage Stage(string name) => Pipeline.OrderedStages.Single(stage => stage.Name == name);
+}
+
+/// <summary><see cref="Deleted"/> son los pedidos ya eliminados; <see cref="Entered"/>, los que entraron al candado.</summary>
+internal sealed class FakeOrderDeletionGate : IOrderDeletionGate
+{
+    public HashSet<Guid> Deleted { get; } = [];
+
+    public List<Guid> Entered { get; } = [];
+
+    public Task<bool> EnterAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken)
+    {
+        Entered.Add(orderId);
+        return Task.FromResult(Deleted.Contains(orderId));
+    }
 }
 
 internal sealed class FakeTenantModules : ITenantModules
@@ -155,6 +171,8 @@ internal sealed class InMemoryDealQuotations : IDealQuotationRepository
         Task.FromResult<IReadOnlyList<DealQuotation>>([.. Items.Where(quotation => quotation.CustomerId == customerId && quotation.DealId is null)]);
 
     public void Add(DealQuotation quotation) => Items.Add(quotation);
+
+    public void Remove(DealQuotation quotation) => Items.Remove(quotation);
 }
 
 internal sealed class InMemoryDealOrders : IDealOrderRepository
@@ -171,6 +189,8 @@ internal sealed class InMemoryDealOrders : IDealOrderRepository
         Task.FromResult<IReadOnlyList<DealOrder>>([.. Items.Where(order => order.TenantId == tenantId && order.CustomerId == customerId && order.DealId is null)]);
 
     public void Add(DealOrder order) => Items.Add(order);
+
+    public void Remove(DealOrder order) => Items.Remove(order);
 }
 
 internal sealed class RecordingPipelineAudit : IPipelineAuditRecorder

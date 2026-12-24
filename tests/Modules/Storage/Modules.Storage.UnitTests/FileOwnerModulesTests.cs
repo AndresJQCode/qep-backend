@@ -121,6 +121,28 @@ public sealed class FileOwnerModulesTests
         Assert.True(SystemOwnedFiles.Includes(FileOwnerType.LeaveAttachment));
     }
 
+    // Spec 2026-12-15 (cotización de proyecto): el archivo de un comentario es de Proyectos y el dueño es la cotización.
+    [Fact]
+    public void AProjectQuotationFileBelongsToProjects()
+    {
+        Assert.Equal(TenantModuleKeys.Projects, FileOwnerModules.ModuleOf(FileOwnerType.ProjectQuotation));
+    }
+
+    // Sólo llega por las rutas de comentarios de la cotización: la consola de Storage no lo ve ni lo crea.
+    [Fact]
+    public void AProjectQuotationFileIsSystemOwned()
+    {
+        Assert.True(SystemOwnedFiles.Includes(FileOwnerType.ProjectQuotation));
+    }
+
+    // Tarjeta 664: el archivo de una orden de compra del cliente es de Proyectos, lo sube la ruta de la orden y la consola no lo ve.
+    [Fact]
+    public void AClientPurchaseOrderFileBelongsToProjectsAndIsSystemOwned()
+    {
+        Assert.Equal(TenantModuleKeys.Projects, FileOwnerModules.ModuleOf(FileOwnerType.ClientPurchaseOrder));
+        Assert.True(SystemOwnedFiles.Includes(FileOwnerType.ClientPurchaseOrder));
+    }
+
     // owner_type es character varying(20) y se persiste por nombre: un nombre más largo no cabe.
     [Fact]
     public void TheOwnerTypeNameFitsItsColumn()
@@ -209,7 +231,7 @@ public sealed class FileOwnerModulesTests
         // store depende de orders: apagar orders apaga también el banner de la tienda.
         Assert.Equal(
             [FileOwnerType.PaymentProof, FileOwnerType.Store, FileOwnerType.StoreIcon, FileOwnerType.StoreMobileBanner,
-                FileOwnerType.OrderExport],
+                FileOwnerType.OrderExport, FileOwnerType.ProjectQuotation, FileOwnerType.ClientPurchaseOrder],
             FileOwnerModules.OwnerTypesDisabledIn(TenantModuleSet.FromStored(
                 TenantModuleKeys.All.Except([TenantModuleKeys.Orders]))).Order());
         // support no tiene dependencias: sólo sale con su propio módulo apagado.
@@ -218,7 +240,7 @@ public sealed class FileOwnerModulesTests
                 FileOwnerType.MessageTemplate, FileOwnerType.ChatbotMedia, FileOwnerType.HrDocument, FileOwnerType.WmsEvidence,
                 FileOwnerType.WmsExport, FileOwnerType.StoreIcon, FileOwnerType.StoreMobileBanner, FileOwnerType.CustomerExport,
                 FileOwnerType.ProductExport, FileOwnerType.SupplierExport, FileOwnerType.QuotationExport, FileOwnerType.OrderExport,
-                FileOwnerType.LeaveAttachment],
+                FileOwnerType.LeaveAttachment, FileOwnerType.ProjectQuotation, FileOwnerType.ClientPurchaseOrder],
             FileOwnerModules.OwnerTypesDisabledIn(TenantModuleSet.Empty).Order());
         Assert.Empty(FileOwnerModules.OwnerTypesDisabledIn(TenantModuleSet.FromStored(TenantModuleKeys.All)));
     }
@@ -231,7 +253,7 @@ public sealed class FileOwnerModulesTests
         Assert.Equal(
             [FileOwnerType.Product, FileOwnerType.PaymentProof, FileOwnerType.Store, FileOwnerType.WmsEvidence,
                 FileOwnerType.WmsExport, FileOwnerType.StoreIcon, FileOwnerType.StoreMobileBanner, FileOwnerType.ProductExport,
-                FileOwnerType.QuotationExport, FileOwnerType.OrderExport],
+                FileOwnerType.QuotationExport, FileOwnerType.OrderExport, FileOwnerType.ProjectQuotation, FileOwnerType.ClientPurchaseOrder],
             FileOwnerModules.OwnerTypesDisabledIn(TenantModuleSet.FromStored(
                 TenantModuleKeys.All.Except([TenantModuleKeys.Catalog]))).Order());
     }

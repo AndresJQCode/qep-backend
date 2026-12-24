@@ -13,7 +13,7 @@ public sealed class UpdateQuotationSettingsValidator : AbstractValidator<UpdateQ
 {
     public UpdateQuotationSettingsValidator()
     {
-        RuleFor(command => command.MinimumUnits).GreaterThanOrEqualTo(1);
+        RuleFor(command => command.MinimumUnits).GreaterThanOrEqualTo(0);
         RuleFor(command => command.MinimumTotals).NotNull();
         // One failure per bad row, keyed MinimumTotals.<CODE> (same rules as product prices).
         RuleFor(command => command.MinimumTotals).Custom((totals, context) =>

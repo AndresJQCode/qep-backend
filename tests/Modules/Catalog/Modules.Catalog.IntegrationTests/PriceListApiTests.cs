@@ -60,7 +60,7 @@ public sealed class PriceListApiTests(SharedCatalogHost sharedHost) : IClassFixt
             Ct);
 
         await AssertProblemAsync(response, HttpStatusCode.UnprocessableEntity, "validation.failed");
-        Assert.Contains("AdjustmentPercent", await response.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+        Assert.Contains("adjustmentPercent", await response.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -156,7 +156,7 @@ public sealed class PriceListApiTests(SharedCatalogHost sharedHost) : IClassFixt
         });
 
         await AssertProblemAsync(response, HttpStatusCode.UnprocessableEntity, "catalog.price_list.variant_not_found");
-        Assert.Contains("Set[0].VariantId", await response.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+        Assert.Contains("set[0].variantId", await response.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
     }
 
     // D-4: los tres canales siempre, en orden fijo, con «precio base» como null.

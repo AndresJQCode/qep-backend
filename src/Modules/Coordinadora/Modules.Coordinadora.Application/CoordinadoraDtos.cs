@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Modules.Coordinadora.Domain;
 
 namespace Modules.Coordinadora.Application;
@@ -20,6 +21,8 @@ public sealed record CoordinadoraCityDto(Guid Id, string Name, string? Coordinad
 /// Spec 2026-11-21 §5.2: la configuración entera de la conexión, más <c>readiness</c> (completa, o los códigos de lo que falta) y el
 /// estado de la conexión. BFF: la ciudad del remitente viaja resuelta (nombre y nombre de Coordinadora) para que la pantalla no tenga que
 /// pedirla a Geography. La versión es también el <c>ETag</c> y lo que el <c>PUT</c> manda en <c>If-Match</c>. Nunca lleva una credencial.
+/// <paramref name="LabelId"/> viaja como <c>labelFormat</c>: el JSON conserva ese nombre porque es el contrato con la pantalla (tarjeta 533);
+/// el valor es el <c>id_rotulo</c> de <c>Guias.imprimirRotulos</c>.
 /// </summary>
 public sealed record CoordinadoraSettingsDto(
     Guid ConnectionId,
@@ -36,7 +39,7 @@ public sealed record CoordinadoraSettingsDto(
     int PackagingType,
     decimal DeclaredValueMinimum,
     bool CollectOnDelivery,
-    string? LabelFormat,
+    [property: JsonPropertyName("labelFormat")] string? LabelId,
     long Version,
     CoordinadoraReadinessDto Readiness);
 
@@ -83,7 +86,7 @@ public sealed record CoordinadoraShipmentDto(
 }
 
 /// <summary>
-/// <c>GET …/preview</c>: la petición armada (<c>guide</c>, el <c>p</c> de <c>Guias_generarGuia</c> sin credenciales) o los faltantes, y el
+/// <c>GET …/preview</c>: la petición armada (<c>guide</c>, el <c>params</c> de <c>Guias.generarGuia</c> sin credenciales) o los faltantes, y el
 /// paquete y el valor declarado que se usarían. <c>guide</c> lleva el destinatario: sólo lo ve quien tiene el permiso de guías, que es quien
 /// lo va a mandar.
 /// </summary>

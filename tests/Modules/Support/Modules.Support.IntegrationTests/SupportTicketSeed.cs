@@ -80,7 +80,7 @@ internal static class SupportTicketSeed
     /// fecha límite se valida contra ella y no contra el reloj real.</summary>
     public static async Task<SupportTicket> SaveInternalTicketAsync(
         QepApiFactory factory, Guid tenantId, Guid creatorMemberId, Guid assigneeMemberId, DateOnly? dueOn = null,
-        DateTimeOffset? now = null)
+        DateTimeOffset? now = null, SupportTaskOrigin? origin = null)
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var services = scope.ServiceProvider;
@@ -92,7 +92,7 @@ internal static class SupportTicketSeed
         var number = await services.GetRequiredService<ISupportTicketNumberGenerator>().NextAsync(tenantId, Ct);
         var ticket = SupportTicket.CreateInternal(
             SupportTicketId.New(), tenantId, number, type, "Cuadrar el inventario", "Revisar las diferencias de octubre.",
-            SupportTicketPriority.Medium, assigneeMemberId, dueOn, creatorMemberId, now ?? DateTimeOffset.UtcNow, Clock);
+            SupportTicketPriority.Medium, assigneeMemberId, dueOn, creatorMemberId, now ?? DateTimeOffset.UtcNow, Clock, origin);
         services.GetRequiredService<ISupportTicketRepository>().Add(ticket);
         await unitOfWork.SaveChangesAsync(Ct);
         await transaction.CommitAsync(Ct);

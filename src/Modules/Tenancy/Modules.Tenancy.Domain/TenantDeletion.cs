@@ -13,6 +13,10 @@ public sealed class TenantDeletion
     /// <summary>El código de dominio de toda operación que choca con una eliminación abierta.</summary>
     public const string InProgressCode = "tenancy.tenant.deletion_in_progress";
 
+    /// <summary>Tarjeta 720: cuánto después de cerrar se purgan las filas de la empresa en el outbox, y cada cuánto se vuelve a mirar.
+    /// Los eventos de cierre (<c>membership-removed</c>) se publican al completar, así que no se puede purgar antes.</summary>
+    public static readonly TimeSpan OutboxPurgeDelay = TimeSpan.FromMinutes(15);
+
     private TenantDeletion()
     {
     }
@@ -48,6 +52,10 @@ public sealed class TenantDeletion
     /// baja (o la eliminación es anterior a la baja); vacía = no había nada que dar de baja. Se anota una sola vez: un reintento no
     /// vuelve a llamar a los proveedores.</summary>
     public IReadOnlyList<TenantDeletionProviderEntry>? ProviderOffboarding { get; private set; }
+
+    /// <summary>Cuándo toca purgar (o volver a mirar) las filas de la empresa en <c>platform.outbox_messages</c>. Null = no hay
+    /// nada pendiente: no ha cerrado, ya no quedan filas, o cerró antes de la tarjeta 720. La pasada la corre la cola por SQL.</summary>
+    public DateTimeOffset? OutboxPurgeDueAt { get; private set; }
 
     public static TenantDeletion Request(
         TenantId tenantId,
@@ -110,6 +118,7 @@ public sealed class TenantDeletion
         CompletedAt = occurredAt;
         LeaseUntil = null;
         PurgedRows = purgedRows;
+        OutboxPurgeDueAt = occurredAt + OutboxPurgeDelay;
     }
 
     public void RecordProviderOffboarding(IReadOnlyList<TenantDeletionProviderEntry> entries)

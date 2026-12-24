@@ -2,7 +2,9 @@ using System.Net.Http.Json;
 using BuildingBlocks.Application;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Quotations.Application;
+using Modules.Tenancy.Domain;
 using Npgsql;
+using static Modules.Quotations.IntegrationTests.ProjectQuotationPlanApiTests;
 using static Modules.Quotations.IntegrationTests.QuotationsApiHarness;
 
 namespace Modules.Quotations.IntegrationTests;
@@ -77,6 +79,58 @@ public sealed class QuotationUserReferenceProbeTests
         }
 
         Assert.Equal([true, true, true], results);
+    }
+
+    // Spec 2026-12-15 §2: el estimador de una cotización con plan (project_estimator_id) y el autor de un comentario
+    // (project_quotation_comments.author_member_id) también son referencias a una membresía. Un usuario que sólo es una de las dos cosas
+    // se retiene; si no, la limpieza de usuarios lo borraría con su nombre todavía en una cotización.
+    [Fact]
+    public async Task TheEstimatorAndTheCommentAuthorKeepTheirUser()
+    {
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        using var factory = new QepApiFactory(connectionString);
+        var (tenantId, ownerUserId, manager) = await RegisterTenantAsync(factory, ProjectManagerPermissions);
+        using var _ = manager;
+        await EnableModuleAsync(factory, tenantId, TenantModuleKeys.Projects);
+        var clientId = await CreateActiveCustomerAsync(manager, tenantId);
+        var leadId = await ExternalOrderServiceTests.OwnerMembershipIdAsync(factory, tenantId, ownerUserId);
+        var (estimatorId, estimatorUserId) = await SeedProjectMemberAsync(factory, tenantId, "Estela Estimadora");
+        var (_, commenterUserId) = await SeedMemberAsync(factory, tenantId, "Otto Otro");
+        var quotation = await CreateAsync(
+            manager,
+            tenantId,
+            new
+            {
+                clientId,
+                name = "Portal de pacientes",
+                clientRequest = "Un portal.",
+                leadMemberId = leadId,
+                estimatorMemberId = estimatorId,
+            });
+        using var commenter = CreateClient(
+            factory, commenterUserId.ToString(), tenantId.ToString(), ProjectReaderPermissions);
+        using var comment = await commenter.PostAsJsonAsync(
+            $"{ProjectsUrl(tenantId)}/quotations/{quotation.Id}/comments",
+            new { text = "Una nota.", fileIds = Array.Empty<Guid>() },
+            TestContext.Current.CancellationToken);
+        Assert.Equal(System.Net.HttpStatusCode.Created, comment.StatusCode);
+        var stranger = Guid.CreateVersion7();
+
+        // Sólo es estimador: ni asesor, ni creador, ni autor de ningún comentario.
+        Assert.Equal(
+            (true, true),
+            (await HasReferencesAsync(factory, estimatorUserId), await HasReferencesAsync(factory, commenterUserId)));
+
+        // Quitar la referencia (cada una por su columna) suelta al usuario: el control de que la sonda mira esas columnas.
+        await ExecuteAsync(connectionString,
+            "UPDATE quotations.quotations SET project_estimator_id = @stranger WHERE id = @order",
+            stranger, quotation.Id);
+        Assert.False(await HasReferencesAsync(factory, estimatorUserId));
+        await ExecuteAsync(connectionString,
+            "DELETE FROM quotations.project_quotation_comments WHERE quotation_id = @order",
+            stranger, quotation.Id);
+        Assert.False(await HasReferencesAsync(factory, commenterUserId));
     }
 
     private static async Task<Guid> ScalarGuidAsync(string connectionString, string sql, Guid orderId)

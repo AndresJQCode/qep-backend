@@ -17,7 +17,7 @@ namespace Modules.Purchases.Infrastructure.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.13")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -114,6 +114,16 @@ namespace Modules.Purchases.Infrastructure.Persistence.Migrations
                         .HasColumnType("char(3)")
                         .HasColumnName("currency");
 
+                    b.Property<decimal>("FreightSubtotal")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("freight_subtotal");
+
+                    b.Property<decimal>("FreightTaxAmount")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("freight_tax_amount");
+
                     b.Property<DateTimeOffset?>("LastEmailAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_email_at");
@@ -148,6 +158,11 @@ namespace Modules.Purchases.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("number");
 
+                    b.Property<decimal>("RetentionAmount")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("retention_amount");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(16)
@@ -169,6 +184,10 @@ namespace Modules.Purchases.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
+
+                    b.Property<bool>("VatSurplus")
+                        .HasColumnType("boolean")
+                        .HasColumnName("vat_surplus");
 
                     b.Property<long>("Version")
                         .IsConcurrencyToken()
@@ -209,6 +228,11 @@ namespace Modules.Purchases.Infrastructure.Persistence.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
                         .HasColumnName("code");
+
+                    b.Property<decimal?>("ConfirmedListUnitPrice")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("confirmed_list_unit_price");
 
                     b.Property<decimal?>("ConfirmedQuantity")
                         .HasPrecision(10, 2)
@@ -310,6 +334,108 @@ namespace Modules.Purchases.Infrastructure.Persistence.Migrations
                     b.ToTable("settings", "purchases", t =>
                         {
                             t.HasCheckConstraint("CK_settings_version", "version >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("Modules.Purchases.Domain.SupplierProduct", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Currency")
+                        .HasColumnType("char(3)")
+                        .HasColumnName("currency");
+
+                    b.Property<bool>("IsPreferred")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_preferred")
+                        .HasDefaultValueSql("false");
+
+                    b.Property<string>("NewProductCode")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("new_product_code");
+
+                    b.Property<string>("NewProductName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("new_product_name");
+
+                    b.Property<string>("SupplierCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("supplier_code");
+
+                    b.Property<Guid>("SupplierId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("supplier_id");
+
+                    b.Property<Guid?>("SupplierVariantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("supplier_variant_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<decimal?>("UnitCost")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("unit_cost");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("VariantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("variant_id");
+
+                    b.Property<long>("Version")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version")
+                        .HasDefaultValueSql("1");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "NewProductCode")
+                        .IsUnique()
+                        .HasDatabaseName("IX_supplier_products_tenant_new_code")
+                        .HasFilter("variant_id IS NULL");
+
+                    b.HasIndex("TenantId", "SupplierId", "SupplierVariantId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_supplier_products_tenant_supplier_variant");
+
+                    b.HasIndex("TenantId", "SupplierId", "VariantId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_supplier_products_tenant_supplier_own_variant")
+                        .HasFilter("supplier_variant_id IS NULL");
+
+                    b.HasIndex(new[] { "TenantId", "VariantId" }, "IX_supplier_products_tenant_preferred")
+                        .IsUnique()
+                        .HasDatabaseName("IX_supplier_products_tenant_preferred")
+                        .HasFilter("is_preferred");
+
+                    b.HasIndex(new[] { "TenantId", "VariantId" }, "IX_supplier_products_tenant_variant")
+                        .HasDatabaseName("IX_supplier_products_tenant_variant");
+
+                    b.ToTable("supplier_products", "purchases", t =>
+                        {
+                            t.HasCheckConstraint("CK_supplier_products_cost", "(unit_cost IS NULL) = (currency IS NULL) AND (unit_cost IS NULL OR unit_cost > 0)");
+
+                            t.HasCheckConstraint("CK_supplier_products_external", "supplier_variant_id IS NOT NULL OR variant_id IS NOT NULL");
+
+                            t.HasCheckConstraint("CK_supplier_products_preferred", "NOT is_preferred OR variant_id IS NOT NULL");
+
+                            t.HasCheckConstraint("CK_supplier_products_target", "(variant_id IS NOT NULL AND new_product_name IS NULL AND new_product_code IS NULL) OR (variant_id IS NULL AND new_product_name IS NOT NULL AND new_product_code IS NOT NULL)");
                         });
                 });
 
@@ -439,7 +565,48 @@ namespace Modules.Purchases.Infrastructure.Persistence.Migrations
                                 .HasForeignKey("OrderId");
                         });
 
+                    b.OwnsMany("Modules.Purchases.Domain.PurchaseOrderWithholding", "Withholdings", b1 =>
+                        {
+                            b1.Property<Guid>("OrderId")
+                                .HasColumnType("uuid")
+                                .HasColumnName("order_id");
+
+                            b1.Property<int>("Sequence")
+                                .HasColumnType("integer")
+                                .HasColumnName("sequence");
+
+                            b1.Property<decimal>("Amount")
+                                .HasPrecision(14, 2)
+                                .HasColumnType("numeric(14,2)")
+                                .HasColumnName("amount");
+
+                            b1.Property<decimal>("Base")
+                                .HasPrecision(14, 2)
+                                .HasColumnType("numeric(14,2)")
+                                .HasColumnName("base");
+
+                            b1.Property<string>("Name")
+                                .IsRequired()
+                                .HasMaxLength(120)
+                                .HasColumnType("character varying(120)")
+                                .HasColumnName("name");
+
+                            b1.Property<decimal>("TaxRatePercent")
+                                .HasPrecision(6, 3)
+                                .HasColumnType("numeric(6,3)")
+                                .HasColumnName("tax_rate_percent");
+
+                            b1.HasKey("OrderId", "Sequence");
+
+                            b1.ToTable("purchase_order_withholdings", "purchases");
+
+                            b1.WithOwner()
+                                .HasForeignKey("OrderId");
+                        });
+
                     b.Navigation("History");
+
+                    b.Navigation("Withholdings");
                 });
 
             modelBuilder.Entity("Modules.Purchases.Domain.PurchaseOrderLine", b =>

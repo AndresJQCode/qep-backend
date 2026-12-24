@@ -48,8 +48,8 @@ public sealed class Distributor
 
     public string ContactName { get; private set; }
 
-    /// <summary>Recortado y en minúsculas. Nace con el que escribe el mayorista; al aceptar queda el de la cuenta que acepta
-    /// (<see cref="ReplaceEmail"/>).</summary>
+    /// <summary>Recortado y en minúsculas. Es el que escribe el mayorista y el único con el que se acepta la invitación (spec 598);
+    /// sólo cambia por la edición del distribuidor mientras está invitado.</summary>
     public string Email { get; private set; }
 
     public PriceListId PriceListId { get; private set; }
@@ -80,7 +80,8 @@ public sealed class Distributor
     /// <summary>
     /// Cuándo empezó la primera aceptación que llegó a escribir en otro módulo (<see cref="StartAcceptance"/>). No consume la
     /// invitación ni cambia el estado, y no se borra: lo que ese intento haya creado sigue existiendo. Mientras esté puesta no
-    /// se cambia el documento. <c>null</c> también en las aceptaciones a medias anteriores a la columna.
+    /// se cambia el documento, y el correo sólo cambia al de la cuenta dueña del tenant reservado (si existe).
+    /// <c>null</c> también en las aceptaciones a medias anteriores a la columna.
     /// </summary>
     public DateTimeOffset? AcceptanceStartedAt { get; private set; }
 
@@ -385,31 +386,11 @@ public sealed class Distributor
         _ => InvitationViewState.Accepted,
     };
 
-    /// <summary>
-    /// Spec 2026-11-19 §6: el correo de la cuenta que acepta reemplaza al que escribió el mayorista. Sólo mientras está invitada
-    /// (después es <c>wholesale.distributor.invalid_transition</c>) y normalizado como al invitar. Devuelve <c>true</c> y sube
-    /// <see cref="Version"/> sólo si cambió: el mismo correo con otras mayúsculas o espacios no escribe nada. Un cambio anula la
-    /// prueba de buzón (spec 2026-11-24): era del correo anterior.
-    /// </summary>
-    public bool ReplaceEmail(string email, DateTimeOffset now)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(email);
-        EnsureStatus(DistributorStatus.Invited);
-        var normalized = NormalizeEmail(email);
-        if (normalized == Email)
-        {
-            return false;
-        }
-
-        Invitation.ForgetEmailProof();
-        Email = normalized;
-        Touch(now);
-        return true;
-    }
-
-    /// <summary>Si el correo de la sesión es el de la invitación, sin importar mayúsculas ni espacios alrededor.</summary>
+    /// <summary>Si el correo de la sesión es el de la invitación, sin importar mayúsculas ni espacios alrededor. Se normaliza
+    /// como lo guarda Identity (recortar y minúsculas) y se compara carácter a carácter: decide un acceso, y comparar sin
+    /// mayúsculas daría por iguales direcciones que allá son cuentas distintas.</summary>
     public bool InvitedEmailMatches(string? email) =>
-        !string.IsNullOrWhiteSpace(email) && string.Equals(email.Trim(), Email, StringComparison.OrdinalIgnoreCase);
+        !string.IsNullOrWhiteSpace(email) && NormalizeEmail(email) == Email;
 
     /// <summary>
     /// Spec 2026-11-24: si quien acepta demuestra que controla el buzón invitado. Sólo mientras está invitada, con la prueba
@@ -422,8 +403,7 @@ public sealed class Distributor
         Status == DistributorStatus.Invited
         && Invitation.EmailProofHash is { } stored
         && CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(stored), Encoding.ASCII.GetBytes(emailProofHash))
-        && !string.IsNullOrWhiteSpace(email)
-        && NormalizeEmail(email) == Email;
+        && InvitedEmailMatches(email);
 
     /// <summary>
     /// Deja constancia de que una aceptación va a escribir en otros módulos; se confirma <b>antes</b> de esa primera escritura.

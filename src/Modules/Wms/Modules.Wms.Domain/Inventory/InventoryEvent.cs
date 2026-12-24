@@ -1,6 +1,7 @@
 namespace Modules.Wms.Domain.Inventory;
 
-/// <summary>Los once eventos de §5.1 que mueven stock. <c>wholesale-cancelled</c> no está: el <c>cancelled</c> ya libera.</summary>
+/// <summary>Los tipos de evento que mueven stock: son once para doce eventos, porque <c>order.deleted</c> entra como
+/// <see cref="InventoryEventKind.OrderCancelled"/>. <c>wholesale-cancelled</c> no está: el <c>cancelled</c> ya libera.</summary>
 public enum InventoryEventKind
 {
     OrderCreated,

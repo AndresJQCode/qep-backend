@@ -39,55 +39,27 @@ internal sealed class WmsCatalogReader(IProductRepository products, IOptionDefin
                 pair.Variant.PackagingUnits,
                 CatalogVariantReads.IsSellable(pair.Product, pair.Variant),
                 pair.Product.Kind,
-                pair.Product.SalesUnit))
+                pair.Product.SalesUnit,
+                TracksInventory: pair.Product.TracksInventory))
             .ToArray();
     }
 
-    // Como WholesaleCatalogReader.SearchSellableAsync, pero paginado por variante y no por producto: el selector del WMS elige variantes.
-    // Los ids (y el total) salen de SQL acotado por tenant y los snapshots de GetVariantsAsync, que se reordenan como los ids.
-    // `catalog.product_variants` y `catalog.products` se leen por nombre de columna (ver .claude/rules/sql-entre-modulos.md).
+    // La búsqueda de ids es CatalogVariantSearch, la misma de los candidatos de Compras: el selector del WMS elige variantes, así que
+    // pagina por variante. Los snapshots salen de GetVariantsAsync y se reordenan como los ids.
     public async Task<WmsVariantPage> SearchVariantsAsync(
         Guid tenantId, string? search, bool activeOnly, IReadOnlyCollection<Guid>? onlyVariantIds, int page, int pageSize,
         CancellationToken ct)
     {
         // La lista de productos del plano llega ya limitada a lo que hay en la bodega; la restricción va en la misma consulta para que el
-        // total y la página salgan de la misma búsqueda que GET /wms/variants. Sin restricción viaja un arreglo vacío que no se evalúa.
-        var restrict = onlyVariantIds is not null;
-        var allowed = onlyVariantIds?.ToArray() ?? [];
-        var hasSearch = !string.IsNullOrEmpty(search);
-        var exact = search ?? string.Empty;
-        // Un término con % o _ busca esos caracteres, no un comodín; ILIKE usa la barra invertida como escape.
-        var pattern = hasSearch
-            ? "%" + exact.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal)
-                .Replace("_", "\\_", StringComparison.Ordinal) + "%"
-            : string.Empty;
-        var offset = (Math.Max(page, 1) - 1) * pageSize;
-
-        var total = (await catalog.Database.SqlQuery<int>($"""
-            SELECT count(*)::int AS "Value"
-            FROM catalog.product_variants v
-            JOIN catalog.products p ON p.id = v.product_id
-            WHERE p.tenant_id = {tenantId} AND v.tenant_id = {tenantId}
-              AND (NOT {activeOnly} OR (p.is_active AND v.is_active))
-              AND (NOT {hasSearch} OR p.name ILIKE {pattern} OR v.code ILIKE {pattern} OR v.barcode = {exact})
-              AND (NOT {restrict} OR v.id = ANY({allowed}))
-            """).ToListAsync(ct)).Single();
+        // total y la página salgan de la misma búsqueda que GET /wms/variants.
+        var criteria = new CatalogVariantSearch.Criteria(tenantId, search, activeOnly, onlyVariantIds);
+        var total = await CatalogVariantSearch.CountAsync(catalog, criteria, ct);
         if (total == 0)
         {
             return new WmsVariantPage([], 0);
         }
 
-        var ids = await catalog.Database.SqlQuery<Guid>($"""
-            SELECT v.id AS "Value"
-            FROM catalog.product_variants v
-            JOIN catalog.products p ON p.id = v.product_id
-            WHERE p.tenant_id = {tenantId} AND v.tenant_id = {tenantId}
-              AND (NOT {activeOnly} OR (p.is_active AND v.is_active))
-              AND (NOT {hasSearch} OR p.name ILIKE {pattern} OR v.code ILIKE {pattern} OR v.barcode = {exact})
-              AND (NOT {restrict} OR v.id = ANY({allowed}))
-            ORDER BY p.name, v.position, v.id
-            OFFSET {offset} LIMIT {pageSize}
-            """).ToListAsync(ct);
+        var ids = await CatalogVariantSearch.PageIdsAsync(catalog, criteria, page, pageSize, ct);
 
         var byId = (await GetVariantsAsync(tenantId, ids, ct)).ToDictionary(snapshot => snapshot.VariantId);
         return new WmsVariantPage([.. ids.Where(byId.ContainsKey).Select(id => byId[id])], total);

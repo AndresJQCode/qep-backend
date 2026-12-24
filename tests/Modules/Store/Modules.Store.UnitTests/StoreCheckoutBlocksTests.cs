@@ -92,6 +92,40 @@ public sealed class StoreCheckoutBlocksTests
         Assert.Equal("NIF", new StoreRequestBilling("Ana", " nif ", "1", "612345678", "+34612345678", "a@b.es", "Calle Mayor 1", Spain()).IdentificationType);
     }
 
+    // Spec 2026-12-14: el dominio deja de exigir el correo; lo exige (o no) el validador según la tienda.
+    [Theory]
+    [InlineData(null)]
+    [InlineData("  ")]
+    public void ABillingBlockWithoutEmailIsBuiltWithoutEmail(string? email) =>
+        Assert.Null(new StoreRequestBilling("Ana", "CC", "1", "300", "+57300", email, "Calle 1", Colombia()).Email);
+
+    // Spec 2026-12-14: el documento va en par; sin ninguno el bloque se arma, con medio par no.
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("", " ")]
+    public void ABillingBlockWithoutDocumentIsBuiltWithoutDocument(string? type, string? number)
+    {
+        var billing = new StoreRequestBilling("Ana", type, number, "300", "+57300", "a@b.co", "Calle 1", Colombia());
+
+        Assert.Null(billing.IdentificationType);
+        Assert.Null(billing.IdentificationNumber);
+        Assert.False(billing.HasDocument);
+    }
+
+    [Theory]
+    [InlineData("CC", null)]
+    [InlineData(null, "123456")]
+    public void ABillingBlockWithHalfADocumentIsRejected(string? type, string? number) =>
+        Assert.Equal(
+            StoreErrorCodes.ValidationFailed,
+            CodeOf(() => _ = new StoreRequestBilling("Ana", type, number, "300", "+57300", "a@b.co", "Calle 1", Colombia())));
+
+    [Fact]
+    public void ABillingEmailIsTrimmed() =>
+        Assert.Equal(
+            "ana@test.co",
+            new StoreRequestBilling("Ana", "CC", "1", "300", "+57300", " ana@test.co ", "Calle 1", Colombia()).Email);
+
     [Fact]
     public void ABillingBlockIsTrimmed()
     {

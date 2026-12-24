@@ -23,6 +23,9 @@ internal sealed class ApiExceptionHandler(
     // escrito por nosotros, a veces para la persona, y se conservan. El frontend no decide por este texto sino por `code`.
     private const string UnexpectedDetail = "Ocurrió un error inesperado en el servidor. Intenta de nuevo en unos minutos.";
 
+    // El Message de BadHttpRequestException lo escribe el framework, en inglés y con el tipo CLR del parámetro: tampoco sale.
+    private const string UnreadableRequestDetail = "La solicitud no se pudo leer. Revisa los datos e intenta de nuevo.";
+
     private static readonly Action<ILogger, Exception?> LogUnhandledException =
         LoggerMessage.Define(
             LogLevel.Error,
@@ -187,9 +190,12 @@ internal sealed class ApiExceptionHandler(
     }
 
     private static string DetailFor(Exception exception, int status) =>
-        exception is ValidationException
-            ? ValidationDetail
-            : status == StatusCodes.Status500InternalServerError ? UnexpectedDetail : exception.Message;
+        exception switch
+        {
+            ValidationException => ValidationDetail,
+            BadHttpRequestException => UnreadableRequestDetail,
+            _ => status == StatusCodes.Status500InternalServerError ? UnexpectedDetail : exception.Message
+        };
 
     private static (int Status, string Title, string Code) MapException(
         Exception exception) =>
@@ -219,6 +225,11 @@ internal sealed class ApiExceptionHandler(
                 (StatusCodes.Status422UnprocessableEntity, "Datos no válidos", "validation.failed"),
             DomainException value =>
                 (StatusCodes.Status422UnprocessableEntity, "Business rule failed", value.Code),
+            // Lo que el binder no puede leer (un GUID mal formado, un JSON de otro tipo) y el cuerpo que corta Kestrel ya traen
+            // su 4xx. En Development el binder lo lanza en vez de responderlo (ThrowOnBadRequest), y sin este caso salía como
+            // 500. El código es el que RequestFailureCapture le pone a un 400 que no pasó por acá, como en producción.
+            BadHttpRequestException value =>
+                (value.StatusCode, "Bad request", "request.failed"),
             _ => (
                 StatusCodes.Status500InternalServerError,
                 "Unexpected server error",

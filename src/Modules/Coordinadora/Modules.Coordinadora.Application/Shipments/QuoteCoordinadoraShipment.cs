@@ -57,8 +57,10 @@ public sealed class QuoteCoordinadoraShipmentHandler(
                 CoordinadoraPackageDto.From(ready.Package),
                 ready.DeclaredValue,
                 JsonSerializer.Deserialize<JsonElement>(quoted.ResultJson)),
+            // Sólo el código: el mensaje de la excepción llega al log y a platform.request_failures, y el texto de Coordinadora puede repetir
+            // datos del destinatario.
             CoordinadoraQuoteOutcome.Rejected rejected => throw new CoordinadoraDomainException(
-                CoordinadoraErrorCodes.CarrierRejected, $"Coordinadora rejected the quote ({rejected.Code}): {rejected.Message}"),
+                CoordinadoraErrorCodes.CarrierRejected, $"Coordinadora rejected the quote ({rejected.Code})."),
             CoordinadoraQuoteOutcome.Transient transient => throw new ServiceUnavailableException(
                 CoordinadoraErrorCodes.Unavailable, $"Coordinadora did not answer the quote ({transient.Reason})."),
             _ => throw new InvalidOperationException("Unknown quote outcome."),

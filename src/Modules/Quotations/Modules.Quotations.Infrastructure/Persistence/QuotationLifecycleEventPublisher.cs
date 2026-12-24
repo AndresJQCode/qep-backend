@@ -15,9 +15,11 @@ namespace Modules.Quotations.Infrastructure.Persistence;
 internal sealed class QuotationLifecycleEventPublisher(QuotationsDbContext dbContext) : IQuotationLifecycleEventPublisher
 {
     internal const string SentEventName = "quotations.quotation.sent.v1";
+    internal const string DeletedEventName = "quotations.quotation.deleted.v1";
     internal const string ConvertedEventName = "quotations.quotation.converted.v1";
     internal const string OrderCreatedEventName = "quotations.order.created.v1";
     internal const string OrderCancelledEventName = "quotations.order.cancelled.v1";
+    internal const string OrderDeletedEventName = "quotations.order.deleted.v1";
     internal const string WholesaleApprovedEventName = "quotations.order.wholesale-approved.v1";
     internal const string WholesaleCancelledEventName = "quotations.order.wholesale-cancelled.v1";
     internal const string ShippingPartyChangedEventName = "quotations.order.shipping-party-changed.v1";
@@ -33,6 +35,13 @@ internal sealed class QuotationLifecycleEventPublisher(QuotationsDbContext dbCon
         Add(SentEventName, quotation.Id.Value, new SentPayload(
             quotation.TenantId, quotation.Id.Value, quotation.QuotationNumber, quotation.ClientId, quotation.AdvisorId.Value,
             quotation.Total, quotation.Currency, occurredAt), occurredAt);
+    }
+
+    public void PublishDeleted(Quotation quotation, DateTimeOffset occurredAt)
+    {
+        ArgumentNullException.ThrowIfNull(quotation);
+        Add(DeletedEventName, quotation.Id.Value, new DeletedPayload(
+            quotation.TenantId, quotation.Id.Value, occurredAt), occurredAt);
     }
 
     public void PublishConverted(Quotation quotation, Order order, DateTimeOffset occurredAt)
@@ -61,6 +70,13 @@ internal sealed class QuotationLifecycleEventPublisher(QuotationsDbContext dbCon
             order.Version, fromPlatform), occurredAt);
     }
 
+    public void PublishOrderDeleted(Order order, DateTimeOffset occurredAt)
+    {
+        ArgumentNullException.ThrowIfNull(order);
+        Add(OrderDeletedEventName, order.Id.Value, new OrderDeletedPayload(
+            order.TenantId, order.Id.Value, order.QuotationId?.Value, order.Version, occurredAt), occurredAt);
+    }
+
     public void PublishShippingPartyChanged(Order order, DateTimeOffset occurredAt)
     {
         ArgumentNullException.ThrowIfNull(order);
@@ -78,7 +94,14 @@ internal sealed class QuotationLifecycleEventPublisher(QuotationsDbContext dbCon
             [.. WholesaleOrderEvents.ApprovedLines(order).Select(line => new WholesaleApprovedLinePayload(
                 line.SourcePurchaseOrderLineId, line.VariantId, line.Code, line.Name, line.Quantity, line.UnitPrice,
                 line.TaxPercentage, line.LineId, line.ProductKind))],
-            order.Version, occurredAt), occurredAt);
+            order.Version, occurredAt,
+            // La foto de los totales del pedido aprobado (spec 2026-12-17 rama 1 R1): Compras la guarda y no recalcula.
+            order.FreightSubtotal, order.FreightTaxAmount, order.AppliesVatSurplus, order.TaxAmount, order.Total,
+            order.RetentionAmount, order.NetTotal,
+            // DECISIÓN: el desglose sale de lo guardado en el pedido (AppliedWithholdings), la misma foto de la que sale
+            // RetentionAmount, no de un veredicto recalculado: así el desglose suma exactamente lo que viaja como retención.
+            [.. order.AppliedWithholdings.Select(withholding => new WholesaleApprovedWithholdingPayload(
+                withholding.Name, withholding.Percentage, withholding.BaseAmount, withholding.Amount))]), occurredAt);
     }
 
     public void PublishWholesaleCancelled(Order order, bool byBuyer, DateTimeOffset occurredAt)
@@ -124,6 +147,39 @@ internal sealed class QuotationLifecycleEventPublisher(QuotationsDbContext dbCon
             order.TenantId, order.Id.Value, order.Version, occurredAt, order.IsPrepared), occurredAt);
     }
 
+    public void PublishProjectScopeSubmitted(Quotation quotation, MemberId submittedBy, DateTimeOffset occurredAt)
+    {
+        ArgumentNullException.ThrowIfNull(quotation);
+        Add(ProjectQuotationEventNames.ScopeSubmitted, quotation.Id.Value, new ProjectScopeSubmittedPayload(
+            quotation.TenantId, quotation.Id.Value, quotation.QuotationNumber, quotation.ProjectName ?? string.Empty,
+            quotation.AdvisorId.Value, submittedBy.Value, quotation.Version, occurredAt, quotation.ProjectEstimationTaskId), occurredAt);
+    }
+
+    public void PublishProjectEstimationStarted(Quotation quotation, DateTimeOffset occurredAt) =>
+        AddEstimationTaskEvent(ProjectQuotationEventNames.EstimationStarted, quotation, occurredAt);
+
+    public void PublishProjectReturnedToEstimation(Quotation quotation, DateTimeOffset occurredAt) =>
+        AddEstimationTaskEvent(ProjectQuotationEventNames.ReturnedToEstimation, quotation, occurredAt);
+
+    // Mismo payload que sent.v1: Pipeline lo lee con el mismo lector (spec 2026-12-15 de aprobación). El total es el del documento aprobado.
+    public void PublishProjectApproved(Quotation quotation, DateTimeOffset occurredAt)
+    {
+        ArgumentNullException.ThrowIfNull(quotation);
+        Add(ProjectQuotationEventNames.Approved, quotation.Id.Value, new SentPayload(
+            quotation.TenantId, quotation.Id.Value, quotation.QuotationNumber, quotation.ClientId, quotation.AdvisorId.Value,
+            quotation.Total, quotation.Currency, occurredAt), occurredAt);
+    }
+
+    // Los dos eventos que mueven la tarea de estimación llevan lo mínimo para que Soporte la encuentre y la ordene (spec 2026-12-15 §2).
+    private void AddEstimationTaskEvent(string eventName, Quotation quotation, DateTimeOffset occurredAt)
+    {
+        ArgumentNullException.ThrowIfNull(quotation);
+        var taskId = quotation.ProjectEstimationTaskId
+            ?? throw new InvalidOperationException("Only a quotation with an estimation task publishes this event.");
+        Add(eventName, quotation.Id.Value, new ProjectEstimationTaskPayload(
+            quotation.TenantId, quotation.Id.Value, taskId, quotation.Version, occurredAt), occurredAt);
+    }
+
     // Las líneas del pedido en su orden, con lo que el inventario necesita: el id de la línea, la variante, la cantidad y el tipo
     // de producto congelado (sólo las físicas mueven stock; las de servicio viajan igual y el consumidor las aparta).
     private static OrderLinePayload[] LinesOf(Order order) =>
@@ -152,6 +208,8 @@ internal sealed class QuotationLifecycleEventPublisher(QuotationsDbContext dbCon
     private sealed record SentPayload(
         Guid tenantId, Guid quotationId, string quotationNumber, Guid clientId, Guid advisorMemberId,
         decimal total, string currency, DateTimeOffset occurredAt);
+
+    private sealed record DeletedPayload(Guid tenantId, Guid quotationId, DateTimeOffset occurredAt);
 
     private sealed record ConvertedPayload(
         Guid tenantId, Guid quotationId, string quotationNumber, Guid clientId, Guid advisorMemberId,
@@ -184,16 +242,36 @@ internal sealed class QuotationLifecycleEventPublisher(QuotationsDbContext dbCon
         Guid tenantId, Guid orderId, Guid? quotationId, string source, DateTimeOffset occurredAt,
         long version, bool fromPlatform);
 
+    private sealed record OrderDeletedPayload(
+        Guid tenantId, Guid orderId, Guid? quotationId, long version, DateTimeOffset occurredAt);
+
     private sealed record ShippingPartyChangedPayload(
         Guid tenantId, Guid orderId, string source, DateTimeOffset occurredAt);
 
+    // Los campos de totales son los del spec 2026-12-17 rama 1 R1 y se agregan al final: los lectores los toman por nombre
+    // (ContractTests los fija con su nombre exacto). Envío, excedente de IVA, retenciones con desglose y neto, ya calculados.
     private sealed record WholesaleApprovedPayload(
         Guid tenantId, Guid orderId, string orderNumber, Guid buyerTenantId, Guid purchaseOrderId, string currency,
-        DateTimeOffset approvedAt, IReadOnlyList<WholesaleApprovedLinePayload> lines, long version, DateTimeOffset occurredAt);
+        DateTimeOffset approvedAt, IReadOnlyList<WholesaleApprovedLinePayload> lines, long version, DateTimeOffset occurredAt,
+        decimal freightSubtotal, decimal freightTaxAmount, bool vatSurplus, decimal taxAmount, decimal total,
+        decimal retentionAmount, decimal netTotal, IReadOnlyList<WholesaleApprovedWithholdingPayload> withholdings);
 
     private sealed record WholesaleApprovedLinePayload(
         Guid? sourcePurchaseOrderLineId, Guid variantId, string code, string name, decimal quantity, decimal unitPrice,
         decimal taxPercentage, Guid lineId, string productKind);
+
+    // Una retención que aplicó al pedido, con la base sobre la que se calculó y su monto (spec 2026-12-17 rama 1 R1).
+    private sealed record WholesaleApprovedWithholdingPayload(string name, decimal ratePercent, decimal @base, decimal amount);
+
+    // Evento para la campanita de Notifications (spec 2026-12-15 §2): el líder y quién lo pasó, por id; el nombre y el número, para
+    // que el aviso se pinte sin consultar la cotización.
+    private sealed record ProjectScopeSubmittedPayload(
+        Guid tenantId, Guid quotationId, string quotationNumber, string name, Guid leadMemberId,
+        Guid submittedByMemberId, long version, DateTimeOffset occurredAt, Guid? estimationTaskId);
+
+    // Spec 2026-12-15 §2: lo que Soporte necesita para mover la tarea de estimación de la cotización.
+    private sealed record ProjectEstimationTaskPayload(
+        Guid tenantId, Guid quotationId, Guid estimationTaskId, long version, DateTimeOffset occurredAt);
 
     private sealed record WholesaleCancelledPayload(
         Guid tenantId, Guid orderId, Guid buyerTenantId, Guid purchaseOrderId, DateTimeOffset cancelledAt, bool byBuyer);

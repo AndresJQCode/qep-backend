@@ -22,6 +22,75 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Modules.Audit.Domain.AuditEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("action");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_id");
+
+                    b.Property<string>("ActorType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("actor_type");
+
+                    b.Property<string>("ChangedFieldsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("changed_fields");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("outcome");
+
+                    b.Property<string>("ResourceId")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("resource_id");
+
+                    b.Property<string>("ResourceType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("resource_type");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("source");
+
+                    b.Property<Guid?>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "OccurredAt");
+
+                    b.ToTable("entries", "audit", t =>
+                        {
+                            t.ExcludeFromMigrations();
+                        });
+                });
+
             modelBuilder.Entity("Modules.Quotations.Domain.Carrier", b =>
                 {
                     b.Property<Guid>("Id")
@@ -249,6 +318,10 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                     b.Property<bool>("CustomerVatSurplus")
                         .HasColumnType("boolean")
                         .HasColumnName("customer_vat_surplus");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
 
                     b.Property<decimal>("DiscountAmount")
                         .HasPrecision(14, 2)
@@ -904,6 +977,143 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                     b.ToTable("orders_export_layouts", "quotations");
                 });
 
+            modelBuilder.Entity("Modules.Quotations.Domain.ProjectApprovalLink", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ApprovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("approved_at");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("QuotationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("quotation_id");
+
+                    b.Property<long>("QuotationVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("quotation_version");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("revoked_at");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<byte[]>("TokenHash")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("token_hash");
+
+                    b.HasKey("Id")
+                        .HasName("PK_project_approval_links");
+
+                    b.HasIndex("QuotationId");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique()
+                        .HasDatabaseName("IX_project_approval_links_token_hash");
+
+                    b.HasIndex("TenantId", "QuotationId")
+                        .HasDatabaseName("IX_project_approval_links_tenant_quotation");
+
+                    b.ToTable("project_approval_links", "quotations");
+                });
+
+            modelBuilder.Entity("Modules.Quotations.Domain.ProjectQuotationComment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AuthorMemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("author_member_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("QuotationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("quotation_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)")
+                        .HasColumnName("text");
+
+                    b.HasKey("Id")
+                        .HasName("PK_project_quotation_comments");
+
+                    b.HasIndex("AuthorMemberId")
+                        .HasDatabaseName("IX_project_quotation_comments_author");
+
+                    b.HasIndex("QuotationId");
+
+                    b.HasIndex("TenantId", "QuotationId", "CreatedAt", "Id")
+                        .IsDescending(false, false, true, true)
+                        .HasDatabaseName("IX_project_quotation_comments_tenant_quotation_created");
+
+                    b.ToTable("project_quotation_comments", "quotations");
+                });
+
+            modelBuilder.Entity("Modules.Quotations.Domain.ProjectQuotationCommentFile", b =>
+                {
+                    b.Property<Guid>("CommentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("comment_id");
+
+                    b.Property<Guid>("FileId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("file_id");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(260)
+                        .HasColumnType("character varying(260)")
+                        .HasColumnName("file_name");
+
+                    b.Property<string>("MimeType")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("mime_type");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.Property<long>("SizeBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("size_bytes");
+
+                    b.HasKey("CommentId", "FileId");
+
+                    b.HasIndex("FileId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_project_quotation_comment_files_file");
+
+                    b.ToTable("project_quotation_comment_files", "quotations", t =>
+                        {
+                            t.HasCheckConstraint("CK_project_quotation_comment_files_position", "position BETWEEN 0 AND 4");
+
+                            t.HasCheckConstraint("CK_project_quotation_comment_files_size", "size_bytes > 0");
+                        });
+                });
+
             modelBuilder.Entity("Modules.Quotations.Domain.Quotation", b =>
                 {
                     b.Property<Guid>("Id")
@@ -958,6 +1168,10 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                     b.Property<bool>("CustomerVatSurplus")
                         .HasColumnType("boolean")
                         .HasColumnName("customer_vat_surplus");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
 
                     b.Property<decimal>("DiscountAmount")
                         .HasPrecision(14, 2)
@@ -1046,6 +1260,31 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("pdf_file_id");
 
+                    b.Property<string>("ProjectApproval")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("project_approval");
+
+                    b.Property<Guid?>("ProjectEstimationTaskId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_estimation_task_id");
+
+                    b.Property<Guid?>("ProjectEstimatorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_estimator_id");
+
+                    b.Property<string>("ProjectName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("project_name");
+
+                    b.Property<string>("ProjectPlan")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("project_plan");
+
+                    b.Property<string>("ProjectPricing")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("project_plan_pricing");
+
                     b.Property<string>("ProjectPricingMode")
                         .HasColumnType("text")
                         .HasColumnName("project_pricing_mode");
@@ -1053,6 +1292,10 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                     b.Property<string>("ProjectScope")
                         .HasColumnType("jsonb")
                         .HasColumnName("project_scope");
+
+                    b.Property<string>("ProjectStage")
+                        .HasColumnType("text")
+                        .HasColumnName("project_stage");
 
                     b.Property<string>("QuotationNumber")
                         .IsRequired()
@@ -1157,6 +1400,11 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("IX_quotations_tenant_external_key")
                         .HasFilter("external_key IS NOT NULL");
 
+                    b.HasIndex("TenantId", "ProjectEstimationTaskId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_quotations_tenant_estimation_task")
+                        .HasFilter("project_estimation_task_id IS NOT NULL");
+
                     b.HasIndex("TenantId", "QuotationNumber")
                         .IsUnique()
                         .HasDatabaseName("IX_quotations_tenant_number");
@@ -1171,6 +1419,8 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_quotations_kind", "kind IN ('Standard','Project')");
 
                             t.HasCheckConstraint("CK_quotations_project_pricing_mode", "project_pricing_mode IN ('Global','PerPhase')");
+
+                            t.HasCheckConstraint("CK_quotations_project_stage", "project_stage IN ('Estimating','Pricing','Ready')");
                         });
                 });
 
@@ -1784,7 +2034,7 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_tenant_quotation_settings_disabled_freight_charge_modes", "disabled_freight_charge_modes <@ ARRAY['Charged', 'OnDelivery', 'Free']::text[]");
 
-                            t.HasCheckConstraint("CK_tenant_quotation_settings_minimum_units", "minimum_units >= 1");
+                            t.HasCheckConstraint("CK_tenant_quotation_settings_minimum_units", "minimum_units >= 0");
                         });
                 });
 
@@ -2138,6 +2388,33 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                     b.Navigation("Columns");
                 });
 
+            modelBuilder.Entity("Modules.Quotations.Domain.ProjectApprovalLink", b =>
+                {
+                    b.HasOne("Modules.Quotations.Domain.Quotation", null)
+                        .WithMany()
+                        .HasForeignKey("QuotationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Quotations.Domain.ProjectQuotationComment", b =>
+                {
+                    b.HasOne("Modules.Quotations.Domain.Quotation", null)
+                        .WithMany()
+                        .HasForeignKey("QuotationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Quotations.Domain.ProjectQuotationCommentFile", b =>
+                {
+                    b.HasOne("Modules.Quotations.Domain.ProjectQuotationComment", null)
+                        .WithMany("Files")
+                        .HasForeignKey("CommentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Modules.Quotations.Domain.Quotation", b =>
                 {
                     b.OwnsMany("Modules.Quotations.Domain.DocumentWithholding", "Withholdings", b1 =>
@@ -2346,6 +2623,11 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                     b.Navigation("Parties");
 
                     b.Navigation("PaymentProofs");
+                });
+
+            modelBuilder.Entity("Modules.Quotations.Domain.ProjectQuotationComment", b =>
+                {
+                    b.Navigation("Files");
                 });
 
             modelBuilder.Entity("Modules.Quotations.Domain.Quotation", b =>

@@ -6,6 +6,7 @@ using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 using Modules.Tenancy.Infrastructure;
 using Modules.Tenancy.Infrastructure.Persistence;
+using Qep.Testing;
 using static Modules.Tenancy.IntegrationTests.TenancyTestDatabase;
 
 namespace Modules.Tenancy.IntegrationTests;
@@ -200,15 +201,60 @@ public sealed class TenantDeletionPersistenceTests
         Assert.Equal(2, await queue.TryClaimAsync(deletion.Id, Now.AddMinutes(10).AddSeconds(1), cancellationToken));
     }
 
+    // Tarjeta 720: un solo ganador entre réplicas, y si el proceso muere antes de terminar, la purga vuelve sola.
+    [Fact]
+    public async Task AnOutboxPurgeIsClaimedOnceUntilItsDelayPasses()
+    {
+        await using var database = await StartEmptyDatabaseAsync();
+        await using var provider = await MigratedServicesAsync(database);
+        var tenantId = TenantId.New();
+        var deletion = Deletion(tenantId);
+        deletion.Complete(Now, new Dictionary<string, int>());
+        await AddAsync(provider, deletion);
+        // Sin cerrar, o cerrada antes de la tarjeta (columna null), nunca sale.
+        await AddAsync(provider, Deletion(TenantId.New()));
+        var old = Deletion(TenantId.New());
+        old.Complete(Now, new Dictionary<string, int>());
+        await AddAsync(provider, old);
+        await using var scope = provider.CreateAsyncScope();
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await scope.ServiceProvider.GetRequiredService<TenancyDbContext>().Database.ExecuteSqlAsync(
+            $"UPDATE tenancy.tenant_deletions SET outbox_purge_due_at = NULL WHERE id = {old.Id}", cancellationToken);
+        var queue = scope.ServiceProvider.GetRequiredService<ITenantDeletionQueue>();
+        var expected = new TenantOutboxPurgeClaim(deletion.Id, tenantId.Value);
+
+        Assert.Empty(await queue.ClaimOutboxPurgesAsync(Now.AddMinutes(14), 10, cancellationToken));
+        Assert.Equal([expected], await queue.ClaimOutboxPurgesAsync(Now.AddMinutes(16), 10, cancellationToken));
+        Assert.Empty(await queue.ClaimOutboxPurgesAsync(Now.AddMinutes(16), 10, cancellationToken));
+        Assert.Equal([expected], await queue.ClaimOutboxPurgesAsync(Now.AddMinutes(32), 10, cancellationToken));
+    }
+
+    [Fact]
+    public async Task AFinishedOutboxPurgeIsNotClaimedAgain()
+    {
+        await using var database = await StartEmptyDatabaseAsync();
+        await using var provider = await MigratedServicesAsync(database);
+        var deletion = Deletion(TenantId.New());
+        deletion.Complete(Now, new Dictionary<string, int>());
+        await AddAsync(provider, deletion);
+        await using var scope = provider.CreateAsyncScope();
+        var queue = scope.ServiceProvider.GetRequiredService<ITenantDeletionQueue>();
+        var cancellationToken = TestContext.Current.CancellationToken;
+        Assert.Single(await queue.ClaimOutboxPurgesAsync(Now.AddMinutes(16), 10, cancellationToken));
+
+        await queue.FinishOutboxPurgeAsync(deletion.Id, cancellationToken);
+
+        Assert.Empty(await queue.ClaimOutboxPurgesAsync(Now.AddDays(1), 10, cancellationToken));
+    }
+
     // Si un arranque cae entre el purgador de Authorization y el cierre, la siembra no puede volver a crear roles.
     [Fact]
-    public async Task TheRoleSeedSourceSkipsATenantBeingDeleted()
+    public async Task TheStartupSeedSourceSkipsATenantBeingDeleted()
     {
         await using var database = await StartDatabaseAsync();
         using var factory = new TenantModulesApiTests.QepApiFactory(
             database.GetConnectionString(),
-            testServices: services => services.Remove(
-                services.Single(descriptor => descriptor.ImplementationType == typeof(TenantDeletionWorker))));
+            testServices: TenantDeletionTestSupport.RemoveTenantDeletionWorker);
         var (running, _) = await TenantModulesApiTests.RegisterAsync(factory);
         var (failed, _) = await TenantModulesApiTests.RegisterAsync(factory);
         var (untouched, _) = await TenantModulesApiTests.RegisterAsync(factory);
@@ -225,7 +271,7 @@ public sealed class TenantDeletionPersistenceTests
         broken.Fail("boom");
         repository.Add(broken);
         await SaveAsync(scope);
-        var source = scope.ServiceProvider.GetRequiredService<IRoleSeedTenantSource>();
+        var source = scope.ServiceProvider.GetRequiredService<IStartupSeedTenantSource>();
 
         var all = await source.ListTenantIdsAsync(TestContext.Current.CancellationToken);
         var withModule = await source.ListTenantIdsWithModuleAsync(module, TestContext.Current.CancellationToken);

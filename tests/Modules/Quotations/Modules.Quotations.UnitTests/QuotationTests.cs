@@ -1012,6 +1012,76 @@ public sealed class QuotationTests
         Assert.Equal("quotation.quotation.not_editable", error.Code);
     }
 
+    // Eliminar (tarjeta 604): sólo un borrador que nunca salió; el borrado es lógico y sube la versión.
+    [Fact]
+    public void ADraftThatNeverLeftCanBeDeleted()
+    {
+        var quotation = NewQuotation();
+        var other = new MemberId(Guid.CreateVersion7());
+        var versionBefore = quotation.Version;
+        var deletedAt = Now.AddMinutes(5);
+
+        Assert.True(quotation.CanBeDeleted);
+
+        quotation.Delete(other, deletedAt);
+
+        Assert.Equal(deletedAt, quotation.DeletedAt);
+        Assert.Equal(other, quotation.UpdatedBy);
+        Assert.Equal(deletedAt, quotation.UpdatedAt);
+        Assert.Equal(versionBefore + 1, quotation.Version);
+        Assert.Equal(QuotationStatus.Draft, quotation.Status);
+    }
+
+    [Theory]
+    [InlineData(QuotationStatus.Sent)]
+    [InlineData(QuotationStatus.Voided)]
+    [InlineData(QuotationStatus.Expired)]
+    [InlineData(QuotationStatus.Converted)]
+    [InlineData(QuotationStatus.Draft)]
+    public void AQuotationThatLeftTheDraftCannotBeDeleted(QuotationStatus status)
+    {
+        var quotation = status == QuotationStatus.Draft
+            ? NewProjectPlanQuotation()
+            : ConvertibleSentQuotation();
+        if (status is not (QuotationStatus.Sent or QuotationStatus.Draft))
+        {
+            MoveTo(quotation, status);
+        }
+
+        AssertNotDeletable(quotation);
+    }
+
+    [Fact]
+    public void AnAlreadyDeletedQuotationCannotBeDeletedAgain()
+    {
+        var quotation = NewQuotation();
+        quotation.Delete(AdvisorId, Now);
+
+        Assert.False(quotation.CanBeDeleted);
+        AssertNotDeletable(quotation);
+    }
+
+    private static Quotation NewProjectPlanQuotation() =>
+        Quotation.CreateProjectPlan(
+            QuotationId.New(), TenantId, "QUO-2026-0002", ClientId, AdvisorId,
+            new ProjectPlanHeader("Portal", "Un portal", Guid.CreateVersion7(), new DateOnly(2027, 2, 1)),
+            "COP", false, [], AdvisorId, Now);
+
+    // Lanza y no cambia nada: ni la marca, ni el autor, ni la versión.
+    private static void AssertNotDeletable(Quotation quotation)
+    {
+        var versionBefore = quotation.Version;
+        var deletedBefore = quotation.DeletedAt;
+        var updatedBy = quotation.UpdatedBy;
+
+        Assert.False(quotation.CanBeDeleted);
+        Assert.Throws<InvalidOperationException>(() => quotation.Delete(AdvisorId, Now.AddDays(1)));
+
+        Assert.Equal(versionBefore, quotation.Version);
+        Assert.Equal(deletedBefore, quotation.DeletedAt);
+        Assert.Equal(updatedBy, quotation.UpdatedBy);
+    }
+
     // US-10: se puede editar en Draft y Sent, pero no despues de anulada -- US-11 dice
     // explicitamente que una cotizacion anulada "queda de solo lectura".
     [Fact]

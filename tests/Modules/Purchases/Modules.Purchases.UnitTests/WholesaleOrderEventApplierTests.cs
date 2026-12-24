@@ -20,11 +20,209 @@ public sealed class WholesaleOrderEventApplierTests
     private readonly FakePurchasesAudit _audit = new();
     private readonly FakePurchasesUnitOfWork _unitOfWork = new();
     private readonly FakePurchasesProductImages _images = new();
+    private readonly FakeSupplierProductRepository _links = new();
+    private readonly FakeCatalogLookup _catalog = new();
+    private readonly FakeWholesaleCatalog _wholesale = new();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private WholesaleOrderEventApplier Applier() =>
-        new(_orders, _writer, _images, _audit, _unitOfWork, NullLogger<WholesaleOrderEventApplier>.Instance);
+        new(
+            _orders,
+            _writer,
+            new CreatedProductImageCopier(_images, _wholesale, NullLogger<CreatedProductImageCopier>.Instance),
+            _links,
+            _catalog,
+            new OwnCodeSuggester(_catalog, _links),
+            new SupplierProductPreference(_links),
+            _audit,
+            _unitOfWork,
+            NullLogger<WholesaleOrderEventApplier>.Instance);
+
+    // Un vínculo pendiente para esa línea: el producto propio se crea con ese nombre y código al confirmar.
+    private SupplierProduct SeedPending(PurchaseOrder order, PurchaseOrderLine line, string code) =>
+        _links.Seed(SupplierProduct.ForNewProduct(
+            TenantId, order.SupplierId, line.SupplierVariantId!.Value, line.Code, "Producto " + code, code, Later));
+
+    // Tarjeta 611 (CA-1, CA-2, CA-6): el vínculo del producto del proveedor manda sobre el código al confirmar.
+    [Fact]
+    public async Task ALinkedLineUsesItsOwnVariantEvenIfAnotherHasTheSameCode()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
+        var line = order.Lines[0];
+        var own = _catalog.Add("SKU-9", "Guante propio", 19m);
+        var sameCode = _catalog.Add("SKU-1", "Otro con el mismo código", 19m);
+        _writer.Existing["SKU-1"] = sameCode.VariantId;
+        _links.Seed(SupplierProduct.LinkedTo(TenantId, order.SupplierId, line.SupplierVariantId!.Value, "SKU-1", own.VariantId, Later));
+        var applier = Applier();
+
+        await applier.ApplyApprovedAsync(Approval(order, Final(line, 2m)), Later, Ct);
+        await applier.CopyPendingImagesAsync(Later, Ct);
+
+        Assert.Equal((own.VariantId, false), (line.VariantId!.Value, line.CreatedInCatalog));
+        Assert.Empty(_writer.CreateCalls);
+        Assert.Empty(_images.Copies);
+    }
+
+    // Tarjeta 613 (CA-1): sin vínculo la línea queda por vincular, aunque un producto propio tenga su código.
+    [Fact]
+    public async Task AnUnlinkedLineStaysUnlinkedEvenIfAnOwnProductHasItsCode()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
+        var line = order.Lines[0];
+        var sameCode = _catalog.Add("SKU-1", "Otro con el mismo código", 19m);
+        _writer.Existing["SKU-1"] = sameCode.VariantId;
+
+        var outcome = await Applier().ApplyApprovedAsync(Approval(order, Final(line, 2m)), Later, Ct);
+
+        Assert.Equal(WholesaleEventOutcome.Applied, outcome);
+        Assert.Equal(PurchaseOrderStatus.Confirmed, order.Status);
+        Assert.Equal((null, false), (line.VariantId, line.CreatedInCatalog));
+        Assert.Empty(_writer.CreateCalls);
+        Assert.Empty(_links.Links);
+        Assert.Empty(_images.Copies);
+    }
+
+    [Fact]
+    public async Task ALineAddedByTheWholesalerStaysUnlinked()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
+        var added = new WholesaleApprovedLine(null, Guid.CreateVersion7(), "NEW-1", "Agregado", 1m, 1190m, 19m);
+
+        await Applier().ApplyApprovedAsync(Approval(order, Final(order.Lines[0], 2m), added), Later, Ct);
+
+        var addedLine = order.Lines.Single(line => line.Status == PurchaseOrderLineStatus.Added);
+        Assert.Null(addedLine.VariantId);
+        Assert.Empty(_writer.CreateCalls);
+        Assert.Empty(_links.Links);
+    }
+
+    [Fact]
+    public async Task AnOrphanLinkLeavesTheLineUnlinked()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
+        var line = order.Lines[0];
+        var deleted = Guid.CreateVersion7();
+        var orphan = _links.Seed(SupplierProduct.LinkedTo(
+            TenantId, order.SupplierId, line.SupplierVariantId!.Value, "SKU-1", deleted, Later));
+
+        await Applier().ApplyApprovedAsync(Approval(order, Final(line, 2m)), Later, Ct);
+
+        Assert.Null(line.VariantId);
+        Assert.Equal(deleted, orphan.VariantId);
+        Assert.Empty(_writer.CreateCalls);
+    }
+
+    [Fact]
+    public async Task APendingLinkCreatesTheProductWithTheChosenNameAndCodeAndCompletesTheLink()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
+        var line = order.Lines[0];
+        var link = _links.Seed(SupplierProduct.ForNewProduct(
+            TenantId, order.SupplierId, line.SupplierVariantId!.Value, "SKU-1", "Guante nitrilo M", "001-2", Later));
+        _wholesale.ShowPhotoOf(line);
+        var applier = Applier();
+
+        await applier.ApplyApprovedAsync(Approval(order, Final(line, 2m)), Later, Ct);
+        await applier.CopyPendingImagesAsync(Later, Ct);
+
+        Assert.Equal([("001-2", "Guante nitrilo M", "COP", (decimal?)10000m)], _writer.CreateCalls);
+        var created = _writer.Existing["001-2"];
+        Assert.Equal((created, true), (line.VariantId!.Value, line.CreatedInCatalog));
+        Assert.Equal((created, false, (string?)null, (string?)null), (link.VariantId!.Value, link.IsPending, link.NewProductName, link.NewProductCode));
+        var copy = Assert.Single(_images.Copies);
+        Assert.Equal(
+            (TenantId, Wholesaler, line.SupplierVariantId.Value, created),
+            (copy.BuyerTenantId, copy.SupplierTenantId, copy.SupplierVariantId, copy.ProductId));
+    }
+
+    // Tarjeta 615, CA-2: al completar un vínculo pendiente, la variante nueva es del primer vínculo y éste queda preferido.
+    [Fact]
+    public async Task CompletingAPendingLinkMakesItPreferred()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
+        var line = order.Lines[0];
+        var link = _links.Seed(SupplierProduct.ForNewProduct(
+            TenantId, order.SupplierId, line.SupplierVariantId!.Value, "SKU-1", "Guante nitrilo M", "001-2", Later));
+
+        await Applier().ApplyApprovedAsync(Approval(order, Final(line, 2m)), Later, Ct);
+
+        Assert.False(link.IsPending);
+        Assert.True(link.IsPreferred);
+    }
+
+    [Fact]
+    public async Task ARejectedLineDoesNotCreateItsPendingProduct()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder(
+            [PurchaseOrderTestData.LinkedLine(code: "SKU-1"), PurchaseOrderTestData.LinkedLine(code: "SKU-2")]));
+        var rejected = order.Lines[1];
+        var link = _links.Seed(SupplierProduct.ForNewProduct(
+            TenantId, order.SupplierId, rejected.SupplierVariantId!.Value, "SKU-2", "Nunca nace", "NUEVO-2", Later));
+
+        await Applier().ApplyApprovedAsync(Approval(order, Final(order.Lines[0], 2m)), Later, Ct);
+
+        Assert.Equal(PurchaseOrderLineStatus.Rejected, rejected.Status);
+        Assert.Null(rejected.VariantId);
+        Assert.DoesNotContain(_writer.CreateCalls, call => call.Code == "NUEVO-2");
+        Assert.True(link.IsPending);
+    }
+
+    [Fact]
+    public async Task AChosenCodeTakenMeanwhileGetsAFreeOne()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
+        var line = order.Lines[0];
+        _catalog.Add("001", "Quien lo tomó", 19m);
+        _writer.Existing["001"] = Guid.CreateVersion7();
+        var link = _links.Seed(SupplierProduct.ForNewProduct(
+            TenantId, order.SupplierId, line.SupplierVariantId!.Value, "001", "Guante nitrilo M", "001", Later));
+
+        var outcome = await Applier().ApplyApprovedAsync(Approval(order, Final(line, 2m)), Later, Ct);
+
+        Assert.Equal(WholesaleEventOutcome.Applied, outcome);
+        Assert.Equal(["001", "001-2"], _writer.CreateCalls.Select(call => call.Code));
+        Assert.Equal((_writer.Existing["001-2"], true), (line.VariantId!.Value, line.CreatedInCatalog));
+        Assert.Equal(line.VariantId, link.VariantId);
+    }
+
+    [Fact]
+    public async Task ASecondFailureLeavesTheLineWithoutVariantAndConfirmsAnyway()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
+        var line = order.Lines[0];
+        _catalog.Add("001", "Quien lo tomó", 19m);
+        _writer.Existing["001"] = Guid.CreateVersion7();
+        _writer.Existing["001-2"] = Guid.CreateVersion7();
+        var link = _links.Seed(SupplierProduct.ForNewProduct(
+            TenantId, order.SupplierId, line.SupplierVariantId!.Value, "001", "Guante nitrilo M", "001", Later));
+
+        var outcome = await Applier().ApplyApprovedAsync(Approval(order, Final(line, 2m)), Later, Ct);
+
+        Assert.Equal(WholesaleEventOutcome.Applied, outcome);
+        Assert.Equal(PurchaseOrderStatus.Confirmed, order.Status);
+        Assert.Equal(["001", "001-2"], _writer.CreateCalls.Select(call => call.Code));
+        Assert.Null(line.VariantId);
+        Assert.True(link.IsPending);
+        Assert.Equal(1, _unitOfWork.Saves);
+    }
+
+    [Fact]
+    public async Task AnotherFailureCreatingAPendingProductIsNotRetriedAndConfirmsAnyway()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
+        var line = order.Lines[0];
+        _writer.Failing.Add("001");
+        var link = _links.Seed(SupplierProduct.ForNewProduct(
+            TenantId, order.SupplierId, line.SupplierVariantId!.Value, "001", "Guante nitrilo M", "001", Later));
+
+        var outcome = await Applier().ApplyApprovedAsync(Approval(order, Final(line, 2m)), Later, Ct);
+
+        Assert.Equal(WholesaleEventOutcome.Applied, outcome);
+        Assert.Equal(["001"], _writer.CreateCalls.Select(call => call.Code));
+        Assert.Null(line.VariantId);
+        Assert.True(link.IsPending);
+    }
 
     // Mayorista imagen del producto (spec 2026-11-21): la foto se copia después del commit, sólo a lo que Compras creó.
     [Fact]
@@ -32,6 +230,8 @@ public sealed class WholesaleOrderEventApplierTests
     {
         var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
         var line = order.Lines[0];
+        SeedPending(order, line, "NEW-SKU");
+        _wholesale.ShowPhotoOf(line);
         var applier = Applier();
 
         await applier.ApplyApprovedAsync(Approval(order, Final(line, 2m)), Later, Ct);
@@ -41,20 +241,43 @@ public sealed class WholesaleOrderEventApplierTests
 
         var copy = Assert.Single(_images.Copies);
         Assert.Equal(
-            (TenantId, Wholesaler, line.SupplierVariantId!.Value, _writer.Existing["SKU-1"]),
+            (TenantId, Wholesaler, line.SupplierVariantId!.Value, _writer.Existing["NEW-SKU"]),
             (copy.BuyerTenantId, copy.SupplierTenantId, copy.SupplierVariantId, copy.ProductId));
     }
 
+    // Una foto que el comprador ya no puede ver (relación bloqueada, producto oculto) no se copia, y la orden se confirma igual.
     [Fact]
-    public async Task AProductThatAlreadyExistedGetsNoImage()
+    public async Task APhotoTheBuyerCanNoLongerSeeIsNotCopiedAndTheOrderIsConfirmed()
     {
         var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
-        _writer.Existing["SKU-1"] = Guid.CreateVersion7();
+        var line = order.Lines[0];
+        SeedPending(order, line, "NEW-SKU");
         var applier = Applier();
 
-        await applier.ApplyApprovedAsync(Approval(order, Final(order.Lines[0], 2m)), Later, Ct);
+        var outcome = await applier.ApplyApprovedAsync(Approval(order, Final(line, 2m)), Later, Ct);
         await applier.CopyPendingImagesAsync(Later, Ct);
 
+        Assert.Equal(WholesaleEventOutcome.Applied, outcome);
+        Assert.Equal(PurchaseOrderStatus.Confirmed, order.Status);
+        Assert.Equal(_writer.Existing["NEW-SKU"], line.VariantId);
+        Assert.Empty(_images.Copies);
+    }
+
+    // Sin poder saber si la foto es visible no se copia, y la lectura que falla nunca frena la confirmación.
+    [Fact]
+    public async Task AFailedVisibilityCheckSkipsThePhotoAndNeverThrows()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
+        var line = order.Lines[0];
+        SeedPending(order, line, "NEW-SKU");
+        _wholesale.ShowPhotoOf(line);
+        _wholesale.ImagesFailure = new InvalidOperationException("The database is down.");
+        var applier = Applier();
+
+        await applier.ApplyApprovedAsync(Approval(order, Final(line, 2m)), Later, Ct);
+        await applier.CopyPendingImagesAsync(Later, Ct);
+
+        Assert.Equal(PurchaseOrderStatus.Confirmed, order.Status);
         Assert.Empty(_images.Copies);
     }
 
@@ -63,6 +286,10 @@ public sealed class WholesaleOrderEventApplierTests
     {
         var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder(
             [PurchaseOrderTestData.LinkedLine(code: "SKU-1"), PurchaseOrderTestData.LinkedLine(code: "SKU-2")]));
+        SeedPending(order, order.Lines[0], "NEW-1");
+        SeedPending(order, order.Lines[1], "NEW-2");
+        _wholesale.ShowPhotoOf(order.Lines[0]);
+        _wholesale.ShowPhotoOf(order.Lines[1]);
         _images.Fails = true;
         var applier = Applier();
 
@@ -76,6 +303,8 @@ public sealed class WholesaleOrderEventApplierTests
     public async Task ARepeatedApprovalLeavesNoImageToCopy()
     {
         var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
+        SeedPending(order, order.Lines[0], "NEW-SKU");
+        _wholesale.ShowPhotoOf(order.Lines[0]);
         await Applier().ApplyApprovedAsync(Approval(order, Final(order.Lines[0], 2m)), Later, Ct);
 
         var repeated = Applier();
@@ -91,6 +320,10 @@ public sealed class WholesaleOrderEventApplierTests
     private static WholesaleApproval Approval(PurchaseOrder order, params WholesaleApprovedLine[] lines) =>
         new(Wholesaler, PurchaseOrderTestData.LinkedOrderId, TenantId, order.Id.Value, lines);
 
+    // Spec 2026-12-17 rama 1 (R2): la aprobación trae la foto de los totales del pedido del mayorista.
+    private static WholesaleApproval Approval(PurchaseOrder order, WholesalerApprovalHeader header, params WholesaleApprovedLine[] lines) =>
+        new(Wholesaler, PurchaseOrderTestData.LinkedOrderId, TenantId, order.Id.Value, lines, null, header);
+
     private static WholesaleCancellation Cancellation(PurchaseOrder order) =>
         new(Wholesaler, PurchaseOrderTestData.LinkedOrderId, TenantId, order.Id.Value);
 
@@ -99,14 +332,15 @@ public sealed class WholesaleOrderEventApplierTests
     {
         var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
         var line = order.Lines[0];
+        SeedPending(order, line, "NEW-SKU");
 
         var outcome = await Applier().ApplyApprovedAsync(Approval(order, Final(line, 2m)), Later, Ct);
 
         Assert.Equal(WholesaleEventOutcome.Applied, outcome);
         Assert.Equal(PurchaseOrderStatus.Confirmed, order.Status);
         Assert.Equal((2m, 10000m), (line.ConfirmedQuantity!.Value, line.ConfirmedUnitCost!.Value));
-        Assert.Equal([("SKU-1", line.Name, "COP", (decimal?)10000m)], _writer.Calls);
-        Assert.Equal((_writer.Existing["SKU-1"], true), (line.VariantId!.Value, line.CreatedInCatalog));
+        Assert.Equal([("NEW-SKU", "Producto NEW-SKU", "COP", (decimal?)10000m)], _writer.CreateCalls);
+        Assert.Equal((_writer.Existing["NEW-SKU"], true), (line.VariantId!.Value, line.CreatedInCatalog));
         var audit = Assert.Single(_audit.Entries);
         Assert.Equal((PurchasesAuditActions.Confirmed, Guid.Empty), (audit.Action, audit.ActorId));
         Assert.Equal(["wholesaler"], audit.ChangedFields);
@@ -119,6 +353,7 @@ public sealed class WholesaleOrderEventApplierTests
     {
         var order = _orders.Seed(PurchaseOrderTestData.SentPricelessOrder());
         var line = order.Lines[0];
+        SeedPending(order, line, "NEW-SKU");
         Assert.False(order.HasPrices);
 
         var outcome = await Applier().ApplyApprovedAsync(Approval(order, Final(line, 2m)), Later, Ct);
@@ -127,28 +362,53 @@ public sealed class WholesaleOrderEventApplierTests
         Assert.True(order.HasPrices);
         Assert.Null(line.UnitCost);
         Assert.Equal((2m, 10000m), (line.ConfirmedQuantity!.Value, line.ConfirmedUnitCost!.Value));
-        Assert.Equal([("SKU-1", line.Name, "COP", (decimal?)10000m)], _writer.Calls);
+        Assert.Equal([("NEW-SKU", "Producto NEW-SKU", "COP", (decimal?)10000m)], _writer.CreateCalls);
         Assert.Equal(PurchaseOrderLineStatus.Unchanged, line.Status);
         Assert.False(order.ConfirmedWithChanges);
         Assert.Null(order.RequestedTotals());
         Assert.Equal(new PurchaseOrderTotals(20000m, 3800m, 23800m), order.Totals());
     }
 
-    // Review Focus 4: " ABC-1 " encuentra ABC-1 (inactivo o no) y no lo toca: la línea lo usa y no cuenta como creado.
+    // Spec 2026-12-17 R3.3: la aprobación trae el precio con IVA y la línea confirmada calcula con la cuenta del pedido del
+    // mayorista, también si el mayorista cambió el precio, si la orden nació sin precio o si la línea la agregó él.
     [Fact]
-    public async Task AnInactiveVariantWithTheCodeIsReusedUntouched()
+    public async Task AnApprovalWithAChangedPriceTotalsLikeTheWholesalerOrder()
     {
-        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
-        var existing = Guid.CreateVersion7();
-        _writer.Existing["ABC-1"] = existing;
-        var added = new WholesaleApprovedLine(null, Guid.CreateVersion7(), " ABC-1 ", "Agregado", 1m, 5950m, 19m);
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder(
+            [PurchaseOrderTestData.LinkedLine(quantity: 3m, unitCost: 8403.36m, unitPrice: 10000m)]));
 
-        await Applier().ApplyApprovedAsync(Approval(order, Final(order.Lines[0], 2m), added), Later, Ct);
+        await Applier().ApplyApprovedAsync(Approval(order, Final(order.Lines[0], 3m, 9999.99m)), Later, Ct);
+
+        var line = order.Lines[0];
+        Assert.Equal(PurchaseOrderLineStatus.Changed, line.Status);
+        Assert.Equal(8403.35m, line.ConfirmedUnitCost);
+        Assert.Equal(new PurchaseOrderTotals(25210.06m, 4789.91m, 29999.97m), order.Totals());
+    }
+
+    [Fact]
+    public async Task ApprovingAPricelessOrderTotalsLikeTheWholesalerOrder()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentPricelessOrder([PurchaseOrderTestData.LinkedLine(quantity: 7m)]));
+
+        await Applier().ApplyApprovedAsync(Approval(order, Final(order.Lines[0], 7m, 10000m)), Later, Ct);
+
+        Assert.Equal(new PurchaseOrderTotals(58823.53m, 11176.47m, 70000.00m), order.Totals());
+    }
+
+    [Fact]
+    public async Task ALineAddedByTheWholesalerTotalsLikeTheWholesalerOrder()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder(
+            [PurchaseOrderTestData.LinkedLine(quantity: 7m, unitCost: 8403.36m, unitPrice: 10000m)]));
+        var added = new WholesaleApprovedLine(null, Guid.CreateVersion7(), "NEW-1", "Nuevo", 11m, 1234.57m, 19m);
+
+        await Applier().ApplyApprovedAsync(Approval(order, Final(order.Lines[0], 7m, 10000m), added), Later, Ct);
 
         var addedLine = order.Lines.Single(line => line.Status == PurchaseOrderLineStatus.Added);
-        Assert.Equal((existing, false), (addedLine.VariantId!.Value, addedLine.CreatedInCatalog));
-        Assert.Equal("ABC-1", _writer.Calls.Single(call => call.Name == "Agregado").Code);
-        Assert.Equal(5000m, addedLine.ConfirmedUnitCost);
+        Assert.Equal((11411.99m, 2168.28m), (addedLine.Subtotal!.Value, addedLine.Tax!.Value));
+        var totals = order.Totals()!;
+        Assert.Equal(new PurchaseOrderTotals(70235.52m, 13344.75m, 83580.27m), totals);
+        Assert.Equal(totals.Total, totals.Subtotal + totals.Tax);
     }
 
     [Fact]
@@ -156,13 +416,15 @@ public sealed class WholesaleOrderEventApplierTests
     {
         var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder(
             [PurchaseOrderTestData.LinkedLine(code: "SKU-1"), PurchaseOrderTestData.LinkedLine(code: "SKU-2")]));
+        SeedPending(order, order.Lines[0], "NEW-1");
+        SeedPending(order, order.Lines[1], "NEW-2");
 
         await Applier().ApplyApprovedAsync(Approval(order, Final(order.Lines[0], 2m)), Later, Ct);
 
         var rejected = order.Lines.Single(line => line.Code == "SKU-2");
         Assert.Equal(PurchaseOrderLineStatus.Rejected, rejected.Status);
         Assert.Null(rejected.VariantId);
-        Assert.Equal(["SKU-1"], _writer.Calls.Select(call => call.Code));
+        Assert.Equal(["NEW-1"], _writer.CreateCalls.Select(call => call.Code));
     }
 
     // Review Focus 3: el evento repetido no crea otro producto ni cambia nada.
@@ -170,6 +432,7 @@ public sealed class WholesaleOrderEventApplierTests
     public async Task RedeliveredApprovalCreatesProductsOnce()
     {
         var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
+        SeedPending(order, order.Lines[0], "NEW-SKU");
         var approval = Approval(order, Final(order.Lines[0], 2m));
         await Applier().ApplyApprovedAsync(approval, Later, Ct);
         var version = order.Version;
@@ -177,7 +440,7 @@ public sealed class WholesaleOrderEventApplierTests
         var outcome = await Applier().ApplyApprovedAsync(approval, Later.AddMinutes(1), Ct);
 
         Assert.Equal(WholesaleEventOutcome.Ignored, outcome);
-        Assert.Single(_writer.Calls);
+        Assert.Single(_writer.CreateCalls);
         Assert.Equal(version, order.Version);
         Assert.Single(_audit.Entries);
     }
@@ -200,7 +463,7 @@ public sealed class WholesaleOrderEventApplierTests
 
         Assert.All([otherOrder, otherWholesaler, otherBuyer, otherCancellation], outcome => Assert.Equal(WholesaleEventOutcome.Ignored, outcome));
         Assert.Equal(PurchaseOrderStatus.Sent, order.Status);
-        Assert.Empty(_writer.Calls);
+        Assert.Empty(_writer.CreateCalls);
         Assert.Equal(0, _unitOfWork.Saves);
     }
 
@@ -247,22 +510,6 @@ public sealed class WholesaleOrderEventApplierTests
         Assert.Empty(_audit.Entries);
     }
 
-    // Ruling X2: dos líneas con el mismo código recortado crean un solo producto y las dos lo usan.
-    [Fact]
-    public async Task RepeatedCodesInOneApprovalCreateOneProduct()
-    {
-        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
-        var first = new WholesaleApprovedLine(null, Guid.CreateVersion7(), "NEW-1", "Nuevo", 1m, 1190m, 19m);
-        var second = new WholesaleApprovedLine(null, Guid.CreateVersion7(), " NEW-1", "Nuevo talla L", 2m, 1190m, 19m);
-
-        await Applier().ApplyApprovedAsync(Approval(order, Final(order.Lines[0], 2m), first, second), Later, Ct);
-
-        Assert.Single(_writer.Calls, call => call.Code == "NEW-1");
-        var added = order.Lines.Where(line => line.Status == PurchaseOrderLineStatus.Added).ToList();
-        Assert.Equal(2, added.Count);
-        Assert.All(added, line => Assert.Equal(_writer.Existing["NEW-1"], line.VariantId));
-    }
-
     // Ruling X2: un alta que falla (índice único en carrera, nombre o código largo) deja esa línea sin variante, y la orden
     // igual queda confirmada: el evento nunca bloquea el inbox.
     [Fact]
@@ -270,7 +517,9 @@ public sealed class WholesaleOrderEventApplierTests
     {
         var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder(
             [PurchaseOrderTestData.LinkedLine(code: "SKU-1"), PurchaseOrderTestData.LinkedLine(code: "SKU-2")]));
-        _writer.Failing.Add("SKU-1");
+        SeedPending(order, order.Lines[0], "NEW-1");
+        SeedPending(order, order.Lines[1], "NEW-2");
+        _writer.Failing.Add("NEW-1");
 
         var outcome = await Applier().ApplyApprovedAsync(
             Approval(order, Final(order.Lines[0], 2m), Final(order.Lines[1], 2m)), Later, Ct);
@@ -280,19 +529,6 @@ public sealed class WholesaleOrderEventApplierTests
         Assert.Null(order.Lines.Single(line => line.Code == "SKU-1").VariantId);
         Assert.NotNull(order.Lines.Single(line => line.Code == "SKU-2").VariantId);
         Assert.Equal(1, _unitOfWork.Saves);
-    }
-
-    [Fact]
-    public async Task ABlankCodeIsNotCreated()
-    {
-        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
-        var blank = new WholesaleApprovedLine(null, Guid.CreateVersion7(), "   ", "Sin código", 1m, 1190m, 19m);
-
-        await Applier().ApplyApprovedAsync(Approval(order, Final(order.Lines[0], 2m), blank), Later, Ct);
-
-        Assert.DoesNotContain(_writer.Calls, call => call.Name == "Sin código");
-        Assert.Null(order.Lines.Single(line => line.Status == PurchaseOrderLineStatus.Added).VariantId);
-        Assert.Equal(PurchaseOrderStatus.Confirmed, order.Status);
     }
 
     // Revisión del bloque B, M2: un pedido en otra moneda que la orden no se aplica nunca en silencio; reintentar no lo arregla.
@@ -307,7 +543,7 @@ public sealed class WholesaleOrderEventApplierTests
 
         Assert.Equal(WholesaleEventOutcome.Ignored, outcome);
         Assert.Equal((PurchaseOrderStatus.Sent, version), (order.Status, order.Version));
-        Assert.Empty(_writer.Calls);
+        Assert.Empty(_writer.CreateCalls);
         Assert.Empty(_audit.Entries);
         Assert.Equal(0, _unitOfWork.Saves);
     }
@@ -321,5 +557,42 @@ public sealed class WholesaleOrderEventApplierTests
             Approval(order, Final(order.Lines[0], 2m)) with { Currency = "cop" }, Later, Ct);
 
         Assert.Equal(WholesaleEventOutcome.Applied, outcome);
+    }
+
+    // Spec 2026-12-17 rama 1 (R1/R2): la foto de envío, excedente de IVA y retenciones que trae la aprobación se
+    // guarda en la orden, con su desglose.
+    [Fact]
+    public async Task AnApprovalSavesTheFreightVatSurplusAndWithholdingPhoto()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
+        var header = new WholesalerApprovalHeader(
+            8403.36m, 1596.64m, false, 1470.59m,
+            [new WholesalerWithholding("Retefuente", 2.5m, 58823.53m, 1470.59m)]);
+
+        var outcome = await Applier().ApplyApprovedAsync(Approval(order, header, Final(order.Lines[0], 7m, 10000m)), Later, Ct);
+
+        Assert.Equal(WholesaleEventOutcome.Applied, outcome);
+        Assert.Equal(8403.36m, order.FreightSubtotal);
+        Assert.Equal(1596.64m, order.FreightTaxAmount);
+        Assert.False(order.VatSurplus);
+        Assert.Equal(1470.59m, order.RetentionAmount);
+        var withholding = Assert.Single(order.Withholdings);
+        Assert.Equal(("Retefuente", 2.5m, 58823.53m, 1470.59m), (withholding.Name, withholding.TaxRatePercent, withholding.Base, withholding.Amount));
+    }
+
+    // R6: una aprobación sin la foto (evento publicado antes del cambio) deja envío y retenciones en 0.
+    [Fact]
+    public async Task AnApprovalWithoutThePhotoLeavesFreightAndRetentionsAtZero()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
+
+        var outcome = await Applier().ApplyApprovedAsync(Approval(order, Final(order.Lines[0], 2m)), Later, Ct);
+
+        Assert.Equal(WholesaleEventOutcome.Applied, outcome);
+        Assert.Equal(0m, order.FreightSubtotal);
+        Assert.Equal(0m, order.FreightTaxAmount);
+        Assert.False(order.VatSurplus);
+        Assert.Equal(0m, order.RetentionAmount);
+        Assert.Empty(order.Withholdings);
     }
 }

@@ -253,6 +253,8 @@ internal sealed class ProductRepository(CatalogDbContext dbContext) : IProductRe
                 product.CategoryId,
                 product.Kind,
                 product.SalesUnit,
+                // En LINQ es la columna, no el getter: la regla se aplica al armar el resumen.
+                StoredTracksInventory = product.TracksInventory,
                 ImageFileId = product.Gallery
                     .OrderBy(image => image.Position)
                     .Select(image => (Guid?)image.FileId)
@@ -326,6 +328,7 @@ internal sealed class ProductRepository(CatalogDbContext dbContext) : IProductRe
                 row.CategoryId,
                 row.Kind,
                 row.SalesUnit,
+                Product.TracksInventoryFor(row.Kind, row.StoredTracksInventory),
                 row.ImageFileId,
                 variantStats.GetValueOrDefault(row.Id)?.Count ?? 0,
                 variantStats.GetValueOrDefault(row.Id) is { } stats
@@ -785,6 +788,24 @@ internal sealed class ProductRepository(CatalogDbContext dbContext) : IProductRe
         return await Aggregates()
             .Where(product => product.TenantId == tenantId
                 && product.Variants.Any(variant => variantIds.Contains(variant.Id)))
+            .ToListAsync(cancellationToken);
+    }
+
+    // Con seguimiento y el agregado entero, como FindVariantsByIdsForUpdateAsync: la importación muta lo que trae y guarda por la unidad de
+    // trabajo. Una sola consulta partida para todos los códigos del archivo.
+    public async Task<IReadOnlyList<Product>> FindByVariantCodesForUpdateAsync(
+        Guid tenantId,
+        IReadOnlyCollection<string> codes,
+        CancellationToken cancellationToken)
+    {
+        if (codes.Count == 0)
+        {
+            return [];
+        }
+
+        return await Aggregates()
+            .Where(product => product.TenantId == tenantId
+                && product.Variants.Any(variant => codes.Contains(variant.Code)))
             .ToListAsync(cancellationToken);
     }
 

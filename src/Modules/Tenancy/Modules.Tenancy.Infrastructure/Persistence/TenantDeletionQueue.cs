@@ -18,6 +18,8 @@ internal sealed class TenantDeletionQueue(TenancyDbContext dbContext) : ITenantD
 
     private static readonly string Failed = nameof(TenantDeletionStatus.Failed);
 
+    private static readonly string Completed = nameof(TenantDeletionStatus.Completed);
+
     public async Task<IReadOnlyList<Guid>> ListPendingAsync(DateTimeOffset now, int limit, CancellationToken cancellationToken) =>
         await dbContext.TenantDeletions.AsNoTracking()
             .Where(deletion => deletion.Status == TenantDeletionStatus.Running
@@ -54,6 +56,31 @@ internal sealed class TenantDeletionQueue(TenancyDbContext dbContext) : ITenantD
                SET status = {Failed}, last_error = {lastError}
              WHERE id = {id} AND status = {Running}
             """,
+            cancellationToken);
+
+    public async Task<IReadOnlyList<TenantOutboxPurgeClaim>> ClaimOutboxPurgesAsync(
+        DateTimeOffset now, int limit, CancellationToken cancellationToken)
+    {
+        var next = now + TenantDeletion.OutboxPurgeDelay;
+        return await dbContext.Database.SqlQuery<TenantOutboxPurgeClaim>(
+            $"""
+            WITH claimable AS (
+                SELECT id FROM tenancy.tenant_deletions
+                 WHERE status = {Completed} AND outbox_purge_due_at <= {now}
+                 ORDER BY outbox_purge_due_at
+                 LIMIT {limit}
+                   FOR UPDATE SKIP LOCKED)
+            UPDATE tenancy.tenant_deletions deletion
+               SET outbox_purge_due_at = {next}
+              FROM claimable
+             WHERE deletion.id = claimable.id
+            RETURNING deletion.id AS "DeletionId", deletion.tenant_id AS "TenantId"
+            """).ToListAsync(cancellationToken);
+    }
+
+    public Task FinishOutboxPurgeAsync(Guid id, CancellationToken cancellationToken) =>
+        dbContext.Database.ExecuteSqlAsync(
+            $"UPDATE tenancy.tenant_deletions SET outbox_purge_due_at = NULL WHERE id = {id}",
             cancellationToken);
 
     private sealed record ClaimRow(int Attempts);

@@ -1,6 +1,7 @@
 using BuildingBlocks.Application;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Modules.Customers.Application;
 
@@ -12,6 +13,9 @@ public static class CustomerEndpoints
     // el .xls binario viejo, asi que un solo tipo de contenido alcanza.
     private const string ExcelContentType =
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+    // Refleja el límite del handler (ImportCustomers: 10 MB) + 1 MB de margen del formulario; el binder bufferiza el cuerpo antes del chequeo del handler.
+    private const long ImportBodyMaxBytes = (10 * 1024 * 1024) + (1024 * 1024);
 
     public static IEndpointRouteBuilder MapCustomerEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -208,6 +212,7 @@ public static class CustomerEndpoints
             .Produces<ImportCustomersResponse>(StatusCodes.Status202Accepted)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .WithMetadata(new RequestSizeLimitAttribute(ImportBodyMaxBytes))
             .DisableAntiforgery();
 
         // Fase 6. Mismo permiso que /import: descargar la plantilla es parte del mismo flujo de
@@ -740,37 +745,12 @@ public static class CustomerEndpoints
         return Results.Ok(ToResponse(customer));
     }
 
-    /// <summary>
-    /// La versión de <c>If-Match</c>; sin ella, 428 <c>precondition.if_match_required</c>. Es copia literal de las privadas de
-    /// <c>ShopifyEndpoints</c> e <c>IntegrationsEndpoints</c> y de la pública de <c>Modules.Tenancy.Api/IfMatchHeader.cs</c>:
-    /// Customers.Api no referencia esos módulos, y subir un helper compartido queda fuera de este slice (ruling B5). Si
-    /// cambias cómo se lee el header, cambia las cuatro.
-    /// </summary>
+    // Sin If-Match válido, 428 con el mensaje de este módulo; la versión vieja es 412 en el handler.
     private static long RequireVersion(HttpContext httpContext) =>
-        TryParseVersion(httpContext.Request.Headers.IfMatch, out var version)
-            ? version
-            : throw new PreconditionRequiredException(
-                "precondition.if_match_required",
-                "A valid If-Match header containing the loaded customer version is required.");
-
-    // Acepta lo que la SPA ya manda en el resto del repo: "7" y también el débil W/"7".
-    private static bool TryParseVersion(string? etag, out long version)
-    {
-        version = 0;
-        if (string.IsNullOrWhiteSpace(etag))
-        {
-            return false;
-        }
-
-        var normalized = etag.Trim();
-        if (normalized.StartsWith("W/", StringComparison.OrdinalIgnoreCase))
-        {
-            normalized = normalized[2..].Trim();
-        }
-
-        normalized = normalized.Trim('"');
-        return long.TryParse(normalized, out version) && version > 0;
-    }
+        IfMatchPrecondition.RequireVersion(
+            httpContext.Request.Headers.IfMatch,
+            IfMatchZero.Rejected,
+            "A valid If-Match header containing the loaded customer version is required.");
 
     private static CustomerResponse ToResponse(CustomerDto customer) => new(
         customer.Id,

@@ -41,7 +41,9 @@ public sealed class ExternalOrderInvoicingService(
         await BilledCustomerFieldsRequired.EnsureSatisfiedAsync(tenantDirectory, customerLookup, tenantId, order, cancellationToken);
 
         var calendar = await tenantClock.GetAsync(tenantId, cancellationToken);
-        var party = await ResolvePartyAsync(tenantId, order, cancellationToken);
+        var party = await BilledPartyResolver.ResolveAsync(
+            customerLookup, tenantId, order.ClientId, order.BillsToFinalConsumer, order.Billing?.ToDetails(), order.Billing?.IsCountryPending == true,
+            order.BillingUsesBusinessName, cancellationToken);
         var advisors = await advisorLookup.FindAsync(tenantId, [order.AdvisorId.Value], cancellationToken);
         var items = order.Items.OrderBy(item => item.Position).ToList();
         var shippingAddress = FirstNonBlank(order.Shipping?.Address, null);
@@ -292,66 +294,6 @@ public sealed class ExternalOrderInvoicingService(
             new Dictionary<string, string?> { ["provider"] = provider, ["number"] = number });
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return true;
-    }
-
-    // Spec §6.2: los datos salen de la parte facturada del pedido y, lo que falte, de la ficha del cliente.
-    private async Task<ExternalInvoicingParty> ResolvePartyAsync(Guid tenantId, Order order, CancellationToken cancellationToken)
-    {
-        var source = OrderBilledParty.SourceFor(order.BillsToFinalConsumer, order.Billing);
-        if (source == BilledPartySource.FinalConsumer)
-        {
-            return new ExternalInvoicingParty(true, null, null, string.Empty, string.Empty, null, null, null, null, null, null);
-        }
-
-        var customer = await customerLookup.FindAsync(tenantId, order.ClientId, cancellationToken);
-        var customerPersonType = PartyFiscalTypesParser.ParsePersonType(customer?.PersonType);
-        var customerIdentificationType = PartyFiscalTypesParser.ParseIdentificationType(customer?.IdentificationType);
-        var billing = source == BilledPartySource.BillingParty ? order.Billing : null;
-
-        var personType = billing?.PersonType ?? customerPersonType;
-        var name = billing?.Name is { Length: > 0 } billingName
-            ? billingName
-            : CustomerName(order, customer, personType);
-        // Ciudad, departamento, país y nombre de ciudad salen juntos de una sola fuente: la parte de facturación si declara ciudad o
-        // país, y si no, la ficha. La facturación colombiana guarda CO (una vieja, null con CityId: el país efectivo la lee como CO).
-        // Con el país pendiente (spec 2026-11-27) no se sabe a qué país factura: no se completa nada con la ficha y el armador de
-        // Siigo pide el país (customer_country_missing).
-        var countryPending = billing?.IsCountryPending == true;
-        var billingDeclaresPlace = billing is not null
-            && (billing.CityId is not null
-                || !string.IsNullOrWhiteSpace(billing.CityName)
-                || !string.IsNullOrWhiteSpace(billing.EffectiveCountry));
-        var (cityId, departmentId, country, cityName) = countryPending
-            ? ((Guid?)null, (Guid?)null, (string?)null, (string?)null)
-            : billingDeclaresPlace
-                ? (billing!.CityId, billing.DepartmentId, FirstNonBlank(billing.EffectiveCountry, null), FirstNonBlank(billing.CityName, null))
-                : (customer?.CityId, customer?.DepartmentId, FirstNonBlank(customer?.Country, null), FirstNonBlank(customer?.CityName, null));
-        return new ExternalInvoicingParty(
-            false,
-            personType,
-            billing?.IdentificationType ?? customerIdentificationType,
-            FirstNonBlank(billing?.IdentificationNumber, customer?.IdentificationNumber) ?? string.Empty,
-            name,
-            FirstNonBlank(billing?.Address, customer?.Address),
-            cityId,
-            departmentId,
-            country,
-            FirstNonBlank(billing?.Email, customer?.Email),
-            FirstNonBlank(billing?.Phone, customer?.Phone),
-            cityName,
-            countryPending);
-    }
-
-    // La razón social cuando el pedido factura a ella (BillingUsesBusinessName) o la persona es jurídica; si no, el nombre de contacto.
-    private static string CustomerName(Order order, QuotationCustomerRef? customer, PartyPersonType? personType)
-    {
-        if (customer is null)
-        {
-            return string.Empty;
-        }
-
-        var useBusinessName = order.BillingUsesBusinessName || personType == PartyPersonType.Juridica;
-        return useBusinessName && !string.IsNullOrWhiteSpace(customer.BusinessName) ? customer.BusinessName : customer.Name;
     }
 
     private static string? FirstNonBlank(string? first, string? second) =>

@@ -3,7 +3,6 @@ using System.Net;
 using BuildingBlocks.Application;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Modules.Support.Application;
 using Modules.Support.Domain;
 using Modules.Support.Infrastructure;
@@ -104,6 +103,7 @@ public sealed class SupportTenantDataPurgerTests(SupportTenantDeletionHost host)
             "SELECT count(*) FROM support.form_versions WHERE tenant_id = @tenant AND organization_company_id IS NOT NULL",
             ("tenant", tenant.Id)));
         await using var scope = factory.Services.CreateAsyncScope();
+        // No usa TenantDeletionTestSupport: el procesador necesita este mismo agregado, seguido por el DbContext de este scope.
         var deletion = TenantDeletion.Request(
             new Modules.Tenancy.Domain.TenantId(tenant.Id), tenant.Slug, "Support API Tests", null, Guid.CreateVersion7(), DateTimeOffset.UtcNow);
         scope.ServiceProvider.GetRequiredService<ITenantDeletionRepository>().Add(deletion);
@@ -192,8 +192,7 @@ public sealed class SupportTenantDataPurgerTests(SupportTenantDeletionHost host)
         await SaveConversationTicketAsync(factory, tenantId, ambiguous, Since.AddMinutes(1));
         await SeedMessageAsync(factory, tenantId, ambiguous, Since.AddMinutes(5));
 
-        await using var scope = factory.Services.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<SupportThreadFollower>().ProcessBatchAsync(Ct);
+        await RunThreadFollowAsync(factory);
     }
 
     /// <summary>El aviso de «sin asignar» prendido desde una semana antes, con un gerente como destinatario, y una pasada del worker
@@ -253,14 +252,6 @@ public sealed class SupportTenantDeletionHost : SupportPublicHost
 {
     protected override void ConfigureServices(IServiceCollection services)
     {
-        var workers = services
-            .Where(descriptor => descriptor.ServiceType == typeof(IHostedService)
-                && descriptor.ImplementationType?.Name == "TenantDeletionWorker")
-            .ToList();
-        Assert.Single(workers);
-        foreach (var descriptor in workers)
-        {
-            services.Remove(descriptor);
-        }
+        TenantDeletionTestSupport.RemoveTenantDeletionWorker(services);
     }
 }

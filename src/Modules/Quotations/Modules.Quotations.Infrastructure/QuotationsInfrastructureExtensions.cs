@@ -37,6 +37,10 @@ public static class QuotationsInfrastructureExtensions
                     "quotations")));
 
         services.AddScoped<IQuotationRepository, QuotationRepository>();
+        // Spec 2026-12-15 §2: los comentarios de la cotización de proyecto con plan, en tablas propias.
+        services.AddScoped<IProjectQuotationCommentRepository, ProjectQuotationCommentRepository>();
+        // Spec 2026-12-15 de envío: los enlaces de aprobación (sólo el hash del token), en su tabla propia.
+        services.AddScoped<IProjectApprovalLinkRepository, ProjectApprovalLinkRepository>();
         services.AddScoped<IQuotationsUnitOfWork, QuotationsUnitOfWork>();
         // Spec 2026-12-08: lo que el alta siembra y la eliminación de una empresa borra.
         services.AddScoped<ITenantDataPurger, QuotationsTenantDataPurger>();
@@ -48,6 +52,8 @@ public static class QuotationsInfrastructureExtensions
         // los DbContextOptions que registro AddDbContext. Ver IQuotationSendFailureLog.
         services.AddScoped<IQuotationSendFailureLog, QuotationSendFailureLog>();
         services.AddScoped<IQuotationAuditPublisher, QuotationAuditPublisher>();
+        // Tarjeta 604, D-2: auditoría atómica propia (nunca el IAuditRecorder de Tenancy: su DbContext no lo guarda este módulo).
+        services.AddScoped<IQuotationAuditRecorder, QuotationAuditRecorder>();
         // La cola de exportaciones (spec 2026-09-12): la tabla, la toma con SKIP LOCKED y los dos
         // eventos para Notifications. El runner que los usa se registra en Bootstrapper.
         services.AddScoped<IExportJobQueue, ExportJobQueue>();
@@ -61,6 +67,8 @@ public static class QuotationsInfrastructureExtensions
         services.AddSingleton<QuotationsMetrics>();
         services.AddSingleton<QuotationsWmsEventsProcessor>();
         services.AddHostedService<QuotationsWmsEventsWorker>();
+        services.AddSingleton<QuotationsSupportEventsProcessor>();
+        services.AddHostedService<QuotationsSupportEventsWorker>();
         // Sin estado: una instancia por proceso alcanza. Cada export crea su propio temporal.
         services.AddSingleton<IExportWorkbookWriter, OpenXmlExportWorkbookWriter>();
         services.AddScoped<IQuotationNumberGenerator, QuotationNumberGenerator>();

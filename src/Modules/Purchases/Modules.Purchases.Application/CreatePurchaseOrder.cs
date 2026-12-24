@@ -10,7 +10,9 @@ public sealed record CreatePurchaseOrderCommand(
     Guid SupplierId,
     string Currency,
     string? Notes,
-    IReadOnlyList<PurchaseOrderLineInput> Lines)
+    IReadOnlyList<PurchaseOrderLineInput> Lines,
+    PurchaseOrderFreightInput? Freight = null,
+    IReadOnlyList<PurchaseOrderWithholdingInput>? Withholdings = null)
     : ICommand<PurchaseOrderDetailDto>, IPurchaseOrderWriteCommand;
 
 /// <summary>
@@ -23,16 +25,12 @@ public sealed class CreatePurchaseOrderHandler(
     IMembershipDirectory membershipDirectory,
     IClock clock,
     PurchaseOrderLineBuilder lineBuilder,
-    IPurchaseOrderRepository orders,
-    IPurchaseOrderNumberGenerator numbers,
+    PurchaseOrderCreator creator,
     IPurchasesUnitOfWork unitOfWork,
-    IPurchasesAuditPublisher auditPublisher,
     PurchaseOrderComposer composer,
     IValidator<CreatePurchaseOrderCommand> validator)
     : ICommandHandler<CreatePurchaseOrderCommand, PurchaseOrderDetailDto>
 {
-    internal static readonly string[] WrittenFields = ["supplierId", "currency", "notes", "lines"];
-
     public async Task<PurchaseOrderDetailDto> HandleAsync(CreatePurchaseOrderCommand command, CancellationToken cancellationToken)
     {
         PurchasesAuthorization.EnsureAuthorized(executionContext, command.TenantId, PurchasesPermissions.OrderManage);
@@ -44,29 +42,15 @@ public sealed class CreatePurchaseOrderHandler(
         PurchaseOrder order;
         await using (var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken))
         {
-            var sequence = await numbers.NextAsync(command.TenantId, cancellationToken);
-            var now = clock.UtcNow;
-            order = PurchaseOrder.Create(
+            order = await creator.CreateAsync(
                 command.TenantId,
-                $"OC-{sequence:D4}",
                 command.SupplierId,
-                build.SupplierTenantId,
-                build.Currency,
                 command.Notes,
-                build.Lines,
+                build,
                 memberId,
-                now,
-                build.ShowPrices);
-            orders.Add(order);
-            auditPublisher.Publish(
-                command.TenantId,
-                executionContext.SubjectId,
-                PurchasesAuditActions.Created,
-                PurchasesAuditActions.Resources.PurchaseOrder,
-                order.Id.ToString(),
-                "success",
-                WrittenFields,
-                now);
+                clock.UtcNow,
+                PurchaseOrderWriteRules.ChargesOf(command),
+                cancellationToken);
             await unitOfWork.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }

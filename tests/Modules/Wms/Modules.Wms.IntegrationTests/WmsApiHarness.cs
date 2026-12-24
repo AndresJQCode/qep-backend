@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -76,7 +77,7 @@ internal static partial class WmsApiHarness
             .WithUsername("qep")
             .WithPassword("qep-integration")
             .Build();
-        await database.StartAsync(TestContext.Current.CancellationToken);
+        await database.StartWithCleanPoolAsync(TestContext.Current.CancellationToken);
         return database;
     }
 
@@ -180,13 +181,13 @@ internal static partial class WmsApiHarness
     /// logístico copia y siembra. Usa un cliente propio con <c>catalog.product.manage</c>. Devuelve el id de la variante, que es el
     /// del producto: la variante por defecto comparte el Guid (<c>VariantId.cs</c>).</summary>
     public static async Task<Guid> CreateVariantAsync(
-        QepApiFactory factory, string code, string? barcode, int[] packagingUnits, string name = "Producto", string tenantId = TenantId, string? salesUnit = null)
+        QepApiFactory factory, string code, string? barcode, int[] packagingUnits, string name = "Producto", string tenantId = TenantId, string? salesUnit = null,
+        bool? tracksInventory = null)
     {
         using var client = CreateClient(factory, SubjectId, tenantId, "catalog.product.manage");
         // `barcode` va en la variante junto a `code` (ProductVariantRequest.Barcode) y `packagingUnits` va DENTRO de `pricing`
         // (ProductPricingRequest.PackagingUnits).
-        var response = await client.PostAsJsonAsync(
-            $"/api/v1/tenants/{tenantId}/catalog/products",
+        var product = JsonSerializer.SerializeToNode(
             new
             {
                 name,
@@ -209,11 +210,42 @@ internal static partial class WmsApiHarness
                     },
                 },
             },
-            TestContext.Current.CancellationToken);
+            JsonSerializerOptions.Web)!.AsObject();
+        // Ausente, no null: así la prueba manda lo mismo que un cliente que no conoce el campo.
+        if (tracksInventory is not null)
+        {
+            product["tracksInventory"] = tracksInventory;
+        }
+
+        var response = await client.PostAsJsonAsync(
+            $"/api/v1/tenants/{tenantId}/catalog/products", product, TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
         var body = await response.Content.ReadFromJsonAsync<IdDto>(TestContext.Current.CancellationToken);
         Assert.NotNull(body);
         return body.Id;
+    }
+
+    /// <summary>Prende o apaga «maneja inventario» de un producto de una sola variante, por la API de Catalog: lee la versión y
+    /// manda el PUT sin <c>pricing</c>, que conserva el precio guardado.</summary>
+    public static async Task SetTracksInventoryAsync(
+        QepApiFactory factory, Guid productId, bool tracksInventory, string tenantId = TenantId)
+    {
+        using var client = CreateClient(factory, SubjectId, tenantId, "catalog.product.read", "catalog.product.manage");
+        var url = $"/api/v1/tenants/{tenantId}/catalog/products/{productId}";
+        var current = await client.GetFromJsonAsync<JsonElement>(url, TestContext.Current.CancellationToken);
+        var variant = current.GetProperty("variants").EnumerateArray().Single();
+        var response = await client.PutAsJsonAsync(
+            url,
+            new
+            {
+                expectedVersion = current.GetProperty("version").GetInt64(),
+                name = current.GetProperty("name").GetString(),
+                salesUnit = current.GetProperty("salesUnit").GetString(),
+                variants = new[] { new { id = variant.GetProperty("id").GetGuid(), code = variant.GetProperty("code").GetString() } },
+                tracksInventory,
+            },
+            TestContext.Current.CancellationToken);
+        Assert.True(response.IsSuccessStatusCode, await BodyAsync(response));
     }
 
     /// <summary>Una ciudad real: <c>GeographySeeder</c> siembra el DIVIPOLA en cada arranque. Copia de

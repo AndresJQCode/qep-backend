@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
@@ -93,6 +94,61 @@ public sealed class StoreSettingsApiTests
         AssertPaymentMethods(await StoreSettingsFixture.JsonAsync(absent), cashOnDelivery: true, transfer: true);
         AssertPaymentMethods(
             await StoreSettingsFixture.JsonAsync(await fixture.GetAsync()), cashOnDelivery: true, transfer: true);
+    }
+
+    // Spec 2026-12-14, CA-4: una tienda que no tocó el ajuste exige el correo, y un cuerpo sin el campo lo conserva.
+    [Fact]
+    public async Task CheckoutFieldsRoundTripAndAnAbsentValueKeepsThem()
+    {
+        await using var fixture = await StoreSettingsFixture.OpenAsync();
+
+        var never = await StoreSettingsFixture.JsonAsync(await fixture.GetAsync());
+        AssertEmailRequired(never, expected: true);
+
+        var saved = await PutWithEvidenceAsync(
+            fixture,
+            fixture.Body(b => b["checkoutFields"] = new { emailRequired = false }),
+            "0",
+            "store_settings_checkout_email_optional.json");
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        AssertEmailRequired(await StoreSettingsFixture.JsonAsync(saved), expected: false);
+
+        var absent = await fixture.PutAsync(fixture.Body(), ifMatch: "1");
+        Assert.Equal(HttpStatusCode.OK, absent.StatusCode);
+        AssertEmailRequired(await StoreSettingsFixture.JsonAsync(absent), expected: false);
+        AssertEmailRequired(await StoreSettingsFixture.JsonAsync(await fixture.GetAsync()), expected: false);
+    }
+
+    // Spec 2026-12-14 (documento opcional), CA-4: sin tocar el ajuste se exige, y un cuerpo sin el campo lo conserva.
+    [Fact]
+    public async Task CheckoutDocumentRoundTripsAndAnAbsentValueKeepsIt()
+    {
+        await using var fixture = await StoreSettingsFixture.OpenAsync();
+
+        var never = await StoreSettingsFixture.JsonAsync(await fixture.GetAsync());
+        AssertDocumentRequired(never, expected: true);
+
+        var saved = await PutWithEvidenceAsync(
+            fixture,
+            fixture.Body(b => b["checkoutFields"] = new { documentRequired = false }),
+            "0",
+            "store_settings_checkout_document_optional.json");
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        var savedSettings = await StoreSettingsFixture.JsonAsync(saved);
+        AssertDocumentRequired(savedSettings, expected: false);
+        AssertEmailRequired(savedSettings, expected: true);
+
+        var absent = await fixture.PutAsync(fixture.Body(), ifMatch: "1");
+        Assert.Equal(HttpStatusCode.OK, absent.StatusCode);
+        var absentSettings = await StoreSettingsFixture.JsonAsync(absent);
+        AssertDocumentRequired(absentSettings, expected: false);
+
+        var onlyEmail = await fixture.PutAsync(
+            fixture.Body(b => b["checkoutFields"] = new { emailRequired = false }),
+            ifMatch: ((int)absentSettings["version"]!).ToString(CultureInfo.InvariantCulture));
+        Assert.Equal(HttpStatusCode.OK, onlyEmail.StatusCode);
+        AssertDocumentRequired(await StoreSettingsFixture.JsonAsync(onlyEmail), expected: false);
+        AssertDocumentRequired(await StoreSettingsFixture.JsonAsync(await fixture.GetAsync()), expected: false);
     }
 
     // CA-1.
@@ -236,6 +292,12 @@ public sealed class StoreSettingsApiTests
         Assert.Equal(1, await command.ExecuteNonQueryAsync(Ct));
     }
 
+    private static void AssertEmailRequired(JsonNode settings, bool expected) =>
+        Assert.Equal(expected, (bool)settings["checkoutFields"]!["emailRequired"]!);
+
+    private static void AssertDocumentRequired(JsonNode settings, bool expected) =>
+        Assert.Equal(expected, (bool)settings["checkoutFields"]!["documentRequired"]!);
+
     private static void AssertPaymentMethods(JsonNode settings, bool cashOnDelivery, bool transfer)
     {
         Assert.Equal(cashOnDelivery, (bool)settings["paymentMethods"]!["cashOnDelivery"]!);
@@ -266,7 +328,6 @@ public sealed class StoreSettingsApiTests
         Assert.Equal(false, (bool?)(await StoreSettingsFixture.JsonAsync(await fixture.GetAsync()))["showPrices"]);
     }
 
-    // No se fija el 400: este repo mapea BadHttpRequestException a 500. Importa que se rechace y que nada cambie.
     [Fact]
     public async Task ANonBooleanShowPricesIsRejectedAndChangesNothing()
     {
@@ -275,7 +336,7 @@ public sealed class StoreSettingsApiTests
 
         var response = await fixture.PutAsync(fixture.Body(b => b["showPrices"] = "no"), ifMatch: "1");
 
-        Assert.True((int)response.StatusCode >= 400, $"Se esperaba un rechazo, llegó {(int)response.StatusCode}.");
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var read = await StoreSettingsFixture.JsonAsync(await fixture.GetAsync());
         Assert.Equal(true, (bool?)read["showPrices"]);
         Assert.Equal(1, (int)read["version"]!);

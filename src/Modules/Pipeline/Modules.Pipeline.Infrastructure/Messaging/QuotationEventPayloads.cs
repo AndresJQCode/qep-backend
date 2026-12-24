@@ -41,6 +41,24 @@ internal static class QuotationEventPayloads
         }
     }
 
+    /// <summary>Tarjeta 604: <c>quotations.quotation.deleted.v1</c> trae sólo <c>tenantId</c>, <c>quotationId</c> y <c>occurredAt</c>. Un
+    /// payload roto se lee como inválido, como los demás.</summary>
+    public static bool TryReadQuotationDeleted(string json, [NotNullWhen(true)] out QuotationDeletedFact? fact)
+    {
+        fact = null;
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            fact = new QuotationDeletedFact(root.GetProperty("tenantId").GetGuid(), root.GetProperty("quotationId").GetGuid());
+            return true;
+        }
+        catch (Exception exception) when (exception is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Spec 2026-10-15 §7: <c>quotationId</c> es <c>null</c> en un pedido manual o de una integración.</summary>
     public static bool TryReadOrderCreated(string json, [NotNullWhen(true)] out OrderFact? fact)
     {
@@ -89,6 +107,26 @@ internal static class QuotationEventPayloads
                 root.GetProperty("orderId").GetGuid(),
                 OptionalGuid(root, "quotationId"),
                 string.IsNullOrWhiteSpace(source) ? "Quotation" : source);
+            return true;
+        }
+        catch (Exception exception) when (exception is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Tarjeta 606: <c>quotationId</c> es <c>null</c> en un pedido manual.</summary>
+    public static bool TryReadOrderDeleted(string json, [NotNullWhen(true)] out OrderDeletedFact? fact)
+    {
+        fact = null;
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            fact = new OrderDeletedFact(
+                root.GetProperty("tenantId").GetGuid(),
+                root.GetProperty("orderId").GetGuid(),
+                OptionalGuid(root, "quotationId"));
             return true;
         }
         catch (Exception exception) when (exception is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)

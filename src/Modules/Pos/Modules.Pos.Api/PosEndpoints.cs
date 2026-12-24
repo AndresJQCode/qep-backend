@@ -145,12 +145,10 @@ public static class PosEndpoints
     {
         // El cajero cierra contra el arqueo que vio: la version de GET /pos/register (spec,
         // decisión 31). Mismo contrato que /orders-export-layout: sin If-Match 428, vieja 412.
-        if (!TryParseVersion(httpContext.Request.Headers.IfMatch, out var expectedVersion))
-        {
-            throw new PreconditionRequiredException(
-                "precondition.if_match_required",
-                "A valid If-Match header containing the loaded cash session version is required.");
-        }
+        var expectedVersion = IfMatchPrecondition.RequireVersion(
+            httpContext.Request.Headers.IfMatch,
+            IfMatchZero.Rejected,
+            "A valid If-Match header containing the loaded cash session version is required.");
 
         return Results.Ok(await dispatcher.SendAsync(
             new CloseCashSessionCommand(tenantId, sessionId, expectedVersion, request.CountedCash, request.Note),
@@ -250,24 +248,6 @@ public static class PosEndpoints
     private static async Task<IResult> VoidSaleAsync(
         Guid tenantId, Guid saleId, VoidPosSaleRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(new VoidPosSaleCommand(tenantId, saleId, request.Reason), cancellationToken));
-
-    private static bool TryParseVersion(string? etag, out long version)
-    {
-        version = 0;
-        if (string.IsNullOrWhiteSpace(etag))
-        {
-            return false;
-        }
-
-        var normalized = etag.Trim();
-        if (normalized.StartsWith("W/", StringComparison.OrdinalIgnoreCase))
-        {
-            normalized = normalized[2..].Trim();
-        }
-
-        normalized = normalized.Trim('"');
-        return long.TryParse(normalized, out version) && version > 0;
-    }
 }
 
 public sealed record OpenCashSessionRequest(Guid? CompanyId, decimal? OpeningFloat);

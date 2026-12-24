@@ -1,11 +1,8 @@
 using System.Text.Json.Nodes;
 using BuildingBlocks.Application;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Modules.Shopify.Application;
 using Modules.Shopify.Infrastructure.Messaging;
-using Modules.Tenancy.Application;
-using Modules.Tenancy.Domain;
 using Qep.Testing;
 using static Modules.Shopify.IntegrationTests.ShopifyApiHarness;
 using Flow = Modules.Shopify.IntegrationTests.ShopifyEditSyncFlowTests.Flow;
@@ -26,7 +23,7 @@ public sealed class ShopifyTenantDeletionIntakeTests
     public async Task AnOrderWebhookOfATenantBeingDeletedCreatesNoMirrorRow()
     {
         await using var flow = await StartAsync();
-        await RequestDeletionAsync(flow.Factory, flow.World.TenantId);
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(flow.Factory.Services, flow.World.TenantId);
         var before = await FingerprintAsync(flow);
 
         await flow.DeliverAsync("orders/create", "wh-1", (JsonObject)JsonNode.Parse(OrderFixture("taxes-included"))!);
@@ -44,7 +41,7 @@ public sealed class ShopifyTenantDeletionIntakeTests
         await using var flow = await StartAsync();
         Assert.Contains(await ListOperationalAsync(flow), connection => connection.ConnectionId == flow.World.ConnectionId);
 
-        await RequestDeletionAsync(flow.Factory, flow.World.TenantId);
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(flow.Factory.Services, flow.World.TenantId);
 
         Assert.DoesNotContain(await ListOperationalAsync(flow), connection => connection.ConnectionId == flow.World.ConnectionId);
     }
@@ -57,7 +54,7 @@ public sealed class ShopifyTenantDeletionIntakeTests
         await using var flow = await StartAsync();
         var deleted = flow.World.TenantId;
         var witness = Guid.CreateVersion7();
-        await RequestDeletionAsync(flow.Factory, deleted);
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(flow.Factory.Services, deleted);
         var witnessOrder = Guid.CreateVersion7();
         await InsertOutboxAsync(
             flow.ConnectionString,
@@ -83,7 +80,7 @@ public sealed class ShopifyTenantDeletionIntakeTests
         await using var flow = await StartAsync();
         await flow.DeliverAsync("orders/create", "wh-1", (JsonObject)JsonNode.Parse(OrderFixture("taxes-included"))!);
         var orderId = Guid.Parse(await ShopifyOrderDelivery.OrderIdAsync(flow));
-        await RequestDeletionAsync(flow.Factory, flow.World.TenantId);
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(flow.Factory.Services, flow.World.TenantId);
         var messageId = await InsertOutboxAsync(
             flow.ConnectionString,
             ShopifyQuotationOrderEventNames.ShippingPartyChanged,
@@ -102,32 +99,12 @@ public sealed class ShopifyTenantDeletionIntakeTests
 
     /// <summary>La tienda enlazada y configurada de <see cref="Flow"/>, en un host sin el worker de la eliminación.</summary>
     private static Task<Flow> StartAsync() =>
-        Flow.StartAsync(services =>
-        {
-            var workers = services
-                .Where(descriptor => descriptor.ServiceType == typeof(IHostedService)
-                    && descriptor.ImplementationType?.Name == "TenantDeletionWorker")
-                .ToList();
-            Assert.Single(workers);
-            foreach (var descriptor in workers)
-            {
-                services.Remove(descriptor);
-            }
-        });
+        Flow.StartAsync(TenantDeletionTestSupport.RemoveTenantDeletionWorker);
 
     private static async Task<IReadOnlyList<ShopifyConnectionRef>> ListOperationalAsync(Flow flow)
     {
         using var scope = flow.Factory.Services.CreateScope();
         return await scope.ServiceProvider.GetRequiredService<IShopifyConnectionDirectory>().ListOperationalAsync(Ct);
-    }
-
-    /// <summary>La eliminación pedida por el agregado y la unidad de trabajo de Tenancy del host.</summary>
-    private static async Task RequestDeletionAsync(QepApiFactory factory, Guid tenantId)
-    {
-        using var scope = factory.Services.CreateScope();
-        scope.ServiceProvider.GetRequiredService<ITenantDeletionRepository>().Add(TenantDeletion.Request(
-            new TenantId(tenantId), "empresa-eliminada", "Empresa eliminada", null, Guid.CreateVersion7(), DateTimeOffset.UtcNow));
-        await scope.ServiceProvider.GetRequiredService<ITenancyUnitOfWork>().SaveChangesAsync(Ct);
     }
 
     /// <summary>Las filas de la empresa en todas las columnas de todos los purgadores del host.</summary>

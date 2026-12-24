@@ -2,6 +2,7 @@ using System.Net;
 using BuildingBlocks.Application;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Storage.Infrastructure.ProductImages;
+using Qep.Testing;
 using static Modules.Storage.IntegrationTests.PaymentProofStorageHarness;
 
 namespace Modules.Storage.IntegrationTests;
@@ -72,6 +73,33 @@ public sealed class ProductImageReleaseTests
         // Sin URL pública que ya no sirve: la fila queda sin clave pública.
         Assert.Null(purged.PublicStorageKey);
         Assert.All(variantKeys, key => Assert.False(factory.ObjectStorage.Exists(key)));
+    }
+
+    // Tarjeta 623, exención: ejecuta un retiro que Catalog ya pidió; saltarlo dejaría públicas las copias hasta que termine la purga.
+    [Fact]
+    public async Task AReleasedImageOfATenantBeingDeletedIsStillPurged()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new StorageApiFactory(database.GetConnectionString());
+        using var client = CreateClient(factory);
+        var image = await ProductImageAsync(client, factory);
+        using (var publisher = CreateClient(factory))
+        {
+            publisher.DefaultRequestHeaders.Remove("X-Permissions");
+            publisher.DefaultRequestHeaders.Add("X-Permissions", "storage.file.publish,storage.file.read");
+            using var response = await publisher.PutAsync(
+                $"{FilesUrl}/{image.FileId}/publication", content: null, TestContext.Current.CancellationToken);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+
+        Assert.NotEmpty(factory.PublicObjectStorage.Keys);
+        await AddImagesReleasedEventAsync(factory, TenantId, image.FileId);
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, TenantId, completed: true);
+
+        Assert.Equal(1, await RunImageReleaseAsync(factory));
+
+        Assert.Equal("Purged", (await ReadFileAsync(database.GetConnectionString(), image.FileId)).Status);
+        Assert.Empty(factory.PublicObjectStorage.Keys);
     }
 
     [Fact]

@@ -69,42 +69,15 @@ internal sealed partial class AppointmentReminderProcessor(IServiceScopeFactory 
     }
 
     // The batch is ordered by start across every tenant, and a tenant without Scheduling or Messaging is never claimed: its rows would come
-    // back first on every pass and, with a batch of their size, starve everyone behind them. So the tenants found disabled are left out of
-    // the query and the batch is read again until it holds only rows of tenants that may be reminded (each round excludes at least one
-    // more tenant, so it ends). Turning the module on later still finds those appointments untouched.
-    private async Task<List<DueRow>> ListDueAsync(CancellationToken cancellationToken)
+    // back first on every pass and, with a batch of their size, starve everyone behind them. TenantBatchReader leaves the tenants found
+    // disabled out of the query. Turning the module on later still finds those appointments untouched.
+    private Task<IReadOnlyList<DueRow>> ListDueAsync(CancellationToken cancellationToken) =>
+        TenantBatchReader.ReadRunnableAsync(
+            AppointmentReminderRules.BatchSize, QueryDueAsync, row => row.TenantId, ModulesAllowAsync, cancellationToken);
+
+    private async Task<IReadOnlyList<DueRow>> QueryDueAsync(TenantBatch batch, CancellationToken cancellationToken)
     {
-        var skipped = new List<Guid>();
-        var allowed = new Dictionary<Guid, bool>();
-        while (true)
-        {
-            var rows = await QueryDueAsync([.. skipped], cancellationToken);
-            var disabled = new List<Guid>();
-            foreach (var tenantId in rows.Select(row => row.TenantId).Distinct())
-            {
-                if (!allowed.TryGetValue(tenantId, out var isAllowed))
-                {
-                    isAllowed = await ModulesAllowAsync(tenantId, cancellationToken);
-                    allowed[tenantId] = isAllowed;
-                }
-
-                if (!isAllowed)
-                {
-                    disabled.Add(tenantId);
-                }
-            }
-
-            if (disabled.Count == 0)
-            {
-                return rows;
-            }
-
-            skipped.AddRange(disabled);
-        }
-    }
-
-    private async Task<List<DueRow>> QueryDueAsync(Guid[] skippedTenants, CancellationToken cancellationToken)
-    {
+        var skippedTenants = batch.ExcludedTenants.ToArray();
         await using var scope = scopeFactory.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<SchedulingDbContext>();
         var now = scope.ServiceProvider.GetRequiredService<IClock>().UtcNow.ToUniversalTime();
@@ -122,7 +95,7 @@ internal sealed partial class AppointmentReminderProcessor(IServiceScopeFactory 
                AND a.reminder_attempts < {AppointmentReminderRules.MaxAttempts}
                AND (a.reminder_claimed_until IS NULL OR a.reminder_claimed_until < {now})
              ORDER BY a.starts_at, a.id
-             LIMIT {AppointmentReminderRules.BatchSize}
+             LIMIT {batch.Take}
             """).ToListAsync(cancellationToken);
     }
 

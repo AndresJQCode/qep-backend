@@ -24,6 +24,9 @@ internal static class NotificationsRegistration
         services.AddScoped<
             ICommandHandler<Modules.Notifications.Application.MarkAllNotificationsReadCommand, Modules.Notifications.Application.MarkAllReadResultDto>,
             Modules.Notifications.Application.MarkAllNotificationsReadHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Notifications.Application.DeleteReadNotificationsCommand, Modules.Notifications.Application.DeleteReadResultDto>,
+            Modules.Notifications.Application.DeleteReadNotificationsHandler>();
         // Task-notices spec D-2: abrir un ticket lee sus avisos de asignación. El validador lo registra el escaneo de abajo.
         services.AddScoped<
             ICommandHandler<Modules.Notifications.Application.MarkResourceNotificationsReadCommand, Modules.Notifications.Application.MarkResourceReadResultDto>,
@@ -57,6 +60,8 @@ internal static class NotificationsRegistration
         services.AddScoped<Modules.Notifications.Application.IHrBirthdayWhatsApp, HrBirthdayWhatsAppSender>();
         // The digest names employees: the worker re-checks the manager still holds hr.employee.read right before sending.
         services.AddScoped<Modules.Notifications.Application.IHrBirthdayAccess, HrBirthdayAccess>();
+        // Spec 2026-12-22 (tarjeta 641): the bell notice of a milestone by date asks who administers billing (projects.billing.manage).
+        services.AddScoped<Modules.Notifications.Application.IProjectBillingNoticeRecipients, ProjectBillingNoticeRecipients>();
         return services;
     }
 }

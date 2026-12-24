@@ -52,10 +52,28 @@ public sealed class QuotationSettingsApiTests(SharedQuotationsHost sharedHost) :
         Assert.Equal(settings.MinimumTotals, saved!.MinimumTotals);
     }
 
+    // Tarjeta 608: 0 apaga el criterio de unidades y se guarda tal cual.
+    [Fact]
+    public async Task ZeroMinimumUnitsIsSavedAndReadBack()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, SettingsRead, SettingsUpdate);
+        using var ownedClient = client;
+
+        var put = await client.PutAsJsonAsync(
+            SettingsUrl(tenantId),
+            new { minimumUnits = 0, minimumTotals = new Dictionary<string, decimal>() },
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, put.StatusCode);
+        var settings = await client.GetFromJsonAsync<SettingsPayload>(SettingsUrl(tenantId), TestContext.Current.CancellationToken);
+        Assert.Equal(0, settings!.MinimumUnits);
+    }
+
     // The keys are a contract: the frontend reads errors["minimumTotals.<CODE>"] with a regex to
     // mark the row, and errors.minimumUnits for the units field.
     [Theory]
-    [InlineData(0, "COP", 1, "minimumUnits")]
+    [InlineData(-1, "COP", 1, "minimumUnits")]
     [InlineData(6, "XYZ", 1, "minimumTotals.XYZ")]
     [InlineData(6, "COP", -1, "minimumTotals.COP")]
     public async Task InvalidValuesAre422OnTheirField(int minimumUnits, string code, int amount, string field)

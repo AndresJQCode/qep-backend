@@ -18,7 +18,7 @@ namespace Modules.Catalog.Infrastructure.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.13")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -331,6 +331,11 @@ namespace Modules.Catalog.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
+
+                    b.Property<bool>("TracksInventory")
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("tracks_inventory");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -704,6 +709,22 @@ namespace Modules.Catalog.Infrastructure.Persistence.Migrations
                     b.HasKey("Country", "Year");
 
                     b.ToTable("tax_unit_values", "catalog");
+                });
+
+            modelBuilder.Entity("Modules.Catalog.Infrastructure.Persistence.BasePriceListSeed", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("SeededAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("seeded_at");
+
+                    b.HasKey("TenantId")
+                        .HasName("PK_base_price_list_seeds");
+
+                    b.ToTable("base_price_list_seeds", "catalog");
                 });
 
             modelBuilder.Entity("Modules.Catalog.Infrastructure.Persistence.CatalogOutboxMessage", b =>

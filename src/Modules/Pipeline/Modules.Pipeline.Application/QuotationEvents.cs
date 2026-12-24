@@ -4,9 +4,13 @@ using Modules.Tenancy.Domain;
 
 namespace Modules.Pipeline.Application;
 
-/// <summary>Spec 2026-10-13 §4.5: lo que traen <c>quotations.quotation.sent.v1</c> y <c>…converted.v1</c> (este último con el pedido).</summary>
+/// <summary>Spec 2026-10-13 §4.5: lo que traen <c>quotations.quotation.sent.v1</c> y <c>…converted.v1</c> (este último con el pedido), y
+/// <c>quotations.project-quotation.approved.v1</c> (spec 2026-12-15 de aprobación: el mismo payload que sent, sin pedido).</summary>
 public sealed record QuotationFact(
     Guid TenantId, Guid QuotationId, string QuotationNumber, Guid ClientId, Guid AdvisorMemberId, decimal Total, string Currency, Guid? OrderId);
+
+/// <summary>Tarjeta 604: lo que trae <c>quotations.quotation.deleted.v1</c>. Sólo cuál quitar: ni número, ni cliente, ni total.</summary>
+public sealed record QuotationDeletedFact(Guid TenantId, Guid QuotationId);
 
 /// <summary>Spec 2026-10-15 §7: lo que trae <c>quotations.order.created.v1</c>. <c>Source</c> es el origen del pedido por nombre;
 /// <c>QuotationId</c> es <c>null</c> en un pedido manual o de una integración.</summary>
@@ -15,6 +19,10 @@ public sealed record OrderFact(
 
 /// <summary>§4.5: lo que trae <c>quotations.order.cancelled.v1</c>. Sin cotización (spec 2026-10-15) <c>QuotationId</c> es <c>null</c>.</summary>
 public sealed record OrderCancelledFact(Guid TenantId, Guid OrderId, Guid? QuotationId, string Source);
+
+/// <summary>Tarjeta 606: lo que Pipeline usa de <c>quotations.order.deleted.v1</c>. En un pedido manual <c>QuotationId</c> es
+/// <c>null</c>.</summary>
+public sealed record OrderDeletedFact(Guid TenantId, Guid OrderId, Guid? QuotationId);
 
 /// <summary>
 /// Spec 2026-10-13 §4.4, D17, D18 y D25–D28: lo que cada evento de Quotations le hace al negocio, con actor <c>System</c>. No
@@ -35,20 +43,71 @@ public sealed class QuotationEventApplier(
     IDealQuotationRepository quotations,
     IDealOrderRepository orders,
     IPipelineAuditRecorder audit,
-    IPipelineCustomerDirectory customers)
+    IPipelineCustomerDirectory customers,
+    IOrderDeletionGate orderDeletions)
 {
     /// <returns><c>false</c> si el tenant no tiene la capacidad (P12): el mensaje se marca procesado sin efecto.</returns>
     public Task<bool> ApplySentAsync(QuotationFact fact, DateTimeOffset now, CancellationToken cancellationToken) =>
-        ApplyQuotationAsync(fact, converted: false, now, cancellationToken);
+        ApplyQuotationAsync(fact, QuotationEffect.Sent, now, cancellationToken);
 
     /// <returns>Ver <see cref="ApplySentAsync"/>.</returns>
     public Task<bool> ApplyConvertedAsync(QuotationFact fact, DateTimeOffset now, CancellationToken cancellationToken) =>
-        ApplyQuotationAsync(fact, converted: true, now, cancellationToken);
+        ApplyQuotationAsync(fact, QuotationEffect.Converted, now, cancellationToken);
+
+    /// <summary>
+    /// Spec 2026-12-15 de aprobación (CA-3): el cliente aprobó una cotización de proyecto. Sigue el camino de <c>converted</c> (foto,
+    /// enlace o negocio nuevo, principal y monto) y gana el negocio, pero la foto queda <see cref="DealQuotationStatus.Approved"/> y
+    /// sin pedido. Sin <c>sent</c> previo (aprobada desde «lista») crea la foto y el negocio y lo gana; repetido refresca la foto y el monto pero no vuelve a ganar un negocio reabierto a mano.
+    /// </summary>
+    /// <returns>Ver <see cref="ApplySentAsync"/>.</returns>
+    public Task<bool> ApplyApprovedAsync(QuotationFact fact, DateTimeOffset now, CancellationToken cancellationToken) =>
+        ApplyQuotationAsync(fact, QuotationEffect.Approved, now, cancellationToken);
+
+    /// <summary>
+    /// Tarjeta 604 (spec 2026-12-22 §2.4): la cotización se eliminó. Quita su vínculo y nada más: si era la principal del negocio,
+    /// <see cref="Deal.ClearPrimary"/> (D27: el monto queda manual con su último valor); y borra la foto, porque con
+    /// <c>Unlink</c> quedaría suelta y <c>ListUnlinkedByCustomerAsync</c> la seguiría ofreciendo para enlazar. El negocio no se borra, no
+    /// cambia de etapa ni se reabre. Sin foto no hace nada, lo que cubre también el mensaje repetido.
+    /// <para>
+    /// Red de seguridad (tarjeta 626): con las reglas de hoy casi siempre sale por «sin foto». Una cotización eliminable es un borrador
+    /// sin <c>SentAt</c> ni plan, y la foto sólo nace con <c>sent</c>, <c>converted</c> o <c>approved</c>, que dejan uno de los dos. Se
+    /// conserva porque el evento es contrato de la 604 y cubre una cotización que llegue a ser eliminable con foto ya creada.
+    /// </para>
+    /// </summary>
+    /// <returns>Ver <see cref="ApplySentAsync"/>.</returns>
+    public async Task<bool> ApplyDeletedAsync(QuotationDeletedFact fact, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(fact);
+        if (!await IsEnabledAsync(fact.TenantId, cancellationToken))
+        {
+            return false;
+        }
+
+        var snapshot = await quotations.FindAsync(fact.TenantId, fact.QuotationId, cancellationToken);
+        if (snapshot is null)
+        {
+            return true;
+        }
+
+        if (snapshot.DealId is { } dealId && await deals.FindAsync(fact.TenantId, dealId, cancellationToken) is { } deal)
+        {
+            if (deal.PrimaryQuotationId == fact.QuotationId)
+            {
+                deal.ClearPrimary(now);
+            }
+
+            Record(fact.TenantId, PipelineAuditActions.QuotationUnlinked, deal.Id, now);
+        }
+
+        quotations.Remove(snapshot);
+        return true;
+    }
 
     /// <summary>
     /// Spec 2026-10-15 §7: un pedido sin cotización gana el único negocio abierto del cliente o, si no hay ninguno, crea uno
     /// ganado (<see cref="DealSource.Order"/>). Con varios abiertos la foto queda suelta (D-O8). Un pedido con cotización no hace
-    /// nada: el <c>converted</c> de esa cotización ya ganó el negocio. Idempotente por <c>(tenant, pedido)</c>.
+    /// nada: el <c>converted</c> de esa cotización ya ganó el negocio. Idempotente por <c>(tenant, pedido)</c>. Un pedido que ya se
+    /// eliminó (un reintento, o la carrera con su <c>deleted</c>) tampoco hace nada (tarjeta 719).
     /// </summary>
     public async Task<bool> ApplyOrderCreatedAsync(OrderFact fact, DateTimeOffset now, CancellationToken cancellationToken)
     {
@@ -61,6 +120,11 @@ public sealed class QuotationEventApplier(
         if (!await IsEnabledAsync(fact.TenantId, cancellationToken))
         {
             return false;
+        }
+
+        if (await orderDeletions.EnterAsync(fact.TenantId, fact.OrderId, cancellationToken))
+        {
+            return true;
         }
 
         fact = fact with { ClientId = await customers.ResolveSurvivorAsync(fact.TenantId, fact.ClientId, cancellationToken) };
@@ -156,6 +220,57 @@ public sealed class QuotationEventApplier(
         return true;
     }
 
+    /// <summary>
+    /// Tarjeta 606: el pedido se eliminó. Sin cotización se borra su foto (suelta seguiría ofreciéndose para enlazar); con
+    /// cotización, su foto deja de apuntar a él si era el pedido vigente. El negocio no se borra, no cambia de etapa ni de monto y no
+    /// se reabre. Sin foto, o con otro pedido vigente, no hace nada, lo que cubre también el mensaje repetido.
+    /// <para>
+    /// Entra al candado del pedido (tarjeta 719): si un <c>created</c> o un <c>converted</c> va primero, espera su commit y ve la foto;
+    /// si va primero este evento, el otro ve el borrado al entrar.
+    /// </para>
+    /// </summary>
+    /// <returns>Ver <see cref="ApplySentAsync"/>.</returns>
+    public async Task<bool> ApplyOrderDeletedAsync(OrderDeletedFact fact, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(fact);
+        if (!await IsEnabledAsync(fact.TenantId, cancellationToken))
+        {
+            return false;
+        }
+
+        await orderDeletions.EnterAsync(fact.TenantId, fact.OrderId, cancellationToken);
+
+        Guid? dealId;
+        if (fact.QuotationId is { } quotationId)
+        {
+            var quotation = await quotations.FindAsync(fact.TenantId, quotationId, cancellationToken);
+            if (quotation is null || !quotation.ClearOrder(fact.OrderId, now))
+            {
+                return true;
+            }
+
+            dealId = quotation.DealId;
+        }
+        else
+        {
+            var order = await orders.FindAsync(fact.TenantId, fact.OrderId, cancellationToken);
+            if (order is null)
+            {
+                return true;
+            }
+
+            orders.Remove(order);
+            dealId = order.DealId;
+        }
+
+        if (dealId is { } linked)
+        {
+            Record(fact.TenantId, PipelineAuditActions.OrderUnlinked, linked, now);
+        }
+
+        return true;
+    }
+
     private async Task<bool> CanReceiveDealsAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken) =>
         DealCustomers.CanReceiveDeals((await customers.FindAsync(tenantId, [customerId], cancellationToken)).GetValueOrDefault(customerId));
 
@@ -188,12 +303,28 @@ public sealed class QuotationEventApplier(
         Record(tenantId, PipelineAuditActions.DealReopened, deal.Id, now);
     }
 
-    private async Task<bool> ApplyQuotationAsync(QuotationFact fact, bool converted, DateTimeOffset now, CancellationToken cancellationToken)
+    // Qué hecho de la cotización se está aplicando: sent avanza, converted y approved ganan (converted con pedido, approved sin él).
+    private enum QuotationEffect
+    {
+        Sent,
+        Converted,
+        Approved,
+    }
+
+    private async Task<bool> ApplyQuotationAsync(QuotationFact fact, QuotationEffect effect, DateTimeOffset now, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(fact);
         if (!await IsEnabledAsync(fact.TenantId, cancellationToken))
         {
             return false;
+        }
+
+        // Un converted de un pedido ya eliminado gana igual, pero sin pedido (spec 606 DP-3, tarjeta 719).
+        if (effect == QuotationEffect.Converted
+            && fact.OrderId is { } orderId
+            && await orderDeletions.EnterAsync(fact.TenantId, orderId, cancellationToken))
+        {
+            fact = fact with { OrderId = null };
         }
 
         // Antes de la foto y del paso 2: con el id del fusionado, el negocio ya movido parecería de otro cliente.
@@ -203,9 +334,11 @@ public sealed class QuotationEventApplier(
         // Paso 1: la foto.
         var snapshot = await quotations.FindAsync(fact.TenantId, fact.QuotationId, cancellationToken);
 
-        // Converted es terminal para sent: un sent tardío (reintento) trae un total o un cliente viejos y no puede pisar el monto
-        // del negocio ganado ni desenlazar su principal.
-        if (!converted && snapshot?.Status == DealQuotationStatus.Converted)
+        // Converted y Approved son terminales para sent: un sent tardío (reintento) trae un total o un cliente viejos y no puede pisar el
+        // monto del negocio ganado ni desenlazar su principal. Un approved que llega a una foto ya convertida tampoco la toca.
+        if (effect != QuotationEffect.Converted
+            && (snapshot?.Status == DealQuotationStatus.Converted
+                || (effect == QuotationEffect.Sent && snapshot?.Status == DealQuotationStatus.Approved)))
         {
             return true;
         }
@@ -216,7 +349,18 @@ public sealed class QuotationEventApplier(
             quotations.Add(snapshot);
         }
 
-        snapshot.Refresh(fact.QuotationNumber, fact.ClientId, fact.Total, fact.Currency, converted, fact.OrderId, now);
+        // Con converted gana si su pedido no llegó anulado; con approved, sólo en la primera aprobación (un approved repetido es el mismo
+        // hecho reentregado y no pisa un negocio que alguien reabrió a mano). Sent no gana.
+        // Para converted la condición se evalúa DESPUÉS de Refresh (un converted con pedido nuevo borra la anulación anterior).
+        bool? firstApproval = null;
+        if (effect == QuotationEffect.Approved)
+        {
+            firstApproval = snapshot.MarkApproved(fact.QuotationNumber, fact.ClientId, fact.Total, fact.Currency, now);
+        }
+        else
+        {
+            snapshot.Refresh(fact.QuotationNumber, fact.ClientId, fact.Total, fact.Currency, effect == QuotationEffect.Converted, fact.OrderId, now);
+        }
 
         // Paso 2 (D27): enlazada a un negocio de otro cliente → se desenlaza y se sigue como si nunca lo hubiera estado.
         var deal = snapshot.DealId is { } linkedId ? await deals.FindAsync(fact.TenantId, linkedId, cancellationToken) : null;
@@ -274,15 +418,16 @@ public sealed class QuotationEventApplier(
         }
 
         // Paso 5: sent avanza sólo hacia adelante (D17); converted de la principal de un abierto gana (D25), salvo que su pedido
-        // ya llegó anulado (un converted repetido o desordenado no vuelve a ganar el negocio que el order.cancelled reabrió).
-        if (!converted)
+        // ya llegó anulado (un converted repetido o desordenado no vuelve a ganar el negocio que el order.cancelled reabrió); approved
+        // gana sólo si la foto entró a Approved ahora (sin pedido que anular, pero un approved repetido no vuelve a ganar).
+        if (effect == QuotationEffect.Sent)
         {
             if (deal.AdvanceToQuotationStage(pipeline, DealActor.ForSystem, now))
             {
                 Record(fact.TenantId, PipelineAuditActions.DealMoved, deal.Id, now);
             }
         }
-        else if (deal.PrimaryQuotationId == fact.QuotationId && !deal.IsClosed && snapshot.OrderCancelledAt is null)
+        else if (deal.PrimaryQuotationId == fact.QuotationId && !deal.IsClosed && (firstApproval ?? snapshot.OrderCancelledAt is null))
         {
             deal.Win(pipeline, DealActor.ForSystem, now);
             Record(fact.TenantId, PipelineAuditActions.DealWon, deal.Id, now);

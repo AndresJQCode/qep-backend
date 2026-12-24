@@ -117,9 +117,14 @@ public sealed class CreateTicketFromConversationHandler(
         await using (var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken))
         {
             // El mismo orden de candados que el alta manual: el del cliente antes que la fila del radicado.
-            if (customer is not null)
+            if (customer is not null
+                && !await SupportTicketRules.TryHoldCustomerAsync(unitOfWork, command.TenantId, customer.Id, cancellationToken))
             {
-                await unitOfWork.HoldCustomerReferenceAsync(command.TenantId, customer.Id, cancellationToken);
+                // Plan E10, también en la carrera con la fusión: el ticket nace sin cliente, con la foto que da la conversación y las
+                // mismas reglas que con un cliente inactivo. Antes del radicado, así un rechazo no gasta número.
+                customer = null;
+                requester = SupportConversationRules.RequesterFor(conversation, customer, tenantCountry);
+                SupportTicketRules.EnsureRequester(customer?.Id, requester);
             }
 
             var number = await numbers.NextAsync(command.TenantId, cancellationToken);

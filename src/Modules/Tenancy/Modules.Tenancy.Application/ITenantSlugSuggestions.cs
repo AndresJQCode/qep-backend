@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using Modules.Tenancy.Domain;
 
 namespace Modules.Tenancy.Application;
 
@@ -17,13 +18,13 @@ public interface ITenantSlugSuggestions
     Task<string> SuggestAsync(string displayName, CancellationToken cancellationToken);
 }
 
-/// <summary>Las reglas de forma del slug que valida <c>Tenant.Create</c>: 3 a 63 letras o dígitos ASCII en minúscula y
-/// guiones.</summary>
+/// <summary>Las reglas de forma del slug que valida <c>Tenant.Create</c>: de <see cref="MinLength"/> a <see cref="MaxLength"/>
+/// letras o dígitos ASCII en minúscula y guiones.</summary>
 public static class TenantSlugs
 {
-    public const int MinLength = 3;
+    public const int MinLength = Tenant.SlugMinLength;
 
-    public const int MaxLength = 63;
+    public const int MaxLength = Tenant.SlugMaxLength;
 
     /// <summary>El slug de respaldo cuando el nombre no deja al menos <see cref="MinLength"/> caracteres útiles.</summary>
     public const string Fallback = "distribuidor";

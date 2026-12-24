@@ -8,7 +8,9 @@ paths:
   - "src/Modules/Wholesale/Modules.Wholesale.Infrastructure/Persistence/WholesaleUnitOfWork.cs"
   - "src/Modules/Shopify/Modules.Shopify.Infrastructure/Persistence/ShopifyUnitOfWork.cs"
   - "src/Modules/Siigo/Modules.Siigo.Infrastructure/Persistence/SiigoUnitOfWork.cs"
+  - "src/Modules/Invoicing/Modules.Invoicing.Infrastructure/Persistence/InvoicingUnitOfWork.cs"
   - "src/Modules/Payroll/Modules.Payroll.Infrastructure/Persistence/PayrollUnitOfWork.cs"
+  - "src/Modules/Projects/Modules.Projects.Infrastructure/Persistence/ProjectsUnitOfWork.cs"
 ---
 
 # Compañías (borrar una compañía sin dejar referencias colgando)
@@ -38,6 +40,15 @@ Spec: `docs/superpowers/specs/2026-12-12-orphan-references-followups-design.md` 
   | `ShopifyUnitOfWork` | `ShopifyStore.Billing.CompanyId` (owned) | 422 `shopify.store.billing_account_not_found` |
   | `SiigoUnitOfWork` | `SiigoSettings.CompanyId` | 422 `siigo.settings.company_invalid` |
   | `PayrollUnitOfWork` | `PayrollConcept.CompanyId`, `RecurringConcept.CompanyId` | 404 `payroll.company.not_found` |
+  | `ProjectsUnitOfWork` | `ProjectBillingSettings.BillingCompanyId` y `ProjectCharge.BillingCompanyId` (la congelada al confirmar, tarjeta 651), junto con el cliente en un mismo guardado | 422 `projects.billing.company_invalid` |
+  | `InvoicingUnitOfWork` | `CompanyInvoicingProvider.CompanyId`, sólo las filas con `ConnectionId` (spec 2026-12-15) | 422 `invoicing.assignment.company_invalid` |
+
+  `InvoicingUnitOfWork` sostiene **dos** protocolos al guardar una asignación con conexión: el de la empresa (`CompanyReferenceLock`) y
+  el de la conexión (`IntegrationConnectionReferenceLock`, spec 2026-12-16), en ese orden.
+  `InvoicingUnitOfWork` arma las referencias a mano en vez de usar `ReferenceLock.Collect`: éste ignora una llave que no se modificó, y la
+  clave de `company_providers` (`tenant_id, company_id`) nunca cambia. Una fila sin conexión («Sin proveedor») no toma el candado: no
+  nombra la empresa para el borrado (`CompanyUsageChecker` tampoco la cuenta). `AssignmentWriter` abre la transacción antes de guardar,
+  que es lo que exige el protocolo.
 
   El protocolo vive una sola vez en `ReferenceLock` (`customers.md`): una unidad de trabajo declara su `ReferenceSource` o su
   `OwnedReferenceSource` (la referencia vive en una dependiente que no tiene `TenantId`; el tenant sale de la raíz y el camino de

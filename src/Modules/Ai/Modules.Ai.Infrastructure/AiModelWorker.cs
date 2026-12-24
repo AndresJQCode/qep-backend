@@ -80,35 +80,15 @@ internal sealed partial class AiModelWorker(
             (_, cancellationToken) => RunLaneAsync(cancellationToken));
     }
 
-    /// <summary>Un carril: su timer y una pasada por tick. Todo va dentro del <c>try</c> y sólo la cancelación del host sale, porque
-    /// <c>Parallel.ForEachAsync</c> deja de programar iteraciones (y cancela a las demás) ante cualquier excepción.</summary>
-    private async ValueTask RunLaneAsync(CancellationToken stoppingToken)
-    {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(Math.Max(1, options.Value.PollSeconds)));
-        try
-        {
-            do
-            {
-                try
-                {
-                    await DrainAsync(stoppingToken);
-                }
-                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-                {
-                    return;
-                }
-                catch (Exception exception)
-                {
-                    LogTickFailed(logger, exception);
-                }
-            }
-            while (await timer.WaitForNextTickAsync(stoppingToken));
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-            // El apagado del host cancela la espera del tick.
-        }
-    }
+    /// <summary>Un carril: su ciclo (<see cref="PeriodicLoop"/>, tarjeta 594) y una pasada por tick. Sólo la cancelación del host termina
+    /// el carril y ninguna otra excepción sale, porque <c>Parallel.ForEachAsync</c> deja de programar iteraciones (y cancela a las demás)
+    /// ante cualquier excepción.</summary>
+    private ValueTask RunLaneAsync(CancellationToken stoppingToken) =>
+        new(PeriodicLoop.RunAsync(
+            PeriodicSchedule.Immediately(nameof(AiModelWorker), TimeSpan.FromSeconds(Math.Max(1, options.Value.PollSeconds))),
+            DrainAsync,
+            exception => LogTickFailed(logger, exception),
+            stoppingToken));
 
     /// <summary>Una pasada: hasta <c>BatchSize</c> trabajos. Internal para las pruebas.</summary>
     internal async Task DrainAsync(CancellationToken cancellationToken)

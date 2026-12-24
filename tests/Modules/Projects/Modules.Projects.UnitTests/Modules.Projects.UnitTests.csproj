@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- El handler falso de qcode-pdf (tests/Directory.Build.props). -->
+    <UsesQCodePdfStub>true</UsesQCodePdfStub>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\..\src\Modules\Projects\Modules.Projects.Domain\Modules.Projects.Domain.csproj" />
+    <ProjectReference Include="..\..\..\..\src\Modules\Projects\Modules.Projects.Application\Modules.Projects.Application.csproj" />
+    <ProjectReference Include="..\..\..\..\src\Modules\Projects\Modules.Projects.Api\Modules.Projects.Api.csproj" />
+    <ProjectReference Include="..\..\..\..\src\Modules\Projects\Modules.Projects.Infrastructure\Modules.Projects.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>

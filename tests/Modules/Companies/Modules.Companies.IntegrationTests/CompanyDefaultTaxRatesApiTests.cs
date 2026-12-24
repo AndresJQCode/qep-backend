@@ -10,7 +10,7 @@ using static Modules.Companies.IntegrationTests.CompaniesApiHarness;
 namespace Modules.Companies.IntegrationTests;
 
 /// <summary>
-/// Spec 2026-11-17 §5.3 (R6): la primera empresa colombiana que cobra IVA siembra «IVA 19 %», «IVA 5 %» y «Exento», y fija
+/// Spec 2026-11-17 §5.3 (R6): la primera empresa colombiana que cobra IVA siembra «IVA general», «IVA reducido» y «Exento», y fija
 /// la del envío si el tenant no tiene. Cada prueba levanta su host: lee <c>catalog.tax_rates</c> y
 /// <c>quotations.tenant_quotation_settings</c> del tenant, que es estado de todo el tenant.
 /// </summary>
@@ -38,7 +38,7 @@ public sealed class CompanyDefaultTaxRatesApiTests
             Assert.True(rate.IsActive);
         });
         Assert.Equal(
-            new HashSet<(string, decimal)> { ("IVA 19 %", 19m), ("IVA 5 %", 5m), ("Exento", 0m) },
+            new HashSet<(string, decimal)> { ("IVA general", 19m), ("IVA reducido", 5m), ("Exento", 0m) },
             rates.Select(rate => (rate.Name, rate.Percentage)).ToHashSet());
     }
 
@@ -52,7 +52,7 @@ public sealed class CompanyDefaultTaxRatesApiTests
 
         Assert.Equal(HttpStatusCode.Created, (await PostCompanyAsync(client, "Andes", cityId, chargesVat: true)).StatusCode);
 
-        var nineteen = (await RatesAsync(database.GetConnectionString())).Single(rate => rate.Name == "IVA 19 %");
+        var nineteen = (await RatesAsync(database.GetConnectionString())).Single(rate => rate.Name == "IVA general");
         Assert.Equal(nineteen.Id, await FreightTaxRateIdAsync(database.GetConnectionString()));
     }
 
@@ -88,7 +88,7 @@ public sealed class CompanyDefaultTaxRatesApiTests
         using var client = CreateAdmin(factory);
         var cityId = await EnsureCityIdAsync(client);
         Assert.Equal(HttpStatusCode.Created, (await PostCompanyAsync(client, "Sin IVA", cityId, chargesVat: false)).StatusCode);
-        var inactive = await CreateRateAsync(client, "IVA 19 %", 19m);
+        var inactive = await CreateRateAsync(client, "IVA general", 19m);
         await DeactivateBySqlAsync(database.GetConnectionString(), inactive);
 
         var response = await PostCompanyAsync(client, "Andes", cityId, chargesVat: true);
@@ -98,7 +98,7 @@ public sealed class CompanyDefaultTaxRatesApiTests
         var rates = await RatesAsync(database.GetConnectionString());
         Assert.Equal(3, rates.Count);
         Assert.False(rates.Single(rate => rate.Id == inactive).IsActive);
-        Assert.Contains(rates, rate => rate is { Name: "IVA 5 %", Percentage: 5m, IsActive: true });
+        Assert.Contains(rates, rate => rate is { Name: "IVA reducido", Percentage: 5m, IsActive: true });
         Assert.Contains(rates, rate => rate is { Name: "Exento", Percentage: 0m, IsActive: true });
         // No hay 19 % activa para el envío: queda vacía, como antes.
         Assert.Null(await FreightTaxRateIdAsync(database.GetConnectionString()));
@@ -138,10 +138,13 @@ public sealed class CompanyDefaultTaxRatesApiTests
             Assert.True(rate.IsActive);
         });
         Assert.Equal(
-            new HashSet<(string, decimal)> { ("IVA 21 %", 21m), ("IVA 10 %", 10m), ("IVA 4 %", 4m), ("Exento", 0m) },
+            new HashSet<(string, decimal)>
+            {
+                ("IVA general", 21m), ("IVA reducido", 10m), ("IVA superreducido", 4m), ("Exento", 0m),
+            },
             rates.Select(rate => (rate.Name, rate.Percentage)).ToHashSet());
         Assert.Equal(
-            rates.Single(rate => rate.Name == "IVA 21 %").Id,
+            rates.Single(rate => rate.Name == "IVA general").Id,
             await FreightTaxRateIdAsync(database.GetConnectionString()));
     }
 
@@ -174,7 +177,8 @@ public sealed class CompanyDefaultTaxRatesApiTests
     }
 
     // El «no tiene IVA activo» es de cada país: con IVA colombiano, la empresa española igual siembra. El índice único de
-    // nombre y porcentaje no incluye el país, así que la «Exento» de España se salta, y la del envío no se pisa.
+    // nombre y porcentaje no incluye el país: «IVA general» e «IVA reducido» se comparten por nombre pero no chocan
+    // (19/21 y 5/10); sólo la «Exento» de España se salta, y la del envío no se pisa.
     [Fact]
     public async Task AColombianAndASpanishCompanyShareTheExemptName()
     {
@@ -190,13 +194,13 @@ public sealed class CompanyDefaultTaxRatesApiTests
         Assert.Equal(
             new HashSet<(string, string)>
             {
-                ("CO", "IVA 19 %"), ("CO", "IVA 5 %"), ("CO", "Exento"),
-                ("ES", "IVA 21 %"), ("ES", "IVA 10 %"), ("ES", "IVA 4 %"),
+                ("CO", "IVA general"), ("CO", "IVA reducido"), ("CO", "Exento"),
+                ("ES", "IVA general"), ("ES", "IVA reducido"), ("ES", "IVA superreducido"),
             },
             rates.Select(rate => (rate.Country, rate.Name)).ToHashSet());
         Assert.Equal(6, rates.Count);
         Assert.Equal(
-            rates.Single(rate => rate.Name == "IVA 19 %").Id,
+            rates.Single(rate => rate is { Name: "IVA general", Country: "CO" }).Id,
             await FreightTaxRateIdAsync(database.GetConnectionString()));
     }
 

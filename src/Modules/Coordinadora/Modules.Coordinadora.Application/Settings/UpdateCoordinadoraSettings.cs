@@ -25,11 +25,15 @@ public sealed record UpdateCoordinadoraSettingsCommand(
     int PackagingType,
     decimal DeclaredValueMinimum,
     bool CollectOnDelivery,
-    string? LabelFormat,
+    string? LabelId,
     long ExpectedVersion) : ICommand<CoordinadoraSettingsDto>;
 
 /// <summary>La forma del cuerpo (§5.2): los largos son los de las columnas y los rangos los del dominio. Cada error lleva el campo en
-/// camelCase (422 <c>validation.failed</c> con <c>errors</c>). Todo es opcional: la pantalla guarda de a pedazos y <c>readiness</c> dice qué falta.</summary>
+/// camelCase (422 <c>validation.failed</c> con <c>errors</c>). Todo es opcional: la pantalla guarda de a pedazos y <c>readiness</c> dice qué falta.
+/// Con <c>packagingType</c> 0 (<c>ubl</c> automática) un <c>productCode</c> presente tiene que ser <c>"0"</c> (Coordinadora rechazó la guía, 2026-12-17):
+/// la regla es <see cref="CoordinadoraSettings.ProductCodeFitsPackaging"/>, la misma del dominio, y el error cae en <c>productCode</c>.
+/// El <c>serviceLevel</c> es nulo o uno de <see cref="CoordinadoraSettings.AllowedServiceLevels"/> (<see cref="CoordinadoraSettings.IsAllowedServiceLevel"/>,
+/// la misma regla del dominio) y el error cae en <c>serviceLevel</c>.</summary>
 public sealed class UpdateCoordinadoraSettingsValidator : AbstractValidator<UpdateCoordinadoraSettingsCommand>
 {
     public UpdateCoordinadoraSettingsValidator()
@@ -39,11 +43,15 @@ public sealed class UpdateCoordinadoraSettingsValidator : AbstractValidator<Upda
         RuleFor(command => command.SenderPhone).MaximumLength(CoordinadoraSettings.PhoneMaxLength);
         RuleFor(command => command.AccountCode).MaximumLength(CoordinadoraSettings.CodeMaxLength);
         RuleFor(command => command.ProductCode).MaximumLength(CoordinadoraSettings.CodeMaxLength);
+        RuleFor(command => command.ProductCode)
+            .Must((command, code) => CoordinadoraSettings.ProductCodeFitsPackaging(command.PackagingType, code))
+            .WithMessage("'productCode' must be '0' when 'packagingType' is 0 (automatic).");
         RuleFor(command => command.Div).MaximumLength(CoordinadoraSettings.CodeMaxLength);
-        RuleFor(command => command.LabelFormat).MaximumLength(CoordinadoraSettings.LabelFormatMaxLength);
+        // El campo del cuerpo se llama labelFormat (contrato con la pantalla, tarjeta 533); el valor es el id_rotulo (LabelId).
+        RuleFor(command => command.LabelId).MaximumLength(CoordinadoraSettings.LabelIdMaxLength).OverridePropertyName("labelFormat");
         RuleFor(command => command.ServiceLevel)
-            .InclusiveBetween(0, CoordinadoraSettings.ServiceLevelMax)
-            .When(command => command.ServiceLevel is not null);
+            .Must(CoordinadoraSettings.IsAllowedServiceLevel)
+            .WithMessage(CoordinadoraSettings.ServiceLevelNotAllowedMessage);
         RuleFor(command => command.PackagingType)
             .Must(value => value is CoordinadoraSettings.PackagingAutomatic or CoordinadoraSettings.PackagingGoods)
             .WithMessage("'packagingType' must be 0 (automatic) or 1 (goods).");
@@ -122,7 +130,7 @@ public sealed class UpdateCoordinadoraSettingsHandler(
             command.PackagingType,
             command.DeclaredValueMinimum,
             command.CollectOnDelivery,
-            command.LabelFormat));
+            command.LabelId));
         CoordinadoraSettingsSupport.Audit(auditRecorder, executionContext, settings, clock.UtcNow);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return await CoordinadoraSettingsSupport.ToDtoAsync(settings, connection, geography, cancellationToken);

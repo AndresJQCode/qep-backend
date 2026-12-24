@@ -40,4 +40,22 @@ public enum QuotationHistoryEventType
     /// Va aparte de <see cref="Sent"/> porque ese dice que QEP sí la entregó con su PDF. Va al final: se guarda como texto.
     /// </summary>
     MarkedSent,
+
+    /// <summary>
+    /// El estimador pasó una cotización de proyecto a precio (spec 2026-12-15 §2): el alcance quedó completo. Va al final:
+    /// se guarda como texto.
+    /// </summary>
+    ScopeSubmitted,
+
+    /// <summary>
+    /// El líder devolvió una cotización de proyecto a estimación, con una nota de qué falta (spec 2026-12-15 §2). Va al
+    /// final: se guarda como texto.
+    /// </summary>
+    ReturnedToEstimation,
+
+    /// <summary>
+    /// El líder dejó la cotización de proyecto lista para enviar (spec 2026-12-15 de precio, D-12): precio y plan de pagos
+    /// completos. Va al final: se guarda como texto.
+    /// </summary>
+    MarkedReady,
 }

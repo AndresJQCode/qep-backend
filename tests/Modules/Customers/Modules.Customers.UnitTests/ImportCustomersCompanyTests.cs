@@ -110,13 +110,15 @@ public sealed class ImportCustomersCompanyTests
         public string ImportedResource =>
             Assert.Single(Audit.Human, entry => entry.Action == "customers.customer.imported").ResourceId;
 
-        public async Task<ImportCustomersResponse> ImportAsync(params ExcelCustomerRow[] rows)
+        public Task<ImportCustomersResponse> ImportAsync(params ExcelCustomerRow[] rows) => ImportAsync("clientes.xlsx", rows);
+
+        public async Task<ImportCustomersResponse> ImportAsync(string fileName, params ExcelCustomerRow[] rows)
         {
             var handler = new ImportCustomersHandler(
                 Repository, Directory, Tags, new Classifications([]), new ColombiaGeography(), new CustomerWriteDoubles.TaxRates(), new SequentialCucs(), new StubImporter(rows),
                 Work, Audit, Importer, new FixedClock(), new TenantDirectory(), new PlusNormalizer(), new CustomerImportLimits(10_000));
             return await handler.HandleAsync(
-                new ImportCustomersCommand(CustomerWriteDoubles.Tenant, "clientes.xlsx", 10, new MemoryStream([1])), CancellationToken.None);
+                new ImportCustomersCommand(CustomerWriteDoubles.Tenant, fileName, 10, new MemoryStream([1])), CancellationToken.None);
         }
     }
 
@@ -150,6 +152,21 @@ public sealed class ImportCustomersCompanyTests
         var beto = Created(bed, "Beto");
         Assert.Equal(beto.Id, Assert.Single(bed.Tags.Assignments).CustomerId);
         Assert.Equal("clientes.xlsx (imported=1, errors=1, companyChanged=0, tagsCreated=1)", bed.ImportedResource);
+    }
+
+    // audit.entries.resource_id es varchar(150) y la proyección es una sola para todos los tenants: un nombre de archivo largo no puede
+    // tumbarla. Se recorta el nombre; los conteos (decisión del owner, 2026-11-16) se conservan enteros.
+    [Fact]
+    public async Task ALongFileNameIsBoundedInTheImportAuditResourceIdAndKeepsTheCounts()
+    {
+        var bed = new Bed();
+
+        await bed.ImportAsync(new string('a', 296) + ".xlsx", Row(2, "Ana", "1010", type: "CC"));
+
+        var resource = bed.ImportedResource;
+        Assert.True(resource.Length <= 150, $"resourceId mide {resource.Length}");
+        Assert.StartsWith("aaaa", resource, StringComparison.Ordinal);
+        Assert.EndsWith(" (imported=1, errors=0, companyChanged=0, tagsCreated=0)", resource, StringComparison.Ordinal);
     }
 
     // Revisión final (I1): dos filas de actualización del mismo cliente (mismo Cuc, sin documento que las deduplique) con la misma

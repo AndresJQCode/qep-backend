@@ -96,6 +96,50 @@ public sealed class PurchaseOrderComposerTests
         Assert.Equal((1_190_000m, true), (summary.Total, summary.ShowPrices));
     }
 
+    // Spec 2026-12-17 rama 1 (R7): el detalle trae, como campos opcionales, el envío, el excedente, las retenciones con su
+    // desglose y el neto a pagar de la orden aprobada. El total sigue siendo lo facturado.
+    [Fact]
+    public async Task AnApprovedLinkedOrderCarriesFreightWithholdingsAndTheNetTotalInTheDetail()
+    {
+        _suppliers.Add(PurchaseOrderTestData.SupplierId, "Mayorista Central");
+        var order = PurchaseOrderTestData.SentLinkedOrder([PurchaseOrderTestData.LinkedLine(quantity: 7m, unitCost: 8403.36m, taxRatePercent: 19m, unitPrice: 10000m)]);
+        order.ApplyWholesalerApproval(
+            [PurchaseOrderTestData.FinalOf(order.Lines[0], 7m, 8403.36m)],
+            PurchaseOrderTestData.Now,
+            new WholesalerApprovalHeader(
+                8403.36m, 1596.64m, false, 1470.59m,
+                [new WholesalerWithholding("Retefuente", 2.5m, 58823.53m, 1470.59m)]));
+
+        var detail = await Composer(PurchasesPermissions.OrderRead).DetailAsync(order, CancellationToken.None);
+
+        var totals = detail.Totals!;
+        Assert.Equal((58823.53m, 11176.47m, 80000.00m), (totals.Subtotal, totals.Tax, totals.Total));
+        Assert.Equal((8403.36m, 1596.64m, false), (totals.FreightSubtotal, totals.FreightTax, totals.VatSurplus));
+        Assert.Equal((1470.59m, 78529.41m), (totals.RetentionAmount, totals.NetTotal));
+        var withholding = Assert.Single(totals.Withholdings!);
+        Assert.Equal(("Retefuente", 2.5m, 58823.53m, 1470.59m), (withholding.Name, withholding.RatePercent, withholding.Base, withholding.Amount));
+        // El listado sigue mostrando el total facturado.
+        var summary = Assert.Single(await Composer(PurchasesPermissions.OrderRead)
+            .SummariesAsync(order.TenantId, [order], CancellationToken.None));
+        Assert.Equal(80000.00m, summary.Total);
+    }
+
+    // R6: una orden aprobada antes del cambio no trae los campos nuevos: el detalle sale como hoy.
+    [Fact]
+    public async Task AnOrderApprovedWithoutThePhotoLeavesTheOptionalTotalsFieldsOut()
+    {
+        _suppliers.Add(PurchaseOrderTestData.SupplierId, "Mayorista Central");
+        var order = PurchaseOrderTestData.SentLinkedOrder();
+        order.ApplyWholesalerApproval([PurchaseOrderTestData.FinalOf(order.Lines[0])], PurchaseOrderTestData.Now);
+
+        var detail = await Composer(PurchasesPermissions.OrderRead).DetailAsync(order, CancellationToken.None);
+
+        var totals = detail.Totals!;
+        Assert.Null(totals.FreightSubtotal);
+        Assert.Null(totals.NetTotal);
+        Assert.Null(totals.Withholdings);
+    }
+
     [Fact]
     public async Task APricedOrderAndAnExternalOneSayShowPricesTrue()
     {
@@ -418,6 +462,125 @@ public sealed class PurchaseOrderComposerTests
             linked.Lines.Select(line => line.SupplierVariantId!.Value).Order(),
             Assert.Single(_wholesale.ImageRequests).VariantIds.Order());
         Assert.Empty(_catalog.ImageRequests);
+    }
+
+    // Tarjeta 613: lo que el detalle dice de las líneas por vincular y de «Recibir».
+    private static PurchaseOrder ConfirmedLinkedOrder(int lines, int rejected = 0)
+    {
+        var order = PurchaseOrderTestData.SentLinkedOrder(
+            [.. Enumerable.Range(1, lines).Select(index => PurchaseOrderTestData.LinkedLine(code: $"SKU-{index}"))]);
+        order.ApplyWholesalerApproval(
+            [.. order.Lines.Take(lines - rejected).Select(line => PurchaseOrderTestData.FinalOf(line))], PurchaseOrderTestData.Now);
+        return order;
+    }
+
+    private static Task<PurchaseOrderDetailDto> ManagerDetailAsync(PurchaseOrderComposer composer, PurchaseOrder order) =>
+        composer.DetailAsync(order, CancellationToken.None);
+
+    [Fact]
+    public async Task AConfirmedOrderTellsItsUnlinkedLinesAndDoesNotOfferReceive()
+    {
+        var order = ConfirmedLinkedOrder(lines: 2);
+        var own = _catalog.Add("NUEVO-1", "Producto propio", 19m);
+        order.LinkLineToCatalog(order.Lines[0].Id, own.VariantId, created: false);
+
+        var detail = await ManagerDetailAsync(Composer(PurchasesPermissions.OrderManage), order);
+
+        Assert.Equal((1, "UnlinkedLines"), (detail.UnlinkedLineCount, detail.ReceiveBlockedReason));
+        Assert.DoesNotContain("receive", detail.AllowedActions);
+    }
+
+    [Fact]
+    public async Task ALinkedLineCarriesItsOwnProductWithTheCurrentCodeAndName()
+    {
+        var order = ConfirmedLinkedOrder(lines: 2);
+        var own = _catalog.Add("NUEVO-1", "Nombre de hoy", 19m);
+        order.LinkLineToCatalog(order.Lines[0].Id, own.VariantId, created: false);
+
+        var detail = await ManagerDetailAsync(Composer(PurchasesPermissions.OrderManage), order);
+
+        Assert.Equal(new PurchaseOrderLineOwnProductDto(own.VariantId, "NUEVO-1", "Nombre de hoy"), detail.Lines[0].OwnProduct);
+        Assert.Null(detail.Lines[1].OwnProduct);
+    }
+
+    [Fact]
+    public async Task AFullyLinkedOrderHasNoBlockAndOffersReceive()
+    {
+        var order = ConfirmedLinkedOrder(lines: 1);
+        var own = _catalog.Add("NUEVO-1", "Producto propio", 19m);
+        order.LinkLineToCatalog(order.Lines[0].Id, own.VariantId, created: false);
+
+        var detail = await ManagerDetailAsync(Composer(PurchasesPermissions.OrderManage), order);
+
+        Assert.Equal((0, (string?)null), (detail.UnlinkedLineCount, detail.ReceiveBlockedReason));
+        Assert.Contains("receive", detail.AllowedActions);
+    }
+
+    [Fact]
+    public async Task ARejectedLineDoesNotCountAsUnlinked()
+    {
+        var order = ConfirmedLinkedOrder(lines: 2, rejected: 1);
+        var own = _catalog.Add("NUEVO-1", "Producto propio", 19m);
+        order.LinkLineToCatalog(order.Lines[0].Id, own.VariantId, created: false);
+
+        var detail = await ManagerDetailAsync(Composer(PurchasesPermissions.OrderManage), order);
+
+        Assert.Equal(PurchaseOrderLineStatus.Rejected.ToString(), detail.Lines[1].LineStatus);
+        Assert.Equal((0, (string?)null), (detail.UnlinkedLineCount, detail.ReceiveBlockedReason));
+        Assert.Contains("receive", detail.AllowedActions);
+    }
+
+    [Fact]
+    public async Task ALineWhoseProductWasDeletedCountsAsUnlinked()
+    {
+        var order = ConfirmedLinkedOrder(lines: 1);
+        order.LinkLineToCatalog(order.Lines[0].Id, Guid.CreateVersion7(), created: false);
+
+        var detail = await ManagerDetailAsync(Composer(PurchasesPermissions.OrderManage), order);
+
+        Assert.Null(Assert.Single(detail.Lines).OwnProduct);
+        Assert.Equal((1, "UnlinkedLines"), (detail.UnlinkedLineCount, detail.ReceiveBlockedReason));
+        Assert.DoesNotContain("receive", detail.AllowedActions);
+    }
+
+    [Fact]
+    public async Task AnExternalOrderIsNeverBlocked()
+    {
+        var detail = await ManagerDetailAsync(
+            Composer(PurchasesPermissions.OrderManage), PurchaseOrderTestData.OrderIn(PurchaseOrderStatus.Confirmed));
+
+        Assert.Equal((0, (string?)null), (detail.UnlinkedLineCount, detail.ReceiveBlockedReason));
+        Assert.Contains("receive", detail.AllowedActions);
+    }
+
+    [Fact]
+    public async Task AReaderSeesTheBlockWithoutActions()
+    {
+        var order = ConfirmedLinkedOrder(lines: 1);
+
+        var detail = await ManagerDetailAsync(Composer(PurchasesPermissions.OrderRead), order);
+
+        Assert.Equal((1, "UnlinkedLines"), (detail.UnlinkedLineCount, detail.ReceiveBlockedReason));
+        Assert.Empty(detail.AllowedActions);
+    }
+
+    [Fact]
+    public async Task WithTheWarehouseReceivingTheBlockIsStillTold()
+    {
+        _receivingMode.Enabled = true;
+        var blocked = ConfirmedLinkedOrder(lines: 1);
+        var linked = ConfirmedLinkedOrder(lines: 1);
+        var own = _catalog.Add("NUEVO-1", "Producto propio", 19m);
+        linked.LinkLineToCatalog(linked.Lines[0].Id, own.VariantId, created: false);
+        var composer = Composer(PurchasesPermissions.OrderManage);
+
+        var blockedDetail = await ManagerDetailAsync(composer, blocked);
+        var linkedDetail = await ManagerDetailAsync(composer, linked);
+
+        Assert.Equal((1, "UnlinkedLines"), (blockedDetail.UnlinkedLineCount, blockedDetail.ReceiveBlockedReason));
+        Assert.DoesNotContain("receive", blockedDetail.AllowedActions);
+        Assert.Equal((0, (string?)null), (linkedDetail.UnlinkedLineCount, linkedDetail.ReceiveBlockedReason));
+        Assert.DoesNotContain("receive", linkedDetail.AllowedActions);
     }
 
     /// <summary>Una orden vinculada ya aprobada cuya única línea quedó ligada a <paramref name="variantId"/> del catálogo propio.</summary>

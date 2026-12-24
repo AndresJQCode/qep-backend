@@ -45,6 +45,7 @@ public sealed class AddQuotationItemHandler(
             ?? throw QuotationNotFound.For(command.QuotationId);
         await ProjectModuleGuard.EnsureAsync(
             tenantModules, command.TenantId, quotation.Kind, cancellationToken);
+        ProjectPlanGuard.EnsureNone(quotation);
         ProjectScopeApplication.EnsureManualLines(quotation);
 
         // US-3/US-4: precio base, descuento por escala e impuesto del producto, resueltos

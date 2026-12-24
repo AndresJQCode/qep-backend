@@ -692,4 +692,68 @@ public sealed class WholesaleOffersTests
 
         Assert.Single(prices);
     }
+
+    // Tarjeta 615, CA-1: el costo de un mayorista sale de su lista vigente, y la lectura de la lista de proveedores de un producto
+    // no puede fallar porque la relación se cerró o porque el mayorista ocultó los precios.
+    [Fact]
+    public async Task VisiblePricesWithoutRelationshipAreEmpty()
+    {
+        var pot = _catalog.AddProduct("C-1", "Olla", categoryId: null, cop: 10000m);
+
+        var (currency, offers) = await Offers().PricesVisibleAsync(_world.Tenant, _buyer, [pot], Ct);
+
+        Assert.Empty(offers);
+        Assert.Equal(string.Empty, currency);
+    }
+
+    [Fact]
+    public async Task VisiblePricesOfABlockedRelationshipAreEmpty()
+    {
+        var pot = _catalog.AddProduct("C-1", "Olla", categoryId: null, cop: 10000m);
+        SeedActive().Block(DistributorWorld.Now);
+
+        var (_, offers) = await Offers().PricesVisibleAsync(_world.Tenant, _buyer, [pot], Ct);
+
+        Assert.Empty(offers);
+    }
+
+    [Fact]
+    public async Task VisiblePricesOfAHiddenListAreEmpty()
+    {
+        var pot = _catalog.AddProduct("C-1", "Olla", categoryId: null, cop: 10000m);
+        SeedActive();
+        HidePrices();
+
+        var (_, offers) = await Offers().PricesVisibleAsync(_world.Tenant, _buyer, [pot], Ct);
+
+        Assert.Empty(offers);
+    }
+
+    [Fact]
+    public async Task VisiblePricesSkipWhatIsNotVisibleAndKeepTheRest()
+    {
+        var shovel = _catalog.AddProduct("J-1", "Pala", categoryId: null, cop: 5000m, taxRatePercent: 19m);
+        var fine = _catalog.AddProduct("J-2", "Rastrillo", categoryId: null, cop: 6000m, taxRatePercent: 19m);
+        var inactive = _catalog.AddProduct("J-3", "Inactivo", categoryId: null, cop: 6000m, isActive: false);
+        var missing = Guid.CreateVersion7();
+        Exclude(SeedActive(), true, [], HideProduct(_catalog.ProductIdOf(shovel)));
+
+        var (currency, offers) = await Offers().PricesVisibleAsync(_world.Tenant, _buyer, [shovel, fine, inactive, missing], Ct);
+
+        Assert.Equal("COP", currency);
+        var offer = Assert.Single(offers).Value;
+        Assert.Equal((fine, "J-2", 19m), (offer.VariantId, offer.Code, offer.TaxRatePercent));
+        // El precio es el de la lista del distribuidor (ajuste -10 %), con IVA.
+        Assert.Equal(5400m, offer.ListPrice);
+    }
+
+    [Fact]
+    public async Task VisiblePricesWithAnEmptyRequestAreEmpty()
+    {
+        SeedActive();
+
+        var (_, offers) = await Offers().PricesVisibleAsync(_world.Tenant, _buyer, [], Ct);
+
+        Assert.Empty(offers);
+    }
 }

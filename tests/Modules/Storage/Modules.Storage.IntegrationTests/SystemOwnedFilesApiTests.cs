@@ -24,7 +24,7 @@ public sealed class SystemOwnedFilesApiTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public static TheoryData<FileOwnerType> SystemOwners => new(FileOwnerType.SupportTicket, FileOwnerType.MessageTemplate, FileOwnerType.ChatbotMedia, FileOwnerType.HrDocument, FileOwnerType.LeaveAttachment);
+    public static TheoryData<FileOwnerType> SystemOwners => new(FileOwnerType.SupportTicket, FileOwnerType.MessageTemplate, FileOwnerType.ChatbotMedia, FileOwnerType.HrDocument, FileOwnerType.LeaveAttachment, FileOwnerType.ProjectQuotation, FileOwnerType.ClientPurchaseOrder);
 
     // Un dueño de sistema nuevo tiene que entrar a SystemOwners: si no, estas pruebas dejan de cubrirlo sin ponerse rojas.
     [Fact]

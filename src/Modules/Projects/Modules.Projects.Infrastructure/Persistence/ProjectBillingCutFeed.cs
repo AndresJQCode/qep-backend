@@ -1,0 +1,34 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Projects.Application;
+
+namespace Modules.Projects.Infrastructure.Persistence;
+
+/// <summary>
+/// Spec 2026-12-23 (tarjeta 653): los proyectos que el proceso del corte mensual recorre, con su marca. Sin seguimiento. Todos los métodos
+/// filtran por empresa, salvo <see cref="ListTenantIdsAsync"/>, que sólo devuelve ids de empresa.
+/// </summary>
+internal sealed class ProjectBillingCutFeed(ProjectsDbContext dbContext) : IProjectBillingCutFeed
+{
+    public async Task<IReadOnlyList<Guid>> ListTenantIdsAsync(CancellationToken cancellationToken) =>
+        await dbContext.Projects.AsNoTracking()
+            .Select(project => project.TenantId)
+            .Distinct()
+            .OrderBy(tenantId => tenantId)
+            .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<ProjectBillingCutProject>> ListProjectsAsync(
+        Guid tenantId, Guid? afterProjectId, int take, CancellationToken cancellationToken) =>
+        await dbContext.Projects.AsNoTracking()
+            .Where(project => project.TenantId == tenantId)
+            .PageAfter(afterProjectId, take)
+            .Select(project => new ProjectBillingCutProject(
+                project.Id,
+                project.Name,
+                project.QuotationId,
+                project.CreatedAt,
+                dbContext.BillingCutMarks
+                    .Where(mark => mark.ProjectId == project.Id && mark.TenantId == tenantId)
+                    .Select(mark => (DateOnly?)mark.HandledThrough)
+                    .FirstOrDefault()))
+            .ToListAsync(cancellationToken);
+}

@@ -43,7 +43,7 @@ internal static class GeographyApiHarness
             .WithUsername("qep")
             .WithPassword("qep-integration")
             .Build();
-        await database.StartAsync(TestContext.Current.CancellationToken);
+        await database.StartWithCleanPoolAsync(TestContext.Current.CancellationToken);
         return database;
     }
 
@@ -82,19 +82,6 @@ internal static class GeographyApiHarness
 
     public sealed record ProblemPayload(string? Code);
 
-    /// <summary>Spec 2026-12-09 §2.5: la eliminación de la empresa pedida (<c>Running</c>) por el agregado y la unidad de trabajo de
-    /// Tenancy del host, no por <c>INSERT</c>. La fila de eliminación no tiene FK a la empresa.</summary>
-    public static async Task RequestTenantDeletionAsync(QepApiFactory factory, Guid tenantId)
-    {
-        await using var scope = factory.Services.CreateAsyncScope();
-        scope.ServiceProvider.GetRequiredService<Modules.Tenancy.Application.ITenantDeletionRepository>().Add(
-            Modules.Tenancy.Domain.TenantDeletion.Request(
-                new Modules.Tenancy.Domain.TenantId(tenantId), "empresa-eliminada", "Empresa eliminada", null, Guid.CreateVersion7(),
-                DateTimeOffset.UtcNow));
-        await scope.ServiceProvider.GetRequiredService<Modules.Tenancy.Application.ITenancyUnitOfWork>()
-            .SaveChangesAsync(TestContext.Current.CancellationToken);
-    }
-
     public sealed class QepApiFactory(string connectionString, Guid? operatorTenantId = null)
         : WebApplicationFactory<Program>
     {
@@ -124,12 +111,13 @@ internal static class GeographyApiHarness
             // no corren solos: uno en segundo plano reclamaría los eventos y trabajos que la prueba mira (una carrera con sus
             // aserciones sobre el outbox y los trabajos). Los tipos son internos de Shopify.Infrastructure, que este proyecto no
             // referencia: se quitan por nombre. Spec 2026-12-09: tampoco el de la eliminación de empresas, que purgaría por detrás las
-            // ocurrencias de una empresa que la prueba de la guarda pone en eliminación.
+            // ocurrencias de una empresa que la prueba de la guarda pone en eliminación; ése lo quita el ayudante compartido.
             builder.ConfigureTestServices(services =>
             {
+                TenantDeletionTestSupport.RemoveTenantDeletionWorker(services);
                 foreach (var worker in services
                     .Where(descriptor => descriptor.ServiceType == typeof(IHostedService)
-                        && descriptor.ImplementationType?.Name is "ShopifyCityCorrectionWorker" or "CitySynonymEventsWorker" or "TenantDeletionWorker")
+                        && descriptor.ImplementationType?.Name is "ShopifyCityCorrectionWorker" or "CitySynonymEventsWorker")
                     .ToArray())
                 {
                     services.Remove(worker);

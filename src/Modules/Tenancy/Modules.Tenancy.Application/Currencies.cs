@@ -6,7 +6,23 @@ namespace Modules.Tenancy.Application;
 /// A currency the product can price, quote and sell in. Symbol and decimals are fixed per currency
 /// (spec D8): the tenant number format only decides the separators.
 /// </summary>
-public sealed record CurrencyInfo(string Code, string Symbol, int Decimals);
+public sealed record CurrencyInfo(string Code, string Symbol, int Decimals)
+{
+    /// <summary>Los decimales con que se escriben esos montos juntos: los de la moneda, o al menos dos si alguno trae fracción, para no
+    /// redondear lo que se cobra (un cobro en pesos puede traer centavos).</summary>
+    public int DecimalsFor(params ReadOnlySpan<decimal> amounts)
+    {
+        foreach (var amount in amounts)
+        {
+            if (amount != decimal.Truncate(amount))
+            {
+                return Math.Max(Decimals, 2);
+            }
+        }
+
+        return Decimals;
+    }
+}
 
 /// <summary>
 /// The global currency catalogue (spec 2026-10-08, D1). Adding a currency is one line in

@@ -54,7 +54,6 @@ public sealed class DistributorInvitationServiceTests
         _companies,
         _world.UnitOfWork,
         _world.Audit,
-        _world.Events,
         Microsoft.Extensions.Logging.Abstractions.NullLogger<DistributorInvitationService>.Instance);
 
     private Task<AcceptedInvitationDto> AcceptAsync(AcceptInvitationChoice choice, string? email = "ana@distri.co", Guid? user = null) =>
@@ -152,19 +151,20 @@ public sealed class DistributorInvitationServiceTests
             call.Draft);
     }
 
-    // El correo de la empresa es el de la cuenta que acepta y el celular es el del aviso por WhatsApp.
+    // El correo de la empresa es el invitado (la cuenta que acepta lo tiene igual, sin mayúsculas ni espacios) y el celular es el
+    // del aviso por WhatsApp.
     [Fact]
-    public async Task TheCompanyGetsTheAccountEmailAndTheNoticePhone()
+    public async Task TheCompanyGetsTheInvitedEmailAndTheNoticePhone()
     {
         var token = InvitationTokens.Generate();
         _world.SeedInvited(
             "800555111", tokenHash: InvitationTokens.HashOf(token), phone: "+573001234567",
             whatsAppConnectionId: Guid.CreateVersion7(), cityId: _world.MedellinId);
 
-        await Service().AcceptAsync(token, _user, "otra@cuenta.co", new NewTenantChoice(NewTenantData), "trace-accept", Ct);
+        await Service().AcceptAsync(token, _user, " Ana@Distri.CO ", new NewTenantChoice(NewTenantData), "trace-accept", Ct);
 
         var draft = Assert.Single(_companies.Calls).Draft;
-        Assert.Equal(("otra@cuenta.co", "+573001234567"), (draft.Email, draft.Phone));
+        Assert.Equal(("ana@distri.co", "+573001234567"), (draft.Email, draft.Phone));
     }
 
     // Owner, 2026-11-24: vincular un tenant que ya existe crea la empresa sólo si ese tenant no tiene ninguna. Wholesale la pide por el
@@ -303,92 +303,124 @@ public sealed class DistributorInvitationServiceTests
         Assert.True(result.Created);
         Assert.Equal(DistributorStatus.Active, _invitation.Status);
         Assert.Equal("ana@distri.co", _invitation.Email);
-        Assert.Empty(_world.Events.EmailChanges);
         Assert.Equal("wholesale.distributor.accepted", Assert.Single(_world.Audit.Entries).Action);
     }
 
-    // Spec 2026-11-19 §6 y decisión del owner: prevalece el correo de la cuenta que acepta. Se escribe en el mismo commit que la
-    // aceptación, se audita sin los correos y sale un evento para avisar a las dos direcciones.
-    [Fact]
-    public async Task AcceptWithADifferentEmailReplacesItAndPublishesTheEvent()
-    {
-        var result = await AcceptAsync(new NewTenantChoice(NewTenantData), " Compras@Norte.CO ");
-
-        Assert.True(result.Created);
-        Assert.Equal((DistributorStatus.Active, "compras@norte.co"), (_invitation.Status, _invitation.Email));
-        var changed = Assert.Single(_world.Events.EmailChanges);
-        Assert.Equal(
-            (_world.Tenant, _invitation.Id.Value, "ana@distri.co", "compras@norte.co", _invitation.BusinessName, "trace-accept",
-                DistributorWorld.Now),
-            (changed.TenantId, changed.DistributorId, changed.PreviousEmail, changed.NewEmail, changed.BusinessName,
-                changed.CorrelationId, changed.OccurredAt));
-        Assert.Equal(
-            ["wholesale.distributor.email_changed", "wholesale.distributor.accepted"],
-            _world.Audit.Entries.Select(entry => entry.Action));
-        var audit = _world.Audit.Entries[0];
-        Assert.Equal((_world.Tenant, _user, "distributor", _invitation.Id.ToString()),
-            (audit.TenantId, audit.ActorId, audit.ResourceType, audit.ResourceId));
-        Assert.Equal(["email"], audit.ChangedFields);
-        Assert.DoesNotContain(_world.Audit.Entries, entry => entry.ChangedFields.Any(field => field.Contains('@')));
-        // El cliente nace en el mayorista con el correo que queda en el distribuidor, no con el que se reemplazó.
-        Assert.Equal("compras@norte.co", Assert.Single(_customers.Calls).Email);
-        Assert.Equal(2, _world.UnitOfWork.Saves); // la marca y el commit final
-    }
-
-    // Spec 2026-11-19, Pruebas: el correo del mayorista no cambia si falla el commit. Cambio, auditoría y evento van en el
-    // único guardado de la aceptación; al perderlo se sueltan y la fila de la base conserva el correo invitado.
-    [Fact]
-    public async Task AcceptWithADifferentEmailDoesNotChangeItIfTheCommitFails()
-    {
-        var stored = _world.SeedInvited("333", tokenHash: _invitation.Invitation.TokenHash);
-        _world.Distributors.Distributors.Remove(stored);
-        _world.UnitOfWork.FailNextSaveWith = new RequestConcurrencyException("concurrency.conflict", "lost");
-        _world.UnitOfWork.FailAfterSaves = 1;
-        _world.UnitOfWork.OnDiscard = () => _world.Distributors.Replace(_invitation, stored);
-
-        await Assert.ThrowsAsync<RequestConcurrencyException>(() =>
-            AcceptAsync(new NewTenantChoice(NewTenantData), "compras@norte.co"));
-
-        Assert.Equal(1, _world.UnitOfWork.Saves); // sólo la marca
-        Assert.Equal(1, _world.UnitOfWork.Discards);
-        var row = Assert.Single(_world.Distributors.Distributors);
-        Assert.Equal((DistributorStatus.Invited, "ana@distri.co"), (row.Status, row.Email));
-    }
-
-    // Un paso anterior al commit falla: el correo no se tocó todavía y no salió ningún evento.
-    [Fact]
-    public async Task AcceptWithADifferentEmailDoesNotChangeItIfAnEarlierStepFails()
-    {
-        _customers.FailTimes = 1;
-
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            AcceptAsync(new NewTenantChoice(NewTenantData), "compras@norte.co"));
-
-        Assert.Equal("ana@distri.co", _invitation.Email);
-        Assert.Empty(_world.Events.EmailChanges);
-        Assert.Empty(_world.Audit.Entries);
-    }
-
+    // Spec 598: sólo la cuenta del correo invitado ve los tenants que puede vincular. Una cuenta sin correo cuenta como distinta.
     [Theory]
+    [InlineData("otra@distri.co")]
     [InlineData(null)]
     [InlineData(" ")]
-    public async Task AcceptWithoutAnAccountEmailKeepsTheInvitedOne(string? accountEmail)
+    public async Task ListLinkableWithAnotherEmailIs403EmailMismatch(string? accountEmail)
     {
-        await AcceptAsync(new NewTenantChoice(NewTenantData), accountEmail);
+        _tenancy.AddTenant("Mi Tienda", _user, TenantStatus.Active, TenantModuleKeys.Catalog);
 
-        Assert.Equal((DistributorStatus.Active, "ana@distri.co"), (_invitation.Status, _invitation.Email));
-        Assert.Empty(_world.Events.EmailChanges);
+        var error = await Assert.ThrowsAsync<RequestForbiddenException>(() =>
+            Service().ListLinkableTenantsAsync(_token, _user, accountEmail, Ct));
+
+        Assert.Equal("wholesale.invitation.email_mismatch", error.Code);
+        Assert.DoesNotContain('@', error.Message);
     }
 
-    // Spec 2026-11-19 §5: el correo ya no es la llave; otra cuenta ve los tenants que administra.
-    [Fact]
-    public async Task ListLinkableAcceptsAnyAccountEmail()
+    // Spec 598 D-3: el 403 va antes de cualquier escritura (los términos, la marca, el tenant), en los dos modos del cuerpo.
+    [Theory]
+    [InlineData("otra@distri.co", true)]
+    [InlineData(null, true)]
+    [InlineData(" ", true)]
+    [InlineData("otra@distri.co", false)]
+    [InlineData(null, false)]
+    [InlineData(" ", false)]
+    public async Task AcceptWithAnotherEmailIs403AndWritesNothing(string? accountEmail, bool newTenant)
     {
         var mine = _tenancy.AddTenant("Mi Tienda", _user, TenantStatus.Active, TenantModuleKeys.Catalog);
+        AcceptInvitationChoice choice = newTenant ? new NewTenantChoice(NewTenantData) : new LinkTenantChoice(mine);
 
-        var tenants = await Service().ListLinkableTenantsAsync(_token, _user, "otra@distri.co", Ct);
+        var error = await Assert.ThrowsAsync<RequestForbiddenException>(() => AcceptAsync(choice, accountEmail));
 
-        Assert.Equal(mine, Assert.Single(tenants).TenantId);
+        Assert.Equal("wholesale.invitation.email_mismatch", error.Code);
+        Assert.DoesNotContain('@', error.Message);
+        AssertNothingWritten();
+    }
+
+    // Spec 598 D-3: el 403 va antes del 409 unavailable.
+    [Fact]
+    public async Task AnotherEmailOnAnUnavailableWholesalerIsStillEmailMismatch()
+    {
+        _tenancy.Tenants[_world.Tenant].Modules.Remove(TenantModuleKeys.Wholesale);
+
+        var error = await Assert.ThrowsAsync<RequestForbiddenException>(() =>
+            AcceptAsync(new NewTenantChoice(NewTenantData), "otra@distri.co"));
+
+        Assert.Equal("wholesale.invitation.email_mismatch", error.Code);
+        AssertNothingWritten();
+    }
+
+    // Spec 598 CA2: el 403 va después de 404, 409 already_accepted y 410: otro correo no cambia esas respuestas.
+    [Fact]
+    public async Task AnotherEmailKeepsTheAnswerOfAnExpiredInvitation()
+    {
+        _world.Clock.UtcNow = DistributorWorld.Now.AddHours(72).AddTicks(1);
+
+        var accept = await Assert.ThrowsAsync<ResourceGoneException>(() =>
+            AcceptAsync(new NewTenantChoice(NewTenantData), "otra@distri.co"));
+        var linkable = await Assert.ThrowsAsync<ResourceGoneException>(() =>
+            Service().ListLinkableTenantsAsync(_token, _user, "otra@distri.co", Ct));
+        var unknown = await Assert.ThrowsAsync<ResourceNotFoundException>(() =>
+            Service().AcceptAsync(
+                InvitationTokens.Generate(), _user, "otra@distri.co", new NewTenantChoice(NewTenantData), "t", Ct));
+
+        Assert.Equal("wholesale.invitation.expired", accept.Code);
+        Assert.Equal("wholesale.invitation.expired", linkable.Code);
+        Assert.Equal("wholesale.invitation.not_found", unknown.Code);
+        AssertNothingWritten();
+    }
+
+    [Fact]
+    public async Task AnotherEmailKeepsTheAnswerOfAnInvitationAcceptedByAnotherUser()
+    {
+        await AcceptAsync(new NewTenantChoice(NewTenantData));
+
+        var accept = await Assert.ThrowsAsync<ResourceConflictException>(() =>
+            AcceptAsync(new NewTenantChoice(NewTenantData), "otra@distri.co", Guid.CreateVersion7()));
+        var linkable = await Assert.ThrowsAsync<ResourceConflictException>(() =>
+            Service().ListLinkableTenantsAsync(_token, Guid.CreateVersion7(), "otra@distri.co", Ct));
+
+        Assert.Equal("wholesale.invitation.already_accepted", accept.Code);
+        Assert.Equal("wholesale.invitation.already_accepted", linkable.Code);
+    }
+
+    // Spec 598 CA2 y D-16: quien ya aceptó recibe el resultado otra vez, sin mirar el correo de su cuenta.
+    [Fact]
+    public async Task RepeatingAnAcceptanceIgnoresTheAccountEmail()
+    {
+        var first = await AcceptAsync(new NewTenantChoice(NewTenantData));
+
+        var second = await AcceptAsync(new NewTenantChoice(NewTenantData), "otra@distri.co");
+
+        Assert.Equal((first.TenantId, false), (second.TenantId, second.Created));
+    }
+
+    // Spec 598 D-3: si el mayorista cambia el correo entre la lectura y la marca, la relectura vuelve a compararlo.
+    [Fact]
+    public async Task AnEmailChangedWhileStartingIsComparedAgain()
+    {
+        var edited = _world.SeedInvited(
+            "800111222", tokenHash: _invitation.Invitation.TokenHash, cityId: _world.MedellinId);
+        _world.Distributors.Distributors.Remove(edited);
+        edited.ChangeProfile(
+            "nuevo@distri.co", edited.BusinessName, "CO", "NIT", "800111222", edited.ContactName, edited.CityId, edited.CityName,
+            edited.Address);
+        _world.UnitOfWork.FailNextSaveWith = new RequestConcurrencyException("concurrency.conflict", "lost");
+        _world.UnitOfWork.OnDiscard = () => _world.Distributors.Replace(_invitation, edited);
+
+        var error = await Assert.ThrowsAsync<RequestForbiddenException>(() => AcceptAsync(new NewTenantChoice(NewTenantData)));
+
+        Assert.Equal("wholesale.invitation.email_mismatch", error.Code);
+        Assert.Equal(0, _tenancy.Writes);
+        Assert.Empty(_suppliers.Calls);
+        Assert.Empty(_companies.Calls);
+        Assert.Empty(_customers.Calls);
+        Assert.Equal(0, _world.UnitOfWork.Saves);
     }
 
     [Fact]
@@ -815,6 +847,41 @@ public sealed class DistributorInvitationServiceTests
                 DistributorWorld.Now.AddHours(72)),
             pending);
         Assert.Equal("expired", expired.Status);
+    }
+
+    // Spec 598 D-3: el resumen para aceptar compara sólo con la invitación pendiente; una vencida o aceptada devuelve el suyo para
+    // que AcceptAsync responda el resultado repetido, 409 o 410.
+    [Fact]
+    public async Task FindForAcceptanceWithAnotherEmailIs403OnlyWhilePending()
+    {
+        foreach (var other in new string?[] { "otra@distri.co", null, " " })
+        {
+            var error = await Assert.ThrowsAsync<RequestForbiddenException>(() =>
+                Service().FindForAcceptanceAsync(_token, other, Ct));
+            Assert.Equal("wholesale.invitation.email_mismatch", error.Code);
+        }
+
+        var invited = await Service().FindForAcceptanceAsync(_token, " Ana@Distri.CO ", Ct);
+        Assert.Equal("pending", invited.Status);
+
+        await AcceptAsync(new NewTenantChoice(NewTenantData));
+        var accepted = await Service().FindForAcceptanceAsync(_token, "otra@distri.co", Ct);
+        Assert.Equal("accepted", accepted.Status);
+
+        _world.Clock.UtcNow = DistributorWorld.Now.AddDays(4);
+        var unknown = await Assert.ThrowsAsync<ResourceNotFoundException>(() =>
+            Service().FindForAcceptanceAsync(InvitationTokens.Generate(), "otra@distri.co", Ct));
+        Assert.Equal("wholesale.invitation.not_found", unknown.Code);
+    }
+
+    [Fact]
+    public async Task FindForAcceptanceOfAnExpiredInvitationWithAnotherEmailReturnsItsSummary()
+    {
+        _world.Clock.UtcNow = DistributorWorld.Now.AddDays(4);
+
+        var summary = await Service().FindForAcceptanceAsync(_token, "otra@distri.co", Ct);
+
+        Assert.Equal("expired", summary.Status);
     }
 
     [Fact]

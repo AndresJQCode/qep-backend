@@ -93,6 +93,40 @@ public sealed class PublicCatalogApiTests
         Assert.Equal(["Transfer"], Strings((await PublicStoreFixture.JsonAsync(response))["paymentMethods"]));
     }
 
+    // Spec 2026-12-14: el checkout sabe si marca el correo como obligatorio.
+    [Fact]
+    public async Task ThePublicStoreSaysWhetherTheCheckoutEmailIsRequired()
+    {
+        await using var initial = await OpenAsync();
+        Assert.True((bool)(await initial.GetJsonAsync("/"))["checkoutFields"]!["emailRequired"]!);
+
+        await using var fixture = await OpenAsync(
+            (_, body) => body["checkoutFields"] = new { emailRequired = false });
+        using var request = new HttpRequestMessage(HttpMethod.Get, Url("/"));
+        var response = await fixture.Storefront.SendAsync(request, TestContext.Current.CancellationToken);
+        await ApiEvidence.WriteAsync("public_store_checkout_email_optional.json", request, null, response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.False((bool)(await PublicStoreFixture.JsonAsync(response))["checkoutFields"]!["emailRequired"]!);
+    }
+
+    // Spec 2026-12-14 (documento opcional): el checkout sabe si marca el documento como obligatorio.
+    [Fact]
+    public async Task ThePublicStoreSaysWhetherTheCheckoutDocumentIsRequired()
+    {
+        await using var initial = await OpenAsync();
+        Assert.True((bool)(await initial.GetJsonAsync("/"))["checkoutFields"]!["documentRequired"]!);
+
+        await using var fixture = await OpenAsync(
+            (_, body) => body["checkoutFields"] = new { documentRequired = false });
+        using var request = new HttpRequestMessage(HttpMethod.Get, Url("/"));
+        var response = await fixture.Storefront.SendAsync(request, TestContext.Current.CancellationToken);
+        await ApiEvidence.WriteAsync("public_store_checkout_document_optional.json", request, null, response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.False((bool)(await PublicStoreFixture.JsonAsync(response))["checkoutFields"]!["documentRequired"]!);
+    }
+
     // Spec 2026-12-13: el checkout pinta el envío de la moneda elegida sin otra llamada.
     [Fact]
     public async Task ThePublicStoreListsTheHomeDeliveryPricePerCurrency()

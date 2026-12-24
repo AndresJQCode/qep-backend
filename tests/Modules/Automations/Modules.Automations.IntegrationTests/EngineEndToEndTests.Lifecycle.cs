@@ -378,7 +378,6 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task ALiveRunOfTheFormerChatbotFinishesWithItAfterATakeOver()
     {
-        const string secondWaId = "573009998877";
         await using var lease = await RentAsync();
         var database = lease.Database;
         using var f = await ArrangeAsync(database);
@@ -413,9 +412,7 @@ public sealed partial class EngineEndToEndTests
 
         await TapAsync(f, "w2", "tech", "Servicio técnico");
         await DrainAutomationsAsync(f.Host);
-        var response = await PostWebhookAsync(f.Anonymous, Payloads.InboundText(PhoneNumberId, secondWaId, "w3", Timestamp("w3"), "Hola"));
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        await DrainDeliveriesAsync(f.Host);
+        await InboundAsync(f, "w3", "Hola", waId: SecondWaId);
         await DrainAutomationsAsync(f.Host);
 
         Assert.Equal($"{f.ChatbotId}|Waiting|n3", await ScalarAsync<string>(f.ConnectionString,
@@ -427,7 +424,7 @@ public sealed partial class EngineEndToEndTests
             """
             SELECT string_agg(r.chatbot_id::text || '|' || r.status || '|' || r.current_node_id, ',')
             FROM automations.conversation_runs r JOIN messaging.conversations c ON c.id = r.conversation_id WHERE c.wa_id = @wa
-            """, ("wa", secondWaId)));
+            """, ("wa", SecondWaId)));
     }
 
     /// <summary>§5.2 paso 3 y D-M14: devuelta al asistente (Active sin corrida) con el chatbot de la conexión en pausa, la conversación

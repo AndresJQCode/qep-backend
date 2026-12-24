@@ -42,6 +42,8 @@ public static class TenancyInfrastructureExtensions
         services.AddHostedService<TenantDeletionWorker>();
         // Spec 2026-12-09 §2.5: la guarda de los webhooks y de las colas, sin caché.
         services.AddScoped<ITenantDeletionState, TenantDeletionStateReader>();
+        // Tarjeta 594: las dos guardas de los workers periódicos (eliminación pedida y módulo prendido) en un solo puerto.
+        services.AddScoped<ITenantWorkGuard, TenantWorkGuard>();
         services.AddScoped<ITenantDirectory, TenantDirectory>();
         // Spec 2026-09-17: el día de negocio es el del tenant. Scoped para memorizar el huso por
         // request (TenantClock).
@@ -56,6 +58,7 @@ public static class TenancyInfrastructureExtensions
         services.AddScoped<IInvitationService, InvitationService>();
         services.AddScoped<ITenantSlugAvailability, TenantSlugAvailability>();
         services.AddScoped<ITenantSlugDirectory, TenantSlugDirectory>();
+        services.AddScoped<PublicTenantResolver>();
         services.AddScoped<ITenantRegistration, TenantRegistrationService>();
         // Spec 2026-12-02: crear un workspace desde una sesión activa.
         services.AddScoped<ITenantWorkspaceCreation, TenantWorkspaceCreation>();

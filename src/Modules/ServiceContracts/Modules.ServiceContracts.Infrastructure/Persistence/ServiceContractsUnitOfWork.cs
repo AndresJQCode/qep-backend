@@ -73,10 +73,10 @@ internal sealed partial class ServiceContractsUnitOfWork(
         return false;
     }
 
-    // Borrar clientes (spec 2026-11-10, P1/P2): guardar un servicio o un perfil de cobro es escribir una referencia a customers.customers, que no
-    // tiene FK. CustomerReferenceWrites toma el candado compartido de cada cliente y, ya con él, comprueba que la fila exista,
-    // todo dentro de la transacción que guarda: si el borrado ganó la carrera, el candado espera a su commit y la comprobación
-    // ve el cliente ya borrado.
+    // Borrar y fusionar clientes (spec 2026-11-10, P1/P2; tarjeta 587): guardar un servicio o un perfil de cobro es escribir una referencia
+    // a customers.customers, que no tiene FK. CustomerReferenceWrites toma el candado compartido de cada cliente y, ya con él, comprueba
+    // que la fila exista y siga activa, todo dentro de la transacción que guarda: si el borrado o la fusión ganaron la carrera, el candado
+    // espera a su commit y la comprobación ve el cliente ya borrado, o fusionado (inactivo).
     private static readonly CustomerReferenceSource[] CustomerReferenceSources =
     [
         new(typeof(ServiceContract), nameof(ServiceContract.CustomerId), ServiceContractsErrorCodes.CustomerNotFound),

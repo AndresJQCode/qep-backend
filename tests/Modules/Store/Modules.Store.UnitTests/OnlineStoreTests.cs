@@ -100,6 +100,59 @@ public sealed class OnlineStoreTests
     public void HidingPricesIsNotAPublishBlocker() =>
         Assert.Empty(ConfiguredStore(Input(showPrices: false)).PublishBlockers());
 
+    // Spec 2026-12-14: sin tocar el ajuste, el checkout pide el correo como hasta ahora.
+    [Fact]
+    public void ANewStoreRequiresTheCheckoutEmail() => Assert.True(Empty().CheckoutFields.EmailRequired);
+
+    [Fact]
+    public void ConfigureWithoutCheckoutFieldsKeepsTheSavedOnes()
+    {
+        var store = ConfiguredStore(Input() with { CheckoutFields = new StoreCheckoutFields(false) });
+
+        store.Configure(Input() with { CheckoutFields = null }, KnowsCoAndEs, Member, Now);
+
+        Assert.False(store.CheckoutFields.EmailRequired);
+    }
+
+    [Fact]
+    public void ChangingOnlyTheCheckoutEmailBumpsTheVersion()
+    {
+        var store = ConfiguredStore();
+        var optional = Input() with { CheckoutFields = new StoreCheckoutFields(false) };
+
+        Assert.True(store.Configure(optional, KnowsCoAndEs, Member, Now));
+        Assert.Equal(2, store.Version);
+        Assert.False(store.Configure(optional, KnowsCoAndEs, Member, Now));
+        Assert.Equal(2, store.Version);
+    }
+
+    // Spec 2026-12-14 (documento opcional): sin tocar el ajuste, el checkout pide el documento como hasta ahora.
+    [Fact]
+    public void ANewStoreRequiresTheCheckoutDocument() => Assert.True(Empty().CheckoutFields.DocumentRequired);
+
+    [Fact]
+    public void ConfigureWithoutCheckoutFieldsKeepsTheSavedDocumentSetting()
+    {
+        var store = ConfiguredStore(
+            Input() with { CheckoutFields = new StoreCheckoutFields(true, DocumentRequired: false) });
+
+        store.Configure(Input() with { CheckoutFields = null }, KnowsCoAndEs, Member, Now);
+
+        Assert.False(store.CheckoutFields.DocumentRequired);
+    }
+
+    [Fact]
+    public void ChangingOnlyTheCheckoutDocumentBumpsTheVersion()
+    {
+        var store = ConfiguredStore();
+        var optional = Input() with { CheckoutFields = new StoreCheckoutFields(true, false) };
+
+        Assert.True(store.Configure(optional, KnowsCoAndEs, Member, Now));
+        Assert.Equal(2, store.Version);
+        Assert.False(store.Configure(optional, KnowsCoAndEs, Member, Now));
+        Assert.Equal(2, store.Version);
+    }
+
     [Fact]
     public void ConfiguringBumpsTheVersionOnlyWhenSomethingChanges()
     {

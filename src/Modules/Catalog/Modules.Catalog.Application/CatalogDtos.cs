@@ -28,6 +28,7 @@ public sealed record ProductDto(
     Guid? CategoryId,
     string Kind,
     string SalesUnit,
+    bool TracksInventory,
     IReadOnlyList<ProductOptionResponse> Options,
     IReadOnlyList<ProductVariantResponse> Variants,
     IReadOnlyList<ProductGalleryImageResponse> Gallery,
@@ -59,6 +60,9 @@ public sealed record ProductResponse(
     // La etiqueta la pone la pantalla, que tiene el diccionario.
     string Kind,
     string SalesUnit,
+    // Maneja inventario (spec 2026-12-15): si compras, pedidos y POS mueven su stock. BFF: viaja siempre y es false en
+    // todo servicio, así la pantalla no repite la regla del tipo.
+    bool TracksInventory,
     // Las opciones del producto en su orden, con sus nombres ya resueltos de la biblioteca.
     IReadOnlyList<ProductOptionResponse> Options,
     // **Todas** las variantes en orden de presentación, activas e inactivas: el formulario edita
@@ -161,6 +165,7 @@ public sealed record ProductListItemDto(
     // Por nombre, como en el detalle: la grilla y el selector distinguen productos de servicios.
     string Kind,
     string SalesUnit,
+    bool TracksInventory,
     int VariantCount,
     IReadOnlyDictionary<string, PriceRangeResponse> PriceRange,
     long Version,
@@ -295,6 +300,8 @@ public sealed record ProductsResponse(
 //
 // Kind y SalesUnit (spec 2026-11-18 §3.3) viajan por nombre ("Service", "Hour") y son opcionales:
 // ausentes en el POST son "Physical" y "Unit"; en el PUT conservan los guardados, como VisibleInStore.
+// TracksInventory (spec 2026-12-15) sigue la misma regla: ausente es true en el POST y en el PUT conserva el
+// guardado. En un servicio se guarda false mande lo que mande, sin error.
 // Un nombre que no existe es 422 validation.failed.
 //
 // Con las variantes, Code y Pricing salieron del producto hacia cada variante, y ImageFileId hacia
@@ -310,7 +317,8 @@ public sealed record CreateProductRequest(
     IReadOnlyList<Guid>? Gallery,
     bool? VisibleInStore = null,
     string? Kind = null,
-    string? SalesUnit = null);
+    string? SalesUnit = null,
+    bool? TracksInventory = null);
 
 /// <summary>
 /// Una variante como la manda el formulario. En el PUT se empareja por <paramref name="Id"/>
@@ -395,7 +403,8 @@ public sealed record UpdateProductRequest(
     IReadOnlyList<Guid>? DeletedVariantIds = null,
     bool? VisibleInStore = null,
     string? Kind = null,
-    string? SalesUnit = null);
+    string? SalesUnit = null,
+    bool? TracksInventory = null);
 
 // Scope viaja como texto ("National" | "Municipal"), como Behavior. CityId es null sólo en una tasa nacional; City trae el
 // municipio resuelto (backend for frontend): la lista de tasas pinta «Bogotá, D.C.» sin preguntarle a Geography. City es

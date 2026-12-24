@@ -151,7 +151,7 @@ public sealed class ExternalProductWriter(
                     ? new ProductPricingRequest(
                         new Dictionary<string, decimal>(StringComparer.Ordinal) { [currency] = variant.Price!.Value }, null, null)
                     : null,
-                GalleryFileOf(product, targets[index]),
+                ProductVariantChanges.GalleryFileOf(product, targets[index]),
                 IsActive: true))
             .Concat(kept.Select(variant => new ProductVariantRequest(
                 variant.Id.Value,
@@ -159,7 +159,7 @@ public sealed class ExternalProductWriter(
                 variant.Barcode,
                 OptionValueIds: null,
                 Pricing: null,
-                GalleryFileOf(product, variant.Id.Value),
+                ProductVariantChanges.GalleryFileOf(product, variant.Id.Value),
                 IsActive: false)))
             .ToArray();
 
@@ -199,7 +199,9 @@ public sealed class ExternalProductWriter(
             product.Gallery.Select(image => image.FileId).ToArray(),
             draft.OccurredAt,
             deletedIds,
-            visibleInStore: null);
+            visibleInStore: null,
+            // No lo manda la tienda: se conserva.
+            tracksInventory: null);
         if (!draft.IsActive)
         {
             product.Deactivate(draft.OccurredAt);
@@ -320,20 +322,6 @@ public sealed class ExternalProductWriter(
         return new ExternalDefaultTaxRates(
             candidates.FirstOrDefault(rate => rate.Percentage == 19m)?.Id.Value,
             candidates.FirstOrDefault(rate => rate.Percentage == 0m)?.Id.Value);
-    }
-
-    public async Task<Guid?> FindVariantIdByCodeAsync(Guid tenantId, string code, CancellationToken cancellationToken)
-    {
-        var trimmed = code?.Trim();
-        if (string.IsNullOrEmpty(trimmed))
-        {
-            return null;
-        }
-
-        var product = await repository.FindVariantByCodeAsync(tenantId, trimmed, cancellationToken);
-        return product?.Variants
-            .FirstOrDefault(variant => string.Equals(variant.Code, trimmed, StringComparison.Ordinal))
-            ?.Id.Value;
     }
 
     private sealed record ResolvedOptions(
@@ -528,17 +516,6 @@ public sealed class ExternalProductWriter(
         }
 
         return true;
-    }
-
-    private static Guid? GalleryFileOf(Product product, Guid? variantId)
-    {
-        if (variantId is not { } id
-            || product.Variants.FirstOrDefault(variant => variant.Id.Value == id)?.GalleryImageId is not { } imageId)
-        {
-            return null;
-        }
-
-        return product.Gallery.FirstOrDefault(image => image.Id == imageId)?.FileId;
     }
 
     private static Dictionary<string, decimal> WithPrice(

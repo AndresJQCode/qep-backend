@@ -75,6 +75,7 @@ internal static class ProductMapping
             product.CategoryId?.Value,
             product.Kind.ToString(),
             product.SalesUnit.ToString(),
+            product.TracksInventory,
             OptionsOf(product, lookups),
             product.Variants
                 .Select(variant => ToResponse(product, variant, galleryById, valueNames, mainImageUrl, lookups))

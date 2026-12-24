@@ -165,6 +165,9 @@ public sealed class HireFrozenPayrollGuardApiTests : IClassFixture<PayrollApiFix
         Assert.Equal(2, error.GetProperty("rowNumber").GetInt32());
         Assert.Equal(BlockedRow, error.GetProperty("code").GetString());
         Assert.Equal("startDate", error.GetProperty("field").GetString());
+        Assert.Equal(
+            "El contrato alcanza una nómina aprobada o cerrada de la empresa en la que esta persona no está; reabre el período o cambia las fechas.",
+            error.GetProperty("message").GetString());
         Assert.Equal([3, 4], ValidRowNumbers(preview));
     }
 

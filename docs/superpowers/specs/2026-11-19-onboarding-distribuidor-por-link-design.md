@@ -1,5 +1,7 @@
 # Onboarding de distribuidor por link — diseño (backend)
 
+> **Reemplazado en parte por 598** (`2026-12-22-wholesale-invitation-email-598-design.md`, decisión del owner 2026-12-21): el objetivo 4, §6 y «Decisión del owner sobre el correo distinto» ya no rigen. Sólo la cuenta del correo invitado acepta la invitación (`403 wholesale.invitation.email_mismatch`) y no se reemplaza el correo del distribuidor. El resto no se reescribe.
+
 Fecha: 2026-11-19. Estado: borrador para aprobación del owner. Spec hermano pendiente en `qep-frontend` (pantalla pública
 de la invitación). Reabre y **reemplaza** dos decisiones del spec `2026-11-18-invitacion-distribuidor-whatsapp-design.md`:
 «el correo es la identidad y el link la prueba» y «el WhatsApp es un aviso sin link».

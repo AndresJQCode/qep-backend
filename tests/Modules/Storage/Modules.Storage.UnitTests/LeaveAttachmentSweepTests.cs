@@ -22,6 +22,7 @@ public sealed class LeaveAttachmentSweepTests
     private readonly FailingPublicObjectStorage _publicStorage = new();
     private readonly DeletingObjectStorage _objects = new();
     private readonly SweepAuditPublisher _audit = new();
+    private readonly FakeDeletionState _deletions = new();
 
     [Fact]
     public async Task AnUnnamedLeaveAttachmentOlderThanADayIsPurgedWithItsObjects()
@@ -116,6 +117,22 @@ public sealed class LeaveAttachmentSweepTests
         Assert.DoesNotContain(_objects.DeletedKeys, key => key.Contains($"{TenantA:N}", StringComparison.Ordinal));
     }
 
+    // Tarjeta 623: el camino que purga también salta la empresa en eliminación.
+    [Fact]
+    public async Task AnAttachmentOfATenantBeingDeletedIsNotPurged()
+    {
+        var deleted = Seed(TenantA, Now.AddDays(-2));
+        var other = Seed(TenantB, Now.AddDays(-2));
+        _deletions.Requested.Add(TenantA);
+
+        var purged = await NewSweep().SweepAsync(Now, Ct);
+
+        Assert.Equal(1, purged);
+        Assert.Equal(FileResourceStatus.Available, deleted.Status);
+        Assert.Equal(FileResourceStatus.Purged, other.Status);
+        Assert.DoesNotContain(_objects.DeletedKeys, key => key.Contains($"{TenantA:N}", StringComparison.Ordinal));
+    }
+
     private FileResource Seed(Guid tenantId, DateTimeOffset createdAt) =>
         _files.Seed(tenantId, FileOwnerType.LeaveAttachment, createdAt);
 
@@ -131,6 +148,7 @@ public sealed class LeaveAttachmentSweepTests
                 new FileObjectPurge(_objects, publication),
                 _audit,
                 NullLogger<UnreferencedFileReleaser>.Instance),
+            _deletions,
             NullLogger<LeaveAttachmentSweep>.Instance);
     }
 

@@ -3,11 +3,9 @@ using System.Text.Json;
 using BuildingBlocks.Application.Realtime;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Hosting;
 using Modules.Notifications.Infrastructure.InApp;
-using Modules.Tenancy.Application;
-using Modules.Tenancy.Domain;
 using Npgsql;
+using Qep.Testing;
 
 namespace Modules.Notifications.IntegrationTests;
 
@@ -22,31 +20,8 @@ internal static class InAppTestSupport
             {
                 services.RemoveAll<IRealtimeMemberPublisher>();
                 services.AddSingleton<IRealtimeMemberPublisher>(publisher);
-                RemoveTenantDeletionWorker(services);
+                TenantDeletionTestSupport.RemoveTenantDeletionWorker(services);
             });
-
-    /// <summary>Spec 2026-12-09 §2.6: sin el worker de la eliminación de empresas. Una prueba de la guarda registra una eliminación
-    /// (<see cref="RequestTenantDeletionAsync"/>) y el worker purgaría por detrás lo que la prueba compara.</summary>
-    public static void RemoveTenantDeletionWorker(IServiceCollection services)
-    {
-        foreach (var descriptor in services
-            .Where(descriptor => descriptor.ServiceType == typeof(IHostedService)
-                && descriptor.ImplementationType?.Name == "TenantDeletionWorker")
-            .ToList())
-        {
-            services.Remove(descriptor);
-        }
-    }
-
-    /// <summary>Spec 2026-12-09 §2.5: la eliminación de la empresa pedida (<c>Running</c>) por el agregado y la unidad de trabajo de
-    /// Tenancy del host.</summary>
-    public static async Task RequestTenantDeletionAsync(NotificationsApiFactory factory, Guid tenantId)
-    {
-        await using var scope = factory.Services.CreateAsyncScope();
-        scope.ServiceProvider.GetRequiredService<ITenantDeletionRepository>().Add(TenantDeletion.Request(
-            new TenantId(tenantId), "empresa-eliminada", "Empresa eliminada", null, Guid.CreateVersion7(), DateTimeOffset.UtcNow));
-        await scope.ServiceProvider.GetRequiredService<ITenancyUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
-    }
 
     /// <summary>One drain tick of the consumer, the way the loop would run it.</summary>
     public static Task<bool> DrainAsync(NotificationsApiFactory factory, string consumer)
@@ -54,6 +29,10 @@ internal static class InAppTestSupport
         var definition = factory.Services.GetServices<InAppOutboxConsumer>().Single(candidate => candidate.ConsumerName == consumer);
         return definition.DrainAsync(TestContext.Current.CancellationToken);
     }
+
+    /// <summary>The names of the keys of a <c>data</c> object, in ordinal order: what a bell entry serves.</summary>
+    public static IEnumerable<string> KeysOf(JsonElement data) =>
+        data.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal);
 
     public static async Task<Guid> MemberIdOfAsync(string connectionString, Guid tenantId, Guid userId)
     {
@@ -96,6 +75,28 @@ internal static class InAppTestSupport
         return (memberId, userId);
     }
 
+    /// <summary>A role of the company (a row of <c>authorization.roles</c>) that grants only what is given.</summary>
+    public static Task SeedRoleAsync(string connectionString, Guid tenantId, string key, params string[] permissions) =>
+        HrBirthdayTestSupport.ExecuteAsync(
+            connectionString,
+            """
+            INSERT INTO "authorization".roles (id, tenant_id, key, display_name, description, version, created_at, updated_at, permissions)
+            VALUES (@id, @tenant, @key, @key, 'Rol de la prueba', 1, now(), now(), @permissions)
+            """,
+            ("id", Guid.CreateVersion7()),
+            ("tenant", tenantId),
+            ("key", key),
+            ("permissions", permissions));
+
+    /// <summary>Replaces the roles of a membership by one, and leaves it in the given state.</summary>
+    public static Task SetMembershipAsync(string connectionString, Guid memberId, string role, string state) =>
+        HrBirthdayTestSupport.ExecuteAsync(
+            connectionString,
+            "UPDATE tenancy.memberships SET roles = ARRAY[@role]::text[], state = @state WHERE id = @id",
+            ("id", memberId),
+            ("role", role),
+            ("state", state));
+
     /// <summary>An entry written the way the consumers leave it, with a chosen age and read state.</summary>
     public static async Task<Guid> InsertEntryAsync(
         string connectionString,
@@ -135,7 +136,7 @@ internal static class InAppTestSupport
         await connection.OpenAsync(TestContext.Current.CancellationToken);
         await using var command = new NpgsqlCommand(
             """
-            SELECT id, member_id, kind, resource_id, data::text, dedupe_key, source_message_id, created_at, read_at, resolved_at
+            SELECT id, member_id, kind, resource_id, data::text, dedupe_key, source_message_id, created_at, read_at, resolved_at, dismissed_at
             FROM notifications.in_app_notifications WHERE tenant_id = @tenant ORDER BY created_at, id
             """,
             connection);
@@ -154,7 +155,8 @@ internal static class InAppTestSupport
                 reader.IsDBNull(6) ? null : reader.GetGuid(6),
                 reader.GetFieldValue<DateTimeOffset>(7),
                 reader.IsDBNull(8) ? null : reader.GetFieldValue<DateTimeOffset>(8),
-                reader.IsDBNull(9) ? null : reader.GetFieldValue<DateTimeOffset>(9)));
+                reader.IsDBNull(9) ? null : reader.GetFieldValue<DateTimeOffset>(9),
+                reader.IsDBNull(10) ? null : reader.GetFieldValue<DateTimeOffset>(10)));
         }
 
         return rows;
@@ -171,7 +173,8 @@ internal sealed record InAppRow(
     Guid? SourceMessageId,
     DateTimeOffset CreatedAt,
     DateTimeOffset? ReadAt,
-    DateTimeOffset? ResolvedAt);
+    DateTimeOffset? ResolvedAt,
+    DateTimeOffset? DismissedAt);
 
 /// <summary>Records what would go to the member's group, and fails nothing: the real publisher never throws either.</summary>
 internal sealed class RecordingMemberPublisher : IRealtimeMemberPublisher

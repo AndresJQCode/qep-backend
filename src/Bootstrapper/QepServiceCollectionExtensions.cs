@@ -26,12 +26,14 @@ using Modules.Payroll.Infrastructure;
 using Modules.Pipeline.Infrastructure;
 using Modules.Platform.Infrastructure;
 using Modules.Pos.Infrastructure;
+using Modules.Projects.Infrastructure;
 using Modules.Purchases.Infrastructure;
 using Modules.Quotations.Infrastructure;
 using Modules.Reporting.Infrastructure;
 using Modules.Scheduling.Infrastructure;
 using Modules.ServiceContracts.Infrastructure;
 using Modules.Shopify.Infrastructure;
+using Modules.Invoicing.Infrastructure;
 using Modules.Siigo.Infrastructure;
 using Modules.Storage.Infrastructure;
 using Modules.Store.Infrastructure;
@@ -70,6 +72,7 @@ public static class QepServiceCollectionExtensions
         services.AddMessagingModuleApiScopes();
         services.AddServiceContractsModule();
         services.AddLoansModule();
+        services.AddProjectsModule();
         services.AddHrModule();
         services.AddPayrollModule();
         services.AddSchedulingModule();
@@ -101,6 +104,7 @@ public static class QepServiceCollectionExtensions
         services.AddApiAccessInfrastructure(configuration);
         services.AddServiceContractsInfrastructure(configuration);
         services.AddLoansInfrastructure(configuration);
+        services.AddProjectsInfrastructure(configuration);
         services.AddHrInfrastructure(configuration);
         // Después de AddHrInfrastructure y no en AddQepValkey: envuelve el ILegalParameterSource que ésta registra (spec 2026-11-22).
         services.AddLegalParameterCache(configuration);
@@ -162,6 +166,13 @@ public static class QepServiceCollectionExtensions
         services.AddSiigoModule();
         services.AddSiigoModuleAdapters();
 
+        // Facturación electrónica (spec 2026-12-15): con qué proveedor y con qué conexión factura cada empresa. Sólo ve Tenancy y Audit;
+        // las empresas (Companies) y cada proveedor (Siigo) entran por los puertos de InvoicingPorts.cs. Va después de Siigo: su adaptador
+        // enrola el SiigoDbContext en la transacción de Invoicing.
+        services.AddInvoicingInfrastructure(configuration);
+        services.AddInvoicingModule();
+        services.AddInvoicingModuleAdapters();
+
         // Coordinadora (spec 2026-11-21): la guía de un pedido. Sólo ve Tenancy (y Audit para su auditoría propia); la conexión
         // (Integrations), el pedido (Quotations) y la ciudad (Geography) entran por los puertos de CoordinadoraPorts.cs, cuyos adaptadores
         // viven en CoordinadoraAdapters.cs (CoordinadoraLayerTests). Sin hosted services ni singletons con estado.
@@ -200,6 +211,7 @@ public static class QepServiceCollectionExtensions
         // IUserReferenceProbe es una colección: la consulta de referencias de usuario recorre los sondeos en este orden.
         services.AddPlatformCoreUserReferenceProbes();
         services.AddLoansModuleAdapters();
+        services.AddProjectsModuleAdapters();
         services.AddPurchasesModuleAdapters();
         services.AddWholesaleModuleAdapters();
         services.AddSupportModuleAdapters();

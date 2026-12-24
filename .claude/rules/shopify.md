@@ -176,3 +176,14 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   queda `Failed`/`token_expired` sin llamar: la baja **no refresca** (sólo `ShopifyTokenRefreshWorker` bajo su candado); con
   `NeedsAttention`/`app_uninstalled`, `AlreadyGone`. Lo que Shopify siga mandando de una tienda que no se pudo desinstalar sale
   `unknown_shop` o `tenant_deleted`.
+- **Refresco de tokens con la eliminación pedida** (tarjeta 623). `InstagramTokenRefreshWorker` **no refresca**: el token vive 60 días
+  con 15 de margen, así que la baja lo encuentra vigente, y refrescarlo a la vez podría dejarle uno ya cambiado
+  (`TheWorkerDoesNotRefreshATokenOfATenantBeingDeleted`). `ShopifyTokenRefreshWorker` **sí refresca** (exención parcial): el token dura
+  cerca de una hora y la baja no refresca, así que sin él quedaría `token_expired` con la app instalada
+  (`ATokenOfATenantBeingDeletedIsStillRefreshed`); lo que no hace es **reportar** un rechazo, que escribe estado, auditoría y evento
+  (`ARejectedRefreshOfATenantBeingDeletedIsNotReported`). No lo eximas entero ni le pongas la guarda al refresco. **Consecuencia:** como
+  no se reporta, la conexión no cambia de estado y el worker reintenta el refresco rechazado en cada vuelta hasta que la purga borre la
+  fila; también con una eliminación `Failed`, mientras nadie la termine.
+- **`ShopifyCityCorrectionProcessor` corre con el módulo Shopify apagado** (tarjeta 623): corrige pedidos y clientes que ya están en
+  QEP por una decisión del operador; el envío a Shopify que encola sí mira el módulo, por `ShopifyConnectionDirectory`
+  (`APendingCorrectionIsAppliedWithShopifyOff`).

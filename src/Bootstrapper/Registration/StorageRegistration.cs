@@ -62,6 +62,7 @@ internal static class StorageRegistration
         services.AddScoped<IHrDocumentReferences, HrDocumentReferences>();
         // Spec 2026-12-14: qué Soportes de la incapacidad siguen nombrados por una Solicitud.
         services.AddScoped<ILeaveAttachmentReferences, LeaveAttachmentReferences>();
+        services.AddScoped<IClientPurchaseOrderFileReferences, ClientPurchaseOrderFileReferences>();
         return services;
     }
 

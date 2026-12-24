@@ -259,7 +259,7 @@ internal static class CoordinadoraApiHarness
             .Build();
         try
         {
-            await server.StartAsync(CancellationToken.None);
+            await server.StartWithCleanPoolAsync(CancellationToken.None);
         }
         catch (Exception exception)
         {
@@ -365,7 +365,7 @@ internal static class CoordinadoraApiHarness
             builder.UseSetting("Messaging:Workers:CampaignPollSeconds", "3600");
             builder.UseSetting("Messaging:Workers:ScheduledPollSeconds", "3600");
             builder.UseSetting("Messaging:Workers:PurgeIntervalHours", "24");
-            builder.UseSetting("Siigo:Batches:PollSeconds", "3600");
+            builder.UseSetting("Invoicing:Batches:PollSeconds", "3600");
             // La conexión guarda las claves cifradas: sin llave, LinkCoordinadoraConnectionAsync no puede crearla.
             builder.UseSetting("Integrations:SecretProtection:ActiveKeyId", "test");
             builder.UseSetting("Integrations:SecretProtection:Keys:test", TestSecretProtectionKey);
@@ -373,7 +373,6 @@ internal static class CoordinadoraApiHarness
             // Fijadas, nunca las de producción ni las de los user-secrets: el host las valida al arrancar (ValidateOnStart).
             builder.UseSetting("Coordinadora:AgsUrl", "https://ags.coordinadora.test/ags/1.5/server.php");
             builder.UseSetting("Coordinadora:GuidesUrl", "https://guias.coordinadora.test/ws/guias/1.6/server.php");
-            builder.UseSetting("Coordinadora:GuidesNamespace", string.Empty);
         }
     }
 

@@ -82,8 +82,9 @@ public interface IIntegrationConnections
     Task<ConnectionResolution> ResolveAsync(Guid tenantId, Guid connectionId, CancellationToken cancellationToken);
 
     /// <summary>Como <see cref="ResolveAsync"/>, pero también entrega una conexión <c>Paused</c>: es para <b>configurar</b> el consumidor
-    /// (leer listas del proveedor, vincular datos), nunca para operar. Pausar es dejar de operar, no dejar de configurar. Las demás guardas
-    /// no cambian: <c>NeedsAttention</c> sigue afuera, porque su credencial está rechazada.</summary>
+    /// (leer listas del proveedor, vincular datos) o hablar de lo que ya hizo (una factura emitida: su PDF, su envío a la DIAN, su
+    /// consulta), nunca para emitir u operar algo nuevo. Pausar es dejar de operar, no dejar de configurar ni perder lo hecho. Las demás
+    /// guardas no cambian: <c>NeedsAttention</c> sigue afuera, porque su credencial está rechazada.</summary>
     Task<ConnectionResolution> ResolveForSetupAsync(Guid tenantId, Guid connectionId, CancellationToken cancellationToken);
 
     /// <summary>Las Active de un proveedor, para que la pantalla del consumidor deje elegir una; vacío si el proveedor no

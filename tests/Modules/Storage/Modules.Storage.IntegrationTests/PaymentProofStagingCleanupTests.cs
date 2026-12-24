@@ -1,6 +1,8 @@
 using BuildingBlocks.Application;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Storage.Infrastructure.ObjectStorage;
+using Npgsql;
+using Qep.Testing;
 using static Modules.Storage.IntegrationTests.PaymentProofStorageHarness;
 
 namespace Modules.Storage.IntegrationTests;
@@ -149,6 +151,115 @@ public sealed class PaymentProofStagingCleanupTests
             .Order()
             .ToArray();
         Assert.Equal(new[] { first.FileId.ToString(), last.FileId.ToString() }.Order().ToArray(), purged);
+    }
+
+    // Tarjeta 623: las tres pasadas saltan la empresa en eliminación; el purgador de Storage se lleva después todas sus filas.
+    [Fact]
+    public async Task NothingOfATenantBeingDeletedIsPurgedAndTheOthersAre()
+    {
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        using var factory = new StorageApiFactory(connectionString);
+        using var client = CreateClient(factory);
+        var deleted = Guid.CreateVersion7();
+        var theirs = await SeedSweepableAsync(client, factory, connectionString);
+        foreach (var file in theirs)
+        {
+            await MoveToTenantAsync(connectionString, file.FileId, deleted);
+        }
+
+        var ours = await SeedSweepableAsync(client, factory, connectionString);
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, deleted, completed: true);
+
+        await RunStagingCleanupAsync(factory);
+
+        foreach (var (file, status) in theirs.Zip(["PendingUpload", "Available", "Available"]))
+        {
+            Assert.Equal(status, (await ReadFileAsync(connectionString, file.FileId)).Status);
+            Assert.True(factory.ObjectStorage.Exists(file.StagingKey));
+        }
+
+        foreach (var file in ours)
+        {
+            Assert.Equal("Purged", (await ReadFileAsync(connectionString, file.FileId)).Status);
+        }
+
+        Assert.DoesNotContain(
+            await AuditEventsAsync(factory), entry => entry.Action == "storage.file.purged" && entry.TenantId == deleted);
+    }
+
+    // La pasada de subidas abandonadas toma las 100 más viejas y no avanza: la empresa en eliminación se excluye antes del LIMIT.
+    [Fact]
+    public async Task ManyAbandonedUploadsOfATenantBeingDeletedDoNotHoldBackTheOthers()
+    {
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        using var factory = new StorageApiFactory(connectionString);
+        using var client = CreateClient(factory);
+        var deleted = Guid.CreateVersion7();
+        var template = await UploadAsync(client, factory, "User", "contrato.pdf", "application/pdf", Pdf());
+        await MoveToTenantAsync(connectionString, template.FileId, deleted);
+        await CopyFileAsync(connectionString, template.FileId, copies: StagingCleanupProcessor.BatchSize - 1);
+        var other = await UploadAsync(client, factory, "User", "otro.pdf", "application/pdf", Pdf());
+        await BackdateAsync(connectionString, other.FileId, OlderThanTheRetention);
+        await TenantDeletionTestSupport.RequestTenantDeletionAsync(factory.Services, deleted, completed: true);
+
+        await RunStagingCleanupAsync(factory);
+
+        Assert.Equal("Purged", (await ReadFileAsync(connectionString, other.FileId)).Status);
+        Assert.Equal("PendingUpload", (await ReadFileAsync(connectionString, template.FileId)).Status);
+    }
+
+    // Una subida abandonada, un comprobante sin vincular y un adjunto de Soporte sin reclamar, los tres pasada la retención.
+    private static async Task<UploadedFile[]> SeedSweepableAsync(HttpClient client, StorageApiFactory factory, string connectionString)
+    {
+        var abandoned = await UploadAsync(client, factory, "User", "contrato.pdf", "application/pdf", Pdf());
+        var proof = await CreateAvailableAsync(client, factory, "PaymentProof", "comprobante.pdf", "application/pdf", Pdf());
+        var attachment = await CreateAvailableAsync(client, factory, "User", "acta.pdf", "application/pdf", Pdf());
+        await ExecuteSqlAsync(connectionString, "UPDATE storage.file_resources SET owner_type = 'SupportTicket' WHERE id = @id", attachment.FileId);
+        // El adjunto ya está promovido: su objeto vive en la clave de la fila.
+        var stored = (await ReadFileAsync(connectionString, attachment.FileId)).StorageKey;
+        UploadedFile[] files = [abandoned, proof, attachment with { StagingKey = stored }];
+        foreach (var file in files)
+        {
+            await BackdateAsync(connectionString, file.FileId, OlderThanTheRetention);
+        }
+
+        return files;
+    }
+
+    private static Task MoveToTenantAsync(string connectionString, Guid fileId, Guid tenantId) =>
+        ExecuteSqlAsync(connectionString, "UPDATE storage.file_resources SET tenant_id = @tenant WHERE id = @id", fileId, tenantId);
+
+    // Copias de una fila, más viejas que cualquier otra, para llenar un lote sin subirlas una por una.
+    private static async Task CopyFileAsync(string connectionString, Guid fileId, int copies)
+    {
+        await ExecuteSqlAsync(
+            connectionString,
+            $"""
+            INSERT INTO storage.file_resources
+            SELECT (json_populate_record(f, json_build_object(
+                'id', gen_random_uuid(), 'storage_key', f.storage_key || '-' || n, 'created_at', now() - interval '30 hours'))).*
+            FROM storage.file_resources f, generate_series(1, {copies}) n
+            WHERE f.id = @id
+            """,
+            fileId);
+        await ExecuteSqlAsync(
+            connectionString, "UPDATE storage.file_resources SET created_at = now() - interval '30 hours' WHERE id = @id", fileId);
+    }
+
+    private static async Task ExecuteSqlAsync(string connectionString, string sql, Guid fileId, Guid? tenantId = null)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.AddWithValue("id", fileId);
+        if (tenantId is { } tenant)
+        {
+            command.Parameters.AddWithValue("tenant", tenant);
+        }
+
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
     }
 
     // Sin ninguna sonda registrada no se puede saber si un comprobante está adjunto: no se purga

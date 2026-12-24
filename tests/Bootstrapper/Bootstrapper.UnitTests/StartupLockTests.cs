@@ -2,6 +2,7 @@ using Bootstrapper.Startup;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
+using Qep.Testing;
 using Testcontainers.PostgreSql;
 
 namespace Bootstrapper.UnitTests;
@@ -185,6 +186,61 @@ public sealed class StartupLockTests(StartupLockTests.Database database) : IClas
     }
 
     /// <summary>
+    /// Tarjeta 712: la misma pérdida, pero Npgsql ya vio la conexión rota antes del siguiente sondeo. Sale igual que si la ve a
+    /// mitad de un intento: <see cref="NpgsqlException"/>, sin host ni cadena en el mensaje y sin el 4110.
+    /// </summary>
+    [Fact]
+    public async Task LosingTheConnectionBetweenTwoPollsFailsTheSameWay()
+    {
+        await using var held = await HoldLockAsync(ConnectionString);
+        var logger = new CapturingLogger();
+
+        var failure = await Record.ExceptionAsync(() => StartupLock.RunAsync(
+            ConnectionString, "QepDatabase", logger,
+            (_, _, _) => Task.CompletedTask, Ct,
+            pause: async (connection, token) =>
+            {
+                await ExecuteAsync(ConnectionString, $"SELECT pg_terminate_backend({connection.ProcessID}, 5000)");
+
+                // Un comando que falla: desde acá Npgsql sabe que la conexión está rota.
+                await using var probe = new NpgsqlCommand("SELECT 1", connection);
+                await Assert.ThrowsAnyAsync<NpgsqlException>(() => probe.ExecuteScalarAsync(token));
+            }));
+
+        var lost = Assert.IsType<NpgsqlException>(failure);
+        Assert.IsType<InvalidOperationException>(lost.InnerException);
+        var host = new NpgsqlConnectionStringBuilder(ConnectionString).Host!;
+        Assert.DoesNotContain(host, lost.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("qep-integration", lost.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(logger.Entries, entry => entry.EventId.Id == 4110);
+    }
+
+    /// <summary>Lo que lanza el trabajo nunca se traduce, ni siquiera si de paso se perdió la conexión del candado.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnInvalidOperationFromTheWorkComesOutAsIs(bool connectionLost)
+    {
+        var thrown = new InvalidOperationException("boom");
+
+        var failure = await Record.ExceptionAsync(() => StartupLock.RunAsync(
+            ConnectionString, "QepDatabase", NullLogger.Instance,
+            async (connection, transaction, token) =>
+            {
+                if (connectionLost)
+                {
+                    await ExecuteAsync(ConnectionString, $"SELECT pg_terminate_backend({connection.ProcessID}, 5000)");
+                    await using var probe = new NpgsqlCommand("SELECT 1", connection, transaction);
+                    await Assert.ThrowsAnyAsync<NpgsqlException>(() => probe.ExecuteScalarAsync(token));
+                }
+
+                throw thrown;
+            }, Ct));
+
+        Assert.Same(thrown, failure);
+    }
+
+    /// <summary>
     /// Spec 2026-12-03 (E-1): el primer pod crea un índice con <c>CONCURRENTLY</c> bajo el candado mientras el segundo lo espera. Con
     /// <c>pg_advisory_xact_lock</c> el segundo retenía su <c>backend_xmin</c> y el <c>CONCURRENTLY</c> lo esperaba a él: un abrazo mortal que
     /// Postgres no detecta, porque la mitad del ciclo pasa por el proceso de la app. El <c>CommandTimeout</c> corta la prueba si vuelve.
@@ -362,7 +418,7 @@ public sealed class StartupLockTests(StartupLockTests.Database database) : IClas
 
         public string ConnectionString => container.GetConnectionString();
 
-        public async ValueTask InitializeAsync() => await container.StartAsync();
+        public async ValueTask InitializeAsync() => await container.StartWithCleanPoolAsync(TestContext.Current.CancellationToken);
 
         public async ValueTask DisposeAsync() => await container.DisposeAsync();
     }

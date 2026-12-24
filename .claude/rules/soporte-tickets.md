@@ -100,6 +100,15 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **El feed del seguimiento mira sólo las últimas `Support:Workers:FeedLookbackHours` (24) por `created_at`** (`SupportThreadFeed`,
   revisión final). Sin el límite recorría cada conversación seguida desde `follow_since` en cada tick, para siempre. Un worker caído más
   que el lookback deja sin vincular lo que llegó mientras tanto: no lo «arregles» quitando el límite, sube la configuración.
+- **Con la eliminación pedida o Soporte apagado no se sigue el hilo ni se cierra nada** (tarjeta 623). `SupportThreadFollower` y
+  `SupportAutoCloser` preguntan `SupportWorkGuard.CanRunAsync` (la eliminación primero, después el módulo `support`; sin caché). Al
+  prender Soporte se vincula lo de las últimas `FeedLookbackHours` y los vencidos se cierran en la pasada siguiente
+  (`AnInboundOfATenantWithSupportOffIsNotLinkedUntilItIsTurnedOn`, `ATicketOfATenantWithSupportOffIsNotClosedUntilItIsTurnedOn`).
+  Los feeds reciben un `TenantBatch` (`Take` y `ExcludedTenants`, tarjeta 716) y la excluyen **antes del `LIMIT`**, porque leen los primeros N de todas las empresas y una
+  bloqueada ocuparía el lote mientras dure la ventana: un worker nuevo que lea así pasa por `SupportWorkGuard.ListRunnableAsync`, no
+  por un `if` por fila (`AFullBatchOfATenantWithSupportOffDoesNotHoldBackTheOthers`, `TheFeedsLeaveOutTheExcludedTenants`).
+  Cada elemento corre en su propio scope (`SupportThreadFollowWorker.RunOnceAsync`): `ITenantModules` memoiza por scope y una pasada
+  en uno solo no ve el módulo apagado a mitad de ella (`TurningSupportOffInTheMiddleOfAPassStopsTheRestOfTheBatch`).
 - **`CustomerDeletionReferences` desvincula la conversación de los tickets que la usaban** (plan E18): `conversation_id` en `NULL`,
   seguimiento apagado, `ticket_messages` y `unclassified_messages` de esa conversación borrados y `ticket_replies.message_id` en `NULL`,
   subiendo `version`. El ticket sobrevive (lo bloquea su propio cliente, no la conversación). Una tabla nueva de Soporte con un id de
@@ -116,3 +125,15 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   Es el único vocabulario del `failureCode` de una respuesta, del `ConsultAccess.FailureCode`, del `reason` de `reply-options` y del
   `cannotCreateReason` de la pestaña de Soporte de una conversación (`no_permission`, `messaging_disabled`): un
   literal suelto en `Modules.Support.*` es un código que la pantalla no conoce.
+- **Una tarea con origen sólo nace por `ISupportOriginTasks`, y su estado lo mueve también el consumidor `support.project-quotation-events`**
+  (spec 2026-12-15). `POST /support/tasks` no acepta `origin` (cualquiera podría apuntar una tarea a una cotización ajena) y nada lo
+  cambia después; el alta con origen y `clientRequestId` pasa por `SupportOriginTasks`, que comparte con `CreateTaskHandler` el cuerpo
+  del alta (`SupportTaskFiling`: no se copia). La cotización de proyecto mueve la tarea de estimación por eventos del outbox
+  (`SupportOriginTaskApplier`, con la tabla de `SupportOriginTaskTransitions`: empezar sólo mueve `New`, pasar a precio resuelve `New`,
+  `Open` y `WaitingInternal`, devolver sólo reabre `Resolved`, `Closed` nunca cambia) con actor nulo (el sistema). **Un cambio de estado
+  del sistema publica la liberación del responsable como uno manual** (`SupportTicketReleases.OnFinished`, la misma regla de
+  `ChangeTicketStatusHandler`): si se lo salta, la campanita y el escalamiento del responsable quedan abiertos. El consumidor pregunta
+  `ITenantDeletionState` (sin caché) antes de escribir. Lo amarran `SupportProjectQuotationEventsConsumerTests`,
+  `SupportOriginTaskTransitionsTests` (el esperado escrito a mano, no calculado con el mismo `switch`), `SupportOriginTasksTests` y
+  `ProjectQuotationTaskEventsParityTests` (Bootstrapper, nombres en los dos sentidos). Un `origin_kind` nuevo va al final del enum,
+  en el `CHECK` `CK_tickets_origin` y con su prueba de migración.

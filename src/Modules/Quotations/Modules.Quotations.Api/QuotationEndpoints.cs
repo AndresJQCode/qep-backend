@@ -8,6 +8,8 @@ namespace Modules.Quotations.Api;
 
 public static class QuotationEndpoints
 {
+    private const string IfMatchRequired = "A valid If-Match header containing the loaded quotation version is required.";
+
     public static IEndpointRouteBuilder MapQuotationEndpoints(this IEndpointRouteBuilder endpoints)
     {
         var group = endpoints
@@ -139,7 +141,7 @@ public static class QuotationEndpoints
         // navegador. Cuando el backend paso a generar el documento, el parametro quedo declarado
         // pero sin uso, y el frontend dejo de mandarlo -- con lo que cada envio moria con
         // `BadHttpRequestException: Implicit body inferred for parameter "request" but no body
-        // was provided`, que sale como 500 y no explica nada. Un cuerpo que igual llegue se
+        // was provided`, que salía como 500 y no explicaba nada. Un cuerpo que igual llegue se
         // ignora, asi que un frontend viejo sigue funcionando.
         group.MapPost("/{quotationId:guid}/send", SendQuotationAsync)
             .RequireAuthorization(QuotationsPermissions.QuotationManage)
@@ -189,7 +191,34 @@ public static class QuotationEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // Tarjeta 604: elimina un borrador que nunca salió (borrado lógico). If-Match de Quotation.Version como el PUT: sin él 428,
+        // versión vieja 412. 409 `quotations.quotation.not_deletable` si no es Draft, tiene SentAt, pedido o plan de proyecto.
+        group.MapDelete("/{quotationId:guid}", DeleteQuotationAsync)
+            .RequireAuthorization(QuotationsPermissions.QuotationManage)
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
         return endpoints;
+    }
+
+    private static async Task<IResult> DeleteQuotationAsync(
+        Guid tenantId,
+        Guid quotationId,
+        HttpContext httpContext,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken)
+    {
+        var expectedVersion = QuotationsPreconditions.RequireVersion(httpContext, IfMatchRequired);
+
+        await dispatcher.SendAsync(
+            new DeleteQuotationCommand(tenantId, quotationId, expectedVersion),
+            cancellationToken);
+
+        return Results.NoContent();
     }
 
     private static async Task<IResult> ListQuotationsAsync(
@@ -339,12 +368,7 @@ public static class QuotationEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        if (!TryParseVersion(httpContext.Request.Headers.IfMatch, out var expectedVersion))
-        {
-            throw new PreconditionRequiredException(
-                "precondition.if_match_required",
-                "A valid If-Match header containing the loaded quotation version is required.");
-        }
+        var expectedVersion = QuotationsPreconditions.RequireVersion(httpContext, IfMatchRequired);
 
         var quotation = await dispatcher.SendAsync(
             new SaveQuotationCommand(
@@ -408,26 +432,6 @@ public static class QuotationEndpoints
         (request.Items ?? [])
             .Select(item => new QuotationItemAddition(item.VariantId, item.Quantity))
             .ToArray();
-
-    // Copia de RoleEndpoints.TryParseVersion (src/Api), igual que OrderEndpoints.cs:435: este
-    // proyecto no puede referenciar Api. Acepta "3", 3 y W/"3".
-    private static bool TryParseVersion(string? etag, out long version)
-    {
-        version = 0;
-        if (string.IsNullOrWhiteSpace(etag))
-        {
-            return false;
-        }
-
-        var normalized = etag.Trim();
-        if (normalized.StartsWith("W/", StringComparison.OrdinalIgnoreCase))
-        {
-            normalized = normalized[2..].Trim();
-        }
-
-        normalized = normalized.Trim('"');
-        return long.TryParse(normalized, out version) && version > 0;
-    }
 
     // US-2 (revisada): cambiar el cliente arrastra las partes y los totales, asi que va por su
     // propia ruta y no como un campo mas del guardado del encabezado. Ver ChangeQuotationClientHandler.

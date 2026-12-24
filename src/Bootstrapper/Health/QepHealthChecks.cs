@@ -49,5 +49,6 @@ public static class QepHealthChecks
                 {
                     Predicate = registration => registration.Tags.Contains(ReadyTag),
                 })
-            .AllowAnonymous();
+            .AllowAnonymous()
+            .ShortCircuit();
 }

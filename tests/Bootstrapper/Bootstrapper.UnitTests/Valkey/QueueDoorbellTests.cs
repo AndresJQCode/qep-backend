@@ -46,7 +46,8 @@ public sealed class QueueDoorbellTests(ValkeyPlainServer server) : IClassFixture
         var rang = await listener.WaitAsync(TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(300), Ct);
 
         Assert.False(rang);
-        Assert.InRange(stopwatch.Elapsed, TimeSpan.FromMilliseconds(290), TimeSpan.FromSeconds(1));
+        // El reloj de Windows avanza de a ~15,6 ms: una espera puede volver un paso antes.
+        Assert.InRange(stopwatch.Elapsed, TimeSpan.FromMilliseconds(270), TimeSpan.FromSeconds(1));
     }
 
     // Review Focus 4: el worker está drenando (no espera) cuando llega el aviso. El siguiente WaitAsync vuelve al instante.
@@ -134,7 +135,8 @@ public sealed class QueueDoorbellTests(ValkeyPlainServer server) : IClassFixture
         var rang = await listener.WaitAsync(TimeSpan.FromMilliseconds(300), TimeSpan.FromSeconds(30), Ct);
 
         Assert.False(rang);
-        Assert.InRange(stopwatch.Elapsed, TimeSpan.FromMilliseconds(290), TimeSpan.FromSeconds(2));
+        // El reloj de Windows avanza de a ~15,6 ms: una espera puede volver un paso antes.
+        Assert.InRange(stopwatch.Elapsed, TimeSpan.FromMilliseconds(270), TimeSpan.FromSeconds(2));
     }
 
     // Review Focus 5: con el área apagada el bot sigue reclamando cada 1 s, no cada 15.
@@ -150,7 +152,8 @@ public sealed class QueueDoorbellTests(ValkeyPlainServer server) : IClassFixture
         var rang = await listener.WaitAsync(TimeSpan.FromSeconds(1), DoorbellQueues.SafetyNet(DoorbellQueues.Automation), Ct);
 
         Assert.False(rang);
-        Assert.InRange(stopwatch.Elapsed, TimeSpan.FromMilliseconds(990), TimeSpan.FromSeconds(3));
+        // El reloj de Windows avanza de a ~15,6 ms: una espera puede volver un paso antes.
+        Assert.InRange(stopwatch.Elapsed, TimeSpan.FromMilliseconds(970), TimeSpan.FromSeconds(3));
     }
 
     [Fact]

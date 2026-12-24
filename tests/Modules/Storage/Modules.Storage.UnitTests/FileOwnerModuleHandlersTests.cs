@@ -203,7 +203,7 @@ public sealed class FileOwnerModuleHandlersTests
     {
         Assert.Equal(
             [FileOwnerType.SupportTicket, FileOwnerType.MessageTemplate, FileOwnerType.ChatbotMedia, FileOwnerType.HrDocument,
-                FileOwnerType.LeaveAttachment],
+                FileOwnerType.LeaveAttachment, FileOwnerType.ProjectQuotation, FileOwnerType.ClientPurchaseOrder],
             SystemOwnedFiles.OwnerTypes.Order());
         Assert.True(SystemOwnedFiles.Includes(FileOwnerType.SupportTicket));
         Assert.False(SystemOwnedFiles.Includes(FileOwnerType.User));

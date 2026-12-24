@@ -50,14 +50,14 @@ public sealed class GenerateBankFileHandler(
         {
             throw new PayrollDomainException(
                 PayrollErrorCodes.BankFileCompanyDataInvalid,
-                "Revisa el número de identificación y el nombre de la compañía antes de descargar el archivo.");
+                "Revisa el número de identificación y el nombre de la empresa antes de descargar el archivo.");
         }
 
         var requested = command.Request.AccountNumber?.Trim();
         var account = context.Accounts.FirstOrDefault(candidate => candidate.AccountNumber == requested);
         if (account?.FileDigits is not { } accountDigits)
         {
-            const string message = "Elige una cuenta pagadora de Bancolombia de la compañía, de máximo 11 dígitos.";
+            const string message = "Elige una cuenta pagadora de Bancolombia de la empresa, de máximo 11 dígitos.";
             throw new PayrollDomainException(
                 PayrollErrorCodes.BankFileAccountInvalid,
                 message,

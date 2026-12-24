@@ -1,6 +1,7 @@
 using Modules.Storage.Application;
 using Modules.Storage.Domain;
 using Modules.Storage.Infrastructure.UnreferencedFiles;
+using Modules.Tenancy.Application;
 
 namespace Modules.Storage.UnitTests;
 
@@ -95,7 +96,8 @@ internal sealed class FakeUnreferencedFiles : IUnreferencedFileCandidates
 /// <summary>El módulo que usa los archivos, de mentira: responde por tenant con los ids que se le marcaron y anota cada pregunta. Sirve de
 /// <see cref="ITemplateImageReferences"/> (Messaging), de <see cref="IChatbotMediaReferences"/> (Automations y la bandeja) y de
 /// <see cref="ILeaveAttachmentReferences"/> (Nómina).</summary>
-internal sealed class FakeFileReferences : ITemplateImageReferences, IChatbotMediaReferences, ILeaveAttachmentReferences
+internal sealed class FakeFileReferences
+    : ITemplateImageReferences, IChatbotMediaReferences, ILeaveAttachmentReferences, IClientPurchaseOrderFileReferences
 {
     private readonly Dictionary<Guid, HashSet<Guid>> _byTenant = [];
     private readonly List<(Guid TenantId, Guid FileId)> _late = [];
@@ -136,6 +138,19 @@ internal sealed class FakeFileReferences : ITemplateImageReferences, IChatbotMed
 
         return Task.FromResult(result);
     }
+}
+
+/// <summary>Las empresas con la eliminación pedida, de mentira (Tenancy).</summary>
+internal sealed class FakeDeletionState : ITenantDeletionState
+{
+    public HashSet<Guid> Requested { get; } = [];
+
+    public Guid? FailingTenant { get; set; }
+
+    public Task<bool> IsDeletionRequestedAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        tenantId == FailingTenant
+            ? throw new InvalidOperationException("Simulated deletion state failure.")
+            : Task.FromResult(Requested.Contains(tenantId));
 }
 
 internal sealed class FailingPublicObjectStorage : IPublicObjectStorage

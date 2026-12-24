@@ -487,9 +487,13 @@ internal sealed class StubQuotationRepository(Quotation quotation) : IQuotationR
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
         Task.FromResult<Quotation?>(quotation);
 
-    public Task<QuotationKind?> FindKindAsync(
+    public Task<Quotation?> FindByEstimationTaskAsync(
+        Guid tenantId, Guid taskId, CancellationToken cancellationToken) =>
+        Task.FromResult(quotation.ProjectEstimationTaskId == taskId ? quotation : null);
+
+    public Task<QuotationHeader?> FindHeaderAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
-        Task.FromResult<QuotationKind?>(quotation.Kind);
+        Task.FromResult<QuotationHeader?>(new QuotationHeader(quotation.Kind, quotation.HasProjectPlan));
 
     public Task<IReadOnlySet<Guid>> FindIdsWithItemsAsync(
         Guid tenantId,
@@ -536,6 +540,23 @@ internal sealed class StubQuotationRepository(Quotation quotation) : IQuotationR
         int pageSize,
         CancellationToken cancellationToken) =>
         Task.FromResult<(IReadOnlyList<Quotation>, int)>(([quotation], 1));
+
+    public Task<(IReadOnlyList<Quotation> Items, int Total)> SearchProjectPlansAsync(
+        Guid tenantId,
+        string? search,
+        ProjectQuotationStage? stage,
+        QuotationStatus? status,
+        MemberId? leadId,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken) =>
+        Task.FromResult<(IReadOnlyList<Quotation>, int)>(([], 0));
+
+    public Task<IReadOnlyDictionary<Guid, int>> CountProjectPlansByRoleAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, int>>(new Dictionary<Guid, int>());
+
+    public Task<IReadOnlyList<Quotation>> ListApprovedProjectPlansAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<Quotation>>([]);
 
     public Task<IReadOnlyList<Quotation>> ListForExportAsync(
         Guid tenantId,
@@ -639,6 +660,19 @@ internal sealed class RecordingQuotationAuditPublisher : IQuotationAuditPublishe
     public void PublishByIntegration(
         Guid tenantId, string action, string resourceId, string outcome, DateTimeOffset occurredAt) =>
         Actions.Add(action);
+
+    public void PublishBySystem(
+        Guid tenantId, string action, string resourceId, string outcome, DateTimeOffset occurredAt) =>
+        Actions.Add(action);
+}
+
+/// <summary>El camino atómico de auditoría de Quotations (tarjeta 604): anota cada entrada que el handler pidió escribir.</summary>
+internal sealed class RecordingQuotationAuditRecorder : IQuotationAuditRecorder
+{
+    public List<(Guid TenantId, Guid ActorId, string Action, string ResourceId, DateTimeOffset OccurredAt)> Entries { get; } = [];
+
+    public void Record(Guid tenantId, Guid actorId, string action, string resourceId, DateTimeOffset occurredAt) =>
+        Entries.Add((tenantId, actorId, action, resourceId, occurredAt));
 }
 
 internal sealed class NoOpQuotationAuditPublisher : IQuotationAuditPublisher
@@ -659,6 +693,18 @@ internal sealed class NoOpQuotationAuditPublisher : IQuotationAuditPublisher
         Guid tenantId, string action, string resourceId, string outcome, DateTimeOffset occurredAt)
     {
     }
+
+    public void PublishBySystem(
+        Guid tenantId, string action, string resourceId, string outcome, DateTimeOffset occurredAt)
+    {
+    }
+}
+
+/// <summary>Lo que otros módulos tienen de un pedido (tarjeta 606): guía o bodega, sí o no.</summary>
+internal sealed class FixedOrderDeletionBlockers(bool any) : IOrderDeletionBlockers
+{
+    public Task<bool> AnyAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
+        Task.FromResult(any);
 }
 
 /// <summary>Un sujeto sin membresía activa en el tenant: <see cref="QuotationAdvisorResolver"/> responde 403.</summary>
@@ -773,9 +819,14 @@ internal sealed class StubQuotationListRepository(params Quotation[] quotations)
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
         Task.FromResult<Quotation?>(quotations.FirstOrDefault());
 
-    public Task<QuotationKind?> FindKindAsync(
+    public Task<Quotation?> FindByEstimationTaskAsync(
+        Guid tenantId, Guid taskId, CancellationToken cancellationToken) =>
+        Task.FromResult(quotations.FirstOrDefault(value => value.ProjectEstimationTaskId == taskId));
+
+    public Task<QuotationHeader?> FindHeaderAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
-        Task.FromResult<QuotationKind?>(quotations.FirstOrDefault()?.Kind);
+        Task.FromResult(
+            quotations.FirstOrDefault() is { } first ? new QuotationHeader(first.Kind, first.HasProjectPlan) : null);
 
     public Task<(IReadOnlyList<Quotation> Items, int Total)> SearchAsync(
         Guid tenantId,
@@ -791,6 +842,23 @@ internal sealed class StubQuotationListRepository(params Quotation[] quotations)
         int pageSize,
         CancellationToken cancellationToken) =>
         Task.FromResult<(IReadOnlyList<Quotation>, int)>((quotations, quotations.Length));
+
+    public Task<(IReadOnlyList<Quotation> Items, int Total)> SearchProjectPlansAsync(
+        Guid tenantId,
+        string? search,
+        ProjectQuotationStage? stage,
+        QuotationStatus? status,
+        MemberId? leadId,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken) =>
+        Task.FromResult<(IReadOnlyList<Quotation>, int)>(([], 0));
+
+    public Task<IReadOnlyDictionary<Guid, int>> CountProjectPlansByRoleAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, int>>(new Dictionary<Guid, int>());
+
+    public Task<IReadOnlyList<Quotation>> ListApprovedProjectPlansAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<Quotation>>([]);
 
     /// <summary>Cuantas veces se leyo para exportar. Una exportacion rechazada (sin permiso, rango
     /// invalido) no debe llegar a leer nada, y el conteo es la asercion.</summary>
@@ -1757,6 +1825,10 @@ internal sealed class FixedTenantModules(TenantModuleSet? set) : ITenantModules
 {
     public static FixedTenantModules Simulated => new(null);
 
+    /// <summary>Un tenant con Proyectos prendido y el módulo de tareas (<c>support</c>) apagado.</summary>
+    public static FixedTenantModules WithoutSupport => new(
+        TenantModuleSet.FromStored(TenantModuleKeys.All.Except([TenantModuleKeys.Support])));
+
     public static FixedTenantModules WithoutOrders => new(
         TenantModuleSet.FromStored(TenantModuleKeys.All.Except([TenantModuleKeys.Orders])));
 
@@ -1871,11 +1943,45 @@ internal sealed class RecordingQuotationLifecycleEventPublisher : IQuotationLife
     public void PublishOrderUnarchived(Order order, DateTimeOffset occurredAt) =>
         StockEvents.Add(StockEventRecord.Of("unarchived", order, null));
 
+    /// <summary>Los «Pasar a precio» publicados: la cotización y quién la pasó.</summary>
+    public List<(Guid QuotationId, Guid SubmittedBy)> ProjectScopeSubmissions { get; } = [];
+
+    public void PublishProjectScopeSubmitted(Quotation quotation, MemberId submittedBy, DateTimeOffset occurredAt) =>
+        ProjectScopeSubmissions.Add((quotation.Id.Value, submittedBy.Value));
+
+    /// <summary>Los eventos de la tarea de estimación publicados (<c>estimation-started</c> y <c>returned-to-estimation</c>), con la
+    /// cotización y la tarea que decía en ese momento.</summary>
+    public List<(string Event, Guid QuotationId, Guid? EstimationTaskId)> ProjectEstimationTaskEvents { get; } = [];
+
+    public void PublishProjectEstimationStarted(Quotation quotation, DateTimeOffset occurredAt) =>
+        ProjectEstimationTaskEvents.Add(("estimation-started", quotation.Id.Value, quotation.ProjectEstimationTaskId));
+
+    public void PublishProjectReturnedToEstimation(Quotation quotation, DateTimeOffset occurredAt) =>
+        ProjectEstimationTaskEvents.Add(("returned-to-estimation", quotation.Id.Value, quotation.ProjectEstimationTaskId));
+
+    /// <summary>Las aprobaciones a mano publicadas: la cotización y el total del documento aprobado.</summary>
+    public List<(Guid QuotationId, decimal Total, string Currency)> ProjectApprovals { get; } = [];
+
+    public void PublishProjectApproved(Quotation quotation, DateTimeOffset occurredAt) =>
+        ProjectApprovals.Add((quotation.Id.Value, quotation.Total, quotation.Currency));
+
+    /// <summary>Las cotizaciones eliminadas que se publicaron (<c>quotations.quotation.deleted.v1</c>), por id.</summary>
+    public List<Guid> Deleted { get; } = [];
+
+    public void PublishDeleted(Quotation quotation, DateTimeOffset occurredAt) =>
+        Deleted.Add(quotation.Id.Value);
+
     public void PublishOrderCancelled(Order order, bool fromPlatform, DateTimeOffset occurredAt)
     {
         Published.Add(("cancelled", order.Id.Value, 0m, string.Empty));
         Cancelled.Add((order.Id.Value, fromPlatform));
     }
+
+    /// <summary>Los pedidos eliminados que se publicaron (<c>quotations.order.deleted.v1</c>), por id.</summary>
+    public List<Guid> DeletedOrders { get; } = [];
+
+    public void PublishOrderDeleted(Order order, DateTimeOffset occurredAt) =>
+        DeletedOrders.Add(order.Id.Value);
 
     public void PublishShippingPartyChanged(Order order, DateTimeOffset occurredAt) =>
         Published.Add(("order.shipping_party_changed", order.Id.Value, order.Total, order.Currency));
@@ -2174,5 +2280,183 @@ internal sealed class RecordingOrderVariantCostLookup(IReadOnlyDictionary<Guid, 
             .Where(pair => variantIds.Contains(pair.Key))
             .ToDictionary(pair => pair.Key, pair => pair.Value);
         return Task.FromResult(found);
+    }
+}
+
+/// <summary>Los miembros elegibles de Proyectos (spec 2026-12-19): devuelve sólo los pedidos que están sembrados, como el adaptador
+/// real, que deja fuera a la suspendida, a la de otro tenant, a la que no existe y a la que no puede trabajar en proyectos.</summary>
+internal sealed class StubQuotationProjectMembers(params Guid[] eligible) : IQuotationProjectMembers
+{
+    public Task<IReadOnlySet<Guid>> FindEligibleAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlySet<Guid>>(memberIds.Where(eligible.Contains).ToHashSet());
+}
+
+/// <summary>Un rol de la configuración con su tarifa en pesos y, si se da, en dólares: la cifra de cada moneda es distinta a propósito.</summary>
+internal static class RoleFacts
+{
+    public static ProjectRoleFacts Of(Guid id, string name, decimal pesos, bool archived, int position, decimal? dollars = null) =>
+        new(
+            id,
+            name,
+            dollars is { } usd
+                ? new Dictionary<string, decimal> { ["COP"] = pesos, ["USD"] = usd }
+                : new Dictionary<string, decimal> { ["COP"] = pesos },
+            archived,
+            position);
+}
+
+/// <summary>Los roles y tarifas de la configuración de Proyectos, en el orden dado (su posición).</summary>
+internal sealed class StubProjectRoleDirectory(params ProjectRoleFacts[] roles) : IProjectRoleDirectory
+{
+    public Task<IReadOnlyList<ProjectRoleFacts>> ListAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ProjectRoleFacts>>(roles);
+}
+
+/// <summary>El proyecto que nació de cada cotización (tarjeta 575, D-3), por cotización; vacío = ninguna tiene proyecto.</summary>
+internal sealed class StubQuotationProjectLookup(params (Guid QuotationId, Guid ProjectId)[] projects) : IQuotationProjectLookup
+{
+    public Task<Guid?> FindProjectIdAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken) =>
+        Task.FromResult(projects.Where(entry => entry.QuotationId == quotationId).Select(entry => (Guid?)entry.ProjectId).FirstOrDefault());
+}
+
+/// <summary>Los tipos de servicio de la configuración de Proyectos (spec 2026-12-15 de precio), archivados incluidos.</summary>
+internal sealed class StubProjectServiceTypeDirectory(params ProjectServiceTypeFacts[] types) : IProjectServiceTypeDirectory
+{
+    public Task<IReadOnlyList<ProjectServiceTypeFacts>> ListAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ProjectServiceTypeFacts>>(types);
+}
+
+/// <summary>Los comentarios en memoria (spec 2026-12-15 §2): guarda lo que el caso de uso agrega, sin base. <see cref="FileIds"/> son
+/// los archivos que algún comentario ya nombra.</summary>
+internal sealed class InMemoryProjectQuotationCommentRepository : IProjectQuotationCommentRepository
+{
+    public List<ProjectQuotationComment> Added { get; } = [];
+
+    public Task<IReadOnlyList<ProjectQuotationComment>> ListAsync(
+        Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ProjectQuotationComment>>(
+            [.. Added.Where(comment => comment.TenantId == tenantId && comment.QuotationId == quotationId)
+                .OrderByDescending(comment => comment.CreatedAt)]);
+
+    public Task<bool> HasFileAsync(Guid tenantId, QuotationId quotationId, Guid fileId, CancellationToken cancellationToken) =>
+        Task.FromResult(Added.Any(comment =>
+            comment.TenantId == tenantId && comment.QuotationId == quotationId && comment.Files.Any(file => file.FileId == fileId)));
+
+    public void Add(ProjectQuotationComment comment) => Added.Add(comment);
+}
+
+/// <summary>Storage visto desde los comentarios (spec 2026-12-15 §2): los archivos disponibles, cada uno de una cotización. Como el
+/// adaptador real, un archivo de otra cotización responde igual que uno que no existe. Guarda con qué cotización se le preguntó.</summary>
+internal sealed class StubProjectCommentAttachmentStorage : IProjectCommentAttachmentStorage
+{
+    private readonly Dictionary<Guid, (Guid QuotationId, ProjectCommentFileInfo Info)> _available = [];
+
+    public List<Guid> OpenedFor { get; } = [];
+
+    public ProjectCommentAttachmentCompletion Completion { get; set; } = ProjectCommentAttachmentCompletion.Available;
+
+    /// <summary>Un archivo disponible de esa cotización.</summary>
+    public Guid Seed(Guid quotationId, string name = "acta.pdf", string mimeType = "application/pdf", long sizeBytes = 2048)
+    {
+        var fileId = Guid.CreateVersion7();
+        _available[fileId] = (quotationId, new ProjectCommentFileInfo(fileId, name, mimeType, sizeBytes));
+        return fileId;
+    }
+
+    public Task<ProjectCommentUpload> OpenAsync(
+        Guid tenantId, Guid quotationId, string name, string mimeType, long sizeBytes, CancellationToken cancellationToken)
+    {
+        OpenedFor.Add(quotationId);
+        var fileId = Guid.CreateVersion7();
+        return Task.FromResult(new ProjectCommentUpload(
+            fileId,
+            new Uri($"https://r2.test/{fileId}"),
+            new Dictionary<string, string> { ["Content-Type"] = mimeType }));
+    }
+
+    public Task<ProjectCommentAttachmentCompletion> CompleteAsync(
+        Guid tenantId, Guid quotationId, Guid fileId, CancellationToken cancellationToken) =>
+        Task.FromResult(_available.TryGetValue(fileId, out var seeded) && seeded.QuotationId == quotationId
+            ? Completion
+            : ProjectCommentAttachmentCompletion.NotFound);
+
+    public Task<ProjectCommentFileInfo?> FindAvailableAsync(
+        Guid tenantId, Guid quotationId, Guid fileId, CancellationToken cancellationToken) =>
+        Task.FromResult(_available.TryGetValue(fileId, out var seeded) && seeded.QuotationId == quotationId ? seeded.Info : null);
+
+    public Task<Uri?> CreateDownloadUrlAsync(Guid tenantId, Guid quotationId, Guid fileId, CancellationToken cancellationToken) =>
+        Task.FromResult(_available.TryGetValue(fileId, out var seeded) && seeded.QuotationId == quotationId
+            ? new Uri($"https://r2.test/{fileId}")
+            : null);
+}
+
+/// <summary>El puerto hacia las tareas de Soporte (spec 2026-12-15 §2) con los responsables que ofrece y la respuesta que se le pida.
+/// Anota cada alta y cada vez que se le pregunta algo, para afirmar que el handler no lo consulta cuando <c>support</c> está apagado.</summary>
+internal sealed class StubProjectQuotationTasks(params ProjectTaskAssignee[] assignees) : IProjectQuotationTasks
+{
+    public ProjectTaskCreationOutcome Outcome { get; set; } = ProjectTaskCreationOutcome.Created;
+
+    /// <summary>El id con el que contesta el alta; fijo para poder compararlo con el de la tarea de estimación.</summary>
+    public Guid TaskId { get; set; } = Guid.CreateVersion7();
+
+    public List<ProjectTaskDraft> Created { get; } = [];
+
+    public List<ProjectTaskView> Listed { get; } = [];
+
+    /// <summary>El responsable real de la tarea que contesta el alta; <c>null</c>: el del borrador.</summary>
+    public Guid? TaskAssignee { get; set; }
+
+    /// <summary>El estado de la tarea que contesta el alta.</summary>
+    public ProjectTaskState TaskState { get; set; } = ProjectTaskState.Pending;
+
+    /// <summary>Si la tarea que contesta el alta se pidió de estimación; <c>null</c>: lo que dijo el borrador.</summary>
+    public bool? RequestedAsEstimation { get; set; }
+
+    /// <summary>La tarea que ya radicó la clave que se consulta con <see cref="FindByClientRequestAsync"/>; <c>null</c>: la clave es nueva.</summary>
+    public ProjectTaskView? ByKey { get; set; }
+
+    public int Calls { get; private set; }
+
+    public Task<IReadOnlyList<ProjectTaskAssignee>> ListAssigneesAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        Calls++;
+        return Task.FromResult<IReadOnlyList<ProjectTaskAssignee>>(assignees);
+    }
+
+    public Task<ProjectTaskCreation> CreateAsync(ProjectTaskDraft draft, CancellationToken cancellationToken)
+    {
+        Calls++;
+        Created.Add(draft);
+        var view = new ProjectTaskView(
+            TaskId, "TAR-0001", draft.Title, TaskAssignee ?? draft.AssigneeMemberId, "Tomás Rueda", draft.DueOn, TaskState,
+            TaskState == ProjectTaskState.Done ? DateTimeOffset.UtcNow : null, RequestedAsEstimation ?? draft.IsEstimation);
+        return Task.FromResult(
+            new ProjectTaskCreation(Outcome, Outcome == ProjectTaskCreationOutcome.KeyTaken ? null : view));
+    }
+
+    public Task<IReadOnlyList<ProjectTaskView>> ListAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken)
+    {
+        Calls++;
+        return Task.FromResult<IReadOnlyList<ProjectTaskView>>(Listed);
+    }
+
+    public Task<Guid?> FindAssigneeAsync(Guid tenantId, Guid taskId, CancellationToken cancellationToken)
+    {
+        Calls++;
+        return Task.FromResult<Guid?>(null);
+    }
+
+    public Task<ProjectTaskView?> FindByClientRequestAsync(
+        Guid tenantId, Guid quotationId, Guid clientRequestId, CancellationToken cancellationToken)
+    {
+        Calls++;
+        return Task.FromResult(ByKey);
+    }
+
+    public Task<bool> CanReadProjectsAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken)
+    {
+        Calls++;
+        return Task.FromResult(assignees.Any(assignee => assignee.MemberId == memberId));
     }
 }

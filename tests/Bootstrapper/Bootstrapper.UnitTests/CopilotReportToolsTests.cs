@@ -132,6 +132,56 @@ public sealed class CopilotReportToolsTests
         Assert.Equal((result.Refs[0].Id, "P-0"), (first.GetProperty("id").GetString(), first.GetProperty("label").GetString()));
     }
 
+    // D-11 (tarjeta 666): un cobro de proyecto no es un pedido, así que no lleva cita `order` que llevaría a un pedido que no existe.
+    [Fact]
+    public async Task AProjectChargeIsNotCitedAsAnOrder()
+    {
+        var dispatcher = new CannedDispatcher { OrdersTotal = 2, SourceOf = index => index == 0 ? "Project" : "Quotation" };
+
+        var result = await Tool("list_orders_report").ExecuteAsync(Call(EmptyArguments(Tool("list_orders_report")), dispatcher), Ct);
+
+        using var json = JsonDocument.Parse(result.ResultJson);
+        var items = json.RootElement.GetProperty("items");
+        Assert.Equal("Project", items[0].GetProperty("source").GetString());
+        Assert.Equal(JsonValueKind.Null, items[0].GetProperty("ref").ValueKind);
+        Assert.Equal("P-1", items[1].GetProperty("ref").GetProperty("label").GetString());
+        var cited = Assert.Single(result.Refs);
+        Assert.Equal((CopilotCitationKinds.Order, "P-1"), (cited.Kind, cited.Label));
+    }
+
+    // Tarjeta 714: el informe gana projectId para la pantalla; el modelo sigue leyendo los mismos campos.
+    [Fact]
+    public async Task TheOrdersListKeepsItsFieldsForAProjectCharge()
+    {
+        var dispatcher = new CannedDispatcher { OrdersTotal = 1, SourceOf = _ => "Project" };
+
+        var result = await Tool("list_orders_report").ExecuteAsync(Call(EmptyArguments(Tool("list_orders_report")), dispatcher), Ct);
+
+        using var json = JsonDocument.Parse(result.ResultJson);
+        string[] fields =
+            ["ref", "orderNumber", "source", "quotationNumber", "convertedAt", "advisor", "client", "status", "paymentStatus", "currency", "total"];
+        Assert.Equal(
+            fields.Order(StringComparer.Ordinal),
+            json.RootElement.GetProperty("items")[0].EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void TheSalesToolsOfferTheProjectSource()
+    {
+        foreach (var name in new[] { "get_orders_summary", "list_orders_report" })
+        {
+            Assert.Contains("Project", SourceDescription(name), StringComparison.Ordinal);
+        }
+
+        Assert.DoesNotContain("Project", SourceDescription("get_margin_summary"), StringComparison.Ordinal);
+    }
+
+    private static string SourceDescription(string name)
+    {
+        using var schema = JsonDocument.Parse(Tool(name).Contract.Definition.InputSchemaJson);
+        return schema.RootElement.GetProperty("properties").GetProperty("source").GetProperty("description").GetString()!;
+    }
+
     [Fact]
     public async Task TheLastPageIsNotTruncated()
     {
@@ -186,6 +236,9 @@ public sealed class CopilotReportToolsTests
 
         public int OrdersTotal { get; init; }
 
+        /// <summary>El origen de la fila de cada índice: por defecto, todas son cotizaciones.</summary>
+        public Func<int, string> SourceOf { get; init; } = _ => "Quotation";
+
         public Task<TResponse> SendAsync<TResponse>(ICommand<TResponse> command, CancellationToken cancellationToken = default) =>
             throw new InvalidOperationException("A copilot tool never sends a command.");
 
@@ -199,8 +252,9 @@ public sealed class CopilotReportToolsTests
                     [
                         .. Enumerable.Range(0, Math.Max(0, Math.Min(list.PageSize, OrdersTotal - ((list.Page - 1) * list.PageSize))))
                             .Select(index => new OrdersReportItemDto(
-                                Guid.NewGuid(), $"P-{index}", "Quotation", null, null, DateTimeOffset.UnixEpoch, Guid.NewGuid(), null, Guid.NewGuid(),
-                                "Acme", null, "Converted", "PaymentPending", "COP", 1, 0, 0, 0, 1)),
+                                Guid.NewGuid(), $"P-{index}", SourceOf(index), null, null, DateTimeOffset.UnixEpoch, Guid.NewGuid(), null, Guid.NewGuid(),
+                                "Acme", null, "Converted", "PaymentPending", "COP", 1, 0, 0, 0, 1,
+                                SourceOf(index) == "Project" ? Guid.NewGuid() : null)),
                     ],
                     OrdersTotal, list.Page, list.PageSize),
                 GetQuotationsReportSummaryQuery => new QuotationsReportSummaryDto(

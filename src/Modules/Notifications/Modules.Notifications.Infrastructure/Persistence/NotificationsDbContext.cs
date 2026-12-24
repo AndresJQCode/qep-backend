@@ -136,6 +136,7 @@ public sealed class NotificationsDbContext(DbContextOptions<NotificationsDbConte
         entry.Property(value => value.CreatedAt).HasColumnName("created_at");
         entry.Property(value => value.ReadAt).HasColumnName("read_at");
         entry.Property(value => value.ResolvedAt).HasColumnName("resolved_at");
+        entry.Property(value => value.DismissedAt).HasColumnName("dismissed_at");
         entry.HasIndex(value => new { value.TenantId, value.MemberId, value.DedupeKey })
             .IsUnique()
             .HasDatabaseName("IX_in_app_notifications_member_dedupe");

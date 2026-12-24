@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using BuildingBlocks.Application;
 using BuildingBlocks.Application.Realtime;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -7,7 +8,9 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Notifications.Application;
 using Modules.Notifications.Infrastructure.TaskNotices;
+using Modules.Tenancy.Domain;
 using Npgsql;
+using Qep.Testing;
 using Testcontainers.PostgreSql;
 using static Modules.Notifications.IntegrationTests.InAppTestSupport;
 using static Modules.Notifications.IntegrationTests.NotificationsDeliveryHarness;
@@ -251,6 +254,92 @@ public sealed class TaskNoticeEscalationTests
         await rig.RunAsync(T0);
 
         await AssertSkippedAsync(rig, row, "task_closed");
+    }
+
+    // Spec 2026-12-09 §2.6: nothing goes out for a tenant being deleted and its row is not closed either. One more run than MaxAttempts,
+    // each past the previous lease, so the waiting does not end in Failed.
+    [Fact]
+    public async Task ATenantBeingDeletedGetsNoEscalationAndItsRowStaysPending()
+    {
+        await using var rig = await Rig.StartAsync();
+        var row = await rig.SeedAsync();
+        await rig.RequestDeletionAsync();
+
+        for (var run = 0; run <= TaskNoticeEscalationProcessor.MaxAttempts; run++)
+        {
+            await rig.RunAsync(T0.AddMinutes(run * 3));
+        }
+
+        Assert.Empty(rig.WhatsApp.Sends);
+        Assert.Empty(rig.Email.Sent);
+        var state = await rig.ReadAsync(row.EscalationId);
+        Assert.Equal(("Pending", null), (state.Status, state.SkipReason));
+    }
+
+    // Card 623: the notice finishes a row born with Support on, so switching the module off does not hold it.
+    [Fact]
+    public async Task AnEscalationOfATenantWithSupportOffIsStillSent()
+    {
+        await using var rig = await Rig.StartAsync();
+        var row = await rig.SeedAsync();
+        await rig.DisableModuleAsync(TenantModuleKeys.Support);
+
+        await rig.RunAsync(T0);
+
+        Assert.Equal("Whatsapp", (await rig.ReadAsync(row.EscalationId)).Status);
+        Assert.Single(rig.WhatsApp.Sends);
+    }
+
+    // Card 621 (CA-4): the rows of a tenant being deleted are the oldest due, so without the exclusion in the claim they would fill the
+    // whole batch every time and the other tenants would never get a turn.
+    [Fact]
+    public async Task ManyRowsOfATenantBeingDeletedDoNotHoldBackTheOthers()
+    {
+        await using var rig = await Rig.StartAsync();
+        var stuck = new List<SeededRow>();
+        for (var index = 0; index < TaskNoticeEscalationProcessor.BatchSize; index++)
+        {
+            stuck.Add(await rig.SeedAsync(dueAt: T0.AddMinutes(-30).AddSeconds(index)));
+        }
+
+        var other = await rig.SeedAsync(tenantId: Guid.CreateVersion7());
+        await rig.RequestDeletionAsync();
+
+        await rig.RunAsync(T0);
+
+        Assert.Equal("Whatsapp", (await rig.ReadAsync(other.EscalationId)).Status);
+        Assert.Single(rig.WhatsApp.Sends);
+        Assert.Empty(rig.Email.Sent);
+        foreach (var row in stuck)
+        {
+            Assert.Equal("Pending", (await rig.ReadAsync(row.EscalationId)).Status);
+        }
+    }
+
+    // Card 621: the claim loop repeats after leaving a tenant out, and a lap that starts minutes after the first one must take a fresh lease,
+    // or its rows are born expired (another replica takes them) and the renewal before sending lands in the past.
+    [Fact]
+    public async Task ASecondLapOfAPassTakesALeaseCountedFromTheTimeItStarts()
+    {
+        await using var rig = await Rig.StartAsync();
+        for (var index = 0; index < TaskNoticeEscalationProcessor.BatchSize; index++)
+        {
+            await rig.SeedAsync(dueAt: T0.AddMinutes(-30).AddSeconds(index));
+        }
+
+        var other = await rig.SeedAsync(tenantId: Guid.CreateVersion7());
+        await rig.RequestDeletionAsync();
+        DateTimeOffset? leaseSeen = null;
+        rig.State.DuringRead = async () => leaseSeen = (await rig.ReadAsync(other.EscalationId)).ClaimedUntil;
+        // The first lap «takes» five minutes: the processor reads the clock when the pass starts and again when the second lap starts.
+        rig.Clock.Step = TimeSpan.FromMinutes(5);
+
+        await rig.RunAsync(T0);
+
+        Assert.NotNull(leaseSeen);
+        Assert.True(
+            leaseSeen >= T0.AddMinutes(5) + TaskNoticeEscalationProcessor.Lease,
+            $"The second lap's lease ended at {leaseSeen:O}, before the lap even started plus the lease.");
     }
 
     // ---- the channel ----
@@ -604,6 +693,16 @@ public sealed class TaskNoticeEscalationTests
         }
     }
 
+    /// <summary>A clock that moves forward <see cref="Step"/> on every read (zero by default), so a test can say «this took minutes».</summary>
+    private sealed class StepClock : IClock
+    {
+        private long _reads;
+
+        public TimeSpan Step { get; set; }
+
+        public DateTimeOffset UtcNow => DateTimeOffset.UtcNow + (Step * Interlocked.Increment(ref _reads));
+    }
+
     private sealed class Rig : IAsyncDisposable
     {
         private readonly PostgreSqlContainer _database;
@@ -611,18 +710,21 @@ public sealed class TaskNoticeEscalationTests
         private readonly Guid _tenantId;
         private readonly Guid _ownerMember;
 
-        private Rig(PostgreSqlContainer database, NotificationsApiFactory factory, Guid tenantId, Guid ownerMember, Fakes fakes)
+        private Rig(PostgreSqlContainer database, NotificationsApiFactory factory, Guid tenantId, Guid ownerMember, Fakes fakes, StepClock clock)
         {
             _database = database;
             _factory = factory;
             _tenantId = tenantId;
             _ownerMember = ownerMember;
+            Clock = clock;
             State = fakes.State;
             Recipients = fakes.Recipients;
             Presence = fakes.Presence;
             WhatsApp = fakes.WhatsApp;
             Email = fakes.Email;
         }
+
+        public StepClock Clock { get; }
 
         public FakeState State { get; }
 
@@ -644,11 +746,15 @@ public sealed class TaskNoticeEscalationTests
         {
             var database = await StartDatabaseAsync();
             var fakes = new Fakes(new FakeState(), new FakeRecipients(), new FakePresence(), new FakeWhatsApp(), new RecordingEmailChannel());
+            var clock = new StepClock();
             var factory = new NotificationsApiFactory(
                 database.GetConnectionString(),
                 fakes.Email,
                 configureServices: services =>
                 {
+                    TenantDeletionTestSupport.RemoveTenantDeletionWorker(services);
+                    services.RemoveAll<IClock>();
+                    services.AddSingleton<IClock>(clock);
                     services.RemoveAll<IRealtimeMemberPublisher>();
                     services.AddSingleton<IRealtimeMemberPublisher>(new RecordingMemberPublisher());
                     services.RemoveAll<ITaskNoticeState>();
@@ -669,7 +775,7 @@ public sealed class TaskNoticeEscalationTests
                 });
             var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
             var owner = await MemberIdOfAsync(database.GetConnectionString(), tenantId, ownerUserId);
-            return new Rig(database, factory, tenantId, owner, fakes);
+            return new Rig(database, factory, tenantId, owner, fakes, clock);
         }
 
         public TaskNoticeTicket OpenTicket(SeededRow row) =>
@@ -723,6 +829,11 @@ public sealed class TaskNoticeEscalationTests
             Recipients.Members[member] = Recipient;
             return row;
         }
+
+        public Task RequestDeletionAsync() => TenantDeletionTestSupport.RequestTenantDeletionAsync(_factory.Services, _tenantId);
+
+        public Task DisableModuleAsync(TenantModuleKey key) =>
+            TenantModuleTestSupport.TurnModuleOffAsync(_factory.Services, _tenantId, key);
 
         /// <summary>One tick of the real worker (several passes, the clock of the host), as opposed to <see cref="RunAsync"/>.</summary>
         public Task TickAsync() =>

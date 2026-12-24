@@ -24,6 +24,13 @@ internal static class ReportingAuthorization
         }
     }
 
+    /// <summary>Tarjeta 518: las cotizaciones con plan llevan tarifas y precios que el módulo Proyectos sólo muestra a quien
+    /// gestiona. Sin <see cref="ReportingPermissions.ProjectManage"/> el informe de cotizaciones no las trae, ni en filas ni en
+    /// totales: contarlas sin monto dejaría conteos y montos que no cuadran. Calco de <c>ProjectQuotationAccess.CanSeePricing</c>.
+    /// Corre después de <see cref="EnsureAuthorized"/>.</summary>
+    public static bool CanSeeProjectPlans(IExecutionContext executionContext) =>
+        executionContext.HasPermission(ReportingPermissions.ProjectManage);
+
     /// <summary>
     /// El asesor por el que se filtra de verdad un reporte de pedidos o de cotizaciones
     /// (decisión con el dueño del producto, 2026-09-24): quien no tiene

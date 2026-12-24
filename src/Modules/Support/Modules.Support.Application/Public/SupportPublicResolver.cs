@@ -28,62 +28,35 @@ public sealed record SupportPublicConsultTenant(Guid TenantId, string Slug, stri
 /// sesión: el grupo es anónimo.
 /// </summary>
 public sealed class SupportPublicResolver(
-    ITenantSlugDirectory slugs,
+    PublicTenantResolver publicTenants,
     ITenantDirectory tenants,
-    ITenantModules tenantModules,
     ISupportFormRepository forms)
 {
-    // Los límites de Tenant.ValidateSlug: un slug fuera de ellos no puede existir y no vale una consulta.
-    private const int SlugMinLength = 3;
-
-    private const int SlugMaxLength = 63;
-
     /// <summary>La entrada del formulario: exige la versión vigente publicada.</summary>
     public async Task<SupportPublicTenant> ResolveAsync(string? slug, CancellationToken cancellationToken)
     {
-        var (tenantId, normalized) = await ServedTenantAsync(slug, cancellationToken);
+        var served = await ServedTenantAsync(slug, cancellationToken);
+        var tenantId = new TenantId(served.TenantId);
         var form = await forms.CurrentAsync(tenantId.Value, cancellationToken);
         if (form is not { IsPublished: true })
         {
             throw NotFound();
         }
 
-        var name = await tenants.GetDisplayNameAsync(tenantId, cancellationToken) ?? throw NotFound();
         var regional = await tenants.GetRegionalSettingsAsync(tenantId, cancellationToken) ?? throw NotFound();
-        return new SupportPublicTenant(tenantId.Value, normalized, name, regional.Country, form);
+        return new SupportPublicTenant(served.TenantId, served.Slug, served.Name, regional.Country, form);
     }
 
     /// <summary>La entrada de la consulta: no mira el formulario.</summary>
     public async Task<SupportPublicConsultTenant> ResolveForConsultAsync(string? slug, CancellationToken cancellationToken)
     {
-        var (tenantId, normalized) = await ServedTenantAsync(slug, cancellationToken);
-        var name = await tenants.GetDisplayNameAsync(tenantId, cancellationToken) ?? throw NotFound();
-        return new SupportPublicConsultTenant(tenantId.Value, normalized, name);
+        var served = await ServedTenantAsync(slug, cancellationToken);
+        return new SupportPublicConsultTenant(served.TenantId, served.Slug, served.Name);
     }
 
     // Lo común a las dos entradas: slug válido, tenant activo y módulo prendido.
-    private async Task<(TenantId TenantId, string Slug)> ServedTenantAsync(string? slug, CancellationToken cancellationToken)
-    {
-        var normalized = slug?.Trim().ToLowerInvariant();
-        if (string.IsNullOrEmpty(normalized) || normalized.Length is < SlugMinLength or > SlugMaxLength)
-        {
-            throw NotFound();
-        }
-
-        var tenantId = await slugs.FindIdBySlugAsync(normalized, cancellationToken) ?? throw NotFound();
-        if (await tenants.GetStatusAsync(tenantId, cancellationToken) != TenantStatus.Active)
-        {
-            throw NotFound();
-        }
-
-        var modules = await tenantModules.FindAsync(tenantId.Value, cancellationToken);
-        if (modules is null || !modules.IsEnabled(TenantModuleKeys.Support))
-        {
-            throw NotFound();
-        }
-
-        return (tenantId, normalized);
-    }
+    private async Task<ServedPublicTenant> ServedTenantAsync(string? slug, CancellationToken cancellationToken) =>
+        await publicTenants.FindServedAsync(slug, TenantModuleKeys.Support, cancellationToken) ?? throw NotFound();
 
     // Un solo mensaje para todas las causas: el cuerpo es idéntico salvo el traceId.
     internal static ResourceNotFoundException NotFound() =>

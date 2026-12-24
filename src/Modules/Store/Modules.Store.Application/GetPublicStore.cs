@@ -43,7 +43,8 @@ public sealed class GetPublicStoreHandler(
                 regional.TimeZone, regional.DateFormat, regional.NumberFormat, regional.DefaultCurrency, regional.Country),
             store.PaymentMethods.Enabled().Select(method => method.ToString()).ToList(),
             HomeDeliveryOf(store),
-            StorePickupOf(store));
+            StorePickupOf(store),
+            new StoreCheckoutFieldsDto(store.CheckoutFields.EmailRequired, store.CheckoutFields.DocumentRequired));
     }
 
     private static PublicHomeDeliveryDto? HomeDeliveryOf(Domain.OnlineStore store) =>

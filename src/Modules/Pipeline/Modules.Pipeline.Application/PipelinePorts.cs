@@ -70,6 +70,9 @@ public interface IDealQuotationRepository
     Task<IReadOnlyList<DealQuotation>> ListUnlinkedByCustomerAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken);
 
     void Add(DealQuotation quotation);
+
+    /// <summary>Tarjeta 604: la cotización se eliminó; su foto se va con ella (<c>Unlink</c> la dejaría ofreciéndose para enlazar).</summary>
+    void Remove(DealQuotation quotation);
 }
 
 /// <summary>Spec 2026-10-15 §7: las fotos de los pedidos sin cotización.</summary>
@@ -84,6 +87,17 @@ public interface IDealOrderRepository
     Task<IReadOnlyList<DealOrder>> ListUnlinkedByCustomerAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken);
 
     void Add(DealOrder order);
+
+    /// <summary>Tarjeta 606: el pedido se eliminó; su foto se va con él, o seguiría ofreciéndose para enlazar.</summary>
+    void Remove(DealOrder order);
+}
+
+/// <summary>Tarjeta 719: la puerta por pedido de los eventos que enlazan o sueltan un pedido.</summary>
+public interface IOrderDeletionGate
+{
+    /// <summary>Toma el candado del pedido, que dura hasta que la transacción en curso termine, y dice si el pedido ya se eliminó. Va
+    /// antes de leer cualquier foto, y uno solo por mensaje. Exige una transacción en curso.</summary>
+    Task<bool> EnterAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken);
 }
 
 public interface IPipelineReasonRepository
@@ -152,6 +166,7 @@ public static class PipelineAuditActions
     public const string QuotationLinked = "pipeline.deal.quotation_linked";
     public const string QuotationUnlinked = "pipeline.deal.quotation_unlinked";
     public const string OrderLinked = "pipeline.deal.order_linked";
+    public const string OrderUnlinked = "pipeline.deal.order_unlinked";
     public const string PrimaryQuotationSet = "pipeline.deal.primary_quotation_set";
     public const string TriageCreated = "pipeline.triage.created";
     public const string TriageDismissed = "pipeline.triage.dismissed";

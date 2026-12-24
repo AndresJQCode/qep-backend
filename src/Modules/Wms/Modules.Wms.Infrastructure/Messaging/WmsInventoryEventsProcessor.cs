@@ -10,7 +10,7 @@ using Modules.Wms.Infrastructure.Persistence;
 namespace Modules.Wms.Infrastructure.Messaging;
 
 /// <summary>
-/// Inventario básico (spec §5.2): consume del outbox de plataforma los once eventos de §5.1 y delega cada uno en
+/// Inventario básico (spec §5.2): consume del outbox de plataforma los doce eventos (los once de §5.1 y <c>order.deleted</c>) y delega cada uno en
 /// <see cref="IInventoryEventApplier"/>. Por mensaje abre la transacción de la unidad de trabajo del <see cref="WmsDbContext"/>: el
 /// efecto (reservas, asientos del ledger, fila de estado) y el inbox se confirman juntos, y un mensaje procesado nunca queda sin
 /// marcar ni uno marcado sin su efecto.

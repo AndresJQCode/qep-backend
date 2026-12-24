@@ -18,14 +18,19 @@ public static class OrderBilledParty
 {
     /// <summary>Una fila de facturación cuenta sólo si trae nombre (Desvío 1): una fila sin nombre es
     /// un residuo, no una persona distinta del cliente.</summary>
-    public static BilledPartySource SourceFor(bool billsToFinalConsumer, OrderParty? billing)
+    public static BilledPartySource SourceFor(bool billsToFinalConsumer, OrderParty? billing) =>
+        SourceFor(billsToFinalConsumer, billing?.Name);
+
+    /// <summary>La misma regla con el nombre de la parte de facturación, para una que no es de un pedido (la de una cotización, tarjeta
+    /// 676).</summary>
+    public static BilledPartySource SourceFor(bool billsToFinalConsumer, string? billingName)
     {
         if (billsToFinalConsumer)
         {
             return BilledPartySource.FinalConsumer;
         }
 
-        return billing?.Name is { Length: > 0 }
+        return billingName is { Length: > 0 }
             ? BilledPartySource.BillingParty
             : BilledPartySource.Customer;
     }

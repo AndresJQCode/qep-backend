@@ -35,18 +35,23 @@ public sealed record ParsedInventoryEvent(
     bool AwaitingWholesaleApproval,
     IReadOnlyList<InventoryEventLine> Lines,
     string? Source = null,
-    string? OrderNumber = null)
+    string? OrderNumber = null,
+    bool IsDeletion = false)
 {
     public InventoryEvent ToEvent() => new(Kind, Version, Origin, IsPrepared, FromPlatform, AwaitingWholesaleApproval);
 }
 
 /// <summary>
-/// Los once eventos del contrato de §5.1, leídos por nombre de campo (camelCase). <c>wholesale-cancelled</c> no está: el
-/// <c>cancelled</c> ya libera, y consumir los dos liberaría dos veces.
+/// Los once eventos del contrato de §5.1 y <c>order.deleted</c> (tarjeta 606), leídos por nombre de campo (camelCase).
+/// <c>wholesale-cancelled</c> no está: el <c>cancelled</c> ya libera, y consumir los dos liberaría dos veces. Un pedido eliminado
+/// entra como anulación: las transiciones son las mismas.
 /// </summary>
 public static class InventoryEventPayloads
 {
     private const string WholesaleApprovedEvent = "quotations.order.wholesale-approved.v1";
+
+    // Entra como OrderCancelled: la bandera sólo cambia el motivo que se le muestra al supervisor.
+    private const string OrderDeletedEvent = "quotations.order.deleted.v1";
 
     private static readonly Dictionary<string, (InventoryEventKind Kind, string DocumentType, string IdProperty, bool HasLines)> Events =
         new(StringComparer.Ordinal)
@@ -57,6 +62,7 @@ public static class InventoryEventPayloads
             ["quotations.order.prepared.v1"] = (InventoryEventKind.OrderPrepared, InventoryDocumentTypes.Order, "orderId", true),
             ["quotations.order.unprepared.v1"] = (InventoryEventKind.OrderUnprepared, InventoryDocumentTypes.Order, "orderId", false),
             ["quotations.order.cancelled.v1"] = (InventoryEventKind.OrderCancelled, InventoryDocumentTypes.Order, "orderId", false),
+            [OrderDeletedEvent] = (InventoryEventKind.OrderCancelled, InventoryDocumentTypes.Order, "orderId", false),
             ["quotations.order.archived.v1"] = (InventoryEventKind.OrderArchived, InventoryDocumentTypes.Order, "orderId", true),
             ["quotations.order.unarchived.v1"] = (InventoryEventKind.OrderUnarchived, InventoryDocumentTypes.Order, "orderId", false),
             ["purchases.order.received.v1"] = (InventoryEventKind.PurchaseReceived, InventoryDocumentTypes.PurchaseOrder, "purchaseOrderId", true),
@@ -108,7 +114,8 @@ public static class InventoryEventPayloads
                 lines,
                 // La fuente la traen created y cancelled; wholesale-approved no (es del mayorista, spec T5 §5.1).
                 eventName == WholesaleApprovedEvent ? "Wholesale" : Text(root, "source"),
-                Text(root, "orderNumber"));
+                Text(root, "orderNumber"),
+                eventName == OrderDeletedEvent);
             return true;
         }
         catch (JsonException)

@@ -48,12 +48,11 @@ internal static class SiigoRegistration
         services.AddScoped<IQueryHandler<ListSiigoCallFailuresQuery, SiigoCallFailurePageDto>, ListSiigoCallFailuresHandler>();
         services.AddScoped<IQueryHandler<GetSiigoCallFailureQuery, SiigoCallFailureDetailDto>, GetSiigoCallFailureHandler>();
         services.AddScoped<IQueryHandler<GetSiigoInvoicePdfQuery, SiigoInvoicePdfDto>, GetSiigoInvoicePdfHandler>();
-        services.AddScoped<ICommandHandler<IssueSiigoInvoiceCommand, IReadOnlyList<SiigoInvoiceDto>>, IssueSiigoInvoiceHandler>();
         services.AddScoped<ICommandHandler<StampSiigoInvoiceCommand, SiigoInvoiceDto>, StampSiigoInvoiceHandler>();
         services.AddScoped<ICommandHandler<ResolveSiigoInvoiceCommand, SiigoInvoiceDto>, ResolveSiigoInvoiceHandler>();
         services.AddScoped<ICommandHandler<ConfirmSiigoAnnulmentCommand, IReadOnlyList<SiigoInvoiceDto>>, ConfirmSiigoAnnulmentHandler>();
         services.AddScoped<ICommandHandler<SendSiigoInvoiceWhatsAppCommand, SiigoInvoiceWhatsAppSent>, SendSiigoInvoiceWhatsAppHandler>();
-        // Spec 2026-11-21: la tanda de facturación. El invocador corre el handler de arriba como quien la pidió.
+        // Spec 2026-11-21: la tanda de facturación. Las rutas responden desde Facturación electrónica (ISiigoInvoicing).
         services.AddScoped<ICommandHandler<CreateSiigoInvoiceBatchCommand, SiigoInvoiceBatchDto>, CreateSiigoInvoiceBatchHandler>();
         services.AddScoped<IQueryHandler<GetSiigoInvoiceBatchQuery, SiigoInvoiceBatchDto>, GetSiigoInvoiceBatchHandler>();
         services.AddScoped<IQueryHandler<ListSiigoInvoiceBatchesQuery, SiigoInvoiceBatchPageDto>, ListSiigoInvoiceBatchesHandler>();
@@ -74,12 +73,24 @@ internal static class SiigoRegistration
         // Spec 2026-11-18 §5.5: el pedido para el armador de la factura, con la ciudad en códigos DANE.
         services.AddScoped<ISiigoGeographyLookup, SiigoGeographyLookup>();
         services.AddScoped<ISiigoOrderSource, SiigoOrderSource>();
+        // La parte facturada es la misma para un pedido y para un cobro de proyecto (tarjeta 676).
+        services.AddScoped<SiigoBilledPartyReader>();
+        services.AddScoped<ProjectChargeInvoiceSource>();
+        services.AddScoped<ISiigoProjectChargeSource, SiigoProjectChargeSource>();
         // Spec 2026-11-26: anotar en la bandeja del operador la ciudad del exterior sin vincular. Escribe; sólo la vista previa y la
         // emisión lo reciben (la disponibilidad no).
         services.AddScoped<ISiigoForeignCityInbox, SiigoForeignCityInbox>();
-        // Spec 2026-11-21: enviar el PDF de la factura por WhatsApp. Siigo no ve Quotations: el puerto reenvía a su fachada.
-        services.AddScoped<ISiigoInvoiceWhatsApp, SiigoInvoiceWhatsApp>();
-        services.AddScoped<ISiigoBatchItemInvoker, SiigoBatchItemInvoker>();
+        // Spec 2026-12-15 (facturas y tandas): las rutas viejas de facturas y tandas leen y escriben en Facturación electrónica.
+        services.AddScoped<ISiigoInvoicing, SiigoInvoicingGateway>();
+        // Spec 2026-12-16: las llamadas fallidas del cliente de Siigo se guardan en Facturación electrónica.
+        services.AddScoped<ISiigoCallFailureLog, SiigoInvoicingCallFailureLog>();
+        // Spec 2026-12-15: Siigo como proveedor de Facturación electrónica (SiigoInvoicingProvider): lo que cuenta y el espejo de la
+        // empresa en siigo.settings.company_id.
+        services.AddScoped<SiigoInvoicingFacts>();
+        services.AddScoped<SiigoInvoicingOperations>();
+        services.AddScoped<SiigoCompanyMirror>();
+        // La ruta vieja PUT …/company y la emisión leen y escriben la asignación de Invoicing por este puerto.
+        services.AddScoped<ISiigoCompanyAssignments, SiigoCompanyAssignments>();
         return services;
     }
 
@@ -126,13 +137,15 @@ internal static class SiigoRegistration
     internal static AuthorizationBuilder AddSiigoModulePolicies(this AuthorizationBuilder authorization) =>
         authorization
             // Spec 2026-11-18 (integración Siigo): sin estas políticas, RequireAuthorization no resuelve y el síntoma es 500, no 403.
+            // Spec 2026-12-15 (facturación electrónica), hasta la rebanada 7: el nombre de cada política no cambia (SiigoEndpoints no se
+            // toca), pero acepta el permiso de Siigo o su equivalente de Invoicing. CompositionRootTests lo amarra.
             .AddPolicy(
                 SiigoPermissions.SettingsManage,
-                policy => AddPermissionRequirement(policy, SiigoPermissions.SettingsManage))
+                policy => AddAnyPermissionRequirement(policy, SiigoPermissions.SettingsManage, SiigoPermissions.SettingsManageEquivalent))
             .AddPolicy(
                 SiigoPermissions.InvoiceIssue,
-                policy => AddPermissionRequirement(policy, SiigoPermissions.InvoiceIssue))
+                policy => AddAnyPermissionRequirement(policy, SiigoPermissions.InvoiceIssue, SiigoPermissions.InvoiceIssueEquivalent))
             .AddPolicy(
                 SiigoPermissions.CallsRead,
-                policy => AddPermissionRequirement(policy, SiigoPermissions.CallsRead));
+                policy => AddAnyPermissionRequirement(policy, SiigoPermissions.CallsRead, SiigoPermissions.CallsReadEquivalent));
 }

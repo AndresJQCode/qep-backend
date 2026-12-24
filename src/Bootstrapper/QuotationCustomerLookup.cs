@@ -18,6 +18,7 @@ namespace Bootstrapper;
 /// </summary>
 internal sealed class QuotationCustomerLookup(
     ICustomerRepository repository,
+    QuotationRequestMemo memo,
     ICustomerGeographyLookup geographyLookup,
     ICustomerTaxRateLookup taxRateLookup,
     ICustomerCompanyDirectory companies)
@@ -43,8 +44,7 @@ internal sealed class QuotationCustomerLookup(
     public async Task<QuotationCustomerRef?> FindAsync(
         Guid tenantId, Guid clientId, CancellationToken cancellationToken)
     {
-        var customer = await repository.FindAsync(
-            tenantId, new CustomerId(clientId), cancellationToken);
+        var customer = await memo.FindCustomerAsync(tenantId, clientId, cancellationToken);
         if (customer is null)
         {
             return null;

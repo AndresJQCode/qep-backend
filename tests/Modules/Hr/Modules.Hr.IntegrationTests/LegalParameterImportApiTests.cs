@@ -304,4 +304,29 @@ public sealed class LegalParameterImportApiTests
 
         await ProblemAsync(response, HttpStatusCode.UnprocessableEntity, "hr.legal_parameter.import.unreadable");
     }
+
+    // El chequeo de 1 MB del analizador (LegalParameterImportColumns.MaxSizeInBytes) corre después de que el formulario se
+    // bufferizó entero, así que las rutas llevan su propio límite de cuerpo: el límite del handler + 1 MB de margen del
+    // formulario. Kestrel convierte el metadata en el límite real; el servidor de pruebas en memoria no lo aplica, así que
+    // se asevera sobre el metadata.
+    [Fact]
+    public async Task TheImportRoutesCarryARequestSizeLimit()
+    {
+        await using var world = await OpenAsync();
+
+        var limits = world.Factory.Services.GetRequiredService<Microsoft.AspNetCore.Routing.EndpointDataSource>().Endpoints
+            .OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>()
+            .Where(endpoint => endpoint.RoutePattern.RawText?.Contains("/operator/legal-parameters/import", StringComparison.Ordinal) == true
+                && endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Routing.HttpMethodMetadata>()?.HttpMethods.Contains("POST") == true)
+            .Select(endpoint => endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Http.Metadata.IRequestSizeLimitMetadata>())
+            .ToList();
+
+        Assert.Equal(2, limits.Count);
+        Assert.All(limits, limit =>
+        {
+            Assert.NotNull(limit);
+            Assert.True(limit.MaxRequestBodySize > LegalParameterImportColumns.MaxSizeInBytes);
+            Assert.True(limit.MaxRequestBodySize <= 2 * LegalParameterImportColumns.MaxSizeInBytes);
+        });
+    }
 }

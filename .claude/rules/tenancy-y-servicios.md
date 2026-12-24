@@ -152,6 +152,19 @@ tenancy.membership.role_unavailable`, y el catálogo lo marca `assignable: false
   reordenando el composition root ni capturando el `23001`. Los vínculos a **otra** empresa (pedidos mayoristas, órdenes de compra,
   proveedores vinculados, distribuidores) no se borran: se sueltan por el agregado y se auditan en esa empresa con actor
   `Guid.Empty` (ver `mayorista-compras`).
+  **El outbox de la empresa eliminada se purga** (tarjeta 720): los payload llevan nombres y `platform.outbox_messages` no tiene
+  `tenant_id`, así que no entra en un purgador. `TenantDeletion.Complete` fija `outbox_purge_due_at` (15 min) y al final de cada pasada
+  `TenantDeletionWorker` reclama las vencidas y llama a `ITenantOutboxPurge` hasta que no encuentra filas; va después de `Completed`
+  porque el cierre publica los `membership-removed`. La fila es de la empresa por el `tenantId` de su payload, plano o `{ "value": … }`;
+  las de otra que la nombren se quedan. **Un consumidor nuevo del outbox con efecto fuera de los datos de la empresa** (la auditoría que
+  sobrevive, cuentas, objetos en R2) **se declara en `TenantOutboxPurge.Holds`** (Bootstrapper) con su prueba; sin eso, la purga le
+  borra el mensaje sin procesar. Las eliminaciones anteriores a la tarjeta no se purgan (columna `null`).
+  **Lo único de la empresa que se conserva en el outbox son las auditorías apartadas**: `AuditProjectionWorker` da por terminado un
+  mensaje ilegible (o que Postgres rechaza) sin escribir `audit.entries`, así que el outbox es su única copia y reproyectarlo es borrar
+  su fila del inbox. `processed_at` solo no prueba que se proyectó: una auditoría se borra sólo si además existe su entrada (misma empresa,
+  actor, acción, recurso y fecha del payload). Si el worker cambia lo que copia del payload a `audit.entries`, ese cruce cambia con él o
+  la purga deja las proyectadas en el outbox. Las apartadas no se borran ni cuentan, para que la purga termine. El retiro de comprobantes
+  (`quotations.order.payment-proofs-detached.v1`) espera a Storage: su payload es la única referencia a la copia pública en R2.
   **La guarda de eliminación** (spec 2026-12-09 §2.5): un webhook, un worker o un consumidor del outbox que escriba filas de una
   empresa pregunta antes `ITenantDeletionState.IsDeletionRequestedAsync(tenantId)` (Tenancy.Application) y, con `true`, no escribe
   nada de esa empresa, en ningún módulo (ni el cliente por teléfono, ni el `StandDownAsync` del motor, ni la auditoría). Pregunta por
@@ -162,7 +175,41 @@ tenancy.membership.role_unavailable`, y el catálogo lo marca `assignable: false
   nuevo que escriba filas de una empresa lleva la guarda y su prueba con la eliminación pedida por el agregado `TenantDeletion`
   (`TenantDeletionIntakeTests`, `ShopifyTenantDeletionIntakeTests`, `AutomationsTenantDeletionIntakeTests` y los casos
   `…TenantBeingDeleted…` junto a las pruebas de cada worker). Queda abierta la carrera de milisegundos entre la pregunta y la
-  escritura (R1 del spec).
+  escritura (R1 del spec). Un barrido por lotes sin lease (`AiSessionSweeper.SweepIdleAsync`, `AiDelegationSweep`) excluye a la
+  empresa **antes del `LIMIT`**: sus filas saltadas seguirían siendo las más viejas y, ocupando el lote, frenarían a las demás.
+  Un barrido que **lee** por lotes de varias empresas y trabaja las filas después (tarjeta 716) no escribe ese bucle: usa
+  `TenantBatchReader.ReadRunnableAsync` (`BuildingBlocks.Application`), que quita las empresas que su `canRun` rechaza, pasa a la
+  lectura un `TenantBatch` (`Take` y `ExcludedTenants`, que van en el `WHERE` antes del `LIMIT`) y vuelve a leer sólo si la página vino
+  llena. La regla de cada módulo va en `canRun`, no en una bandera del lector, y un error de `canRun` corta la lectura. Lo usan
+  `SupportWorkGuard`, las subidas abandonadas de `StagingCleanupProcessor` y `AppointmentReminderProcessor`
+  (`TenantBatchReaderTests`). Dos bucles se quedan aparte porque **trabajan la fila dentro del ciclo**: `LeasedClaimLoop`, donde cada
+  vuelta reclama con un `UPDATE` y procesa antes de reclamar otra vez (leer todo primero dejaría vencer reclamos y otra réplica mandaría
+  dos veces), y `AiSessionSweeper.SweepIdleAsync`, que pregunta justo antes de la transacción de cada sesión (pasarlo al lector
+  alejaría la pregunta de la escritura y agrandaría la carrera de arriba).
+  **Una eliminación `Failed` no tiene aviso propio** (tarjeta 716): al agotar los intentos `TenantDeletionWorker.LogGaveUp` deja un
+  `Error` que cuenta `qep.log.error_entries`, la consola de operador muestra `deletion.state = "Failed"` y se reintenta con
+  `POST …/deletion/retry`. Lo que se conserva mientras tanto está en el bucket privado y el reintento lo borra entero.
+  **La guarda de módulo** (tarjeta 623): un worker la lleva cuando **empieza** algo nuevo por la empresa con datos de ese módulo
+  (vincular, cerrar, encuestar, avisar). Queda eximido cuando **termina** algo que ya se pidió con el módulo prendido, cuando registra
+  un hecho de la fecha o cuando sólo hace mantenimiento. Un conjunto de módulos `null` (el stub) no bloquea. Los dos de Notifications
+  quedan eximidos porque mandan a lo sumo un aviso por una fila que nació con el módulo prendido y antes revisan que siga teniendo
+  sentido: `TaskNoticeEscalationProcessor` (leída, cerrada o reasignada; `AnEscalationOfATenantWithSupportOffIsStillSent`) y
+  `HrBirthdayDeliveryProcessor` (vencida ese mismo día; `ADeliveryOfATenantWithHrOffIsStillSent`).
+  **Un worker periódico nuevo** (tarjeta 594) no escribe su propio ciclo: usa `PeriodicLoop.RunAsync` con un `PeriodicSchedule` que
+  elige el primer tick (`Immediately`, `AfterInterval` o `AfterDelay`) y un `onFailure` con su `LoggerMessage`;
+  `PeriodicWorkerLoopTests` rompe si aparece un `new PeriodicTimer(` o un `Task.Delay(` de ciclo fuera de ese archivo. Si recorre
+  tenants uno a uno, usa `TenantSweep` con `TenantSweepGuards.ForModule(clave)`, que pregunta la eliminación pedida y el módulo
+  prendido de cada tenant y aísla su fallo; una guarda que no aplica se exime con su motivo, nunca en blanco. Y declara sus dos guardas
+  (eliminación y módulo) en `PeriodicWorkerGuardInventory`: `Sweep`, `AppliedBy` (otro tipo la pregunta, y la prueba lo busca en el IL),
+  `NotNeeded` con motivo o `Gap` con su tarjeta. Un periódico sin entrada rompe `PeriodicWorkerGuardInventoryTests`.
+  Un reclamo por lotes **con lease** (`PushDeliveryProcessor`, `TaskNoticeEscalationProcessor` y `HrBirthdayDeliveryProcessor`) también
+  la excluye antes del `LIMIT`: dentro de un módulo, con el puerto y una lista de empresas excluidas que se arma en cada pasada
+  (`AND tenant_id <> ALL(...)`) y se reclama otra vez si el lote vino lleno. Ese bucle es uno solo, `LeasedClaimLoop`
+  (`Modules.Notifications.Infrastructure`): cada procesador le pasa su SQL y lo que hace con la fila, y **cada vuelta recalcula `now` y
+  el fin del lease** (el tiempo que lleva la pasada sale de `IClock`), porque una segunda vuelta con el lease de la primera nace vencida
+  y otra réplica tomaría esas filas. Un procesador nuevo de Notifications con lease lo usa en vez de copiarlo; en Bootstrapper, con `NOT EXISTS` sobre
+  `tenancy.tenant_deletions`. Sin eso, 20 filas atascadas de una empresa vuelven a ocupar el lote cada vez que vence su lease. Las
+  pruebas son `ManyDeliveriesOfATenantBeingDeletedDoNotHoldBackTheOthers` y las hermanas `ManyRowsOf…` de cada procesador.
   **La baja ante los proveedores** (spec 2026-12-10): antes del primer purgador, `TenantDeletionProcessor` corre cada
   `ITenantProviderOffboarding` (hoy sólo `IntegrationsTenantProviderOffboarding`: WABA, Instagram y Shopify), anota el resultado en
   `tenancy.tenant_deletions.provider_offboarding` (jsonb; `null` = el paso no corrió, `[]` = nada que dar de baja) y lo commitea

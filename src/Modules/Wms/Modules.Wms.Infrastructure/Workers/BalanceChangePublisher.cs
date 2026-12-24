@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Modules.Tenancy.Application;
 using Modules.Wms.Application;
 
 namespace Modules.Wms.Infrastructure.Workers;
@@ -17,6 +18,8 @@ namespace Modules.Wms.Infrastructure.Workers;
 /// lectura se perdería. La transacción hace sólo eso: el <c>DELETE</c> deja las filas de la cola bloqueadas y los escritores de
 /// esas claves esperan el commit con sus saldos tomados, así que no hay más trabajo que la lectura de las 500 claves y el outbox.
 /// </para>
+/// <para>Las claves de una empresa con la eliminación pedida (tarjeta 623) salen de la cola sin publicarse, que es lo que haría el purgador.
+/// Se pregunta una vez por empresa del lote.</para>
 /// </summary>
 internal sealed partial class BalanceChangePublisher(
     IServiceScopeFactory scopeFactory,
@@ -29,9 +32,8 @@ internal sealed partial class BalanceChangePublisher(
     private static partial void LogTickFailed(ILogger logger, Exception exception);
 
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
-        WorkerLoop.RunAsync(
-            TimeSpan.FromSeconds(options.Value.WorkerStartupSeconds),
-            TimeSpan.FromSeconds(options.Value.BalanceChangePublishSeconds),
+        PeriodicLoop.RunAsync(
+            PeriodicSchedule.AfterDelay(nameof(BalanceChangePublisher), TimeSpan.FromSeconds(options.Value.WorkerStartupSeconds), TimeSpan.FromSeconds(options.Value.BalanceChangePublishSeconds)),
             async token =>
             {
                 // Una vuelta llena probablemente deja más en la cola: se drena antes de esperar el siguiente periodo.
@@ -42,8 +44,9 @@ internal sealed partial class BalanceChangePublisher(
             exception => LogTickFailed(logger, exception),
             stoppingToken);
 
-    /// <summary>Una vuelta: devuelve cuántos eventos publicó. Si algo falla, la transacción se deshace y las claves vuelven a la cola
-    /// porque el <c>DELETE … RETURNING</c> no commiteó.</summary>
+    /// <summary>Una vuelta: devuelve cuántas claves sacó de la cola, no cuántos eventos publicó (las de una empresa en eliminación no
+    /// publican), porque el ciclo compara ese número con el tamaño del lote para saber si queda más. Si algo falla, la transacción se
+    /// deshace y las claves vuelven a la cola porque el <c>DELETE … RETURNING</c> no commiteó.</summary>
     internal async Task<int> PublishOnceAsync(CancellationToken cancellationToken)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
@@ -61,7 +64,17 @@ internal sealed partial class BalanceChangePublisher(
 
         // El reloj es scoped en el composition root: se resuelve en la vuelta, no en el constructor del singleton.
         var now = scope.ServiceProvider.GetRequiredService<IClock>().UtcNow;
-        foreach (var key in keys)
+        var deletionState = scope.ServiceProvider.GetRequiredService<ITenantDeletionState>();
+        var deleted = new HashSet<Guid>();
+        foreach (var tenantId in keys.Select(key => key.TenantId).Distinct())
+        {
+            if (await deletionState.IsDeletionRequestedAsync(tenantId, cancellationToken))
+            {
+                deleted.Add(tenantId);
+            }
+        }
+
+        foreach (var key in keys.Where(key => !deleted.Contains(key.TenantId)))
         {
             var summary = await reads.SummarizeAsync(key.TenantId, key.WarehouseId, key.OwnerId, key.VariantId, cancellationToken);
             events.PublishBalanceChanged(

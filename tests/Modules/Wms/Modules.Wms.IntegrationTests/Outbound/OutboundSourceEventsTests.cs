@@ -1,4 +1,6 @@
 using System.Net;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Quotations.Application;
 using Modules.Wms.Domain.Inventory;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 
@@ -25,6 +27,7 @@ public sealed class OutboundSourceEventsTests
 
         var dto = await f.GetAsync(allocated.Id);
         Assert.Equal("Cancelled", dto.Status);
+        Assert.Equal("El pedido se anuló en Quotations.", dto.CancelReason);
         Assert.Empty(dto.AllowedActions);
         Assert.All(dto.Lines, line => Assert.Equal("Cancelled", line.LineStatus));
         Assert.Equal("Released", await f.StateOfAsync(order.Id));
@@ -40,6 +43,49 @@ public sealed class OutboundSourceEventsTests
                 "SELECT actor_type::text FROM audit.entries WHERE action = 'wms.outbound.cancelled' AND resource_id = @id",
                 ("id", allocated.Id.ToString())),
             ignoreCase: true);
+    }
+
+    // Tarjeta 606: el pedido en manos de la bodega no se elimina; anulada su salida, deja de bloquear.
+    [Fact]
+    public async Task AnOrderHandedToTheWarehouseBlocksItsDeletion()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var order = await f.ReservedOrderAsync([f.Line(3)]);
+        var released = await f.ReleaseAsync(order.Id);
+
+        Assert.True(await BlocksAsync(f, order.Id));
+
+        var cancelled = await f.CancelRawAsync(released.Id, released.Version);
+        Assert.True(cancelled.IsSuccessStatusCode, await BodyAsync(cancelled));
+        Assert.False(await BlocksAsync(f, order.Id));
+    }
+
+    private static async Task<bool> BlocksAsync(OutboundFixture f, Guid orderId)
+    {
+        await using var scope = f.Factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<IOrderDeletionBlockers>()
+            .AnyAsync(OutboundFixture.Tenant, orderId, Ct);
+    }
+
+    // Tarjeta 606: la red para la carrera entre eliminar y liberar a la bodega: el evento cancela la salida como una anulación.
+    [Fact]
+    public async Task ADeletedEventCancelsTheOutboundOrder()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        await f.StockAsync(f.Bin, 3);
+        var order = await f.ReservedOrderAsync([f.Line(3)]);
+        var released = await f.ReleaseAsync(order.Id);
+        var allocated = await f.AllocateAsync(released.Id, released.Version);
+        Assert.Equal(3m, await f.ReservedAtAsync(f.Bin));
+
+        await f.ApplyEventAsync(
+            "quotations.order.deleted.v1", order.Id, 2, new Dictionary<string, object?> { ["quotationId"] = null });
+
+        var deleted = await f.GetAsync(allocated.Id);
+        Assert.Equal(("Cancelled", "El pedido se eliminó en Quotations."), (deleted.Status, deleted.CancelReason));
+        Assert.Equal("Released", await f.StateOfAsync(order.Id));
+        Assert.Equal(0m, await f.ReservedAtAsync(f.Bin));
+        Assert.Equal(0m, await f.TotalReservedAsync());
     }
 
     [Fact]

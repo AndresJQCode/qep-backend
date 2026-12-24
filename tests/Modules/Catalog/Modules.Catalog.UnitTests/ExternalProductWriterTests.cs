@@ -116,28 +116,49 @@ public sealed class ExternalProductWriterTests
     }
 
     [Fact]
-    public async Task FindVariantIdByCodeTrimsAndMatchesInactiveVariants()
-    {
-        var inactive = PricedProduct("ABC-1", active: false);
-        _products.Seed(inactive);
-
-        var found = await Writer().FindVariantIdByCodeAsync(TenantId, " ABC-1 ", CancellationToken.None);
-        var lowercase = await Writer().FindVariantIdByCodeAsync(TenantId, "abc-1", CancellationToken.None);
-        var otherTenant = await Writer().FindVariantIdByCodeAsync(Guid.CreateVersion7(), "ABC-1", CancellationToken.None);
-        var blank = await Writer().FindVariantIdByCodeAsync(TenantId, "   ", CancellationToken.None);
-
-        Assert.Equal(inactive.Variants.Single().Id.Value, found);
-        Assert.Null(lowercase);
-        Assert.Null(otherTenant);
-        Assert.Null(blank);
-    }
-
-    [Fact]
     public async Task CreatedProductHasNoTaxRate()
     {
         await Writer().CreateAsync(Draft(price: null), CancellationToken.None);
 
         Assert.Null(Assert.Single(_products.Added).TaxRateId);
+    }
+
+    // Spec 2026-12-15: lo que crea una plataforma maneja inventario, y su actualización no toca lo que eligió el asesor.
+    [Fact]
+    public async Task CreateTracksInventory()
+    {
+        await Writer().CreateAsync(Draft(price: null, source: "shopify"), CancellationToken.None);
+
+        Assert.True(Assert.Single(_products.Added).TracksInventory);
+    }
+
+    [Fact]
+    public async Task AnUpdateFromTheStoreKeepsTracksInventory()
+    {
+        var product = Product.Create(
+            ProductId.New(),
+            TenantId,
+            "Vela",
+            ProductDetails.Empty,
+            [],
+            [new ProductVariantInput
+            {
+                Code = "ABC-1",
+                Pricing = new ProductPricing { Prices = new Dictionary<string, decimal> { ["COP"] = 1_000m } },
+            }],
+            [],
+            Now,
+            tracksInventory: false);
+        _products.Seed(product);
+
+        await Writer().UpdateAsync(
+            product.Id.Value,
+            Draft(price: 2_000m, source: "shopify"),
+            new Dictionary<string, Guid> { ["line-1"] = product.Variants.Single().Id.Value },
+            CancellationToken.None);
+
+        Assert.Equal(2_000m, product.Variants.Single().PriceIn("COP"));
+        Assert.False(product.TracksInventory);
     }
 }
 
@@ -188,6 +209,8 @@ internal sealed class WriterUsageChecker : IVariantUsageChecker
 
 internal sealed class WriterUnitOfWork : ICatalogUnitOfWork
 {
+    public Task LockPriceListProvisioningAsync(Guid tenantId, CancellationToken cancellationToken) => Task.CompletedTask;
+
     public Task<int> SaveChangesAsync(CancellationToken cancellationToken) => Task.FromResult(1);
 
     public Task<ICatalogTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>

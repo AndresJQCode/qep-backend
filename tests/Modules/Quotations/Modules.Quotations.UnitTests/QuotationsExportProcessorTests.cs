@@ -251,7 +251,8 @@ public sealed class QuotationsExportProcessorTests
     [Fact]
     public async Task AStoredStatusThatNoLongerExistsIsDefinitive()
     {
-        var job = NewJob(new QuotationsExportFilters(null, null, "Approved", From, To, null, null));
+        // Un estado que el enum no tiene (Approved volvió con el spec 2026-12-15, así que ya no sirve de ejemplo).
+        var job = NewJob(new QuotationsExportFilters(null, null, "Rejected", From, To, null, null));
 
         await Assert.ThrowsAsync<ExportJobDefinitiveException>(() =>
             NewProcessor(new StubQuotationListRepository(NewQuotation("QUO-2026-0001")))

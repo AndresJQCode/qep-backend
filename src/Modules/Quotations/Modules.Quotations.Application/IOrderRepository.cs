@@ -20,6 +20,14 @@ public sealed record OrderNumberAndClient(string OrderNumber, Guid ClientId);
 /// Spec 2026-10-15 §6: el pedido se lista, filtra y exporta por sus propias columnas (cliente,
 /// asesor, origen, totales), y sus líneas y partes son suyas. Ya no existe la fila
 /// «pedido + cotización»: lo único que la cotización aporta es su número, para el enlace.
+///
+/// <para>Tarjeta 606: el borrado de un pedido es lógico (<c>Order.DeletedAt</c>) y toda lectura para mostrarlo lo excluye. Ven
+/// también las filas eliminadas, a propósito: <see cref="FindByExternalKeyAsync"/>, <see cref="CountBySourceSinceAsync"/> y
+/// <see cref="ClearBrowserIpAsync"/> (idempotencia, tope diario y privacidad), <see cref="ListByWholesaleBuyerAsync"/> y
+/// <see cref="LinkStoreOrdersByBillingEmailAsync"/> (orígenes que no se eliminan) y
+/// <see cref="ListPaymentProofFilesInUseAsync"/> (un eliminado no tiene comprobantes) y <see cref="FindNumbersAndClientsAsync"/>
+/// (las filas de facturación conservan número y cliente; sólo para mostrar, tarjeta 719). Un método nuevo que muestre pedidos los
+/// excluye.</para>
 /// </summary>
 public interface IOrderRepository
 {
@@ -52,7 +60,8 @@ public interface IOrderRepository
         Guid tenantId, IReadOnlyCollection<OrderId> orderIds, CancellationToken cancellationToken);
 
     /// <summary>El número y el cliente de estos pedidos, en una sola consulta y sin cargarlos: lo usan las tandas de facturación
-    /// (spec 2026-11-24 §5). Un id que no es del tenant no aparece.</summary>
+    /// (spec 2026-11-24 §5). Un id que no es del tenant no aparece. <b>Incluye los pedidos eliminados</b> (tarjeta 719): sirve sólo
+    /// para mostrar, nunca para decidir si el pedido existe.</summary>
     Task<IReadOnlyDictionary<OrderId, OrderNumberAndClient>> FindNumbersAndClientsAsync(
         Guid tenantId, IReadOnlyCollection<OrderId> orderIds, CancellationToken cancellationToken);
 

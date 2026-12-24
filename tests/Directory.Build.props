@@ -6,7 +6,13 @@
        referencias entre proyectos de pruebas. -->
   <ItemGroup Condition="$(MSBuildProjectName.EndsWith('.IntegrationTests'))">
     <Compile Include="$(MSBuildThisFileDirectory)Shared/MigratedPostgres.cs" Link="Shared/MigratedPostgres.cs" />
+    <!-- Arrancar un Postgres de prueba soltando el pool de su cadena: un puerto repetido no hereda conexiones muertas. -->
+    <Compile Include="$(MSBuildThisFileDirectory)Shared/PostgresContainerStartup.cs" Link="Shared/PostgresContainerStartup.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Shared/TenantDataPurgerRows.cs" Link="Shared/TenantDataPurgerRows.cs" />
+    <!-- La empresa que el candado de referencias exige antes de guardar una cuenta de cobro (Store, Shopify). -->
+    <Compile Include="$(MSBuildThisFileDirectory)Shared/CompanySeed.cs" Link="Shared/CompanySeed.cs" />
+    <!-- El reintento de arranque de un contenedor de prueba, que ValkeyStartup usa. -->
+    <Compile Include="$(MSBuildThisFileDirectory)Shared/ContainerStartup.cs" Link="Shared/ContainerStartup.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Shared/ValkeyStartup.cs" Link="Shared/ValkeyStartup.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Shared/ValkeyTestServer.cs" Link="Shared/ValkeyTestServer.cs" />
     <!-- Libera el limitador de RateLimitingMiddleware al disponer cada host: un hosting startup del ensamblado, así que ninguna
@@ -18,8 +24,20 @@
     <Compile Include="$(MSBuildThisFileDirectory)Shared/ApiEvidence.cs" Link="Shared/ApiEvidence.cs" />
     <!-- Los permisos del titular que declaran las pruebas que invitan, asignan o definen roles (techo de privilegios). -->
     <Compile Include="$(MSBuildThisFileDirectory)Shared/StubPermissions.cs" Link="Shared/StubPermissions.cs" />
+    <!-- Quitar el worker de la eliminación de empresas del host y pedir esa eliminación por el agregado, una sola copia. -->
+    <Compile Include="$(MSBuildThisFileDirectory)Shared/TenantDeletionTestSupport.cs" Link="Shared/TenantDeletionTestSupport.cs" />
+    <!-- Apagar y prender un módulo de una empresa comprobándolo por ITenantModules, una sola copia. -->
+    <Compile Include="$(MSBuildThisFileDirectory)Shared/TenantModuleTestSupport.cs" Link="Shared/TenantModuleTestSupport.cs" />
+    <!-- Las carreras contra un candado de referencias: esperar en pg_locks a que la petición esté en cola. -->
+    <Compile Include="$(MSBuildThisFileDirectory)Shared/AdvisoryLockQueue.cs" Link="Shared/AdvisoryLockQueue.cs" />
+    <!-- La fusión de clientes real (vista previa y POST) para las carreras contra el candado del cliente. -->
+    <Compile Include="$(MSBuildThisFileDirectory)Shared/CustomerMergeRequest.cs" Link="Shared/CustomerMergeRequest.cs" />
     <!-- El bucket en memoria que sustituye a IObjectStorage en las pruebas que suben o descargan archivos. -->
     <Compile Include="$(MSBuildThisFileDirectory)Shared/InMemoryObjectStorage.cs" Link="Shared/InMemoryObjectStorage.cs" />
+    <!-- Un scope real con un servicio reemplazado, y el procesador que se agota en el primer tenant: las pruebas del recorrido por tenant. -->
+    <Compile Include="$(MSBuildThisFileDirectory)Shared/OverridingScopeFactory.cs" Link="Shared/OverridingScopeFactory.cs" />
+    <!-- Un token de enlace público ya emitido y su SHA-256, una sola copia: las pruebas de que un enlace viejo sigue abriendo. -->
+    <Compile Include="$(MSBuildThisFileDirectory)Shared/IssuedPublicLinkToken.cs" Link="Shared/IssuedPublicLinkToken.cs" />
   </ItemGroup>
 
   <!-- El borde de qcode-pdf para las pruebas (handler falso + fábrica): los *.IntegrationTests y los proyectos que lo piden con

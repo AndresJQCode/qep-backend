@@ -13,6 +13,8 @@ namespace Modules.Quotations.Api;
 /// </summary>
 public static class OrderEndpoints
 {
+    private const string IfMatchRequired = "A valid If-Match header containing the loaded order version is required.";
+
     public static IEndpointRouteBuilder MapOrderEndpoints(this IEndpointRouteBuilder endpoints)
     {
         var collection = endpoints
@@ -45,6 +47,16 @@ public static class OrderEndpoints
             .Produces<OrderDetailResponse>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
+
+        // Tarjeta 606: eliminar un pedido sin consecuencias (borrado lógico), con If-Match.
+        collection.MapDelete("/{orderId:guid}", DeleteOrderAsync)
+            .RequireAuthorization(OrdersPermissions.OrderManage)
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
         collection.MapPost("/export", ExportOrdersAsync)
             .RequireAuthorization(OrdersPermissions.OrderRead)
@@ -490,12 +502,7 @@ public static class OrderEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        if (!TryParseVersion(httpContext.Request.Headers.IfMatch, out var expectedVersion))
-        {
-            throw new PreconditionRequiredException(
-                "precondition.if_match_required",
-                "A valid If-Match header containing the loaded order version is required.");
-        }
+        var expectedVersion = QuotationsPreconditions.RequireVersion(httpContext, IfMatchRequired);
 
         var (items, proofs) = ToEdits(request);
         var detail = await dispatcher.SendAsync(
@@ -519,7 +526,7 @@ public static class OrderEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        var expectedVersion = RequireIfMatch(httpContext);
+        var expectedVersion = QuotationsPreconditions.RequireVersion(httpContext, IfMatchRequired);
         var detail = await dispatcher.SendAsync(
             new SetOrderBuyerAccountCommand(tenantId, orderId, expectedVersion, request.Email ?? string.Empty),
             cancellationToken);
@@ -535,19 +542,12 @@ public static class OrderEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        var expectedVersion = RequireIfMatch(httpContext);
+        var expectedVersion = QuotationsPreconditions.RequireVersion(httpContext, IfMatchRequired);
         var detail = await dispatcher.SendAsync(
             new RemoveOrderBuyerAccountCommand(tenantId, orderId, expectedVersion), cancellationToken);
         httpContext.Response.Headers.ETag = $"\"{detail.Order.Version}\"";
         return Results.Ok(await composer.ComposeAsync(tenantId, detail, cancellationToken));
     }
-
-    private static long RequireIfMatch(HttpContext httpContext) =>
-        TryParseVersion(httpContext.Request.Headers.IfMatch, out var expectedVersion)
-            ? expectedVersion
-            : throw new PreconditionRequiredException(
-                "precondition.if_match_required",
-                "A valid If-Match header containing the loaded order version is required.");
 
     private static async Task<IResult> PreviewOrderEditsAsync(
         Guid tenantId,
@@ -595,6 +595,20 @@ public static class OrderEndpoints
             new RecognizeOrderCarrierCommand(tenantId, orderId, request.CarrierId, request.RememberName),
             cancellationToken);
         return Results.Ok(await composer.ComposeAsync(tenantId, detail, cancellationToken));
+    }
+
+    private static async Task<IResult> DeleteOrderAsync(
+        Guid tenantId,
+        Guid orderId,
+        HttpContext httpContext,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken)
+    {
+        var expectedVersion = QuotationsPreconditions.RequireVersion(httpContext, IfMatchRequired);
+
+        await dispatcher.SendAsync(new DeleteOrderCommand(tenantId, orderId, expectedVersion), cancellationToken);
+
+        return Results.NoContent();
     }
 
     private static async Task<IResult> CancelOrderAsync(
@@ -659,24 +673,5 @@ public static class OrderEndpoints
             new RevertOrderInvoicingCommand(tenantId, orderId),
             cancellationToken);
         return Results.Ok(await composer.ComposeOrderAsync(tenantId, order, cancellationToken));
-    }
-
-    // Acepta un ETag fuerte o débil, con o sin comillas: el frontend manda lo que recibió.
-    private static bool TryParseVersion(string? etag, out long version)
-    {
-        version = 0;
-        if (string.IsNullOrWhiteSpace(etag))
-        {
-            return false;
-        }
-
-        var normalized = etag.Trim();
-        if (normalized.StartsWith("W/", StringComparison.OrdinalIgnoreCase))
-        {
-            normalized = normalized[2..].Trim();
-        }
-
-        normalized = normalized.Trim('"');
-        return long.TryParse(normalized, out version) && version > 0;
     }
 }

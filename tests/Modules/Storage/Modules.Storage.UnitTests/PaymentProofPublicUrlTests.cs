@@ -49,7 +49,7 @@ public sealed class PaymentProofPublicUrlTests
         Assert.Equal(
             [FileOwnerType.PaymentProof, FileOwnerType.Store, FileOwnerType.SupportTicket, FileOwnerType.MessageTemplate,
                 FileOwnerType.ChatbotMedia, FileOwnerType.HrDocument, FileOwnerType.StoreIcon, FileOwnerType.StoreMobileBanner,
-                FileOwnerType.OrderExport, FileOwnerType.LeaveAttachment],
+                FileOwnerType.OrderExport, FileOwnerType.LeaveAttachment, FileOwnerType.ProjectQuotation, FileOwnerType.ClientPurchaseOrder],
             repository.LastExcludedOwnerTypes!.Order());
     }
 
@@ -60,7 +60,7 @@ public sealed class PaymentProofPublicUrlTests
 
         await ListAsync(repository, FixedTenantModules.AllBut());
 
-        Assert.Equal([FileOwnerType.SupportTicket, FileOwnerType.MessageTemplate, FileOwnerType.ChatbotMedia, FileOwnerType.HrDocument, FileOwnerType.LeaveAttachment], repository.LastExcludedOwnerTypes!.Order());
+        Assert.Equal([FileOwnerType.SupportTicket, FileOwnerType.MessageTemplate, FileOwnerType.ChatbotMedia, FileOwnerType.HrDocument, FileOwnerType.LeaveAttachment, FileOwnerType.ProjectQuotation, FileOwnerType.ClientPurchaseOrder], repository.LastExcludedOwnerTypes!.Order());
     }
 
     [Fact]
@@ -70,7 +70,7 @@ public sealed class PaymentProofPublicUrlTests
 
         await ListAsync(repository, FixedTenantModules.Simulated);
 
-        Assert.Equal([FileOwnerType.SupportTicket, FileOwnerType.MessageTemplate, FileOwnerType.ChatbotMedia, FileOwnerType.HrDocument, FileOwnerType.LeaveAttachment], repository.LastExcludedOwnerTypes!.Order());
+        Assert.Equal([FileOwnerType.SupportTicket, FileOwnerType.MessageTemplate, FileOwnerType.ChatbotMedia, FileOwnerType.HrDocument, FileOwnerType.LeaveAttachment, FileOwnerType.ProjectQuotation, FileOwnerType.ClientPurchaseOrder], repository.LastExcludedOwnerTypes!.Order());
     }
 
     private static Task<PagedFilesDto> ListAsync(FileResource resource) =>

@@ -4,11 +4,13 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Modules.Customers.Application;
+using Modules.Integrations.Domain;
+using Modules.Invoicing.Application;
 using Modules.Quotations.Application;
 using Modules.Siigo.Application;
 using Modules.Siigo.Application.Invoicing;
 using Modules.Siigo.Domain;
-using Modules.Siigo.Infrastructure.Batches;
+using Modules.Invoicing.Infrastructure.Batches;
 using Modules.Tenancy.Application;
 using static Modules.Siigo.IntegrationTests.SiigoApiHarness;
 
@@ -122,7 +124,8 @@ internal static class SiigoInvoicingHarness
     /// <summary>
     /// El mundo completo: tenant, módulo prendido, conexión, empresa con cuenta, IVA al 19 %, un producto vinculado a Siigo, un cliente y un
     /// pedido manual de 3 unidades marcado como pagado. Con <paramref name="freight"/> el pedido lleva envío cobrado. Las respuestas de
-    /// Siigo (cliente que no existe, factura creada) son las felices; cada prueba las cambia.
+    /// Siigo (cliente que no existe, factura creada) son las felices; cada prueba las cambia. <paramref name="currency"/> es la moneda del
+    /// pedido: la de la cuenta de cobro de la empresa, con precio en esa moneda en el producto.
     /// </summary>
     public static async Task<InvoicingWorld> ArrangeAsync(
         TestDatabase database,
@@ -132,7 +135,8 @@ internal static class SiigoInvoicingHarness
         bool linkProduct = true,
         bool markPaid = true,
         bool advisorLinked = true,
-        ForeignCustomer? foreignCustomer = null)
+        ForeignCustomer? foreignCustomer = null,
+        string currency = "COP")
     {
         var connectionString = database.GetConnectionString();
         var siigo = new FakeSiigoApi();
@@ -143,9 +147,10 @@ internal static class SiigoInvoicingHarness
         var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, InvoicerPermissions);
         var ct = TestContext.Current.CancellationToken;
 
-        var company = await CreateCompanyAsync(client, tenant.TenantId);
+        var company = await CreateCompanyAsync(client, tenant.TenantId, currency: currency);
         var vat = await CreateTaxRateAsync(client, tenant.TenantId, "IVA 19%", 19m);
-        var variantId = await CreateProductAsync(client, tenant.TenantId, SiigoCode, "Aceite esencial", 11_900m, vat);
+        var variantId = await CreateProductAsync(
+            client, tenant.TenantId, SiigoCode, "Aceite esencial", 11_900m, vat, currency == "USD" ? 3.25m : null);
         var customerId = await CreateCustomerAsync(client, tenant.TenantId, foreignCustomer: foreignCustomer);
 
         var created = await client.PostAsJsonAsync(
@@ -156,7 +161,7 @@ internal static class SiigoInvoicingHarness
                 paymentMethod = "Transferencia",
                 notes = "Pedido de prueba",
                 isRetail = false,
-                billingAccount = new { companyId = company.Id, bankName = company.BankName, accountNumber = company.AccountNumber, currency = "COP" },
+                billingAccount = new { companyId = company.Id, bankName = company.BankName, accountNumber = company.AccountNumber, currency },
                 items = new[] { new { variantId, quantity = 3m } },
                 paymentProofs = Array.Empty<object>(),
                 shipping = freight ? new { carrierId = (Guid?)null, freightChargeMode = "Charged", freightAmount = 11_900m } : null,
@@ -191,6 +196,12 @@ internal static class SiigoInvoicingHarness
             "{\"id\":\"" + id + "\",\"name\":\"" + number + "\",\"total\":" + amount + stamp + "}");
     }
 
+    /// <summary>Deja una conexión más del tenant configurada de punta a punta como la del mundo (sin darle la empresa: eso lo decide la
+    /// prueba por la asignación de Invoicing), para probar que la factura sale por la conexión que la asignación vigente dice.</summary>
+    public static Task ConfigureConnectionAsync(InvoicingWorld world, Guid connectionId) =>
+        ConfigureSettingsAsync(
+            world.Factory, world.Tenant, connectionId, world.Company, world.VariantId, false, false, true, true, assignCompany: false);
+
     // La configuración que haría el asistente, por el repositorio y el dominio (los endpoints del asistente ya tienen sus pruebas).
     private static async Task ConfigureSettingsAsync(
         WebApplicationFactory<Program> factory,
@@ -201,13 +212,21 @@ internal static class SiigoInvoicingHarness
         bool sendToDian,
         bool freightSeparate,
         bool linkProduct,
-        bool linkAdvisor)
+        bool linkAdvisor,
+        bool assignCompany = true)
     {
         await using var scope = factory.Services.CreateAsyncScope();
+        // Con qué conexión factura la empresa lo dice la asignación de Facturación electrónica (spec 2026-12-15): se escribe por el mismo
+        // servicio que usa la ruta vieja, que también refleja la empresa en la configuración de Siigo.
+        if (assignCompany)
+        {
+            await scope.ServiceProvider.GetRequiredService<InvoicingAssignments>().MoveConnectionAsync(
+                tenant.TenantId, tenant.OwnerUserId, IntegrationProviders.Siigo.Key, connectionId, company.Id, null, TestContext.Current.CancellationToken);
+        }
+
         var repository = scope.ServiceProvider.GetRequiredService<ISiigoSettingsRepository>();
         var settings = await repository.FindOrCreateAsync(tenant.TenantId, connectionId, withVariantLinks: true, TestContext.Current.CancellationToken)
             ?? throw new InvalidOperationException("The settings of the connection were not created.");
-        settings.AssignCompany(company.Id);
         settings.UpdateDocument(new SiigoDocumentSettings("24446", "11", "3", sendToDian, false, freightSeparate, "FLETE"));
         settings.ReplaceTaxLinks([new SiigoTaxLink(19, "13156")]);
         settings.UpdatePayments(new SiigoPaymentSettings(
@@ -284,10 +303,10 @@ internal static class SiigoInvoicingHarness
     /// La emisión que el worker corre por cada pedido, sin crear una tanda. Para dejar una factura antes de preparar un ítem cortado, y
     /// para competir dos emisiones del mismo pedido (dos tandas abiertas de un pedido no pueden existir).
     /// </summary>
-    public static async Task<SiigoBatchItemOutcome> IssueWithoutBatchAsync(InvoicingWorld world)
+    public static async Task<InvoiceBatchItemOutcome> IssueWithoutBatchAsync(InvoicingWorld world)
     {
         await using var scope = world.Factory.Services.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<ISiigoBatchItemInvoker>()
+        return await scope.ServiceProvider.GetRequiredService<IInvoiceBatchItemInvoker>()
             .InvokeAsync(world.TenantId, world.Tenant.OwnerUserId, world.OrderId, null, TestContext.Current.CancellationToken);
     }
 

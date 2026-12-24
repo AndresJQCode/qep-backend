@@ -24,6 +24,11 @@ public sealed class LeaveRequestRulesTests
         Assert.Throws<ValidationException>(() => LeaveRequestRules.ResolveCompany(employee, companyId))
             .Errors.Select(failure => failure.PropertyName).ToArray();
 
+    private static string MessageOf(HrEmployeeContracts employee, Guid? companyId) =>
+        Assert.Single(
+            Assert.Throws<ValidationException>(() => LeaveRequestRules.ResolveCompany(employee, companyId)).Errors)
+            .ErrorMessage;
+
     [Fact]
     public void WithOneCompanyTheCompanyIsOptional() =>
         Assert.Equal(CompanyA, LeaveRequestRules.ResolveCompany(With(Employee(CompanyA)), null));
@@ -48,6 +53,18 @@ public sealed class LeaveRequestRulesTests
         Assert.Equal(["companyId"], FailedFields(contractor, null));
         Assert.Equal(["companyId"], FailedFields(contractor, CompanyA));
     }
+
+    [Fact]
+    public void WithContractsInTwoCompaniesTheMessageAsksToChooseAnEmpresa() =>
+        Assert.Equal(
+            "Tienes contrato con más de una empresa: elige una.",
+            MessageOf(InTwoCompanies(), null));
+
+    [Fact]
+    public void ACompanyWithoutContractSaysEmpresa() =>
+        Assert.Equal(
+            "No tienes contrato con esa empresa.",
+            MessageOf(With(Employee(CompanyA)), Guid.CreateVersion7()));
 
     [Fact]
     public void TwoContractsInTheSameCompanyAreOneCompany()

@@ -47,6 +47,9 @@ public sealed record WithholdingRate(
     /// <summary>Si el asesor cambió el porcentaje del catálogo en este documento.</summary>
     public bool Overridden => Percentage != CatalogPercentage;
 
+    /// <summary>Si su base mínima está en unidades tributarias: entonces depende del valor de la unidad.</summary>
+    public bool DependsOnTaxUnit => MinimumBase is not null && MinimumBaseUnit is not null;
+
     /// <summary>
     /// Desde qué base aplica: 0 sin base mínima; <c>MinimumBase × TaxUnitValue</c> con unidad tributaria;
     /// <c>MinimumBase</c> en un país sin unidad; null si la base está en unidades y no hay valor, y entonces

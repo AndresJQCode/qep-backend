@@ -1,4 +1,5 @@
 using BuildingBlocks.Application;
+using FluentValidation;
 using Microsoft.Extensions.Logging;
 using Modules.Store.Application;
 using Modules.Store.Domain;
@@ -25,6 +26,87 @@ public sealed class SubmitOrderRequestHandlerTests
         Assert.Empty(rig.Orders.Drafts);
         Assert.Empty(rig.Log.Entries);
     }
+
+    // Una fusión entre la resolución del cliente y el guardado: el motor ya no lo acepta, y el comprador no eligió cliente. Se vuelve a
+    // resolver y el pedido sale con el que quede.
+    [Fact]
+    public async Task ACustomerThatVanishesBeforeTheOrderIsResolvedAgainAndTheOrderGoesOut()
+    {
+        var survivor = Guid.Parse("c4444444-4444-4444-4444-444444444444");
+        var rig = new CheckoutRig();
+        rig.Customers.ByDocument = new StoreCustomerRef(ExistingCustomerId, true, false);
+        rig.Orders.CreateFailures.Enqueue(CustomerGone());
+        rig.Orders.BeforeCreateFailure = () => rig.Customers.ByDocument = new StoreCustomerRef(survivor, true, true);
+
+        var (_, created) = await rig.SubmitAsync(CheckoutRig.Body());
+
+        Assert.True(created);
+        var draft = Assert.Single(rig.Orders.Drafts);
+        Assert.Equal(survivor, draft.ClientId);
+        Assert.True(draft.BillingVatSurplus);
+        Assert.Single(rig.Consents.Added);
+    }
+
+    // Sin documento no hay a quién buscar: cada envío crea un incompleto nuevo, así que el reintento crea otro (no se sabe su id de antes).
+    [Fact]
+    public async Task ACustomerWithoutDocumentThatVanishesIsCreatedAgainAndTheOrderGoesOut()
+    {
+        var second = Guid.Parse("c5555555-5555-5555-5555-555555555555");
+        var rig = StoreWithOptionalDocument();
+        rig.Orders.CreateFailures.Enqueue(CustomerGone());
+        rig.Orders.BeforeCreateFailure = () => rig.Customers.CreatedIncomplete = new StoreCustomerRef(second, false, false);
+
+        var (_, created) = await rig.SubmitAsync(BodyWithDocument(null, null));
+
+        Assert.True(created);
+        Assert.Equal(2, rig.Customers.IncompleteCalls.Count);
+        Assert.Equal(second, Assert.Single(rig.Orders.Drafts).ClientId);
+        Assert.Empty(rig.Customers.CreateCalls);
+        Assert.DoesNotContain("customers.find", rig.Log.Entries);
+    }
+
+    // Al volver a resolver, el documento del cliente que se fusionó ya no es del que queda sino que Customers lo da por no disponible: el
+    // pedido sale con un incompleto sin documento, no se pierde.
+    [Fact]
+    public async Task ACustomerThatVanishesAndLeavesItsDocumentTakenGoesOutOnAnIncompleteOne()
+    {
+        var incomplete = Guid.Parse("c6666666-6666-6666-6666-666666666666");
+        var rig = new CheckoutRig();
+        rig.Customers.ByDocument = new StoreCustomerRef(ExistingCustomerId, true, true);
+        rig.Orders.CreateFailures.Enqueue(CustomerGone());
+        rig.Orders.BeforeCreateFailure = () =>
+        {
+            rig.Customers.ByDocument = null;
+            rig.Customers.CreateOutcome = StoreCustomerCreationOutcome.DocumentOwnerUnavailable;
+            rig.Customers.CreatedIncomplete = new StoreCustomerRef(incomplete, false, false);
+        };
+
+        var (_, created) = await rig.SubmitAsync(CheckoutRig.Body());
+
+        Assert.True(created);
+        var draft = Assert.Single(rig.Orders.Drafts);
+        Assert.Equal(incomplete, draft.ClientId);
+        Assert.False(draft.BillingVatSurplus);
+        Assert.Equal(("Ana Pérez", "300 123 4567", "ana@test.co", "CO"), Assert.Single(rig.Customers.IncompleteCalls));
+    }
+
+    [Fact]
+    public async Task ACustomerThatVanishesTwiceAnswersAsAnyOtherRejection()
+    {
+        var rig = new CheckoutRig();
+        rig.Orders.CreateFailures.Enqueue(CustomerGone());
+        var second = CustomerGone();
+        rig.Orders.CreateFailures.Enqueue(second);
+
+        var error = await Assert.ThrowsAsync<StoreDomainException>(() => rig.SubmitAsync(CheckoutRig.Body()));
+
+        Assert.Same(second, error);
+        Assert.Empty(rig.Orders.CreateFailures);
+        Assert.Empty(rig.Consents.Added);
+    }
+
+    private static StoreDomainException CustomerGone() =>
+        new(StoreErrorCodes.LineUnavailable, "A line of the order cannot be sold.") { CustomerUnavailable = true };
 
     [Fact]
     public async Task ARetryReturnsTheExistingOrderWithoutCaptchaCustomerOrWrites()
@@ -442,6 +524,131 @@ public sealed class SubmitOrderRequestHandlerTests
         var warning = Assert.Single(rig.Logger.At(LogLevel.Warning));
         Assert.Contains(nameof(InvalidOperationException), warning, StringComparison.Ordinal);
         Assert.DoesNotContain("ana@test.co", warning, StringComparison.Ordinal);
+    }
+
+    // ---- El correo opcional (spec 2026-12-14) -------------------------------------------------------------------------------
+
+    private static CheckoutRig StoreWithOptionalEmail() =>
+        new(ConfiguredStore(Input() with { CheckoutFields = new StoreCheckoutFields(EmailRequired: false) }));
+
+    private static PublicOrderRequestBody BodyWithEmail(string? email) =>
+        CheckoutRig.Body() with { Billing = CheckoutRig.Billing() with { Email = email } };
+
+    [Fact]
+    public async Task WithTheEmailOptionalAnOrderWithoutEmailIsCreatedWithoutEmail()
+    {
+        var rig = StoreWithOptionalEmail();
+
+        var (_, created) = await rig.SubmitAsync(BodyWithEmail(null));
+
+        Assert.True(created);
+        var draft = Assert.Single(rig.Orders.Drafts);
+        Assert.Null(draft.Billing.Email);
+        Assert.Null(draft.Shipping.Email);
+        Assert.Null(Assert.Single(rig.Customers.CreateCalls).Data.Email);
+    }
+
+    [Fact]
+    public async Task WithTheEmailRequiredAnOrderWithoutEmailIs422AndCallsNoCaptcha()
+    {
+        var rig = new CheckoutRig();
+
+        var error = await Assert.ThrowsAsync<ValidationException>(() => rig.SubmitAsync(BodyWithEmail(null)));
+
+        Assert.Equal("Billing.Email", Assert.Single(error.Errors).PropertyName);
+        Assert.Equal(0, rig.Captcha.Calls);
+        Assert.Empty(rig.Log.Entries);
+    }
+
+    [Fact]
+    public async Task WithoutAnEmailTheVerifiedAccountIsNotAsked()
+    {
+        var rig = StoreWithOptionalEmail();
+        rig.Buyers.VerifiedAccountId = Guid.CreateVersion7();
+
+        await rig.SubmitAsync(BodyWithEmail(null));
+
+        Assert.Null(Assert.Single(rig.Orders.Drafts).BuyerAccountId);
+        Assert.Empty(rig.Buyers.FindVerifiedCalls);
+    }
+
+    [Fact]
+    public async Task WithTheEmailOptionalAMalformedEmailIs422()
+    {
+        var rig = StoreWithOptionalEmail();
+
+        var error = await Assert.ThrowsAsync<ValidationException>(() => rig.SubmitAsync(BodyWithEmail("x@")));
+
+        Assert.Equal("Billing.Email", Assert.Single(error.Errors).PropertyName);
+        Assert.Empty(rig.Orders.Drafts);
+    }
+
+    // ---- El documento opcional (spec 2026-12-14) ----------------------------------------------------------------------------
+
+    private static CheckoutRig StoreWithOptionalDocument() =>
+        new(ConfiguredStore(Input() with { CheckoutFields = new StoreCheckoutFields(true, DocumentRequired: false) }));
+
+    private static PublicOrderRequestBody BodyWithDocument(string? type, string? number, string? email = "ana@test.co") =>
+        CheckoutRig.Body() with
+        {
+            Billing = CheckoutRig.Billing() with { IdentificationType = type, IdentificationNumber = number, Email = email },
+        };
+
+    [Fact]
+    public async Task WithTheDocumentOptionalAnOrderWithoutDocumentCreatesAnIncompleteCustomerWithoutLookingItUp()
+    {
+        var rig = StoreWithOptionalDocument();
+
+        var (_, created) = await rig.SubmitAsync(BodyWithDocument(null, null));
+
+        Assert.True(created);
+        Assert.Equal(("Ana Pérez", "300 123 4567", "ana@test.co", "CO"), Assert.Single(rig.Customers.IncompleteCalls));
+        Assert.Empty(rig.Customers.CreateCalls);
+        Assert.Empty(rig.Customers.CompleteCalls);
+        Assert.DoesNotContain("customers.find", rig.Log.Entries);
+        var draft = Assert.Single(rig.Orders.Drafts);
+        Assert.Equal(FakeCustomers.IncompleteId, draft.ClientId);
+        Assert.Null(draft.Billing.IdentificationType);
+        Assert.Null(draft.Billing.IdentificationNumber);
+        var logged = Assert.Single(
+            rig.Logger.At(LogLevel.Information), message => message.Contains("no document", StringComparison.Ordinal));
+        Assert.DoesNotContain("Ana", logged, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task WithEmailAndDocumentOptionalAnOrderWithNeitherCreatesAnIncompleteCustomerWithoutEmail()
+    {
+        var rig = new CheckoutRig(
+            ConfiguredStore(Input() with { CheckoutFields = new StoreCheckoutFields(false, DocumentRequired: false) }));
+
+        await rig.SubmitAsync(BodyWithDocument(null, null, email: null));
+
+        Assert.Null(Assert.Single(rig.Customers.IncompleteCalls).Email);
+    }
+
+    [Fact]
+    public async Task WithTheDocumentRequiredAnOrderWithoutDocumentIs422AndCallsNoCaptcha()
+    {
+        var rig = new CheckoutRig();
+
+        var error = await Assert.ThrowsAsync<ValidationException>(() => rig.SubmitAsync(BodyWithDocument(null, null)));
+
+        Assert.Equal(
+            ["Billing.IdentificationNumber", "Billing.IdentificationType"],
+            error.Errors.Select(failure => failure.PropertyName).Distinct().Order(StringComparer.Ordinal));
+        Assert.Equal(0, rig.Captcha.Calls);
+        Assert.Empty(rig.Orders.Drafts);
+    }
+
+    [Fact]
+    public async Task WithTheDocumentOptionalATypeWithoutNumberIs422OnTheNumber()
+    {
+        var rig = StoreWithOptionalDocument();
+
+        var error = await Assert.ThrowsAsync<ValidationException>(() => rig.SubmitAsync(BodyWithDocument("CC", null)));
+
+        Assert.Equal("Billing.IdentificationNumber", Assert.Single(error.Errors).PropertyName);
+        Assert.Empty(rig.Orders.Drafts);
     }
 
     private static CheckoutRig StoreWithBothPaymentMethods() =>

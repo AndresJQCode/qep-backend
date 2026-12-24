@@ -1,10 +1,14 @@
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using BuildingBlocks.Application;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Quotations.Application;
+using Modules.Quotations.Infrastructure.Persistence;
 using Npgsql;
+using Modules.Tenancy.Domain;
 using Qep.Testing;
+using static Modules.Quotations.IntegrationTests.ProjectQuotationPlanApiTests;
 using static Modules.Quotations.IntegrationTests.QuotationsApiHarness;
 
 namespace Modules.Quotations.IntegrationTests;
@@ -55,6 +59,89 @@ public sealed class QuotationsTenantDataPurgerTests
         Assert.All(await TenantDataPurgerRows.OfAsync(database.GetConnectionString(), purger, tenant, keyWithColumn: true), row => Assert.Equal(0, row.Value));
         Assert.Equal(witnessBefore, await TenantDataPurgerRows.OfAsync(database.GetConnectionString(), purger, witness, keyWithColumn: true));
         Assert.Equal(0, await purger.PurgeAsync(tenant, Ct));
+    }
+
+    // Spec 2026-12-15 §2: el hilo de una cotización con plan (comentarios y sus archivos) se va con la empresa. La tabla de comentarios
+    // lleva tenant_id, así que el purgador la declara (TenantDeletionCoverageTests); el borrado de las cotizaciones la arrastra en
+    // cascada, y sus archivos con ella.
+    [Fact]
+    public async Task ThePurgeAlsoRemovesTheCommentThreadOfAPlanQuotation()
+    {
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        using var factory = new QepApiFactory(connectionString);
+        var tenant = await SeedThreadAsync(factory, connectionString);
+        var witness = await SeedThreadAsync(factory, connectionString);
+        using var scope = factory.Services.CreateScope();
+        var purger = PurgerOf(scope);
+        Assert.Contains(purger.Tables, table => table.Table == "project_quotation_comments" && table.Column == "tenant_id");
+        var witnessBefore = await TenantDataPurgerRows.OfAsync(connectionString, purger, witness, keyWithColumn: true);
+        var before = await TenantDataPurgerRows.OfAsync(connectionString, purger, tenant, keyWithColumn: true);
+        Assert.Equal(1, before["project_quotation_comments.tenant_id"]);
+        Assert.Equal(1L, await FilesOfAsync(connectionString, tenant));
+
+        await purger.PurgeAsync(tenant, Ct);
+
+        Assert.All(await TenantDataPurgerRows.OfAsync(connectionString, purger, tenant, keyWithColumn: true), row => Assert.Equal(0, row.Value));
+        Assert.Equal(witnessBefore, await TenantDataPurgerRows.OfAsync(connectionString, purger, witness, keyWithColumn: true));
+        // Los archivos del comentario de la empresa borrada se fueron con él; el de la otra sigue.
+        Assert.Equal(0L, await FilesOfAsync(connectionString, tenant));
+        Assert.Equal(1L, await FilesOfAsync(connectionString, witness));
+    }
+
+    private static async Task<long> FilesOfAsync(string connectionString, Guid? tenantId = null)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(
+            """
+            SELECT count(*) FROM quotations.project_quotation_comment_files f
+            JOIN quotations.project_quotation_comments c ON c.id = f.comment_id
+            WHERE @tenant::uuid IS NULL OR c.tenant_id = @tenant::uuid
+            """,
+            connection);
+        command.Parameters.AddWithValue("tenant", (object?)tenantId ?? DBNull.Value);
+        return (long)(await command.ExecuteScalarAsync(Ct))!;
+    }
+
+    // Un tenant con una cotización con plan y un comentario con un archivo (la fila del archivo por SQL: es una referencia blanda a
+    // Storage y lo que importa acá es que se vaya con el comentario).
+    private static async Task<Guid> SeedThreadAsync(QepApiFactory factory, string connectionString)
+    {
+        var (tenantId, ownerUserId, manager) = await RegisterTenantAsync(factory, ProjectManagerPermissions);
+        using var _ = manager;
+        await EnableModuleAsync(factory, tenantId, TenantModuleKeys.Projects);
+        var clientId = await CreateActiveCustomerAsync(manager, tenantId);
+        var leadId = await ExternalOrderServiceTests.OwnerMembershipIdAsync(factory, tenantId, ownerUserId);
+        var quotation = await CreateAsync(
+            manager,
+            tenantId,
+            new
+            {
+                clientId,
+                name = "Portal de pacientes",
+                clientRequest = "Un portal.",
+                leadMemberId = leadId,
+                estimatorMemberId = leadId,
+            });
+        var commented = await manager.PostAsJsonAsync(
+            $"{ProjectsUrl(tenantId)}/quotations/{quotation.Id}/comments",
+            new { text = "Una nota.", fileIds = Array.Empty<Guid>() },
+            Ct);
+        commented.EnsureSuccessStatusCode();
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(
+            """
+            INSERT INTO quotations.project_quotation_comment_files (comment_id, file_id, position, file_name, mime_type, size_bytes)
+            SELECT id, @file, 0, 'acta.pdf', 'application/pdf', 2048
+            FROM quotations.project_quotation_comments WHERE tenant_id = @tenant
+            """,
+            connection);
+        command.Parameters.AddWithValue("file", Guid.CreateVersion7());
+        command.Parameters.AddWithValue("tenant", tenantId);
+        Assert.Equal(1, await command.ExecuteNonQueryAsync(Ct));
+        return tenantId;
     }
 
     [Fact]
@@ -114,6 +201,51 @@ public sealed class QuotationsTenantDataPurgerTests
         var counts = await PurgerOf(scope).CountAsync(tenant, Ct);
 
         Assert.Equal(TenantDataCounts.Zero with { Orders = 1, Quotations = 1, Payments = 1 }, counts);
+    }
+
+    // Tarjeta 604: el conteo de la vista previa no incluye las eliminadas (nadie las ve), pero la purga sí las borra: la fila oculta
+    // conserva datos de las partes y se va con la empresa.
+    [Fact]
+    public async Task TheCountLeavesOutDeletedQuotationsAndThePurgeRemovesThem()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString(), publicPaymentProofLinks: true);
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, Permissions);
+        using var _ = client;
+        var customerId = await CreateActiveCustomerAsync(client, tenantId);
+        await CreateQuotationAsync(client, tenantId, customerId);
+        var gone = await CreateQuotationAsync(client, tenantId, customerId);
+        await ExecuteSqlAsync(factory, $"UPDATE quotations.quotations SET deleted_at = now() WHERE id = '{gone.Id}'");
+        using var scope = factory.Services.CreateScope();
+        var purger = PurgerOf(scope);
+
+        Assert.Equal(1, (await purger.CountAsync(tenantId, Ct)).Quotations);
+        await purger.PurgeAsync(tenantId, Ct);
+
+        Assert.Equal(
+            0,
+            await scope.ServiceProvider.GetRequiredService<QuotationsDbContext>().Quotations
+                .CountAsync(quotation => quotation.TenantId == tenantId, Ct));
+    }
+
+    // Tarjeta 606: el conteo de la vista previa no incluye los pedidos eliminados (nadie los ve), pero la purga sí los borra.
+    [Fact]
+    public async Task TheCountLeavesOutDeletedOrdersAndThePurgeRemovesThem()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString(), publicPaymentProofLinks: true);
+        var tenantId = await SeedAsync(factory);
+        await ExecuteSqlAsync(factory, $"UPDATE quotations.orders SET deleted_at = now() WHERE tenant_id = '{tenantId}'");
+        using var scope = factory.Services.CreateScope();
+        var purger = PurgerOf(scope);
+
+        Assert.Equal(0, (await purger.CountAsync(tenantId, Ct)).Orders);
+        await purger.PurgeAsync(tenantId, Ct);
+
+        Assert.Equal(
+            0,
+            await scope.ServiceProvider.GetRequiredService<QuotationsDbContext>().Orders
+                .CountAsync(order => order.TenantId == tenantId, Ct));
     }
 
     private static ITenantDataPurger PurgerOf(IServiceScope scope) =>

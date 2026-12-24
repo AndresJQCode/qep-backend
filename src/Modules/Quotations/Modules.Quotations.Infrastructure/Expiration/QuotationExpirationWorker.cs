@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -16,26 +17,17 @@ internal sealed partial class QuotationExpirationWorker(
     [LoggerMessage(Level = LogLevel.Error, Message = "Quotation expiration sweep tick failed.")]
     private static partial void LogTickFailed(ILogger logger, Exception exception);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        using var timer = new PeriodicTimer(
-            TimeSpan.FromMinutes(options.Value.ExpirationSweepMinutes));
-        while (await timer.WaitForNextTickAsync(stoppingToken))
-        {
-            try
+    // Tarjeta 594: el ciclo es el común (PeriodicLoop). Los tenants se recorren dentro del procesador, que guarda todos en un solo
+    // SaveChanges: no pasa a TenantSweep.
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        PeriodicLoop.RunAsync(
+            PeriodicSchedule.AfterInterval(nameof(QuotationExpirationWorker), TimeSpan.FromMinutes(options.Value.ExpirationSweepMinutes)),
+            async token =>
             {
                 await using var scope = scopeFactory.CreateAsyncScope();
                 var processor = scope.ServiceProvider.GetRequiredService<IQuotationExpirationProcessor>();
-                await processor.ExpirePastDueQuotationsAsync(stoppingToken);
-            }
-            catch (OperationCanceledException)
-            {
-                break;
-            }
-            catch (Exception exception)
-            {
-                LogTickFailed(logger, exception);
-            }
-        }
-    }
+                await processor.ExpirePastDueQuotationsAsync(token);
+            },
+            exception => LogTickFailed(logger, exception),
+            stoppingToken);
 }

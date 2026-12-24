@@ -212,14 +212,17 @@ public sealed class ChangeConversationCustomerHandler(
         // candado compartido se toma en la transacción que guarda y, ya con él, se vuelve a comprobar el cliente: si el borrado ganó,
         // el mismo 422 de un cliente que no existe, y la conversación se queda con el que tenía.
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
-        if (!await customerReferences.HoldAsync(command.TenantId, customerId, cancellationToken))
-        {
-            throw new MessagingDomainException(MessagingErrorCodes.ConversationCustomerNotFound, "That customer does not exist in this tenant.");
-        }
+        // Fusionar clientes (tarjeta 602): si lo fusionaron mientras esto esperaba el candado, la conversación pasa al que queda.
+        var held = await customerReferences.HoldAsync(command.TenantId, customerId, cancellationToken)
+            ?? throw new MessagingDomainException(MessagingErrorCodes.ConversationCustomerNotFound, "That customer does not exist in this tenant.");
 
         ConversationConcurrency.EnsureVersion(conversation, command.ExpectedVersion);
         var now = steps.Now;
-        var summary = await steps.CommitAsync(command.TenantId, conversation, conversation.ChangeCustomer(customerId, member, now), now, cancellationToken);
+        // Volver a elegir al cliente que la conversación ya tenía al cargarla sigue siendo «el mismo cliente» (D-A2) aunque lo hayan
+        // fusionado mientras esperaba: la fusión ya movió la conversación al que queda, y registrar un cambio A→B sería un evento, una
+        // auditoría y una versión que nadie pidió. La entidad cargada antes del candado aún dice A; por eso se compara con lo pedido.
+        var target = conversation.CustomerId == command.CustomerId ? conversation.CustomerId.Value : held;
+        var summary = await steps.CommitAsync(command.TenantId, conversation, conversation.ChangeCustomer(target, member, now), now, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return summary;
     }
