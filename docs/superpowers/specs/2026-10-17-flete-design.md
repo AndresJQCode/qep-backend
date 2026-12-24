@@ -313,8 +313,9 @@ cambia la moneda y reenvía el `shipping` de la pantalla no restaura lo limpiado
 transportadora, la contraentrega y el modo sólo si es `OnDelivery`; el valor va en 0 (R15). El frontend avisa al
 cambiar la cuenta. **Salvo que el valor se declare en la moneda nueva (tarjeta 741):** si el cuerpo trae
 `shipping.freightCurrency` con la moneda en la que queda el documento (sin espacios y sin distinguir mayúsculas), el
-`shipping` se aplica entero, con las reglas de cualquier otro guardado. Sin el campo, o con otra moneda, vale lo de
-arriba.
+`shipping` se aplica entero. Como el cambio quita `Charged` y `Free`, mandarlos de nuevo cuenta como elegirlos: si el
+tenant los apagó, responde `…freight_charge_mode_disabled` (`OnDelivery` se conserva y no cuenta). Sin el campo, o con
+otra moneda, vale lo de arriba.
 
 ### 5.4 Edición
 

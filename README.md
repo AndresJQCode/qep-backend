@@ -2576,7 +2576,8 @@ contraentrega.
   apagan, la lista vacía las apaga todas, un nombre repetido se tolera y uno desconocido es `422
 validation.failed` con `errors["EnabledModes[i]"]` (sin `enabledModes` también, en `errors["EnabledModes"]`).
   Elegir o cambiar a un modo apagado al crear, guardar o previsualizar responde
-  `…freight_charge_mode_disabled`; el documento que ya lo tenía lo conserva mientras no lo cambie, y
+  `…freight_charge_mode_disabled`; el documento que ya lo tenía lo conserva mientras no lo cambie (salvo `Charged` y
+  `Free` en un guardado que cambia la moneda de una cotización: ver `freightCurrency`), y
   quitarlo (`null`) siempre se puede. No aplica a la conversión (copia lo de la cotización) ni a Shopify. Se
   guardan las apagadas en `tenant_quotation_settings.disabled_freight_charge_modes`, aparte del mínimo de
   compra, como la tasa.
@@ -2605,7 +2606,8 @@ validation.failed` con `errors["EnabledModes[i]"]` (sin `enabledModes` también,
 - `freightAmount` es el valor **con IVA incluido**. El backend lo desglosa con el mismo redondeo de una
   línea: $ 15.000 al 19 % da `freightSubtotal` 12.605,04 y `freightTaxAmount` 2.394,96. Si la moneda del
   documento no es la del país de la empresa que factura, el IVA no se discrimina y la tasa queda en 0. En COP
-  el valor del envío va en pesos enteros; en las demás monedas admite dos decimales.
+  el valor del envío va en pesos enteros; en las demás monedas admite dos decimales. El tope es 999999999999.99: por
+  encima, `422 validation.failed` con `errors["shipping.freightAmount"]`.
 - **`shipping` ausente en un guardado deja el envío como estaba**, salvo que la entrega pase a recogida
   en tienda: ahí se limpia. Una recogida que sí trae envío responde `shipping_not_allowed_on_pickup`.
 - **Un guardado (o vista previa) de cotización que cambia la moneda** deja `freightAmount` en 0 y `chargeMode` en `null`,
@@ -2614,8 +2616,10 @@ validation.failed` con `errors["EnabledModes[i]"]` (sin `enabledModes` también,
   quita.
 - **`freightCurrency`** (opcional) es la moneda en la que la pantalla tiene escritos `freightChargeMode` y
   `freightAmount`. Sólo se lee en una cotización cuyo guardado (o vista previa) cambia la moneda: si es la moneda en la
-  que queda el documento (sin espacios y sin distinguir mayúsculas), el `shipping` del cuerpo se aplica entero, como en
-  cualquier otro guardado, y la regla de arriba no corre. Sin el campo, o con otra moneda, el valor se descarta sin error.
+  que queda el documento (sin espacios y sin distinguir mayúsculas), el `shipping` del cuerpo se aplica entero y la regla de
+  arriba no corre. Como el cambio de moneda quita `Charged` y `Free`, mandarlos de nuevo cuenta como elegirlos: si el tenant
+  los apagó, responde `422 quotation.quotation.freight_charge_mode_disabled`, aunque la cotización ya los tuviera
+  (`OnDelivery` se conserva y no cuenta). Sin el campo, o con otra moneda, el valor se descarta sin error.
   No se guarda ni vuelve en la respuesta (el documento ya trae `currency`); en la creación y en los pedidos se acepta y
   no se lee.
 - La tasa del IVA del envío y la de cada producto son la foto guardada en el documento (`freightTaxPercentage`,
