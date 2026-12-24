@@ -35,16 +35,16 @@ public static class ProjectAddedMilestonePlan
             .ToList();
         if (added.Any(milestone => milestone.PaymentPlan == OptionalPhasePaymentPlan.RecalculatePercentages))
         {
-            var fixedIds = added
-                .Where(milestone => milestone.PaymentPlan == OptionalPhasePaymentPlan.FixedAmount)
-                .Select(milestone => milestone.Id)
-                .ToHashSet();
-            var shared = milestones.Where(milestone => !fixedIds.Contains(milestone.Id)).ToList();
-            var percents = CentDistribution.Distribute(100m, [.. shared.Select(milestone => milestone.Amounts.Base)]);
-            var percentOf = shared.Zip(percents).ToDictionary(pair => pair.First.Id, pair => pair.Second);
-            milestones = milestones
-                .Select(milestone => fixedIds.Contains(milestone.Id) ? milestone : milestone with { Percent = percentOf[milestone.Id] })
+            // Por posición y no por id: un hito del líder puede traer el id de una fase opcional aceptada, que también nombra el suyo.
+            var shared = Enumerable.Range(0, milestones.Count)
+                .Where(index => index < plan.Milestones.Count
+                    || added[index - plan.Milestones.Count].PaymentPlan != OptionalPhasePaymentPlan.FixedAmount)
                 .ToList();
+            var percents = CentDistribution.Distribute(100m, [.. shared.Select(index => milestones[index].Amounts.Base)]);
+            foreach (var (index, percent) in shared.Zip(percents))
+            {
+                milestones[index] = milestones[index] with { Percent = percent };
+            }
         }
 
         return plan with { Milestones = milestones };

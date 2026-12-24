@@ -65,6 +65,18 @@ public sealed class ProjectAddedMilestoneTests
         Assert.Equal([41.66m, 41.67m, 16.67m], Percents(merged));
     }
 
+    // Un hito del líder puede traer el id de una fase opcional aceptada, que también nombra el suyo: la API lo admite y la vista no se cae.
+    [Fact]
+    public void TwoApprovedMilestonesWithTheSameIdAreSharedByPosition()
+    {
+        var leader = Approved("Anticipo", 50m, 5m, ProjectMilestoneTrigger.Approval);
+        var plan = Plan(leader, Approved("Integraciones opcionales", 50m, 5m, ProjectMilestoneTrigger.Closing) with { Id = leader.Id });
+
+        var merged = ProjectAddedMilestonePlan.Merge(plan, [Added(2m, OptionalPhasePaymentPlan.RecalculatePercentages)]);
+
+        Assert.Equal([41.66m, 41.67m, 16.67m], Percents(merged));
+    }
+
     [Theory]
     [InlineData(-1)]
     [InlineData(1)]
