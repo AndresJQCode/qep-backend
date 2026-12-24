@@ -1070,11 +1070,19 @@ internal static class TestChargeComposer
         ITimeEntryRepository? entries = null,
         IProjectsBillingPlanSource? plans = null,
         IProjectsCompanyLookup? companies = null,
-        IProjectBillingSettingsRepository? settings = null) =>
-        new(charges, members, DraftReader(entries, plans, companies, settings, charges), Gates(settings));
+        IProjectBillingSettingsRepository? settings = null,
+        IClientPurchaseOrderRepository? orders = null) =>
+        new(charges, members, DraftReader(entries, plans, companies, settings, charges), Gates(settings, orders));
 
-    public static ProjectInvoiceGateReader Gates(IProjectBillingSettingsRepository? settings = null) =>
-        new(settings ?? new FakeProjectBillingSettingsRepository());
+    public static ProjectInvoiceGateReader Gates(
+        IProjectBillingSettingsRepository? settings = null, IClientPurchaseOrderRepository? orders = null) =>
+        new(settings ?? new FakeProjectBillingSettingsRepository(), orders ?? new FakeClientPurchaseOrderRepository());
+
+    public static ClientPurchaseOrderWriter PurchaseOrders(
+        IProjectChargeRepository charges, IExecutionContext context, IProjectsAuditPublisher? audit = null) =>
+        new(
+            new FakeClock(DateTimeOffset.UtcNow), context, new FakeProjectsUnitOfWork(), new FakeClientPurchaseOrderRepository(), charges,
+            new FakeProjectChargeNumberGenerator(), audit ?? new FakeProjectsAuditPublisher());
 
     public static ProjectPreInvoiceGenerator PreInvoices(
         IProjectBillingSettingsRepository? settings = null,

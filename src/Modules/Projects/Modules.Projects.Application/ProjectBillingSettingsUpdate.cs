@@ -7,9 +7,11 @@ namespace Modules.Projects.Application;
 
 /// <summary>El cuerpo de <c>PUT …/billing/settings</c> (spec 2026-12-23, tarjeta 650). Reemplaza los tres primeros valores: <c>CutDay</c>
 /// <c>null</c> es «último día del mes». La cuenta viaja entera (banco, número y moneda) porque una cuenta de empresa no tiene id.
-/// <c>PreInvoiceEnabled</c> (tarjeta 658) es distinto: ausente o <c>null</c> conserva el guardado, porque el PUT ya existía antes de él.</summary>
+/// <c>PreInvoiceEnabled</c> (tarjeta 658) y <c>PurchaseOrderRequired</c> (tarjeta 664) son distintos: ausentes o <c>null</c> conservan lo guardado,
+/// porque el PUT ya existía antes de ellos.</summary>
 public sealed record UpdateProjectBillingSettingsRequest(
-    int? CutDay, Guid? BillingCompanyId, ProjectBillingAccountRequest? BillingAccount, bool? PreInvoiceEnabled = null);
+    int? CutDay, Guid? BillingCompanyId, ProjectBillingAccountRequest? BillingAccount, bool? PreInvoiceEnabled = null,
+    bool? PurchaseOrderRequired = null);
 
 /// <summary>La forma de <c>QuotationBillingAccountRequest</c>: los campos son anulables para que una ausencia sea un 422 con campo.</summary>
 public sealed record ProjectBillingAccountRequest(string? BankName, string? AccountNumber, string? Currency);
@@ -101,8 +103,10 @@ public sealed class UpdateProjectBillingSettingsHandler(
         var accountBefore = settings.BillingAccount;
         var preInvoiceBefore = settings.PreInvoiceEnabled;
         var preInvoice = request.PreInvoiceEnabled ?? preInvoiceBefore;
+        var purchaseOrderBefore = settings.PurchaseOrderRequired;
+        var purchaseOrder = request.PurchaseOrderRequired ?? purchaseOrderBefore;
         var changed = settings.ChangeBilling(
-            new ProjectBillingChange(request.CutDay, companyId, account, preInvoice, settings.PurchaseOrderRequired), plan.CutDay, today, now);
+            new ProjectBillingChange(request.CutDay, companyId, account, preInvoice, purchaseOrder), plan.CutDay, today, now);
         if (changed)
         {
             if (isNew)
@@ -117,7 +121,9 @@ public sealed class UpdateProjectBillingSettingsHandler(
                 ProjectsAuditActions.Resources.Project,
                 project.Id.ToString(),
                 "success",
-                ChangedFields(cutBefore != request.CutDay, companyBefore != companyId, accountBefore != account, preInvoiceBefore != preInvoice),
+                ChangedFields(
+                    cutBefore != request.CutDay, companyBefore != companyId, accountBefore != account, preInvoiceBefore != preInvoice,
+                    purchaseOrderBefore != purchaseOrder),
                 now);
         }
 
@@ -171,7 +177,7 @@ public sealed class UpdateProjectBillingSettingsHandler(
     }
 
     // Los nombres de los campos que cambian, nunca sus valores.
-    private static List<string> ChangedFields(bool cutDay, bool company, bool account, bool preInvoice)
+    private static List<string> ChangedFields(bool cutDay, bool company, bool account, bool preInvoice, bool purchaseOrder)
     {
         List<string> fields = [];
         if (cutDay)
@@ -192,6 +198,11 @@ public sealed class UpdateProjectBillingSettingsHandler(
         if (preInvoice)
         {
             fields.Add("preInvoiceEnabled");
+        }
+
+        if (purchaseOrder)
+        {
+            fields.Add("purchaseOrderRequired");
         }
 
         return fields;

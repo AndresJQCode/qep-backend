@@ -183,7 +183,8 @@ public sealed class ProjectChargeWriter(
     ProjectsCaller caller,
     ProjectChargeComposer composer,
     ProjectPreInvoiceGenerator preInvoices,
-    ProjectInvoiceGateReader gates)
+    ProjectInvoiceGateReader gates,
+    ClientPurchaseOrderWriter purchaseOrders)
 {
     // Los nombres de los campos que cambian, nunca sus valores: ni los montos ni el motivo viajan a la auditoría.
     private static readonly string[] CreatedFields = ["number", "kind", "status", "concept", "amounts", "milestoneId"];
@@ -224,8 +225,12 @@ public sealed class ProjectChargeWriter(
             charge => charge.Id.ToString(),
             CreatedFields,
             cancellationToken,
-            (charge, now) => preInvoices.GenerateIfRequiredAsync(
-                tenantId, project.QuotationId is not null, target.Issuer, charge, now, cancellationToken));
+            async (charge, now) =>
+            {
+                await purchaseOrders.TakeMilestoneOrderAsync(tenantId, project.Id, charge, now, cancellationToken);
+                await preInvoices.GenerateIfRequiredAsync(
+                    tenantId, project.QuotationId is not null, target.Issuer, charge, now, cancellationToken);
+            });
 
     /// <summary>
     /// Crea el borrador por horas (tarjeta 650) con el mismo orden de candado que marcar: transacción, consecutivo y, ya con el candado, la lectura
@@ -489,8 +494,12 @@ public sealed class ProjectChargeWriter(
             },
             cancellationToken,
             // Un proyecto con hito por fecha nació de una cotización.
-            created => preInvoices.GenerateIfRequiredAsSystemAsync(
-                tenantId, quoted: true, target.Issuer, created, now, cancellationToken));
+            async created =>
+            {
+                await purchaseOrders.TakeMilestoneOrderAsync(tenantId, due.ProjectId, created, now, cancellationToken);
+                await preInvoices.GenerateIfRequiredAsSystemAsync(
+                    tenantId, quoted: true, target.Issuer, created, now, cancellationToken);
+            });
         return charge is not null;
     }
 

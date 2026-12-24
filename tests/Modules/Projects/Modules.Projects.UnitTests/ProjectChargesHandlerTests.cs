@@ -51,7 +51,8 @@ public sealed class ProjectChargesHandlerTests
         new ProjectsCaller(new FakeMembershipDirectory(MemberId), context),
         TestChargeComposer.Create(_charges, _members, plans: _plans),
         TestChargeComposer.PreInvoices(audit: _audit, context: context),
-        TestChargeComposer.Gates());
+        TestChargeComposer.Gates(),
+        TestChargeComposer.PurchaseOrders(_charges, context));
 
     private ProjectBillingPlanReader Reader() => new(_plans, new FakeTenantDefaultCurrency("COP"));
 

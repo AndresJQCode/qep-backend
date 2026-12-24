@@ -91,7 +91,7 @@ public sealed class ProjectBillingComposer(ProjectChargeComposer chargeComposer,
             ProjectChargeDraftReader.AdvanceFundsOf(plan, charges.Charges, exceptChargeId: null), here: null);
         return Compose(
             plan, charges, ProjectBillingCutFacts.Of(plan, settings, today), settings?.Version ?? 0, company, account, quoted, advance,
-            settings?.PreInvoiceEnabled ?? false);
+            settings?.PreInvoiceEnabled ?? false, settings?.PurchaseOrderRequired ?? false);
     }
 
     // Nada acá calcula un monto de la cotización: sólo suma lo congelado para los totales; el total de cada hito y del soporte (base + IVA) lo arma ProjectBillingAmountsDto.
@@ -104,7 +104,8 @@ public sealed class ProjectBillingComposer(ProjectChargeComposer chargeComposer,
         ProjectBillingAccountDto? account,
         bool quoted,
         ProjectAdvanceDto? advance,
-        bool preInvoiceEnabled)
+        bool preInvoiceEnabled,
+        bool purchaseOrderRequired)
     {
         var mode = plan.BillingMode;
         var support = plan.Support;
@@ -170,6 +171,7 @@ public sealed class ProjectBillingComposer(ProjectChargeComposer chargeComposer,
             actions,
             version,
             advance,
-            preInvoiceEnabled);
+            preInvoiceEnabled,
+            purchaseOrderRequired);
     }
 }

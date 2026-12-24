@@ -341,6 +341,56 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
+        // Tarjeta 664: las órdenes de compra del cliente. Dinero: el mismo permiso que el plan de cobro.
+        group.MapGet("/{id:guid}/purchase-orders", ListClientPurchaseOrdersAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Produces<IReadOnlyList<ClientPurchaseOrderDto>>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPost("/{id:guid}/purchase-orders/files", OpenClientPurchaseOrderUploadAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Accepts<OpenClientPurchaseOrderUploadRequest>("application/json")
+            .Produces<ClientPurchaseOrderUploadSessionDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPost("/{id:guid}/purchase-orders", CreateClientPurchaseOrderAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Accepts<CreateClientPurchaseOrderRequest>("application/json")
+            .Produces<ClientPurchaseOrderDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPost("/{id:guid}/purchase-orders/{poId:guid}/void", VoidClientPurchaseOrderAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Accepts<VoidClientPurchaseOrderRequest>("application/json")
+            .Produces<ClientPurchaseOrderDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapGet("/{id:guid}/purchase-orders/{poId:guid}/download", DownloadClientPurchaseOrderAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Produces<ClientPurchaseOrderDownloadDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPut("/{id:guid}/charges/{chargeId:guid}/purchase-order", SetChargePurchaseOrderAsync)
+            .RequireAuthorization(ProjectsPermissions.BillingManage)
+            .Accepts<SetProjectChargePurchaseOrderRequest>("application/json")
+            .Produces<ProjectChargeDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
         group.MapPost("/{id:guid}/stories", CreateStoryAsync)
             .RequireAuthorization(ProjectsPermissions.Manage)
             .Accepts<CreateProjectStoryRequest>("application/json")
@@ -950,6 +1000,58 @@ public static class ProjectsEndpoints
                 id,
                 chargeId,
                 IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, ChargeIfMatchRequired)),
+            cancellationToken));
+
+    private static async Task<IResult> ListClientPurchaseOrdersAsync(
+        Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new ListClientPurchaseOrdersQuery(tenantId, id), cancellationToken));
+
+    private static async Task<IResult> OpenClientPurchaseOrderUploadAsync(
+        Guid tenantId,
+        Guid id,
+        OpenClientPurchaseOrderUploadRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken)
+    {
+        var session = await dispatcher.SendAsync(new OpenClientPurchaseOrderUploadCommand(tenantId, id, request), cancellationToken);
+        return Results.Created($"/api/v1/tenants/{tenantId}/projects/{id}/purchase-orders", session);
+    }
+
+    private static async Task<IResult> CreateClientPurchaseOrderAsync(
+        Guid tenantId, Guid id, CreateClientPurchaseOrderRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var order = await dispatcher.SendAsync(new CreateClientPurchaseOrderCommand(tenantId, id, request), cancellationToken);
+        return Results.Created($"/api/v1/tenants/{tenantId}/projects/{id}/purchase-orders/{order.Id}", order);
+    }
+
+    private static async Task<IResult> VoidClientPurchaseOrderAsync(
+        Guid tenantId,
+        Guid id,
+        Guid poId,
+        VoidClientPurchaseOrderRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(new VoidClientPurchaseOrderCommand(tenantId, id, poId, request), cancellationToken));
+
+    private static async Task<IResult> DownloadClientPurchaseOrderAsync(
+        Guid tenantId, Guid id, Guid poId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetClientPurchaseOrderDownloadQuery(tenantId, id, poId), cancellationToken));
+
+    private static async Task<IResult> SetChargePurchaseOrderAsync(
+        Guid tenantId,
+        Guid id,
+        Guid chargeId,
+        SetProjectChargePurchaseOrderRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new SetProjectChargePurchaseOrderCommand(
+                tenantId,
+                id,
+                chargeId,
+                IfMatchPrecondition.RequireVersion(httpContext.Request.Headers.IfMatch, IfMatchZero.Rejected, ChargeIfMatchRequired),
+                request),
             cancellationToken));
 
     private static async Task<IResult> GetStoryAsync(

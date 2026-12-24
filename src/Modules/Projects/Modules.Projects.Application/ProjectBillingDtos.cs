@@ -40,7 +40,8 @@ public sealed record ProjectBillingDto(
     IReadOnlyList<string> AllowedActions,
     long Version,
     ProjectAdvanceDto? Advance,
-    bool PreInvoiceEnabled);
+    bool PreInvoiceEnabled,
+    bool PurchaseOrderRequired);
 
 /// <summary>
 /// El anticipo de un proyecto por lo ejecutado, antes de IVA (tarjeta 655). Las cifras viajan ya restadas, para que la pantalla dibuje
@@ -207,6 +208,7 @@ public sealed record ProjectChargeDto(
     ProjectChargeInvoiceDto? Invoice,
     ProjectChargePaymentDto? Payment,
     ProjectPreInvoiceDto? PreInvoice,
+    ProjectChargePurchaseOrderDto? PurchaseOrder,
     string? VoidReason,
     DateTimeOffset? VoidedAt,
     DateTimeOffset CreatedAt,
@@ -298,6 +300,10 @@ public sealed record ProjectPreInvoiceDto(
 
 /// <summary>La factura de un cobro: el número y la fecha que se escribieron, con los mismos nombres del cuerpo que los escribe (tarjeta 635).</summary>
 public sealed record ProjectChargeInvoiceDto(string Number, DateOnly IssuedOn);
+
+/// <summary>La orden de compra del cliente que lleva un cobro (tarjeta 664). <c>Voided</c> es <c>true</c> en un cobro facturado cuya orden se
+/// anuló: la pantalla avisa sin tener que leer las órdenes.</summary>
+public sealed record ProjectChargePurchaseOrderDto(Guid Id, string Number, bool Voided);
 
 /// <summary>El pago de un cobro: la fecha y la nota (<c>null</c> si no se escribió), con los mismos nombres del cuerpo que los escribe.</summary>
 public sealed record ProjectChargePaymentDto(DateOnly PaidOn, string? Note);

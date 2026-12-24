@@ -24,6 +24,8 @@ public sealed class ClientPurchaseOrderWriter(
 
     private static readonly string[] ChargeFields = ["purchaseOrderId"];
 
+    private static readonly string[] VoidedFields = ["voidReason", "voidedAt"];
+
     /// <summary>
     /// Crea la orden y le pone a los cobros que cubre: los de <paramref name="chargeIds"/> y los cobros vivos de sus hitos; y cubrir el cobro de un
     /// hito cubre también el hito. Orden de errores, todo bajo el candado: cobro 404, anulado 422 <c>already_voided</c>, ya cubierto 422
@@ -73,6 +75,87 @@ public sealed class ClientPurchaseOrderWriter(
         await unitOfWork.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return (created, all);
+    }
+
+    /// <summary>Anula la orden con su motivo: guarda los cobros vivos que tenía, suelta los borradores y confirmados (los facturados y pagados
+    /// conservan el vínculo, sin versión nueva) y conserva sus hitos como historial. Orden 404 y ya anulada 422 <c>already_voided</c>.</summary>
+    internal async Task<(ClientPurchaseOrder Order, IReadOnlyList<ProjectCharge> Charges)> VoidAsync(
+        Guid tenantId, Guid projectId, Guid orderId, string reason, CancellationToken cancellationToken)
+    {
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        var (existing, all) = await LockAndReadAsync(tenantId, projectId, cancellationToken);
+        var order = existing.FirstOrDefault(candidate => candidate.Id == orderId) ?? throw ProjectsNotFound.PurchaseOrder(orderId);
+        var live = all.Where(charge => charge.PurchaseOrderId == orderId && charge.Status != ProjectChargeStatus.Voided).ToList();
+        var now = clock.UtcNow;
+        order.Void(reason, [.. live.Select(charge => charge.Id)], now);
+        foreach (var charge in live.Where(charge => charge.Status is ProjectChargeStatus.Draft or ProjectChargeStatus.Confirmed))
+        {
+            SetOrder(tenantId, charge, null, currentInForce: false, now);
+        }
+
+        Publish(tenantId, ProjectsAuditActions.ClientPurchaseOrderVoided, ProjectsAuditActions.Resources.ClientPurchaseOrder, order.Id, VoidedFields, now);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return (order, all);
+    }
+
+    /// <summary>Pone, cambia o quita (<paramref name="orderId"/> <c>null</c>) la orden de un cobro, y mueve el hito del cobro con ella: hito y cobro
+    /// dicen lo mismo. Cobro 404, versión distinta 412, orden 404, anulada 422 <c>already_voided</c> y la regla del cobro. La misma orden no
+    /// guarda nada.</summary>
+    internal async Task AssignAsync(ProjectChargeReference reference, Guid? orderId, CancellationToken cancellationToken)
+    {
+        var (tenantId, project, chargeId, expectedVersion) = reference;
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        var (existing, all) = await LockAndReadAsync(tenantId, project.Id, cancellationToken);
+        var charge = all.FirstOrDefault(candidate => candidate.Id == chargeId) ?? throw ProjectsNotFound.Charge(chargeId);
+        if (charge.Version != expectedVersion)
+        {
+            throw new RequestConcurrencyException("concurrency.conflict", "The charge changed after it was loaded.");
+        }
+
+        var next = orderId is { } id
+            ? existing.FirstOrDefault(candidate => candidate.Id == id) ?? throw ProjectsNotFound.PurchaseOrder(id)
+            : null;
+        if (next is { IsInForce: false })
+        {
+            throw new ProjectsDomainException(ProjectsErrorCodes.PurchaseOrderAlreadyVoided, "The purchase order is voided.");
+        }
+
+        var now = clock.UtcNow;
+        if (!SetOrder(tenantId, charge, next?.Id, IsInForce(existing, charge.PurchaseOrderId), now))
+        {
+            return;
+        }
+
+        if (charge.MilestoneId is { } milestone)
+        {
+            foreach (var order in existing.Where(order => order.CoversMilestone(milestone) && order.Id != next?.Id))
+            {
+                order.ReleaseMilestone(milestone, now);
+            }
+
+            next?.CoverMilestone(milestone, now);
+        }
+
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    /// <summary>El cobro que nace de un hito toma la orden vigente que lo cubre. Se llama <b>ya con el candado del consecutivo</b>, por los dos
+    /// caminos que marcan (a mano y por fecha). No audita: el alta del cobro ya se audita.</summary>
+    internal async Task TakeMilestoneOrderAsync(
+        Guid tenantId, Guid projectId, ProjectCharge charge, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (charge.MilestoneId is not { } milestone)
+        {
+            return;
+        }
+
+        var existing = await orders.ListByProjectAsync(tenantId, projectId, cancellationToken);
+        if (CoveringMilestone(existing, milestone) is { } order)
+        {
+            charge.SetPurchaseOrder(order.Id, currentInForce: false, now);
+        }
     }
 
     // El candado va antes de leer: leer primero dejaría pasar dos órdenes del mismo cobro a la vez.
