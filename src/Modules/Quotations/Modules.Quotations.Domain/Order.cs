@@ -382,6 +382,11 @@ public sealed class Order
     public void EnsureFinalConsumerWithinLimit() =>
         FinalConsumer?.EnsureWithinLimit(Total, Currency, FinalConsumerOverLimitCode);
 
+    /// <summary>Igual que <see cref="Quotation.EnsureAmountsFit"/>.</summary>
+    public void EnsureAmountsFit() =>
+        DocumentAmountLimits.EnsureFit(
+            "order.order", Subtotal, DiscountAmount, TaxAmount, Total, RetentionAmount, NetTotal);
+
     public bool? PartyVatSurplus { get; private set; }
 
     /// <summary>El excedente de IVA del cliente, congelado al crear (spec impuestos por tipo D24): editar la ficha

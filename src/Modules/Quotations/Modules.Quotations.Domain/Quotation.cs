@@ -496,6 +496,15 @@ public sealed class Quotation
     public void EnsureFinalConsumerWithinLimit() =>
         FinalConsumer?.EnsureWithinLimit(Total, Currency, FinalConsumerOverLimitCode);
 
+    /// <summary>
+    /// Exige que los importes del documento quepan en sus columnas (tarjeta 753). Se llama con el cálculo ya completo, no
+    /// en <c>RecalculateTotals</c>: un total intermedio de una edición puede no caber y el final sí. Basta el encabezado:
+    /// subtotal y descuento de una línea caben en su suma, y su IVA no pasa de su subtotal.
+    /// </summary>
+    public void EnsureAmountsFit() =>
+        DocumentAmountLimits.EnsureFit(
+            "quotation.quotation", Subtotal, DiscountAmount, TaxAmount, Total, RetentionAmount, NetTotal);
+
     /// <summary>Si quien recibe la factura tiene excedente de IVA, cuando <see cref="Billing"/> trae datos
     /// propios — nadie más lo sabe con datos propios, así que se pregunta al armar la cotización
     /// (<see cref="QuotationParties.BillingVatSurplus"/>). Null mientras <see cref="Billing"/> sigue los del
