@@ -315,6 +315,50 @@ public interface IInvoicingOrders
         Guid tenantId, IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken);
 }
 
+/// <summary>El tipo de persona de la parte facturada, con los mismos nombres que el de Cotizaciones y el de cada proveedor: se traduce por
+/// nombre.</summary>
+public enum InvoicingPersonType
+{
+    Natural,
+    Juridica,
+}
+
+/// <summary>El tipo de documento de la parte facturada, con los mismos nombres que el de Cotizaciones y el de cada proveedor: se traduce por
+/// nombre.</summary>
+public enum InvoicingIdentificationType
+{
+    Nit,
+    Cc,
+    Ce,
+    Pasaporte,
+    Nif,
+    Nie,
+    TaxId,
+    CedFis,
+    Dimex,
+    CedJur,
+}
+
+/// <summary>A quién se le factura, ya resuelto por Cotizaciones y neutro del proveedor (tarjeta 731): los mismos datos que
+/// <c>ExternalInvoicingParty</c>. Lleva datos del cliente: el <c>ToString</c> no los escribe.</summary>
+public sealed record InvoicingBilledParty(
+    bool IsFinalConsumer,
+    InvoicingPersonType? PersonType,
+    InvoicingIdentificationType? IdentificationType,
+    string Identification,
+    string Name,
+    string? Address,
+    Guid? CityId,
+    Guid? DepartmentId,
+    string? Country,
+    string? Email,
+    string? Phone,
+    string? CityName,
+    bool CountryPending)
+{
+    public override string ToString() => "InvoicingBilledParty { }";
+}
+
 /// <summary>Lo que Facturación electrónica necesita saber de un cobro de proyecto para elegir proveedor y decir lo que falta: la moneda, la
 /// empresa que factura (<c>null</c> si no tiene), sus montos y lo que lo frena del lado de Proyectos y del cliente.
 /// <paramref name="CanBePrepared"/> es que está confirmado (<paramref name="IsConfirmed"/>) y tiene algo que facturar: uno cubierto del todo por el

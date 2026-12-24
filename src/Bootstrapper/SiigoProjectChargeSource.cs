@@ -38,7 +38,7 @@ internal sealed class SiigoProjectChargeSource(ProjectChargeInvoiceSource source
             PaymentProofs: [],
             BankAccountKey.Normalize(facts.Account?.BankName, facts.Account?.AccountNumber),
             BuyerNotes: null,
-            await billedParty.ReadAsync(external.BilledParty, cancellationToken),
+            await billedParty.ReadAsync(InvoicingBilledParties.Of(external.BilledParty), cancellationToken),
             facts.CompanyId,
             facts.Version,
             // El vendedor es el responsable del proyecto: un proyecto en blanco no tiene asesor de cotización.
