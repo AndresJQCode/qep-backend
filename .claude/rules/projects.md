@@ -32,6 +32,11 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   `Modules.Projects.Domain.ProjectMilestoneTrigger`, y no se compara como texto (tarjeta 681). **Una
   sola excepción** (tarjeta 638, contrato aprobado por el owner): `ProjectBoardDto.AdvanceHold` lleva `percent`, `amount` y `currency` (la moneda congelada, tarjeta 702) del anticipo pendiente,
   y sólo con `projects.billing.manage` (sin él, `null`); la prueba no se relaja, afirma además que el aviso viene sin cifras.
+- **El hito de una fase opcional agregada se une sólo en `ProjectBillingPlanReader`** (spec `2026-12-23-project-optional-phase-milestone-670-design.md`,
+  tarjeta 670). Vive en `project_added_milestones`, fuera del agregado, con su monto **congelado al agregar**: no se recalcula ni se guarda en
+  `Project`, `QuotedScope`, el tablero o la auditoría. Nadie más que ese lector consume `IProjectsBillingPlanSource` (lo fija
+  `OnlyThePlanReaderDependsOnTheBillingPlanSource`): quien lea el plan por el puerto no ve los hitos agregados y marcarlos daría 404. Los
+  porcentajes se calculan al leer (`ProjectAddedMilestonePlan.Merge`), no se guardan. Su id es propio, no el de la fase.
 - **Segunda excepción a «el dinero sale sólo por `IProjectsBillingPlanSource`»: el informe de ventas lee `projects.project_charges` por SQL**
   (tarjeta 666, contrato aprobado; tarjeta 696). `OrdersReportSource` (Bootstrapper) toma los cobros `Invoiced` y `Paid` con sus montos
   congelados (`base`, `tax_amount`, `currency`) y los suma al informe como ventas con origen `Project`. Lo pide `reporting.orders.read`, **no**
@@ -78,8 +83,8 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   ilegible y registra un `LogError` con el id del proyecto y el de su cotización; `ReadAsync` (un solo proyecto, `GET …/billing`) sigue lanzando. El
   aislamiento vive en `ProjectsBillingPlanSource.FindManyAsync`: un jsonb ilegible (un nombre de enum desconocido) tumba la consulta al materializar,
   así que ahí se relee cotización por cotización y se omite sólo la rota; un número desconocido materializa y se aísla al traducir (`PlanOf`). Las
-  fallas de base y la cancelación suben siempre. `ProjectDueMilestoneReader` (hitos por fecha) registra el suyo; la lista de proyectos lo muestra sin
-  anticipo pendiente.
+  fallas de base y la cancelación suben siempre. Los hitos por fecha y el anticipo pendiente de la lista leen por el mismo `ReadManyAsync`, que es
+  quien registra; la lista muestra ese proyecto sin anticipo pendiente.
 - **El anticipo no se guarda: se calcula al leer** (spec `2026-12-22-projects-advance-hold-638-design.md`, tarjeta 638). El proyecto espera el
   anticipo si la cotización lo exige (`ProjectsBillingPlan.AdvanceRequired`, del plan, **nunca copiada al proyecto**), nadie quitó la exigencia
   (`project_advance_waivers`) y algún hito `Approval` congelado no tiene un cobro `Paid` (`ProjectAdvance.IsPending`). No guardes un «esperando

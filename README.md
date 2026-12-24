@@ -7592,16 +7592,18 @@ tipada de `CustomersDbContext` sobre `Id`, `Name` e `IsActive`, que no decide na
 
 Rebanada 5 de 8 de la entrega 2 de «Proyectos» (spec `docs/superpowers/specs/2026-12-19-projects-optional-phase-design.md`, tarjeta 565 del
 tablero). Cuando el cliente acepta más tarde una fase opcional que no aceptó al aprobar, el proyecto la agrega como épica con sus historias,
-dentro del alcance cotizado. Todo vive en `Modules.Projects`; no hay puerto, adaptador ni referencia nueva entre módulos.
+dentro del alcance cotizado, y en cobro fijo su valor suma un hito al plan de pagos (tarjeta 670, spec
+`docs/superpowers/specs/2026-12-23-project-optional-phase-milestone-670-design.md`).
 
 | Método y ruta | Política | Qué hace |
 | --- | --- | --- |
-| `POST /api/v1/tenants/{tenantId}/projects/{id}/optional-phases/{phaseId}` | `projects.manage` | Sin cuerpo; exige `If-Match` con la `version`. `201` con el tablero entero (`ProjectBoardDto`) y `Location` `/api/v1/tenants/{tenantId}/projects/{id}`: crea la épica de la fase al final (`sourcePhaseId` = la fase) y una historia por ítem en `ToDo`, con las claves `HU-n` siguientes (nunca una ya entregada) y `outOfScope: false`. Sube la `version` una sola vez. Audita `projects.project.optional_phase_added` (campos `quotedScope`, `epics`, `stories`) por `IProjectsAuditPublisher`, en el mismo `SaveChanges` |
+| `POST /api/v1/tenants/{tenantId}/projects/{id}/optional-phases/{phaseId}` | `projects.manage` | Cuerpo **opcional** `{ "paymentPlan": "RecalculatePercentages" \| "FixedAmount" }` (sin cuerpo, `{}`, `null` o `paymentPlan: null` es `FixedAmount`); exige `If-Match` con la `version`. `201` con el tablero entero (`ProjectBoardDto`) y `Location` `/api/v1/tenants/{tenantId}/projects/{id}`: crea la épica de la fase al final (`sourcePhaseId` = la fase) y una historia por ítem en `ToDo`, con las claves `HU-n` siguientes (nunca una ya entregada) y `outOfScope: false`. Sube la `version` una sola vez. Audita `projects.project.optional_phase_added` (campos `quotedScope`, `epics`, `stories` y, si nació hito, `milestones` y `paymentPlan`; sólo nombres) por `IProjectsAuditPublisher`, en el mismo `SaveChanges` |
 
-**Errores y su orden:** `403 authorization.denied` (sin `projects.manage` o ruta de otra empresa), `404 projects.project.not_found`, `412
+**Errores y su orden:** `428 precondition.if_match_required`, `403 authorization.denied` (sin `projects.manage` o ruta de otra empresa), `422
+validation.failed` con `errors.paymentPlan` (un texto que no es uno de los dos nombres, vacío o un número; también en un proyecto por lo ejecutado),
+`404 projects.project.not_found`, `412
 concurrency.conflict`, `409 projects.project.phase_already_added` (la fase ya está en el proyecto, también una opcional aceptada al aprobar) y `422
-projects.project.phase_not_optional` (la fase no existe en el alcance, es obligatoria, es un id de ítem o el proyecto está en blanco); `428
-precondition.if_match_required` si falta `If-Match`. Una versión vieja responde 412 aunque la fase ya esté o no sea opcional. El 409 vive en
+projects.project.phase_not_optional` (la fase no existe en el alcance, es obligatoria, es un id de ítem o el proyecto está en blanco). Una versión vieja responde 412 aunque la fase ya esté o no sea opcional. El 409 vive en
 Application (`ResourceConflictException` no se ve desde Domain); dos `POST` a la vez los separa la versión: uno `201` y el otro `412`.
 
 **Tablero.** `GET /{id}` (y toda escritura que devuelve el tablero) trae `availableOptionalPhases[] { phaseId, name, itemsCount }`: las fases
@@ -7612,9 +7614,18 @@ ninguna, también a quien sólo lee. `allowedActions` suma `AddOptionalPhase` co
 opcionales no aceptadas, y una cotización aprobada no se edita, así que son lo mismo sin cruzar a Quotations. La foto es inmutable salvo una
 transición: la fase agregada pasa de `accepted: false` a `accepted: true` (`QuotedScope.WithOptionalPhaseAccepted` devuelve una instancia nueva;
 nombres, ítems, horas, supuestos y exclusiones no cambian), y `GET /{id}/quoted-scope` la muestra aceptada. `accepted` pasa a significar «la fase está
-en el proyecto». La cotización, su estado y su `AcceptedOptionalPhaseIds` no cambian; el cobro de la fase es de la entrega 3.
+en el proyecto». La cotización, su estado y su `AcceptedOptionalPhaseIds` no cambian.
 
-**Migración:** ninguna (la forma del `jsonb` no cambia); `dotnet ef migrations has-pending-model-changes` sobre `ProjectsDbContext` no encuentra cambios.
+**Hito del plan de pagos (tarjeta 670).** En cobro fijo, agregar la fase crea en el mismo `SaveChanges` un hito propio en
+`projects.project_added_milestones`: se dispara con la entrega de la fase (`PhaseDelivery`, con su `phaseId`, sin fecha, nunca es anticipo) y se
+marca a mano como cualquier otro. Su monto se **congela** ahí: la base es la suma de los valores de sus ítems, cada uno con la tasa de su tipo de
+servicio congelado, y el IVA se redondea al centavo una vez por tasa (lo calcula `Quotation.PendingOptionalPhaseAmount`; el puerto es
+`IProjectsBillingPlanSource.FindOptionalPhaseAsync`). Ningún monto aprobado cambia. Con `RecalculatePercentages`, los hitos aprobados (también los
+acordados por monto) y los agregados así muestran su parte de la suma de sus bases, a dos decimales y sumando 100; un agregado `FixedAmount` siempre
+va con `percent: null` y fuera de esa suma. Un proyecto por lo ejecutado no crea hito. Quien agrega no ve el monto: el dinero sigue detrás de
+`projects.billing.manage`. Las fases agregadas antes de esta tarjeta quedan sin hito: no se rellenan.
+
+**Migración:** `AddProjectAddedMilestones`, sólo crea la tabla y su índice único por proyecto y fase.
 
 ### Proyectos (pausar y reanudar)
 
@@ -7781,8 +7792,10 @@ trae `preInvoice` (ver [Prefactura](#prefactura-tarjeta-658)).
 **De dónde sale.** Un proyecto en blanco es `Executed`, en la moneda de la empresa y sin hitos. Uno nacido de una cotización lee los hitos y el
 soporte **congelados al aprobarla** (`ProjectApproval`), por el puerto `IProjectsBillingPlanSource` (adaptador `ProjectsBillingPlanSource` en
 Bootstrapper, proyección tipada de `QuotationsDbContext`); nunca recalcula ni lee `ProjectPricing.Milestones`. La forma de cobro es lo único que
-sale de `ProjectPricing`. Una cotización sin plan congelado es un error (500), no un proyecto en blanco. Una fase opcional agregada después al
-proyecto no sale en el plan. Leer el plan y marcar un cobro usan la misma lectura (`ProjectBillingPlanReader`).
+sale de `ProjectPricing`. Una cotización sin plan congelado es un error (500), no un proyecto en blanco. Una fase opcional agregada después suma su
+propio hito a `milestones[]`, después de los aprobados (ver [agregar después una fase opcional](#proyectos-agregar-después-una-fase-opcional)); puede
+cambiar los `percent` que se muestran. Leer el plan, marcar un cobro, las órdenes de compra, los hitos por fecha y el anticipo usan la misma lectura
+(`ProjectBillingPlanReader`), el único sitio que une los hitos agregados.
 
 #### Marcar y anular cobros (tarjeta 633)
 
