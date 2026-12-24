@@ -865,7 +865,7 @@ public sealed class ProjectPlanQuotationTests
 
         var amount = pending.PendingOptionalPhaseAmount(_prices.Mobile);
 
-        Assert.Equal(new ProjectMilestoneAmount(_prices.Mobile, 9_500_000m, 0m, 9_500_000m, 0m), amount);
+        Assert.Equal(new ProjectMilestoneAmount(_prices.Mobile, 9_500_000m, 0m, 9_500_000m, 0m, []), amount);
         Assert.Null(pending.PendingOptionalPhaseAmount(_prices.Build));
         Assert.Null(pending.PendingOptionalPhaseAmount(Guid.CreateVersion7()));
         Assert.Same(approval, pending.ProjectApproval);
@@ -889,12 +889,12 @@ public sealed class ProjectPlanQuotationTests
             [
                 new ProjectApprovedMilestone(
                     Guid.CreateVersion7(), "Al aprobar", ProjectMilestoneTrigger.Date, null, new DateOnly(2027, 1, 5),
-                    ProjectMilestoneUnit.Percent, 40m, 27_200_000m, 2_800_000m, 24_400_000m, 532_000m),
+                    ProjectMilestoneUnit.Percent, 40m, 27_200_000m, 2_800_000m, 24_400_000m, 532_000m, [new ProjectRateBase(19, 2_800_000m)]),
                 new ProjectApprovedMilestone(
                     _prices.Mobile, "App móvil", ProjectMilestoneTrigger.PhaseDelivery, _prices.Mobile, null,
-                    ProjectMilestoneUnit.Amount, 9_500_000m, 9_500_000m, 0m, 9_500_000m, 0m)
+                    ProjectMilestoneUnit.Amount, 9_500_000m, 9_500_000m, 0m, 9_500_000m, 0m, [])
             ],
-            new ProjectMilestoneAmount(null, 1_000_000m, 1_000_000m, 0m, 190_000m));
+            new ProjectMilestoneAmount(null, 1_000_000m, 1_000_000m, 0m, 190_000m, null));
 
         var json = System.Text.Json.JsonSerializer.Serialize(approval, StoredPlanJson);
         var reloaded = System.Text.Json.JsonSerializer.Deserialize<ProjectApproval>(json, StoredPlanJson);
@@ -902,6 +902,42 @@ public sealed class ProjectPlanQuotationTests
         Assert.Equal(approval, reloaded);
         Assert.Contains("\"channel\":\"Link\"", json, StringComparison.Ordinal);
         Assert.Contains("\"recordedBy\":null", json, StringComparison.Ordinal);
+    }
+
+    // Tarjeta 731: la base de cada tasa gravada queda congelada con la aprobación; el 40 % de 7.000.000 gravados son 2.800.000 al 19 %.
+    [Fact]
+    public void ApprovingFreezesTheBaseOfEveryRate()
+    {
+        var quotation = ReadyQuotation();
+
+        quotation.ApproveProject(
+            ApprovedOn, ProjectApprovalChannel.Phone, new HashSet<Guid> { _prices.Mobile }, Lead, Now.AddHours(1));
+
+        var approval = quotation.ProjectApproval!;
+        Assert.Equal([new ProjectRateBase(19, 2_800_000m)], approval.Milestones[0].TaxedBases);
+        Assert.Empty(approval.Milestones[^1].TaxedBases!);
+        Assert.Equal(approval.Milestones[0].TaxedBases, quotation.AllocateProjectMilestones().Milestones[0].TaxedBases);
+    }
+
+    [Fact]
+    public void AnApprovalWithoutTheBreakdownIsStillRead()
+    {
+        // La aprobación tal como la escribe hoy la base, sin el desglose.
+        const string old =
+            "{\"approvedOn\":\"2026-12-15\",\"channel\":\"Phone\",\"recordedBy\":null,\"approvedAt\":\"2026-12-15T12:00:00+00:00\","
+            + "\"acceptedOptionalPhaseIds\":[],\"milestones\":[{\"id\":\"0197a1b2-0000-7000-8000-000000000001\",\"name\":\"Al aprobar\","
+            + "\"trigger\":\"Approval\",\"phaseId\":null,\"date\":null,\"unit\":\"Percent\",\"amount\":40,\"base\":27200000,"
+            + "\"taxableBase\":2800000,\"exemptBase\":24400000,\"taxAmount\":532000}],"
+            + "\"support\":null}";
+
+        var read = System.Text.Json.JsonSerializer.Deserialize<ProjectApproval>(old, StoredPlanJson)!;
+
+        Assert.Null(read.Milestones[0].TaxedBases);
+        Assert.Equal(read, System.Text.Json.JsonSerializer.Deserialize<ProjectApproval>(old, StoredPlanJson));
+        var withBases = read with { Milestones = [read.Milestones[0] with { TaxedBases = [new ProjectRateBase(19, 2_800_000m)] }] };
+        var otherBases = read with { Milestones = [read.Milestones[0] with { TaxedBases = [new ProjectRateBase(5, 2_800_000m)] }] };
+        Assert.NotEqual(read, withBases);
+        Assert.NotEqual(withBases, otherBases);
     }
 
     [Fact]
