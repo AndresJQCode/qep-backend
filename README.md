@@ -8396,7 +8396,7 @@ dibuja». No salen la tarifa, la persona, los ids, la versión, lo estimado ni c
 
 Orden de los errores: `429`, `403` sin `X-Qep-Client`, `400` o `413` del cuerpo, `404 projects.pre_invoice.not_found` (enlace inventado, mal formado,
 reemplazado por un reenvío, de otra empresa, o de una empresa inactiva o sin `projects`: todos iguales), `409 projects.pre_invoice.closed` (anulada,
-respondida por el equipo, cobro anulado, ya hay una más nueva, o ya se respondió), `422 validation.failed` en `comment` (obligatorio, hasta 500
+respondida por el equipo, cobro anulado, cobro facturado sin respuesta del cliente, ya hay una más nueva, o ya se respondió), `422 validation.failed` en `comment` (obligatorio, hasta 500
 caracteres) y `412 concurrency.conflict` (tres guardados chocaron seguidos con el enlace todavía abierto). Quien ya respondió por el enlace sigue
 leyendo la página (`200`, sólo lectura), también con el cobro facturado o pagado. Un correo que todavía está saliendo no impide responder. La
 respuesta queda con `respondedBy: Client` en el cobro y se audita `projects.pre_invoice.responded` con actor de sistema; no avisa a nadie.
