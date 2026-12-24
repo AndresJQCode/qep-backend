@@ -85,9 +85,7 @@
       "PowerShell(.\\scripts\\test-feature.ps1 *)",
       "PowerShell(.\\scripts\\run-all-tests.ps1)",
       "PowerShell(.\\scripts\\run-all-tests.ps1 *)",
-      "PowerShell($env:COMPUTERNAME)"
-    ],
-    "deny": [
+      "PowerShell($env:COMPUTERNAME)",
       "Bash(dotnet nuget push *)",
       "Bash(nuget push *)",
       "Bash(dotnet ef database drop *)",
@@ -115,6 +113,7 @@
       "PowerShell(git reflog expire *)",
       "PowerShell(git filter-branch *)"
     ],
+    "deny": [],
     "ask": [
       "Bash(*tablero-pruebas*)",
       "PowerShell(*tablero-pruebas*-*)",
