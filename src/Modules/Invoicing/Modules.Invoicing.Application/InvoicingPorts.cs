@@ -13,8 +13,9 @@ public sealed record InvoicingConnectionRef(Guid Id, string Name);
 /// se sabe si salió); <paramref name="OrderNumber"/> es el que muestra <c>/orders</c>, nulo si el pedido ya no está. La de un Cobro de
 /// proyecto no tiene pedido: <paramref name="OrderId"/> y <paramref name="OrderNumber"/> van los dos en nulo.
 /// <para>
-/// Los tres últimos existen para que la pantalla enlace la factura de un cobro (<c>/projects/{projectId}/charges/{projectChargeId}</c>) y
-/// diga a quién pedirle que la resuelva; en la de un pedido van en nulo. <paramref name="ProjectChargeId"/> va siempre en la de un cobro;
+/// Los tres últimos existen para que la pantalla enlace la factura de un cobro
+/// (<c>/projects/{projectId}/charges/{projectChargeId}/electronic-invoice</c>) y diga a quién pedirle que la resuelva; en la de un
+/// pedido van en nulo. <paramref name="ProjectChargeId"/> va siempre en la de un cobro;
 /// <paramref name="ProjectId"/> y <paramref name="ProjectName"/> van en nulo si el cobro no se encuentra en la empresa. Se dan sin exigir
 /// permisos de Proyectos, igual que el número del pedido: la factura frena el cambio de todas formas.
 /// </para></summary>

@@ -628,7 +628,8 @@ internal sealed class InvoicingWorld : IAsyncDisposable
         return orderId;
     }
 
-    /// <summary>Como <see cref="SeedInvoiceAsync"/>, pero de un Cobro de proyecto inventado: sin pedido. Devuelve el id del cobro.</summary>
+    /// <summary>Como <see cref="SeedInvoiceAsync"/>, pero de un Cobro de proyecto: sin pedido. El cobro es el de
+    /// <paramref name="projectChargeId"/> o, si no se da, uno inventado. Devuelve su id.</summary>
     public async Task<Guid> SeedProjectChargeInvoiceAsync(
         Guid connectionId, string status, string providerKey = "siigo", Guid? projectChargeId = null)
     {
