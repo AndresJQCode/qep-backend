@@ -31,7 +31,7 @@ public sealed class ProjectChargeInvoicing(
             executionContext, tenantModules, tenantId, ProjectsPermissions.BillingManage, cancellationToken);
 
         var project = await projects.FindAsync(tenantId, key.ProjectId, cancellationToken) ?? throw ProjectsNotFound.Project(key.ProjectId);
-        var charge = await charges.FindAsync(tenantId, project.Id, key.ChargeId, cancellationToken)
+        var charge = await charges.FindUntrackedAsync(tenantId, project.Id, key.ChargeId, cancellationToken)
             ?? throw ProjectsNotFound.Charge(key.ChargeId);
         var plan = await planReader.ReadAsync(tenantId, project, cancellationToken);
         var settings = await settingsRepository.FindAsync(tenantId, project.Id, cancellationToken);

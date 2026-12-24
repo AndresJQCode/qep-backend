@@ -1,4 +1,7 @@
+using System.Security.Claims;
+using Bootstrapper.Authentication;
 using BuildingBlocks.Application;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Projects.Application;
 using Modules.Projects.Domain;
@@ -136,6 +139,49 @@ public sealed class ProjectChargePersistenceTests
         Assert.NotEqual(readVersion, tracked.Version);
         Assert.Equal(readVersion, read.Version);
     }
+
+    // Tarjeta 739: la foto se lee antes de la llamada al proveedor; si dejara el cobro rastreado, marcar recibiría los valores viejos.
+    [Fact]
+    public async Task TheInvoicingSnapshotDoesNotLeaveTheChargeInTheContext()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var projectId = await InsertBlankProjectAsync(factory, Guid.CreateVersion7());
+        var charge = Charge(projectId, 1, null, ProjectChargeKind.Support);
+        await SaveChargeAsync(factory, charge);
+        var at = new DateOnly(2026, 12, 22);
+        // Ya facturado: la foto no arma líneas, que en un proyecto en blanco no tienen de dónde salir.
+        await ChangeChargeAsync(
+            factory, projectId, charge.Id, stored => stored.MarkInvoicedElectronically("FV-1024", at, DateTimeOffset.UtcNow));
+        var ct = TestContext.Current.CancellationToken;
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        SignIn(scope.ServiceProvider);
+        var snapshot = await scope.ServiceProvider.GetRequiredService<IProjectChargeInvoicing>()
+            .GetAsync(new ProjectChargeKey(Tenant, projectId, charge.Id), ct);
+        await ChangeChargeAsync(
+            factory, projectId, charge.Id, stored => stored.SetPayment(at, "Transferencia", at, DateTimeOffset.UtcNow));
+        var tracked = await scope.ServiceProvider.GetRequiredService<IProjectChargeRepository>()
+            .FindAsync(Tenant, projectId, charge.Id, ct);
+
+        Assert.NotNull(tracked);
+        Assert.Equal(ProjectChargeStatus.Paid, tracked.Status);
+        Assert.NotEqual(snapshot.Version, tracked.Version);
+    }
+
+    private static void SignIn(IServiceProvider services) =>
+        services.GetRequiredService<IHttpContextAccessor>().HttpContext = new DefaultHttpContext
+        {
+            RequestServices = services,
+            User = new ClaimsPrincipal(new ClaimsIdentity(
+                [
+                    new Claim(QepClaimTypes.SubjectId, SubjectId),
+                    new Claim(QepClaimTypes.TenantId, TenantId),
+                    new Claim(QepClaimTypes.Permission, ProjectsPermissions.BillingManage),
+                ],
+                "test")),
+        };
 
     /// <summary>Spec 2026-12-22 (tarjeta 635), paso 2: la factura y el pago van y vuelven de Postgres con los mismos valores, y al quitarlos
     /// las columnas quedan en nulo salvo el motivo, que se conserva.</summary>
