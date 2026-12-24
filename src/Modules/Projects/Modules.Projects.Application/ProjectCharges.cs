@@ -608,16 +608,24 @@ public sealed class ProjectChargeWriter(
             PreInvoiceRespondedFields,
             cancellationToken);
 
-    internal Task<ProjectChargeDto> VoidPreInvoiceAsync(
-        ProjectChargeReference reference, string reason, CancellationToken cancellationToken) =>
-        ChangePreInvoiceAsync(
+    /// <summary>Anula a mano la prefactura vigente. Como <see cref="VoidChargeAsync"/>, toma el candado del cobro y lee la compuerta dentro de la
+    /// transacción (tarjeta 740): sin él, emitir la factura y anular la prefactura aceptada a la vez dejarían las dos cosas.</summary>
+    internal async Task<ProjectChargeDto> VoidPreInvoiceAsync(
+        ProjectChargeReference reference, string reason, CancellationToken cancellationToken)
+    {
+        var (tenantId, project, chargeId, _) = reference;
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        var gate = await LockAndReadGateAsync(reference, cancellationToken);
+        await ApplyPreInvoiceAsync(
             reference,
-            (charge, now) => charge.VoidPreInvoice(reason, new ProjectInvoiceGate(false, false, new HashSet<Guid>(), new HashSet<Guid>()), now),
+            (charge, now) => charge.VoidPreInvoice(reason, gate, now),
             ProjectsAuditActions.PreInvoiceVoided,
             PreInvoiceVoidedFields,
             cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return await composer.ComposeOneAsync(tenantId, project, chargeId, cancellationToken);
+    }
 
-    /// <summary>Como <see cref="ChangeChargeAsync"/>, pero lo que se audita es la prefactura vigente, que es la de número mayor.</summary>
     private async Task<ProjectChargeDto> ChangePreInvoiceAsync(
         ProjectChargeReference reference,
         Action<ProjectCharge, DateTimeOffset> change,
@@ -625,13 +633,25 @@ public sealed class ProjectChargeWriter(
         string[] auditFields,
         CancellationToken cancellationToken)
     {
-        var (tenantId, project, _, _) = reference;
+        var (tenantId, project, chargeId, _) = reference;
+        await ApplyPreInvoiceAsync(reference, change, auditAction, auditFields, cancellationToken);
+        return await composer.ComposeOneAsync(tenantId, project, chargeId, cancellationToken);
+    }
+
+    /// <summary>Lo que responder y anular la prefactura comparten: 404, 412, la regla del agregado, auditoría y guardado. Lo que se audita es la
+    /// prefactura vigente, que es la de número mayor.</summary>
+    private async Task ApplyPreInvoiceAsync(
+        ProjectChargeReference reference,
+        Action<ProjectCharge, DateTimeOffset> change,
+        string auditAction,
+        string[] auditFields,
+        CancellationToken cancellationToken)
+    {
         var charge = await FindExpectedAsync(charges, reference, cancellationToken);
         var now = clock.UtcNow;
         change(charge, now);
-        PublishPreInvoice(tenantId, auditAction, charge.LatestPreInvoice!, auditFields, now);
+        PublishPreInvoice(reference.TenantId, auditAction, charge.LatestPreInvoice!, auditFields, now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        return await composer.ComposeOneAsync(tenantId, project, charge.Id, cancellationToken);
     }
 
     /// <summary>Escribe o corrige la factura hecha por fuera (spec 2026-12-22, tarjeta 635): 404, 412 y la regla del agregado. Los mismos valores

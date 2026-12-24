@@ -81,6 +81,12 @@ public sealed class ProjectChargesHandlerTests
         return new(context, new FakeTenantModules(), _projects, Writer(context), new VoidProjectChargeValidator());
     }
 
+    private VoidProjectPreInvoiceHandler VoidPreInvoiceHandler()
+    {
+        var context = Context();
+        return new(context, new FakeTenantModules(), _projects, Writer(context), new VoidProjectChargeValidator());
+    }
+
     private void SeedPlan(bool withSupport = true) =>
         _plans.Plans[QuotationId] = new ProjectsBillingPlan(
             ProjectBillingMode.Fixed,
@@ -509,6 +515,31 @@ public sealed class ProjectChargesHandlerTests
         Assert.Equal([marked.Id], _unitOfWork.LockedCharges);
         Assert.Equal(saves, _unitOfWork.Saves);
         Assert.Equal(commits, _unitOfWork.Commits);
+    }
+
+    [Fact]
+    public async Task VoidingThePreInvoiceAsksForTheLiveInvoiceAfterTheLock()
+    {
+        SeedPlan();
+        var project = ProjectFromQuotation();
+        var marked = await MilestoneHandler().HandleAsync(
+            new ChargeProjectMilestoneCommand(Tenant, project.Id, AdvanceId), CancellationToken.None);
+        var stored = Assert.Single(_charges.Stored);
+        stored.GeneratePreInvoice(1, new ProjectBillingPayee(Guid.CreateVersion7(), null), preInvoiceRequired: true, Now);
+        stored.RespondPreInvoice(ProjectPreInvoiceAnswer.Accepted, null, ProjectPreInvoiceResponder.Member, Now);
+        var saves = _unitOfWork.Saves;
+        var commits = _unitOfWork.Commits;
+        var audited = _audit.Entries.Count;
+        _unitOfWork.OnChargeLock = chargeId => _electronic.Live.Add(chargeId);
+
+        var error = await Assert.ThrowsAsync<ProjectsDomainException>(() => VoidPreInvoiceHandler()
+            .HandleAsync(new VoidProjectPreInvoiceCommand(Tenant, project.Id, marked.Id, stored.Version, Reason), CancellationToken.None));
+
+        Assert.Equal("projects.charge.invoice_electronic", error.Code);
+        Assert.Equal([marked.Id], _unitOfWork.LockedCharges);
+        Assert.Equal(saves, _unitOfWork.Saves);
+        Assert.Equal(commits, _unitOfWork.Commits);
+        Assert.Equal(audited, _audit.Entries.Count);
     }
 
     [Fact]
