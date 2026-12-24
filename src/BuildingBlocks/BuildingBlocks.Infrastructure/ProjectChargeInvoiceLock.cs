@@ -2,7 +2,7 @@ namespace BuildingBlocks.Infrastructure;
 
 /// <summary>
 /// Candado de Postgres (advisory, de transacción) sobre un cobro de proyecto (tarjeta 677): la emisión de su factura electrónica contra
-/// anularlo o escribirle la factura a mano. Quien escribe la fila <c>Pending</c> lo sostiene hasta su commit; quien anula o escribe a mano lo
+/// anularlo, anular su prefactura o escribirle la factura a mano. Quien escribe la fila <c>Pending</c> lo sostiene hasta su commit; quien anula o escribe a mano lo
 /// toma antes de preguntar si hay una factura vigente. Vive aquí porque lo toman dos módulos que no se ven (Projects e Invoicing), como
 /// <see cref="InvoicingAssignmentLock"/>. Va antes que el candado de la asignación de la empresa.
 ///

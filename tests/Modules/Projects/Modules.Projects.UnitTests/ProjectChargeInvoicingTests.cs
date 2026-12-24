@@ -391,7 +391,7 @@ public sealed class ProjectChargeInvoicingTests
         charge.GeneratePreInvoice(
             1, new ProjectBillingPayee(Company, new ProjectBillingAccount("Davivienda", "999", "COP")), preInvoiceRequired: true, Now);
         var fromThePreInvoice = await ReadAsync(project, charge);
-        charge.VoidPreInvoice("Otra cuenta", Now);
+        charge.VoidPreInvoice("Otra cuenta", InvoiceGates.Of(), Now);
         var afterVoiding = await ReadAsync(project, charge);
 
         Assert.Equal(("Bancolombia", "100-COP"), (fromTheQuotation.Account!.BankName, fromTheQuotation.Account.AccountNumber));

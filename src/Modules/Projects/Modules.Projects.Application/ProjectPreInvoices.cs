@@ -204,7 +204,8 @@ public sealed class RespondProjectPreInvoiceHandler(
 }
 
 /// <summary>Anula a mano la prefactura vigente, con su motivo. Orden: permiso de cobros (403), motivo (422 en <c>reason</c>), proyecto 404,
-/// cobro 404, versión distinta 412 y el agregado (422 <c>projects.pre_invoice.closed</c>).</summary>
+/// cobro 404, versión distinta 412 y el agregado (422 <c>projects.pre_invoice.closed</c>, y la aceptada de un cobro con factura electrónica
+/// vigente, <c>projects.charge.invoice_electronic</c>).</summary>
 public sealed class VoidProjectPreInvoiceHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,

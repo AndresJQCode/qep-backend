@@ -87,7 +87,7 @@ public sealed class ProjectPreInvoiceLinkStateTests
         var byMember = Sent();
         Answer(byMember, ProjectPreInvoiceAnswer.Accepted, ProjectPreInvoiceResponder.Member);
         var voided = Sent();
-        voided.VoidPreInvoice("Se corrigió", Later);
+        voided.VoidPreInvoice("Se corrigió", InvoiceGates.Of(), Later);
         var chargeVoided = Sent();
         chargeVoided.Void("Se anuló", InvoiceGates.Of(), Later);
         var invoiced = Sent();

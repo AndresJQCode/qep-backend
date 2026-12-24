@@ -85,6 +85,57 @@ public sealed class ProjectChargeInvoiceBlockersTests
         Assert.Equal(1, charge.Version);
     }
 
+    [Fact]
+    public void ALiveElectronicInvoiceStopsVoidingTheAcceptedPreInvoice()
+    {
+        var charge = WithPreInvoice(accepted: true);
+        var gate = InvoiceGates.Of() with { LiveElectronicInvoices = new HashSet<Guid> { charge.Id } };
+
+        var error = Assert.Throws<ProjectsDomainException>(() => charge.VoidPreInvoice("Error", gate, Now));
+
+        Assert.False(charge.CanVoidPreInvoice(gate));
+        Assert.Equal("projects.charge.invoice_electronic", error.Code);
+        Assert.Equal(ProjectPreInvoiceStatus.Accepted, charge.LatestPreInvoice!.Status);
+        Assert.Equal((ProjectChargeStatus.Confirmed, 3L), (charge.Status, charge.Version));
+    }
+
+    [Fact]
+    public void WithoutALiveInvoiceTheAcceptedPreInvoiceIsVoided()
+    {
+        var charge = WithPreInvoice(accepted: true);
+        var gate = InvoiceGates.Of();
+
+        Assert.True(charge.CanVoidPreInvoice(gate));
+        charge.VoidPreInvoice("Error", gate, Now);
+
+        Assert.Equal(ProjectPreInvoiceStatus.Voided, charge.LatestPreInvoice!.Status);
+        Assert.Equal(4, charge.Version);
+    }
+
+    [Fact]
+    public void AnUnacceptedPreInvoiceIsVoidedEvenWithALiveInvoice()
+    {
+        var charge = WithPreInvoice(accepted: false);
+        var gate = InvoiceGates.Of() with { LiveElectronicInvoices = new HashSet<Guid> { charge.Id } };
+
+        Assert.True(charge.CanVoidPreInvoice(gate));
+        charge.VoidPreInvoice("Error", gate, Now);
+
+        Assert.Equal(ProjectPreInvoiceStatus.Voided, charge.LatestPreInvoice!.Status);
+    }
+
+    private static ProjectCharge WithPreInvoice(bool accepted)
+    {
+        var charge = Confirmed();
+        charge.GeneratePreInvoice(7, Payee, preInvoiceRequired: true, Now);
+        if (accepted)
+        {
+            charge.RespondPreInvoice(ProjectPreInvoiceAnswer.Accepted, null, ProjectPreInvoiceResponder.Member, Now);
+        }
+
+        return charge;
+    }
+
     [Theory]
     [InlineData(ProjectChargeStatus.Draft, "projects.charge.not_confirmed")]
     [InlineData(ProjectChargeStatus.Voided, "projects.charge.not_confirmed")]

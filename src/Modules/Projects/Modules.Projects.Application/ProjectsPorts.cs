@@ -91,7 +91,7 @@ public interface IProjectsUnitOfWork
     Task<IProjectsTransaction> BeginTransactionAsync(CancellationToken cancellationToken);
 
     /// <summary>El candado del cobro que también toma Facturación electrónica al emitir (tarjeta 677), hasta el commit. Exige la transacción de
-    /// <see cref="BeginTransactionAsync"/>. Lo toman anular el cobro y escribirle la factura a mano, antes de leer el gate.</summary>
+    /// <see cref="BeginTransactionAsync"/>. Lo toman anular el cobro, anular su prefactura y escribirle la factura a mano, antes de leer el gate.</summary>
     Task LockChargeInvoicingAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken);
 }
 

@@ -32,6 +32,8 @@ public sealed class ProjectChargeElectronicInvoiceApiTests
 
         public string Manual => $"{Project}/charges/{Seed.ChargeId}/invoice";
 
+        public string PreInvoice(string tail = "") => $"{Project}/charges/{Seed.ChargeId}/pre-invoice{tail}";
+
         public Task<(HttpStatusCode Status, JsonElement Body)> SendAsync(
             HttpMethod method, string path, object? body = null, long? version = null) =>
             SendWithAsync(Client, method, path, body, version);
@@ -244,6 +246,45 @@ public sealed class ProjectChargeElectronicInvoiceApiTests
         Assert.Equal(calls[0].Body, calls[1].Body);
         Assert.Equal(calls[0].Header("Idempotency-Key"), calls[1].Header("Idempotency-Key"));
         Assert.Equal(1, await charged.InvoiceRowsAsync());
+    }
+
+    [Fact]
+    public async Task AnUnconfirmedInvoiceKeepsTheAcceptedPreInvoice()
+    {
+        await using var charged = await ArrangeAsync(new ProjectChargeSeedOptions(PreInvoiceRequired: true));
+        var (generated, _) = await charged.SendAsync(
+            HttpMethod.Post, charged.PreInvoice(), version: await charged.VersionAsync());
+        var (accepted, _) = await charged.SendAsync(
+            HttpMethod.Post, charged.PreInvoice("/respond"), new { answer = "Accepted" }, await charged.VersionAsync());
+        Assert.Equal((HttpStatusCode.OK, HttpStatusCode.OK), (generated, accepted));
+        Unanswered(charged.Siigo);
+        Assert.Equal("Pending", Text(await charged.IssueAsync(), "status"));
+        var charge = await charged.ChargeAsync();
+        Assert.DoesNotContain("VoidPreInvoice", ActionsOf(charge));
+        var version = charge.GetProperty("version").GetInt64();
+
+        var (status, problem) = await charged.SendAsync(
+            HttpMethod.Post, charged.PreInvoice("/void"), new { reason = "Cambió la cuenta." }, version);
+
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "projects.charge.invoice_electronic"), (status, CodeOf(problem)));
+        var kept = await charged.ChargeAsync();
+        Assert.Equal(version, kept.GetProperty("version").GetInt64());
+        Assert.Equal("Accepted", Text(kept.GetProperty("preInvoice"), "status"));
+
+        // Marcarla como inexistente pide una espera desde el último envío sin respuesta: se corre esa fecha, no el reloj.
+        await InvoicingApiHarness.ExecuteAsync(
+            charged.World.ConnectionString,
+            "UPDATE invoicing.invoices SET last_unanswered_at = last_unanswered_at - interval '1 hour' WHERE tenant_id = @tenant",
+            ("tenant", charged.World.TenantId));
+        await charged.OkAsync(HttpMethod.Post, charged.Invoice("/resolve"), new { outcome = "missing" });
+
+        var released = await charged.ChargeAsync();
+        Assert.Contains("VoidPreInvoice", ActionsOf(released));
+        var (voided, answer) = await charged.SendAsync(
+            HttpMethod.Post, charged.PreInvoice("/void"), new { reason = "Cambió la cuenta." },
+            released.GetProperty("version").GetInt64());
+        Assert.Equal(HttpStatusCode.OK, voided);
+        Assert.Equal("Voided", Text(answer.GetProperty("preInvoice"), "status"));
     }
 
     [Fact]

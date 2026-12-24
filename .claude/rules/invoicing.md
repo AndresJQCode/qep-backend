@@ -76,8 +76,8 @@ proveedor concreto (cuerpo de la factura, retenciones, redondeo, cliente, ciudad
   toca. Las rutas de la factura de un cobro son de Invoicing aunque cuelguen de `/projects`, con la política
   `InvoicingPolicies.ProjectChargeInvoice`, que exige los dos permisos.
 - **Todo lo que escribe sobre la factura de un cobro toma el candado del cobro** (tarjeta 677, `ProjectChargeInvoiceLock`, clave
-  `invoicing.project-charge:{tenant}:{charge}`): emitir, sellar, resolver y anular aquí (`LockProjectChargeAsync`), y en Proyectos anular el cobro
-  y escribirle la factura a mano. Orden sin ciclo: **cobro → asignación compartida**. La marca del cobro (otro `DbContext`) va después del commit y
+  `invoicing.project-charge:{tenant}:{charge}`): emitir, sellar, resolver y anular aquí (`LockProjectChargeAsync`), y en Proyectos anular el cobro,
+  anular su prefactura y escribirle la factura a mano. Orden sin ciclo: **cobro → asignación compartida**. La marca del cobro (otro `DbContext`) va después del commit y
   sin candado: nunca se sostienen los dos a la vez.
 - **`InvoiceSender` es el único camino del envío** (petición ajustada por redondeo y registro del resultado), el de pedidos y el de cobros;
   `InvoiceTaxSubmission` e `InvoiceAnnulmentCheck` son los del sellado y la anulación. Una factura nueva no copia ese recorrido.

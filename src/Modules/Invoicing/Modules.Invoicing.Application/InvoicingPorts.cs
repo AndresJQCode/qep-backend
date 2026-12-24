@@ -191,8 +191,8 @@ public interface IInvoicingUnitOfWork
     /// deshace todo. El proveedor se enrola en ella para escribir lo suyo en el mismo commit.</summary>
     Task<IInvoicingTransaction> BeginTransactionAsync(CancellationToken cancellationToken);
 
-    /// <summary>El candado del Cobro de proyecto (<c>ProjectChargeInvoiceLock</c>, tarjeta 677), que también toma Proyectos al anularlo o
-    /// escribirle la factura a mano. Exige la transacción de <see cref="BeginTransactionAsync"/>. Va antes que el de la asignación.</summary>
+    /// <summary>El candado del Cobro de proyecto (<c>ProjectChargeInvoiceLock</c>, tarjeta 677), que también toma Proyectos al anularlo,
+    /// anular su prefactura o escribirle la factura a mano. Exige la transacción de <see cref="BeginTransactionAsync"/>. Va antes que el de la asignación.</summary>
     Task LockProjectChargeAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken);
 
     /// <summary>
