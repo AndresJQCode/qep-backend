@@ -14,7 +14,7 @@ public sealed class PublicProjectPreInvoiceMapperTests
         "America/Bogota", TenantDateFormats.DayMonthYear, "COP", TenantNumberFormats.CommaDecimal);
 
     private static PublicProjectPreInvoiceDto Map(
-        ProjectPreInvoicePdfSource source, string state = "Open", PublicProjectPreInvoiceResponseDto? response = null) =>
+        ProjectPreInvoiceDocumentSource source, string state = "Open", PublicProjectPreInvoiceResponseDto? response = null) =>
         PublicProjectPreInvoiceMapper.Map(source, Regional, "Acme", logoUrl: null, state, response);
 
     [Fact]

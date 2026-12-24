@@ -36,8 +36,8 @@ public sealed class ProjectPreInvoicePdfMapperTests
     {
         var document = ProjectPreInvoicePdfMapper.Map(Milestone() with
         {
-            Customer = new ProjectPreInvoicePdfParty("Verde Esencial S.A.S.", "NIT", "900.123.456-1"),
-            Company = new ProjectPreInvoicePdfParty("QCode S.A.S.", null, null),
+            Customer = new ProjectPreInvoiceDocumentParty("Verde Esencial S.A.S.", "NIT", "900.123.456-1"),
+            Company = new ProjectPreInvoiceDocumentParty("QCode S.A.S.", null, null),
         });
 
         Assert.Equal("NIT 900.123.456-1", document.CustomerIdentification);
@@ -183,7 +183,7 @@ internal static class PreInvoicePdfSamples
 {
     private static readonly TimeZoneInfo Bogota = TimeZoneInfo.FindSystemTimeZoneById("America/Bogota");
 
-    public static ProjectPreInvoicePdfSource Milestone() =>
+    public static ProjectPreInvoiceDocumentSource Milestone() =>
         Source(
             Detail(
                 "USD",
@@ -192,7 +192,7 @@ internal static class PreInvoicePdfSamples
                     @base: 4_000_000m, taxable: 3_000_000m, exempt: 1_000_000m, tax: 570_000m, total: 4_570_000m)),
             new ProjectBillingAccount("Bancolombia", "100-USD", "USD"));
 
-    public static ProjectPreInvoicePdfSource Source(ProjectChargeDetailDto detail, ProjectBillingAccount? account) =>
+    public static ProjectPreInvoiceDocumentSource Source(ProjectChargeDetailDto detail, ProjectBillingAccount? account) =>
         new(
             7,
             ProjectPreInvoiceStatus.Generated,
@@ -200,9 +200,8 @@ internal static class PreInvoicePdfSamples
             account,
             detail,
             "Tienda en línea",
-            new ProjectPreInvoicePdfParty("Verde Esencial S.A.S.", "NIT", "900.123.456-1"),
-            new ProjectPreInvoicePdfParty("QCode S.A.S.", "NIT", "901.000.000-2"),
-            Logo: null,
+            new ProjectPreInvoiceDocumentParty("Verde Esencial S.A.S.", "NIT", "900.123.456-1"),
+            new ProjectPreInvoiceDocumentParty("QCode S.A.S.", "NIT", "901.000.000-2"),
             Regional: null,
             Bogota);
 
@@ -227,7 +226,7 @@ internal static class PreInvoicePdfSamples
             Guid.CreateVersion7(), "Desarrollo", new DateOnly(2026, 12, 15), minutes, 95_000m, "Quoted", Guid.CreateVersion7(),
             "Consultoría", taxPercentage, value, Included: true, Late: false);
 
-    public static ProjectPreInvoicePdfSource Hours(
+    public static ProjectPreInvoiceDocumentSource Hours(
         IReadOnlyList<ProjectChargeLineDto> lines,
         ProjectChargeDto charge,
         IReadOnlyList<ProjectChargeTaxDto> taxes,
@@ -235,7 +234,7 @@ internal static class PreInvoicePdfSamples
         Source(Detail("COP", charge, lines, taxes, advance), new ProjectBillingAccount("Bancolombia", "100-200", "COP"));
 
     /// <summary>480.000 al 19 % y 5.280.000 exentos, con un anticipo de 2.000.000 repartido entre las dos bases.</summary>
-    public static ProjectPreInvoicePdfSource HoursWithAdvance() =>
+    public static ProjectPreInvoiceDocumentSource HoursWithAdvance() =>
         Hours(
             [Line("Talleres", 90, 19, 480_000m), Line("Ajustes", 3_960, 0, 5_280_000m)],
             Charge("Executed", "Horas", 3_760_000m, 313_333.33m, 3_446_666.67m, 59_533.33m, 3_819_533.33m),

@@ -6,31 +6,41 @@ using Modules.Tenancy.Application;
 namespace Modules.Projects.Application;
 
 /// <summary>La empresa o el cliente tal como el documento los nombra; sin número de documento sale sólo el nombre.</summary>
-public sealed record ProjectPreInvoicePdfParty(string Name, string? DocumentType, string? DocumentNumber);
+public sealed record ProjectPreInvoiceDocumentParty(string Name, string? DocumentType, string? DocumentNumber)
+{
+    /// <summary>Cómo se nombra su documento (<c>NIT 900…</c>), vacío sin número.</summary>
+    public string Identification =>
+        string.IsNullOrWhiteSpace(DocumentNumber)
+            ? string.Empty
+            : $"{(string.IsNullOrEmpty(DocumentType) ? string.Empty : DocumentTypeLabels.For(DocumentType))} {DocumentNumber}".Trim();
+}
 
 /// <summary>
-/// Lo que se junta para imprimir una prefactura. Los montos, las líneas y el IVA son los del detalle del cobro, el mismo que dibuja la
-/// pantalla; el número, el estado, la fecha y la cuenta son los de la prefactura.
+/// Lo que se junta para el documento de una prefactura, del PDF y de la página pública. Los montos, las líneas y el IVA son los del detalle
+/// del cobro, el mismo que dibuja la pantalla; el número, el estado, la fecha y la cuenta son los de la prefactura.
 /// </summary>
-public sealed record ProjectPreInvoicePdfSource(
+public sealed record ProjectPreInvoiceDocumentSource(
     long Number,
     ProjectPreInvoiceStatus Status,
     DateTimeOffset CreatedAt,
     ProjectBillingAccount? Account,
     ProjectChargeDetailDto Detail,
     string ProjectName,
-    ProjectPreInvoicePdfParty Customer,
-    ProjectPreInvoicePdfParty Company,
-    ProjectsPdfLogo? Logo,
+    ProjectPreInvoiceDocumentParty Customer,
+    ProjectPreInvoiceDocumentParty Company,
     TenantRegionalSettings? Regional,
-    TimeZoneInfo TimeZone);
+    TimeZoneInfo TimeZone)
+{
+    /// <summary>El día de emisión en la zona de la empresa.</summary>
+    public DateOnly IssuedOn => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(CreatedAt, TimeZone).DateTime);
+}
 
 /// <summary>
 /// De los datos de la prefactura al documento del PDF, con cada texto ya formateado. No recalcula montos: los lee del detalle del cobro.
 /// </summary>
 public static class ProjectPreInvoicePdfMapper
 {
-    public static ProjectPreInvoicePdfDocument Map(ProjectPreInvoicePdfSource source)
+    public static ProjectPreInvoicePdfDocument Map(ProjectPreInvoiceDocumentSource source, ProjectsPdfLogo? logo = null)
     {
         ArgumentNullException.ThrowIfNull(source);
 
@@ -63,7 +73,6 @@ public static class ProjectPreInvoicePdfMapper
             $"{(value < 0m ? "-" : string.Empty)}{currency.Symbol} {Math.Abs(value).ToString($"N{decimals}", numbers)}";
         string Day(DateOnly date) => date.ToString(datePattern, CultureInfo.InvariantCulture);
 
-        var issuedOn = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(source.CreatedAt, source.TimeZone).DateTime);
         var (label, notice, watermark) = StateOf(source.Status);
 
         List<ProjectPreInvoicePdfLine> lines =
@@ -79,15 +88,15 @@ public static class ProjectPreInvoicePdfMapper
 
         return new ProjectPreInvoicePdfDocument(
             source.Number.ToString(CultureInfo.InvariantCulture),
-            Day(issuedOn),
+            Day(source.IssuedOn),
             label,
             notice,
             watermark,
-            source.Logo,
+            logo,
             source.Company.Name,
-            IdentificationOf(source.Company),
+            source.Company.Identification,
             source.Customer.Name,
-            IdentificationOf(source.Customer),
+            source.Customer.Identification,
             source.ProjectName,
             charge.Concept,
             charge.PeriodFrom is { } from && charge.PeriodTo is { } to ? $"{Day(from)} a {Day(to)}" : null,
@@ -109,12 +118,6 @@ public static class ProjectPreInvoicePdfMapper
                 ? new ProjectPreInvoicePdfAccount(account.BankName, account.AccountNumber, account.Currency)
                 : null);
     }
-
-    /// <summary>Cómo se nombra el documento de una parte (<c>NIT 900…</c>), vacío sin número; lo usa también la página pública.</summary>
-    internal static string IdentificationOf(ProjectPreInvoicePdfParty party) =>
-        string.IsNullOrWhiteSpace(party.DocumentNumber)
-            ? string.Empty
-            : $"{(string.IsNullOrEmpty(party.DocumentType) ? string.Empty : DocumentTypeLabels.For(party.DocumentType))} {party.DocumentNumber}".Trim();
 
     private static (string Label, string? Notice, string? Watermark) StateOf(ProjectPreInvoiceStatus status) => status switch
     {

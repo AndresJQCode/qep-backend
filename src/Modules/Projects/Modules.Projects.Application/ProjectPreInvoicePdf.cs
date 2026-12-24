@@ -51,7 +51,7 @@ public sealed class ProjectPreInvoiceDocumentReader(
     ITenantDirectory tenants,
     ITenantClock tenantClock)
 {
-    public async Task<ProjectPreInvoicePdfSource> ReadAsync(
+    public async Task<ProjectPreInvoiceDocumentSource> ReadAsync(
         Project project, Guid chargeId, ProjectPreInvoice preInvoice, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(project);
@@ -63,7 +63,7 @@ public sealed class ProjectPreInvoiceDocumentReader(
         var regional = await tenants.GetRegionalSettingsAsync(new TenantId(tenantId), cancellationToken);
         var calendar = await tenantClock.GetAsync(tenantId, cancellationToken);
 
-        return new ProjectPreInvoicePdfSource(
+        return new ProjectPreInvoiceDocumentSource(
             preInvoice.Number,
             preInvoice.Status,
             preInvoice.CreatedAt,
@@ -71,25 +71,24 @@ public sealed class ProjectPreInvoiceDocumentReader(
             detail,
             project.Name,
             // El nombre es la foto del proyecto, la misma que muestra la pantalla.
-            new ProjectPreInvoicePdfParty(project.CustomerName, customer?.IdentificationType, customer?.IdentificationNumber),
+            new ProjectPreInvoiceDocumentParty(project.CustomerName, customer?.IdentificationType, customer?.IdentificationNumber),
             await IssuerAsync(tenantId, detail.BillingCompany, cancellationToken),
-            Logo: null,
             regional,
             calendar.TimeZone);
     }
 
     // Sin empresa que factura, el encabezado lleva el nombre de la empresa de QEP, como la orden de compra.
-    private async Task<ProjectPreInvoicePdfParty> IssuerAsync(
+    private async Task<ProjectPreInvoiceDocumentParty> IssuerAsync(
         Guid tenantId, ProjectBillingCompanyDto? billing, CancellationToken cancellationToken)
     {
         if (billing is null)
         {
             var name = await tenants.GetDisplayNameAsync(new TenantId(tenantId), cancellationToken);
-            return new ProjectPreInvoicePdfParty(name ?? string.Empty, null, null);
+            return new ProjectPreInvoiceDocumentParty(name ?? string.Empty, null, null);
         }
 
         var facts = await companies.FindAsync(tenantId, billing.Id, cancellationToken);
-        return new ProjectPreInvoicePdfParty(billing.Name, facts?.DocumentType, facts?.DocumentNumber);
+        return new ProjectPreInvoiceDocumentParty(billing.Name, facts?.DocumentType, facts?.DocumentNumber);
     }
 }
 
@@ -103,8 +102,7 @@ public sealed class ProjectPreInvoiceDocumentBuilder(
         Project project, Guid chargeId, ProjectPreInvoice preInvoice, CancellationToken cancellationToken)
     {
         var source = await reader.ReadAsync(project, chargeId, preInvoice, cancellationToken);
-        var document = ProjectPreInvoicePdfMapper.Map(
-            source with { Logo = await logos.FindAsync(project.TenantId, cancellationToken) });
+        var document = ProjectPreInvoicePdfMapper.Map(source, await logos.FindAsync(project.TenantId, cancellationToken));
 
         return await renderer.RenderAsync(document, cancellationToken);
     }

@@ -7,7 +7,7 @@ namespace Modules.Projects.Application;
 public static class PublicProjectPreInvoiceMapper
 {
     public static PublicProjectPreInvoiceDto Map(
-        ProjectPreInvoicePdfSource source,
+        ProjectPreInvoiceDocumentSource source,
         TenantRegionalSettings regional,
         string tenantName,
         string? logoUrl,
@@ -29,7 +29,7 @@ public static class PublicProjectPreInvoiceMapper
             state,
             new PublicPreInvoiceDocumentDto(
                 source.Number,
-                DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(source.CreatedAt, source.TimeZone).DateTime),
+                source.IssuedOn,
                 PartyOf(source.Company),
                 PartyOf(source.Customer),
                 source.ProjectName,
@@ -56,9 +56,6 @@ public static class PublicProjectPreInvoiceMapper
             new PublicPreInvoiceRegionalDto(regional.TimeZone, regional.DateFormat, regional.NumberFormat));
     }
 
-    private static PublicPreInvoicePartyDto PartyOf(ProjectPreInvoicePdfParty party)
-    {
-        var identification = ProjectPreInvoicePdfMapper.IdentificationOf(party);
-        return new PublicPreInvoicePartyDto(party.Name, identification.Length == 0 ? null : identification);
-    }
+    private static PublicPreInvoicePartyDto PartyOf(ProjectPreInvoiceDocumentParty party) =>
+        new(party.Name, party.Identification.Length == 0 ? null : party.Identification);
 }

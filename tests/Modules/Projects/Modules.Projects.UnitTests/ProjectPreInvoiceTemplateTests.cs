@@ -99,7 +99,7 @@ public sealed class ProjectPreInvoiceTemplateTests
             Charge("Executed", Concept, 142_500m, 142_500m, 0m, 27_075m, 169_575m),
             [new ProjectChargeTaxDto(19, 142_500m, 27_075m)]) with
         {
-            Customer = new ProjectPreInvoicePdfParty(Customer, null, null),
+            Customer = new ProjectPreInvoiceDocumentParty(Customer, null, null),
         };
         var document = Document(source);
 
@@ -122,7 +122,7 @@ public sealed class ProjectPreInvoiceTemplateTests
         // Un PNG de 1×1: lo mínimo que typst acepta como imagen.
         var png = Convert.FromBase64String(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==");
-        var document = Document(Milestone() with { Logo = new ProjectsPdfLogo("logo.png", png) });
+        var document = ProjectPreInvoicePdfMapper.Map(Milestone(), new ProjectsPdfLogo("logo.png", png));
 
         var request = await CapturedRequestAsync(document);
 
@@ -148,7 +148,7 @@ public sealed class ProjectPreInvoiceTemplateTests
 
     // ------------------------------------------------------------------ el request real
 
-    private static ProjectPreInvoicePdfDocument Document(ProjectPreInvoicePdfSource source) => ProjectPreInvoicePdfMapper.Map(source);
+    private static ProjectPreInvoicePdfDocument Document(ProjectPreInvoiceDocumentSource source) => ProjectPreInvoicePdfMapper.Map(source);
 
     private static ProjectPreInvoicePdfRenderer Renderer(QCodePdfStubHandler handler) =>
         new(new StubProjectsPdfGateway(new QCodePdfClient(new SingleClientFactory(handler), NullLogger<QCodePdfClient>.Instance)));
