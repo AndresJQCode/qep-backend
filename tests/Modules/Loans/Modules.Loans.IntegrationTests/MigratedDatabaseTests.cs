@@ -28,6 +28,34 @@ public sealed class MigratedDatabaseTests
         Assert.True((long)(await histories.ExecuteScalarAsync(Ct))! >= 30);
     }
 
+    // Sobre overlay, la primera apertura de cada archivo lo copia a la capa del contenedor y una señal en esa espera da EINTR
+    // (tarjeta 729). Se comprueba la condición que hace posible la falla, no la falla, que es rara.
+    [Fact]
+    public async Task TheDatabaseFilesAreNotOnAnOverlayFilesystem()
+    {
+        await using var database = await StartDatabaseAsync();
+        await using var connection = new NpgsqlConnection(database.GetConnectionString());
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand("SHOW data_directory", connection);
+        var dataDirectory = (string)(await command.ExecuteScalarAsync(Ct))!;
+        var mounts = await database.ExecAsync(["cat", "/proc/mounts"], Ct);
+        Assert.Equal(0, mounts.ExitCode);
+
+        var (mountPoint, type) = MountHolding(mounts.Stdout, dataDirectory);
+
+        Assert.True(type != "overlay", $"{dataDirectory} is on the {type} filesystem mounted at {mountPoint}.");
+    }
+
+    // El montaje más específico que contiene la ruta. Cada línea de /proc/mounts es "origen punto tipo opciones ...".
+    private static (string MountPoint, string Type) MountHolding(string mounts, string path) =>
+        mounts.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => line.Split(' '))
+            .Select(fields => (MountPoint: fields[1], Type: fields[2]))
+            .Where(mount => mount.MountPoint == "/" || path == mount.MountPoint
+                || path.StartsWith(mount.MountPoint + "/", StringComparison.Ordinal))
+            .OrderByDescending(mount => mount.MountPoint.Length)
+            .First();
+
     // La imagen sobrevive a la corrida que la construyó: si no, cada proyecto la volvería a construir.
     [Fact]
     public async Task TheImageOutlivesTheTestcontainersSession()
