@@ -23,7 +23,8 @@ public sealed class GetProjectChargeInvoicePdfHandler(
     {
         ArgumentNullException.ThrowIfNull(query);
         await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, access, query.TenantId, cancellationToken);
-        await charges.EnsureAccessAsync(query.TenantId, query.ProjectId, query.ChargeId, cancellationToken);
+        var key = new InvoicingProjectChargeKey(query.TenantId, query.ProjectId, query.ChargeId);
+        await charges.EnsureAccessAsync(key, cancellationToken);
         _ = await memberships.FindActiveMembershipIdAsync(executionContext.SubjectId, query.TenantId, cancellationToken)
             ?? throw InvoicingAuthorization.Denied();
 

@@ -12,10 +12,9 @@ public sealed partial class ProjectChargeInvoiceView(
     IInvoicingProjectCharges charges, InvoiceDtoReader reader, ILogger<ProjectChargeInvoiceView> logger)
 {
     public async Task<InvoiceDto> ToDtoAsync(
-        Guid tenantId, Guid projectId, Invoice row, DateTimeOffset now, CancellationToken cancellationToken)
+        InvoicingProjectChargeKey key, Invoice row, DateTimeOffset now, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(row);
-        var chargeId = row.ProjectChargeId!.Value;
         var orderMarkFailed = row is
         {
             Status: InvoiceStatus.Created or InvoiceStatus.Stamped or InvoiceStatus.StampRejected,
@@ -27,7 +26,7 @@ public sealed partial class ProjectChargeInvoiceView(
             row, reader, now, orderMarkFailed, canConfirmAnnulment: canConfirmAnnulment, orderUnmarkFailed: orderUnmarkFailed);
 
         Task<bool> IsMarkedAsync(string number) => InvoiceOrderMark.IsConfirmedAsync(
-            token => charges.IsMarkedInvoicedAsync(tenantId, projectId, chargeId, number, token),
+            token => charges.IsMarkedInvoicedAsync(key, number, token),
             exception => LogReadFailed(logger, exception.GetType().Name),
             cancellationToken);
     }

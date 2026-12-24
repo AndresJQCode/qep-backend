@@ -48,7 +48,8 @@ public sealed class ResolveProjectChargeInvoiceHandler(
     {
         ArgumentNullException.ThrowIfNull(command);
         await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, access, command.TenantId, cancellationToken);
-        await charges.EnsureAccessAsync(command.TenantId, command.ProjectId, command.ChargeId, cancellationToken);
+        var key = new InvoicingProjectChargeKey(command.TenantId, command.ProjectId, command.ChargeId);
+        await charges.EnsureAccessAsync(key, cancellationToken);
         await validator.ValidateAndThrowAsync(command, cancellationToken);
         _ = await memberships.FindActiveMembershipIdAsync(executionContext.SubjectId, command.TenantId, cancellationToken)
             ?? throw InvoicingAuthorization.Denied();
@@ -84,10 +85,9 @@ public sealed class ResolveProjectChargeInvoiceHandler(
 
         if (row.Status == InvoiceStatus.Created)
         {
-            await ProjectChargeInvoiceMark.TryAsync(
-                charges, logger, command.TenantId, command.ProjectId, command.ChargeId, row, cancellationToken);
+            await ProjectChargeInvoiceMark.TryAsync(charges, logger, key, row, cancellationToken);
         }
 
-        return await view.ToDtoAsync(command.TenantId, command.ProjectId, row, now, cancellationToken);
+        return await view.ToDtoAsync(key, row, now, cancellationToken);
     }
 }

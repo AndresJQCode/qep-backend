@@ -308,30 +308,26 @@ public sealed class ProjectChargeInvoiceReaderTests
 
         public int Reads { get; private set; }
 
-        public Task<InvoicingProjectCharge> GetAsync(
-            Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken) =>
+        public Task<InvoicingProjectCharge> GetAsync(InvoicingProjectChargeKey key, CancellationToken cancellationToken) =>
             Task.FromResult(++Reads > 1 && Later is { } later ? later : Charge);
 
-        public Task EnsureAccessAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken) =>
+        public Task EnsureAccessAsync(InvoicingProjectChargeKey key, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
-        public Task<long> GetVersionAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken) =>
+        public Task<long> GetVersionAsync(InvoicingProjectChargeKey key, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
-        public Task<bool> IsMarkedInvoicedAsync(
-            Guid tenantId, Guid projectId, Guid chargeId, string number, CancellationToken cancellationToken) =>
+        public Task<bool> IsMarkedInvoicedAsync(InvoicingProjectChargeKey key, string number, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
-        public Task EnsureCanReleaseInvoiceAsync(
-            Guid tenantId, Guid projectId, Guid chargeId, string number, CancellationToken cancellationToken) =>
+        public Task EnsureCanReleaseInvoiceAsync(InvoicingProjectChargeKey key, string number, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
         public Task MarkInvoicedAsync(
-            Guid tenantId, Guid projectId, Guid chargeId, string number, DateTimeOffset issuedAt, CancellationToken cancellationToken) =>
+            InvoicingProjectChargeKey key, string number, DateTimeOffset issuedAt, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
-        public Task ReleaseInvoiceAsync(
-            Guid tenantId, Guid projectId, Guid chargeId, string number, CancellationToken cancellationToken) =>
+        public Task ReleaseInvoiceAsync(InvoicingProjectChargeKey key, string number, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
     }
 }

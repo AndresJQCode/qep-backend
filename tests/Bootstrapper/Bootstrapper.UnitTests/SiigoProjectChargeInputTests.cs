@@ -28,7 +28,7 @@ public sealed class SiigoProjectChargeInputTests
     public async Task TheChargeBecomesTheInputOfTheBuilder()
     {
         var (charges, chargeInput) = Adapters(new FakeProjects(Mesa16()), new FakeQuotations(External()));
-        var charge = await charges.GetAsync(TenantId, ProjectId, ChargeId, TestContext.Current.CancellationToken);
+        var charge = await charges.GetAsync(Key, TestContext.Current.CancellationToken);
 
         var input = await chargeInput.OfAsync(charge, TestContext.Current.CancellationToken);
 
@@ -43,13 +43,15 @@ public sealed class SiigoProjectChargeInputTests
         var projects = new FakeProjects(Mesa16(), voided);
         var quotations = new FakeQuotations(External());
         var (charges, chargeInput) = Adapters(projects, quotations);
-        var charge = await charges.GetAsync(TenantId, ProjectId, ChargeId, TestContext.Current.CancellationToken);
+        var charge = await charges.GetAsync(Key, TestContext.Current.CancellationToken);
 
         var input = await chargeInput.OfAsync(charge, TestContext.Current.CancellationToken);
 
         AssertTheInput(input);
         Assert.Equal((1, 1), (projects.Reads, quotations.Reads));
     }
+
+    private static InvoicingProjectChargeKey Key => new(TenantId, ProjectId, ChargeId);
 
     private static (InvoicingProjectCharges Charges, SiigoProjectChargeInput Input) Adapters(
         FakeProjects projects, FakeQuotations quotations) =>

@@ -184,11 +184,10 @@ internal sealed class FakeProjectCharges : IInvoicingProjectCharges
 
     public Exception? Denied { get; set; }
 
-    public Task EnsureAccessAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken) =>
+    public Task EnsureAccessAsync(InvoicingProjectChargeKey key, CancellationToken cancellationToken) =>
         Denied is { } denied ? Task.FromException(denied) : Task.CompletedTask;
 
-    public Task<InvoicingProjectCharge> GetAsync(
-        Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken)
+    public Task<InvoicingProjectCharge> GetAsync(InvoicingProjectChargeKey key, CancellationToken cancellationToken)
     {
         Reads++;
         return Task.FromResult(Charge);
@@ -196,19 +195,17 @@ internal sealed class FakeProjectCharges : IInvoicingProjectCharges
 
     public Exception? VersionFails { get; set; }
 
-    public Task<long> GetVersionAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken) =>
+    public Task<long> GetVersionAsync(InvoicingProjectChargeKey key, CancellationToken cancellationToken) =>
         VersionFails is { } failure ? Task.FromException<long>(failure) : Task.FromResult(Version);
 
-    public Task<bool> IsMarkedInvoicedAsync(
-        Guid tenantId, Guid projectId, Guid chargeId, string number, CancellationToken cancellationToken) =>
+    public Task<bool> IsMarkedInvoicedAsync(InvoicingProjectChargeKey key, string number, CancellationToken cancellationToken) =>
         Task.FromResult(MarkedNumber == number);
 
-    public Task EnsureCanReleaseInvoiceAsync(
-        Guid tenantId, Guid projectId, Guid chargeId, string number, CancellationToken cancellationToken) =>
+    public Task EnsureCanReleaseInvoiceAsync(InvoicingProjectChargeKey key, string number, CancellationToken cancellationToken) =>
         NotReleasable is { } refusal ? Task.FromException(refusal) : Task.CompletedTask;
 
     public Task MarkInvoicedAsync(
-        Guid tenantId, Guid projectId, Guid chargeId, string number, DateTimeOffset issuedAt, CancellationToken cancellationToken)
+        InvoicingProjectChargeKey key, string number, DateTimeOffset issuedAt, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (MarkFails is { } failure)
@@ -221,8 +218,7 @@ internal sealed class FakeProjectCharges : IInvoicingProjectCharges
         return Task.CompletedTask;
     }
 
-    public Task ReleaseInvoiceAsync(
-        Guid tenantId, Guid projectId, Guid chargeId, string number, CancellationToken cancellationToken)
+    public Task ReleaseInvoiceAsync(InvoicingProjectChargeKey key, string number, CancellationToken cancellationToken)
     {
         if (ReleaseFails is { } failure)
         {

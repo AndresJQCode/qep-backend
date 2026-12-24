@@ -28,7 +28,9 @@ public sealed class InvoicingProjectChargesTests
     private static Task<InvoicingProjectCharge> ReadAsync(ProjectChargeInvoicingFacts facts, ExternalProjectInvoicing external) =>
         new InvoicingProjectCharges(
                 new ProjectChargeInvoiceSource(new FakeProjects(facts), new FakeQuotations(external)), new NoElectronicInvoicing())
-            .GetAsync(Guid.CreateVersion7(), facts.ProjectId, facts.ChargeId, TestContext.Current.CancellationToken);
+            .GetAsync(
+                new InvoicingProjectChargeKey(Guid.CreateVersion7(), facts.ProjectId, facts.ChargeId),
+                TestContext.Current.CancellationToken);
 
     private static async Task<string[]> CodesAsync(ProjectChargeInvoicingFacts facts) =>
         [.. (await ReadAsync(facts, Incomplete)).Missing.Select(missing => missing.Code)];
