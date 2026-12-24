@@ -351,6 +351,23 @@ public sealed class QuotationShippingApiTests(SharedQuotationsHost sharedHost) :
         Assert.NotEmpty(modeErrors.EnumerateArray());
     }
 
+    // Un valor que no cabe en numeric(14,2) es un error del campo, no una falla del guardado.
+    [Fact]
+    public async Task AnAmountThatDoesNotFitInTheColumnIsAFieldError()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, Permissions);
+        using var _ = client;
+        var (quotation, productId) = await CreateEditableQuotationAsync(client, factory, tenantId);
+
+        using var response = await PutAsync(
+            client, tenantId, quotation,
+            RequestFor(quotation, productId, new ShippingRequest(null, "Charged", 1_000_000_000_000m)));
+
+        var errors = await AssertCodeAsync(response, "validation.failed");
+        Assert.True(errors.GetProperty("errors").TryGetProperty("shipping.freightAmount", out var _));
+    }
+
     // Spec §4.4: un modo apagado no se puede elegir ni al crear ni al cambiar, pero la cotización que ya lo tenía
     // lo conserva al guardarse sin tocarlo, y quitarlo siempre se puede.
     [Fact]

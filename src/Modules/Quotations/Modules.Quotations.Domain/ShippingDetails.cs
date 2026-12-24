@@ -27,6 +27,9 @@ public sealed record ShippingDetails(
     // y admite céntimos (spec 2026-12-07 §2.4).
     private const string WholeAmountCurrency = "COP";
 
+    /// <summary>El tope del valor del envío: la columna es numeric(14,2).</summary>
+    public const decimal MaxFreightAmount = 999_999_999_999.99m;
+
     /// <summary>
     /// Las reglas de coherencia de spec §5.2, las mismas en los dos agregados; <paramref name="errorPrefix"/>
     /// es <c>quotation.quotation</c> o <c>order.order</c>. Devuelve el envío como se guarda: si el documento no
