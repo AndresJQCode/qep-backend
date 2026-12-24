@@ -85,25 +85,15 @@ public sealed partial class PublicProjectPreInvoiceApiTests
         }
     }
 
-    private static async Task<(PostgreSqlContainer Database, QepApiFactory Factory, RecordingEmailChannel Email)> OpenPageAsync(
-        Action<IServiceCollection>? services = null, Action<IWebHostBuilder>? host = null)
-    {
-        var email = new RecordingEmailChannel();
-        var (database, factory) = await OpenAsync(
-            configureServices: collection =>
+    private static Task<(PostgreSqlContainer Database, QepApiFactory Factory, RecordingEmailChannel Email)> OpenPageAsync(
+        Action<IServiceCollection>? services = null, Action<IWebHostBuilder>? host = null) =>
+        OpenWithChannelAsync(
+            services: services,
+            host: builder =>
             {
-                collection.RemoveAll<IEmailChannel>();
-                collection.AddSingleton<IEmailChannel>(email);
-                services?.Invoke(collection);
-            },
-            configureHost: builder =>
-            {
-                builder.UseSetting("Projects:PreInvoices:PublicLinks", "true");
                 builder.UseSetting("ForwardedHeaders:KnownNetworks:0", "10.50.0.0/24");
                 host?.Invoke(builder);
             });
-        return (database, factory, email);
-    }
 
     // Envía la prefactura del cobro tal como está y devuelve el token del correo.
     private static async Task<string> SendTokenAsync(Marked marked, JsonElement charge, RecordingEmailChannel email)
@@ -173,7 +163,11 @@ public sealed partial class PublicProjectPreInvoiceApiTests
         Assert.False(string.IsNullOrEmpty(regional.GetProperty("numberFormat").GetString()));
         var body = await BodyAsync(response);
         Assert.DoesNotContain(otherCharge.GetProperty("concept").GetString()!, body, StringComparison.Ordinal);
-        Assert.DoesNotContain(otherCharge.GetProperty("total").GetRawText(), body, StringComparison.Ordinal);
+        foreach (var figure in new[] { "total", "base", "taxAmount" })
+        {
+            Assert.DoesNotContain(otherCharge.GetProperty(figure).GetRawText(), body, StringComparison.Ordinal);
+        }
+
         foreach (var forbidden in new[] { "hourlyRate", "memberName", "received", "applied", "balance", "allowedActions", "version", "\"id\"" })
         {
             Assert.DoesNotContain(forbidden, body, StringComparison.OrdinalIgnoreCase);
@@ -401,15 +395,26 @@ public sealed partial class PublicProjectPreInvoiceApiTests
     }
 
     /// <summary>Antes de guardar, sube por SQL la versión del cobro, las veces que se le pida: el choque que ve EF es el real de
-    /// Postgres.</summary>
+    /// Postgres. O deja que otra petición entera escriba primero (<see cref="Before"/>).</summary>
     private sealed class Collisions
     {
         private int _pending;
+        private Func<Task>? _before;
 
         public void Arm(int times) => Volatile.Write(ref _pending, times);
 
+        /// <summary>Corre <paramref name="other"/> justo antes del próximo guardado, una sola vez.</summary>
+        public void Before(Func<Task> other) => Volatile.Write(ref _before, other);
+
         public async Task CollideAsync(IServiceProvider services, CancellationToken cancellationToken)
         {
+            // Se suelta antes de llamarla: esa petición también guarda por aquí.
+            if (Interlocked.Exchange(ref _before, null) is { } other)
+            {
+                await other();
+                return;
+            }
+
             if (Interlocked.Decrement(ref _pending) < 0)
             {
                 return;
@@ -439,17 +444,19 @@ public sealed partial class PublicProjectPreInvoiceApiTests
             inner.BeginTransactionAsync(cancellationToken);
     }
 
+    private static Action<IServiceCollection> Colliding(Collisions collisions) => services =>
+    {
+        var real = services.Single(service => service.ServiceType == typeof(IProjectsUnitOfWork)).ImplementationType!;
+        services.RemoveAll<IProjectsUnitOfWork>();
+        services.AddScoped<IProjectsUnitOfWork>(provider => new CollidingUnitOfWork(
+            (IProjectsUnitOfWork)ActivatorUtilities.CreateInstance(provider, real), collisions, provider));
+    };
+
     [Fact]
     public async Task AConflictThatLeavesTheLinkOpenIsRetried()
     {
         var collisions = new Collisions();
-        var (database, factory, email) = await OpenPageAsync(services =>
-        {
-            var real = services.Single(service => service.ServiceType == typeof(IProjectsUnitOfWork)).ImplementationType!;
-            services.RemoveAll<IProjectsUnitOfWork>();
-            services.AddScoped<IProjectsUnitOfWork>(provider => new CollidingUnitOfWork(
-                (IProjectsUnitOfWork)ActivatorUtilities.CreateInstance(provider, real), collisions, provider));
-        });
+        var (database, factory, email) = await OpenPageAsync(Colliding(collisions));
         await using var _ = database;
         using var __ = factory;
         using var marked = await MarkAdvanceAsync(factory);
@@ -460,11 +467,35 @@ public sealed partial class PublicProjectPreInvoiceApiTests
         Assert.Equal("Sent", StatusOf(await ReadChargeAsync(marked)));
         Assert.Equal(0, await CountAuditEntriesByActionAsync(factory, Responded));
 
-        collisions.Arm(1);
+        // Dos choques seguidos todavía caben: el tercer intento guarda.
+        collisions.Arm(2);
         var page = await PageAsync(await AcceptAsync(factory, token));
 
         Assert.Equal("Accepted", page.GetProperty("state").GetString());
         Assert.Equal(1, await CountAuditEntriesByActionAsync(factory, Responded));
+    }
+
+    [Fact]
+    public async Task AConflictThatClosedTheLinkIs409()
+    {
+        var collisions = new Collisions();
+        var (database, factory, email) = await OpenPageAsync(Colliding(collisions));
+        await using var _ = database;
+        using var __ = factory;
+        using var marked = await MarkAdvanceAsync(factory);
+        var token = await SendTokenAsync(marked, marked.Charge, email);
+        var charge = await ReadChargeAsync(marked);
+
+        // El equipo anula la prefactura entre lo que leyó la respuesta del cliente y su guardado.
+        collisions.Before(async () =>
+        {
+            using var voided = await VoidPreInvoiceAsync(marked, charge);
+            Assert.Equal(HttpStatusCode.OK, voided.StatusCode);
+        });
+
+        Assert.Equal("projects.pre_invoice.closed", await CodeAsync(await AcceptAsync(factory, token), HttpStatusCode.Conflict));
+        Assert.Equal("Voided", StatusOf(await ReadChargeAsync(marked)));
+        Assert.Equal(0, await CountAuditEntriesByActionAsync(factory, Responded));
     }
 
     [Fact]

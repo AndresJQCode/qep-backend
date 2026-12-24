@@ -52,16 +52,25 @@ public sealed partial class SendProjectPreInvoiceApiTests
         charge.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString());
 
     internal static async Task<(PostgreSqlContainer Database, QepApiFactory Factory, RecordingEmailChannel Email)> OpenWithChannelAsync(
-        bool publicPage = true)
+        bool publicPage = true, Action<IServiceCollection>? services = null, Action<IWebHostBuilder>? host = null)
     {
         var email = new RecordingEmailChannel();
         var (database, factory) = await OpenAsync(
-            configureServices: services =>
+            configureServices: collection =>
             {
-                services.RemoveAll<IEmailChannel>();
-                services.AddSingleton<IEmailChannel>(email);
+                collection.RemoveAll<IEmailChannel>();
+                collection.AddSingleton<IEmailChannel>(email);
+                services?.Invoke(collection);
             },
-            configureHost: publicPage ? builder => builder.UseSetting("Projects:PreInvoices:PublicLinks", "true") : null);
+            configureHost: builder =>
+            {
+                if (publicPage)
+                {
+                    builder.UseSetting("Projects:PreInvoices:PublicLinks", "true");
+                }
+
+                host?.Invoke(builder);
+            });
         return (database, factory, email);
     }
 
