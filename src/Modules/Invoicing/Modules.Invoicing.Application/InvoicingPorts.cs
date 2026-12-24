@@ -191,6 +191,10 @@ public interface IInvoicingUnitOfWork
     /// deshace todo. El proveedor se enrola en ella para escribir lo suyo en el mismo commit.</summary>
     Task<IInvoicingTransaction> BeginTransactionAsync(CancellationToken cancellationToken);
 
+    /// <summary>El candado del Cobro de proyecto (<c>ProjectChargeInvoiceLock</c>, tarjeta 677), que también toma Proyectos al anularlo,
+    /// anular su prefactura o escribirle la factura a mano. Exige la transacción de <see cref="BeginTransactionAsync"/>. Va antes que el de la asignación.</summary>
+    Task LockProjectChargeAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken);
+
     /// <summary>
     /// <c>pg_advisory_xact_lock(20261119, hashtext('{orderId}'))</c>. Exige una transacción abierta con
     /// <see cref="BeginTransactionAsync"/>: el candado se suelta con ella. Serializa dos «Generar factura» del mismo pedido: el segundo lee
@@ -248,6 +252,15 @@ public interface IInvoiceRepository
     /// <summary>Las facturas de la conexión que siguen abiertas (<c>Pending</c> o <c>Unknown</c>, <see cref="Invoice.IsOpen"/>), de la más
     /// vieja a la más nueva. Es lo que frena cambiar de proveedor a la empresa que factura con esa conexión.</summary>
     Task<IReadOnlyList<Invoice>> ListOpenByConnectionAsync(Guid tenantId, Guid connectionId, CancellationToken cancellationToken);
+
+    /// <summary>De esos cobros de proyecto, los que tienen una factura viva: en cualquier estado salvo <c>Rejected</c>, <c>Failed</c> y
+    /// <c>Annulled</c> (tarjeta 677). Sin seguimiento; sin cobros, ninguno.</summary>
+    Task<IReadOnlyList<Guid>> ListLiveProjectChargeIdsAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> chargeIds, CancellationToken cancellationToken);
+
+    /// <summary>Todas las filas de ese Cobro de proyecto, en cualquier estado, de la más vieja a la más nueva. Con seguimiento.</summary>
+    Task<IReadOnlyList<Invoice>> ListByProjectChargeAsync(
+        Guid tenantId, Guid projectChargeId, CancellationToken cancellationToken);
 
     void Add(Invoice invoice);
 }
@@ -315,27 +328,114 @@ public interface IInvoicingOrders
         Guid tenantId, IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken);
 }
 
-/// <summary>Lo que Facturación electrónica necesita saber de un cobro de proyecto para elegir proveedor y decir lo que falta: la moneda, la
-/// empresa que factura (<c>null</c> si no tiene), sus montos y lo que lo frena del lado de Proyectos y del cliente.
+/// <summary>El tipo de persona de la parte facturada, con los mismos nombres que el de Cotizaciones y el de cada proveedor: se traduce por
+/// nombre.</summary>
+public enum InvoicingPersonType
+{
+    Natural,
+    Juridica,
+}
+
+/// <summary>El tipo de documento de la parte facturada, con los mismos nombres que el de Cotizaciones y el de cada proveedor: se traduce por
+/// nombre.</summary>
+public enum InvoicingIdentificationType
+{
+    Nit,
+    Cc,
+    Ce,
+    Pasaporte,
+    Nif,
+    Nie,
+    TaxId,
+    CedFis,
+    Dimex,
+    CedJur,
+}
+
+/// <summary>A quién se le factura, ya resuelto por Cotizaciones y neutro del proveedor (tarjeta 731): los mismos datos que
+/// <c>ExternalInvoicingParty</c>. Lleva datos del cliente: el <c>ToString</c> no los escribe.</summary>
+public sealed record InvoicingBilledParty(
+    bool IsFinalConsumer,
+    InvoicingPersonType? PersonType,
+    InvoicingIdentificationType? IdentificationType,
+    string Identification,
+    string Name,
+    string? Address,
+    Guid? CityId,
+    Guid? DepartmentId,
+    string? Country,
+    string? Email,
+    string? Phone,
+    string? CityName,
+    bool CountryPending)
+{
+    public override string ToString() => "InvoicingBilledParty { }";
+}
+
+/// <summary>La referencia de un cobro de proyecto, vista desde Facturación electrónica.</summary>
+public sealed record InvoicingProjectChargeKey(Guid TenantId, Guid ProjectId, Guid ChargeId);
+
+/// <summary>La foto de un cobro de proyecto, tomada una sola vez (tarjeta 731): con ella Facturación electrónica elige proveedor, dice lo que
+/// falta y hace armar la factura, sin volver a leer. <paramref name="CompanyId"/> es la empresa que factura (<c>null</c> si no tiene).
 /// <paramref name="CanBePrepared"/> es que está confirmado (<paramref name="IsConfirmed"/>) y tiene algo que facturar: uno cubierto del todo por el
-/// anticipo está confirmado y no se arma, pero la empresa y su conexión se le siguen exigiendo.</summary>
-public sealed record InvoicingProjectChargeRef(
+/// anticipo está confirmado y no se arma, pero la empresa y su conexión se le siguen exigiendo. <paramref name="Blockers"/> son los códigos de
+/// Proyectos; <paramref name="Missing"/> es eso y, en un cobro confirmado, lo que le falta al cliente. Lleva la cuenta bancaria y datos del
+/// cliente: el <c>ToString</c> no los escribe.</summary>
+public sealed record InvoicingProjectCharge(
+    Guid ProjectId,
     Guid ChargeId,
+    long Version,
     string Currency,
+    DateOnly Today,
     Guid? CompanyId,
     decimal Base,
     decimal TaxAmount,
     decimal Total,
     bool CanBePrepared,
     bool IsConfirmed,
-    IReadOnlyList<InvoiceMissing> Missing);
+    IReadOnlyList<string> Blockers,
+    IReadOnlyList<InvoiceMissing> Missing,
+    IReadOnlyList<InvoicingChargeLine> Lines,
+    IReadOnlyList<InvoicingChargeWithholding> Withholdings,
+    string? BankName,
+    string? AccountNumber,
+    InvoicingBilledParty BilledParty,
+    Guid ResponsibleMemberId,
+    string? ResponsibleName,
+    string Observations)
+{
+    public override string ToString() => "InvoicingProjectCharge { }";
+}
+
+/// <summary>Una línea del cobro. <paramref name="Description"/> es el concepto del cobro y el tipo de servicio.</summary>
+public sealed record InvoicingChargeLine(Guid VariantId, string Description, decimal Base, int TaxPercentage, decimal TaxAmount);
+
+/// <summary>Una retención que aplica al cobro.</summary>
+public sealed record InvoicingChargeWithholding(Guid TaxRateId, string Name, string Type, decimal Percentage, decimal Amount);
 
 /// <summary>Proyectos y Cotizaciones. El cobro visto desde Facturación electrónica; el adaptador vive en Bootstrapper. Invoicing no
 /// referencia esos módulos.</summary>
 public interface IInvoicingProjectCharges
 {
-    /// <summary>403 sin el permiso de cobros y 404 sin el proyecto o el cobro los lanza Proyectos.</summary>
-    Task<InvoicingProjectChargeRef> GetAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken);
+    /// <summary>403 sin el permiso de cobros y 404 sin el proyecto o el cobro los lanza Proyectos, igual que en todo lo de abajo. Es la única
+    /// lectura de la foto del cobro.</summary>
+    Task<InvoicingProjectCharge> GetAsync(InvoicingProjectChargeKey key, CancellationToken cancellationToken);
+
+    Task EnsureAccessAsync(InvoicingProjectChargeKey key, CancellationToken cancellationToken);
+
+    Task<long> GetVersionAsync(InvoicingProjectChargeKey key, CancellationToken cancellationToken);
+
+    /// <summary>Si el cobro lleva esa factura electrónica.</summary>
+    Task<bool> IsMarkedInvoicedAsync(InvoicingProjectChargeKey key, string number, CancellationToken cancellationToken);
+
+    /// <summary>Antes de confirmar en el proveedor una anulación: lanza si Proyectos no va a dejar soltar esa factura.</summary>
+    Task EnsureCanReleaseInvoiceAsync(InvoicingProjectChargeKey key, string number, CancellationToken cancellationToken);
+
+    /// <summary>La factura ya existe en el proveedor: el cobro queda facturado. Repetirlo no cambia nada.</summary>
+    Task MarkInvoicedAsync(InvoicingProjectChargeKey key, string number, DateTimeOffset issuedAt, CancellationToken cancellationToken);
+
+    /// <summary>La factura quedó anulada: el cobro vuelve a cobrable. Si no la lleva, no cambia nada.</summary>
+    Task ReleaseInvoiceAsync(InvoicingProjectChargeKey key, string number, CancellationToken cancellationToken);
 }
 
 /// <summary>Auditoría atómica del módulo (ADR 0019): la entrada se acumula en el contexto de Invoicing y commitea o se deshace con el

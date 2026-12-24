@@ -35,9 +35,6 @@ public sealed partial class ConfirmInvoiceAnnulmentHandler(
     ILogger<ConfirmInvoiceAnnulmentHandler> logger)
     : ICommandHandler<ConfirmInvoiceAnnulmentCommand, IReadOnlyList<InvoiceDto>>
 {
-    private const string AnnulledOutcome = "annulled";
-    private const string DeletedOutcome = "deleted";
-
     public async Task<IReadOnlyList<InvoiceDto>> HandleAsync(
         ConfirmInvoiceAnnulmentCommand command, CancellationToken cancellationToken)
     {
@@ -74,7 +71,7 @@ public sealed partial class ConfirmInvoiceAnnulmentHandler(
             var live = rows.Where(row => row.IsLive).OrderBy(row => row.Kind).ToList();
             if (live.Count > 0)
             {
-                await AnnulAsync(live, now, cancellationToken);
+                await InvoiceAnnulmentCheck.AnnulAsync(providers, auditPublisher, executionContext, live, now, cancellationToken);
                 await unitOfWork.SaveChangesAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
             }
@@ -122,48 +119,6 @@ public sealed partial class ConfirmInvoiceAnnulmentHandler(
             is { Status: InvoiceStatus.Annulled, Number: not null } latest
                 ? latest
                 : null;
-
-    // Todo o nada: primero se confirman todas contra el proveedor y sólo entonces se tocan las filas.
-    private async Task AnnulAsync(List<Invoice> live, DateTimeOffset now, CancellationToken cancellationToken)
-    {
-        if (live.FirstOrDefault(row => !row.IsAnnulmentVerifiable) is { } unverifiable)
-        {
-            throw Rejected(InvoicingErrorCodes.InvoiceAnnulmentUnverifiable, unverifiable);
-        }
-
-        var confirmed = new List<(Invoice Row, bool Deleted)>(live.Count);
-        foreach (var row in live)
-        {
-            var lookup = await InvoiceSupport.ProviderOf(providers, row.ProviderKey).LookupAsync(InvoiceSupport.RefOf(row), cancellationToken);
-            confirmed.Add((row, ConfirmedAsDeleted(row, lookup)));
-        }
-
-        foreach (var (row, deleted) in confirmed)
-        {
-            var fromStatus = row.Status.ToString();
-            row.MarkAnnulled(deleted, now);
-            InvoiceSupport.Audit(
-                auditPublisher,
-                executionContext,
-                row,
-                InvoicingAuditActions.InvoiceAnnulled,
-                now,
-                deleted ? DeletedOutcome : AnnulledOutcome,
-                fromStatus);
-        }
-    }
-
-    // Si la respuesta confirma la anulación, dice si fue por borrado; si no la confirma, rechaza. Anulada y aprobada por la DIAN a la vez
-    // es una respuesta contradictoria.
-    private static bool ConfirmedAsDeleted(Invoice row, InvoiceLookupResult lookup) => lookup switch
-    {
-        InvoiceLookupResult.Found { Annulled: false } => throw Rejected(InvoicingErrorCodes.InvoiceNotAnnulled, row),
-        InvoiceLookupResult.Found { AcceptedByTaxAuthority: false } => false,
-        InvoiceLookupResult.Deleted => true,
-        _ => throw Rejected(InvoicingErrorCodes.InvoiceAnnulmentUnclear, row),
-    };
-
-    private static InvoiceAnnulmentRejectedException Rejected(string code, Invoice row) => new(code, row.Kind, row.Number);
 
     // La anulación ya está guardada: que el pedido no se pueda soltar (otra escritura que ganó dos veces, la base caída) no hace fallar
     // la petición. Repetir la acción reintenta sólo la marca. El log lleva sólo el tipo de la excepción.

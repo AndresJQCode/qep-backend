@@ -118,7 +118,7 @@ public sealed class ProjectChargePurchaseOrderTests
         var charge = Confirmed();
         if (status == ProjectChargeStatus.Voided)
         {
-            charge.Void("Error", Now);
+            charge.Void("Error", InvoiceGates.Of(), Now);
         }
 
         if (status is ProjectChargeStatus.Invoiced or ProjectChargeStatus.Paid)

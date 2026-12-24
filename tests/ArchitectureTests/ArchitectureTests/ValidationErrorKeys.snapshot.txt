@@ -817,6 +817,8 @@ Modules.Invoicing.Application.ListInvoicingCallFailuresValidator | . | to
 Modules.Invoicing.Application.ResolveInvoiceValidator | . | kind
 Modules.Invoicing.Application.ResolveInvoiceValidator | . | number
 Modules.Invoicing.Application.ResolveInvoiceValidator | . | outcome
+Modules.Invoicing.Application.ResolveProjectChargeInvoiceValidator | . | number
+Modules.Invoicing.Application.ResolveProjectChargeInvoiceValidator | . | outcome
 Modules.Invoicing.Application.StampInvoiceValidator | . | kind
 Modules.Loans.Application.AddCapitalPaymentValidator | . | amount
 Modules.Loans.Application.AddCapitalPaymentValidator | . | note

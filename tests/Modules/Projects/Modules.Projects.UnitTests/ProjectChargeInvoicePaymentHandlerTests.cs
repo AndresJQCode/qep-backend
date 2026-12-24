@@ -28,6 +28,7 @@ public sealed class ProjectChargeInvoicePaymentHandlerTests
     private readonly FakeProjectsUnitOfWork _unitOfWork = new();
     private readonly FakeProjectsAuditPublisher _audit = new();
     private readonly FakeProjectsMemberDirectory _members = new();
+    private readonly FakeProjectChargeElectronicInvoices _electronic = new();
 
     private static FakeExecutionContext Context() => new(Tenant, BillingOnly);
 
@@ -42,9 +43,9 @@ public sealed class ProjectChargeInvoicePaymentHandlerTests
         new FakeProjectChargeEventPublisher(),
         new FakeProjectBillingCutMarks(),
         new ProjectsCaller(new FakeMembershipDirectory(MemberId), context),
-        TestChargeComposer.Create(_charges, _members, plans: _plans),
+        TestChargeComposer.Create(_charges, _members, plans: _plans, electronic: _electronic),
         TestChargeComposer.PreInvoices(audit: _audit, context: context),
-        TestChargeComposer.Gates(),
+        TestChargeComposer.Gates(electronic: _electronic),
         TestChargeComposer.PurchaseOrders(_charges, context));
 
     private ChargeProjectMilestoneHandler MarkHandler()
@@ -87,10 +88,10 @@ public sealed class ProjectChargeInvoicePaymentHandlerTests
             false,
             [
                 new ProjectsBillingMilestone(
-                    AdvanceId, "Anticipo", ProjectMilestoneTrigger.Approval, null, null, 40m, new ProjectsBillingAmounts(4000000m, 3000000m, 1000000m, 570000m)),
+                    AdvanceId, "Anticipo", ProjectMilestoneTrigger.Approval, null, null, 40m, new ProjectsBillingAmounts(4000000m, 3000000m, 1000000m, 570000m, null)),
                 new ProjectsBillingMilestone(
                     DeliveryId, "Entrega de Descubrimiento", ProjectMilestoneTrigger.PhaseDelivery, null, null, null,
-                    new ProjectsBillingAmounts(5000000m, 5000000m, 0m, 950000m)),
+                    new ProjectsBillingAmounts(5000000m, 5000000m, 0m, 950000m, null)),
             ],
             null,
             [], null, null);
@@ -134,6 +135,21 @@ public sealed class ProjectChargeInvoicePaymentHandlerTests
         // Nombres de campos, nunca el número ni las fechas.
         Assert.All(_audit.ChangedFields[1], field => Assert.Matches("^[a-zA-Z]+$", field));
         Assert.DoesNotContain("FV-1024", _audit.ChangedFields[1]);
+    }
+
+    [Fact]
+    public async Task TheManualInvoiceAsksAfterTheLock()
+    {
+        var project = ProjectWithPlan();
+        var marked = await MarkAsync(project);
+        var saves = _unitOfWork.Saves;
+        _unitOfWork.OnChargeLock = chargeId => _electronic.Live.Add(chargeId);
+
+        var error = await Assert.ThrowsAsync<ProjectsDomainException>(() => InvoiceAsync(project, marked));
+
+        Assert.Equal("projects.charge.invoice_electronic", error.Code);
+        Assert.Equal([marked.Id], _unitOfWork.LockedCharges);
+        Assert.Equal(saves, _unitOfWork.Saves);
     }
 
     [Fact]

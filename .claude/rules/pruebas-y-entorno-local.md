@@ -134,6 +134,9 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   (con `docker stop` cada contenedor hace recuperación: 22 s en vez de 0,6 s), y ese `exec` sale con 137 porque se lleva el
   contenedor; y `docker commit` copia las etiquetas de Testcontainers, así que sin pisarlas Ryuk borra la imagen al terminar la
   corrida que la construyó.
+  - **Los datos de la imagen van además en un `VOLUME` declarado en el commit** (tarjeta 729). En la capa de sólo lectura de
+    overlayfs, la primera apertura de cada archivo lo copia, y el `SIGALRM` de Postgres en esa espera da `EINTR`: un 500 raro,
+    casi siempre en pruebas de «dos a la vez», con `XX000: could not open file "base/…": Interrupted system call`.
 - **Un named pipe en `DOCKER_HOST` se escribe distinto para Testcontainers y para el CLI de docker** (2026-12-04, con Kiri).
   Testcontainers sólo acepta `npipe://./pipe/kiri`; el CLI, sólo `npipe:////./pipe/kiri`. Con `DOCKER_CONTEXT=kiri`, o con la
   forma de cuatro barras, Testcontainers **cae a Docker Desktop sin avisar** y la prueba pasa en el motor equivocado: confirma

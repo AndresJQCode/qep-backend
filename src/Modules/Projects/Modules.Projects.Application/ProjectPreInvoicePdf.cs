@@ -31,7 +31,7 @@ public sealed class GetProjectPreInvoicePdfHandler(
         var project = await projects.FindAsync(query.TenantId, query.ProjectId, cancellationToken)
             ?? throw ProjectsNotFound.Project(query.ProjectId);
         // Se lee antes de componer el detalle: un 404 no cuesta la composición.
-        var charge = await charges.FindAsync(query.TenantId, project.Id, query.ChargeId, cancellationToken)
+        var charge = await charges.FindUntrackedAsync(query.TenantId, project.Id, query.ChargeId, cancellationToken)
             ?? throw ProjectsNotFound.Charge(query.ChargeId);
         var preInvoice = charge.LatestPreInvoice ?? throw ProjectsNotFound.PreInvoice(charge.Id);
 

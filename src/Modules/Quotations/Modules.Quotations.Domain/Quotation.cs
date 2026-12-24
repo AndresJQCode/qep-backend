@@ -982,7 +982,7 @@ public sealed class Quotation
             var amount = amounts.Milestones[index];
             milestones.Add(new ProjectApprovedMilestone(
                 milestone.Id, milestone.Name, milestone.Trigger, milestone.PhaseId, milestone.Date, milestone.Unit, milestone.Amount,
-                amount.Base, amount.TaxableBase, amount.ExemptBase, amount.TaxAmount));
+                amount.Base, amount.TaxableBase, amount.ExemptBase, amount.TaxAmount, amount.TaxedBases));
         }
 
         // Allocate pone los hitos de las fases aceptadas al final, con el id de la fase.
@@ -991,7 +991,7 @@ public sealed class Quotation
             var phase = optionalPhases.Single(candidate => candidate.Id == amount.Id);
             milestones.Add(new ProjectApprovedMilestone(
                 phase.Id, phase.Name, ProjectMilestoneTrigger.PhaseDelivery, phase.Id, null, ProjectMilestoneUnit.Amount, amount.Base,
-                amount.Base, amount.TaxableBase, amount.ExemptBase, amount.TaxAmount));
+                amount.Base, amount.TaxableBase, amount.ExemptBase, amount.TaxAmount, amount.TaxedBases));
         }
 
         ProjectApproval = new Domain.ProjectApproval(
@@ -1129,7 +1129,7 @@ public sealed class Quotation
         ProjectApproval is { } approval
             ? new ProjectMilestoneAmounts(
                 [.. approval.Milestones.Select(milestone => new ProjectMilestoneAmount(
-                    milestone.Id, milestone.Base, milestone.TaxableBase, milestone.ExemptBase, milestone.TaxAmount))],
+                    milestone.Id, milestone.Base, milestone.TaxableBase, milestone.ExemptBase, milestone.TaxAmount, milestone.TaxedBases))],
                 approval.Support)
             : ProjectPricing is { } pricing
                 ? ProjectMilestoneAllocation.Allocate(RequireProjectPlan(), pricing, new HashSet<Guid>(), ItemizesVat)

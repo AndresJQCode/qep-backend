@@ -30,6 +30,7 @@ public sealed class ProjectChargesHandlerTests
     private readonly FakeProjectsAuditPublisher _audit = new();
     private readonly FakeTimeEntryRepository _entries = new();
     private readonly FakeProjectsMemberDirectory _members = new();
+    private readonly FakeProjectChargeElectronicInvoices _electronic = new();
 
     public ProjectChargesHandlerTests() => _members.Names[MemberId] = "Lina Líder";
 
@@ -49,9 +50,9 @@ public sealed class ProjectChargesHandlerTests
         new FakeProjectChargeEventPublisher(),
         new FakeProjectBillingCutMarks(),
         new ProjectsCaller(new FakeMembershipDirectory(MemberId), context),
-        TestChargeComposer.Create(_charges, _members, plans: _plans),
+        TestChargeComposer.Create(_charges, _members, plans: _plans, electronic: _electronic),
         TestChargeComposer.PreInvoices(audit: _audit, context: context),
-        TestChargeComposer.Gates(),
+        TestChargeComposer.Gates(electronic: _electronic),
         TestChargeComposer.PurchaseOrders(_charges, context));
 
     private ProjectBillingPlanReader Reader() => new(_plans, new FakeTenantDefaultCurrency("COP"), new FakeProjectAddedMilestoneRepository());
@@ -80,6 +81,12 @@ public sealed class ProjectChargesHandlerTests
         return new(context, new FakeTenantModules(), _projects, Writer(context), new VoidProjectChargeValidator());
     }
 
+    private VoidProjectPreInvoiceHandler VoidPreInvoiceHandler()
+    {
+        var context = Context();
+        return new(context, new FakeTenantModules(), _projects, Writer(context), new VoidProjectChargeValidator());
+    }
+
     private void SeedPlan(bool withSupport = true) =>
         _plans.Plans[QuotationId] = new ProjectsBillingPlan(
             ProjectBillingMode.Fixed,
@@ -87,17 +94,17 @@ public sealed class ProjectChargesHandlerTests
             false,
             [
                 new ProjectsBillingMilestone(
-                    AdvanceId, "Anticipo", ProjectMilestoneTrigger.Approval, null, null, 40m, new ProjectsBillingAmounts(4000000m, 3000000m, 1000000m, 570000m)),
+                    AdvanceId, "Anticipo", ProjectMilestoneTrigger.Approval, null, null, 40m, new ProjectsBillingAmounts(4000000m, 3000000m, 1000000m, 570000m, null)),
                 new ProjectsBillingMilestone(
                     DeliveryId, "Entrega de Descubrimiento", ProjectMilestoneTrigger.PhaseDelivery, DiscoveryPhase, null, null,
-                    new ProjectsBillingAmounts(5000000m, 5000000m, 0m, 950000m)),
+                    new ProjectsBillingAmounts(5000000m, 5000000m, 0m, 950000m, null)),
                 new ProjectsBillingMilestone(
-                    ClosingId, "Cierre", ProjectMilestoneTrigger.Closing, null, null, 10m, new ProjectsBillingAmounts(1000000m, 0m, 1000000m, 0m)),
+                    ClosingId, "Cierre", ProjectMilestoneTrigger.Closing, null, null, 10m, new ProjectsBillingAmounts(1000000m, 0m, 1000000m, 0m, null)),
                 new ProjectsBillingMilestone(
                     MarchCutId, "Corte de marzo", ProjectMilestoneTrigger.Date, null, new DateOnly(2027, 3, 31), null,
-                    new ProjectsBillingAmounts(2000000m, 2000000m, 0m, 380000m)),
+                    new ProjectsBillingAmounts(2000000m, 2000000m, 0m, 380000m, null)),
             ],
-            withSupport ? new ProjectsBillingAmounts(500000m, 500000m, 0m, 95000m) : null,
+            withSupport ? new ProjectsBillingAmounts(500000m, 500000m, 0m, 95000m, null) : null,
             [], null, null);
 
     private Project ProjectFromQuotation()
@@ -121,6 +128,43 @@ public sealed class ProjectChargesHandlerTests
         { ProjectMilestoneTrigger.Closing, ClosingId, "Cierre", 1000000m, 0m, 1000000m, 0m, 1000000m },
         { ProjectMilestoneTrigger.Date, MarchCutId, "Corte de marzo", 2000000m, 2000000m, 0m, 380000m, 2380000m },
     };
+
+    // Tarjeta 731: el cobro de un hito copia el desglose del plan, marcado a mano o por fecha.
+    [Fact]
+    public async Task TheChargeOfAMilestoneTakesItsBreakdown()
+    {
+        SeedPlan();
+        var plan = _plans.Plans[QuotationId];
+        ProjectTaxedBase[] byHand = [new(19, 5000000m)];
+        ProjectTaxedBase[] byDate = [new(19, 1500000m), new(5, 500000m)];
+        _plans.Plans[QuotationId] = plan with
+        {
+            Milestones =
+            [
+                .. plan.Milestones.Select(milestone => milestone.Id == DeliveryId
+                    ? milestone with { Amounts = milestone.Amounts with { TaxedBases = byHand } }
+                    : milestone.Id == MarchCutId
+                        ? milestone with { Amounts = milestone.Amounts with { TaxedBases = byDate } }
+                        : milestone),
+            ],
+        };
+        var project = ProjectFromQuotation();
+        var seeded = _plans.Plans[QuotationId];
+
+        await MilestoneHandler().HandleAsync(
+            new ChargeProjectMilestoneCommand(Tenant, project.Id, DeliveryId), TestContext.Current.CancellationToken);
+        await Writer(Context()).ChargeDueMilestoneAsync(
+            Tenant,
+            new ProjectDueMilestone(
+                project.Id, "Portal",
+                ProjectChargeTarget.OfMilestone(seeded, seeded.Milestones.Single(milestone => milestone.Id == MarchCutId)),
+                new DateOnly(2027, 3, 31)),
+            Now,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(byHand, _charges.Stored.Single(charge => charge.MilestoneId == DeliveryId).TaxedBases);
+        Assert.Equal(byDate, _charges.Stored.Single(charge => charge.MilestoneId == MarchCutId).TaxedBases);
+    }
 
     [Theory]
     [MemberData(nameof(EveryTrigger))]
@@ -452,5 +496,82 @@ public sealed class ProjectChargesHandlerTests
 
         Assert.Equal("Confirmed", charge.Status);
         Assert.Equal(ProjectStatus.Paused, project.Status);
+    }
+    [Fact]
+    public async Task VoidingAsksForTheLiveInvoiceAfterTheLock()
+    {
+        SeedPlan();
+        var project = ProjectFromQuotation();
+        var marked = await MilestoneHandler().HandleAsync(
+            new ChargeProjectMilestoneCommand(Tenant, project.Id, AdvanceId), CancellationToken.None);
+        var saves = _unitOfWork.Saves;
+        var commits = _unitOfWork.Commits;
+        _unitOfWork.OnChargeLock = chargeId => _electronic.Live.Add(chargeId);
+
+        var error = await Assert.ThrowsAsync<ProjectsDomainException>(() => VoidChargeHandler()
+            .HandleAsync(new VoidProjectChargeCommand(Tenant, project.Id, marked.Id, marked.Version, Reason), CancellationToken.None));
+
+        Assert.Equal("projects.charge.invoice_electronic", error.Code);
+        Assert.Equal([marked.Id], _unitOfWork.LockedCharges);
+        Assert.Equal(saves, _unitOfWork.Saves);
+        Assert.Equal(commits, _unitOfWork.Commits);
+    }
+
+    [Fact]
+    public async Task VoidingThePreInvoiceAsksForTheLiveInvoiceAfterTheLock()
+    {
+        SeedPlan();
+        var project = ProjectFromQuotation();
+        var marked = await MilestoneHandler().HandleAsync(
+            new ChargeProjectMilestoneCommand(Tenant, project.Id, AdvanceId), CancellationToken.None);
+        var stored = Assert.Single(_charges.Stored);
+        stored.GeneratePreInvoice(1, new ProjectBillingPayee(Guid.CreateVersion7(), null), preInvoiceRequired: true, Now);
+        stored.RespondPreInvoice(ProjectPreInvoiceAnswer.Accepted, null, ProjectPreInvoiceResponder.Member, Now);
+        var saves = _unitOfWork.Saves;
+        var commits = _unitOfWork.Commits;
+        var audited = _audit.Entries.Count;
+        _unitOfWork.OnChargeLock = chargeId => _electronic.Live.Add(chargeId);
+
+        var error = await Assert.ThrowsAsync<ProjectsDomainException>(() => VoidPreInvoiceHandler()
+            .HandleAsync(new VoidProjectPreInvoiceCommand(Tenant, project.Id, marked.Id, stored.Version, Reason), CancellationToken.None));
+
+        Assert.Equal("projects.charge.invoice_electronic", error.Code);
+        Assert.Equal([marked.Id], _unitOfWork.LockedCharges);
+        Assert.Equal(saves, _unitOfWork.Saves);
+        Assert.Equal(commits, _unitOfWork.Commits);
+        Assert.Equal(audited, _audit.Entries.Count);
+    }
+
+    [Fact]
+    public async Task TheActionsOfAChargeWithALiveInvoiceDoNotOfferVoidNorInvoice()
+    {
+        SeedPlan();
+        var project = ProjectFromQuotation();
+        var marked = await MilestoneHandler().HandleAsync(
+            new ChargeProjectMilestoneCommand(Tenant, project.Id, AdvanceId), CancellationToken.None);
+        _electronic.Live.Add(marked.Id);
+
+        var charge = await TestChargeComposer.Create(_charges, _members, plans: _plans, electronic: _electronic)
+            .ComposeOneAsync(Tenant, project, marked.Id, CancellationToken.None);
+
+        Assert.Empty(charge.AllowedActions);
+    }
+
+    [Fact]
+    public async Task TheActionsOfAnAcceptedPreInvoiceWithALiveInvoiceDoNotOfferVoidingIt()
+    {
+        SeedPlan();
+        var project = ProjectFromQuotation();
+        var marked = await MilestoneHandler().HandleAsync(
+            new ChargeProjectMilestoneCommand(Tenant, project.Id, AdvanceId), CancellationToken.None);
+        var stored = Assert.Single(_charges.Stored);
+        stored.GeneratePreInvoice(1, new ProjectBillingPayee(Guid.CreateVersion7(), null), preInvoiceRequired: true, Now);
+        stored.RespondPreInvoice(ProjectPreInvoiceAnswer.Accepted, null, ProjectPreInvoiceResponder.Member, Now);
+        _electronic.Live.Add(marked.Id);
+
+        var charge = await TestChargeComposer.Create(_charges, _members, plans: _plans, electronic: _electronic)
+            .ComposeOneAsync(Tenant, project, marked.Id, CancellationToken.None);
+
+        Assert.DoesNotContain("VoidPreInvoice", charge.AllowedActions);
     }
 }

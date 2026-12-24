@@ -5,6 +5,20 @@ Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más r
 
 - 2026-12-24 — **Cotizaciones: al editar y cambiar la moneda, «Lo paga al recibir» se conserva con valor 0; antes se perdía al guardar.**
   Sin migración ni contrato nuevo; rama `fix/quotation-on-delivery-currency-735`, tarjeta https://trello.com/c/ioI4Jwao.
+- 2026-12-24 — **Proyectos: la rentabilidad dice qué cobros suman, el porcentaje y los minutos de más de cada fase, los totales por persona y el estado del cobro fuera del alcance.**
+  Sin migración, campos aditivos; rama `feat/project-profitability-details-745`, tarjeta https://trello.com/c/rGuC5kTJ.
+- 2026-12-24 — **Proyectos: con la factura electrónica de un cobro por confirmar ya no se anula su prefactura aceptada (422 `projects.charge.invoice_electronic`).**
+  Sin migración; decisión del owner; rama `fix/void-pre-invoice-pending-invoice-740`, tarjeta https://trello.com/c/O6tW6n92.
+- 2026-12-24 — **Proyectos: emitir, marcar y soltar la factura electrónica leen sólo ese cobro; un cambio durante el envío ya no deja la marca con datos viejos.**
+  Sin migración ni cambio de contrato; rama `refactor/project-charge-reference-739`, tarjeta https://trello.com/c/4OsgrGe3.
+- 2026-12-24 — **Proyectos: se emite desde QEP la factura electrónica de un cobro; dos clics dejan una sola y, si Siigo no contesta, queda por confirmar.**
+  Sin migración; rama `feature/project-charge-invoice-lot-731`, tarjeta https://trello.com/c/s2ITrPtA. Deuda: https://trello.com/c/4OsgrGe3.
+- 2026-12-24 — **Proyectos: la factura de un cobro con tres tasas de IVA cuadra, y los totales del plan ya no mezclan monedas.**
+  Migración aditiva `AddProjectChargeTaxedBases`; rama `feature/project-charge-invoice-lot-731`, tarjeta https://trello.com/c/zFIvmA5f.
+- 2026-12-24 — **Pruebas: los datos de la imagen migrada de Postgres van en un volumen; sobre overlayfs daban un «Interrupted system call» esporádico en Kiri.**
+  Sólo pruebas; rama `fix/kiri-postgres-eintr-729`, tarjeta https://trello.com/c/peuClLXM.
+- 2026-12-24 — **Pruebas: `WithOnlyReadNoRatePerCurrencyTravelsEither` ya no falla cuando un GUID trae `35`; Proyectos pasó tres corridas completas seguidas en Kiri.**
+  Sólo pruebas; commit `e34de433b`, tarjeta https://trello.com/c/kytZYrNL.
 - 2026-12-23 — **Proyectos: antes de facturar un cobro se ve todo lo que le falta y cómo quedaría la factura, sin escribir nada en Siigo ni en QEP.**
   Sin migración; rama `feature/project-billing-lot-662`, tarjeta https://trello.com/c/BLJE9Uzg. Deuda: https://trello.com/c/zFIvmA5f.
 - 2026-12-23 — **Proyectos: rentabilidad de un proyecto, con lo cobrable contra el costo de sus horas, por fase y por persona.**

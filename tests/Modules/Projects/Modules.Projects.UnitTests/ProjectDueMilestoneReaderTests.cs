@@ -31,13 +31,13 @@ public sealed class ProjectDueMilestoneReaderTests
         [
             new ProjectsBillingMilestone(
                 AdvanceId, "Anticipo", ProjectMilestoneTrigger.Approval, null, new DateOnly(2027, 1, 1), 40m,
-                new ProjectsBillingAmounts(4000000m, 3000000m, 1000000m, 570000m)),
+                new ProjectsBillingAmounts(4000000m, 3000000m, 1000000m, 570000m, null)),
             new ProjectsBillingMilestone(
                 DeliveryId, "Entrega de Descubrimiento", ProjectMilestoneTrigger.PhaseDelivery, null, new DateOnly(2027, 1, 2), null,
-                new ProjectsBillingAmounts(5000000m, 5000000m, 0m, 950000m)),
+                new ProjectsBillingAmounts(5000000m, 5000000m, 0m, 950000m, null)),
             new ProjectsBillingMilestone(
                 MarchCutId, "Corte de marzo", ProjectMilestoneTrigger.Date, null, new DateOnly(2027, 3, 31), null,
-                new ProjectsBillingAmounts(2000000m, 2000000m, 0m, 380000m)),
+                new ProjectsBillingAmounts(2000000m, 2000000m, 0m, 380000m, null)),
         ],
         null,
         [],
@@ -104,7 +104,7 @@ public sealed class ProjectDueMilestoneReaderTests
             : Confirmed(FirstProject, MarchCutId, 1);
         if (kind == "VoidedAfterMarking")
         {
-            charge.Void("Se marcó por error", Created.AddMinutes(5));
+            charge.Void("Se marcó por error", InvoiceGates.Of(), Created.AddMinutes(5));
         }
 
         _charges.Stored.Add(charge);

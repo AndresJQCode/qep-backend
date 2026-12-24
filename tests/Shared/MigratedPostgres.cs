@@ -28,9 +28,11 @@ internal static class MigratedPostgres
     internal const string Password = "qep-integration";
 
     // Sube cuando cambia la forma de construir la imagen: invalida las que ya existen.
-    private const string Recipe = "1";
+    private const string Recipe = "2";
 
-    // Fuera del VOLUME de la imagen base (/var/lib/postgresql): docker commit no guarda lo que está en un volumen.
+    // Fuera del VOLUME de la imagen base (/var/lib/postgresql): docker commit no guarda lo que está en un volumen. La imagen
+    // migrada la declara como volumen propio al hacer el commit (tarjeta 729): en la capa de sólo lectura de overlayfs, la primera
+    // apertura de cada archivo lo copia, y una señal de Postgres en esa espera da «Interrupted system call».
     private const string DataDirectory = "/var/lib/qep/pgdata";
 
     private static readonly TimeSpan BuildLockTimeout = TimeSpan.FromMinutes(10);
@@ -296,7 +298,11 @@ internal static class MigratedPostgres
             // Postgres es el proceso 1: al apagarse se lleva el contenedor y Docker mata este exec (137). Lo que cuenta es el log.
             await seed.ExecAsync(["gosu", "postgres", "pg_ctl", "stop", "-D", DataDirectory, "-m", "fast", "-w"], cancellationToken);
             await WaitForCleanShutdownAsync(seed.Id, cancellationToken);
-            await DockerAsync(["commit", .. await UnclaimedLabelsAsync(seed.Id, cancellationToken), seed.Id, image], cancellationToken);
+            // El VOLUME se declara sólo en el commit: la semilla escribe en su capa y cada contenedor de la imagen recibe la carpeta
+            // copiada en un volumen anónimo antes de arrancar, fuera de overlayfs.
+            await DockerAsync(
+                ["commit", "--change", $"VOLUME {DataDirectory}", .. await UnclaimedLabelsAsync(seed.Id, cancellationToken), seed.Id, image],
+                cancellationToken);
         }
     }
 

@@ -3,6 +3,7 @@ paths:
   - "src/Modules/Storage/**"
   - "tests/Modules/Storage/**"
   - "src/Bootstrapper/*ExportStorage.cs"
+  - "src/Bootstrapper/SystemUploadCompletion.cs"
   - "ops/r2-*.json"
 ---
 
@@ -74,3 +75,6 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   referencia, y sin sondas no borra: sin fila también puede ser el archivo de otra empresa
   (`TheCopyOfADetachedProofWhoseRowWasPurgedWithItsTenantIsDeleted`, `ADetachedCopyWithoutARowThatIsStillReferencedIsKept`,
   `WithoutPublicProbesTheCopyWithoutARowIsKept`).
+- **Completar una subida de sistema pasa por `SystemUploadCompletion`** (Bootstrapper, tarjeta 731): `CompleteAsync` tiene el único `switch` sobre
+  `SystemUploadOutcome` (un valor desconocido es «no existe») y `CompleteWithFileAsync` además lee el archivo verificado. Un adaptador nuevo sobre
+  `IStorageSystemUploads` le pasa sus respuestas, no traduce el resultado por su cuenta.

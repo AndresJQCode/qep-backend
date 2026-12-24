@@ -13,8 +13,12 @@ public enum ProjectPhaseStatus
 
 public sealed record CurrencyRevenue(string Currency, decimal Value);
 
+/// <summary>Un cobro de los que suman en <c>Revenue</c>. <c>Value</c> es su base, antes de IVA.</summary>
+public sealed record RevenueCharge(Guid ChargeId, long Number, ProjectChargeKind Kind, string Concept, decimal Value);
+
 /// <summary>Una fila por épica, o la suelta (<c>EpicId</c> y <c>Name</c> nulos). <c>Margin</c> sólo con la fase hecha, con valor y sin minutos sin
-/// costo.</summary>
+/// costo. <c>MarginPercent</c> es el margen sobre el valor; <c>MinutesOverEstimate</c>, cuánto pasan sus minutos del estimado (<c>null</c> sin
+/// estimado).</summary>
 public sealed record PhaseProfitability(
     Guid? EpicId,
     string? Name,
@@ -24,10 +28,14 @@ public sealed record PhaseProfitability(
     decimal Cost,
     decimal? Margin,
     ProjectPhaseStatus Status,
-    int MinutesWithoutCost);
+    int MinutesWithoutCost,
+    decimal? MarginPercent,
+    int? MinutesOverEstimate);
 
-/// <summary>Las historias fuera del alcance, de cualquier épica. Sin margen ni estimado: no hay contra qué.</summary>
-public sealed record OutOfScopeProfitability(int Minutes, decimal? Value, decimal Cost, int MinutesWithoutCost);
+/// <summary>Las historias fuera del alcance, de cualquier épica. Sin margen ni estimado: no hay contra qué. <c>ChargeStatus</c> es el de su cobro
+/// no anulado más reciente, o <c>null</c> si no tiene.</summary>
+public sealed record OutOfScopeProfitability(
+    int Minutes, decimal? Value, decimal Cost, int MinutesWithoutCost, ProjectChargeStatus? ChargeStatus);
 
 /// <summary>Las horas de una persona. <c>ValueAtRate</c> son todas sus horas por la tarifa de su rol: no es lo facturado.</summary>
 public sealed record MemberProfitability(
@@ -38,6 +46,10 @@ public sealed record MemberProfitability(
     decimal Cost,
     decimal? Margin,
     int MinutesWithoutCost);
+
+/// <summary>Los totales de «Por persona»: la suma de sus filas, o <c>null</c> si a alguna le falta ese dato. El margen compara la tarifa con el
+/// costo; no es el del proyecto.</summary>
+public sealed record MemberTotals(decimal? ValueAtRate, decimal? Margin);
 
 public sealed record ProjectProfitability(
     string Currency,
@@ -51,7 +63,9 @@ public sealed record ProjectProfitability(
     int MinutesWithoutCost,
     IReadOnlyList<PhaseProfitability> Phases,
     OutOfScopeProfitability OutOfScope,
-    IReadOnlyList<MemberProfitability> Members);
+    IReadOnlyList<MemberProfitability> Members,
+    IReadOnlyList<RevenueCharge> RevenueCharges,
+    MemberTotals MemberTotals);
 
 /// <summary>
 /// Todas las sumas y reglas de la rentabilidad de un proyecto (spec 2026-12-23, tarjeta 673). Función pura y único sitio que la calcula. Cada hora
@@ -68,7 +82,7 @@ public static class ProjectProfitabilityCalculator
         items.GroupBy(item => item.PhaseId ?? Guid.Empty)
             .ToDictionary(
                 group => group.Key,
-                group => group.All(item => item.Value is not null) ? group.Sum(item => item.Value) : null);
+                group => SumOrNull(group.Select(item => item.Value)));
 
     /// <param name="quotedValues">El valor cotizado por fase (<see cref="ValuesByPhase"/>); <c>null</c> cuando el proyecto se cobra por lo
     /// ejecutado, y entonces cada fase vale sus horas facturables a tarifa.</param>
@@ -95,16 +109,15 @@ public static class ProjectProfitabilityCalculator
             .Select(hour => Value(hour, stories[hour.StoryId], rates, costs, currency))
             .ToList();
 
-        var revenue = ProjectChargeTotals.Billed(charges.Where(charge => charge.Currency == currency));
-        var otherCurrency = charges
-            .Where(charge => charge.Currency != currency)
-            .GroupBy(charge => charge.Currency)
-            .Select(group => new CurrencyRevenue(group.Key, ProjectChargeTotals.Billed(group)))
-            .Where(row => row.Value != 0m)
-            .OrderBy(row => row.Currency, StringComparer.Ordinal)
+        var (own, others) = ProjectChargeTotals.ByCurrency(charges, currency);
+        var revenue = own.Charged;
+        var otherCurrency = others
+            .Where(totals => totals.Charged != 0m)
+            .Select(totals => new CurrencyRevenue(totals.Currency, totals.Charged))
             .ToList();
         var cost = valued.Sum(hour => hour.Cost);
         var margin = revenue - cost;
+        var members = MembersOf(valued, rates);
 
         return new ProjectProfitability(
             currency,
@@ -113,12 +126,35 @@ public static class ProjectProfitabilityCalculator
             otherCurrency,
             cost,
             margin,
-            revenue == 0m ? null : Math.Round(margin / revenue * 100m, 2, MidpointRounding.AwayFromZero),
+            PercentOf(margin, revenue),
             valued.Sum(hour => hour.Hour.Minutes),
             valued.Sum(hour => hour.MinutesWithoutCost),
             PhasesOf(project, valued, quotedValues),
-            OutOfScopeOf(valued.Where(hour => hour.Story.OutOfScope).ToList()),
-            MembersOf(valued, rates));
+            OutOfScopeOf(valued.Where(hour => hour.Story.OutOfScope).ToList(), charges),
+            members,
+            RevenueChargesOf(charges, currency),
+            TotalsOf(members));
+    }
+
+    private static List<RevenueCharge> RevenueChargesOf(IReadOnlyCollection<ProjectCharge> charges, string currency) =>
+        ProjectChargeTotals.BilledIn(charges, currency)
+            .Select(charge => new RevenueCharge(charge.Id, charge.Number, charge.Kind, charge.Concept, charge.Base))
+            .ToList();
+
+    // Sin margen o sin nada contra qué compararlo no hay porcentaje.
+    private static decimal? PercentOf(decimal? margin, decimal? basis) =>
+        margin is { } earned && basis is { } total && total != 0m
+            ? Math.Round(earned / total * 100m, 2, MidpointRounding.AwayFromZero)
+            : null;
+
+    private static MemberTotals TotalsOf(IReadOnlyCollection<MemberProfitability> members) =>
+        new(SumOrNull(members.Select(member => member.ValueAtRate)), SumOrNull(members.Select(member => member.Margin)));
+
+    // La suma, o null si falta algún valor: un total a medias engaña, y Sum se saltaría los nulos sin avisar.
+    private static decimal? SumOrNull(IEnumerable<decimal?> values)
+    {
+        var list = values.ToList();
+        return list.Any(value => value is null) ? null : list.Sum();
     }
 
     // Una hora ya valorada: su costo, o sus minutos sin costo, y lo que vale a la tarifa de la persona (null sin tarifa).
@@ -137,12 +173,9 @@ public static class ProjectProfitabilityCalculator
             rates.ValueOf(hour.MemberId, hour.Minutes));
     }
 
-    // Las horas facturables a tarifa; null si a alguna le falta: un total a medias engaña.
-    private static decimal? BillableValue(IReadOnlyCollection<ValuedHour> hours)
-    {
-        var billable = hours.Where(hour => hour.Hour.Billable).ToList();
-        return billable.Any(hour => hour.RateValue is null) ? null : billable.Sum(hour => hour.RateValue!.Value);
-    }
+    // Las horas facturables a tarifa; null si a alguna le falta.
+    private static decimal? BillableValue(IReadOnlyCollection<ValuedHour> hours) =>
+        SumOrNull(hours.Where(hour => hour.Hour.Billable).Select(hour => hour.RateValue));
 
     // Una fila por épica, en el orden del tablero, y la suelta sólo si hay historias dentro del alcance sin épica o ítems cotizados sueltos.
     private static List<PhaseProfitability> PhasesOf(
@@ -194,16 +227,20 @@ public static class ProjectProfitabilityCalculator
             : quotedPhaseId is { } phaseId && quotedValues.TryGetValue(phaseId, out var quoted) ? quoted : null;
         var cost = hours.Sum(hour => hour.Cost);
         var withoutCost = hours.Sum(hour => hour.MinutesWithoutCost);
+        var minutes = hours.Sum(hour => hour.Hour.Minutes);
+        var margin = status == ProjectPhaseStatus.Done && withoutCost == 0 && value is { } worth ? worth - cost : (decimal?)null;
         return new PhaseProfitability(
             epicId,
             name,
-            hours.Sum(hour => hour.Hour.Minutes),
+            minutes,
             estimatedMinutes,
             value,
             cost,
-            status == ProjectPhaseStatus.Done && withoutCost == 0 && value is { } worth ? worth - cost : null,
+            margin,
             status,
-            withoutCost);
+            withoutCost,
+            PercentOf(margin, value),
+            estimatedMinutes is { } estimate ? Math.Max(0, minutes - estimate) : null);
     }
 
     private static ProjectPhaseStatus StatusOf(IReadOnlyList<ProjectStory> stories, bool hasTime)
@@ -220,12 +257,15 @@ public static class ProjectProfitabilityCalculator
         (int)Math.Round(
             items.SelectMany(item => item.Estimates).Sum(estimate => estimate.Hours) * 60m, 0, MidpointRounding.AwayFromZero);
 
-    private static OutOfScopeProfitability OutOfScopeOf(IReadOnlyList<ValuedHour> hours) =>
+    private static OutOfScopeProfitability OutOfScopeOf(IReadOnlyList<ValuedHour> hours, IReadOnlyCollection<ProjectCharge> charges) =>
         new(
             hours.Sum(hour => hour.Hour.Minutes),
             BillableValue(hours),
             hours.Sum(hour => hour.Cost),
-            hours.Sum(hour => hour.MinutesWithoutCost));
+            hours.Sum(hour => hour.MinutesWithoutCost),
+            // Un anulado soltó sus horas; el número, no el orden de la consulta, dice cuál es el más reciente.
+            charges.Where(charge => charge.Kind == ProjectChargeKind.OutOfScope && charge.Status != ProjectChargeStatus.Voided)
+                .MaxBy(charge => charge.Number)?.Status);
 
     private static List<MemberProfitability> MembersOf(IReadOnlyList<ValuedHour> valued, ProjectMemberRates rates) =>
         valued
@@ -233,7 +273,7 @@ public static class ProjectProfitabilityCalculator
             .OrderBy(group => group.Key)
             .Select(group =>
             {
-                var valueAtRate = group.Any(hour => hour.RateValue is null) ? null : group.Sum(hour => hour.RateValue);
+                var valueAtRate = SumOrNull(group.Select(hour => hour.RateValue));
                 var cost = group.Sum(hour => hour.Cost);
                 var withoutCost = group.Sum(hour => hour.MinutesWithoutCost);
                 return new MemberProfitability(

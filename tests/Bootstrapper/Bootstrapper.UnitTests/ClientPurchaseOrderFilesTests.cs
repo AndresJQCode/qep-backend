@@ -72,6 +72,20 @@ public sealed class ClientPurchaseOrderFilesTests
         Assert.Empty(_uploads.Downloads);
     }
 
+    // Los tres resultados sin archivo van seguidos en la llamada a Storage y son del mismo tipo: cruzarlos compila.
+    [Theory]
+    [InlineData(SystemUploadOutcome.ObjectMissing, ClientPurchaseOrderFileState.NotUploaded)]
+    [InlineData(SystemUploadOutcome.Rejected, ClientPurchaseOrderFileState.Rejected)]
+    [InlineData(SystemUploadOutcome.NotFound, ClientPurchaseOrderFileState.NotFound)]
+    public async Task CompleteMapsTheOutcome(SystemUploadOutcome outcome, ClientPurchaseOrderFileState expected)
+    {
+        var fileId = _uploads.Seed(TenantId, FileOwnerType.ClientPurchaseOrder, ProjectId, outcome, "application/pdf");
+
+        var file = await NewFiles().CompleteAsync(TenantId, ProjectId, fileId, Ct);
+
+        Assert.Equal(new ClientPurchaseOrderFile(expected, null, null), file);
+    }
+
     [Fact]
     public async Task TheDownloadUrlKeepsItsEscaping()
     {

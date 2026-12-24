@@ -20,7 +20,8 @@ public enum ProjectApprovalChannel
 /// Un hito del plan de pagos congelado al aprobar: su definición (<paramref name="Id"/>, nombre, disparador, fase, fecha, unidad y
 /// monto, tal como los dejó el líder) y lo que cobra (<paramref name="Base"/> partida en <paramref name="TaxableBase"/> y
 /// <paramref name="ExemptBase"/>, y el IVA). El hito de una fase opcional aceptada lleva el id de esa fase,
-/// <see cref="ProjectMilestoneTrigger.PhaseDelivery"/> y <see cref="ProjectMilestoneUnit.Amount"/> por su base.
+/// <see cref="ProjectMilestoneTrigger.PhaseDelivery"/> y <see cref="ProjectMilestoneUnit.Amount"/> por su base. <paramref name="TaxedBases"/>
+/// es la base de cada tasa gravada (tarjeta 731); <c>null</c> en una aprobación anterior a ese cambio, que no se rellena.
 /// </summary>
 public sealed record ProjectApprovedMilestone(
     Guid Id,
@@ -33,7 +34,26 @@ public sealed record ProjectApprovedMilestone(
     decimal Base,
     decimal TaxableBase,
     decimal ExemptBase,
-    decimal TaxAmount);
+    decimal TaxAmount,
+    IReadOnlyList<ProjectRateBase>? TaxedBases)
+{
+    public bool Equals(ProjectApprovedMilestone? other) =>
+        other is not null
+        && Id == other.Id
+        && Name == other.Name
+        && Trigger == other.Trigger
+        && PhaseId == other.PhaseId
+        && Date == other.Date
+        && Unit == other.Unit
+        && Amount == other.Amount
+        && Base == other.Base
+        && TaxableBase == other.TaxableBase
+        && ExemptBase == other.ExemptBase
+        && TaxAmount == other.TaxAmount
+        && ProjectMilestoneAmount.SameBases(TaxedBases, other.TaxedBases);
+
+    public override int GetHashCode() => HashCode.Combine(Id, Base, TaxableBase, ExemptBase, TaxAmount, TaxedBases?.Count);
+}
 
 /// <summary>
 /// La aprobación de una cotización de proyecto con plan (spec 2026-12-15 de aprobación): cuándo dijo que sí el cliente, por dónde,

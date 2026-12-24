@@ -78,6 +78,59 @@ public sealed class ProjectInvoiceLinesTests
         Assert.Equal(1_715_000m, TotalOf(lines));
     }
 
+    // Tarjeta 731: con tres tasas el IVA del cobro no alcanza para despejarlas; las bases congeladas sí.
+    [Fact]
+    public void ThreeRatesUseTheirFrozenBases()
+    {
+        var lines = ProjectInvoiceLines.OfTaxedBases(
+            [Service(Design, 5, 600_000m), Service(Development, 19, 1_000_000m), Service(Training, 8, 200_000m)],
+            [new(19, 1_000_000m), new(8, 100_000m), new(5, 300_000m)],
+            Amounts(1_400_000m, 0m, 213_000m));
+
+        Assert.Equal(
+            [(Development, 1_000_000m, 190_000m), (Training, 100_000m, 8_000m), (Design, 300_000m, 15_000m)], Facts(lines));
+        Assert.Equal(1_613_000m, TotalOf(lines));
+    }
+
+    [Fact]
+    public void ACentIsStillFoundWithThreeRates()
+    {
+        // Los redondeos dan 74.666,66: el centavo que falta sale de partir la línea del 19 %.
+        var lines = ProjectInvoiceLines.OfTaxedBases(
+            [Service(Development, 19, 1m), Service(Training, 8, 1m), Service(Design, 5, 1m)],
+            [new(19, 333_333.33m), new(8, 100_000.01m), new(5, 66_666.66m)],
+            Amounts(500_000m, 0m, 74_666.67m));
+
+        Assert.Equal(
+            [
+                (Development, 166_666.66m, 31_666.67m), (Development, 166_666.67m, 31_666.67m),
+                (Training, 100_000.01m, 8_000m), (Design, 66_666.66m, 3_333.33m),
+            ],
+            Facts(lines));
+        Assert.Equal(574_666.67m, TotalOf(lines));
+    }
+
+    [Fact]
+    public void TwoTypesOfOneRateShareItsBase()
+    {
+        var lines = ProjectInvoiceLines.OfTaxedBases(
+            [Service(Development, 19, 300_000m), Service(Design, 19, 100_000m)],
+            [new(19, 200_000m)],
+            Amounts(200_000m, 0m, 38_000m));
+
+        Assert.Equal([(Development, 150_000m, 28_500m), (Design, 50_000m, 9_500m)], Facts(lines));
+    }
+
+    [Fact]
+    public void ABreakdownThatDoesNotAddUpIsBrokenData() =>
+        Assert.Throws<InvalidOperationException>(() => ProjectInvoiceLines.OfTaxedBases(
+            [Service(Development, 19, 1m)], [new(19, 100m)], Amounts(101m, 0m, 19m)));
+
+    [Fact]
+    public void ARateWithoutAnyServiceIsBrokenData() =>
+        Assert.Throws<InvalidOperationException>(() => ProjectInvoiceLines.OfTaxedBases(
+            [Service(Development, 19, 1m)], [new(19, 100m), new(5, 100m)], Amounts(200m, 0m, 24m)));
+
     [Fact]
     public void ACentOfTaxSplitsTheLineInTwo()
     {

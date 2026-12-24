@@ -25,7 +25,7 @@ public sealed class ProjectChargeInvoicePaymentTests
     private static ProjectCharge Voided()
     {
         var charge = Marked();
-        charge.Void("Se marcó por error", Later);
+        charge.Void("Se marcó por error", InvoiceGates.Of(), Later);
         return charge;
     }
 
@@ -108,7 +108,7 @@ public sealed class ProjectChargeInvoicePaymentTests
         Assert.Equal(Later, charge.InvoiceRemovedAt);
         Assert.Equal(3, charge.Version);
         Assert.Equal(Later, charge.UpdatedAt);
-        charge.Void("Se marcó por error", Later.AddHours(1));
+        charge.Void("Se marcó por error", InvoiceGates.Of(), Later.AddHours(1));
         Assert.Equal(ProjectChargeStatus.Voided, charge.Status);
     }
 

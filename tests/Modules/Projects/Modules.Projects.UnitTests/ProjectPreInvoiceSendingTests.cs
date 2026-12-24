@@ -77,7 +77,7 @@ public sealed class ProjectPreInvoiceSendingTests
                 charge.RespondPreInvoice(ProjectPreInvoiceAnswer.ChangesRequested, null, ProjectPreInvoiceResponder.Member, Now);
                 break;
             case "voided":
-                charge.VoidPreInvoice("Cambió la cuenta", Now);
+                charge.VoidPreInvoice("Cambió la cuenta", InvoiceGates.Of(), Now);
                 break;
             case "invoiced":
                 charge.SetInvoice("FV-1", new DateOnly(2026, 12, 20), InvoiceGates.Of(preInvoice: false), Now);
@@ -140,7 +140,7 @@ public sealed class ProjectPreInvoiceSendingTests
     {
         var voided = Generated();
         var voidedSend = voided.SendPreInvoice(SendA, Now);
-        voided.VoidPreInvoice("Cambió la cuenta", Now);
+        voided.VoidPreInvoice("Cambió la cuenta", InvoiceGates.Of(), Now);
         Assert.True(voided.UndoPreInvoiceSend(voidedSend, Later));
         Assert.Equal(ProjectPreInvoiceStatus.Voided, PreInvoice(voided).Status);
         Assert.Null(PreInvoice(voided).SentAt);
@@ -197,13 +197,13 @@ public sealed class ProjectPreInvoiceSendingTests
 
         var voided = Generated();
         voided.SendPreInvoice(SendA, Now);
-        voided.VoidPreInvoice("Cambió la cuenta", Later);
+        voided.VoidPreInvoice("Cambió la cuenta", InvoiceGates.Of(), Later);
         Assert.Equal(ProjectPreInvoiceStatus.Voided, PreInvoice(voided).Status);
         Assert.False(voided.IsPreInvoiceLinkOpen(SendA));
 
         var chargeVoided = Generated();
         chargeVoided.SendPreInvoice(SendA, Now);
-        chargeVoided.Void("Cambió el alcance", Later);
+        chargeVoided.Void("Cambió el alcance", InvoiceGates.Of(), Later);
         Assert.Equal(ProjectPreInvoiceStatus.Voided, PreInvoice(chargeVoided).Status);
         Assert.False(chargeVoided.IsPreInvoiceLinkOpen(SendA));
     }

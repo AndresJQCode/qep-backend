@@ -33,10 +33,10 @@ public sealed class ClientPurchaseOrderHandlerTests
             ProjectBillingMode.Fixed, "COP", false,
             [
                 new ProjectsBillingMilestone(
-                    AdvanceId, "Anticipo", ProjectMilestoneTrigger.Approval, null, null, 40m, new ProjectsBillingAmounts(4000m, 4000m, 0m, 0m)),
+                    AdvanceId, "Anticipo", ProjectMilestoneTrigger.Approval, null, null, 40m, new ProjectsBillingAmounts(4000m, 4000m, 0m, 0m, null)),
                 new ProjectsBillingMilestone(
                     DeliveryId, "Entrega", ProjectMilestoneTrigger.PhaseDelivery, Guid.CreateVersion7(), null, null,
-                    new ProjectsBillingAmounts(5000m, 5000m, 0m, 0m)),
+                    new ProjectsBillingAmounts(5000m, 5000m, 0m, 0m, null)),
             ],
             null, [], null, null);
         _project = Project.CreateFromQuotation(
@@ -118,7 +118,7 @@ public sealed class ClientPurchaseOrderHandlerTests
         Assert.Equal("projects.purchase_order.file_invalid", await CodeOfAsync(() => CreateAsync(Request(charges: [unknown], withoutFile: true))));
         Assert.Equal("projects.charge.not_found", await CodeOfAsync(() => CreateAsync(Request(charges: [unknown]))));
         var voided = Marked(AdvanceId);
-        voided.Void("Error", Now);
+        voided.Void("Error", InvoiceGates.Of(), Now);
         Assert.Equal("projects.charge.already_voided", await CodeOfAsync(() => CreateAsync(Request(charges: [voided.Id]))));
         await CreateAsync(Request(milestones: [DeliveryId]));
         Assert.Equal(

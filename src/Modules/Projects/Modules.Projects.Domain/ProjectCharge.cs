@@ -105,6 +105,11 @@ public sealed class ProjectCharge
     /// <summary><c>Base + TaxAmount</c>: no se guarda.</summary>
     public decimal Total => Base + TaxAmount;
 
+    /// <summary>La base de cada tasa gravada de un hito, copiada del plan al marcarlo (tarjeta 731): con ella la factura de un hito que junta tres o
+    /// más tasas cuadra. <c>null</c> en un cobro por horas, en el soporte, en un hito agregado, en uno que nace anulado y en los que se marcaron o
+    /// aprobaron antes: no se rellenan.</summary>
+    public IReadOnlyList<ProjectTaxedBase>? TaxedBases { get; private set; }
+
     /// <summary>Lo que este cobro por horas descontó del anticipo, antes de IVA, congelado al confirmar (tarjeta 655): <see cref="Base"/> ya viene
     /// descontada. 0 en los demás cobros y en un borrador, que lo calcula al leer. Un anulado lo conserva como historial y deja de contar.</summary>
     public decimal AdvanceApplied { get; private set; }
@@ -208,13 +213,21 @@ public sealed class ProjectCharge
     /// <summary>Borrar: sólo un borrador.</summary>
     public bool CanDelete => IsOpenDraft;
 
-    /// <summary>Anular: sólo un cobro <see cref="ProjectChargeStatus.Confirmed"/>.</summary>
-    public bool CanVoid => Status == ProjectChargeStatus.Confirmed;
+    /// <summary>Anular: sólo un cobro <see cref="ProjectChargeStatus.Confirmed"/> y sin una factura electrónica vigente en
+    /// <paramref name="gate"/> (tarjeta 677): la factura ya existe o puede existir afuera.</summary>
+    public bool CanVoid(ProjectInvoiceGate gate)
+    {
+        ArgumentNullException.ThrowIfNull(gate);
+        return Status == ProjectChargeStatus.Confirmed && !HasLiveElectronicInvoice(gate);
+    }
+
+    private bool HasLiveElectronicInvoice(ProjectInvoiceGate gate) => gate.LiveElectronicInvoices.Contains(Id);
 
     /// <summary>La única regla de facturar, con todo lo que la impide (tarjeta 676): los códigos, en el orden en que la pantalla los muestra.
     /// Un cobro que no está <see cref="ProjectChargeStatus.Confirmed"/> da uno solo, porque no le falta un dato: no es el momento. Uno
-    /// confirmado, según <paramref name="gate"/> (lo que el proyecto exige, que el agregado no conoce), la prefactura sin aceptar (tarjeta 658)
-    /// y la orden de compra vigente que falta (tarjeta 664), juntas. Vacía si se puede facturar.</summary>
+    /// confirmado, según <paramref name="gate"/> (lo que el proyecto exige, que el agregado no conoce), la factura electrónica vigente
+    /// (tarjeta 677), la prefactura sin aceptar (tarjeta 658) y la orden de compra vigente que falta (tarjeta 664), juntas. Vacía si se puede
+    /// facturar.</summary>
     public IReadOnlyList<string> InvoiceBlockers(ProjectInvoiceGate gate)
     {
         ArgumentNullException.ThrowIfNull(gate);
@@ -232,6 +245,11 @@ public sealed class ProjectCharge
         }
 
         var blockers = new List<string>();
+        if (HasLiveElectronicInvoice(gate))
+        {
+            blockers.Add(ProjectsErrorCodes.ChargeInvoiceElectronic);
+        }
+
         if (!HasAcceptedPreInvoiceIfRequired(gate))
         {
             blockers.Add(ProjectsErrorCodes.ChargePreInvoiceNotAccepted);
@@ -312,8 +330,16 @@ public sealed class ProjectCharge
     /// <summary>Responder: un cobro confirmado con una prefactura abierta.</summary>
     public bool CanRespondPreInvoice => Status == ProjectChargeStatus.Confirmed && LivePreInvoice is { IsOpen: true };
 
-    /// <summary>Anular la prefactura: un cobro confirmado con una vigente, también aceptada.</summary>
-    public bool CanVoidPreInvoice => Status == ProjectChargeStatus.Confirmed && LivePreInvoice is not null;
+    /// <summary>Anular la prefactura: un cobro confirmado con una vigente, también aceptada. La aceptada no se anula con una factura electrónica
+    /// vigente en <paramref name="gate"/>, porque es la que respalda esa factura (tarjeta 740).</summary>
+    public bool CanVoidPreInvoice(ProjectInvoiceGate gate)
+    {
+        ArgumentNullException.ThrowIfNull(gate);
+        return HasPreInvoiceToVoid
+            && !(LivePreInvoice is { Status: ProjectPreInvoiceStatus.Accepted } && HasLiveElectronicInvoice(gate));
+    }
+
+    private bool HasPreInvoiceToVoid => Status == ProjectChargeStatus.Confirmed && LivePreInvoice is not null;
 
     /// <summary>Enviar o reenviar la prefactura: una que se puede responder y tiene cuenta a la que transferir (tarjeta 659).</summary>
     public bool CanSendPreInvoice => CanRespondPreInvoice && LatestPreInvoice?.BillingAccount is not null;
@@ -334,11 +360,13 @@ public sealed class ProjectCharge
         ProjectChargeAmounts amounts,
         Guid? milestoneId,
         Guid? createdByMemberId,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        IReadOnlyList<ProjectTaxedBase>? taxedBases = null)
     {
         ArgumentNullException.ThrowIfNull(amounts);
         var charge = Create(tenantId, projectId, number, kind, concept, currency, amounts, milestoneId, createdByMemberId, now);
         charge.Status = ProjectChargeStatus.Confirmed;
+        charge.TaxedBases = taxedBases;
         return charge;
     }
 
@@ -517,11 +545,12 @@ public sealed class ProjectCharge
     }
 
     /// <summary>Anula el cobro con su motivo (recortado). Sólo se anula uno <see cref="ProjectChargeStatus.Confirmed"/>: uno ya anulado es 422
-    /// <c>already_voided</c>, y uno facturado o pagado, 422 <c>invoiced</c> o <c>paid</c>. Falla antes de tocar nada.</summary>
-    public void Void(string reason, DateTimeOffset now)
+    /// <c>already_voided</c>, uno facturado o pagado, 422 <c>invoiced</c> o <c>paid</c>, y uno con factura electrónica vigente en
+    /// <paramref name="gate"/>, 422 <c>invoice_electronic</c>. Falla antes de tocar nada.</summary>
+    public void Void(string reason, ProjectInvoiceGate gate, DateTimeOffset now)
     {
         var normalized = NormalizeReason(reason);
-        if (!CanVoid)
+        if (!CanVoid(gate))
         {
             throw VoidNotAllowed();
         }
@@ -567,13 +596,14 @@ public sealed class ProjectCharge
     }
 
     /// <summary>Anula a mano la prefactura vigente, con su motivo (recortado). Sin una vigente, o con el cobro ya cerrado, es 422
-    /// <c>pre_invoice.closed</c>.</summary>
-    public void VoidPreInvoice(string reason, DateTimeOffset now)
+    /// <c>pre_invoice.closed</c>, y la aceptada de un cobro con factura electrónica vigente en <paramref name="gate"/>, 422
+    /// <c>invoice_electronic</c>. Falla antes de tocar nada.</summary>
+    public void VoidPreInvoice(string reason, ProjectInvoiceGate gate, DateTimeOffset now)
     {
         var normalized = NormalizeReason(reason);
-        if (!CanVoidPreInvoice)
+        if (!CanVoidPreInvoice(gate))
         {
-            throw PreInvoiceClosed();
+            throw HasPreInvoiceToVoid ? ElectronicInvoiceError() : PreInvoiceClosed();
         }
 
         LivePreInvoice!.Void(normalized, now);
@@ -694,11 +724,7 @@ public sealed class ProjectCharge
         {
             if (Status == ProjectChargeStatus.Confirmed)
             {
-                throw InvoiceBlockers(gate)[0] == ProjectsErrorCodes.ChargePreInvoiceNotAccepted
-                    ? new ProjectsDomainException(
-                        ProjectsErrorCodes.ChargePreInvoiceNotAccepted, "The pre-invoice of this charge has not been accepted.")
-                    : new ProjectsDomainException(
-                        ProjectsErrorCodes.ChargePurchaseOrderRequired, "The project requires a purchase order in force to invoice this charge.");
+                throw FirstBlockerError(gate);
             }
 
             throw InvoiceChangeNotAllowed(
@@ -718,6 +744,82 @@ public sealed class ProjectCharge
         Touch(now);
         return true;
     }
+
+    /// <summary>
+    /// Marca el cobro con la factura electrónica que ya existe en el proveedor (tarjeta 677): <see cref="ProjectChargeStatus.Confirmed"/> →
+    /// <see cref="ProjectChargeStatus.Invoiced"/> con origen <see cref="ProjectInvoiceSource.Electronic"/>. No mira el gate: la factura ya
+    /// existe, y negar la marca la dejaría escondida. El mismo número y origen, también ya pagado, devuelve <c>false</c> sin tocar nada. En
+    /// otro estado, los códigos de siempre (<c>not_confirmed</c>, <c>invoiced</c>, <c>paid</c>).
+    /// </summary>
+    public bool MarkInvoicedElectronically(string number, DateOnly issuedOn, DateTimeOffset now)
+    {
+        var normalized = NormalizeInvoiceNumber(number);
+        if (CarriesElectronicInvoice(normalized))
+        {
+            return false;
+        }
+
+        if (Status != ProjectChargeStatus.Confirmed)
+        {
+            throw Status switch
+            {
+                ProjectChargeStatus.Invoiced => new ProjectsDomainException(ProjectsErrorCodes.ChargeInvoiced, "The charge is already invoiced."),
+                ProjectChargeStatus.Paid => PaidError("A paid charge gets no other invoice."),
+                _ => new ProjectsDomainException(ProjectsErrorCodes.ChargeNotConfirmed, "Only a confirmed charge can be invoiced."),
+            };
+        }
+
+        Status = ProjectChargeStatus.Invoiced;
+        InvoiceNumber = normalized;
+        InvoiceIssuedOn = issuedOn;
+        InvoiceSource = ProjectInvoiceSource.Electronic;
+        Touch(now);
+        return true;
+    }
+
+    /// <summary>Si el cobro lleva esa factura electrónica y está pagado, es 422 <c>paid</c>: primero se quita el pago, como con una a mano. En
+    /// cualquier otro caso no hace nada. Se pregunta antes de ir al proveedor a confirmar una anulación.</summary>
+    public void EnsureElectronicInvoiceReleasable(string number)
+    {
+        if (CarriesElectronicInvoice(NormalizeInvoiceNumber(number)) && Status == ProjectChargeStatus.Paid)
+        {
+            throw PaidError("The invoice of a paid charge cannot be annulled; remove the payment first.");
+        }
+    }
+
+    /// <summary>La factura electrónica se anuló en el proveedor: el cobro vuelve a <see cref="ProjectChargeStatus.Confirmed"/> y guarda por qué.
+    /// Devuelve <c>false</c> sin tocar nada si no lleva ese número con origen electrónico. Uno pagado es 422 <c>paid</c>.</summary>
+    public bool ReleaseElectronicInvoice(string number, DateTimeOffset now)
+    {
+        var normalized = NormalizeInvoiceNumber(number);
+        EnsureElectronicInvoiceReleasable(normalized);
+        if (!CarriesElectronicInvoice(normalized))
+        {
+            return false;
+        }
+
+        Status = ProjectChargeStatus.Confirmed;
+        InvoiceNumber = null;
+        InvoiceIssuedOn = null;
+        InvoiceSource = null;
+        InvoiceRemovedReason = $"Factura electrónica {normalized} anulada.";
+        InvoiceRemovedAt = now;
+        Touch(now);
+        return true;
+    }
+
+    /// <summary>Si el cobro lleva esa factura electrónica.</summary>
+    public bool CarriesElectronicInvoice(string number) =>
+        InvoiceSource == ProjectInvoiceSource.Electronic && InvoiceNumber == number?.Trim();
+
+    private ProjectsDomainException FirstBlockerError(ProjectInvoiceGate gate) => InvoiceBlockers(gate)[0] switch
+    {
+        ProjectsErrorCodes.ChargeInvoiceElectronic => ElectronicInvoiceError(),
+        ProjectsErrorCodes.ChargePreInvoiceNotAccepted => new ProjectsDomainException(
+            ProjectsErrorCodes.ChargePreInvoiceNotAccepted, "The pre-invoice of this charge has not been accepted."),
+        _ => new ProjectsDomainException(
+            ProjectsErrorCodes.ChargePurchaseOrderRequired, "The project requires a purchase order in force to invoice this charge."),
+    };
 
     /// <summary>
     /// Quita la factura escrita a mano, con su motivo (recortado, que queda guardado): el cobro vuelve a <see cref="ProjectChargeStatus.Confirmed"/>
@@ -852,6 +954,8 @@ public sealed class ProjectCharge
         ProjectChargeStatus.Voided => new ProjectsDomainException(ProjectsErrorCodes.ChargeAlreadyVoided, "The charge is already voided."),
         ProjectChargeStatus.Invoiced => new ProjectsDomainException(ProjectsErrorCodes.ChargeInvoiced, "An invoiced charge cannot be voided."),
         ProjectChargeStatus.Paid => new ProjectsDomainException(ProjectsErrorCodes.ChargePaid, "A paid charge cannot be voided."),
+        // Confirmado y sin poder anularse: sólo lo frena la factura electrónica vigente.
+        ProjectChargeStatus.Confirmed => ElectronicInvoiceError(),
         // Un borrador no se anula: se borra (tarjeta 651). Igual que facturarlo, es «no confirmado».
         ProjectChargeStatus.Draft => new ProjectsDomainException(ProjectsErrorCodes.ChargeNotConfirmed, "A draft charge cannot be voided."),
         _ => new InvalidOperationException($"A charge in status '{Status}' cannot be voided."),

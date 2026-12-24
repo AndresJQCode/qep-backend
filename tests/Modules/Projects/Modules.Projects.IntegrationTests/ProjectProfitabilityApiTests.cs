@@ -117,7 +117,7 @@ public sealed class ProjectProfitabilityApiTests
         await DoneAsync(factory, walter, projectId, workshops);
         await DoneAsync(factory, walter, projectId, processMap);
         using var biller = CreateBiller(factory, setup);
-        await ChargeAsync(biller, projectId, DiscoveryDeliveryMilestone);
+        var delivery = await ChargeAsync(biller, projectId, DiscoveryDeliveryMilestone);
         var closing = await ChargeAsync(biller, projectId, ClosingMilestone);
         using var voided = await VoidChargeAsync(
             biller, projectId, closing.GetProperty("id").GetGuid(), new { reason = "Se marcó antes de tiempo" },
@@ -172,6 +172,21 @@ public sealed class ProjectProfitabilityApiTests
         Assert.Null(Number(leader, "valueAtRate"));
         Assert.Null(Number(leader, "margin"));
         Assert.Equal(15, leader.GetProperty("minutesWithoutCost").GetInt32());
+
+        // Tarjeta 745. El cierre anulado no sale.
+        var charge = Assert.Single(result.GetProperty("revenueCharges").EnumerateArray());
+        Assert.Equal(delivery.GetProperty("id").GetGuid(), charge.GetProperty("chargeId").GetGuid());
+        Assert.Equal(delivery.GetProperty("number").GetInt64(), charge.GetProperty("number").GetInt64());
+        Assert.Equal("Milestone", charge.GetProperty("kind").GetString());
+        Assert.Equal("Entrega de Descubrimiento", charge.GetProperty("concept").GetString());
+        Assert.Equal(5_000_000m, Number(charge, "value"));
+        Assert.Equal(96.15m, Number(discovery, "marginPercent"));
+        Assert.Equal(0, discovery.GetProperty("minutesOverEstimate").GetInt32());
+        Assert.Null(Number(mobile, "marginPercent"));
+        Assert.Equal(JsonValueKind.Null, outOfScope.GetProperty("chargeStatus").ValueKind);
+        var totals = result.GetProperty("byMemberTotals");
+        Assert.Null(Number(totals, "valueAtRate"));
+        Assert.Null(Number(totals, "margin"));
     }
 
     [Fact]
@@ -202,6 +217,11 @@ public sealed class ProjectProfitabilityApiTests
         Assert.Equal(120_000m, Number(loose, "value"));
         Assert.Equal(JsonValueKind.Null, loose.GetProperty("estimatedMinutes").ValueKind);
         Assert.Equal(0, result.GetProperty("outOfScope").GetProperty("minutes").GetInt32());
+        Assert.Equal(0, result.GetProperty("revenueCharges").GetArrayLength());
+        Assert.Equal(JsonValueKind.Null, loose.GetProperty("minutesOverEstimate").ValueKind);
+        var totals = result.GetProperty("byMemberTotals");
+        Assert.Equal(120_000m, Number(totals, "valueAtRate"));
+        Assert.Equal(60_000m, Number(totals, "margin"));
     }
 
     [Fact]

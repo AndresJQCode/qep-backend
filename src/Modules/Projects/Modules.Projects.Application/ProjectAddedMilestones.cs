@@ -58,5 +58,5 @@ public static class ProjectAddedMilestonePlan
             added.PhaseId,
             null,
             null,
-            new ProjectsBillingAmounts(added.Base, added.TaxableBase, added.ExemptBase, added.TaxAmount));
+            new ProjectsBillingAmounts(added.Base, added.TaxableBase, added.ExemptBase, added.TaxAmount, null));
 }
