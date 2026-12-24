@@ -7848,7 +7848,7 @@ ejecutado** pasan a un cobro `Executed` en `Draft` que alguien revisa antes de c
 | `GET /projects/{id}/charges/{chargeId}`   | `projects.billing.manage` | El detalle de un cobro (`200`, `404 projects.charge.not_found`)                         |
 
 **`PUT …/billing/settings`.** Cuerpo `{ cutDay: 1..28 | null, billingCompanyId | null, billingAccount: { bankName, accountNumber, currency } | null, preInvoiceEnabled: bool | null }`;
-reemplaza los tres primeros (`cutDay: null` es «último día del mes»); `preInvoiceEnabled` ausente o `null` conserva lo guardado (tarjeta 658). El `If-Match` es la `version` de `GET …/billing` (`"0"` vale). Sin cambios no sube la versión ni
+reemplaza los tres primeros (`cutDay: null` es «último día del mes»); `preInvoiceEnabled` ausente o `null` conserva lo guardado (tarjeta 658), y `purchaseOrderRequired` igual (tarjeta 664, apagado por defecto). El `If-Match` es la `version` de `GET …/billing` (`"0"` vale). Sin cambios no sube la versión ni
 audita (`projects.billing_settings.updated`, sólo nombres de campos). Orden: 403, `422 validation.failed` (`cutDay`, campos de la cuenta), 404,
 `422 projects.charge.mode_invalid` (proyecto `Fixed` con `cutDay` distinto de `null`: no tiene corte; el resto lo acepta), 412 (428 sin `If-Match`) y las
 reglas de empresa. En un proyecto con cotización la empresa y la cuenta son las de la cotización: otras dan `422 projects.billing.from_quotation`; nulas
@@ -7992,7 +7992,9 @@ también el del anticipo), `projects.charge.paid` (tocar la factura de un cobro 
 `projects.charge.invoice_electronic` (corregir o quitar a mano una factura de la factura electrónica de QEP) y
 `projects.charge.advance_applied` (quitar el pago de un anticipo que un cobro vigente ya [descontó](#descuento-del-anticipo-tarjeta-655)). El estado
 se mira antes que la fecha y que el anticipo. Con la [prefactura](#prefactura-tarjeta-658) activa, facturar sin una aceptada es
-`422 projects.charge.pre_invoice_not_accepted`, que se mira al final; corregir una factura ya escrita no la pide.
+`422 projects.charge.pre_invoice_not_accepted`, que se mira al final; corregir una factura ya escrita no la pide. Desde la tarjeta 664, con
+`purchaseOrderRequired` también se exige una orden de compra del cliente vigente: `422 projects.charge.purchase_order_required`, después del de la
+prefactura; corregir una factura tampoco la pide.
 
 **Qué hace cada ruta con un cobro ya tocado.** `PUT …/invoice` sobre una factura escrita a mano la **reemplaza** (corregir un número mal digitado
 no pide motivo); `PUT …/payment` sobre uno pagado corrige la fecha o la nota. Con los mismos valores responden `200` sin subir la versión ni
@@ -8312,6 +8314,36 @@ caracteres) y `412 concurrency.conflict` (tres guardados chocaron seguidos con e
 leyendo la página (`200`, sólo lectura), también con el cobro facturado o pagado. Un correo que todavía está saliendo no impide responder. La
 respuesta queda con `respondedBy: Client` en el cobro y se audita `projects.pre_invoice.responded` con actor de sistema; no avisa a nadie.
 Las rutas no miran `Projects:PreInvoices:PublicLinks`: apagarla no rompe los enlaces ya enviados. No hay migración.
+
+#### Órdenes de compra del cliente (tarjeta 664)
+
+Spec `docs/superpowers/specs/2026-12-23-client-purchase-orders-664-design.md`. La **orden de compra del cliente** (`ClientPurchaseOrder`) autoriza uno o
+varios cobros; no es la orden de compra de Compras. Con `projects.billing.manage`, bajo `/api/v1/tenants/{tenantId}/projects/{id}`:
+
+| Ruta | Cuerpo | Responde |
+| --- | --- | --- |
+| `GET …/purchase-orders` | — | 200, la lista de la más nueva a la más vieja, con las anuladas |
+| `POST …/purchase-orders/files` | `{ name, mimeType, sizeBytes }` | 201 `{ fileId, uploadUrl, headers }`; PDF, JPG, PNG o WebP de hasta 10 MB |
+| `POST …/purchase-orders` | `{ number, issuedOn, amount, milestoneIds, chargeIds, note, fileId }` | 201 con la orden |
+| `POST …/purchase-orders/{poId}/void` | `{ reason }` | 200 con la orden |
+| `GET …/purchase-orders/{poId}/download` | — | 200 `{ url }`, firmada por 5 minutos (también en una anulada) |
+| `PUT …/charges/{chargeId}/purchase-order` | `{ purchaseOrderId }` (`null` la quita), con `If-Match` del cobro | 200 con el cobro |
+
+La orden es `{ id, number, issuedOn, amount, currency, milestoneIds, chargeIds, invoiced, balance, note, fileName, voidReason, voidedAt, createdAt }`.
+`amount`, `invoiced` y `balance` son antes de IVA; `amount: null` es sin valor y entonces `balance` es `null`; puede ser negativo y no frena.
+Cada cobro trae `purchaseOrder: { id, number, voided } | null` y ofrece `SetPurchaseOrder` cuando hay algo que hacer. `GET …/billing` trae
+`purchaseOrderRequired`. Cubrir un hito cubre su cobro vivo y cubrir el cobro cubre el hito; el cobro que nace de un hito cubierto (a mano o por fecha)
+toma la orden. Anular una orden suelta los cobros sin facturar; los facturados conservan el vínculo con `voided: true`.
+
+Errores: `403`; `422 validation.failed` (`name`, `mimeType`, `sizeBytes`, `number`, `issuedOn`, `amount`, `note`, `milestoneIds`, `chargeIds`,
+`reason`, también un número repetido entre las vigentes del proyecto); `404 projects.project.not_found`, `projects.milestone.not_found`,
+`projects.charge.not_found`, `projects.purchase_order.not_found`; `422 projects.purchase_order.file_invalid` (falta, ajeno, sin subir, rechazado o
+de hace más de 12 horas), `.already_covered`, `.already_voided`; `422 projects.charge.already_voided`, `.invoiced`, `.paid`; `428` y `412` en el
+`PUT`.
+
+El archivo es de Storage, de dueño de sistema (`ClientPurchaseOrder`): la consola de Storage no lo ve, y el barrido diario suelta el que ninguna
+orden nombre pasadas 24 horas (una anulada sigue nombrándolo). **Migración:** `AddClientPurchaseOrders`, sólo aditiva (tabla
+`projects.client_purchase_orders`, `project_charges.purchase_order_id` y `project_billing_settings.purchase_order_required`).
 
 ### Soporte
 

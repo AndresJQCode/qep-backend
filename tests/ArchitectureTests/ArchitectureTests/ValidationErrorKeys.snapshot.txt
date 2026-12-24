@@ -1132,6 +1132,12 @@ Modules.Pos.Application.SearchPosProductsValidator | . | search
 Modules.Pos.Application.VoidPosSaleValidator | . | reason
 Modules.Projects.Application.CreateBlankProjectValidator | . | name
 Modules.Projects.Application.CreateBlankProjectValidator | . | responsibleMemberId
+Modules.Projects.Application.CreateClientPurchaseOrderValidator | . | amount
+Modules.Projects.Application.CreateClientPurchaseOrderValidator | . | chargeIds
+Modules.Projects.Application.CreateClientPurchaseOrderValidator | . | issuedOn
+Modules.Projects.Application.CreateClientPurchaseOrderValidator | . | milestoneIds
+Modules.Projects.Application.CreateClientPurchaseOrderValidator | . | note
+Modules.Projects.Application.CreateClientPurchaseOrderValidator | . | number
 Modules.Projects.Application.CreateProjectChargeDraftValidator | . | through
 Modules.Projects.Application.CreateProjectFromQuotationValidator | . | name
 Modules.Projects.Application.CreateProjectFromQuotationValidator | . | quotationId
@@ -1143,6 +1149,9 @@ Modules.Projects.Application.ListProjectTimeEntriesValidator | . | state
 Modules.Projects.Application.ListProjectTimeEntriesValidator | . | to
 Modules.Projects.Application.ListProjectsValidator | . | search
 Modules.Projects.Application.MoveProjectStoryValidator | . | column
+Modules.Projects.Application.OpenClientPurchaseOrderUploadValidator | . | mimeType
+Modules.Projects.Application.OpenClientPurchaseOrderUploadValidator | . | name
+Modules.Projects.Application.OpenClientPurchaseOrderUploadValidator | . | sizeBytes
 Modules.Projects.Application.ProjectEpicWriteValidator | . | name
 Modules.Projects.Application.RemoveProjectChargeInvoiceValidator | . | reason
 Modules.Projects.Application.ReplaceProjectRolesValidator | . | roles
@@ -1217,6 +1226,7 @@ Modules.Projects.Application.UpdateProjectStoryValidator | . | serviceTypeId
 Modules.Projects.Application.UpdateProjectStoryValidator | . | title
 Modules.Projects.Application.UpdateProjectStoryValidator | criteria[] ChildRules | id
 Modules.Projects.Application.UpdateProjectStoryValidator | criteria[] ChildRules | text
+Modules.Projects.Application.VoidClientPurchaseOrderValidator | . | reason
 Modules.Projects.Application.VoidProjectChargeValidator | . | reason
 Modules.Projects.Application.WaiveProjectAdvanceValidator | . | reason
 Modules.Purchases.Application.AddDraftLineValidator | . | quantity

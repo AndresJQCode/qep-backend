@@ -180,12 +180,17 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
 - **La prefactura decide en el cobro, y su número va después del candado de cobros** (spec `2026-12-23-project-pre-invoice-658-design.md`,
   tarjeta 658). Se congela la cuenta (una numerada se pudo entregar por fuera: para otra cuenta se anula y se genera) y los montos no se copian; la
   opción se lee viva y la cuenta sólo vale si es de la empresa que factura ese cobro. La única comprobación de aceptación es
-  `ProjectCharge.CanInvoice`: la factura electrónica (676/677) tiene que decidir con `CanInvoice(preInvoiceRequired)`, leyendo la opción real, nunca
-  un `false` fijo. `ProjectPreInvoiceGenerator` genera **dentro de la transacción del cobro**, también en el proceso por fecha; el orden de candados es
+  `ProjectCharge.CanInvoice`: la factura electrónica (676/677) tiene que decidir con `CanInvoice(ProjectInvoiceGate)`, leído por
+  `ProjectInvoiceGateReader`, nunca armado a mano. `ProjectPreInvoiceGenerator` genera **dentro de la transacción del cobro**, también en el proceso por fecha; el orden de candados es
   contador de cobros, contador de prefacturas y filas. En los caminos automáticos, con la opción apagada no se pide número; al generar a mano se pide
   siempre y, si el agregado rechaza, la transacción lo devuelve. Todo cambio va por el agregado y sube la `Version`
   del cobro (nunca SQL ni `ExecuteUpdate`), y quien cambie un cobro lo carga con sus prefacturas, o anularlo deja una vigente. La que nació sin
   cuenta (incluida la que se generó mientras alguien la elegía) la completa volver a guardar los ajustes.
+- **La orden de compra del cliente se lee viva y se escribe bajo el candado de cobros** (spec `2026-12-23-client-purchase-orders-664-design.md`,
+  tarjeta 664). La vigencia se compara con las órdenes leídas en el momento (`ProjectInvoiceGate.PurchaseOrdersInForce`), no porque el cobro tenga un
+  id: uno puede quedar apuntando a una anulada. Toda escritura de órdenes toma primero `IProjectChargeNumberGenerator.LockAsync` (sin gastar número) y
+  sólo entonces lee órdenes y cobros; hito y cobro van juntos (cubrir uno cubre el otro, moverlo lo mueve) y eso vive sólo en
+  `ClientPurchaseOrderWriter`. Una orden anulada no se borra y sigue nombrando su archivo. No es la orden de compra de `Modules.Purchases`.
 - **El PDF de la prefactura se arma al descargarlo y no calcula montos** (spec `2026-12-23-project-pre-invoice-pdf-660-design.md`, tarjeta 660).
   Número, estado, fecha y cuenta salen de `ProjectPreInvoice` (sin cuenta no se muestra la de los ajustes); montos, líneas, IVA y empresa del mismo
   `ProjectChargeDetailComposer` que dibuja la pantalla. **No sumes las líneas:** van sin el anticipo descontado y el cobro ya viene descontado. Un
