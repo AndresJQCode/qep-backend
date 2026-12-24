@@ -20,68 +20,60 @@ public sealed class ProjectChargeElectronicInvoicing(
     IClock clock,
     ITenantClock tenantClock) : IProjectChargeElectronicInvoicing
 {
-    public Task EnsureAccessAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken) =>
-        ReadAsync(tenantId, projectId, chargeId, cancellationToken);
+    public Task EnsureAccessAsync(ProjectChargeKey key, CancellationToken cancellationToken) => ReadAsync(key, cancellationToken);
 
-    public async Task<long> GetVersionAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken) =>
-        (await ReadAsync(tenantId, projectId, chargeId, cancellationToken)).Version;
+    public async Task<long> GetVersionAsync(ProjectChargeKey key, CancellationToken cancellationToken) =>
+        (await ReadAsync(key, cancellationToken)).Version;
 
-    public async Task<bool> IsMarkedAsync(
-        Guid tenantId, Guid projectId, Guid chargeId, string number, CancellationToken cancellationToken) =>
-        (await ReadAsync(tenantId, projectId, chargeId, cancellationToken)).CarriesElectronicInvoice(number);
+    public async Task<bool> IsMarkedAsync(ProjectChargeKey key, string number, CancellationToken cancellationToken) =>
+        (await ReadAsync(key, cancellationToken)).CarriesElectronicInvoice(number);
 
-    public async Task EnsureCanReleaseInvoiceAsync(
-        Guid tenantId, Guid projectId, Guid chargeId, string number, CancellationToken cancellationToken) =>
-        (await ReadAsync(tenantId, projectId, chargeId, cancellationToken)).EnsureElectronicInvoiceReleasable(number);
+    public async Task EnsureCanReleaseInvoiceAsync(ProjectChargeKey key, string number, CancellationToken cancellationToken) =>
+        (await ReadAsync(key, cancellationToken)).EnsureElectronicInvoiceReleasable(number);
 
     public async Task MarkInvoicedAsync(
-        Guid tenantId, Guid projectId, Guid chargeId, string number, DateTimeOffset issuedAt, CancellationToken cancellationToken)
+        ProjectChargeKey key, string number, DateTimeOffset issuedAt, CancellationToken cancellationToken)
     {
-        await EnsureProjectAsync(tenantId, projectId, cancellationToken);
-        var calendar = await tenantClock.GetAsync(tenantId, cancellationToken);
+        ArgumentNullException.ThrowIfNull(key);
+        await EnsureProjectAsync(key, cancellationToken);
+        var calendar = await tenantClock.GetAsync(key.TenantId, cancellationToken);
         var issuedOn = DateOnly.FromDateTime(calendar.ToLocal(issuedAt).DateTime);
         await ChangeAsync(
-            tenantId,
-            projectId,
-            chargeId,
+            key,
             (charge, now) => charge.MarkInvoicedElectronically(number, issuedOn, now),
             ProjectsAuditActions.ChargeInvoiceSet,
             ProjectChargeWriter.InvoiceSetFields,
             cancellationToken);
     }
 
-    public async Task ReleaseInvoiceAsync(
-        Guid tenantId, Guid projectId, Guid chargeId, string number, CancellationToken cancellationToken)
+    public async Task ReleaseInvoiceAsync(ProjectChargeKey key, string number, CancellationToken cancellationToken)
     {
-        await EnsureProjectAsync(tenantId, projectId, cancellationToken);
+        await EnsureProjectAsync(key, cancellationToken);
         await ChangeAsync(
-            tenantId,
-            projectId,
-            chargeId,
+            key,
             (charge, now) => charge.ReleaseElectronicInvoice(number, now),
             ProjectsAuditActions.ChargeInvoiceRemoved,
             ProjectChargeWriter.InvoiceRemovedFields,
             cancellationToken);
     }
 
-    private async Task EnsureProjectAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken)
+    private async Task EnsureProjectAsync(ProjectChargeKey key, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(key);
         await ProjectsAuthorization.EnsureAsync(
-            executionContext, tenantModules, tenantId, ProjectsPermissions.BillingManage, cancellationToken);
-        _ = await projects.FindAsync(tenantId, projectId, cancellationToken) ?? throw ProjectsNotFound.Project(projectId);
+            executionContext, tenantModules, key.TenantId, ProjectsPermissions.BillingManage, cancellationToken);
+        _ = await projects.FindAsync(key.TenantId, key.ProjectId, cancellationToken) ?? throw ProjectsNotFound.Project(key.ProjectId);
     }
 
-    private async Task<ProjectCharge> ReadAsync(
-        Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken)
+    private async Task<ProjectCharge> ReadAsync(ProjectChargeKey key, CancellationToken cancellationToken)
     {
-        await EnsureProjectAsync(tenantId, projectId, cancellationToken);
-        return await charges.FindUntrackedAsync(tenantId, projectId, chargeId, cancellationToken) ?? throw ProjectsNotFound.Charge(chargeId);
+        await EnsureProjectAsync(key, cancellationToken);
+        return await charges.FindUntrackedAsync(key.TenantId, key.ProjectId, key.ChargeId, cancellationToken)
+            ?? throw ProjectsNotFound.Charge(key.ChargeId);
     }
 
     private async Task ChangeAsync(
-        Guid tenantId,
-        Guid projectId,
-        Guid chargeId,
+        ProjectChargeKey key,
         Func<ProjectCharge, DateTimeOffset, bool> change,
         string auditAction,
         string[] auditFields,
@@ -89,7 +81,7 @@ public sealed class ProjectChargeElectronicInvoicing(
     {
         try
         {
-            await ChangeAndSaveAsync(tenantId, projectId, chargeId, change, auditAction, auditFields, cancellationToken);
+            await ChangeAndSaveAsync(key, change, auditAction, auditFields, cancellationToken);
             return;
         }
         catch (RequestConcurrencyException)
@@ -99,7 +91,7 @@ public sealed class ProjectChargeElectronicInvoicing(
 
         try
         {
-            await ChangeAndSaveAsync(tenantId, projectId, chargeId, change, auditAction, auditFields, cancellationToken);
+            await ChangeAndSaveAsync(key, change, auditAction, auditFields, cancellationToken);
         }
         catch (RequestConcurrencyException)
         {
@@ -109,16 +101,14 @@ public sealed class ProjectChargeElectronicInvoicing(
     }
 
     private async Task ChangeAndSaveAsync(
-        Guid tenantId,
-        Guid projectId,
-        Guid chargeId,
+        ProjectChargeKey key,
         Func<ProjectCharge, DateTimeOffset, bool> change,
         string auditAction,
         string[] auditFields,
         CancellationToken cancellationToken)
     {
-        var charge = await charges.FindAsync(tenantId, projectId, chargeId, cancellationToken)
-            ?? throw ProjectsNotFound.Charge(chargeId);
+        var charge = await charges.FindAsync(key.TenantId, key.ProjectId, key.ChargeId, cancellationToken)
+            ?? throw ProjectsNotFound.Charge(key.ChargeId);
         var now = clock.UtcNow;
         if (!change(charge, now))
         {
@@ -126,7 +116,7 @@ public sealed class ProjectChargeElectronicInvoicing(
         }
 
         auditPublisher.Publish(
-            tenantId,
+            key.TenantId,
             executionContext.SubjectId,
             auditAction,
             ProjectsAuditActions.Resources.Charge,

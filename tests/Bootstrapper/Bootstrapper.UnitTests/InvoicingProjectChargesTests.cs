@@ -94,7 +94,7 @@ public sealed class InvoicingProjectChargesTests
 
     private sealed class FakeProjects(ProjectChargeInvoicingFacts facts) : IProjectChargeInvoicing
     {
-        public Task<ProjectChargeInvoicingFacts> GetAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken) =>
+        public Task<ProjectChargeInvoicingFacts> GetAsync(ProjectChargeKey key, CancellationToken cancellationToken) =>
             Task.FromResult(facts);
     }
 

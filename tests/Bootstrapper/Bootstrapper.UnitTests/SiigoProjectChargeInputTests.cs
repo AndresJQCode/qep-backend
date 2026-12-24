@@ -112,7 +112,7 @@ public sealed class SiigoProjectChargeInputTests
     {
         public int Reads { get; private set; }
 
-        public Task<ProjectChargeInvoicingFacts> GetAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken) =>
+        public Task<ProjectChargeInvoicingFacts> GetAsync(ProjectChargeKey key, CancellationToken cancellationToken) =>
             Task.FromResult(++Reads > 1 && later is not null ? later : facts);
     }
 

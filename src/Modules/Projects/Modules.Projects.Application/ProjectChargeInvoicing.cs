@@ -23,14 +23,16 @@ public sealed class ProjectChargeInvoicing(
     IProjectsMemberDirectory members,
     ITenantClock clock) : IProjectChargeInvoicing
 {
-    public async Task<ProjectChargeInvoicingFacts> GetAsync(
-        Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken)
+    public async Task<ProjectChargeInvoicingFacts> GetAsync(ProjectChargeKey key, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(key);
+        var tenantId = key.TenantId;
         await ProjectsAuthorization.EnsureAsync(
             executionContext, tenantModules, tenantId, ProjectsPermissions.BillingManage, cancellationToken);
 
-        var project = await projects.FindAsync(tenantId, projectId, cancellationToken) ?? throw ProjectsNotFound.Project(projectId);
-        var charge = await charges.FindAsync(tenantId, project.Id, chargeId, cancellationToken) ?? throw ProjectsNotFound.Charge(chargeId);
+        var project = await projects.FindAsync(tenantId, key.ProjectId, cancellationToken) ?? throw ProjectsNotFound.Project(key.ProjectId);
+        var charge = await charges.FindAsync(tenantId, project.Id, key.ChargeId, cancellationToken)
+            ?? throw ProjectsNotFound.Charge(key.ChargeId);
         var plan = await planReader.ReadAsync(tenantId, project, cancellationToken);
         var settings = await settingsRepository.FindAsync(tenantId, project.Id, cancellationToken);
         var confirmed = charge.Status == ProjectChargeStatus.Confirmed;

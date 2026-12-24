@@ -79,7 +79,7 @@ public sealed class ProjectChargeInvoicingTests
 
     private Task<ProjectChargeInvoicingFacts> ReadAsync(Project project, ProjectCharge charge) =>
         Invoicing(new FakeExecutionContext(Tenant, ProjectsPermissions.BillingManage))
-            .GetAsync(Tenant, project.Id, charge.Id, CancellationToken.None);
+            .GetAsync(new ProjectChargeKey(Tenant, project.Id, charge.Id), CancellationToken.None);
 
     private Project Quoted()
     {
@@ -128,15 +128,15 @@ public sealed class ProjectChargeInvoicingTests
         {
             // Con un cobro que no existe: se niega antes de leerlo.
             var denied = await Assert.ThrowsAsync<RequestForbiddenException>(() =>
-                Invoicing(context).GetAsync(Tenant, project.Id, Guid.CreateVersion7(), CancellationToken.None));
+                Invoicing(context).GetAsync(new ProjectChargeKey(Tenant, project.Id, Guid.CreateVersion7()), CancellationToken.None));
             Assert.Equal("authorization.denied", denied.Code);
         }
 
         var allowed = Invoicing(new FakeExecutionContext(Tenant, ProjectsPermissions.BillingManage));
         var noProject = await Assert.ThrowsAsync<ResourceNotFoundException>(() =>
-            allowed.GetAsync(Tenant, Guid.CreateVersion7(), charge.Id, CancellationToken.None));
+            allowed.GetAsync(new ProjectChargeKey(Tenant, Guid.CreateVersion7(), charge.Id), CancellationToken.None));
         var noCharge = await Assert.ThrowsAsync<ResourceNotFoundException>(() =>
-            allowed.GetAsync(Tenant, project.Id, Guid.CreateVersion7(), CancellationToken.None));
+            allowed.GetAsync(new ProjectChargeKey(Tenant, project.Id, Guid.CreateVersion7()), CancellationToken.None));
         Assert.Equal(("projects.project.not_found", "projects.charge.not_found"), (noProject.Code, noCharge.Code));
     }
 
