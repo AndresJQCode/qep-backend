@@ -30,11 +30,11 @@ internal sealed class ProjectChargeInvoiceHarness
     /// <summary>Las preparaciones que se le pidieron al proveedor, en orden.</summary>
     public List<ProjectChargePreparationRequest> Preparations { get; } = [];
 
-    public ProjectChargeInvoiceHarness(Guid? contextTenant = null)
+    public ProjectChargeInvoiceHarness(Guid? contextTenant = null, bool canIssue = true)
     {
         UnitOfWork = new FakeUnitOfWork(Log);
         Audit = new FakeAuditPublisher(Log);
-        Context = new IssuerContext(contextTenant ?? TenantId);
+        Context = new IssuerContext(contextTenant ?? TenantId, canIssue);
         var assignment = CompanyInvoicingProvider.Create(TenantId, CompanyId, Now);
         assignment.Assign("scripted", ConnectionId, Now);
         Assignments.Rows.Add(assignment);

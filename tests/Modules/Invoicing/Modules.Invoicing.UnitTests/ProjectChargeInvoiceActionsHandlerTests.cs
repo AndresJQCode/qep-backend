@@ -198,9 +198,13 @@ public sealed class ProjectChargeInvoiceActionsHandlerTests
         var withoutBilling = new Harness();
         withoutBilling.Charges.Denied = new RequestForbiddenException("authorization.denied", "Denied.");
         var otherTenant = new Harness(contextTenant: Guid.CreateVersion7());
+        var withoutInvoicing = new Harness(canIssue: false);
 
         await Assert.ThrowsAsync<RequestForbiddenException>(() => Run(withoutBilling));
         await Assert.ThrowsAsync<RequestForbiddenException>(() => Run(otherTenant));
+        await Assert.ThrowsAsync<RequestForbiddenException>(() => Run(withoutInvoicing));
+        Assert.Equal(0, withoutInvoicing.UnitOfWork.Transactions);
+        Assert.Equal(0, withoutInvoicing.Charges.Reads);
         Assert.Equal(0, withoutBilling.UnitOfWork.Transactions);
         Assert.Equal(0, otherTenant.UnitOfWork.Transactions);
     }

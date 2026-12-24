@@ -16,13 +16,13 @@ internal sealed class NoModuleRegistry : ITenantModules
 }
 
 /// <summary>El contexto de quien opera las facturas.</summary>
-internal sealed class IssuerContext(Guid tenantId) : IExecutionContext
+internal sealed class IssuerContext(Guid tenantId, bool canIssue = true) : IExecutionContext
 {
     public Guid SubjectId { get; } = Guid.CreateVersion7();
 
     public TenantId TenantId { get; } = new(tenantId);
 
-    public bool HasPermission(string permission) => permission == InvoicingPermissions.InvoiceIssue;
+    public bool HasPermission(string permission) => canIssue && permission == InvoicingPermissions.InvoiceIssue;
 }
 
 internal static class InvoicingDoubles
