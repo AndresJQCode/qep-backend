@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using BuildingBlocks.Application;
 using Modules.Invoicing.Application;
 using Modules.Invoicing.Domain;
@@ -41,7 +42,8 @@ public sealed class IssueInvoiceProviderPinningTests
             new FakeAuditPublisher(new EventLog()),
             new FakeClock(Now),
             new IssueInvoiceValidator(),
-            new InvoiceDtoReader(providers, new InvoicingStoredCodes([])))
+            new InvoiceDtoReader(providers, new InvoicingStoredCodes([])),
+            NullLogger<IssueInvoiceHandler>.Instance)
             .HandleAsync(new IssueInvoiceCommand(TenantId, OrderId, null), TestContext.Current.CancellationToken);
 
     [Fact]

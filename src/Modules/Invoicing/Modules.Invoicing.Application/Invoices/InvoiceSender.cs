@@ -1,4 +1,5 @@
 using BuildingBlocks.Application;
+using Microsoft.Extensions.Logging;
 using Modules.Invoicing.Domain;
 using Modules.Tenancy.Application;
 
@@ -18,12 +19,13 @@ public enum InvoiceSendOutcome
 /// El envío de una factura al proveedor y el registro de lo que contesta, el único camino de una factura de pedido o de Cobro (tarjeta 677):
 /// la clasificación de un envío sin respuesta vive en un solo sitio.
 /// </summary>
-public sealed class InvoiceSender(
+public sealed partial class InvoiceSender(
     IEnumerable<IInvoicingProvider> providers,
     IInvoicingUnitOfWork unitOfWork,
     IInvoicingAuditPublisher auditPublisher,
     IExecutionContext executionContext,
-    IClock clock)
+    IClock clock,
+    ILogger logger)
 {
     /// <summary>
     /// Manda la petición de la fila. Si el proveedor rechaza los pagos por redondeo y propone la petición ajustada, se guarda antes de salir
@@ -76,7 +78,7 @@ public sealed class InvoiceSender(
         {
             case InvoiceSendResult.Created created:
                 row.MarkCreated(created.ProviderInvoiceId, created.Number, created.Total, created.TaxAuthorityId, now);
-                if (await sourceChanged(cancellationToken))
+                if (await ChangedOrUnreadableAsync(sourceChanged, cancellationToken))
                 {
                     // Cambió mientras el proveedor creaba la factura: la pantalla lo avisa para que alguien revise.
                     row.MarkOrderChanged();
@@ -128,4 +130,24 @@ public sealed class InvoiceSender(
                 throw new InvalidOperationException("Unknown invoice result.");
         }
     }
+
+    // El proveedor ya creó la factura: un fallo al leer de dónde salió no puede perder esa respuesta, que todavía no está guardada. Sin poder
+    // comprobarlo se trata como si hubiera cambiado, para que alguien revise. También la cancelación; el log lleva sólo el tipo.
+    private async Task<bool> ChangedOrUnreadableAsync(Func<CancellationToken, Task<bool>> sourceChanged, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await sourceChanged(cancellationToken);
+        }
+        catch (Exception exception)
+        {
+            LogSourceUnreadable(logger, exception.GetType().Name);
+            return true;
+        }
+    }
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Reading the source after the provider created the invoice failed ({ExceptionType}); it is saved as changed.")]
+    private static partial void LogSourceUnreadable(ILogger logger, string exceptionType);
 }

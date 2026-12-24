@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Invoicing.Application;
 using Modules.Invoicing.Domain;
 
@@ -20,7 +21,7 @@ public sealed class InvoiceSenderTests
         _audit = new FakeAuditPublisher(_log);
     }
 
-    private InvoiceSender Sender() => new([_provider], _unitOfWork, _audit, new IssuerContext(Tenant), new FakeClock(Now));
+    private InvoiceSender Sender() => new([_provider], _unitOfWork, _audit, new IssuerContext(Tenant), new FakeClock(Now), NullLogger.Instance);
 
     private static Invoice Sending()
     {

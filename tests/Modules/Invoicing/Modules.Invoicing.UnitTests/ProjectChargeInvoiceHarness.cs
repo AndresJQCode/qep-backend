@@ -190,8 +190,10 @@ internal sealed class FakeProjectCharges : IInvoicingProjectCharges
         return Task.FromResult(Charge);
     }
 
+    public Exception? VersionFails { get; set; }
+
     public Task<long> GetVersionAsync(Guid tenantId, Guid projectId, Guid chargeId, CancellationToken cancellationToken) =>
-        Task.FromResult(Version);
+        VersionFails is { } failure ? Task.FromException<long>(failure) : Task.FromResult(Version);
 
     public Task<bool> IsMarkedInvoicedAsync(
         Guid tenantId, Guid projectId, Guid chargeId, string number, CancellationToken cancellationToken) =>

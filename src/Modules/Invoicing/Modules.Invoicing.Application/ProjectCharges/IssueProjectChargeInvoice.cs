@@ -200,7 +200,7 @@ public sealed class IssueProjectChargeInvoiceHandler(
     // El tramo sin candado: el envío y su resultado, sin el token del llamador.
     private async Task SendAsync(IssueProjectChargeInvoiceCommand command, Invoice row)
     {
-        var sender = new InvoiceSender(providers, unitOfWork, auditPublisher, executionContext, clock);
+        var sender = new InvoiceSender(providers, unitOfWork, auditPublisher, executionContext, clock, logger);
         InvoiceSendResult result;
         try
         {

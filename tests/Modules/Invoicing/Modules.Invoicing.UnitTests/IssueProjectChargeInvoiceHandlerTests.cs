@@ -187,6 +187,22 @@ public sealed class IssueProjectChargeInvoiceHandlerTests
         Assert.Empty(_harness.Charges.Marks);
     }
 
+    // El proveedor ya creó la factura: no poder leer el cobro después no puede perder esa respuesta.
+    [Fact]
+    public async Task AFailureReadingTheChargeAfterTheAnswerStillSavesTheInvoice()
+    {
+        _harness.Charges.VersionFails = new OperationCanceledException();
+
+        var invoice = await _harness.IssueAsync();
+
+        var row = Assert.Single(_harness.Invoices.Rows);
+        Assert.Equal(InvoiceStatus.Created, row.Status);
+        Assert.True(row.OrderChanged);
+        Assert.Equal("Created", invoice.Status);
+        Assert.Equal(2, _harness.UnitOfWork.Saves);
+        Assert.Single(_harness.Charges.Marks);
+    }
+
     [Fact]
     public async Task AnInvoiceBeingSentIsReturnedAsItIs()
     {

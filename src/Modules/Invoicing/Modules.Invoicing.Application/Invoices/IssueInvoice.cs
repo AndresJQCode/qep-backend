@@ -1,6 +1,7 @@
 using BuildingBlocks.Application;
 using BuildingBlocks.Domain;
 using FluentValidation;
+using Microsoft.Extensions.Logging;
 using Modules.Invoicing.Domain;
 using Modules.Tenancy.Application;
 
@@ -81,7 +82,8 @@ public sealed class IssueInvoiceHandler(
     IInvoicingAuditPublisher auditPublisher,
     IClock clock,
     IValidator<IssueInvoiceCommand> validator,
-    InvoiceDtoReader reader) : ICommandHandler<IssueInvoiceCommand, IReadOnlyList<InvoiceDto>>
+    InvoiceDtoReader reader,
+    ILogger<IssueInvoiceHandler> logger) : ICommandHandler<IssueInvoiceCommand, IReadOnlyList<InvoiceDto>>
 {
     public async Task<IReadOnlyList<InvoiceDto>> HandleAsync(IssueInvoiceCommand command, CancellationToken cancellationToken)
     {
@@ -355,7 +357,7 @@ public sealed class IssueInvoiceHandler(
         }
     }
 
-    private InvoiceSender Sender() => new(providers, unitOfWork, auditPublisher, executionContext, clock);
+    private InvoiceSender Sender() => new(providers, unitOfWork, auditPublisher, executionContext, clock, logger);
 
     // La del pedido no salió bien y corta el envío: la de flete de esta petición nunca salió. Suelta su reclamo en el mismo guardado; si
     // lo conservara, el siguiente reenvío la tomaría por un envío cortado y la dejaría por confirmar.

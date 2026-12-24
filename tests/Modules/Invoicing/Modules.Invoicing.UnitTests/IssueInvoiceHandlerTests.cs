@@ -669,7 +669,8 @@ public sealed class IssueInvoiceHandlerTests
                 Audit,
                 Clock,
                 new IssueInvoiceValidator(),
-                new InvoiceDtoReader([Provider], new InvoicingStoredCodes([])));
+                new InvoiceDtoReader([Provider], new InvoicingStoredCodes([])),
+                NullLogger<IssueInvoiceHandler>.Instance);
         }
 
         public SendingProvider Provider { get; }
