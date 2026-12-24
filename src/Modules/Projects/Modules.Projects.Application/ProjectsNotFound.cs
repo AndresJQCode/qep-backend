@@ -34,6 +34,9 @@ internal static class ProjectsNotFound
     public static ResourceNotFoundException Charge(Guid id) =>
         new("projects.charge.not_found", $"The charge '{id}' does not exist in the project.");
 
+    public static ResourceNotFoundException PurchaseOrder(Guid id) =>
+        new(ProjectsErrorCodes.PurchaseOrderNotFound, $"The purchase order '{id}' does not exist in the project.");
+
     public static ResourceNotFoundException PreInvoice(Guid chargeId) =>
         new(ProjectsErrorCodes.PreInvoiceNotFound, $"The charge '{chargeId}' has no pre-invoice.");
 

@@ -436,6 +436,9 @@ public interface IProjectChargeRepository
     /// <summary>Sin seguimiento, todos los cobros del proyecto, también los anulados, del más nuevo al más viejo (<c>Number</c> descendente).</summary>
     Task<IReadOnlyList<ProjectCharge>> ListByProjectAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
 
+    /// <summary>Los mismos, con seguimiento y con sus prefacturas (tarjeta 664): para cambiar su orden de compra.</summary>
+    Task<IReadOnlyList<ProjectCharge>> ListByProjectForUpdateAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+
     /// <summary>Sin seguimiento. El cobro más reciente (el de <c>Number</c> mayor) de ese hito, también si está anulado; <c>null</c> si nadie lo
     /// ha tocado. Se lee <b>bajo el candado del consecutivo</b>: leerlo antes deja pasar dos clics a la vez.</summary>
     Task<ProjectCharge?> FindLatestOfMilestoneAsync(Guid tenantId, Guid projectId, Guid milestoneId, CancellationToken cancellationToken);
@@ -544,6 +547,29 @@ public interface IProjectChargeNumberGenerator
     /// <c>UPDATE … RETURNING</c> deja bloqueada la fila del contador hasta el commit, y soltar la transacción sin confirmar devuelve el
     /// número.</summary>
     Task<long> NextAsync(Guid tenantId, CancellationToken cancellationToken);
+
+    /// <summary>Toma el candado de la fila del contador sin gastar un número (tarjeta 664): las órdenes de compra del cliente y marcar un cobro
+    /// van en fila. Crea la fila si falta y la bloquea hasta el commit. Exige la transacción, igual que <see cref="NextAsync"/>.</summary>
+    Task LockAsync(Guid tenantId, CancellationToken cancellationToken);
+}
+
+/// <summary>Las órdenes de compra del cliente (tarjeta 664). Todo método recibe <c>tenantId</c>. Escribirlas exige el candado del consecutivo
+/// (<see cref="IProjectChargeNumberGenerator.LockAsync"/>) y leerlas después de tomarlo.</summary>
+public interface IClientPurchaseOrderRepository
+{
+    /// <summary>Sin seguimiento, de la más nueva a la más vieja, también las anuladas.</summary>
+    Task<IReadOnlyList<ClientPurchaseOrder>> ListByProjectAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+
+    /// <summary>Lo mismo con seguimiento.</summary>
+    Task<IReadOnlyList<ClientPurchaseOrder>> ListByProjectForUpdateAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+
+    /// <summary>Sin seguimiento. <c>null</c> si no existe en ese proyecto del tenant.</summary>
+    Task<ClientPurchaseOrder?> FindAsync(Guid tenantId, Guid projectId, Guid orderId, CancellationToken cancellationToken);
+
+    /// <summary>De <paramref name="fileIds"/>, los que alguna orden de la empresa nombra, también una anulada.</summary>
+    Task<IReadOnlySet<Guid>> FindNamedFilesAsync(Guid tenantId, IReadOnlyCollection<Guid> fileIds, CancellationToken cancellationToken);
+
+    void Add(ClientPurchaseOrder order);
 }
 
 /// <summary>El logo de la empresa que va en el PDF de la prefactura (tarjeta 660). Los bytes no se serializan en <c>data</c>: viajan como

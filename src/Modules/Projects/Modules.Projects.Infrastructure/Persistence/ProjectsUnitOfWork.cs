@@ -151,6 +151,11 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
                 "That milestone or the support already has a live charge.",
                 exception);
         }
+        // Tarjeta 664: dos órdenes vigentes del proyecto con el mismo número. El escritor lo mira bajo el candado; el índice es la red.
+        catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.ClientPurchaseOrderNumberIndex))
+        {
+            throw ProjectWriteRules.ClientPurchaseOrderNumberTaken();
+        }
         // Dos borradores a la vez del mismo proyecto (tarjeta 650): la comprobación bajo el candado del consecutivo es la primera defensa.
         catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.OpenDraftChargeIndex))
         {

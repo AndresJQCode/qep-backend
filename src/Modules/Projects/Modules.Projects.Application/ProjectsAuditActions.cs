@@ -96,8 +96,17 @@ internal static class ProjectsAuditActions
 
     public const string PreInvoiceSendFailed = "projects.pre_invoice.send_failed";
 
+    // La orden de compra del cliente (tarjeta 664): sólo nombres de campos. Asignarla o quitarla audita el cobro.
+    public const string ClientPurchaseOrderCreated = "projects.client_purchase_order.created";
+
+    public const string ClientPurchaseOrderVoided = "projects.client_purchase_order.voided";
+
+    public const string ChargePurchaseOrderSet = "projects.charge.purchase_order_set";
+
     public static class Resources
     {
+        public const string ClientPurchaseOrder = "client_purchase_order";
+
         // La lista de roles es un solo recurso por tenant: el resourceId es el tenant.
         public const string RoleList = "role_list";
 

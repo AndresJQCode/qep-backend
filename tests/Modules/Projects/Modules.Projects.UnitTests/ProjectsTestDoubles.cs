@@ -824,6 +824,16 @@ internal sealed class FakeProjectChargeRepository : IProjectChargeRepository
         return Task.FromResult(rows);
     }
 
+    public Task<IReadOnlyList<ProjectCharge>> ListByProjectForUpdateAsync(
+        Guid tenantId, Guid projectId, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<ProjectCharge> rows = Stored
+            .Where(charge => charge.TenantId == tenantId && charge.ProjectId == projectId)
+            .OrderByDescending(charge => charge.Number)
+            .ToList();
+        return Task.FromResult(rows);
+    }
+
     /// <summary>Lo que otra petición alcanza a escribir justo después de la siguiente lectura de la lista.</summary>
     public Action? AfterList { get; set; }
 
@@ -917,6 +927,44 @@ internal sealed class FakeProjectChargeNumberGenerator : IProjectChargeNumberGen
         _last[tenantId] = _last.GetValueOrDefault(tenantId) + 1;
         return Task.FromResult(_last[tenantId]);
     }
+
+    // El candado sin gastar número es SQL (ClientPurchaseOrderPersistenceTests).
+    public Task LockAsync(Guid tenantId, CancellationToken cancellationToken) => Task.CompletedTask;
+}
+
+/// <summary>Las órdenes de compra del cliente, en memoria (tarjeta 664).</summary>
+internal sealed class FakeClientPurchaseOrderRepository : IClientPurchaseOrderRepository
+{
+    public List<ClientPurchaseOrder> Stored { get; } = [];
+
+    public Task<IReadOnlyList<ClientPurchaseOrder>> ListByProjectAsync(
+        Guid tenantId, Guid projectId, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<ClientPurchaseOrder> rows = Of(tenantId, projectId);
+        return Task.FromResult(rows);
+    }
+
+    public Task<IReadOnlyList<ClientPurchaseOrder>> ListByProjectForUpdateAsync(
+        Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
+        ListByProjectAsync(tenantId, projectId, cancellationToken);
+
+    public Task<ClientPurchaseOrder?> FindAsync(Guid tenantId, Guid projectId, Guid orderId, CancellationToken cancellationToken) =>
+        Task.FromResult(Of(tenantId, projectId).FirstOrDefault(order => order.Id == orderId));
+
+    public Task<IReadOnlySet<Guid>> FindNamedFilesAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> fileIds, CancellationToken cancellationToken)
+    {
+        IReadOnlySet<Guid> named = Stored
+            .Where(order => order.TenantId == tenantId && fileIds.Contains(order.FileId))
+            .Select(order => order.FileId)
+            .ToHashSet();
+        return Task.FromResult(named);
+    }
+
+    public void Add(ClientPurchaseOrder order) => Stored.Add(order);
+
+    private List<ClientPurchaseOrder> Of(Guid tenantId, Guid projectId) =>
+        [.. Stored.Where(order => order.TenantId == tenantId && order.ProjectId == projectId).OrderByDescending(order => order.CreatedAt)];
 }
 
 /// <summary>El consecutivo de las prefacturas, en memoria, con la misma regla que <see cref="FakeProjectChargeNumberGenerator"/>.</summary>

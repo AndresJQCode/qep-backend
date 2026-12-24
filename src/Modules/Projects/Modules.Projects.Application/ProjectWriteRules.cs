@@ -38,6 +38,16 @@ public static class ProjectWriteRules
             .Must(id => id is { } value && value != Guid.Empty)
             .WithMessage("Elige el responsable del proyecto.");
 
+    /// <summary>El número de la orden de compra del cliente ya lo usa otra vigente del proyecto (tarjeta 664): el mismo 422 en el escritor, que
+    /// lo mira bajo candado, y en la unidad de trabajo, donde la red es el índice. Público porque Infrastructure lo usa.</summary>
+    public static ProjectsDomainException ClientPurchaseOrderNumberTaken() => new(
+        ProjectsErrorCodes.ValidationFailed,
+        "Another purchase order in force of the project already uses that number.",
+        new Dictionary<string, string[]>(StringComparer.Ordinal)
+        {
+            ["Number"] = ["Ya hay una orden vigente con ese número en el proyecto."],
+        });
+
     /// <summary>El 422 del responsable que no puede trabajar en proyectos, el mismo en las dos altas.</summary>
     public static ProjectsDomainException ResponsibleNotEligible() => new(
         ProjectsErrorCodes.ResponsibleNotEligible,

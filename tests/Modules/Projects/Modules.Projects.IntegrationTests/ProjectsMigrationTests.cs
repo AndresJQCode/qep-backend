@@ -289,6 +289,26 @@ public sealed class ProjectsMigrationTests
             $"Unexpected operation in the Up: {operation.GetType().Name}"));
     }
 
+    /// <summary>La migración <c>AddClientPurchaseOrders</c> (tarjeta 664): su <c>Up</c> sólo crea la tabla con sus índices y agrega dos
+    /// columnas, una nula y otra apagada. No borra, no altera y no corre SQL.</summary>
+    [Fact]
+    public void TheClientPurchaseOrdersUpOnlyAdds()
+    {
+        var operations = new AddClientPurchaseOrders().UpOperations;
+
+        Assert.Equal("client_purchase_orders", Assert.Single(operations.OfType<CreateTableOperation>()).Name);
+        var columns = operations.OfType<AddColumnOperation>().OrderBy(column => column.Name, StringComparer.Ordinal).ToList();
+        Assert.Equal(["purchase_order_id", "purchase_order_required"], columns.Select(column => column.Name));
+        Assert.Equal(("projects", "project_charges"), (columns[0].Schema, columns[0].Table));
+        Assert.True(columns[0].IsNullable);
+        Assert.Equal(("projects", "project_billing_settings"), (columns[1].Schema, columns[1].Table));
+        Assert.False(columns[1].IsNullable);
+        Assert.Equal(false, columns[1].DefaultValue);
+        Assert.All(operations, operation => Assert.True(
+            operation is AddColumnOperation or CreateTableOperation or CreateIndexOperation,
+            $"Unexpected operation in the Up: {operation.GetType().Name}"));
+    }
+
     /// <summary>Las columnas que asigna el <c>SET</c> del <c>UPDATE</c>, sin el prefijo del alias.</summary>
     private static string[] SetColumns(string sql)
     {

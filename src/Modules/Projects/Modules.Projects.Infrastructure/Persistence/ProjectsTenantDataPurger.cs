@@ -5,7 +5,8 @@ namespace Modules.Projects.Infrastructure.Persistence;
 
 /// <summary>
 /// Todo lo que Proyectos guarda de la empresa que se elimina. Etapa <c>Default</c>: ninguna otra tabla referencia las de este módulo
-/// por FK. Proyectos no guarda objetos en R2. Cada tabla nueva con <c>tenant_id</c> se suma acá, o <c>TenantDeletionCoverageTests</c>
+/// por FK. Proyectos no guarda objetos en R2 por su cuenta: el archivo de una orden de compra del cliente es
+/// de Storage (dueño de sistema) y se lo lleva el purgador de Storage. Cada tabla nueva con <c>tenant_id</c> se suma acá, o <c>TenantDeletionCoverageTests</c>
 /// falla.
 /// </summary>
 internal sealed class ProjectsTenantDataPurger(ProjectsDbContext dbContext) : ITenantDataPurger
@@ -28,6 +29,7 @@ internal sealed class ProjectsTenantDataPurger(ProjectsDbContext dbContext) : IT
         new("projects", "project_pre_invoices"),
         new("projects", "project_pre_invoice_number_counters"),
         new("projects", "project_charges"),
+        new("projects", "client_purchase_orders"),
         new("projects", "project_charge_number_counters"),
         new("projects", "project_time_entries"),
         new("projects", "project_story_timers"),
@@ -77,6 +79,9 @@ internal sealed class ProjectsTenantDataPurger(ProjectsDbContext dbContext) : IT
             $"DELETE FROM projects.project_charges WHERE tenant_id = {tenantId}", cancellationToken);
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM projects.project_charge_number_counters WHERE tenant_id = {tenantId}", cancellationToken);
+        // Las órdenes de compra del cliente después de los cobros que las nombran y antes que los proyectos (su FK al proyecto).
+        rows += await dbContext.Database.ExecuteSqlAsync(
+            $"DELETE FROM projects.client_purchase_orders WHERE tenant_id = {tenantId}", cancellationToken);
         // Tiempo, cronómetros, actividad y criterios antes que historias (su FK a la historia).
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM projects.project_time_entries WHERE tenant_id = {tenantId}", cancellationToken);

@@ -41,6 +41,14 @@ internal sealed class ProjectChargeRepository(ProjectsDbContext dbContext) : IPr
             .OrderByDescending(charge => charge.Number)
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<ProjectCharge>> ListByProjectForUpdateAsync(
+        Guid tenantId, Guid projectId, CancellationToken cancellationToken) =>
+        await dbContext.Charges
+            .Include(charge => charge.PreInvoices)
+            .Where(charge => charge.TenantId == tenantId && charge.ProjectId == projectId)
+            .OrderByDescending(charge => charge.Number)
+            .ToListAsync(cancellationToken);
+
     public Task<ProjectCharge?> FindLatestOfMilestoneAsync(
         Guid tenantId, Guid projectId, Guid milestoneId, CancellationToken cancellationToken) =>
         dbContext.Charges

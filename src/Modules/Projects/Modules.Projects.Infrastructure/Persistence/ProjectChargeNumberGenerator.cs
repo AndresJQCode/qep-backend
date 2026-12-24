@@ -8,4 +8,7 @@ internal sealed class ProjectChargeNumberGenerator(ProjectsDbContext dbContext) 
 {
     public Task<long> NextAsync(Guid tenantId, CancellationToken cancellationToken) =>
         ProjectNumberCounter.NextAsync(dbContext, ProjectNumberCounter.Charges, tenantId, cancellationToken);
+
+    public Task LockAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        ProjectNumberCounter.LockAsync(dbContext, ProjectNumberCounter.Charges, tenantId, cancellationToken);
 }
