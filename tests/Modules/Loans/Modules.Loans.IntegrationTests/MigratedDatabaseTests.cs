@@ -43,7 +43,10 @@ public sealed class MigratedDatabaseTests
 
         var (mountPoint, type) = MountHolding(mounts.Stdout, dataDirectory);
 
-        Assert.True(type != "overlay", $"{dataDirectory} is on the {type} filesystem mounted at {mountPoint}.");
+        // Cualquier variante: también fuse.fuse-overlayfs, que es la de un motor sin privilegios.
+        Assert.False(
+            type.Contains("overlay", StringComparison.Ordinal),
+            $"{dataDirectory} is on the {type} filesystem mounted at {mountPoint}.");
     }
 
     // El montaje más específico que contiene la ruta. Cada línea de /proc/mounts es "origen punto tipo opciones ...".
