@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using BuildingBlocks.Application;
 using BuildingBlocks.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Qep.Testing;
 using Testcontainers.PostgreSql;
 
 namespace Bootstrapper.UnitTests.Valkey;
@@ -138,7 +139,7 @@ public sealed class DoorbellDatabase : IAsyncLifetime
             .WithUsername("qep")
             .WithPassword("qep-integration")
             .Build();
-        await _container.StartAsync(TestContext.Current.CancellationToken);
+        await _container.StartWithCleanPoolAsync(TestContext.Current.CancellationToken);
         await using var context = NewContext(new QueueDoorbellInterceptorTests.RecordingDoorbell());
         await context.Database.ExecuteSqlRawAsync(
             """

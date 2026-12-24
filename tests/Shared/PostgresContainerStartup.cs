@@ -9,7 +9,10 @@ namespace Qep.Testing;
 /// contenedor borrado y falla al migrar con <c>SocketException</c> 10053. Al volver <c>StartAsync</c> el puerto ya es de este
 /// contenedor, así que lo que el pool guarde con esa cadena es de uno anterior.
 ///
-/// Se compila dentro de cada proyecto <c>*.IntegrationTests</c> desde <c>tests/Directory.Build.props</c>.
+/// Todo contenedor de Postgres de pruebas arranca por acá; lo exige <c>IntegrationTestPostgresStartupTests</c> (ArchitectureTests).
+///
+/// Se compila dentro de cada proyecto <c>*.IntegrationTests</c> desde <c>tests/Directory.Build.props</c>, y en
+/// <c>Bootstrapper.UnitTests</c> desde su csproj.
 /// </summary>
 internal static class PostgresContainerStartup
 {
