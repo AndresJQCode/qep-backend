@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-24 — **Pruebas: `WithOnlyReadNoRatePerCurrencyTravelsEither` ya no falla cuando un GUID trae `35`; Proyectos pasó tres corridas completas seguidas en Kiri.**
+  Sólo pruebas; commit `e34de433b`, tarjeta https://trello.com/c/kytZYrNL.
 - 2026-12-23 — **Proyectos: antes de facturar un cobro se ve todo lo que le falta y cómo quedaría la factura, sin escribir nada en Siigo ni en QEP.**
   Sin migración; rama `feature/project-billing-lot-662`, tarjeta https://trello.com/c/BLJE9Uzg. Deuda: https://trello.com/c/zFIvmA5f.
 - 2026-12-23 — **Proyectos: rentabilidad de un proyecto, con lo cobrable contra el costo de sus horas, por fase y por persona.**
