@@ -544,15 +544,12 @@ public sealed class ProjectChargeWriter(
     /// agregado. El token de concurrencia de <c>version</c> separa dos anulaciones a la vez. En el mismo guardado suelta las horas que el cobro
     /// reclama (tarjeta 651), subiendo su <c>Version</c>; no mira el tipo: uno de hito no tiene horas y no suelta nada. Las líneas congeladas se
     /// quedan.</summary>
-    internal async Task<ProjectChargeDto> VoidChargeAsync(
+    internal Task<ProjectChargeDto> VoidChargeAsync(
         ProjectChargeReference reference, string reason, CancellationToken cancellationToken)
     {
-        var (tenantId, project, chargeId, _) = reference;
-        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
-        var gate = await LockAndReadGateAsync(reference, cancellationToken);
         // La vigente se mira antes de anular: con el cobro anulado ya no lo está.
         ProjectPreInvoice? live = null;
-        await ApplyChargeAsync(
+        return ChangeUnderInvoicingLockAsync(reference, gate => ApplyChargeAsync(
             reference,
             (charge, now) =>
             {
@@ -574,9 +571,7 @@ public sealed class ProjectChargeWriter(
                 {
                     reference.Project.ReleaseTimeEntry(entry, charge.Id, now);
                 }
-            });
-        await transaction.CommitAsync(cancellationToken);
-        return await composer.ComposeOneAsync(tenantId, project, chargeId, cancellationToken);
+            }), cancellationToken);
     }
 
     /// <summary>Genera la prefactura que pide una persona (tarjeta 658): 404 y 412 antes de abrir la transacción, y el número se pide dentro de
@@ -608,23 +603,19 @@ public sealed class ProjectChargeWriter(
             PreInvoiceRespondedFields,
             cancellationToken);
 
-    /// <summary>Anula a mano la prefactura vigente. Como <see cref="VoidChargeAsync"/>, toma el candado del cobro y lee la compuerta dentro de la
-    /// transacción (tarjeta 740): sin él, emitir la factura y anular la prefactura aceptada a la vez dejarían las dos cosas.</summary>
-    internal async Task<ProjectChargeDto> VoidPreInvoiceAsync(
-        ProjectChargeReference reference, string reason, CancellationToken cancellationToken)
-    {
-        var (tenantId, project, chargeId, _) = reference;
-        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
-        var gate = await LockAndReadGateAsync(reference, cancellationToken);
-        await ApplyPreInvoiceAsync(
+    /// <summary>Anula a mano la prefactura vigente, con el candado del cobro (tarjeta 740): sin él, emitir la factura y anular la prefactura
+    /// aceptada a la vez dejarían las dos cosas.</summary>
+    internal Task<ProjectChargeDto> VoidPreInvoiceAsync(
+        ProjectChargeReference reference, string reason, CancellationToken cancellationToken) =>
+        ChangeUnderInvoicingLockAsync(
             reference,
-            (charge, now) => charge.VoidPreInvoice(reason, gate, now),
-            ProjectsAuditActions.PreInvoiceVoided,
-            PreInvoiceVoidedFields,
+            gate => ApplyPreInvoiceAsync(
+                reference,
+                (charge, now) => charge.VoidPreInvoice(reason, gate, now),
+                ProjectsAuditActions.PreInvoiceVoided,
+                PreInvoiceVoidedFields,
+                cancellationToken),
             cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        return await composer.ComposeOneAsync(tenantId, project, chargeId, cancellationToken);
-    }
 
     private async Task<ProjectChargeDto> ChangePreInvoiceAsync(
         ProjectChargeReference reference,
@@ -656,31 +647,30 @@ public sealed class ProjectChargeWriter(
 
     /// <summary>Escribe o corrige la factura hecha por fuera (spec 2026-12-22, tarjeta 635): 404, 412 y la regla del agregado. Los mismos valores
     /// responden 200 sin versión nueva ni auditoría.</summary>
-    internal async Task<ProjectChargeDto> SetInvoiceAsync(
-        ProjectChargeReference reference, string number, DateOnly issuedOn, CancellationToken cancellationToken)
+    internal Task<ProjectChargeDto> SetInvoiceAsync(
+        ProjectChargeReference reference, string number, DateOnly issuedOn, CancellationToken cancellationToken) =>
+        ChangeUnderInvoicingLockAsync(
+            reference,
+            gate => ApplyChargeAsync(
+                reference,
+                (charge, now) => charge.SetInvoice(number, issuedOn, gate, now),
+                ProjectsAuditActions.ChargeInvoiceSet,
+                InvoiceSetFields,
+                cancellationToken),
+            cancellationToken);
+
+    /// <summary>Lo que cambia un cobro según su factura electrónica vigente: abre la transacción, toma el candado del cobro y, ya con él, lee el
+    /// gate (tarjeta 677), así la emisión que estaba en curso ya confirmó su factura y se ve. <paramref name="apply"/> lee el cobro después: si la
+    /// orden de compra se anula en medio, llega con otra versión y es 412. La respuesta se arma ya confirmado.</summary>
+    private async Task<ProjectChargeDto> ChangeUnderInvoicingLockAsync(
+        ProjectChargeReference reference, Func<ProjectInvoiceGate, Task> apply, CancellationToken cancellationToken)
     {
         var (tenantId, project, chargeId, _) = reference;
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
-        // Antes que el cobro: si la orden se anula en medio, el cobro llega con otra versión y es 412.
-        var gate = await LockAndReadGateAsync(reference, cancellationToken);
-        await ApplyChargeAsync(
-            reference,
-            (charge, now) => charge.SetInvoice(number, issuedOn, gate, now),
-            ProjectsAuditActions.ChargeInvoiceSet,
-            InvoiceSetFields,
-            cancellationToken);
+        await unitOfWork.LockChargeInvoicingAsync(tenantId, chargeId, cancellationToken);
+        await apply(await gates.ReadAsync(tenantId, project.Id, [chargeId], cancellationToken));
         await transaction.CommitAsync(cancellationToken);
         return await composer.ComposeOneAsync(tenantId, project, chargeId, cancellationToken);
-    }
-
-    /// <summary>El candado del cobro y, ya con él, el gate (tarjeta 677): así la emisión que estaba en curso ya confirmó su factura y se ve. Exige
-    /// la transacción abierta.</summary>
-    private async Task<ProjectInvoiceGate> LockAndReadGateAsync(
-        ProjectChargeReference reference, CancellationToken cancellationToken)
-    {
-        var (tenantId, project, chargeId, _) = reference;
-        await unitOfWork.LockChargeInvoicingAsync(tenantId, chargeId, cancellationToken);
-        return await gates.ReadAsync(tenantId, project.Id, [chargeId], cancellationToken);
     }
 
     /// <summary>Quita la factura escrita a mano con su motivo, que queda guardado en el cobro (la auditoría sólo lleva nombres de campos).</summary>

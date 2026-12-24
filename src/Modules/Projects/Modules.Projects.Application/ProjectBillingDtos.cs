@@ -192,7 +192,8 @@ public sealed record ProjectBillingSupportDto : ProjectBillingAmountsDto
 /// en el <c>If-Match</c> de anularlo, facturarlo, pagarlo y quitarlos.
 /// <para><c>PreInvoice</c> (tarjeta 658) es la prefactura más reciente, también si ya es final, y <c>null</c> si nunca tuvo. Con la opción activa,
 /// un cobro <c>Confirmed</c> ofrece <c>GeneratePreInvoice</c>, o <c>RespondPreInvoice</c> y <c>VoidPreInvoice</c> con una vigente, entre
-/// <c>Void</c> e <c>Invoice</c>; <c>Invoice</c> sólo sale con la aceptada.</para>
+/// <c>Void</c> e <c>Invoice</c>; <c>Invoice</c> sólo sale con la aceptada. Con una factura electrónica viva (también una sin confirmar), la
+/// aceptada no ofrece <c>VoidPreInvoice</c> (tarjeta 740).</para>
 /// <para><c>Note</c> (tarjeta 668) es la nota para el cliente que se escribe en el borrador y queda congelada al confirmar; <c>null</c> si no
 /// hay. Viaja para que el formulario muestre lo guardado: sin ella, guardar las líneas la borraría a ciegas o no habría cómo editarla.</para>
 /// </summary>
