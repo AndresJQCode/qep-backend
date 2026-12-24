@@ -442,6 +442,9 @@ public sealed partial class PublicProjectPreInvoiceApiTests
 
         public Task<IProjectsTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
             inner.BeginTransactionAsync(cancellationToken);
+
+        public Task LockChargeInvoicingAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken) =>
+            inner.LockChargeInvoicingAsync(tenantId, chargeId, cancellationToken);
     }
 
     private static Action<IServiceCollection> Colliding(Collisions collisions) => services =>
