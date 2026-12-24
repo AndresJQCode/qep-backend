@@ -14,6 +14,7 @@ public sealed class GetProjectChargeInvoicePdfHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
     InvoicingAccess access,
+    IMembershipDirectory memberships,
     IInvoicingProjectCharges charges,
     IEnumerable<IInvoicingProvider> providers,
     IInvoiceRepository invoices) : IQueryHandler<GetProjectChargeInvoicePdfQuery, InvoicePdfDto>
@@ -23,6 +24,8 @@ public sealed class GetProjectChargeInvoicePdfHandler(
         ArgumentNullException.ThrowIfNull(query);
         await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, access, query.TenantId, cancellationToken);
         await charges.EnsureAccessAsync(query.TenantId, query.ProjectId, query.ChargeId, cancellationToken);
+        _ = await memberships.FindActiveMembershipIdAsync(executionContext.SubjectId, query.TenantId, cancellationToken)
+            ?? throw InvoicingAuthorization.Denied();
 
         var rows = await invoices.ListByProjectChargeAsync(query.TenantId, query.ChargeId, cancellationToken);
         var row = InvoiceSupport.Current(rows).FirstOrDefault(value => value.HasPdf)

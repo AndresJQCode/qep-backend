@@ -13,6 +13,7 @@ public sealed class StampProjectChargeInvoiceHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
     InvoicingAccess access,
+    IMembershipDirectory memberships,
     IInvoicingProjectCharges charges,
     IEnumerable<IInvoicingProvider> providers,
     IInvoiceRepository invoices,
@@ -25,6 +26,8 @@ public sealed class StampProjectChargeInvoiceHandler(
         ArgumentNullException.ThrowIfNull(command);
         await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, access, command.TenantId, cancellationToken);
         await charges.EnsureAccessAsync(command.TenantId, command.ProjectId, command.ChargeId, cancellationToken);
+        _ = await memberships.FindActiveMembershipIdAsync(executionContext.SubjectId, command.TenantId, cancellationToken)
+            ?? throw InvoicingAuthorization.Denied();
 
         Invoice row;
         var now = clock.UtcNow;

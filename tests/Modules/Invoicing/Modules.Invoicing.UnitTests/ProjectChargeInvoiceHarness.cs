@@ -30,11 +30,14 @@ internal sealed class ProjectChargeInvoiceHarness
     /// <summary>Las preparaciones que se le pidieron al proveedor, en orden.</summary>
     public List<ProjectChargePreparationRequest> Preparations { get; } = [];
 
-    public ProjectChargeInvoiceHarness(Guid? contextTenant = null, bool canIssue = true)
+    private readonly bool _isMember;
+
+    public ProjectChargeInvoiceHarness(Guid? contextTenant = null, bool canIssue = true, bool isMember = true)
     {
         UnitOfWork = new FakeUnitOfWork(Log);
         Audit = new FakeAuditPublisher(Log);
         Context = new IssuerContext(contextTenant ?? TenantId, canIssue);
+        _isMember = isMember;
         var assignment = CompanyInvoicingProvider.Create(TenantId, CompanyId, Now);
         assignment.Assign("scripted", ConnectionId, Now);
         Assignments.Rows.Add(assignment);
@@ -94,7 +97,7 @@ internal sealed class ProjectChargeInvoiceHarness
         Context,
         new NoModuleRegistry(),
         InvoicingDoubles.Access(),
-        new Membership(),
+        new Membership(_isMember),
         Charges,
         Assignments,
         [Provider],
@@ -110,19 +113,20 @@ internal sealed class ProjectChargeInvoiceHarness
         new IssueProjectChargeInvoiceCommand(TenantId, ProjectId, ChargeId), cancellationToken ?? CancellationToken.None);
 
     public StampProjectChargeInvoiceHandler Stamp() => new(
-        Context, new NoModuleRegistry(), InvoicingDoubles.Access(), Charges, [Provider], Invoices, UnitOfWork, new FakeClock(Now), View);
+        Context, new NoModuleRegistry(), InvoicingDoubles.Access(), new Membership(_isMember), Charges, [Provider], Invoices, UnitOfWork,
+        new FakeClock(Now), View);
 
     public ResolveProjectChargeInvoiceHandler Resolve() => new(
-        Context, new NoModuleRegistry(), InvoicingDoubles.Access(), new Membership(), Charges, Invoices, UnitOfWork, Audit,
+        Context, new NoModuleRegistry(), InvoicingDoubles.Access(), new Membership(_isMember), Charges, Invoices, UnitOfWork, Audit,
         new FakeClock(Now), new ResolveProjectChargeInvoiceValidator(), View,
         NullLogger<ResolveProjectChargeInvoiceHandler>.Instance);
 
     public ConfirmProjectChargeInvoiceAnnulmentHandler Annulment() => new(
-        Context, new NoModuleRegistry(), InvoicingDoubles.Access(), new Membership(), Charges, Invoices, UnitOfWork, Audit, [Provider],
+        Context, new NoModuleRegistry(), InvoicingDoubles.Access(), new Membership(_isMember), Charges, Invoices, UnitOfWork, Audit, [Provider],
         new FakeClock(Now), View, NullLogger<ConfirmProjectChargeInvoiceAnnulmentHandler>.Instance);
 
     public GetProjectChargeInvoicePdfHandler Pdf() =>
-        new(Context, new NoModuleRegistry(), InvoicingDoubles.Access(), Charges, [Provider], Invoices);
+        new(Context, new NoModuleRegistry(), InvoicingDoubles.Access(), new Membership(_isMember), Charges, [Provider], Invoices);
 
     public GetProjectChargeInvoiceHandler Get() =>
         new(Context, new NoModuleRegistry(), InvoicingDoubles.Access(), Charges, Invoices, UnitOfWork, new FakeClock(Now), View);
@@ -142,10 +146,10 @@ internal sealed class ProjectChargeInvoiceHarness
     public Task<ProjectChargeInvoiceStateDto> GetAsync() => Get().HandleAsync(
         new GetProjectChargeInvoiceQuery(TenantId, ProjectId, ChargeId), CancellationToken.None);
 
-    public sealed class Membership : IMembershipDirectory
+    public sealed class Membership(bool isMember = true) : IMembershipDirectory
     {
         public Task<Guid?> FindActiveMembershipIdAsync(Guid userId, Guid tenantId, CancellationToken cancellationToken) =>
-            Task.FromResult<Guid?>(Guid.CreateVersion7());
+            Task.FromResult<Guid?>(isMember ? Guid.CreateVersion7() : null);
 
         public Task<IReadOnlyCollection<string>?> FindActiveRolesAsync(Guid userId, Guid tenantId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();

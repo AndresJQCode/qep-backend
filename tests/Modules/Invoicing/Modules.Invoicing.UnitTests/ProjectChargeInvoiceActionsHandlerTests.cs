@@ -177,6 +177,30 @@ public sealed class ProjectChargeInvoiceActionsHandlerTests
         Assert.Null((await _harness.GetAsync()).Invoice);
     }
 
+    // Spec §2.9: sellar, resolver, anular y bajar el PDF empiezan como emitir, que termina exigiendo la membresía.
+    [Theory]
+    [InlineData("issue")]
+    [InlineData("stamp")]
+    [InlineData("resolve")]
+    [InlineData("annulment")]
+    [InlineData("pdf")]
+    public async Task WithoutAnActiveMembershipEveryActionIsRefused(string action)
+    {
+        var harness = new Harness(isMember: false);
+        harness.Seed(Harness.Created);
+        Task Run() => action switch
+        {
+            "issue" => harness.IssueAsync(),
+            "stamp" => harness.StampAsync(),
+            "resolve" => harness.ResolveAsync("missing"),
+            "annulment" => harness.AnnulAsync(),
+            _ => harness.PdfAsync(),
+        };
+
+        await Assert.ThrowsAsync<RequestForbiddenException>(Run);
+        Assert.Equal(0, harness.UnitOfWork.Transactions);
+    }
+
     [Theory]
     [InlineData("issue")]
     [InlineData("stamp")]
