@@ -1,7 +1,7 @@
 namespace Modules.Projects.Domain;
 
-/// <summary>De qué es un cobro. Viaja por nombre. Esta rebanada sólo escribe <see cref="Milestone"/> y <see cref="Support"/>; los otros dos
-/// los escriben las rebanadas de lo ejecutado y de lo fuera de alcance.</summary>
+/// <summary>De qué es un cobro. Viaja por nombre. <see cref="Milestone"/> y <see cref="Support"/> se marcan; <see cref="Executed"/> y
+/// <see cref="OutOfScope"/> (tarjeta 668) nacen de un borrador que reclama horas (<see cref="ProjectCharge.IsByHours"/>).</summary>
 public enum ProjectChargeKind
 {
     Milestone,
@@ -55,6 +55,9 @@ public sealed class ProjectCharge
     public const int ConceptMaxLength = 200;
 
     public const int ReasonMaxLength = 500;
+
+    /// <summary>El tope de la nota para el cliente (tarjeta 668).</summary>
+    public const int ClientNoteMaxLength = 500;
 
     /// <summary>El tope del número de factura, el de <c>Order.InvoiceNumberMaxLength</c>.</summary>
     public const int InvoiceNumberMaxLength = 40;
@@ -136,6 +139,10 @@ public sealed class ProjectCharge
 
     public string? VoidReason { get; private set; }
 
+    /// <summary>La nota para el cliente (tarjeta 668): se escribe en el borrador y queda congelada al confirmar. Sale en la página y en el
+    /// correo de la prefactura, no en el PDF. <c>null</c> sin nota.</summary>
+    public string? ClientNote { get; private set; }
+
     public DateTimeOffset? VoidedAt { get; private set; }
 
     /// <summary>El número de la factura, recortado; <c>null</c> mientras el cobro no esté facturado.</summary>
@@ -178,6 +185,17 @@ public sealed class ProjectCharge
     // Lo que el cobro permite (tarjeta 687). Una sola regla por acción: la leen los métodos de abajo para decidir si pasan y el composer para
     // ofrecer la acción a la pantalla. El estado sólo se vuelve a mirar para elegir qué error dar. No se guardan: <c>ProjectsDbContext</c> las ignora.
 
+    /// <summary>Un cobro por horas: nace de un borrador que reclama horas, por lo ejecutado o por lo fuera del alcance.</summary>
+    public bool IsByHours => IsByHoursKind(Kind);
+
+    /// <summary>La regla de <see cref="IsByHours"/> para quien sólo tiene el tipo.</summary>
+    public static bool IsByHoursKind(ProjectChargeKind kind) =>
+        kind is ProjectChargeKind.Executed or ProjectChargeKind.OutOfScope;
+
+    /// <summary>Si el cobro pide que el cliente acepte su prefactura para facturarlo: la opción de los ajustes (<paramref name="enabled"/>), y
+    /// siempre en uno de lo fuera del alcance (tarjeta 668). El único sitio de esa regla.</summary>
+    public bool RequiresPreInvoice(bool enabled) => enabled || Kind == ProjectChargeKind.OutOfScope;
+
     /// <summary>Un borrador abierto: a lo sumo uno por proyecto (<c>IX_project_charges_open_draft</c>).</summary>
     public bool IsOpenDraft => Status == ProjectChargeStatus.Draft;
 
@@ -202,7 +220,7 @@ public sealed class ProjectCharge
     }
 
     private bool HasAcceptedPreInvoiceIfRequired(ProjectInvoiceGate gate) =>
-        !gate.PreInvoiceRequired || LivePreInvoice is { Status: ProjectPreInvoiceStatus.Accepted };
+        !RequiresPreInvoice(gate.PreInvoiceRequired) || LivePreInvoice is { Status: ProjectPreInvoiceStatus.Accepted };
 
     private bool HasPurchaseOrderIfRequired(ProjectInvoiceGate gate) =>
         !gate.PurchaseOrderRequired || (PurchaseOrderId is { } order && gate.PurchaseOrdersInForce.Contains(order));
@@ -257,10 +275,10 @@ public sealed class ProjectCharge
     /// <summary>Quitar el pago: hay un pago que quitar. Uno facturado y sin pago también se acepta, sin cambios, pero la acción no se ofrece.</summary>
     public bool CanRemovePayment => CanEditPayment;
 
-    /// <summary>Generar una prefactura: un cobro confirmado, con la opción activa y sin una vigente. <paramref name="preInvoiceRequired"/> es la
+    /// <summary>Generar una prefactura: un cobro confirmado que la pide (<see cref="RequiresPreInvoice"/>) y sin una vigente. <paramref name="preInvoiceRequired"/> es la
     /// opción de los ajustes, que el agregado no conoce.</summary>
     public bool CanGeneratePreInvoice(bool preInvoiceRequired) =>
-        Status == ProjectChargeStatus.Confirmed && preInvoiceRequired && LivePreInvoice is null;
+        Status == ProjectChargeStatus.Confirmed && RequiresPreInvoice(preInvoiceRequired) && LivePreInvoice is null;
 
     /// <summary>Responder: un cobro confirmado con una prefactura abierta.</summary>
     public bool CanRespondPreInvoice => Status == ProjectChargeStatus.Confirmed && LivePreInvoice is { IsOpen: true };
@@ -331,13 +349,66 @@ public sealed class ProjectCharge
         Guid? createdByMemberId,
         DateTimeOffset now)
     {
-        var charge = Create(
-            tenantId, projectId, number, ProjectChargeKind.Executed, concept, currency, new ProjectChargeAmounts(0m, 0m, 0m, 0m),
-            null, createdByMemberId, now);
-        charge.Status = ProjectChargeStatus.Draft;
+        var charge = NewDraft(tenantId, projectId, number, ProjectChargeKind.Executed, concept, currency, createdByMemberId, now);
         charge.PeriodFrom = periodFrom;
         charge.PeriodTo = periodTo;
         return charge;
+    }
+
+    private static ProjectCharge NewDraft(
+        Guid tenantId,
+        Guid projectId,
+        long number,
+        ProjectChargeKind kind,
+        string concept,
+        string currency,
+        Guid? createdByMemberId,
+        DateTimeOffset now)
+    {
+        var charge = Create(
+            tenantId, projectId, number, kind, concept, currency, new ProjectChargeAmounts(0m, 0m, 0m, 0m), null, createdByMemberId, now);
+        charge.Status = ProjectChargeStatus.Draft;
+        return charge;
+    }
+
+    /// <summary>El borrador de lo hecho fuera del alcance (tarjeta 668): sin período, porque trae todas las horas pendientes, y sin montos.</summary>
+    public static ProjectCharge StartOutOfScopeDraft(
+        Guid tenantId,
+        Guid projectId,
+        long number,
+        string concept,
+        string currency,
+        Guid? createdByMemberId,
+        DateTimeOffset now) =>
+        NewDraft(tenantId, projectId, number, ProjectChargeKind.OutOfScope, concept, currency, createdByMemberId, now);
+
+    /// <summary>La nota para el cliente, recortada; vacía o en blanco la borra. Sólo un borrador (422 <c>not_draft</c>). La misma nota devuelve
+    /// <c>false</c> sin tocar nada.</summary>
+    public bool SetClientNote(string? note, DateTimeOffset now)
+    {
+        if (!CanEditLines)
+        {
+            throw NotDraft();
+        }
+
+        var trimmed = note?.Trim();
+        if (string.IsNullOrEmpty(trimmed))
+        {
+            trimmed = null;
+        }
+        else
+        {
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(trimmed.Length, ClientNoteMaxLength, nameof(note));
+        }
+
+        if (ClientNote == trimmed)
+        {
+            return false;
+        }
+
+        ClientNote = trimmed;
+        Touch(now);
+        return true;
     }
 
     /// <summary>Un cobro que no es borrador es 422 <c>not_draft</c>.</summary>
@@ -730,7 +801,7 @@ public sealed class ProjectCharge
         ProjectChargeStatus.Invoiced =>
             new ProjectsDomainException(ProjectsErrorCodes.ChargeInvoiced, "An invoiced charge gets no pre-invoice."),
         ProjectChargeStatus.Paid => PaidError("A paid charge gets no pre-invoice."),
-        _ when !preInvoiceRequired =>
+        _ when !RequiresPreInvoice(preInvoiceRequired) =>
             new ProjectsDomainException(ProjectsErrorCodes.PreInvoiceNotEnabled, "This project does not use pre-invoices."),
         _ => new ProjectsDomainException(
             ProjectsErrorCodes.PreInvoiceAlreadyGenerated, "The charge already has a pre-invoice in force."),
