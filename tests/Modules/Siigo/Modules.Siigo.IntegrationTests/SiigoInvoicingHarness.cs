@@ -142,7 +142,7 @@ internal static class SiigoInvoicingHarness
         var siigo = new FakeSiigoApi();
         var factory = FactoryFor(connectionString, siigo);
         var tenant = await RegisterTenantAsync(factory);
-        await EnableSiigoAsync(connectionString, tenant.TenantId);
+        await EnableInvoicingAsync(connectionString, tenant.TenantId);
         var connectionId = await LinkSiigoConnectionAsync(factory, tenant.TenantId, "Siigo principal");
         var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, InvoicerPermissions);
         var ct = TestContext.Current.CancellationToken;
@@ -225,7 +225,7 @@ internal static class SiigoInvoicingHarness
             await scope.ServiceProvider.GetRequiredService<AssignmentWriter>().ApplyAsync(
                 tenant.TenantId,
                 tenant.OwnerUserId,
-                [new AssignmentStep(company.Id, current, IntegrationProviders.Siigo.Key, connectionId)],
+                new AssignmentStep(company.Id, current, IntegrationProviders.Siigo.Key, connectionId),
                 TestContext.Current.CancellationToken);
         }
 

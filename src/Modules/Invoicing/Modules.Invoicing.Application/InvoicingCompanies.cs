@@ -237,8 +237,8 @@ public sealed class AssignInvoicingProviderHandler(
         }
 
         var step = new AssignmentStep(command.CompanyId, current, target?.Key, command.ConnectionId);
-        var rows = await writer.ApplyAsync(command.TenantId, executionContext.SubjectId, [step], cancellationToken);
-        return await ComposeAsync(command.TenantId, company, rows[0], cancellationToken);
+        var row = await writer.ApplyAsync(command.TenantId, executionContext.SubjectId, step, cancellationToken);
+        return await ComposeAsync(command.TenantId, company, row, cancellationToken);
     }
 
     // El proveedor dueño de una conexión es el que la lista; ninguno la lista, no es de nadie.

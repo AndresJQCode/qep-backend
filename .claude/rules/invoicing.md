@@ -42,7 +42,6 @@ proveedor concreto (cuerpo de la factura, retenciones, redondeo, cliente, ciudad
   Lo fija `AvailabilityPreviewAndIssueAnswerTheSameCodeForTheSameOrder`.
 - **`InvoicePreparationMode.Preview` es de la vista previa y no escribe en el Proveedor de facturación**
   (`APreviewPreparationThroughTheProviderPortNeverWritesInSiigo`). Puede dejar en QEP los avisos que el pedido necesita para quedar listo.
-  Lo usa la vista previa.
 - **La autorización es una sola y la hace el caso de uso** (`InvoicingAuthorization.EnsureAsync`: permiso de Facturación electrónica y
   módulo `invoicing`, sin alias). Las rutas viejas de Siigo, sus fachadas y los permisos y el módulo que valían lo mismo se retiraron con
   la tarjeta 511. **Una ruta nueva no pasa por una fachada que autorice antes que el caso de uso.**
@@ -114,8 +113,8 @@ proveedor concreto (cuerpo de la factura, retenciones, redondeo, cliente, ciudad
   `BuildingBlocks.Infrastructure.InvoicingAssignmentLock`, clave `invoicing.company-assignment:{tenant}:{company}`).
   `IssueInvoiceHandler.BuildNewAsync` toma el **compartido** (`IInvoicingUnitOfWork.HoldCompanyAssignmentAsync`) después del candado
   del pedido y **antes de leer con qué conexión factura la empresa**, y lo sostiene hasta el commit de sus filas `Pending`. El escritor
-  de la asignación (`AssignmentWriter`, `LockAssignmentsAsync`) toma el **exclusivo** de cada empresa del cambio, ordenadas por id,
-  antes del primer guardado, y **vuelve a comprobar las facturas abiertas** ya con el candado. Orden sin ciclo: pedido → asignación
+  de la asignación (`AssignmentWriter`, `LockAssignmentsAsync`) toma el **exclusivo** de la empresa del cambio
+  antes de guardar, y **vuelve a comprobar las facturas abiertas** ya con el candado. Orden sin ciclo: pedido → asignación
   compartida (emisión); asignación exclusiva → referencia de la empresa → filas de la configuración del proveedor (escritor). Un camino
   nuevo que cree facturas leyendo la asignación **tiene que tomar el compartido antes de leerla**; reanudar, la vista previa y la
   disponibilidad no lo toman. **Costo aceptado:** la emisión sostiene el compartido mientras el proveedor prepara, y una reasignación

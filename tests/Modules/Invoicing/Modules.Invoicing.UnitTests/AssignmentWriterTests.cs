@@ -3,8 +3,8 @@ using Modules.Invoicing.Domain;
 
 namespace Modules.Invoicing.UnitTests;
 
-// Spec 2026-12-15 §2: el único escritor de la asignación de una empresa. Aquí, lo que hace con varios pasos a la vez y con las facturas
-// abiertas de lo que se suelta; las reglas del PUT están en AssignInvoicingProviderHandlerTests.
+// Spec 2026-12-15 §2: el único escritor de la asignación de una empresa. Aquí, lo que hace con la conexión que se suelta y con sus
+// facturas abiertas; las reglas del PUT están en AssignInvoicingProviderHandlerTests.
 public sealed class AssignmentWriterTests
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 15, 10, 0, 0, TimeSpan.Zero);
@@ -44,44 +44,33 @@ public sealed class AssignmentWriterTests
         return row;
     }
 
-    // La conexión pasa a otra empresa: la anterior queda sin proveedor y la nueva la recibe.
-    private Task<IReadOnlyList<CompanyInvoicingProvider>> MoveAsync(CompanyInvoicingProvider previous, Guid companyId) =>
-        _writer.ApplyAsync(
-            _tenant,
-            _actor,
-            [
-                new AssignmentStep(previous.CompanyId, previous, null, null),
-                new AssignmentStep(companyId, null, "siigo", _connectionA),
-            ],
-            CancellationToken.None);
+    // La empresa queda «Sin proveedor»: suelta la conexión que tenía.
+    private Task<CompanyInvoicingProvider> ReleaseAsync(CompanyInvoicingProvider previous) =>
+        _writer.ApplyAsync(_tenant, _actor, new AssignmentStep(previous.CompanyId, previous, null, null), CancellationToken.None);
 
     [Fact]
-    public async Task MovingAConnectionClearsItsPreviousCompany()
+    public async Task ChangingTheConnectionReleasesTheOldOneAndAssignsTheNewOne()
     {
         var previous = RowWith(_companyX, _connectionA);
 
-        await MoveAsync(previous, _companyY);
+        var row = await _writer.ApplyAsync(
+            _tenant, _actor, new AssignmentStep(_companyX, previous, "siigo", _connectionB), CancellationToken.None);
 
-        Assert.Null(previous.ConnectionId);
-        Assert.Null(previous.ProviderKey);
-        Assert.Equal(2L, previous.Version);
-        var target = Assert.Single(_repository.Added);
-        Assert.Equal(_companyY, target.CompanyId);
-        Assert.Equal("siigo", target.ProviderKey);
-        Assert.Equal(_connectionA, target.ConnectionId);
-        // Una sola transacción para las dos empresas, y el proveedor se entera de las dos escrituras antes de confirmar.
+        Assert.Equal(("siigo", (Guid?)_connectionB, 2L), (row.ProviderKey, row.ConnectionId, row.Version));
+        // Una transacción, y el proveedor se entera de las dos conexiones en una sola llamada antes de confirmar.
         Assert.Equal(1, _unitOfWork.Transactions);
         Assert.Equal(1, _log.Events.Count(entry => entry == "commit"));
-        Assert.Equal(2, _provider.Applied.Count);
-        Assert.All(_provider.Applied, change => Assert.True(_log.Events.IndexOf("commit") > _log.Events.LastIndexOf("apply")));
-        Assert.Equal(2, _audit.Published.Count);
+        var change = Assert.Single(_provider.Applied);
+        Assert.Equal(((Guid?)_connectionA, (Guid?)_connectionB), (change.ReleasedConnectionId, change.AssignedConnectionId));
+        Assert.True(_log.Events.IndexOf("commit") > _log.Events.LastIndexOf("apply"));
+        Assert.Single(_audit.Published);
     }
 
     [Fact]
     public async Task AConnectionWithoutCompanyIsJustAssigned()
     {
         await _writer.ApplyAsync(
-            _tenant, _actor, [new AssignmentStep(_companyY, null, "siigo", _connectionA)], CancellationToken.None);
+            _tenant, _actor, new AssignmentStep(_companyY, null, "siigo", _connectionA), CancellationToken.None);
 
         var target = Assert.Single(_repository.Added);
         Assert.Equal(_connectionA, target.ConnectionId);
@@ -93,36 +82,26 @@ public sealed class AssignmentWriterTests
     [Fact]
     public async Task ReleasingAConnectionOfAnUnregisteredProviderOnlyReachesTheRegisteredOne()
     {
-        var previous = RowWith(_companyX, _connectionA);
-        var target = RowWith(_companyY, Guid.CreateVersion7(), "retirado");
+        var previous = RowWith(_companyX, Guid.CreateVersion7(), "retirado");
 
         await _writer.ApplyAsync(
-            _tenant,
-            _actor,
-            [
-                new AssignmentStep(_companyX, previous, null, null),
-                new AssignmentStep(_companyY, target, "siigo", _connectionA),
-            ],
-            CancellationToken.None);
+            _tenant, _actor, new AssignmentStep(_companyX, previous, "siigo", _connectionA), CancellationToken.None);
 
-        Assert.Null(previous.ConnectionId);
-        Assert.Equal("siigo", target.ProviderKey);
-        Assert.Equal(_connectionA, target.ConnectionId);
+        Assert.Equal(("siigo", (Guid?)_connectionA), (previous.ProviderKey, previous.ConnectionId));
         Assert.Contains("commit", _log.Events);
-        Assert.Equal(
-            [(_companyX, (Guid?)_connectionA, (Guid?)null), (_companyY, null, _connectionA)],
-            _provider.Applied.Select(change => (change.CompanyId, change.ReleasedConnectionId, change.AssignedConnectionId)));
+        var change = Assert.Single(_provider.Applied);
+        Assert.Equal(((Guid?)null, (Guid?)_connectionA), (change.ReleasedConnectionId, change.AssignedConnectionId));
     }
 
     [Fact]
-    public async Task OpenInvoicesOnTheMovedConnectionAre409()
+    public async Task OpenInvoicesOnTheReleasedConnectionAre409()
     {
         var previous = RowWith(_companyX, _connectionA);
         _invoices.Add(Invoice.PendingFor(
             Guid.CreateVersion7(), _tenant, "siigo", _connectionA, Guid.CreateVersion7(), InvoiceKind.Order, "{}", 1, Guid.CreateVersion7(), Now,
             InvoiceFixtures.Timings));
 
-        var error = await Assert.ThrowsAsync<InvoicingOpenInvoicesException>(() => MoveAsync(previous, _companyY));
+        var error = await Assert.ThrowsAsync<InvoicingOpenInvoicesException>(() => ReleaseAsync(previous));
 
         Assert.Equal("invoicing.assignment.open_invoices", error.Code);
         Assert.Equal(_connectionA, previous.ConnectionId);
@@ -145,7 +124,7 @@ public sealed class AssignmentWriterTests
         _orders.Labels[sendingOrder] = new("PED-1001", "Café La Montaña");
         _orders.Labels[unknownOrder] = new("PED-1002", null);
 
-        var error = await Assert.ThrowsAsync<InvoicingOpenInvoicesException>(() => MoveAsync(previous, _companyY));
+        var error = await Assert.ThrowsAsync<InvoicingOpenInvoicesException>(() => ReleaseAsync(previous));
 
         Assert.Equal(
             [
@@ -163,13 +142,13 @@ public sealed class AssignmentWriterTests
             InvoiceFixtures.Timings);
 
     [Fact]
-    public async Task AnOpenProjectChargeInvoiceStopsTheMoveWithoutAnOrder()
+    public async Task AnOpenProjectChargeInvoiceStopsTheChangeWithoutAnOrder()
     {
         var previous = RowWith(_companyX, _connectionA);
         var charge = Guid.CreateVersion7();
         _invoices.Add(OpenOfAProjectCharge(charge, Now));
 
-        var error = await Assert.ThrowsAsync<InvoicingOpenInvoicesException>(() => MoveAsync(previous, _companyY));
+        var error = await Assert.ThrowsAsync<InvoicingOpenInvoicesException>(() => ReleaseAsync(previous));
 
         // Un cobro que no se encuentra conserva su id y no revela proyecto.
         Assert.Equal(
@@ -196,7 +175,7 @@ public sealed class AssignmentWriterTests
         _projectCharges.Labels[sendingId] = new(sendingProject, "Portal de clientes");
         _projectCharges.Labels[unknownId] = new(unknownProject, "Tienda en línea");
 
-        var error = await Assert.ThrowsAsync<InvoicingOpenInvoicesException>(() => MoveAsync(previous, _companyY));
+        var error = await Assert.ThrowsAsync<InvoicingOpenInvoicesException>(() => ReleaseAsync(previous));
 
         Assert.Equal(
             [
@@ -231,7 +210,7 @@ public sealed class AssignmentWriterTests
             Guid.CreateVersion7(), _tenant, "siigo", _connectionA, Guid.CreateVersion7(), InvoiceKind.Order, "{}", 1, Guid.CreateVersion7(), Now,
             InvoiceFixtures.Timings));
 
-        var error = await Assert.ThrowsAsync<InvoicingOpenInvoicesException>(() => MoveAsync(previous, _companyY));
+        var error = await Assert.ThrowsAsync<InvoicingOpenInvoicesException>(() => ReleaseAsync(previous));
 
         Assert.Equal("invoicing.assignment.open_invoices", error.Code);
         Assert.Equal(_connectionA, previous.ConnectionId);
