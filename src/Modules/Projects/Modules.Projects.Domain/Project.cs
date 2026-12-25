@@ -12,6 +12,9 @@ public enum ProjectStatus
 /// <summary>La cotización de la que nace un proyecto, con la foto del cliente al momento de crearlo.</summary>
 public sealed record ProjectQuotationOrigin(Guid QuotationId, string QuotationNumber, Guid CustomerId, string CustomerName);
 
+/// <summary>Una historia a la que un guardado del cronograma le cambió fechas, y cuáles (<see cref="Project.RescheduleStories"/>).</summary>
+public sealed record StoryScheduleEdit(Guid StoryId, IReadOnlyList<StoryEditField> Fields);
+
 /// <summary>
 /// Proyecto (<c>Project</c>): trabajo que ejecuta el alcance cotizado de una cotización de proyecto aprobada, o uno en blanco (sin cotización detrás, con el cliente
 /// obligatorio). Guarda una foto inmutable del alcance (<see cref="QuotedScope"/>), una épica por fase incluida y una historia por ítem; una fase opcional
@@ -287,6 +290,62 @@ public sealed class Project
         // El orden es el del enum, que es el del contrato.
         changed.Sort();
         return changed;
+    }
+
+    /// <summary>Guarda las fechas de varias historias del cronograma, todo o nada (tarjeta 784): revisa todas las filas antes de tocar alguna y junta los
+    /// errores (<c>Changes</c> si una historia se repite, <c>Changes[i].StoryId</c> si no es de este proyecto, <c>Changes[i].StartDate</c> si el inicio es
+    /// posterior al fin). Cada historia que cambió deja una fila <c>Edited</c>; la versión sube una sola vez, y ninguna si no cambió nada. Devuelve sólo las
+    /// que cambiaron, en el orden recibido.</summary>
+    public IReadOnlyList<StoryScheduleEdit> RescheduleStories(
+        IReadOnlyList<StoryScheduleChange> changes, Guid actorMemberId, DateTimeOffset now)
+    {
+        EnsureNotPaused();
+        ArgumentNullException.ThrowIfNull(changes);
+        var stories = _stories.ToDictionary(story => story.Id);
+        var errors = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        var seen = new HashSet<Guid>();
+        for (var index = 0; index < changes.Count; index++)
+        {
+            var change = changes[index];
+            if (!seen.Add(change.StoryId))
+            {
+                errors["Changes"] = ["Hay historias repetidas en la lista."];
+            }
+
+            if (!stories.ContainsKey(change.StoryId))
+            {
+                errors[$"Changes[{index}].StoryId"] = ["Esa historia no está en el proyecto."];
+            }
+
+            if (ProjectStory.StartsAfterDue(change.StartDate, change.DueDate))
+            {
+                errors[$"Changes[{index}].StartDate"] = [ProjectStory.StartAfterDueMessage];
+            }
+        }
+
+        if (errors.Count > 0)
+        {
+            throw new ProjectsDomainException(ProjectsErrorCodes.ValidationFailed, "The schedule changes are not valid.", errors);
+        }
+
+        var edits = new List<StoryScheduleEdit>();
+        foreach (var change in changes)
+        {
+            var story = stories[change.StoryId];
+            var fields = story.Reschedule(change.StartDate, change.DueDate, now);
+            if (fields.Count > 0)
+            {
+                _pendingActivity.Add(ProjectStoryActivity.Edited(story, actorMemberId, now));
+                edits.Add(new StoryScheduleEdit(story.Id, fields));
+            }
+        }
+
+        if (edits.Count > 0)
+        {
+            Touch(now);
+        }
+
+        return edits;
     }
 
     /// <summary>Una historia del alcance cotizado (con ítem de origen) que ya tiene tipo de servicio no lo cambia: otro distinto es 422

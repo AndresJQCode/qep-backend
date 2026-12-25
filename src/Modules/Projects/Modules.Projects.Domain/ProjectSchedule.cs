@@ -3,12 +3,18 @@ namespace Modules.Projects.Domain;
 /// <summary>Un tramo de fechas del cronograma, con los dos extremos incluidos.</summary>
 public sealed record ProjectScheduleRange(DateOnly StartsOn, DateOnly EndsOn);
 
+/// <summary>Las fechas que una historia debe quedar teniendo en el cronograma. Es el par completo: la que falta se borra.</summary>
+public sealed record StoryScheduleChange(Guid StoryId, DateOnly? StartDate, DateOnly? DueDate);
+
 /// <summary>
 /// Cronograma (<c>ProjectSchedule</c>): las fechas de las historias de un proyecto en el tiempo (spec 2026-12-25, tarjeta 782). No guarda nada ni lee
 /// relojes: quien llama le entrega las fechas y el día de hoy.
 /// </summary>
 public static class ProjectSchedule
 {
+    /// <summary>Cuántas historias admite un guardado en lote.</summary>
+    public const int MaxChanges = 500;
+
     /// <summary>Los días que la pantalla dibuja antes y después del rango.</summary>
     public const int MarginDays = 60;
 
