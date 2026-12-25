@@ -6,6 +6,7 @@ paths:
   - "src/Bootstrapper/ProjectBillingNoticeRecipients.cs"
   - "src/Bootstrapper/ProjectsPdfGateway.cs"
   - "src/Bootstrapper/ProjectsTenantLogo.cs"
+  - "src/Bootstrapper/ProjectsWorkCalendar.cs"
 ---
 
 # Proyectos
@@ -248,3 +249,7 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   cotización. Las horas se vuelven minutos sólo en `QuotedEstimate.MinutesOf` (la comparten el tablero y la rentabilidad): suma, por 60, un solo
   redondeo. Un ítem da una sola historia (`EachQuotedItemGivesItsEstimateToASingleStory`), así que el estimado no se reparte; partir una historia
   obliga a decidir el reparto. **El total del proyecto no se obtiene sumando historias**: se suman las horas del alcance y se redondea una vez.
+- **Las fechas de una historia y el cronograma** (tarjeta 782): en el `PUT`, `startDate` ausente conserva y `null` borra, a diferencia de `dueDate`;
+  la regla «el inicio no puede ser posterior al fin» vive en `ProjectStory.StartsAfterDue`. `GET …/schedule` muestra a `projects.read` el nombre y la
+  fecha de los hitos por fecha y nunca un monto. Los días no laborables salen de `IProjectsWorkCalendar` (`ProjectsWorkCalendar`, sobre el calendario de
+  Soporte) y la ventana se recorta en `ProjectSchedule.NonWorkingWindow`.

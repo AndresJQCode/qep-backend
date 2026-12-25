@@ -7579,8 +7579,8 @@ del tablero). El equipo lee el detalle de una historia, la edita y la mueve entr
 
 | Método y ruta | Política | Qué hace |
 | --- | --- | --- |
-| `GET /{id}/stories/{storyId}` | `projects.read` | `ProjectStoryDetailDto`: `{ id, key, title, description?, column, epicId?, assigneeMemberId?, assigneeName?, dueDate?, outOfScope, serviceTypeId?, serviceTypeName?, quotedItem? { text, detail?, phaseName?, serviceTypeName? }, criteria[{ id, text, done }], activity[{ at, actorName, kind, from?, to? }], allowedActions[], pausedActions: string[] }`, con `ETag` (la versión del proyecto). `pausedActions` viaja siempre: `[]` con el proyecto activo y, pausado, lo que la persona podría hacer al reanudar. `quotedItem` es `null` en una historia sin ítem cotizado y sale de la foto `QuotedScope`; `phaseName` es `null` en un ítem suelto. `serviceTypeId` y `serviceTypeName` llevan el tipo de la historia salvo que ya venga en `quotedItem.serviceTypeName`; son `null` en una historia vieja sin tipo. La actividad llega de la más nueva a la más vieja |
-| `PUT /{id}/stories/{storyId}` `{ title, description?, assigneeMemberId?, epicId?, dueDate?, criteria[{ id?, text, done }], serviceTypeId? }` | `projects.work` | Reemplaza los criterios (id ausente = nuevo, omitido = se quita). `serviceTypeId` completa o cambia el tipo de servicio de la historia; ausente o `null` es «no cambia» (nunca lo quita). Responde el detalle con `ETag`. Sin cambios no deja actividad, no sube la versión ni audita |
+| `GET /{id}/stories/{storyId}` | `projects.read` | `ProjectStoryDetailDto`: `{ id, key, title, description?, column, epicId?, assigneeMemberId?, assigneeName?, startDate?, dueDate?, outOfScope, serviceTypeId?, serviceTypeName?, quotedItem? { text, detail?, phaseName?, serviceTypeName? }, criteria[{ id, text, done }], activity[{ at, actorName, kind, from?, to? }], allowedActions[], pausedActions: string[] }`, con `ETag` (la versión del proyecto). `pausedActions` viaja siempre: `[]` con el proyecto activo y, pausado, lo que la persona podría hacer al reanudar. `quotedItem` es `null` en una historia sin ítem cotizado y sale de la foto `QuotedScope`; `phaseName` es `null` en un ítem suelto. `serviceTypeId` y `serviceTypeName` llevan el tipo de la historia salvo que ya venga en `quotedItem.serviceTypeName`; son `null` en una historia vieja sin tipo. La actividad llega de la más nueva a la más vieja |
+| `PUT /{id}/stories/{storyId}` `{ title, description?, assigneeMemberId?, epicId?, startDate?, dueDate?, criteria[{ id?, text, done }], serviceTypeId? }` | `projects.work` | Reemplaza los criterios (id ausente = nuevo, omitido = se quita). `startDate` (tarjeta 782, `AAAA-MM-DD`): ausente conserva la guardada y `null` la borra; `dueDate` ausente o `null` sigue borrando el fin. `serviceTypeId` completa o cambia el tipo de servicio de la historia; ausente o `null` es «no cambia» (nunca lo quita). Responde el detalle con `ETag`. Sin cambios no deja actividad, no sube la versión ni audita |
 | `POST /{id}/stories/{storyId}/move` `{ column }` | `projects.work` | `column` por nombre (`ToDo`, `InProgress`, `InReview`, `Done`, sin distinguir mayúsculas); cualquier columna, también hacia atrás. Responde el detalle con `ETag` |
 
 **Concurrencia:** `PUT` y `move` exigen `If-Match` con la versión del proyecto (`Project.Version`, la que trae el tablero y el `ETag`): sin él,
@@ -7590,7 +7590,8 @@ del tablero). El equipo lee el detalle de una historia, la edita y la mueve entr
 permite), `422 projects.story.epic_not_found` (`errors.epicId`), `422 projects.story.from_quoted_scope` (`errors.serviceTypeId`: una historia del
 alcance cotizado que ya tiene tipo no lo cambia; reenviar el mismo no es un cambio), `422 projects.story.service_type_not_found` (`errors.serviceTypeId`;
 sólo si el tipo cambia: uno ya guardado y archivado no impide guardar el resto; de otra empresa o inexistente es igual), `422 validation.failed` (`title` obligatorio y hasta 2000, `description` hasta
-4000, `serviceTypeId` sin `Guid.Empty`, `criteria` hasta 50, `criteria[n].text` obligatorio y hasta 500, `criteria[n].id` repetido o ajeno a la historia, `column` desconocida) y
+4000, `serviceTypeId` sin `Guid.Empty`, `criteria` hasta 50, `criteria[n].text` obligatorio y hasta 500, `criteria[n].id` repetido o ajeno a la historia, `column` desconocida;
+`errors.startDate` si no es una fecha `AAAA-MM-DD` o si el inicio queda posterior al fin, también cuando lo único que cambió fue `dueDate`) y
 `403` sin `projects.work` (también sin membresía activa de quien llama).
 
 **`allowedActions`:** `MoveStory` y `EditStory` con `projects.work`, vacía sin él; el tablero (`GET /{id}`) y el detalle usan el mismo cálculo
@@ -7603,6 +7604,14 @@ guarda `ProjectsUnitOfWork` en el mismo `SaveChanges` que el cambio. La auditor�
 
 **Migración:** `Projects` `AddStoryDetail`, aditiva: el `Up` sólo agrega `description`, `due_date` y `activity_count` a `project_stories` y crea
 `project_story_criteria` y `project_story_activities`. **Eliminar una empresa:** las dos tablas nuevas van en `ProjectsTenantDataPurger`.
+
+**Cronograma** (tarjeta 782, spec `docs/superpowers/specs/2026-12-25-project-schedule-782-design.md`):
+
+| Método y ruta | Política | Qué hace |
+| --- | --- | --- |
+| `GET /{id}/schedule` | `projects.read` | `{ version, today, startsOn?, endsOn?, nonWorkingDays[], epics[{ id, name, startsOn?, endsOn?, storiesDone, storiesTotal }], stories[{ id, key, title, epicId?, column, assigneeName?, startDate?, dueDate?, estimatedMinutes?, overdue }], milestones[{ id, name, date }], allowedActions[] }`, sin `ETag` y sin dinero. `startsOn` y `endsOn` salen de las fechas de las historias y de los hitos por fecha; las de cada épica, de sus historias. `nonWorkingDays` (fines de semana y, con país `CO`, festivos) cubre ese rango con 60 días a cada lado, recortado a cinco años antes y después de hoy. `milestones` son sólo los de pago por fecha, sin montos. `allowedActions`: `EditSchedule` con `projects.manage` y el proyecto activo (el `PUT` de una historia sigue pidiendo `projects.work`). `404 projects.project.not_found`; otra empresa, `403 authorization.denied` |
+
+**Migración:** `Projects` `AddStoryStartDate`, aditiva: el `Up` sólo agrega la columna nula `start_date` a `project_stories`.
 
 **Cotización de proyecto:** el líder y el estimador de una cotización de proyecto tienen que ser miembros elegibles de Proyectos (`Active` con
 `projects.work` o `projects.manage`, la misma regla de `GET /projects/members`); si no, `422 quotation.project.member_invalid` con el campo
