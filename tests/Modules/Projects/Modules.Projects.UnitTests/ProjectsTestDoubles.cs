@@ -815,15 +815,18 @@ internal static class TestBoardComposer
         ITimeEntryRepository? entries = null,
         IStoryTimerRepository? timers = null,
         Guid? memberId = null,
-        ITenantClock? clock = null) =>
+        ITenantClock? clock = null,
+        IProjectChargeRepository? charges = null,
+        IProjectsBillingPlanSource? plans = null) =>
         new(
             context,
             members,
             entries ?? new FakeTimeEntryRepository(),
             timers ?? new FakeStoryTimerRepository(),
             new ProjectsCaller(new FakeMembershipDirectory(memberId), context),
-            new ProjectBillingPlanReader(NoAdvancePlans, new FakeTenantDefaultCurrency(), new FakeProjectAddedMilestoneRepository()),
-            TestAdvanceReader.Create(NoAdvancePlans),
+            new ProjectBillingPlanReader(plans ?? NoAdvancePlans, new FakeTenantDefaultCurrency(), new FakeProjectAddedMilestoneRepository()),
+            TestAdvanceReader.Create(plans ?? NoAdvancePlans),
+            charges ?? new FakeProjectChargeRepository(),
             clock ?? new FakeTenantClock(new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero)));
 
     // Una cotización aprobada siempre tiene su plan: el tablero lo lee. Por defecto, uno Fixed sin hitos ni exigencia, que no bloquea nada.
@@ -1050,6 +1053,22 @@ internal sealed class FakeProjectChargeRepository : IProjectChargeRepository
             .Distinct()
             .ToList();
         return Task.FromResult(rows);
+    }
+
+    /// <summary>Cuántas veces se preguntó por los hitos con un cobro vivo (tarjeta 802).</summary>
+    public int LiveMilestoneCalls { get; private set; }
+
+    public Task<IReadOnlySet<Guid>> ListLiveMilestonesAsync(
+        Guid tenantId, Guid projectId, IReadOnlyCollection<Guid> milestoneIds, CancellationToken cancellationToken)
+    {
+        LiveMilestoneCalls++;
+        IReadOnlySet<Guid> found = Stored
+            .Where(charge => charge.TenantId == tenantId && charge.ProjectId == projectId
+                && charge.Status != ProjectChargeStatus.Voided
+                && charge.MilestoneId is { } milestone && milestoneIds.Contains(milestone))
+            .Select(charge => charge.MilestoneId!.Value)
+            .ToHashSet();
+        return Task.FromResult(found);
     }
 
     public List<ProjectChargeLine> Lines { get; } = [];

@@ -101,6 +101,18 @@ internal sealed class ProjectChargeRepository(ProjectsDbContext dbContext) : IPr
             .Distinct()
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlySet<Guid>> ListLiveMilestonesAsync(
+        Guid tenantId, Guid projectId, IReadOnlyCollection<Guid> milestoneIds, CancellationToken cancellationToken) =>
+        await dbContext.Charges
+            .AsNoTracking()
+            .Where(charge => charge.TenantId == tenantId
+                && charge.ProjectId == projectId
+                && charge.Status != ProjectChargeStatus.Voided
+                && charge.MilestoneId != null
+                && milestoneIds.Contains(charge.MilestoneId.Value))
+            .Select(charge => charge.MilestoneId!.Value)
+            .ToHashSetAsync(cancellationToken);
+
     public async Task<IReadOnlyList<ProjectChargeLine>> ListLinesAsync(Guid tenantId, Guid chargeId, CancellationToken cancellationToken) =>
         await dbContext.ChargeLines
             .AsNoTracking()
