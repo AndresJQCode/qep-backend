@@ -494,13 +494,20 @@ internal sealed class StubQuotationRepository(Quotation quotation) : IQuotationR
     /// <summary>Las cotizaciones que el handler dio de alta.</summary>
     public List<Quotation> Added { get; } = [];
 
+    /// <summary>Lo ya confirmado, además de la cotización base: cada prueba lo llena para que se encuentre por clave y
+    /// por id. Vacío, el doble responde como siempre.</summary>
+    public List<Quotation> Stored { get; } = [];
+
     public Task<Quotation?> FindAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
-        Task.FromResult<Quotation?>(quotation);
+        Task.FromResult<Quotation?>(ById(tenantId, quotationId));
 
     public Task<Quotation?> FindUntrackedAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
-        Task.FromResult<Quotation?>(quotation);
+        Task.FromResult<Quotation?>(ById(tenantId, quotationId));
+
+    private Quotation ById(Guid tenantId, QuotationId quotationId) =>
+        Stored.FirstOrDefault(stored => stored.TenantId == tenantId && stored.Id == quotationId) ?? quotation;
 
     public Task<Quotation?> FindByEstimationTaskAsync(
         Guid tenantId, Guid taskId, CancellationToken cancellationToken) =>
@@ -530,7 +537,8 @@ internal sealed class StubQuotationRepository(Quotation quotation) : IQuotationR
 
     public Task<Quotation?> FindByExternalKeyAsync(
         Guid tenantId, string externalKey, CancellationToken cancellationToken) =>
-        Task.FromResult<Quotation?>(null);
+        Task.FromResult(Stored.FirstOrDefault(
+            stored => stored.TenantId == tenantId && stored.ExternalKey == externalKey));
 
     public Task<IReadOnlyDictionary<QuotationId, string>> FindNumbersAsync(
         Guid tenantId,
