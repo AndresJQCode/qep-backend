@@ -752,8 +752,7 @@ public sealed class Project
     public bool RenameEpic(Guid epicId, string name, DateTimeOffset now)
     {
         EnsureNotPaused();
-        var epic = _epics.FirstOrDefault(candidate => candidate.Id == epicId)
-            ?? throw new InvalidOperationException($"Epic {epicId} does not belong to project {Id}.");
+        var epic = RequireEpic(epicId);
         if (!epic.Rename(name))
         {
             return false;
@@ -762,6 +761,82 @@ public sealed class Project
         Touch(now);
         return true;
     }
+
+    /// <summary>Una épica se puede entregar si no está entregada ya y todas las historias que cuentan están hechas. Cuentan las que tiene dentro
+    /// del alcance; si no tiene ninguna dentro, todas las suyas. Sin historias no se entrega.</summary>
+    public bool CanDeliverEpic(ProjectEpic epic)
+    {
+        ArgumentNullException.ThrowIfNull(epic);
+        return !epic.IsDelivered && HasOnlyDoneStories(epic.Id);
+    }
+
+    /// <summary>Registra la entrega de la fase. Falla antes de tocar nada, en este orden: pausado, ya entregada (la red del agregado, el 409 lo
+    /// da antes el handler), historias abiertas (422 <c>stories_open</c>) y fecha posterior a <paramref name="today"/>, la del tenant (422
+    /// <c>validation.failed</c> en <c>AcceptedOn</c>). No deja actividad, que es de las historias.</summary>
+    public void DeliverEpic(
+        Guid epicId, DateOnly acceptedOn, string acceptedByName, string? note, Guid? actorMemberId, DateOnly today, DateTimeOffset now)
+    {
+        EnsureNotPaused();
+        var epic = RequireEpic(epicId);
+        if (epic.IsDelivered)
+        {
+            throw new InvalidOperationException($"Epic {epicId} is already delivered.");
+        }
+
+        if (!CanDeliverEpic(epic))
+        {
+            throw new ProjectsDomainException(
+                ProjectsErrorCodes.EpicStoriesOpen,
+                _stories.Any(story => story.EpicId == epicId) ? "The epic has stories that are not done." : "The epic has no stories to deliver.");
+        }
+
+        if (acceptedOn > today)
+        {
+            throw new ProjectsDomainException(
+                ProjectsErrorCodes.ValidationFailed,
+                "The acceptance date is after today in the tenant time zone.",
+                new Dictionary<string, string[]>(StringComparer.Ordinal)
+                {
+                    ["AcceptedOn"] = ["La fecha de la entrega no puede ser posterior a hoy."],
+                });
+        }
+
+        var trimmedNote = note?.Trim();
+        epic.Deliver(new PhaseDelivery(
+            acceptedOn,
+            acceptedByName.Trim(),
+            string.IsNullOrEmpty(trimmedNote) ? null : trimmedNote,
+            actorMemberId,
+            now));
+        Touch(now);
+    }
+
+    /// <summary>Borra la entrega de la fase y devuelve si había una: sin entrega no toca nada. Los cobros no son del agregado.</summary>
+    public bool RevertEpicDelivery(Guid epicId, DateTimeOffset now)
+    {
+        EnsureNotPaused();
+        var epic = RequireEpic(epicId);
+        if (!epic.IsDelivered)
+        {
+            return false;
+        }
+
+        epic.RevertDelivery();
+        Touch(now);
+        return true;
+    }
+
+    private bool HasOnlyDoneStories(Guid epicId)
+    {
+        var own = _stories.Where(story => story.EpicId == epicId).ToList();
+        var inScope = own.Where(story => !story.OutOfScope).ToList();
+        var counted = inScope.Count > 0 ? inScope : own;
+        return counted.Count > 0 && counted.All(story => story.Column == StoryColumn.Done);
+    }
+
+    private ProjectEpic RequireEpic(Guid epicId) =>
+        _epics.FirstOrDefault(epic => epic.Id == epicId)
+        ?? throw new InvalidOperationException($"Epic {epicId} does not belong to project {Id}.");
 
     /// <summary>El siguiente número: nunca uno ya entregado ni uno en uso. El <c>Max</c> con las historias cubre al pod viejo que no escribe
     /// la columna durante el despliegue.</summary>

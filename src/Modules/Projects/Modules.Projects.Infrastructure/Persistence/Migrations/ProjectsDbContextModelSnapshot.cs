@@ -781,6 +781,28 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("DeliveryAcceptedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("delivery_accepted_by_name");
+
+                    b.Property<DateOnly?>("DeliveryAcceptedOn")
+                        .HasColumnType("date")
+                        .HasColumnName("delivery_accepted_on");
+
+                    b.Property<string>("DeliveryNote")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("delivery_note");
+
+                    b.Property<DateTimeOffset?>("DeliveryRecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("delivery_recorded_at");
+
+                    b.Property<Guid?>("DeliveryRecordedByMemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("delivery_recorded_by_member_id");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(200)

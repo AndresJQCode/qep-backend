@@ -374,6 +374,15 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         epic.Property(value => value.Name).HasColumnName("name").HasMaxLength(ProjectEpic.NameMaxLength);
         epic.Property(value => value.Position).HasColumnName("position");
         epic.Property(value => value.SourcePhaseId).HasColumnName("source_phase_id");
+        epic.Property(value => value.DeliveryAcceptedOn).HasColumnName("delivery_accepted_on").HasColumnType("date");
+        epic.Property(value => value.DeliveryAcceptedByName)
+            .HasColumnName("delivery_accepted_by_name")
+            .HasMaxLength(PhaseDelivery.AcceptedByNameMaxLength);
+        epic.Property(value => value.DeliveryNote).HasColumnName("delivery_note").HasMaxLength(PhaseDelivery.NoteMaxLength);
+        epic.Property(value => value.DeliveryRecordedByMemberId).HasColumnName("delivery_recorded_by_member_id");
+        epic.Property(value => value.DeliveryRecordedAt).HasColumnName("delivery_recorded_at");
+        epic.Ignore(value => value.Delivery);
+        epic.Ignore(value => value.IsDelivered);
         epic.HasIndex(value => new { value.ProjectId, value.Position })
             .IsUnique()
             .HasDatabaseName(ProjectEpicPositionIndex);

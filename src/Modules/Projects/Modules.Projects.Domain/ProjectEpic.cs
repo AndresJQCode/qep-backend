@@ -28,6 +28,26 @@ public sealed class ProjectEpic
     /// <summary>La fase de la cotización de la que nació; <c>null</c> en una épica creada en el proyecto.</summary>
     public Guid? SourcePhaseId { get; private set; }
 
+    // Las cinco columnas de la entrega: todas nulas mientras la fase no esté entregada. Se leen juntas por Delivery.
+    public DateOnly? DeliveryAcceptedOn { get; private set; }
+
+    public string? DeliveryAcceptedByName { get; private set; }
+
+    public string? DeliveryNote { get; private set; }
+
+    /// <summary>La membresía que registró la entrega; <c>null</c> si no hay entrega o quien registró no tiene una activa.</summary>
+    public Guid? DeliveryRecordedByMemberId { get; private set; }
+
+    public DateTimeOffset? DeliveryRecordedAt { get; private set; }
+
+    /// <summary>La entrega vigente, o <c>null</c>.</summary>
+    public PhaseDelivery? Delivery =>
+        DeliveryAcceptedOn is { } acceptedOn && DeliveryAcceptedByName is { } acceptedByName && DeliveryRecordedAt is { } recordedAt
+            ? new PhaseDelivery(acceptedOn, acceptedByName, DeliveryNote, DeliveryRecordedByMemberId, recordedAt)
+            : null;
+
+    public bool IsDelivered => Delivery is not null;
+
     /// <summary>Una épica creada en el proyecto: sin fase de origen. El 422 con campo lo da antes el validador de Application.</summary>
     internal static ProjectEpic Create(Guid tenantId, Guid projectId, int position, string name) =>
         new()
@@ -51,6 +71,24 @@ public sealed class ProjectEpic
 
         Name = normalized;
         return true;
+    }
+
+    internal void Deliver(PhaseDelivery delivery)
+    {
+        DeliveryAcceptedOn = delivery.AcceptedOn;
+        DeliveryAcceptedByName = delivery.AcceptedByName;
+        DeliveryNote = delivery.Note;
+        DeliveryRecordedByMemberId = delivery.RecordedByMemberId;
+        DeliveryRecordedAt = delivery.RecordedAt;
+    }
+
+    internal void RevertDelivery()
+    {
+        DeliveryAcceptedOn = null;
+        DeliveryAcceptedByName = null;
+        DeliveryNote = null;
+        DeliveryRecordedByMemberId = null;
+        DeliveryRecordedAt = null;
     }
 
     /// <summary>La red del dominio: el 422 con campo lo da antes el validador de Application.</summary>
