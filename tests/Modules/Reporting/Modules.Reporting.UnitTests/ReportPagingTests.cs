@@ -14,7 +14,11 @@ public sealed class ReportPagingTests
     [InlineData(-5, 1)]
     [InlineData(1, 1)]
     [InlineData(7, 7)]
-    public void NormalizePageFloorsAtOne(int requested, int expected) =>
+    [InlineData(10737418, 10737418)]
+    [InlineData(10737419, 10737418)]
+    [InlineData(21474837, 10737418)]
+    [InlineData(2147483647, 10737418)]
+    public void ThePageStaysInRange(int requested, int expected) =>
         Assert.Equal(expected, ReportPaging.NormalizePage(requested));
 
     [Theory]

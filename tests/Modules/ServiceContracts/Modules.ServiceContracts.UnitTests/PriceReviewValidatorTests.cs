@@ -39,6 +39,8 @@ public sealed class PriceReviewValidatorTests
     [InlineData("all", 101, 1, "PageSize")]
     [InlineData("all", 0, 1, "PageSize")]
     [InlineData("all", 25, 0, "Page")]
+    [InlineData("all", 25, 21474836, "")]
+    [InlineData("all", 25, 21474837, "Page")]
     public async Task TheReviewListRejectsAnUnknownStateAndAPageOutOfRange(string state, int pageSize, int page, string field)
     {
         var result = await new ListPriceReviewsValidator().ValidateAsync(

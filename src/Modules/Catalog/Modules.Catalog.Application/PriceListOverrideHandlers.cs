@@ -16,9 +16,13 @@ public sealed class ListPriceListOverridesValidator : AbstractValidator<ListPric
 {
     public const int MaxPageSize = 100;
 
+    /// <summary>La última página cuyo desplazamiento (<c>(page - 1) * pageSize</c>) cabe en un <c>int</c> con el tamaño máximo. Una mayor
+    /// se rechaza: sin el tope el producto se desborda.</summary>
+    public const int MaxPage = int.MaxValue / MaxPageSize;
+
     public ListPriceListOverridesValidator()
     {
-        RuleFor(query => query.Page).GreaterThanOrEqualTo(1);
+        RuleFor(query => query.Page).InclusiveBetween(1, MaxPage);
         RuleFor(query => query.PageSize).InclusiveBetween(1, MaxPageSize);
         RuleFor(query => query.Search).MaximumLength(200);
     }
