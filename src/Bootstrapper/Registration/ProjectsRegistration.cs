@@ -244,7 +244,10 @@ internal static class ProjectsRegistration
             ICommandHandler<Modules.Projects.Application.AddProjectOptionalPhaseCommand, Modules.Projects.Application.ProjectBoardDto>,
             Modules.Projects.Application.AddProjectOptionalPhaseHandler>();
         services.AddScoped<
-            ICommandHandler<Modules.Projects.Application.PauseProjectCommand, Modules.Projects.Application.ProjectBoardDto>,
+            ICommandHandler<Modules.Projects.Application.UpdateProjectCommand, Modules.Projects.Application.ProjectBoardDto>,
+            Modules.Projects.Application.UpdateProjectHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.PauseProjectCommand,Modules.Projects.Application.ProjectBoardDto>,
             Modules.Projects.Application.PauseProjectHandler>();
         services.AddScoped<
             ICommandHandler<Modules.Projects.Application.ResumeProjectCommand, Modules.Projects.Application.ProjectBoardDto>,
