@@ -234,8 +234,8 @@ public sealed class ProjectHoursApiTests
         Assert.Equal(HttpStatusCode.InternalServerError, board.StatusCode);
     }
 
-    // Tarjeta 812: un alcance sin estimado calculable no rechaza el tiempo. Se guarda, sin aviso, por las tres vías que mueven minutos: a mano,
-    // arrancar (que detiene el anterior) y detener el cronómetro.
+    // Tarjeta 812: un alcance sin estimado calculable no rechaza el tiempo. Se guarda, sin aviso, por las vías que mueven minutos: registrar,
+    // editar y borrar a mano, arrancar (que detiene el anterior) y detener el cronómetro.
     [Theory]
     [InlineData("'{{}}'")]
     [InlineData("jsonb_set(quoted_scope, '{{items,0,estimates,0,hours}}', '40000000')")]
@@ -250,17 +250,28 @@ public sealed class ProjectHoursApiTests
         await BreakScopeAsync(factory, opened.ProjectId, brokenScope);
 
         using var logged = await LogTimeAsync(walter, opened, "HU-1", Body(1440));
+        var entriesUrl = $"{opened.StoryUrl("HU-1")}/time-entries";
+        var entry = Assert.Single((await JsonOfAsync(logged, HttpStatusCode.Created)).GetProperty("items").EnumerateArray())
+            .GetProperty("id").GetGuid();
+        using var edited = await SendAsync(walter, HttpMethod.Put, $"{entriesUrl}/{entry}", Body(600));
+        using var other = await LogTimeAsync(walter, opened, "HU-1", Body(30));
+        var extra = (await JsonOfAsync(other, HttpStatusCode.Created)).GetProperty("items").EnumerateArray()
+            .Select(item => item.GetProperty("id").GetGuid()).Single(id => id != entry);
+        using var deleted = await SendAsync(walter, HttpMethod.Delete, $"{entriesUrl}/{extra}");
         using var first = await SendAsync(walter, HttpMethod.Post, StartTimerUrl(opened, "HU-2"));
         using var second = await SendAsync(walter, HttpMethod.Post, StartTimerUrl(opened, "HU-3"));
         using var stopped = await SendAsync(walter, HttpMethod.Post, StopTimerUrl);
         using var board = await SendAsync(reader, HttpMethod.Get, opened.BoardUrl);
 
-        Assert.Equal(1440, (await JsonOfAsync(logged, HttpStatusCode.Created)).GetProperty("totalMinutes").GetInt32());
+        Assert.Equal(600, (await JsonOfAsync(edited)).GetProperty("totalMinutes").GetInt32());
+        Assert.Equal(600, (await JsonOfAsync(deleted)).GetProperty("totalMinutes").GetInt32());
+        var kept = Assert.Single((await GetAsync(reader, entriesUrl)).GetProperty("items").EnumerateArray());
+        Assert.Equal((entry, 600), (kept.GetProperty("id").GetGuid(), kept.GetProperty("minutes").GetInt32()));
         await JsonOfAsync(first);
         await JsonOfAsync(second);
         Assert.Equal(1, (await JsonOfAsync(stopped)).GetProperty("minutes").GetInt32());
         var listed = Assert.Single((await GetAsync(reader, ProjectsUrl())).GetProperty("items").EnumerateArray());
-        Assert.Equal((1442, null, null), HoursOf(listed));
+        Assert.Equal((602, null, null), HoursOf(listed));
         Assert.Empty(await NoticesAsync(factory));
         Assert.Equal(HttpStatusCode.InternalServerError, board.StatusCode);
     }
