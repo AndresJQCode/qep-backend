@@ -197,6 +197,30 @@ public sealed class QuotationListApiTests(SharedQuotationsHost sharedHost) : ICl
         Assert.Single(secondPage.Items);
     }
 
+    // Tarjeta 808: con un `page` enorme, el salto `(page - 1) * pageSize` se desbordaba a un negativo y
+    // la consulta salía con un 500. Se usa el tamaño por defecto (50), que es par, para que el desborde
+    // dé negativo.
+    [Fact]
+    public async Task AHugePageIsEmptyInsteadOfAnError()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        var clientId = await CreateActiveCustomerAsync(client, tenantId);
+        await CreateQuotationAsync(client, tenantId, clientId);
+
+        var response = await client.GetAsync(
+            $"{QuotationsUrl(tenantId)}?page=2147483647", TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var page = await response.Content.ReadFromJsonAsync<QuotationsPageResponse>(TestContext.Current.CancellationToken);
+        Assert.NotNull(page);
+        Assert.Empty(page.Items);
+        Assert.Equal(1, page.Total);
+        Assert.Equal(10737418, page.Page);
+        Assert.Equal(50, page.PageSize);
+    }
+
     // El handler revalida el tenant activo del llamador contra el tenant de la ruta, asi que
     // esto es 403 y no simplemente una lista vacia -- un tenant vacio no distinguiria "sin
     // permiso" de "sin cotizaciones todavia".
