@@ -40,7 +40,8 @@ public interface IProjectRoleQuotationCounts
 /// <summary>Lo mínimo de un proyecto para leer su plan de cobro: el id, el nombre y la cotización de la que nació (<c>null</c> en un proyecto en blanco).</summary>
 public sealed record ProjectBillingRef(Guid Id, string Name, Guid? QuotationId);
 
-/// <summary>Una fila de la lista de proyectos: los conteos los calcula la base, la lista no carga las historias.</summary>
+/// <summary>Una fila de la lista de proyectos: los conteos los calcula la base, la lista no carga las historias. <c>QuotedScope</c> viene en la
+/// misma consulta para calcular el estimado de horas sin una lectura por proyecto (tarjeta 790).</summary>
 public sealed record ProjectListRow(
     Guid Id,
     string Name,
@@ -51,7 +52,8 @@ public sealed record ProjectListRow(
     ProjectStatus Status,
     int StoriesDone,
     int StoriesTotal,
-    int EpicsTotal);
+    int EpicsTotal,
+    QuotedScope? QuotedScope);
 
 /// <summary>Todo método recibe <c>tenantId</c>: un proyecto de otro tenant no se alcanza ni por error.</summary>
 public interface IProjectRepository
@@ -228,6 +230,11 @@ public interface ITimeEntryRepository
     /// <summary>Una sola consulta agrupada (<c>GROUP BY story_id</c>): los minutos de cada historia del proyecto. Una historia sin registros no
     /// aparece.</summary>
     Task<IReadOnlyDictionary<Guid, int>> SumMinutesByStoryAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+
+    /// <summary>Una sola consulta agrupada para todos los proyectos pedidos (tarjeta 790): los minutos de las historias dentro del alcance de
+    /// cada uno. Un proyecto sin registros no aparece; sin ids no consulta.</summary>
+    Task<IReadOnlyDictionary<Guid, int>> SumInScopeMinutesByProjectAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken);
 
     /// <summary>Una sola consulta (tarjeta 645): quién registró tiempo en el proyecto, sin repetir a nadie. Un cronómetro corriendo todavía no es un
     /// registro y no cuenta. Es el «quién trabajó» del equipo, no la suma de nadie.</summary>

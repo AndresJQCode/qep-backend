@@ -335,7 +335,8 @@ internal sealed class FakeProjectRepository : IProjectRepository
                 project.Status,
                 project.Stories.Count(story => story.Column == StoryColumn.Done),
                 project.Stories.Count,
-                project.Epics.Count))
+                project.Epics.Count,
+                project.QuotedScope))
             .ToList();
         return Task.FromResult(rows);
     }
@@ -477,6 +478,20 @@ internal sealed class FakeTimeEntryRepository : ITimeEntryRepository
             .ThenBy(entry => entry.Id)
             .ToList();
         return Task.FromResult(rows);
+    }
+
+    /// <summary>Cuántas veces se pidió la suma por proyecto de la lista (tarjeta 790): una sola para cualquier tamaño.</summary>
+    public int InScopeSumCalls { get; private set; }
+
+    public Task<IReadOnlyDictionary<Guid, int>> SumInScopeMinutesByProjectAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> projectIds, CancellationToken cancellationToken)
+    {
+        InScopeSumCalls++;
+        IReadOnlyDictionary<Guid, int> sums = Stored
+            .Where(entry => entry.TenantId == tenantId && projectIds.Contains(entry.ProjectId) && !OutOfScopeStories.Contains(entry.StoryId))
+            .GroupBy(entry => entry.ProjectId)
+            .ToDictionary(group => group.Key, group => group.Sum(entry => entry.Minutes));
+        return Task.FromResult(sums);
     }
 
     /// <summary>Cuántas veces se pidió la suma por historia: el tablero la pide una sola vez.</summary>

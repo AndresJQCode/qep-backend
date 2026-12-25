@@ -28,6 +28,9 @@ public sealed record ProjectListDto(
 /// (tarjeta 638) es si el proyecto espera el anticipo (ninguna historia entra a «En progreso» hasta que se pague o se quite la exigencia): un sí
 /// o no, sin dinero, en cualquier estado del proyecto y para cualquiera con <c>projects.read</c>. Lo calcula el servidor para toda la lista en un
 /// solo lote, porque la pantalla no tiene los cobros ni el plan para decidirlo, y la lista lo filtra por <c>?waitingAdvance=true|false</c>.
+/// <c>LoggedMinutes</c>, <c>EstimatedMinutes</c> y <c>HoursStatus</c> (consumo de horas, tarjeta 790) son los del proyecto, como en el tablero:
+/// la pantalla no tiene la foto del alcance ni debe repetir los umbrales (BFF). Sin cotización, <c>EstimatedMinutes</c> y <c>HoursStatus</c> son
+/// <c>null</c>. La lista se filtra por <c>?hoursStatus=OnTrack|AtRisk|Over</c>. No es dinero.
 /// </summary>
 public sealed record ProjectListItemDto(
     Guid Id,
@@ -40,7 +43,10 @@ public sealed record ProjectListItemDto(
     int StoriesDone,
     int StoriesTotal,
     int EpicsTotal,
-    bool WaitingAdvance);
+    bool WaitingAdvance,
+    int LoggedMinutes,
+    int? EstimatedMinutes,
+    string? HoursStatus);
 
 /// <summary>Una cotización de proyecto aprobada que todavía no tiene proyecto. El nombre del cliente viene resuelto (no se cruza en la pantalla).</summary>
 /// <param name="Name">El nombre del plan de la cotización, obligatorio en Quotations. Si faltara, el adaptador

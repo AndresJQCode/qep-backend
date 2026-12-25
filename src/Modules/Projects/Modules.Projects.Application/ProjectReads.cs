@@ -9,7 +9,10 @@ namespace Modules.Projects.Application;
 /// <param name="WaitingAdvance">El filtro «espera el anticipo» (tarjeta 638) tal como llega: <c>true</c> o <c>false</c> sin distinguir mayúsculas;
 /// vacío o ausente es «sin filtro». Es un texto y no un <c>bool?</c> para que otro valor sea 422 <c>validation.failed</c> en
 /// <c>waitingAdvance</c>, como <c>status</c>, y no el 400 del binding.</param>
-public sealed record ListProjectsQuery(Guid TenantId, string? Status, string? Search, string? WaitingAdvance) : IQuery<ProjectListDto>;
+/// <param name="HoursStatus">El filtro por consumo de horas (tarjeta 790), por nombre y sin distinguir mayúsculas; vacío o ausente es «sin
+/// filtro». Otro valor es 422 en <c>hoursStatus</c>. Un proyecto sin estimado no sale con ningún valor.</param>
+public sealed record ListProjectsQuery(Guid TenantId, string? Status, string? Search, string? WaitingAdvance, string? HoursStatus)
+    : IQuery<ProjectListDto>;
 
 /// <summary>El texto libre de la búsqueda lleva tope de largo: sin él, un <c>q</c> enorme llegaría hasta la consulta SQL. Mismo tope que <c>SearchPosProductsValidator</c>.</summary>
 public sealed class ListProjectsValidator : AbstractValidator<ListProjectsQuery>
@@ -29,6 +32,7 @@ public sealed class ListProjectsHandler(
     IProjectsMemberDirectory members,
     IProjectsQuotationSource quotations,
     ProjectAdvanceReader advances,
+    ITimeEntryRepository timeEntries,
     IValidator<ListProjectsQuery> validator)
     : IQueryHandler<ListProjectsQuery, ProjectListDto>
 {
@@ -37,13 +41,23 @@ public sealed class ListProjectsHandler(
         await ProjectsAuthorization.EnsureAsync(
             executionContext, tenantModules, query.TenantId, ProjectsPermissions.Read, cancellationToken);
         await validator.ValidateAndThrowAsync(query, cancellationToken);
-        var status = ParseStatus(query.Status);
+        var status = ParseByName<ProjectStatus>(query.Status, "status");
+        var hoursFilter = ParseByName<HoursStatus>(query.HoursStatus, "hoursStatus");
         var waitingFilter = ParseWaitingAdvance(query.WaitingAdvance);
 
         var listed = await projects.ListAsync(query.TenantId, status, query.Search, cancellationToken);
         // El anticipo se calcula para toda la lista en un solo lote (la lista no pagina) y el filtro se aplica en memoria sobre ese resultado.
         var waiting = await advances.ListWaitingAsync(query.TenantId, listed, cancellationToken);
-        var rows = waitingFilter is { } wanted ? listed.Where(row => waiting.Contains(row.Id) == wanted).ToList() : listed;
+        // Igual con las horas (tarjeta 790): una sola suma para toda la lista y el filtro en memoria.
+        var logged = await timeEntries.SumInScopeMinutesByProjectAsync(
+            query.TenantId, listed.Select(row => row.Id).ToList(), cancellationToken);
+        var hours = listed.ToDictionary(
+            row => row.Id,
+            row => new HoursConsumption(logged.GetValueOrDefault(row.Id), row.QuotedScope?.EstimatedMinutes()));
+        var rows = listed
+            .Where(row => waitingFilter is not { } wanted || waiting.Contains(row.Id) == wanted)
+            .Where(row => hoursFilter is not { } wantedStatus || hours[row.Id].Status == wantedStatus)
+            .ToList();
         var names = await members.FindNamesAsync(
             query.TenantId, rows.Select(row => row.ResponsibleMemberId).Distinct().ToList(), cancellationToken);
         var items = rows
@@ -58,7 +72,10 @@ public sealed class ListProjectsHandler(
                 row.StoriesDone,
                 row.StoriesTotal,
                 row.EpicsTotal,
-                waiting.Contains(row.Id)))
+                waiting.Contains(row.Id),
+                hours[row.Id].LoggedMinutes,
+                hours[row.Id].EstimatedMinutes,
+                hours[row.Id].Status?.ToString()))
             .ToList();
 
         return new ProjectListDto(items, ProjectsAuthorization.CanManage(executionContext)
@@ -94,19 +111,20 @@ public sealed class ListProjectsHandler(
     }
 
     // Por nombre y no con Enum.TryParse, que aceptaría «1». Otro valor es un 422 con el campo en `errors`; vacío es «sin filtro».
-    private static ProjectStatus? ParseStatus(string? value)
+    private static TEnum? ParseByName<TEnum>(string? value, string field)
+        where TEnum : struct, Enum
     {
         if (string.IsNullOrWhiteSpace(value))
         {
             return null;
         }
 
-        var name = Enum.GetNames<ProjectStatus>()
+        var name = Enum.GetNames<TEnum>()
             .FirstOrDefault(candidate => string.Equals(candidate, value.Trim(), StringComparison.OrdinalIgnoreCase));
         return name is not null
-            ? Enum.Parse<ProjectStatus>(name)
+            ? Enum.Parse<TEnum>(name)
             : throw new ValidationException(
-                [new ValidationFailure("status", $"Usa uno de: {string.Join(", ", Enum.GetNames<ProjectStatus>())}.")]);
+                [new ValidationFailure(field, $"Usa uno de: {string.Join(", ", Enum.GetNames<TEnum>())}.")]);
     }
 }
 

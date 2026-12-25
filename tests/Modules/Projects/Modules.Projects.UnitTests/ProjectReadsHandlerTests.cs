@@ -1,3 +1,4 @@
+using FluentValidation;
 using Modules.Projects.Application;
 using Modules.Projects.Domain;
 using Modules.Tenancy.Application;
@@ -28,6 +29,7 @@ public sealed class ProjectReadsHandlerTests
         _members,
         _quotations,
         TestAdvanceReader.Create(),
+        _entries,
         new ListProjectsValidator());
 
     private Project Stored()
@@ -51,7 +53,7 @@ public sealed class ProjectReadsHandlerTests
         _quotations.Approved.Add(new ProjectsApprovedQuotation(QuotationId, "COT-0001", "Portal de pacientes", null));
 
         var list = await ListHandler(ProjectsPermissions.Read, ProjectsPermissions.Manage)
-            .HandleAsync(new ListProjectsQuery(Tenant, null, null, null), CancellationToken.None);
+            .HandleAsync(new ListProjectsQuery(Tenant, null, null, null, null), CancellationToken.None);
 
         Assert.Equal("Sin nombre", Assert.Single(list.Items).ResponsibleName);
         Assert.Equal("Sin nombre", Assert.Single(list.QuotationsWithoutProject!).CustomerName);
@@ -110,9 +112,9 @@ public sealed class ProjectReadsHandlerTests
         _quotations.Approved.Add(new ProjectsApprovedQuotation(QuotationId, "COT-0001", "Portal de pacientes", "Verde Esencial S.A.S."));
 
         var asReader = await ListHandler(ProjectsPermissions.Read)
-            .HandleAsync(new ListProjectsQuery(Tenant, null, null, null), CancellationToken.None);
+            .HandleAsync(new ListProjectsQuery(Tenant, null, null, null, null), CancellationToken.None);
         var asManager = await ListHandler(ProjectsPermissions.Read, ProjectsPermissions.Manage)
-            .HandleAsync(new ListProjectsQuery(Tenant, null, null, null), CancellationToken.None);
+            .HandleAsync(new ListProjectsQuery(Tenant, null, null, null, null), CancellationToken.None);
 
         Assert.Null(asReader.QuotationsWithoutProject);
         Assert.Equal([QuotationId], asManager.QuotationsWithoutProject!.Select(quotation => quotation.Id));
@@ -340,10 +342,10 @@ public sealed class ProjectReadsHandlerTests
     }
 
     /// <summary>1920 minutos: «Descubrimiento» con dos ítems de 8 h, «App móvil» con uno y uno suelto.</summary>
-    private static Project WithHoursScope() =>
+    private static Project WithHoursScope(string name = "Portal") =>
         Project.CreateFromQuotation(
             Tenant,
-            "Portal",
+            name,
             MemberId,
             new ProjectQuotationOrigin(Guid.CreateVersion7(), "COT-0006", ClientId, "Verde Esencial S.A.S."),
             new QuotedScope(
@@ -356,6 +358,98 @@ public sealed class ProjectReadsHandlerTests
                 string.Empty),
             null,
             DateTimeOffset.UtcNow);
+
+    private static Project BlankWithStory()
+    {
+        var project = Project.CreateBlank(Tenant, "En blanco", MemberId, ClientId, "Verde Esencial S.A.S.", DateTimeOffset.UtcNow);
+        project.AddStory("Una", null, Guid.CreateVersion7(), MemberId, DateTimeOffset.UtcNow);
+        return project;
+    }
+
+    private Project StoredWithMinutes(Project project, int minutes)
+    {
+        var today = new DateOnly(2026, 12, 20);
+        // Un registro a mano llega hasta 1440 minutos: lo que pasa va en otro.
+        for (var left = minutes; left > 0; left -= 1440)
+        {
+            _entries.Stored.Add(project.LogTime(
+                project.Stories[0].Id, MemberId, new TimeEntryValues(today, Math.Min(left, 1440), null), today, DateTimeOffset.UtcNow));
+        }
+
+        _projects.Add(project);
+        return project;
+    }
+
+    private Task<ProjectListDto> ListByAsync(string? status, string? hoursStatus) =>
+        ListHandler(ProjectsPermissions.Read)
+            .HandleAsync(new ListProjectsQuery(Tenant, status, null, null, hoursStatus), CancellationToken.None);
+
+    // Tarjeta 790: cada fila de la lista trae su consumo; sin cotización no hay estimado ni estado.
+    [Fact]
+    public async Task TheListCarriesTheHoursOfEachProject()
+    {
+        var quoted = StoredWithMinutes(WithHoursScope(), 1440);
+        var blank = StoredWithMinutes(BlankWithStory(), 45);
+
+        var list = await ListByAsync(null, null);
+
+        var first = Assert.Single(list.Items, item => item.Id == quoted.Id);
+        Assert.Equal((1440, 1920, "AtRisk"), (first.LoggedMinutes, first.EstimatedMinutes, first.HoursStatus));
+        var second = Assert.Single(list.Items, item => item.Id == blank.Id);
+        Assert.Equal((45, null, null), (second.LoggedMinutes, second.EstimatedMinutes, second.HoursStatus));
+    }
+
+    [Theory]
+    [InlineData("AtRisk", new[] { "Riesgo" }, new[] { "Riesgo" })]
+    [InlineData("atrisk", new[] { "Riesgo" }, new[] { "Riesgo" })]
+    [InlineData("Over", new[] { "Pasado" }, new string[0])]
+    [InlineData("OnTrack", new[] { "Al día" }, new string[0])]
+    [InlineData("", new[] { "Al día", "En blanco", "Pasado", "Riesgo" }, new[] { "En blanco", "Riesgo" })]
+    public async Task TheListFiltersByHoursStatus(string filter, string[] expected, string[] expectedPaused)
+    {
+        Project Named(string name, int minutes)
+        {
+            return StoredWithMinutes(WithHoursScope(name), minutes);
+        }
+
+        Named("Riesgo", 1440).Pause(MemberId, DateTimeOffset.UtcNow);
+        Named("Pasado", 1921);
+        Named("Al día", 0);
+        StoredWithMinutes(BlankWithStory(), 45).Pause(MemberId, DateTimeOffset.UtcNow);
+
+        var all = await ListByAsync(null, filter);
+        var paused = await ListByAsync("Paused", filter);
+
+        Assert.Equal(expected, all.Items.Select(item => item.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(expectedPaused, paused.Items.Select(item => item.Name).Order(StringComparer.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("Late")]
+    [InlineData("1")]
+    public async Task AnUnknownHoursStatusIsRejectedOnItsField(string filter)
+    {
+        var failure = await Assert.ThrowsAsync<ValidationException>(() => ListByAsync(null, filter));
+
+        Assert.Equal(["hoursStatus"], failure.Errors.Select(error => error.PropertyName));
+    }
+
+    // CA-2: las horas de toda la lista salen de una sola suma, sea cual sea su tamaño.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(40)]
+    public async Task TheListAsksForTheHoursOnceForAnySize(int projects)
+    {
+        for (var number = 0; number < projects; number++)
+        {
+            StoredWithMinutes(WithHoursScope(), 60);
+        }
+
+        var list = await ListByAsync(null, null);
+
+        Assert.Equal(projects, list.Items.Count);
+        Assert.Equal(1, _entries.InScopeSumCalls);
+    }
 
     // CA-1 (tarjeta 779): armar los datos de cada historia no cuesta una consulta por historia. Los criterios ya vienen con el proyecto.
     [Theory]
