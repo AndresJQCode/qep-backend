@@ -7320,6 +7320,7 @@ la versión vieja) y toda respuesta con el detalle trae su `ETag`; comentar y ad
 | `GET /` | `projects.read` | Lista paginada con `search` (número, nombre del proyecto o nombre del cliente), `stage`, `status`, `leadMemberId` y `sort` (`created`, por defecto, de la más nueva a la más vieja; `promised` y `validUntil`, ascendentes y sin fecha al final; otro valor es `422 validation.failed` en `errors.sort`). Cada fila trae el avance, `sentAt` (último envío o `null`), `validUntil`, `overdue` (borrador con la fecha prometida ya pasada) y `expired` (vigencia pasada o `Expired`), los dos decididos con el «hoy» de la empresa. Sólo con `manage`: `pricing.{suggestedTotal, rateMissing}` (`rateMissing: true` cuando algún rol con horas no tiene tarifa en la moneda de la cotización y el sugerido es parcial) y `total.{amount, currency}`, el `pricing.totals.total` del detalle; `total` es `null` sin `manage` o sin precio guardado (global o de fase según el modo, de soporte o de algún ítem) |
 | `GET /{id}` · `GET /{id}/history` | `projects.read` | Detalle (`stage`, `status`, `scope`, `pricing`, `progress`, `missing[]`, `allowedActions[]`, `tasksAvailable`, `version`) e historial |
 | `POST /` · `PUT /{id}` | `projects.manage` | Crea (201) y edita la cabecera; líder y estimador tienen que ser membresías `Active` |
+| `POST /{id}/duplicate` `{ clientRequestId, name?, customerId? }` | `projects.manage` | Crea (201, con `ETag` y `Location`) una cotización nueva a partir de esa, en cualquier estado (ver [Duplicar](#duplicar-una-cotización-de-proyecto)) |
 | `PUT /{id}/scope` · `POST /{id}/submit-scope` | `projects.read` + regla del handler | El alcance entero y «Pasar a precio»: `manage` o el estimador de esa cotización |
 | `POST /{id}/return-to-estimation` `{ note }` · `POST /{id}/void` | `projects.manage` | Devuelve a estimación (con nota en el historial) y anula |
 | `GET`, `POST /{id}/comments` | `projects.read` | El hilo, del más nuevo al más viejo; comentar (201) con hasta 5 archivos, en cualquier estado |
@@ -7327,10 +7328,40 @@ la versión vieja) y toda respuesta con el detalle trae su `ETag`; comentar y ad
 
 **Vocabulario cerrado** (viaja por nombre; el diccionario lo tiene el frontend). `missing[].code`: `ScopeEmpty`, `PhaseNameMissing`,
 `PhaseWithoutItems`, `ItemTextMissing`, `ItemWithoutEstimate`. `allowedActions`: `Update`, `EditScope`, `SubmitScope`,
-`ReturnToEstimation`, `Void`, `Comment`. «Pasar a precio» con huecos es `422 quotation.project.scope_incomplete` con el mismo `missing` en
+`ReturnToEstimation`, `Void`, `Comment`, y `Duplicate` al final, para quien tiene `projects.manage`, en cualquier etapa y estado.
+«Pasar a precio» con huecos es `422 quotation.project.scope_incomplete` con el mismo `missing` en
 el cuerpo. Otros 422: `quotation.project.stage_invalid`, `role_invalid`, `member_invalid`, `comment_file_invalid`, `plan_required` y
 `validation.failed` con el mapa `errors` (claves en minúscula inicial: `phases[0].items[0].estimates[0].roleId`). 404:
 `quotation.quotation.not_found` (un id sin plan) y `quotation.project.comment_file_not_found`.
+
+#### Duplicar una cotización de proyecto
+
+`POST /{id}/duplicate` copia el nombre (o `name`), lo que pidió el cliente, el cliente (o `customerId`), el líder y el estimador y el
+alcance con sus horas, con ids nuevos de fase e ítem. Un líder o estimador que ya no puede trabajar en proyectos se reemplaza por quien
+duplica. No copia precio, plan de pagos, vista del cliente, enlace, tareas, comentarios, archivos, historial, fecha prometida ni
+vigencia. La nueva nace en borrador y en estimación, con número propio, versión 1 y la moneda por defecto de la empresa; su historial
+nombra el original y la auditoría es `quotation.project.duplicated`. Un rol archivado se copia con sus horas y sigue valiendo al guardar.
+
+**Idempotencia.** El mismo `clientRequestId` sobre el mismo original devuelve la copia que ya existe, como esté hoy (también 201),
+aunque cambien `name` o `customerId`; sobre otro original crea otra copia.
+
+**Errores.** `403 authorization.denied` o `tenancy.module_not_enabled`; `404 quotation.quotation.not_found`; `422 validation.failed`
+(`errors.clientRequestId`, `errors.name`, `errors.customerId`) y los del cliente de crear (`client_not_found`, `client_inactive`,
+`client_incomplete`, `client_cuc_missing`), aquí siempre con `errors.customerId`.
+
+#### Tope de altas y copias
+
+`POST /` y `POST /{id}/duplicate` comparten dos topes (spec `docs/superpowers/specs/2026-12-25-project-quotation-create-rate-limit-814-design.md`);
+cada uno es un solo cupo para las dos rutas y los dos responden **429**:
+
+| Tope | Qué cuenta | 429 |
+| --- | --- | --- |
+| 30 por miembro en una hora móvil | Cotizaciones de proyecto creadas o copiadas por esa membresía en esa empresa, incluidas las anuladas. Cambiar de IP o de sesión no da más cupo | ProblemDetails con `code: quotation.project.creation_limit_reached` y `retryAfterSeconds`, más `Retry-After` |
+| 120 por minuto por IP | Peticiones a las dos rutas, antes de autenticar | Sin cuerpo y sin `Retry-After` |
+
+El tope por miembro va después del 403, el 404 y el 422: un intento que falla no lo gasta, y rechazarlo no gasta consecutivo. El
+reintento de duplicar con un `clientRequestId` que ya dejó su copia **no gasta el tope por miembro** y responde 201 aunque esté
+lleno; sí cuenta en el de la IP. Crear no es idempotente.
 
 **Archivos de los comentarios.** El dueño del archivo en Storage es la cotización (`FileOwnerType.ProjectQuotation`, dueño de sistema:
 la consola de Storage no lo ve), así que un archivo de otra cotización no se completa, no se adjunta ni se descarga (CA-5); sólo se baja
@@ -7596,7 +7627,7 @@ no existe: `404 projects.project.not_found`):
 
 | Método y ruta | Política | Qué hace |
 | --- | --- | --- |
-| `GET /?status=&q=&hoursStatus=` | `projects.read` | `{ items[{ id, name, customerName, quotationId, quotationNumber, responsibleName, status, storiesDone, storiesTotal, epicsTotal, waitingAdvance, loggedMinutes, estimatedMinutes, hoursStatus }], quotationsWithoutProject[{ id, number, name, customerName }] }`; este último es `null` sin `projects.manage`. `status`: `Active` o `Paused` (por nombre; otro valor es `422 validation.failed` en `status`). `q` busca sin comodines por nombre del proyecto o del cliente. `waitingAdvance` (tarjeta 638) dice si el proyecto espera el anticipo y `?waitingAdvance=true\|false` filtra por él (ver [Anticipo obligatorio](#anticipo-obligatorio-tarjeta-638)). Los tres campos de horas y el filtro `hoursStatus` (tarjeta 790) están en [Proyectos (consumo de horas)](#proyectos-consumo-de-horas) |
+| `GET /?status=&q=&hoursStatus=` | `projects.read` | `{ items[{ id, name, customerName, quotationId, quotationNumber, responsibleName, status, storiesDone, storiesTotal, epicsTotal, waitingAdvance, loggedMinutes, estimatedMinutes, hoursStatus }], quotationsWithoutProject[{ id, number, name, customerName }] }`; este último es `null` sin `projects.manage` y no trae una cotización aprobada que no se pueda leer (se omite y se registra, tarjeta 812). `status`: `Active` o `Paused` (por nombre; otro valor es `422 validation.failed` en `status`). `q` busca sin comodines por nombre del proyecto o del cliente. `waitingAdvance` (tarjeta 638) dice si el proyecto espera el anticipo y `?waitingAdvance=true\|false` filtra por él (ver [Anticipo obligatorio](#anticipo-obligatorio-tarjeta-638)). Los tres campos de horas y el filtro `hoursStatus` (tarjeta 790) están en [Proyectos (consumo de horas)](#proyectos-consumo-de-horas) |
 | `GET /quotations/{quotationId}/project-preview` | `projects.manage` | Épicas e historias que nacerían, fases opcionales excluidas y el líder como responsable sugerido (`leadMemberId`, `null` si no es elegible). Los ítems sueltos no se muestran |
 | `POST /from-quotation` `{ quotationId, name, responsibleMemberId }` | `projects.manage` | `201` con el tablero y `Location`. Audita `projects.project.created` en la misma transacción |
 | `GET /{id}` | `projects.read` | El tablero: épicas por `position`, historias por `number`, `column` por nombre, `loggedMinutes` (suma de sus registros de tiempo), `allowedActions` y `pausedActions` según permisos y estado (ver abajo), desde la tarjeta 638 `billingMode` y `advanceHold` (ver [Anticipo obligatorio](#anticipo-obligatorio-tarjeta-638)) y, desde la 779, en cada historia `dueDate` (o `null`), `estimatedMinutes` (las horas cotizadas de todos los roles de su ítem; `null` si no nació de un ítem), `overEstimate` (lo registrado pasa lo estimado; `false` sin estimado), `criteriaDone`, `criteriaTotal` y `overdue` (la fecha ya pasó en la zona de la empresa y no está en `Done`; vencer hoy no cuenta); desde la 790, en la raíz y en cada épica `loggedMinutes`, `estimatedMinutes` y `hoursStatus` (ver [Proyectos (consumo de horas)](#proyectos-consumo-de-horas)). No trae dinero |
@@ -7948,6 +7979,14 @@ La raíz incluye las historias sin épica y los ítems sueltos, así que las ép
 horas de la fase de la que nació. `?hoursStatus=OnTrack|AtRisk|Over` filtra la lista por nombre, sin distinguir mayúsculas; vacío es «sin filtro», otro
 valor es `422 validation.failed` en `hoursStatus` y un proyecto sin estimado no sale con ningún valor.
 
+**Un alcance roto no tumba la lista** (tarjeta 812). Si el alcance guardado de un proyecto no se puede leer, o sus horas no caben al calcular el
+estimado, `GET /` responde `200` y ese proyecto sale con sus `loggedMinutes` y con `estimatedMinutes` y `hoursStatus` en `null`: tampoco sale con
+ningún valor de `hoursStatus`. Cada lectura de la lista registra un error con el id del proyecto. Su tablero (`GET /{id}`) sigue fallando.
+
+Tampoco rechaza el tiempo: en ese proyecto las horas se guardan sin aviso y queda el error registrado. Si el alcance ni siquiera se puede leer, las
+rutas que cargan el proyecto (registrar, editar o borrar un registro y arrancar el cronómetro en él) fallan como el tablero; detener el cronómetro
+funciona, también cuando lo detiene arrancar en otro proyecto.
+
 **Cómo cuadra con Rentabilidad.** `loggedMinutes` es `minutes - outOfScope.minutes`, y las cifras de una épica son las de su fila de `byPhase`. Hay dos
 diferencias a propósito: `minutes` de Rentabilidad incluye lo fuera del alcance porque mide costo, y el estimado del proyecto se redondea una sola vez,
 así que puede diferir en minutos de la suma de `byPhase[].estimatedMinutes`.
@@ -7960,7 +7999,9 @@ estimado no rechaza ningún registro.
 
 **La campana.** `ProjectsInAppConsumer` crea para el responsable un aviso `ProjectHoursAtRisk` o `ProjectHoursOver` (los dos últimos valores del enum)
 con `resourceId` = el proyecto, `data { projectId, projectName, loggedMinutes, estimatedMinutes }` y la clave `project-hours:{projectId}:{notice}`.
-Llega también si el responsable registró las horas. El nombre del evento vive en dos copias (Projects y Notifications) con su prueba de paridad.
+Llega también si el responsable registró las horas. Desde la tarjeta 812 sólo se crea si, en ese momento, su membresía está activa y alguno de sus
+roles concede `projects.read`; si no, no se le avisa a nadie más ni se guarda para después, y las entradas ya creadas se quedan. El nombre del evento
+vive en dos copias (Projects y Notifications) con su prueba de paridad.
 
 **Migración `AddProjectHoursNotices`:** aditiva, su `Up` sólo crea `projects.project_hours_notices` (FK al proyecto en `CASCADE`); el `Down` la borra. La
 tabla entra a `ProjectsTenantDataPurger`.

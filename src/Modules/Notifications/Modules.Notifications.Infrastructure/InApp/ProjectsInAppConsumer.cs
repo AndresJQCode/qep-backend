@@ -41,6 +41,8 @@ namespace Modules.Notifications.Infrastructure.InApp;
 /// <para>
 /// Card 790: <c>projects.hours.threshold-reached.v1</c> becomes <see cref="InAppNotificationKind.ProjectHoursAtRisk"/> or
 /// <see cref="InAppNotificationKind.ProjectHoursOver"/> for <c>responsibleMemberId</c> (already a member), even when they logged the hours.
+/// Since card 812 only if their membership is active and grants <c>projects.read</c> (<see cref="IProjectHoursNoticeRecipients"/>), checked
+/// when the entry is created; otherwise the message is processed with no entry and nobody else is told.
 /// The key is the project and the notice number (<c>notice</c>): a republished event finds the entry, a new crossing notifies again. An
 /// unknown <c>status</c> throws. The figures are the ones of that moment and the entry resolves nothing.
 /// </para>
@@ -85,7 +87,7 @@ internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, I
 
         if (record.EventName == ProjectHoursEvents.ThresholdReached)
         {
-            return BuildHoursThreshold(record, root, context);
+            return await BuildHoursThresholdAsync(record, root, context, cancellationToken);
         }
 
         var leadMemberId = root.GetProperty("leadMemberId").GetGuid();
@@ -216,7 +218,13 @@ internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, I
         ];
     }
 
-    private static IReadOnlyList<InAppNotification> BuildHoursThreshold(OutboxRecord record, JsonElement root, InAppContext context)
+    /// <summary>
+    /// One entry for the responsible of the project, only if they can still read projects (<see cref="IProjectHoursNoticeRecipients"/>).
+    /// Asked in a scope of its own, one per message, and it throws if the read fails, as <see cref="BuildForBillingAsync"/>. Nobody takes
+    /// their place and the notice is not kept for later: the message is processed with no entry.
+    /// </summary>
+    private async Task<IReadOnlyList<InAppNotification>> BuildHoursThresholdAsync(
+        OutboxRecord record, JsonElement root, InAppContext context, CancellationToken cancellationToken)
     {
         var status = root.GetProperty("status").GetString();
         var kind = status switch
@@ -225,6 +233,17 @@ internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, I
             "Over" => InAppNotificationKind.ProjectHoursOver,
             _ => throw new InvalidOperationException($"Unknown hours status '{status}' in message {record.Id}."),
         };
+        var tenantId = root.GetProperty("tenantId").GetGuid();
+        var responsibleMemberId = root.GetProperty("responsibleMemberId").GetGuid();
+        await using (var scope = _scopeFactory.CreateAsyncScope())
+        {
+            if (!await scope.ServiceProvider.GetRequiredService<IProjectHoursNoticeRecipients>()
+                    .CanReceiveAsync(tenantId, responsibleMemberId, cancellationToken))
+            {
+                return [];
+            }
+        }
+
         var projectId = root.GetProperty("projectId").GetGuid();
         var data = JsonSerializer.Serialize(new
         {
@@ -236,8 +255,8 @@ internal sealed class ProjectsInAppConsumer(IServiceScopeFactory scopeFactory, I
         return
         [
             InAppNotification.Create(
-                root.GetProperty("tenantId").GetGuid(),
-                root.GetProperty("responsibleMemberId").GetGuid(),
+                tenantId,
+                responsibleMemberId,
                 kind,
                 resourceId: projectId,
                 data,

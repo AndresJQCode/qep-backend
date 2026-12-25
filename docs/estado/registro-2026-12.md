@@ -3,6 +3,12 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-25 — **Cotizaciones de proyecto: crear y duplicar tienen tope, 30 por persona en una hora, para que nadie llene la empresa de copias ni gaste consecutivos.**
+  Suma un límite de 120 peticiones por minuto por IP; sin migración; rama `fix/project-quotation-create-rate-limit-814`, tarjeta https://trello.com/c/H32TIMfP.
+- 2026-12-25 — **Cotizaciones de proyecto: se puede duplicar una existente, con su alcance y sus horas pero sin precio, y un doble clic no crea dos.**
+  Sin migración, integración sin correr (809); rama `feat/project-quotation-duplicate-794`, tarjeta https://trello.com/c/FrbGkjHs.
+- 2026-12-25 — **Proyectos: un proyecto o una cotización con datos ilegibles ya no tumba la lista de la empresa, y el aviso de horas sólo le llega al responsable que puede ver proyectos.**
+  Sin migración; rama `fix/project-hours-debt-812`, tarjeta https://trello.com/c/nf3MT5jN.
 - 2026-12-25 — **El OpenAPI ya dice el tipo de los campos que distinguen «ausente» de `null`, y un municipio de operación o un teléfono con un escape inválido da 422 en vez de 500.**
   Sin migración; suma la prueba del orden del cronograma; rama `refactor/projects-schedule-debt-811`, tarjeta https://trello.com/c/9NWHc5Qs.
 - 2026-12-25 — **Cotizaciones de proyecto: un mismo enlace admite 20 pedidos de cambios; con el tope lleno responde 409 y el cliente todavía puede aprobar o rechazar.**

@@ -1,11 +1,14 @@
 using BuildingBlocks.Domain.Catalog;
+using BuildingBlocks.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
 
 namespace Modules.Quotations.Infrastructure.Persistence;
 
-internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuotationRepository
+internal sealed partial class QuotationRepository(QuotationsDbContext dbContext, ILogger<QuotationRepository> logger)
+    : IQuotationRepository
 {
     // Tarjeta 604 (spec 2026-12-22 §2.5): las cotizaciones eliminadas (borrado lógico) no existen para ningún lector del
     // repositorio. Toda consulta parte de aquí, salvo FindByExternalKeyAsync (la idempotencia de un agente de IA tiene que
@@ -103,6 +106,19 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
 
         return (items, total);
     }
+
+    // Spec 814: el tope por miembro. IX_quotations_tenant_created_at_number acota la consulta a lo creado por la empresa en la ventana.
+    public async Task<IReadOnlyList<DateTimeOffset>> ListProjectPlanCreationsSinceAsync(
+        Guid tenantId, MemberId createdBy, DateTimeOffset since, CancellationToken cancellationToken) =>
+        await Live
+            .AsNoTracking()
+            .Where(quotation => quotation.TenantId == tenantId
+                && quotation.CreatedAt > since
+                && quotation.CreatedBy == createdBy
+                && quotation.ProjectStage != null)
+            .OrderByDescending(quotation => quotation.CreatedAt)
+            .Select(quotation => quotation.CreatedAt)
+            .ToListAsync(cancellationToken);
 
     // Spec 2026-12-15 §2: la lista de cotizaciones con plan. El discriminador es el espejo project_stage; la búsqueda, ILIKE escapado
     // sobre el número y el nombre del proyecto (el mismo LikePattern de arriba, para que un % o un _ buscado no sea comodín); el líder
@@ -205,16 +221,33 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
         return rows.ToDictionary(row => row.RoleId, row => row.Count);
     }
 
-    public async Task<IReadOnlyList<Quotation>> ListApprovedProjectPlansAsync(Guid tenantId, CancellationToken cancellationToken) =>
-        await Live
+    // Los ids van en orden en una consulta y las entidades en otra (tarjeta 812): un jsonb ilegible deja fuera sólo a su cotización, registrada,
+    // en vez de tumbar la lista de proyectos de la empresa. Las dos consultas filtran por tenant.
+    public async Task<IReadOnlyList<Quotation>> ListApprovedProjectPlansAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        var approved = Live
             .AsNoTracking()
             .Where(quotation =>
                 quotation.TenantId == tenantId
                 && quotation.ProjectStage != null
-                && quotation.Status == QuotationStatus.Approved)
+                && quotation.Status == QuotationStatus.Approved);
+        var ids = await approved
             .OrderByDescending(quotation => quotation.CreatedAt)
             .ThenByDescending(quotation => quotation.QuotationNumber)
-            .ToListAsync(cancellationToken);
+            .Select(quotation => quotation.Id)
+            .ToArrayAsync(cancellationToken);
+        var rows = await ReadableRows.ReadAsync(
+            ids,
+            (batch, token) => approved.Where(quotation => batch.Contains(quotation.Id)).ToListAsync(token),
+            (id, exceptionType) => LogUnreadableApprovedPlan(logger, id.Value, exceptionType),
+            cancellationToken);
+        var read = rows.ToDictionary(quotation => quotation.Id);
+        return ids.Where(read.ContainsKey).Select(id => read[id]).ToList();
+    }
+
+    // Sin el nombre, el contenido ni el mensaje de la excepción, que puede traer el dato.
+    [LoggerMessage(Level = LogLevel.Error, Message = "The approved quotation {QuotationId} cannot be read ({ExceptionType}); it is left out.")]
+    private static partial void LogUnreadableApprovedPlan(ILogger logger, Guid quotationId, string exceptionType);
 
     private sealed class RoleCountRow
     {

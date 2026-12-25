@@ -70,6 +70,26 @@ public sealed class ProjectQuotationValidatorsTests
         Assert.Equal("ClientRequest", Assert.Single(result.Errors).PropertyName);
     }
 
+    [Fact]
+    public async Task DuplicatingNeedsAKeyAndAValidNameAndCustomer()
+    {
+        var valid = new DuplicateProjectQuotationRequest(Guid.CreateVersion7(), null, null);
+
+        async Task<string> FieldAsync(DuplicateProjectQuotationRequest request) =>
+            Assert.Single((await new DuplicateProjectQuotationValidator()
+                .ValidateAsync(request, TestContext.Current.CancellationToken)).Errors).PropertyName;
+
+        Assert.Equal("ClientRequestId", await FieldAsync(valid with { ClientRequestId = null }));
+        Assert.Equal("ClientRequestId", await FieldAsync(valid with { ClientRequestId = Guid.Empty }));
+        Assert.Equal("Name", await FieldAsync(valid with { Name = " " }));
+        Assert.Equal("Name", await FieldAsync(valid with { Name = new string('a', 201) }));
+        Assert.Equal("CustomerId", await FieldAsync(valid with { CustomerId = Guid.Empty }));
+
+        var onlyTheKey = await new DuplicateProjectQuotationValidator()
+            .ValidateAsync(valid, TestContext.Current.CancellationToken);
+        Assert.True(onlyTheKey.IsValid, Describe(onlyTheKey));
+    }
+
     private static CreateProjectTaskRequest ValidTask() =>
         new(Someone, "Estimar alcance y horas", "Dos jornadas con el equipo", Someone, new DateOnly(2027, 1, 20), false);
 

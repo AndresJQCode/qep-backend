@@ -16,16 +16,16 @@ public sealed class ProjectQuotationActionsTests
 
     public static TheoryData<string, bool, bool, string[]> Cases => new()
     {
-        { "estimating", true, false, ["Update", "EditScope", "SubmitScope", "Void", "Comment"] },
+        { "estimating", true, false, ["Update", "EditScope", "SubmitScope", "Void", "Comment", "Duplicate"] },
         { "estimating", false, true, ["EditScope", "SubmitScope", "Comment"] },
         { "estimating", false, false, ["Comment"] },
-        { "pricing", true, false, ["Update", "ReturnToEstimation", "Void", "Comment", "SavePricing", "MarkReady", "EditClientView"] },
+        { "pricing", true, false, ["Update", "ReturnToEstimation", "Void", "Comment", "SavePricing", "MarkReady", "EditClientView", "Duplicate"] },
         { "pricing", false, true, ["Comment"] },
-        { "ready", true, false, ["Update", "ReturnToEstimation", "Void", "Comment", "SavePricing", "EditClientView", "ExportPdf", "Approve", "Send"] },
+        { "ready", true, false, ["Update", "ReturnToEstimation", "Void", "Comment", "SavePricing", "EditClientView", "ExportPdf", "Approve", "Send", "Duplicate"] },
         { "ready", false, true, ["Comment"] },
-        { "sent", true, false, ["Update", "Void", "Comment", "ExportPdf", "Approve", "Send"] },
-        { "approved", true, false, ["Comment", "ExportPdf"] },
-        { "voided", true, true, ["Comment"] },
+        { "sent", true, false, ["Update", "Void", "Comment", "ExportPdf", "Approve", "Send", "Duplicate"] },
+        { "approved", true, false, ["Comment", "ExportPdf", "Duplicate"] },
+        { "voided", true, true, ["Comment", "Duplicate"] },
     };
 
     [Theory]
@@ -61,13 +61,12 @@ public sealed class ProjectQuotationActionsTests
         Assert.Equal(offered, ProjectQuotationActions.For(InState(state), canManage, isEstimator: false).Contains("Send"));
 
     [Fact]
-    public void UpdateAndVoidAreOfferedInSentToWhoManagesAndSendIsTheLastAction()
+    public void UpdateAndVoidAreOfferedInSentToWhoManages()
     {
         var actions = ProjectQuotationActions.For(InState("sent"), canManage: true, isEstimator: false);
 
         Assert.Contains("Update", actions);
         Assert.Contains("Void", actions);
-        Assert.Equal("Send", actions[^1]);
         Assert.DoesNotContain("Update", ProjectQuotationActions.For(InState("sent"), canManage: false, isEstimator: false));
         Assert.DoesNotContain("Void", ProjectQuotationActions.For(InState("approved"), canManage: true, isEstimator: false));
     }

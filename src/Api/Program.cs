@@ -355,6 +355,18 @@ builder.Services.AddRateLimiter(options =>
                 Window = TimeSpan.FromMinutes(1),
                 QueueLimit = 0,
             }));
+    // Spec 814: crear y duplicar cotizaciones de proyecto comparten la cubeta. El tope es el de Public: una oficina detrás de una IP.
+    options.AddPolicy(
+        RateLimiterPolicies.ProjectQuotationCreate,
+        httpContext => Shared(httpContext).FixedWindow(
+            RateLimiterPolicies.ProjectQuotationCreate,
+            httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 120,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+            }));
 
     static string? StorefrontSecret(HttpContext httpContext) =>
         httpContext.RequestServices.GetRequiredService<IOptions<StoreOptions>>().Value.Storefront.SharedSecret;
@@ -458,7 +470,7 @@ app.MapTaxUnitOperatorEndpoints();
 // Spec 2026-11-22: la consola de valores legales de nómina del operador.
 app.MapLegalParameterOperatorEndpoints();
 app.MapQuotationEndpoints();
-app.MapProjectQuotationEndpoints();
+app.MapProjectQuotationEndpoints(RateLimiterPolicies.ProjectQuotationCreate);
 app.MapOrderEndpoints();
 app.MapOrdersExportLayoutEndpoints();
 app.MapOrderSettingsEndpoints();

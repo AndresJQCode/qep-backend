@@ -215,6 +215,30 @@ public sealed record ProjectPlanScope(
         };
     }
 
+    /// <summary>
+    /// Este alcance para una cotización nueva (spec 794): la misma estructura y las mismas horas, con ids nuevos de fase
+    /// e ítem y sin precios (<c>Price</c>, <c>ServiceTypeId</c> y <c>Value</c> quedan en <c>null</c>). Un campo de precio
+    /// nuevo en una fase o un ítem se limpia aquí.
+    /// </summary>
+    public ProjectPlanScope CopyForNewQuotation()
+    {
+        static ProjectPlanItem Copy(ProjectPlanItem item) =>
+            item with { Id = Guid.CreateVersion7(), ServiceTypeId = null, Value = null };
+
+        return Create(
+            [
+                .. Phases.Select(phase => phase with
+                {
+                    Id = Guid.CreateVersion7(),
+                    Price = null,
+                    Items = [.. phase.Items.Select(Copy)]
+                })
+            ],
+            [.. Items.Select(Copy)],
+            Assumptions,
+            Exclusions);
+    }
+
     public ProjectPlanProgress Progress()
     {
         var items = AllItems().ToList();

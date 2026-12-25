@@ -1,4 +1,6 @@
+using System.Globalization;
 using FluentValidation;
+using Microsoft.Extensions.Logging;
 using Modules.Projects.Application;
 using Modules.Projects.Domain;
 using Modules.Tenancy.Application;
@@ -19,6 +21,7 @@ public sealed class ProjectReadsHandlerTests
     private readonly FakeProjectsMemberDirectory _members = new();
     private readonly FakeTimeEntryRepository _entries = new();
     private readonly FakeStoryTimerRepository _timers;
+    private readonly CapturingLogger<ListProjectsHandler> _logger = new();
 
     public ProjectReadsHandlerTests() => _timers = new FakeStoryTimerRepository(_projects);
 
@@ -30,7 +33,8 @@ public sealed class ProjectReadsHandlerTests
         _quotations,
         TestAdvanceReader.Create(),
         _entries,
-        new ListProjectsValidator());
+        new ListProjectsValidator(),
+        _logger);
 
     private Project Stored()
     {
@@ -527,5 +531,42 @@ public sealed class ProjectReadsHandlerTests
         var board = await BoardAtAsync(project, new FakeTenantClock(new DateTimeOffset(2026, 12, 20, 4, 30, 0, TimeSpan.Zero), timeZone));
 
         Assert.Equal(overdue, Assert.Single(board.Stories).Overdue);
+    }
+
+    // Tarjeta 812: un estimado que no se puede calcular es un dato de ese proyecto; no tumba la lista de la empresa. 40 000 000 h no caben en
+    // minutos de un int, y decimal.MaxValue desborda al pasarlas a minutos.
+    [Theory]
+    [InlineData("40000000")]
+    [InlineData("79228162514264337593543950335")]
+    public async Task AProjectWhoseEstimateOverflowsStaysInTheListWithoutIt(string hours)
+    {
+        var item = new QuotedItem(
+            Guid.CreateVersion7(), "Uno", null, null,
+            [new QuotedEstimate(Guid.CreateVersion7(), decimal.Parse(hours, CultureInfo.InvariantCulture))]);
+        var broken = Project.CreateFromQuotation(
+            Tenant,
+            "Proyecto roto",
+            MemberId,
+            new ProjectQuotationOrigin(Guid.CreateVersion7(), "COT-0007", ClientId, "Verde Esencial S.A.S."),
+            new QuotedScope([], [item], string.Empty, string.Empty),
+            null,
+            DateTimeOffset.UtcNow);
+        StoredWithMinutes(broken, 60);
+        var healthy = StoredWithMinutes(WithHoursScope(), 1440);
+
+        var list = await ListByAsync(null, null);
+
+        Assert.Equal(2, list.Items.Count);
+        var withoutEstimate = Assert.Single(list.Items, row => row.Id == broken.Id);
+        Assert.Equal((60, null, null), (withoutEstimate.LoggedMinutes, withoutEstimate.EstimatedMinutes, withoutEstimate.HoursStatus));
+        var whole = Assert.Single(list.Items, row => row.Id == healthy.Id);
+        Assert.Equal((1440, 1920, "AtRisk"), (whole.LoggedMinutes, whole.EstimatedMinutes, whole.HoursStatus));
+        var error = Assert.Single(_logger.Entries);
+        Assert.Equal(LogLevel.Error, error.Level);
+        Assert.Contains(broken.Id.ToString(), error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Proyecto roto", error.Message, StringComparison.Ordinal);
+
+        Assert.Equal([healthy.Id], (await ListByAsync(null, "AtRisk")).Items.Select(row => row.Id));
+        Assert.Empty((await ListByAsync(null, "OnTrack")).Items);
     }
 }

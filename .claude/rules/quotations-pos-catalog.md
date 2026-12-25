@@ -358,3 +358,17 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
 - **El vencimiento de cotizaciones salta a la empresa en eliminación y no mira el módulo** (tarjeta 623). `QuotationExpirationProcessor`
   pregunta `ITenantDeletionState`; con Cotizaciones apagado vence igual, porque vencer es un hecho de la fecha y congelarlo dejaría
   vigentes cotizaciones vencidas que otros módulos leen (`SweepExpiresTheQuotationsOfATenantWithQuotationsOff`).
+- **El alta de una cotización de proyecto pasa siempre por `ProjectQuotationOpening`** (spec 794): la usan crear y duplicar, para que
+  numeración, retenciones, historial y auditoría no se separen (`CreatingLeavesOneQuotationWithItsHistoryAndAudit`,
+  `TheHistoryNamesTheOriginalAndTheAuditSaysDuplicated`). Un campo de precio nuevo en una fase o un ítem se limpia en
+  `ProjectPlanScope.CopyForNewQuotation` (`ACopyForANewQuotationHasNewIdsAndNoPrices`). El consecutivo y la cotización con clave se
+  guardan por `KeyedQuotationCommit` (lo usa también `ExternalQuotationService`; `LosingTheKeyRaceDiscardsAndReturnsTheWinner`,
+  `AFailureWhileSavingDiscardsWhatWasPending`). Al duplicar, un cliente que desaparece mientras se guarda sigue marcando `customerId`
+  (`AClientThatDisappearsWhileSavingStillMarksCustomerId`). `quotations.external_key` tiene dos usos sobre el
+  mismo índice `IX_quotations_tenant_external_key`: el borrador de una integración (`ai:…`) y la copia al duplicar
+  (`project-duplicate:{id}:{clientRequestId}`; `TheSameRequestReturnsTheSameCopyWithoutSaving`, `LosingTheRaceReturnsTheWinner`).
+  El tope de 30 por miembro y hora (spec 814) se cuenta ahí mismo, **dentro de la transacción y después del consecutivo**, que
+  hace de candado: contar antes deja pasar peticiones simultáneas (`TwoAtOnceOnTheLastSlotLeaveOne`). Con el tope lleno, una
+  clave ya guardada se deja seguir para que responda la ganadora (`LosingTheRaceOnTheLastSlotReturnsTheWinner`).
+  Límite aceptado: el candado es la fila (empresa, año) del consecutivo, así que dos altas simultáneas justo en el cambio de año
+  del formato (o al cambiar `IncludeYear`) bloquean filas distintas y pueden pasar del tope por las que coincidan.
