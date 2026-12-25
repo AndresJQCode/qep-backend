@@ -740,6 +740,8 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
         link.Property(value => value.CreatedAt).HasColumnName("created_at");
         link.Property(value => value.RevokedAt).HasColumnName("revoked_at");
         link.Property(value => value.ApprovedAt).HasColumnName("approved_at");
+        // Default en la base (spec 813): un pod viejo inserta enlaces sin nombrar la columna.
+        link.Property(value => value.ChangeRequestCount).HasColumnName("change_request_count").HasDefaultValue(0);
         link.HasOne<Quotation>()
             .WithMany()
             .HasForeignKey(value => value.QuotationId)
