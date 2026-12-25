@@ -180,6 +180,7 @@ public sealed class ProjectStoryDetailComposer(
             story.EpicId,
             story.AssigneeMemberId,
             story.AssigneeMemberId is { } assignee ? names.GetValueOrDefault(assignee) : null,
+            story.StartDate,
             story.DueDate,
             story.OutOfScope,
             ownServiceTypeId,
@@ -290,12 +291,13 @@ public sealed class UpdateProjectStoryHandler(
             await ProjectStoryServiceTypes.EnsureUsableAsync(serviceTypes, command.TenantId, serviceTypeId, cancellationToken);
         }
 
-        // El validador ya garantizó que título, lista y textos de criterio no son nulos.
+        // El validador ya garantizó que título, lista y textos de criterio no son nulos, y que startDate se lee.
+        var startDate = ProjectStoryStartDateChoice.Read(request.StartDate);
         var edit = new StoryEdit(
             request.Title!,
             request.Description,
             request.EpicId,
-            story.StartDate,
+            startDate.Keeps ? story.StartDate : startDate.Date,
             request.DueDate,
             request.Criteria!.Select(criterion => new AcceptanceCriterionInput(criterion!.Id, criterion.Text!, criterion.Done)).ToList(),
             request.ServiceTypeId);
@@ -450,6 +452,13 @@ public sealed class UpdateProjectStoryValidator : AbstractValidator<UpdateProjec
         RuleFor(request => request.ServiceTypeId)
             .NotEqual(Guid.Empty)
             .When(request => request.ServiceTypeId is not null);
+        // Contra el dueDate de la petición; contra el inicio ya guardado lo comprueba el agregado, con el mismo texto.
+        RuleFor(request => request.StartDate)
+            .Cascade(CascadeMode.Stop)
+            .Must(value => ProjectStoryStartDateChoice.TryRead(value, out _))
+            .WithMessage("Escribe la fecha de inicio como AAAA-MM-DD.")
+            .Must((request, value) => !ProjectStory.StartsAfterDue(ProjectStoryStartDateChoice.Read(value).Date, request.DueDate))
+            .WithMessage(ProjectStory.StartAfterDueMessage);
         RuleFor(request => request.Criteria)
             .Cascade(CascadeMode.Stop)
             .NotNull().WithMessage("Envía la lista de criterios, aunque esté vacía.")

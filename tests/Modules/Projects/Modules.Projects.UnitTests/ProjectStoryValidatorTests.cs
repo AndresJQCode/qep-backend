@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Modules.Projects.Application;
 
 namespace Modules.Projects.UnitTests;
@@ -40,6 +41,26 @@ public sealed class ProjectStoryValidatorTests
         Assert.Equal(["ServiceTypeId"], PropertiesOf(Request(serviceType: Guid.Empty)));
         Assert.True(Update.Validate(Request(serviceType: null)).IsValid);
         Assert.True(Update.Validate(Request(serviceType: Guid.CreateVersion7())).IsValid);
+    }
+
+    [Theory]
+    [InlineData("\"2027-03-16\"", true, false)]
+    [InlineData("\"15/03/2027\"", true, false)]
+    [InlineData("20270315", true, false)]
+    [InlineData("true", true, false)]
+    [InlineData(null, true, true)]
+    [InlineData("null", true, true)]
+    [InlineData("\"2027-03-15\"", true, true)]
+    [InlineData("\"2027-03-16\"", false, true)]
+    public void TheStartDateIsMarkedOnItsField(string? startDate, bool withDueDate, bool valid)
+    {
+        var request = Request() with
+        {
+            DueDate = withDueDate ? new DateOnly(2027, 3, 15) : null,
+            StartDate = startDate is null ? default : JsonDocument.Parse(startDate).RootElement.Clone(),
+        };
+
+        Assert.Equal(valid ? [] : ["StartDate"], PropertiesOf(request));
     }
 
     [Theory]

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using BuildingBlocks.Application;
 using Modules.Projects.Application;
 using Modules.Projects.Domain;
@@ -48,6 +49,26 @@ public sealed class ProjectStoriesHandlerTests
                 Tenant, project.Id, story.Id, project.Version,
                 new UpdateProjectStoryRequest(title, null, null, null, null, [], serviceTypeId)),
             CancellationToken.None);
+
+    private static JsonElement Json(string json) => JsonDocument.Parse(json).RootElement.Clone();
+
+    /// <summary>Un <c>PUT</c> que sólo mueve las fechas; <paramref name="startDate"/> es el JSON de la clave, o <c>null</c> para no mandarla.</summary>
+    private Task<ProjectStoryResult> UpdateDatesAsync(Project project, ProjectStory story, string? startDate, DateOnly? dueDate) =>
+        UpdateHandler().HandleAsync(
+            new UpdateProjectStoryCommand(
+                Tenant, project.Id, story.Id, project.Version,
+                new UpdateProjectStoryRequest(story.Title, null, null, null, dueDate, [])
+                {
+                    StartDate = startDate is null ? default : Json(startDate),
+                }),
+            CancellationToken.None);
+
+    private void ForgetAuditAndSaves(out int saves)
+    {
+        _audit.Entries.Clear();
+        _audit.ChangedFields.Clear();
+        saves = _unitOfWork.Saves;
+    }
 
     private void AssertNothingSavedOrAudited()
     {
@@ -109,7 +130,7 @@ public sealed class ProjectStoriesHandlerTests
     }
 
     [Fact]
-    public async Task EditingEveryFieldAuditsAllSevenContractNamesInOrder()
+    public async Task EditingEveryFieldAuditsAllEightContractNamesInOrder()
     {
         var project = StoredProject();
         var story = project.Stories[0];
@@ -129,12 +150,53 @@ public sealed class ProjectStoriesHandlerTests
                     otherEpic,
                     new DateOnly(2027, 3, 15),
                     [new AcceptanceCriterionRequest(null, "Entrega el manual", false)],
-                    _types.Seed(Tenant).Id)),
+                    _types.Seed(Tenant).Id)
+                {
+                    StartDate = Json("\"2027-03-01\""),
+                }),
             CancellationToken.None);
 
         Assert.Equal(
-            ["title", "description", "assigneeMemberId", "epicId", "dueDate", "criteria", "serviceTypeId"],
+            ["title", "description", "assigneeMemberId", "epicId", "startDate", "dueDate", "criteria", "serviceTypeId"],
             Assert.Single(_audit.ChangedFields));
+    }
+
+    [Fact]
+    public async Task AnAbsentStartDateKeepsTheSavedOneAndNullClearsIt()
+    {
+        var project = StoredProject();
+        var story = project.Stories[0];
+        await UpdateDatesAsync(project, story, startDate: "\"2027-03-01\"", dueDate: null);
+        ForgetAuditAndSaves(out var saves);
+
+        var kept = await UpdateDatesAsync(project, story, startDate: null, dueDate: null);
+
+        Assert.Equal(new DateOnly(2027, 3, 1), kept.Story.StartDate);
+        Assert.Empty(_audit.Entries);
+        Assert.Equal(saves, _unitOfWork.Saves);
+
+        var cleared = await UpdateDatesAsync(project, story, startDate: "null", dueDate: null);
+
+        Assert.Null(cleared.Story.StartDate);
+        Assert.Equal(["startDate"], Assert.Single(_audit.ChangedFields));
+    }
+
+    [Fact]
+    public async Task ADueDateBeforeTheSavedStartIsMarkedOnStartDate()
+    {
+        var project = StoredProject();
+        var story = project.Stories[0];
+        await UpdateDatesAsync(project, story, startDate: "\"2027-03-10\"", dueDate: null);
+        ForgetAuditAndSaves(out var saves);
+
+        var exception = await Assert.ThrowsAsync<ProjectsDomainException>(
+            () => UpdateDatesAsync(project, story, startDate: null, dueDate: new DateOnly(2027, 3, 9)));
+
+        Assert.Equal("validation.failed", exception.Code);
+        Assert.Equal(["StartDate"], exception.FieldErrors.Keys);
+        Assert.Empty(_audit.Entries);
+        Assert.Equal(saves, _unitOfWork.Saves);
+        Assert.Null(story.DueDate);
     }
 
     [Theory]
