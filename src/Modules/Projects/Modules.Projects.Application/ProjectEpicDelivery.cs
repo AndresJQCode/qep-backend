@@ -1,5 +1,7 @@
+using BuildingBlocks.Application;
 using FluentValidation;
 using Modules.Projects.Domain;
+using Modules.Tenancy.Application;
 
 namespace Modules.Projects.Application;
 
@@ -26,6 +28,87 @@ public sealed class RecordEpicDeliveryValidator : AbstractValidator<RecordEpicDe
             .When(request => request.Note is not null)
             .WithMessage($"La nota admite hasta {PhaseDelivery.NoteMaxLength} caracteres.")
             .WithoutNullCharacter("La nota tiene un carácter no permitido.");
+    }
+}
+
+public sealed record RecordEpicDeliveryCommand(
+    Guid TenantId, Guid ProjectId, Guid EpicId, long ExpectedVersion, RecordEpicDeliveryRequest Request) : ICommand<ProjectBoardDto>;
+
+/// <summary>
+/// Registra la entrega de una fase (spec 2026-12-25, tarjeta 802) y, en la misma transacción, deja cobrables sus hitos. Orden: permiso de
+/// gestionar (403), cuerpo (422 <c>validation.failed</c>), proyecto y épica 404, versión 412 y pausa 422, 409 <c>already_delivered</c> y el
+/// agregado (422 <c>stories_open</c> y después la fecha posterior a hoy, el de la empresa). El 409 vive aquí porque
+/// <see cref="ResourceConflictException"/> es de <c>BuildingBlocks.Application</c>. Quien entrega puede no tener membresía activa (queda sin
+/// autor) ni <c>projects.billing.manage</c>: el cobro no depende de ese permiso y quien cobra se entera por el aviso. Devuelve el tablero.
+/// </summary>
+public sealed class RecordEpicDeliveryHandler(
+    IExecutionContext executionContext,
+    ITenantModules tenantModules,
+    IClock clock,
+    ITenantClock tenantClock,
+    IProjectRepository projects,
+    ProjectBillingPlanReader planReader,
+    ProjectChargeWriter writer,
+    IProjectsAuditPublisher auditPublisher,
+    ProjectsCaller caller,
+    ProjectBoardComposer composer,
+    IValidator<RecordEpicDeliveryRequest> validator)
+    : ICommandHandler<RecordEpicDeliveryCommand, ProjectBoardDto>
+{
+    // Sólo nombres de campos, nunca sus valores.
+    private static readonly string[] ChangedFields = ["acceptedOn", "acceptedByName", "note"];
+
+    public async Task<ProjectBoardDto> HandleAsync(RecordEpicDeliveryCommand command, CancellationToken cancellationToken)
+    {
+        await ProjectsAuthorization.EnsureAsync(
+            executionContext, tenantModules, command.TenantId, ProjectsPermissions.Manage, cancellationToken);
+        await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
+
+        var project = await projects.FindAsync(command.TenantId, command.ProjectId, cancellationToken)
+            ?? throw ProjectsNotFound.Project(command.ProjectId);
+        var epic = project.Epics.FirstOrDefault(candidate => candidate.Id == command.EpicId)
+            ?? throw ProjectsNotFound.Epic(command.EpicId);
+        ProjectBoardWriteGate.Ensure(project, command.ExpectedVersion);
+        if (epic.IsDelivered)
+        {
+            throw new ResourceConflictException(ProjectsErrorCodes.EpicAlreadyDelivered, "That phase is already delivered.");
+        }
+
+        var memberId = await caller.FindAsync(command.TenantId, cancellationToken);
+        var now = clock.UtcNow;
+        var today = (await tenantClock.GetAsync(command.TenantId, cancellationToken)).Today;
+        var acceptedOn = command.Request.AcceptedOn!.Value;
+        project.DeliverEpic(
+            epic.Id, acceptedOn, command.Request.AcceptedByName!, command.Request.Note, memberId, today, now);
+        var targets = await TargetsOfAsync(command.TenantId, project, epic, cancellationToken);
+
+        auditPublisher.Publish(
+            command.TenantId,
+            executionContext.SubjectId,
+            ProjectsAuditActions.EpicDeliveryRecorded,
+            ProjectsAuditActions.Resources.Epic,
+            epic.Id.ToString(),
+            "success",
+            ChangedFields,
+            now);
+        await writer.SaveDeliveryAsync(command.TenantId, project, targets, acceptedOn, memberId, now, cancellationToken);
+
+        return await composer.ComposeAsync(command.TenantId, project, cancellationToken);
+    }
+
+    // Una épica creada en el proyecto no tiene fase cotizada: no se lee el plan. Si el plan falta o no se puede leer, lanza y no se guarda nada.
+    private async Task<IReadOnlyList<ProjectChargeTarget>> TargetsOfAsync(
+        Guid tenantId, Project project, ProjectEpic epic, CancellationToken cancellationToken)
+    {
+        if (epic.SourcePhaseId is not { } phaseId)
+        {
+            return [];
+        }
+
+        var plan = await planReader.ReadAsync(tenantId, project, cancellationToken);
+        return ProjectPhaseMilestones.Of(plan, phaseId)
+            .Select(milestone => ProjectChargeTarget.OfMilestone(plan, milestone))
+            .ToList();
     }
 }
 

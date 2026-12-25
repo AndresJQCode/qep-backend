@@ -297,6 +297,9 @@ internal sealed class FakeProjectsAuditPublisher : IProjectsAuditPublisher
 /// (<c>ProjectsMilestoneDueWorkerTests</c>, tarjeta 640).</summary>
 internal sealed class FakeProjectChargeEventPublisher : IProjectChargeEventPublisher
 {
+    /// <summary>Los hitos avisados: el aviso sale por un borde y es comportamiento (tarjeta 802).</summary>
+    public List<(Guid MilestoneId, Guid ChargeId, string MilestoneName, DateOnly DueOn)> MilestonesDue { get; } = [];
+
     public void PublishMilestoneDue(
         Guid tenantId,
         Guid projectId,
@@ -305,9 +308,7 @@ internal sealed class FakeProjectChargeEventPublisher : IProjectChargeEventPubli
         string milestoneName,
         Guid chargeId,
         DateOnly dueOn,
-        DateTimeOffset occurredAt)
-    {
-    }
+        DateTimeOffset occurredAt) => MilestonesDue.Add((milestoneId, chargeId, milestoneName, dueOn));
 
     public void PublishCutReady(
         Guid tenantId, Guid projectId, string projectName, Guid chargeId, DateOnly cutOn, DateTimeOffset occurredAt)

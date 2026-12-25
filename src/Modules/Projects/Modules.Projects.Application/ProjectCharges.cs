@@ -528,6 +528,67 @@ public sealed class ProjectChargeWriter(
         return charge is not null;
     }
 
+    /// <summary>
+    /// Guarda la entrega de una fase y, en la misma transacción, deja cobrables sus hitos (spec 2026-12-25, tarjeta 802). Sin hitos sólo
+    /// guarda. Con hitos, el mismo orden que marcar a mano: transacción, <b>candado del consecutivo</b> (sin gastar número) y sólo entonces la
+    /// lectura del cobro de cada hito. Se cobra el que no tiene cobro o cuyo cobro se marcó y después se anuló
+    /// (<see cref="ProjectCharge.CanChargeOnDelivery"/>), todos o ninguno, con un solo guardado. El aviso sale con la fecha de aceptación como
+    /// <c>dueOn</c>, porque quien entrega puede no ser quien cobra.
+    /// </summary>
+    internal async Task SaveDeliveryAsync(
+        Guid tenantId,
+        Project project,
+        IReadOnlyList<ProjectChargeTarget> targets,
+        DateOnly acceptedOn,
+        Guid? memberId,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (targets.Count == 0)
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+            return;
+        }
+
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        await numbers.LockAsync(tenantId, cancellationToken);
+        var pending = new List<(ProjectChargeTarget Target, Guid MilestoneId)>();
+        foreach (var target in targets)
+        {
+            var milestoneId = target.MilestoneId ?? throw new ArgumentException("A delivery only charges milestones.", nameof(targets));
+            var latest = await charges.FindLatestOfMilestoneAsync(tenantId, project.Id, milestoneId, cancellationToken);
+            if (latest is null || latest.CanChargeOnDelivery)
+            {
+                pending.Add((target, milestoneId));
+            }
+        }
+
+        foreach (var (target, milestoneId) in pending)
+        {
+            var number = await numbers.NextAsync(tenantId, cancellationToken);
+            var charge = ProjectCharge.Mark(
+                tenantId, project.Id, number, target.Kind, target.Concept, target.Currency, target.Amounts, milestoneId, memberId, now,
+                target.TaxedBases);
+            await purchaseOrders.TakeMilestoneOrderAsync(tenantId, project.Id, charge, now, cancellationToken);
+            await preInvoices.GenerateIfRequiredAsync(
+                tenantId, project.QuotationId is not null, target.Issuer, charge, now, cancellationToken);
+            charges.Add(charge);
+            auditPublisher.Publish(
+                tenantId,
+                executionContext.SubjectId,
+                ProjectsAuditActions.ChargeCreated,
+                ProjectsAuditActions.Resources.Charge,
+                charge.Id.ToString(),
+                "success",
+                CreatedFields,
+                now);
+            events.PublishMilestoneDue(tenantId, project.Id, project.Name, milestoneId, target.Concept, charge.Id, acceptedOn, now);
+        }
+
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
     private void PublishPreInvoice(
         Guid tenantId, string action, ProjectPreInvoice preInvoice, string[] fields, DateTimeOffset now) =>
         auditPublisher.Publish(
