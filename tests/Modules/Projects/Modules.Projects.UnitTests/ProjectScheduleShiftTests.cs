@@ -273,7 +273,53 @@ public sealed class ProjectScheduleShiftTests
         var error = Assert.Throws<ProjectsDomainException>(
             () => Shift(project, new StoryScheduleChange(Id(project, 1), null, new DateOnly(year, 12, 31))));
 
+        AssertDoesNotFit(
+            error,
+            "HU-2 no se puede correr después de HU-1: no cabe en los cinco años anteriores y siguientes a las fechas que cambiaste. "
+            + "Revisa las fechas de las dos historias.");
+    }
+
+    /// <summary>La fecha culpable está guardada en una anterior que el cuerpo no toca: HU-2 termina en 2062.</summary>
+    [Fact]
+    public void AFarEndOfAnUntouchedPreviousStoryIsNamed()
+    {
+        var project = Stories(3);
+        Stored(project, 1, 1, 3);
+        project.RescheduleStories(
+            [new StoryScheduleChange(Id(project, 2), new DateOnly(2062, 3, 1), new DateOnly(2062, 3, 5))], Actor, Created);
+        Stored(project, 3, 4, 5);
+        Depends(project, 3, 1, 2);
+
+        var error = Assert.Throws<ProjectsDomainException>(() => Shift(project, Row(project, 1, 1, 5)));
+
+        AssertDoesNotFit(
+            error,
+            "HU-3 no se puede correr después de HU-2: no cabe en los cinco años anteriores y siguientes a las fechas que cambiaste. "
+            + "Revisa las fechas de las dos historias.");
+    }
+
+    /// <summary>La fecha culpable es el inicio guardado de la dependiente: el año 206.</summary>
+    [Fact]
+    public void AFarStartOfTheDependentStoryIsNamed()
+    {
+        var project = Stories(2);
+        Stored(project, 1, 1, 3);
+        project.RescheduleStories(
+            [new StoryScheduleChange(Id(project, 2), new DateOnly(206, 3, 4), new DateOnly(2027, 3, 5))], Actor, Created);
+        Depends(project, 2, 1);
+
+        var error = Assert.Throws<ProjectsDomainException>(() => Shift(project, Row(project, 1, 1, 5)));
+
+        AssertDoesNotFit(
+            error,
+            "HU-2 no se puede correr después de HU-1: no cabe en los cinco años anteriores y siguientes a las fechas que cambiaste. "
+            + "Revisa las fechas de las dos historias.");
+    }
+
+    private static void AssertDoesNotFit(ProjectsDomainException error, string message)
+    {
         Assert.Equal("validation.failed", error.Code);
         Assert.Equal(["Changes"], error.FieldErrors.Keys);
+        Assert.Equal([message], error.FieldErrors["Changes"]);
     }
 }

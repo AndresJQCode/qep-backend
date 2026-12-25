@@ -112,11 +112,14 @@ public static class ProjectScheduleShift
             }
 
             // Las hechas ya terminaron y las sin fechas no tienen fin: ninguna de las dos cuenta.
-            var latestEnd = previous
+            // La del fin más tardío y, si dos terminan el mismo día, la de menor número: es la que nombra el error.
+            var latest = previous
                 .Where(other => other.Column != StoryColumn.Done)
-                .Max(other => EndOf(dates[other.Id]));
+                .OrderBy(other => other.Number)
+                .MaxBy(other => EndOf(dates[other.Id]))!;
             // Un choque implica una fila del cuerpo que chocó primero, así que la ventana existe.
-            dates[story.Id] = MovedAfter(current, latestEnd!.Value, window!, workingDays);
+            dates[story.Id] = MovedAfter(current, EndOf(dates[latest.Id])!.Value, window!, workingDays)
+                ?? throw DoesNotFit(story, latest);
             touched.Add(story.Id);
             moved.Add(story.Id);
         }
@@ -175,20 +178,20 @@ public static class ProjectScheduleShift
     }
 
     /// <summary>La historia corrida: empieza el primer día hábil después de <paramref name="latestEnd"/>. Con una sola fecha mueve ésa; la otra
-    /// sigue sin fecha.</summary>
-    private static StoryScheduleChange MovedAfter(
+    /// sigue sin fecha. <c>null</c> si no cabe en <paramref name="window"/>.</summary>
+    private static StoryScheduleChange? MovedAfter(
         StoryScheduleChange current, DateOnly latestEnd, ProjectScheduleRange window, DateOnly[] workingDays)
     {
         if (current.StartDate < window.StartsOn || current.DueDate < window.StartsOn
             || current.StartDate > window.EndsOn || current.DueDate > window.EndsOn)
         {
-            throw DoesNotFit();
+            return null;
         }
 
         var first = FirstAfter(workingDays, latestEnd);
         if (first >= workingDays.Length)
         {
-            throw DoesNotFit();
+            return null;
         }
 
         if (current is not { StartDate: { } start, DueDate: { } due })
@@ -203,7 +206,7 @@ public static class ProjectScheduleShift
         var last = first + Math.Max(count, 1) - 1;
         if (last >= workingDays.Length)
         {
-            throw DoesNotFit();
+            return null;
         }
 
         var newDue = workingDays[last] > due ? workingDays[last] : due;
@@ -222,7 +225,9 @@ public static class ProjectScheduleShift
 
     private static StoryScheduleChange DatesOf(ProjectStory story) => new(story.Id, story.StartDate, story.DueDate);
 
-    private static ProjectsDomainException DoesNotFit() =>
+    /// <summary>Nombra las dos historias porque la fecha culpable puede estar guardada en cualquiera de ellas, no sólo entre las que la
+    /// persona cambió.</summary>
+    private static ProjectsDomainException DoesNotFit(ProjectStory story, ProjectStory previous) =>
         new(
             ProjectsErrorCodes.ValidationFailed,
             "The shifted stories do not fit in the calendar window.",
@@ -230,7 +235,8 @@ public static class ProjectScheduleShift
             {
                 ["Changes"] =
                 [
-                    "El corrimiento no cabe en los cinco años anteriores y siguientes a esas fechas. Revisa las fechas que cambiaste.",
+                    $"{story.Key} no se puede correr después de {previous.Key}: no cabe en los cinco años anteriores y siguientes a las "
+                    + "fechas que cambiaste. Revisa las fechas de las dos historias.",
                 ],
             });
 }
