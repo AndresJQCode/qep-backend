@@ -68,6 +68,29 @@ public sealed class ProjectPlanQuotationTests
     }
 
     [Fact]
+    public void AProjectPlanCanBeBornWithItsScopeInVersionOne()
+    {
+        var scope = ProjectPlanScope.Create(
+            [],
+            [new ProjectPlanItem(Guid.CreateVersion7(), "Talleres", null, [new ProjectPlanEstimate(Development, 6m)])],
+            "Supuestos",
+            string.Empty);
+
+        var quotation = Quotation.CreateProjectPlan(
+            QuotationId.New(), TenantId, "QUO-2026-0002", ClientId, Lead, Header(), "COP", false, [], Lead, Now, scope);
+
+        Assert.Equal(1, quotation.Version);
+        Assert.Equal(QuotationStatus.Draft, quotation.Status);
+        Assert.Equal(ProjectQuotationStage.Estimating, quotation.ProjectStage);
+        Assert.Equal(scope, quotation.ProjectPlan!.Scope);
+        Assert.Null(quotation.ProjectPricing);
+        Assert.Null(quotation.ValidUntil);
+        Assert.Null(quotation.ProjectEstimationTaskId);
+        Assert.Null(quotation.BillingAccount);
+        Assert.Empty(quotation.Items);
+    }
+
+    [Fact]
     public void UpdateHeaderChangesTheLeadAndBumpsTheVersion()
     {
         var quotation = NewPlan();
