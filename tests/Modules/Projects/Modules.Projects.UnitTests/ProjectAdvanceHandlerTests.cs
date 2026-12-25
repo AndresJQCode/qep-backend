@@ -1,4 +1,5 @@
 using BuildingBlocks.Application;
+using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Projects.Application;
 using Modules.Projects.Domain;
 
@@ -478,7 +479,8 @@ public sealed class ProjectAdvanceHandlerTests
             new FakeProjectsQuotationSource(),
             Advances(),
             new FakeTimeEntryRepository(),
-            new ListProjectsValidator());
+            new ListProjectsValidator(),
+            NullLogger<ListProjectsHandler>.Instance);
         return handler.HandleAsync(new ListProjectsQuery(Tenant, status, null, waiting, null), CancellationToken.None);
     }
 
