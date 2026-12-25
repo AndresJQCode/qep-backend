@@ -55,7 +55,8 @@ internal sealed record ProjectClientReply(
 /// <summary>
 /// El paso común de las respuestas del cliente sin aprobar (spec 792, §2.5; calco de <c>PublicProjectPreInvoices</c>). En cada intento:
 /// el enlace (404) → si ya rechazó por aquí y rechaza otra vez, lo guardado → abierto y vigente (409) → el validador (422) → si repite
-/// el mismo comentario, lo guardado → la cotización registra la respuesta y, con cambios pedidos, el enlace pasa a la versión nueva →
+/// el mismo comentario, lo guardado → pedir cambios sin cupo en el enlace (409, spec 813) → la cotización registra la respuesta y, con
+/// cambios pedidos, el enlace pasa a la versión nueva y cuenta uno →
 /// historial, evento y auditoría de sistema, en el mismo guardado. Todo compite por la versión de la cotización: si el guardado choca se
 /// decide de nuevo (<see cref="PublicProjectApprovals.RetryOnCollisionAsync"/>). El texto del cliente no va a la auditoría, al evento,
 /// a un error ni a un log: ninguna clase de aquí registra nada.
@@ -70,6 +71,9 @@ public sealed class PublicProjectClientResponses(
     internal Task<PublicProjectQuotationDto> RespondAsync(ProjectClientReply reply, CancellationToken cancellationToken) =>
         approvals.RetryOnCollisionAsync(
             reply.TenantSlug, reply.Token, () => AttemptAsync(reply, cancellationToken), cancellationToken);
+
+    private static ResourceConflictException ChangesLimitReached() =>
+        new(ProjectErrors.ApprovalChangesLimitReached, "Este enlace ya recibió el máximo de pedidos de cambios. Escríbele a la empresa.");
 
     private async Task<PublicProjectQuotationDto> AttemptAsync(ProjectClientReply reply, CancellationToken cancellationToken)
     {
@@ -90,6 +94,12 @@ public sealed class PublicProjectClientResponses(
             && string.Equals(current.Comment, reply.Text?.Trim(), StringComparison.Ordinal))
         {
             return await approvals.ComposeAsync(tenant, link, quotation, cancellationToken);
+        }
+
+        // Antes de registrar: en el tope no queda nada pendiente en el contexto. Aquí dentro, para que el reintento lo vuelva a mirar.
+        if (reply.Answer == ProjectClientAnswer.ChangesRequested && !link.HasRoomForChanges())
+        {
+            throw ChangesLimitReached();
         }
 
         var now = calendar.UtcNow;
