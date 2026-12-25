@@ -257,7 +257,8 @@ public sealed class ProjectPlanScopeTests
                             Guid.CreateVersion7(), "Prototipo", "Con dos rondas",
                             [Hours(Development, 12.5m), Hours(Design, 4m)], serviceType, 2_000_000m)
                     ],
-                    5_000_000m)
+                    5_000_000m,
+                    10)
             ],
             [new ProjectPlanItem(Guid.CreateVersion7(), "Suelto", null, [], null, 1_000_000m)],
             "Supuestos",
@@ -268,6 +269,7 @@ public sealed class ProjectPlanScopeTests
 
         var phase = Assert.Single(copy.Phases);
         Assert.Equal(("Diseño", true, (decimal?)null), (phase.Name, phase.Optional, phase.Price));
+        Assert.Equal(10, phase.DurationBusinessDays);
         var item = Assert.Single(phase.Items);
         Assert.Equal(("Prototipo", "Con dos rondas"), (item.Text, item.Detail));
         Assert.Equal([Hours(Development, 12.5m), Hours(Design, 4m)], item.Estimates);

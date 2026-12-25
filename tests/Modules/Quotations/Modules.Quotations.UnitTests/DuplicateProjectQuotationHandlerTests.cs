@@ -39,7 +39,8 @@ public sealed class DuplicateProjectQuotationHandlerTests
                             [new ProjectPlanEstimate(role ?? Development, 12.5m), new ProjectPlanEstimate(Design, 4m)],
                             Guid.CreateVersion7(), 800_000m),
                     ],
-                    5_000_000m),
+                    5_000_000m,
+                    10),
             ],
             [new ProjectPlanItem(Guid.CreateVersion7(), "Talleres", null, [new ProjectPlanEstimate(Development, 6m)], null, 90_000m)],
             "Supuestos",
@@ -160,6 +161,18 @@ public sealed class DuplicateProjectQuotationHandlerTests
         Assert.All(
             copy.ProjectPlan.Scope.Phases.SelectMany(phase => phase.Items).Concat(copy.ProjectPlan.Scope.Items),
             item => Assert.Equal(((Guid?)null, (decimal?)null), (item.ServiceTypeId, item.Value)));
+    }
+
+    [Fact]
+    public async Task TheCopyKeepsTheDurationOfEachPhase()
+    {
+        var harness = new Harness(Original());
+
+        var dto = await harness.DuplicateAsync(Request());
+
+        var copy = Assert.Single(harness.Repository.Added);
+        Assert.Equal(dto.Id, copy.Id.Value);
+        Assert.Equal(10, Assert.Single(copy.ProjectPlan!.Scope.Phases).DurationBusinessDays);
     }
 
     /// <summary>Un original con precio guardado, plan de pagos, vista del cliente y aprobación, todo por el dominio.</summary>
