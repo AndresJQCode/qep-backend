@@ -48,4 +48,9 @@ public enum InAppNotificationKind
     // Spec 2026-12-23 (Proyectos, tarjeta 653): el borrador del corte mensual quedó listo y se avisa a quien administra los cobros.
     // Se guarda por nombre (varchar(64), sin CHECK): sin migración. Va al final del enum.
     ProjectCutReady,
+
+    // Tarjeta 790: las horas de un proyecto cruzaron un umbral (desde el 75 % o por encima del 100 % de lo estimado) y se avisa a su
+    // responsable. Se guardan por nombre (varchar(64), sin CHECK): sin migración. Van al final del enum.
+    ProjectHoursAtRisk,
+    ProjectHoursOver,
 }

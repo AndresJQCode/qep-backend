@@ -151,6 +151,9 @@ internal static class InAppNotificationMapper
             ["projectId", "projectName", "milestoneId", "milestoneName", "chargeId", "dueOn"],
         // Tampoco hay montos: el borrador se recalcula en cada lectura y el permiso se revisa al crear el aviso.
         InAppNotificationKind.ProjectCutReady => ["projectId", "projectName", "chargeId", "cutOn"],
+        // Las cifras son las del momento del aviso, en minutos; nunca dinero.
+        InAppNotificationKind.ProjectHoursAtRisk or InAppNotificationKind.ProjectHoursOver =>
+            ["projectId", "projectName", "loggedMinutes", "estimatedMinutes"],
         _ => [],
     };
 
