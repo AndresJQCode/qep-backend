@@ -64,4 +64,9 @@ public sealed record ProjectMilestoneRequest(
     Guid? Id, string? Name, string? Trigger, Guid? PhaseId, DateOnly? Date, string? Unit, decimal? Amount);
 
 /// <summary>Lo que muestra al cliente la vista que se envía.</summary>
-public sealed record SaveProjectClientViewRequest(bool? ShowPhasePrices, bool? ShowHours);
+public sealed record SaveProjectClientViewRequest(bool? ShowPhasePrices, bool? ShowHours)
+{
+    /// <summary>Si el cliente ve la duración de cada fase y el total. Ausente o nulo conserva lo guardado (apagado si nunca se prendió):
+    /// un cliente anterior que no manda la clave no la apaga.</summary>
+    public bool? ShowSchedule { get; init; }
+}

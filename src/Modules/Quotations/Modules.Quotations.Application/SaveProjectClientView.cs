@@ -11,7 +11,7 @@ public sealed record SaveProjectClientViewCommand(
     : ICommand<ProjectClientViewDto>;
 
 /// <summary>
-/// El líder cambia lo que ve el cliente: el precio de cada fase y las horas (spec 2026-12-15 de precio, D-10 y D-12). Sólo en borrador
+/// El líder cambia lo que ve el cliente: el precio de cada fase, las horas y la duración (spec 2026-12-15 de precio, D-10 y D-12). Sólo en borrador
 /// y en «precio» o «lista»; sube la versión pero no deja fila de historial (se guarda mientras se trabaja) y sí su auditoría, en la
 /// misma transacción. Devuelve la vista, no el detalle: es lo que la pantalla 5 repinta.
 /// </summary>
@@ -46,7 +46,10 @@ public sealed class SaveProjectClientViewHandler(
             membershipDirectory, executionContext, command.TenantId, cancellationToken);
         var now = clock.UtcNow;
         quotation.SetProjectClientView(
-            new ProjectClientViewSettings(command.Request.ShowPhasePrices!.Value, command.Request.ShowHours!.Value),
+            new ProjectClientViewSettings(
+                command.Request.ShowPhasePrices!.Value,
+                command.Request.ShowHours!.Value,
+                command.Request.ShowSchedule ?? quotation.ProjectPricing?.ClientView.ShowSchedule ?? false),
             changedBy,
             now);
 

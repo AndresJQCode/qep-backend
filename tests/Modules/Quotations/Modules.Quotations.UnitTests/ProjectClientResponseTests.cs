@@ -16,7 +16,7 @@ public sealed class ProjectClientResponseTests
     private static readonly DateTimeOffset AnsweredAt = Now.AddHours(2);
 
     // El prototipo en «lista»: precio 40/30/30, empresa que cobra IVA en pesos y vigencia.
-    private static Quotation Ready()
+    internal static Quotation Ready()
     {
         var prices = new ProjectPricingFixtures();
         var quotation = prices.UnpricedQuotation();

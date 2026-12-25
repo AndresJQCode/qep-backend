@@ -81,7 +81,7 @@ public sealed class ProjectClientViewTests
         Assert.Equal(("COP", "PerPhase", "Fixed"), (view.Currency, view.PricingMode, view.BillingMode));
         Assert.Equal(new DateOnly(2027, 1, 20), view.ValidUntil);
         Assert.Equal(("Supuestos del cliente", "Fuera del alcance: hosting"), (view.Assumptions, view.Exclusions));
-        Assert.Equal(new ProjectClientViewSettingsDto(true, false), view.Settings);
+        Assert.Equal(new ProjectClientViewSettingsDto(true, false, false), view.Settings);
         Assert.Equal(new ProjectClientSupportDto(0, null, 0m), view.Support);
     }
 }

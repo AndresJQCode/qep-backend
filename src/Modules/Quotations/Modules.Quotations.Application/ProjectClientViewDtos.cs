@@ -58,4 +58,4 @@ public sealed record ProjectClientSupportDto(int Days, decimal? Price, decimal T
 
 public sealed record ProjectClientTotalsDto(decimal Base, decimal Tax, decimal Total, decimal TotalWithOptional);
 
-public sealed record ProjectClientViewSettingsDto(bool ShowPhasePrices, bool ShowHours);
+public sealed record ProjectClientViewSettingsDto(bool ShowPhasePrices, bool ShowHours, bool ShowSchedule);

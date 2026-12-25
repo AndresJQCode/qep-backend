@@ -75,7 +75,7 @@ public static class ProjectClientView
             milestones,
             new ProjectClientSupportDto(support.Days, support.Price, amounts.Support?.TaxAmount ?? 0m),
             new ProjectClientTotalsDto(totals.Base, totals.Tax, totals.Base + totals.Tax, totals.TotalWithOptional),
-            new ProjectClientViewSettingsDto(settings.ShowPhasePrices, settings.ShowHours),
+            new ProjectClientViewSettingsDto(settings.ShowPhasePrices, settings.ShowHours, settings.ShowSchedule),
             quotation.Version);
     }
 }
