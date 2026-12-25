@@ -835,7 +835,16 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
             table.HasCheckConstraint("CK_orders_freight_charge_mode", FreightChargeModeCheck);
             table.HasCheckConstraint("CK_orders_kind", DocumentKindCheck);
         });
-        ConfigureProject(order.Property(value => value.Kind), order.Property(value => value.ProjectScope));
+        // Tarjeta 756: el pedido ya no tiene tipo ni alcance. Las dos columnas quedan como propiedades sombra, sin propiedad de
+        // dominio: EF no genera un DropColumn, un pod viejo las sigue leyendo y el DEFAULT cubre el NOT NULL de kind, que el
+        // INSERT nuevo no nombra. Las quita una migración de contrato.
+        order.Property<string>("Kind")
+            .HasColumnName("kind")
+            .IsRequired()
+            .HasDefaultValue("Standard");
+        order.Property<string?>("ProjectScope")
+            .HasColumnName("project_scope")
+            .HasColumnType("jsonb");
         order.HasKey(value => value.Id);
         order.Property(value => value.Id)
             .HasColumnName("id")

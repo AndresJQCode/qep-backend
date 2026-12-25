@@ -714,7 +714,27 @@ public sealed class QuotationsDbContextMappingTests
     }
 
     /// <summary>
-    /// Spec 2026-12-15 de deuda de aprobar, CA-2: las cinco columnas <c>jsonb</c> del proyecto (alcance de cotización y de pedido,
+    /// Tarjeta 756: el pedido ya no tiene tipo ni alcance, pero <c>orders.kind</c> y <c>orders.project_scope</c> siguen en la
+    /// base. Quedan como propiedades sombra para que EF no genere un <c>DropColumn</c> y un pod viejo las siga leyendo.
+    /// </summary>
+    [Fact]
+    public void TheRetiredOrderColumnsStayAsShadowProperties()
+    {
+        using var context = new QuotationsDbContextFactory().CreateDbContext([]);
+        var order = context.GetService<IDesignTimeModel>().Model.FindEntityType(typeof(Order))!;
+
+        var kind = order.FindProperty("Kind")!;
+        Assert.True(kind.IsShadowProperty());
+        Assert.Equal(("kind", "text", false), (kind.GetColumnName(), kind.GetColumnType(), kind.IsNullable));
+        Assert.Equal("Standard", kind.GetDefaultValue());
+
+        var scope = order.FindProperty("ProjectScope")!;
+        Assert.True(scope.IsShadowProperty());
+        Assert.Equal(("project_scope", "jsonb", true), (scope.GetColumnName(), scope.GetColumnType(), scope.IsNullable));
+    }
+
+    /// <summary>
+    /// Spec 2026-12-15 de deuda de aprobar, CA-2: las cuatro columnas <c>jsonb</c> del proyecto (alcance de cotización,
     /// plan, precio y aprobación) son nulas, viajan por el JSON con las enums por nombre y su comparador dice igual a dos
     /// instancias distintas con el mismo contenido y distinto a una con un campo cambiado. Protege el mapeo común, que no tiene
     /// que cambiar el modelo ni pedir migración.
@@ -735,9 +755,6 @@ public sealed class QuotationsDbContextMappingTests
         var cases = new (IReadOnlyProperty Property, object Value, object Equal, object Different, string Json)[]
         {
             (quotation.FindProperty(nameof(Quotation.ProjectScope))!, ProjectScope.Empty with { GlobalPrice = 10m },
-                ProjectScope.Empty with { GlobalPrice = 10m }, ProjectScope.Empty with { GlobalPrice = 11m },
-                "\"pricingMode\":\"Global\""),
-            (model.FindEntityType(typeof(Order))!.FindProperty(nameof(Order.ProjectScope))!, ProjectScope.Empty with { GlobalPrice = 10m },
                 ProjectScope.Empty with { GlobalPrice = 10m }, ProjectScope.Empty with { GlobalPrice = 11m },
                 "\"pricingMode\":\"Global\""),
             (quotation.FindProperty(nameof(Quotation.ProjectPlan))!, Plan("Uno"), Plan("Uno"), Plan("Dos"), "\"stage\":\"Pricing\""),
