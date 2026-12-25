@@ -176,6 +176,22 @@ public sealed class ProjectQuotationHandlerTests
         Assert.Equal(0, unitOfWork.Saves);
     }
 
+    [Fact]
+    public async Task AClientThatDisappearsWhileSavingACreateHasNoFieldErrors()
+    {
+        var unitOfWork = new TokenAwareQuotationsUnitOfWork(new QuotationsDomainException(
+            "quotation.quotation.client_not_found", "Client 'x' was not found in this tenant."));
+        var handler = NewCreateHandler(
+            new StubExecutionContext(SubjectId, TenantId), new StubQuotationRepository(NewPlan()), unitOfWork,
+            new RecordingQuotationAuditPublisher(), Customer());
+
+        var error = await Assert.ThrowsAsync<QuotationsDomainException>(
+            () => handler.HandleAsync(CreateCommand(), TestContext.Current.CancellationToken));
+
+        Assert.Equal("quotation.quotation.client_not_found", error.Code);
+        Assert.Empty(error.FieldErrors);
+    }
+
     private static ProjectQuotationOpening NewOpening(
         IExecutionContext context,
         StubQuotationRepository repository,

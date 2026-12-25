@@ -345,6 +345,25 @@ public sealed class DuplicateProjectQuotationHandlerTests
         Assert.Equal(0, harness.UnitOfWork.Saves);
     }
 
+    // El cliente se borra o se fusiona entre la comprobación y el guardado: el candado de la unidad de trabajo responde sin
+    // campo, y la pantalla tiene que seguir marcando el selector.
+    [Fact]
+    public async Task AClientThatDisappearsWhileSavingStillMarksCustomerId()
+    {
+        var harness = new Harness(Original()) { OtherUnitOfWork = new TokenAwareQuotationsUnitOfWork(ClientGoneOnSave()) };
+
+        var error = await Assert.ThrowsAsync<QuotationsDomainException>(() => harness.DuplicateAsync(Request()));
+
+        Assert.Equal("quotation.quotation.client_not_found", error.Code);
+        var marked = Assert.Single(error.FieldErrors);
+        Assert.Equal(("CustomerId", "El cliente no existe en tu empresa."), (marked.Key, Assert.Single(marked.Value)));
+        Assert.Equal("El cliente no existe en tu empresa.", error.Message);
+    }
+
+    /// <summary>Lo que lanza <c>QuotationsUnitOfWork</c> bajo el candado de referencias del cliente.</summary>
+    private static QuotationsDomainException ClientGoneOnSave() =>
+        new("quotation.quotation.client_not_found", "Client 'x' was not found in this tenant.");
+
     [Fact]
     public async Task AnArchivedRoleIsCopiedAndCanStillBeSaved()
     {

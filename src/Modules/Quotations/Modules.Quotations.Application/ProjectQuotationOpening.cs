@@ -104,6 +104,13 @@ public sealed class ProjectQuotationOpening(
             return quotation;
         }
         catch (QuotationsDomainException error)
+            when (source is not null && error.Code == QuotationCustomerEligibility.NotFoundCode)
+        {
+            // El cliente se borró o se fusionó mientras se guardaba: el candado de la unidad de trabajo no sabe qué
+            // formulario llamó, así que al duplicar se marca aquí el selector del cliente.
+            throw QuotationCustomerEligibility.NotFound("CustomerId");
+        }
+        catch (QuotationsDomainException error)
             when (source is not null && error.Code == ExternalQuotationErrors.ExternalKeyTaken)
         {
             // Otra petición con la misma clave guardó primero y el índice cerró la carrera. La transacción se deshace en

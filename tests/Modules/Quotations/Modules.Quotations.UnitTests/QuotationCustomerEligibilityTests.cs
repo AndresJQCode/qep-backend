@@ -45,6 +45,16 @@ public sealed class QuotationCustomerEligibilityTests
         { "CLI08000001", false, true, false, "quotation.quotation.client_inactive" },
     };
 
+    // Los mismos textos sirven al cotizar, cambiar el cliente, enviar y convertir: ninguno nombra la acción.
+    [Theory]
+    [InlineData("CLI08000001", true, true, true, "El cliente no existe en tu empresa.")]
+    [InlineData(null, true, false, false, "La ficha del cliente está incompleta. Complétala primero.")]
+    [InlineData(null, true, true, false, "El cliente no tiene CUC. Completa su ficha primero.")]
+    [InlineData("CLI08000001", false, true, false, "El cliente está inactivo.")]
+    public void EachRejectionSaysItInWordsThatFitEveryAction(
+        string? cuc, bool isActive, bool isComplete, bool otherTenant, string message) =>
+        Assert.Equal(message, Rejected(cuc, isActive, isComplete, otherTenant, field: null).Message);
+
     private static QuotationsDomainException Rejected(
         string? cuc, bool isActive, bool isComplete, bool otherTenant, string? field) =>
         Assert.Throws<QuotationsDomainException>(() => QuotationCustomerEligibility.Ensure(
