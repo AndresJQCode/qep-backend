@@ -420,7 +420,7 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
     private const string DocumentKindCheck = "kind IN ('Standard','Project')";
 
     // El plan, el precio y la aprobación viajan enteros y con las enums por nombre. Los derivados (total, completitud) no se
-    // guardan. Un solo serializador para las tres columnas jsonb del proyecto.
+    // guardan. Un solo serializador para las columnas jsonb del proyecto.
     private static readonly JsonSerializerOptions ProjectJson =
         new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
 
@@ -458,7 +458,9 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
         // estado», y un pod anterior que lo haga sobre una aprobada perdería la aprobación si viviera dentro del plan. Una columna que
         // el pod viejo no mapea, EF no la toca al guardar. Mismo conversor y comparador por JSON.
         Jsonb(quotation.Property(value => value.ProjectApproval).HasColumnName("project_approval"));
-        quotation.Ignore(value => value.ProjectClientResponse);
+        // Spec 792: la respuesta del cliente desde el enlace, en su propia columna por el mismo motivo que la aprobación: un pod
+        // anterior que reescriba el plan no la pierde, y al estar en la cotización compite por su versión con la aprobación a mano.
+        Jsonb(quotation.Property(value => value.ProjectClientResponse).HasColumnName("project_client_response"));
         quotation.Property(value => value.ProjectStage)
             .HasColumnName("project_stage")
             .HasConversion<string>();
@@ -651,7 +653,7 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
             .HasConversion(
                 id => id.HasValue ? id.Value.Value : (Guid?)null,
                 value => value.HasValue ? new MemberId(value.Value) : null);
-        entry.Property(value => value.Details).HasColumnName("details").HasMaxLength(500);
+        entry.Property(value => value.Details).HasColumnName("details").HasMaxLength(QuotationHistoryEntry.DetailsMaxLength);
         entry.Property(value => value.CreatedAt).HasColumnName("created_at");
 
         entry.HasIndex(value => new { value.QuotationId, value.EventAt })

@@ -1264,6 +1264,10 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("project_approval");
 
+                    b.Property<string>("ProjectClientResponse")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("project_client_response");
+
                     b.Property<Guid?>("ProjectEstimationTaskId")
                         .HasColumnType("uuid")
                         .HasColumnName("project_estimation_task_id");
@@ -1441,8 +1445,8 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                         .HasColumnName("created_at");
 
                     b.Property<string>("Details")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)")
+                        .HasMaxLength(2100)
+                        .HasColumnType("character varying(2100)")
                         .HasColumnName("details");
 
                     b.Property<DateTimeOffset>("EventAt")

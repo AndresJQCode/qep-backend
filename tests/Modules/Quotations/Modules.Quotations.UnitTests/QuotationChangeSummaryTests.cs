@@ -38,6 +38,26 @@ public sealed class QuotationChangeSummaryTests
             "Anulada: se anuló el pedido PED-2026-0007.",
             QuotationChangeSummary.VoidedByOrderCancellation("PED-2026-0007"));
 
+    // Spec 792: lo que escribe el cliente va entero al historial, sin el recorte de 500 de los demás resúmenes.
+    [Fact]
+    public void TheTextOfTheClientIsNeverCut()
+    {
+        var text = new string('a', 1999) + "z";
+
+        foreach (var summary in new[]
+                 {
+                     QuotationChangeSummary.ClientChangesRequested(text), QuotationChangeSummary.ClientRejected(text)
+                 })
+        {
+            Assert.EndsWith(text, summary, StringComparison.Ordinal);
+            Assert.True(summary.Length <= QuotationHistoryEntry.DetailsMaxLength, $"{summary.Length}");
+        }
+
+        Assert.Equal("El cliente pidió cambios: Menos", QuotationChangeSummary.ClientChangesRequested("Menos"));
+        Assert.Equal("El cliente rechazó la cotización: Muy caro", QuotationChangeSummary.ClientRejected("Muy caro"));
+        Assert.Equal("El cliente rechazó la cotización.", QuotationChangeSummary.ClientRejected(null));
+    }
+
     [Fact]
     public void TurningStorePickupOnSaysSoInsteadOfGoingBackToTheCustomer()
     {
