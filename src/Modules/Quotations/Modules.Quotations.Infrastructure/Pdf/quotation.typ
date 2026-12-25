@@ -466,6 +466,8 @@
   if horas and paso.hours != none [ #text(size: 8pt, fill: apagado)[#("(" + cantidad(paso.hours) + " h)")]]
 }))
 #let lineas(texto) = texto.split("\n").map(linea => [#linea]).join(linebreak())
+// La duración en días hábiles (spec 798): llega `none` sin duración o con la vista apagada, y entonces no se escribe nada.
+#let dias-habiles(dias) = str(dias) + if dias == 1 { " día hábil" } else { " días hábiles" }
 
 #if plan != none and (plan.phases.len() > 0 or plan.items.len() > 0) [
   #text(size: 10pt, weight: "bold")[Alcance]
@@ -478,12 +480,17 @@
         column-gutter: 6mm,
         align: (left, right),
         [#strong[#etapa.name]#if etapa.optional [ #text(fill: apagado)[(Opcional)]]],
-        [#if etapa.price != none [#strong[#moneda#importe(etapa.price)]]#if plan.showHours and etapa.hours != none [ #text(fill: apagado)[#(cantidad(etapa.hours) + " h")]]],
+        [#if etapa.price != none [#strong[#moneda#importe(etapa.price)]]#if plan.showHours and etapa.hours != none [ #text(fill: apagado)[#(cantidad(etapa.hours) + " h")]]#if etapa.durationBusinessDays != none [ #text(fill: apagado)[#dias-habiles(etapa.durationBusinessDays)]]],
       )
     ]
     if etapa.items.len() > 0 { pasos(etapa.items, plan.showHours) }
   }
   #if plan.items.len() > 0 { pasos(plan.items, plan.showHours) }
+  // El total lo calcula C#, nunca la plantilla; las opcionales que se muestran no suman.
+  #if plan.totalBusinessDays != none {
+    let salvedad = if plan.phases.any(etapa => etapa.optional) { " (sin las fases opcionales)" } else { "" }
+    block[#("Duración total: " + dias-habiles(plan.totalBusinessDays) + salvedad + ".")]
+  }
   #v(14pt)
 ]
 
