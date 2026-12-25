@@ -134,18 +134,24 @@ public sealed class CampaignValidatorsTests
 
     // Tarjeta 808: la primera página cuyo salto podría no caber en un int se rechaza.
     [Fact]
-    public void APageWhoseOffsetDoesNotFitIsRejected()
+    public void ACampaignPageWhoseOffsetDoesNotFitIsRejected()
     {
         static IEnumerable<string> ListErrors(int page) =>
             new ListCampaignsValidator().Validate(new ListCampaignsQuery(Bed.Bed.TenantId, page, 100))
                 .Errors.Select(error => error.PropertyName);
+
+        Assert.Empty(ListErrors(21474836));
+        Assert.Equal(["Page"], ListErrors(21474837));
+    }
+
+    [Fact]
+    public void ARecipientPageWhoseOffsetDoesNotFitIsRejected()
+    {
         static IEnumerable<string> RecipientErrors(int page) =>
             new ListCampaignRecipientsValidator()
                 .Validate(new ListCampaignRecipientsQuery(Bed.Bed.TenantId, Guid.CreateVersion7(), null, page, 100))
                 .Errors.Select(error => error.PropertyName);
 
-        Assert.Empty(ListErrors(21474836));
-        Assert.Equal(["Page"], ListErrors(21474837));
         Assert.Empty(RecipientErrors(21474836));
         Assert.Equal(["Page"], RecipientErrors(21474837));
     }
