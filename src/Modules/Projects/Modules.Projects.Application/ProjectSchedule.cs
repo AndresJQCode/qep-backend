@@ -72,8 +72,7 @@ public sealed class ProjectScheduleComposer(
             cancellationToken);
         var milestones = await ListDateMilestonesAsync(tenantId, project, cancellationToken);
         var today = (await clock.GetAsync(tenantId, cancellationToken)).Today;
-        var range = ProjectSchedule.RangeOf(
-            DatesOf(project.Stories).Concat(milestones.Select(milestone => (DateOnly?)milestone.Date)));
+        var range = RangeOf(project, milestones);
         var window = ProjectSchedule.NonWorkingWindow(range, today);
         var nonWorkingDays = window is null
             ? []
@@ -123,6 +122,16 @@ public sealed class ProjectScheduleComposer(
             .OrderBy(milestone => milestone.Date)
             .ToList();
     }
+
+    /// <summary>El rango del cronograma con las fechas guardadas: el <c>startsOn</c> y <c>endsOn</c> del <c>GET</c> y el
+    /// <c>previousEndsOn</c> de la vista previa.</summary>
+    internal static ProjectScheduleRange? RangeOf(Project project, IReadOnlyList<ProjectScheduleMilestoneDto> milestones) =>
+        RangeOf(DatesOf(project.Stories), milestones);
+
+    /// <summary>De la menor a la mayor entre las fechas de las historias y los hitos por fecha, que comparten eje.</summary>
+    internal static ProjectScheduleRange? RangeOf(
+        IEnumerable<DateOnly?> storyDates, IReadOnlyList<ProjectScheduleMilestoneDto> milestones) =>
+        ProjectSchedule.RangeOf(storyDates.Concat(milestones.Select(milestone => (DateOnly?)milestone.Date)));
 
     private static IEnumerable<DateOnly?> DatesOf(IEnumerable<ProjectStory> stories) =>
         stories.SelectMany(story => new[] { story.StartDate, story.DueDate });

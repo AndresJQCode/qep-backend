@@ -60,10 +60,8 @@ public sealed class PreviewProjectScheduleHandler(
         var shift = ProjectScheduleShift.Shift(project, changes, nonWorkingDays);
 
         var milestones = await composer.ListDateMilestonesAsync(query.TenantId, project, cancellationToken);
-        var milestoneDates = milestones.Select(milestone => (DateOnly?)milestone.Date).ToList();
-        var previous = ProjectSchedule.RangeOf(
-            project.Stories.SelectMany(story => new[] { story.StartDate, story.DueDate }).Concat(milestoneDates));
-        var next = ProjectSchedule.RangeOf(milestoneDates.Append(shift.StoriesEndOn));
+        var previous = ProjectScheduleComposer.RangeOf(project, milestones);
+        var next = ProjectScheduleComposer.RangeOf([shift.StoriesEndOn], milestones);
 
         return new ProjectSchedulePreviewDto(
             shift.Changes
