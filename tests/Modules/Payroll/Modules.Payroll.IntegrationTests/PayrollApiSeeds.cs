@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Hr.Application;
 using Modules.Payroll.Application;
+using Modules.Payroll.Domain;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 using Modules.Tenancy.Infrastructure.Persistence;
@@ -373,15 +374,66 @@ internal static class PayrollApiSeeds
         ON CONFLICT DO NOTHING
         """);
 
+    /// <summary>Una conexión abierta a la base del host, para sembrar o leer lo que la API no expone.</summary>
+    public static async Task<NpgsqlConnection> OpenConnectionAsync(PayrollApiFixture fixture)
+    {
+        var connectionString = fixture.Factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
+        var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(Ct);
+        return connection;
+    }
+
+    // The 2027 values are a copy of the ones in force from 2026-01-01. Whoever loads them removes them in finally.
+    public static Task LoadValuesOf2027Async(PayrollApiFixture fixture) => ChangeLegalValuesAsync(
+        fixture,
+        """
+        INSERT INTO hr.legal_parameters (key, effective_from, value)
+        SELECT key, DATE '2027-01-01', value FROM hr.legal_parameters WHERE effective_from = DATE '2026-01-01';
+        INSERT INTO hr.legal_parameter_brackets (key, effective_from, lower_bound, upper_bound, rate)
+        SELECT key, DATE '2027-01-01', lower_bound, upper_bound, rate
+        FROM hr.legal_parameter_brackets WHERE effective_from = DATE '2026-01-01';
+        """);
+
+    public static Task RemoveValuesOf2027Async(PayrollApiFixture fixture) => ChangeLegalValuesAsync(
+        fixture,
+        """
+        DELETE FROM hr.legal_parameters WHERE effective_from = DATE '2027-01-01';
+        DELETE FROM hr.legal_parameter_brackets WHERE effective_from = DATE '2027-01-01';
+        """);
+
+    /// <summary>
+    /// What another request has in flight: a period sent to the open transaction of <paramref name="provider"/>'s unit of work, not
+    /// committed yet. Returns its id.
+    /// </summary>
+    public static async Task<Guid> FlushPeriodAsync(
+        IServiceProvider provider, Guid tenantId, Guid companyId, (DateOnly Start, DateOnly End, PayrollHalf Half) quincena)
+    {
+        var period = PayrollPeriod.Open(
+            PayrollPeriodId.New(), tenantId, companyId, quincena,
+            new PayrollActor(Guid.Parse(SubjectId), "Ana Gómez"), PayrollApiFixture.DefaultNow);
+        provider.GetRequiredService<IPayrollPeriodRepository>().Add(period);
+        await provider.GetRequiredService<IPayrollUnitOfWork>().FlushAsync(Ct);
+        return period.Id.Value;
+    }
+
+    /// <summary>The request's INSERT waits on the unique index for the other transaction; if it finishes first, there was no race to test.</summary>
+    public static Task WaitUntilAnInsertWaitsOnTheOtherTransactionAsync(PayrollApiFixture fixture, Task pending) =>
+        WaitUntilBlockedAsync(
+            fixture, pending, "The request", "the other transaction",
+            """
+            SELECT count(*) FROM pg_locks l
+            JOIN pg_stat_activity a ON a.pid = l.pid
+            WHERE l.locktype = 'transactionid' AND NOT l.granted
+                AND a.datname = current_database() AND a.query LIKE '%INSERT INTO payroll.periods (%'
+            """);
+
     /// <summary>
     /// Changes legal values by hand (the legal tables, or a period's legal photo). The legal tables are global to the class's
     /// database, so whoever changes them for one test removes the change in <c>finally</c>.
     /// </summary>
     public static async Task ChangeLegalValuesAsync(PayrollApiFixture fixture, string sql)
     {
-        var connectionString = fixture.Factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(Ct);
+        await using var connection = await OpenConnectionAsync(fixture);
         await using var command = new NpgsqlCommand(sql, connection);
         await command.ExecuteNonQueryAsync(Ct);
 
@@ -399,9 +451,7 @@ internal static class PayrollApiSeeds
         PayrollApiFixture fixture, Task pending, string request, string awaited, string probeSql,
         params (string Name, object Value)[] parameters)
     {
-        var connectionString = fixture.Factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
-        await using var probe = new NpgsqlConnection(connectionString);
-        await probe.OpenAsync(Ct);
+        await using var probe = await OpenConnectionAsync(fixture);
         var deadline = DateTime.UtcNow.AddSeconds(30);
         while (DateTime.UtcNow < deadline)
         {

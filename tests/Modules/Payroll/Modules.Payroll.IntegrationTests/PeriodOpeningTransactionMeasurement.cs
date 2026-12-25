@@ -7,7 +7,6 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Companies.Infrastructure.Persistence;
 using Modules.Hr.Infrastructure.Persistence;
@@ -252,14 +251,6 @@ public sealed class PeriodOpeningTransactionMeasurement
         Say($"  {name}: T máximo = {Number(maximum)} ms, N = {commands}, "
             + $"T proyectado = {Number(maximum + commands * RoundTripMilliseconds)} ms");
         return maximum;
-    }
-
-    private static async Task<NpgsqlConnection> OpenConnectionAsync(PayrollApiFixture fixture)
-    {
-        var connectionString = fixture.Factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
-        var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(Ct);
-        return connection;
     }
 
     private static async Task ExecuteAsync(NpgsqlConnection connection, string sql, params (string Name, object Value)[] parameters)
