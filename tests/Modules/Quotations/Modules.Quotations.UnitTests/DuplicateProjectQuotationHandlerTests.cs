@@ -46,12 +46,13 @@ public sealed class DuplicateProjectQuotationHandlerTests
             "Exclusiones");
 
     /// <summary>Un original con precio, fecha prometida, vigencia, envío y tarea de estimación.</summary>
-    private static Quotation Original(string currency = "COP", Guid? role = null, string number = "QUO-2026-0009")
+    private static Quotation Original(
+        string currency = "COP", Guid? role = null, string number = "QUO-2026-0009", MemberId? createdBy = null)
     {
         var quotation = Quotation.CreateProjectPlan(
             QuotationId.New(), TenantId, number, ClientId, Lead,
             new ProjectPlanHeader("Portal de pacientes", "Un portal para agendar citas", Estimator.Value, new DateOnly(2027, 3, 1)),
-            currency, false, [], Lead, Now, PricedScope(role));
+            currency, false, [], createdBy ?? Lead, Now, PricedScope(role));
         quotation.AssignEstimationTask(EstimationTask, Estimator, Lead, Now);
         // Lo que aquí no se alcanza por el dominio se siembra como lo materializa EF, por la propiedad.
         typeof(Quotation).GetProperty(nameof(Quotation.ValidUntil))!.SetValue(quotation, new DateOnly(2027, 1, 31));
@@ -325,6 +326,51 @@ public sealed class DuplicateProjectQuotationHandlerTests
 
         Assert.Equal((winner.Id.Value, "QUO-2026-0010"), (dto.Id, dto.QuotationNumber));
         Assert.True(unitOfWork.Discards > 0, "Lo que quedó pendiente del intento perdido se descarta.");
+    }
+
+    [Fact]
+    public async Task DuplicatingPastTheHourlyLimitIsRejectedWithoutSaving()
+    {
+        var harness = new Harness(Original());
+        harness.Repository.StoreProjectPlans(TenantId, new MemberId(Duplicator), Now.AddMinutes(-45), 30);
+
+        await Assert.ThrowsAsync<ProjectQuotationCreationLimitException>(() => harness.DuplicateAsync(Request()));
+
+        Assert.Empty(harness.Repository.Added);
+        Assert.Equal(0, harness.UnitOfWork.Saves);
+    }
+
+    [Fact]
+    public async Task ARetryPastTheLimitStillReturnsItsCopy()
+    {
+        var harness = new Harness(Original());
+        var request = Request();
+        harness.Repository.StoreProjectPlans(TenantId, new MemberId(Duplicator), Now.AddMinutes(-45), 29);
+        // La copia es la trigésima alta de quien reintenta: el cupo está lleno.
+        var copy = Original(number: "QUO-2026-0010", createdBy: new MemberId(Duplicator));
+        copy.AssignExternalKey($"project-duplicate:{harness.Original.Id.Value}:{request.ClientRequestId}");
+        harness.Repository.Stored.Add(copy);
+
+        var dto = await harness.DuplicateAsync(request);
+
+        Assert.Equal((copy.Id.Value, "QUO-2026-0010"), (dto.Id, dto.QuotationNumber));
+        Assert.Equal(0, harness.UnitOfWork.Saves);
+    }
+
+    [Fact]
+    public async Task LosingTheRaceOnTheLastSlotReturnsTheWinner()
+    {
+        var harness = new Harness(Original());
+        var request = Request();
+        harness.Repository.StoreProjectPlans(TenantId, new MemberId(Duplicator), Now.AddMinutes(-45), 30);
+        var winner = Original(number: "QUO-2026-0010");
+        winner.AssignExternalKey($"project-duplicate:{harness.Original.Id.Value}:{request.ClientRequestId}");
+        harness.Repository.AppearsAfterFirstKeyLookup = winner;
+        harness.OtherUnitOfWork = new LosingUnitOfWork(harness.Repository, winner);
+
+        var dto = await harness.DuplicateAsync(request);
+
+        Assert.Equal((winner.Id.Value, "QUO-2026-0010"), (dto.Id, dto.QuotationNumber));
     }
 
     [Fact]
