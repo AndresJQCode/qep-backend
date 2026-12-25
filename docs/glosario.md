@@ -128,6 +128,9 @@ _Evitar:_ hora gratis, hora perdonada.
 **Líder** (`Lead`):
 Quien responde por una cotización de proyecto y le pone precio.
 
+**Línea base** (`ScheduleBaseline`):
+Copia de las fechas acordadas contra la que se mide el atraso.
+
 **Maneja inventario** (`TracksInventory`):
 Si las compras, los pedidos y el POS mueven el stock de un producto. Un servicio nunca maneja inventario.
 

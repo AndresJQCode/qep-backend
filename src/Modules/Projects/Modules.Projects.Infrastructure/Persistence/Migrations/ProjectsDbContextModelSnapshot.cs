@@ -232,6 +232,18 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<DateOnly?>("BaselineEndsOn")
+                        .HasColumnType("date")
+                        .HasColumnName("baseline_ends_on");
+
+                    b.Property<DateTimeOffset?>("BaselineSetAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("baseline_set_at");
+
+                    b.Property<Guid?>("BaselineSetByMemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("baseline_set_by_member_id");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -1094,6 +1106,14 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("AssigneeMemberId")
                         .HasColumnType("uuid")
                         .HasColumnName("assignee_member_id");
+
+                    b.Property<DateOnly?>("BaselineDueDate")
+                        .HasColumnType("date")
+                        .HasColumnName("baseline_due_date");
+
+                    b.Property<DateOnly?>("BaselineStartDate")
+                        .HasColumnType("date")
+                        .HasColumnName("baseline_start_date");
 
                     b.Property<string>("Column")
                         .IsRequired()

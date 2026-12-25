@@ -45,6 +45,7 @@ public enum ProjectBoardAction
     Pause,
     Resume,
     EditSchedule,
+    SetBaseline,
 }
 
 /// <summary>Las dos listas de acciones que viajan juntas: <c>allowedActions</c> (lo que se puede hacer ahora) y <c>pausedActions</c> (lo que se
@@ -96,15 +97,17 @@ public static class ProjectBoardActions
         return ByStatus(status, active, []);
     }
 
-    /// <summary>Las acciones del cronograma (tarjeta 782): <c>EditSchedule</c> con <c>projects.manage</c> y el proyecto en ejecución. El tablero y
-    /// el detalle no la ofrecen. Habilita guardar el cronograma (<c>PUT …/schedule</c>, tarjeta 784), que pide <c>projects.manage</c>; el
-    /// <c>PUT</c> de una historia sigue con <c>projects.work</c> y su acción es <c>EditStory</c>.</summary>
+    /// <summary>Las acciones del cronograma, con <c>projects.manage</c> y el proyecto en ejecución: <c>EditSchedule</c> (tarjeta 782) habilita
+    /// <c>PUT …/schedule</c> (tarjeta 784) y <c>SetBaseline</c> (tarjeta 788, haya o no fechas) habilita <c>POST …/schedule/baseline</c>; las dos
+    /// rutas piden <c>projects.manage</c>. El tablero y el detalle no las ofrecen. El <c>PUT</c> de una historia sigue con <c>projects.work</c> y su
+    /// acción es <c>EditStory</c>.</summary>
     public static ProjectActionLists ForSchedule(IExecutionContext executionContext, ProjectStatus status)
     {
         List<string> active = [];
         if (executionContext.HasPermission(ProjectsPermissions.Manage))
         {
             active.Add(nameof(ProjectBoardAction.EditSchedule));
+            active.Add(nameof(ProjectBoardAction.SetBaseline));
         }
 
         return ByStatus(status, active, []);

@@ -91,6 +91,25 @@ public sealed class ProjectsRoutesTests
     }
 
     [Fact]
+    public void TheBaselineRouteDeclaresItsPolicyAndItsAnswers()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.Services.AddScoped<IRequestDispatcher>(_ => throw new NotSupportedException());
+        using var app = builder.Build();
+        app.MapProjectsEndpoints();
+
+        var route = Assert.Single(
+            ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).OfType<RouteEndpoint>(),
+            endpoint => endpoint.RoutePattern.RawText == Base + "/{id:guid}/schedule/baseline");
+
+        Assert.Equal(HttpMethods.Post, Assert.Single(route.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods));
+        Assert.Equal("projects.manage", Assert.Single(route.Metadata.GetOrderedMetadata<IAuthorizeData>()).Policy);
+        Assert.Equal(
+            [200, 403, 404, 412, 422, 428],
+            route.Metadata.GetOrderedMetadata<IProducesResponseTypeMetadata>().Select(metadata => metadata.StatusCode).Order());
+    }
+
+    [Fact]
     public void TheDependenciesRouteDeclaresItsPolicyAndItsAnswers()
     {
         var builder = WebApplication.CreateBuilder();
