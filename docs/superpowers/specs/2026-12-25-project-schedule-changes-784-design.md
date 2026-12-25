@@ -183,22 +183,19 @@ Una entrada `projects.story.updated` por historia que cambió, sobre el recurso 
 orden: el mismo rastro que deja el `PUT` de una historia, y el molde de `SetTimeEntriesBillableHandler`, que audita por registro. Van en el mismo
 `SaveChanges`. Los nombres salen de `ProjectStoryEditFields.ContractNames`. No hay acción nueva.
 
-### 2.5 Decisión abierta: una propuesta que no cabe
+### 2.5 Una propuesta que no cabe
 
 El contrato no dice qué pasa cuando lo propuesto no cabe en el calendario. Puede ocurrir: una estimación admite 10.000 horas por rol, y con
 `hoursPerDay: 1` la fila de una persona pasa de décadas a más allá de `9999-12-31`. Sin un tope, la petición recorre millones de días o da 500.
 
-**Recomendado, y lo que este spec describe mientras se decide:** la propuesta cubre cinco años desde `startsOn`, y lo que no cabe da 422
-`validation.failed` en `hoursPerDay`: «El trabajo no cabe en los cinco años siguientes a esa fecha. Sube las horas por día o revisa los estimados.» No agrega
-códigos; sí un caso de error que la tarjeta no enumera.
+Decisión tomada: `suggest` propone hasta cinco años desde `startsOn` y lo que no cabe da 422 `validation.failed` en `hoursPerDay`; alternativa: omitir en silencio las historias que no caben; se deshace con: cambiar `Propose` y su fila del README.
 
-**Alternativa:** omitir en silencio las historias que no caben. Respeta el contrato a la letra, pero la persona ve historias sin fecha y no sabe por qué.
-
-Cambiarla después es tocar `Propose`, el paso 6 y la fila del README.
+El mensaje es «El trabajo no cabe en los cinco años siguientes a esa fecha. Sube las horas por día o revisa los estimados.» No agrega códigos; sí un
+caso de error que la tarjeta no enumera.
 
 ### 2.6 Desviaciones del contrato y precisiones
 
-Única desviación: el 422 de §2.5, abierta. Precisiones para el cierre y la tarjeta del frontend, que no cambian el contrato:
+Única desviación: el 422 de §2.5, registrada en la tarjeta. Precisiones para el cierre y la tarjeta del frontend, que no cambian el contrato:
 
 - Las dos fechas ausentes equivalen a `null`: la fila es el par completo. Difiere del `PUT` de una historia, donde `startDate` ausente conserva.
 - `suggest` puede devolver más de 500 cambios si el proyecto tiene más de 500 historias sin fecha (la cotización admite 300 ítems; las agregadas no tienen

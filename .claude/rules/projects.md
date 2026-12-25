@@ -253,6 +253,10 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   la regla «el inicio no puede ser posterior al fin» vive en `ProjectStory.StartsAfterDue`. `GET …/schedule` muestra a `projects.read` el nombre y la
   fecha de los hitos por fecha y nunca un monto. Los días no laborables salen de `IProjectsWorkCalendar` (`ProjectsWorkCalendar`, sobre el calendario de
   Soporte) y la ventana se recorta en `ProjectSchedule.NonWorkingWindow`.
+- **Guardar y proponer fechas del cronograma** (tarjeta 784): el lote pasa por `Project.RescheduleStories`, que revisa todas las filas antes de tocar
+  alguna y sube la versión una sola vez (ninguna si no cambia nada); no llames a `EditStory` en un bucle. Audita una entrada `projects.story.updated`
+  por historia que cambió. En el lote una fecha ausente borra, a diferencia del `PUT` de una historia. `suggest` no escribe, y su orden y sus filas
+  viven sólo en `ProjectScheduleSuggestion`: 0 minutos es sin estimado y la ventana es de cinco años desde `startsOn`, con 422 en `hoursPerDay` si no cabe.
 - **El consumo de horas tiene una sola regla y un solo camino de escritura** (tarjeta 790). Los umbrales viven sólo en `HoursConsumption`: ni el
   handler, ni el composer, ni el SQL, ni el consumidor los repiten. Todo camino que cambie minutos dentro del alcance o el estimado guarda por
   `ProjectHoursWriter`: un `SaveChangesAsync` directo deja el aviso sin salir y sin error. El candado del proyecto va **antes de sumar** y es el último
