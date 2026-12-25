@@ -112,6 +112,8 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
 
     public DbSet<ProjectAdvanceWaiver> AdvanceWaivers => Set<ProjectAdvanceWaiver>();
 
+    public DbSet<ProjectHoursNotice> HoursNotices => Set<ProjectHoursNotice>();
+
     public DbSet<ProjectAddedMilestone> AddedMilestones => Set<ProjectAddedMilestone>();
 
     public DbSet<ProjectRoleCost> RoleCosts => Set<ProjectRoleCost>();
@@ -151,6 +153,7 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         ConfigurePreInvoiceLink(modelBuilder);
         ConfigurePreInvoiceNumberCounter(modelBuilder);
         ConfigureAdvanceWaiver(modelBuilder);
+        ConfigureHoursNotice(modelBuilder);
         ConfigureAddedMilestone(modelBuilder);
         ConfigureBillingSettings(modelBuilder);
         ConfigureBillingCutMark(modelBuilder);
@@ -676,6 +679,21 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         waiver.Property(value => value.Reason).HasColumnName("reason").HasMaxLength(ProjectAdvanceWaiver.ReasonMaxLength);
         waiver.Property(value => value.WaivedAt).HasColumnName("waived_at");
         waiver.HasOne<Project>().WithMany().HasForeignKey(value => value.ProjectId).OnDelete(DeleteBehavior.Cascade);
+    }
+
+    // El nivel avisado del consumo de horas (tarjeta 790), fuera del agregado para no subir la versión del proyecto. La llave es el proyecto:
+    // una fila por proyecto.
+    private static void ConfigureHoursNotice(ModelBuilder modelBuilder)
+    {
+        var notice = modelBuilder.Entity<ProjectHoursNotice>();
+        notice.ToTable("project_hours_notices", Schema);
+        notice.HasKey(value => value.ProjectId);
+        notice.Property(value => value.ProjectId).HasColumnName("project_id").ValueGeneratedNever();
+        notice.Property(value => value.TenantId).HasColumnName("tenant_id");
+        notice.Property(value => value.Level).HasColumnName("level").HasConversion<string>().HasMaxLength(16);
+        notice.Property(value => value.Sent).HasColumnName("sent");
+        notice.Property(value => value.UpdatedAt).HasColumnName("updated_at");
+        notice.HasOne<Project>().WithMany().HasForeignKey(value => value.ProjectId).OnDelete(DeleteBehavior.NoAction);
     }
 
     // El hito de una fase opcional agregada (tarjeta 670), fuera del agregado. El índice único deja un hito por fase: dos altas a la vez las

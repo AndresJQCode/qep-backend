@@ -337,6 +337,14 @@ public sealed class ProjectsMigrationTests
         Assert.Equal(500, column.MaxLength);
     }
 
+    /// <summary>La migración <c>AddProjectHoursNotices</c> (tarjeta 790): su <c>Up</c> sólo crea la tabla del aviso de horas.</summary>
+    [Fact]
+    public void TheHoursNoticesUpOnlyCreatesItsTable()
+    {
+        var table = Assert.IsType<CreateTableOperation>(Assert.Single(new AddProjectHoursNotices().UpOperations));
+        Assert.Equal(("projects", "project_hours_notices"), (table.Schema, table.Name));
+    }
+
     /// <summary>Las columnas que asigna el <c>SET</c> del <c>UPDATE</c>, sin el prefijo del alias.</summary>
     private static string[] SetColumns(string sql)
     {

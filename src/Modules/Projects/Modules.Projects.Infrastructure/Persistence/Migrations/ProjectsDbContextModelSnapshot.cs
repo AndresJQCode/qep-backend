@@ -812,6 +812,35 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                     b.ToTable("project_epics", "projects");
                 });
 
+            modelBuilder.Entity("Modules.Projects.Domain.ProjectHoursNotice", b =>
+                {
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_id");
+
+                    b.Property<string>("Level")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("level");
+
+                    b.Property<int>("Sent")
+                        .HasColumnType("integer")
+                        .HasColumnName("sent");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("ProjectId");
+
+                    b.ToTable("project_hours_notices", "projects");
+                });
+
             modelBuilder.Entity("Modules.Projects.Domain.ProjectPreInvoice", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1623,6 +1652,15 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         .WithMany("Epics")
                         .HasForeignKey("ProjectId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Projects.Domain.ProjectHoursNotice", b =>
+                {
+                    b.HasOne("Modules.Projects.Domain.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });
 

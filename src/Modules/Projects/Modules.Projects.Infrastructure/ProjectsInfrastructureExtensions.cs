@@ -38,6 +38,7 @@ public static class ProjectsInfrastructureExtensions
         services.AddScoped<IProjectPreInvoicePdfRenderer, ProjectPreInvoicePdfRenderer>();
         services.AddScoped<IProjectPreInvoiceLinkRepository, ProjectPreInvoiceLinkRepository>();
         services.AddScoped<IProjectAdvanceWaiverRepository, ProjectAdvanceWaiverRepository>();
+        services.AddScoped<IProjectHoursNoticeRepository, ProjectHoursNoticeRepository>();
         services.AddScoped<IProjectAddedMilestoneRepository, ProjectAddedMilestoneRepository>();
         services.AddScoped<IProjectRoleCostRepository, ProjectRoleCostRepository>();
         services.AddScoped<IProjectBillingSettingsRepository, ProjectBillingSettingsRepository>();

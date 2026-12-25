@@ -574,6 +574,15 @@ public interface IProjectAdvanceWaiverRepository
     void Add(ProjectAdvanceWaiver waiver);
 }
 
+/// <summary>El nivel de consumo de horas ya avisado de cada proyecto (tarjeta 790).</summary>
+public interface IProjectHoursNoticeRepository
+{
+    /// <summary>Con seguimiento. <c>null</c> si el proyecto de esa empresa no tiene fila: está en <c>OnTrack</c> y sin avisos.</summary>
+    Task<ProjectHoursNotice?> FindAsync(Guid tenantId, Guid projectId, CancellationToken cancellationToken);
+
+    void Add(ProjectHoursNotice notice);
+}
+
 /// <summary>Los ajustes de cobro de los proyectos (spec 2026-12-22, tarjeta 645). Todo método recibe <c>tenantId</c>: unos ajustes de otra empresa
 /// no se alcanzan ni por error.</summary>
 public interface IProjectBillingSettingsRepository
