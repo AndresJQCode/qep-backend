@@ -355,7 +355,8 @@ public sealed class ProjectPricingValidator : AbstractValidator<SaveProjectPrici
     }
 }
 
-/// <summary>Qué muestra al cliente la vista que se envía: las dos casillas son obligatorias, para que ausente no sea «apagado».</summary>
+/// <summary>Qué muestra al cliente la vista que se envía: las dos casillas son obligatorias, para que ausente no sea «apagado».
+/// <c>showSchedule</c> va sin regla porque ahí ausente o <c>null</c> conserva lo guardado.</summary>
 public sealed class ProjectClientViewValidator : AbstractValidator<SaveProjectClientViewRequest>
 {
     public ProjectClientViewValidator()

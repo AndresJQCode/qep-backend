@@ -47,7 +47,7 @@ public sealed class ScopeTemplateWriteValidator : AbstractValidator<ScopeTemplat
                     phase.RuleFor(item => item!.DurationBusinessDays)
                         .InclusiveBetween(ScopeTemplateLimits.MinPhaseBusinessDays, ScopeTemplateLimits.MaxPhaseBusinessDays)
                         .WithMessage(
-                            $"La duración de la fase va de {ScopeTemplateLimits.MinPhaseBusinessDays} a {ScopeTemplateLimits.MaxPhaseBusinessDays} días hábiles, sin decimales; déjala vacía si no la sabes.");
+                            $"La duración de la fase va de {ScopeTemplateLimits.MinPhaseBusinessDays} a {ScopeTemplateLimits.MaxPhaseBusinessDays} días hábiles; déjala vacía si no la sabes.");
                     phase.RuleForEach(item => item!.Items).NotNull().ChildRules(AddItemRules);
                 });
             RuleForEach(request => request.Content!.Items).NotNull().ChildRules(AddItemRules);
