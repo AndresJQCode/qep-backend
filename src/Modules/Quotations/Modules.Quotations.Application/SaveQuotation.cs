@@ -30,7 +30,6 @@ public sealed record SaveQuotationCommand(
     OperationCityChoice OperationCity = default,
     IReadOnlyList<WithholdingPercentageRequest>? WithholdingPercentages = null,
     IReadOnlyList<string>? ClearedWithholdingTypes = null,
-    ProjectScopeRequest? Project = null,
     // Spec 2026-12-05: el medio de pago del cuerpo, sin validar; ver PaymentModeChoice.
     string? PaymentMode = null) : ICommand<QuotationDto>, IQuotationEdits;
 
@@ -74,12 +73,6 @@ public sealed class SaveQuotationHandler(
     {
         QuotationsAuthorization.EnsureAuthorized(
             executionContext, command.TenantId, QuotationsPermissions.QuotationManage);
-        if (await ProjectIgnoredShipping.WouldFailAsync(
-            repository, command.Shipping, command.TenantId, command.QuotationId, cancellationToken))
-        {
-            command = command with { Shipping = null };
-        }
-
         await validator.ValidateAndThrowAsync(command, cancellationToken);
 
         var quotation = await repository.FindAsync(

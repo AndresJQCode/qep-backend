@@ -26,7 +26,6 @@ public sealed record PreviewNewQuotationQuery(
     IReadOnlyList<string>? ClearedWithholdingTypes = null,
     Guid? BillingCompanyId = null,
     string? Kind = null,
-    ProjectScopeRequest? Project = null,
     // Spec 2026-12-05: el medio de pago del cuerpo, sin validar; ver PaymentModeChoice.
     string? PaymentMode = null) : IQuery<QuotationDto>, IQuotationEdits;
 
@@ -38,7 +37,7 @@ public sealed class PreviewNewQuotationValidator : QuotationEditsValidator<Previ
         : base(requireBillingIdentification: false)
     {
         RuleFor(query => query.ClientId).NotEmpty();
-        QuotationKindRules.AddTo(this, query => query.Kind);
+        RuleFor(query => query.Kind).IsStandardQuotationKind();
     }
 }
 
@@ -55,8 +54,7 @@ public sealed class PreviewNewQuotationHandler(
     IMembershipDirectory membershipDirectory,
     IExecutionContext executionContext,
     ITenantClock tenantClock,
-    IValidator<PreviewNewQuotationQuery> validator,
-    ITenantModules tenantModules)
+    IValidator<PreviewNewQuotationQuery> validator)
     : IQueryHandler<PreviewNewQuotationQuery, QuotationDto>
 {
     public async Task<QuotationDto> HandleAsync(
@@ -66,15 +64,6 @@ public sealed class PreviewNewQuotationHandler(
         // Antes de validar, como la creación: 403 para un tenant ajeno, nunca un 422 que hable de su cuerpo.
         QuotationsAuthorization.EnsureAuthorized(
             executionContext, query.TenantId, QuotationsPermissions.QuotationManage);
-        await ProjectModuleGuard.EnsureAsync(
-            tenantModules, query.TenantId, QuotationKindNames.Parse(query.Kind) ?? QuotationKind.Standard,
-            cancellationToken);
-        // Un proyecto ignora el envío del cuerpo (§6.5): se quita antes de validar.
-        if (QuotationKindNames.Parse(query.Kind) == QuotationKind.Project)
-        {
-            query = query with { Shipping = null };
-        }
-
         await validator.ValidateAndThrowAsync(query, cancellationToken);
 
         var advisorId = await QuotationAdvisorResolver.ResolveAsync(
@@ -85,7 +74,7 @@ public sealed class PreviewNewQuotationHandler(
         var draft = await drafts.BuildAsync(
             new QuotationDraftInput(
                 query.TenantId, query.ClientId, QuotationDraftBuilder.PreviewQuotationNumber, advisorId, query,
-                calendar.Today, calendar.UtcNow, QuotationKindNames.Parse(query.Kind)!.Value),
+                calendar.Today, calendar.UtcNow),
             cancellationToken);
 
         return draft.Quotation.ToDto() with { Id = Guid.Empty, QuotationNumber = string.Empty, Version = 0 };

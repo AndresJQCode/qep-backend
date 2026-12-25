@@ -492,11 +492,9 @@ public record CreateQuotationRequest(
     IReadOnlyList<WithholdingPercentageRequest>? WithholdingPercentages = null,
     /// <summary>Los tipos municipales con «Sin retención» elegido (owner 2026-11-13); ausente, null o vacío = sin marca.</summary>
     IReadOnlyList<string>? ClearedWithholdingTypes = null,
-    /// <summary><c>Standard</c> o <c>Project</c> (spec 2026-11-26 §6.5 y §12-G); ausente = <c>Standard</c>. No cambia
-    /// después de crear.</summary>
-    string? Kind = null,
-    /// <summary>El alcance y el precio de un proyecto; sólo con <c>kind: "Project"</c>. Ausente nace vacío.</summary>
-    ProjectScopeRequest? Project = null)
+    /// <summary>Sólo <c>Standard</c>; ausente es lo mismo. Las cotizaciones de proyecto se crean desde Proyectos
+    /// (spec 2026-12-24, 756).</summary>
+    string? Kind = null)
 {
     /// <summary>
     /// El municipio de la operación (plan P1): ausente = el de la empresa, <c>null</c> = el de la empresa, un id = ése. Un
@@ -538,11 +536,10 @@ public sealed record PreviewNewQuotationRequest(
     /// <summary>The billing company chosen before its bank account: the preview paints its withholdings and answers
     /// <c>billingAccount: null</c>. Ignored when <c>billingAccount</c> is present.</summary>
     Guid? BillingCompanyId = null,
-    string? Kind = null,
-    ProjectScopeRequest? Project = null)
+    string? Kind = null)
     : CreateQuotationRequest(
         ClientId, ValidUntil, PaymentMethod, Notes, Parties, BillingAccount, Shipping, Items, GlobalScaleFloor, IsRetail,
-        WithholdingPercentages, ClearedWithholdingTypes, Kind, Project);
+        WithholdingPercentages, ClearedWithholdingTypes, Kind);
 
 /// <summary>
 /// La entrega por envío de una cotización tal como la pide el editor (spec 2026-10-17 §5.1). Viaja aparte de
@@ -682,10 +679,7 @@ public record SaveQuotationRequest(
     IReadOnlyList<WithholdingPercentageRequest>? WithholdingPercentages = null,
     /// <summary>Los tipos municipales con «Sin retención» elegido (owner 2026-11-13): quitan la fila de ese tipo de los
     /// selectores de facturación propia. Ausente, null o vacío = sin marca.</summary>
-    IReadOnlyList<string>? ClearedWithholdingTypes = null,
-    /// <summary>El alcance y el precio de una cotización de proyecto: reemplaza el bloque entero y <b>ausente conserva
-    /// el guardado</b> (spec 2026-11-26 §6.5). En una <c>Standard</c> es 422 <c>validation.failed</c>.</summary>
-    ProjectScopeRequest? Project = null)
+    IReadOnlyList<string>? ClearedWithholdingTypes = null)
 {
     /// <summary>
     /// El municipio de la operación (plan P1): ausente conserva el guardado (o el de la empresa si cambia, A6),
@@ -723,11 +717,10 @@ public sealed record PreviewQuotationRequest(
     IReadOnlyList<string>? ClearedWithholdingTypes = null,
     /// <summary>The billing company chosen before its bank account: the preview paints its withholdings and answers
     /// <c>billingAccount: null</c>. Ignored when <c>billingAccount</c> is present.</summary>
-    Guid? BillingCompanyId = null,
-    ProjectScopeRequest? Project = null)
+    Guid? BillingCompanyId = null)
     : SaveQuotationRequest(
         ValidUntil, PaymentMethod, Notes, Parties, BillingAccount, Items, GlobalScaleFloor, IsRetail, Shipping,
-        WithholdingPercentages, ClearedWithholdingTypes, Project);
+        WithholdingPercentages, ClearedWithholdingTypes);
 
 /// <summary>US-12: el PDF ya se subió a Storage (flujo de carga firmada ya existente) antes de
 /// esta llamada; acá sólo se referencia el archivo resultante.</summary>

@@ -12,7 +12,7 @@ namespace Modules.Quotations.IntegrationTests;
 
 /// <summary>
 /// Las rutas de noviembre ante una cotización con plan (spec 2026-12-15 §2, CA-2 y CA-6): no la atienden, no la listan ni la
-/// exportan, y una cotización de proyecto de noviembre sigue guardándose y convirtiéndose. Una cotización con plan tiene sus precios
+/// exportan. El modelo de noviembre se retiró (spec 2026-12-24, 756). Una cotización con plan tiene sus precios
 /// en otra forma y sólo los ve quien gestiona proyectos: por una ruta de noviembre no sale ninguno.
 /// </summary>
 public sealed class ProjectPlanNovemberRoutesApiTests(SharedQuotationsHost sharedHost) : IClassFixture<SharedQuotationsHost>
@@ -165,12 +165,8 @@ public sealed class ProjectPlanNovemberRoutesApiTests(SharedQuotationsHost share
         var setup = await SetUpAsync(lease.Factory);
         using var manager = setup.Manager;
         using var quotations = setup.Quotations;
-        var november = await ReadAsync<QuotationResponse>(
-            await quotations.PostAsJsonAsync(
-                QuotationsUrl(setup.TenantId),
-                new CreateQuotationRequest(setup.ClientId, null, null, null, null, null, Kind: "Project"),
-                Ct),
-            HttpStatusCode.Created);
+        var november = await CreateQuotationAsync(quotations, setup.TenantId, setup.ClientId);
+        await MakeNovemberAsync(lease.Factory, november.Id);
         var standard = await CreateQuotationAsync(quotations, setup.TenantId, setup.ClientId);
         var url = QuotationsUrl(setup.TenantId);
 
@@ -204,74 +200,79 @@ public sealed class ProjectPlanNovemberRoutesApiTests(SharedQuotationsHost share
         Assert.DoesNotContain(setup.Plan.QuotationNumber, exported);
     }
 
-    // CA-6: una cotización de proyecto de noviembre se sigue editando (servicio y precio por fase) y convirtiendo en pedido, con su
-    // línea al total.
+    // Spec 2026-12-24 (756), CA-1: ni la creación ni su vista previa aceptan `kind = Project`, con o sin el módulo.
     [Fact]
-    public async Task ANovemberProjectQuotationStillSavesAndConverts()
+    public async Task CreatingWithKindProjectIsRejectedInKindAndCreatesNothing()
     {
         var factory = await sharedHost.StartTestAsync();
-        var setup = await SetUpAsync(factory);
-        using var manager = setup.Manager;
-        using var quotations = setup.Quotations;
-        var serviceId = await ProjectQuotationsApiTests.CreateServiceAsync(manager, setup.TenantId);
-        var firstPhase = Guid.CreateVersion7();
-        var secondPhase = Guid.CreateVersion7();
-        var account = await CreateCompanyWithBankAccountAsync(manager, setup.TenantId);
-        var billing = new QuotationBillingAccountRequest(
-            account.CompanyId, account.BankName, account.AccountNumber, account.Currency);
-        ProjectScopeRequest Scope(decimal first, decimal second) =>
-            new(
-                serviceId,
-                "PerPhase",
-                null,
-                [
-                    new ProjectPhaseRequest(
-                        firstPhase, "Descubrimiento", first, [new ProjectItemRequest(Guid.CreateVersion7(), "Talleres")]),
-                    new ProjectPhaseRequest(secondPhase, "Entrega", second, null),
-                ],
-                null,
-                "COP");
-        var created = await ReadAsync<QuotationResponse>(
-            await quotations.PostAsJsonAsync(
-                QuotationsUrl(setup.TenantId),
-                new CreateQuotationRequest(
-                    setup.ClientId, null, null, null, null, billing, Kind: "Project", Project: Scope(100_000m, 50_000m)),
-                Ct),
-            HttpStatusCode.Created);
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var quotations = client;
+        var clientId = await CreateActiveCustomerAsync(quotations, tenantId);
+        var body = $$$"""{"clientId":"{{{clientId}}}","kind":"Project","project":{"pricingMode":"Global","globalPrice":100000}}""";
 
-        using var saveRequest = new HttpRequestMessage(HttpMethod.Put, $"{QuotationsUrl(setup.TenantId)}/{created.Id}")
+        async Task AssertRejectedAsync()
         {
-            Content = JsonContent.Create(
-                new SaveQuotationRequest(
-                    TodayInBogota().AddDays(30), null, null, null, billing, null, Project: Scope(600_000m, 400_000m))),
-        };
-        saveRequest.Headers.IfMatch.Add(new System.Net.Http.Headers.EntityTagHeaderValue($"\"{created.Version}\""));
-        using var saved = await quotations.SendAsync(saveRequest, Ct);
-        var edited = await ReadAsync<QuotationResponse>(saved, HttpStatusCode.OK);
-        Assert.Equal(1_000_000m, edited.Project!.Total);
-        var sent = await ReadAsync<QuotationResponse>(
-            await quotations.PostAsync($"{QuotationsUrl(setup.TenantId)}/{created.Id}/mark-sent", content: null, Ct),
-            HttpStatusCode.OK);
-        Assert.Equal("Sent", sent.Status);
+            foreach (var url in new[] { QuotationsUrl(tenantId), $"{QuotationsUrl(tenantId)}/preview" })
+            {
+                using var response = await PostRawAsync(quotations, url, body);
+                var text = await response.Content.ReadAsStringAsync(Ct);
+                Assert.True(response.StatusCode == HttpStatusCode.UnprocessableEntity, $"{(int)response.StatusCode} {text}");
+                var problem = JsonDocument.Parse(text).RootElement;
+                Assert.Equal("validation.failed", problem.GetProperty("code").GetString());
+                Assert.Equal(["kind"], problem.GetProperty("errors").EnumerateObject().Select(error => error.Name.ToLowerInvariant()));
+            }
+        }
 
-        using var convertRequest = new HttpRequestMessage(HttpMethod.Post, $"{QuotationsUrl(setup.TenantId)}/{created.Id}/order")
-        {
-            Content = JsonContent.Create(new ConvertQuotationToOrderRequest(null, [])),
-        };
-        using var converted = await quotations.SendAsync(convertRequest, Ct);
-        await ApiEvidence.WriteAsync(
-            "projects_quotation_november_project_still_converts.json", convertRequest, new ConvertQuotationToOrderRequest(null, []), converted);
+        await AssertRejectedAsync();
+        await EnableModuleAsync(factory, tenantId, TenantModuleKeys.Projects);
+        await AssertRejectedAsync();
 
-        Assert.True(converted.IsSuccessStatusCode, await converted.Content.ReadAsStringAsync(Ct));
-        var order = await converted.Content.ReadConvertedOrderAsync(Ct);
-        Assert.NotNull(order);
-        Assert.Equal("Project", order.Kind);
-        Assert.Equal(1_000_000m, order.Project!.Total);
-        var detail = await quotations.GetFromJsonAsync<OrderDetailResponse>(
-            $"/api/v1/tenants/{setup.TenantId}/orders/{order.Id}", Ct);
-        var line = Assert.Single(detail!.Items);
-        Assert.Equal((serviceId, 1m, 1_000_000m), (line.VariantId, line.Quantity, line.UnitPrice));
+        var page = await quotations.GetFromJsonAsync<QuotationsPageResponse>($"{QuotationsUrl(tenantId)}?kind=All", Ct);
+        Assert.Empty(page!.Items);
     }
+
+    // El bloque `project` ya no existe en el contrato: si llega, se ignora como cualquier campo desconocido.
+    [Fact]
+    public async Task AProjectBlockWithoutKindIsIgnored()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var quotations = client;
+        var clientId = await CreateActiveCustomerAsync(quotations, tenantId);
+
+        async Task<(int Items, decimal Total)> CreatedAsync(string body)
+        {
+            using var response = await PostRawAsync(quotations, QuotationsUrl(tenantId), body);
+            var text = await response.Content.ReadAsStringAsync(Ct);
+            Assert.True(response.StatusCode == HttpStatusCode.Created, $"{(int)response.StatusCode} {text}");
+            var created = JsonDocument.Parse(text).RootElement;
+            return (created.GetProperty("items").GetArrayLength(), created.GetProperty("total").GetDecimal());
+        }
+
+        var with = await CreatedAsync(
+            $$$"""{"clientId":"{{{clientId}}}","project":{"pricingMode":"Global","globalPrice":100000,"pricesCurrency":"COP"}}""");
+        var without = await CreatedAsync($$$"""{"clientId":"{{{clientId}}}"}""");
+
+        Assert.Equal((0, without.Total), with);
+    }
+
+    private static Task<HttpResponseMessage> PostRawAsync(HttpClient client, string url, string json) =>
+        client.PostAsync(url, new StringContent(json, System.Text.Encoding.UTF8, "application/json"), Ct);
+
+    // Una fila del modelo de noviembre: ya no se puede crear por la API, así que se siembra por SQL.
+    private static async Task MakeNovemberAsync(QepApiFactory factory, Guid quotationId) =>
+        Assert.Equal(
+            1,
+            await ExecuteSqlAsync(
+                factory,
+                $"""
+                UPDATE quotations.quotations
+                SET kind = 'Project', project_pricing_mode = 'Global',
+                    project_scope = jsonb_build_object(
+                        'serviceVariantId', NULL, 'pricingMode', 'Global', 'globalPrice', 100000,
+                        'phases', jsonb_build_array(), 'items', jsonb_build_array())
+                WHERE id = '{quotationId}'
+                """));
 
     private static async Task<T> ReadAsync<T>(HttpResponseMessage response, HttpStatusCode expected)
     {

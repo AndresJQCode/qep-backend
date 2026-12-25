@@ -51,24 +51,4 @@ public sealed class ProjectScopeContractTests
             """{"serviceVariantId":null,"pricingMode":"Global","globalPrice":null,"phases":[],"items":[],"pricesCurrency":"USD","total":null}""",
             json);
     }
-
-    // Las listas ausentes son vacías, y el modo se lee sin distinguir mayúsculas.
-    [Fact]
-    public void TheRequestBecomesTheDomainScope()
-    {
-        var empty = new ProjectScopeRequest(null, "global", null, null, null, null).ToDomain();
-        var full = new ProjectScopeRequest(
-            Service, "Global", 10m,
-            [new ProjectPhaseRequest(PhaseId, "Descubrimiento", null, null)],
-            [new ProjectItemRequest(ItemId, "Soporte")],
-            "COP").ToDomain();
-
-        Assert.Equal(ProjectScope.Empty, empty);
-        Assert.Equal(
-            ProjectScope.Create(
-                Service, ProjectPricingMode.Global, 10m,
-                [new ProjectPhase(PhaseId, "Descubrimiento", null, [])],
-                [new ProjectItem(ItemId, "Soporte")]),
-            full);
-    }
 }

@@ -26,7 +26,6 @@ public sealed record PreviewQuotationQuery(
     IReadOnlyList<WithholdingPercentageRequest>? WithholdingPercentages = null,
     IReadOnlyList<string>? ClearedWithholdingTypes = null,
     Guid? BillingCompanyId = null,
-    ProjectScopeRequest? Project = null,
     // Spec 2026-12-05: el medio de pago del cuerpo, sin validar; ver PaymentModeChoice.
     string? PaymentMode = null) : IQuery<QuotationDto>, IQuotationEdits;
 
@@ -67,12 +66,6 @@ public sealed class PreviewQuotationHandler(
     {
         QuotationsAuthorization.EnsureAuthorized(
             executionContext, query.TenantId, QuotationsPermissions.QuotationManage);
-        if (await ProjectIgnoredShipping.WouldFailAsync(
-            repository, query.Shipping, query.TenantId, query.QuotationId, cancellationToken))
-        {
-            query = query with { Shipping = null };
-        }
-
         await validator.ValidateAndThrowAsync(query, cancellationToken);
 
         // Sin rastreo: el cálculo muta el agregado en memoria, así que la lectura no puede dejar
