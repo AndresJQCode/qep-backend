@@ -94,7 +94,8 @@ public static class ProjectBoardActions
     }
 
     /// <summary>Las acciones del cronograma (tarjeta 782): <c>EditSchedule</c> con <c>projects.manage</c> y el proyecto en ejecución. El tablero y
-    /// el detalle no la ofrecen.</summary>
+    /// el detalle no la ofrecen. Habilita guardar el cronograma (<c>PUT …/schedule</c>, tarjeta 784), que pide <c>projects.manage</c>; el
+    /// <c>PUT</c> de una historia sigue con <c>projects.work</c> y su acción es <c>EditStory</c>.</summary>
     public static ProjectActionLists ForSchedule(IExecutionContext executionContext, ProjectStatus status)
     {
         List<string> active = [];
