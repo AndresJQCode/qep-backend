@@ -284,7 +284,7 @@ public sealed class OrdersReportProjectApiTests
                 row.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal)));
     }
 
-    /// <summary>El vendedor de un cobro es el responsable de su proyecto (CA-5): el filtro por asesor lo encuentra, y quien no tiene
+    /// <summary>El vendedor de un cobro es quien era responsable de su proyecto al facturarlo (CA-5): el filtro por asesor lo encuentra, y quien no tiene
     /// <c>reporting.all_advisors.read</c> ve sólo los suyos, en el listado y en el resumen, aunque pida el asesor del dueño.</summary>
     [Fact]
     public async Task TheAdvisorFilterFindsTheChargesOfTheProjectResponsible()
