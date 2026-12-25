@@ -45,6 +45,30 @@ public sealed class DuplicateProjectQuotationApiTests(SharedQuotationsHost share
     private static int SequenceOf(ProjectQuotationDto quotation) =>
         int.Parse(quotation.QuotationNumber[(quotation.QuotationNumber.LastIndexOf('-') + 1)..], CultureInfo.InvariantCulture);
 
+    // Los nombres, textos y horas por rol del alcance, sin ids: lo que la copia tiene que repetir.
+    private static string ScopeContent(ProjectQuotationDto quotation)
+    {
+        static object Item(ProjectPlanItemDto item) => new
+        {
+            item.Text,
+            item.Detail,
+            Hours = item.Estimates.Select(estimate => new { estimate.RoleId, estimate.Hours }),
+        };
+
+        return JsonSerializer.Serialize(new
+        {
+            Phases = quotation.Scope.Phases.Select(phase => new { phase.Name, phase.Optional, Items = phase.Items.Select(Item) }),
+            Items = quotation.Scope.Items.Select(Item),
+            quotation.Scope.Assumptions,
+            quotation.Scope.Exclusions,
+        });
+    }
+
+    private static List<Guid> ScopeIds(ProjectQuotationDto quotation) =>
+        quotation.Scope.Phases.Select(phase => phase.Id)
+            .Concat(quotation.Scope.Phases.SelectMany(phase => phase.Items).Concat(quotation.Scope.Items).Select(item => item.Id))
+            .ToList();
+
     [Fact]
     public async Task DuplicatingReturns201WithItsETagAndLocation()
     {
@@ -61,6 +85,9 @@ public sealed class DuplicateProjectQuotationApiTests(SharedQuotationsHost share
         Assert.NotEqual(original.Id, copy.Id);
         Assert.NotEqual(original.QuotationNumber, copy.QuotationNumber);
         Assert.Equal(("Estimating", "Draft", 1L), (copy.Stage, copy.Status, copy.Version));
+        Assert.Equal(ScopeContent(original), ScopeContent(copy));
+        Assert.Empty(ScopeIds(copy).Intersect(ScopeIds(original)));
+        Assert.Equal(ScopeIds(original).Count, ScopeIds(copy).Count);
         Assert.Equal(Json(copy), Json(await DetailAsync(setup, copy.Id)));
     }
 
@@ -190,6 +217,7 @@ public sealed class DuplicateProjectQuotationApiTests(SharedQuotationsHost share
         using var _ = setup.Manager;
         using var __ = setup.Estimator;
         await EnableModuleAsync(setup.Factory, setup.TenantId, TenantModuleKeys.Support);
+        await SendProjectQuotationApiTests.SetClientEmailAsync(setup);
         var original = await InPricingAsync(setup, submit: false);
         // Quien recibe la tarea tiene que poder usar tareas, además de trabajar en proyectos.
         await SeedCustomRoleAsync(
@@ -204,6 +232,26 @@ public sealed class DuplicateProjectQuotationApiTests(SharedQuotationsHost share
             setup.Manager, HttpMethod.Post, $"{UrlOf(setup, original.Id)}/tasks",
             ProjectQuotationTasksApiTests.TaskBody(Guid.CreateVersion7(), assigneeId, isEstimation: true));
         await JsonOfAsync(task, HttpStatusCode.Created);
+        // El original llega hasta enviado, para que tenga enlace de aprobación.
+        var assigned = await DetailAsync(setup, original.Id);
+        using var scope = await SendAsync(
+            setup.Manager, HttpMethod.Put, $"{UrlOf(setup, original.Id)}/scope", setup.Prototype.ScopeBody(),
+            ifMatch: assigned.Version.ToString(CultureInfo.InvariantCulture));
+        var scoped = await ReadAsync(scope, HttpStatusCode.OK);
+        using var submit = await SendAsync(
+            setup.Manager, HttpMethod.Post, $"{UrlOf(setup, original.Id)}/submit-scope",
+            ifMatch: scoped.Version.ToString(CultureInfo.InvariantCulture));
+        var company = await CreateCompanyWithBankAccountAsync(setup.Manager, setup.TenantId);
+        var priced = await SavePricingAsync(
+            setup,
+            await ReadAsync(submit, HttpStatusCode.OK),
+            setup.Prototype.PricingBody(setup.Prototype.FortyThirtyThirty(), AccountOf(company), InDays(30)));
+        using var readyResponse = await SendAsync(
+            setup.Manager, HttpMethod.Post, $"{UrlOf(setup, original.Id)}/ready",
+            ifMatch: priced.Version.ToString(CultureInfo.InvariantCulture));
+        var ready = await ReadAsync(readyResponse, HttpStatusCode.OK);
+        await SendProjectQuotationApiTests.SentAsync(setup, ready);
+        Assert.NotEmpty(await SendProjectQuotationApiTests.LinksOfAsync(setup.Factory, original.Id));
 
         var copy = await CopyOfAsync(setup, original.Id);
 
