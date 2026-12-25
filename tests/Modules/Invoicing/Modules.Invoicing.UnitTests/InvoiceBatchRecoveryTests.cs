@@ -159,6 +159,9 @@ public sealed class InvoiceBatchRecoveryTests
         public Task<bool> IsMarkedInvoicedAsync(
             Guid tenantId, Guid orderId, string provider, string number, CancellationToken cancellationToken) => Task.FromResult(marked);
 
+        public Task<InvoicingOrderState?> FindStateAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<InvoicingOrderRef?> FindForInvoicingAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
