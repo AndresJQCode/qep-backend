@@ -1,7 +1,6 @@
 using BuildingBlocks.Domain.Calendar;
 using Modules.Scheduling.Application;
 using Modules.Tenancy.Application;
-using Modules.Tenancy.Domain;
 
 namespace Bootstrapper;
 
@@ -25,9 +24,8 @@ internal sealed class SchedulingHolidayCalendar(ITenantDirectory tenants) : ISch
     public async Task<IReadOnlySet<DateOnly>> HolidaysAsync(
         Guid tenantId, DateOnly firstDay, DateOnly lastDay, CancellationToken cancellationToken)
     {
-        var regional = await tenants.GetRegionalSettingsAsync(new TenantId(tenantId), cancellationToken)
-            ?? throw new InvalidOperationException($"Tenant '{tenantId}' has no regional settings.");
+        var country = await tenants.RequireCountryAsync(tenantId, cancellationToken);
 
-        return SchedulingHolidays.Between(regional.Country, firstDay, lastDay);
+        return SchedulingHolidays.Between(country, firstDay, lastDay);
     }
 }
