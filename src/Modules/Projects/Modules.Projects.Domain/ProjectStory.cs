@@ -101,6 +101,14 @@ public sealed class ProjectStory
 
     public DateTimeOffset UpdatedAt { get; private set; }
 
+    /// <summary>Atrasada: la fecha objetivo ya pasó y la historia no está hecha. Vencer hoy no es atraso. <paramref name="today"/> es el día de
+    /// la empresa, en su zona.</summary>
+    public bool IsOverdue(DateOnly today) => DueDate is { } due && due < today && Column != StoryColumn.Done;
+
+    /// <summary>Pasada de horas: hay estimado y lo registrado es mayor. Igualarlo no cuenta, y una historia hecha también puede estarlo.</summary>
+    public static bool IsOverEstimate(int loggedMinutes, int? estimatedMinutes) =>
+        estimatedMinutes is { } estimate && loggedMinutes > estimate;
+
     internal int NextActivityOrdinal() => ++ActivityCount;
 
     internal bool Move(StoryColumn column, DateTimeOffset now)

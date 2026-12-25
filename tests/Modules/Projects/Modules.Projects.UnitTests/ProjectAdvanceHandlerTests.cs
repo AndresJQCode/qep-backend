@@ -340,7 +340,8 @@ public sealed class ProjectAdvanceHandlerTests
             new FakeStoryTimerRepository(),
             new ProjectsCaller(new FakeMembershipDirectory(), context),
             new ProjectBillingPlanReader(_plans, new FakeTenantDefaultCurrency(), _addedMilestones),
-            Advances());
+            Advances(),
+            new FakeTenantClock(new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero)));
         return new GetProjectHandler(context, new FakeTenantModules(), _projects, composer)
             .HandleAsync(new GetProjectQuery(Tenant, project.Id), CancellationToken.None);
     }
