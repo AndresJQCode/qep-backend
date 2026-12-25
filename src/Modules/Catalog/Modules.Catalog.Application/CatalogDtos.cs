@@ -1,6 +1,6 @@
-using BuildingBlocks.Application;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using BuildingBlocks.Application;
 
 namespace Modules.Catalog.Application;
 
