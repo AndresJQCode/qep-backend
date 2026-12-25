@@ -143,6 +143,8 @@ internal static class InAppNotificationMapper
         // Sólo el nombre del proyecto y quién pasó el alcance a precio: nunca costos ni líneas del alcance.
         InAppNotificationKind.ProjectQuotationScopeSubmitted =>
             ["name", "quotationId", "quotationNumber", "submittedByMemberId"],
+        // Sin el texto del cliente: la pantalla lo lee en la cotización, donde además sabe si sigue vigente.
+        InAppNotificationKind.ProjectQuotationClientResponded => ["answer", "name", "quotationId", "quotationNumber"],
         // Sin título de la historia ni nombre del proyecto: la campana no guarda nombres (contrato).
         InAppNotificationKind.ProjectTimerRunningLong => ["projectId", "storyId", "storyKey", "startedAt"],
         // Los nombres se guardan (el proyecto no se renombra y el hito sale de lo congelado al aprobar) y no hay montos: el permiso
