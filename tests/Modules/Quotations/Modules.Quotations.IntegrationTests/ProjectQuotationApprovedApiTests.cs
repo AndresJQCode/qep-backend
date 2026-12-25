@@ -96,7 +96,7 @@ public sealed class ProjectQuotationApprovedApiTests(SharedQuotationsHost shared
         var url = QuotationsUrl(setup.TenantId);
 
         using var listed = await SendAsync(setup.Manager, HttpMethod.Get, $"{url}?status=Approved");
-        using var all = await SendAsync(setup.Manager, HttpMethod.Get, $"{url}?kind=All");
+        using var all = await SendAsync(setup.Manager, HttpMethod.Get, url);
         using var detail = await SendAsync(setup.Manager, HttpMethod.Get, $"{url}/{standard.Id}");
 
         Assert.Equal([standard.Id], IdsOf(await JsonOfAsync(listed)));

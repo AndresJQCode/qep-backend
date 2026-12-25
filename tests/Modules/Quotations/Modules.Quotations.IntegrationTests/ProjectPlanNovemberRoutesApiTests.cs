@@ -181,26 +181,28 @@ public sealed class ProjectPlanNovemberRoutesApiTests(SharedQuotationsHost share
             return [.. page.Items.Select(item => item.QuotationNumber)];
         }
 
-        var all = await ListedAsync("?kind=All", "projects_quotation_november_list_excludes_plan.json");
-        Assert.Equivalent(new[] { november.QuotationNumber, standard.QuotationNumber }, all);
-        Assert.Equal([november.QuotationNumber], await ListedAsync("?kind=Project"));
-        // El histórico de la ficha del cliente trae todo lo del cliente, sin la que tiene plan.
-        Assert.Equivalent(
-            new[] { november.QuotationNumber, standard.QuotationNumber },
-            await ListedAsync($"?kind=All&clientId={setup.ClientId}"));
-        Assert.DoesNotContain(setup.Plan.QuotationNumber, await ListedAsync($"?kind=All&quotationNumber={setup.Plan.QuotationNumber}"));
+        // Spec 2026-12-24 (756): el parámetro `kind` ya no existe y, si llega, se ignora. Siempre salen sólo las estándar: ni la
+        // de plan ni la de noviembre, tampoco en el histórico de la ficha del cliente ni en el Excel.
+        string[] queries = ["", "?kind=Project", "?kind=All", "?kind=Other"];
+        Assert.Equal(
+            [standard.QuotationNumber],
+            await ListedAsync("", "projects_quotation_november_list_excludes_plan.json"));
+        foreach (var query in queries)
+        {
+            Assert.Equal([standard.QuotationNumber], await ListedAsync(query));
+            var separator = query.Length == 0 ? "?" : "&";
+            Assert.Equal([standard.QuotationNumber], await ListedAsync($"{query}{separator}clientId={setup.ClientId}"));
 
-        using var export = await quotations.PostAsync(
-            $"{url}/export?kind=All&createdFrom={TodayInBogota().AddDays(-1):yyyy-MM-dd}&createdTo={TodayInBogota():yyyy-MM-dd}",
-            content: null,
-            Ct);
-        var accepted = await ReadAsync<AcceptedDto>(export, HttpStatusCode.Accepted);
-        Assert.Equal(ExportJobRunOutcome.Completed, await RunExportJobAsync(lease.Factory));
-        var key = await ExportedFileKeyAsync(lease.Factory, accepted.JobId);
-        var sheet = ExportWorkbookReader.Read(await lease.Factory.ObjectStorage.DownloadAsync(key, Ct));
-        var exported = sheet.Rows.Skip(1).Select(row => row[0]).ToArray();
-        Assert.Equivalent(new[] { november.QuotationNumber, standard.QuotationNumber }, exported);
-        Assert.DoesNotContain(setup.Plan.QuotationNumber, exported);
+            using var export = await quotations.PostAsync(
+                $"{url}/export{query}{separator}createdFrom={TodayInBogota().AddDays(-1):yyyy-MM-dd}&createdTo={TodayInBogota():yyyy-MM-dd}",
+                content: null,
+                Ct);
+            var accepted = await ReadAsync<AcceptedDto>(export, HttpStatusCode.Accepted);
+            Assert.Equal(ExportJobRunOutcome.Completed, await RunExportJobAsync(lease.Factory));
+            var key = await ExportedFileKeyAsync(lease.Factory, accepted.JobId);
+            var sheet = ExportWorkbookReader.Read(await lease.Factory.ObjectStorage.DownloadAsync(key, Ct));
+            Assert.Equal([standard.QuotationNumber], sheet.Rows.Skip(1).Select(row => row[0]).ToArray());
+        }
     }
 
     // Spec 2026-12-24 (756), CA-1: una fila del modelo de noviembre no se atiende ni se cambia por ninguna ruta por id.
@@ -282,7 +284,7 @@ public sealed class ProjectPlanNovemberRoutesApiTests(SharedQuotationsHost share
         await EnableModuleAsync(factory, tenantId, TenantModuleKeys.Projects);
         await AssertRejectedAsync();
 
-        var page = await quotations.GetFromJsonAsync<QuotationsPageResponse>($"{QuotationsUrl(tenantId)}?kind=All", Ct);
+        var page = await quotations.GetFromJsonAsync<QuotationsPageResponse>(QuotationsUrl(tenantId), Ct);
         Assert.Empty(page!.Items);
     }
 

@@ -233,13 +233,12 @@ public static class QuotationEndpoints
         string? clientNit = null,
         string? quotationNumber = null,
         int page = 1,
-        int pageSize = QuotationPaging.DefaultPageSize,
-        string? kind = null)
+        int pageSize = QuotationPaging.DefaultPageSize)
     {
         var result = await dispatcher.QueryAsync(
             new ListQuotationsQuery(
                 tenantId, clientId, advisorId, status, createdFrom, createdTo, clientNit,
-                quotationNumber, page, pageSize, kind),
+                quotationNumber, page, pageSize),
             cancellationToken);
 
         return Results.Ok(new QuotationsPageResponse(
@@ -259,13 +258,12 @@ public static class QuotationEndpoints
         DateOnly? createdFrom = null,
         DateOnly? createdTo = null,
         string? clientNit = null,
-        string? quotationNumber = null,
-        string? kind = null)
+        string? quotationNumber = null)
     {
         var accepted = await dispatcher.SendAsync(
             new ExportQuotationsCommand(
                 tenantId, clientId, advisorId, status, createdFrom, createdTo, clientNit,
-                quotationNumber, kind),
+                quotationNumber),
             cancellationToken);
 
         return Results.Accepted(value: new ExportJobAcceptedResponse(accepted.JobId, accepted.RequestedAt));

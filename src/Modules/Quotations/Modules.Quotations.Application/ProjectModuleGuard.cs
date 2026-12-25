@@ -18,12 +18,4 @@ internal static class ProjectModuleGuard
         kind == QuotationKind.Project
             ? TenantModuleGuard.EnsureEnabledAsync(modules, tenantId, TenantModuleKeys.Projects, cancellationToken)
             : Task.CompletedTask;
-
-    /// <summary>Con el tenant simulado por el stub es <c>true</c>, como en <see cref="TenantModuleGuard"/>.</summary>
-    public static async Task<bool> IsEnabledAsync(
-        ITenantModules modules, Guid tenantId, CancellationToken cancellationToken)
-    {
-        var set = await modules.FindAsync(tenantId, cancellationToken);
-        return set is null || set.IsEnabled(TenantModuleKeys.Projects);
-    }
 }

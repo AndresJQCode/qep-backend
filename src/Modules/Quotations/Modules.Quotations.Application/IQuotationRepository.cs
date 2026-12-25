@@ -2,15 +2,6 @@ using Modules.Quotations.Domain;
 
 namespace Modules.Quotations.Application;
 
-/// <summary>Qué tipos de documento trae el listado y su Excel (spec 2026-11-26 §6.5). Llega ya resuelto contra el
-/// módulo <c>projects</c>: el repositorio sólo filtra.</summary>
-public enum QuotationKindFilter
-{
-    Standard,
-    Project,
-    All
-}
-
 /// <summary>Lo que se sabe de una cotización sin cargarla: su tipo.</summary>
 public sealed record QuotationHeader(QuotationKind Kind);
 
@@ -67,7 +58,6 @@ public interface IQuotationRepository
         DateTimeOffset? createdFrom,
         DateTimeOffset? createdBefore,
         string? quotationNumber,
-        QuotationKindFilter kind,
         int page,
         int pageSize,
         CancellationToken cancellationToken);
@@ -91,7 +81,6 @@ public interface IQuotationRepository
         DateTimeOffset? createdFrom,
         DateTimeOffset? createdBefore,
         string? quotationNumber,
-        QuotationKindFilter kind,
         QuotationExportCursor? after,
         int limit,
         CancellationToken cancellationToken);
@@ -108,7 +97,6 @@ public interface IQuotationRepository
         DateTimeOffset? createdFrom,
         DateTimeOffset? createdBefore,
         string? quotationNumber,
-        QuotationKindFilter kind,
         CancellationToken cancellationToken);
 
     /// <summary>

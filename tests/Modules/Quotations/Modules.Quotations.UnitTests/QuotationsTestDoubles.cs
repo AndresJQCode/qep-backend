@@ -535,7 +535,6 @@ internal sealed class StubQuotationRepository(Quotation quotation) : IQuotationR
         DateTimeOffset? createdFrom,
         DateTimeOffset? createdBefore,
         string? quotationNumber,
-        QuotationKindFilter kind,
         int page,
         int pageSize,
         CancellationToken cancellationToken) =>
@@ -567,7 +566,6 @@ internal sealed class StubQuotationRepository(Quotation quotation) : IQuotationR
         DateTimeOffset? createdFrom,
         DateTimeOffset? createdBefore,
         string? quotationNumber,
-        QuotationKindFilter kind,
         QuotationExportCursor? after,
         int limit,
         CancellationToken cancellationToken) =>
@@ -582,7 +580,6 @@ internal sealed class StubQuotationRepository(Quotation quotation) : IQuotationR
         DateTimeOffset? createdFrom,
         DateTimeOffset? createdBefore,
         string? quotationNumber,
-        QuotationKindFilter kind,
         CancellationToken cancellationToken) =>
         Task.FromResult(true);
 
@@ -802,8 +799,7 @@ internal sealed record RecordedExportSearch(
     QuotationStatus? Status,
     DateTimeOffset? CreatedFrom,
     DateTimeOffset? CreatedBefore,
-    string? QuotationNumber,
-    QuotationKindFilter Kind = QuotationKindFilter.Standard);
+    string? QuotationNumber);
 
 /// <summary>Varias cotizaciones para el listado — <see cref="StubQuotationRepository"/> devuelve
 /// siempre una sola, y lo que verifica <c>ListQuotationsHandlerTests</c> es justamente cómo se
@@ -837,7 +833,6 @@ internal sealed class StubQuotationListRepository(params Quotation[] quotations)
         DateTimeOffset? createdFrom,
         DateTimeOffset? createdBefore,
         string? quotationNumber,
-        QuotationKindFilter kind,
         int page,
         int pageSize,
         CancellationToken cancellationToken) =>
@@ -885,7 +880,6 @@ internal sealed class StubQuotationListRepository(params Quotation[] quotations)
         DateTimeOffset? createdFrom,
         DateTimeOffset? createdBefore,
         string? quotationNumber,
-        QuotationKindFilter kind,
         QuotationExportCursor? after,
         int limit,
         CancellationToken cancellationToken)
@@ -893,7 +887,7 @@ internal sealed class StubQuotationListRepository(params Quotation[] quotations)
         ExportCalls++;
         ExportCursors.Add(after);
         LastExportSearch = new RecordedExportSearch(
-            clientId, clientIds, advisorId, status, createdFrom, createdBefore, quotationNumber, kind);
+            clientId, clientIds, advisorId, status, createdFrom, createdBefore, quotationNumber);
         IReadOnlyList<Quotation> rows = (clientIds is null
                 ? quotations
                 : quotations.Where(quotation => clientIds.Contains(quotation.ClientId)))
@@ -922,12 +916,11 @@ internal sealed class StubQuotationListRepository(params Quotation[] quotations)
         DateTimeOffset? createdFrom,
         DateTimeOffset? createdBefore,
         string? quotationNumber,
-        QuotationKindFilter kind,
         CancellationToken cancellationToken)
     {
         AnyCalls++;
         LastExportSearch = new RecordedExportSearch(
-            clientId, clientIds, advisorId, status, createdFrom, createdBefore, quotationNumber, kind);
+            clientId, clientIds, advisorId, status, createdFrom, createdBefore, quotationNumber);
         return Task.FromResult(clientIds is null
             ? quotations.Length > 0
             : quotations.Any(quotation => clientIds.Contains(quotation.ClientId)));
@@ -1397,7 +1390,6 @@ internal sealed class StubOrderListRepository(params Order[] rows) : IOrderRepos
         DateOnly? orderDateTo,
         string? orderNumber,
         OrderSource? source,
-        QuotationKind? kind,
         bool? wholesaleApproved,
         int page,
         int pageSize,
@@ -1425,7 +1417,6 @@ internal sealed class StubOrderListRepository(params Order[] rows) : IOrderRepos
         DateOnly? orderDateTo,
         string? orderNumber,
         OrderSource? source,
-        QuotationKind? kind,
         CancellationToken cancellationToken) =>
         Task.FromResult(rows.Count(row => row.IsAwaitingWholesaleApproval));
 
@@ -1503,7 +1494,6 @@ internal sealed class StubOrderListRepository(params Order[] rows) : IOrderRepos
         DateOnly? orderDateTo,
         string? orderNumber,
         OrderSource? source,
-        QuotationKind? kind,
         CancellationToken cancellationToken)
     {
         AnyCalls++;
@@ -1526,7 +1516,6 @@ internal sealed class StubOrderListRepository(params Order[] rows) : IOrderRepos
         DateOnly? orderDateTo,
         string? orderNumber,
         OrderSource? source,
-        QuotationKind? kind,
         OrderExportCursor? after,
         int limit,
         CancellationToken cancellationToken)

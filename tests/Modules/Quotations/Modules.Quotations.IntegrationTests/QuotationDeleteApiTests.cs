@@ -351,10 +351,10 @@ public sealed class QuotationDeleteApiTests(SharedQuotationsHost sharedHost) : I
         await using var scope = factory.Services.CreateAsyncScope();
         var repository = scope.ServiceProvider.GetRequiredService<IQuotationRepository>();
         var exported = await repository.ListForExportAsync(
-            tenantId, null, null, null, null, null, null, null, QuotationKindFilter.All, null, 100, Ct);
+            tenantId, null, null, null, null, null, null, null, null, 100, Ct);
         Assert.Equal(live.Id, Assert.Single(exported).Id.Value);
         Assert.True(await repository.AnyForExportAsync(
-            tenantId, null, null, null, null, null, null, null, QuotationKindFilter.All, Ct));
+            tenantId, null, null, null, null, null, null, null, Ct));
 
         // Los datos de las filas de la lista no traen la eliminada aunque se pregunte por ella.
         var ids = new[] { new Domain.QuotationId(deleted.Id), new Domain.QuotationId(live.Id) };

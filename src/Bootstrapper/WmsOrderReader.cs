@@ -29,7 +29,6 @@ internal sealed class WmsOrderReader(IOrderRepository orders, IQuotationCustomer
             orderDateTo: null,
             orderNumber: string.IsNullOrWhiteSpace(search) ? null : search.Trim(),
             source: null,
-            kind: null,
             wholesaleApproved: null,
             page,
             pageSize,

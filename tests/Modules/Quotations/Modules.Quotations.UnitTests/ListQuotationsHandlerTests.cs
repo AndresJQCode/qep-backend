@@ -190,8 +190,7 @@ public sealed class ListQuotationsHandlerTests
             NewCustomerLookup(),
             new StubQuotationAdvisorLookup(),
             new StubExecutionContext(SubjectId, TenantId, OrdersPermissions.OrderRead),
-            new FixedTenantClock(Now),
-            FixedTenantModules.Simulated);
+            new FixedTenantClock(Now));
 
         var page = await handler.HandleAsync(NewQuery(), TestContext.Current.CancellationToken);
 
@@ -290,6 +289,5 @@ public sealed class ListQuotationsHandlerTests
             customers,
             advisors,
             new StubExecutionContext(SubjectId, TenantId),
-            new FixedTenantClock(Now),
-            FixedTenantModules.Simulated);
+            new FixedTenantClock(Now));
 }
