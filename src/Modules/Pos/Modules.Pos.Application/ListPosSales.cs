@@ -23,10 +23,16 @@ public sealed record ListPosSalesQuery(
 
 public sealed class ListPosSalesValidator : AbstractValidator<ListPosSalesQuery>
 {
+    public const int MaxPageSize = 100;
+
+    /// <summary>La última página cuyo desplazamiento (<c>(page - 1) * pageSize</c>) cabe en un <c>int</c> con el tamaño máximo. Una mayor
+    /// se rechaza: sin el tope el producto se desborda.</summary>
+    public const int MaxPage = int.MaxValue / MaxPageSize;
+
     public ListPosSalesValidator()
     {
-        RuleFor(query => query.Page).GreaterThanOrEqualTo(1);
-        RuleFor(query => query.PageSize).InclusiveBetween(1, 100);
+        RuleFor(query => query.Page).InclusiveBetween(1, MaxPage);
+        RuleFor(query => query.PageSize).InclusiveBetween(1, MaxPageSize);
         RuleFor(query => query.Status)
             .Must(status => status is null || Enum.GetNames<PosSaleStatus>().Contains(status, StringComparer.Ordinal))
             .WithMessage("The status must be Completed or Voided.");
