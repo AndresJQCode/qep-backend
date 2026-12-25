@@ -209,6 +209,10 @@ public sealed class ProjectScheduleHandlerTests
             Tenant, ProjectsPermissions.Read, ProjectsPermissions.Work, ProjectsPermissions.Manage);
         var board = await new GetProjectHandler(context, new FakeTenantModules(), _projects, TestBoardComposer.Create(context, _members))
             .HandleAsync(new GetProjectQuery(Tenant, project.Id), CancellationToken.None);
+        var composer = new ProjectStoryDetailComposer(
+            context, _projects, _members, new FakeServiceTypeRepository(), new FakeProjectStoryTimeProbe());
+        var detail = await new GetProjectStoryHandler(context, new FakeTenantModules(), _projects, composer)
+            .HandleAsync(new GetProjectStoryQuery(Tenant, project.Id, project.Stories[0].Id), CancellationToken.None);
         project.Pause(MemberId, DateTimeOffset.UtcNow);
         var paused = await ReadAsync(project, ProjectsPermissions.Read, ProjectsPermissions.Manage);
 
@@ -216,6 +220,8 @@ public sealed class ProjectScheduleHandlerTests
         Assert.Empty(worker.AllowedActions);
         Assert.Empty(paused.AllowedActions);
         Assert.DoesNotContain("EditSchedule", board.AllowedActions);
+        Assert.Contains("EditStory", detail.Story.AllowedActions);
+        Assert.DoesNotContain("EditSchedule", detail.Story.AllowedActions);
     }
 
     [Fact]
