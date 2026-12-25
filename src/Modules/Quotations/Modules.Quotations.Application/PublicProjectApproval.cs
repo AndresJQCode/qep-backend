@@ -53,6 +53,7 @@ public sealed class PublicProjectApprovals(
 {
     // Cuántos choques seguidos se deciden de nuevo antes del 412, para aprobar, pedir cambios y rechazar.
     private const int SaveAttempts = 3;
+
     /// <summary>La empresa del slug, el enlace del token y la cotización a la que apunta, o el 404. Con <paramref name="tracked"/> el
     /// enlace y la cotización quedan rastreados (quien aprueba los va a guardar); sin él, son sólo lectura.</summary>
     public async Task<(ProjectPublicTenant Tenant, ProjectApprovalLink Link, Quotation Quotation)> FindAsync(

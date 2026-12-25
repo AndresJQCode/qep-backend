@@ -40,6 +40,18 @@ public sealed class RejectPublicProjectQuotationValidator : AbstractValidator<Re
     public RejectPublicProjectQuotationValidator() => RuleFor(command => command.Reason).MustFitTheClientText();
 }
 
+/// <summary>Lo que llega de la página con una respuesta del cliente, con la validación de su comando. <c>ToString</c> no lista los
+/// campos: el generado por el record mostraría el token y el texto del cliente.</summary>
+internal sealed record ProjectClientReply(
+    string? TenantSlug,
+    string? Token,
+    ProjectClientAnswer Answer,
+    string? Text,
+    Func<CancellationToken, Task> Validate)
+{
+    public override string ToString() => nameof(ProjectClientReply);
+}
+
 /// <summary>
 /// El paso común de las respuestas del cliente sin aprobar (spec 792, §2.5; calco de <c>PublicProjectPreInvoices</c>). En cada intento:
 /// el enlace (404) → si ya rechazó por aquí y rechaza otra vez, lo guardado → abierto y vigente (409) → el validador (422) → si repite
@@ -55,54 +67,44 @@ public sealed class PublicProjectClientResponses(
     IQuotationAuditPublisher auditPublisher,
     IQuotationLifecycleEventPublisher lifecycleEvents)
 {
-    public Task<PublicProjectQuotationDto> RespondAsync(
-        string? tenantSlug,
-        string? token,
-        ProjectClientAnswer answer,
-        string? text,
-        Func<CancellationToken, Task> validate,
-        CancellationToken cancellationToken) =>
+    internal Task<PublicProjectQuotationDto> RespondAsync(ProjectClientReply reply, CancellationToken cancellationToken) =>
         approvals.RetryOnCollisionAsync(
-            tenantSlug, token, () => AttemptAsync(tenantSlug, token, answer, text, validate, cancellationToken), cancellationToken);
+            reply.TenantSlug, reply.Token, () => AttemptAsync(reply, cancellationToken), cancellationToken);
 
-    private async Task<PublicProjectQuotationDto> AttemptAsync(
-        string? tenantSlug,
-        string? token,
-        ProjectClientAnswer answer,
-        string? text,
-        Func<CancellationToken, Task> validate,
-        CancellationToken cancellationToken)
+    private async Task<PublicProjectQuotationDto> AttemptAsync(ProjectClientReply reply, CancellationToken cancellationToken)
     {
         var (tenant, link, quotation) =
-            await approvals.FindSettledAsync(tenantSlug, token, tracked: true, cancellationToken);
+            await approvals.FindSettledAsync(reply.TenantSlug, reply.Token, tracked: true, cancellationToken);
 
         // Rechazar otra vez por el enlace que rechazó: vale el primero (ComposeAsync conserva el 409 de la vigencia pasada).
-        if (answer == ProjectClientAnswer.Rejected && link.Rejected(quotation))
+        if (reply.Answer == ProjectClientAnswer.Rejected && link.Rejected(quotation))
         {
             return await approvals.ComposeAsync(tenant, link, quotation, cancellationToken);
         }
 
         var calendar = await approvals.EnsureOpenAsync(tenant, link, quotation, cancellationToken);
-        await validate(cancellationToken);
-        if (answer == ProjectClientAnswer.ChangesRequested
+        await reply.Validate(cancellationToken);
+        if (reply.Answer == ProjectClientAnswer.ChangesRequested
             && quotation.ActiveProjectClientResponse() is { Answer: ProjectClientAnswer.ChangesRequested } current
             && current.LinkId == link.Id
-            && string.Equals(current.Comment, text?.Trim(), StringComparison.Ordinal))
+            && string.Equals(current.Comment, reply.Text?.Trim(), StringComparison.Ordinal))
         {
             return await approvals.ComposeAsync(tenant, link, quotation, cancellationToken);
         }
 
         var now = calendar.UtcNow;
-        quotation.RecordProjectClientResponse(answer, text, link.Id, now);
+        quotation.RecordProjectClientResponse(reply.Answer, reply.Text, link.Id, now);
         var comment = quotation.ProjectClientResponse!.Comment;
-        var (eventType, details, action) = answer == ProjectClientAnswer.ChangesRequested
+        var (eventType, details, action, keepsTheLinkOpen) = reply.Answer == ProjectClientAnswer.ChangesRequested
             ? (QuotationHistoryEventType.ClientChangesRequested,
                 QuotationChangeSummary.ClientChangesRequested(comment!),
-                "quotation.project.client_changes_requested")
+                "quotation.project.client_changes_requested",
+                true)
             : (QuotationHistoryEventType.ClientRejected,
                 QuotationChangeSummary.ClientRejected(comment),
-                "quotation.project.client_rejected");
-        if (answer == ProjectClientAnswer.ChangesRequested)
+                "quotation.project.client_rejected",
+                false);
+        if (keepsTheLinkOpen)
         {
             link.KeepOpenFor(quotation);
         }
@@ -124,11 +126,12 @@ public sealed class RequestPublicProjectQuotationChangesHandler(
     public Task<PublicProjectQuotationDto> HandleAsync(
         RequestPublicProjectQuotationChangesCommand command, CancellationToken cancellationToken) =>
         responses.RespondAsync(
-            command.TenantSlug,
-            command.Token,
-            ProjectClientAnswer.ChangesRequested,
-            command.Comment,
-            token => validator.ValidateAndThrowAsync(command, token),
+            new ProjectClientReply(
+                command.TenantSlug,
+                command.Token,
+                ProjectClientAnswer.ChangesRequested,
+                command.Comment,
+                token => validator.ValidateAndThrowAsync(command, token)),
             cancellationToken);
 }
 
@@ -140,10 +143,11 @@ public sealed class RejectPublicProjectQuotationHandler(
     public Task<PublicProjectQuotationDto> HandleAsync(
         RejectPublicProjectQuotationCommand command, CancellationToken cancellationToken) =>
         responses.RespondAsync(
-            command.TenantSlug,
-            command.Token,
-            ProjectClientAnswer.Rejected,
-            command.Reason,
-            token => validator.ValidateAndThrowAsync(command, token),
+            new ProjectClientReply(
+                command.TenantSlug,
+                command.Token,
+                ProjectClientAnswer.Rejected,
+                command.Reason,
+                token => validator.ValidateAndThrowAsync(command, token)),
             cancellationToken);
 }
