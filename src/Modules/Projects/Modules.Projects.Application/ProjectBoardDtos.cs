@@ -30,7 +30,9 @@ public sealed record ProjectListDto(
 /// solo lote, porque la pantalla no tiene los cobros ni el plan para decidirlo, y la lista lo filtra por <c>?waitingAdvance=true|false</c>.
 /// <c>LoggedMinutes</c>, <c>EstimatedMinutes</c> y <c>HoursStatus</c> (consumo de horas, tarjeta 790) son los del proyecto, como en el tablero:
 /// la pantalla no tiene la foto del alcance ni debe repetir los umbrales (BFF). Sin cotización, <c>EstimatedMinutes</c> y <c>HoursStatus</c> son
-/// <c>null</c>. La lista se filtra por <c>?hoursStatus=OnTrack|AtRisk|Over</c>. No es dinero.
+/// <c>null</c>. También lo son en un proyecto cuyo alcance guardado no se puede leer o cuyo estimado no se puede calcular (tarjeta 812): sale en
+/// la lista, para que un dato roto no la tumbe, y el error queda registrado. La lista se filtra por <c>?hoursStatus=OnTrack|AtRisk|Over</c>. No es
+/// dinero.
 /// </summary>
 public sealed record ProjectListItemDto(
     Guid Id,

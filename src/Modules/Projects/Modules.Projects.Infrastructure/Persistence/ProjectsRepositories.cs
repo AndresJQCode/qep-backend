@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Modules.Projects.Application;
 using Modules.Projects.Domain;
 
@@ -16,7 +18,7 @@ internal sealed class ProjectRoleRepository(ProjectsDbContext dbContext) : IProj
     public void Add(ProjectRole role) => dbContext.Roles.Add(role);
 }
 
-internal sealed class ProjectRepository(ProjectsDbContext dbContext) : IProjectRepository
+internal sealed partial class ProjectRepository(ProjectsDbContext dbContext, ILogger<ProjectRepository> logger) : IProjectRepository
 {
     private const string LikeEscapeCharacter = "\\";
 
@@ -45,7 +47,7 @@ internal sealed class ProjectRepository(ProjectsDbContext dbContext) : IProjectR
                 || EF.Functions.ILike(project.CustomerName, pattern, LikeEscapeCharacter));
         }
 
-        return await projects
+        var rows = await projects
             .OrderByDescending(project => project.CreatedAt)
             .ThenByDescending(project => project.Id)
             .Select(project => new ProjectListRow(
@@ -59,9 +61,64 @@ internal sealed class ProjectRepository(ProjectsDbContext dbContext) : IProjectR
                 dbContext.ProjectStories.Count(story => story.ProjectId == project.Id && story.Column == StoryColumn.Done),
                 dbContext.ProjectStories.Count(story => story.ProjectId == project.Id),
                 dbContext.ProjectEpics.Count(epic => epic.ProjectId == project.Id),
-                project.QuotedScope))
+                null))
             .ToListAsync(cancellationToken);
+
+        // El alcance va aparte (tarjeta 812): un jsonb ilegible en la misma consulta tumbaría la lista de toda la empresa. Sólo lo tienen los
+        // proyectos con cotización.
+        var scopes = await ScopesOfAsync(
+            tenantId, rows.Where(row => row.QuotationId is not null).Select(row => row.Id).ToArray(), cancellationToken);
+        return rows.Select(row => row with { QuotedScope = scopes.GetValueOrDefault(row.Id) }).ToList();
     }
+
+    // Un jsonb que no se puede leer tumba la consulta entera al materializar: sólo entonces se relee proyecto por proyecto, para dejar sin
+    // alcance sólo al roto. Una falla de base o de conexión y una cancelación no son un dato roto: suben.
+    private async Task<IReadOnlyDictionary<Guid, QuotedScope?>> ScopesOfAsync(
+        Guid tenantId, Guid[] ids, CancellationToken cancellationToken)
+    {
+        if (ids.Length == 0)
+        {
+            return new Dictionary<Guid, QuotedScope?>();
+        }
+
+        try
+        {
+            return await QueryScopesAsync(tenantId, ids, cancellationToken);
+        }
+        catch (Exception exception) when (IsUnreadable(exception))
+        {
+            var scopes = new Dictionary<Guid, QuotedScope?>();
+            foreach (var id in ids)
+            {
+                try
+                {
+                    foreach (var (projectId, scope) in await QueryScopesAsync(tenantId, [id], cancellationToken))
+                    {
+                        scopes[projectId] = scope;
+                    }
+                }
+                catch (Exception single) when (IsUnreadable(single))
+                {
+                    LogUnreadableScope(logger, id, single.GetBaseException().GetType().Name);
+                }
+            }
+
+            return scopes;
+        }
+    }
+
+    private Task<Dictionary<Guid, QuotedScope?>> QueryScopesAsync(Guid tenantId, Guid[] ids, CancellationToken cancellationToken) =>
+        dbContext.Projects
+            .AsNoTracking()
+            .Where(project => project.TenantId == tenantId && ids.Contains(project.Id))
+            .Select(project => new { project.Id, project.QuotedScope })
+            .ToDictionaryAsync(row => row.Id, row => row.QuotedScope, cancellationToken);
+
+    private static bool IsUnreadable(Exception exception) => exception is JsonException || exception.GetBaseException() is JsonException;
+
+    // Sin el nombre del proyecto, el contenido ni el mensaje de la excepción, que puede traer el dato.
+    [LoggerMessage(Level = LogLevel.Error, Message = "The quoted scope of project {ProjectId} cannot be read ({ExceptionType}); the list leaves it out.")]
+    private static partial void LogUnreadableScope(ILogger logger, Guid projectId, string exceptionType);
 
     public Task<Project?> FindAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
         dbContext.Projects

@@ -40,8 +40,9 @@ public interface IProjectRoleQuotationCounts
 /// <summary>Lo mínimo de un proyecto para leer su plan de cobro: el id, el nombre y la cotización de la que nació (<c>null</c> en un proyecto en blanco).</summary>
 public sealed record ProjectBillingRef(Guid Id, string Name, Guid? QuotationId);
 
-/// <summary>Una fila de la lista de proyectos: los conteos los calcula la base, la lista no carga las historias. <c>QuotedScope</c> viene en la
-/// misma consulta para calcular el estimado de horas sin una lectura por proyecto (tarjeta 790).</summary>
+/// <summary>Una fila de la lista de proyectos: los conteos los calcula la base, la lista no carga las historias. <c>QuotedScope</c> viene con la
+/// fila para calcular el estimado de horas sin una lectura por proyecto (tarjeta 790). Es <c>null</c> en un proyecto sin cotización y en uno cuyo
+/// alcance guardado no se puede leer (tarjeta 812).</summary>
 public sealed record ProjectListRow(
     Guid Id,
     string Name,
@@ -59,7 +60,8 @@ public sealed record ProjectListRow(
 public interface IProjectRepository
 {
     /// <summary>Sin seguimiento, de la más nueva a la más vieja (<c>CreatedAt</c> descendente, después <c>Id</c>). <paramref name="search"/> busca
-    /// sin comodines, sin distinguir mayúsculas, por el nombre del proyecto o el del cliente.</summary>
+    /// sin comodines, sin distinguir mayúsculas, por el nombre del proyecto o el del cliente. Las filas y los alcances son dos consultas para
+    /// cualquier cantidad de proyectos; si un alcance no se puede leer, se relee proyecto por proyecto y sólo ése queda sin él, registrado.</summary>
     Task<IReadOnlyList<ProjectListRow>> ListAsync(
         Guid tenantId, ProjectStatus? status, string? search, CancellationToken cancellationToken);
 

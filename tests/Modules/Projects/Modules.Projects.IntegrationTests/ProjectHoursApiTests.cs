@@ -186,4 +186,67 @@ public sealed class ProjectHoursApiTests
         Assert.Equal(15, mobile.GetProperty("minutes").GetInt32());
         Assert.Equal(480, mobile.GetProperty("estimatedMinutes").GetInt32());
     }
+
+    // Tarjeta 812: tres formas de un alcance roto (no se puede leer, sin las listas, horas que no caben en minutos). La lista responde y muestra
+    // esos proyectos sin estimado; el tablero del roto sigue fallando.
+    [Fact]
+    public async Task AnUnreadableScopeDoesNotBreakTheListButItsOwnBoardFails()
+    {
+        var (database, factory) = await OpenWithClockAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var healthy = await OpenedBoard.OpenAsync(factory);
+        var unreadable = await OpenAnotherAsync(factory, healthy.Setup);
+        var withoutLists = await OpenAnotherAsync(factory, healthy.Setup);
+        var tooManyHours = await OpenAnotherAsync(factory, healthy.Setup);
+        using var walter = CreateWorkerClient(factory, healthy.Setup.Members.Worker);
+        using var reader = CreateReader(factory);
+        await LogAsync(walter, healthy.ProjectId, healthy.Stories["HU-1"], 1440);
+        foreach (var (projectId, storyId) in new[] { unreadable, withoutLists, tooManyHours })
+        {
+            await LogAsync(walter, projectId, storyId, 30);
+        }
+
+        await ExecuteSqlAsync(
+            factory,
+            $$$"""UPDATE projects.projects SET quoted_scope = '{{"phases": "x"}}' WHERE id = '{{{unreadable.ProjectId}}}'""");
+        await ExecuteSqlAsync(
+            factory,
+            $$$"""UPDATE projects.projects SET quoted_scope = '{{}}' WHERE id = '{{{withoutLists.ProjectId}}}'""");
+        await ExecuteSqlAsync(
+            factory,
+            $$$"""
+            UPDATE projects.projects SET quoted_scope = jsonb_set(quoted_scope, '{{items,0,estimates,0,hours}}', '40000000')
+            WHERE id = '{{{tooManyHours.ProjectId}}}'
+            """);
+
+        var items = (await GetAsync(reader, ProjectsUrl())).GetProperty("items").EnumerateArray()
+            .ToDictionary(item => item.GetProperty("id").GetGuid());
+        var atRisk = await GetAsync(reader, $"{ProjectsUrl()}?hoursStatus=AtRisk");
+        using var board = await SendAsync(reader, HttpMethod.Get, $"{ProjectsUrl()}/{unreadable.ProjectId}");
+
+        Assert.Equal(4, items.Count);
+        Assert.Equal((1440, 1920, "AtRisk"), HoursOf(items[healthy.ProjectId]));
+        Assert.Equal((30, null, null), HoursOf(items[unreadable.ProjectId]));
+        Assert.Equal((30, null, null), HoursOf(items[withoutLists.ProjectId]));
+        Assert.Equal((30, null, null), HoursOf(items[tooManyHours.ProjectId]));
+        Assert.Equal([healthy.ProjectId], IdsOf(atRisk));
+        Assert.Equal(HttpStatusCode.InternalServerError, board.StatusCode);
+    }
+
+    /// <summary>Otro proyecto del mismo cliente, desde otra cotización aprobada del seed, con la historia HU-1 para registrarle tiempo.</summary>
+    private static async Task<(Guid ProjectId, Guid StoryId)> OpenAnotherAsync(QepApiFactory factory, Setup setup)
+    {
+        var quotation = await CreateQuotationWithPlanAsync(factory, setup.Lead, setup.Members, setup.CustomerId);
+        await ApproveAsync(factory, quotation.Id);
+        using var manager = CreateManager(factory);
+        using var created = await SendAsync(
+            manager,
+            HttpMethod.Post,
+            $"{ProjectsUrl()}/from-quotation",
+            new { quotationId = quotation.Id, name = "Portal de pacientes", responsibleMemberId = setup.Members.Worker.MembershipId });
+        var board = await JsonOfAsync(created, HttpStatusCode.Created);
+        var story = board.GetProperty("stories").EnumerateArray().Single(row => row.GetProperty("key").GetString() == "HU-1");
+        return (board.GetProperty("id").GetGuid(), story.GetProperty("id").GetGuid());
+    }
 }
