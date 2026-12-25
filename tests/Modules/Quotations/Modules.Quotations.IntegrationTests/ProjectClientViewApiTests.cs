@@ -89,6 +89,44 @@ public sealed class ProjectClientViewApiTests(SharedQuotationsHost sharedHost) :
         Assert.Equal(HttpStatusCode.PreconditionRequired, withoutIfMatch.StatusCode);
     }
 
+    // Spec 798: la duración sólo sale si el líder prende `showSchedule`; ausente conserva lo prendido.
+    [Fact]
+    public async Task TheScheduleIsInTheClientViewOnlyWhenTheLeadTurnsItOn()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        var quotation = await PublicProjectQuotationPreviewApiTests.ReadyWithDurationsAsync(setup, showSchedule: false);
+        var url = $"{QuotationUrl(setup, quotation)}/client-view";
+
+        async Task<JsonElement> ViewAsync(object? body, long? version = null)
+        {
+            using var response = body is null
+                ? await SendAsync(setup.Manager, HttpMethod.Get, url)
+                : await SendAsync(
+                    setup.Manager, HttpMethod.Put, url, body, ifMatch: version!.Value.ToString(CultureInfo.InvariantCulture));
+            return await JsonOfAsync(response, HttpStatusCode.OK);
+        }
+
+        static IEnumerable<int?> DurationsOf(JsonElement view) =>
+            view.GetProperty("phases").EnumerateArray()
+                .Select(phase => phase.GetProperty("durationBusinessDays"))
+                .Select(value => value.ValueKind == JsonValueKind.Null ? (int?)null : value.GetInt32());
+
+        var off = await ViewAsync(null);
+        Assert.False(off.GetProperty("settings").GetProperty("showSchedule").GetBoolean());
+        Assert.All(DurationsOf(off), days => Assert.Null(days));
+        Assert.Equal(JsonValueKind.Null, off.GetProperty("totals").GetProperty("totalBusinessDays").ValueKind);
+
+        var on = await ViewAsync(new { showPhasePrices = true, showHours = false, showSchedule = true }, quotation.Version);
+        Assert.Equal([10, 30, 15, 5, 20], DurationsOf(on));
+        Assert.Equal(60, on.GetProperty("totals").GetProperty("totalBusinessDays").GetInt32());
+
+        var kept = await ViewAsync(new { showPhasePrices = true, showHours = true }, quotation.Version + 1);
+        Assert.True(kept.GetProperty("settings").GetProperty("showSchedule").GetBoolean());
+        Assert.Equal(60, kept.GetProperty("totals").GetProperty("totalBusinessDays").GetInt32());
+    }
+
     [Fact]
     public async Task AClientViewWithoutBothFlagsIs422()
     {
