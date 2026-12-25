@@ -91,7 +91,7 @@ public sealed class ListSupplierCatalogHandler(
         var wholesalerTenantId = await LinkedSupplierGuard.RequireAsync(
             suppliers, query.TenantId, query.SupplierId, cancellationToken);
 
-        var page = Math.Max(1, query.Page);
+        var page = PurchaseOrderPaging.NormalizePage(query.Page);
         var pageSize = query.PageSize < 1 ? DefaultPageSize : Math.Min(query.PageSize, MaxPageSize);
         var search = string.IsNullOrWhiteSpace(query.Search) ? null : query.Search.Trim();
         var result = await wholesaleCatalog.SearchAsync(
