@@ -78,7 +78,7 @@ public sealed class ProjectScheduleComposer(
         var nonWorkingDays = window is null
             ? []
             : await calendar.ListNonWorkingDaysAsync(tenantId, window.StartsOn, window.EndsOn, cancellationToken);
-        var numbers = project.Stories.ToDictionary(story => story.Id, story => story.Number);
+        var dependsOn = project.DependsOnByStory();
         var conflicted = ProjectScheduleShift.ConflictsOf(project).Select(conflict => conflict.StoryId).ToHashSet();
         var storiesByEpic = project.Stories.Where(story => story.EpicId is not null).ToLookup(story => story.EpicId!.Value);
 
@@ -102,7 +102,7 @@ public sealed class ProjectScheduleComposer(
                     story.DueDate,
                     project.EstimatedMinutesOf(story),
                     story.IsOverdue(today),
-                    story.Dependencies.Select(dependency => dependency.DependsOnStoryId).OrderBy(id => numbers[id]).ToList(),
+                    dependsOn[story.Id],
                     conflicted.Contains(story.Id)))
                 .ToList(),
             milestones,

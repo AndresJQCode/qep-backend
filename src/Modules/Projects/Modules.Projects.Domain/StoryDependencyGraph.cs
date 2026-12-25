@@ -17,9 +17,19 @@ internal sealed class StoryDependencyGraph
 
     public ProjectStory this[Guid storyId] => _stories[storyId];
 
-    /// <summary>Las historias de las que depende <paramref name="story"/>.</summary>
-    public IEnumerable<ProjectStory> PreviousOf(ProjectStory story) =>
-        story.Dependencies.Select(dependency => _stories[dependency.DependsOnStoryId]);
+    /// <summary>Las historias de las que depende <paramref name="story"/>. Una dependencia cuya historia no vino cargada se ignora: la carga
+    /// va partida en consultas, y si entre dos de ellas otra petición crea una historia y depende de ella, llega la dependencia sin la
+    /// historia. Sólo afecta a la lectura: la fila sigue en <see cref="ProjectStory.Dependencies"/>.</summary>
+    public IEnumerable<ProjectStory> PreviousOf(ProjectStory story)
+    {
+        foreach (var dependency in story.Dependencies)
+        {
+            if (_stories.TryGetValue(dependency.DependsOnStoryId, out var previous))
+            {
+                yield return previous;
+            }
+        }
+    }
 
     /// <summary>Las que dependen directamente de <paramref name="storyId"/>.</summary>
     public IEnumerable<Guid> DependentsOf(Guid storyId) => _dependents[storyId];

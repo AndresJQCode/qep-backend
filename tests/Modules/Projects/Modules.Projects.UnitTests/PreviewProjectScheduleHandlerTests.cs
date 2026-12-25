@@ -1,3 +1,4 @@
+using System.Reflection;
 using BuildingBlocks.Application;
 using FluentValidation;
 using Modules.Projects.Application;
@@ -203,6 +204,56 @@ public sealed class PreviewProjectScheduleHandlerTests
         Assert.Equal([March(1), March(8), March(10)], schedule.Stories.Select(story => story.StartDate!.Value));
         Assert.Equal([March(5), March(9), March(11)], schedule.Stories.Select(story => story.DueDate!.Value));
         Assert.Equal([false, false, false], schedule.Stories.Select(story => story.DependencyConflict));
+    }
+
+    /// <summary>El agregado que deja la carga partida: entre las dos consultas otra petición creó una historia y dejó a HU-2 dependiendo de
+    /// ella, así que llega la dependencia sin su historia. Ninguna escritura del dominio lo arma, por eso se quita de la lista privada.</summary>
+    private Project ChainWithADependencyWhoseStoryDidNotLoad()
+    {
+        var project = Quoted(4);
+        Stored(project, 1, 1, 3);
+        Stored(project, 2, 4, 5);
+        Stored(project, 3, 8, 9);
+        project.SetStoryDependencies(Id(project, 2), [Id(project, 1), Id(project, 4)], MemberId, Noon);
+        Depends(project, 3, 2);
+        project.PullActivity();
+        var stories = (List<ProjectStory>)typeof(Project)
+            .GetField("_stories", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(project)!;
+        stories.RemoveAll(story => story.Number == 4);
+        return project;
+    }
+
+    [Fact]
+    public async Task TheScheduleIgnoresADependencyWhoseStoryDidNotLoad()
+    {
+        var project = ChainWithADependencyWhoseStoryDidNotLoad();
+        var context = new FakeExecutionContext(Tenant, ProjectsPermissions.Read);
+
+        var schedule = await Composer(context).ComposeAsync(Tenant, project, CancellationToken.None);
+
+        Assert.Equal([0, 1, 1], schedule.Stories.Select(story => story.DependsOnStoryIds.Count));
+        Assert.Equal([Id(project, 1)], schedule.Stories[1].DependsOnStoryIds);
+        Assert.Equal([false, false, false], schedule.Stories.Select(story => story.DependencyConflict));
+        // Leer no quita la fila: al guardar sigue estando.
+        Assert.Equal(2, project.Stories.Single(story => story.Number == 2).Dependencies.Count);
+    }
+
+    [Fact]
+    public async Task ThePreviewIgnoresADependencyWhoseStoryDidNotLoad()
+    {
+        var project = ChainWithADependencyWhoseStoryDidNotLoad();
+
+        var preview = await HandleAsync(Query(project, (1, 1, 5)));
+
+        Assert.Equal(
+            [
+                new ProjectSchedulePreviewChangeDto(Id(project, 1), March(1), March(5), false),
+                new ProjectSchedulePreviewChangeDto(Id(project, 2), March(8), March(9), true),
+                new ProjectSchedulePreviewChangeDto(Id(project, 3), March(10), March(11), true),
+            ],
+            preview.Changes);
+        Assert.Empty(preview.Conflicts);
     }
 
     [Fact]

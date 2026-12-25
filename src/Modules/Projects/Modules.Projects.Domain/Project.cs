@@ -412,6 +412,17 @@ public sealed class Project
         return true;
     }
 
+    /// <summary>De cada historia, los ids de las historias cargadas de las que depende, por número. Es la lectura que sirve para mostrarlas:
+    /// <see cref="ProjectStory.Dependencies"/> son las filas guardadas, que en una carga con carrera pueden nombrar una historia que no
+    /// vino.</summary>
+    public IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> DependsOnByStory()
+    {
+        var graph = new StoryDependencyGraph(_stories);
+        return _stories.ToDictionary(
+            story => story.Id,
+            story => (IReadOnlyList<Guid>)graph.PreviousOf(story).OrderBy(previous => previous.Number).Select(previous => previous.Id).ToList());
+    }
+
     /// <summary>Una historia del alcance cotizado (con ítem de origen) que ya tiene tipo de servicio no lo cambia: otro distinto es 422
     /// <c>from_quoted_scope</c> en <c>ServiceTypeId</c>. Reenviar el mismo, o no enviar ninguno, no es un cambio; completar el de una que no lo
     /// traía sí se permite, una vez. Una agregada fuera del alcance, o de un proyecto en blanco, sí lo cambia. Application la llama antes de
