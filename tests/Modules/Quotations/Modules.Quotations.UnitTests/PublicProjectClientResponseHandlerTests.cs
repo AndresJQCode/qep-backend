@@ -426,12 +426,12 @@ public sealed class PublicProjectClientResponseHandlerTests
     }
 
     // Spec 798: las duraciones del prototipo; la App móvil (20 días) es opcional y sólo suma si el cliente la marca.
-    private static readonly int?[] Days = [10, 30, 15, 5, 20];
-
     [Fact]
     public async Task ThePreviewAddsTheDaysOfTheChosenOptionalPhases()
     {
-        var world = new World(durations: Days, view: new ProjectClientViewSettings(true, false, ShowSchedule: true));
+        var world = new World(
+            durations: ProjectPricingFixtures.PrototypeDurations,
+            view: new ProjectClientViewSettings(true, false, ShowSchedule: true));
         var app = world.Quotation.ProjectPlan!.Scope.Phases[4].Id;
 
         Assert.Equal(60, (await world.LookupAsync()).Quotation.Totals.TotalBusinessDays);
@@ -443,7 +443,7 @@ public sealed class PublicProjectClientResponseHandlerTests
     [Fact]
     public async Task WithTheScheduleOffThePageHasNoDuration()
     {
-        var world = new World(durations: Days);
+        var world = new World(durations: ProjectPricingFixtures.PrototypeDurations);
         var app = world.Quotation.ProjectPlan!.Scope.Phases[4].Id;
 
         var page = await world.LookupAsync();

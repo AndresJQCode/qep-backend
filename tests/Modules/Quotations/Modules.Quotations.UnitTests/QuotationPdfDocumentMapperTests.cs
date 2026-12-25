@@ -743,13 +743,12 @@ public sealed class QuotationPdfDocumentMapperTests
     public void APlanMapsTheDurationOfItsPhasesAndTheTotal()
     {
         var prices = new ProjectPricingFixtures();
-        int?[] days = [10, 30, 15, 5, 20];
-
         QuotationPdfProjectPlan PlanWith(bool showSchedule) =>
             QuotationPdfDocumentMapper.From(
                 Response(), Calendar, logo: null,
                 projectView: ProjectPricingFixtures.ClientViewOf(prices.PricedQuotation(
-                    new ProjectClientViewSettings(true, false, showSchedule), durations: days))).ProjectPlan!;
+                    new ProjectClientViewSettings(true, false, showSchedule),
+                    durations: ProjectPricingFixtures.PrototypeDurations))).ProjectPlan!;
 
         var shown = PlanWith(showSchedule: true);
         var off = PlanWith(showSchedule: false);

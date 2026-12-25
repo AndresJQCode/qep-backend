@@ -155,6 +155,9 @@ internal sealed class ProjectPricingFixtures
 
     public static readonly string ClientRequest = "Un portal para agendar citas con cinco sedes";
 
+    /// <summary>Los días hábiles de cada fase del prototipo, en su orden (spec 798). La última es la opcional «App móvil».</summary>
+    public static readonly IReadOnlyList<int?> PrototypeDurations = [10, 30, 15, 5, 20];
+
     /// <summary>El prototipo en «Pricing», con el 40/30/30 y la vigencia, sin empresa (IVA del catálogo y moneda del tenant): lo
     /// que el líder dejaría guardado. <paramref name="durations"/> son los días hábiles de cada fase, en su orden.</summary>
     public Quotation PricedQuotation(

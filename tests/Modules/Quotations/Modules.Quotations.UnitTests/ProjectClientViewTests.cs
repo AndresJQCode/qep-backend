@@ -86,16 +86,14 @@ public sealed class ProjectClientViewTests
     }
 
     // Spec 798: las duraciones del prototipo. La opcional (App móvil, 20 días) no suma sin aceptarla: 10 + 30 + 15 + 5 = 60.
-    private static readonly int?[] Days = [10, 30, 15, 5, 20];
-
     private static ProjectClientViewSettings WithSchedule { get; } = new(true, false, ShowSchedule: true);
 
     [Fact]
     public void ShowsTheDurationOfEachPhaseAndTheTotal()
     {
-        var view = Build(_prices.PricedQuotation(WithSchedule, durations: Days));
+        var view = Build(_prices.PricedQuotation(WithSchedule, durations: ProjectPricingFixtures.PrototypeDurations));
 
-        Assert.Equal(Days, view.Phases.Select(phase => phase.DurationBusinessDays));
+        Assert.Equal(ProjectPricingFixtures.PrototypeDurations, view.Phases.Select(phase => phase.DurationBusinessDays));
         Assert.Equal(60, view.Totals.TotalBusinessDays);
         Assert.True(view.Settings.ShowSchedule);
     }
@@ -112,7 +110,8 @@ public sealed class ProjectClientViewTests
     [Fact]
     public void WithTheScheduleOffNoDurationTravels()
     {
-        var json = JsonSerializer.Serialize(Build(_prices.PricedQuotation(durations: Days)), JsonSerializerOptions.Web);
+        var quotation = _prices.PricedQuotation(durations: ProjectPricingFixtures.PrototypeDurations);
+        var json = JsonSerializer.Serialize(Build(quotation), JsonSerializerOptions.Web);
 
         var durations = PropertiesNamed(JsonDocument.Parse(json).RootElement, "durationBusinessDays", "totalBusinessDays").ToList();
 
@@ -125,7 +124,7 @@ public sealed class ProjectClientViewTests
     [InlineData(false, 60)]
     public void AnApprovedQuotationAddsTheAcceptedOptionalPhase(bool acceptsTheApp, int total)
     {
-        var quotation = ProjectClientResponseTests.Sent(Days, WithSchedule);
+        var quotation = ProjectClientResponseTests.Sent(ProjectPricingFixtures.PrototypeDurations, WithSchedule);
         var app = quotation.ProjectPlan!.Scope.Phases[4].Id;
         quotation.ApproveProject(
             new DateOnly(2026, 12, 15), ProjectApprovalChannel.Phone,
