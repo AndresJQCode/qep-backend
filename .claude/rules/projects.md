@@ -4,6 +4,7 @@ paths:
   - "tests/Modules/Projects/**"
   - "src/Modules/Notifications/Modules.Notifications.Infrastructure/InApp/ProjectsInAppConsumer.cs"
   - "src/Bootstrapper/ProjectBillingNoticeRecipients.cs"
+  - "src/Bootstrapper/ProjectHoursNoticeRecipients.cs"
   - "src/Bootstrapper/ProjectsPdfGateway.cs"
   - "src/Bootstrapper/ProjectsTenantLogo.cs"
   - "src/Bootstrapper/ProjectsWorkCalendar.cs"
@@ -95,7 +96,9 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   aislamiento vive en `ProjectsBillingPlanSource.FindManyAsync`: un jsonb ilegible (un nombre de enum desconocido) tumba la consulta al materializar,
   así que ahí se relee cotización por cotización y se omite sólo la rota; un número desconocido materializa y se aísla al traducir (`PlanOf`). Las
   fallas de base y la cancelación suben siempre. Los hitos por fecha y el anticipo pendiente de la lista leen por el mismo `ReadManyAsync`, que es
-  quien registra; la lista muestra ese proyecto sin anticipo pendiente.
+  quien registra; la lista muestra ese proyecto sin anticipo pendiente. Lo mismo con el alcance cotizado (tarjeta 812): `ProjectRepository.ListAsync`
+  lee los `quoted_scope` en una consulta aparte y, ante un jsonb ilegible, relee proyecto por proyecto; el estimado que no se puede calcular lo aísla
+  `ListProjectsHandler`. Ese proyecto sale sin estimado y registrado, y su tablero sigue fallando: no vuelvas tolerante el converter ni el dominio.
 - **El anticipo no se guarda: se calcula al leer** (spec `2026-12-22-projects-advance-hold-638-design.md`, tarjeta 638). El proyecto espera el
   anticipo si la cotización lo exige (`ProjectsBillingPlan.AdvanceRequired`, del plan, **nunca copiada al proyecto**), nadie quitó la exigencia
   (`project_advance_waivers`) y algún hito `Approval` congelado no tiene un cobro `Paid` (`ProjectAdvance.IsPending`). No guardes un «esperando
@@ -258,4 +261,6 @@ Spec: `docs/superpowers/specs/2026-12-21-projects-customer-reference-587-design.
   `ProjectHoursWriter`: un `SaveChangesAsync` directo deja el aviso sin salir y sin error. El candado del proyecto va **antes de sumar** y es el último
   que se toma; leer antes pierde el aviso cuando dos registros sólo juntos cruzan. El nivel avisado no se guarda en `projects` (subiría la versión del
   tablero), sino en `project_hours_notices`. Cuadra con Rentabilidad: `loggedMinutes` es `minutes - outOfScope.minutes` y cada épica es su fila de
-  `byPhase`; difieren sólo en que Rentabilidad cuenta lo fuera del alcance y en que el estimado del proyecto se redondea una vez.
+  `byPhase`; difieren sólo en que Rentabilidad cuenta lo fuera del alcance y en que el estimado del proyecto se redondea una vez. La campana pregunta a
+  `IProjectHoursNoticeRecipients` (adaptador `ProjectHoursNoticeRecipients`: `projects.read` y membresía activa; tarjeta 812) antes de crear la
+  entrada: sin reemplazo para quien no puede, y sin `catch` (una lectura fallida reintenta el mensaje).

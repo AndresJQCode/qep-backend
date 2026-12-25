@@ -7923,6 +7923,10 @@ La raíz incluye las historias sin épica y los ítems sueltos, así que las ép
 horas de la fase de la que nació. `?hoursStatus=OnTrack|AtRisk|Over` filtra la lista por nombre, sin distinguir mayúsculas; vacío es «sin filtro», otro
 valor es `422 validation.failed` en `hoursStatus` y un proyecto sin estimado no sale con ningún valor.
 
+**Un alcance roto no tumba la lista** (tarjeta 812). Si el alcance guardado de un proyecto no se puede leer, o sus horas no caben al calcular el
+estimado, `GET /` responde `200` y ese proyecto sale con sus `loggedMinutes` y con `estimatedMinutes` y `hoursStatus` en `null`: tampoco sale con
+ningún valor de `hoursStatus`. Cada lectura de la lista registra un error con el id del proyecto. Su tablero (`GET /{id}`) sigue fallando.
+
 **Cómo cuadra con Rentabilidad.** `loggedMinutes` es `minutes - outOfScope.minutes`, y las cifras de una épica son las de su fila de `byPhase`. Hay dos
 diferencias a propósito: `minutes` de Rentabilidad incluye lo fuera del alcance porque mide costo, y el estimado del proyecto se redondea una sola vez,
 así que puede diferir en minutos de la suma de `byPhase[].estimatedMinutes`.
@@ -7935,7 +7939,9 @@ estimado no rechaza ningún registro.
 
 **La campana.** `ProjectsInAppConsumer` crea para el responsable un aviso `ProjectHoursAtRisk` o `ProjectHoursOver` (los dos últimos valores del enum)
 con `resourceId` = el proyecto, `data { projectId, projectName, loggedMinutes, estimatedMinutes }` y la clave `project-hours:{projectId}:{notice}`.
-Llega también si el responsable registró las horas. El nombre del evento vive en dos copias (Projects y Notifications) con su prueba de paridad.
+Llega también si el responsable registró las horas. Desde la tarjeta 812 sólo se crea si, en ese momento, su membresía está activa y alguno de sus
+roles concede `projects.read`; si no, no se le avisa a nadie más ni se guarda para después, y las entradas ya creadas se quedan. El nombre del evento
+vive en dos copias (Projects y Notifications) con su prueba de paridad.
 
 **Migración `AddProjectHoursNotices`:** aditiva, su `Up` sólo crea `projects.project_hours_notices` (FK al proyecto en `CASCADE`); el `Down` la borra. La
 tabla entra a `ProjectsTenantDataPurger`.
