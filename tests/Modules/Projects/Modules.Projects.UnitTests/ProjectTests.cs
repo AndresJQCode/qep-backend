@@ -522,7 +522,7 @@ public sealed class ProjectTests
         {
             () => project.MoveStory(first.Id, StoryColumn.InProgress, false, Responsible, later),
             () => project.MoveStory(first.Id, first.Column, false, Responsible, later),
-            () => project.EditStory(first.Id, null, new StoryEdit("Otro título", null, null, null, []), Responsible, later),
+            () => project.EditStory(first.Id, null, new StoryEdit("Otro título", null, null, null, null, []), Responsible, later),
             () => project.AddStory("Soporte posterior", null, ServiceTypeA, Responsible, later),
             () => project.RemoveStory(added.Id, false, later),
             () => project.AddEpic("Soporte", later),
@@ -555,7 +555,7 @@ public sealed class ProjectTests
         var first = project.Stories[0];
 
         project.MoveStory(first.Id, StoryColumn.InProgress, false, Responsible, later);
-        project.EditStory(first.Id, null, new StoryEdit("Otro título", null, null, null, []), Responsible, later);
+        project.EditStory(first.Id, null, new StoryEdit("Otro título", null, null, null, null, []), Responsible, later);
         project.AddStory("Soporte posterior", null, ServiceTypeA, Responsible, later);
         project.RemoveStory(added.Id, false, later);
         project.AddEpic("Soporte", later);
@@ -621,7 +621,7 @@ public sealed class ProjectTests
 
         Assert.Equal(new HoursConsumption(90, 960), project.HoursOf(discovery, logged));
 
-        project.EditStory(moved.Id, null, new StoryEdit(moved.Title, null, mobile.Id, null, []), Responsible, Now);
+        project.EditStory(moved.Id, null, new StoryEdit(moved.Title, null, mobile.Id, null, null, []), Responsible, Now);
 
         Assert.Equal(new HoursConsumption(60, 960), project.HoursOf(discovery, logged));
         Assert.Equal(new HoursConsumption(30, 480), project.HoursOf(mobile, logged));

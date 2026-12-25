@@ -12,10 +12,11 @@ public readonly record struct ProjectSendUndo(QuotationStatus Status, DateTimeOf
 /// de la cotización para la que se emitió y cuándo se revocó o aprobó. No es parte del agregado <see cref="Quotation"/>: emitirlo no
 /// sube su versión por sí mismo.
 ///
-/// <b>Cuándo está abierto</b> (D-2): mientras la cotización siga <see cref="QuotationStatus.Sent"/> y en la versión que lo emitió. Editar,
-/// anular, vencer, aprobar a mano o cualquier otro cambio sube la versión o cambia el estado, y el enlace queda cerrado sin que nadie
-/// tenga que acordarse de revocarlo: hay un camino que se olvida y deja aprobar una versión que el cliente no recibió. Sólo reenviar y
-/// el correo rechazado lo revocan, de forma explícita.
+/// <b>Cuándo está abierto</b> (D-2): mientras la cotización siga <see cref="QuotationStatus.Sent"/> y en la versión del enlace. Editar,
+/// anular, vencer, aprobar a mano, rechazar o cualquier otro cambio sube la versión o cambia el estado, y el enlace queda cerrado sin
+/// que nadie tenga que acordarse de revocarlo: hay un camino que se olvida y deja aprobar una versión que el cliente no recibió. Sólo
+/// reenviar y el correo rechazado lo revocan, de forma explícita. La única respuesta que sube la versión y lo deja abierto es pedir
+/// cambios, con <see cref="KeepOpenFor"/>.
 /// </summary>
 public sealed class ProjectApprovalLink
 {
@@ -96,6 +97,33 @@ public sealed class ProjectApprovalLink
     {
         ArgumentNullException.ThrowIfNull(quotation);
         return ApprovedAt is not null && Belongs(quotation) && quotation.Status == QuotationStatus.Approved;
+    }
+
+    /// <summary>
+    /// El cliente pidió cambios por este enlace (spec 792, R1): la respuesta subió la versión de la cotización pero lo que recibió
+    /// no cambió, así que el enlace pasa a la versión nueva y sigue abierto. Sobre uno revocado, aprobado, de otra cotización o de
+    /// una que ya no está enviada lanza: quien llama lo encontró abierto antes de registrar la respuesta.
+    /// </summary>
+    public void KeepOpenFor(Quotation quotation)
+    {
+        ArgumentNullException.ThrowIfNull(quotation);
+        if (RevokedAt is not null || ApprovedAt is not null || !Belongs(quotation) || quotation.Status != QuotationStatus.Sent)
+        {
+            throw new InvalidOperationException("Only an open approval link of a sent quotation can stay open.");
+        }
+
+        QuotationVersion = quotation.Version;
+    }
+
+    /// <summary>Este enlace fue el que rechazó la cotización (spec 792, R2) y ese rechazo sigue vigente: la página lo muestra en
+    /// sólo lectura. El enlace ya está cerrado porque rechazar subió la versión y no lo movió.</summary>
+    public bool Rejected(Quotation quotation)
+    {
+        ArgumentNullException.ThrowIfNull(quotation);
+        return Belongs(quotation)
+            && quotation.Status == QuotationStatus.Sent
+            && quotation.ActiveProjectClientResponse() is { Answer: ProjectClientAnswer.Rejected } response
+            && response.LinkId == Id;
     }
 
     private bool Belongs(Quotation quotation) => quotation.TenantId == TenantId && quotation.Id == QuotationId;

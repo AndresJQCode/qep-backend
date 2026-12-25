@@ -279,7 +279,7 @@ public sealed class ProjectReadsHandlerTests
         project.EditStory(
             project.Stories[0].Id,
             null,
-            new StoryEdit(project.Stories[0].Title, null, null, dueDate, criteria),
+            new StoryEdit(project.Stories[0].Title, null, null, null, dueDate, criteria),
             MemberId,
             DateTimeOffset.UtcNow);
 
@@ -464,7 +464,7 @@ public sealed class ProjectReadsHandlerTests
             project.EditStory(
                 story.Id,
                 null,
-                new StoryEdit(story.Title, null, null, new DateOnly(2026, 12, 19), [new AcceptanceCriterionInput(null, "Acta", true)]),
+                new StoryEdit(story.Title, null, null, null, new DateOnly(2026, 12, 19), [new AcceptanceCriterionInput(null, "Acta", true)]),
                 MemberId,
                 DateTimeOffset.UtcNow);
         }

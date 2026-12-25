@@ -24,6 +24,7 @@ public sealed class ProjectQuotationsMigrationTests
     private const string LastMigrationBeforeApproval = "AddProjectPlanPricing";
     private const string LastMigrationBeforeApprovalLinks = "AddProjectQuotationApproval";
     private const string LastMigrationBeforePromisedOn = "AllowZeroMinimumUnits";
+    private const string LastMigrationBeforeClientResponse = "AddQuotationPromisedOn";
 
     private const string TenantId = "01900000-0000-7000-8000-000000007a01";
     private const string MemberId = "01900000-0000-7000-8000-000000007f01";
@@ -183,6 +184,75 @@ public sealed class ProjectQuotationsMigrationTests
             + $"WHERE id = '{NewQuotation}'");
 
         Assert.Equal(["-", "2027-03-15", "-"], await ListAsync(connectionString, column));
+    }
+
+    /// <summary><c>AddProjectClientResponse</c> (spec 792): agrega una columna <c>jsonb</c> nula y ensancha el detalle del
+    /// historial. Ninguna fila cambia al subir. El <c>Down</c> quita la columna y recorta a 500 lo que ya no cabe, sin
+    /// fallar.</summary>
+    [Fact]
+    public async Task TheClientResponseMigrationOnlyAddsAColumnAndWidensTheHistory()
+    {
+        await using var database = await StartEmptyDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        await using var context = NewContext(connectionString);
+        var migrator = context.GetService<IMigrator>();
+        var target = context.Database.GetMigrations()
+            .Single(id => id.EndsWith($"_{LastMigrationBeforeClientResponse}", StringComparison.Ordinal));
+        await migrator.MigrateAsync(target, TestContext.Current.CancellationToken);
+        await ExecuteAsync(connectionString, Insert(OldQuotation, OldOrder));
+        await ExecuteAsync(connectionString, Insert(NewQuotation, NewOrder));
+        await ExecuteAsync(
+            connectionString,
+            "UPDATE quotations.quotations SET project_stage = 'Ready', project_name = 'Portal de pacientes', "
+            + $"project_estimator_id = '{MemberId}', status = 'Sent', project_plan = "
+            + "'{\"name\":\"Portal de pacientes\",\"clientRequest\":\"x\",\"estimatorMemberId\":\"" + MemberId + "\","
+            + "\"promisedOn\":null,\"stage\":\"Ready\",\"estimationTaskId\":null,\"estimationStartedAt\":null,"
+            + "\"scope\":{\"phases\":[],\"items\":[],\"assumptions\":\"\",\"exclusions\":\"\"}}'::jsonb "
+            + $"WHERE id = '{NewQuotation}'");
+        var oldText = new string('a', 500);
+        await ExecuteAsync(
+            connectionString,
+            "INSERT INTO quotations.quotation_history (id, quotation_id, event_type, event_at, member_id, details, created_at) "
+            + $"VALUES ('{Guid.CreateVersion7()}', '{NewQuotation}', 'Edited', '{CreatedAt}', '{MemberId}', '{oldText}', '{CreatedAt}')");
+        const string snapshot =
+            "SELECT id::text || '|' || quotation_number || '|' || total::text || '|' || status || '|' || version::text || '|' "
+            + "|| coalesce(project_plan::text, '-') FROM quotations.quotations ORDER BY id";
+        const string history = "SELECT event_type || '|' || details FROM quotations.quotation_history";
+        const string detailsWidth =
+            "SELECT character_maximum_length::text FROM information_schema.columns "
+            + "WHERE table_schema = 'quotations' AND table_name = 'quotation_history' AND column_name = 'details'";
+        const string responseColumn =
+            "SELECT data_type || '|' || is_nullable FROM information_schema.columns "
+            + "WHERE table_schema = 'quotations' AND table_name = 'quotations' AND column_name = 'project_client_response'";
+        var before = await ListAsync(connectionString, snapshot);
+
+        await migrator.MigrateAsync(null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(before, await ListAsync(connectionString, snapshot));
+        Assert.Equal([$"Edited|{oldText}"], await ListAsync(connectionString, history));
+        Assert.Equal(["jsonb|YES"], await ListAsync(connectionString, responseColumn));
+        Assert.Equal(["2100"], await ListAsync(connectionString, detailsWidth));
+        Assert.Equal(
+            Enumerable.Repeat("-", 2),
+            await ListAsync(
+                connectionString,
+                "SELECT coalesce(project_client_response::text, '-') FROM quotations.quotations ORDER BY id"));
+        await using (var reading = NewContext(connectionString))
+        {
+            var reloaded = await reading.Quotations.SingleAsync(
+                value => value.Id == new QuotationId(Guid.Parse(NewQuotation)), TestContext.Current.CancellationToken);
+            Assert.Null(reloaded.ProjectClientResponse);
+        }
+
+        var longText = new string('b', 2000);
+        await ExecuteAsync(connectionString, $"UPDATE quotations.quotation_history SET details = '{longText}'");
+
+        await migrator.MigrateAsync(target, TestContext.Current.CancellationToken);
+
+        Assert.Equal([$"Edited|{new string('b', 500)}"], await ListAsync(connectionString, history));
+        Assert.Equal(["500"], await ListAsync(connectionString, detailsWidth));
+        Assert.Empty(await ListAsync(connectionString, responseColumn));
+        Assert.Equal(before, await ListAsync(connectionString, snapshot));
     }
 
     // La regla de RequiresShipping en SQL (spec §6.4): un proyecto no se despacha, tampoco sin líneas, y un pedido sin

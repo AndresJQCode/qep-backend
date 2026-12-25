@@ -3,6 +3,12 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-25 — **Proyectos: una historia ya tiene fecha de inicio, y una lectura nueva arma el cronograma con hitos y días no laborables.**
+  Migración aditiva `AddStoryStartDate`, integración sin correr (809); rama `feat/project-schedule-782`, tarjeta https://trello.com/c/oQmYNIFs.
+- 2026-12-25 — **Listas paginadas: pedir una página enorme ya no da 500 ni filas de otra página; diez módulos la recortan (200 vacío) y otras 16 listas responden 422 en `page`.**
+  Sin migración; rama `fix/page-overflow-808`, tarjeta https://trello.com/c/rznKGGXW.
+- 2026-12-25 — **Cotizaciones de proyecto: el cliente puede pedir cambios o rechazar desde el enlace, el líder recibe un aviso y la respuesta queda en el historial.**
+  Migración aditiva `AddProjectClientResponse`, integración sin correr (809); rama `feat/project-quotation-client-response-792`, tarjeta https://trello.com/c/mEPm3NxV.
 - 2026-12-25 — **Proyectos: la lista y el tablero dicen cuántas horas van contra las estimadas, y la campana avisa al responsable al llegar al 75 % y al pasar del 100 %.**
   Migración aditiva `AddProjectHoursNotices`, integración sin correr (809); rama `feat/project-hours-consumption-790`, tarjeta https://trello.com/c/OdUdpyHx.
 - 2026-12-25 — **Decisión del owner: las tarjetas de Proyectos 782 a 806 se cierran sin correr integración; se corre una sola vez al final, en la 809.**

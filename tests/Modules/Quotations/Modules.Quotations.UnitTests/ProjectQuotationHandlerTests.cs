@@ -1203,6 +1203,39 @@ public sealed class ProjectQuotationHandlerTests
         Assert.Null(unpriced.Total);
     }
 
+    // Spec 792: la respuesta vigente viaja en el detalle y en la fila, a todo lector, sin cambiar las acciones.
+    [Fact]
+    public async Task TheDetailAndTheRowCarryTheActiveClientResponse()
+    {
+        var manager = new StubExecutionContext(SubjectId, TenantId);
+        var reader = new StubExecutionContext(SubjectId, TenantId, QuotationsPermissions.ProjectManage);
+        var clock = new FixedTenantClock(Now);
+        var answeredAt = new DateTimeOffset(2026, 12, 15, 14, 0, 0, TimeSpan.Zero);
+        var sent = ProjectClientResponseTests.Sent();
+        var rejected = ProjectClientResponseTests.Sent();
+        rejected.RecordProjectClientResponse(ProjectClientAnswer.Rejected, "Muy costosa", Guid.CreateVersion7(), answeredAt);
+        var approved = ProjectClientResponseTests.Sent();
+        approved.RecordProjectClientResponse(ProjectClientAnswer.ChangesRequested, "Quitar la app móvil", Guid.CreateVersion7(), answeredAt);
+        approved.ApproveProject(
+            new DateOnly(2026, 12, 15), ProjectApprovalChannel.Phone, new HashSet<Guid>(), Lead, answeredAt.AddMinutes(1));
+        var expected = new ProjectClientResponseDto("Rejected", "Muy costosa", answeredAt);
+
+        foreach (var context in new IExecutionContext[] { manager, reader })
+        {
+            Assert.Equal(expected, (await GetAsync(rejected, context)).ClientResponse);
+            Assert.Equal(expected, Assert.Single(await ListRowsAsync(context, clock, rejected)).ClientResponse);
+            foreach (var without in new[] { sent, approved })
+            {
+                Assert.Null((await GetAsync(without, context)).ClientResponse);
+                Assert.Null(Assert.Single(await ListRowsAsync(context, clock, without)).ClientResponse);
+            }
+        }
+
+        var actionsOfSent = (await GetAsync(sent, manager)).AllowedActions;
+        Assert.NotEmpty(actionsOfSent);
+        Assert.Equal(actionsOfSent, (await GetAsync(rejected, manager)).AllowedActions);
+    }
+
     [Theory]
     [InlineData("norte", 1)]
     [InlineData("   ", 0)]

@@ -6,6 +6,7 @@ using Modules.Projects.Application;
 using ProjectTaxedBase = Modules.Projects.Domain.ProjectTaxedBase;
 using Modules.Quotations.Domain;
 using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
+using static Modules.Projects.IntegrationTests.ProjectsMoneyAssertions;
 using static Modules.Projects.IntegrationTests.ProjectsQuotationSeed;
 
 namespace Modules.Projects.IntegrationTests;
@@ -269,17 +270,12 @@ public sealed class ProjectBillingApiTests
             rates: [new ProjectRoleRate(DevelopmentRole, "Desarrollo", TrapRate)]);
         var projectId = await CreateProjectAsync(factory, setup);
         using var manager = CreateManager(factory);
-        decimal[] amounts =
-        [
-            4000000m, 3000000m, 1000000m, 570000m, 4570000m, 5000000m, 950000m, 5950000m, 2000000m, 380000m, 2380000m, 500000m, 95000m,
-            595000m, 12500000m, TrapMilestoneAmount, TrapRate,
-        ];
 
         foreach (var url in new[] { ProjectsUrl(), $"{ProjectsUrl()}/{projectId}", $"{ProjectsUrl()}/{projectId}/quoted-scope" })
         {
             using var response = await SendAsync(manager, HttpMethod.Get, url);
             var body = await JsonOfAsync(response, HttpStatusCode.OK);
-            AssertNoMoney(body, amounts, url);
+            AssertNoMoney(body, MoneyProperties, url);
         }
 
         // El aviso viene (el proyecto espera el anticipo) y su porcentaje y su monto no.
@@ -292,42 +288,7 @@ public sealed class ProjectBillingApiTests
         Assert.False(hold.GetProperty("waivable").GetBoolean());
     }
 
-    // Una tarifa por hora que nada más trae: si el tablero la copiara de la cotización, esta prueba la vería.
-    private const decimal TrapRate = 8765432m;
-
     private static readonly string[] MoneyProperties = ["milestones", "totals", "currency"];
-
-    // La moneda del anticipo (tarjeta 702) viaja sólo dentro de advanceHold y, sin projects.billing.manage, en null: en cualquier otro sitio
-    // sigue prohibida.
-    private static void AssertNoMoney(JsonElement element, decimal[] amounts, string where, bool insideHold = false)
-    {
-        switch (element.ValueKind)
-        {
-            case JsonValueKind.Object:
-                foreach (var property in element.EnumerateObject())
-                {
-                    var nullHoldCurrency = insideHold && property.Name == "currency" && property.Value.ValueKind == JsonValueKind.Null;
-                    if (!nullHoldCurrency)
-                    {
-                        Assert.DoesNotContain(property.Name, MoneyProperties);
-                    }
-
-                    AssertNoMoney(property.Value, amounts, where, property.Name == "advanceHold");
-                }
-
-                break;
-            case JsonValueKind.Array:
-                foreach (var item in element.EnumerateArray())
-                {
-                    AssertNoMoney(item, amounts, where, insideHold);
-                }
-
-                break;
-            case JsonValueKind.Number:
-                Assert.True(!amounts.Contains(element.GetDecimal()), $"{where} trae el monto {element.GetRawText()}.");
-                break;
-        }
-    }
 
     [Fact]
     public async Task ABlankProjectIsExecutedWithoutMilestones()

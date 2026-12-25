@@ -182,4 +182,16 @@ public sealed class BuyerOrdersHandlersTests
             new(Guid.NewGuid(), "P-1", DateTimeOffset.UnixEpoch, "Open", "PaymentPending", "NotPrepared", false, 10m, "COP", 1, "Camisa", [], null, true,
                 10m, 0m, 0m, false, null, "FinalConsumer", null, null, null);
     }
+
+    // Tarjeta 808: la primera página cuyo salto podría no caber en un int se rechaza.
+    [Fact]
+    public void APageWhoseOffsetDoesNotFitIsRejected()
+    {
+        static List<string> Errors(int page) =>
+            new ListBuyerOrdersQueryValidator().Validate(new ListBuyerOrdersQuery(Host, null, page, 50))
+                .Errors.Select(error => error.PropertyName).ToList();
+
+        Assert.Empty(Errors(42949672));
+        Assert.Equal(["Page"], Errors(42949673));
+    }
 }
