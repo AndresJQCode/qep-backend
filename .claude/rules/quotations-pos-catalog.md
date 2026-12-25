@@ -220,7 +220,7 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   del modelo retirado y no se puede guardar como normal. Con el módulo `projects` apagado sigue saliendo `403
   tenancy.module_not_enabled` (la guarda de plan va después de la del módulo); con él prendido, `422 quotation.project.plan_required`.
   El historial de una cotización va por `FindHeaderAsync` y no carga el agregado. Lo amarran `ProjectPlanNovemberRoutesApiTests`
-  (`EveryNovemberRouteByIdAnswersPlanRequired`, sobre las quince rutas por id, `ANovemberRowIsNotServedNorChangedByAnyRoute`, con
+  (`EveryNovemberRouteByIdAnswersPlanRequired`, sobre las quince rutas por id, `ANovemberRowIsNotServedNorChangedByAnyGuardedRoute`, con
   una fila histórica sembrada por SQL, y `TheNovemberListCustomerHistoryAndExcelLeaveOutPlanQuotations`). Las rutas de Proyectos
   (`/projects/quotations`) hacen lo inverso: una cotización sin plan es 404.
   **Las columnas del modelo retirado** (`quotations.project_scope`, `quotations.project_pricing_mode`, `orders.kind`,

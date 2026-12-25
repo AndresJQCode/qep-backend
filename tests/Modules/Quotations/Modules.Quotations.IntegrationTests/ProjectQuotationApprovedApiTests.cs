@@ -87,7 +87,7 @@ public sealed class ProjectQuotationApprovedApiTests(SharedQuotationsHost shared
     }
 
     [Fact]
-    public async Task AnApprovedNovemberQuotationIsListed()
+    public async Task AnApprovedStandardQuotationIsListed()
     {
         var setup = await SetUpAsync();
         using var _ = setup.Manager;

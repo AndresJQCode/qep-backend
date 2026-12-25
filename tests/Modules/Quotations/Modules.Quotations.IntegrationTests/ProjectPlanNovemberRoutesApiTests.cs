@@ -88,7 +88,8 @@ public sealed class ProjectPlanNovemberRoutesApiTests(SharedQuotationsHost share
         "send", "mark-sent", "pdf", "void", "convert", "convert-preview",
     };
 
-    private static Task<HttpResponseMessage> CallAsync(Setup setup, string route, Guid quotationId)
+    private static Task<HttpResponseMessage> CallAsync(
+        Setup setup, string route, Guid quotationId, bool writeEvidence = true)
     {
         var url = $"{QuotationsUrl(setup.TenantId)}/{quotationId}";
         var itemId = Guid.CreateVersion7();
@@ -99,7 +100,8 @@ public sealed class ProjectPlanNovemberRoutesApiTests(SharedQuotationsHost share
         return route switch
         {
             "get" => ProjectQuotationPlanApiTests.SendAsync(
-                client, HttpMethod.Get, url, evidence: "projects_quotation_november_route_plan_required.json"),
+                client, HttpMethod.Get, url,
+                evidence: writeEvidence ? "projects_quotation_november_route_plan_required.json" : null),
             "history" => client.GetAsync($"{url}/history", Ct),
             "save" => ProjectQuotationPlanApiTests.SendAsync(client, HttpMethod.Put, url, save, ifMatch: "1"),
             "preview" => client.PostAsJsonAsync($"{url}/preview", save, Ct),
@@ -160,6 +162,34 @@ public sealed class ProjectPlanNovemberRoutesApiTests(SharedQuotationsHost share
             (detail.GetProperty("version").GetInt64(), detail.GetProperty("status").GetString(), detail.GetProperty("stage").GetString()));
     }
 
+    // Spec 2026-12-15 §2: con el módulo `projects` apagado manda su guarda, que va antes de la del plan.
+    [Fact]
+    public async Task WithTheModuleOffEveryRouteByIdIsModuleNotEnabled()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var setup = await SetUpAsync(factory);
+        using var manager = setup.Manager;
+        using var quotations = setup.Quotations;
+        await DisableModuleAsync(factory, setup.TenantId, TenantModuleKeys.Projects);
+
+        var wrong = new List<string>();
+        foreach (var route in Routes.Select(row => row.Data))
+        {
+            // La evidencia de `get` es la del 422 con el módulo prendido: esta respuesta no la pisa.
+            using var response = await CallAsync(setup, route, setup.Plan.Id, writeEvidence: false);
+            var text = await response.Content.ReadAsStringAsync(Ct);
+            var code = response.StatusCode == HttpStatusCode.Forbidden
+                ? JsonDocument.Parse(text).RootElement.GetProperty("code").GetString()
+                : null;
+            if (code != "tenancy.module_not_enabled")
+            {
+                wrong.Add($"{route}: {(int)response.StatusCode} {text}");
+            }
+        }
+
+        Assert.Empty(wrong);
+    }
+
     [Fact]
     public async Task TheNovemberListCustomerHistoryAndExcelLeaveOutPlanQuotations()
     {
@@ -205,9 +235,10 @@ public sealed class ProjectPlanNovemberRoutesApiTests(SharedQuotationsHost share
         }
     }
 
-    // Spec 2026-12-24 (756), CA-1: una fila del modelo de noviembre no se atiende ni se cambia por ninguna ruta por id.
+    // Spec 2026-12-24 (756), CA-1: una fila del modelo de noviembre no se atiende ni se cambia por ninguna ruta por id con
+    // guarda de plan. `DELETE /quotations/{id}` no la lleva: un borrador nunca enviado se elimina de forma lógica.
     [Fact]
-    public async Task ANovemberRowIsNotServedNorChangedByAnyRoute()
+    public async Task ANovemberRowIsNotServedNorChangedByAnyGuardedRoute()
     {
         var factory = await sharedHost.StartTestAsync();
         var setup = await SetUpAsync(factory);

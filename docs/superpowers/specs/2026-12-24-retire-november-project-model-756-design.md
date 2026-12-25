@@ -313,7 +313,7 @@ pruebas vivas.
 
 **Paso 2. `fix(quotations): answer plan_required for any project quotation by id`**
 
-1. Primero, en `TI/ProjectPlanNovemberRoutesApiTests.cs`: `ANovemberRowIsNotServedNorChangedByAnyRoute`. Crea una cotización normal con una línea, la vuelve de noviembre con
+1. Primero, en `TI/ProjectPlanNovemberRoutesApiTests.cs`: `ANovemberRowIsNotServedNorChangedByAnyGuardedRoute`. Crea una cotización normal con una línea, la vuelve de noviembre con
    `UPDATE … SET kind = 'Project', project_pricing_mode = 'Global', project_scope = …`, y recorre `Routes` dentro de una sola prueba (`CallAsync` recibe el id). Todas dan
    `422 quotation.project.plan_required`; al final, `version`, `status`, `project_scope` y sus líneas no cambiaron y no hay pedido. RED: hoy `get` responde 200.
 2. En `TU/ProjectPlanQuotationTests.cs`: `APlanQuotationRejectsManualLinesSendingAndConversion`. `AddItem`, `UpdateItemQuantity`, `RemoveItem`, `EnsureSendable` y
