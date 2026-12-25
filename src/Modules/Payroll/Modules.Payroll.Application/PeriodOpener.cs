@@ -8,7 +8,8 @@ namespace Modules.Payroll.Application;
 /// Abre las quincenas dadas, con su auditoría, y responde la lista. Si armar la respuesta falla, no queda ninguna quincena nueva: lo
 /// ya guardado se compone antes de la transacción y lo que se abre, adentro. Así la transacción (y la espera de otra solicitud en
 /// <c>IX_periods_tenant_company_start</c>) depende de cuántas se abren y no de la historia. Card 763: componiendo todo adentro, con
-/// 300 empleados y 120 quincenas pasaba de 10 s proyectados (medida en <c>PeriodOpeningTransactionMeasurement</c>).
+/// 300 empleados y 120 quincenas se proyectaban 15,3 s tras un año liquidando sin aprobar y 7,9 s al día
+/// (<c>PeriodOpeningTransactionMeasurement</c>).
 /// </summary>
 public sealed class PeriodOpener(
     IExecutionContext executionContext,
