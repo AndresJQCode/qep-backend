@@ -151,10 +151,6 @@ public sealed record QuotationDto(
     /// <summary>Ver <c>Quotation.RequiresShipping</c> (spec 2026-11-18 §5). Con default por el mismo motivo que los de
     /// arriba: QuotationMapping.ToDto la llena siempre.</summary>
     bool RequiresShipping = true,
-    /// <summary>El tipo de documento, por nombre: <c>Standard</c> o <c>Project</c> (spec 2026-11-26 §6.2).</summary>
-    string Kind = "Standard",
-    /// <summary>El alcance y el precio de un proyecto; null en una <c>Standard</c>.</summary>
-    ProjectScopeDto? Project = null,
     /// <summary>
     /// El medio de pago, por nombre: <c>Prepaid</c> o <c>CashOnDelivery</c> (spec 2026-12-05, fase 1). BFF: el enum viaja
     /// con su nombre porque el diccionario lo tiene el frontend, y nunca es null para que la pantalla no tenga que deducir
@@ -1000,11 +996,6 @@ public sealed record QuotationResponse(
     /// at, and the screen only draws the field, and only sends it, when the document says so; a backend without it would
     /// silently drop what the person typed. Always true.</summary>
     bool PostalCodeSupported = true,
-    /// <summary>Ver <see cref="QuotationDto.Kind"/>. BFF: con <c>Project</c> la pantalla abre el editor de alcance en vez
-    /// del de productos.</summary>
-    string Kind = "Standard",
-    /// <summary>Ver <see cref="ProjectScopeDto"/>; null en una <c>Standard</c>.</summary>
-    ProjectScopeDto? Project = null,
     /// <summary>
     /// El medio de pago, por nombre: <c>Prepaid</c> o <c>CashOnDelivery</c> (spec 2026-12-05, fase 1). BFF: el enum viaja
     /// con su nombre porque el diccionario lo tiene el frontend, y nunca es null para que la pantalla no tenga que deducir
@@ -1171,12 +1162,7 @@ public sealed record QuotationListItemResponse(
     ShippingResponse Shipping,
     /// <summary>Mismo campo y mismo significado que en <see cref="QuotationResponse"/> (spec 2026-11-18 §5): la fila no
     /// trae las líneas, así que viaja resuelto.</summary>
-    bool RequiresShipping,
-    /// <summary>Ver <see cref="QuotationDto.Kind"/>.</summary>
-    string Kind,
-    /// <summary><c>Global</c> o <c>PerPhase</c>; null en una <c>Standard</c> (spec 2026-11-26 §6.5). BFF: es la columna
-    /// «Modo» de la lista de proyectos, que no trae el alcance.</summary>
-    string? PricingMode);
+    bool RequiresShipping);
 
 /// <summary>El sobre del historial. Colección envuelta y no un array desnudo, mismo criterio que
 /// el resto de las colecciones de la API.</summary>

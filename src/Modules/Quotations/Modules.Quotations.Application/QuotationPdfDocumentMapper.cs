@@ -79,7 +79,6 @@ public static class QuotationPdfDocumentMapper
             ThousandsSeparator: thousands,
             DecimalSeparator: decimals,
             Language: SupportedLanguages.OrDefault(language),
-            Scope: ScopeFor(quotation.Project),
             ProjectPlan: PlanFor(projectView),
             ShowItems: !hideItems);
     }
@@ -146,8 +145,7 @@ public static class QuotationPdfDocumentMapper
             QuotationPdfKind.Order,
             thousands,
             decimals,
-            Language: SupportedLanguages.OrDefault(language),
-            Scope: ScopeFor(header.Project));
+            Language: SupportedLanguages.OrDefault(language));
     }
 
     // Spec 2026-12-15 de precio: el plan sale de la vista del cliente, la misma que ve la pantalla, y el rótulo de cada hito se escribe
@@ -182,20 +180,6 @@ public static class QuotationPdfDocumentMapper
             milestone.Date is { } date ? $"El {QuotationPdfSectionsBuilder.DateText(date)}" : "En la fecha acordada",
         _ => milestone.Name,
     };
-
-    private static QuotationPdfScope? ScopeFor(ProjectScopeDto? project) =>
-        project is null
-            ? null
-            : new(
-                project.PricingMode == nameof(ProjectPricingMode.PerPhase),
-                [
-                    .. project.Phases.Select(phase =>
-                        new QuotationPdfScopePhase(phase.Name, phase.Price, ScopeItemsFor(phase.Items))),
-                ],
-                ScopeItemsFor(project.Items));
-
-    private static QuotationPdfScopeItem[] ScopeItemsFor(IReadOnlyList<ProjectItemDto> items) =>
-        [.. items.Select(item => new QuotationPdfScopeItem(item.Text))];
 
     /// <summary>Las respuestas ya traen sólo las que aplicaron (<c>AppliedWithholdings</c>), en su orden: una fila
     /// del documento por cada una, rotulada con el nombre de la tasa y su porcentaje efectivo (spec ReteICA por empresa

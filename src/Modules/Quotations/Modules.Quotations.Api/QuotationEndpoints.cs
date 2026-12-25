@@ -587,8 +587,6 @@ public static class QuotationEndpoints
         quotation.OrderId,
         quotation.OrderStatus,
         ShippingResponse.From(quotation.Shipping),
-        quotation.RequiresShipping,
-        quotation.Kind,
-        quotation.PricingMode);
+        quotation.RequiresShipping);
 
 }

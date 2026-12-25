@@ -65,8 +65,6 @@ public sealed record OrderListItemDto(
     bool RequiresShipping,
     /// <summary>Mayorista fase 3: número de la orden y aprobación; null fuera de un pedido mayorista.</summary>
     OrderListWholesaleDto? Wholesale = null,
-    /// <summary>Ver <see cref="OrderDto.Kind"/>.</summary>
-    string Kind = "Standard",
     /// <summary>Cómo llamó la tienda al envío (<see cref="Order.ExternalShippingTitle"/>); en la respuesta viaja dentro de
     /// <c>shipping</c>, como en el detalle (spec 2026-12-05 §2.1).</summary>
     string? ExternalShippingTitle = null,

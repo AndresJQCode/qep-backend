@@ -325,7 +325,6 @@ public static class OrderEndpoints
         order.OrderDate,
         order.RequiresShipping,
         order.Wholesale,
-        order.Kind,
         order.BrowserIp,
         order.BrowserIpOrderCount,
         order.StoreName,

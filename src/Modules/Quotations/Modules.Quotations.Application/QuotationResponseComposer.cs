@@ -139,8 +139,6 @@ public sealed class QuotationResponseComposer(
             municipal.Entries,
             ToBreakdownResponse(quotation.WithholdingBreakdown, taxUnits),
             quotation.RequiresShipping,
-            Kind: quotation.Kind,
-            Project: quotation.Project,
             PaymentMode: quotation.PaymentMode,
             ItemizesTax: quotation.ItemizesTax);
     }

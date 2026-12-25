@@ -311,6 +311,54 @@ public sealed class ProjectPlanNovemberRoutesApiTests(SharedQuotationsHost share
         Assert.Equal((0, without.Total), with);
     }
 
+    // Spec 2026-12-24 (756), CA-3: las respuestas de cotización y de pedido ya no dicen de qué tipo es el documento ni traen
+    // el alcance ni el modo de precio. El `kind` de cada línea (físico o servicio) es otra cosa y se queda.
+    [Fact]
+    public async Task StandardResponsesCarryNeitherKindNorProject()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var quotations = client;
+        var clientId = await CreateActiveCustomerAsync(quotations, tenantId);
+        var product = await CreateProductWithScalesAsync(quotations, tenantId);
+        var sent = await CreateSentQuotationAsync(quotations, factory, tenantId, clientId, product);
+        using var converted = await quotations.PostAsJsonAsync(
+            $"{QuotationsUrl(tenantId)}/{sent.Id}/order", new ConvertQuotationToOrderRequest(null, []), Ct);
+        var created = await ReadAsync<OrderDetailResponse>(converted, HttpStatusCode.Created);
+
+        async Task<JsonElement> GetAsync(string url)
+        {
+            using var response = await quotations.GetAsync(url, Ct);
+            var text = await response.Content.ReadAsStringAsync(Ct);
+            Assert.True(response.StatusCode == HttpStatusCode.OK, $"{url}: {(int)response.StatusCode} {text}");
+            return JsonDocument.Parse(text).RootElement;
+        }
+
+        var quotationDetail = await GetAsync($"{QuotationsUrl(tenantId)}/{sent.Id}");
+        var quotationRow = Assert.Single((await GetAsync(QuotationsUrl(tenantId))).GetProperty("items").EnumerateArray());
+        var ordersUrl = $"/api/v1/tenants/{tenantId}/orders";
+        var orderDetail = await GetAsync($"{ordersUrl}/{created.Order.Id}");
+        var orderRow = Assert.Single((await GetAsync(ordersUrl)).GetProperty("items").EnumerateArray());
+
+        var retired = new List<string>();
+        foreach (var (name, element) in new[]
+                 {
+                     ("quotation", quotationDetail), ("quotation row", quotationRow),
+                     ("order", orderDetail.GetProperty("order")), ("order row", orderRow),
+                 })
+        {
+            retired.AddRange(element.EnumerateObject()
+                .Where(property => property.Name is "kind" or "project" or "pricingMode")
+                .Select(property => $"{name}.{property.Name}"));
+        }
+
+        Assert.Empty(retired);
+        foreach (var lines in new[] { quotationDetail.GetProperty("items"), orderDetail.GetProperty("items") })
+        {
+            Assert.Equal("Physical", Assert.Single(lines.EnumerateArray()).GetProperty("kind").GetString());
+        }
+    }
+
     private static Task<HttpResponseMessage> PostRawAsync(HttpClient client, string url, string json) =>
         client.PostAsync(url, new StringContent(json, System.Text.Encoding.UTF8, "application/json"), Ct);
 
