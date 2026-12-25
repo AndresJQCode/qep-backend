@@ -107,6 +107,51 @@ public sealed class CompleteInvoicingForSiigoTenantsMigrationTests
         Assert.Equal(before, await RowsAsync(connectionString, "true"));
     }
 
+    // Al operador se le rechaza cambiar los módulos de una empresa con la eliminación abierta (también si falló): si la guarda la
+    // contara, nadie podría destrabar el despliegue.
+    [Theory]
+    [InlineData("Running")]
+    [InlineData("Failed")]
+    public async Task ATenantBeingDeletedDoesNotAbortAndKeepsItsInvoicingOff(string deletionStatus)
+    {
+        await using var database = await StartEmptyDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        await using var context = NewContext(connectionString);
+        var migrator = await MigrateBeforeAsync(context);
+        await ExecuteAsync(connectionString, TenantsSql + SwitchedOffInvoicingSql + DeletionSql(deletionStatus));
+        var before = await RowsAsync(connectionString, "true");
+
+        await MigrateToCompletionAsync(context, migrator);
+
+        Assert.Equal(before, await RowsAsync(connectionString, "true"));
+    }
+
+    [Fact]
+    public async Task ATenantWithACompletedDeletionStillAborts()
+    {
+        await using var database = await StartEmptyDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        await using var context = NewContext(connectionString);
+        var migrator = await MigrateBeforeAsync(context);
+        await ExecuteAsync(connectionString, TenantsSql + SwitchedOffInvoicingSql + DeletionSql("Completed"));
+
+        var error = await Assert.ThrowsAsync<PostgresException>(() => MigrateToCompletionAsync(context, migrator));
+
+        Assert.Contains("Hay 1 ", error.MessageText, StringComparison.Ordinal);
+    }
+
+    private static readonly string SwitchedOffInvoicingSql = $"""
+        INSERT INTO tenancy.tenant_modules (tenant_id, module_key, enabled_at, source, status, hidden_in_menu)
+        VALUES
+            ('{SiigoOn}', 'siigo', now(), 'manual', 'active', false),
+            ('{SiigoOn}', 'invoicing', now(), 'manual', 'inactive', false);
+        """;
+
+    private static string DeletionSql(string status) => $"""
+        INSERT INTO tenancy.tenant_deletions (id, tenant_id, slug, display_name, requested_by, requested_at, status, attempts)
+        VALUES (gen_random_uuid(), '{SiigoOn}', 'cafe-la-montana', 'Café La Montaña', gen_random_uuid(), now(), '{status}', 0);
+        """;
+
     private static async Task<IMigrator> MigrateBeforeAsync(TenancyDbContext context)
     {
         var migrator = context.GetService<IMigrator>();

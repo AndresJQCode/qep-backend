@@ -10,7 +10,9 @@ namespace Modules.Tenancy.Infrastructure.Persistence.Migrations
         /// <summary>
         /// Antes de retirar la clave <c>siigo</c> (tarjeta 511): un tenant con <c>siigo</c> prendido e <c>invoicing</c> apagado perdería
         /// la facturación electrónica. No se prende aquí, porque pisaría una decisión guardada del operador: se aborta sin cambiar nada
-        /// y él decide en la consola. Sólo lee.
+        /// y él decide en la consola. Una empresa con la eliminación abierta (todo estado menos <c>Completed</c>, como
+        /// <c>TenantDeletionRepository.FindOpenAsync</c>) no cuenta: la consola le rechaza cambiar módulos, así que nadie podría
+        /// destrabarla. Sólo lee.
         /// </summary>
         private const string SiigoWithoutInvoicingGuardSql = """
             DO $$
@@ -20,7 +22,9 @@ namespace Modules.Tenancy.Infrastructure.Persistence.Migrations
                 SELECT count(*) INTO switched_off
                 FROM tenancy.tenant_modules s
                 JOIN tenancy.tenant_modules i USING (tenant_id)
-                WHERE s.module_key = 'siigo' AND s.status = 'active' AND i.module_key = 'invoicing' AND i.status <> 'active';
+                WHERE s.module_key = 'siigo' AND s.status = 'active' AND i.module_key = 'invoicing' AND i.status <> 'active'
+                    AND NOT EXISTS (
+                        SELECT 1 FROM tenancy.tenant_deletions d WHERE d.tenant_id = s.tenant_id AND d.status <> 'Completed');
 
                 IF switched_off > 0 THEN
                     RAISE EXCEPTION 'Hay % tenants con siigo prendido y la facturación electrónica (invoicing) apagada. No se cambió nada: en la consola del operador prende invoicing o apaga siigo en cada uno y vuelve a desplegar.', switched_off;
