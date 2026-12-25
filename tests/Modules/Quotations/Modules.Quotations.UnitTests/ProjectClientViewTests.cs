@@ -32,7 +32,7 @@ public sealed class ProjectClientViewTests
     [Fact]
     public void NeverCarriesRatesSuggestionsCommentsNorTheRequest()
     {
-        var json = JsonSerializer.Serialize(Build(Priced(new ProjectClientViewSettings(true, true))), JsonSerializerOptions.Web);
+        var json = JsonSerializer.Serialize(Build(Priced(new ProjectClientViewSettings(true, true, true))), JsonSerializerOptions.Web);
 
         var names = PropertyNamesDeep(JsonDocument.Parse(json).RootElement).ToList();
 
@@ -84,4 +84,62 @@ public sealed class ProjectClientViewTests
         Assert.Equal(new ProjectClientViewSettingsDto(true, false, false), view.Settings);
         Assert.Equal(new ProjectClientSupportDto(0, null, 0m), view.Support);
     }
+
+    // Spec 798: las duraciones del prototipo. La opcional (App móvil, 20 días) no suma sin aceptarla: 10 + 30 + 15 + 5 = 60.
+    private static readonly int?[] Days = [10, 30, 15, 5, 20];
+
+    private static ProjectClientViewSettings WithSchedule { get; } = new(true, false, ShowSchedule: true);
+
+    [Fact]
+    public void ShowsTheDurationOfEachPhaseAndTheTotal()
+    {
+        var view = Build(_prices.PricedQuotation(WithSchedule, durations: Days));
+
+        Assert.Equal(Days, view.Phases.Select(phase => phase.DurationBusinessDays));
+        Assert.Equal(60, view.Totals.TotalBusinessDays);
+        Assert.True(view.Settings.ShowSchedule);
+    }
+
+    [Fact]
+    public void APhaseWithoutDurationLeavesNoTotal()
+    {
+        var view = Build(_prices.PricedQuotation(WithSchedule, durations: [10, 30, null, 5, 20]));
+
+        Assert.Equal([10, 30, null, 5, 20], view.Phases.Select(phase => phase.DurationBusinessDays));
+        Assert.Null(view.Totals.TotalBusinessDays);
+    }
+
+    [Fact]
+    public void WithTheScheduleOffNoDurationTravels()
+    {
+        var json = JsonSerializer.Serialize(Build(_prices.PricedQuotation(durations: Days)), JsonSerializerOptions.Web);
+
+        var durations = PropertiesNamed(JsonDocument.Parse(json).RootElement, "durationBusinessDays", "totalBusinessDays").ToList();
+
+        Assert.Equal(6, durations.Count);
+        Assert.All(durations, value => Assert.Equal(JsonValueKind.Null, value.ValueKind));
+    }
+
+    [Theory]
+    [InlineData(true, 80)]
+    [InlineData(false, 60)]
+    public void AnApprovedQuotationAddsTheAcceptedOptionalPhase(bool acceptsTheApp, int total)
+    {
+        var quotation = ProjectClientResponseTests.Sent(Days, WithSchedule);
+        var app = quotation.ProjectPlan!.Scope.Phases[4].Id;
+        quotation.ApproveProject(
+            new DateOnly(2026, 12, 15), ProjectApprovalChannel.Phone,
+            acceptsTheApp ? new HashSet<Guid> { app } : [], new MemberId(Guid.CreateVersion7()),
+            new DateTimeOffset(2026, 12, 15, 16, 0, 0, TimeSpan.Zero));
+
+        Assert.Equal(total, Build(quotation).Totals.TotalBusinessDays);
+    }
+
+    private static IEnumerable<JsonElement> PropertiesNamed(JsonElement element, params string[] names) => element.ValueKind switch
+    {
+        JsonValueKind.Object => element.EnumerateObject().SelectMany(property =>
+            names.Contains(property.Name) ? [property.Value] : PropertiesNamed(property.Value, names)),
+        JsonValueKind.Array => element.EnumerateArray().SelectMany(item => PropertiesNamed(item, names)),
+        _ => [],
+    };
 }

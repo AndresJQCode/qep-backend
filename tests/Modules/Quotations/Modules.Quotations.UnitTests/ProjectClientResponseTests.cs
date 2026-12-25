@@ -16,10 +16,10 @@ public sealed class ProjectClientResponseTests
     private static readonly DateTimeOffset AnsweredAt = Now.AddHours(2);
 
     // El prototipo en «lista»: precio 40/30/30, empresa que cobra IVA en pesos y vigencia.
-    internal static Quotation Ready()
+    internal static Quotation Ready(IReadOnlyList<int?>? durations = null, ProjectClientViewSettings? view = null)
     {
         var prices = new ProjectPricingFixtures();
-        var quotation = prices.UnpricedQuotation();
+        var quotation = prices.UnpricedQuotation(durations);
         var account = new QuotationBillingAccount
         {
             CompanyId = Guid.CreateVersion7(),
@@ -43,12 +43,17 @@ public sealed class ProjectClientResponseTests
             Lead,
             Now);
         quotation.MarkProjectReady(Lead, Now);
+        if (view is not null)
+        {
+            quotation.SetProjectClientView(view, Lead, Now);
+        }
+
         return quotation;
     }
 
-    internal static Quotation Sent()
+    internal static Quotation Sent(IReadOnlyList<int?>? durations = null, ProjectClientViewSettings? view = null)
     {
-        var quotation = Ready();
+        var quotation = Ready(durations, view);
         quotation.SendProject(Lead, SentAt);
         return quotation;
     }
