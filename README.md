@@ -7919,7 +7919,7 @@ en el proyecto». La cotización, su estado y su `AcceptedOptionalPhaseIds` no c
 
 **Hito del plan de pagos (tarjeta 670).** En cobro fijo, agregar la fase crea en el mismo `SaveChanges` un hito propio en
 `projects.project_added_milestones`: se dispara con la entrega de la fase (`PhaseDelivery`, con su `phaseId`, sin fecha, nunca es anticipo) y se
-marca a mano como cualquier otro. Su monto se **congela** ahí: la base es la suma de los valores de sus ítems, cada uno con la tasa de su tipo de
+cobra al registrar la entrega de la fase (tarjeta 802) o a mano. Su monto se **congela** ahí: la base es la suma de los valores de sus ítems, cada uno con la tasa de su tipo de
 servicio congelado, y el IVA se redondea al centavo una vez por tasa (lo calcula `Quotation.PendingOptionalPhaseAmount`; el puerto es
 `IProjectsBillingPlanSource.FindOptionalPhaseAsync`). Ningún monto aprobado cambia. Con `RecalculatePercentages`, los hitos aprobados (también los
 acordados por monto) y los agregados así muestran su parte de la suma de sus bases, a dos decimales y sumando 100; un agregado `FixedAmount` siempre
@@ -8536,7 +8536,8 @@ el cobro, la auditoría y el evento en un mismo `SaveChanges`. La segunda répli
 **Auditoría y evento.** `projects.charge.created` sobre `charge`, con los mismos campos que a mano, actor `Guid.Empty` y `AuditActorType.System`
 (`IProjectsAuditPublisher.PublishSystem`). El evento `projects.milestone.due.v1` (`ProjectsEventNames.MilestoneDue`) viaja por el outbox de la
 plataforma con `correlation_id` igual al id del cobro y un cuerpo `{ tenantId, projectId, projectName, milestoneId, milestoneName, chargeId, dueOn,
-occurredAt }`; `dueOn` es la fecha del hito (`yyyy-MM-dd`), no el día en que corrió. No lleva montos ni destinatarios.
+occurredAt }`; `dueOn` es la fecha del hito (`yyyy-MM-dd`), no el día en que corrió. No lleva montos ni destinatarios. El mismo evento se publica al
+registrar la entrega de una fase (tarjeta 802), con `dueOn` igual a la fecha de aceptación.
 
 **El aviso de la campana (tarjeta 641).** `ProjectsInAppConsumer` (`notifications.in-app.projects`) lee ese evento y crea un aviso
 `ProjectMilestoneDue` (sin migración: `kind` es `varchar(64)` sin `CHECK`) para **cada miembro activo con
@@ -8545,7 +8546,7 @@ occurredAt }`; `dueOn` es la fecha del hito (`yyyy-MM-dd`), no el día en que co
 `IRolePermissionChecker`): cubre al dueño (`admin`) y a cualquier rol de la empresa que conceda el permiso, nunca por nombre de rol. El
 consumidor los pide en un scope propio por mensaje; si la lectura falla, lanza y el mensaje se reintenta. Nadie con el permiso, o el
 módulo Proyectos apagado (tarjeta 815): mensaje procesado y sin aviso. `data` lleva seis claves, en camelCase y nunca nulas: `projectId`, `projectName`, `milestoneId`, `milestoneName`,
-`chargeId` y `dueOn` (`yyyy-MM-dd`, la fecha del hito, no la del aviso). Los nombres se guardan (el proyecto no se renombra y el hito sale
+`chargeId` y `dueOn` (`yyyy-MM-dd`: la fecha del hito o, al entregar una fase, la de aceptación; no la del aviso). Los nombres se guardan (el proyecto no se renombra y el hito sale
 de lo congelado al aprobar) y **no hay montos**: el permiso se revisa al crear el aviso y no al leerlo. La clave es el **cobro**
 (`project-milestone-due:{chargeId}`, por miembro), nunca el mensaje ni sólo el `milestoneId`, que se repite entre cotizaciones: un evento
 republicado no duplica y uno borrado no revive. El aviso no se resuelve solo (facturar, pagar o anular el cobro no lo cierra) y no tiene
