@@ -254,8 +254,7 @@ public static class ProjectProfitabilityCalculator
     }
 
     private static int EstimatedMinutesOf(IReadOnlyList<QuotedItem> items) =>
-        (int)Math.Round(
-            items.SelectMany(item => item.Estimates).Sum(estimate => estimate.Hours) * 60m, 0, MidpointRounding.AwayFromZero);
+        QuotedEstimate.MinutesOf(items.SelectMany(item => item.Estimates));
 
     private static OutOfScopeProfitability OutOfScopeOf(IReadOnlyList<ValuedHour> hours, IReadOnlyCollection<ProjectCharge> charges) =>
         new(
